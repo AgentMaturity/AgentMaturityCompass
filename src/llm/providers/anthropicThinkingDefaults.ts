@@ -1,27 +1,20 @@
 /**
- * Claude models that think without being asked, and what AMC does about it before any request (review M6).
+ * Claude thinking and effort settings Anthropic documents as returning a 400, refused before any request (review M6).
  *
- * Source: Anthropic, "Troubleshooting thinking" (platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting,
- * read 2026-11-23), table "Thinking support, defaults, and rejected configurations by model":
- * "Models marked `Always on` cannot turn thinking off. Models marked `On` default to thinking. Claude Opus 5, Claude
- * Sonnet 5, and Claude Haiku 5.5 accept `thinking: {type: "disabled"}`." Opus 5 and Haiku 5.5 accept it only "at effort
- * `high` or below". Claude Sonnet 5.5 rejects `"disabled"`; its `"between_tools"` mode still returns "short updates it
- * writes between tool calls ... as thinking blocks".
- *
- * The recorded rule (D-01): AMC does not record a thinking block's signature, so a thinking block can never be sent
- * back beside tool calls or in a later turn. A model that thinks by default would return such blocks on every tools
- * request. So, before any header:
- * - a model that can turn thinking off is sent the explicit `thinking: {type: "disabled"}` unless the request asked for
- *   thinking itself (which reasoningParams admits only for a single tools-free turn);
- * - a model that cannot turn it off is refused for a request that offers tools or carries earlier turns, in words;
- *   a single tools-free turn stays admitted, as the recorded rule allows.
- * Models not named here follow their documented default (off, or no thinking at all) and are unchanged.
+ * Only what the person explicitly asked is checked; nothing is added to a request. Sources, read 2026-11-23:
+ * - Anthropic, "Troubleshooting thinking" (platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting):
+ *   "Models marked `Always on` cannot turn thinking off" (Fable 5, 5.1, 5.2, Mythos 5, 5.1, 5.2 and Preview, Opus 5.5);
+ *   Claude Sonnet 5.5 returns a 400 on `"disabled"` at every effort level; Opus 5 and Haiku 5.5 accept `"disabled"`
+ *   only "at effort `high` or below".
+ * - Anthropic, "Effort" (platform.claude.com/docs/en/build-with-claude/effort): the models that take
+ *   `output_config.effort`; `max` is listed for all of them except Claude Opus 4.5.
+ * Models that think by default are otherwise left as they are: AMC omits their thinking blocks when it sends history
+ * back (D-01), which is not verified against the API for tool use (RESULT.md, "Needs a lane").
  */
 import { LlmCapabilityError } from "../adapter/providerCapabilities.js";
 
 const ALWAYS_ON = ["claude-fable-5-2", "claude-mythos-5-2", "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5", "claude-mythos-5",
   "claude-mythos-preview", "claude-opus-5-5", "claude-sonnet-5-5"] as const;
-const DISABLEABLE = ["claude-opus-5", "claude-sonnet-5", "claude-haiku-5-5"] as const;
 /** Footnote 2 of the same table: these reject `disabled` beside effort `xhigh` or `max`. */
 const DISABLED_ONLY_AT_HIGH_OR_BELOW = ["claude-opus-5", "claude-haiku-5-5"] as const;
 
@@ -47,31 +40,20 @@ class AnthropicThinkingRefused extends LlmCapabilityError {
   }
 }
 
-/**
- * The params to send to Anthropic `model`, or a refusal. `continues`: the request offers tools or carries earlier turns.
- * Pure; the caller passes what it knows before any header.
- */
-export function anthropicThinkingParams(model: string, params: Record<string, unknown>, continues: boolean): Record<string, unknown> {
+/** Refuses, in words, a thinking or effort setting the person asked for that Anthropic documents as a 400 for `model`. */
+export function assertAnthropicThinkingParams(model: string, params: Record<string, unknown>): void {
   const thinking = (params.thinking as { type?: unknown } | undefined)?.type;
   const effort = (params.output_config as { effort?: unknown } | undefined)?.effort;
   if (effort !== undefined && (!named(EFFORT_MODELS, model) || (effort === "max" && named(NO_MAX_EFFORT, model)))) {
     throw new AnthropicThinkingRefused(`Effort ${String(effort)} is not documented for Claude model ${model}, so AMC does not send it. `
       + "Remove --effort or --reasoning-effort, or choose a model the Anthropic effort documentation lists. No request was sent.");
   }
+  if (thinking !== "disabled") return;
   if (named(ALWAYS_ON, model)) {
-    if (thinking === "disabled") throw new AnthropicThinkingRefused(`Claude model ${model} cannot turn thinking off, so --effort off and --thinking disabled are refused for it. No request was sent.`);
-    if (continues) {
-      throw new AnthropicThinkingRefused(`Claude model ${model} always thinks, and AMC does not yet keep the signature a thinking block needs to be sent back `
-        + "beside tool calls or in a later turn. Run it with --tools none for a single turn, or choose a model that can turn thinking off. No request was sent.");
-    }
-    return params;
+    throw new AnthropicThinkingRefused(`Claude model ${model} cannot turn thinking off, so --effort off and --thinking disabled are refused for it. No request was sent.`);
   }
-  if (named(DISABLEABLE, model) && (thinking === undefined || thinking === "disabled")) {
-    if (named(DISABLED_ONLY_AT_HIGH_OR_BELOW, model) && (effort === "xhigh" || effort === "max")) {
-      throw new AnthropicThinkingRefused(`Claude model ${model} thinks by default and turns it off only at effort high or below; effort ${String(effort)} `
-        + "would leave it thinking, which AMC cannot send back yet. Choose --effort high or lower. No request was sent.");
-    }
-    return thinking === "disabled" ? params : { ...params, thinking: { type: "disabled" } };
+  if (named(DISABLED_ONLY_AT_HIGH_OR_BELOW, model) && (effort === "xhigh" || effort === "max")) {
+    throw new AnthropicThinkingRefused(`Claude model ${model} turns thinking off only at effort high or below, so thinking disabled with effort ${String(effort)} `
+      + "is refused. Choose a lower effort, or leave thinking on. No request was sent.");
   }
-  return params;
 }

@@ -8,7 +8,7 @@ import { deepseekChatEncoderV2 } from "../src/llm/request/deepseekChatEncoder.js
 import { ollamaChatEncoder } from "../src/llm/request/ollamaChatEncoder.js";
 import { anthropicMessagesEncoderV4 } from "../src/llm/request/anthropicMessagesEncoderV4.js";
 import type { EncodablePart, EncodableRequest } from "../src/llm/request/requestSpec.js";
-import { anthropicThinkingParams } from "../src/llm/providers/anthropicThinkingDefaults.js";
+import { assertAnthropicThinkingParams } from "../src/llm/providers/anthropicThinkingDefaults.js";
 
 const tools = [{ name: "lookup", description: "look up", parameters: { type: "object", properties: {} } }];
 const call = (producer: string | undefined, id = "call_1"): EncodablePart =>
@@ -46,33 +46,28 @@ describe("foreign tool call ids are checked, not sent unchecked (review M4)", ()
 
 });
 
-describe("Claude models that think by default (review M6)", () => {
-  it("sends the explicit disable to a model that can turn thinking off, and leaves a model that does not think by default alone", () => {
-    // MUTATION: return params unchanged for DISABLEABLE models and claude-opus-5 runs tools with thinking it cannot send back.
-    expect(anthropicThinkingParams("claude-opus-5", { max_tokens: 8 }, true)).toEqual({ max_tokens: 8, thinking: { type: "disabled" } });
-    expect(anthropicThinkingParams("claude-sonnet-5-20261001", { max_tokens: 8 }, true)).toEqual({ max_tokens: 8, thinking: { type: "disabled" } });
-    expect(anthropicThinkingParams("claude-haiku-5-5", { max_tokens: 8, output_config: { effort: "low" } }, true))
-      .toEqual({ max_tokens: 8, output_config: { effort: "low" }, thinking: { type: "disabled" } });
-    expect(anthropicThinkingParams("claude-opus-4-7", { max_tokens: 8 }, true)).toEqual({ max_tokens: 8 });
-    expect(anthropicThinkingParams("claude-sonnet-4-20250514", { max_tokens: 8 }, true)).toEqual({ max_tokens: 8 });
-  });
-
-  it("refuses tools or a later turn on a model that always thinks, refuses turning it off there, and admits a single tools-free turn", () => {
-    for (const model of ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-mythos-preview"]) {
-      expect(() => anthropicThinkingParams(model, { max_tokens: 8 }, true), model).toThrow(/always thinks/);
-      expect(() => anthropicThinkingParams(model, { max_tokens: 8, thinking: { type: "disabled" } }, false), model).toThrow(/cannot turn thinking off/);
-      expect(anthropicThinkingParams(model, { max_tokens: 8 }, false)).toEqual({ max_tokens: 8 });
+describe("Claude thinking and effort settings Anthropic documents as a 400 (review M6)", () => {
+  it("adds nothing to a request: models that think by default are sent what the person asked, with or without tools", () => {
+    for (const model of ["claude-opus-5", "claude-sonnet-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-opus-4-7"]) {
+      expect(() => assertAnthropicThinkingParams(model, { max_tokens: 8 }), model).not.toThrow();
     }
-    // The id match is exact: claude-opus-5 is not claude-opus-5-5.
-    expect(anthropicThinkingParams("claude-opus-5", { max_tokens: 8 }, false)).toEqual({ max_tokens: 8, thinking: { type: "disabled" } });
   });
 
-  it("refuses effort where Anthropic documents none, max where it is not listed, and disable beside xhigh or max where documented", () => {
-    expect(() => anthropicThinkingParams("claude-sonnet-4-20250514", { output_config: { effort: "low" } }, false)).toThrow(/not documented for Claude model/);
-    expect(() => anthropicThinkingParams("claude-3-haiku", { output_config: { effort: "high" } }, false)).toThrow(/not documented/);
-    expect(() => anthropicThinkingParams("claude-opus-4-5-20251101", { output_config: { effort: "max" } }, false)).toThrow(/not documented/);
-    expect(anthropicThinkingParams("claude-opus-4-5-20251101", { output_config: { effort: "high" } }, false)).toEqual({ output_config: { effort: "high" } });
-    expect(() => anthropicThinkingParams("claude-opus-5", { output_config: { effort: "max" } }, true)).toThrow(/effort high or below/);
-    expect(() => anthropicThinkingParams("claude-haiku-5-5", { output_config: { effort: "xhigh" }, thinking: { type: "disabled" } }, true)).toThrow(/effort high or below/);
+  it("refuses turning thinking off on a model that cannot, and refuses disabled beside xhigh or max where documented", () => {
+    // MUTATION: drop the ALWAYS_ON branch and --effort off reaches claude-opus-5-5 (a documented 400).
+    for (const model of ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-mythos-preview"]) {
+      expect(() => assertAnthropicThinkingParams(model, { thinking: { type: "disabled" } }), model).toThrow(/cannot turn thinking off/);
+    }
+    // The id match is exact: claude-opus-5 is not claude-opus-5-5, and accepts disabled at effort high or below.
+    expect(() => assertAnthropicThinkingParams("claude-opus-5", { thinking: { type: "disabled" }, output_config: { effort: "high" } })).not.toThrow();
+    expect(() => assertAnthropicThinkingParams("claude-opus-5", { thinking: { type: "disabled" }, output_config: { effort: "max" } })).toThrow(/effort high or below/);
+    expect(() => assertAnthropicThinkingParams("claude-haiku-5-5-20261001", { thinking: { type: "disabled" }, output_config: { effort: "xhigh" } })).toThrow(/effort high or below/);
+  });
+
+  it("refuses effort where Anthropic documents none, and max where it is not listed", () => {
+    expect(() => assertAnthropicThinkingParams("claude-sonnet-4-20250514", { output_config: { effort: "low" } })).toThrow(/not documented for Claude model/);
+    expect(() => assertAnthropicThinkingParams("claude-3-haiku", { output_config: { effort: "high" } })).toThrow(/not documented/);
+    expect(() => assertAnthropicThinkingParams("claude-opus-4-5-20251101", { output_config: { effort: "max" } })).toThrow(/not documented/);
+    expect(() => assertAnthropicThinkingParams("claude-opus-4-5-20251101", { output_config: { effort: "high" } })).not.toThrow();
   });
 });
