@@ -14,8 +14,10 @@ import { toolResultTextEnvelope } from "./toolResultTextEnvelope.js";
 function object(fields: Record<string, string>): string {
   return `{${Object.keys(fields).sort().map(key => `${JSON.stringify(key)}:${fields[key]}`).join(",")}}`;
 }
+/** HP-09: a reasoning part carries the provider that produced it (requestSources); checked below. */
+const REASONING_KEYS: readonly string[] = ["kind", "text", "producer"];
 const PART_KEYS: Readonly<Record<EncodablePart["kind"], readonly string[]>> = {
-  text: ["kind", "text"], thinking: ["kind", "text", "producer"],
+  text: ["kind", "text"], thinking: REASONING_KEYS,
   tool_use: ["kind", "toolCallId", "toolName", "providerWireName", "argumentsJson", "producer"],
   tool_result: ["kind", "toolCallId", "isError", "text"],
   image: ["kind", "sha256", "mediaType", "bytes"], audio: ["kind"]

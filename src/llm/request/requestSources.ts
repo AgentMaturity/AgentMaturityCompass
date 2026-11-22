@@ -340,9 +340,10 @@ export function resolveRequestSources(input: RequestSourceInput): RequestSourceR
       return failure(entry.part.kind === "image" || entry.part.kind === "audio" ? "evidence-inconsistent" : "unreconstructable", part.error, notes);
     }
     // HP-09: which provider produced a reasoning part or a tool call, read from the settlement that recorded it, so an
-    // encoder can refuse another provider's reasoning or call ids. Metadata only: no encoder puts it on the wire.
+    // encoder can refuse another provider's reasoning or call ids. Metadata only: no encoder puts it on the wire. A part
+    // with Gemini provenance already names its origin, and only the Gemini encoders (which require it) accept such a part.
     const producer = producers.get(row.id);
-    if ((part.kind === "thinking" || part.kind === "tool_use") && producer !== undefined) part = { ...part, producer };
+    if ((part.kind === "thinking" || part.kind === "tool_use") && producer !== undefined && part.gemini === undefined) part = { ...part, producer };
     // An operator alias may later be renamed or removed. Replay the original
     // name only after resolving it against that earlier signed offered schema.
     if (part.kind === "tool_use") {

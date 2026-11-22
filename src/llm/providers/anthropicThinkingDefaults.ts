@@ -39,7 +39,7 @@ const NO_MAX_EFFORT = ["claude-opus-4-5"] as const;
 const named = (ids: readonly string[], model: string): boolean => ids.some(id => model === id || new RegExp(`^${id}-\\d{8}$`).test(model));
 
 /** A refusal in words, typed as the capability refusal the loop and failover already handle. */
-export class AnthropicThinkingRefused extends LlmCapabilityError {
+class AnthropicThinkingRefused extends LlmCapabilityError {
   constructor(words: string) {
     super("thinking-replay", "unsupported");
     this.message = words;
