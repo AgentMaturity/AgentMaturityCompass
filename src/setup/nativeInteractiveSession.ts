@@ -72,6 +72,7 @@ export interface NativeChatOptions extends NativeChatProfileOptions {
   readonly thinking?: string;
   readonly reasoningEffort?: string;
   readonly thinkingBudget?: string;
+  readonly effort?: string;
   readonly cacheRetention?: string;
   readonly maxRetries?: string;
   readonly retryMaxDelay?: string;
@@ -357,7 +358,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       paramsFor(provider, Number(maxTokens), { ...options, tools });
       nativeRouteFor(provider, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }),
         ...(guide.credential === null ? {} : { credential: guide.credential.ref }) }, guide.model ?? undefined);
-      if (provider === "deepseek" && tools === "none" && options.thinking !== "disabled") {
+      if (provider === "deepseek" && tools === "none" && options.thinking !== "disabled" && options.effort !== "off") {
         throw new Error("Tools-free DeepSeek chat requires --thinking disabled from its first turn. Signed reasoning is never discarded; select tools explicitly for thinking replay.");
       }
       if (provider === "anthropic" && options.thinking === "enabled") {
@@ -418,7 +419,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       ...(guide.credential === null ? [] : ["--credential", guide.credential.ref]),
       "--tools", tools, "--max-steps", maxSteps, "--max-tokens", maxTokens, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
       ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]),
-      ...([["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
+      ...([["--effort", options.effort], ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
         ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelay],
         ["--retry-max-provider-delay", options.retryMaxProviderDelay]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]),
       // Each turn's child run validates these; they are forwarded verbatim, never defaulted here.
@@ -433,7 +434,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     // What `--session`/`--continue` restores from the saved settings (nativeChatInput.ts); the rest stays on the resume line.
     // The stand-in model takes no --model, --base-url or --credential (its guide refuses them).
     const chatSettings = (): ChatSettings => Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, maxSteps, maxTokens,
-      thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, cacheRetention: options.cacheRetention,
+      effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, cacheRetention: options.cacheRetention,
       maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay,
       contextWindow: options.contextWindow, compactThreshold: options.compactThreshold,
       autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined

@@ -57,6 +57,20 @@ Limits:
 - OpenAI `reasoning_effort` and Responses `reasoning.effort` are not sent: both decoders refuse reasoning output and admission marks `thinking-output` unsupported, so sending the parameter would be refused at prepare. Decoding reasoning items and summaries is deferred (D-05).
 - `agent-loop chat` applies the same mapping before its first turn and forwards the flags to each turn's run, with two chat rules: tools-free DeepSeek chat needs `--thinking disabled` from the first turn, and Anthropic `--thinking enabled` is refused because the second turn could not replay the thinking block. The mappings reach run, chat, acp, schedules and both SDKs; the Python SDK applies the same provider gate before it spawns `acp`, which checks each provider's exact values at startup.
 
+### One effort scale
+
+`--effort off|low|medium|high|max` (on `agent-loop run` and chat; forwarded to each chat turn and saved for `chat --continue`) is one scale for every provider that has reasoning controls. Each level becomes the provider's own setting of the same name, and only that: a level a provider has no setting for is refused before any request, with the levels it does have, and never moved to a nearby one. `--effort` replaces the three flags above; giving both is refused.
+
+| Provider | off | low | medium | high | max |
+| --- | --- | --- | --- | --- | --- |
+| `deepseek` | `thinking: {type: "disabled"}` | `reasoning_effort` low | refused | high | max |
+| `anthropic` | `thinking: {type: "disabled"}` | `output_config.effort` low | medium | high | max |
+| `gemini`, `gemini-audio` | thinking disabled (`thinkingBudget: 0`) | `thinkingLevel` LOW | MEDIUM | HIGH | refused |
+| `ollama` | `think: false` | `think` low | medium | high | max |
+| `openai`, `openai-responses`, compat routes, `azure-openai`, `stub`, pi-ai routes | refused | refused | refused | refused | refused |
+
+The two limits above still hold: Anthropic levels other than `off` ask for `output_config.effort`, not a thinking block, so they are admitted beside tools; OpenAI reasoning stays refused because its output is not decoded (D-05). Some models reject a setting (for example a model that keeps thinking always on rejects `off`); the provider's refusal ends the request, it is not retried.
+
 ## Prompt caching
 
 - Anthropic: `cache_control` breakpoints on the system text, the last tool and the last block of the last message since `anthropic-messages@2`; `--cache-retention long` pins `anthropic-messages@5`, which marks those breakpoints `ttl: "1h"`. Usage records `cache_read_input_tokens` and `cache_creation_input_tokens` as disjoint counts; the 5m/1h `cache_creation` detail is not recorded yet.

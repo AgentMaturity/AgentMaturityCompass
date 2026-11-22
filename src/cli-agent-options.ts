@@ -112,6 +112,8 @@ export interface RunOptions {
   maxTokens?: string;
   thinking?: string;
   reasoningEffort?: string;
+  /** HP-10: one effort scale, translated per provider (src/llm/reasoningParams.ts). */
+  effort?: string;
   /** SH-PROVIDERS-02: provider thinking token budget (Anthropic budget_tokens, Gemini thinkingBudget). */
   thinkingBudget?: string;
   /** SH-PROVIDERS-06: route prompt-cache retention, short or long; refused where the adapter has no retention wire. */
@@ -372,7 +374,7 @@ export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "
 }
 
 /** The flags paramsFor reads; `tools` decides whether Anthropic thinking (tools-free only) may be admitted. */
-export type ParamsOptions = Pick<RunOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "tools">;
+export type ParamsOptions = Pick<RunOptions, "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools">;
 
 /** The default wire params for each supported adapter, and why each one is there. */
 export function paramsFor(providerId: string, maxTokens: number, options: ParamsOptions = {}): Record<string, unknown> {
@@ -440,6 +442,7 @@ export type RouteOptions = Pick<RunOptions, "baseUrl" | "credential" | "cacheRet
 /** The reasoning and route flags `agent-loop run` and `chat` share; chat forwards them verbatim to each turn's run. */
 export function withReasoningAndRouteOptions(command: Command, thinkingHelp: string): Command {
   return command
+    .option("--effort <level>", "one reasoning scale for every provider: off, low, medium, high or max; a level the provider has no exact setting for is refused (replaces --thinking, --reasoning-effort and --thinking-budget)")
     .option("--thinking <mode>", thinkingHelp)
     .option("--reasoning-effort <effort>", "sent verbatim: DeepSeek low|high|max, Anthropic low|medium|high|xhigh|max (output_config.effort), Gemini MINIMAL|LOW|MEDIUM|HIGH (thinkingLevel), Ollama low|medium|high|max (think)")
     .option("--thinking-budget <tokens>", "Anthropic manual budget_tokens (Claude 4.5/4.6; >= 1024, below --max-tokens) or Gemini thinkingBudget")

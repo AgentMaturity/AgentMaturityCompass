@@ -13,11 +13,19 @@
  *     (`thinking-replay`), before spend (deferred signed replay, D-01). `--reasoning-effort` alone is
  *     `output_config.effort`, which asks for no thinking block, so it is admitted beside tools.
  *
+ * HP-10 adds `--effort` (off, low, medium, high, max) as one scale over the same rule: each level becomes the provider's
+ * own flag through {@link EFFORT_TABLE}, only where the provider has a value of that name, so the table is one-to-one per
+ * provider and the signed header's wire value names the level asked for. A level a provider lacks is refused in words
+ * before any row exists; nothing is dropped or moved to a neighbouring level. The two refusals above stand: their
+ * recorded reasons (no reasoning decoder for OpenAI; no signed thinking replay for Anthropic) are still true.
+ *
  * The caller validates the result through the provider contract (`deepseekParams`, `geminiParams`, `ollamaParams`).
  */
 import { deepseekParams } from "./providers/deepseekContract.js";
 
 export interface ReasoningOptions {
+  /** HP-10: one provider-neutral level ({@link EFFORT_LEVELS}), translated by {@link EFFORT_TABLE}; replaces the three flags below. */
+  readonly effort?: string;
   readonly thinking?: string;
   readonly reasoningEffort?: string;
   /** Token budget as typed on the command line, or a number from an SDK. */
@@ -35,6 +43,47 @@ const ANTHROPIC_MIN_BUDGET = 1024;
 const ANTHROPIC_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 const GEMINI_LEVELS = ["MINIMAL", "LOW", "MEDIUM", "HIGH"] as const;
 const OLLAMA_LEVELS = ["low", "medium", "high", "max"] as const;
+
+/** HP-10: the one effort scale `--effort` takes. */
+export const EFFORT_LEVELS = ["off", "low", "medium", "high", "max"] as const;
+type Effort = (typeof EFFORT_LEVELS)[number];
+type Translation = Pick<ReasoningOptions, "thinking" | "reasoningEffort">;
+
+/**
+ * HP-10: each level as the provider's own flags, then mapped by the per-provider rules below. Exact only, so the rule
+ * above holds: a level is sent only where the provider has a value of the same name (Gemini spells it in capitals);
+ * a level a provider lacks (DeepSeek medium, Gemini max) is absent here and refused, never moved to a neighbour.
+ */
+export const EFFORT_TABLE: Readonly<Record<string, Partial<Record<Effort, Translation>>>> = Object.freeze({
+  deepseek: { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, high: { reasoningEffort: "high" }, max: { reasoningEffort: "max" } },
+  anthropic: { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, medium: { reasoningEffort: "medium" },
+    high: { reasoningEffort: "high" }, max: { reasoningEffort: "max" } },
+  gemini: { off: { thinking: "disabled" }, low: { reasoningEffort: "LOW" }, medium: { reasoningEffort: "MEDIUM" }, high: { reasoningEffort: "HIGH" } },
+  "gemini-audio": { off: { thinking: "disabled" }, low: { reasoningEffort: "LOW" }, medium: { reasoningEffort: "MEDIUM" }, high: { reasoningEffort: "HIGH" } },
+  ollama: { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, medium: { reasoningEffort: "medium" },
+    high: { reasoningEffort: "high" }, max: { reasoningEffort: "max" } }
+});
+
+/** `--effort` as the provider's own reasoning options, or a refusal in words before any request exists. */
+function effortOptions(providerId: string, options: ReasoningOptions): ReasoningOptions {
+  if (options.effort === undefined) return options;
+  if (options.thinking !== undefined || options.reasoningEffort !== undefined || options.thinkingBudget !== undefined) {
+    throw new Error("--effort replaces --thinking, --reasoning-effort and --thinking-budget; give one or the other, not both.");
+  }
+  if (!(EFFORT_LEVELS as readonly string[]).includes(options.effort)) throw new Error(`--effort must be one of ${EFFORT_LEVELS.join(", ")}.`);
+  const levels = Object.hasOwn(EFFORT_TABLE, providerId) ? EFFORT_TABLE[providerId]! : null;
+  if (levels === null) {
+    throw new Error(`--effort is not admitted for provider ${JSON.stringify(providerId)}: AMC does not decode this route's reasoning output yet, `
+      + "so it sends no reasoning setting rather than one it cannot record (OpenAI and compatible routes: D-05).");
+  }
+  const translated = levels[options.effort as Effort];
+  if (translated === undefined) {
+    const offered = EFFORT_LEVELS.filter(level => levels[level] !== undefined);
+    throw new Error(`--effort ${options.effort} has no matching setting on ${providerId}, and AMC does not move it to a nearby level. `
+      + `Choose one of ${offered.join(", ")}.`);
+  }
+  return translated;
+}
 
 function wants(options: ReasoningOptions): boolean {
   return options.thinking !== undefined || options.reasoningEffort !== undefined || options.thinkingBudget !== undefined;
@@ -56,7 +105,8 @@ function mode(options: ReasoningOptions): "enabled" | "disabled" | undefined {
 }
 
 /** The provider-specific reasoning params for `providerId`, `{}` when none were asked for, or a thrown refusal. */
-export function reasoningParamsFor(providerId: string, options: ReasoningOptions, context: ReasoningContext): Record<string, unknown> {
+export function reasoningParamsFor(providerId: string, requested: ReasoningOptions, context: ReasoningContext): Record<string, unknown> {
+  const options = effortOptions(providerId, requested);
   if (!wants(options)) return {};
   switch (providerId) {
     case "deepseek": {
