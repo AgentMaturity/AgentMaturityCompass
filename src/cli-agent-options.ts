@@ -28,6 +28,7 @@ import type { CompactionConfig, LoopNotification } from "./agent/loopTypes.js";
 import { compactionFromFlags } from "./agent/compaction/promptPressure.js";
 import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "./agent/nativeFailureGuidance.js";
 import { isActionClass } from "./governor/actionCatalog.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import type { ActionClass } from "./types.js";
 import { LIVE_FRAME, LIVE_FRAME_ENV, type LiveTextPreviewEvent } from "./llm/adapter/liveTextPreview.js";
 import type { ComposedTurnHandle } from "./kernel/agentLoopRunner.js";
@@ -695,6 +696,8 @@ export function renderNotification(notification: LoopNotification): string | nul
     case "context":
       return chalk.dim(`  step ${notification.turn}.${notification.step} context: prompt ${notification.promptTokens ?? "unmeasured"} tokens`
         + (notification.contextWindowTokens === null ? " (no window configured)" : ` of ${notification.contextWindowTokens} (${notification.ratio === null ? "n/a" : `${Math.round(notification.ratio * 100)}%`})`));
+    case "route-failover":
+      return chalk.yellow(`  step ${notification.turn}.${notification.step} ${escapeTerminalControls(notification.words)}`);
     case "error":
       return chalk.red(`  native error at turn ${notification.turn}, step ${notification.step}: ${renderNativeFailureGuidance(liveNativeFailureGuidance(notification.error))}`);
     default:

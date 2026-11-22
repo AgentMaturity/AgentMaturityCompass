@@ -132,7 +132,9 @@ export function registerSessionCommands(program: Command): void {
         const context = sessionContextAccounting(events);
         if (opts.json) {
           const { sessionTokenCounts } = await import("./session/sessionTokenCounts.js");
-          console.log(JSON.stringify({ sessionId: id, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks }, null, 2));
+          const { describeRouteFailovers } = await import("./session/routeFailoverRule.js");
+          console.log(JSON.stringify({ sessionId: id, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks,
+            routeFailovers: describeRouteFailovers(events) }, null, 2));
           return;
         }
         console.log(chalk.bold(`Session ${id}`) + chalk.gray(` · ${events.length} events`));
@@ -151,6 +153,8 @@ export function registerSessionCommands(program: Command): void {
         for (const stop of turnStops) console.log(chalk.yellow(`Turn ${stop.turn} stopped at a limit: ${escapeTerminalControls(stop.text)}`));
         for (const line of describeCompactionFollowUps(process.cwd(), events)) console.log(escapeTerminalControls(line));
         for (const row of turnChecks) console.log(describeTurnCheck(row)); // HP-04: every turn's recorded check status
+        const { describeRouteFailovers } = await import("./session/routeFailoverRule.js");
+        for (const line of describeRouteFailovers(events)) console.log(escapeTerminalControls(line)); // HP-09
         const { describeSessionRewinds } = await import("./session/sessionRewindEvidence.js");
         for (const line of describeSessionRewinds(process.cwd(), id, events)) console.log(line); // HP-06
         console.log("");

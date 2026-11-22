@@ -40,6 +40,7 @@ import type { LoopNotification } from "./agent/loopTypes.js";
 import { liveBudgetRefusalCause, liveNativeFailureGuidance } from "./agent/nativeFailureGuidance.js";
 import { nativeUnknownUsageNotice } from "./budgets/nativeBudgetAdmission.js";
 import { missingCredentialGuidance } from "./setup/nativeFirstUseGuide.js";
+import { fallbackRoutesFor } from "./cli/agentFallbackRoutes.js";
 import { echoToolSeam } from "./agent/echoTool.js";
 import { MAX_ACTIVE_CHILDREN_HELP, NO_DELEGATE_STOP_HELP, VALIDATION_REPAIR_HELP, VERIFY_ON_STOP_OFF_HELP, WEB_SEARCH_SEARXNG_HELP, resolveBreadthRun, withBreadthRunOptions } from "./cli/agentLoopBreadthOptions.js";
 import { leaseFileToken, withLeaseFileOption } from "./cli/agentLoopLeaseFile.js";
@@ -449,6 +450,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         provider: providerId, model: opts.model ?? preset?.model, baseUrl: opts.baseUrl, credential: opts.credential,
         credentialsHome: opts.credentialsHome, credentialsFile: opts.credentialsFile });
       if (missingCredential !== null) { io.error(missingCredential); io.fail(); return; }
+      const fallback = await fallbackRoutesFor({ preset, providerId, model: opts.model ?? preset?.model, maxTokens, options: opts, missingCredential: (one) => missingCredentialGuidance({ workspace: process.cwd(), agentId,
+        provider: one.providerId, model: one.model, baseUrl: one.baseUrl, credential: one.credential, credentialsHome: opts.credentialsHome, credentialsFile: opts.credentialsFile }) }).catch((error: unknown) => { io.error(chalk.red(error instanceof Error ? error.message : "Fallback routes refused.")); io.fail(); return null; });
+      if (fallback === null) return;
       const runner = await importRunner(io);
       if (runner === null) return;
 
@@ -701,7 +705,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           images,
           ...(audioParts === undefined ? {} : { audioParts }),
           route: { providerId, model, params: requestParams },
-          routes: [route],
+          routes: [route, ...fallback.routes], ...fallback.turn,
           ...(piRoute === undefined ? {} : { encoders: piRoute.encoders }),
           ...(workspaceToolset === null ? {} : { parentShell: workspaceToolset.readiness.shell }), ...lease,
           ...(providerId === STUB_PROVIDER_ID

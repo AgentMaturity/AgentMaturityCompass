@@ -179,6 +179,8 @@ export type LoopNotification =
       readonly delayMs: number | null;
     }
   | { readonly kind: "error"; readonly turn: number; readonly step: number; readonly error: unknown }
+  /** HP-09: a move to a signed fallback route, or a fallback passed over, in plain words; the signed audit row is the record. */
+  | { readonly kind: "route-failover"; readonly turn: number; readonly step: number; readonly words: string }
   /**
    * What automatic compaction did, or why it did not run, at one step boundary.
    * The signed `loop/compact` receipts named in `eventIds` are the account of record.

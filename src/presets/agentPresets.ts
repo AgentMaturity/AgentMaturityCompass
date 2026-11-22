@@ -57,6 +57,19 @@ const delegateSchema = z
     }
   });
 
+/**
+ * HP-09: one fallback route. The person names the provider and model; the route's origin and credential reference
+ * default as `--provider` does, or are written here. Never a credential value.
+ */
+const fallbackSchema = z
+  .object({
+    providerId: z.string().min(1),
+    model: z.string().min(1),
+    baseUrl: z.string().min(1).optional(),
+    credential: z.string().min(1).optional()
+  })
+  .strict();
+
 const presetSchema = z
   .object({
     id: z.string().min(1),
@@ -74,10 +87,16 @@ const presetSchema = z
     persona: z.string().min(1).optional(),
     /** Gate tool calls of this action class on human approval. */
     approveTools: z.enum(DELEGATION_SCOPE_TOKENS as unknown as [string, ...string[]]).optional(),
-    delegate: delegateSchema.optional()
+    delegate: delegateSchema.optional(),
+    /** HP-09: routes the run moves to, in order, only when the route in use did not take a request. No default, so a preset without it keeps its digest. */
+    fallbacks: z.array(fallbackSchema).min(1).max(4).optional()
   })
   // `.strict()` is the load-bearing call in this file. See the module note.
-  .strict();
+  .strict()
+  .superRefine((preset, context) => {
+    const ids = [preset.providerId, ...(preset.fallbacks ?? []).map(route => route.providerId)];
+    if (new Set(ids).size !== ids.length) context.addIssue({ code: "custom", path: ["fallbacks"], message: "each fallback must use a provider the preset does not already name" });
+  });
 
 export type AgentPreset = z.infer<typeof presetSchema>;
 

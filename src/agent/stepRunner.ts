@@ -40,6 +40,7 @@ import type { SessionService } from "../session/sessionService.js";
 import type { TokenUsage } from "../session/sessionTypes.js";
 import type { AgentLoopConfig, LoopNotification, LoopRetryRuntime, TurnEnding } from "./loopTypes.js";
 import { dispatchStepRequest } from "./requestRetry.js";
+import type { RouteFailover } from "./routeFailover.js";
 import { runToolCalls } from "./toolCalls.js";
 import type { AgentToolSeam } from "./toolSeam.js";
 import type { TurnGuards } from "./turnGuards.js";
@@ -72,6 +73,8 @@ export interface LoopRoute {
   readonly model: string;
   /** Provider parameters (max_tokens, temperature, …), verbatim into the body. */
   readonly params: Record<string, unknown>;
+  /** HP-09: the run's signed fallback routes, shared by every request of the run (steps, compaction, repair). */
+  readonly failover?: RouteFailover;
 }
 
 export interface StepRunnerInit {

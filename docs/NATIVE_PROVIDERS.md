@@ -75,7 +75,27 @@ Each route freezes a retry policy at registration (`normal`: 5 retries of `EMPTY
 - On a 429 without `Retry-After`, the wait is read from the rate-limit reset header whose remaining counter the provider reports as 0: `x-ratelimit-reset-requests` / `x-ratelimit-reset-tokens` (durations such as `6m0s`, `1.5s`, `20ms`) or `anthropic-ratelimit-{requests,input-tokens,output-tokens}-reset` (RFC 3339). When several counters are exhausted the longest wait is taken; when none is, nothing is inferred and local backoff applies. The recorded failure names the header in `providerDelayHeader` beside `providerRetryAfterMs`, so a derived wait is never signed as a `Retry-After` the provider never sent; the `loop/retry` reason repeats the header name.
 - A terminal condition that arrives as a 429 (a spend cap) still retries up to the budget with waits bounded by the provider ceiling; quota wording in the body is classified `QUOTA` and not retried.
 
-There is no fallback model chain: a step retries on the exact route it pinned, and an exhausted budget ends the turn with the typed error and a provider-outage incident when the session journaled actions. An explicit, recorded chain is designed but deferred (see the providers plan, SH-05): the design must decide the chain before the outage incident is written, register every link at composition and resolve same-provider links, none of which the current composition does.
+Without a fallback list, a step retries on the exact route it pinned, and an exhausted budget ends the turn with the typed error and a provider-outage incident when the session journaled actions.
+
+## Fallback routes
+
+A signed preset in `.amc/agents.yaml` may list fallback routes, in order (at most four, each a provider the preset does not already name; `baseUrl` and `credential` are optional and default as `--provider` defaults them; `credential` is a reference name, never a value). An example (the model names are examples):
+
+```yaml
+fallbacks:
+  - providerId: openai
+    model: gpt-5.1
+  - providerId: ollama
+    model: llama3.3
+```
+
+`agent-loop run --preset <id>` (and chat, which runs it per turn) builds every listed route before any session opens, with the same `--max-tokens`, reasoning and `--effort` flags and the same credential check as the first route; one that cannot be built refuses the run in words. A `--provider` or `--model` that changes the first route refuses a preset with a list. The stand-in model and the pi-ai routes cannot be on a list. The list is part of the session's composition digest, so a resume runs under the same list or is refused.
+
+The run moves to the next route only when the route in use clearly did not take the request, after its retry policy gave up: the connection never opened, it answered with an HTTP 5xx, or it kept answering 429. Never on a refusal: a credential, quota, invalid-request, context-window, data-flow, residency, budget or content refusal ends the turn as before. A failure after the stream started is not a reason either (the provider took the request). Every move is a signed `NATIVE_ROUTE_FAILOVER` switch row naming the route it leaves, the route it takes, the failure class and the failed request; the live output and `amc session show` say it in words, and the session verifier refuses a request on a route the run had not switched to, a switch that cites a failure the rule does not allow, and a move backwards. The run stays on the new route until it ends (no switch back); a resumed session starts on its first route again.
+
+Each candidate passes the same admission as a first request. Two checks run before it is chosen: the residency check of its destination, and whether the session holds model reasoning (thinking blocks are provider-specific; another provider's encoder refuses or omits them). Data flow, capability and history replay (an encoder that cannot carry another provider's tool calls, for example Gemini's) are checked when its first request is prepared. A candidate refused by any of these is passed over with a signed `skip` row and never sent anything; a budget or credential refusal at dispatch ends the turn. A kill switch ends the step. Sub-agents, goal rounds and schedule passes stay on the first route.
+
+Prompt cache: the provider cache stays with the route the run left. The first request on the new route pays for its whole prompt, and the cached prefix of the first route is not used again in that run.
 
 ## Model catalog and cost
 

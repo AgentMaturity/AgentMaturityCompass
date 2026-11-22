@@ -187,3 +187,16 @@ describe("signed model compaction policy", () => {
     expect(() => savePresets(dir, [reviewer({ compaction })])).toThrow();
   });
 });
+
+describe("signed fallback routes (HP-09)", () => {
+  it("round-trips an ordered list and refuses a repeated provider, an empty list or an unknown field", () => {
+    const dir = workspace();
+    const fallbacks = [{ providerId: "openai", model: "gpt-x" }, { providerId: "ollama", model: "llama", baseUrl: "http://127.0.0.1:11434" }];
+    savePresets(dir, [reviewer({ fallbacks })]);
+    const read = readPresets(dir);
+    expect(read.ok && read.presets[0]?.fallbacks).toEqual(fallbacks);
+    expect(() => savePresets(dir, [reviewer({ fallbacks: [{ providerId: "anthropic", model: "other" }] })])).toThrow(/a provider the preset does not already name/);
+    expect(() => savePresets(dir, [reviewer({ fallbacks: [] })])).toThrow();
+    expect(() => savePresets(dir, [reviewer({ fallbacks: [{ providerId: "openai", model: "x", apiKey: "sk-no" }] })])).toThrow(/apiKey|unrecognized/i);
+  });
+});

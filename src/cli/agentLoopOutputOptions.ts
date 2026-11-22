@@ -240,6 +240,7 @@ export function notificationEvent(notification: LoopNotification): Record<string
     case "compaction": return { type: "compaction", turn: notification.turn, step: notification.step, message: notification.message, eventIds: notification.eventIds };
     case "context": return { type: "context", turn: notification.turn, step: notification.step,
       promptTokens: notification.promptTokens, contextWindowTokens: notification.contextWindowTokens, ratio: notification.ratio };
+    case "route-failover": return { type: "route_failover", turn: notification.turn, step: notification.step, words: notification.words };
     case "error": {
       const { code, httpStatus, summary, nextAction } = liveNativeFailureGuidance(notification.error);
       return { type: "error", turn: notification.turn, step: notification.step, code, httpStatus, summary, nextAction };
