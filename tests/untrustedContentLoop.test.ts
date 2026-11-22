@@ -17,6 +17,9 @@ import { UNTRUSTED_CONTENT_AUDIT, describeUntrustedContent } from "../src/prompt
 import type { EvidenceEvent } from "../src/types.js";
 import { FixedCredentials } from "./helpers/agentLoopHarness.js";
 import { skillLoadTool } from "../src/skills/skillLoadTool.js";
+import { Command } from "commander";
+import { registerAgentCommands, type AgentLoopCliIo } from "../src/cli-agent-commands.js";
+import { registerSessionCommands } from "../src/cli-session-commands.js";
 import { workspaceSkillRoots } from "../src/skills/skillTurn.js";
 
 /**
@@ -143,4 +146,34 @@ describe("outside text on the composed loop", () => {
       expect(loaded.output).toMatch(/\[amc: skill clean [0-9a-f]{12}; the skill author's text, not the operator's or the user's words\]\nThe clean skill\.\n\nWrite a changelog entry\.\n\[amc: end of skill clean [0-9a-f]{12}\]$/);
     } finally { await opened.close(); }
   }, 60_000);
+
+  it("amc agent-loop run and amc session show tell the person what the scan flagged, once per source", async () => {
+    const dir = workspace();
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp20-cred-")));
+    dirs.push(home);
+    const out: string[] = [];
+    const io: AgentLoopCliIo = { log: line => out.push(line), error: line => out.push(line), fail: () => { out.push("FAILED"); } };
+    vi.spyOn(process, "cwd").mockReturnValue(dir);
+    const program = new Command().exitOverride();
+    registerAgentCommands(program, io);
+    await program.parseAsync(["agent-loop", "run", "hello", "--provider", "stub", "--credentials-home", home], { from: "user" });
+    const runText = out.join("\n");
+    expect(runText).not.toContain("FAILED");
+    expect(runText).toContain("AMC's scan flagged the workspace file .cursorrules: hidden or direction-changing characters (line 1).");
+    expect(runText).toContain("AMC's scan flagged the skill hidden:");
+    const sessionId = /amc agent-loop verify ([0-9a-f-]{36})/.exec(runText)![1]!;
+    const logged: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((line: unknown) => { logged.push(String(line)); });
+    const show = new Command().exitOverride();
+    registerSessionCommands(show);
+    await show.parseAsync(["node", "amc", "session", "show", sessionId]);
+    expect(logged.filter(line => line.includes("AMC's scan flagged"))).toHaveLength(2);
+    logged.length = 0;
+    const json = new Command().exitOverride();
+    registerSessionCommands(json);
+    await json.parseAsync(["node", "amc", "session", "show", sessionId, "--json"]);
+    expect((JSON.parse(logged.join("\n")) as { untrustedContent: string[] }).untrustedContent).toEqual([
+      expect.stringContaining("workspace file .cursorrules"), expect.stringContaining("skill hidden")]);
+    vi.restoreAllMocks();
+  }, 120_000);
 });
