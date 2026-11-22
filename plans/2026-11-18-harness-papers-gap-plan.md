@@ -82,6 +82,18 @@ Keys are stable; lanes cite them.
   workspace when one session's lifecycle record is missing; Records for one agent can list another
   agent's sessions; the Governor outcomes read is slow under load. Repair lane `repair3`.
 
+- HP-52 A workspace that already holds an orphan session refuses export of intact sessions and
+  `--continue`; there is no targeted repair (found in `repair3`, 2026-11-23).
+- HP-53 Claude thinking blocks are omitted when history is sent back, because AMC does not record
+  their signature (D-01). Anthropic requires them back within a tool-use turn. Behaviour of the
+  always-on models (Fable, Mythos, Opus 5.5) with tools is not verified against the API. Needs a
+  lane: record the signature, send blocks back unchanged within a tool-use turn (found in `routes`).
+- HP-54 An aborted partial assistant reply is replayed as history on a same-route retry. The fix
+  changes re-derived request bytes, so it needs a versioned projection rule (found in `routes`).
+- HP-55 Defects found by the coverage lane, 2026-11-23: evidence export answers a bare 500 on a
+  broken session store; `oversight/assess` gives every agent the same all-zero profile;
+  `AgentLoopSeamService.send` throws on an invalid target. Repair lane.
+
 ### Orchestration and protocols (D6, R12, R13)
 - HP-25 Sub-agent definitions lack model, permission-mode and skills fields, scopes and fork modes.
 - HP-26 No ACP client/host role; only `claude-cli` as a foreign delegate; no cross-vendor review rule.
