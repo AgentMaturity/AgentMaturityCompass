@@ -297,6 +297,15 @@ describe("P01 connected native chat behavior", () => {
     }
   });
 
+  it("forwards --effort to each turn (HP-10)", async () => {
+    // MUTATION: drop ["--effort", options.effort] from the forwarded flags and the argv assertion fails.
+    seam.answers = ["task", "/exit"];
+    seam.results = [{ code: 0, body: summary() }];
+    await run({ provider: "gemini", model: "synthetic-model", effort: "low" });
+    const turn = seam.commands.find(argv => argv.includes("run"))!;
+    expect(option(turn, "--effort")).toBe("low");
+  });
+
   it("refuses non-terminal input before provider setup or child execution", async () => {
     Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: false });
     await run();
