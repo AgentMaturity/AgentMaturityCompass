@@ -4,7 +4,8 @@ import type { ToolDefinition } from "../tools/toolTypes.js";
 import { receiptedBody, type NativeReceiptRecorder } from "../tools/builtin/nativeToolBreadth/nativeReceipt.js";
 import { NativeToolRefusal } from "../tools/builtin/nativeToolBreadth/originPolicy.js";
 import { buildSkillCatalog, type Skill, type SkillCatalog } from "./skillCatalog.js";
-import { renderSkillContext } from "./skillPrompt.js";
+import { renderSkillContext, scanSkill } from "./skillPrompt.js";
+import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan.js";
 
 /**
  * `skill.load` — the model picks a skill from the advertised catalog
@@ -28,16 +29,20 @@ const MAX_ADVERTISED = 40;
 const MAX_DESCRIPTION = 200;
 const argsSchema = z.object({ name: z.string().min(1).max(128) }).strict();
 
-const offered = (catalog: SkillCatalog): readonly Skill[] => catalog.skills.filter((skill) => skill.disableModelInvocation !== true);
+const invocable = (catalog: SkillCatalog): readonly Skill[] => catalog.skills.filter((skill) => skill.disableModelInvocation !== true);
+// HP-20: a skill whose text AMC's scan flagged is withheld from the model until a person loads it with /name.
+const offered = (catalog: SkillCatalog): readonly Skill[] => invocable(catalog).filter((skill) => scanSkill(skill) === null);
 
 /** The tool description: what it does, then the catalog it can load from. */
 function describeSkillCatalog(catalog: SkillCatalog): string {
   const skills = offered(catalog);
   const head = "Load an installed skill's instructions by name. The text is workspace content, attributed to its file and digest.";
-  if (skills.length === 0) return `${head} No skills are installed.`;
+  if (skills.length === 0) return invocable(catalog).length === 0 ? `${head} No skills are installed.` : `${head} No skills can be loaded: AMC's scan flagged the text of every installed skill; only a person can load them.`;
   const listed = skills.slice(0, MAX_ADVERTISED).map((skill) => `- ${skill.name}: ${skill.description.slice(0, MAX_DESCRIPTION)}`);
   const more = skills.length > MAX_ADVERTISED ? [`(${skills.length - MAX_ADVERTISED} more not listed)`] : [];
-  return [`${head} Available skills:`, ...listed, ...more].join("\n");
+  const withheld = invocable(catalog).length - skills.length;
+  const held = withheld === 0 ? [] : [`(${withheld} more withheld: AMC's scan flagged their text; only a person can load them)`];
+  return [`${head} Available skills:`, ...listed, ...more, ...held].join("\n");
 }
 
 export function skillLoadTool(options: { readonly roots: readonly string[]; readonly record: NativeReceiptRecorder }): ToolDefinition {
@@ -56,6 +61,12 @@ export function skillLoadTool(options: { readonly roots: readonly string[]; read
       const catalog = buildSkillCatalog(options.roots);
       const skill = offered(catalog).find((one) => one.name === name);
       if (!skill) {
+        const held = invocable(catalog).find((one) => one.name === name);
+        const scan = held === undefined ? null : scanSkill(held);
+        if (scan !== null) {
+          throw new NativeToolRefusal("skill.load", `skill "${name}" is withheld: AMC's scan found ${describeUntrustedFindings(scan.findings)}. `
+            + (held!.userInvocable === false ? "It can be loaded by neither the model nor a person while its text is flagged." : `A person can load it with /${name}.`));
+        }
         const broken = catalog.problems.find((one) => one.name === name);
         const known = offered(catalog).map((one) => one.name);
         throw new NativeToolRefusal("skill.load", broken

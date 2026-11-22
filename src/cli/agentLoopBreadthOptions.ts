@@ -20,6 +20,9 @@ import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { renderSessionLists } from "../tools/builtin/todoTool.js";
 import { searxngSearchProvider } from "../tools/builtin/webSearchProviders.js";
 import type { WebSearchProvider } from "../tools/builtin/webSearchTool.js";
+import { describeUntrustedContent } from "../prompt/context/untrustedContentEvidence.js";
+import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
 
 /**
  * The `agent-loop run` flags for the native breadth tools and goal rounds (WP40): option
@@ -146,6 +149,8 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
           for (const failure of workflow.failed) io.log(`  ${failure.nodeId}: ${failure.reason}`);
         }
         if (context.toolMode === "workspace") for (const line of renderSessionLists(process.cwd(), summary.sessionId)) io.log(line);
+        // HP-20: what AMC's scan flagged in this run's outside text, once per source.
+        for (const line of describeUntrustedContent(readNativeSessionEvents(process.cwd(), summary.sessionId), summary.sessionId)) io.log(chalk.yellow(escapeTerminalControls(line)));
         io.log("Verify the recorded evidence (this does not evaluate answer quality):\n  " + renderNativeVerifyHint(process.cwd(), summary.sessionId));
       }
       if (outcome.guardStop !== undefined) io.error(chalk.yellow(`${describeTurnStop(outcome.guardStop)} The signed loop/cancel row names it. To carry on, continue the session with new instructions (--continue).`));

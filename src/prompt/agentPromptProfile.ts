@@ -36,6 +36,8 @@ import type { InstructionLoad } from "./context/instructionFiles.js";
 import { createTimeContextPlugin } from "./context/timeContext.js";
 import { createMissionContextPlugin } from "./context/missionContext.js";
 import { createPlanModeContextPlugin } from "../agent/planMode.js";
+import { withheldSkillsContextPlugin } from "../skills/skillPrompt.js";
+import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { amcVersion } from "../version.js";
 
 /** The harness-authored section describing how this deployment is governed. */
@@ -171,6 +173,8 @@ function defaultContextPlugins(options: AgentPromptProfileOptions): readonly Con
         : { maxTotalBytes: options.maxInstructionTotalBytes }),
       ...(options.onInstructionLoad === undefined ? {} : { onLoad: options.onInstructionLoad })
     }),
+    // HP-20: skills skill.load withholds (their text was flagged) are recorded in the session evidence.
+    withheldSkillsContextPlugin(() => workspaceSkillRoots(options.workspace)),
     createPlanModeContextPlugin(options.planMode === true),
     createTimeContextPlugin({
       ...(options.now === undefined ? {} : { now: options.now }),

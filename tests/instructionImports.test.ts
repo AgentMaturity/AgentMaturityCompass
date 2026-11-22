@@ -25,11 +25,11 @@ afterEach(() => { rmSync(workspace, { recursive: true, force: true }); });
 const put = (path: string, text: string) => { mkdirSync(join(workspace, path, ".."), { recursive: true }); writeFileSync(join(workspace, path), text); };
 
 describe("precedence", () => {
-  it("ranks CLAUDE.md < AMC.md < AGENTS.md, and the writer's target is still the strongest file", () => {
-    expect(INSTRUCTION_FILE_NAMES).toEqual(["CLAUDE.md", "AMC.md", "AGENTS.md"]);
+  it("ranks .cursorrules < GEMINI.md < CLAUDE.md < AMC.md < AGENTS.md, and the writer's target is still the strongest file", () => {
+    expect(INSTRUCTION_FILE_NAMES).toEqual([".cursorrules", "GEMINI.md", "CLAUDE.md", "AMC.md", "AGENTS.md"]);
     put("AGENTS.md", "agents\n"); put("AMC.md", "amc\n"); put("CLAUDE.md", "claude\n");
     const project = instructionCandidates({ workspace, workspaceOnly: true }).map(candidate => candidate.displayPath);
-    expect(project.slice(0, 3)).toEqual(["CLAUDE.md", "AMC.md", "AGENTS.md"]);
+    expect(project.slice(0, 5)).toEqual([".cursorrules", "GEMINI.md", "CLAUDE.md", "AMC.md", "AGENTS.md"]);
     expect(project).toContain("AMC.local.md");
     expect(chooseGuardrailsTarget(workspace)).toBe(STRONGEST_INSTRUCTION_FILE);
     const load = loadInstructionFiles({ workspace, workspaceOnly: true });

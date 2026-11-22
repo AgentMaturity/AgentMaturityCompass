@@ -669,9 +669,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
             // Contributed as plugins so `ContextPluginHost` stamps them
             // `literal` exactly as it does for AGENTS.md: one place decides that
             // workspace text is data, not two that could drift.
-            ...(skillTurn.contextPlugins.length + extensionTurn.contextPlugins.length === 0
-              ? {}
-              : { extraContextPlugins: [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins] })
+            // HP-20: the mounts' description scan reaches the session evidence through the same context recorder.
+            extraContextPlugins: [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins,
+              { name: "context:mcp-scan", order: 0, collect: async () => "", findings: () => mcpMounts.flatMap(mount => mount.untrustedFindings) }]
           },
           ...(gate === undefined
             ? {}

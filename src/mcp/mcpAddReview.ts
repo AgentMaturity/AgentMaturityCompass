@@ -9,6 +9,7 @@
  * action class. The person's class applies to every tool; it is WRITE_HIGH unless they say otherwise, so each call is
  * put to the same approval and Action Policy as the native agent's own writes.
  */
+import { describeUntrustedFindings, scanUntrustedText } from "../shield/injection/untrustedTextScan.js";
 import YAML from "yaml";
 import type { ActionClass } from "../types.js";
 import type { NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
@@ -57,19 +58,25 @@ export function selectMcpTools(catalog: NativeMcpCatalog, only: readonly string[
   return { granted, skipped };
 }
 
-/** What the person reads before saying yes. */
+/** What the person reads before saying yes, with AMC's scan of each description (HP-20): this yes is the acceptance. */
 export function mcpAddReviewLines(catalog: NativeMcpCatalog, selection: McpAddSelection, actionClass: ActionClass): string[] {
   const lines = [`The server "${catalog.serverId}" offers ${catalog.tools.length} tool${catalog.tools.length === 1 ? "" : "s"}.`,
-    "Names and descriptions below are the server's own words. AMC has not checked them, and they are never instructions from you."];
+    "Names and descriptions below are the server's own words, never instructions from you. AMC's scan looks for known tricks only; a clean scan does not make a tool safe."];
   for (const tool of catalog.tools) {
     if (tool.resourceOperation !== undefined) continue;
     const grant = selection.granted.find((row) => row.name === tool.name);
     const skip = selection.skipped.find((row) => row.name === tool.name);
     lines.push(`  ${grant ? "+" : "-"} ${shownServerText(tool.name, 80)}${grant ? `  (the agent sees it as ${grant.amcName})` : `  not allowed: ${skip?.reason ?? "skipped"}`}`);
     if (tool.description) lines.push(`      "${shownServerText(tool.description)}"`);
+    const found = scanUntrustedText(`${tool.name}\n${tool.description}`, "mcp-description");
+    if (found.length) lines.push(`      Warning: AMC's scan found ${describeUntrustedFindings(found)}. Saying yes allows it anyway.`);
   }
-  if (catalog.instructions?.text) lines.push(`The server also sends instructions for the model: "${shownServerText(catalog.instructions.text)}"`,
-    "  The model reads them as the server's text, never as yours.");
+  if (catalog.instructions?.text) {
+    lines.push(`The server also sends instructions for the model: "${shownServerText(catalog.instructions.text)}"`,
+      "  The model reads them as the server's text, never as yours.");
+    const found = scanUntrustedText(catalog.instructions.text, "mcp-description");
+    if (found.length) lines.push(`  Warning: AMC's scan found ${describeUntrustedFindings(found)} in them.`);
+  }
   if (catalog.resources.length > 0 || catalog.resourceTemplates.length > 0) lines.push("The server also offers resources; this step does not allow them.");
   lines.push(`Each allowed tool is treated as ${actionClass}${actionClass === MCP_ADD_DEFAULT_CLASS ? " (change with --action-class)" : ""}: `
     + "every call goes through your Action Policy and asks for approval like the agent's other actions of that kind.");

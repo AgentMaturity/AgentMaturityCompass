@@ -20,6 +20,7 @@ import { SessionService } from "../../src/session/sessionService.js";
 import { initToolsConfig, loadToolsConfig } from "../../src/toolhub/toolhubValidators.js";
 import { canonicalize } from "../../src/utils/json.js";
 import { initWorkspaceWithoutActionPolicy } from "../helpers/actionPolicyFixtures.js";
+import { mcpResultJson } from "../helpers/mcpResultFence.js";
 
 const CHECKOUT = realpathSync(fileURLToPath(new URL("../../", import.meta.url)));
 const MODERN = "2026-07-28";
@@ -522,7 +523,7 @@ describe("P1-39 governed stateless MCP public flow", () => {
       expect(outcome).toMatchObject({ outcome: "ERROR", exitCode: 1, timedOut: false, denied: false });
       const recorded = assertRecordedPair(f, 0, outcome);
       expect(recorded.meta.outcome).toBe("ERROR");
-      expect(JSON.parse(String(outcome.content))).toMatchObject({
+      expect(mcpResultJson(outcome.content)).toMatchObject({
         content: [{ type: "text", text: "Synthetic remote error: TOOL_OUTCOME_UNKNOWN" }],
         amcProvenance: { serverId: SERVER_ID, catalogDigest: f.reviewed!.digest, trust: "untrusted-external" }, amcLosses: [],
         isError: true, resultType: "complete"

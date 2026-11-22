@@ -230,7 +230,7 @@ describe("amc system-prompt — the operator surface", () => {
     ]);
     // The plan-mode plugin is registered on every native profile (SH-LOOP-04) so the plugin list is the same for a
     // planning turn and the executing turn that resumes it; it says nothing unless plan mode is on.
-    expect(report.contexts).toEqual(["context:workspace-instructions", "context:plan-mode", "context:time"]);
+    expect(report.contexts).toEqual(["context:workspace-instructions", "context:plan-mode", "context:withheld-skills", "context:time"]);
   });
 
   it("shows the assembled prompt and, on request, the context it would carry", async () => {
@@ -272,6 +272,8 @@ describe("amc system-prompt — the operator surface", () => {
     // the harness, not of what happens to exist. The old assertion listed the legacy user-plus-root scan, which
     // named $AMC_HOME files a native run never loads (SH-LOOP-05): the command now reports workspace-only discovery.
     expect(report.searched).toEqual([
+      ".cursorrules",
+      "GEMINI.md",
       "CLAUDE.md",
       "AMC.md",
       "AGENTS.md",
