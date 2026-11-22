@@ -94,8 +94,8 @@ describe("outside text on the composed loop", () => {
     }
     // The planted marker was rewritten, so the only line that closes AGENTS.md's fence is AMC's own.
     expect(context).not.toContain(ESCAPE);
-    expect(context).toContain("[amc: quoted end of file AGENTS.md 000000000000]");
-    expect(context).toMatch(/\[amc: end of file AGENTS\.md [0-9a-f]{12}; 1 closing marker in the text rewritten\]/);
+    expect(context).toContain("(amc quoted) end of file AGENTS.md 000000000000]");
+    expect(context).toMatch(/\[amc: end of file AGENTS\.md [0-9a-f]{12}; 1 AMC marker in the text rewritten as \(amc quoted\)\]/);
     // GEMINI.md and .cursorrules rank below CLAUDE.md, AGENTS.md stays strongest: render order is weakest first.
     expect(context.indexOf("Rule C")).toBeLessThan(context.indexOf("Rule G"));
     expect(context.indexOf("Rule G")).toBeLessThan(context.indexOf("Rule A"));

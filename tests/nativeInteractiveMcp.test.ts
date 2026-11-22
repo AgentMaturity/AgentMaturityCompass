@@ -49,6 +49,14 @@ describe("native chat read-only MCP receipt view", () => {
     const sent = send.mock.calls[0]![0];
     expect(sent).toEqual(message()); expect(JSON.stringify(sent)).not.toContain("synthetic-secret");
   });
+  it("HP-20: names each description AMC's scan flagged, once, by AMC's own tool name", () => {
+    const progress = vi.fn();
+    reportNativeInteractiveMcpMount({ ...mounted(), untrustedFindings: [{ kind: "mcp-description", location: "mcp_fixture_1234567890abcdef",
+      sha256: "b".repeat(64), findings: [{ category: "tool-steering", line: 2 }], withheld: false }] }, progress);
+    expect(progress.mock.calls.map(call => call[0])).toEqual([expect.stringContaining("Mounted reviewed MCP tools"),
+      "AMC's scan flagged the description of mcp_fixture_1234567890abcdef: text that tells the model to call other tools or send data somewhere (line 2). "
+      + "It was accepted when this catalog was reviewed with amc mcp add; its text reaches the model inside AMC's untrusted-data fence."]);
+  });
   it("shows mounted identity, protocol, auth and grants, then closes without reopening on late messages", () => {
     const view = createNativeInteractiveMcpView(); view.accept(message());
     const active = view.render().join("\n");
