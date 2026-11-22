@@ -242,6 +242,8 @@ export interface StepRequestInit {
   readonly tools: readonly ToolSchema[] | null;
   readonly retry: LoopRetryRuntime;
   readonly notify: (notification: LoopNotification) => void;
+  /** HP-09: the run's limits, checked before a move to a fallback route. */
+  readonly beforeMove?: () => boolean;
 }
 
 /**
@@ -262,7 +264,7 @@ export async function dispatchStepRequest(
   if (failover === undefined) return dispatchOnRoute(init, init.route, turn, step, signal, () => false);
   // HP-09: the signed fallback list, walked forward only on a failure class the rule allows (./routeFailover.ts).
   return failover.dispatch(init.route, (route, handOver) => dispatchOnRoute(init, route, turn, step, signal, handOver),
-    { session: init.session, llm: init.llm, notify: init.notify, turn, step, signal,
+    { session: init.session, llm: init.llm, notify: init.notify, turn, step, signal, ...(init.beforeMove === undefined ? {} : { beforeMove: init.beforeMove }),
       noteFinalFailure: (outcomeEventId, reason) => noteFinalFailure(init.session, outcomeEventId, reason) });
 }
 

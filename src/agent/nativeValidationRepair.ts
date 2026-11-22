@@ -182,7 +182,8 @@ export class NativeValidationRepair {
         return result;
       }
     };
-    return { ...init, tools, config: { ...init.config, maxParallelToolCalls: 1 }, llm: {
+    // HP-09: repair sends on the session's route in use and never moves (no list, so no skip rows).
+    return { ...init, route: init.route.failover?.current(init.route) ?? init.route, tools, config: { ...init.config, maxParallelToolCalls: 1 }, llm: {
       prepare: spec => {
         this.assertReady();
         const usage = this.usage();

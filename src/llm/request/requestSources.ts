@@ -124,6 +124,18 @@ function digestProjection(entries: readonly SurfaceEntry[]): string {
   );
 }
 
+/** The provider id of the settlement that recorded each assistant block or tool call row. */
+function blockProducers(events: readonly EvidenceEvent[]): ReadonlyMap<string, string> {
+  const producers = new Map<string, string>();
+  for (const event of events) {
+    if (event.event_type !== "request/response" && event.event_type !== "request/failure") continue;
+    const meta = metaOf(event), providerId = stringField(meta, "providerId");
+    if (providerId === null || !Array.isArray(meta.blocks)) continue;
+    for (const block of meta.blocks as { eventId?: unknown }[]) if (typeof block.eventId === "string") producers.set(block.eventId, providerId);
+  }
+  return producers;
+}
+
 /** One surface entry as an encodable part, using its own row's meta for ids. */
 function toPart(entry: SurfaceEntry, event: EvidenceEvent, bytes: Buffer): EncodablePart | { readonly error: string } {
   const meta = metaOf(event);
@@ -286,6 +298,7 @@ export function resolveRequestSources(input: RequestSourceInput): RequestSourceR
     return failure(error instanceof NativeAudioProvenanceError ? error.reason : "evidence-inconsistent",
       error instanceof Error ? error.message : "invalid original audio provenance", notes);
   }
+  const producers = blockProducers(prefix);
   for (const entry of entries) {
     if (entry.role === "system") {
       if (entry.part.kind === "image" || entry.part.kind === "audio") return failure("evidence-inconsistent", "Binary input cannot be projected into the system role", notes);
@@ -326,6 +339,10 @@ export function resolveRequestSources(input: RequestSourceInput): RequestSourceR
     if ("error" in part) {
       return failure(entry.part.kind === "image" || entry.part.kind === "audio" ? "evidence-inconsistent" : "unreconstructable", part.error, notes);
     }
+    // HP-09: which provider produced a reasoning part or a tool call, read from the settlement that recorded it, so an
+    // encoder can refuse another provider's reasoning or call ids. Metadata only: no encoder puts it on the wire.
+    const producer = producers.get(row.id);
+    if ((part.kind === "thinking" || part.kind === "tool_use") && producer !== undefined) part = { ...part, producer };
     // An operator alias may later be renamed or removed. Replay the original
     // name only after resolving it against that earlier signed offered schema.
     if (part.kind === "tool_use") {

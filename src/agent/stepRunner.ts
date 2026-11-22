@@ -93,6 +93,8 @@ export interface StepRunnerInit {
   readonly notify: (notification: LoopNotification) => void;
   /** The driver's per-turn guards over model-requested calls; validation checks never pass through them. */
   readonly guards?: TurnGuards;
+  /** HP-09: the run's limits, checked before a move to a fallback route sends a new request. */
+  readonly beforeMove?: () => boolean;
 }
 
 export interface StepResult {
@@ -171,7 +173,8 @@ export async function runStep(
         // retry within this step re-sends what this step was offering.
         tools: init.tools.schemas(),
         retry: init.retryRuntime,
-        notify: init.notify
+        notify: init.notify,
+        ...(init.beforeMove === undefined ? {} : { beforeMove: init.beforeMove })
       },
       turn,
       step,

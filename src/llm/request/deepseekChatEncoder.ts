@@ -18,8 +18,8 @@ function string(value: unknown, label: string, nonempty = false): string {
   return value;
 }
 const PART_KEYS: Readonly<Record<EncodablePart["kind"], readonly string[]>> = {
-  text: ["kind", "text"], thinking: ["kind", "text"],
-  tool_use: ["kind", "toolCallId", "toolName", "providerWireName", "argumentsJson"],
+  text: ["kind", "text"], thinking: ["kind", "text", "producer"],
+  tool_use: ["kind", "toolCallId", "toolName", "providerWireName", "argumentsJson", "producer"],
   tool_result: ["kind", "toolCallId", "isError", "text"], image: ["kind", "sha256"], audio: ["kind"]
 };
 
@@ -109,6 +109,8 @@ function deepseekChat(version: number, userTextSeparator: string): RequestEncode
       const calls: Record<string, unknown>[] = [];
       for (const part of message.parts) {
         if (part.kind === "thinking") {
+          // HP-09: reasoning goes back only to the provider that produced it; an untagged part has no provenance to check.
+          if (part.producer !== "deepseek") fail("reasoning from another provider (or of unknown origin) is never sent here");
           if (phase > 0) fail("thinking after text/tools cannot be replayed without reordering signed content");
           hasReasoning = true; reasoning += string(part.text, "thinking text");
         } else if (part.kind === "text") {
@@ -116,6 +118,8 @@ function deepseekChat(version: number, userTextSeparator: string): RequestEncode
           phase = 1; content += string(part.text, "assistant text");
         } else if (part.kind === "tool_use") {
           phase = 2;
+          // HP-09: DeepSeek documents no call id format, so another provider's ids are refused, not sent unchecked.
+          if (part.producer !== undefined && part.producer !== "deepseek") fail("a tool call id from another provider cannot be replayed here");
           const id = string(part.toolCallId, "tool call ID", true);
           if (callIds.has(id)) fail("duplicate historical tool call ID");
           const name = string(part.toolName, "wire tool name", true);

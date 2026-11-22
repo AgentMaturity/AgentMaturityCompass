@@ -51,7 +51,7 @@ export const geminiContentEncoder: RequestEncoder = {
         if (metadata !== undefined) {
           if (message.role !== "assistant" || !["text", "thinking", "tool_use"].includes(part.kind)) return geminiFail("Gemini provenance requires its original assistant part");
           geminiKeys(part as unknown as Record<string, unknown>, part.kind === "tool_use"
-            ? ["kind", "toolCallId", "toolName", "argumentsJson", "providerWireName", "gemini"] : ["kind", "text", "gemini"], "signed part");
+            ? ["kind", "toolCallId", "toolName", "argumentsJson", "providerWireName", "gemini", "producer"] : ["kind", "text", "gemini", "producer"], "signed part");
           const scope = `${metadata.headerEventId}\0${metadata.responseId}`;
           if (scope !== activeResponse) {
             if (seenResponses.has(scope)) return geminiFail("a signed Gemini response was reordered or revisited");

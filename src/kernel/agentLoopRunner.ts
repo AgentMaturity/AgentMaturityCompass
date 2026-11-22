@@ -43,7 +43,7 @@ import { gateToolCallsOnApproval, type ToolApprovalGateOptions } from "../agent/
 import type { ApprovalMode } from "../approvals/approvalModes.js";
 import type { AgentLoopConfig, AgentStatus, CancelOptions, InboxReceipt, LoopHooks, LoopNotification } from "../agent/loopTypes.js";
 import type { LoopRoute } from "../agent/stepRunner.js";
-import { RouteFailover } from "../agent/routeFailover.js";
+import { RouteFailover, refuseForkOfMovedSession } from "../agent/routeFailover.js";
 import { resolveVerifyOnStop } from "../agent/verifyOnStop.js";
 import { EMPTY_TOOL_SEAM, type AgentToolSeam } from "../agent/toolSeam.js";
 import type { NativeShellReadiness } from "../sandbox/nativeShellGate.js";
@@ -461,6 +461,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     session = opened.service;
     resumed = opened.report;
   } else if (options.forkFrom !== undefined) {
+    refuseForkOfMovedSession(options.workspace, options.forkFrom.parentSessionId);
     const opened = forkSession({ workspace: options.workspace, ...options.forkFrom, ...identity });
     session = opened.service;
     parent = opened.parent;
@@ -560,7 +561,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       harnessVersion: identity.harnessVersion, compositionDigest: identity.compositionDigest, fallbacks: options.fallbackRoutes,
       tools: options.tools === undefined ? "none" : "workspace", surface: options.tools ?? EMPTY_TOOL_SEAM }) });
     recordNativeComposition(session, promptAssembly, tools ?? EMPTY_TOOL_SEAM, options.route, options.compositionSources);
-    const failover = (options.fallbackRoutes?.length ?? 0) === 0 ? undefined : new RouteFailover(options.route, options.fallbackRoutes!);
+    const failover = (options.fallbackRoutes?.length ?? 0) === 0 ? undefined : new RouteFailover(options.route, options.fallbackRoutes!, session.readEvents());
     failover?.recordPlan(session);
 
     // Always present, so context reaches the model whether or not anyone asked
@@ -594,7 +595,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
         runner = createDriverRunner({
           workspace: options.workspace,
           makeLlm: (childSession) => llmSeam.runtimeForSession(childSession),
-          route: options.route,
+          // HP-09: a child is given the route the session is on when it is spawned, never the list.
+          route: failover === undefined ? options.route : failover.view(options.route),
           systemPrompt: prompt.render(),
           // The SAME control the root loop is about to run under (IMPL-3): a
           // child governed by a different waterfall than its parent is a child

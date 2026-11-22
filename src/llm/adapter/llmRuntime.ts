@@ -66,6 +66,7 @@ import { ProviderToolBinding } from "./providerToolBinding.js";
 import { checkEgress, EgressBlocked } from "../../residency/checkEgress.js";
 import { detectProtectedRequest } from "../../dataflow/detectors.js";
 import { DataFlowRefused } from "../../dataflow/purposePolicy.js";
+import { anthropicThinkingParams } from "../providers/anthropicThinkingDefaults.js";
 import { protectedRequestAdmission } from "../../dataflow/providerAdmission.js";
 
 /** One model call, as a caller describes it. */
@@ -227,6 +228,13 @@ export class LlmRuntime {
     // PXA-15: retention is the route's policy, committed in the signed header; a caller cannot choose or override it.
     if (Object.hasOwn(spec.params, "cacheRetention")) {
       throw new LlmRouteError("AMC_LLM_ROUTE_INVALID", "cacheRetention is a route setting; it cannot be passed as a request param");
+    }
+    // Review M6: a Claude model that thinks by default is sent the explicit disable, or refused with tools or earlier
+    // turns when it cannot turn thinking off (AMC cannot send its thinking blocks back yet, D-01). Before any row.
+    if (route.providerId === "anthropic") {
+      const continues = (spec.tools?.length ?? 0) > 0
+        || this.init.session.readEvents().some(row => row.event_type === "assistant/block" || row.event_type === "tool/call");
+      spec = { ...spec, params: anthropicThinkingParams(spec.model, spec.params, continues) };
     }
     // Before anything durable: an adapter that cannot carry these params says so
     // now, rather than after a signed header row commits to bytes it will refuse.

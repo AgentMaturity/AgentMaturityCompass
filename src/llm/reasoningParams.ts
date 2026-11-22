@@ -11,7 +11,8 @@
  *     thinking request (`adaptive`, or manual `enabled` with `budget_tokens`) is admitted only for a tools-free,
  *     single-turn run. A resumed or multi-turn session is refused at prepare by capability admission
  *     (`thinking-replay`), before spend (deferred signed replay, D-01). `--reasoning-effort` alone is
- *     `output_config.effort`, which asks for no thinking block, so it is admitted beside tools.
+ *     `output_config.effort`; whether the model then thinks depends on the model, so src/llm/providers/
+ *     anthropicThinkingDefaults.ts sends the explicit disable or refuses, per model, before any request.
  *
  * HP-10 adds `--effort` (off, low, medium, high, max) as one scale over the same rule: each level becomes the provider's
  * own flag through {@link EFFORT_TABLE}, only where the provider has a value of that name, so the table is one-to-one per

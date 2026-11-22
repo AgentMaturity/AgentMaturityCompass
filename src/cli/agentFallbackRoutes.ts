@@ -10,6 +10,8 @@ import type { LoopRoute } from "../agent/stepRunner.js";
 import { STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { nativeRouteFor, paramsFor, type ParamsOptions, type RouteOptions } from "../cli-agent-options.js";
 import type { AgentPreset } from "../presets/agentPresets.js";
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
 
 export interface FallbackSelection {
   /** Registered beside the first route. */
@@ -33,21 +35,27 @@ const NONE: FallbackSelection = Object.freeze({ routes: Object.freeze([]), turn:
 export async function fallbackRoutesFor(input: FallbackInput): Promise<FallbackSelection> {
   const preset = input.preset, fallbacks = preset?.fallbacks ?? [];
   if (preset === undefined || fallbacks.length === 0) return NONE;
+  const id = escapeTerminalControls(preset.id), first = escapeTerminalControls(`${preset.providerId}/${preset.model}`);
   if (input.providerId !== preset.providerId || input.model !== preset.model) {
-    throw new Error(`The preset "${preset.id}" lists fallback routes for ${preset.providerId}/${preset.model}. --provider or --model changes the first `
+    throw new Error(`The preset "${id}" lists fallback routes for ${first}. --provider or --model changes the first `
       + "route, so that list no longer applies. Run without them, or choose a preset written for the route you want.");
+  }
+  // Chat forwards the first route's default origin explicitly; only an origin other than the provider's default is refused.
+  if (input.options.baseUrl !== undefined && input.options.baseUrl !== nativeRouteDefaults(preset.providerId)?.defaultBaseUrl) {
+    throw new Error(`The preset "${id}" lists fallback routes, and --base-url would change where the first route sends requests, outside `
+      + "what the signed list was written for. Run without --base-url, or choose a preset without fallbacks.");
   }
   const routes: LlmRouteConfig[] = [], loopRoutes: LoopRoute[] = [];
   for (const fallback of [{ providerId: preset.providerId, model: preset.model }, ...fallbacks]) {
     if (fallback.providerId === STUB_PROVIDER_ID || fallback.providerId.startsWith("pi-ai:")) {
-      throw new Error(`The route ${fallback.providerId} cannot be part of a fallback list: only native network routes can stand in for each other.`);
+      throw new Error(`The route ${escapeTerminalControls(fallback.providerId)} cannot be part of a fallback list: only native network routes can stand in for each other.`);
     }
   }
   const { maxRetries, retryMaxDelay, retryMaxProviderDelay } = input.options;
   const retry = { ...(maxRetries === undefined ? {} : { maxRetries }), ...(retryMaxDelay === undefined ? {} : { retryMaxDelay }),
     ...(retryMaxProviderDelay === undefined ? {} : { retryMaxProviderDelay }) };
   for (const fallback of fallbacks) {
-    const where = `Fallback route ${fallback.providerId}/${fallback.model} in preset "${preset.id}"`;
+    const where = `Fallback route ${escapeTerminalControls(`${fallback.providerId}/${fallback.model}`)} in preset "${id}"`;
     let route: LlmRouteConfig, params: Record<string, unknown>;
     try {
       route = nativeRouteFor(fallback.providerId, { ...retry, ...(fallback.baseUrl === undefined ? {} : { baseUrl: fallback.baseUrl }),

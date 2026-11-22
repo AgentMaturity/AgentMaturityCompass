@@ -14,10 +14,13 @@ import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL, stubProviderAdapter, stubProvide
 import { bodyFromChunks, type HttpRequest, type HttpResponse } from "../src/llm/adapter/transport.js";
 import { initDestinationRegistry } from "../src/residency/destinationRegistry.js";
 import { describeRouteFailovers, routeFailoverProblems } from "../src/session/routeFailoverRule.js";
+import { echoToolSeam } from "../src/agent/echoTool.js";
+import { openaiAdapter } from "../src/llm/providers/openaiAdapter.js";
+import type { LlmAdapter } from "../src/llm/adapter/adapterTypes.js";
 import type { LlmRouteConfig } from "../src/llm/adapter/adapterRegistry.js";
 import type { EvidenceEvent } from "../src/types.js";
 
-type Failure = "connect" | "503" | "429" | "401" | "400" | "quota" | "midstream" | "ok";
+type Failure = "connect" | "503" | "529" | "429" | "500" | "502" | "504" | "401" | "400" | "quota" | "midstream" | "ok";
 const NO_RETRY = { mode: "normal" as const, maxRetries: 0 };
 const backup = (providerId: string, host: string): LlmRouteConfig => ({ providerId, adapter: stubProviderAdapter, baseUrl: `http://${host}`,
   credentialRef: null, models: [STUB_PROVIDER_MODEL], retry: NO_RETRY });
@@ -28,11 +31,16 @@ function failing(how: Failure): HttpResponse | never {
   switch (how) {
     case "connect": throw Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }) });
     case "503": return json(503, { error: { type: "overloaded_error", message: "stand-in overloaded" } });
+    case "529": return json(529, { error: { type: "overloaded_error", message: "stand-in overloaded" } });
+    case "500": case "502": case "504": return json(Number(how), { error: { type: "api_error", message: "stand-in server error" } });
     case "429": return json(429, { error: { type: "rate_limit_error", message: "stand-in rate limit" } }, { "retry-after": "0" });
     case "401": return json(401, { error: { type: "authentication_error", message: "stand-in bad key" } });
     case "400": return json(400, { error: { type: "invalid_request_error", message: "stand-in invalid" } });
     case "quota": return json(429, { error: { type: "rate_limit_error", message: "insufficient_quota: stand-in balance exhausted" } });
-    case "midstream": return { status: 200, headers: { "content-type": "application/json" }, body: bodyFromChunks(["{not json"]) };
+    case "midstream": return { status: 200, headers: { "content-type": "application/json" }, body: (async function* () {
+      yield Buffer.from("{\"messages\":");
+      throw Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
+    })() };
     case "ok": throw new Error("unreachable");
   }
 }
@@ -47,19 +55,31 @@ describe("signed fallback routes on the composed loop", () => {
   afterEach(() => { rmSync(workspace, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); });
 
   const hosts: string[] = [];
-  /** The first route fails every request with `primary`; the others answer, unless listed in `dead`. */
-  function options(primary: Failure, fallbacks: readonly string[] = ["backup-a"], dead: readonly string[] = []): ComposedTurnOptions {
+  const stubParams = { max_tokens: 64, stream: true };
+  /**
+   * The first route answers its n-th request with `primary[n]` (the last entry repeats; "ok" answers); fallbacks answer,
+   * unless listed in `dead`. `primaryRetries` retries on the first route.
+   */
+  function options(primary: Failure | readonly Failure[], fallbacks: readonly string[] = ["backup-a"], dead: readonly string[] = [],
+    extra: { primaryRetries?: number; routes?: readonly LlmRouteConfig[]; fallbackParams?: Record<string, Record<string, unknown>> } = {}): ComposedTurnOptions {
     const echo = stubProviderTransport();
+    const plan = Array.isArray(primary) ? primary : [primary];
+    let sent = 0;
     hosts.length = 0;
     return {
       workspace, agentId: "default", systemPrompt: "You are an AMC-governed agent.", prompt: "hello",
-      route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 64, stream: true } },
-      fallbackRoutes: fallbacks.map(providerId => ({ providerId, model: STUB_PROVIDER_MODEL, params: { max_tokens: 64, stream: true } })),
-      routes: [{ ...stubProviderRoute(), retry: NO_RETRY }, ...fallbacks.map(id => backup(id, `${id}.invalid`))],
+      route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: stubParams },
+      fallbackRoutes: fallbacks.map(providerId => ({ providerId, model: STUB_PROVIDER_MODEL, params: extra.fallbackParams?.[providerId] ?? stubParams })),
+      routes: [{ ...stubProviderRoute(), retry: { mode: "normal", maxRetries: extra.primaryRetries ?? 0, backoff: { initialDelayMs: 500, maxDelayMs: 500 } } },
+        ...(extra.routes ?? fallbacks.map(id => backup(id, `${id}.invalid`)))],
       transport: async (request: HttpRequest) => {
         const host = new URL(request.url).hostname;
         hosts.push(host);
-        if (host === "stub.invalid" && primary !== "ok") return failing(primary);
+        if (host === "stub.invalid") {
+          const how = plan[Math.min(sent, plan.length - 1)]!;
+          sent += 1;
+          if (how !== "ok") return failing(how);
+        }
         if (dead.some(id => host === `${id}.invalid`)) return failing("503");
         return echo(request);
       },
@@ -74,27 +94,26 @@ describe("signed fallback routes on the composed loop", () => {
     .map(row => JSON.parse(row.meta_json) as Record<string, unknown>).filter(meta => meta.auditType === type);
   const headersOn = (events: readonly EvidenceEvent[]) => events.filter(row => row.event_type === "request/header")
     .map(row => (JSON.parse(row.meta_json) as { providerId: string }).providerId);
+  const stub = { providerId: "stub", model: STUB_PROVIDER_MODEL }, backupA = { providerId: "backup-a", model: STUB_PROVIDER_MODEL };
 
-  for (const [how, cls] of [["connect", "connect-failed"], ["503", "server-error"], ["429", "rate-limited"]] as const) {
+  for (const [how, cls] of [["connect", "connect-failed"], ["503", "unavailable"], ["529", "unavailable"], ["429", "rate-limited"]] as const) {
     it(`moves to the next route when the first ${how === "connect" ? "never opened a connection" : `answered ${how}`}, with a signed switch row`, async () => {
       const outcome = await runComposedTurn(options(how));
       const events = rows(outcome.sessionId);
       expect(headersOn(events)).toEqual(["stub", "backup-a"]);
-      expect(audits(events, "NATIVE_ROUTE_PLAN")).toEqual([expect.objectContaining({ primary: { providerId: "stub", model: STUB_PROVIDER_MODEL }, fallbacks: [{ providerId: "backup-a", model: STUB_PROVIDER_MODEL }] })]);
+      expect(audits(events, "NATIVE_ROUTE_PLAN")).toEqual([expect.objectContaining({ primary: stub, fallbacks: [backupA], startsOn: stub })]);
       const failure = events.find(row => row.event_type === "request/failure")!;
-      expect(audits(events, "NATIVE_ROUTE_FAILOVER")).toEqual([expect.objectContaining({ decision: "switch", failureClass: cls, failureEventId: failure.id,
-        from: { providerId: "stub", model: STUB_PROVIDER_MODEL }, to: { providerId: "backup-a", model: STUB_PROVIDER_MODEL } })]);
+      expect(audits(events, "NATIVE_ROUTE_FAILOVER")).toEqual([expect.objectContaining({ decision: "switch", failureClass: cls, failureEventId: failure.id, from: stub, to: backupA })]);
       expect(events.some(row => row.event_type === "request/response")).toBe(true);
       expect(routeFailoverProblems(events)).toEqual([]);
-      expect(describeRouteFailovers(events).join("\n")).toContain("AMC moved this run to the next signed fallback route, backup-a/amc-stub-1");
-      const verdict = verifyLedgerIntegrity(workspace);
-      expect(verdict.errors.filter(error => error.includes("route switch"))).toEqual([]);
+      expect(describeRouteFailovers(events).join("\n")).toContain("AMC moved this session to the next signed fallback route, backup-a/amc-stub-1");
+      expect(verifyLedgerIntegrity(workspace).errors.filter(error => error.includes("route switch"))).toEqual([]);
     });
   }
 
-  for (const how of ["401", "400", "quota", "midstream"] as const) {
+  for (const how of ["500", "502", "504", "401", "400", "quota", "midstream"] as const) {
     it(`never moves on a ${how} failure: the turn ends on the first route`, async () => {
-      // MUTATION: make failoverClassOf return "server-error" for any failure and the backup route is used here.
+      // MUTATION: let failoverClassOf accept any 5xx (or any failure) and the backup route is used here.
       const outcome = await runComposedTurn(options(how));
       const events = rows(outcome.sessionId);
       expect(headersOn(events)).toEqual(["stub"]);
@@ -102,6 +121,15 @@ describe("signed fallback routes on the composed loop", () => {
       expect(hosts.every(host => host === "stub.invalid")).toBe(true);
     });
   }
+
+  it("never moves when an earlier attempt of the step got a 2xx answer, even if the attempt given up on was a 503 (review H1)", async () => {
+    // MUTATION: drop stepTookRequest from RouteFailover.moveClass and the session moves after the 503.
+    const outcome = await runComposedTurn(options(["midstream", "503"], ["backup-a"], [], { primaryRetries: 1 }));
+    const events = rows(outcome.sessionId);
+    expect(headersOn(events)).toEqual(["stub", "stub"]);
+    expect(audits(events, "NATIVE_ROUTE_FAILOVER")).toEqual([]);
+    expect(hosts).not.toContain("backup-a.invalid");
+  });
 
   it("never moves on a residency refusal of the first route", async () => {
     registry(["backup-a.invalid"]);
@@ -121,8 +149,8 @@ describe("signed fallback routes on the composed loop", () => {
     expect(headersOn(events)).toEqual(["stub", "backup-b"]);
     expect(hosts).not.toContain("backup-a.invalid");
     expect(audits(events, "NATIVE_ROUTE_FAILOVER")).toEqual([
-      expect.objectContaining({ decision: "skip", route: { providerId: "backup-a", model: STUB_PROVIDER_MODEL }, reason: "residency" }),
-      expect.objectContaining({ decision: "switch", from: { providerId: "stub", model: STUB_PROVIDER_MODEL }, to: { providerId: "backup-b", model: STUB_PROVIDER_MODEL } })]);
+      expect.objectContaining({ decision: "skip", route: backupA, reason: "residency" }),
+      expect.objectContaining({ decision: "switch", from: stub, to: { providerId: "backup-b", model: STUB_PROVIDER_MODEL } })]);
     expect(routeFailoverProblems(events)).toEqual([]);
     expect(describeRouteFailovers(events).join("\n")).toContain("The fallback route backup-a/amc-stub-1 was not used: the residency check does not allow that destination.");
   });
@@ -137,31 +165,68 @@ describe("signed fallback routes on the composed loop", () => {
     expect(routeFailoverProblems(events)).toEqual([]);
   });
 
-  it("stays on the fallback for the rest of the run: the next turn does not go back", async () => {
-    const outcome = await runComposedTurn({ ...options("503"), onReady: handle => { handle.queue("and again"); } });
+  it("passes over a fallback whose encoder cannot carry another provider's tool call ids, and moves on along the chain (review M2, M4)", async () => {
+    // Step 1 calls the echo tool on the first route; step 2 meets a 503. backup-oai (OpenAI Chat, no documented id format)
+    // refuses the stand-in's call ids before any header; backup-a (Anthropic encoder, ids fit its documented pattern) answers.
+    // MUTATION: map RequestEncodingError to null in preHeaderRefusal and the step ends at backup-oai.
+    const oai: LlmRouteConfig = { providerId: "backup-oai", adapter: openaiAdapter, baseUrl: "http://backup-oai.invalid", credentialRef: null, models: [STUB_PROVIDER_MODEL], retry: NO_RETRY };
+    const outcome = await runComposedTurn({ ...options(["ok", "503"], ["backup-oai", "backup-a"], [], { routes: [oai, backup("backup-a", "backup-a.invalid")],
+      fallbackParams: { "backup-oai": { max_tokens: 64 } } }), tools: echoToolSeam() });
     const events = rows(outcome.sessionId);
-    expect(events.filter(row => row.event_type === "turn/start")).toHaveLength(2);
-    expect(headersOn(events)).toEqual(["stub", "backup-a", "backup-a"]);
+    expect(headersOn(events)).toEqual(["stub", "stub", "backup-a"]);
+    expect(audits(events, "NATIVE_ROUTE_FAILOVER").map(meta => [meta.decision, meta.reason ?? (meta.to as { providerId: string }).providerId]))
+      .toEqual([["switch", "backup-oai"], ["skip", "history-replay"], ["switch", "backup-a"]]);
     expect(routeFailoverProblems(events)).toEqual([]);
   });
 
-  it("without a fallback list nothing changes: no plan row, one route, the composition digest of before", async () => {
+  it("passes over every fallback when the session holds reasoning from another provider (review H2, M2)", async () => {
+    // MUTATION: make ForeignReasoningRefused map to null in preHeaderRefusal (or drop assertOwnHistory) and backup-a is sent the reasoning.
+    const caps = stubProviderAdapter.capabilities!;
+    const thinker: LlmAdapter = { ...stubProviderAdapter, capabilities: { ...caps, thinking: "full-text-replay",
+      features: { ...caps.features, "thinking-output": "supported", "thinking-replay": "supported", "tool-calls": "supported", "tool-replay": "supported" } }, async *decode() {
+      yield { type: "block-start", index: 0, blockKind: "thinking" };
+      yield { type: "thinking-delta", index: 0, text: "PRIVATE REASONING" };
+      yield { type: "block-end", index: 0, block: { kind: "thinking", text: "PRIVATE REASONING" } };
+      yield { type: "block-start", index: 1, blockKind: "text" };
+      yield { type: "text-delta", index: 1, text: "answer" };
+      yield { type: "block-end", index: 1, block: { kind: "text", text: "answer" } };
+      yield { type: "usage", usage: { inputTokens: 1, outputTokens: 1 } };
+      yield { type: "finish", reason: { kind: "stop" } };
+    } };
+    const base = options(["ok", "503"]);
+    const outcome = await runComposedTurn({ ...base, routes: [{ ...base.routes[0]!, adapter: thinker }, ...base.routes.slice(1)],
+      onReady: handle => { handle.queue("and again"); } });
+    const events = rows(outcome.sessionId);
+    expect(audits(events, "NATIVE_ROUTE_FAILOVER").map(meta => [meta.decision, meta.reason ?? null])).toEqual([["switch", null], ["skip", "reasoning-in-history"]]);
+    expect(hosts).not.toContain("backup-a.invalid");
+  });
+
+  it("stays on the fallback for the rest of the session: the next turn, a resume and a child never go back (review H2, M3)", async () => {
+    const claimant = { pid: process.pid, hostId: hostname(), bootId: "hp09-test", startedAt: Date.now() };
+    const first = await runComposedTurn({ ...options("503"), keepOpen: true, onReady: handle => { handle.queue("and again"); } });
+    const again = await runComposedTurn({ ...options("ok"), sessionId: first.sessionId, resume: { claimant }, keepOpen: true });
+    const events = rows(again.sessionId);
+    // MUTATION: start every run at index 0 in RouteFailover's constructor and the resumed run goes back to stub.
+    expect(headersOn(events)).toEqual(["stub", "backup-a", "backup-a", "backup-a"]);
+    expect(audits(events, "NATIVE_ROUTE_PLAN").map(meta => meta.startsOn)).toEqual([stub, backupA]);
+    expect(routeFailoverProblems(events)).toEqual([]);
+    // MUTATION: drop `fallbacks` from compositionDigestOf and this resume is admitted under a list the session never signed.
+    await expect(runComposedTurn({ ...options("ok", ["backup-b"]), sessionId: first.sessionId, resume: { claimant } })).rejects.toThrow(/original execution settings/);
+    await expect(runComposedTurn({ ...options("ok"), forkFrom: { parentSessionId: first.sessionId, claimant } })).rejects.toThrow(/FORK_REFUSED/);
+  });
+
+  it("checks the run's limits before a move sends a new request (review L6)", async () => {
+    const outcome = await runComposedTurn({ ...options("503"), runLimits: { maxCostUsd: 5 } });
+    const events = rows(outcome.sessionId);
+    expect(headersOn(events)).toEqual(["stub"]);
+    expect(audits(events, "NATIVE_ROUTE_FAILOVER")).toEqual([]);
+  });
+
+  it("without a fallback list nothing changes: no plan row, one route", async () => {
     const plain = await runComposedTurn({ ...options("503"), fallbackRoutes: [], routes: [{ ...stubProviderRoute(), retry: NO_RETRY }] });
     const events = rows(plain.sessionId);
     expect(audits(events, "NATIVE_ROUTE_PLAN")).toEqual([]);
     expect(headersOn(events)).toEqual(["stub"]);
-  });
-
-  it("a resume re-admits under the same list, starts on the first route again, and is refused under a different list", async () => {
-    const claimant = { pid: process.pid, hostId: hostname(), bootId: "hp09-test", startedAt: Date.now() };
-    const first = await runComposedTurn({ ...options("503"), keepOpen: true });
-    const again = await runComposedTurn({ ...options("ok"), sessionId: first.sessionId, resume: { claimant }, keepOpen: true });
-    const events = rows(again.sessionId);
-    expect(headersOn(events)).toEqual(["stub", "backup-a", "stub"]);
-    expect(audits(events, "NATIVE_ROUTE_PLAN")).toHaveLength(2);
-    expect(routeFailoverProblems(events)).toEqual([]);
-    // MUTATION: drop `fallbacks` from compositionDigestOf and this resume is admitted under a list the session never signed.
-    await expect(runComposedTurn({ ...options("ok", ["backup-b"]), sessionId: first.sessionId, resume: { claimant } })).rejects.toThrow(/original execution settings/);
   });
 
   function registry(providerHosts: readonly string[]): void {
