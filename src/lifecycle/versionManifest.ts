@@ -20,7 +20,8 @@ const CHANGE_KINDS: readonly ChangeKind[] = ["model", "prompt", "tool", "policy"
 
 export interface AgentVersionManifest {
   v: 1; agentId: string; deploymentId: string;
-  model: { providerId: string; model: string; providerReportedVersion: string | null };
+  /** `fallbacks` (HP-09): the signed fallback routes, in order; absent when none, so a manifest without them keeps its digest. */
+  model: { providerId: string; model: string; providerReportedVersion: string | null; fallbacks?: { providerId: string; model: string }[] };
   systemPromptSha256: string; toolsDigest: string | null; policyDigest: string;
   compiledPlanDigest: string; harnessVersion: string; compositionDigest: string;
   corpusDigests: string[];
@@ -30,7 +31,8 @@ const text = z.string().min(1);
 /** Parses a manifest read from a file, a request body or a ledger row. Strict: an unknown key is refused. */
 export const agentVersionManifestSchema = z.strictObject({
   v: z.literal(1), agentId: text, deploymentId: text,
-  model: z.strictObject({ providerId: text, model: text, providerReportedVersion: text.nullable() }),
+  model: z.strictObject({ providerId: text, model: text, providerReportedVersion: text.nullable(),
+    fallbacks: z.array(z.strictObject({ providerId: text, model: text })).min(1).optional() }),
   systemPromptSha256: text, toolsDigest: text.nullable(), policyDigest: text,
   compiledPlanDigest: text, harnessVersion: text, compositionDigest: text,
   corpusDigests: z.array(text)
@@ -52,7 +54,8 @@ export function diffManifests(bound: AgentVersionManifest, current: AgentVersion
   const changed = new Set<ChangeKind>();
   const m = current.model as Partial<AgentVersionManifest["model"]> | undefined;
   if (differs(bound.model.providerId, m?.providerId) || differs(bound.model.model, m?.model)
-    || bound.model.providerReportedVersion !== (m?.providerReportedVersion ?? null)) changed.add("model");
+    || bound.model.providerReportedVersion !== (m?.providerReportedVersion ?? null)
+    || canonicalize(bound.model.fallbacks ?? []) !== canonicalize(m?.fallbacks ?? [])) changed.add("model");
   if (differs(bound.systemPromptSha256, current.systemPromptSha256)) changed.add("prompt");
   if (differs(bound.toolsDigest, current.toolsDigest)) changed.add("tool");
   if (differs(bound.policyDigest, current.policyDigest) || differs(bound.compiledPlanDigest, current.compiledPlanDigest)) changed.add("policy");
@@ -96,11 +99,13 @@ export interface ResolvedToolSurface { schemas(): readonly unknown[] | null }
  */
 export function nativeSessionManifest(input: { workspace: string; agentId: string; providerId: string; model: string; systemPrompt: string;
   harnessVersion: string; compositionDigest: string; tools: "none" | "workspace"; surface: ResolvedToolSurface;
-  additionalCapabilities?: readonly NativeToolCapability[] }): AgentVersionManifest {
+  additionalCapabilities?: readonly NativeToolCapability[]; fallbacks?: readonly { readonly providerId: string; readonly model: string }[] }): AgentVersionManifest {
   const plan = activeControlPlan(input.workspace);
   return {
     v: 1, agentId: input.agentId, deploymentId: plan?.profile.deployment?.deploymentId ?? "not_bound",
-    model: { providerId: input.providerId, model: input.model, providerReportedVersion: null },
+    model: { providerId: input.providerId, model: input.model, providerReportedVersion: null,
+      // HP-09: every route the session may send on is part of the model it is admitted for.
+      ...((input.fallbacks?.length ?? 0) === 0 ? {} : { fallbacks: input.fallbacks!.map(({ providerId, model }) => ({ providerId, model })) }) },
     systemPromptSha256: sha256Hex(input.systemPrompt),
     toolsDigest: resolvedToolsDigest(input.workspace, input.tools, input.surface, input.additionalCapabilities ?? []),
     policyDigest: plan?.runtimePolicy.policyDigest ?? "none", compiledPlanDigest: plan?.digest ?? "none",

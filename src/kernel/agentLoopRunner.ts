@@ -440,6 +440,10 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       ...(options.delegation.stopConditions === undefined ? {} : { stopConditions: Object.freeze([...parsed.conditions]) })
     }) };
   }
+  // HP-09: no compiled plan names fallback routes, so under an active plan a list would be an unreviewed model change.
+  if ((options.fallbackRoutes?.length ?? 0) > 0 && loadActiveCompiledPolicy(options.workspace) !== null) {
+    throw new Error("FALLBACK_ROUTES_REFUSED: this workspace runs under an active compiled plan, and the plan names no fallback routes. Remove `fallbacks` from the preset; no session was opened.");
+  }
   const profile = promptProfileFor(options);
   const identity = {
     agentId: options.agentId,
@@ -553,7 +557,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     // P2-23 reassessment triggers and P2-26 change envelopes run on the rendered prompt and composed tools, before the first request.
     admitSessionAtOpen({ workspace: options.workspace, agentId: options.agentId, manifest: () => nativeSessionManifest({ workspace: options.workspace,
       agentId: options.agentId, providerId: options.route.providerId, model: options.route.model, systemPrompt: systemPromptText,
-      harnessVersion: identity.harnessVersion, compositionDigest: identity.compositionDigest,
+      harnessVersion: identity.harnessVersion, compositionDigest: identity.compositionDigest, fallbacks: options.fallbackRoutes,
       tools: options.tools === undefined ? "none" : "workspace", surface: options.tools ?? EMPTY_TOOL_SEAM }) });
     recordNativeComposition(session, promptAssembly, tools ?? EMPTY_TOOL_SEAM, options.route, options.compositionSources);
     const failover = (options.fallbackRoutes?.length ?? 0) === 0 ? undefined : new RouteFailover(options.route, options.fallbackRoutes!);

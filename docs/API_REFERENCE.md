@@ -1858,6 +1858,7 @@ Interactive native tasks over the existing governed run/resume path for the sele
 | `--trust-workspace` | - |
 | `--web-search-searxng <origin>` | - |
 | `--max-tokens <n>` | - |
+| `--effort <level>` | - |
 | `--thinking <mode>` | - |
 | `--reasoning-effort <effort>` | - |
 | `--thinking-budget <tokens>` | - |
@@ -1943,6 +1944,7 @@ Run one agent turn and report what the signed log recorded
 | `--mcp-config-sha256 <digest>` | - |
 | `--mcp <id>` | - |
 | `--max-tokens <n>` | - |
+| `--effort <level>` | - |
 | `--thinking <mode>` | - |
 | `--reasoning-effort <effort>` | - |
 | `--thinking-budget <tokens>` | - |

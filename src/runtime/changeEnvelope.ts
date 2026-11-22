@@ -64,7 +64,9 @@ const UNRESOLVED = (): string => `unresolved:${randomUUID()}`;
 /** The value of one component as the envelope's rules compare it. */
 function valueOf(manifest: AgentVersionManifest, component: Component): string {
   switch (component) {
-    case "model": return `${manifest.model.providerId}/${manifest.model.model}@${manifest.model.providerReportedVersion ?? "unpinned"}`;
+    case "model": return `${manifest.model.providerId}/${manifest.model.model}@${manifest.model.providerReportedVersion ?? "unpinned"}`
+      // HP-09: fallback routes are part of the model value, so an envelope that admits one model never admits a list.
+      + ((manifest.model.fallbacks?.length ?? 0) === 0 ? "" : ` fallbacks ${manifest.model.fallbacks!.map((route) => `${route.providerId}/${route.model}`).join(",")}`);
     case "prompt": return manifest.systemPromptSha256;
     case "tool": return manifest.toolsDigest ?? UNRESOLVED();
     case "policy": return sha256Hex(canonicalize({ planDigest: manifest.compiledPlanDigest, policyDigest: manifest.policyDigest }));
@@ -78,7 +80,8 @@ function admits(entry: ChangeEnvelope["allowed"][number], live: AgentVersionMani
     case "digest_in_set": return entry.values.includes(valueOf(live, entry.component));
     case "provider_version_in_set":
       return entry.component === "model" && live.model.providerReportedVersion !== null && entry.values.includes(live.model.providerReportedVersion)
-        && live.model.providerId === baseline.model.providerId && live.model.model === baseline.model.model;
+        && live.model.providerId === baseline.model.providerId && live.model.model === baseline.model.model
+        && canonicalize(live.model.fallbacks ?? []) === canonicalize(baseline.model.fallbacks ?? []);
   }
 }
 

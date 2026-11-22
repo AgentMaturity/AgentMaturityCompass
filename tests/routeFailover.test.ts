@@ -4,7 +4,7 @@
  * class. The stand-in says nothing about a real provider: these rows show what AMC records and refuses.
  */
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
@@ -150,6 +150,18 @@ describe("signed fallback routes on the composed loop", () => {
     const events = rows(plain.sessionId);
     expect(audits(events, "NATIVE_ROUTE_PLAN")).toEqual([]);
     expect(headersOn(events)).toEqual(["stub"]);
+  });
+
+  it("a resume re-admits under the same list, starts on the first route again, and is refused under a different list", async () => {
+    const claimant = { pid: process.pid, hostId: hostname(), bootId: "hp09-test", startedAt: Date.now() };
+    const first = await runComposedTurn({ ...options("503"), keepOpen: true });
+    const again = await runComposedTurn({ ...options("ok"), sessionId: first.sessionId, resume: { claimant }, keepOpen: true });
+    const events = rows(again.sessionId);
+    expect(headersOn(events)).toEqual(["stub", "backup-a", "stub"]);
+    expect(audits(events, "NATIVE_ROUTE_PLAN")).toHaveLength(2);
+    expect(routeFailoverProblems(events)).toEqual([]);
+    // MUTATION: drop `fallbacks` from compositionDigestOf and this resume is admitted under a list the session never signed.
+    await expect(runComposedTurn({ ...options("ok", ["backup-b"]), sessionId: first.sessionId, resume: { claimant } })).rejects.toThrow(/original execution settings/);
   });
 
   function registry(providerHosts: readonly string[]): void {
