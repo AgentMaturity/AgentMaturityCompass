@@ -90,8 +90,9 @@ export const ollamaChatEncoder: RequestEncoder = Object.freeze({
           continue;
         }
         if (part.kind === "thinking") {
-          // HP-09: reasoning goes back only to the provider that produced it; an untagged part has no provenance to check.
-          if (part.producer !== "ollama") ollamaFail("reasoning from another provider (or of unknown origin) is never sent here");
+          // HP-09: reasoning carries the provider that produced it (requestSources); one of unknown origin is never sent.
+          // Whether that provider is this route's is checked before encoding, where the route is known (prepareRequest).
+          if (part.producer === undefined) ollamaFail("reasoning of unknown origin is never sent here");
           if (phase > 0) ollamaFail("thinking after content/tools cannot be replayed without reordering");
           hasThinking = true; thinking += ollamaText(part.text, "thinking");
         } else if (part.kind === "text") {

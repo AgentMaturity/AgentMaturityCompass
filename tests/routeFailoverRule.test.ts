@@ -79,7 +79,7 @@ describe("the route switch replay rule", () => {
     // backup-a answers 503 as well, so the session moves stub -> backup-a -> backup-b.
     const walked = await runComposedTurn({ ...base(), transport: transport(["backup-a.invalid"]), onReady: handle => { handle.queue("and again"); } });
     skipRun = read(walked.sessionId);
-  });
+  }, 60_000); // two whole composed runs
   afterAll(() => { rmSync(workspace, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); });
   const failures = (rows: readonly EvidenceEvent[]) => rows.filter(row => row.event_type === "request/failure");
 

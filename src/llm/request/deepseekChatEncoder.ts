@@ -109,8 +109,9 @@ function deepseekChat(version: number, userTextSeparator: string): RequestEncode
       const calls: Record<string, unknown>[] = [];
       for (const part of message.parts) {
         if (part.kind === "thinking") {
-          // HP-09: reasoning goes back only to the provider that produced it; an untagged part has no provenance to check.
-          if (part.producer !== "deepseek") fail("reasoning from another provider (or of unknown origin) is never sent here");
+          // HP-09: reasoning carries the provider that produced it (requestSources); one of unknown origin is never sent.
+          // Whether that provider is this route's is checked before encoding, where the route is known (prepareRequest).
+          if (part.producer === undefined) fail("reasoning of unknown origin is never sent here");
           if (phase > 0) fail("thinking after text/tools cannot be replayed without reordering signed content");
           hasReasoning = true; reasoning += string(part.text, "thinking text");
         } else if (part.kind === "text") {
@@ -118,8 +119,6 @@ function deepseekChat(version: number, userTextSeparator: string): RequestEncode
           phase = 1; content += string(part.text, "assistant text");
         } else if (part.kind === "tool_use") {
           phase = 2;
-          // HP-09: DeepSeek documents no call id format, so another provider's ids are refused, not sent unchecked.
-          if (part.producer !== undefined && part.producer !== "deepseek") fail("a tool call id from another provider cannot be replayed here");
           const id = string(part.toolCallId, "tool call ID", true);
           if (callIds.has(id)) fail("duplicate historical tool call ID");
           const name = string(part.toolName, "wire tool name", true);

@@ -20,17 +20,19 @@ const request = (assistant: readonly EncodablePart[], params: Record<string, unk
 });
 const thinking = (producer?: string): EncodablePart => ({ kind: "thinking", text: "PRIVATE REASONING FROM OTHER PROVIDER", ...(producer === undefined ? {} : { producer }) });
 
-describe("foreign reasoning never reaches another provider (review H2)", () => {
-  it("the DeepSeek encoder refuses reasoning another provider produced, or of unknown origin, and replays its own", () => {
-    // MUTATION: drop the producer check in deepseekChatEncoder and the first two encode the private reasoning.
-    expect(() => deepseekChatEncoderV2.encode(request([thinking("ollama"), call("deepseek")]))).toThrow(/reasoning from another provider/);
-    expect(() => deepseekChatEncoderV2.encode(request([thinking(), call("deepseek")]))).toThrow(/reasoning from another provider/);
+describe("reasoning of unknown origin is never sent (review H2)", () => {
+  // The encoders cannot know which route they serve (a fixture or compatible route reuses them under its own id); every
+  // part the send path builds carries its producer, prepareRequest refuses a producer other than the route (covered on
+  // the composed loop in routeFailover.test.ts), and the encoders refuse a part with no producer at all.
+  it("the DeepSeek encoder refuses reasoning with no recorded producer and replays tagged reasoning", () => {
+    // MUTATION: drop the producer check in deepseekChatEncoder and the reviewer's untagged reasoning is encoded.
+    expect(() => deepseekChatEncoderV2.encode(request([thinking(), call("deepseek")]))).toThrow(/reasoning of unknown origin/);
     expect(deepseekChatEncoderV2.encode(request([thinking("deepseek"), call("deepseek")])).toString("utf8")).toContain("\"reasoning_content\":\"PRIVATE REASONING FROM OTHER PROVIDER\"");
   });
 
-  it("the Ollama encoder refuses reasoning another provider produced", () => {
+  it("the Ollama encoder refuses reasoning with no recorded producer", () => {
     expect(() => ollamaChatEncoder.encode({ ...request([]), tools: null, messages: [{ role: "user", parts: [{ kind: "text", text: "hi" }] },
-      { role: "assistant", parts: [thinking("deepseek"), { kind: "text", text: "answer" }] }] })).toThrow(/reasoning from another provider/);
+      { role: "assistant", parts: [thinking(), { kind: "text", text: "answer" }] }] })).toThrow(/reasoning of unknown origin/);
   });
 });
 
@@ -42,10 +44,6 @@ describe("foreign tool call ids are checked, not sent unchecked (review M4)", ()
     expect(anthropicMessagesEncoderV4.encode(request([call("openai", "call_AbC-1")], { max_tokens: 64, stream: true }, "call_AbC-1")).toString("utf8")).toContain("\"id\":\"call_AbC-1\"");
   });
 
-  it("the DeepSeek encoder refuses another provider's call ids (no documented format) and keeps its own", () => {
-    expect(() => deepseekChatEncoderV2.encode(request([call("openai")]))).toThrow(/tool call id from another provider/);
-    expect(deepseekChatEncoderV2.encode(request([call("deepseek")], { max_tokens: 64, thinking: { type: "disabled" } })).toString("utf8")).toContain("\"id\":\"call_1\"");
-  });
 });
 
 describe("Claude models that think by default (review M6)", () => {

@@ -112,3 +112,18 @@ describe("RouteFailover after a move", () => {
     expect(() => new RouteFailover(route("a"), [route("b")], moved)).toThrow(/not on this run's signed route list/);
   });
 });
+
+describe("validation repair and the route list (review M5)", () => {
+  it("repair sends on the session's route in use, with no list, so it never moves and writes no skip rows", async () => {
+    const { NativeValidationRepair } = await import("../src/agent/nativeValidationRepair.js");
+    const session = { workspace, recordProjectedEvidence: () => ({ eventId: "x" }), readEvents: () => [] } as unknown as SessionService;
+    const repair = new NativeValidationRepair(session, { configSha256: "c" } as never, { allowedEditPaths: [] } as never, new AbortController().signal, 1);
+    const failover = new RouteFailover(route("a"), [route("b")]);
+    const init = { route: { ...route("a"), failover }, tools: { schemas: () => [], execute: async () => { throw new Error("unused"); } }, config: {},
+      llm: { prepare: () => { throw new Error("unused"); } } } as never;
+    // MUTATION: drop `route:` from NativeValidationRepair.stepInit and the repair init keeps the list (and can move).
+    const repaired = repair.stepInit(init);
+    expect(repaired.route).toEqual(route("a"));
+    expect(Object.hasOwn(repaired.route, "failover")).toBe(false);
+  });
+});

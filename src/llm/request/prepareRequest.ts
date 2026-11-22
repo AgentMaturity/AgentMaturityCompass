@@ -77,15 +77,19 @@ export class ForeignReasoningRefused extends RequestEncodingError {
   }
 }
 
+/** The Gemini audio route is the same provider and API as the Gemini route; every other route id is its own provider. */
+const providerFamily = (providerId: string): string => providerId === "gemini-audio" ? "gemini" : providerId;
+
 /**
  * HP-09: before any header, a request carries only reasoning its own provider produced, and another provider's tool
  * call ids only to the Anthropic encoder, which checks them against its documented id pattern. No other target
  * documents an id format (OpenAI's Chat reference describes `tool_calls[].id` with no pattern), so there they refuse.
  */
 function assertOwnHistory(request: EncodableRequest, providerId: string, encoderId: string): void {
+  const foreign = (producer: string | undefined): boolean => producer !== undefined && providerFamily(producer) !== providerFamily(providerId);
   for (const message of request.messages) for (const part of message.parts) {
-    if (part.kind === "thinking" && part.producer !== undefined && part.producer !== providerId) throw new ForeignReasoningRefused();
-    if (part.kind === "tool_use" && part.producer !== undefined && part.producer !== providerId && encoderId !== ANTHROPIC_MESSAGES_ENCODER_ID) {
+    if (part.kind === "thinking" && foreign(part.producer)) throw new ForeignReasoningRefused();
+    if (part.kind === "tool_use" && foreign(part.producer) && encoderId !== ANTHROPIC_MESSAGES_ENCODER_ID) {
       throw new RequestEncodingError(`This session's history holds tool calls from ${part.producer}, whose call ids this route has no documented format for.`);
     }
   }
