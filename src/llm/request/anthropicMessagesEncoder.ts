@@ -89,6 +89,16 @@ function parseArguments(part: Extract<EncodablePart, { kind: "tool_use" }>): Jso
   return parsed;
 }
 
+/**
+ * HP-09: the Messages API reference ("Messages", platform.claude.com/docs/en/api/messages, read 2026-11-23) gives
+ * `tool_use.id` and `tool_result.tool_use_id` the pattern ^[a-zA-Z0-9_-]+$. An id outside it (another provider's, such as
+ * an Ollama call key with ':') is refused here rather than sent to a certain 400.
+ */
+function anthropicToolId(id: string): string {
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new RequestEncodingError("This tool call id does not fit the Anthropic id format; it cannot be replayed to Anthropic.");
+  return id;
+}
+
 /** One surface part as an Anthropic content block, or null when v1 omits it. */
 export function encodePart(part: EncodablePart): JsonValue | null {
   switch (part.kind) {
@@ -99,11 +109,11 @@ export function encodePart(part: EncodablePart): JsonValue | null {
       // Omitted by declared limit — see the module header.
       return null;
     case "tool_use":
-      return { type: "tool_use", id: part.toolCallId, name: part.toolName, input: parseArguments(part) };
+      return { type: "tool_use", id: anthropicToolId(part.toolCallId), name: part.toolName, input: parseArguments(part) };
     case "tool_result":
       return {
         type: "tool_result",
-        tool_use_id: part.toolCallId,
+        tool_use_id: anthropicToolId(part.toolCallId),
         is_error: part.isError,
         content: [{ type: "text", text: part.text }]
       };

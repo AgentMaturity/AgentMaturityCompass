@@ -179,7 +179,7 @@ describe("P05 native Ollama wire (unexecuted)", () => {
   });
   test("model capability requirements are declarations, while native thinking is replayable without offered tools", () => {
     const base = request(), replay: EncodableRequest = { ...base, messages: [...base.messages,
-      { role: "assistant", parts: [{ kind: "thinking", text: "preserve" }, { kind: "text", text: "answer" }] },
+      { role: "assistant", parts: [{ kind: "thinking", text: "preserve", producer: "ollama" }, { kind: "text", text: "answer" }] },
       { role: "user", parts: [{ kind: "text", text: "continue" }] }] };
     expect(() => assertRequestCapabilities(OLLAMA_CAPABILITIES, replay)).not.toThrow();
     expect(JSON.parse(ollamaChatEncoder.encode(replay).toString()).messages[2].thinking).toBe("preserve");

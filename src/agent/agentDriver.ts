@@ -63,6 +63,7 @@ import {
   type AgentLoopConfig,
   type AgentStatus,
   type CancelOptions,
+  type CompactionConfig,
   type InboxReceipt,
   type InboxTarget,
   type LoopHooks,
@@ -128,14 +129,14 @@ export class AgentDriver {
 
   private readonly hooks: LoopHooks;
 
-  private readonly config: AgentLoopConfig;
+  private config: AgentLoopConfig;
 
   private readonly stepInit: StepRunnerInit;
   private readonly validation: NativeValidationPlan | undefined;
   /** HP-04: the turn/start marker, the verify-on-stop hook and each turn's check-status row. */
   private readonly turnChecks: TurnChecks;
   /** Null when neither reviewed route metadata nor explicit settings supply a window. */
-  private readonly compactor: AutoCompactor | null;
+  private compactor: AutoCompactor | null;
   /** Null when the run carries no limit. */
   private readonly limits: RunLimitTracker | null;
   /** Per-turn guards (HP-01, HP-23) and the ordered checks run after each `step/end` (HP-03). */
@@ -165,7 +166,10 @@ export class AgentDriver {
     this.hooks = { preStep: (input, next) => hooks.preStep(input, next), turnStopping: (input) => hooks.turnStopping(input),
       notify: isolatedNotify((notification) => hooks.notify(notification)) };
     const selected = init.route.pinned ?? init.llm.pin?.(init.route);
-    const compaction = resolveRouteCompaction(init.config?.compaction, init.route, selected?.modelMetadata);
+    // HP-09: compaction follows the route in use (a resumed session that moved starts on its fallback; a move re-reads it).
+    const routeCompaction = (route: LoopRoute): CompactionConfig => resolveRouteCompaction(init.config?.compaction, route,
+      (route === init.route ? selected : route.pinned ?? init.llm.pin?.(route))?.modelMetadata);
+    const compaction = routeCompaction(init.route.failover?.current(init.route) ?? init.route);
     this.config = { ...DEFAULT_AGENT_LOOP_CONFIG, ...init.config, compaction };
     this.turnChecks = new TurnChecks(init.session, init.validation !== undefined, init.verifyOnStop, this.config.toolAbandonGraceMs);
     this.inbox = new LoopInbox(init.session, (notification) => {
@@ -189,13 +193,22 @@ export class AgentDriver {
       notify: (notification: LoopNotification) => {
         this.hooks.notify(notification);
       },
-      guards: this.guards = new TurnGuards(init.runLimits?.limits)
+      guards: this.guards = new TurnGuards(init.runLimits?.limits),
+      beforeMove: () => { const breach = this.limits?.recordCost() ?? null; if (breach !== null) this.limitReached(breach); return breach === null; }
     };
     const window = compaction.contextWindowTokens;
-    this.compactor = window === null ? null : new AutoCompactor({ ...compaction, contextWindowTokens: window }, this.stepInit, usage => {
+    const onSummaryUsage = (usage: TokenUsage | null): void => {
       // A summary request's usage counts against the token limit; unknown usage stops the run before any further request.
       const breach = this.limits?.recordUsage(usage, "compaction-summary");
       if (breach) this.limitReached(breach);
+    };
+    this.compactor = window === null ? null : new AutoCompactor({ ...compaction, contextWindowTokens: window }, this.stepInit, onSummaryUsage);
+    init.route.failover?.onMove(route => {
+      const next = routeCompaction(route);
+      if (next.contextWindowTokens === null) return; // a route with no known window keeps the window in use
+      this.config = { ...this.config, compaction: next };
+      if (this.compactor === null) this.compactor = new AutoCompactor({ ...next, contextWindowTokens: next.contextWindowTokens }, this.stepInit, onSummaryUsage);
+      else this.compactor.retarget(next.contextWindowTokens);
     });
     this.limits = init.runLimits === undefined ? null
       // ponytail: the cost limit re-reads the session at each step and turn, only while one is set.

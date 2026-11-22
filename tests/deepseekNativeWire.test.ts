@@ -110,10 +110,10 @@ describe("DeepSeek explicit option and encoding contract (unexecuted)", () => {
     const body = encoded(request({ tools: functions, params: { max_tokens: 64,
       tool_choice: { type: "function", function: { name: "fs.read" } } }, messages: [
       { role: "user", parts: [{ kind: "text", text: "First question" }] },
-      { role: "assistant", parts: [{ kind: "thinking", text: "Reason α" }, { kind: "text", text: "Read first" },
+      { role: "assistant", parts: [{ kind: "thinking", text: "Reason α", producer: "deepseek" }, { kind: "text", text: "Read first" },
         { kind: "tool_use", toolCallId: "call-A", toolName: "fs.read", argumentsJson: '{ "path" : "a" }' }] },
       { role: "tool", parts: [{ kind: "tool_result", toolCallId: "call-A", isError: true, text: '{"isError":false}' }] },
-      { role: "assistant", parts: [{ kind: "thinking", text: "Reason β" }, { kind: "text", text: "Answer" }] },
+      { role: "assistant", parts: [{ kind: "thinking", text: "Reason β", producer: "deepseek" }, { kind: "text", text: "Answer" }] },
       { role: "user", parts: [{ kind: "text", text: "Second question" }] }
     ] }));
     expect(body.messages.map(message => message.role)).toEqual(["system", "user", "assistant", "tool", "assistant", "user"]);
@@ -128,7 +128,7 @@ describe("DeepSeek explicit option and encoding contract (unexecuted)", () => {
   });
   it("keeps historical removed-tool replay distinct from currently offered authority", () => {
     const input = request({ tools: [functions[1]!], messages: [
-      { role: "assistant", parts: [{ kind: "thinking", text: "Earlier reasoning" },
+      { role: "assistant", parts: [{ kind: "thinking", text: "Earlier reasoning", producer: "deepseek" },
         { kind: "tool_use", toolCallId: "old", toolName: "fs.read", argumentsJson: "{}" }] },
       { role: "tool", parts: [{ kind: "tool_result", toolCallId: "old", isError: false, text: "done" }] }
     ] });
@@ -136,7 +136,7 @@ describe("DeepSeek explicit option and encoding contract (unexecuted)", () => {
     expect(bindProviderToolNames(input.tools ?? []).has(providerToolWireName("fs.read"))).toBe(false);
   });
   it("refuses tools-free reasoning replay instead of sending ignored signed input", () => {
-    expect(() => encoded(request({ messages: [{ role: "assistant", parts: [{ kind: "thinking", text: "retain me" }] }] }))).toThrow(/ignores reasoning history/);
+    expect(() => encoded(request({ messages: [{ role: "assistant", parts: [{ kind: "thinking", text: "retain me", producer: "deepseek" }] }] }))).toThrow(/ignores reasoning history/);
     expect(() => encoded(request({ tools: [] }))).toThrow(/empty tools/);
   });
   it("never invents missing reasoning history for thinking-mode tools", () => {
@@ -144,14 +144,14 @@ describe("DeepSeek explicit option and encoding contract (unexecuted)", () => {
   });
   it("preserves explicitly recorded empty reasoning as distinct from missing", () => {
     const body = encoded(request({ tools: functions, messages: [{ role: "assistant", parts: [
-      { kind: "thinking", text: "" }, { kind: "text", text: "answer" }] }] }));
+      { kind: "thinking", text: "", producer: "deepseek" }, { kind: "text", text: "answer" }] }] }));
     expect(Object.hasOwn(body.messages[1]!, "reasoning_content")).toBe(true);
     expect(body.messages[1]?.reasoning_content).toBe("");
   });
   const malformedHistory: { name: string; messages: unknown[]; error: RegExp }[] = [
     { name: "orphan result", messages: [{ role: "tool", parts: [{ kind: "tool_result", toolCallId: "orphan", text: "x", isError: false }] }], error: /no unmatched preceding call/ },
-    { name: "unanswered call", messages: [{ role: "assistant", parts: [{ kind: "thinking", text: "x" }, { kind: "tool_use", toolCallId: "a", toolName: "fs.read", argumentsJson: "{}" }] }], error: /unanswered function calls/ },
-    { name: "reordered thinking", messages: [{ role: "assistant", parts: [{ kind: "text", text: "x" }, { kind: "thinking", text: "later" }] }], error: /without reordering/ },
+    { name: "unanswered call", messages: [{ role: "assistant", parts: [{ kind: "thinking", text: "x", producer: "deepseek" }, { kind: "tool_use", toolCallId: "a", toolName: "fs.read", argumentsJson: "{}" }] }], error: /unanswered function calls/ },
+    { name: "reordered thinking", messages: [{ role: "assistant", parts: [{ kind: "text", text: "x" }, { kind: "thinking", text: "later", producer: "deepseek" }] }], error: /without reordering/ },
     { name: "image", messages: [{ role: "user", parts: [{ kind: "image", sha256: "a".repeat(64) }] }], error: /signed image input/ },
     { name: "user reasoning", messages: [{ role: "user", parts: [{ kind: "thinking", text: "wrong role" }] }], error: /user history supports text only/ },
     { name: "duplicate system source", messages: [{ role: "system", parts: [{ kind: "text", text: "duplicate system" }] }], error: /history role/ },
@@ -164,19 +164,19 @@ describe("DeepSeek explicit option and encoding contract (unexecuted)", () => {
   it("rejects duplicate calls/results, cross-call joins and invalid argument values", () => {
     for (const args of ["{", "null", "[]", "1", '{"n":1e400}']) {
       expect(() => encoded(request({ tools: functions, messages: [
-        { role: "assistant", parts: [{ kind: "thinking", text: "r" }, { kind: "tool_use", toolCallId: "a", toolName: "fs.read", argumentsJson: args }] },
+        { role: "assistant", parts: [{ kind: "thinking", text: "r", producer: "deepseek" }, { kind: "tool_use", toolCallId: "a", toolName: "fs.read", argumentsJson: args }] },
         { role: "tool", parts: [{ kind: "tool_result", toolCallId: "a", text: "x", isError: false }] }
       ] }))).toThrow(RequestEncodingError);
     }
     for (const resultId of ["other", "a"]) {
       expect(() => encoded(request({ tools: functions, messages: [
-        { role: "assistant", parts: [{ kind: "thinking", text: "r" }, { kind: "tool_use", toolCallId: "a", toolName: "fs.read", argumentsJson: "{}" }] },
+        { role: "assistant", parts: [{ kind: "thinking", text: "r", producer: "deepseek" }, { kind: "tool_use", toolCallId: "a", toolName: "fs.read", argumentsJson: "{}" }] },
         { role: "tool", parts: [{ kind: "tool_result", toolCallId: "a", text: "x", isError: false },
           { kind: "tool_result", toolCallId: resultId, text: "duplicate/orphan", isError: false }] }
       ] }))).toThrow(RequestEncodingError);
     }
     expect(() => encoded(request({ tools: functions, messages: [{ role: "assistant", parts: [
-      { kind: "thinking", text: "r" }, { kind: "tool_use", toolCallId: "a", toolName: "fs.read", argumentsJson: "{}" },
+      { kind: "thinking", text: "r", producer: "deepseek" }, { kind: "tool_use", toolCallId: "a", toolName: "fs.read", argumentsJson: "{}" },
       { kind: "tool_use", toolCallId: "a", toolName: "fs_read", argumentsJson: "{}" }] }] }))).toThrow(/duplicate historical/);
   });
   it("refuses unoffered tool_choice and lossy JSON without evaluating accessors", () => {
@@ -227,7 +227,7 @@ describe("DeepSeek SSE, tool and cancellation contract (unexecuted)", () => {
     const binding = new ProviderToolBinding(bindProviderToolNames(functions)); const assembler = new BlockAssembler();
     for (const chunk of await decoded(toolSequence())) assembler.push(binding.bind(chunk));
     const parts = surfaceBlocks(assembler.complete()).map<EncodablePart>(block => {
-      if (block.kind === "text" || block.kind === "thinking") return { kind: block.kind, text: block.text };
+      if (block.kind === "text" || block.kind === "thinking") return block.kind === "thinking" ? { kind: "thinking", text: block.text, producer: "deepseek" } : { kind: "text", text: block.text };
       if (block.kind === "tool_use") return { kind: "tool_use", toolCallId: block.id, toolName: block.name, argumentsJson: block.arguments };
       throw new Error("Unexpected fixture modality");
     });
@@ -414,7 +414,7 @@ describe("DeepSeek integration boundary (unexecuted)", () => {
     expect(usesProviderToolNames("DeepSeek-chat", 1)).toBe(false);
     expect(new RequestEncoderRegistry([deepseekChatEncoder]).get("deepseek-chat", 1)).toBe(deepseekChatEncoder);
     expect(DEEPSEEK_WIRE_CONTRACT.integration).toBe("native-runtime");
-    const replay = request({ tools: functions, messages: [{ role: "assistant", parts: [{ kind: "thinking", text: "Recorded" }, { kind: "text", text: "Answer" }] }] });
+    const replay = request({ tools: functions, messages: [{ role: "assistant", parts: [{ kind: "thinking", text: "Recorded", producer: "deepseek" }, { kind: "text", text: "Answer" }] }] });
     expect(() => assertRequestCapabilities(route.capabilities, replay)).not.toThrow();
     for (const tools of [null, []]) expect(() => assertRequestCapabilities(route.capabilities, { ...replay, tools })).toThrow(/thinking-replay-requires-offered-tools/);
     expect(() => assertRequiredCapabilities(route.capabilities, ["image-input"])).toThrow();

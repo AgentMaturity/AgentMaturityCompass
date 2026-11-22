@@ -54,7 +54,8 @@ export function canonicalToolSchemaBytes(tools: readonly ToolSchema[]): Buffer {
 /** A part of a message, carrying everything an encoder needs to emit it. */
 export type EncodablePart =
   | { readonly kind: "text"; readonly text: string; readonly gemini?: RecordedGeminiPart }
-  | { readonly kind: "thinking"; readonly text: string; readonly gemini?: RecordedGeminiPart }
+  /** `producer` (HP-09): the provider id whose response held this part, when the log records it; never sent. */
+  | { readonly kind: "thinking"; readonly text: string; readonly gemini?: RecordedGeminiPart; readonly producer?: string }
   | {
       readonly kind: "tool_use";
       readonly toolCallId: string;
@@ -64,6 +65,7 @@ export type EncodablePart =
       /** Raw JSON string exactly as the model produced it. */
       readonly argumentsJson: string;
       readonly gemini?: RecordedGeminiPart;
+      readonly producer?: string;
     }
   | {
       readonly kind: "tool_result";

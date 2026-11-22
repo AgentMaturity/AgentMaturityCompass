@@ -80,7 +80,10 @@ export function compositionDigestOf(options: ComposedTurnOptions, profile: Agent
       baseUrl: route.baseUrl,
       models: route.models
     })),
-    route: { providerId: options.route.providerId, model: options.route.model },
+    route: { providerId: options.route.providerId, model: options.route.model,
+      // HP-09: the signed fallback list, in order, so a resume under a different list is refused. Absent when none is
+      // declared, which keeps the digest of every session composed without one unchanged.
+      ...((options.fallbackRoutes?.length ?? 0) === 0 ? {} : { fallbacks: options.fallbackRoutes!.map(({ providerId, model }) => ({ providerId, model })) }) },
     sources: options.compositionSources ?? [],
     prompt: {
       sections: profile.sections.map((section) => section.name),

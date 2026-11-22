@@ -28,6 +28,7 @@ import type { CompactionConfig, LoopNotification } from "./agent/loopTypes.js";
 import { compactionFromFlags } from "./agent/compaction/promptPressure.js";
 import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "./agent/nativeFailureGuidance.js";
 import { isActionClass } from "./governor/actionCatalog.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import type { ActionClass } from "./types.js";
 import { LIVE_FRAME, LIVE_FRAME_ENV, type LiveTextPreviewEvent } from "./llm/adapter/liveTextPreview.js";
 import type { ComposedTurnHandle } from "./kernel/agentLoopRunner.js";
@@ -111,6 +112,8 @@ export interface RunOptions {
   maxTokens?: string;
   thinking?: string;
   reasoningEffort?: string;
+  /** HP-10: one effort scale, translated per provider (src/llm/reasoningParams.ts). */
+  effort?: string;
   /** SH-PROVIDERS-02: provider thinking token budget (Anthropic budget_tokens, Gemini thinkingBudget). */
   thinkingBudget?: string;
   /** SH-PROVIDERS-06: route prompt-cache retention, short or long; refused where the adapter has no retention wire. */
@@ -371,7 +374,7 @@ export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "
 }
 
 /** The flags paramsFor reads; `tools` decides whether Anthropic thinking (tools-free only) may be admitted. */
-export type ParamsOptions = Pick<RunOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "tools">;
+export type ParamsOptions = Pick<RunOptions, "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools">;
 
 /** The default wire params for each supported adapter, and why each one is there. */
 export function paramsFor(providerId: string, maxTokens: number, options: ParamsOptions = {}): Record<string, unknown> {
@@ -439,8 +442,9 @@ export type RouteOptions = Pick<RunOptions, "baseUrl" | "credential" | "cacheRet
 /** The reasoning and route flags `agent-loop run` and `chat` share; chat forwards them verbatim to each turn's run. */
 export function withReasoningAndRouteOptions(command: Command, thinkingHelp: string): Command {
   return command
+    .option("--effort <level>", "one reasoning scale for every provider: off, low, medium, high or max; a level the provider has no exact setting for is refused (replaces --thinking, --reasoning-effort and --thinking-budget)")
     .option("--thinking <mode>", thinkingHelp)
-    .option("--reasoning-effort <effort>", "sent verbatim: DeepSeek low|high|max, Anthropic low|medium|high|xhigh|max (output_config.effort), Gemini MINIMAL|LOW|MEDIUM|HIGH (thinkingLevel), Ollama low|medium|high|max (think)")
+    .option("--reasoning-effort <effort>", "sent verbatim: DeepSeek low|high|max, Anthropic low|medium|high|xhigh|max (output_config.effort, only on models Anthropic documents it for), Gemini MINIMAL|LOW|MEDIUM|HIGH (thinkingLevel), Ollama low|medium|high|max (think)")
     .option("--thinking-budget <tokens>", "Anthropic manual budget_tokens (Claude 4.5/4.6; >= 1024, below --max-tokens) or Gemini thinkingBudget")
     .option("--cache-retention <mode>", "short or long prompt-cache retention on anthropic, openai and openai-responses routes (refused elsewhere)")
     .option("--max-retries <n>", "model-request retries after the first attempt (default 5; 0 gives up on the first failure)")
@@ -695,6 +699,8 @@ export function renderNotification(notification: LoopNotification): string | nul
     case "context":
       return chalk.dim(`  step ${notification.turn}.${notification.step} context: prompt ${notification.promptTokens ?? "unmeasured"} tokens`
         + (notification.contextWindowTokens === null ? " (no window configured)" : ` of ${notification.contextWindowTokens} (${notification.ratio === null ? "n/a" : `${Math.round(notification.ratio * 100)}%`})`));
+    case "route-failover":
+      return chalk.yellow(`  step ${notification.turn}.${notification.step} ${escapeTerminalControls(notification.words)}`);
     case "error":
       return chalk.red(`  native error at turn ${notification.turn}, step ${notification.step}: ${renderNativeFailureGuidance(liveNativeFailureGuidance(notification.error))}`);
     default:

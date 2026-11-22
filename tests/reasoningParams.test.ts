@@ -57,9 +57,9 @@ describe("SH-PROVIDERS-02 reasoning params", () => {
 
   test("(2c) the Anthropic mapping reaches the wire and the signed header unchanged", async () => {
     const sse = anthropicTextStream({ text: ["hi"], inputTokens: 10, outputTokens: 3 }).map((e) => `event: ${e.event}\ndata: ${e.data}\n\n`).join("");
-    const h = await runtimeHarness({ responses: [sse], model: "claude-x",
+    const h = await runtimeHarness({ responses: [sse], model: "claude-sonnet-4-6",
       params: paramsFor("anthropic", 4096, { thinking: "enabled", reasoningEffort: "high", tools: "none" }),
-      route: (origin) => nativeRouteFor("anthropic", { baseUrl: origin, credential: "AMC_PI_FIXTURE_KEY" }, "claude-x") });
+      route: (origin) => nativeRouteFor("anthropic", { baseUrl: origin, credential: "AMC_PI_FIXTURE_KEY" }, "claude-sonnet-4-6") });
     const call = h.runtime.prepare(h.spec());
     await drain(call.stream());
     h.finishStep(call);

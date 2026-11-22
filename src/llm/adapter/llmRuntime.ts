@@ -66,6 +66,7 @@ import { ProviderToolBinding } from "./providerToolBinding.js";
 import { checkEgress, EgressBlocked } from "../../residency/checkEgress.js";
 import { detectProtectedRequest } from "../../dataflow/detectors.js";
 import { DataFlowRefused } from "../../dataflow/purposePolicy.js";
+import { assertAnthropicThinkingParams } from "../providers/anthropicThinkingDefaults.js";
 import { protectedRequestAdmission } from "../../dataflow/providerAdmission.js";
 
 /** One model call, as a caller describes it. */
@@ -228,6 +229,8 @@ export class LlmRuntime {
     if (Object.hasOwn(spec.params, "cacheRetention")) {
       throw new LlmRouteError("AMC_LLM_ROUTE_INVALID", "cacheRetention is a route setting; it cannot be passed as a request param");
     }
+    // Review M6: a thinking or effort setting Anthropic documents as a 400 for this model is refused before any row.
+    if (route.providerId === "anthropic") assertAnthropicThinkingParams(spec.model, spec.params);
     // Before anything durable: an adapter that cannot carry these params says so
     // now, rather than after a signed header row commits to bytes it will refuse.
     route.adapter.assertParams?.(spec.params);

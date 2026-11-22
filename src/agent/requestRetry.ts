@@ -63,6 +63,7 @@ import type { ToolSchema } from "../llm/request/requestSpec.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { LoopNotification, LoopRetryRuntime } from "./loopTypes.js";
 import type { LoopLlm, LoopRoute } from "./stepRunner.js";
+import type { GiveUp } from "./routeFailover.js";
 
 /**
  * The default wait and jitter.
@@ -241,6 +242,8 @@ export interface StepRequestInit {
   readonly tools: readonly ToolSchema[] | null;
   readonly retry: LoopRetryRuntime;
   readonly notify: (notification: LoopNotification) => void;
+  /** HP-09: the run's limits, checked before a move to a fallback route. */
+  readonly beforeMove?: () => boolean;
 }
 
 /**
@@ -257,17 +260,33 @@ export async function dispatchStepRequest(
   step: number,
   signal: AbortSignal
 ): Promise<SettledStream> {
+  const failover = init.route.failover;
+  if (failover === undefined) return dispatchOnRoute(init, init.route, turn, step, signal, () => false);
+  // HP-09: the signed fallback list, walked forward only on a failure class the rule allows (./routeFailover.ts).
+  return failover.dispatch(init.route, (route, handOver) => dispatchOnRoute(init, route, turn, step, signal, handOver),
+    { session: init.session, llm: init.llm, notify: init.notify, turn, step, signal, ...(init.beforeMove === undefined ? {} : { beforeMove: init.beforeMove }),
+      noteFinalFailure: (outcomeEventId, reason) => noteFinalFailure(init.session, outcomeEventId, reason) });
+}
+
+async function dispatchOnRoute(
+  init: StepRequestInit,
+  route: LoopRoute,
+  turn: number,
+  step: number,
+  signal: AbortSignal,
+  handOver: (giveUp: GiveUp) => boolean
+): Promise<SettledStream> {
   // Pinned once per STEP (D11): a retry re-sends on the adapter the step's first attempt pinned, so a route replaced or
   // removed during the backoff cannot change which adapter answers this step.
-  let pinned: PreparedCall["route"] | undefined = init.route.pinned;
+  let pinned: PreparedCall["route"] | undefined = route.pinned;
   for (let attempt = 1; ; attempt += 1) {
     signal.throwIfAborted();
     let call: PreparedCall;
     try {
       call = init.llm.prepare({
-        providerId: init.route.providerId,
-        model: init.route.model,
-        params: init.route.params,
+        providerId: route.providerId,
+        model: route.model,
+        params: route.params,
         systemPromptEventId: init.systemPromptEventId,
         tools: init.tools,
         signal,
@@ -316,7 +335,10 @@ export async function dispatchStepRequest(
       if (verdict.decision === "give-up") {
         // A context-window overflow may still be compacted and asked once more (HP-05); the driver records the outage
         // only when the turn ends on it (noteOverflowOutage).
-        if (error.code !== LLM_FAILURE_CODE.CONTEXT_WINDOW_EXCEEDED) noteFinalFailure(init.session, settled.outcomeEventId, verdict.reason);
+        // A failure the next signed fallback route takes over is not the run's final one (HP-09).
+        if (error.code !== LLM_FAILURE_CODE.CONTEXT_WINDOW_EXCEEDED && !handOver({ outcomeEventId: settled.outcomeEventId, headerEventId: call.headerEventId })) {
+          noteFinalFailure(init.session, settled.outcomeEventId, verdict.reason);
+        }
         throw error;
       }
       await init.retry.sleep(verdict.delayMs ?? 0, signal);

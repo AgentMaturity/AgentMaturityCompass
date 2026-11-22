@@ -18,8 +18,8 @@ function string(value: unknown, label: string, nonempty = false): string {
   return value;
 }
 const PART_KEYS: Readonly<Record<EncodablePart["kind"], readonly string[]>> = {
-  text: ["kind", "text"], thinking: ["kind", "text"],
-  tool_use: ["kind", "toolCallId", "toolName", "providerWireName", "argumentsJson"],
+  text: ["kind", "text"], thinking: ["kind", "text", "producer"],
+  tool_use: ["kind", "toolCallId", "toolName", "providerWireName", "argumentsJson", "producer"],
   tool_result: ["kind", "toolCallId", "isError", "text"], image: ["kind", "sha256"], audio: ["kind"]
 };
 
@@ -109,6 +109,9 @@ function deepseekChat(version: number, userTextSeparator: string): RequestEncode
       const calls: Record<string, unknown>[] = [];
       for (const part of message.parts) {
         if (part.kind === "thinking") {
+          // HP-09: reasoning carries the provider that produced it (requestSources); one of unknown origin is never sent.
+          // Whether that provider is this route's is checked before encoding, where the route is known (prepareRequest).
+          if (part.producer === undefined) fail("reasoning of unknown origin is never sent here");
           if (phase > 0) fail("thinking after text/tools cannot be replayed without reordering signed content");
           hasReasoning = true; reasoning += string(part.text, "thinking text");
         } else if (part.kind === "text") {

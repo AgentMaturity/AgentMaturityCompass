@@ -133,8 +133,11 @@ export class AutoCompactor {
   private pending: { readonly eventIds: readonly string[]; readonly promptTokens: number } | null = null;
 
   /** `onUsage` sees each summary step's usage, so run limits count summary requests too. */
-  constructor(private readonly config: CompactionConfig & { readonly contextWindowTokens: number }, private readonly init: StepRunnerInit,
+  constructor(private config: CompactionConfig & { readonly contextWindowTokens: number }, private readonly init: StepRunnerInit,
     private readonly onUsage: (usage: TokenUsage | null) => void = () => undefined) {}
+
+  /** HP-09: after a move to a fallback route, measure pressure against that route's window; per-turn counts stay. */
+  retarget(contextWindowTokens: number): void { this.config = { ...this.config, contextWindowTokens }; }
 
   /** Whether `error` is a provider context-window refusal this turn may still compact for: at most once per turn. */
   canRecover(error: unknown, turn: number): boolean {
@@ -275,7 +278,8 @@ export class AutoCompactor {
     try {
       session.recordUserMessage(summaryPrompt(turns, previous !== undefined));
       settled = await dispatchStepRequest({ session, llm: this.init.llm, route: this.init.route, systemPromptEventId: this.init.systemPromptEventId,
-        tools: null, retry: this.init.retryRuntime, notify: this.init.notify }, turn, opened.step, signal);
+        tools: null, retry: this.init.retryRuntime, notify: this.init.notify, ...(this.init.beforeMove === undefined ? {} : { beforeMove: this.init.beforeMove }) },
+        turn, opened.step, signal);
       usage = stepUsage(settled.assembly.usage);
       stopReason = settled.assembly.finishReason?.kind ?? "aborted";
     } catch (error: unknown) {

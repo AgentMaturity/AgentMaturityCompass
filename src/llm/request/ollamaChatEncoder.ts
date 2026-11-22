@@ -14,9 +14,11 @@ import { toolResultTextEnvelope } from "./toolResultTextEnvelope.js";
 function object(fields: Record<string, string>): string {
   return `{${Object.keys(fields).sort().map(key => `${JSON.stringify(key)}:${fields[key]}`).join(",")}}`;
 }
+/** HP-09: a reasoning part carries the provider that produced it (requestSources); checked below. */
+const REASONING_KEYS: readonly string[] = ["kind", "text", "producer"];
 const PART_KEYS: Readonly<Record<EncodablePart["kind"], readonly string[]>> = {
-  text: ["kind", "text"], thinking: ["kind", "text"],
-  tool_use: ["kind", "toolCallId", "toolName", "providerWireName", "argumentsJson"],
+  text: ["kind", "text"], thinking: REASONING_KEYS,
+  tool_use: ["kind", "toolCallId", "toolName", "providerWireName", "argumentsJson", "producer"],
   tool_result: ["kind", "toolCallId", "isError", "text"],
   image: ["kind", "sha256", "mediaType", "bytes"], audio: ["kind"]
 };
@@ -62,7 +64,7 @@ export const ollamaChatEncoder: RequestEncoder = Object.freeze({
       let content = "", thinking = "", hasThinking = false, phase = 0, stream: string | null = null;
       const calls: string[] = [];
       for (const part of message.parts) {
-        ollamaKeys(part, ["kind", "text", "toolCallId", "toolName", "providerWireName", "argumentsJson", "isError", "sha256", "mediaType", "bytes"], "part");
+        ollamaKeys(part, ["kind", "text", "toolCallId", "toolName", "providerWireName", "argumentsJson", "isError", "sha256", "mediaType", "bytes", "producer"], "part");
         if (typeof part.kind !== "string" || !Object.hasOwn(PART_KEYS, part.kind)) ollamaFail("unsupported input modality");
         if (part.kind === "audio") ollamaFail("audio input is unsupported by ollama-chat@1; it will not become a transcript");
         ollamaKeys(part, PART_KEYS[part.kind], "part");
@@ -90,6 +92,9 @@ export const ollamaChatEncoder: RequestEncoder = Object.freeze({
           continue;
         }
         if (part.kind === "thinking") {
+          // HP-09: reasoning carries the provider that produced it (requestSources); one of unknown origin is never sent.
+          // Whether that provider is this route's is checked before encoding, where the route is known (prepareRequest).
+          if (part.producer === undefined) ollamaFail("reasoning of unknown origin is never sent here");
           if (phase > 0) ollamaFail("thinking after content/tools cannot be replayed without reordering");
           hasThinking = true; thinking += ollamaText(part.text, "thinking");
         } else if (part.kind === "text") {

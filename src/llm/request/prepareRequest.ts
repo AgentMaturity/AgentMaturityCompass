@@ -27,6 +27,7 @@
  */
 import type { PreparedRequest, SessionService } from "../../session/sessionService.js";
 import { RequestEncodingError } from "./requestSpec.js";
+import { ANTHROPIC_MESSAGES_ENCODER_ID } from "./anthropicMessagesEncoder.js";
 import type { EncodableRequest, ToolSchema } from "./requestSpec.js";
 import { canonicalToolSchemaBytes } from "./requestSpec.js";
 import { DEFAULT_REQUEST_ENCODERS } from "./deriveRequest.js";
@@ -65,6 +66,32 @@ export class RequestPreparationError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "RequestPreparationError";
+  }
+}
+
+/** HP-09: the session's history holds reasoning another provider produced; it is never sent to this one. */
+export class ForeignReasoningRefused extends RequestEncodingError {
+  constructor() {
+    super("This session's history holds model reasoning from another provider; it is never sent to a different provider.");
+    this.name = "ForeignReasoningRefused";
+  }
+}
+
+/** The Gemini audio route is the same provider and API as the Gemini route; every other route id is its own provider. */
+const providerFamily = (providerId: string): string => providerId === "gemini-audio" ? "gemini" : providerId;
+
+/**
+ * HP-09: before any header, a request carries only reasoning its own provider produced, and another provider's tool
+ * call ids only to the Anthropic encoder, which checks them against its documented id pattern. No other target
+ * documents an id format (OpenAI's Chat reference describes `tool_calls[].id` with no pattern), so there they refuse.
+ */
+function assertOwnHistory(request: EncodableRequest, providerId: string, encoderId: string): void {
+  const foreign = (producer: string | undefined): boolean => producer !== undefined && providerFamily(producer) !== providerFamily(providerId);
+  for (const message of request.messages) for (const part of message.parts) {
+    if (part.kind === "thinking" && foreign(part.producer)) throw new ForeignReasoningRefused();
+    if (part.kind === "tool_use" && foreign(part.producer) && encoderId !== ANTHROPIC_MESSAGES_ENCODER_ID) {
+      throw new RequestEncodingError(`This session's history holds tool calls from ${part.producer}, whose call ids this route has no documented format for.`);
+    }
   }
 }
 
@@ -119,6 +146,7 @@ export function prepareRequest(session: SessionService, spec: PrepareRequestSpec
     throw new RequestPreparationError(`refusing to build a request over inconsistent evidence: ${resolution.notes.join("; ")}`);
   }
 
+  assertOwnHistory(resolution.request, spec.providerId, encoder.id);
   spec.assertRequest?.(resolution.request);
   return session.recordRequestHeader({
     ...(spec.modelMetadata === undefined ? {} : { modelMetadata: spec.modelMetadata }),

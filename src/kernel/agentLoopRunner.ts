@@ -43,6 +43,7 @@ import { gateToolCallsOnApproval, type ToolApprovalGateOptions } from "../agent/
 import type { ApprovalMode } from "../approvals/approvalModes.js";
 import type { AgentLoopConfig, AgentStatus, CancelOptions, InboxReceipt, LoopHooks, LoopNotification } from "../agent/loopTypes.js";
 import type { LoopRoute } from "../agent/stepRunner.js";
+import { RouteFailover, refuseForkOfMovedSession } from "../agent/routeFailover.js";
 import { resolveVerifyOnStop } from "../agent/verifyOnStop.js";
 import { EMPTY_TOOL_SEAM, type AgentToolSeam } from "../agent/toolSeam.js";
 import type { NativeShellReadiness } from "../sandbox/nativeShellGate.js";
@@ -248,6 +249,8 @@ export interface ComposedTurnOptions {
   readonly images?: readonly NativeImageInput[];
   readonly audioParts?: readonly NativeAudioPart[];
   readonly route: LoopRoute;
+  /** HP-09: signed fallback routes, in order, each registered in `routes`; the root loop alone moves to them. */
+  readonly fallbackRoutes?: readonly LoopRoute[];
   /** Routes registered on the composed `amcLlm`. Must include `route.providerId`. */
   readonly routes: readonly LlmRouteConfig[];
   /** Replaces the platform `fetch` — the stub provider answers in-process. */
@@ -437,6 +440,10 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       ...(options.delegation.stopConditions === undefined ? {} : { stopConditions: Object.freeze([...parsed.conditions]) })
     }) };
   }
+  // HP-09: no compiled plan names fallback routes, so under an active plan a list would be an unreviewed model change.
+  if ((options.fallbackRoutes?.length ?? 0) > 0 && loadActiveCompiledPolicy(options.workspace) !== null) {
+    throw new Error("FALLBACK_ROUTES_REFUSED: this workspace runs under an active compiled plan, and the plan names no fallback routes. Remove `fallbacks` from the preset; no session was opened.");
+  }
   const profile = promptProfileFor(options);
   const identity = {
     agentId: options.agentId,
@@ -454,6 +461,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     session = opened.service;
     resumed = opened.report;
   } else if (options.forkFrom !== undefined) {
+    refuseForkOfMovedSession(options.workspace, options.forkFrom.parentSessionId);
     const opened = forkSession({ workspace: options.workspace, ...options.forkFrom, ...identity });
     session = opened.service;
     parent = opened.parent;
@@ -501,7 +509,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     await llmFiber.await();
     fibers.push(llmFiber);
     // An unknown route fails composition here, before any prompt row or request (DXA-13).
-    serviceOn<LlmSeamService>(ctx, LLM_SEAM.name).pin({ providerId: options.route.providerId, model: options.route.model });
+    for (const route of [options.route, ...options.fallbackRoutes ?? []]) serviceOn<LlmSeamService>(ctx, LLM_SEAM.name).pin({ providerId: route.providerId, model: route.model });
 
     const promptFiber = ctx.plugin(promptServices, { profile, sessionId, session,
       ...(options.resourceStatus === undefined ? {} : { resourceStatus: options.resourceStatus }) });
@@ -550,9 +558,11 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     // P2-23 reassessment triggers and P2-26 change envelopes run on the rendered prompt and composed tools, before the first request.
     admitSessionAtOpen({ workspace: options.workspace, agentId: options.agentId, manifest: () => nativeSessionManifest({ workspace: options.workspace,
       agentId: options.agentId, providerId: options.route.providerId, model: options.route.model, systemPrompt: systemPromptText,
-      harnessVersion: identity.harnessVersion, compositionDigest: identity.compositionDigest,
+      harnessVersion: identity.harnessVersion, compositionDigest: identity.compositionDigest, fallbacks: options.fallbackRoutes,
       tools: options.tools === undefined ? "none" : "workspace", surface: options.tools ?? EMPTY_TOOL_SEAM }) });
     recordNativeComposition(session, promptAssembly, tools ?? EMPTY_TOOL_SEAM, options.route, options.compositionSources);
+    const failover = (options.fallbackRoutes?.length ?? 0) === 0 ? undefined : new RouteFailover(options.route, options.fallbackRoutes!, session.readEvents());
+    failover?.recordPlan(session);
 
     // Always present, so context reaches the model whether or not anyone asked
     // to watch. `notify` is the live mirror and is optional; `preStep` is how the
@@ -585,7 +595,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
         runner = createDriverRunner({
           workspace: options.workspace,
           makeLlm: (childSession) => llmSeam.runtimeForSession(childSession),
-          route: options.route,
+          // HP-09: a child is given the route the session is on when it is spawned, never the list.
+          route: failover === undefined ? options.route : failover.view(options.route),
           systemPrompt: prompt.render(),
           // The SAME control the root loop is about to run under (IMPL-3): a
           // child governed by a different waterfall than its parent is a child
@@ -678,7 +689,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       // The COMPOSED model seam, not a runtime built beside it: that is what
       // makes this a composition rather than three objects in a function.
       llm: serviceOn<LlmSeamService>(ctx, LLM_SEAM.name),
-      route: options.route,
+      route: failover === undefined ? options.route : { ...options.route, failover },
       systemPromptEventId: systemPromptRef.eventId,
       ...(tools !== undefined ? { tools } : {}),
       ...(options.validation !== undefined ? { validation: options.validation } : {}),
