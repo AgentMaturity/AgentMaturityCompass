@@ -21,11 +21,11 @@ export const ROUTE_PLAN_AUDIT = "NATIVE_ROUTE_PLAN";
 export const ROUTE_FAILOVER_AUDIT = "NATIVE_ROUTE_FAILOVER";
 
 /** The closed set of failures that allow a move to the next route. */
-export const FAILOVER_CLASSES = ["connect-failed", "server-error", "rate-limited"] as const;
+const FAILOVER_CLASSES = ["connect-failed", "server-error", "rate-limited"] as const;
 export type FailoverClass = (typeof FAILOVER_CLASSES)[number];
 
 /** The closed set of reasons a fallback is passed over without being used. */
-export const FAILOVER_SKIP_REASONS = ["residency", "data-flow", "capability", "history-replay", "reasoning-in-history", "route-unavailable"] as const;
+const FAILOVER_SKIP_REASONS = ["residency", "data-flow", "capability", "history-replay", "reasoning-in-history", "route-unavailable"] as const;
 export type FailoverSkipReason = (typeof FAILOVER_SKIP_REASONS)[number];
 
 export interface RouteRef { readonly providerId: string; readonly model: string }
@@ -59,9 +59,7 @@ export function failoverClassOf(meta: Meta): FailoverClass | null {
   return null;
 }
 
-export const routeLabel = (route: RouteRef): string => `${route.providerId}/${route.model}`;
-export const failoverClassWords = (value: FailoverClass): string => CLASS_WORDS[value];
-export const skipReasonWords = (value: FailoverSkipReason): string => SKIP_WORDS[value];
+const routeLabel = (route: RouteRef): string => `${route.providerId}/${route.model}`;
 
 /** The sentence a person reads for one switch, live and in `amc session show`. */
 export function switchWords(from: RouteRef, to: RouteRef, failureClass: FailoverClass): string {

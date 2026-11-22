@@ -54,7 +54,7 @@ type Translation = Pick<ReasoningOptions, "thinking" | "reasoningEffort">;
  * above holds: a level is sent only where the provider has a value of the same name (Gemini spells it in capitals);
  * a level a provider lacks (DeepSeek medium, Gemini max) is absent here and refused, never moved to a neighbour.
  */
-export const EFFORT_TABLE: Readonly<Record<string, Partial<Record<Effort, Translation>>>> = Object.freeze({
+const EFFORT_TABLE: Readonly<Record<string, Partial<Record<Effort, Translation>>>> = Object.freeze({
   deepseek: { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, high: { reasoningEffort: "high" }, max: { reasoningEffort: "max" } },
   anthropic: { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, medium: { reasoningEffort: "medium" },
     high: { reasoningEffort: "high" }, max: { reasoningEffort: "max" } },
