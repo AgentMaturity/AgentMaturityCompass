@@ -11,6 +11,7 @@ import { renderInstructionContext } from "../src/prompt/context/instructionsCont
 import { createUntrustedContentRecorder, describeUntrustedContent } from "../src/prompt/context/untrustedContentEvidence.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { initWorkspace } from "../src/workspace.js";
+import { workspaceScope } from "../src/keys/highWater.js";
 import { labelUntrusted } from "../src/tools/builtin/nativeToolBreadth/governedFetch.js";
 import { scanUntrustedText } from "../src/shield/injection/untrustedTextScan.js";
 import { ensureSigningKeys } from "../src/crypto/keys.js";
@@ -168,7 +169,7 @@ describe("folder trust records", () => {
     noteFolderInitialisedWithoutConsent(root);
     noteFolderInitialisedWithoutConsent(root);
     const home = process.env["AMC_HOME"]!;
-    expect(JSON.parse(readFileSync(join(home, "state", "folder-trust-unconsented.json"), "utf8")).workspaces).toHaveLength(1);
+    expect((JSON.parse(readFileSync(join(home, "state", "folder-trust-unconsented.json"), "utf8")).workspaces as string[]).filter(scope => scope === workspaceScope(root))).toHaveLength(1);
     writeFileSync(join(home, "state", "folder-trust-unconsented.json"), "{nope");
     try { expect(() => noteFolderInitialisedWithoutConsent(root)).toThrow(/folder trust list .* is unreadable/); }
     finally { rmSync(join(home, "state", "folder-trust-unconsented.json")); }

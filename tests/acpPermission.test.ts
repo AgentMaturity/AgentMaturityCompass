@@ -21,6 +21,7 @@ import { SessionService } from "../src/session/sessionService.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initWorkspace } from "../src/workspace.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
+import { recordFolderConsent } from "../src/security/workspaceTrust.js";
 
 /**
  * SH-UI-04: `session/request_permission`. The approvals engine raises the signed request first; the client only picks
@@ -394,6 +395,8 @@ function regulatedAcp(options: { approveTools?: string; skills?: { workspace: st
     AMC_BOOTSTRAP_OWNER_USERNAME: "acp-owner", AMC_BOOTSTRAP_OWNER_PASSWORD: "acp-owner-fixture-password", NO_COLOR: "1" };
   const init = spawnSync(process.execPath, [CLI, "init", "--regulated"], { cwd: regulated, env: { ...process.env, ...env }, encoding: "utf8" });
   expect(init.status, init.stderr).toBe(0);
+  // HP-19: `amc init` without a terminal records no trust; the person trusts the folder (in this fixture's own AMC home).
+  expect(recordFolderConsent(regulated, "command", { amcHome: home, env: {} })).toBe(true);
   const fingerprint = /AMC_EXPECTED_MONITOR_FINGERPRINT=([a-f0-9]{64})/.exec(init.stdout)?.[1];
   expect(fingerprint).toBeDefined();
   for (const [key, value] of Object.entries({ ...env, AMC_EXPECTED_MONITOR_FINGERPRINT: fingerprint! })) vi.stubEnv(key, value);
