@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { validateToolRequest, type VerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
 import { defaultToolsConfig, type ToolDefinition, type ToolsConfig } from "../src/toolhub/toolsSchema.js";
 import { toolhubAllowlistGuard } from "../src/tools/guards/policyGuards.js";
+import { parseShellCommandPlan } from "../src/enforce/shellCommandPlan.js";
 import type { ToolExecution } from "../src/tools/toolTypes.js";
 
 /**
@@ -88,6 +89,23 @@ describe("each simple command is judged after quotes are removed", () => {
     const verdict = judge(bash({ deny: { argvRegexDenylist: ["(["] } }), "echo hi");
     expect(verdict.ok).toBe(false);
     expect(verdict.reason).toContain("deny pattern \"([\" in the signed tools config is not a valid regular expression");
+  });
+});
+
+describe("the reader passes the words the shell passes", () => {
+  it.each([
+    ['git "st\\atus"', ["git", "st\\atus"]],
+    ['echo "a\\"b"', ["echo", "a\"b"]],
+    ['echo "\\$HOME"', ["echo", "$HOME"]],
+    ['echo "a\\\\b"', ["echo", "a\\b"]],
+    ["echo st\\atus", ["echo", "status"]],
+  ])("reads %j as %j", (command, words) => {
+    const plan = parseShellCommandPlan(command);
+    expect(plan.segments.map(segment => [segment.binary, ...segment.argv])).toEqual([words]);
+  });
+
+  it("does not cover a quoted word the shell keeps a backslash in", () => {
+    expect(judge(bash({ allow: { commands: ["git status"] } }), 'git "st\\atus"').ok).toBe(false);
   });
 });
 

@@ -137,13 +137,15 @@ export function parseShellCommandPlan(command: string): ShellCommandPlan {
       if (char === "\\") {
         const next = command[index + 1];
         if (next === undefined) return invalidPlan("COMMAND_UNTERMINATED_ESCAPE");
-        if (next === "\n") {
+        // Inside double quotes the shell drops a backslash only before $ ` " \ and a new line, and keeps it before
+        // anything else (HP-16: the words read here are the words the shell passes).
+        if (next === "\n" || next === "$" || next === "`" || next === "\"" || next === "\\") {
+          if (next !== "\n") token += next;
           index += 1;
-          continue;
+        } else {
+          token += char;
         }
-        token += next;
         tokenStarted = true;
-        index += 1;
         continue;
       }
       if (expansionUnsupported(char)) return invalidPlan("COMMAND_SYNTAX_UNSUPPORTED");
