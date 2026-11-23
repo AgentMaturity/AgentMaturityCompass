@@ -17,6 +17,7 @@ const parameters = {
   type: "object",
   properties: {
     path: { type: "string" },
+    name: { type: "string" },
     offset: { type: "integer", minimum: 1 },
     ratio: { type: "number" },
     flag: { type: "boolean" },
@@ -56,6 +57,7 @@ describe("coerceToolArguments", () => {
     ["yes for a boolean", { path: "a", flag: "yes" }],
     ["a number for a string field (a path)", { path: 5 }],
     ["null for a required field", { path: null }],
+    ["null for an optional text field (a path, a pattern)", { path: "a", name: null }],
     ["a missing required value", { offset: "2" }],
     ["text for a field with a union type", { path: "a", either: "1" }],
     ["a field the tool marks exact", { path: "a", content: "[{}]" }],
