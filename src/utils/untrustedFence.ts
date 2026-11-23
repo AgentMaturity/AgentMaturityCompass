@@ -64,7 +64,6 @@ export function neutraliseAmcMarkers(text: string): { readonly text: string; rea
   let out = "", at = 0, rewritten = 0;
   for (const match of view.join("").matchAll(MARKER)) {
     const first = from[match.index]!, last = from[match.index + match[0].length - 1]!;
-    if (first < at) continue;
     out += text.slice(at, first) + QUOTED_MARKER;
     at = last + (text.codePointAt(last)! > 0xffff ? 2 : 1);
     rewritten += 1;

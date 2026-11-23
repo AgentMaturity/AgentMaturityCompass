@@ -89,6 +89,7 @@ import {
   type AgentLoopCliIo, type RunOptions
 } from "./cli-agent-options.js";
 import { readHeadlessPrompt, runWithOutput, type RunOutput } from "./cli/agentLoopOutputOptions.js";
+import type { ContextPlugin } from "./prompt/context/contextTypes.js";
 export type { AgentLoopCliIo, RunOptions } from "./cli-agent-options.js";
 
 export function registerAgentCommands(program: Command, io: AgentLoopCliIo = defaultAgentLoopIo): void {
@@ -671,11 +672,8 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
             // workspace text is data, not two that could drift.
             // HP-20: the mounts' description scan reaches the session evidence through the same context recorder. The
             // plugin is added only when a description was flagged, so other runs compose (and resume) as before this lane.
-            ...(skillTurn.contextPlugins.length + extensionTurn.contextPlugins.length === 0 && !mcpMounts.some(mount => mount.untrustedFindings.length > 0)
-              ? {}
-              : { extraContextPlugins: [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins,
-                ...(mcpMounts.some(mount => mount.untrustedFindings.length > 0)
-                  ? [{ name: "context:mcp-scan", order: 0, collect: async () => "", findings: () => mcpMounts.flatMap(mount => mount.untrustedFindings) }] : [])] })
+            ...((plugins: ContextPlugin[]) => plugins.length === 0 ? {} : { extraContextPlugins: plugins })(
+              [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins, ...(await import("./setup/nativeInteractiveMcp.js")).mcpScanPlugins(mcpMounts)])
           },
           ...(gate === undefined
             ? {}

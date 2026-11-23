@@ -3,6 +3,7 @@ import type { MountedNativeMcpServer } from "../mcp/nativeMcpClient.js";
 import { nativeMcpReceiptProjection, nativeMcpToolNamesProjection } from "../mcp/nativeMcpStatus.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan.js";
+import type { ContextPlugin } from "../prompt/context/contextTypes.js";
 
 const RECEIPT = "amc/native-chat-mcp-receipt";
 // Pick the receipt's known public fields (the same projection `_amc/session/mcp` serves).
@@ -13,6 +14,15 @@ const receiptMessage = z.object({
   toolNames: nativeMcpToolNamesProjection
 });
 type ReceiptMessage = z.infer<typeof receiptMessage>;
+
+/**
+ * HP-20: the mounts' description findings as a context plugin for the session evidence, or none when nothing was
+ * flagged, so a run without findings composes (and resumes) exactly as before.
+ */
+export function mcpScanPlugins(mounts: readonly Pick<MountedNativeMcpServer, "untrustedFindings">[]): ContextPlugin[] {
+  return mounts.some(mount => mount.untrustedFindings.length > 0)
+    ? [{ name: "context:mcp-scan", order: 0, collect: async () => "", findings: () => mounts.flatMap(mount => mount.untrustedFindings) }] : [];
+}
 
 /** Presentation of an actual mount, never a second discovery or authorization path. */
 export function reportNativeInteractiveMcpMount(mount: Pick<MountedNativeMcpServer, "receipt" | "toolNames"> & Partial<Pick<MountedNativeMcpServer, "untrustedFindings">>,

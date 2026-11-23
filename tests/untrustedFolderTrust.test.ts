@@ -19,6 +19,10 @@ import { resolveScopedMcpSelection } from "../src/mcp/mcpScopes.js";
 import { agentPromptProfile } from "../src/prompt/agentPromptProfile.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { FixedCredentials } from "./helpers/agentLoopHarness.js";
+import { Command } from "commander";
+import { registerSandboxCommands } from "../src/cli-sandbox-commands.js";
+import { ensureSigningKeys } from "../src/crypto/keys.js";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 
 /**
  * HP-19 folder trust (review H5) and the H1, H4 and M4 review fixes, on the real composed loop (openAgentSession: SDK,
@@ -170,4 +174,40 @@ describe("review fixes on the composed loop", () => {
     const { context } = await turn(dir, "/bad");
     expect(context).not.toContain("Do the thing.");
   }, 60_000);
+});
+
+describe("amc trust workspace for a folder's own files", () => {
+  const trust = async (dir: string, tty: boolean): Promise<{ out: string[]; err: string[] }> => {
+    const out: string[] = [], err: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((line: unknown) => { out.push(String(line)); });
+    vi.spyOn(console, "error").mockImplementation((line: unknown) => { err.push(String(line)); });
+    const prior = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: tty });
+    for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, "");
+    try {
+      const program = new Command().exitOverride();
+      program.command("trust");
+      registerSandboxCommands(program);
+      await program.parseAsync(["node", "amc", "trust", "workspace", "--workspace", dir]);
+    } finally {
+      if (prior) Object.defineProperty(process.stdin, "isTTY", prior); else Reflect.deleteProperty(process.stdin, "isTTY");
+      vi.restoreAllMocks();
+      process.exitCode = undefined;
+    }
+    return { out, err };
+  };
+
+  it("needs a person at a terminal, and records the folder once they are", async () => {
+    const dir = folder(false);
+    ensureSigningKeys(dir); // as a first run leaves it: keys made here, no trust
+    expect((await trust(dir, false)).err.join("\n")).toContain("Trusting this folder's files needs you at your own terminal, and stdin is not a terminal. Nothing was changed.");
+    expect(folderContentVerdict(dir).loaded).toBe(false);
+    expect((await trust(dir, true)).out.join("\n")).toContain("its instruction files, skills, hooks and project MCP servers now load.");
+    expect(folderContentVerdict(dir)).toEqual({ loaded: true, reason: "consented" });
+  });
+
+  it("says what to do in a folder that has no keys yet", async () => {
+    const dir = folder(false);
+    expect((await trust(dir, true)).err.join("\n")).toContain("This folder has no AMC keys yet");
+  });
 });
