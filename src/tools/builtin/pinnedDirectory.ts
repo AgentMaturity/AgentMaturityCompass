@@ -37,7 +37,7 @@ interface WriteOptions {
   readonly beforeStage?: () => void;
 }
 
-export interface PinOptions {
+interface PinOptions {
   /** The root's device and inode (a bigint stat) as the caller checked them; the root entered must be that folder. */
   readonly rootIdentity?: { readonly dev: bigint; readonly ino: bigint };
   /** false leaves the working folder where the act left it: only for a throwaway helper process. */

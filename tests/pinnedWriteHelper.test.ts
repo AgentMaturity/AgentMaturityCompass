@@ -232,6 +232,44 @@ describe("a helper that fails leaves the call failed, and changes nothing outsid
   });
 });
 
+describe("each refusal code reads as fixed wording that names the path the agent gave", () => {
+  it.each([
+    ['{"ok":false,"at":0,"code":"moved"}', '"sub/n.txt" changed location while this call ran'],
+    ['{"ok":false,"at":0,"code":"changed"}', '"sub/n.txt" changed while this call ran'],
+    ['{"ok":false,"at":0,"code":"not-regular"}', '"sub/n.txt" is not a regular file'],
+    ['{"ok":false,"at":0,"code":"system","errno":"ENOSPC"}', '"sub/n.txt" could not be written (ENOSPC)'],
+    ['{"ok":false,"at":0,"code":"refused"}', "the file tools do not write on this system"],
+    ['{"ok":false,"at":0,"code":"invalid"}', "the helper process refused the request"]
+  ])("%s", async (line, wording) => {
+    const outcome = await tools(fakeChild(`${line}\n`))("fs.write", { path: "sub/n.txt", content: "x" });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toContain(wording);
+    expect(outcome.output).not.toContain(root);
+    expect(existsSync(join(root, "sub", "n.txt"))).toBe(false);
+  });
+});
+
+describe("SIMULATE starts no helper", () => {
+  it.each([
+    ["fs.write", { path: "sub/f.txt", content: "x" }],
+    ["fs.edit", { path: "sub/f.txt", find: "original", replace: "x" }],
+    ["apply_patch", { patch: "*** Begin Patch\n*** Delete File: sub/f.txt\n*** End Patch" }]
+  ])("%s", async (name, args) => {
+    const marker = join(outside, "helper-ran");
+    const child = fakeChild("", `import("node:fs").then((fs) => fs.writeFileSync(${JSON.stringify(marker)}, "ran"));`);
+    const ledger = new ReadBeforeEditLedger();
+    const registry = new ToolRegistry();
+    for (const tool of fsTools({ ledger, pinned: child })) registry.define(tool);
+    registry.define(applyPatchTool({ ledger, pinned: child }));
+    const pipeline = new ToolPipeline({ registry, workspace: root });
+    expect((await pipeline.execute({ name: "fs.read", agentId: "a", arguments: { path: "sub/f.txt" }, requestedMode: "EXECUTE" })).ok).toBe(true);
+    const outcome = await pipeline.execute({ name, agentId: "a", arguments: args, requestedMode: "SIMULATE" });
+    expect(outcome.output).toContain("SIMULATE");
+    expect(existsSync(marker)).toBe(false);
+    expect(readFileSync(join(root, "sub", "f.txt"), "utf8")).toBe("original\n");
+  });
+});
+
 describe("the hook is a test seam tool arguments cannot reach", () => {
   it("a hook named in fs.write's arguments is ignored, and apply_patch refuses the extra argument", async () => {
     const hook = pinnedHook(/./, `fs.writeFileSync(${JSON.stringify(join(outside, "ran"))}, "hook ran");`);

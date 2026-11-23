@@ -59,8 +59,8 @@ export interface PinnedJob {
 }
 
 /** Why a change did not land: closed codes, mapped to fixed wording by the parent. */
-export const PINNED_FAILURES = ["moved", "changed", "not-regular", "system", "refused", "invalid"] as const;
-export type PinnedFailure = (typeof PINNED_FAILURES)[number];
+const PINNED_FAILURES = ["moved", "changed", "not-regular", "system", "refused", "invalid"] as const;
+type PinnedFailure = (typeof PINNED_FAILURES)[number];
 export type PinnedLine = { readonly done: number } | { readonly ok: true } | { readonly ok: false; readonly at: number; readonly code: PinnedFailure; readonly errno?: string };
 
 const coded = (code: string, message: string): Error => Object.assign(new Error(message), { code });
@@ -207,7 +207,7 @@ export function runPinnedHelper(job: PinnedJob, options: PinnedRunOptions = {}):
  * How to start the child. Built, it is this file. Loaded from the TypeScript sources (only the test runner does that),
  * the child runs the same sources through the repository's tsx loader, so what the tests exercise is the current code.
  */
-export function pinnedHelperArgs(): readonly string[] {
+function pinnedHelperArgs(): readonly string[] {
   if (!HERE.endsWith(".ts")) return [HERE];
   return ["--import", pathToFileURL(join(dirname(HERE), "..", "..", "..", "node_modules", "tsx", "dist", "loader.mjs")).href, HERE];
 }
