@@ -80,7 +80,7 @@ Answers, on a deny-capable event:
 | stdout over 64 KiB | deny: the answer could not be read in full (the capture keeps head and tail), so it is not read as an abstention |
 | any other exit, a timeout, a spawn failure, a cancellation | deny (fail closed) |
 
-On an observe event the same failures are reported as `HOOK_FAILED`, `HOOK_TIMEOUT` or `HOOK_SPAWN_FAILED` and never veto anything: those events report what happened (fail open, with a record). On a deny-capable event every failure denies (fail closed), including an evidence row that could not be written.
+On an observe event the same failures are reported as `HOOK_FAILED`, `HOOK_TIMEOUT` or `HOOK_SPAWN_FAILED` and never veto anything: those events report what happened (fail open, with a record). One exception holds for every row AMC writes, not only hook rows: if the session's evidence cannot be written, AMC refuses the session's later tool calls, because a call that leaves no record cannot be reviewed. On a deny-capable event every failure denies (fail closed), including an evidence row that could not be written.
 
 A hook's refusal reason reaches the model inside AMC's untrusted-text fence, at most 1,024 characters, so the hook cannot write text that looks like AMC's own lines or the person's instructions.
 
@@ -89,13 +89,13 @@ A hook's refusal reason reaches the model inside AMC's untrusted-text fence, at 
 | Event | Fires |
 |---|---|
 | `PreToolUse` | with the guards, before a person is asked and again before the call runs |
-| `PermissionRequest` | after every guard (the organisation floor included) let the call through, right before a person is asked; with an approval gate, also for a call the gate would not ask about, when a `PermissionRequest` handler exists. A refusal skips the question. Without any approval gate (no `--approval-mode` or `--approve-tools`) nobody can be asked, so it does not fire |
+| `PermissionRequest` | after every guard (the organisation floor included) let the call through, right before a person is asked; with an approval gate, also for a call the gate would not ask about, when a `PermissionRequest` handler exists (that call then gets the early look too, so its `PreToolUse` hooks run twice, the first time with `pre_approval: true`). A refusal skips the question. Without any approval gate (no `--approval-mode` or `--approve-tools`) nobody can be asked, so it does not fire |
 | `Notification` | right after `PermissionRequest`, when a person is about to be asked |
 | `PostToolUse` | when a tool call settles |
 | `UserPromptSubmit` | before a prompt is admitted |
 | `Stop` | when a turn ends |
 | `SessionStart` | when this process runs the session's first turn (`resume` for a session that already had turns) |
-| `SessionEnd` | when the session shuts down normally, before it is sealed (only after a `SessionStart`) |
+| `SessionEnd` | when the session is shut down or closed, before it is sealed (only after a `SessionStart`; not when a session is released for a later resume). A chat turn is its own run, so in chat `SessionStart` (`resume` after the first turn) and `SessionEnd` fire once per turn |
 | `PreCompact`, `PostCompact` | around automatic compaction (`automatic`) and compaction after a context-window refusal (`overflow`); not around `amc session compact`, which a person runs offline |
 | `SubagentStart`, `SubagentStop` | in the parent, around each in-process child run (the first and every `delegate_continue`); a delegated child's own session fires no `SessionStart` or `SessionEnd` |
 

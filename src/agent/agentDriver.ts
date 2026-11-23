@@ -245,6 +245,9 @@ export class AgentDriver {
 
   /** The limit that ended this run's work, or null: what a host reports instead of a silent stop. */
   get runLimitEnding(): RunLimitBreach | null { return this.limitEnding; }
+  /** HP-28: SessionEnd for a host that closes without `shutdown()`; true when it must be awaited before sealing. */
+  get sessionEndPending(): boolean { return this.sessionHooks.endPending; }
+  endSession(reason: string): Promise<void> { return this.sessionHooks.end(reason); }
   /** The last turn-guard stop (repeated call, malformed responses, denials); it ended a turn, not the run. */
   get turnGuardEnding(): RunLimitBreach | null { return this.guards.trip; }
 

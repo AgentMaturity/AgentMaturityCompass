@@ -146,7 +146,7 @@ describe("HP-28/HP-25 base comparison (recorded on feeaef7cc)", () => {
     // The four base withheld for naming HP-25 fields are now read; `picky` is refused later, by the runner (another model).
     expect(now.problems).toEqual([]);
     expect(now.definitions.map(one => one.name).sort()).toEqual(["forky", "modey", "picky", "plain", "reviewer", "skilly"]);
-  }, 240_000); // 19 hook processes x 4 events; slow under a loaded machine
+  }, 240_000); // 18 hook answers x 4 events; slow under a loaded machine
 });
 
 /** Documented difference 1: stdout that opens like JSON but is not one object no longer reads as "no objection". */

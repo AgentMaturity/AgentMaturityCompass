@@ -47,6 +47,8 @@ export class SessionHookEvents {
     const source = turn > 1 ? "resume" : "startup";
     await this.hooks.fire("SessionStart", source, { source, turn }, signal);
   }
+  /** A SessionEnd hook will run for this session, so a host's close must wait for it before sealing. */
+  get endPending(): boolean { return this.started && this.ending === null && this.hooks?.handles?.("SessionEnd") === true; }
   end(reason: string): Promise<void> {
     if (!this.started || this.hooks?.fire === undefined) return Promise.resolve();
     return this.ending ??= this.hooks.fire("SessionEnd", reason, { reason });
