@@ -15,7 +15,8 @@ import { workspaceScope } from "../src/keys/highWater.js";
 import { labelUntrusted } from "../src/tools/builtin/nativeToolBreadth/governedFetch.js";
 import { scanUntrustedText } from "../src/shield/injection/untrustedTextScan.js";
 import { ensureSigningKeys } from "../src/crypto/keys.js";
-import { folderContentVerdict, noteFolderInitialisedWithoutConsent, recordFolderConsent, requireWorkspaceTrust } from "../src/security/workspaceTrust.js";
+import { folderAlreadyInitialised, folderContentVerdict, noteFolderInitialisedWithoutConsent, recordFolderConsent, requireWorkspaceTrust } from "../src/security/workspaceTrust.js";
+import { folderStartedEmpty } from "../src/workspaceInitializationAsync.js";
 import { SessionService } from "../src/session/sessionService.js";
 
 /** HP-20: which skills skill.load withholds, what it says, and what the withheld-skills plugin records. */
@@ -173,6 +174,17 @@ describe("folder trust records", () => {
     writeFileSync(join(home, "state", "folder-trust-unconsented.json"), "{nope");
     try { expect(() => noteFolderInitialisedWithoutConsent(root)).toThrow(/folder trust list .* is unreadable/); }
     finally { rmSync(join(home, "state", "folder-trust-unconsented.json")); }
+  });
+
+  it("an absent folder started empty, a file did not; a key set that cannot be read is not an initialised folder", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp19-empty-")));
+    roots.push(root);
+    expect(folderStartedEmpty(join(root, "absent"))).toBe(true);
+    writeFileSync(join(root, "file"), "x");
+    expect(folderStartedEmpty(join(root, "file"))).toBe(false);
+    mkdirSync(join(root, "ws", ".amc", "keys"), { recursive: true });
+    writeFileSync(join(root, "ws", ".amc", "keys", "keyset.json"), "{broken");
+    expect(folderAlreadyInitialised(join(root, "ws"))).toBe(false);
   });
 
   it("an unreadable store records nothing, and a check that throws reads as not trusted", () => {
