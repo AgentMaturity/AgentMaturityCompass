@@ -1,5 +1,3 @@
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
 import { z } from "zod";
 import { sha256Hex } from "../../utils/hash.js";
 import { defineTool } from "../toolRegistry.js";
@@ -8,7 +6,8 @@ import type { FileCheckpoint } from "./fileCheckpoint.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
 import { planLiteralEdits, type LiteralEdit } from "./fsEditPlan.js";
 import { scanRegularFile } from "./fsRegularFile.js";
-import { readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, writeIfUnchanged, writeTarget } from "./fsWritePrimitives.js";
+import { commitOne, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, writeTarget } from "./fsWritePrimitives.js";
+import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
 import { insideWorkspace } from "./workspacePath.js";
 
 export { insideWorkspace } from "./workspacePath.js";
@@ -137,6 +136,8 @@ export interface FsToolDeps {
   readonly ledger: ReadBeforeEditLedger;
   /** HP-06: keeps a file's prior bytes before a write lands (./fileCheckpoint.ts). */
   readonly checkpoint?: FileCheckpoint;
+  /** Tests only: the write helper's hook, timeout or command (./pinnedWriteHelper.ts). Never set by production code. */
+  readonly pinned?: PinnedRunOptions;
 }
 
 export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
@@ -203,8 +204,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
           return { ok: true, output: withDiff(`SIMULATE fs.write ${args.path} (${after.length} bytes)`, diff?.text ?? ""), bytes: 0 };
         }
         deps.checkpoint?.(execution, rel, before, after);
-        mkdirSync(dirname(full), { recursive: true });
-        writeIfUnchanged(execution, ledger, full, args.path, before, after);
+        commitOne(execution, ledger, { kind: "write", full, path: args.path, before, after, makeFolders: true }, deps.pinned);
         // Refresh: the agent now knows this file's contents, because it just
         // produced them.
         ledger.recordRead(execution.agentId, full, after);
@@ -279,7 +279,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
           return { ok: true, output: withDiff(`SIMULATE fs.edit ${args.path} (${summary})`, diff.text), bytes: 0 };
         }
         deps.checkpoint?.(execution, rel, raw, after);
-        writeIfUnchanged(execution, ledger, full, args.path, raw, after);
+        commitOne(execution, ledger, { kind: "write", full, path: args.path, before: raw, after, makeFolders: false }, deps.pinned);
         ledger.recordRead(execution.agentId, full, after);
         const change = {
           path: rel, beforeSha256: sha256Hex(raw), afterSha256: sha256Hex(after), bytesBefore: raw.length,

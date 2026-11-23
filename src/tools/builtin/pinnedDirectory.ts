@@ -16,13 +16,40 @@
  * Pinning refuses in a worker thread (process.chdir is not available there) and on Windows, where neither what
  * process.cwd() reports after entering through a link nor O_NOFOLLOW has been checked, so rewind does not run there.
  * The previous working directory is restored after the act, also when it throws, and checked to be the same again.
+ * The native file tools use this from a short-lived helper process of their own (./pinnedWriteHelper.ts), so the
+ * process-wide hazard above never reaches the agent loop.
+ *
+ * Errors carry a code: ERR_AMC_PIN_MOVED (a folder on the way is not the one expected), ERR_AMC_PIN_NAME (not a plain
+ * name), ERR_AMC_NON_REGULAR_FILE, ERR_AMC_TEMP_CHANGED (a replace's temp name no longer names the file it made),
+ * ERR_AMC_PIN_REFUSED (cannot pin in this process), ERR_AMC_PIN_RESTORE (see below).
  */
 import { randomUUID } from "node:crypto";
-import { accessSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { accessSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, statSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import { isMainThread } from "node:worker_threads";
 
 const CREATE_NEW = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
+
+interface WriteOptions {
+  readonly createOnly: boolean;
+  readonly mode?: number;
+  readonly beforeCommit: () => void;
+  /** A replace only: runs right before the temp file is created. */
+  readonly beforeStage?: () => void;
+  /** A replace only: the temp file's plain name (default `.amc-tmp-<pid>-<uuid>`), so a caller can find it again. */
+  readonly temporary?: string;
+}
+
+interface PinOptions {
+  /** The root's device and inode (a bigint stat) as the caller checked them; the root entered must be that folder. */
+  readonly rootIdentity?: { readonly dev: bigint; readonly ino: bigint };
+  /** false leaves the working folder where the act left it: only for a throwaway helper process. */
+  readonly restore?: boolean;
+  /** Runs right before each folder below the root is made or entered. */
+  readonly beforeStep?: (step: "mkdir" | "enter", folder: string) => void;
+}
+
+const failure = (code: string, message: string): Error => Object.assign(new Error(message), { code });
 
 export interface PinnedDirectory {
   /**
@@ -30,7 +57,7 @@ export interface PinnedDirectory {
    * rename. `mode` is set on the new inode; a replace without one keeps the replaced file's mode. beforeCommit runs
    * right before the create or the rename.
    */
-  write(name: string, data: Buffer, opts: { readonly createOnly: boolean; readonly mode?: number; readonly beforeCommit: () => void }): void;
+  write(name: string, data: Buffer, opts: WriteOptions): void;
   /** Remove a regular file in the pinned folder; beforeCommit runs right before the unlink. */
   remove(name: string, beforeCommit: () => void): void;
 }
@@ -44,7 +71,7 @@ export function pinnedDirectoryRefusal(platform: NodeJS.Platform = process.platf
 
 /** A plain name in the pinned folder, as a path relative to it. */
 function own(name: string): string {
-  if (name === "" || name === "." || name === ".." || name.includes("/") || name.includes("\0")) throw new Error(`not a plain file or folder name: ${name}`);
+  if (name === "" || name === "." || name === ".." || name.includes("/") || name.includes("\0")) throw failure("ERR_AMC_PIN_NAME", `not a plain file or folder name: ${name}`);
   return `./${name}`;
 }
 
@@ -52,17 +79,17 @@ function own(name: string): string {
  * Enter the root and return how the process reports it. Checked by identity, not spelling: realpath can keep a
  * spelling (/System/Volumes/Data/private/tmp/...) that getcwd reports differently (/private/tmp/...).
  */
-function enterRoot(root: string): string {
-  const expected = statSync(root);
+function enterRoot(root: string, identity: PinOptions["rootIdentity"]): string {
+  const expected = identity ?? statSync(root, { bigint: true });
   process.chdir(root);
-  const here = statSync(".");
-  if (!here.isDirectory() || here.dev !== expected.dev || here.ino !== expected.ino) throw new Error(`the folder ${root} changed location; nothing was changed there`);
+  const here = statSync(".", { bigint: true });
+  if (!here.isDirectory() || here.dev !== expected.dev || here.ino !== expected.ino) throw failure("ERR_AMC_PIN_MOVED", `the folder ${root} changed location; nothing was changed there`);
   return process.cwd();
 }
 
 function enter(to: string, expected: string): void {
   process.chdir(to);
-  if (process.cwd() !== expected) throw new Error(`the folder ${expected} changed location; nothing was changed there`);
+  if (process.cwd() !== expected) throw failure("ERR_AMC_PIN_MOVED", `the folder ${expected} changed location; nothing was changed there`);
 }
 
 /**
@@ -70,22 +97,27 @@ function enter(to: string, expected: string): void {
  * set), and run `act` there. The working directory is the caller's again when this returns or throws; a restore that
  * fails throws an error with code ERR_AMC_PIN_RESTORE, which a caller must not treat as one failed file.
  */
-export function withPinnedDirectory<T>(root: string, folders: readonly string[], create: boolean, act: (dir: PinnedDirectory) => T): T {
+export function withPinnedDirectory<T>(root: string, folders: readonly string[], create: boolean, act: (dir: PinnedDirectory) => T, opts: PinOptions = {}): T {
   const refusal = pinnedDirectoryRefusal();
-  if (refusal !== null) throw new Error(`${refusal}; nothing was changed`);
+  if (refusal !== null) throw failure("ERR_AMC_PIN_REFUSED", `${refusal}; nothing was changed`);
   const previous = process.cwd();
   // Restored after both outcomes; a restore failure wins over the act's own error (the process is in the wrong folder).
   let outcome: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown };
   try {
-    let expected = enterRoot(root);
+    let expected = enterRoot(root, opts.rootIdentity);
     for (const folder of folders) {
       const name = own(folder);
       expected = join(expected, folder);
-      if (create && lstatSync(name, { throwIfNoEntry: false }) === undefined) mkdirSync(name);
+      if (create && lstatSync(name, { throwIfNoEntry: false }) === undefined) { opts.beforeStep?.("mkdir", folder); mkdirSync(name); }
+      opts.beforeStep?.("enter", folder);
       enter(name, expected);
     }
     outcome = { ok: true, value: act({ write, remove }) };
   } catch (error) { outcome = { ok: false, error }; }
+  if (opts.restore === false) {
+    if (!outcome.ok) throw outcome.error;
+    return outcome.value;
+  }
   let lost: string | null = null;
   try { process.chdir(previous); if (process.cwd() !== previous) lost = `it now leads to ${process.cwd()}`; }
   catch (error) { lost = error instanceof Error ? error.message : String(error); }
@@ -101,7 +133,7 @@ function fill(fd: number, data: Buffer, mode: number | undefined): void {
   fsyncSync(fd);
 }
 
-function write(name: string, data: Buffer, opts: { readonly createOnly: boolean; readonly mode?: number; readonly beforeCommit: () => void }): void {
+function write(name: string, data: Buffer, opts: WriteOptions): void {
   const target = own(name);
   if (opts.createOnly) {
     opts.beforeCommit();
@@ -117,19 +149,33 @@ function write(name: string, data: Buffer, opts: { readonly createOnly: boolean;
     } finally { closeSync(fd); }
   } else {
     const existing = lstatSync(target);
-    if (!existing.isFile()) throw new Error(`not a regular file: ${name}`);
+    if (!existing.isFile()) throw failure("ERR_AMC_NON_REGULAR_FILE", `not a regular file: ${name}`);
     // rename checks only the folder's permissions, so a file the caller may not write is refused as a write would be.
     accessSync(target, constants.W_OK);
-    const temporary = `./.amc-tmp-${process.pid}-${randomUUID()}`;
+    const temporary = opts.temporary === undefined ? `./.amc-tmp-${process.pid}-${randomUUID()}` : own(opts.temporary);
     let renamed = false;
+    let held: Stats | undefined;
     try {
+      opts.beforeStage?.();
       const fd = openSync(temporary, CREATE_NEW, 0o600);
-      try { fill(fd, data, opts.mode ?? existing.mode & 0o7777); } finally { closeSync(fd); }
-      opts.beforeCommit();
-      renameSync(temporary, target);
-      renamed = true;
+      try {
+        held = fstatSync(fd);
+        fill(fd, data, opts.mode ?? existing.mode & 0o7777);
+        opts.beforeCommit();
+        // The temp name must still be the regular file this call made (one link, same inode as the descriptor held):
+        // a name swapped for a link or another file is refused, so the rename never installs something else.
+        const named = lstatSync(temporary);
+        if (!named.isFile() || named.dev !== held.dev || named.ino !== held.ino || named.nlink !== 1) {
+          throw failure("ERR_AMC_TEMP_CHANGED", "the temporary file was replaced; nothing was changed");
+        }
+        renameSync(temporary, target);
+        renamed = true;
+      } finally { closeSync(fd); }
     } finally {
-      if (!renamed) { try { unlinkSync(temporary); } catch { /* never created */ } }
+      // Remove only the inode this call created, never whatever another process put under its name.
+      if (!renamed && held !== undefined) {
+        try { const now = lstatSync(temporary); if (now.dev === held.dev && now.ino === held.ino) unlinkSync(temporary); } catch { /* already gone */ }
+      }
     }
   }
   syncFolder();
@@ -137,7 +183,7 @@ function write(name: string, data: Buffer, opts: { readonly createOnly: boolean;
 
 function remove(name: string, beforeCommit: () => void): void {
   const target = own(name);
-  if (!lstatSync(target).isFile()) throw new Error(`not a regular file: ${name}`);
+  if (!lstatSync(target).isFile()) throw failure("ERR_AMC_NON_REGULAR_FILE", `not a regular file: ${name}`);
   beforeCommit();
   unlinkSync(target);
 }
