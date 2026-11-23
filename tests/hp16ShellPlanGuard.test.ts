@@ -99,6 +99,7 @@ describe("the reader passes the words the shell passes", () => {
     ['echo "\\$HOME"', ["echo", "$HOME"]],
     ['echo "a\\\\b"', ["echo", "a\\b"]],
     ["echo st\\atus", ["echo", "status"]],
+    ['echo "a\\\nb"', ["echo", "ab"]],
   ])("reads %j as %j", (command, words) => {
     const plan = parseShellCommandPlan(command);
     expect(plan.segments.map(segment => [segment.binary, ...segment.argv])).toEqual([words]);
