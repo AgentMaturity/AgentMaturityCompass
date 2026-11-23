@@ -50,7 +50,6 @@ import { runLease } from "./leases/runLease.js";
 import { NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools } from "./agent/nativeToolCapabilities.js";
 import type { MountedNativeMcpServer } from "./mcp/nativeMcpClient.js";
 import { resolveNativeValidationSelection } from "./setup/nativeValidationConfig.js";
-import { harnessCheckLabel } from "./agent/nativeValidation.js";
 import { NativeMcpConfigError, reviewedNativeMcpApprovalOptions, type ReviewedNativeMcpServer } from "./setup/nativeMcpConfig.js";
 import { DEFAULT_MAX_DELEGATION_DEPTH } from "./agent/delegationIdentity.js";
 import { parseDelegationScope } from "./agent/delegationScope.js";
@@ -77,7 +76,7 @@ import { registerPromptCommands } from "./cli-prompt-commands.js";
 import { registerNativeScheduleCommands } from "./cli-native-schedule-commands.js";
 import { registerAgentGuideCommands, selectedAgentOption } from "./cli-agent-guide-commands.js";
 import { nativeApprovalInstructions } from "./setup/nativeApprovalInstructions.js";
-import { reportedCallFor } from "./setup/nativeApprovalPreview.js";
+import { nativeApprovalRaised } from "./cli/nativeApprovalRaised.js";
 import { applyNativeDelegationPreset } from "./setup/nativePresetDelegation.js";
 import type { ActionClass } from "./types.js";
 import { loadNativeImageFiles } from "./attachments/nativeImageFiles.js";
@@ -681,24 +680,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
                   riskTier: gate.riskTier,
                   ...(gate.gatesClasses === undefined ? {} : { gatesClasses: gate.gatesClasses }),
                   ...(gate.exemptToolNames === undefined ? {} : { exemptToolNames: gate.exemptToolNames }),
+                  forcedQuestions: opts.interactiveApprovals === true || process.stdin.isTTY === true, // HP-28 review M4: someone can answer
                   answerers: gate.answerers,
-                  onRaised: (event) => {
-                    if (opts.interactiveApprovals) {
-                      if (typeof process.send !== "function" || !process.connected) {
-                        io.error("The native approval channel disconnected; cancelling this turn."); process.emit("SIGINT"); return;
-                      }
-                      try { process.send({ type: "amc/native-approval-raised", v: 1, agentId,
-                          approvalId: event.approvalId, approvalRequestId: event.approvalRequestId, ...harnessCheckLabel(event.toolCallId), ...reportedCallFor(event) }, error => {
-                          if (error) { io.error("Could not deliver the actual approval request to native chat; cancelling this turn."); process.emit("SIGINT"); }
-                        });
-                      } catch { io.error("Native approval IPC failed; cancelling this turn."); process.emit("SIGINT"); }
-                      return;
-                    }
-                    // Use the same authenticated/digest-bound decision path as
-                    // native chat, not the legacy self-supplied reviewer mode.
-                    io.error(chalk.yellow(nativeApprovalInstructions({ workspace: process.cwd(), agentId,
-                      approvalId: event.approvalId, approvalRequestId: event.approvalRequestId }).text));
-                  }
+                  onRaised: nativeApprovalRaised(opts, io, agentId)
                 }
               }),
           prompt,

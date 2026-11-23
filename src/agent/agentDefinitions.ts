@@ -1,4 +1,5 @@
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
+import { parseApprovalMode, type ApprovalMode } from "../approvals/approvalModes.js";
 import { buildSkillCatalog, type Skill, type SkillCatalog, type SkillProblem } from "../skills/skillCatalog.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { intersectDelegationScopes, parseDelegationScope } from "./delegationScope.js";
@@ -16,8 +17,8 @@ import { sha256Hex } from "../utils/hash.js";
  * action classes it may invoke, a shorter lifetime and a smaller step ceiling;
  * every one of those is intersected with what the operator already granted the
  * run, so a file in a cloned repository can take capability away from a child
- * and never add any. It cannot pick a model, a provider or a route (`model:
- * inherit` is the only accepted value), and it cannot delegate further: a
+ * and never add any. It cannot pick a model, a provider or a route (HP-25: `model`
+ * is `inherit` or the parent's own model, which the runner checks), and it cannot delegate further: a
  * child under a definition is composed without the delegation capability
  * (subagentRunner.ts), so `delegate` and `workflow` do not exist for it whether
  * or not `tools` is given, and a `tools` list naming them is refused as a
@@ -33,6 +34,14 @@ import { sha256Hex } from "../utils/hash.js";
  *
  * Discovery reuses the skill catalog: the same limits, symlink refusal, change
  * witnesses and content digests, with a flat layout instead of `SKILL.md`.
+ *
+ * HP-25 adds three narrowing fields and one fixed one. `permissionMode` is an approval mode the child runs under; the
+ * runner refuses one that would ask about fewer calls than the parent's (subagentDefinitionLimits.ts). `skills` names
+ * the only skills the child's `skill.load` offers (loading still goes through folder trust and the skill scan).
+ * `fork` may only be `fresh`: a child starts from the parent's system prompt and its goal, because a delegation runs
+ * inside the parent's open turn and only sealed turns can be copied. Scope: `home` (`<credentials home>/agents`) or
+ * `project` (`.amc/agents`, read only from a folder this machine trusts). On a name clash the project file wins, as the
+ * later layer always has, and the definition records the home file it shadows.
  */
 
 export interface AgentDefinition {
@@ -48,7 +57,18 @@ export interface AgentDefinition {
   readonly timeoutMs?: number;
   /** Model steps per child turn; the parent's ceiling still applies. */
   readonly maxSteps?: number;
+  /** HP-25: where the winning file lives (always set by the catalog reader). */
+  readonly origin?: AgentDefinitionOrigin;
+  /** HP-25: a model other than `inherit`; the runner refuses it unless it is the parent's own model. */
+  readonly model?: string;
+  readonly permissionMode?: ApprovalMode;
+  /** HP-25: skill names the child's `skill.load` may offer; the rest are hidden from it. */
+  readonly skills?: readonly string[];
+  /** HP-25: the home definition this project one replaced, when both named the same role. */
+  readonly shadows?: Shadowed;
 }
+type AgentDefinitionOrigin = "home" | "project";
+type Shadowed = { readonly sourcePath: string; readonly sha256: string };
 
 export interface AgentDefinitionCatalog {
   readonly definitions: ReadonlyMap<string, AgentDefinition>;
@@ -57,15 +77,19 @@ export interface AgentDefinitionCatalog {
 }
 
 /** What a delegation carries about its definition: into the packet, the context and the child's evidence. */
-export interface AgentDefinitionBinding {
+interface AgentDefinitionBindingCore {
   readonly name: string;
   readonly sha256: string;
   readonly tools?: readonly string[];
   readonly maxSteps?: number;
 }
+/** HP-25 fields carried with it; the packet names only name and sha256, so these never change a signed constraint. */
+export type AgentDefinitionBinding = AgentDefinitionBindingCore & Pick<AgentDefinition, "origin" | "model" | "permissionMode" | "skills" | "shadows">;
 
-const KNOWN_FIELDS = new Set(["name", "description", "tools", "scope", "timeoutMs", "maxSteps", "model"]);
+const KNOWN_FIELDS = new Set(["name", "description", "tools", "scope", "timeoutMs", "maxSteps", "model", "permissionMode", "skills", "fork"]);
 const TOOL_NAME = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+const SKILL_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/;
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_DESCRIPTION_CHARS = 512;
 const MAX_AGENT_DEFINITION_STEPS = 256;
@@ -81,17 +105,41 @@ function list(raw: string): string[] {
   return raw.split(",").map(one => one.trim()).filter(one => one.length > 0);
 }
 
-function validate(entry: Skill): AgentDefinition | SkillProblem {
+type HpFields = Pick<AgentDefinition, "model" | "permissionMode" | "skills">;
+/** HP-25 fields: a model name (checked against the parent's at delegation), an approval mode, skill names, `fork: fresh`. */
+function hp25Fields(fields: Readonly<Record<string, string>>): HpFields | string {
+  const model = fields["model"];
+  if (model !== undefined && model !== "inherit" && !MODEL_ID.test(model)) return "model must be \"inherit\" or a model name (letters, digits, . _ : / @ -)";
+  let permissionMode: ApprovalMode | undefined;
+  if (fields["permissionMode"] !== undefined) {
+    const parsed = parseApprovalMode(fields["permissionMode"]);
+    if (!parsed.ok) return `permissionMode: ${parsed.reason.replace(/--approval-mode/g, "the mode")}`;
+    permissionMode = parsed.mode;
+  }
+  let skills: readonly string[] | undefined;
+  if (fields["skills"] !== undefined) {
+    skills = list(fields["skills"]);
+    if (skills.length === 0) return "skills lists no names; omit it to let the child load the skills its parent can";
+    const bad = skills.find(name => !SKILL_NAME.test(name));
+    if (bad !== undefined) return `skill name ${JSON.stringify(bad)} is not a skill name`;
+    skills = Object.freeze([...new Set(skills)]);
+  }
+  if (fields["fork"] !== undefined && fields["fork"] !== "fresh") {
+    return "fork must be \"fresh\": a child starts from the parent's system prompt and its goal; it cannot inherit the parent's conversation, because a delegation runs inside the parent's unfinished turn";
+  }
+  return { ...(model === undefined || model === "inherit" ? {} : { model }), ...(permissionMode === undefined ? {} : { permissionMode }), ...(skills === undefined ? {} : { skills }) };
+}
+
+function validate(entry: Skill, origin: AgentDefinitionOrigin): AgentDefinition | SkillProblem {
   const refuse = (reason: string): SkillProblem => ({ name: entry.name, sourcePath: entry.sourcePath, reason });
   const fields = entry.fields ?? {};
   const unknown = Object.keys(fields).filter(key => !KNOWN_FIELDS.has(key));
-  if (unknown.length > 0) return refuse(`unknown frontmatter field(s) ${unknown.map(key => JSON.stringify(key)).join(", ")}; a definition only narrows: tools, scope, timeoutMs, maxSteps, model`);
+  if (unknown.length > 0) return refuse(`unknown frontmatter field(s) ${unknown.map(key => JSON.stringify(key)).join(", ")}; a definition only narrows: tools, scope, timeoutMs, maxSteps, model, permissionMode, skills, fork`);
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(entry.name)) return refuse("agent name must be lowercase letters, digits and dashes, at most 64 characters");
   if (entry.description.length > MAX_DESCRIPTION_CHARS) return refuse(`description exceeds ${MAX_DESCRIPTION_CHARS} characters`);
   if (Buffer.byteLength(entry.body, "utf8") > MAX_BODY_BYTES) return refuse(`body exceeds ${MAX_BODY_BYTES} bytes`);
-  if (fields["model"] !== undefined && fields["model"] !== "inherit") {
-    return refuse("model must be \"inherit\": a definition cannot choose a model, provider or route (the parent's is pinned)");
-  }
+  const added = hp25Fields(fields);
+  if (typeof added === "string") return refuse(added);
   let tools: readonly string[] | undefined;
   if (fields["tools"] !== undefined) {
     tools = list(fields["tools"]);
@@ -124,20 +172,45 @@ function validate(entry: Skill): AgentDefinition | SkillProblem {
   }
   return Object.freeze({ name: entry.name, description: entry.description, body: entry.body, sourcePath: entry.sourcePath,
     sha256: entry.digest, ...(tools === undefined ? {} : { tools }), ...(scope === undefined ? {} : { scope }),
-    ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(maxSteps === undefined ? {} : { maxSteps }) });
+    ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(maxSteps === undefined ? {} : { maxSteps }), origin, ...added });
 }
 
-/** Read every layer, later roots winning by name; a definition that fails its own rules is a problem, never a role. */
-export function readAgentDefinitions(roots: readonly string[]): AgentDefinitionCatalog {
+/** HP-25: the home file a project definition of the same name replaced, from the home layer read on its own. */
+function homeShadows(homeRoot: string | undefined, winners: readonly Skill[]): ReadonlyMap<string, Shadowed> {
+  const shadows = new Map<string, Shadowed>();
+  if (homeRoot === undefined) return shadows;
+  const home = buildSkillCatalog([homeRoot], { kind: "flat" });
+  for (const entry of home.skills) {
+    const winner = winners.find(one => one.name === entry.name);
+    if (winner !== undefined && winner.sourcePath !== entry.sourcePath) shadows.set(entry.name, { sourcePath: entry.sourcePath, sha256: entry.digest });
+  }
+  return shadows;
+}
+
+/**
+ * Read every layer, later roots winning by name; a definition that fails its own rules is a problem, never a role.
+ * `homeRoot` (the `<credentials home>/agents` layer, when it is one of `roots`) marks definitions from it as `home`.
+ */
+export function readAgentDefinitions(roots: readonly string[], homeRoot?: string): AgentDefinitionCatalog {
   const catalog = buildSkillCatalog(roots, { kind: "flat" });
+  const home = homeRoot !== undefined && roots.includes(homeRoot) ? homeRoot : undefined;
+  const shadows = homeShadows(home, catalog.skills);
   const definitions = new Map<string, AgentDefinition>();
   const problems = [...catalog.problems];
   for (const entry of catalog.skills) {
-    const checked = validate(entry);
-    if ("sha256" in checked) definitions.set(checked.name, checked);
+    const origin = home !== undefined && entry.sourcePath.startsWith(home + sep) ? "home" : "project";
+    const checked = validate(entry, origin);
+    const shadowed = shadows.get(entry.name);
+    if ("sha256" in checked) definitions.set(checked.name, shadowed === undefined ? checked : Object.freeze({ ...checked, shadows: shadowed }));
     else problems.push(checked);
   }
   return { definitions, problems: problems.sort((a, b) => a.name.localeCompare(b.name)), observation: catalog.observation };
+}
+
+/** The definitions a workspace run reads: home (only with a credentials home) and the trusted project layers. */
+export function readWorkspaceAgentDefinitions(workspace: string, amcHome?: string): AgentDefinitionCatalog {
+  const roots = agentDefinitionRoots(workspace, amcHome), projectRoots = agentDefinitionRoots(workspace);
+  return readAgentDefinitions(roots, roots.find(root => !projectRoots.includes(root)));
 }
 
 /** Names content, not location: the digest a workflow checkpoint and a run's evidence pin. */
@@ -196,7 +269,10 @@ export function applyAgentDefinition(request: SubagentRequest, definition: Agent
   ]);
   const binding: AgentDefinitionBinding = Object.freeze({ name: definition.name, sha256: definition.sha256,
     ...(definition.tools === undefined ? {} : { tools: definition.tools }),
-    ...(definition.maxSteps === undefined ? {} : { maxSteps: definition.maxSteps }) });
+    ...(definition.maxSteps === undefined ? {} : { maxSteps: definition.maxSteps }),
+    ...(definition.origin === undefined ? {} : { origin: definition.origin }), ...(definition.model === undefined ? {} : { model: definition.model }),
+    ...(definition.permissionMode === undefined ? {} : { permissionMode: definition.permissionMode }),
+    ...(definition.skills === undefined ? {} : { skills: definition.skills }), ...(definition.shadows === undefined ? {} : { shadows: definition.shadows }) });
   return { ok: true, request: { ...request,
     goal: `${renderAgentDefinitionPreface(definition)}\n\n# Task\n${request.goal}`,
     ...(scope === undefined ? {} : { delegationScope: scope }),

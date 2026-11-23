@@ -110,8 +110,8 @@ const REVIEWED_RUNTIME_OR_NON_EVIDENCE = new Set([
   // SH-OBS-03: src/observability/sessionExport.ts labels where exported payload bytes were read from.
   // These labels live in the export's content map and are never written to ledger meta.source.
   "inline", "spill",
-  // HP-22: src/managed/managedReport.ts labels where a setting in `amc managed show` came from (the type also has
-  // "default"). A report column, never written to ledger meta.source.
+  // HP-22: src/managed/managedReport.ts labels where an effective setting came from (organisation floor or workspace)
+  // in `amc managed show`; a report label, never a ledger meta.source. ("default" is already listed above.)
   "managed", "workspace",
 ]);
 

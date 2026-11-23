@@ -1,6 +1,6 @@
 # Native command hooks (`.amc/hooks.json`)
 
-AMC's native loop runs operator-configured command hooks from `<workspace>/.amc/hooks.json` on every platform. The file uses Claude Code's `hooks.json` shape so a team can carry one file across harnesses, but the authority model is AMC's (decision D55): a hook observes, or denies on the two deny-capable events. It can never allow a call, rewrite arguments, add context, ask on the model's behalf, or reach past the signed approval gate. Signed executable extensions keep their own Linux-confined hook path (see [NATIVE_EXTENSIONS.md](NATIVE_EXTENSIONS.md)); the two run in the same pipeline and either can deny.
+AMC's native loop runs operator-configured command hooks from `<workspace>/.amc/hooks.json` on every platform. The file uses Claude Code's `hooks.json` shape so a team can carry one file across harnesses, but the authority model is AMC's (decision D55): a hook observes, or denies on the three deny-capable events, and a `PermissionRequest` hook may also ask for a person's decision. It can never allow a call, rewrite arguments, add context, or reach past the signed approval gate, a guard, folder trust or the organisation floor. Signed executable extensions keep their own Linux-confined hook path (see [NATIVE_EXTENSIONS.md](NATIVE_EXTENSIONS.md)); the two run in the same pipeline and either can deny.
 
 ## File shape
 
@@ -17,8 +17,9 @@ AMC's native loop runs operator-configured command hooks from `<workspace>/.amc/
 }
 ```
 
-- Events this build fires: `PreToolUse` (deny-capable), `PostToolUse`, `UserPromptSubmit` (deny-capable) and `Stop`. `SessionStart`, `SessionEnd`, `SubagentStop`, `PreCompact` and `Notification` are accepted only so that one file carried from another harness still loads (a file AMC could not load would deny every tool call); AMC never runs their handlers, and `hooks inspect` and `hooks test` mark them `not emitted by this build`.
+- Events, all of which this build fires. Deny-capable: `PreToolUse`, `UserPromptSubmit`, `PermissionRequest`. Observe only: `PostToolUse`, `Stop`, `SessionStart`, `SessionEnd`, `PreCompact`, `PostCompact`, `SubagentStart`, `SubagentStop`, `Notification`. The table under "Where it runs" says when each one fires.
 - `type` is `command` only. `command` is an argv array, or a string split on whitespace. Nothing is shell-interpreted; there are no HTTP hooks.
+- For `PreToolUse`, `PostToolUse` and `PermissionRequest` the matcher is compared with the tool name. For the other events it is compared with: the source (`startup` or `resume`) for `SessionStart`, the reason (`shutdown`) for `SessionEnd`, the trigger (`automatic` or `overflow`) for `PreCompact` and `PostCompact`, the agent definition's name (empty for a child without one) for `SubagentStart` and `SubagentStop`, and `permission_prompt` for `Notification`. `UserPromptSubmit` and `Stop` ignore the matcher.
 - Matchers are exact AMC tool names (`fs.write`, `bash`, `skill.load`, `mcp_<server>_<hash>`), `|`-separated lists, or a trailing `*` prefix glob. Regular expressions are refused at load, so there is no pattern-matching surface. A Claude name such as `Write` loads but matches nothing; `hooks inspect` lists the built-in tools each matcher reaches and warns when a deny-capable matcher reaches none.
 - `timeout` is in seconds, 1 to 60 (default 10). At most 32 handlers, 64 KiB per file.
 
@@ -39,7 +40,8 @@ The trust value binds the hooks.json digest to the digest of every regular file 
 
 Each hook starts in a private temporary directory. For an interpreter, AMC verifies and copies the accepted bytes into that directory before starting the process. The input's `cwd` and `AMC_WORKSPACE` still identify the actual workspace. The child `PATH` contains only absolute directories outside the workspace. Hooks run with your rights. External executables and code a hook explicitly loads outside the copied tree are the operator's responsibility.
 ```text
-amc native-extension hooks inspect            # path, sha256, trust state, handlers, bound files and the trust value; runs nothing
+amc native-extension hooks inspect            # path, sha256, trust state, handlers, bound files and the trust value; runs nothing; warns when a
+                                              # PreToolUse, PostToolUse or PermissionRequest matcher reaches no built-in tool
 amc native-extension hooks trust --sha256 …   # accept exactly that trust value on this machine
 amc native-extension hooks untrust            # retire this machine's acceptance
 amc native-extension hooks test PreToolUse --tool fs.write   # run the matching handlers with a synthetic input
@@ -53,6 +55,11 @@ JSON on stdin, with Claude Code's field names: `hook_event_name`, `session_id` (
 - `PostToolUse`: `tool_name`, `tool_use_id`, `turn`, `step`, `tool_response: { ok, output_sha256, output_bytes }`. The result text never crosses.
 - `UserPromptSubmit`: `prompt` (the line exactly as you typed it, `/deploy prod` included; for a multi-part prompt in a shared session, every text part joined by newlines; capped at 32 KiB with the same truncation rule), `prompt_sha256`, `prompt_bytes`, and `skill` (the resolved skill or command name, or null), so a hook can deny a command by name. The rendered skill text and media parts are not sent; `--audio-input` and `--steer` text on `agent-loop run` are not submitted to this hook.
 - `Stop`: `turn`.
+- `PermissionRequest`: the same tool fields as `PreToolUse` (the frozen arguments that will run, after any automatic type correction AMC recorded for the call), and `would_ask` (true when a person is about to be asked anyway).
+- `SessionStart`: `source`, `turn`. `SessionEnd`: `reason`.
+- `PreCompact`: `trigger`, `turn`, `step`. `PostCompact`: the same and `removed_entries`.
+- `SubagentStart`: `agent_id` (the delegate's label), `child_session_id`, `depth`, `continued` (false for the first run, true for a `delegate_continue` run), and `agent_definition: { name, scope, sha256 }` (scope is `home` or `project`), or null. `SubagentStop`: the same, `ok` and `reason`. The child's words never cross.
+- `Notification`: `notification_type` (`permission_prompt`), `tool_name`, `tool_use_id`, `message`.
 
 This widens the closed view executable-extension hooks get (metadata only) for `tool_input` and `prompt`. Both go to a local process you configured and accepted by digest.
 
@@ -64,23 +71,47 @@ Answers, on a deny-capable event:
 |---|---|
 | exit 2 | deny; the first stderr line is the reason |
 | exit 0 with `{"decision":"deny","reason":…}`, `{"decision":"block"}` or `{"hookSpecificOutput":{"permissionDecision":"deny",…}}` | deny |
-| `permissionDecision: "allow"` or `"approve"` | nothing (an abstention; a hook grants nothing) |
-| `permissionDecision: "ask"`, `updatedInput`, `additionalContext`, `updatedPermissions`, `systemMessage`, `continue: false` | deny: the hook asked for authority AMC does not hand a hook |
+| `PermissionRequest` only: `{"hookSpecificOutput":{"decision":{"behavior":"deny","message":…}}}` | deny |
+| several decisions in one answer (for example `decision` and `hookSpecificOutput.permissionDecision`) | the strictest wins: deny, then ask, then nothing |
+| `allow` or `approve` (as `decision`, `permissionDecision` or `decision.behavior`) | nothing: an abstention, recorded as an ignored answer in the hook's evidence row (a hook grants nothing) |
+| `ask` on `PermissionRequest` | a person is asked before the call runs, also for a call no question would cover |
+| `ask` on `PreToolUse` or `UserPromptSubmit` | deny, as before: nobody is asked there, and a question a person could answer yes would let through a call AMC refused |
+| `updatedInput`, `additionalContext`, `updatedPermissions`, `systemMessage`, `continue: false` | deny: the hook asked for authority AMC does not hand a hook |
 | exit 0 with plain text or no output | nothing |
+| exit 0 with output that starts like JSON (`{` or `[`) but is not one JSON object | deny: the answer could not be read |
+| exit 0 with text, or an invalid byte, before a JSON answer (`checking...` then `{"decision":"deny"}`), or any invalid byte | deny: the answer could not be read as one JSON object |
 | stdout over 64 KiB | deny: the answer could not be read in full (the capture keeps head and tail), so it is not read as an abstention |
 | any other exit, a timeout, a spawn failure, a cancellation | deny (fail closed) |
 
-On an observe event the same failures are reported as `HOOK_FAILED`, `HOOK_TIMEOUT` or `HOOK_SPAWN_FAILED` and never veto anything.
+On an observe event the same failures are reported as `HOOK_FAILED`, `HOOK_TIMEOUT` or `HOOK_SPAWN_FAILED` and never veto anything: those events report what happened (fail open, with a record). One exception holds for every row AMC writes, not only hook rows: if the session's evidence cannot be written, AMC refuses the session's later tool calls, because a call that leaves no record cannot be reviewed. On a deny-capable event every failure denies (fail closed), including an evidence row that could not be written.
+
+A hook's refusal reason reaches the model inside AMC's untrusted-text fence, at most 1,024 characters, so the hook cannot write text that looks like AMC's own lines or the person's instructions.
 
 ## Where it runs
 
+| Event | Fires |
+|---|---|
+| `PreToolUse` | with the guards, before a person is asked and again before the call runs |
+| `PermissionRequest` | after every guard (the organisation floor included) let the call through, right before a person is asked. It also runs for a call no question covers, when a `PermissionRequest` handler's matcher matches that tool: a top-level call the approval gate would not ask about, a call made from inside a Code Mode program, and any call in a run with no approval gate at all (no `--approval-mode` or `--approve-tools`). Such a call gets the early look first, so its `PreToolUse` hooks run twice, the first time with `pre_approval: true`; calls the matcher does not match are not affected. A refusal skips the question and the call does not run. An `ask` puts the call to a person only where a person can answer it: a run with an approval gate and a terminal, or chat. In a run with no approval gate, or with no terminal (stdin not a terminal, CI), an `ask` is refused at once with a reason and never left waiting; use `deny` in hooks meant for unattended runs |
+| `Notification` | right after `PermissionRequest`, when a person is about to be asked |
+| `PostToolUse` | when a tool call settles |
+| `UserPromptSubmit` | before a prompt is admitted |
+| `Stop` | when a turn ends |
+| `SessionStart` | when this process runs the session's first turn (`resume` for a session that already had turns) |
+| `SessionEnd` | when the session is shut down or closed, before it is sealed (only after a `SessionStart`; not when a session is released for a later resume). A chat turn is its own run, so in chat `SessionStart` (`resume` after the first turn) and `SessionEnd` fire once per turn |
+| `PreCompact`, `PostCompact` | around automatic compaction (`automatic`) and compaction after a context-window refusal (`overflow`); not around `amc session compact`, which a person runs offline |
+| `SubagentStart`, `SubagentStop` | in the parent, around each in-process child run (the first and every `delegate_continue`); a delegated child's own session fires no `SessionStart` or `SessionEnd` |
+
+In a folder this machine has not trusted, and when the organisation floor sets `extensions.workspaceCommandHooks` to false, no folder hook runs for any event, `UserPromptSubmit` and `amc native-extension hooks test` included (before this release the prompt check still read the file there).
+
 Command hooks are composed inside `agentToolset`, so the CLI root, an in-process delegated child (`delegate`, `workflow`) and an ACP/SDK session all carry the same guard; a `PreToolUse` denial cannot be routed around through in-process delegation. A **foreign** delegate (`--delegate-provider claude-cli`) is Claude Code routed through AMC's gateway, and its tool calls never consult this file, so while a `.amc/hooks.json` is present in the workspace foreign delegation is refused up front. `PreToolUse` runs with the other guards before a person is asked and again before the call runs: a call a hook refuses before anyone is asked is refused there, with the hook's reason recorded and no approval asked or recorded; a call it lets through is asked about and, once approved, checked again before the tool effect, so an approval never reaches past a hook. The first run's input carries `pre_approval: true` (the second `false`); a hook that counts or rate-limits should ignore the pre-approval run. A hook therefore sees the arguments of calls a person may go on to refuse. If the first run allows and the second refuses, the call is recorded as approved by the person and then refused by the check, with the check's reason; `PostToolUse` and `Stop` run from the loop's existing `tool-end` and `turn-end` observations. `UserPromptSubmit` runs in `amc agent-loop run` (and so in every chat turn, which is a run child) before the turn is composed, and in shared sessions (ACP `session/prompt`, the SDK and Studio) before the prompt is queued; a denial is printed or returned as the prompt's refusal reason, and the turn never opens, so there is no session row for it.
 
-Evidence: a `PreToolUse` denial is the pipeline's guard denial (`guardLabel: native-extensions`, reason prefixed `hooks.json sha256 <digest> PreToolUse #<n>`), recorded exactly as every other guard denial. Handler failures during a turn are the same `metric` rows with `nativeExtensionHook` metadata that executable-extension hooks produce, with `extensionId: "hooks.json"` and the file digest as `manifestDigest` (`null`, never a placeholder, when the file could not be read).
+Evidence: every hook run leaves one signed `audit` row (`auditType: NATIVE_COMMAND_HOOK_RUN`) in the session: the event, the handler (`<event> #<n>`) and the digest of its command line, the decision (`deny`, `abstain`, `ask`, or `not-run` with the reason the file did not run), the ignored answers, the exit code, how it ended and how long it took. No argument values, prompt text or hook output are stored there. `amc session show <id>` lists them in words, and `--json` returns them as `hookRuns`. A `UserPromptSubmit` run on `amc agent-loop run` happens before the session exists, so it leaves no row; on shared sessions it does. A `PreToolUse` denial is also the pipeline's guard denial (`guardLabel: native-extensions`, reason prefixed `hooks.json sha256 <digest> PreToolUse #<n>`), recorded exactly as every other guard denial. Handler failures during a turn are the same `metric` rows with `nativeExtensionHook` metadata that executable-extension hooks produce, with `extensionId: "hooks.json"` and the file digest as `manifestDigest` (`null`, never a placeholder, when the file could not be read).
 
 ## Limits and intentional differences
 
-- No `allow`, `updatedInput`, `additionalContext`, `ask` or HTTP hooks: D55.
+- No `allow`, `updatedInput`, `additionalContext` or HTTP hooks: D55. `ask` only on `PermissionRequest`.
+- `PreCompact` cannot stop compaction, and `SessionStart` cannot add context: both are observe only here.
 - No `~/.amc/hooks.json` user file yet: home config is an unreviewed input unless the operator opts in, and the opt-in is not wired for hooks.
 - A `PostToolUse` handler sees the result digest, not its text; a hook that needs text reads the signed session with `amc` itself.
 - Hooks in plugin bundles are not loaded (deferred: they would run publisher code unconfined).

@@ -100,12 +100,17 @@ Keys are stable; lanes cite them.
 
 ### Orchestration and protocols (D6, R12, R13)
 - HP-25 Sub-agent definitions lack model, permission-mode and skills fields, scopes and fork modes.
+  Lane `hooks` (2026-11-24): `model` (inherit, or the parent's own model as a check), `permissionMode` (equal or
+  stricter, composed on the parent's gate), `skills` (narrows `skill.load`), `fork: fresh` only; home/project scope,
+  project wins a clash and records the home file it shadows.
 - HP-26 No ACP client/host role; only `claude-cli` as a foreign delegate; no cross-vendor review rule.
 - HP-27 Conformance bench checks hook payloads only, not live turn, tool call, stream, interrupt,
   model override, policy denial.
 
 ### Extensibility and platform (D7, R14, Obs. 12)
 - HP-28 Hooks: 4 of 9 parsed events fire; deny only; no PermissionRequest, SubagentStart/Stop, PostCompact.
+  Lane `hooks` (2026-11-24): all 12 events fire; PermissionRequest denies or asks, never allows; allow answers are
+  recorded as ignored; malformed JSON denies; one signed row per hook run, listed by `amc session show`.
 - HP-29 Skills: `~/.claude/skills` not read; no `paths` activation; no registry, trust tiers, scan,
   quarantine or provenance; no agent-authored skill inbox.
 - HP-30 Plugins: `.claude-plugin` not read; no git or URL marketplace add.
@@ -168,6 +173,11 @@ first, then either keeps the decision or writes here why it changes.
   never as the only grader of a criterion.
 - Sub-agent `model` must be `inherit`; "auto" and "on-failure" approval modes are refused; OpenAI
   reasoning output is refused; `scimAdapter` is unmounted. HP-10 and HP-25 read each reason first.
+  Lane `hooks` (HP-25, 2026-11-24) keeps the reason (a child runs on its parent's pinned route; route policy,
+  residency, the floor's model list, the lease and the composition digest are all bound to it) and changes only
+  the spelling: `model` may also name a model, which must equal the parent's or the delegation is refused. No child
+  runs on another model. `permissionMode` uses the same parser, so "auto", "on-failure" and the bypass names stay
+  refused.
 - Keys here use the prefix HP- so they do not collide with G1 to G12 in `plans/amc-superharness.md`
   or the rows of `plans/amc-gap-register*.md`.
 

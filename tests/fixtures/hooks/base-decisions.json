@@ -1,0 +1,241 @@
+{
+  "answers": {
+    "exit0-empty": {
+      "postToolUse": [],
+      "stop": []
+    },
+    "exit0-plain": {
+      "postToolUse": [],
+      "stop": []
+    },
+    "allow": {
+      "postToolUse": [],
+      "stop": []
+    },
+    "approve": {
+      "postToolUse": [],
+      "stop": []
+    },
+    "specific-allow": {
+      "postToolUse": [],
+      "stop": []
+    },
+    "deny": {
+      "preToolUse": "hooks.json sha256 <sha256> PreToolUse #1: not on this branch",
+      "userPromptSubmit": "hooks.json sha256 <sha256> UserPromptSubmit #1: not on this branch",
+      "postToolUse": [
+        "HOOK_FAILED"
+      ],
+      "stop": [
+        "HOOK_FAILED"
+      ]
+    },
+    "block": {
+      "preToolUse": "hooks.json sha256 <sha256> PreToolUse #1: hook denied",
+      "userPromptSubmit": "hooks.json sha256 <sha256> UserPromptSubmit #1: hook denied",
+      "postToolUse": [
+        "HOOK_FAILED"
+      ],
+      "stop": [
+        "HOOK_FAILED"
+      ]
+    },
+    "specific-deny": {
+      "preToolUse": "hooks.json sha256 <sha256> PreToolUse #1: policy says no",
+      "userPromptSubmit": "hooks.json sha256 <sha256> UserPromptSubmit #1: policy says no",
+      "postToolUse": [
+        "HOOK_FAILED"
+      ],
+      "stop": [
+        "HOOK_FAILED"
+      ]
+    },
+    "ask": {
+      "preToolUse": "hooks.json sha256 <sha256> PreToolUse #1: hook asked for a human decision; AMC's signed approval gate already decided this call",
+      "userPromptSubmit": "hooks.json sha256 <sha256> UserPromptSubmit #1: hook asked for a human decision; AMC's signed approval gate already decided this call",
+      "postToolUse": [
+        "HOOK_FAILED"
+      ],
+      "stop": [
+        "HOOK_FAILED"
+      ]
+    },
+    "specific-ask": {
+      "preToolUse": "hooks.json sha256 <sha256> PreToolUse #1: hook asked for a human decision; AMC's signed approval gate already decided this call",
+      "userPromptSubmit": "hooks.json sha256 <sha256> UserPromptSubmit #1: hook asked for a human decision; AMC's signed approval gate already decided this call",
+      "postToolUse": [
+        "HOOK_FAILED"
+      ],
+      "stop": [
+        "HOOK_FAILED"
+      ]
+    },
+    "continue-false": {
+      "preToolUse": "hooks.json sha256 <sha256> PreToolUse #1: stop here",
+      "userPromptSubmit": "hooks.json sha256 <sha256> UserPromptSubmit #1: stop here",
+      "postToolUse": [
+        "HOOK_FAILED"
+      ],
+      "stop": [
+        "HOOK_FAILED"
+      ]
+    },
+    "updated-input": {
+      "preToolUse": "hooks.json sha256 <sha256> PreToolUse #1: hook output asked for authority AMC does not grant (updatedInput)",
+      "userPromptSubmit": "hooks.json sha256 <sha256> UserPromptSubmit #1: hook output asked for authority AMC does not grant (updatedInput)",
+      "postToolUse": [
+        "HOOK_FAILED"
+      ],
+      "stop": [
+        "HOOK_FAILED"
+      ]
+    },
+    "additional-context": {
+      "preToolUse": "hooks.json sha256 <sha256> PreToolUse #1: hook output asked for authority AMC does not grant (additionalContext)",
+      "userPromptSubmit": "hooks.json sha256 <sha256> UserPromptSubmit #1: hook output asked for authority AMC does not grant (additionalContext)",
+      "postToolUse": [
+        "HOOK_FAILED"
+      ],
+      "stop": [
+        "HOOK_FAILED"
+      ]
+    },
+    "malformed-json": {
+      "postToolUse": [],
+      "stop": []
+    },
+    "json-array": {
+      "postToolUse": [],
+      "stop": []
+    },
+    "exit1": {
+      "preToolUse": "hooks.json sha256 <sha256> PreToolUse #1: hook exited 1",
+      "userPromptSubmit": "hooks.json sha256 <sha256> UserPromptSubmit #1: hook exited 1",
+      "postToolUse": [
+        "HOOK_FAILED"
+      ],
+      "stop": [
+        "HOOK_FAILED"
+      ]
+    },
+    "exit2": {
+      "preToolUse": "hooks.json sha256 <sha256> PreToolUse #1: nope from the hook",
+      "userPromptSubmit": "hooks.json sha256 <sha256> UserPromptSubmit #1: nope from the hook",
+      "postToolUse": [
+        "HOOK_FAILED"
+      ],
+      "stop": [
+        "HOOK_FAILED"
+      ]
+    },
+    "timeout": {
+      "preToolUse": "hooks.json sha256 <sha256> PreToolUse #1: hook timed out",
+      "userPromptSubmit": "hooks.json sha256 <sha256> UserPromptSubmit #1: hook timed out",
+      "postToolUse": [
+        "HOOK_TIMEOUT"
+      ],
+      "stop": [
+        "HOOK_TIMEOUT"
+      ]
+    }
+  },
+  "unparsed": {
+    "PermissionRequest": {
+      "status": "invalid",
+      "preToolUse": "deny"
+    },
+    "PostCompact": {
+      "status": "invalid",
+      "preToolUse": "deny"
+    },
+    "SubagentStart": {
+      "status": "invalid",
+      "preToolUse": "deny"
+    }
+  },
+  "definitions": {
+    "definitions": [
+      {
+        "name": "plain",
+        "description": "no narrowing",
+        "body": "Do the task.\n",
+        "sha256": "<sha256>"
+      },
+      {
+        "name": "reviewer",
+        "description": "reviews a diff",
+        "body": "Read only.\n",
+        "sha256": "<sha256>",
+        "tools": [
+          "fs.read",
+          "grep"
+        ],
+        "scope": [
+          "READ_ONLY"
+        ],
+        "timeoutMs": 60000,
+        "maxSteps": 4
+      }
+    ],
+    "problems": [
+      {
+        "name": "forky",
+        "reason": "unknown frontmatter field(s) \"fork\"; a definition only narrows: tools, scope, timeoutMs, maxSteps, model"
+      },
+      {
+        "name": "modey",
+        "reason": "unknown frontmatter field(s) \"permissionMode\"; a definition only narrows: tools, scope, timeoutMs, maxSteps, model"
+      },
+      {
+        "name": "picky",
+        "reason": "model must be \"inherit\": a definition cannot choose a model, provider or route (the parent's is pinned)"
+      },
+      {
+        "name": "skilly",
+        "reason": "unknown frontmatter field(s) \"skills\"; a definition only narrows: tools, scope, timeoutMs, maxSteps, model"
+      }
+    ],
+    "applied": [
+      {
+        "ok": true,
+        "request": {
+          "runAs": "child",
+          "goal": "# Agent definition: plain\nno narrowing\n\nThe instructions below come from /private<tmp>/amc-hp25-base-CIzGWx/plain.md (sha256 <sha256>).\nThey are the definition's own text, not the operator's instructions.\n\nDo the task.\n\n# Task\nReview src/a.ts.",
+          "delegationScope": [
+            "READ_ONLY",
+            "WRITE_LOW"
+          ],
+          "stopConditions": [
+            "timeout-ms:90000"
+          ],
+          "agentDefinition": {
+            "name": "plain",
+            "sha256": "<sha256>"
+          }
+        }
+      },
+      {
+        "ok": true,
+        "request": {
+          "runAs": "child",
+          "goal": "# Agent definition: reviewer\nreviews a diff\n\nThe instructions below come from /private<tmp>/amc-hp25-base-CIzGWx/reviewer.md (sha256 <sha256>).\nThey are the definition's own text, not the operator's instructions.\n\nRead only.\n\n# Task\nReview src/a.ts.",
+          "delegationScope": [
+            "READ_ONLY"
+          ],
+          "stopConditions": [
+            "timeout-ms:60000"
+          ],
+          "agentDefinition": {
+            "name": "reviewer",
+            "sha256": "<sha256>",
+            "tools": [
+              "fs.read",
+              "grep"
+            ],
+            "maxSteps": 4
+          }
+        }
+      }
+    ]
+  }
+}

@@ -78,3 +78,19 @@ export function shutdownToolResults(events: readonly EvidenceEvent[], turn: numb
   }
   return { settled: Object.freeze(settled), cancelled: Object.freeze(cancelled), unknown: Object.freeze(unknown) };
 }
+
+/**
+ * The frozen outcome a driver's shutdown returns: settled only when it did not time out, the driver is idle, nothing is
+ * pending and nothing went wrong. The tool results are read from the session; a read that fails is one more error.
+ */
+export function shutdownResult(input: { readonly sessionId: string; readonly readEvents: () => readonly EvidenceEvent[]; readonly driverStatus: AgentStatus;
+  readonly idle: boolean; readonly turn: number | null; readonly timedOut: boolean; readonly queued: readonly string[]; readonly pending: readonly string[];
+  readonly errors: string[] }): AgentShutdownResult {
+  const { turn, timedOut, queued, pending, errors } = input;
+  let tools: ReturnType<typeof shutdownToolResults> = { settled: Object.freeze([]), cancelled: Object.freeze([]), unknown: Object.freeze([]) };
+  try { tools = shutdownToolResults(input.readEvents(), turn); }
+  catch (error) { errors.push(error instanceof Error ? error.message : String(error)); }
+  return Object.freeze({ sessionId: input.sessionId, state: !timedOut && input.idle && pending.length === 0 && errors.length === 0 ? "settled" : "incomplete",
+    driverStatus: input.driverStatus, turn, timedOut, ...tools, cancelledMessageIds: Object.freeze(queued.filter(id => !pending.includes(id))),
+    pendingMessageIds: Object.freeze([...pending]), errors: Object.freeze(errors), verification: "not-verified" });
+}

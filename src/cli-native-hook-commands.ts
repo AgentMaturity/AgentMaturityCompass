@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { loadRunnableCommandHooks } from "./extensions/nativeCommandHookGate.js";
 import { agentMarker } from "./vault/operatorContext.js";
 import { getMode } from "./mode/mode.js";
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES } from "./agent/nativeToolCapabilities.js";
@@ -24,6 +25,7 @@ function fail(error: unknown, json: boolean): void {
   process.exitCode = 1;
 }
 
+const PERMISSION_NO_GATE_NOTE = "PermissionRequest: in a run with no approval gate (no --approval-mode or --approve-tools), a refusal is still honoured and an ask is refused, because nobody can be asked; the same holds for an ask in a run with no terminal.";
 function inspection(workspace: string) {
   const load = loadNativeCommandHooks(workspace);
   const handlers = load.status === "trusted" || load.status === "untrusted" ? load.handlers.map(handler => ({
@@ -31,9 +33,12 @@ function inspection(workspace: string) {
     acceptTruncatedInput: handler.acceptTruncatedInput, emitted: NATIVE_COMMAND_HOOK_EMITTED.includes(handler.event),
     denyCapable: NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(handler.event),
     // Built-in names only: MCP tools are mcp_<server>_<hash> and exist per mount, so a matcher for one is checked at run time.
-    matchesBuiltinTools: handler.event === "PreToolUse" || handler.event === "PostToolUse" ? BUILTIN_NAMES.filter(name => commandHookMatches(handler.matcher, name)) : null
+    matchesBuiltinTools: handler.event === "PreToolUse" || handler.event === "PostToolUse" || handler.event === "PermissionRequest"
+      ? BUILTIN_NAMES.filter(name => commandHookMatches(handler.matcher, name)) : null
   })) : [];
-  return { ok: true, ...load, handlers, authority: "Hooks observe, or deny PreToolUse and UserPromptSubmit. They never allow, rewrite arguments, add context or bypass an approval (D55)." };
+  // Review M3: say what a PermissionRequest hook does in a run that composes no approval gate.
+  const notes = handlers.some(handler => handler.event === "PermissionRequest") ? [PERMISSION_NO_GATE_NOTE] : [];
+  return { ok: true, ...load, handlers, notes, authority: "Hooks observe, or deny PreToolUse, UserPromptSubmit and PermissionRequest; a PermissionRequest hook may also ask for a person's decision. They never allow, rewrite arguments, add context or bypass an approval (D55)." };
 }
 
 export function registerNativeHookCommands(extension: Command): void {
@@ -52,6 +57,7 @@ export function registerNativeHookCommands(extension: Command): void {
           const warn = handler.denyCapable && handler.matchesBuiltinTools !== null && handler.matchesBuiltinTools.length === 0 ? " (matches no built-in tool; only an MCP tool of that name would be guarded)" : "";
           console.log(`${handler.event} #${handler.index} matcher=${handler.matcher} ${handler.emitted ? "" : "[not emitted by this build] "}timeout=${handler.timeoutMs}ms: ${handler.argv.join(" ")}${warn}`);
         }
+        for (const note of view.notes) console.log(note);
         console.log(view.authority);
       } catch (error) { fail(error, opts.json === true); }
     });
@@ -80,20 +86,26 @@ export function registerNativeHookCommands(extension: Command): void {
     });
   hooks.command("test <event>")
     .description(`Run the trusted handlers for one event with a synthetic input: ${NATIVE_COMMAND_HOOK_EVENTS.join(", ")}`)
-    .option("--tool <name>", "tool name for PreToolUse/PostToolUse matchers (default fs.write)")
+    .option("--tool <name>", "tool name for PreToolUse/PostToolUse/PermissionRequest matchers (default fs.write)")
     .option("--json", "machine-readable output")
     .action(async (eventInput: string, opts: { tool?: string; json?: boolean }) => {
       try {
         const event = NATIVE_COMMAND_HOOK_EVENTS.find(candidate => candidate === eventInput) as NativeCommandHookEvent | undefined;
         if (event === undefined) throw new NativeCommandHookError("EVENT_UNKNOWN", `Unknown hook event ${JSON.stringify(eventInput)}; one of ${NATIVE_COMMAND_HOOK_EVENTS.join(", ")}.`);
-        const load = loadNativeCommandHooks(process.cwd());
+        // Runs handlers, so it takes the gated loader: an untrusted folder or a floor switch runs nothing here either.
+        const load = loadRunnableCommandHooks(process.cwd());
+        if (load.status === "absent" && loadNativeCommandHooks(process.cwd()).status !== "absent") {
+          throw new NativeCommandHookError("HOOKS_NOT_RUN", "This folder's hooks do not run: either this machine has not trusted the folder (amc trust workspace), or your organisation's settings turn folder hooks off (amc managed show).");
+        }
         if (load.status !== "trusted") throw new NativeCommandHookError(load.status === "absent" ? "HOOKS_ABSENT" : "HOOKS_UNTRUSTED", load.status === "absent" ? `${load.path} does not exist.` : load.reason);
         const tool = opts.tool ?? "fs.write";
-        const input = nativeCommandHookInput(event, { sessionId: null, cwd: process.cwd() }, event === "PreToolUse"
-          ? { tool_name: tool, tool_use_id: "hooks-test", action_class: "WRITE_LOW", requested_mode: "SIMULATE", tool_input: { path: "hooks-test.txt", content: "" }, tool_input_truncated: false, synthetic: true }
+        const input = nativeCommandHookInput(event, { sessionId: null, cwd: process.cwd() }, event === "PreToolUse" || event === "PermissionRequest"
+          ? { tool_name: tool, tool_use_id: "hooks-test", action_class: "WRITE_LOW", requested_mode: "SIMULATE", tool_input: { path: "hooks-test.txt", content: "" }, tool_input_truncated: false,
+            ...(event === "PermissionRequest" ? { would_ask: true } : {}), synthetic: true }
           : event === "PostToolUse" ? { tool_name: tool, tool_use_id: "hooks-test", tool_response: { ok: true, output_sha256: "0".repeat(64), output_bytes: 0 }, synthetic: true }
           : event === "UserPromptSubmit" ? { prompt: "hooks test", prompt_truncated: false, synthetic: true } : { synthetic: true });
-        const matching = load.handlers.filter(handler => handler.event === event && (handler.event !== "PreToolUse" && handler.event !== "PostToolUse" || commandHookMatches(handler.matcher, tool)));
+        const byTool = event === "PreToolUse" || event === "PostToolUse" || event === "PermissionRequest";
+        const matching = load.handlers.filter(handler => handler.event === event && (!byTool || commandHookMatches(handler.matcher, tool)));
         const runs = [];
         for (const handler of matching) {
           const stale = staleCommandHookReferences(process.cwd(), load); // before every spawn, as the loop does
@@ -103,7 +115,8 @@ export function registerNativeHookCommands(extension: Command): void {
         }
         const denied = NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(event) ? runs.find(run => run.decision === "deny") : undefined;
         const result = { ok: true, event, tool, emitted: NATIVE_COMMAND_HOOK_EMITTED.includes(event), denyCapable: NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(event),
-          outcome: denied ? "deny" : NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(event) ? "allowed-to-proceed (no hook denied; the loop's own guards still apply)" : "observed", runs };
+          outcome: denied ? "deny" : runs.some(run => run.decision === "ask") ? "ask (a person is asked before the call runs)"
+            : NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(event) ? "allowed-to-proceed (no hook denied; the loop's own guards still apply)" : "observed", runs };
         if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
         console.log(`${event} (${tool}): ${result.outcome}${result.emitted ? "" : " [event not emitted by this build]"}`);
         for (const run of runs) console.log(`#${run.index} ${run.argv.join(" ")}: ${run.decision}${run.reason === undefined ? "" : ` (${run.reason})`} exit=${run.exitCode ?? run.terminatedBy ?? "none"}${run.stderr ? ` stderr: ${run.stderr}` : ""}`);

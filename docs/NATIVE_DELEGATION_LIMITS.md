@@ -92,6 +92,9 @@ scope: READ_ONLY
 timeoutMs: 120000
 maxSteps: 6
 model: inherit
+permissionMode: untrusted
+skills: review-checklist
+fork: fresh
 ---
 Read the change, list defects with file and line, and never edit anything.
 ```
@@ -104,7 +107,18 @@ Read the change, list defects with file and line, and never edit anything.
 | `scope` | Action classes, intersected with `--delegate-scope`; an empty intersection refuses the delegation. |
 | `timeoutMs` | The child's lifetime, or the operator's `timeout-ms` when that is shorter. |
 | `maxSteps` | Model steps per child turn, or the run's `--max-steps` when that is lower. |
-| `model` | Only `inherit`: a definition cannot choose a model, provider or route. |
+| `model` | `inherit`, or a model name. A child always runs on its parent's model, provider and route, so a named model is a check: the delegation is refused when the run uses a different model. |
+| `permissionMode` | An approval mode (`plan`, `default`, `accept-edits`, `untrusted`) for the child, equal to or stricter than the run's, added on top of the run's own questions. `plan` is always accepted (nothing outside reading runs). Any other mode is refused when it would ask about fewer kinds of call than the run does, when the run is in `plan` mode, when the run asks nobody (no approval gate), or when the run's approvals name particular tools (`--approve-tools`). The names other harnesses use for a bypass or automatic mode are refused. |
+| `skills` | Skill names. The child's `skill.load` offers and loads only these; folder trust and AMC's skill scan still apply, so a name can only take skills away. |
+| `fork` | Only `fresh`: a child starts from the parent's system prompt and its goal. It cannot inherit the parent's conversation, because a delegation runs inside the parent's unfinished turn and AMC copies only finished turns. |
+
+**Scope.** A definition comes from your home (`<credentials home>/agents`, read only
+with `--credentials-home`) or from the project (`.amc/agents`, read only from a folder
+this machine trusts). When both define the same name, the project file wins, as it
+always has; `--list-agents` and the start of a `--delegate` run say which home file it
+replaced, and the child's `delegation/hook-control` row records `origin` and `shadows`.
+`SubagentStart` and `SubagentStop` hooks receive the definition's name, scope and digest
+([NATIVE_HOOKS.md](NATIVE_HOOKS.md)).
 
 Any other field, a body over 16 KiB, a symlinked file or a malformed frontmatter
 withholds the definition and reports why; `agent-loop run --list-agents [name]

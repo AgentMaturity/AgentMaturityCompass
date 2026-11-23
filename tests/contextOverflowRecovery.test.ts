@@ -64,10 +64,15 @@ afterEach(() => {
 });
 
 /** Requests whose 1-based number is in `overflowAt` get the provider's overflow refusal (or `failures`' answer); `before` runs first. */
+const hookFires: string[] = [];
+/** HP-28: a hook runtime that only records which command-hook events fired, with what. */
+const recordingHooks = { active: true, reports: () => [], observe: async () => [], prepare: async () => undefined, guard: () => undefined,
+  fire: async (event: string, key: string, detail: Record<string, unknown>) => { hookFires.push(`${event}:${key}:${String(detail.removed_entries ?? "-")}`); } };
+
 function run(scripts: readonly ScriptedStream[], overflowAt: readonly number[], options: {
   readonly tools?: (dir: string, h?: LoopHarness) => AgentToolSeam; readonly compaction?: Partial<CompactionConfig>;
   readonly before?: (request: number, dir: string) => void; readonly maxStepsPerTurn?: number;
-  readonly failures?: Readonly<Record<number, readonly [number, string]>>; readonly runLimits?: RunLimits;
+  readonly failures?: Readonly<Record<number, readonly [number, string]>>; readonly runLimits?: RunLimits; readonly extensionHooks?: object;
 } = {}): Run {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-overflow-fixture");
   const sent: string[] = [];
@@ -86,7 +91,8 @@ function run(scripts: readonly ScriptedStream[], overflowAt: readonly number[], 
     schemas: () => real!.schemas(), executionMode: request => real!.executionMode(request), execute: request => real!.execute(request),
     asksBeforeRunning: name => real!.asksBeforeRunning?.(name) ?? false
   };
-  const h = loopHarness({ scripts, transport, ...(options.tools === undefined ? { tools: new StubToolSeam({ fixture: async () => ok("B".repeat(8192)) }) }
+  const h = loopHarness({ scripts, transport, ...(options.tools === undefined ? { tools: Object.assign(new StubToolSeam({ fixture: async () => ok("B".repeat(8192)) }),
+    options.extensionHooks === undefined ? {} : { extensionHooks: options.extensionHooks }) }
     : { tools: lazy as unknown as StubToolSeam }), ...(options.runLimits === undefined ? {} : { runLimits: { limits: options.runLimits } }), config: { compaction: compaction(options.compaction), ...(options.maxStepsPerTurn === undefined ? {} : { maxStepsPerTurn: options.maxStepsPerTurn }) } });
   dir = h.dir;
   if (options.tools !== undefined) real = options.tools(h.dir, h);
@@ -132,6 +138,13 @@ function realFiles(deny: { path: string | null }, calls: ToolCallRequest[]) {
 }
 
 describe("reactive compaction after a context-window overflow (HP-05 item 1)", () => {
+  it("HP-28: PreCompact and PostCompact fire around the overflow compaction, PostCompact with how many entries were removed", async () => {
+    hookFires.length = 0;
+    const { h } = run([toolStep("big", "fixture", '{"id":"big"}', { inputTokens: 1000 }), textStep("done", { inputTokens: 900 })], [2], { extensionHooks: recordingHooks });
+    await turn(h, "Look at the big output.");
+    expect(hookFires.filter(fire => fire.includes("Compact"))).toEqual(["PreCompact:overflow:-", "PostCompact:overflow:1"]);
+  });
+
   it("compacts once with a signed overflow receipt, then asks once more; the retry is smaller and the record says so", async () => {
     const { h, sent } = run([toolStep("big", "fixture", '{"id":"big"}', { inputTokens: 1000 }), textStep("done", { inputTokens: 900 })], [2]);
     await turn(h, "Look at the big output.");

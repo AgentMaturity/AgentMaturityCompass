@@ -307,8 +307,10 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         }
         if (errors.length) throw new AggregateError(errors, errors.map(error => error instanceof Error ? error.message : String(error)).join("; "));
       };
+      // HP-28: a SessionEnd hook runs before the seal, so a close with one configured waits for it (as with owned work).
+      const ending = !release && driver?.sessionEndPending === true ? driver.endSession("close") : null;
       const shutdown = composed?.shutdown() ?? Promise.resolve(true);
-      if (pending) { closing = shutdown.then(seal); return closing; }
+      if (pending || ending !== null) { closing = Promise.all([shutdown, ending]).then(([confirmed]) => seal(confirmed)); return closing; }
       // Preserve the synchronous no-resource close contract. shutdown already closed idle driver admission.
       void shutdown.catch(() => undefined);
       seal(true);
@@ -370,7 +372,8 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
      * hooks see the submitted text (every text part, as typed) and the skill it names, and may refuse it before it is queued.
      */
     const promptRefusal = async (submitted: string, skill?: string): Promise<string | undefined> => {
-      const denied = await denyPromptByCommandHooks({ workspace, prompt: submitted, ...(skill === undefined ? {} : { skill }) });
+      const denied = await denyPromptByCommandHooks({ workspace, prompt: submitted, ...(skill === undefined ? {} : { skill }), sessionId,
+        record: row => session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row }) }); // HP-28 row
       return denied === undefined ? undefined : `prompt refused by hook: ${denied}`;
     };
     const textOf = (parts: readonly { readonly type: string; readonly text?: string }[]): string => parts.flatMap(part => part.type === "text" && part.text !== undefined ? [part.text] : []).join("\n");

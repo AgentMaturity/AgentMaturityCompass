@@ -80,9 +80,10 @@ import { freezeNativeValidationPlan, NativeValidationTurn, type NativeValidation
 import { NativeValidationRepair, NativeValidationRepairStop } from "./nativeValidationRepair.js";
 import { TurnChecks, type VerifyOnStopInit } from "./verifyOnStop.js";
 import { AutoCompactor } from "./compaction/autoCompact.js";
+import { SessionHookEvents } from "./commandHookEvents.js";
 import { RunLimitTracker, type RunLimitBreach, type RunLimits } from "./runLimits.js";
 import { resolveRouteCompaction } from "./compaction/promptPressure.js";
-import { shutdownTimeoutMs, shutdownToolResults, type AgentShutdownResult } from "./agentShutdown.js";
+import { shutdownResult, shutdownTimeoutMs, type AgentShutdownResult } from "./agentShutdown.js";
 export type { AgentShutdownResult } from "./agentShutdown.js";
 
 export interface AgentDriverInit {
@@ -157,6 +158,7 @@ export class AgentDriver {
 
   /** The last row this driver committed. Named by a `loop/cancel` as its observed head. */
   private head: SessionEventRef | null = null;
+  private readonly sessionHooks: SessionHookEvents; // HP-28 SessionStart / SessionEnd
 
   constructor(init: AgentDriverInit) {
     this.session = init.session;
@@ -176,6 +178,7 @@ export class AgentDriver {
       this.hooks.notify(notification);
     });
     const tools = init.tools ?? EMPTY_TOOL_SEAM;
+    this.sessionHooks = new SessionHookEvents(tools.extensionHooks);
     this.stepInit = {
       session: init.session,
       llm: init.llm,
@@ -242,6 +245,9 @@ export class AgentDriver {
 
   /** The limit that ended this run's work, or null: what a host reports instead of a silent stop. */
   get runLimitEnding(): RunLimitBreach | null { return this.limitEnding; }
+  /** HP-28: SessionEnd for a host that closes without `shutdown()`; true when it must be awaited before sealing. */
+  get sessionEndPending(): boolean { return this.sessionHooks.endPending; }
+  endSession(reason: string): Promise<void> { return this.sessionHooks.end(reason); }
   /** The last turn-guard stop (repeated call, malformed responses, denials); it ended a turn, not the run. */
   get turnGuardEnding(): RunLimitBreach | null { return this.guards.trip; }
 
@@ -424,14 +430,11 @@ export class AgentDriver {
     } catch (error) { errors.push(error instanceof Error ? error.message : String(error)); }
     finally { clearTimeout(timer); this.shutdownErrors = undefined; }
     if (timedOut) errors.push("Native shutdown timed out; owned work may still be running.");
+    else await this.sessionHooks.end("shutdown"); // before the host seals the session; observe-only, never throws
     if (this.phase.kind === "failed" && errors.length === 0) errors.push("Native shutdown left an incomplete turn; recovery is required.");
     const pending = [...this.inbox.nextStep, ...this.inbox.nextTurn].map(message => message.messageId);
-    let tools: ReturnType<typeof shutdownToolResults> = { settled: Object.freeze([]), cancelled: Object.freeze([]), unknown: Object.freeze([]) };
-    try { tools = shutdownToolResults(this.session.readEvents(), turn); }
-    catch (error) { errors.push(error instanceof Error ? error.message : String(error)); }
-    return Object.freeze({ sessionId: this.sessionId, state: !timedOut && this.phase.kind === "idle" && pending.length === 0 && errors.length === 0 ? "settled" : "incomplete",
-      driverStatus: this.status, turn, timedOut, ...tools, cancelledMessageIds: Object.freeze(queued.filter(id => !pending.includes(id))),
-      pendingMessageIds: Object.freeze(pending), errors: Object.freeze(errors), verification: "not-verified" });
+    return shutdownResult({ sessionId: this.sessionId, readEvents: () => this.session.readEvents(), driverStatus: this.status,
+      idle: this.phase.kind === "idle", turn, timedOut, queued, pending, errors });
   }
 
 
@@ -577,6 +580,7 @@ export class AgentDriver {
       // otherwise leave a turn/start with no turn/end — the truncated turn this
       // whole finally exists to make impossible. A hook is untrusted code; it
       // must not be able to strand a turn just by failing.
+      await this.sessionHooks.start(turnRef.turn, signal);
       this.hooks.notify({ kind: "turn-start", turn: turnRef.turn });
       await this.observeExtensions({ kind: "turn-start", turn: turnRef.turn }, signal);
 

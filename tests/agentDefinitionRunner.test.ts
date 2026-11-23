@@ -180,6 +180,27 @@ describe("a real child under a definition", () => {
     session.disposeWithoutClosing();
   });
 
+  it("HP-25: refuses a definition naming another model, and composes a stricter permission mode on the parent's gate", async () => {
+    const dir = workspace();
+    const session = parentSession(dir);
+    const picky = applyAgentDefinition({ runAs: "picky", goal: "g" }, { ...reviewer, model: "another-model" });
+    if (!picky.ok) throw new Error(picky.reason);
+    const refused = await spawnSubagent({ workspace: dir, parent: rootIdentity("payments-agent"), request: picky.request, session,
+      runner: runnerFor(dir, [textStep("never")]), mintSessionId: () => "child-picky" });
+    expect(refused).toMatchObject({ ok: false, reason: expect.stringContaining(`names model another-model, but this run uses ${LOOP_MODEL}`) });
+    const strict = applyAgentDefinition({ runAs: "strict", goal: "g" }, { ...reviewer, origin: "home", permissionMode: "untrusted", skills: ["lint"] });
+    if (!strict.ok) throw new Error(strict.reason);
+    const gate = { actionClass: "WRITE_HIGH" as const, riskTier: "high" as const, answerers: [], gatesClasses: new Set(["WRITE_LOW", "WRITE_HIGH"] as const) };
+    const outcome = await spawnSubagent({ workspace: dir, parent: rootIdentity("payments-agent"), request: strict.request, session,
+      runner: runnerFor(dir, [textStep("done")], 8, { approvalMode: "default", approvalGate: gate as never }), mintSessionId: () => "child-strict" });
+    expect(outcome.ok, outcome.ok ? "" : outcome.reason).toBe(true);
+    const control = rows(dir, "child-strict").find(meta => meta["kind"] === "delegation/hook-control")!;
+    expect(control["approvalMode"]).toBe("untrusted");
+    expect((control["approvalGate"] as { gatesClasses: string[] }).gatesClasses).toContain("READ_ONLY");
+    expect(control["agentDefinition"]).toMatchObject({ name: "reviewer", origin: "home", permissionMode: "untrusted", skills: ["lint"] });
+    session.disposeWithoutClosing();
+  });
+
   it("is refused by a foreign runner, which cannot enforce the definition", async () => {
     const dir = workspace();
     const runner = createForeignRunner({ workspace: dir, spawn: () => ({ command: "false", args: [] }), governedEnv: () => ({ env: {}, lease: "lease" }) });

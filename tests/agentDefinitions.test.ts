@@ -102,8 +102,11 @@ describe("a definition only narrows", () => {
     expect(refusal(definition("other"))).toMatch(/does not match its file name/);
   });
 
-  it("refuses a model other than inherit: a definition cannot pick a route", () => {
-    expect(refusal(definition("role", { model: "gpt-5" }))).toMatch(/model must be "inherit"/);
+  it("cannot pick a route: a named model is only a check the runner makes against the parent's model (HP-25)", () => {
+    // Changed by HP-25 (recorded decision kept): base refused `model: gpt-5` here; it now loads, and the runner refuses the
+    // delegation unless the run already uses that model (tests/agentDefinitionRunner.test.ts, subagentDefinitionLimits.ts).
+    expect(readAgentDefinitions([layer({ role: definition("role", { model: "gpt-5" }) })]).definitions.get("role")?.model).toBe("gpt-5");
+    expect(refusal(definition("role", { model: "gpt 5; rm" }))).toMatch(/model must be "inherit" or a model name/);
   });
 
   it("refuses unknown fields rather than silently ignoring a misspelt bound", () => {

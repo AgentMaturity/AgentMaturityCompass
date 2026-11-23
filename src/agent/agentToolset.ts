@@ -1,13 +1,9 @@
 import { composeNativeBackground } from "./nativeBackground.js";
 import type { NativeTerminalHostOptions } from "../terminal/nativeTerminal.js";
-import { existsSync } from "node:fs";
 import { runCodeTool } from "../codemode/runCodeTool.js";
-import { runtimeFirewallPolicyPath } from "../runtime/firewall.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
-import { SandboxRunner } from "../sandbox/sandboxRunner.js";
 import { createNativeSandboxBash } from "../sandbox/nativeSandboxBinding.js";
-import { childShellReadiness, nativeShellReadiness, type ExplicitShellOptIn, type NativeShellReadiness } from "../sandbox/nativeShellGate.js";
-import { measureProcessConfinement, processConfinementReason, processIsConfined, type ConfinementMeasurement } from "../sandbox/processConfinement.js";
+import type { ExplicitShellOptIn, NativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { bashDescription, bashTool } from "../tools/builtin/bashTool.js";
 import { applyPatchTool } from "../tools/builtin/applyPatchTool.js";
 import { fsTools } from "../tools/builtin/fsTools.js";
@@ -38,7 +34,7 @@ import {
   runtimeFirewallGuard,
   toolhubAllowlistGuard
 } from "../tools/guards/policyGuards.js";
-import { actionPolicyGuard, actionPolicyMode, actionPolicyState, executeOnApprovalClasses, simulationNotice, type ActionPolicyState } from "../tools/guards/actionPolicyGuard.js";
+import { actionPolicyGuard, actionPolicyMode, executeOnApprovalClasses, simulationNotice } from "../tools/guards/actionPolicyGuard.js";
 import { approvalModeGatedClasses, approvalModeNarrowing, type ApprovalMode } from "../approvals/approvalModes.js";
 import { redactionCountsFor, secretRedactionFilter } from "../shield/redaction/toolOutputRedaction.js";
 import { compiledApprovalClasses, compiledPolicyFacts, compiledPolicyGuard, compiledPolicyShows, planRequiresAgentLease } from "../tools/guards/compiledPolicyGuard.js";
@@ -50,7 +46,6 @@ import type { ActionClass } from "../types.js";
 import { applyPlanMode } from "./planMode.js";
 import { ControlCheckpointRootInWorkspaceError, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
-import { actionPolicyPath } from "../governor/actionPolicyStore.js";
 import { writeEffectivePolicyReceipt } from "../policy/effectivePolicyReceipt.js";
 import { ToolRegistry, ToolLoadoutError } from "../tools/toolRegistry.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -64,7 +59,10 @@ import { delegateContinueTool, openDelegates } from "./delegateContinuations.js"
 import { pipelineToolSeam } from "./pipelineToolSeam.js";
 import type { AgentToolSeam } from "./toolSeam.js";
 import { managedSkippedWorkspaceHooks, workspaceNativeHooks, type NativeHookRuntime } from "../extensions/nativeHookRuntime.js";
+import { hookedSubagentCapability, permissionHookDenial } from "./commandHookEvents.js";
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools, type NativeToolCapability } from "./nativeToolCapabilities.js";
+import { checkToolsetReadiness, type ToolsetReadiness } from "./toolsetReadiness.js";
+export { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "./toolsetReadiness.js";
 
 /**
  * Everything Phase 4 built, composed for one agent (P4 wiring).
@@ -114,6 +112,8 @@ export interface AgentToolsetOptions {
    * child is composed under its parent's mode.
    */
   readonly approvalMode?: ApprovalMode;
+  /** HP-25: a delegated child's definition names the only skills its `skill.load` offers. */
+  readonly skillAllow?: readonly string[];
   /**
    * Enables the `delegate` tool (P6.1a).
    *
@@ -206,125 +206,6 @@ export class UnverifiableToolEvidence extends Error {
   }
 }
 
-/** What a workspace still needs before a governed agent can do anything. */
-export interface ToolsetReadiness {
-  readonly ready: boolean;
-  /** One line per blocker, each naming the command that fixes it. */
-  readonly blockers: readonly string[];
-  /**
-   * Whether THIS PROCESS is OS-confined. Gates Code Mode.
-   *
-   * Not the same question as {@link sandboxBackendAvailable}, and conflating
-   * them is what let model-written code run unconfined on every Mac while the
-   * system reported itself sandboxed.
-   *
-   * Derived from {@link confinement} by `processIsConfined`: true for the
-   * measured verdict "confined" and for nothing else. An "unknown" measurement
-   * is false here, so every consumer of this flag fails closed without having
-   * to know the tri-state exists.
-   */
-  readonly confined: boolean;
-  /** The measurement {@link confined} was derived from: verdict, the probe write, and why. */
-  readonly confinement: ConfinementMeasurement;
-  /** Whether this MACHINE has a sandbox backend at all. Reported to the operator. */
-  readonly sandboxBackendAvailable: boolean;
-  readonly sandboxReason: string | null;
-  /**
-   * Where the signed allowlist currently lets the agent write.
-   *
-   * Surfaced rather than widened. The shipped default is deliberately narrow,
-   * and an operator who wants an agent editing a whole repository should widen
-   * it on its own merits — but they cannot decide that without being told what
-   * it is.
-   */
-  readonly writeScope: readonly string[];
-  /** Whether `bash` is offered, and under what enforcement (P0-06). */
-  readonly shell: NativeShellReadiness;
-  /** The signed Action Policy native calls meet (AXR-02); "not configured" means none is checked. */
-  readonly actionPolicy: ActionPolicyState;
-}
-
-/**
- * The one-line confinement notice, in the words `amc init --coding` uses for the shell: file tools are bounded by the
- * signed policy (this process is not OS-confined), and the shell by its own sandbox when one is offered. Null when this
- * process is confined. The measured reason stays in `sandboxReason` (chat shows it in /status).
- */
-export function toolsetConfinementNotice(readiness: Pick<ToolsetReadiness, "confined" | "sandboxBackendAvailable" | "shell">): string | null {
-  if (readiness.confined) return null;
-  const shell = !readiness.shell.offered ? "no shell is offered"
-    : readiness.shell.boundary === null ? "the shell runs UNCONFINED, with your full user rights, because you opted in"
-      : `shell commands run inside the ${readiness.shell.boundary} sandbox`;
-  return `File tools are limited by AMC's signed policy, not by the operating system; ${shell}.${readiness.sandboxBackendAvailable ? "" : " This machine has no sandbox backend."}`;
-}
-
-/**
- * Check the two signed configs and the sandbox BEFORE running anything.
- *
- * Without this an operator's first `amc agent` in a fresh repo produces a wall
- * of denials — the firewall guard denies without a signed policy (ADR-0011),
- * the allowlist guard denies anything absent from a signed `tools.yaml` — and
- * the failure reads as broken tools rather than as unconfigured policy. Correct
- * for a regulated deployment; hostile as a first run. The fix is to say so
- * once, up front, naming the commands.
- */
-export function checkToolsetReadiness(workspace: string, options: {
-  readonly snapshot?: VerifiedToolsConfigSnapshot;
-  readonly additionalCapabilities?: readonly NativeToolCapability[];
-  readonly unconfinedShell?: ExplicitShellOptIn;
-  readonly parentShell?: NativeShellReadiness | null;
-} = {}): ToolsetReadiness {
-  const blockers: string[] = [];
-
-  // The path helper, not a string literal: a check that drifts from the thing
-  // it checks reports "ready" for a workspace that is not.
-  if (!existsSync(runtimeFirewallPolicyPath(workspace))) {
-    blockers.push("no signed runtime firewall policy — run: amc firewall enable");
-  }
-
-  const snapshot = options.snapshot ?? loadVerifiedToolsConfigSnapshot(workspace);
-  const selected = selectSupportedNativeTools(snapshot, options.additionalCapabilities);
-  if (!snapshot.signatureValid || !snapshot.config) {
-    blockers.push(`tool allowlist is not verifiable (${snapshot.reason ?? "unknown reason"}) — inspect: amc tools verify`);
-  } else if (selected.length === 0) {
-    blockers.push("the signed tool allowlist grants no supported native capability with its exact name, action class and context — review .amc/tools.yaml, then run: amc tools sign");
-  }
-
-  const actionPolicy = actionPolicyState(workspace);
-  if (actionPolicy === "untrusted") {
-    blockers.push(existsSync(actionPolicyPath(workspace))
-      ? "the Action Policy does not verify, so every governed call is denied — restore .amc/action-policy.yaml or re-sign it: amc policy action init"
-      : "the Action Policy was removed after signing, so every governed call is denied — restore it from backup or run: amc policy action init");
-  }
-
-  // Every writing tool the policy scopes by path (fs.write, fs.edit, apply_patch, and any later one), not two names:
-  // an operator told "writes are scoped to: (nothing)" while apply_patch can delete has been told something false.
-  const writeScope = [...new Set(selected.filter(tool => (tool.actionClass === "WRITE_LOW" || tool.actionClass === "WRITE_HIGH")
-    && (tool.allow?.paths?.length ?? 0) > 0).flatMap(tool => tool.allow?.paths ?? []))];
-
-  const sandbox = new SandboxRunner();
-  const backend = sandbox.select();
-  // Measured once, here, and both `confined` and its reason derive from the
-  // same measurement so they cannot disagree. Code Mode reads the derived flag.
-  const confinement = measureProcessConfinement();
-  const confinementReason = processConfinementReason(confinement);
-  return {
-    ready: blockers.length === 0,
-    blockers,
-    confined: processIsConfined(confinement),
-    confinement,
-    sandboxBackendAvailable: backend !== null,
-    // The process measurement leads; the machine's missing backends are the
-    // second, different fact an operator can act on.
-    sandboxReason: backend === null
-      ? `${confinementReason}; no sandbox backend on this machine: ${sandbox.unavailableReasons().join("; ")}`
-      : confinementReason,
-    writeScope,
-    actionPolicy,
-    shell: options.parentShell === undefined ? nativeShellReadiness(workspace, options.unconfinedShell)
-      : childShellReadiness(workspace, options.parentShell)
-  };
-}
-
 export interface AgentToolset {
   readonly seam: AgentToolSeam;
   readonly registry: ToolRegistry;
@@ -367,7 +248,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // is the escape; tests/subagentSpawn.test.ts turns red if it happens.
   const { workspace, agentId } = options;
   // The workspace's trusted command hooks ride every toolset built here: root, delegated child and ACP/SDK session alike.
-  const extensionHooks = workspaceNativeHooks(workspace, () => options.sessionId, options.extensionHooks);
+  // HP-28: each command-hook run leaves a row in this session (recordAudit is declared below and read only when a hook runs).
+  const extensionHooks = workspaceNativeHooks(workspace, () => options.sessionId, options.extensionHooks, { record: row => recordAudit(row), delegated: options.delegation !== undefined });
   // HP-22: a floor that turns the folder's hooks off says so once, on the terminal and in the session's first receipt pass.
   const hooksSkipped = managedSkippedWorkspaceHooks(workspace);
   if (hooksSkipped !== null) process.stderr.write(`${hooksSkipped}\n`);
@@ -582,7 +464,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.define(askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { answerer: options.askUser } : {}) }));
   registry.define(todoTool({ sessionId: currentSessionId, record: recordNative }));
   registry.define(planTool({ sessionId: currentSessionId, record: recordNative }));
-  registry.define(skillLoadTool({ roots: options.skillRoots ?? workspaceSkillRoots(workspace), record: recordNative }));
+  registry.define(skillLoadTool({ roots: options.skillRoots ?? workspaceSkillRoots(workspace), record: recordNative, ...(options.skillAllow === undefined ? {} : { allow: new Set(options.skillAllow) }) }));
   registry.define(goalTool(options.getGoal));
   for (const tool of background.tools) registry.define(tool);
   // Kept-open delegates (SH-ORCH-05) belong to this toolset: shutdown releases them before the session is sealed.
@@ -594,12 +476,13 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       && selectSupportedNativeTools(snapshot, NATIVE_DELEGATION_CAPABILITIES).some(tool => tool.name === "delegate_continue")
       && registry.visible(agentId).get("delegate_continue")?.actionClass === nativeIdentities.get("delegate_continue")?.actionClass;
   });
-  const grantSubagents = (capability: SubagentCapability): void => {
+  const grantSubagents = (granted: SubagentCapability): void => {
     // From one capability. `delegate` is one child; `workflow` is a declared
     // plan of them; `delegate_continue` reaches a child `delegate` kept open.
     // Each is still gated a second time by the operator's signed allowlist, and
     // separately -- permitting one does not permit another, because their
     // fan-out and lifetime differ.
+    const capability = hookedSubagentCapability(granted, extensionHooks); // HP-28 SubagentStart/SubagentStop
     registry.define(delegateTool(capability, delegates));
     registry.define(workflowTool(capability));
     if (capability.continuable === true) registry.define(delegateContinueTool(delegates));
@@ -663,6 +546,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     // HP-22: a call the organisation floor denies never reaches a hook, so no hook sees its arguments.
     prepareGuards: extensionHooks === undefined ? undefined
       : execution => managedFloorGuard(() => loadVerifiedToolsConfigSnapshot(workspace))(execution) === undefined ? extensionHooks.prepare(execution) : Promise.resolve(),
+    ...(extensionHooks?.permissionRequest === undefined ? {} : { beforeAsk: (execution: ToolExecution, gated: boolean) => permissionHookDenial(extensionHooks, execution, gated),
+      permissionHooksFor: (toolName: string) => extensionHooks.handles?.("PermissionRequest", toolName) === true }),
     registry,
     workspace,
     ...(options.mode ? { mode: options.mode } : {}),

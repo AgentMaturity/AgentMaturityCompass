@@ -67,6 +67,11 @@ function toolSource(rows: readonly EvidenceEvent[], id: string): SurfaceEntry {
   if (!entry) throw new Error(`missing live result ${id}`);
   return entry;
 }
+const hookFires: string[] = [];
+/** HP-28: a hook runtime that only records which command-hook events fired, with what. */
+const recordingHooks = { active: true, reports: () => [], observe: async () => [], prepare: async () => undefined, guard: () => undefined,
+  fire: async (event: string, key: string, detail: Record<string, unknown>) => { hookFires.push(`${event}:${key}:${String(detail.removed_entries ?? "-")}`); } };
+
 function syntheticTools(outputs: Readonly<Record<string, string>>): StubToolSeam {
   return new StubToolSeam({ fixture: async request => {
     const content = outputs[request.callId];
@@ -344,6 +349,14 @@ describe("automatic compaction: synthetic provider usage, real signed loop evide
       }
       assertMeasured(f, rows);
       await verifyRecorded(f, 4);
+    });
+  });
+
+  it("HP-28: PreCompact and PostCompact fire around automatic compaction, PostCompact with how many entries were removed", async () => {
+    hookFires.length = 0;
+    await withFixture({ scripts: scriptsForThreeTools(8500), tools: Object.assign(syntheticTools(threeOutputs), { extensionHooks: recordingHooks }), config: { compaction: compaction() } }, async f => {
+      await turn(f, "Inspect three synthetic outputs.");
+      expect(hookFires.filter(fire => fire.includes("Compact"))).toEqual(["PreCompact:automatic:-", "PostCompact:automatic:1"]);
     });
   });
 

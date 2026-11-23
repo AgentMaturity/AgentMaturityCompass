@@ -11,8 +11,8 @@ import { hookArgvRefusal, resolveHookProgram } from "./nativeCommandHookArgv.js"
  * Operator command hooks for the native loop (SH-EXT-01): `<workspace>/.amc/hooks.json`.
  *
  * The file shape is Claude Code's `hooks.json` so one file can be carried across harnesses, but the AUTHORITY MODEL is
- * AMC's (decision D55): a hook observes, or denies on the two deny-capable events. It can never allow, rewrite
- * arguments, add context or reach past an approval.
+ * AMC's (decision D55): a hook observes, or denies on the deny-capable events (PermissionRequest may also force the
+ * question). It can never allow, rewrite arguments, add context or reach past an approval.
  *
  * TRUST. A hooks.json is attacker-writable workspace state that causes commands to run with the operator's rights on
  * every platform. A signature made with the workspace's own keyset would not do: AMC adopts an unseen keyset on first
@@ -30,11 +30,12 @@ import { hookArgvRefusal, resolveHookProgram } from "./nativeCommandHookArgv.js"
  */
 
 export const NATIVE_COMMAND_HOOK_EVENTS = ["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop",
-  "SessionStart", "SessionEnd", "SubagentStop", "PreCompact", "Notification"] as const;
+  "SessionStart", "SessionEnd", "SubagentStop", "PreCompact", "Notification", "PostCompact", "SubagentStart", "PermissionRequest"] as const;
 export type NativeCommandHookEvent = typeof NATIVE_COMMAND_HOOK_EVENTS[number];
-/** Events this build fires. The others parse (one carried file) and are reported as not emitted by `hooks inspect`. */
-export const NATIVE_COMMAND_HOOK_EMITTED: readonly NativeCommandHookEvent[] = Object.freeze(["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"]);
-export const NATIVE_COMMAND_HOOK_DENY_EVENTS: readonly NativeCommandHookEvent[] = Object.freeze(["PreToolUse", "UserPromptSubmit"]);
+/** Events this build fires (HP-28: all of them; `hooks inspect` still reports the flag per handler). */
+export const NATIVE_COMMAND_HOOK_EMITTED: readonly NativeCommandHookEvent[] = Object.freeze([...NATIVE_COMMAND_HOOK_EVENTS]);
+/** Events whose hooks can refuse. PermissionRequest may also answer `ask`; no event lets a hook allow. */
+export const NATIVE_COMMAND_HOOK_DENY_EVENTS: readonly NativeCommandHookEvent[] = Object.freeze(["PreToolUse", "UserPromptSubmit", "PermissionRequest"]);
 
 export const NATIVE_COMMAND_HOOK_LIMITS = Object.freeze({
   fileBytes: 65_536, handlers: 32, matcherBytes: 256, commandBytes: 4_096, argv: 64,

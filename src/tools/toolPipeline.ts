@@ -19,7 +19,6 @@ import {
   denialOutcome, effectGuardDenial, effectVerdict, notDispatched, outcomeDigest, thrownOutcome, unboundFreezeDenial, waitingOnApproval,
   type DigestedOutcome
 } from "./toolOutcomes.js";
-import type { ToolRegistry } from "./toolRegistry.js";
 import {
   DefiniteFailureError,
   type ToolBody,
@@ -32,6 +31,9 @@ import {
   type RecordedToolCall
 } from "./toolTypes.js";
 import { killSwitchDenial } from "../runtime/killSwitch.js";
+import { NOBODY_TO_ASK } from "./toolPipelineTypes.js";
+import type { BoundApprovalGate, ToolApprovalAnswer, ToolApprovalAsker, ToolAuthority, ToolCallInput, ToolPipelineInit } from "./toolPipelineTypes.js";
+export type { BoundApprovalGate, ToolApprovalAnswer, ToolApprovalAsker, ToolAuthority, ToolCallInput, ToolDispatchMode, ToolOutputFilter, ToolPipelineInit } from "./toolPipelineTypes.js";
 
 /**
  * The tool execution pipeline (P4.1, ADR-4).
@@ -66,18 +68,6 @@ import { killSwitchDenial } from "../runtime/killSwitch.js";
  * could clear `denied` would be a seventh way to launder a denial.
  */
 
-/** Answers "may this call proceed", asked before guards. */
-export type ToolApprovalAsker = (execution: ToolExecution) => Promise<ToolApprovalAnswer>;
-
-/**
- * Three-valued on purpose. `unavailable` is what a missing or broken answerer
- * produces, and it denies — an approval nobody answered is not a grant.
- */
-export type ToolApprovalAnswer = "allow" | "deny" | "unavailable";
-
-/** Rewrites output after the body. Cannot change whether the call was denied. */
-export type ToolOutputFilter = (output: string, execution: ToolExecution) => string;
-
 /**
  * The reserved transport for Code Mode.
  *
@@ -86,13 +76,6 @@ export type ToolOutputFilter = (output: string, execution: ToolExecution) => str
  * register under.
  */
 export const RUN_CODE_TOOL = "run_code";
-
-/**
- * `native` is one tool call per turn. `code` collapses every direct call onto
- * `run_code`, which dispatches the rest as SUB-CALLS through this same
- * pipeline.
- */
-export type ToolDispatchMode = "native" | "code";
 
 /**
  * Classes whose calls must not overlap.
@@ -107,83 +90,6 @@ export const EXCLUSIVE_CLASSES: ReadonlySet<string> = new Set(["WRITE_LOW", "WRI
 /** Classes bound to an authorization record by default: every class except reads and low-impact writes. */
 export const DEFAULT_AUTHORIZE_CLASSES: ReadonlySet<string> = new Set(
   ACTION_CLASSES.filter((actionClass) => actionClass !== "READ_ONLY" && actionClass !== "WRITE_LOW"));
-
-/** Approvals named by trusted composition: the approval gate, the pipeline's own gate stage, ToolHub. */
-export interface ToolAuthority {
-  readonly approvalRequestIds: readonly string[];
-}
-
-/**
- * An approval gate composed in front of this pipeline (P1-02). Once one is bound, a call it gates in an authorized
- * class needs a signed approval named through `authority`, whatever path the call took, and a Code Mode sub-call is
- * asked on its own instead of riding on the `run_code` approval.
- */
-export interface BoundApprovalGate {
-  /** Whether the gate asks about this call, by name and signed class (SH-SANDBOX-04 modes gate by class). */
-  gates(call: { readonly name: string; readonly actionClass: ActionClass }): boolean;
-  /** Asks about one sub-call. Resolves to the signed requests that granted it, or null when it was not granted. */
-  ask(execution: ToolExecution, intent: AuthorizationIntentResult | null): Promise<ToolAuthority | null>;
-}
-
-export interface ToolPipelineInit {
-  /** Bounded asynchronous guard preparation; synchronous guards still decide after every wait. */
-  readonly prepareGuards?: (execution: ToolExecution) => Promise<void>;
-  readonly registry: ToolRegistry;
-  readonly workspace: string;
-  /** Defaults to `native`. */
-  readonly mode?: ToolDispatchMode;
-  /** Omitted means no tool requires approval in this composition. */
-  readonly approve?: ToolApprovalAsker;
-  /** Action classes that must be approved before guards are consulted. */
-  readonly approvalRequiredFor?: ReadonlySet<string>;
-  readonly filters?: readonly ToolOutputFilter[];
-  /** Called exactly once per call, after the outcome is final; a visibility refusal is recorded too (P1-78). */
-  readonly record?: (execution: RecordedToolCall, outcome: ToolOutcome) => void;
-  /** Classes whose calls are bound to an authorization record and rechecked before the body. */
-  readonly authorizeClasses?: ReadonlySet<string>;
-  /** Authorized classes that need a signed approval through `authority` even with no gate bound (hooks, ToolHub). */
-  readonly boundApprovalRequiredFor?: ReadonlySet<string>;
-  /** HP-22: read per call, the organisation floor's reason this call needs a signed approval, or null. */
-  readonly managedApproval?: (draft: ToolExecution) => string | null;
-  /** Who is acting, for the record. Read per call, because the CLI binds its session after composing. */
-  readonly authorizationContext?: () => Omit<AuthorizationContext, "authority">;
-  /**
-   * The action journal (P1-03), read when a journaled call enters, so a composition can open it on first use. Calls in
-   * the authorized classes are journaled. A journal that cannot be read or opened denies the call `journal_unavailable`.
-   */
-  readonly journal?: () => ActionJournal;
-  /**
-   * The mode a call enters with (AXR-02: the signed Action Policy's downgrade). It can only turn EXECUTE into SIMULATE.
-   * `approved` says the call is bound to a person's approval (carried, or asked by a bound gate before it binds); only
-   * an authorized class gets it, so the authorization stage rechecks that approval against the call before the body.
-   */
-  readonly narrowMode?: (call: { readonly name: string; readonly agentId: string; readonly actionClass: ActionClass; readonly requestedMode: ToolMode;
-    readonly approved: boolean }) => ToolMode;
-}
-
-export interface ToolCallInput extends Pick<ToolExecution, "argumentCoercions"> {
-  /** Trusted native session step that owns any work this call starts. */
-  readonly ownerStep?: ToolExecution["ownerStep"];
-  /** The turn's cancellation signal, for a body long enough to need one. */
-  readonly signal?: AbortSignal;
-  /** See `ToolExecution.onApprovalWait`. */
-  readonly onApprovalWait?: (waiting: boolean) => void;
-  readonly name: string;
-  readonly agentId: string;
-  readonly arguments: Record<string, unknown>;
-  readonly requestedMode: ToolMode;
-  readonly callId?: string;
-  readonly rootCallId?: string;
-  readonly parentToken?: string | null;
-  /** Set only by trusted composition, after an approval was granted. Arguments never grant anything. */
-  readonly authority?: ToolAuthority;
-  /** Trusted narrowing guard after all approval waits and immediately before the body; null alone permits dispatch. */
-  readonly beforeEffect?: () => string | null;
-  /** Trusted composition only (UX-03): the guards' early refusal, recorded as this call's denial. */
-  readonly refusedBeforeApproval?: ToolDenial;
-  /** Trusted composition only (HP-14): why the call's arguments cannot be read as one call; recorded as a failed call. */
-  readonly argumentRefusal?: string;
-}
 
 /** What the authorization stage needs, decided when the call entered. */
 interface CallAuthorization {
@@ -211,7 +117,6 @@ function boundExecution(draft: ToolExecution, bound: Extract<BindResult, { ok: t
     ...(carrier?.carrier === "http-header" ? { idempotencyHeader: carrier.name } : {}),
     ...(carrier?.carrier === "argument" ? { arguments: freezeToolArguments({ ...draft.arguments, [carrier.name]: key }) } : {}) };
 }
-
 
 // The selected body must remain distinguishable from a later scoped override
 // while approval is awaited. Callers cannot assign this binding through argv.
@@ -252,17 +157,20 @@ export class ToolPipeline {
   }
 
   /** UX-03: the guards' refusal before anyone is asked, or null to ask (a route or schema refusal is reported when it runs). */
-  async denialBeforeApproval(input: Pick<ToolCallInput, "name" | "agentId" | "arguments" | "requestedMode" | "parentToken" | "callId" | "signal">): Promise<ToolDenial | null> {
+  /** HP-28: `gated: false` asks the PermissionRequest hooks about a call no question covers; only then can it answer "ask". */
+  async denialBeforeApproval(input: Pick<ToolCallInput, "name" | "agentId" | "arguments" | "requestedMode" | "parentToken" | "callId" | "signal">, gated = true): Promise<ToolDenial | "ask" | null> {
     const definition = this.init.registry.visible(input.agentId).get(input.name), arguments_ = freezeToolArguments(input.arguments), callId = input.callId ?? randomUUID();
     if (!definition || this.init.registry.invocationDenial(input.name, input.agentId, (input.parentToken ?? null) !== null) !== undefined
       || argumentSchemaError(definition.parameters, arguments_) !== null) return null;
     return this.earlyGuardDenial({ token: `tok_${randomUUID()}`, callId, rootCallId: callId, name: definition.name, agentId: input.agentId,
       workspace: this.init.workspace, actionClass: definition.actionClass, requestedMode: input.requestedMode, effectiveMode: this.entryMode(definition.name, definition.actionClass, input, true),
-      arguments: arguments_, parentToken: input.parentToken ?? null, ...(input.signal === undefined ? {} : { signal: input.signal }) });
+      arguments: arguments_, parentToken: input.parentToken ?? null, ...(input.signal === undefined ? {} : { signal: input.signal }) }, gated);
   }
 
   /** The early look at one execution: entry refusals, then every guard, on a SIMULATE copy bound like the real call. */
-  private async earlyGuardDenial(execution: ToolExecution): Promise<ToolDenial | null> {
+  private async earlyGuardDenial(execution: ToolExecution, gated?: true): Promise<ToolDenial | null>;
+  private async earlyGuardDenial(execution: ToolExecution, gated: boolean): Promise<ToolDenial | "ask" | null>;
+  private async earlyGuardDenial(execution: ToolExecution, gated = true): Promise<ToolDenial | "ask" | null> {
     const draft: ToolExecution = { ...execution, effectiveMode: "SIMULATE", preApproval: { mode: execution.effectiveMode } }, entered = await this.enter(draft, undefined, undefined);
     if (entered.refused !== null) return entered.refused;
     const look = entered.bound?.ok ? boundExecution(draft, entered.bound) : draft;
@@ -271,7 +179,9 @@ export class ToolPipeline {
     selectedAvailability.set(look, selectedAvailability.get(execution) ?? this.init.registry.admissionCheck(execution.name, execution.agentId, execution.parentToken !== null));
     const denied = await Promise.resolve(this.init.prepareGuards?.(look)).then(() => this.init.registry.guardReason(look)).catch(() => undefined)
       .finally(() => { selectedDefinitions.delete(look); selectedAvailability.delete(look); });
-    return denied ? { stage: "guard", reason: denied.reason, guardLabel: denied.label } : null;
+    if (denied) return { stage: "guard", reason: denied.reason, guardLabel: denied.label };
+    const hooked = await this.init.beforeAsk?.(look, gated) ?? null; // HP-28: every guard first, so no hook sees a refused call
+    return gated && hooked === "ask" ? null : hooked;
   }
 
   private entryMode(name: string, actionClass: ActionClass, input: Pick<ToolCallInput, "agentId" | "requestedMode">, approved: boolean): ToolMode {
@@ -469,12 +379,15 @@ export class ToolPipeline {
     const managed = this.init.managedApproval?.(draft) ?? null;
     const authorizes = this.authorizes(draft.actionClass) || managed !== null;
     let authority = supplied;
-    if (gate !== undefined && draft.parentToken !== null) {
+    const forced = gate === undefined ? await this.forcedPermission(draft) : null;
+    if (forced !== null && "refused" in forced) return { refused: forced.refused, context: null, bound: null, required: false };
+    const asking = forced?.gate ?? gate;
+    if (asking !== undefined && draft.parentToken !== null) {
       const early = await this.earlyGuardDenial(draft);
       if (early !== null) return { refused: early, context: null, bound: null, required: false };
       const intent = authorizes ? authorizationIntentFor(draft, this.init.authorizationContext?.()) : null;
       // An intent that cannot bind is not put to a human; the authorization stage denies it after the guards.
-      const granted = intent?.ok === false ? undefined : await waitingOnApproval(draft, () => gate.ask(draft, intent)).catch((): null => null);
+      const granted = intent?.ok === false ? undefined : await waitingOnApproval(draft, () => asking.ask(draft, intent)).catch((): null => null);
       if (granted === null) {
         return { refused: { stage: "approval", reason: "approval not granted for this sub-call", guardLabel: null },
           context: null, bound: null, required: false };
@@ -491,8 +404,24 @@ export class ToolPipeline {
       return { refused: reason === null ? null : { stage: "authorization", reason, guardLabel: null }, context: null, bound: null, required: false };
     }
     const context: AuthorizationContext = { ...(this.init.authorizationContext?.() ?? {}), ...(authority ? { authority } : {}) };
-    const required = managed ?? (gate !== undefined || (this.init.boundApprovalRequiredFor?.has(draft.actionClass) ?? false));
+    const required = managed ?? (asking !== undefined || (this.init.boundApprovalRequiredFor?.has(draft.actionClass) ?? false));
     return { refused: null, context, bound: bindAuthorization(draft, context), required };
+  }
+
+  /**
+   * HP-28 (review M1, M3, M4): a call no bound gate asks about still meets the PermissionRequest hooks whose matcher matches
+   * it, when it is a Code Mode sub-call or when no approval gate is composed at all (a top-level call under a gate was
+   * already put to them by the gate). Every guard runs first. A refusal stops the call; an "ask" goes to the bound gate
+   * only when a person can answer it there, and is refused at once otherwise.
+   */
+  private async forcedPermission(draft: ToolExecution): Promise<{ readonly refused: ToolDenial } | { readonly gate: BoundApprovalGate } | null> {
+    if (draft.preApproval !== undefined || (draft.parentToken === null && this.gates.length > 0)
+      || this.init.approvalRequiredFor?.has(draft.actionClass) === true || this.init.permissionHooksFor?.(draft.name) !== true) return null;
+    const answer = await this.earlyGuardDenial(draft, false);
+    if (answer === null) return null;
+    if (answer !== "ask") return { refused: answer };
+    const gate = draft.parentToken === null ? undefined : [...this.gates].reverse().find(candidate => candidate.forcedQuestions === true);
+    return gate === undefined ? { refused: NOBODY_TO_ASK } : { gate };
   }
 
   /** Bind the fresh record to this pipeline's already committed reservation; never import caller-supplied IDs. */

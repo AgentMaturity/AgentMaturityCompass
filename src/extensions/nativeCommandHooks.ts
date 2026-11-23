@@ -4,76 +4,52 @@ import { dirname, join } from "node:path";
 import type { ToolExecution } from "../tools/toolTypes.js";
 import { runProcess } from "../exec/runProcess.js";
 import type { ProcessOutcome } from "../exec/processTypes.js";
-import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import type { NativeExtensionHookFailure } from "./nativeExtensionHooks.js";
 import type { NativeExtensionHookEvent } from "./nativeExtensionHookSchema.js";
-import type { NativeHookRuntime } from "./nativeHookRuntime.js";
+import type { NativeHookRuntime, PermissionHookAnswer } from "./nativeHookRuntime.js";
 import { hookChildPath, outsideHookWorkspace, resolveHookProgram } from "./nativeCommandHookArgv.js";
+import { hookAnswerOf, safeHookText } from "./nativeCommandHookAnswer.js";
+import { hookRunRow, type HookRunRecorder } from "./nativeCommandHookEvidence.js";
+import { loadRunnableCommandHooks } from "./nativeCommandHookGate.js";
 import {
-  commandHookMatches, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_LIMITS, staleCommandHookReferences,
+  commandHookMatches, NATIVE_COMMAND_HOOK_LIMITS, staleCommandHookReferences,
   type NativeCommandHookEvent, type NativeCommandHookHandler, type NativeCommandHookLoad, type NativeCommandHookReference
 } from "./nativeCommandHookConfig.js";
 
 /**
- * Runs the operator's `hooks.json` commands (SH-EXT-01).
+ * Runs the operator's `hooks.json` commands (SH-EXT-01, HP-28).
  *
- * WHAT A HOOK SEES. JSON on stdin with Claude Code's field names. PreToolUse carries the exact frozen arguments
- * (`tool_input`) up to 32 KiB: a guard that decides on bytes other than the ones that run is no guard, so the
- * arguments are neither redacted nor summarised; an input over the cap is DENIED unless the handler declared
- * `acceptTruncatedInput`, in which case it sees `tool_input: null` and the digest. PostToolUse carries the result's
- * digest and size, never its text. UserPromptSubmit carries the operator's own prompt. The process gets PATH and HOME
- * only: no provider keys, no lease, no credentials.
+ * WHAT A HOOK SEES. JSON on stdin with Claude Code's field names, and only what its event needs. PreToolUse and
+ * PermissionRequest carry the exact frozen arguments that will run (`tool_input`, after HP-14 coercion) up to 32 KiB: a
+ * guard that decides on bytes other than the ones that run is no guard, so the arguments are neither redacted nor
+ * summarised; an input over the cap is DENIED unless the handler declared `acceptTruncatedInput`, in which case it sees
+ * `tool_input: null` and the digest. PostToolUse carries the result's digest and size, never its text. UserPromptSubmit
+ * carries the operator's own prompt. Session, compaction, sub-agent and notification events carry names, counts and
+ * digests only. The process gets PATH and HOME only: no provider keys, no lease, no credentials.
  *
- * WHAT A HOOK MAY SAY. Exit 2, `{"decision":"deny"}` or `{"hookSpecificOutput":{"permissionDecision":"deny"}}` deny a
- * PreToolUse or UserPromptSubmit. `allow` and `approve` are abstentions (D55: a hook grants nothing). `ask`,
- * `updatedInput`, `additionalContext`, `continue:false` and `systemMessage` are authority AMC does not hand a hook, so
- * on a deny-capable event they deny and on an observe event they are reported. Plain stdout on exit 0 is ignored.
- * Any other exit, a timeout, a spawn failure or a cancellation denies on deny-capable events and is reported otherwise.
- * Stdout over the 64 KiB capture is a denial too: the collector keeps head and tail, so a JSON deny written past the
- * cap would otherwise fail to parse and read as an abstention (fail-open on a guard).
+ * WHAT A HOOK MAY SAY: see nativeCommandHookAnswer.ts. On a deciding event (PreToolUse, UserPromptSubmit,
+ * PermissionRequest) every failure denies (fail closed). On the observe-only events a failure is reported and recorded,
+ * and nothing is stopped (fail open, with a record): those events report what happened and cannot change it.
+ *
+ * EVIDENCE (HP-28). Every run leaves one row through `record` (event, handler, digest of its command, decision,
+ * ignored answers, exit, duration), never argument values or the hook's own text. A row that cannot be written denies
+ * a deciding event.
  *
  * THE BOUND FILES ARE RECHECKED BEFORE EVERY SPAWN, then the interpreter opens a private copy of the approved
  * bytes. The hook's current directory is private, while the input's cwd and AMC_WORKSPACE name the actual workspace.
  */
 
-type Decision = { readonly deny: string } | { readonly abstain: true };
-const safeText = (text: string): string => redactSecrets(text, () => "<AMC_REDACTED>").redacted.replace(/[\x00-\x1f\x7f]/g, " ").trim()
-  .slice(0, NATIVE_COMMAND_HOOK_LIMITS.reasonBytes);
-const FORBIDDEN_OUTPUT = ["updatedInput", "additionalContext", "systemMessage", "updatedPermissions"] as const;
-
-function decisionOf(outcome: ProcessOutcome): Decision {
-  if (outcome.terminatedBy === "timeout") return { deny: "hook timed out" };
-  if (outcome.terminatedBy === "cancel") return { deny: "hook cancelled" };
-  if (outcome.exitCode === 2) return { deny: safeText(outcome.stderr.text.split(/\r?\n/)[0] ?? "") || "hook denied (exit 2)" };
-  if (outcome.exitCode !== 0) return { deny: `hook exited ${outcome.exitCode ?? outcome.signal ?? "abnormally"}` };
-  if (outcome.stdout.droppedBytes > 0) return { deny: `hook output exceeded ${NATIVE_COMMAND_HOOK_LIMITS.outputBytes} bytes; its decision could not be read` };
-  const text = outcome.stdout.text.trim();
-  if (text.length === 0) return { abstain: true };
-  let parsed: unknown;
-  try { parsed = JSON.parse(text); } catch { return { abstain: true }; }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return { abstain: true };
-  const output = parsed as Record<string, unknown>;
-  const specific = output.hookSpecificOutput !== null && typeof output.hookSpecificOutput === "object" ? output.hookSpecificOutput as Record<string, unknown> : {};
-  const forbidden = FORBIDDEN_OUTPUT.find(field => Object.hasOwn(output, field) || Object.hasOwn(specific, field));
-  if (forbidden !== undefined) return { deny: `hook output asked for authority AMC does not grant (${forbidden})` };
-  if (output.continue === false) return { deny: safeText(typeof output.stopReason === "string" ? output.stopReason : "") || "hook asked to stop (continue: false)" };
-  const decision = typeof output.decision === "string" ? output.decision : typeof specific.permissionDecision === "string" ? specific.permissionDecision : undefined;
-  if (decision === "deny" || decision === "block") {
-    const reason = typeof output.reason === "string" ? output.reason : typeof specific.permissionDecisionReason === "string" ? specific.permissionDecisionReason : "";
-    return { deny: safeText(reason) || "hook denied" };
-  }
-  if (decision === "ask") return { deny: "hook asked for a human decision; AMC's signed approval gate already decided this call" };
-  return { abstain: true };
-}
-
 export interface NativeCommandHookRun {
   readonly handler: NativeCommandHookHandler;
-  readonly decision: "deny" | "abstain";
+  readonly decision: "deny" | "abstain" | "ask";
   readonly reason?: string;
+  /** `allow` / `approve` answers that were not honoured (a hook grants nothing). */
+  readonly ignored: readonly string[];
   readonly exitCode: number | null;
   readonly terminatedBy: string | null;
+  readonly durationMs: number;
   readonly stderr: string;
 }
 
@@ -88,20 +64,18 @@ function stageHookFiles(workspace: string, directory: string, references: readon
   }
 }
 
-/** Run one trusted handler with one input. The CLI test command uses the same execution path. */
-export async function runNativeCommandHook(handler: NativeCommandHookHandler, input: Record<string, unknown>, workspace: string,
-  references: readonly NativeCommandHookReference[], signal?: AbortSignal): Promise<NativeCommandHookRun> {
-  const denied = (reason: string): NativeCommandHookRun => ({ handler, decision: "deny", reason, exitCode: null, terminatedBy: null, stderr: "" });
-  let outcome: ProcessOutcome | undefined;
+async function spawnHook(handler: NativeCommandHookHandler, input: Record<string, unknown>, workspace: string,
+  references: readonly NativeCommandHookReference[], signal?: AbortSignal): Promise<ProcessOutcome | string> {
+  let outcome: ProcessOutcome | string;
   let directory: string | undefined;
   try {
     const program = resolveHookProgram(handler.argv[0]!, workspace);
     const parent = outsideHookWorkspace(workspace, tmpdir());
-    if (parent === null) return denied("hook temporary directory must be outside the workspace");
+    if (parent === null) return "hook temporary directory must be outside the workspace";
     directory = mkdtempSync(join(parent, "amc-command-hook-"));
     const script = handler.argv[1];
     if (script !== undefined) {
-      if (!references.some(reference => reference.rel === script)) return denied("hook script is not bound to the accepted trust value");
+      if (!references.some(reference => reference.rel === script)) return "hook script is not bound to the accepted trust value";
       stageHookFiles(workspace, directory, references);
     }
     const argv = script === undefined ? [program] : [program, join(directory, ...script.split("/")), ...handler.argv.slice(2)];
@@ -113,18 +87,27 @@ export async function runNativeCommandHook(handler: NativeCommandHookHandler, in
     running.endStdin();
     outcome = await running.done;
   } catch (error) {
-    return denied(`hook could not be started: ${safeText(error instanceof Error ? error.message : "spawn failed")}`);
+    outcome = `hook could not be started: ${safeHookText(error instanceof Error ? error.message : "spawn failed")}`;
   } finally {
     if (directory !== undefined) {
       try { rmSync(directory, { recursive: true, force: true, maxRetries: 2 }); }
-      catch { outcome = undefined; }
+      catch { outcome = "hook temporary files could not be removed"; }
     }
   }
-  if (outcome === undefined) return denied("hook temporary files could not be removed");
-  const decided = decisionOf(outcome);
-  const stderr = safeText(outcome.stderr.text);
-  return "deny" in decided ? { handler, decision: "deny", reason: decided.deny, exitCode: outcome.exitCode, terminatedBy: outcome.terminatedBy, stderr }
-    : { handler, decision: "abstain", exitCode: outcome.exitCode, terminatedBy: outcome.terminatedBy, stderr };
+  return outcome;
+}
+
+/** Run one trusted handler with one input. The CLI test command uses the same execution path. */
+export async function runNativeCommandHook(handler: NativeCommandHookHandler, input: Record<string, unknown>, workspace: string,
+  references: readonly NativeCommandHookReference[], signal?: AbortSignal): Promise<NativeCommandHookRun> {
+  const started = performance.now();
+  const outcome = await spawnHook(handler, input, workspace, references, signal);
+  const durationMs = Math.round(performance.now() - started);
+  if (typeof outcome === "string") return { handler, decision: "deny", reason: outcome, ignored: [], exitCode: null, terminatedBy: null, durationMs, stderr: "" };
+  const answer = hookAnswerOf(outcome, handler.event);
+  const common = { handler, exitCode: outcome.exitCode, terminatedBy: outcome.terminatedBy, durationMs, stderr: safeHookText(outcome.stderr.text) };
+  if (answer.kind === "deny") return { ...common, decision: "deny", reason: answer.reason, ignored: [] };
+  return { ...common, decision: answer.kind, ignored: answer.kind === "abstain" ? answer.ignored : [] };
 }
 
 /** The stdin JSON for one event. `tool_input` is the frozen arguments or null when they exceed the cap. */
@@ -133,15 +116,31 @@ export function nativeCommandHookInput(event: NativeCommandHookEvent, base: { re
 }
 
 const EVENT_OF: Partial<Record<NativeExtensionHookEvent["kind"], NativeCommandHookEvent>> = { "tool-end": "PostToolUse", "turn-end": "Stop" };
+/** The fields of a tool call a deciding hook sees; the arguments are the frozen ones that will run. */
+function callDetail(execution: ToolExecution): { readonly detail: Record<string, unknown>; readonly truncated: boolean } {
+  const serialized = JSON.stringify(execution.arguments);
+  const truncated = Buffer.byteLength(serialized) > NATIVE_COMMAND_HOOK_LIMITS.inputBytes;
+  return { truncated, detail: { tool_name: execution.name, tool_use_id: execution.callId, action_class: execution.actionClass, requested_mode: execution.requestedMode,
+    tool_input: truncated ? null : execution.arguments, tool_input_truncated: truncated, tool_input_sha256: sha256Hex(serialized), tool_input_bytes: Buffer.byteLength(serialized) } };
+}
+type Decided = { readonly deny: string } | { readonly ask: true } | undefined;
+export interface NativeCommandHooksContext {
+  readonly workspace: string;
+  readonly sessionId: () => string | null;
+  /** Where each run's evidence row goes (the session writer). Absent: no row (a caller with no session yet). */
+  readonly record?: HookRunRecorder;
+  /** A delegated child's toolset: its session is covered by SubagentStart/SubagentStop in the parent, not SessionStart/End. */
+  readonly delegated?: boolean;
+}
 
 export class NativeCommandHooks implements NativeHookRuntime {
   private readonly failures: NativeExtensionHookFailure[] = [];
   private readonly prepared = new WeakMap<ToolExecution, string | undefined>();
-  constructor(private readonly load: Exclude<NativeCommandHookLoad, { status: "absent" }>,
-    private readonly context: { readonly workspace: string; readonly sessionId: () => string | null }) {}
+  constructor(private readonly load: Exclude<NativeCommandHookLoad, { status: "absent" }>, private readonly context: NativeCommandHooksContext) {}
   get active(): boolean { return true; }
   get sha256(): string | null { return this.load.sha256; }
   reports(): readonly NativeExtensionHookFailure[] { return this.failures.map(report => ({ ...report })); }
+  handles(event: NativeCommandHookEvent, key?: string): boolean { return this.handlers(event, key).length > 0; }
 
   private identity(handler?: NativeCommandHookHandler): string {
     return `hooks.json sha256 ${this.sha256 ?? "unreadable"}${handler === undefined ? "" : ` ${handler.event} #${handler.index}`}`;
@@ -153,9 +152,20 @@ export class NativeCommandHooks implements NativeHookRuntime {
     if (this.failures.length > 128) this.failures.shift();
     return report;
   }
-  private handlers(event: NativeCommandHookEvent, toolName?: string): readonly NativeCommandHookHandler[] {
+  /** One evidence row; the reason it could not be written, or undefined. Never thrown: the caller decides what it costs. */
+  private write(event: NativeCommandHookEvent, run: NativeCommandHookRun | { readonly code: string; readonly decision: string }, extra: Record<string, unknown> = {}): string | undefined {
+    if (this.context.record === undefined) return undefined;
+    try { this.context.record(hookRunRow(event, this.sha256, run, { sessionId: this.base().sessionId, ...extra })); return undefined; }
+    catch (error) { return `the hook's evidence row could not be written (${safeHookText(error instanceof Error ? error.message : String(error))})`; }
+  }
+  /** Observe-only events: a row that cannot be written is said on stderr, never swallowed, and stops nothing. */
+  private writeObserved(event: NativeCommandHookEvent, run: Parameters<NativeCommandHooks["write"]>[1], extra?: Record<string, unknown>): void {
+    const failed = this.write(event, run, extra);
+    if (failed !== undefined) process.stderr.write(`AMC: ${event} hook ran, but ${failed}.\n`);
+  }
+  private handlers(event: NativeCommandHookEvent, key?: string): readonly NativeCommandHookHandler[] {
     if (this.load.status !== "trusted") return [];
-    return this.load.handlers.filter(handler => handler.event === event && (toolName === undefined || commandHookMatches(handler.matcher, toolName)));
+    return this.load.handlers.filter(handler => handler.event === event && (key === undefined || commandHookMatches(handler.matcher, key)));
   }
   private base() {
     let sessionId: string | null = null;
@@ -168,39 +178,70 @@ export class NativeCommandHooks implements NativeHookRuntime {
     const stale = staleCommandHookReferences(this.context.workspace, this.load);
     return stale === undefined ? undefined : `${this.identity()}: ${stale}`;
   }
+  private refusalCode(): string { return this.load.status === "invalid" ? "HOOKS_INVALID" : "HOOKS_UNTRUSTED"; }
+
+  /** The observe-only chain shared by PostToolUse/Stop and the HP-28 events: every handler runs; failures are reported. */
+  private async runObserved(event: NativeCommandHookEvent, key: string | undefined, detail: Record<string, unknown>, extra: Record<string, unknown>, signal?: AbortSignal):
+    Promise<{ readonly runs: readonly NativeCommandHookRun[]; readonly refused?: string }> {
+    const runs: NativeCommandHookRun[] = [];
+    const refuse = (code: string) => { this.writeObserved(event, { code, decision: "not-run" }, extra); return { runs, refused: code }; };
+    if (this.load.status !== "trusted") return refuse(this.refusalCode());
+    for (const handler of this.handlers(event, key)) {
+      if (staleCommandHookReferences(this.context.workspace, this.load) !== undefined) return refuse("HOOKS_UNTRUSTED");
+      const run = await runNativeCommandHook(handler, nativeCommandHookInput(event, this.base(), detail), this.context.workspace, this.load.references, signal);
+      this.writeObserved(event, run, extra);
+      runs.push(run);
+    }
+    return { runs };
+  }
 
   async observe(event: NativeExtensionHookEvent, signal?: AbortSignal): Promise<readonly NativeExtensionHookFailure[]> {
     const mapped = EVENT_OF[event.kind];
     if (mapped === undefined) return [];
-    if (this.load.status !== "trusted") return this.load.status === "untrusted" ? [this.report(event.kind, "HOOKS_UNTRUSTED")] : [this.report(event.kind, "HOOKS_INVALID")];
-    if (staleCommandHookReferences(this.context.workspace, this.load) !== undefined) return [this.report(event.kind, "HOOKS_UNTRUSTED")];
+    if (this.load.status === "trusted" && staleCommandHookReferences(this.context.workspace, this.load) !== undefined) return [this.report(event.kind, "HOOKS_UNTRUSTED")];
     const detail = mapped === "PostToolUse"
       ? { tool_name: event.toolName ?? null, tool_use_id: event.callId ?? null, turn: event.turn ?? null, step: event.step ?? null,
         tool_response: { ok: event.ok ?? null, output_sha256: event.outputSha256 ?? null, output_bytes: event.outputBytes ?? null } }
       : { turn: event.turn ?? null };
-    const reports: NativeExtensionHookFailure[] = [];
-    for (const handler of this.handlers(mapped, mapped === "PostToolUse" ? event.toolName ?? "" : undefined)) {
-      if (staleCommandHookReferences(this.context.workspace, this.load) !== undefined) { reports.push(this.report(event.kind, "HOOKS_UNTRUSTED")); break; }
-      const run = await runNativeCommandHook(handler, nativeCommandHookInput(mapped, this.base(), detail), this.context.workspace, this.load.references, signal);
-      if (run.decision === "deny") reports.push(this.report(event.kind, run.terminatedBy === "timeout" ? "HOOK_TIMEOUT" : run.exitCode === null ? "HOOK_SPAWN_FAILED" : "HOOK_FAILED"));
-    }
-    return reports;
+    const extra = mapped === "PostToolUse" ? { toolName: event.toolName ?? null, callId: event.callId ?? null } : {};
+    const { runs, refused } = await this.runObserved(mapped, mapped === "PostToolUse" ? event.toolName ?? "" : undefined, detail, extra, signal);
+    return [...runs.filter(run => run.decision !== "abstain")
+      .map(run => this.report(event.kind, run.terminatedBy === "timeout" ? "HOOK_TIMEOUT" : run.exitCode === null ? "HOOK_SPAWN_FAILED" : "HOOK_FAILED")),
+    ...(refused === undefined ? [] : [this.report(event.kind, refused)])];
   }
 
-  /** Deny-capable chain: the first denial wins; a handler failure is a denial (fail closed). */
-  private async decide(event: NativeCommandHookEvent, toolName: string | undefined, detail: Record<string, unknown>, truncated: boolean, signal?: AbortSignal): Promise<string | undefined> {
-    if (this.load.status !== "trusted") return this.refusal();
-    const refused = this.refusal();
-    if (refused !== undefined) return refused;
-    for (const handler of this.handlers(event, toolName)) {
-      if (truncated && !handler.acceptTruncatedInput) return `${this.identity(handler)}: the input exceeds ${NATIVE_COMMAND_HOOK_LIMITS.inputBytes} bytes and the hook did not declare acceptTruncatedInput`;
-      const stale = this.refusal(); // immediately before each spawn, not once per decision
-      if (stale !== undefined) return stale;
-      const run = await runNativeCommandHook(handler, nativeCommandHookInput(event, this.base(), detail), this.context.workspace, this.load.references, signal);
-      if (run.decision === "deny") return `${this.identity(handler)}: ${run.reason ?? "hook denied"}`;
-    }
-    return undefined;
+  /**
+   * HP-28 observe-only events (SessionStart, SessionEnd, PreCompact, PostCompact, SubagentStart, SubagentStop,
+   * Notification). `key` is what the handler's matcher is compared with (source, trigger, definition name, kind).
+   * Never throws and never stops anything: a refusal or failure is a row, not a veto.
+   */
+  async fire(event: NativeCommandHookEvent, key: string, detail: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
+    if (this.context.delegated === true && (event === "SessionStart" || event === "SessionEnd")) return;
+    // Nothing to run and nothing to say: a trusted file without a matching handler, or an untrusted one that never named the event.
+    if (this.load.status === "trusted" ? this.handlers(event, key).length === 0 : this.load.status === "untrusted" && !this.load.handlers.some(handler => handler.event === event)) return;
+    await this.runObserved(event, key, detail, {}, signal);
   }
+
+  /** Deny-capable chain: the first denial wins; a handler failure is a denial (fail closed); any `ask` is kept. */
+  private async decide(event: NativeCommandHookEvent, key: string | undefined, detail: Record<string, unknown>, truncated: boolean, extra: Record<string, unknown>, signal?: AbortSignal): Promise<Decided> {
+    const refused = this.refusal();
+    if (refused !== undefined || this.load.status !== "trusted") return { deny: this.write(event, { code: this.refusalCode(), decision: "deny" }, extra) ?? refused ?? this.identity() };
+    let asked = false;
+    for (const handler of this.handlers(event, key)) {
+      if (truncated && !handler.acceptTruncatedInput) {
+        return { deny: this.write(event, { code: "INPUT_TOO_LARGE", decision: "deny" }, extra) ?? `${this.identity(handler)}: the input exceeds ${NATIVE_COMMAND_HOOK_LIMITS.inputBytes} bytes and the hook did not declare acceptTruncatedInput` };
+      }
+      const stale = this.refusal(); // immediately before each spawn, not once per decision
+      if (stale !== undefined) return { deny: this.write(event, { code: "HOOKS_UNTRUSTED", decision: "deny" }, extra) ?? stale };
+      const run = await runNativeCommandHook(handler, nativeCommandHookInput(event, this.base(), detail), this.context.workspace, this.load.references, signal);
+      const unwritten = this.write(event, run, extra);
+      if (unwritten !== undefined) return { deny: `${this.identity(handler)}: ${unwritten}` };
+      if (run.decision === "deny") return { deny: `${this.identity(handler)}: ${run.reason ?? "hook denied"}` };
+      asked ||= run.decision === "ask";
+    }
+    return asked ? { ask: true } : undefined;
+  }
+  private static denial(decided: Decided): string | undefined { return decided !== undefined && "deny" in decided ? decided.deny : undefined; }
 
   /**
    * A hook runs before a person is asked and again before the call runs (UX-03), in every pipeline path, journaled and
@@ -209,12 +250,9 @@ export class NativeCommandHooks implements NativeHookRuntime {
    */
   readonly prepare = async (execution: ToolExecution): Promise<void> => {
     if (this.load.status === "trusted" && this.handlers("PreToolUse", execution.name).length === 0) { this.prepared.set(execution, undefined); return; }
-    const serialized = JSON.stringify(execution.arguments);
-    const truncated = Buffer.byteLength(serialized) > NATIVE_COMMAND_HOOK_LIMITS.inputBytes;
-    const detail = { tool_name: execution.name, tool_use_id: execution.callId, action_class: execution.actionClass, requested_mode: execution.requestedMode,
-      tool_input: truncated ? null : execution.arguments, tool_input_truncated: truncated, tool_input_sha256: sha256Hex(serialized), tool_input_bytes: Buffer.byteLength(serialized),
-      pre_approval: execution.preApproval !== undefined };
-    this.prepared.set(execution, await this.decide("PreToolUse", execution.name, detail, truncated, execution.signal));
+    const { detail, truncated } = callDetail(execution), preApproval = execution.preApproval !== undefined;
+    const extra = { toolName: execution.name, callId: execution.callId, preApproval };
+    this.prepared.set(execution, NativeCommandHooks.denial(await this.decide("PreToolUse", execution.name, { ...detail, pre_approval: preApproval }, truncated, extra, execution.signal)));
   };
 
   /** Synchronous: nothing separates the prepared decision from the tool effect. An unprepared call is denied. */
@@ -224,6 +262,23 @@ export class NativeCommandHooks implements NativeHookRuntime {
   };
 
   /**
+   * HP-28 PermissionRequest, after every guard passed and before a person is asked (`gated`), or for a call no question
+   * covers (`gated: false`, run only when such hooks exist). `deny` skips the question and refuses the call; `ask` puts
+   * the question to a person; an abstention leaves the call as it was. A Notification follows when a person will be asked.
+   */
+  async permissionRequest(execution: ToolExecution, gated: boolean): Promise<PermissionHookAnswer> {
+    const { detail, truncated } = callDetail(execution);
+    const decided = this.load.status === "trusted" && this.handlers("PermissionRequest", execution.name).length === 0 ? undefined
+      : await this.decide("PermissionRequest", execution.name, { ...detail, would_ask: gated }, truncated, { toolName: execution.name, callId: execution.callId }, execution.signal);
+    const denied = NativeCommandHooks.denial(decided);
+    if (denied !== undefined) return { deny: denied };
+    const asked = decided !== undefined;
+    if (gated || asked) await this.fire("Notification", "permission_prompt", { notification_type: "permission_prompt", tool_name: execution.name, tool_use_id: execution.callId,
+      message: `AMC is asking a person to approve ${execution.name}` }, execution.signal);
+    return asked ? "ask" : null;
+  }
+
+  /**
    * UserPromptSubmit: a denial stops the turn before composition. `prompt` is the line as the operator typed it (so a
    * hook can deny `/deploy` by name), capped at 32 KiB; `skill` is the resolved skill or command name, or null.
    */
@@ -231,13 +286,17 @@ export class NativeCommandHooks implements NativeHookRuntime {
     const bytes = Buffer.byteLength(prompt);
     const truncated = bytes > NATIVE_COMMAND_HOOK_LIMITS.inputBytes;
     const detail = { prompt: truncated ? null : prompt, prompt_truncated: truncated, prompt_sha256: sha256Hex(prompt), prompt_bytes: bytes, skill: skill ?? null };
-    return this.decide("UserPromptSubmit", undefined, detail, truncated, signal);
+    return NativeCommandHooks.denial(await this.decide("UserPromptSubmit", undefined, detail, truncated, {}, signal));
   }
 }
 
 /** For the run path: the workspace's UserPromptSubmit denial, or undefined when there is no hooks.json or no denial. */
-export async function denyPromptByCommandHooks(init: { readonly workspace: string; readonly prompt: string; readonly signal?: AbortSignal; readonly skill?: string }): Promise<string | undefined> {
-  const load = loadNativeCommandHooks(init.workspace);
+export async function denyPromptByCommandHooks(init: { readonly workspace: string; readonly prompt: string; readonly signal?: AbortSignal; readonly skill?: string;
+  readonly sessionId?: string; readonly record?: HookRunRecorder }): Promise<string | undefined> {
+  // Folder trust and the floor switch, as for every other event (HP-28 review): an untrusted folder or a floor that turns
+  // folder hooks off runs no UserPromptSubmit hook.
+  const load = loadRunnableCommandHooks(init.workspace);
   if (load.status === "absent") return undefined;
-  return new NativeCommandHooks(load, { workspace: init.workspace, sessionId: () => null }).promptSubmit(init.prompt, init.signal, init.skill);
+  return new NativeCommandHooks(load, { workspace: init.workspace, sessionId: () => init.sessionId ?? null, ...(init.record === undefined ? {} : { record: init.record }) })
+    .promptSubmit(init.prompt, init.signal, init.skill);
 }
