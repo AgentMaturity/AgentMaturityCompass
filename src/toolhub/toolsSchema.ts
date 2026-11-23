@@ -2,7 +2,7 @@ import { isIP } from "node:net";
 import { z } from "zod";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
 import { protectedPathGlobs } from "./protectedPaths.js";
-import { commandRulesCover, commandRuleWords, denyPatternHits, parseShellCommandPlan } from "../enforce/shellCommandPlan.js";
+import { commandRulesCover, commandRuleWords, denyPatternHits, readShellCommand } from "../enforce/shellCommandJudge.js";
 
 const toolAllowSchema = z.object({
   paths: z.array(z.string()).optional(),
@@ -11,7 +11,9 @@ const toolAllowSchema = z.object({
   // HP-16, native bash only: when listed, every simple command in a call must start with the words of one entry
   // (`git status` covers `git status --short`, never `git push`). It only narrows: a command it covers still meets every
   // other check and every approval.
-  commands: z.array(z.string().min(1).max(512)).max(256).optional()
+  commands: z.array(z.string().min(1).max(512)).max(256).optional(),
+  // HP-16: like `commands`, but an entry covers only exactly its words: `npm test` and nothing after it.
+  exactCommands: z.array(z.string().min(1).max(512)).max(256).optional()
 }).default({});
 
 const toolDenySchema = z.object({
@@ -53,28 +55,42 @@ export const toolContextSchema = z.discriminatedUnion("kind", [
 ]);
 
 type RuleExample = { rule: string; match?: string[]; not_match?: string[] };
+type RuleSource = { allow?: { commands?: string[]; exactCommands?: string[] }; deny?: { argvRegexDenylist?: string[] } };
 /** The native bash entry: its `command` argument is shell text the tokenizer judges (HP-16). An MCP tool of that name is not. */
 export const nativeBash = (tool: { name: string; context?: { kind: string } }): boolean => tool.name === "bash" && tool.context?.kind !== "mcp";
 
 /** What is wrong with one rule's examples, naming the rule and the first example that disagrees, or null. */
-function ruleExampleProblem(tool: { allow?: { commands?: string[] }; deny?: { argvRegexDenylist?: string[] } }, example: RuleExample): string | null {
-  const allowed = tool.allow?.commands?.includes(example.rule) === true;
+function ruleExampleProblem(tool: RuleSource, example: RuleExample): string | null {
+  const exact = tool.allow?.exactCommands?.includes(example.rule) === true;
+  const allowed = exact || tool.allow?.commands?.includes(example.rule) === true;
   const denied = tool.deny?.argvRegexDenylist?.includes(example.rule) === true;
-  if (!allowed && !denied) return `rule example names "${example.rule}", which is not in this tool's allow.commands or deny.argvRegexDenylist`;
+  if (!allowed && !denied) return `rule example names "${example.rule}", which is not in this tool's allow.commands, allow.exactCommands or deny.argvRegexDenylist`;
   let catches: (command: string) => boolean;
   if (allowed) {
     const words = commandRuleWords(example.rule);
-    catches = command => words !== null && commandRulesCover([words], parseShellCommandPlan(command));
+    catches = command => words !== null && commandRulesCover([{ words, exact }], readShellCommand(command));
   } else {
     let pattern: RegExp;
     try { pattern = new RegExp(example.rule, "i"); } catch { return `deny pattern "${example.rule}" is not a valid regular expression`; }
-    catches = command => denyPatternHits(pattern, command, parseShellCommandPlan(command));
+    catches = command => denyPatternHits(pattern, command, readShellCommand(command));
   }
   const kind = allowed ? "allowed command" : "deny pattern";
   const missed = (example.match ?? []).find(command => !catches(command));
   if (missed !== undefined) return `${kind} "${example.rule}" does not match its example "${missed}"`;
   const caught = (example.not_match ?? []).find(command => catches(command));
   return caught === undefined ? null : `${kind} "${example.rule}" matches "${caught}", which its examples say it must not`;
+}
+
+/** Example checks by what they depend on: the file is parsed on every governed call, the examples rarely change. */
+const exampleVerdicts = new Map<string, string | null>();
+function cachedRuleExampleProblem(tool: RuleSource, example: RuleExample): string | null {
+  const key = JSON.stringify([tool.allow?.commands?.includes(example.rule), tool.allow?.exactCommands?.includes(example.rule),
+    tool.deny?.argvRegexDenylist?.includes(example.rule), example]);
+  if (!exampleVerdicts.has(key)) {
+    if (exampleVerdicts.size >= 1_024) exampleVerdicts.clear();
+    exampleVerdicts.set(key, ruleExampleProblem(tool, example));
+  }
+  return exampleVerdicts.get(key) ?? null;
 }
 
 export const toolDefinitionSchema = z.object({
@@ -153,16 +169,19 @@ export const toolDefinitionSchema = z.object({
   if (carrier?.carrier === "argument" && Object.values(tool.bindingFields ?? {}).includes(carrier.name)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["effects", "idempotency", "name"], message: "the idempotency argument cannot be a binding field" });
   }
-  if (tool.allow?.commands !== undefined && !nativeBash(tool)) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["allow", "commands"], message: "allow.commands applies only to the native bash tool" });
-  }
-  for (const [index, rule] of (tool.allow?.commands ?? []).entries()) {
-    if (commandRuleWords(rule) === null) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["allow", "commands", index], message: `allowed command "${rule}" is not one plain command (no ;, |, &&, $, quotes left open or redirects)` });
+  for (const key of ["commands", "exactCommands"] as const) {
+    const list = tool.allow?.[key];
+    if (list !== undefined && !nativeBash(tool)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["allow", key], message: `allow.${key} applies only to the native bash tool` });
+    }
+    for (const [index, rule] of (list ?? []).entries()) {
+      if (commandRuleWords(rule) === null) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["allow", key, index], message: `allowed command "${rule}" is not one plain command (no ;, |, &&, $, backslash, quotes left open or redirects)` });
+      }
     }
   }
   for (const [index, example] of (tool.ruleExamples ?? []).entries()) {
-    const problem = ruleExampleProblem(tool, example);
+    const problem = cachedRuleExampleProblem(tool, example);
     if (problem !== null) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ruleExamples", index], message: `tool ${tool.name}: ${problem}` });
   }
   if (tool.nativeSandbox && (!nativeBash(tool) || tool.actionClass !== "WRITE_HIGH")) {
@@ -172,13 +191,21 @@ export const toolDefinitionSchema = z.object({
 
 export const toolsConfigSchema = z.object({
   tools: z.object({
-    version: z.literal(1),
+    // 2 only when the file uses allow.commands, allow.exactCommands or ruleExamples (see below).
+    version: z.union([z.literal(1), z.literal(2)]),
     denyByDefault: z.boolean().default(true),
     allowedTools: z.array(toolDefinitionSchema),
     // HP-04: commands the native harness runs after a turn that changed files (src/agent/turnVerification.ts). Only a
     // person sets these, by editing this file and running `amc tools sign`; nothing is read from repo files.
     afterEdits: z.object({ checks: z.array(z.object({ id: z.string(), title: z.string(), command: z.string(),
       timeoutMs: z.number().int().optional() }).strict()).min(1).max(8) }).strict().optional()
+  }).superRefine((tools, ctx) => {
+    // HP-16 / HP-21: builds before these rules read version 1 and drop keys they do not know, so a file that relies on
+    // them says version 2, which those builds refuse instead of running without the rules.
+    const uses = tools.allowedTools.find(tool => tool.allow?.commands !== undefined || tool.allow?.exactCommands !== undefined || tool.ruleExamples !== undefined);
+    if (uses !== undefined && tools.version !== 2) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: `tool ${uses.name} uses allow.commands, allow.exactCommands or ruleExamples, so the file must say version: 2 (older AMC builds then refuse it instead of dropping those rules)` });
+    }
   })
 });
 

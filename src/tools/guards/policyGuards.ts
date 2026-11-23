@@ -14,7 +14,7 @@ import { patchPaths } from "../builtin/applyPatchParse.js";
 import { RUN_CODE_TOOL } from "../toolPipeline.js";
 import type { ToolDefinition, ToolExecution, ToolGuard } from "../toolTypes.js";
 import { checkEgress, EgressBlocked } from "../../residency/checkEgress.js";
-import { parseShellCommandPlan, unreadCommandReason } from "../../enforce/shellCommandPlan.js";
+import { readShellCommand } from "../../enforce/shellCommandJudge.js";
 import { approvalBound } from "./actionPolicyGuard.js";
 
 /**
@@ -165,9 +165,9 @@ function unreadShellCommand(execution: ToolExecution, definition: ReturnType<typ
   const command = execution.arguments.command;
   if (execution.name !== "bash" || definition?.context?.kind === "mcp" || typeof command !== "string") return undefined;
   if (execution.effectiveMode === "SIMULATE" || approvalBound(execution)) return undefined;
-  const plan = parseShellCommandPlan(command);
-  return plan.status === "parsed" ? undefined
-    : `AMC could not read this shell command (${unreadCommandReason(plan)}), so it runs only after a person approves it, and no approval was given. Write it as plain commands AMC can read, or run with approvals on (--approval-mode default).`;
+  const unread = readShellCommand(command).unread;
+  return unread === null ? undefined
+    : `AMC could not read this shell command (${unread}), so it could not check it against the deny rules; it runs only after a person approves it, and no approval was given. Write it as plain commands AMC can read, or run with approvals on (--approval-mode default).`;
 }
 
 /**

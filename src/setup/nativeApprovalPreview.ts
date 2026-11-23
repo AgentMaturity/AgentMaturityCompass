@@ -5,6 +5,7 @@
  * binds (callMatchesRequest). The model wrote these arguments, so every shown character a terminal would hide, reorder or
  * act on is written as a visible `\uXXXX`, and the preview then counts as incomplete.
  */
+import { readShellCommand } from "../enforce/shellCommandJudge.js";
 import { normalizeArguments } from "../actions/normalizeArguments.js";
 import type { ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import type { ApprovalAskDisplay } from "../approvals/seam/approvalSeamTypes.js";
@@ -170,8 +171,10 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
     const said = text(args.description), workdir = text(args.workdir);
     // A folder or description that is not text is not summarised, so it is listed with the other arguments.
     const used = ["command", ...(workdir === null && args.workdir !== undefined ? [] : ["workdir"]), ...(said === null ? [] : ["description"])];
+    const unread = readShellCommand(command).unread;
     return { title: "Run a shell command", used, lines: [
       ...shownLines(command, shown, 40).map((line, index) => (index === 0 ? `Command: ${line}` : `         ${line}`)),
+      ...(unread === null ? [] : [`AMC could not read this command (${unread}), so it could not check it against the deny rules.`]),
       ...(workdir === null && args.workdir !== undefined ? [] : [`Folder:  ${workdir === null ? ". (this workspace)" : field(workdir, shown)}`]),
       ...(said === null ? [] : [`The agent's own description, not checked: ${shownLines(said, shown, 3).join(" ")}`])] };
   }

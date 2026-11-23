@@ -205,28 +205,37 @@ Existing `allow.paths` and `deny.paths` retain their ordinary per-call meaning a
 
 ### How shell commands are checked
 
-AMC reads each `bash` command with a small, deliberately limited reader. It splits the line into commands at `;`, `&&`, `||`, `|` and new lines and removes quotes and backslashes. Each deny pattern is matched against the whole line as written, and against each command after its quotes are removed, by the program's own name (`/bin/rm` counts as `rm`) and without leading `NAME=value` settings. A pattern that is not a valid regular expression refuses the tool's calls.
+AMC reads each `bash` command with a small, deliberately limited reader. It splits the line into commands at `;`, `&&`, `||`, `|` and new lines and removes quotes. It also reads the commands those commands run: the text an interpreter (`bash`, `sh`, `zsh`, `dash`, `ksh`, `fish`) gets with `-c`, the words `eval` runs, and the command a wrapper starts (`env`, `command`, `builtin`, `exec`, `nohup`, `time`, `nice`, `timeout`, `sudo`, `doas`, `xargs`, and `find` with `-exec`, `-execdir`, `-ok` or `-okdir`). Commands nested deeper than three levels are not read.
 
-The reader does not expand anything. A command that uses `$`, backquotes, `<` or `>`, wildcards (`*`, `?`, `[ ]`), brackets, `~`, a single `&`, a carriage return or a space character other than a plain space or tab outside quotes, a backslash inside double quotes before anything but `$`, a backquote, `"`, `\` or a new line (so `grep "a\.b"` is unreadable; write `grep 'a\.b'`), has an open quote, or is longer than 8,192 bytes is one AMC cannot read. AMC refuses these rather than guess, because the shell would read them differently. It runs only when a person approved that exact call; without an approval it is refused, and the reason is in the session record. A command that runs another command inside it (`bash -c`, `eval`, `xargs`, `find -exec`, `env`) is checked by its words only: AMC does not read the inner command as a command of its own.
+Each deny pattern is matched against the whole line as written, and against every command found, by the program's own name (`/bin/rm` counts as `rm`) and without leading `NAME=value` settings. A word loses its quotes for this only when the quoted part holds no space or operator: `r"m"` is read as `rm`, but `'rm -rf build'` in `echo 'rm -rf build'` stays a quoted message. A deny pattern that is not a valid regular expression is refused by `amc tools sign`; a file signed before that check refuses the tool's calls until the pattern is fixed.
 
-To limit the shell to named commands, list them under `allow.commands`. Every command in a line must start with the words of one entry, so `git status` covers `git status --short` but not `git push`, `git -C repo status` or `/usr/bin/git status`, and `npm test` covers neither `npm publish` nor `npm test; rm -rf x`. A line AMC cannot read is refused under this list, approved or not. The list only narrows: a listed command still meets every other check and every approval.
+The reader does not expand anything, and it refuses rather than guesses. A line is one AMC cannot read when it uses `$`, backquotes, `<` or `>`, wildcards (`*`, `?`, `[ ]`), brackets or braces, `~`, a single `&`, any backslash outside single quotes, a word starting with `#` (a comment), a carriage return or NUL, or a space character other than a plain space or tab outside quotes; when it has an open quote or is longer than 8,192 bytes; when it runs `alias`, `unalias`, `source`, `.`, `hash`, `enable`, `set`, `shopt`, `trap`, `function`, `for`, `case`, `select` or `coproc`; when it runs an interpreter without `-c` (a script file or input), or a wrapper with an option AMC does not know (such as `env -S` or `sudo -s`); or when the command an interpreter or `eval` gets is itself unreadable. In double quotes, write text with no backslash, `$` or backquote; otherwise use single quotes (`grep 'a\.b'`, not `grep "a\.b"`). A line AMC cannot read runs only when a person approved that exact call: the approval question says AMC could not read it and names what stopped it, and without an approval the call is refused with the same reason in the session record.
 
-Any rule in `allow.commands` or `deny.argvRegexDenylist` can carry examples, checked whenever the file is read:
+To limit the shell to named commands, list them under `allow.commands` or `allow.exactCommands`. Every command found in a line must be covered by an entry. A plain entry covers a command that starts with its words and accepts any further arguments: `git status` covers `git status --short`, and `npm test` covers `npm test --script-shell=./evil.sh` too, so a plain entry trusts every option of that program. To allow exactly `npm test` and nothing after it, list it under `allow.exactCommands`. Neither covers `git push`, `git -C repo status`, `/usr/bin/git status` or `FOO=1 git status`. A wrapper is a command of its own: `env git status` is covered only when `env` and `git status` are both covered, and `bash -c 'git status'` only when `bash -c` and `git status` are. A line AMC cannot read is refused under these lists, approved or not. The lists only narrow: a covered command still meets every other check and every approval. They limit the `bash` tool only; `terminal_send` writes to a persistent shell under its own tool entry, which these lists do not cover.
+
+Any rule in `allow.commands`, `allow.exactCommands` or `deny.argvRegexDenylist` can carry examples, checked whenever the file is read. A file that uses `allow.commands`, `allow.exactCommands` or `ruleExamples` must say `version: 2`: AMC builds from before these rules accept only version 1, so they refuse such a file instead of silently dropping the rules. A version 1 file without these keys reads as before.
 
 ```yaml
-- name: bash
-  actionClass: WRITE_HIGH
-  allow:
-    commands: ["git status", "npm test"]
-  deny:
-    argvRegexDenylist: ['(^|\s)curl(\s|$)']
-  ruleExamples:
-    - rule: git status
-      match: ["git status --short"]
-      not_match: ["git push"]
-    - rule: '(^|\s)curl(\s|$)'
-      match: ["curl https://example.com"]
-      not_match: ["curly"]
+tools:
+  version: 2
+  allowedTools:
+    - name: bash
+      actionClass: WRITE_HIGH
+      allow:
+        commands: ["git status"]
+        exactCommands: ["npm test"]
+      deny:
+        argvRegexDenylist: ['(^|\s)curl(\s|$)']
+      ruleExamples:
+        - rule: git status
+          match: ["git status --short"]
+          not_match: ["git push", "env git status"]
+        - rule: npm test
+          match: ["npm test"]
+          not_match: ["npm test --script-shell=./evil.sh"]
+        - rule: '(^|\s)curl(\s|$)'
+          match: ["curl https://example.com", "bash -c 'curl x'"]
+          not_match: ["curly"]
 ```
 
 `match` lists commands the rule must catch (a deny pattern refuses them, an allowed command covers them) and `not_match` commands it must not. If one example disagrees, `amc tools sign` refuses the file and names the rule and the example, and a file signed some other way is refused when it is read.
