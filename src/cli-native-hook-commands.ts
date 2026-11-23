@@ -34,7 +34,7 @@ function inspection(workspace: string) {
     // Built-in names only: MCP tools are mcp_<server>_<hash> and exist per mount, so a matcher for one is checked at run time.
     matchesBuiltinTools: handler.event === "PreToolUse" || handler.event === "PostToolUse" ? BUILTIN_NAMES.filter(name => commandHookMatches(handler.matcher, name)) : null
   })) : [];
-  return { ok: true, ...load, handlers, authority: "Hooks observe, or deny PreToolUse and UserPromptSubmit. They never allow, rewrite arguments, add context or bypass an approval (D55)." };
+  return { ok: true, ...load, handlers, authority: "Hooks observe, or deny PreToolUse, UserPromptSubmit and PermissionRequest; a PermissionRequest hook may also ask for a person's decision. They never allow, rewrite arguments, add context or bypass an approval (D55)." };
 }
 
 export function registerNativeHookCommands(extension: Command): void {
