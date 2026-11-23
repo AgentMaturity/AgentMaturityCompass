@@ -9,7 +9,7 @@ import type { NativeCommandHookEvent, NativeCommandHookHandler } from "./nativeC
  * the prompt, or the hook's own text (a hook can echo arguments into its reason or stderr). `not-run` rows say why a
  * file's hooks did not run (not trusted on this machine, invalid, or a bound file changed).
  */
-export const HOOK_RUN_AUDIT = "NATIVE_COMMAND_HOOK_RUN";
+const HOOK_RUN_AUDIT = "NATIVE_COMMAND_HOOK_RUN";
 export type HookRunRecorder = (row: Record<string, unknown>) => unknown;
 
 interface RunLike {

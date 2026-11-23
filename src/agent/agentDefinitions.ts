@@ -65,9 +65,10 @@ export interface AgentDefinition {
   /** HP-25: skill names the child's `skill.load` may offer; the rest are hidden from it. */
   readonly skills?: readonly string[];
   /** HP-25: the home definition this project one replaced, when both named the same role. */
-  readonly shadows?: { readonly sourcePath: string; readonly sha256: string };
+  readonly shadows?: Shadowed;
 }
-export type AgentDefinitionOrigin = "home" | "project";
+type AgentDefinitionOrigin = "home" | "project";
+type Shadowed = { readonly sourcePath: string; readonly sha256: string };
 
 export interface AgentDefinitionCatalog {
   readonly definitions: ReadonlyMap<string, AgentDefinition>;
@@ -76,18 +77,14 @@ export interface AgentDefinitionCatalog {
 }
 
 /** What a delegation carries about its definition: into the packet, the context and the child's evidence. */
-export interface AgentDefinitionBinding {
+interface AgentDefinitionBindingCore {
   readonly name: string;
   readonly sha256: string;
   readonly tools?: readonly string[];
   readonly maxSteps?: number;
-  /** HP-25; the packet names only name and sha256, so these never change a signed constraint. */
-  readonly origin?: AgentDefinitionOrigin;
-  readonly model?: string;
-  readonly permissionMode?: ApprovalMode;
-  readonly skills?: readonly string[];
-  readonly shadows?: { readonly sourcePath: string; readonly sha256: string };
 }
+/** HP-25 fields carried with it; the packet names only name and sha256, so these never change a signed constraint. */
+export type AgentDefinitionBinding = AgentDefinitionBindingCore & Pick<AgentDefinition, "origin" | "model" | "permissionMode" | "skills" | "shadows">;
 
 const KNOWN_FIELDS = new Set(["name", "description", "tools", "scope", "timeoutMs", "maxSteps", "model", "permissionMode", "skills", "fork"]);
 const TOOL_NAME = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
@@ -179,8 +176,8 @@ function validate(entry: Skill, origin: AgentDefinitionOrigin): AgentDefinition 
 }
 
 /** HP-25: the home file a project definition of the same name replaced, from the home layer read on its own. */
-function homeShadows(homeRoot: string | undefined, winners: readonly Skill[]): ReadonlyMap<string, { readonly sourcePath: string; readonly sha256: string }> {
-  const shadows = new Map<string, { readonly sourcePath: string; readonly sha256: string }>();
+function homeShadows(homeRoot: string | undefined, winners: readonly Skill[]): ReadonlyMap<string, Shadowed> {
+  const shadows = new Map<string, Shadowed>();
   if (homeRoot === undefined) return shadows;
   const home = buildSkillCatalog([homeRoot], { kind: "flat" });
   for (const entry of home.skills) {
