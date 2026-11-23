@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearAgentMarkersForTest } from "./helpers/trustFolder.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { skillLoadTool } from "../src/skills/skillLoadTool.js";
 import { scanSkill, skillContextPlugin, withheldSkillsContextPlugin } from "../src/skills/skillPrompt.js";
 import { buildSkillCatalog } from "../src/skills/skillCatalog.js";
