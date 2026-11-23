@@ -245,4 +245,4 @@ hash the policy file they hold and compare it with the recorded SHA-256, then ru
   agent detection (environment markers and agent mode). A program that hides those markers passes as a person.
 - The floor shows what AMC was told to enforce. It does not make any agent safe or correct.
 
-See also: [Workspace trust](WORKSPACE_TRUST.md), [Enterprise rollout](ENTERPRISE.md), [Trust lists](TRUST_LIST.md).
+See also: [Enterprise rollout](ENTERPRISE.md), and in the repository `docs/WORKSPACE_TRUST.md` and `docs/TRUST_LIST.md`.
