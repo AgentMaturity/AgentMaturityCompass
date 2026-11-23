@@ -18,10 +18,10 @@ import { isoTimeSchema } from "../contracts/v1/common.js";
 import { verifyWithKey } from "../keys/algorithmPolicy.js";
 import { rootOwnedDirectories } from "../sandbox/rootOwnedPath.js";
 import { boundedRead } from "../standard/externalEvidenceFiles.js";
-import { ed25519KeyId, parseTrustJson } from "../trust/trustList.js";
+import { ed25519KeyId, parseTrustJson, trustSignatureRowSchema } from "../trust/trustList.js";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
 import { sha256Hex } from "../utils/hash.js";
-import { canonicalize, isCanonicalSignatureBase64 } from "../utils/json.js";
+import { canonicalize } from "../utils/json.js";
 import { MANAGED_DIR, trustedOwner, writableByThisProcess } from "./managedPaths.js";
 
 const MANAGED_POLICY_FILE = "managed-policy.json";
@@ -72,11 +72,7 @@ const managedPolicySchema = z.strictObject({
 
 const envelopeSchema = z.strictObject({
   policy: z.unknown(),
-  signatures: z.array(z.strictObject({
-    keyId: keyIdSchema,
-    publicKeyPem: z.string().min(1).max(4096),
-    signature: z.string().refine(isCanonicalSignatureBase64, "signature must be canonical base64 of 64 bytes")
-  })).min(1).max(64).refine(rows => new Set(rows.map(row => row.keyId)).size === rows.length, "one signature per key")
+  signatures: z.array(trustSignatureRowSchema).min(1).max(64).refine(rows => new Set(rows.map(row => row.keyId)).size === rows.length, "one signature per key")
 });
 
 const managedRootsSchema = z.strictObject({

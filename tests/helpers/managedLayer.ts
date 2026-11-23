@@ -14,7 +14,7 @@ import { signManagedPolicy, type ManagedEnvelope } from "../../src/managed/manag
 
 import { layer } from "./managedLayerPaths.js";
 
-export { layer, mockedManagedPaths } from "./managedLayerPaths.js";
+export { layer } from "./managedLayerPaths.js";
 
 export interface OrgKey { readonly privateKeyPem: string; readonly publicKeyPem: string; readonly keyId: string }
 
