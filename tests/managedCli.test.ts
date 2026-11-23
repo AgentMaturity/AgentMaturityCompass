@@ -58,7 +58,8 @@ describe("amc managed show", () => {
     writeFileSync(toolsConfigPath(ws), YAML.stringify({ ...doc, tools: { ...doc.tools, allowedTools: [...doc.tools.allowedTools.filter(tool => tool.name !== "bash"),
       { name: "bash", actionClass: "WRITE_HIGH", nativeSandbox: { kind: "os-native", writableDirectories: ["."], egress: { allowHosts: ["example.com"] } } }] } }));
     signToolsConfig(ws);
-    installLayer({ tools: { deny: ["bash"], allowOnly: ["fs.read"], shellEgress: false }, execute: { denyClasses: ["DEPLOY"] }, signing: { required: true } },
+    installLayer({ tools: { deny: ["bash"], allowOnly: ["fs.read"], shellEgress: false }, execute: { denyClasses: ["DEPLOY"] }, signing: { required: true },
+      models: { allow: [{ provider: "anthropic", origins: ["https://api.anthropic.com"], models: ["claude-*"] }] } },
       { extra: { expiresAt: new Date(Date.now() + 86_400_000).toISOString() } });
     const report = managedFloorReport(ws);
     const byName = Object.fromEntries(report.settings.map(row => [row.setting, row]));
@@ -68,7 +69,9 @@ describe("amc managed show", () => {
     expect(byName["shell.allowUnconfined"]).toMatchObject({ floor: null, source: "default", clamped: false });
     const text = (await amc("show", "--workspace", ws)).out;
     expect(text).toMatch(/Organisation floor acme-eng #7, issued .*, expires /);
-    expect(text).toMatch(/tools\.shellEgress\s+false\s+true\s+yes/);
+    expect(text).toMatch(/- tools\.shellEgress: organisation false; this workspace true; the floor is stricter here/);
+    expect(text).toMatch(/- models\.allow: organisation anthropic at https:\/\/api\.anthropic\.com: claude-\*; this workspace not set/);
+    expect(text).toMatch(/- shell\.allowUnconfined: organisation not set; this workspace not set\n/);
     const json = JSON.parse((await amc("show", "--workspace", ws, "--json")).out) as { state: string };
     expect(json.state).toBe("active");
   });

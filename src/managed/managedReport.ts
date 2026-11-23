@@ -69,7 +69,14 @@ export function managedFloorReport(workspace?: string): ManagedFloorReport {
     settings: settingRows(policy.floor, workspaceView(workspace)) };
 }
 
-const show = (value: unknown): string => value === null ? "-" : Array.isArray(value) ? (value.length === 0 ? "(none)" : value.map(v => typeof v === "string" ? v : JSON.stringify(v)).join(", ")) : String(value);
+function words(value: unknown): string {
+  if (value === null) return "not set";
+  if (!Array.isArray(value)) return String(value);
+  if (value.length === 0) return "none";
+  return value.map(entry => typeof entry === "object" && entry !== null && "provider" in entry
+    ? `${String((entry as { provider: unknown }).provider)} at ${String((entry as { origins: unknown[] }).origins.join(" or "))}: ${String((entry as { models: unknown[] }).models.join(", "))}`
+    : String(entry)).join(", ");
+}
 
 /** The report in plain words for a terminal. */
 export function renderManagedFloorReport(report: ManagedFloorReport): string {
@@ -85,6 +92,6 @@ export function renderManagedFloorReport(report: ManagedFloorReport): string {
   const policy = report.policy!;
   return [`Organisation floor ${policy.label}, issued ${policy.issuedAt}, ${policy.expiresAt === null ? "no expiry" : `expires ${policy.expiresAt}`}.`,
     `File: ${report.folder}; SHA-256 ${policy.sha256}; signed by ${policy.signerKeyIds.join(", ")}.`,
-    "Setting                           Organisation      Workspace         Clamped",
-    ...report.settings.map(entry => `${entry.setting.padEnd(34)}${show(entry.floor).padEnd(18)}${show(entry.workspace).padEnd(18)}${entry.clamped ? "yes" : "no"}`)].join("\n");
+    "What the floor sets, beside this workspace's own signed values:",
+    ...report.settings.map(entry => `- ${entry.setting}: organisation ${words(entry.floor)}; this workspace ${words(entry.workspace)}${entry.clamped ? "; the floor is stricter here" : ""}`)].join("\n");
 }
