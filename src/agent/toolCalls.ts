@@ -196,6 +196,15 @@ function requestFor(input: ToolCallsInput, call: ToolUseContentBlock): ToolCallR
 }
 
 /**
+ * HP-14: the call with schema drift undone, asked once before the seam (and any approval gate in it) reads the call, so
+ * the person, the guards and the body see the same bytes. The model's own text stays in the session's `tool/call` row.
+ */
+function coercedRequest(tools: AgentToolSeam, request: ToolCallRequest): ToolCallRequest {
+  const coerced = tools.coerceArguments?.(request) ?? null;
+  return coerced === null ? request : { ...request, rawArguments: coerced.rawArguments, argumentCoercions: coerced.coercions };
+}
+
+/**
  * The scheduler's mutable state.
  *
  * A class rather than a closure over a dozen `let`s: the answer-everything
@@ -337,7 +346,7 @@ class RunState {
     this.inFlight.set(
       index,
       (call.unoffered === true ? Promise.resolve(unofferedOutcome(tools, call.name)) : guard?.answer ? Promise.resolve(guard.answer)
-        : tools.execute(requestFor(this.input, call)).then(outcome => {
+        : tools.execute(coercedRequest(tools, requestFor(this.input, call))).then(outcome => {
           guards?.afterCall(call.name, outcome, tools.actionClassOf?.(call.name) ?? null, guard?.ticket ?? null);
           return outcome;
         })).then(

@@ -87,6 +87,7 @@ export function searchTools(): readonly ToolDefinition[] {
   return [
     defineTool({
       name: "glob",
+      argumentDrift: {},
       actionClass: "READ_ONLY",
       description: "List workspace files matching a glob pattern (* within a segment, ** across segments), by name or newest first.",
       parameters: {
@@ -110,6 +111,7 @@ export function searchTools(): readonly ToolDefinition[] {
 
     defineTool({
       name: "grep",
+      argumentDrift: {},
       actionClass: "READ_ONLY",
       description: "Search workspace file contents for a regular expression. Output modes content (path:line:text, with optional " +
         "context lines as path-line-text and -- between groups), files (paths only) or count (path:count). Results are capped, " +

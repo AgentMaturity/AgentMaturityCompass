@@ -1,4 +1,5 @@
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import type { ArgumentCoercion, ToolDefinition } from "./toolTypes.js";
 
 /**
  * Argument snapshotting for the tool pipeline.
@@ -78,4 +79,87 @@ export function argumentSchemaError(schema: Record<string, unknown> | undefined,
   }
   const result = validate(args);
   return result.valid ? null : `arguments do not match the published schema: ${result.errorMessage ?? "invalid"}`;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const jsonType = (value: unknown): string => value === null ? "null" : Array.isArray(value) ? "array"
+  : typeof value === "number" && Number.isInteger(value) ? "integer" : typeof value;
+const INTEGER_TEXT = /^-?(0|[1-9]\d*)$/;
+const NUMBER_TEXT = /^-?(0|[1-9]\d*)(\.\d+)?$/;
+
+/** `value` read as `schema` asks, one well-known drift at a time; anything else is returned as it came. */
+function coerceValue(schema: unknown, value: unknown, field: string, exact: ReadonlySet<string>, out: ArgumentCoercion[]): unknown {
+  // A union, an anyOf or no type at all: choosing would be a guess.
+  if (!isRecord(schema) || typeof schema.type !== "string" || exact.has(field)) return value;
+  const type = schema.type;
+  if (type === "object" && isRecord(value) && isRecord(schema.properties)) {
+    const properties = schema.properties, required = new Set(Array.isArray(schema.required) ? schema.required : []);
+    const result: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      const name = field === "" ? key : `${field}.${key}`, declared = properties[key];
+      // Null for an optional field means "not given", except on a string field (a path, a pattern): there it stays an error.
+      if (item === null && !required.has(key) && isRecord(declared) && typeof declared.type === "string"
+        && declared.type !== "string" && declared.type !== "null" && !exact.has(name)) {
+        out.push({ field: name, from: "null", to: "omitted" });
+        continue;
+      }
+      result[key] = coerceValue(declared, item, name, exact, out);
+    }
+    return result;
+  }
+  if ((type === "integer" || type === "number") && typeof value === "string" && (type === "integer" ? INTEGER_TEXT : NUMBER_TEXT).test(value)) {
+    const number = Number(value);
+    if (!Number.isFinite(number) || (type === "integer" && !Number.isSafeInteger(number))) return value;
+    out.push({ field, from: "string", to: type });
+    return number;
+  }
+  if (type === "boolean" && (value === "true" || value === "false")) {
+    out.push({ field, from: "string", to: "boolean" });
+    return value === "true";
+  }
+  if (type === "array") {
+    const items = isRecord(schema.items) ? schema.items : undefined, itemType = items?.type;
+    if (typeof value === "string" && itemType !== "string" && value.trimStart().startsWith("[")) {
+      let parsed: unknown;
+      try { parsed = JSON.parse(value); } catch { return value; }
+      if (!Array.isArray(parsed)) return value;
+      out.push({ field, from: "string", to: "array" });
+      return parsed.map((item) => coerceValue(items, item, `${field}[]`, exact, out));
+    }
+    if (Array.isArray(value)) return value.map((item) => coerceValue(items, item, `${field}[]`, exact, out));
+    // One value of the items' own type, where a one-element array is asked for. A string that reads as a list is not one.
+    const kind = jsonType(value);
+    if (typeof itemType === "string" && (kind === itemType || (itemType === "number" && kind === "integer"))
+      && !(typeof value === "string" && value.trimStart().startsWith("["))) {
+      out.push({ field, from: kind, to: "array" });
+      return [coerceValue(items, value, `${field}[]`, exact, out)];
+    }
+  }
+  return value;
+}
+
+/**
+ * HP-14: a native tool's arguments with harmless, well-known schema drift undone, or null to use them as they came. Only
+ * for a tool that opts in with `argumentDrift`. Coerced: a number or boolean sent as its text, `null` for an optional
+ * non-string field, a single value where a one-element array is asked for, an array sent as JSON text, and a declared
+ * alias of a parameter name (renamed only when the parameter itself is absent). Never: a string field (paths,
+ * commands, patterns, content), a field the tool marks exact, a missing required value, a union type, a truncation.
+ * The result is used only when it then satisfies the published schema; otherwise the call goes on exactly as sent.
+ */
+export function coerceToolArguments(definition: Pick<ToolDefinition, "parameters" | "argumentDrift"> | undefined,
+  args: Readonly<Record<string, unknown>>): { readonly arguments: Record<string, unknown>; readonly coercions: readonly ArgumentCoercion[] } | null {
+  const drift = definition?.argumentDrift, schema = definition?.parameters;
+  if (drift === undefined || schema === undefined) return null;
+  const coercions: ArgumentCoercion[] = [];
+  const declared = isRecord(schema.properties) ? schema.properties : {};
+  let renamed: Record<string, unknown> = { ...args };
+  for (const [alias, name] of Object.entries(drift.aliases ?? {})) {
+    if (!Object.hasOwn(renamed, alias) || Object.hasOwn(renamed, name) || Object.hasOwn(declared, alias)) continue;
+    const { [alias]: value, ...rest } = renamed;
+    renamed = { ...rest, [name]: value };
+    coercions.push({ field: name, from: `name ${alias}`, to: `name ${name}` });
+  }
+  const coerced = argumentSchemaError(schema, renamed) === null ? renamed
+    : coerceValue(schema, renamed, "", new Set(drift.exact ?? []), coercions) as Record<string, unknown>;
+  return coercions.length > 0 && argumentSchemaError(schema, coerced) === null ? { arguments: coerced, coercions } : null;
 }

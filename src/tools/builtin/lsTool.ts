@@ -25,6 +25,7 @@ const args = z.object({
 export function lsTool(): ToolDefinition {
   return defineTool({
     name: "ls",
+    argumentDrift: {},
     actionClass: "READ_ONLY",
     description: "List one directory level of the workspace: d name/ for directories, f name <bytes> for files, l name for symlinks (not followed). Sorted by name, capped, and repository ignore rules apply unless includeIgnored.",
     parameters: {

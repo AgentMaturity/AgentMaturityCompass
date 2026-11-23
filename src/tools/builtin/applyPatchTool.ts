@@ -5,7 +5,7 @@ import { sha256Hex } from "../../utils/hash.js";
 import { defineTool } from "../toolRegistry.js";
 import type { FileChange, ToolBodyResult, ToolDefinition, ToolExecution } from "../toolTypes.js";
 import { MAX_PATCH_BYTES, parsePatch, type PatchSection } from "./applyPatchParse.js";
-import { applyHunks, locateBudget, type LocateBudget } from "./applyPatchPlan.js";
+import { applyHunks, locateBudget, type HunkPlan, type LocateBudget } from "./applyPatchPlan.js";
 import { commitPlanned, CommitStopped, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, type PlannedChange } from "./fsWritePrimitives.js";
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
 import type { FileCheckpoint } from "./fileCheckpoint.js";
@@ -44,7 +44,8 @@ type Operation =
   | { readonly kind: "add"; readonly target: Target; readonly after: Buffer }
   | { readonly kind: "delete"; readonly target: Target; readonly before: Buffer; readonly diff: string }
   | { readonly kind: "update"; readonly target: Target; readonly before: Buffer; readonly after: Buffer; readonly diff: string;
-      readonly truncated: boolean; readonly moveTo: Target | null; readonly mode: number | null; readonly notes: readonly string[]; readonly replacements: number };
+      readonly truncated: boolean; readonly moveTo: Target | null; readonly mode: number | null; readonly notes: readonly string[]; readonly replacements: number;
+      readonly matches: HunkPlan["matches"] };
 
 function resolveTarget(execution: ToolExecution, path: string): Target {
   try {
@@ -100,20 +101,22 @@ function planSection(execution: ToolExecution, ledger: ReadBeforeEditLedger, sec
   }
   const after = Buffer.from(plan.after, "utf8");
   const diff = shownDiff(moveTo?.rel ?? target.rel, before, after);
-  return { kind: "update", target, before, after, diff: diff.text, truncated: diff.truncated, moveTo, mode, notes: plan.notes, replacements: plan.removed + plan.added };
+  return { kind: "update", target, before, after, diff: diff.text, truncated: diff.truncated, moveTo, mode, notes: plan.notes, replacements: plan.removed + plan.added, matches: plan.matches };
 }
 
-const change = (rel: string, before: Buffer | null, after: Buffer | null, replacements: number | null, diff: string | null, truncated = false): FileChange => ({
+const change = (rel: string, before: Buffer | null, after: Buffer | null, replacements: number | null, diff: string | null, truncated = false,
+  matches: HunkPlan["matches"] = []): FileChange => ({
   path: rel, beforeSha256: before === null ? null : sha256Hex(before), afterSha256: after === null ? null : sha256Hex(after),
-  bytesBefore: before?.length ?? 0, bytesAfter: after?.length ?? 0, replacements, diffSha256: diff === null ? null : sha256Hex(diff), diffTruncated: truncated
+  bytesBefore: before?.length ?? 0, bytesAfter: after?.length ?? 0, replacements, diffSha256: diff === null ? null : sha256Hex(diff), diffTruncated: truncated,
+  ...(matches.length === 0 ? {} : { canonicalMatches: matches })
 });
 
 /** The evidence one operation will carry once it lands, in the order phase 2 lands it. */
 function plannedChanges(op: Operation): FileChange[] {
   if (op.kind === "add") return [change(op.target.rel, null, op.after, null, null)];
   if (op.kind === "delete") return [change(op.target.rel, op.before, null, null, op.diff)];
-  if (op.moveTo === null) return [change(op.target.rel, op.before, op.after, op.replacements, op.diff, op.truncated)];
-  return [change(op.moveTo.rel, null, op.after, op.replacements, op.diff, op.truncated), change(op.target.rel, op.before, null, null, null)];
+  if (op.moveTo === null) return [change(op.target.rel, op.before, op.after, op.replacements, op.diff, op.truncated, op.matches)];
+  return [change(op.moveTo.rel, null, op.after, op.replacements, op.diff, op.truncated, op.matches), change(op.target.rel, op.before, null, null, null)];
 }
 
 /** Phase 2's changes for one operation, in the order `plannedChanges` lists their evidence: a move writes, then removes. */

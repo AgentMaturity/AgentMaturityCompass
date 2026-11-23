@@ -1,13 +1,16 @@
 import type { PatchHunk } from "./applyPatchParse.js";
+import { closestMatchHint, FORM_WORDS, straightQuotes, type CanonicalForm } from "./editMatch.js";
 
 /**
  * Apply parsed hunks to one file's text (SH-TOOLS-01), purely.
  *
  * A hunk is located by its old lines (context and `-` lines, in order) after the previous hunk's end, so hunks apply in
- * order and never rescan inserted text. Exact match first; failing that, one fallback: trailing whitespace ignored on
- * both sides, reported in the result. Either way the match must be unique in the remaining text, as `fs.edit`
- * requires, because applying an edit at the first of several candidates is a guess. No leading-whitespace fallback:
- * in Python and YAML indentation is meaning.
+ * order and never rescan inserted text. Exact match first; failing that, fallbacks in order, each adding to the one
+ * before: trailing whitespace ignored on both sides, then (HP-13) accents in one Unicode form, Unicode spaces read as
+ * spaces, curly quotes read as straight ones (the forms of `editMatch.ts`), each reported in the result and the
+ * evidence. Every match must be unique in the remaining text, as `fs.edit` requires, because applying an edit at the
+ * first of several candidates is a guess. No leading-whitespace fallback: in Python and YAML indentation is meaning.
+ * A hunk found nowhere is refused with the closest lines of the file as a hint.
  *
  * The file's form is preserved: its line ending (`\r\n` when every line ends so), a UTF-8 BOM, and whether it ends
  * with a newline. Matching and replacement run on normalised lines; the form is re-applied on join.
@@ -54,9 +57,15 @@ export const MAX_LOCATE_WORK = 50_000_000;
 export interface LocateBudget { left: number }
 export const locateBudget = (): LocateBudget => ({ left: MAX_LOCATE_WORK });
 
-/** A file's lines, and the same lines without trailing whitespace, computed once and only when a fallback needs them. */
-interface FileLines { readonly lines: readonly string[]; stripped: readonly string[] | null }
+/** A file's lines, and the same lines read through each fallback, computed once and only when a fallback needs them. */
+interface FileLines { readonly lines: readonly string[]; stripped: readonly string[] | null; readonly folded: Map<CanonicalForm, readonly string[]> }
 const strippedOf = (file: FileLines): readonly string[] => (file.stripped ??= file.lines.map((line) => line.trimEnd()));
+/** HP-13: the Unicode fallbacks, each adding to the one before, on lines already without trailing whitespace. */
+const FOLDS: readonly (readonly [CanonicalForm, (line: string) => string])[] = [
+  ["unicode-nfc", (line) => line.trimEnd().normalize("NFC")],
+  ["unicode-spaces", (line) => line.trimEnd().normalize("NFC").replace(/\p{Zs}/gu, " ")],
+  ["quotes", (line) => straightQuotes(line.trimEnd().normalize("NFC").replace(/\p{Zs}/gu, " "))]
+];
 
 /** One line comparison, charged to the budget before it runs. */
 function same(a: string, b: string, budget: LocateBudget, spent: () => HunkError): boolean {
@@ -76,12 +85,14 @@ function positions(lines: readonly string[], old: readonly string[], from: numbe
   return found;
 }
 
-function locate(file: FileLines, hunk: PatchHunk, from: number, index: number, path: string, budget: LocateBudget): { at: number; note: string | null } {
+interface Located { readonly at: number; readonly note: string | null; readonly form: CanonicalForm | null }
+
+function locate(file: FileLines, hunk: PatchHunk, from: number, index: number, path: string, budget: LocateBudget): Located {
   const { lines } = file;
   const old = hunk.lines.filter((line) => line.op !== "+").map((line) => line.text);
   const label = `hunk ${index + 1}`;
   if (old.length === 0) {
-    if (hunk.eof || lines.length === from) return { at: lines.length, note: null };
+    if (hunk.eof || lines.length === from) return { at: lines.length, note: null, form: null };
     throw new HunkError(`${label} of ${path} has no context or removed lines; add context, or mark it "*** End of File"`);
   }
   const spent = (): HunkError => new HunkError(`locating ${label} of ${path} would pass this patch's budget of ${MAX_LOCATE_WORK} line comparisons; give the hunks more distinctive context or an @@ line, or split the patch`);
@@ -95,20 +106,31 @@ function locate(file: FileLines, hunk: PatchHunk, from: number, index: number, p
     if (hints.length > 1) throw new HunkError(`${label} of ${path}: its @@ context "${hunk.contextHint}" appears ${hints.length} times; add more context`);
     start = hints[0]!;
   }
-  const accept = (candidates: number[], note: string | null): { at: number; note: string | null } | null => {
+  const accept = (candidates: number[], note: string | null, form: CanonicalForm | null): Located | null => {
     const eligible = hunk.eof ? candidates.filter((at) => at + old.length === lines.length) : candidates;
-    if (eligible.length === 1) return { at: eligible[0]!, note };
+    if (eligible.length === 1) return { at: eligible[0]!, note, form };
     if (eligible.length > 1) throw new HunkError(`${label} of ${path} matches ${eligible.length} places; include more context`);
     return null;
   };
-  return accept(positions(lines, old, start, budget, spent), null)
-    ?? accept(positions(strippedOf(file), old.map((line) => line.trimEnd()), start, budget, spent), `${label} matched ignoring trailing whitespace`)
-    ?? (() => { throw new HunkError(`${label} of ${path} does not match the file${hunk.eof ? " at its end" : ""}; read the file again and re-copy the context`); })();
+  const folded = (form: CanonicalForm, fold: (line: string) => string): Located | null => {
+    let view = file.folded.get(form);
+    if (view === undefined) file.folded.set(form, view = lines.map(fold));
+    return accept(positions(view, old.map(fold), start, budget, spent), `${label} matched ${FORM_WORDS[form]}`, form);
+  };
+  return accept(positions(lines, old, start, budget, spent), null, null)
+    ?? accept(positions(strippedOf(file), old.map((line) => line.trimEnd()), start, budget, spent), `${label} matched ignoring trailing whitespace`, "trailing-whitespace")
+    ?? FOLDS.reduce<Located | null>((found, [form, fold]) => found ?? folded(form, fold), null)
+    ?? (() => {
+      const hint = closestMatchHint(lines.join("\n"), old.join("\n"), path);
+      throw new HunkError(`${label} of ${path} does not match the file${hunk.eof ? " at its end" : ""}; read the file again and re-copy the context${hint === null ? "" : `. ${hint}`}`);
+    })();
 }
 
 export interface HunkPlan {
   readonly after: string;
   readonly notes: readonly string[];
+  /** Hunks found by a fallback form, not exactly (1-based hunk, form name). */
+  readonly matches: readonly { readonly edit: number; readonly form: CanonicalForm }[];
   readonly removed: number;
   readonly added: number;
 }
@@ -120,15 +142,17 @@ export interface HunkPlan {
  */
 export function applyHunks(before: string, hunks: readonly PatchHunk[], path: string, budget: LocateBudget = locateBudget()): HunkPlan {
   const { lines, form } = splitText(before);
-  const file: FileLines = { lines, stripped: null };
+  const file: FileLines = { lines, stripped: null, folded: new Map() };
+  const matches: { edit: number; form: CanonicalForm }[] = [];
   const after: string[] = [];
   let cursor = 0;
   const notes: string[] = [];
   let removed = 0;
   let added = 0;
   hunks.forEach((hunk, index) => {
-    const { at, note } = locate(file, hunk, cursor, index, path, budget);
+    const { at, note, form } = locate(file, hunk, cursor, index, path, budget);
     if (note !== null) notes.push(note);
+    if (form !== null) matches.push({ edit: index + 1, form });
     for (let line = cursor; line < at; line++) after.push(lines[line]!);
     // Context lines keep the file's own text (a fallback match may differ in trailing whitespace); only `+` lines are new.
     let offset = 0;
@@ -141,5 +165,5 @@ export function applyHunks(before: string, hunks: readonly PatchHunk[], path: st
     cursor = at + offset;
   });
   for (let line = cursor; line < lines.length; line++) after.push(lines[line]!);
-  return { after: joinText(after, form), notes, removed, added };
+  return { after: joinText(after, form), notes, matches, removed, added };
 }

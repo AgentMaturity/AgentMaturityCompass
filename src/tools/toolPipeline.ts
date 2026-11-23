@@ -158,7 +158,7 @@ export interface ToolPipelineInit {
     readonly approved: boolean }) => ToolMode;
 }
 
-export interface ToolCallInput {
+export interface ToolCallInput extends Pick<ToolExecution, "argumentCoercions"> {
   /** Trusted native session step that owns any work this call starts. */
   readonly ownerStep?: ToolExecution["ownerStep"];
   /** The turn's cancellation signal, for a body long enough to need one. */
@@ -344,6 +344,7 @@ export class ToolPipeline {
         arguments: freezeToolArguments(input.arguments),
         parentToken: input.parentToken ?? null,
         ...(input.ownerStep === undefined ? {} : { ownerStep: Object.freeze({ ...input.ownerStep }) }),
+        ...(input.argumentCoercions === undefined ? {} : { argumentCoercions: input.argumentCoercions }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
         ...(input.onApprovalWait === undefined ? {} : { onApprovalWait: input.onApprovalWait })
       };

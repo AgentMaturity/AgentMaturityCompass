@@ -91,6 +91,7 @@ export function registerSessionCommands(program: Command): void {
       const { projectTurnStops } = await import("./agent/turnGuards.js");
       const { describeCompactionFollowUps } = await import("./agent/compaction/compactionFollowUp.js");
       const { describeTurnCheck, projectTurnChecks } = await import("./agent/turnVerification.js");
+      const { describeToolCallReadings } = await import("./tools/toolEvidence.js");
       const { projectSurface } = await import("./session/surfaceProjection.js");
       const { extractEnvelope } = await import("./session/sessionTypes.js");
       try {
@@ -135,7 +136,8 @@ export function registerSessionCommands(program: Command): void {
           const { describeRouteFailovers } = await import("./session/routeFailoverRule.js");
           const { describeUntrustedContent } = await import("./prompt/context/untrustedContentEvidence.js");
           console.log(JSON.stringify({ sessionId: id, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks,
-            routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(process.cwd(), events, id) }, null, 2));
+            routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(process.cwd(), events, id),
+            toolCallReadings: describeToolCallReadings(events) }, null, 2));
           return;
         }
         console.log(chalk.bold(`Session ${id}`) + chalk.gray(` · ${events.length} events`));
@@ -158,6 +160,7 @@ export function registerSessionCommands(program: Command): void {
         for (const line of describeUntrustedContent(process.cwd(), events, id)) console.log(chalk.yellow(escapeTerminalControls(line))); // HP-20
         const { describeRouteFailovers } = await import("./session/routeFailoverRule.js");
         for (const line of describeRouteFailovers(events)) console.log(escapeTerminalControls(line)); // HP-09
+        for (const line of describeToolCallReadings(events)) console.log(escapeTerminalControls(line)); // HP-13, HP-14
         const { describeSessionRewinds } = await import("./session/sessionRewindEvidence.js");
         for (const line of describeSessionRewinds(process.cwd(), id, events)) console.log(line); // HP-06
         console.log("");

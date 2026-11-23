@@ -24,7 +24,7 @@ import type { ToolSchema } from "../llm/request/requestSpec.js";
 import type { ToolDispatch, ToolOutcome } from "../session/sessionTypes.js";
 import type { ActionClass } from "../types.js";
 import type { BoundApprovalGate, ToolAuthority } from "../tools/toolPipeline.js";
-import type { ToolDenial } from "../tools/toolTypes.js";
+import type { ArgumentCoercion, ToolDenial } from "../tools/toolTypes.js";
 
 /** One tool call, exactly as the model asked for it. */
 export interface ToolCallRequest {
@@ -48,6 +48,8 @@ export interface ToolCallRequest {
   readonly refusedBeforeApproval?: ToolDenial;
   /** Trusted narrowing guard, rechecked after approvals immediately before an effect; null alone permits dispatch. */
   readonly beforeEffect?: () => string | null;
+  /** HP-14: set only by the loop when `rawArguments` are the seam's coercion of the model's text (field and types). */
+  readonly argumentCoercions?: readonly ArgumentCoercion[];
 }
 
 /** What running one tool produced. */
@@ -116,6 +118,11 @@ export interface AgentToolSeam {
   actionClassOf?(toolName: string): ActionClass | null;
   /** Approval-gated seams: whether a call of this tool would be put to a person before it runs (HP-05 file restore never asks). */
   asksBeforeRunning?(toolName: string): boolean;
+  /**
+   * HP-14, pipeline-backed seams: the call's arguments with schema drift undone, or null to send them as they came. The
+   * loop asks once, before anything else sees the call, so approval, guards and the body all read the same bytes.
+   */
+  coerceArguments?(request: ToolCallRequest): { readonly rawArguments: string; readonly coercions: readonly ArgumentCoercion[] } | null;
 }
 
 /**

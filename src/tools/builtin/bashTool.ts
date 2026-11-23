@@ -61,6 +61,7 @@ export interface BashToolDeps {
 export function bashTool(deps: BashToolDeps = {}): ToolDefinition {
   return defineTool({
     name: "bash",
+    argumentDrift: {},
     actionClass: "WRITE_HIGH",
     description: "Run a shell command in the workspace and return its output.",
     parameters: {

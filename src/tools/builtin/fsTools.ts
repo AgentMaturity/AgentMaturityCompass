@@ -4,7 +4,8 @@ import { defineTool } from "../toolRegistry.js";
 import type { ToolDefinition, ToolExecution } from "../toolTypes.js";
 import type { FileCheckpoint } from "./fileCheckpoint.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
-import { planLiteralEdits, type LiteralEdit } from "./fsEditPlan.js";
+import { closestMatchHint, FORM_WORDS } from "./editMatch.js";
+import { EditPlanError, planLiteralEdits, type LiteralEdit } from "./fsEditPlan.js";
 import { scanRegularFile } from "./fsRegularFile.js";
 import { commitOne, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, writeTarget } from "./fsWritePrimitives.js";
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
@@ -42,6 +43,11 @@ const editArgs = z.object({
     : args.find === undefined && args.replace === undefined && args.replaceAll === undefined,
   { message: "pass either find and replace (with optional replaceAll) or edits, not both" }
 );
+
+/** HP-14: the names other agent harnesses give these parameters. Renamed only when the parameter itself is absent. */
+const PATH_ALIAS = { aliases: { file_path: "path" } } as const;
+// `edits` carries file content: never wrapped or parsed from text.
+const EDIT_DRIFT = { aliases: { file_path: "path", old_string: "find", new_string: "replace", replace_all: "replaceAll" }, exact: ["edits"] } as const;
 
 const DEFAULT_LINE_LIMIT = 2_000;
 /** Header-only signatures: the retained prefix is enough to name a common binary type (R15). */
@@ -148,6 +154,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
   return [
     defineTool({
       name: "fs.read",
+      argumentDrift: PATH_ALIAS,
       actionClass: "READ_ONLY",
       description:
         "Read a regular file from the workspace, with file content capped at maxBytes on UTF-8 character boundaries. " +
@@ -180,6 +187,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
 
     defineTool({
       name: "fs.write",
+      argumentDrift: PATH_ALIAS,
       actionClass: "WRITE_LOW",
       description:
         "Write a UTF-8 file, creating it if absent. Overwriting an existing file requires reading it first, and returns a unified diff.",
@@ -219,6 +227,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
 
     defineTool({
       name: "fs.edit",
+      argumentDrift: EDIT_DRIFT,
       actionClass: "WRITE_LOW",
       description:
         "Replace exact text in a workspace file you have read, and return a unified diff. Give find and replace (the text " +
@@ -270,11 +279,14 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         try {
           plan = planLiteralEdits(before, edits, args.path);
         } catch (error) {
-          throw refuseBeforeWrite(error instanceof Error ? error.message : String(error));
+          // HP-13: after the read-before-edit check, so the hint shows only a file this agent may edit. File text: fenced.
+          const hint = error instanceof EditPlanError && error.unmatched !== null ? closestMatchHint(error.unmatched.text, error.unmatched.find, args.path) : null;
+          throw refuseBeforeWrite((error instanceof Error ? error.message : String(error)) + (hint === null ? "" : `. ${hint}`));
         }
         const after = Buffer.from(plan.after, "utf8");
         const diff = shownDiff(rel, raw, after);
-        const summary = `${plan.replacements} replacement${plan.replacements === 1 ? "" : "s"}`;
+        const matched = plan.matches.map((match) => `${plan.matches.length === 1 && edits.length === 1 ? "the text" : `edit ${match.edit}`} matched ${FORM_WORDS[match.form]}`);
+        const summary = `${plan.replacements} replacement${plan.replacements === 1 ? "" : "s"}${matched.length === 0 ? "" : `; ${matched.join(", ")}`}`;
         if (simulated(execution)) {
           return { ok: true, output: withDiff(`SIMULATE fs.edit ${args.path} (${summary})`, diff.text), bytes: 0 };
         }
@@ -283,7 +295,8 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         ledger.recordRead(execution.agentId, full, after);
         const change = {
           path: rel, beforeSha256: sha256Hex(raw), afterSha256: sha256Hex(after), bytesBefore: raw.length,
-          bytesAfter: after.length, replacements: plan.replacements, diffSha256: sha256Hex(diff.text), diffTruncated: diff.truncated
+          bytesAfter: after.length, replacements: plan.replacements, diffSha256: sha256Hex(diff.text), diffTruncated: diff.truncated,
+          ...(plan.matches.length === 0 ? {} : { canonicalMatches: plan.matches })
         };
         return { ok: true, output: withDiff(`edited ${args.path} (${summary})`, diff.text) + strictJsonNote(args.path, after), bytes: after.length, fileChanges: [change] };
       }

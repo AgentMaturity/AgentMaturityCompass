@@ -132,6 +132,12 @@ export function toolEvidenceFor(execution: RecordedToolCall, outcome: ToolOutcom
   const changes = outcome.fileChanges ?? [];
   const fileChanges = changes.length === 0 ? {} : { fileChanges: changes };
   const filesystemTouch = nativeFilesystemTouch(execution, outcome);
+  // HP-13/HP-14: how the call was read, in names only (form, field, type), never a path or a value; present only when used.
+  const canonical = changes.flatMap((change) => change.canonicalMatches ?? []);
+  const readAs = {
+    ...(canonical.length === 0 ? {} : { editCanonicalMatches: canonical }),
+    ...(execution.argumentCoercions === undefined || execution.argumentCoercions.length === 0 ? {} : { argumentCoercions: execution.argumentCoercions })
+  };
 
   const call = {
     trustTier: "OBSERVED" as const,
@@ -181,6 +187,7 @@ export function toolEvidenceFor(execution: RecordedToolCall, outcome: ToolOutcom
       ...common,
       auditType,
       ...(filesystemTouch === undefined ? {} : { nativeFilesystemTouch: filesystemTouch }),
+      ...readAs,
       ...(outcome.denied
         ? { denialStage: outcome.denied.stage, denialGuard: outcome.denied.guardLabel, denialReason: outcome.denied.reason }
         : {})
@@ -238,4 +245,40 @@ export function toolEvidenceFor(execution: RecordedToolCall, outcome: ToolOutcom
   };
 
   return [audit, metric, stdout, ...authorization, ...decision];
+}
+
+const FORM_PHRASES: Readonly<Record<string, string>> = {
+  "final-newline": "allowing for the file's missing final newline",
+  "line-endings": "ignoring line endings",
+  "trailing-whitespace": "ignoring trailing whitespace",
+  "unicode-nfc": "comparing accents in one Unicode form",
+  "unicode-spaces": "reading Unicode spaces as spaces",
+  quotes: "reading curly quotes as straight ones",
+  indentation: "reading a tab as four spaces of indentation"
+};
+const words = (value: unknown): string => String(value).replace(/[^\w .[\]-]/g, "?").slice(0, 80);
+
+/**
+ * HP-13/HP-14, for `amc session show`: each call whose arguments AMC coerced, and each edit found by a canonical form
+ * rather than byte for byte, in plain words. Read from the signed audit rows' meta; rows from before HP-13 have neither.
+ */
+export function describeToolCallReadings(events: readonly { readonly event_type: string; readonly meta_json: string | null }[]): string[] {
+  const lines: string[] = [];
+  for (const row of events) {
+    if (row.event_type !== "audit") continue;
+    let meta: Record<string, unknown>;
+    try { meta = JSON.parse(row.meta_json ?? "{}") as Record<string, unknown>; } catch { continue; }
+    if (meta.auditType !== "TOOL_CALL_ALLOWED" && meta.auditType !== "TOOL_CALL_DENIED" && meta.auditType !== "TOOL_CALL_FAILED") continue;
+    const step = meta.ownerStep as { turn?: unknown } | undefined;
+    const where = `${typeof step?.turn === "number" ? `Turn ${step.turn}: ` : ""}${words(meta.toolName)}`;
+    if (Array.isArray(meta.argumentCoercions) && meta.argumentCoercions.length > 0) {
+      const each = meta.argumentCoercions.map((item: { field?: unknown; from?: unknown; to?: unknown }) => `${words(item.field)} (${words(item.from)} read as ${words(item.to)})`);
+      lines.push(`${where}: AMC adjusted arguments that did not match the tool's form before anything checked or ran them: ${each.join(", ")}.`);
+    }
+    if (Array.isArray(meta.editCanonicalMatches) && meta.editCanonicalMatches.length > 0) {
+      const each = meta.editCanonicalMatches.map((item: { edit?: unknown; form?: unknown }) => `edit ${words(item.edit)} by ${FORM_PHRASES[String(item.form)] ?? words(item.form)}`);
+      lines.push(`${where}: the text to replace was not in the file byte for byte; AMC found it ${each.join(", ")}, and changed only that place.`);
+    }
+  }
+  return lines;
 }
