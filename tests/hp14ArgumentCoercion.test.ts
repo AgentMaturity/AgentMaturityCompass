@@ -82,7 +82,7 @@ describe("coerceToolArguments", () => {
       { event_type: "audit", meta_json: JSON.stringify({ auditType: "OTHER", argumentCoercions: [{ field: "x", from: "string", to: "integer" }] }) },
       { event_type: "metric", meta_json: "{}" },
       { event_type: "audit", meta_json: JSON.stringify({ auditType: "TOOL_CALL_FAILED", toolName: "apply_patch", editCanonicalMatches: [{ edit: 2, form: "future-form" }] }) }
-    ])).toEqual(["apply_patch: the text to replace was not in the file byte for byte; AMC found it edit 2 by future-form, and changed only that place."]);
+    ])).toEqual(["apply_patch: the text to replace was not in the file byte for byte; AMC found it by future-form (edit 2), and changed only that place."]);
   });
 
   test("the seam leaves unparseable arguments for execute to answer", () => {
@@ -99,6 +99,14 @@ describe("coerceToolArguments", () => {
     expect(() => freezeToolArguments({ n: [1, 1n] } as unknown as Record<string, unknown>)).toThrow(/arguments.n\[1\] is bigint/);
     expect(argumentSchemaError({ type: "no-such-type" }, {})).toMatch(/^the published argument schema does not compile/);
     expect(coerceToolArguments({ parameters: { type: "no-such-type" }, argumentDrift: {} }, { a: "1" })).toBeNull();
+  });
+
+  test("a key named __proto__ stays an own key of the coerced arguments", () => {
+    const coerced = coerceToolArguments({ parameters: { type: "object", properties: { offset: { type: "integer" } } }, argumentDrift: {} },
+      JSON.parse("{\"__proto__\":{\"polluted\":1},\"offset\":\"2\"}") as Record<string, unknown>)!;
+    expect(Object.hasOwn(coerced.arguments, "__proto__")).toBe(true);
+    expect(coerced.arguments.offset).toBe(2);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
   test("a tool that does not opt in is never coerced", () => {

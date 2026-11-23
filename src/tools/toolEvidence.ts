@@ -276,7 +276,7 @@ export function describeToolCallReadings(events: readonly { readonly event_type:
       lines.push(`${where}: AMC adjusted arguments that did not match the tool's form before anything checked or ran them: ${each.join(", ")}.`);
     }
     if (Array.isArray(meta.editCanonicalMatches) && meta.editCanonicalMatches.length > 0) {
-      const each = meta.editCanonicalMatches.map((item: { edit?: unknown; form?: unknown }) => `edit ${words(item.edit)} by ${FORM_PHRASES[String(item.form)] ?? words(item.form)}`);
+      const each = meta.editCanonicalMatches.map((item: { edit?: unknown; form?: unknown }) => `by ${FORM_PHRASES[String(item.form)] ?? words(item.form)} (edit ${words(item.edit)})`);
       lines.push(`${where}: the text to replace was not in the file byte for byte; AMC found it ${each.join(", ")}, and changed only that place.`);
     }
   }

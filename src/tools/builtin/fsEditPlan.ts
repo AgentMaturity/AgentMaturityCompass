@@ -72,7 +72,8 @@ export function planLiteralEdits(before: string, edits: readonly LiteralEdit[], 
     if (edit.find === edit.replace) throw refuse("find and replace are identical; nothing would change");
     const at = text.indexOf(edit.find);
     if (at === -1) {
-      const notFound = () => refuse(`no occurrence of that text in ${path}`, { text, find: edit.find });
+      // The hint looks in the file as it is on disk, so its line numbers are the file's own.
+      const notFound = () => refuse(`no occurrence of that text in ${path}`, { text: before, find: edit.find });
       // A canonical match replaces one place; replaceAll by canonical form would widen what one call can change.
       if (edit.replaceAll === true) throw notFound();
       const search = searchCanonical(text, edit.find, budget);

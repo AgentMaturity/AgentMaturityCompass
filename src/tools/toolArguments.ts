@@ -94,18 +94,19 @@ function coerceValue(schema: unknown, value: unknown, field: string, exact: Read
   const type = schema.type;
   if (type === "object" && isRecord(value) && isRecord(schema.properties)) {
     const properties = schema.properties, required = new Set(Array.isArray(schema.required) ? schema.required : []);
-    const result: Record<string, unknown> = {};
+    const result: [string, unknown][] = [];
     for (const [key, item] of Object.entries(value)) {
-      const name = field === "" ? key : `${field}.${key}`, declared = properties[key];
+      const name = field === "" ? key : `${field}.${key}`, declared = Object.hasOwn(properties, key) ? properties[key] : undefined;
       // Null for an optional field means "not given", except on a string field (a path, a pattern): there it stays an error.
       if (item === null && !required.has(key) && isRecord(declared) && typeof declared.type === "string"
         && declared.type !== "string" && declared.type !== "null" && !exact.has(name)) {
         out.push({ field: name, from: "null", to: "omitted" });
         continue;
       }
-      result[key] = coerceValue(declared, item, name, exact, out);
+      result.push([key, coerceValue(declared, item, name, exact, out)]);
     }
-    return result;
+    // fromEntries defines own keys, so a key named __proto__ stays a key and never reaches the prototype setter.
+    return Object.fromEntries(result);
   }
   if ((type === "integer" || type === "number") && typeof value === "string" && (type === "integer" ? INTEGER_TEXT : NUMBER_TEXT).test(value)) {
     const number = Number(value);

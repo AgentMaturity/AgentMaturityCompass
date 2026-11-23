@@ -23,8 +23,8 @@ interface Verdict { ok: boolean; output: string; after: string; coercions: unkno
 const fixtures = join(import.meta.dirname, "fixtures", "hp13-edit");
 const corpus = JSON.parse(readFileSync(join(fixtures, "corpus.json"), "utf8")) as { files: Record<string, string>; cases: Case[] };
 const base = JSON.parse(readFileSync(join(fixtures, "base-verdicts.json"), "utf8")) as Record<string, Verdict>;
-/** Refusals the lane may turn into successes: no exact occurrence (HP-13), schema drift and parameter names (HP-14). */
-const LANE_REASON = /^(edit \d+ of \d+: )?no occurrence of that text|does not match the file|arguments do not match the published schema|pass either find and replace/;
+/** Refusals the lane may turn into successes: no exact occurrence (HP-13) and schema drift (HP-14). */
+const LANE_REASON = /^(edit \d+ of \d+: )?no occurrence of that text|does not match the file|arguments do not match the published schema/;
 
 async function runCase(c: Case): Promise<Verdict> {
   const root = mkdtempSync(join(tmpdir(), "amc-hp13-cmp-")), ws = join(root, "ws");
@@ -83,7 +83,8 @@ describe("HP-13/HP-14 against the base build's verdicts", () => {
     const kept = ["ambiguous-canonical", "replaceall-canonical", "canonical-equal-replace", "unread-canonical", "patch-tab", "read-offset-fraction",
       "read-offset-leading-zero", "read-path-number", "read-path-null", "grep-bool-yes", "grep-path-null", "edit-edits-json-string",
       "edit-edits-single-object", "edit-find-number", "edit-unread-coerced", "write-content-number", "ls-max-array", "edit-alias-replace-all", "secret-not-found", "not-found"];
-    const results = await Promise.all(kept.map(async (id) => [id, (await runCase(corpus.cases.find((c) => c.id === id)!)).ok] as const));
-    expect(results.filter(([, ok]) => ok)).toEqual([]);
+    const results = await Promise.all(kept.map(async (id) => [id, await runCase(corpus.cases.find((c) => c.id === id)!)] as const));
+    expect(results.filter(([, now]) => now.ok).map(([id]) => id)).toEqual([]);
+    expect(results.filter(([id, now]) => now.after !== base[id]!.after).map(([id]) => id)).toEqual([]);
   });
 });

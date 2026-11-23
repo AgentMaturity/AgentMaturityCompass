@@ -6,7 +6,7 @@ import { parsePatch } from "../src/tools/builtin/applyPatchParse.js";
 import { applyHunks } from "../src/tools/builtin/applyPatchPlan.js";
 import { secretRedactionFilter } from "../src/shield/redaction/toolOutputRedaction.js";
 import { CANONICAL_FORMS, closestMatchHint, MAX_CANONICAL_FILE_CHARS, searchCanonical, styledReplacement } from "../src/tools/builtin/editMatch.js";
-import { planLiteralEdits } from "../src/tools/builtin/fsEditPlan.js";
+import { EditPlanError, planLiteralEdits } from "../src/tools/builtin/fsEditPlan.js";
 import { fsTools } from "../src/tools/builtin/fsTools.js";
 import { ReadBeforeEditLedger } from "../src/tools/builtin/readBeforeEdit.js";
 import { describeToolCallReadings, toolEvidenceFor } from "../src/tools/toolEvidence.js";
@@ -159,7 +159,7 @@ describe("fs.edit with canonical matching and the closest-match hint", () => {
     expect(change.canonicalMatches).toEqual([{ edit: 1, form: "line-endings" }]);
     const events = ws.rows.flat().map((row) => ({ event_type: row.eventType, meta_json: JSON.stringify(row.meta) }));
     expect(describeToolCallReadings([...events, { event_type: "audit", meta_json: "not json" }])).toEqual([
-      "fs.edit: the text to replace was not in the file byte for byte; AMC found it edit 1 by ignoring line endings, and changed only that place."
+      "fs.edit: the text to replace was not in the file byte for byte; AMC found it by ignoring line endings (edit 1), and changed only that place."
     ]);
   });
 
@@ -270,5 +270,18 @@ describe("apply_patch Unicode fallbacks (HP-13)", () => {
   it("refuses two places that match by a fallback", () => {
     expect(() => applyHunks("say “hi”\nsay ‘hi’\nsay “hi”\n", hunksOf(patch("-say \"hi\"\n+x")), "f.txt"))
       .toThrow(/matches 2 places/);
+  });
+});
+
+describe("hint line numbers after earlier edits", () => {
+  it("are the file's own lines, not the lines after an earlier edit in the same call", async () => {
+    const before = "a\nb\nc\nkeep this line\n";
+    try {
+      planLiteralEdits(before, [{ find: "a\n", replace: "x\ny\nz\n" }, { find: "keep this lime", replace: "q" }], "f.txt");
+      expect.unreachable();
+    } catch (error) {
+      expect((error as EditPlanError).unmatched).toEqual({ text: before, find: "keep this lime" });
+      expect(closestMatchHint(before, "keep this lime", "f.txt")).toContain("line 4");
+    }
   });
 });
