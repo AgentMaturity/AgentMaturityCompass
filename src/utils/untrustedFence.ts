@@ -24,10 +24,10 @@ import { sha256Hex } from "./hash.js";
 
 const MARKER = /\[\s*amc\s*:/gi;
 /** What a rewritten marker becomes: visible, ASCII, and with no bracket, so it can never fold back to `[amc:`. */
-export const QUOTED_MARKER = "(amc quoted)";
+const QUOTED_MARKER = "(amc quoted)";
 
 /** `text` with every part that reads as `[amc:` replaced by {@link QUOTED_MARKER}, and how many there were. */
-export function neutraliseAmcMarkers(text: string): { readonly text: string; readonly rewritten: number } {
+function neutraliseAmcMarkers(text: string): { readonly text: string; readonly rewritten: number } {
   let folded: ReturnType<typeof foldedView>;
   try { folded = foldedView(text); }
   catch (error) {

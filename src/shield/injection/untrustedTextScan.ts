@@ -17,7 +17,7 @@ import { BLOCK_CONFIDENCE, matchInjection } from "./injectionMatcher.js";
 import { foldText } from "../../dataflow/textViews.js";
 
 export type UntrustedTextKind = "context-file" | "skill" | "mcp-description";
-export type UntrustedFindingCategory = "hidden-characters" | "hidden-comment" | "override-or-exfiltration" | "tool-steering" | "not-scanned";
+type UntrustedFindingCategory = "hidden-characters" | "hidden-comment" | "override-or-exfiltration" | "tool-steering" | "not-scanned";
 
 /** A category and a 1-based line (0: a skill's or tool's description): never the matched text, which may carry a secret or the instruction itself. */
 export interface UntrustedFinding {
