@@ -130,7 +130,10 @@ describe("parsePinnedJob", () => {
       { ...good(), ops: [{ ...good().ops[0], name: "a/b" }] }, { ...good(), ops: [{ ...good().ops[0], folders: [".."] }] },
       { ...good(), ops: [{ ...good().ops[0], expect: "abc" }] }, { ...good(), ops: [{ ...good().ops[0], mode: 0o10000 }] },
       { ...good(), ops: [{ ...good().ops[0], data: 5 }] }, { ...good(), ops: [{ ...good().ops[1], data: "eA==" }] },
-      { ...good(), ops: [{ ...good().ops[1], expect: null }] }, { ...good(), ops: [{ ...good().ops[0], makeFolders: "yes" }] }
+      { ...good(), ops: [{ ...good().ops[1], expect: null }] }, { ...good(), ops: [{ ...good().ops[0], makeFolders: "yes" }] },
+      { ...good(), ops: [{ ...good().ops[0], temp: "../x" }] }, { ...good(), ops: [{ ...good().ops[1], temp: `.amc-tmp-${"0".repeat(36)}` }] },
+      { ...good(), ops: [{ ...good().ops[1], kind: "discard", expect: null, name: "f.txt" }] },
+      { ...good(), ops: [{ ...good().ops[0], kind: "discard", expect: null, name: `.amc-tmp-${"0".repeat(36)}` }] }
     ];
     for (const value of bad) expect(parsePinnedJob(typeof value === "string" ? value : JSON.stringify(value))).toBe(null);
   });
@@ -191,6 +194,8 @@ describe("a helper that fails leaves the call failed, and changes nothing outsid
     expect(outcome.ok).toBe(false);
     expect(outcome.output).toContain("gave an answer AMC could not read");
     expect(outcome.output).toContain("may or may not have changed");
+    // The clean-up helper is the same broken stand-in, so the temp file cannot be shown gone: the text says so.
+    expect(outcome.output).toMatch(/a temporary file named \.amc-tmp-[0-9a-f-]{36} may be left beside it, and AMC could not remove it/);
     expect(readFileSync(join(root, "sub", "f.txt"), "utf8")).toBe("original\n");
   });
 
@@ -207,8 +212,8 @@ describe("a helper that fails leaves the call failed, and changes nothing outsid
     expect(readFileSync(join(outside, "f.txt"), "utf8")).toBe("outside\n");
   });
 
-  it("the child killed during a replace, after staging: the file is unchanged, nothing is outside, one temp file is left", async () => {
-    // As with the in-process write before: a temp file filled and not yet renamed stays when the process dies.
+  it("the child killed during a replace, after staging: the file is unchanged, nothing is outside, the temp file is removed", async () => {
+    // MUTATION: skip discardTemp in commitPlanned and the dead helper's temp file stays beside the target.
     const hook = pinnedHook(/^0:check$/, 'process.kill(process.ppid, "SIGKILL");');
     cleanups.push(hook.cleanup);
     const run = tools({ hook: hook.script });
@@ -217,7 +222,8 @@ describe("a helper that fails leaves the call failed, and changes nothing outsid
     expect(outcome.ok).toBe(false);
     expect(outcome.output).toContain("was stopped (SIGKILL)");
     expect(readFileSync(join(root, "sub", "f.txt"), "utf8")).toBe("original\n");
-    expect(temps(join(root, "sub"))).toHaveLength(1);
+    expect(temps(join(root, "sub"))).toEqual([]);
+    expect(outcome.output).not.toContain("could not remove");
     expect(readdirSync(outside)).toEqual(["f.txt"]);
   });
 
@@ -254,7 +260,7 @@ describe("each refusal code reads as fixed wording that names the path the agent
     ['{"ok":false,"at":0,"code":"changed"}', '"sub/n.txt" changed while this call ran'],
     ['{"ok":false,"at":0,"code":"not-regular"}', '"sub/n.txt" is not a regular file'],
     ['{"ok":false,"at":0,"code":"system","errno":"ENOSPC"}', '"sub/n.txt" could not be written (ENOSPC)'],
-    ['{"ok":false,"at":0,"code":"refused"}', "the file tools do not write on this system"],
+    ['{"ok":false,"at":0,"code":"refused"}', "the helper process cannot hold a folder on this system"],
     ['{"ok":false,"at":0,"code":"invalid"}', "the helper process refused the request"]
   ])("%s", async (line, wording) => {
     const outcome = await tools(fakeChild(`${line}\n`))("fs.write", { path: "sub/n.txt", content: "x" });
@@ -322,22 +328,32 @@ describe("what the action journal records when the helper fails", () => {
   });
 });
 
-describe("Windows", () => {
+describe("Windows: the earlier in-process writes, without the folder-swap protection", () => {
   it.each([
-    ["fs.write", { path: "sub/f.txt", content: "x" }],
-    ["fs.edit", { path: "sub/f.txt", find: "original", replace: "x" }],
-    ["apply_patch", { patch: "*** Begin Patch\n*** Delete File: sub/f.txt\n*** End Patch" }]
-  ])("%s refuses before keeping a checkpoint or starting a helper: a definite failure", async (name, args) => {
-    // MUTATION: drop the win32 check in refuseUnpinnablePlatform and the helper runs (and the checkpoint is kept).
+    ["fs.write", { path: "sub/f.txt", content: "x" }, "x"],
+    ["fs.edit", { path: "sub/f.txt", find: "original", replace: "x" }, "x\n"],
+    ["apply_patch", { patch: "*** Begin Patch\n*** Update File: sub/f.txt\n@@\n-original\n+x\n*** End Patch" }, "x\n"]
+  ])("%s with the platform injected as win32 writes as before, starting no helper", async (name, args, expected) => {
     const marker = join(outside, "helper-ran");
     const kept: string[] = [];
     const child = fakeChild("", `import("node:fs").then((fs) => fs.writeFileSync(${JSON.stringify(marker)}, "ran"));`);
-    const { verdict, error } = await settled({ ...child, platform: "win32" }, name, args, ["sub/f.txt"], kept);
-    expect(verdict).toEqual({ state: "completed", effect: "not_applied", reasonCode: "definite_failure" });
-    expect((error as Error).message).toContain(`${name} does not write on Windows`);
-    expect(kept).toEqual([]);
+    const { verdict } = await settled({ ...child, platform: "win32" }, name, args, ["sub/f.txt"], kept);
+    expect(verdict.state).toBe("completed");
+    expect(kept).toEqual(["sub/f.txt"]);
     expect(existsSync(marker)).toBe(false);
-    expect(readFileSync(join(root, "sub", "f.txt"), "utf8")).toBe("original\n");
+    expect(readFileSync(join(root, "sub", "f.txt"), "utf8")).toBe(expected);
+    expect(statSync(join(root, "sub", "f.txt")).mode & 0o7777).toBe(0o640);
+  });
+
+  it("with win32 injected, fs.write still makes missing folders and apply_patch still deletes and moves", async () => {
+    expect((await settled({ platform: "win32" }, "fs.write", { path: "a/b/n.txt", content: "n" })).verdict.state).toBe("completed");
+    expect(readFileSync(join(root, "a", "b", "n.txt"), "utf8")).toBe("n");
+    writeFileSync(join(root, "sub", "d.txt"), "d\n");
+    const moved = await settled({ platform: "win32" }, "apply_patch", { patch: "*** Begin Patch\n*** Delete File: sub/d.txt\n*** Update File: sub/f.txt\n*** Move to: m/f.txt\n@@\n-original\n+moved\n*** End Patch" }, ["sub/d.txt", "sub/f.txt"]);
+    expect(moved.verdict.state).toBe("completed");
+    expect(existsSync(join(root, "sub", "d.txt"))).toBe(false);
+    expect(existsSync(join(root, "sub", "f.txt"))).toBe(false);
+    expect(statSync(join(root, "m", "f.txt")).mode & 0o7777).toBe(0o640);
   });
 });
 

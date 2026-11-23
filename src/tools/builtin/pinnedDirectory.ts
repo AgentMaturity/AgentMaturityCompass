@@ -35,6 +35,8 @@ interface WriteOptions {
   readonly beforeCommit: () => void;
   /** A replace only: runs right before the temp file is created. */
   readonly beforeStage?: () => void;
+  /** A replace only: the temp file's plain name (default `.amc-tmp-<pid>-<uuid>`), so a caller can find it again. */
+  readonly temporary?: string;
 }
 
 interface PinOptions {
@@ -149,7 +151,7 @@ function write(name: string, data: Buffer, opts: WriteOptions): void {
     if (!existing.isFile()) throw failure("ERR_AMC_NON_REGULAR_FILE", `not a regular file: ${name}`);
     // rename checks only the folder's permissions, so a file the caller may not write is refused as a write would be.
     accessSync(target, constants.W_OK);
-    const temporary = `./.amc-tmp-${process.pid}-${randomUUID()}`;
+    const temporary = opts.temporary === undefined ? `./.amc-tmp-${process.pid}-${randomUUID()}` : own(opts.temporary);
     let renamed = false;
     try {
       opts.beforeStage?.();

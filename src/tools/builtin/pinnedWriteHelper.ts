@@ -21,7 +21,8 @@
  * a non-zero exit, a timeout or an answer it cannot read as an unknown outcome and never retries by absolute path.
  *
  * This file loads only Node built-ins and two small modules of its own, never the application, so it starts quickly.
- * It refuses on Windows (pinnedDirectory has not been checked there), so the native file tools do not write there.
+ * It refuses on Windows (pinnedDirectory has not been checked there); the file tools never start it there and keep
+ * their earlier in-process writes instead (fsWritePrimitives.ts commitInProcess).
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -32,7 +33,8 @@ import { readRegularFile } from "./fsRegularFile.js";
 import { withPinnedDirectory } from "./pinnedDirectory.js";
 
 export interface PinnedOp {
-  readonly kind: "write" | "remove";
+  /** discard: remove a temp file a helper that died may have left (`name` is that temp name), if it is there. */
+  readonly kind: "write" | "remove" | "discard";
   /** Folder names below the root, each a plain name. */
   readonly folders: readonly string[];
   readonly name: string;
@@ -46,6 +48,8 @@ export interface PinnedOp {
   readonly data?: string;
   /** A write: the permission bits the file gets (a create without one takes the default, a replace keeps its own). */
   readonly mode?: number;
+  /** A replace: the temp file's name, chosen by the parent so it can remove it after an unknown outcome. */
+  readonly temp?: string;
 }
 
 export interface PinnedJob {
@@ -67,14 +71,18 @@ const coded = (code: string, message: string): Error => Object.assign(new Error(
 const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
 const plain = (value: unknown): value is string => typeof value === "string" && value !== "" && value !== "." && value !== ".." && !value.includes("/") && !value.includes("\0");
 const digits = (value: unknown): value is string => typeof value === "string" && /^\d+$/.test(value);
+const tempName = (value: unknown): value is string => typeof value === "string" && /^\.amc-tmp-[0-9a-f-]{36}$/.test(value);
 
 function validOp(op: unknown): op is PinnedOp {
   const o = op as Partial<PinnedOp> | null;
-  if (o === null || typeof o !== "object" || (o.kind !== "write" && o.kind !== "remove")) return false;
+  if (o === null || typeof o !== "object" || (o.kind !== "write" && o.kind !== "remove" && o.kind !== "discard")) return false;
   if (!Array.isArray(o.folders) || !o.folders.every(plain) || !plain(o.name) || typeof o.folder !== "string" || typeof o.makeFolders !== "boolean") return false;
   if (o.expect !== null && !(typeof o.expect === "string" && /^[0-9a-f]{64}$/.test(o.expect))) return false;
-  if (o.kind === "remove") return o.expect !== null && o.data === undefined && o.mode === undefined;
-  return typeof o.data === "string" && (o.mode === undefined || (Number.isInteger(o.mode) && o.mode >= 0 && o.mode <= 0o7777));
+  if (o.kind !== "write" && (o.data !== undefined || o.mode !== undefined || o.temp !== undefined)) return false;
+  if (o.kind === "remove") return o.expect !== null;
+  if (o.kind === "discard") return o.expect === null && tempName(o.name);
+  return typeof o.data === "string" && (o.mode === undefined || (Number.isInteger(o.mode) && o.mode >= 0 && o.mode <= 0o7777))
+    && (o.temp === undefined || tempName(o.temp));
 }
 
 /** The job, or null when it is not one this helper accepts. */
@@ -128,8 +136,12 @@ export function runPinnedJob(job: PinnedJob, emit: (line: PinnedLine) => void, h
       withPinnedDirectory(job.root.path, op.folders, op.makeFolders, (dir) => {
         phase = "act";
         if (op.kind === "remove") { dir.remove(op.name, beforeCommit); return; }
+        if (op.kind === "discard") {
+          if (lstatSync(`./${op.name}`, { throwIfNoEntry: false })?.isFile() === true) dir.remove(op.name, () => hook(`${at}:commit`));
+          return;
+        }
         dir.write(op.name, Buffer.from(op.data ?? "", "base64"), { createOnly: op.expect === null, ...(op.mode === undefined ? {} : { mode: op.mode }),
-          beforeStage: () => hook(`${at}:stage`), beforeCommit });
+          ...(op.temp === undefined ? {} : { temporary: op.temp }), beforeStage: () => hook(`${at}:stage`), beforeCommit });
       }, { rootIdentity: identity, restore: false, beforeStep: (step, folder) => hook(`${at}:${step}:${folder}`) });
     } catch (error) { emit(classify(at, phase, error)); return; }
     emit({ done: at });

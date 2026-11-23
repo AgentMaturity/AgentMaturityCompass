@@ -1,10 +1,12 @@
-import { realpathSync, statSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, realpathSync, statSync, unlinkSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { redactSecrets } from "../../shield/redaction/redactSecrets.js";
 import { containsRedactionPlaceholder, REDACTION_PLACEHOLDER_PREFIX } from "../../shield/redaction/toolOutputRedaction.js";
 import { sha256Hex } from "../../utils/hash.js";
 import type { ToolExecution } from "../toolTypes.js";
 import { DefiniteFailureError } from "../toolTypes.js";
+import { writeFileAtomicSync } from "./atomicWrite.js";
 import { readRegularFile } from "./fsRegularFile.js";
 import { unifiedDiff } from "./lineDiff.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
@@ -132,19 +134,32 @@ function failureText(change: PlannedChange, failure: Exclude<PinnedOutcome["fail
     case "changed": return `"${path}" changed while this call ran — read it again, then retry`;
     case "not-regular": return `"${path}" is not a regular file; refusing filesystem access`;
     case "system": return `"${path}" could not be ${change.kind === "write" ? "written" : "removed"} (${failure.errno ?? "unknown"})`;
-    case "refused": return `"${path}" was not changed: the file tools do not write on this system (Windows, or a process that cannot hold a folder)`;
+    case "refused": return `"${path}" was not changed: the helper process cannot hold a folder on this system`;
     default: return `"${path}" was not changed: the helper process refused the request`;
   }
 }
 
+/** Read once. Only the test seam `pinned.platform` overrides it: tool arguments, the environment and config cannot. */
+const PLATFORM: NodeJS.Platform = process.platform;
+
 /**
- * The file tools write only where the helper can hold a folder: not on Windows, where neither what the working folder
- * reports after entering through a link nor O_NOFOLLOW has been checked. Called before a file's earlier bytes are kept
- * and before anything is written, so the refusal is definite. `platform` is for tests.
+ * Windows only: the writes as they were before the helper (701ef541b), in this process by absolute path, each checked
+ * right before it lands. The folder-swap protection is NOT in force here: on Windows neither what the working folder
+ * reports after entering through a link nor O_NOFOLLOW has been verified, so the helper does not run there, and
+ * another process that swaps a folder for a link between the last check and the system call can still redirect it.
  */
-export function refuseUnpinnablePlatform(tool: string, platform: NodeJS.Platform = process.platform): void {
-  if (platform === "win32") {
-    throw refuseBeforeWrite(`${tool} does not write on Windows: the check that keeps a write inside the workspace has not been verified there; nothing was written`);
+function commitInProcess(execution: ToolExecution, ledger: ReadBeforeEditLedger, changes: readonly PlannedChange[]): void {
+  for (const [landed, change] of changes.entries()) {
+    try {
+      if (change.kind === "remove") {
+        stillAsPlanned(execution, ledger, change.full, change.path, change.before);
+        unlinkSync(change.full);
+        continue;
+      }
+      if (change.makeFolders) mkdirSync(dirname(change.full), { recursive: true });
+      writeFileAtomicSync(change.full, change.after, { createOnly: change.before === null, ...(change.mode === undefined ? {} : { mode: change.mode }),
+        beforeCommit: () => stillAsPlanned(execution, ledger, change.full, change.path, change.before) });
+    } catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), landed, false); }
   }
 }
 
@@ -162,7 +177,8 @@ function jobFor(workspace: string, changes: readonly PlannedChange[]): PinnedJob
     return change.kind === "remove"
       ? { kind: "remove", folders: parts, name, folder: dirname(change.full), makeFolders: false, expect }
       : { kind: "write", folders: parts, name, folder: dirname(change.full), makeFolders: change.makeFolders, expect,
-          data: change.after.toString("base64"), ...(change.mode === undefined ? {} : { mode: change.mode }) };
+          data: change.after.toString("base64"), ...(change.mode === undefined ? {} : { mode: change.mode }),
+          ...(expect === null ? {} : { temp: `.amc-tmp-${randomUUID()}` }) };
   });
   return { root: { path: root, dev: String(id.dev), ino: String(id.ino) }, ops };
 }
@@ -173,6 +189,7 @@ function jobFor(workspace: string, changes: readonly PlannedChange[]): PinnedJob
  * unless all pass here; then one helper process (./pinnedWriteHelper.ts) makes them from inside each folder and checks
  * again right before each system call, so a folder swapped for a link by another process cannot send a write, a
  * removal or a new folder outside the workspace. Throws CommitStopped. `pinned` is a test seam; production passes none.
+ * On Windows (only) the earlier in-process writes run instead, without that protection: see commitInProcess.
  *
  * What stays open, and is stated rather than hidden: a process that rewrites the file itself between the helper's last
  * check and its rename loses that write, because portable Node has no compare-and-swap on file content; and a folder
@@ -180,14 +197,29 @@ function jobFor(workspace: string, changes: readonly PlannedChange[]): PinnedJob
  * wherever it was moved. Neither can point the change at a file or folder the plan did not name.
  */
 export function commitPlanned(execution: ToolExecution, ledger: ReadBeforeEditLedger, changes: readonly PlannedChange[], pinned?: PinnedRunOptions): void {
+  if ((pinned?.platform ?? PLATFORM) === "win32") { commitInProcess(execution, ledger, changes); return; }
   for (const change of changes) {
     try { stillAsPlanned(execution, ledger, change.full, change.path, change.before); }
     catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), 0, false); }
   }
-  const outcome = runPinnedHelper(jobFor(execution.workspace, changes), pinned);
+  const job = jobFor(execution.workspace, changes);
+  const outcome = runPinnedHelper(job, pinned);
   if (outcome.failure === null) return;
   const at = changes[outcome.landed] ?? changes[changes.length - 1]!;
-  throw new CommitStopped(failureText(at, outcome.failure), outcome.landed, "unknown" in outcome.failure);
+  const unknown = "unknown" in outcome.failure;
+  throw new CommitStopped(failureText(at, outcome.failure) + (unknown ? discardTemp(job, outcome.landed, pinned) : ""), outcome.landed, unknown);
+}
+
+/**
+ * After an unknown outcome: remove the temp file the dead helper was told to use, if it is there, from inside a fresh
+ * pinned helper (never by absolute path). Returns "" when nothing is left, else a sentence for the failure text.
+ */
+function discardTemp(job: PinnedJob, at: number, pinned: PinnedRunOptions | undefined): string {
+  const op = job.ops[at];
+  if (op?.temp === undefined) return "";
+  const { hook: _hook, ...options } = pinned ?? {};
+  const cleanup = runPinnedHelper({ root: job.root, ops: [{ kind: "discard", folders: op.folders, name: op.temp, folder: op.folder, makeFolders: false, expect: null }] }, options);
+  return cleanup.failure === null ? "" : `; a temporary file named ${op.temp} may be left beside it, and AMC could not remove it`;
 }
 
 /**
