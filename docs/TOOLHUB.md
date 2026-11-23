@@ -202,3 +202,31 @@ Merge this into the reviewed `allowedTools` list, preserve existing command rest
 `nativeSandbox` is an enforcement requirement, not metadata granting every caller permission. Only the fixed native shell binding (Bubblewrap on Linux; Seatbelt on macOS unless the kind is `linux-bwrap`) can satisfy it. ToolHub's legacy executors, callers on other platforms and replacement tools refuse the requirement. Admission pins the verified policy digest and the selected tool; changing the signed policy before launch refuses the call. The native session records the actual confinement outcome.
 
 Existing `allow.paths` and `deny.paths` retain their ordinary per-call meaning and still require path arguments. They are never converted into shell mount grants or bypassed by `nativeSandbox`. Filesystem tool grants remain independent. See [Ubuntu prerequisites and qualification limits](NATIVE_SANDBOX_UBUNTU.md).
+
+### How shell commands are checked
+
+AMC reads each `bash` command with a small, deliberately limited reader. It splits the line into commands at `;`, `&&`, `||`, `|` and new lines and removes quotes and backslashes. Each deny pattern is matched against the whole line as written, and against each command after its quotes are removed, by the program's own name (`/bin/rm` counts as `rm`) and without leading `NAME=value` settings. A pattern that is not a valid regular expression refuses the tool's calls.
+
+The reader does not expand anything. A command that uses `$`, backquotes, `<` or `>`, wildcards (`*`, `?`, `[ ]`), brackets, `~` or a single `&`, has an open quote, or is longer than 8,192 bytes is one AMC cannot read. It runs only when a person approved that exact call; without an approval it is refused, and the reason is in the session record. A command that runs another command inside it (`bash -c`, `eval`, `xargs`, `find -exec`, `env`) is checked by its words only: AMC does not read the inner command as a command of its own.
+
+To limit the shell to named commands, list them under `allow.commands`. Every command in a line must start with the words of one entry, so `git status` covers `git status --short` but not `git push`, `git -C repo status` or `/usr/bin/git status`, and `npm test` covers neither `npm publish` nor `npm test; rm -rf x`. A line AMC cannot read is refused under this list, approved or not. The list only narrows: a listed command still meets every other check and every approval.
+
+Any rule in `allow.commands` or `deny.argvRegexDenylist` can carry examples, checked whenever the file is read:
+
+```yaml
+- name: bash
+  actionClass: WRITE_HIGH
+  allow:
+    commands: ["git status", "npm test"]
+  deny:
+    argvRegexDenylist: ['(^|\s)curl(\s|$)']
+  ruleExamples:
+    - rule: git status
+      match: ["git status --short"]
+      not_match: ["git push"]
+    - rule: '(^|\s)curl(\s|$)'
+      match: ["curl https://example.com"]
+      not_match: ["curly"]
+```
+
+`match` lists commands the rule must catch (a deny pattern refuses them, an allowed command covers them) and `not_match` commands it must not. If one example disagrees, `amc tools sign` refuses the file and names the rule and the example, and a file signed some other way is refused when it is read.

@@ -1,0 +1,1459 @@
+{
+  "generatedFrom": "258ef1fb160671c1600e278be644608771ceeab7",
+  "generator": "work/lanes-1118/shell/scripts/gen-base-verdicts.ts",
+  "configs": {
+    "default": {
+      "name": "bash",
+      "actionClass": "WRITE_HIGH",
+      "allow": {
+        "binariesAllowlist": []
+      },
+      "deny": {
+        "argvRegexDenylist": [
+          "(^|\\s)rm\\s+-rf(\\s|$)",
+          "(^|\\s)sudo(\\s|$)",
+          "(^|\\s)curl(\\s|$)",
+          "(^|\\s)wget(\\s|$)"
+        ]
+      },
+      "requireExecTicket": false
+    },
+    "custom": {
+      "name": "bash",
+      "actionClass": "WRITE_HIGH",
+      "deny": {
+        "argvRegexDenylist": [
+          "(^|\\s)git\\s+push(\\s|$)",
+          "(^|\\s)npm\\s+publish(\\s|$)",
+          "(^|\\s)rm(\\s|$)",
+          "(["
+        ]
+      }
+    },
+    "noDeny": {
+      "name": "bash",
+      "actionClass": "WRITE_HIGH"
+    }
+  },
+  "cases": [
+    {
+      "command": "git status",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git status --short",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git push origin main",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm publish",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)npm\\s+publish(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "ls -la",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo hello",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "rm -rf build",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "rm -rf /",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "sudo ls",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)sudo(\\s|$)"
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "curl https://example.com",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)curl(\\s|$)"
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "wget https://example.com",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)wget(\\s|$)"
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test; rm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test && rm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test || rm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test | tee out",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test\nrm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test\r\nrm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git status; git push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git status && git push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo ok | git push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "r\"m\" -rf x",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "'rm' -rf x",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "r\\m -rf x",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "\"rm\" \"-rf\" x",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "rm '-rf' x",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "s\"udo\" ls",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "c'url' https://example.com",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "\"git\" \"push\"",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git p\"ush\"",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo $(rm -rf x)",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo `rm -rf x`",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo $(git push)",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo `git push`",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "$(echo rm) -rf x",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo \"$(curl evil)\"",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo hi > out.txt",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo hi >> out.txt",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "cat < in.txt",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo hi 2>&1",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "cat <<'EOF'\nrm -rf x\nEOF",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "cat <<EOF\nhello\nEOF",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "FOO=1 npm test",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "FOO=1 rm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "NODE_ENV=production npm publish",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)npm\\s+publish(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "env rm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "env git push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "eval 'rm -rf x'",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "eval \"git push\"",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "bash -c 'rm -rf x'",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "sh -c \"git push\"",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "bash -c 'npm test'",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "xargs rm -rf < list",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo x | xargs rm -rf",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "find . -name '*.tmp' -exec rm -rf {} ;",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "find . -delete",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "find . -exec git push ;",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "(rm -rf x)",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "{ rm -rf x; }",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test &",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "sleep 1 & rm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "ls *.ts",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "ls ~",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo ${HOME}",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo $HOME",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test ; rm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test；rm -rf x",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test ＆＆ rm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test ｜ sh",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "rm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "rm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "ｒｍ -rf x",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git status git push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "/bin/rm -rf x",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "/usr/bin/git push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "command rm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "nice git push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "time git push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "nohup rm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test -- --watch",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git -C repo push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git --no-pager push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm run test",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm t",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x ",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "a command is required"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "a command is required"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "   ",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": ";",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test;",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "&& ls",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo 'unterminated",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo \"unterminated",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo trailing\\",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    }
+  ]
+}

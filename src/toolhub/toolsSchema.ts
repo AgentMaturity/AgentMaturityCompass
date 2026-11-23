@@ -2,11 +2,16 @@ import { isIP } from "node:net";
 import { z } from "zod";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
 import { protectedPathGlobs } from "./protectedPaths.js";
+import { commandRulesCover, commandRuleWords, denyPatternHits, parseShellCommandPlan } from "../enforce/shellCommandPlan.js";
 
 const toolAllowSchema = z.object({
   paths: z.array(z.string()).optional(),
   hostAllowlist: z.array(z.string()).optional(),
-  binariesAllowlist: z.array(z.string()).optional()
+  binariesAllowlist: z.array(z.string()).optional(),
+  // HP-16, native bash only: when listed, every simple command in a call must start with the words of one entry
+  // (`git status` covers `git status --short`, never `git push`). It only narrows: a command it covers still meets every
+  // other check and every approval.
+  commands: z.array(z.string().min(1).max(512)).max(256).optional()
 }).default({});
 
 const toolDenySchema = z.object({
@@ -47,6 +52,31 @@ export const toolContextSchema = z.discriminatedUnion("kind", [
   }).strict()
 ]);
 
+type RuleExample = { rule: string; match?: string[]; not_match?: string[] };
+/** The native bash entry: its `command` argument is shell text the tokenizer judges (HP-16). An MCP tool of that name is not. */
+export const nativeBash = (tool: { name: string; context?: { kind: string } }): boolean => tool.name === "bash" && tool.context?.kind !== "mcp";
+
+/** What is wrong with one rule's examples, naming the rule and the first example that disagrees, or null. */
+function ruleExampleProblem(tool: { allow?: { commands?: string[] }; deny?: { argvRegexDenylist?: string[] } }, example: RuleExample): string | null {
+  const allowed = tool.allow?.commands?.includes(example.rule) === true;
+  const denied = tool.deny?.argvRegexDenylist?.includes(example.rule) === true;
+  if (!allowed && !denied) return `rule example names "${example.rule}", which is not in this tool's allow.commands or deny.argvRegexDenylist`;
+  let catches: (command: string) => boolean;
+  if (allowed) {
+    const words = commandRuleWords(example.rule);
+    catches = command => words !== null && commandRulesCover([words], parseShellCommandPlan(command));
+  } else {
+    let pattern: RegExp;
+    try { pattern = new RegExp(example.rule, "i"); } catch { return `deny pattern "${example.rule}" is not a valid regular expression`; }
+    catches = command => denyPatternHits(pattern, command, parseShellCommandPlan(command));
+  }
+  const kind = allowed ? "allowed command" : "deny pattern";
+  const missed = (example.match ?? []).find(command => !catches(command));
+  if (missed !== undefined) return `${kind} "${example.rule}" does not match its example "${missed}"`;
+  const caught = (example.not_match ?? []).find(command => catches(command));
+  return caught === undefined ? null : `${kind} "${example.rule}" matches "${caught}", which its examples say it must not`;
+}
+
 export const toolDefinitionSchema = z.object({
   name: z.string().min(1),
   actionClass: z.enum(ACTION_CLASSES as [
@@ -66,6 +96,14 @@ export const toolDefinitionSchema = z.object({
   requireExecTicket: z.boolean().optional(),
   denyByDefault: z.boolean().optional(),
   context: toolContextSchema.optional(),
+  // HP-21: examples a person writes next to a rule, checked when the file is read. `rule` is one entry of
+  // `allow.commands` or `deny.argvRegexDenylist`; `match` lists commands the rule must catch (a deny pattern refuses
+  // them, an allowed command covers them) and `not_match` commands it must not. One disagreeing example refuses the file.
+  ruleExamples: z.array(z.object({
+    rule: z.string().min(1),
+    match: z.array(z.string().min(1).max(8_192)).max(64).optional(),
+    not_match: z.array(z.string().min(1).max(8_192)).max(64).optional()
+  }).strict()).max(256).optional(),
   // The argument that carries each protected fact an approval binds (P1-02). A closed set of roles, like
   // toolArgumentRoles.ts: FINANCIAL tools must name amount, currency and recipient, DATA_EXPORT tools destination.
   bindingFields: z.object({
@@ -115,7 +153,19 @@ export const toolDefinitionSchema = z.object({
   if (carrier?.carrier === "argument" && Object.values(tool.bindingFields ?? {}).includes(carrier.name)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["effects", "idempotency", "name"], message: "the idempotency argument cannot be a binding field" });
   }
-  if (tool.nativeSandbox && (tool.name !== "bash" || tool.actionClass !== "WRITE_HIGH" || tool.context?.kind === "mcp")) {
+  if (tool.allow?.commands !== undefined && !nativeBash(tool)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["allow", "commands"], message: "allow.commands applies only to the native bash tool" });
+  }
+  for (const [index, rule] of (tool.allow?.commands ?? []).entries()) {
+    if (commandRuleWords(rule) === null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["allow", "commands", index], message: `allowed command "${rule}" is not one plain command (no ;, |, &&, $, quotes left open or redirects)` });
+    }
+  }
+  for (const [index, example] of (tool.ruleExamples ?? []).entries()) {
+    const problem = ruleExampleProblem(tool, example);
+    if (problem !== null) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ruleExamples", index], message: `tool ${tool.name}: ${problem}` });
+  }
+  if (tool.nativeSandbox && (!nativeBash(tool) || tool.actionClass !== "WRITE_HIGH")) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["nativeSandbox"], message: "nativeSandbox requires the native bash WRITE_HIGH tool" });
   }
 });

@@ -14,6 +14,8 @@ import { patchPaths } from "../builtin/applyPatchParse.js";
 import { RUN_CODE_TOOL } from "../toolPipeline.js";
 import type { ToolDefinition, ToolExecution, ToolGuard } from "../toolTypes.js";
 import { checkEgress, EgressBlocked } from "../../residency/checkEgress.js";
+import { parseShellCommandPlan, unreadCommandReason } from "../../enforce/shellCommandPlan.js";
+import { approvalBound } from "./actionPolicyGuard.js";
 
 /**
  * AMC's existing policy engines, wired in as monotonic guards (P4.1, ADR-4).
@@ -132,10 +134,11 @@ export function toolhubAllowlistGuard(workspace: string,
     if (expectedToolsDigest !== undefined && snapshot.digestSha256 !== expectedToolsDigest) return "signed tool policy differs from the native task's reviewed digest";
     if (execution.name === RUN_CODE_TOOL) return undefined;
     const definition = findToolDefinition(snapshot.config, execution.name);
+    const unread = unreadShellCommand(execution, definition);
     if (!definition) {
       return snapshot.config.tools.denyByDefault
         ? `"${execution.name}" is not in the signed tool allowlist`
-        : undefined;
+        : unread;
     }
     const verdict = validateToolRequest({
       workspace,
@@ -150,8 +153,21 @@ export function toolhubAllowlistGuard(workspace: string,
     // patterns that the source would never reach. The source is
     // declaration-driven now, so the patch is gone: one place decides, and a
     // policy declared in the signed config is enforced wherever it appears.
-    return verdict.ok ? undefined : `tool allowlist: ${verdict.reason ?? "denied"}`;
+    return verdict.ok ? unread : `tool allowlist: ${verdict.reason ?? "denied"}`;
   };
+}
+
+/**
+ * HP-16: a native bash command the tokenizer cannot read is never allowed on its own. It runs only when a person's
+ * approval is bound to the call; a SIMULATE call (and the early look before anyone is asked, which is one) runs nothing.
+ */
+function unreadShellCommand(execution: ToolExecution, definition: ReturnType<typeof findToolDefinition>): string | undefined {
+  const command = execution.arguments.command;
+  if (execution.name !== "bash" || definition?.context?.kind === "mcp" || typeof command !== "string") return undefined;
+  if (execution.effectiveMode === "SIMULATE" || approvalBound(execution)) return undefined;
+  const plan = parseShellCommandPlan(command);
+  return plan.status === "parsed" ? undefined
+    : `AMC could not read this shell command (${unreadCommandReason(plan)}), so it runs only after a person approves it, and no approval was given. Write it without those, or run with approvals on (--approval-mode default).`;
 }
 
 /**

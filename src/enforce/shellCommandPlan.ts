@@ -212,3 +212,67 @@ export function parseShellCommandPlan(command: string): ShellCommandPlan {
     reasonCodes: [],
   };
 }
+
+/** `NAME=value` words the shell treats as assignments for one command, not as the command. */
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+/**
+ * HP-16: the texts a deny pattern is matched against for one simple command, after the tokenizer removed quotes and
+ * escapes: the words as written, the program by its base name (`/bin/rm` is `rm`), and both without leading
+ * assignments (`FOO=1 rm`). Each is one more chance for a deny pattern to hit; none can stop one that hits elsewhere.
+ */
+function segmentTexts(segment: ShellCommandSegment): string[] {
+  const words = [segment.binary, ...segment.argv];
+  const command = words.findIndex(word => !ASSIGNMENT.test(word));
+  const variants = [words, command > 0 ? words.slice(command) : []].filter(list => list.length > 0);
+  return variants.flatMap(list => [list.join(" "), [list[0]!.split("/").pop() || list[0]!, ...list.slice(1)].join(" ")]);
+}
+
+/** Whether a deny pattern hits one simple command the tokenizer read. */
+export function denyPatternHitsSegment(pattern: RegExp, segment: ShellCommandSegment): boolean {
+  return segmentTexts(segment).some(text => pattern.test(text));
+}
+
+/** Whether a deny pattern hits the command: its raw text, or any simple command the tokenizer read in it. */
+export function denyPatternHits(pattern: RegExp, command: string, plan: ShellCommandPlan): boolean {
+  return pattern.test(command) || plan.segments.some(segment => denyPatternHitsSegment(pattern, segment));
+}
+
+/**
+ * The words of an allowed-command rule (`git status`), or null when the rule is not one plain simple command. A rule
+ * covers a simple command whose first words are exactly these, so `git status` covers `git status --short` and never
+ * `git push`, `/usr/bin/git status` or `FOO=1 git status`.
+ */
+export function commandRuleWords(rule: string): string[] | null {
+  const plan = parseShellCommandPlan(rule);
+  const only = plan.status === "parsed" && plan.segments.length === 1 ? plan.segments[0]! : null;
+  return only === null ? null : [only.binary, ...only.argv];
+}
+
+/** Whether one simple command starts with the words of one of the rules. */
+export function commandRulesCoverSegment(rules: readonly (readonly string[])[], segment: ShellCommandSegment): boolean {
+  const words = [segment.binary, ...segment.argv];
+  return rules.some(rule => rule.length > 0 && rule.length <= words.length && rule.every((word, index) => words[index] === word));
+}
+
+/** Whether every simple command in a parsed plan starts with the words of one of the rules. */
+export function commandRulesCover(rules: readonly (readonly string[])[], plan: ShellCommandPlan): boolean {
+  return plan.status === "parsed" && plan.segments.every(segment => commandRulesCoverSegment(rules, segment));
+}
+
+const UNREAD_REASONS: Record<ShellCommandPlanReasonCode, string> = {
+  COMMAND_EMPTY: "it is empty",
+  COMMAND_TOO_LONG: `it is longer than ${MAX_COMMAND_BYTES} bytes`,
+  COMMAND_TRAILING_SEPARATOR: "it ends with ;, |, && or ||",
+  COMMAND_EMPTY_SEGMENT: "it has an empty part between ;, |, && or ||",
+  COMMAND_UNTERMINATED_QUOTE: "a quote is not closed",
+  COMMAND_UNTERMINATED_ESCAPE: "it ends with a backslash",
+  COMMAND_SYNTAX_UNSUPPORTED: "it uses $, a backquote, < or >, a wildcard (* ? [ ]), brackets ( ) { }, ~ or a single &",
+  COMMAND_SEGMENT_LIMIT_EXCEEDED: `it has more than ${MAX_SEGMENTS} commands`,
+  COMMAND_TOKEN_LIMIT_EXCEEDED: `one command has more than ${MAX_TOKENS_PER_SEGMENT} words`,
+};
+
+/** Why AMC could not read a command, in words a person can act on. */
+export function unreadCommandReason(plan: ShellCommandPlan): string {
+  return UNREAD_REASONS[plan.reasonCodes[0] ?? "COMMAND_SYNTAX_UNSUPPORTED"];
+}

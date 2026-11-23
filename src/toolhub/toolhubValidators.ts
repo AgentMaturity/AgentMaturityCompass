@@ -10,6 +10,7 @@ import {
 } from "./toolArgumentRoles.js";
 import { dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
 import YAML from "yaml";
+import { ZodError } from "zod";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { verifyCurrentPurposeCredentialSignature } from "../keys/purposeCredentialSignature.js";
 import { assertKeysetComplete } from "../keys/keyset.js";
@@ -22,7 +23,8 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
-import { defaultToolsConfig, toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "./toolsSchema.js";
+import { defaultToolsConfig, nativeBash, toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "./toolsSchema.js";
+import { commandRulesCoverSegment, commandRuleWords, denyPatternHitsSegment, parseShellCommandPlan, unreadCommandReason } from "../enforce/shellCommandPlan.js";
 import { captureConfigSignatureAuthority } from "../keys/configSignatureAuthority.js";
 
 interface SignedDigest {
@@ -264,6 +266,11 @@ export function verifyToolsConfigSignature(workspace: string, explicitPath?: str
   };
 }
 
+/** HP-21: what a person wrote that disagrees with itself (a rule example its rule does not match, an allowed command that is not one command), or null. */
+export function toolsSchemaIssue(error: unknown): string | null {
+  return (error instanceof ZodError ? error.issues.find(row => row.path.includes("ruleExamples") || row.path.includes("commands"))?.message : undefined) ?? null;
+}
+
 export function loadVerifiedToolsConfigSnapshot(workspace: string, explicitPath?: string): VerifiedToolsConfigSnapshot {
   const verification = verifyToolsConfigBytes(workspace, explicitPath);
   if (!verification.valid || !verification.bytes) {
@@ -283,11 +290,12 @@ export function loadVerifiedToolsConfigSnapshot(workspace: string, explicitPath?
       digestSha256: verification.digestSha256,
       config: toolsConfigSchema.parse(YAML.parse(verification.bytes.toString("utf8")) as unknown)
     };
-  } catch {
+  } catch (error) {
+    const issue = toolsSchemaIssue(error);
     return {
       signatureValid: true,
       signatureExists: true,
-      reason: "tools config schema invalid",
+      reason: issue === null ? "tools config schema invalid" : `tools config schema invalid: ${issue}`,
       digestSha256: verification.digestSha256,
       config: null
     };
@@ -398,10 +406,36 @@ function argvAllowed(tool: ToolDefinition, argv: string[]): { ok: boolean; reaso
         return { ok: false, reason: `argv blocked by deny pattern: ${pattern}` };
       }
     } catch {
-      continue;
+      // A declared deny pattern that cannot be read has not been checked (HP-16): it refuses rather than being skipped.
+      return { ok: false, reason: `deny pattern "${pattern}" in the signed tools config is not a valid regular expression; fix it and sign the file again (amc tools sign)` };
     }
   }
   return { ok: true };
+}
+
+/**
+ * HP-16: the native bash command judged on the tokenizer's plan, each simple command on its own, on top of the
+ * raw-text check above (which stays, so this can only refuse more). A deny pattern hits a command after its quotes are
+ * removed (`r"m" -rf`), by the program's base name (`/bin/rm`) and without leading assignments. `allow.commands`, when
+ * listed, must cover every simple command; a command the tokenizer cannot read cannot be shown to be covered.
+ */
+function nativeShellPlanVerdict(tool: ToolDefinition, command: string): { ok: boolean; reason?: string } {
+  const plan = parseShellCommandPlan(command);
+  for (const source of tool.deny?.argvRegexDenylist ?? []) {
+    let pattern: RegExp;
+    try { pattern = new RegExp(source, "i"); } catch { continue; } // refused above, by argvAllowed
+    const hit = plan.segments.find(segment => denyPatternHitsSegment(pattern, segment));
+    if (hit) return { ok: false, reason: `the command "${[hit.binary, ...hit.argv].join(" ")}" is blocked by deny pattern: ${source}` };
+  }
+  const rules = tool.allow?.commands;
+  if (rules === undefined) return { ok: true };
+  if (plan.status === "invalid") {
+    return { ok: false, reason: `AMC could not read this shell command (${unreadCommandReason(plan)}), so it cannot check it against the allowed commands in the signed tools config` };
+  }
+  const words = rules.map(commandRuleWords).filter((rule): rule is string[] => rule !== null);
+  const outside = plan.segments.find(segment => !commandRulesCoverSegment(words, segment));
+  return outside === undefined ? { ok: true }
+    : { ok: false, reason: `the command "${[outside.binary, ...outside.argv].join(" ")}" is not one of the allowed commands in the signed tools config` };
 }
 
 /**
@@ -534,5 +568,7 @@ export function validateToolRequest(input: {
     }
   }
 
+  const command = input.args.command;
+  if (nativeBash(input.tool) && typeof command === "string") return nativeShellPlanVerdict(input.tool, command);
   return { ok: true };
 }

@@ -1,7 +1,7 @@
 import type { Command } from "commander";
 import chalk from "chalk";
 import { formatToolhubContextText, initToolhubConfigAsync, inspectToolhubContextForCli, verifyToolhubConfig } from "./toolhub/toolhubCli.js";
-import { signToolsConfigAsync, toolsConfigPath } from "./toolhub/toolhubValidators.js";
+import { signToolsConfigAsync, toolsConfigPath, toolsSchemaIssue } from "./toolhub/toolhubValidators.js";
 import { formatToolSchemasText, toolSchemasReport } from "./toolhub/toolSchemasCli.js";
 
 export function registerToolsCommands(program: Command): void {
@@ -24,8 +24,9 @@ export function registerToolsCommands(program: Command): void {
         const sigPath = await signToolsConfigAsync(workspace);
         if (opts.json) console.log(JSON.stringify({ ok: true, configPath: toolsConfigPath(workspace), sigPath }, null, 2));
         else console.log(chalk.green(`Reviewed tool policy signed: ${sigPath}`));
-      } catch {
-        const message = "Tool policy signing refused. Review the existing .amc/tools.yaml grants and local signing access, then retry tools sign.";
+      } catch (error) {
+        const issue = toolsSchemaIssue(error);
+        const message = `Tool policy signing refused.${issue === null ? "" : ` The file disagrees with itself: ${issue}.`} Review the existing .amc/tools.yaml grants and local signing access, then retry tools sign.`;
         if (opts.json) console.log(JSON.stringify({ ok: false, code: "TOOLS_SIGNING_REFUSED", message }, null, 2));
         else console.error(message);
         process.exitCode = 1;
