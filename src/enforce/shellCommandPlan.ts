@@ -186,7 +186,9 @@ export function parseShellCommandPlan(command: string): ShellCommandPlan {
     // HP-16: a backslash outside single quotes is refused everywhere: unquoted, inside double quotes and before a new
     // line. Each of those is read by the shell in a way a reader can get wrong (a continuation inside a comment, a
     // backslash the shell keeps inside double quotes), so AMC does not read any of them.
-    if (char === "\\") return unsupported(char);
+    if (char === "\\") {
+      return command[index + 1] === undefined ? invalidPlan("COMMAND_UNTERMINATED_ESCAPE", unreadCharacter(char)) : unsupported(char);
+    }
 
     if (quote === "\"") {
       raw += char;
