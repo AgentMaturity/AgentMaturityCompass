@@ -9877,6 +9877,347 @@
           "ok": true
         }
       }
+    },
+    {
+      "command": "echo 'rm -rf x' | xargs -I @ sh -c @",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "echo",
+            "argv": [
+              "rm -rf x"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "pipe",
+            "binary": "xargs",
+            "argv": [
+              "-I",
+              "@",
+              "sh",
+              "-c",
+              "@"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo rm | xargs -I @ @ -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "echo",
+            "argv": [
+              "rm"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "pipe",
+            "binary": "xargs",
+            "argv": [
+              "-I",
+              "@",
+              "@",
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "fish -c 'ls' -c 'r\"m\" -rf x'",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "fish",
+            "argv": [
+              "-c",
+              "ls",
+              "-c",
+              "r\"m\" -rf x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo 'rm -rf x' | xargs env",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "echo",
+            "argv": [
+              "rm -rf x"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "pipe",
+            "binary": "xargs",
+            "argv": [
+              "env"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "printf 'rm -rf x' | xargs -0 sh -c",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "printf",
+            "argv": [
+              "rm -rf x"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "pipe",
+            "binary": "xargs",
+            "argv": [
+              "-0",
+              "sh",
+              "-c"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "xargs sudo rm",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "xargs",
+            "argv": [
+              "sudo",
+              "rm"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)sudo(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "find . -name rm -exec '{}' -rf x ';'",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "find",
+            "argv": [
+              ".",
+              "-name",
+              "rm",
+              "-exec",
+              "{}",
+              "-rf",
+              "x",
+              ";"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "find . -exec env '{}' ';'",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "find",
+            "argv": [
+              ".",
+              "-exec",
+              "env",
+              "{}",
+              ";"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo -rf x | xargs rm",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "echo",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "pipe",
+            "binary": "xargs",
+            "argv": [
+              "rm"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
     }
   ]
 }

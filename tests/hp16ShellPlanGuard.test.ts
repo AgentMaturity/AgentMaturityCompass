@@ -46,7 +46,7 @@ const ALLOW = bash({ allow: { commands: ["git status", "npm test", "echo", "ls",
 describe("differential: never more permissive than the base guard (fixture from 258ef1fb1)", () => {
   it("covers the required corpus and the reviewer's", () => {
     expect(fixture.generatedFrom).toBe("258ef1fb160671c1600e278be644608771ceeab7");
-    expect(fixture.cases.length).toBe(315);
+    expect(fixture.cases.length).toBe(324);
     const commands = fixture.cases.map(c => c.command).join("\n");
     for (const needle of ["$(", "`", ";", "&&", "||", " | ", ">", "<<", "FOO=1", "eval", "bash -c", "xargs", "-exec", "\n", "；", "\r", "\r\n",
       "\v", "\f", "\0", " ", "#'", "alias zz", "a".repeat(9000)]) {
@@ -153,6 +153,7 @@ describe("commands that run other commands are read too", () => {
     ["nice -n 5 make", ["nice -n 5 make", "make"]],
     ["nice -5 make", ["nice -5 make", "make"]],
     ["xargs -0 rm -rf", ["xargs -0 rm -rf", "rm -rf"]],
+    ["echo -rf x | xargs rm", ["echo -rf x", "xargs rm", "rm"]],
     ["xargs", ["xargs"]],
     ["find . -name x -exec rm -rf '{}' ';' -execdir git push '{}' +", ["find . -name x -exec rm -rf {} ; -execdir git push {} +", "rm -rf {}", "git push {}"]],
     ["command -v rm", ["command -v rm"]],
@@ -198,6 +199,14 @@ describe("commands that run other commands are read too", () => {
     ["find . -exec rm -rf", 'it runs "find -exec" without a command ended by ";" or "+"'],
     ["find . -exec ';'", 'it runs "find -exec" without a command ended by ";" or "+"'],
     ["bash -c 'bash -c \"bash -c \\'ls\\'\"'", "it uses a backslash"],
+    ["echo 'rm -rf x' | xargs -I @ sh -c @", 'it runs "xargs" with the option "-I", which AMC does not read'],
+    ["echo rm | xargs -I @ @ -rf x", 'it runs "xargs" with the option "-I", which AMC does not read'],
+    ["echo 'rm -rf x' | xargs env", 'it runs "xargs env", where words from the input could become the command'],
+    ["printf x | xargs -0 sh -c", 'it runs "xargs sh", where words from the input could become the command'],
+    ["xargs sudo rm", 'it runs "xargs sudo", where words from the input could become the command'],
+    ["fish -c 'ls' -c 'r\"m\" -rf x'", 'it runs "fish -c" with more words after the command, which fish may run too'],
+    ["find . -name rm -exec '{}' -rf x ';'", 'it runs a file name that "find" supplies ("{}") as a program'],
+    ["find . -exec env '{}' ';'", 'it runs a file name that "find" supplies ("{}") as a program'],
     ["eval eval eval eval ls", 'the command it gives to "eval" cannot be read: the command it gives to "eval" cannot be read: the command it gives to "eval" cannot be read: it nests commands inside commands more than 3 deep'],
   ])("%j is unreadable: %s", (command, why) => {
     const reading = readShellCommand(command);

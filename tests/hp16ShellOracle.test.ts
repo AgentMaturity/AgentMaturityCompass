@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -7,9 +7,11 @@ import { readShellCommand } from "../src/enforce/shellCommandJudge.js";
 
 /**
  * HP-16: the reader and the shell agree. Every line of the differential corpus that AMC reads is run through the real
- * `/bin/sh -c` (bash on macOS, dash on Linux CI) in a throwaway folder whose PATH holds only stub programs; each stub
- * logs its name and arguments and exits 0. Every program the shell starts, with its exact words, must be one of the
- * commands AMC reported for that line: nothing runs that AMC did not judge. A line whose program is a path (`/bin/rm`)
+ * `/bin/sh -c` (bash on macOS, dash on Linux CI), and through `/bin/dash` too where it exists, in a throwaway folder
+ * whose PATH holds only stub programs; each stub logs its name and arguments and exits 0. Every program the shell
+ * starts, with its exact words, must be one of the commands AMC reported for that line: nothing runs that AMC did not
+ * judge. This checks one direction (what ran is among what was reported); a reported command the shell does not reach
+ * (after `||`, inside a stubbed wrapper) is not an error. A line whose program is a path (`/bin/rm`)
  * would start a real program, so it is not run; those lines are listed and counted below so none is dropped silently.
  */
 
@@ -64,15 +66,16 @@ describe("the shell runs only what the reader reported", () => {
     expect(runnable.length).toBeGreaterThan(140);
   });
 
-  it("each program the shell starts, with its words, is a command the reader reported", () => {
+  const shells = ["/bin/sh", ...(existsSync("/bin/dash") ? ["/bin/dash"] : [])];
+  it.each(shells)("each program %s starts, with its words, is a command the reader reported", (shell) => {
     const mismatches: string[] = [];
     let started = 0;
     for (const [index, { command, reading }] of runnable.entries()) {
-      const folder = join(root, `run-${index}`);
+      const folder = join(root, `run-${shell.replaceAll("/", "_")}-${index}`);
       spawnSync("mkdir", ["-p", folder]);
       const log = join(folder, ".log");
       writeFileSync(log, "");
-      spawnSync("/bin/sh", ["-c", command], { cwd: folder, env: { PATH: bin, AMC_ORACLE_LOG: log }, timeout: 5_000, stdio: "ignore" });
+      spawnSync(shell, ["-c", command], { cwd: folder, env: { PATH: bin, AMC_ORACLE_LOG: log }, timeout: 5_000, stdio: "ignore" });
       const ran = readFileSync(log, "utf8").split("\u001e").filter(Boolean).map(entry => entry.split("\u001f").slice(0, -1));
       started += ran.length;
       const reported = reading.commands.map(found => JSON.stringify(argv(found.words)));

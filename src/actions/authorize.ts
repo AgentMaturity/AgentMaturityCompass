@@ -6,6 +6,7 @@
  * every fact, re-verifies every approval against the exact intent about to run, then consumes the approvals. Any
  * difference, and any store it cannot read, denies. See docs/adr/009-authorization-record.md.
  */
+import { readShellCommand } from "../enforce/shellCommandJudge.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -169,7 +170,10 @@ export function authorizationIntentFor(call: Call, ctx: Pick<AuthorizationContex
   const facts = actionFacts(call, ctx.compiledPolicy);
   if (!facts.ok) return facts;
   const payload = intentPayloadFor(facts.facts);
-  return { ok: true, payload, question: questionFor(payload, call.name === "bash" ? bashDescription(call.arguments) : null) };
+  const unread = call.name === "bash" && typeof call.arguments.command === "string" ? readShellCommand(call.arguments.command).unread : null;
+  // HP-16: a person approving a shell line AMC could not read is told so, and why; the deny rules could not check it.
+  return { ok: true, payload, question: questionFor(payload, call.name === "bash" ? bashDescription(call.arguments) : null)
+    + (unread === null ? "" : ` AMC could not read this command (${unread}), so it could not check it against the deny rules.`) };
 }
 
 function approvalBinding(execution: ToolExecution, approvalRequestId: string): AuthorizationRecordV1["authority"]["approvals"][number] | Failed {

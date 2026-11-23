@@ -65,7 +65,8 @@ const WRAPPERS: Readonly<Record<string, WrapperRule>> = {
   timeout: { flags: ["--preserve-status", "--foreground", "-v", "--verbose"], valued: ["-s", "-k", "--signal", "--kill-after"], skip: 1 },
   sudo: { flags: ["-E", "-H", "-n", "-k", "-S"], valued: ["-u", "-g"] },
   doas: { flags: ["-n"], valued: ["-u"] },
-  xargs: { flags: ["-0", "-r", "-t", "-x", "-p", "--null", "--no-run-if-empty"], valued: ["-n", "-L", "-P", "-s", "-I", "-d", "-E"] },
+  // No -I/-i/-J/--replace: they put input text into the command's words, so AMC cannot know them.
+  xargs: { flags: ["-0", "-r", "-t", "-x", "-p", "--null", "--no-run-if-empty"], valued: ["-n", "-L", "-P", "-s", "-d", "-E"] },
   find: {}, // its commands follow -exec, -execdir, -ok or -okdir: see findCommands
 };
 const FIND_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
@@ -115,6 +116,8 @@ function interpreterString(name: string, words: readonly string[]): string | { r
   if (text === undefined) return { unread: `it runs "${name} -c" without a command` };
   // fish reads a backslash inside single quotes as an escape; sh does not.
   if (name === "fish" && text.includes("\\")) return { unread: 'it runs "fish -c" with a backslash, which fish reads differently' };
+  // fish runs every -c it is given, so a word after the command string may be another command.
+  if (name === "fish" && index + 1 < words.length) return { unread: 'it runs "fish -c" with more words after the command, which fish may run too' };
   return text;
 }
 
@@ -128,6 +131,7 @@ function expand(command: JudgedCommand, depth: number): Expansion {
   if (start === -1) return { commands: [self] };
   const words = self.words.slice(start), judged = self.judged.slice(start), name = program(words[0]!);
   if (UNREAD_PROGRAMS.has(name)) return { unread: `it runs "${name}", which AMC does not read` };
+  if (words[0] === "{}") return { unread: 'it runs a file name that "find" supplies ("{}") as a program' };
   const nested = INTERPRETERS.has(name) || name === "eval" || Object.hasOwn(WRAPPERS, name);
   if (!nested) return { commands: [self] };
   if (depth >= MAX_DEPTH) return { unread: `it nests commands inside commands more than ${MAX_DEPTH} deep` };
@@ -146,6 +150,12 @@ function expand(command: JudgedCommand, depth: number): Expansion {
   const at = wrappedStart(name, rule, words);
   if (at === null) return { commands: [self] };
   if (typeof at !== "number") return at;
+  // xargs adds words read from its input to the command; if that command runs its own words as a command (env, sudo,
+  // sh -c, ...), the input decides what runs.
+  const runs = program(words[at]!);
+  if (name === "xargs" && (INTERPRETERS.has(runs) || runs === "eval" || Object.hasOwn(WRAPPERS, runs))) {
+    return { unread: `it runs "xargs ${runs}", where words from the input could become the command` };
+  }
   return nestAll(self, [{ words: words.slice(at), judged: judged.slice(at) }], depth);
 }
 

@@ -27,4 +27,10 @@ describe("the approval question for a shell call", () => {
       expect(question(name, args)).not.toContain("describes it as");
     }
   });
+
+  test("says when AMC could not read the command, and what stopped it (HP-16)", () => {
+    expect(question("bash", { command: "ls *.ts" })).toMatch(/ AMC could not read this command \(it uses "\*" \(a wildcard\)\), so it could not check it against the deny rules\.$/);
+    expect(question("bash", { command: "ls src" })).not.toContain("could not read");
+    expect(question("fs.write", { path: "a", command: "ls *.ts" })).not.toContain("could not read");
+  });
 });
