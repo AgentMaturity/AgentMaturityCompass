@@ -33,7 +33,7 @@ const FAILOVER_CLASSES = ["connect-failed", "unavailable", "rate-limited"] as co
 export type FailoverClass = (typeof FAILOVER_CLASSES)[number];
 
 /** The closed set of reasons a fallback is passed over without being used. */
-const FAILOVER_SKIP_REASONS = ["residency", "data-flow", "capability", "history-replay", "reasoning-in-history", "route-unavailable"] as const;
+const FAILOVER_SKIP_REASONS = ["residency", "data-flow", "capability", "history-replay", "reasoning-in-history", "route-unavailable", "managed-floor"] as const;
 export type FailoverSkipReason = (typeof FAILOVER_SKIP_REASONS)[number];
 
 export interface RouteRef { readonly providerId: string; readonly model: string }
@@ -51,7 +51,8 @@ const SKIP_WORDS: Record<FailoverSkipReason, string> = {
   capability: "it cannot serve what this session needs",
   "history-replay": "it cannot faithfully carry this session's earlier messages and tool calls",
   "reasoning-in-history": "this session holds model reasoning that another provider must not receive",
-  "route-unavailable": "it is not available in this run"
+  "route-unavailable": "it is not available in this run",
+  "managed-floor": "your organisation's floor does not list that model or destination"
 };
 
 /**

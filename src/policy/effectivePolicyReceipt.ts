@@ -18,6 +18,7 @@ import type { ActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import type { EnforcementPoint } from "../catalog/types.js";
 import { sessionGuardrailEnforcement, type Enforcement } from "../enforce/guardrailRuntimeBindings.js";
 import { getAgentPaths } from "../fleet/paths.js";
+import type { ManagedFloorEvidence } from "../managed/managedFloor.js";
 import { signArtifactFile } from "../lifecycle/artifactSignature.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -53,6 +54,12 @@ export interface EffectivePolicyReceiptV1 {
   readonly downgrades: readonly PolicyDowngrade[];
   /** The lease the session's calls are bound to, accepted by the pipeline's verifier when this was written (P1-67); else null. */
   readonly leaseId: string | null;
+  /**
+   * HP-22: the organisation floor this session claimed when the receipt was written (policy id, sequence, SHA-256 of the
+   * signed file, its signers), or null with none installed. Absent in receipts written before HP-22, which reads as none.
+   * It shows which floor the run claimed, not proof that it was enforced.
+   */
+  readonly managedFloor?: ManagedFloorEvidence | null;
 }
 
 const BINDING: Record<EnforcementPoint, Binding> = {
@@ -84,6 +91,7 @@ export interface ReceiptInput {
   readonly guardLabels: readonly string[];
   /** A verified lease id only; the caller verifies (P1-67). */
   readonly leaseId?: string | null;
+  readonly managedFloor?: ManagedFloorEvidence | null;
 }
 
 export function buildEffectivePolicyReceipt(input: ReceiptInput): EffectivePolicyReceiptV1 {
@@ -112,7 +120,8 @@ export function buildEffectivePolicyReceipt(input: ReceiptInput): EffectivePolic
     domainRules,
     strictEvidenceBinding: { enabled: true, source: "default" },
     downgrades: [...(policy ? [] : ["no_compiled_policy" as const]), ...(domainRules.length > 0 ? ["unenforced_domain_rules" as const] : [])],
-    leaseId: input.leaseId ?? null
+    leaseId: input.leaseId ?? null,
+    managedFloor: input.managedFloor ?? null
   };
 }
 

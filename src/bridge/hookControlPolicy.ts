@@ -1,4 +1,6 @@
 import { verifyBudgetsConfigSignature } from "../budgets/budgets.js";
+import { managedApprovalRequirement } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { loadApprovalPolicy, verifyApprovalPolicySignature } from "../approvals/approvalPolicyEngine.js";
 import { runGovernorCheck } from "../governor/governorCli.js";
 import { governedCallDenial } from "../tools/guards/governedCallDecision.js";
@@ -207,6 +209,9 @@ function evaluateCanonicalRequest(input: {
       reasonCode: "APPROVAL_REQUIRED",
     };
   }
+  // HP-22: a class the organisation floor requires approval for is asked, whatever the workspace's approval policy says.
+  const managed = managedApprovalRequirement(loadManagedState(), tool.name, tool, tool.actionClass);
+  if (managed !== null) return { request: input.request, actionClass: tool.actionClass, outcome: "ask", reason: managed, reasonCode: "APPROVAL_REQUIRED" };
   return {
     request: input.request,
     actionClass: tool.actionClass,

@@ -57,7 +57,7 @@ import {
   type ToolContextTool,
   type ToolHubContextProjection
 } from "./toolContext.js";
-import { inCheckPass } from "../utils/checkPass.js";
+import { inCheckPass } from "../utils/checkPass.js"; import { managedApprovalRequirement } from "../managed/managedFloor.js"; import { loadManagedState } from "../managed/managedPolicy.js";
 const TOOLHUB_DECIDES = ["action-policy", "freeze", "tool-allowlist"]; // AXR-01: decided here (work order, EXECUTE-only freeze, validateToolArgs)
 
 export interface ToolIntentRequest {
@@ -459,7 +459,7 @@ export class ToolHubService {
     }
     const approvalRequired =
       normalizeMode(input.requestedMode) === "EXECUTE" &&
-      (tool.requireExecTicket === true || (approvalPolicySig.valid && manualApprovalsRequired > 0));
+      (tool.requireExecTicket === true || (approvalPolicySig.valid && manualApprovalsRequired > 0) || managedApprovalRequirement(loadManagedState(), tool.name, tool, normalizeActionClass(tool.actionClass)) !== null);
     const blastRadiusConsent = buildToolBlastRadiusConsent({
       intentId,
       agentId: input.agentId,
@@ -724,7 +724,8 @@ export class ToolHubService {
     let ticketValid = false;
     let approvalUsedId: string | null = null;
     let approvalDecisionReceiptId: string | null = null;
-    const ticketRequired = tool.requireExecTicket === true || intent.decision.requiredExecTicket || intent.approvalRequired;
+    const managedNeed = managedApprovalRequirement(loadManagedState(), tool.name, tool, intent.actionClass); // HP-22: re-read; an exec ticket never satisfies it
+    const ticketRequired = tool.requireExecTicket === true || intent.decision.requiredExecTicket || intent.approvalRequired || managedNeed !== null;
     if (requestedMode === "EXECUTE" && ticketRequired) {
       const approvalRef = input.approvalRequestId ?? input.approvalId;
       if (approvalRef) {
@@ -753,9 +754,8 @@ export class ToolHubService {
         approvalUsedId = approvalRef;
         ticketValid = true;
       } else {
-        if (!input.execTicket) {
-          reasons.push("Execution ticket missing.");
-          return this.auditDenied(intent, "EXEC_TICKET_MISSING", "Execute attempted without required ticket", {
+        if (!input.execTicket || managedNeed !== null) {
+          return this.auditDenied(intent, managedNeed === null ? "EXEC_TICKET_MISSING" : "MANAGED_APPROVAL_REQUIRED", managedNeed ?? "Execute attempted without required ticket", {
             executeAttempted: true,
             executeWithoutTicketAttempted: true
           });

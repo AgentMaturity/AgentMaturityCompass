@@ -42,6 +42,9 @@ import { actionPolicyGuard, actionPolicyMode, actionPolicyState, executeOnApprov
 import { approvalModeGatedClasses, approvalModeNarrowing, type ApprovalMode } from "../approvals/approvalModes.js";
 import { redactionCountsFor, secretRedactionFilter } from "../shield/redaction/toolOutputRedaction.js";
 import { compiledApprovalClasses, compiledPolicyFacts, compiledPolicyGuard, compiledPolicyShows, planRequiresAgentLease } from "../tools/guards/compiledPolicyGuard.js";
+import { managedApprovalFor, managedFloorGuard } from "../tools/guards/managedFloorGuard.js";
+import { managedFloorEvidence } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { DEFAULT_AUTHORIZE_CLASSES, ToolPipeline } from "../tools/toolPipeline.js";
 import type { ActionClass } from "../types.js";
 import { applyPlanMode } from "./planMode.js";
@@ -497,12 +500,14 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   let receipt: { readonly key: string; readonly ref: string } | null = null;
   const ensureReceipt = (guardLabels: readonly string[]): string => {
     const sessionId = options.sessionId;
-    const key = `${sessionId}\0${guardLabels.join(",")}`;
+    // HP-22: the floor's digest is in the key, so a floor installed or changed mid-session writes a new receipt.
+    const managedFloor = managedFloorEvidence(loadManagedState());
+    const key = `${sessionId}\0${guardLabels.join(",")}\0${managedFloor?.sha256 ?? "none"}`;
     if (receipt?.key !== key) {
       // Named only when the pipeline's own verifier accepts the lease now; every call still verifies it again.
       const lease = leaseToken === undefined ? null : checkLease({ workspace, agentId }, leaseToken);
       const leaseId = lease !== null && !("ok" in lease) ? lease.payload.leaseId : null;
-      receipt = { key, ref: writeEffectivePolicyReceipt({ workspace, sessionId, agentId, policy: compiled, guardLabels, leaseId, record: recordAudit }).evidenceRef };
+      receipt = { key, ref: writeEffectivePolicyReceipt({ workspace, sessionId, agentId, policy: compiled, guardLabels, leaseId, managedFloor, record: recordAudit }).evidenceRef };
     }
     return receipt.ref;
   };
@@ -618,6 +623,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     }
     return policyGuard(execution);
   });
+  // HP-22: after compiled-policy, so its receipt (which names the floor) exists before the floor denies anything.
+  registry.guard("managed-floor", managedFloorGuard(toolsThisPass));
   registry.guard("prompt-injection", promptInjectionGuard());
   registry.guard("runtime-firewall", runtimeFirewallGuard(workspace));
   // CLI binds the native writer after constructing the toolset; forks can
@@ -660,6 +667,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       // against the exact call and consumed before the body (the guard reads it from the record).
       : { authorizeClasses: new Set<string>([...DEFAULT_AUTHORIZE_CLASSES, ...executeOnApprovalClasses(workspace)]) }),
     // Read per call: the CLI binds its session writer after composing.
+    managedApproval: managedApprovalFor(workspace),
     authorizationContext: () => {
       let evidenceRefs: string[] = [];
       try {

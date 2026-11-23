@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import YAML from "yaml";
+import { managedUnconfinedShellRefusal } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { bwrapBackend } from "./bwrapBackend.js";
 import { seatbeltNativeShell } from "./seatbeltNativeShell.js";
 
@@ -77,6 +79,9 @@ function readinessFor(workspace: string, optIn: ShellOptInSource | null): Native
     return { offered: true, decision: decision.kind, enforcement: "enforced", boundary: decision.boundary, reason: null, optInSource: null };
   }
   if (decision.kind === "unconfined-opt-in") {
+    // HP-22: an organisation floor may forbid the opt-in; the shell is then refused, saying why.
+    const floor = managedUnconfinedShellRefusal(loadManagedState());
+    if (floor !== null) return { offered: false, decision: "refused", enforcement: "none", boundary: null, reason: floor, optInSource: null };
     return { offered: true, decision: decision.kind, enforcement: "none", boundary: null,
       reason: unconfinedShellWarning(decision.platform, decision.source), optInSource: decision.source };
   }

@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { UNSIGNED_EVIDENCE_STORE } from "../ledger/ledgerConnection.js";
 import { spawnGovernedChild } from "../ledger/monitor.js";
 import { BRIDGE_REDACTED_MARKER } from "../bridge/bridgeRedaction.js";
+import { managedForeignChildRefusal } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import type { SubagentRunContext, SubagentRunResult, SubagentRunner } from "./subagentSpawn.js";
 
 /**
@@ -125,6 +127,10 @@ export function createForeignRunner(init: ForeignRunnerInit): SubagentRunner {
     if (ctx.agentDefinition !== undefined) {
       return refuse(`a foreign child cannot run under agent definition ${JSON.stringify(ctx.agentDefinition.name)}: its tool allowlist and step ceiling bind an in-process registry only`);
     }
+
+    // HP-22: another program's own tools are outside the organisation floor, so no foreign child runs under one.
+    const floor = managedForeignChildRefusal(loadManagedState());
+    if (floor !== null) return refuse(floor);
 
     const governed = init.governedEnv();
     if (governed.lease.length === 0) {

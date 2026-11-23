@@ -193,6 +193,8 @@ export interface RequestDerivationRow {
 
 export interface AgentRunVerification {
   readonly sessionId: string;
+  /** HP-22: the distinct organisation floors this session's effective-policy receipts claimed; empty when none. Absent before HP-22. */
+  readonly managedFloors?: readonly string[];
   /**
    * Every check below, conjoined, over the complete ledger; with a trust context (P0-09) it also needs the monitor
    * key admitted (anchored). Always false for a verified prefix, which is `prefixVerified`, never `ok`.
@@ -339,8 +341,24 @@ export async function verifyAgentRun(workspace: string, sessionId: string, trust
     unfinalizedSessions,
     // Only the live scope requires a finalized target (P0-14); the strict verifier keeps its own rules.
     ...(live ? { targetFinalized, intactUnlessUnfinalized } : {}),
-    trustRoot: result.trustRoot
+    trustRoot: result.trustRoot,
+    managedFloors: managedFloorsRecorded(sessionRows)
   };
+}
+
+/** HP-22: each distinct floor named in the session's `EFFECTIVE_POLICY` rows; a receipt written before HP-22 names none. */
+export function managedFloorsRecorded(rows: readonly EvidenceEvent[]): string[] {
+  const floors = rows.flatMap(row => {
+    if (row.event_type !== "audit") return [];
+    try {
+      const meta = JSON.parse(row.meta_json) as { auditType?: unknown; managedFloor?: { policyId?: unknown; sequence?: unknown; sha256?: unknown } | null };
+      const floor = meta.auditType === "EFFECTIVE_POLICY" ? meta.managedFloor : null;
+      return floor && typeof floor.sha256 === "string" ? [`${String(floor.policyId)} #${String(floor.sequence)} (sha256 ${floor.sha256.slice(0, 16)})`] : [];
+    } catch {
+      return []; // An unreadable row is reported by the chain checks above; it names no floor.
+    }
+  });
+  return [...new Set(floors)];
 }
 
 /** Render a summary for a terminal. Numbers first; the model's words last. */
@@ -402,7 +420,9 @@ export function renderVerifyReport(report: AgentRunVerification): string {
       report.trustRoot.anchored
         ? `anchored to ${report.trustRoot.monitorFingerprint ?? ""}`
         : "UNANCHORED — internal consistency only, not authorship"
-    }`
+    }`,
+    // HP-22: the floor the session's receipts claimed, as recorded; not proof that it was enforced.
+    `  managed floor       ${report.managedFloors?.length ? report.managedFloors.join("; ") : "no managed floor recorded"}`
   ];
   const admission = report.trustRoot.monitorAdmission;
   if (admission && isKeyRefused(admission)) {

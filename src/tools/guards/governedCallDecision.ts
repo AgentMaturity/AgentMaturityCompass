@@ -7,6 +7,7 @@ import { freezeToolArguments } from "../toolArguments.js";
 import type { LabelledToolGuard, ToolExecution, ToolMode } from "../toolTypes.js";
 import { actionPolicyGuard } from "./actionPolicyGuard.js";
 import { compiledPolicyDenial } from "./compiledPolicyGuard.js";
+import { managedFloorGuard } from "./managedFloorGuard.js";
 import { governedToolArguments, networkEgressGuard, promptInjectionGuard, runtimeFirewallGuard, toolhubAllowlistGuard } from "./policyGuards.js";
 
 /**
@@ -15,7 +16,7 @@ import { governedToolArguments, networkEgressGuard, promptInjectionGuard, runtim
  * The native toolset registers these same guards, under these labels and in this order, on its pipeline
  * (src/agent/agentToolset.ts; the freeze is its authorization stage).
  * ToolHub (createIntent and executeIntent) and hook control (evaluateHookControl) call this function, so the compiled
- * plan, the signed Action Policy, the prompt-injection matcher, the runtime firewall, residency egress, the signed tool
+ * plan, the organisation floor (HP-22), the signed Action Policy, the prompt-injection matcher, the runtime firewall, residency egress, the signed tool
  * allowlist and the freezes give one call the same denial on every plane. It can only deny; each plane keeps its own
  * transport steps (exec tickets, approvals, provider-local asks) outside it, and those can only deny further.
  */
@@ -53,6 +54,7 @@ function sharedGuards(workspace: string, readTools: () => VerifiedToolsConfigSna
         return `compiled policy integrity failure: ${error instanceof Error ? error.message : String(error)}`;
       }
     } },
+    { label: "managed-floor", guard: managedFloorGuard(readTools) },
     { label: "prompt-injection", guard: promptInjectionGuard() },
     { label: "runtime-firewall", guard: runtimeFirewallGuard(workspace) },
     { label: "action-policy", guard: actionPolicyGuard(workspace) },

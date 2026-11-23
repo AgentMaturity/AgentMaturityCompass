@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { runProcess } from "../exec/runProcess.js";
 import { PROCESS_LIMIT_LIMITATION, ROOT_PROCESS_LIMIT_LIMITATION, processLimit, withProcessLimit } from "./processCap.js";
 import type { SandboxBackend, SandboxOutcome, SandboxPolicy } from "./sandboxTypes.js";
+import { rootOwnedDirectories } from "./rootOwnedPath.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
 import { EGRESS_MOUNT, RELAY_NODE, encodeBpf, linuxSocketEgressFilter, prepareRelayDirectory, refuseSocketFiles, relayCommand, socketDenyList, socketFilterHead } from "./bwrapEgress.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
@@ -89,11 +90,7 @@ function installation(): { ok: true } | { ok: false; reason: string } {
     if (!info.isFile() || info.uid !== 0 || (info.mode & 0o6022) !== 0 || (info.mode & 0o111) === 0) {
       return { ok: false, reason: "Bubblewrap must be a root-owned, non-setuid, executable system binary without group/other write permissions." };
     }
-    for (let path = dirname(binary); ; path = dirname(path)) {
-      const parent = lstatSync(path);
-      if (!parent.isDirectory() || parent.uid !== 0 || (parent.mode & 0o022) !== 0) return { ok: false, reason: "Bubblewrap's system installation directories must be root-owned and not writable by other users." };
-      if (path === "/") break;
-    }
+    if (!rootOwnedDirectories(dirname(binary))) return { ok: false, reason: "Bubblewrap's system installation directories must be root-owned and not writable by other users." };
     return { ok: true };
   } catch {
     return { ok: false, reason: "Install a supported system Bubblewrap at /usr/bin/bwrap; AMC does not fall back to an unconfined Linux shell." };

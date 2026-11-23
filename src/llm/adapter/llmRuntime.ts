@@ -38,6 +38,8 @@
  * row records both the provider's facts and the retry verdict the route's frozen
  * policy reached.
  */
+import { MANAGED_MODEL_REFUSED, ManagedModelRefused, managedModelRefusal } from "../../managed/managedFloor.js";
+import { loadManagedState } from "../../managed/managedPolicy.js";
 import type { CredentialsService } from "../../credentials/credentialsService.js";
 import { credentialRefName } from "../../credentials/credentialRef.js";
 import type { RecordedCredential, RecordedResidency } from "../../session/requestOutcomeMeta.js";
@@ -174,6 +176,14 @@ export class PreparedCall {
   }
 }
 
+/** HP-22: the floor's refusal of a pinned route, or null; the destination is computed only when a floor is installed. */
+function managedRouteRefusal(route: PinnedRoute): string | null {
+  const state = loadManagedState();
+  if (state.state === "none") return null;
+  const url = route.adapter.envelope({ baseUrl: route.baseUrl, model: route.model, body: Buffer.alloc(0), credential: null, extraHeaders: {} }).url;
+  return managedModelRefusal(state, route.providerId, route.model, url);
+}
+
 export class LlmRuntime {
   private readonly init: LlmRuntimeInit;
 
@@ -221,6 +231,9 @@ export class LlmRuntime {
       throw new LlmRouteError("AMC_LLM_ROUTE_UNKNOWN", `the step pinned ${spec.pinned.providerId}/${spec.pinned.model}, not ${spec.providerId}/${spec.model}`);
     }
     const route = spec.pinned ?? this.init.registry.pin({ providerId: spec.providerId, model: spec.model });
+    // HP-22: the organisation floor's model list, on the request's resolved origin, before any signed header row.
+    const floor = managedRouteRefusal(route);
+    if (floor !== null) throw new ManagedModelRefused(floor);
     assertRequiredCapabilities(route.capabilities, spec.requiredCapabilities);
     if (spec.requiredProtocol !== undefined && route.capabilities?.protocol !== spec.requiredProtocol) {
       throw new LlmCapabilityError("required-protocol", route.capabilities === null ? "unknown" : "unsupported");
@@ -353,6 +366,9 @@ export class LlmRuntime {
     if (spec.signal?.aborted) {
       throw settle(recorder.fail({ failure: { message: "request cancelled before budget admission", code: LLM_FAILURE_CODE.ABORTED }, kind: "aborted", httpStatus: null, cause: "aborted_before_dispatch" }));
     }
+    // HP-22 backstop: the floor read again on the exact request, so a floor installed after prepare still applies.
+    const floor = managedModelRefusal(loadManagedState(), route.providerId, route.model, request.url);
+    if (floor !== null) throw settle(recorder.fail({ failure: { message: floor, code: MANAGED_MODEL_REFUSED }, kind: "error", httpStatus: null, cause: "managed_floor_refused" }));
     try {
       reserveNativeModelBudget(this.init.session, prepared.headerEventId, request);
     } catch (error) {
