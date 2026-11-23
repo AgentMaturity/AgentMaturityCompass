@@ -12,7 +12,7 @@ import type { SubagentRunContext, SubagentRunResult, SubagentRunner } from "./su
  */
 
 import { PERMISSION_HOOK_LABEL } from "../tools/toolPipelineTypes.js";
-export { NOBODY_TO_ASK, PERMISSION_HOOK_LABEL } from "../tools/toolPipelineTypes.js";
+export { PERMISSION_HOOK_LABEL } from "../tools/toolPipelineTypes.js";
 
 /** Guard labels whose refusal text a hook program wrote (command hooks and signed executable-extension hooks). */
 const HOOK_GUARD_LABELS: ReadonlySet<string> = new Set(["native-extensions", PERMISSION_HOOK_LABEL]);
