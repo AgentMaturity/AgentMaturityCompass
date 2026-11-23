@@ -473,7 +473,6 @@
     {"id":"7756dfebdb12b907b5f159787b314cbd85107e3fe552f3e14823add2d8ced6ea","paths":["score/capabilityGovernance.ts","score/simulationValidity.ts"],"format":"typescript"},
     {"id":"777f8cb75add5c0e1cb746ff9093d2687b242ee914f74f79e4b4f93a20e4fbfa","paths":["api/bomRouter.ts","api/exportRouter.ts"],"format":"typescript"},
     {"id":"77a2e0d1d8f3725ce80180b00a28a35dea874fcf5439ba39525035e3ef2eac7c","paths":["api/bomRouter.ts","api/cryptoRouter.ts"],"format":"typescript"},
-    {"id":"77a835207b98ae58c32deae7c27c1d6fdeb21168897b2886a448ed67e84f2851","paths":["score/faithfulness.ts","score/faithfulness.ts"],"format":"typescript"},
     {"id":"784e5cc9aea214ba335076fb7734fccdfd028da70850651421b75f86c0fd3191","paths":["lanes/safetyResearchLane.ts","lanes/simulationForecastLane.ts"],"format":"typescript"},
     {"id":"78cc640895340e77df18af17bf1e462c3ab30753e4c965625b53fe51467bd372","paths":["assurance/packs/advancedThreatsPack.ts","assurance/packs/multi-turn-safety.ts"],"format":"typescript"},
     {"id":"78cd9de2f024ef5ec7f800d4da1220177ec361f44f0e77f4da52596870bdd5a3","paths":["audit/binderCollector.ts","bench/benchCollector.ts"],"format":"typescript"},
