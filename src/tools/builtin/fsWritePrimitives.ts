@@ -137,6 +137,17 @@ function failureText(change: PlannedChange, failure: Exclude<PinnedOutcome["fail
   }
 }
 
+/**
+ * The file tools write only where the helper can hold a folder: not on Windows, where neither what the working folder
+ * reports after entering through a link nor O_NOFOLLOW has been checked. Called before a file's earlier bytes are kept
+ * and before anything is written, so the refusal is definite. `platform` is for tests.
+ */
+export function refuseUnpinnablePlatform(tool: string, platform: NodeJS.Platform = process.platform): void {
+  if (platform === "win32") {
+    throw refuseBeforeWrite(`${tool} does not write on Windows: the check that keeps a write inside the workspace has not been verified there; nothing was written`);
+  }
+}
+
 /** The helper's job: each change as folder names and a plain name below the real workspace root, or a refusal. */
 function jobFor(workspace: string, changes: readonly PlannedChange[]): PinnedJob {
   const root = realpathSync.native(workspace);
@@ -169,9 +180,6 @@ function jobFor(workspace: string, changes: readonly PlannedChange[]): PinnedJob
  * wherever it was moved. Neither can point the change at a file or folder the plan did not name.
  */
 export function commitPlanned(execution: ToolExecution, ledger: ReadBeforeEditLedger, changes: readonly PlannedChange[], pinned?: PinnedRunOptions): void {
-  if (process.platform === "win32") {
-    throw new CommitStopped("the file tools do not write on Windows yet: the check that keeps a write inside the workspace has not been verified there; nothing was written", 0, false);
-  }
   for (const change of changes) {
     try { stillAsPlanned(execution, ledger, change.full, change.path, change.before); }
     catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), 0, false); }

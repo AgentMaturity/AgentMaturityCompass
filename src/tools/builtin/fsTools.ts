@@ -6,7 +6,7 @@ import type { FileCheckpoint } from "./fileCheckpoint.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
 import { planLiteralEdits, type LiteralEdit } from "./fsEditPlan.js";
 import { scanRegularFile } from "./fsRegularFile.js";
-import { commitPlanned, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, writeTarget } from "./fsWritePrimitives.js";
+import { commitPlanned, readBeforeWrite, refuseUnpinnablePlatform, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, writeTarget } from "./fsWritePrimitives.js";
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
 import { insideWorkspace } from "./workspacePath.js";
 
@@ -203,6 +203,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         if (simulated(execution)) {
           return { ok: true, output: withDiff(`SIMULATE fs.write ${args.path} (${after.length} bytes)`, diff?.text ?? ""), bytes: 0 };
         }
+        refuseUnpinnablePlatform("fs.write", deps.pinned?.platform);
         deps.checkpoint?.(execution, rel, before, after);
         commitPlanned(execution, ledger, [{ kind: "write", full, path: args.path, before, after, makeFolders: true }], deps.pinned);
         // Refresh: the agent now knows this file's contents, because it just
@@ -278,6 +279,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         if (simulated(execution)) {
           return { ok: true, output: withDiff(`SIMULATE fs.edit ${args.path} (${summary})`, diff.text), bytes: 0 };
         }
+        refuseUnpinnablePlatform("fs.edit", deps.pinned?.platform);
         deps.checkpoint?.(execution, rel, raw, after);
         commitPlanned(execution, ledger, [{ kind: "write", full, path: args.path, before: raw, after, makeFolders: false }], deps.pinned);
         ledger.recordRead(execution.agentId, full, after);

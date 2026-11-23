@@ -44,7 +44,8 @@ function snapshot(dir: string, prefix = ""): Array<[string, string, number]> {
 
 /** Run one call with a swap of `folder` (workspace-relative) armed at the first point matching `at`. */
 async function swapAt(at: RegExp, folder: string, call: { tool: string; args: Record<string, unknown> }, reads: readonly string[] = []) {
-  const hook = pinnedHook(at, swapForLink(join(workspace, folder), outside));
+  // The outside folder is also listed at every last check and commit point, while the call is still running.
+  const hook = pinnedHook(at, swapForLink(join(workspace, folder), outside), { at: /:(check|commit)$/, dir: outside });
   cleanups.push(hook.cleanup);
   const ledger = new ReadBeforeEditLedger();
   const registry = new ToolRegistry();
@@ -57,6 +58,7 @@ async function swapAt(at: RegExp, folder: string, call: { tool: string; args: Re
   const outcome = await run(call.tool, call.args);
   expect(hook.fired()).toMatch(at);
   expect(snapshot(outside)).toEqual(before);
+  for (const names of hook.watched()) expect(names).toEqual(before.map(([name]) => name));
   return { outcome, points: hook.points(), real: join(workspace, `${folder}.real`) };
 }
 
@@ -67,7 +69,7 @@ describe("fs.write", () => {
   it("create: a swap after the last check lands the new file in the checked folder", async () => {
     // MUTATION: openSync(join(process.cwd(), name), CREATE_NEW) in pinnedDirectory write (create) and outside new.txt changes.
     const { outcome, points, real } = await swapAt(/^0:commit$/, "sub", { tool: "fs.write", args: { path: "sub/new.txt", content: "created\n" } });
-    expect(points).toEqual(["0:enter:sub", "0:commit"]);
+    expect(points).toEqual(["0:enter:sub", "0:check", "0:commit"]);
     expect(outcome.ok).toBe(true);
     expect(text(join(real, "new.txt"))).toBe("created\n");
   });
@@ -82,9 +84,11 @@ describe("fs.write", () => {
 
   it("replace: a swap while staging is refused at the last check, and no temp file is left", async () => {
     // MUTATION: openSync(join(process.cwd(), temporary), ...) for the temp file and outside gains a temp file.
+    // MUTATION: the temp name itself absolute (create, rename and cleanup all through the link): the listing at the last
+    // check shows the temp file outside, although cleanup removes it before the call returns.
     // MUTATION: drop the folder identity check in checkPlanned and the replace lands in sub.real instead of refusing.
     const { outcome, points, real } = await swapAt(/^0:stage$/, "sub", { tool: "fs.write", args: { path: "sub/f.txt", content: "replaced\n" } }, ["sub/f.txt"]);
-    expect(points).toEqual(["0:enter:sub", "0:stage"]);
+    expect(points).toEqual(["0:enter:sub", "0:stage", "0:check"]);
     expect(outcome.ok).toBe(false);
     expect(outcome.output).toContain("changed location");
     expect(snapshot(real)).toEqual([["d.txt", "doomed\n", expect.any(Number)], ["f.txt", "original\n", 0o640]]);
@@ -177,7 +181,7 @@ describe("apply_patch", () => {
 
   it("move: the source is removed from the checked source folder when that folder is swapped", async () => {
     const { outcome, points, real } = await swapAt(/^1:commit$/, "sub", { tool: "apply_patch", args: { patch: patch("*** Update File: sub/f.txt\n*** Move to: dst/f.txt\n@@\n-original\n+moved") } }, ["sub/f.txt"]);
-    expect(points).toEqual(["0:mkdir:dst", "0:enter:dst", "0:commit", "1:enter:sub", "1:commit"]);
+    expect(points).toEqual(["0:mkdir:dst", "0:enter:dst", "0:check", "0:commit", "1:enter:sub", "1:check", "1:commit"]);
     expect(outcome.ok).toBe(true);
     expect(existsSync(join(real, "f.txt"))).toBe(false);
     expect(text(join(workspace, "dst", "f.txt"))).toBe("moved\n");
@@ -186,7 +190,7 @@ describe("apply_patch", () => {
   it("one helper process makes every change of a patch, in order", async () => {
     mkdirSync(join(workspace, "other"));
     const { outcome, points } = await swapAt(/^2:commit$/, "other", { tool: "apply_patch", args: { patch: patch("*** Add File: sub/n1.txt\n+1\n*** Update File: sub/f.txt\n@@\n-original\n+two\n*** Delete File: sub/d.txt") } }, ["sub/f.txt", "sub/d.txt"]);
-    expect(points).toEqual(["0:enter:sub", "0:commit", "1:enter:sub", "1:stage", "1:commit", "2:enter:sub", "2:commit"]);
+    expect(points).toEqual(["0:enter:sub", "0:check", "0:commit", "1:enter:sub", "1:stage", "1:check", "1:commit", "2:enter:sub", "2:check", "2:commit"]);
     expect(outcome.ok).toBe(true);
   });
 });

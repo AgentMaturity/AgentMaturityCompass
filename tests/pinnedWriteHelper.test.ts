@@ -9,6 +9,8 @@ import { fsTools } from "../src/tools/builtin/fsTools.js";
 import { parsePinnedJob, runPinnedHelper, runPinnedJob, type PinnedJob, type PinnedLine, type PinnedOp, type PinnedRunOptions } from "../src/tools/builtin/pinnedWriteHelper.js";
 import { ReadBeforeEditLedger } from "../src/tools/builtin/readBeforeEdit.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
+import { effectVerdict } from "../src/tools/toolOutcomes.js";
+import type { ToolExecution } from "../src/tools/toolTypes.js";
 import { ToolRegistry } from "../src/tools/toolRegistry.js";
 import { pinnedHook } from "./helpers/pinnedHook.js";
 
@@ -265,6 +267,61 @@ describe("SIMULATE starts no helper", () => {
     expect((await pipeline.execute({ name: "fs.read", agentId: "a", arguments: { path: "sub/f.txt" }, requestedMode: "EXECUTE" })).ok).toBe(true);
     const outcome = await pipeline.execute({ name, agentId: "a", arguments: args, requestedMode: "SIMULATE" });
     expect(outcome.output).toContain("SIMULATE");
+    expect(existsSync(marker)).toBe(false);
+    expect(readFileSync(join(root, "sub", "f.txt"), "utf8")).toBe("original\n");
+  });
+});
+
+/** One body call outside the pipeline, judged the way the pipeline's action journal judges it. */
+async function settled(pinned: PinnedRunOptions, name: string, args: Record<string, unknown>, reads: readonly string[] = [], kept: string[] = []) {
+  const ledger = new ReadBeforeEditLedger();
+  const checkpoint = (_execution: ToolExecution, rel: string) => { kept.push(rel); };
+  const defs = [...fsTools({ ledger, pinned, checkpoint }), applyPatchTool({ ledger, pinned, checkpoint })];
+  const exec = (tool: string, a: Record<string, unknown>) => ({ workspace: root, agentId: "a", arguments: a, effectiveMode: "EXECUTE", name: tool, token: "t",
+    parentToken: null, callId: null, actionClass: tool === "fs.read" ? "READ_ONLY" : "WRITE_LOW", requestedMode: "EXECUTE" }) as unknown as ToolExecution;
+  const body = (tool: string) => defs.find((def) => def.name === tool)!.body;
+  for (const path of reads) await body("fs.read")(exec("fs.read", { path }));
+  try {
+    const result = await body(name)(exec(name, args));
+    return { verdict: effectVerdict("WRITE_LOW", { result }), result, error: undefined };
+  } catch (error) { return { verdict: effectVerdict("WRITE_LOW", { error }), result: undefined, error }; }
+}
+
+describe("what the action journal records when the helper fails", () => {
+  it("fs.write with an unreadable answer: outcome unknown, never a definite failure", async () => {
+    const { verdict } = await settled(fakeChild("garbage\n"), "fs.write", { path: "sub/f.txt", content: "x" }, ["sub/f.txt"]);
+    expect(verdict).toEqual({ state: "outcome_unknown", reasonCode: "body_threw_ambiguous" });
+  });
+
+  it("apply_patch killed after one change landed: effect unknown, with the landed change in fileChanges", async () => {
+    // MUTATION: effect "applied" whatever error.unknown says, and this turns into a completed, applied call.
+    const hook = pinnedHook(/^1:commit$/, 'process.kill(process.ppid, "SIGKILL");');
+    cleanups.push(hook.cleanup);
+    const { verdict, result } = await settled({ hook: hook.script }, "apply_patch", { patch: "*** Begin Patch\n*** Add File: sub/one.txt\n+1\n*** Add File: sub/two.txt\n+2\n*** End Patch" });
+    expect(verdict).toEqual({ state: "outcome_unknown", reasonCode: "effect_declared_unknown" });
+    expect(result?.fileChanges?.map((change) => change.path)).toEqual(["sub/one.txt"]);
+  });
+
+  it("apply_patch refused cleanly by the helper with nothing landed: a definite failure, as before", async () => {
+    const { verdict } = await settled(fakeChild('{"ok":false,"at":0,"code":"moved"}\n'), "apply_patch", { patch: "*** Begin Patch\n*** Add File: sub/one.txt\n+1\n*** End Patch" });
+    expect(verdict).toEqual({ state: "completed", effect: "not_applied", reasonCode: "definite_failure" });
+  });
+});
+
+describe("Windows", () => {
+  it.each([
+    ["fs.write", { path: "sub/f.txt", content: "x" }],
+    ["fs.edit", { path: "sub/f.txt", find: "original", replace: "x" }],
+    ["apply_patch", { patch: "*** Begin Patch\n*** Delete File: sub/f.txt\n*** End Patch" }]
+  ])("%s refuses before keeping a checkpoint or starting a helper: a definite failure", async (name, args) => {
+    // MUTATION: drop the win32 check in refuseUnpinnablePlatform and the helper runs (and the checkpoint is kept).
+    const marker = join(outside, "helper-ran");
+    const kept: string[] = [];
+    const child = fakeChild("", `import("node:fs").then((fs) => fs.writeFileSync(${JSON.stringify(marker)}, "ran"));`);
+    const { verdict, error } = await settled({ ...child, platform: "win32" }, name, args, ["sub/f.txt"], kept);
+    expect(verdict).toEqual({ state: "completed", effect: "not_applied", reasonCode: "definite_failure" });
+    expect((error as Error).message).toContain(`${name} does not write on Windows`);
+    expect(kept).toEqual([]);
     expect(existsSync(marker)).toBe(false);
     expect(readFileSync(join(root, "sub", "f.txt"), "utf8")).toBe("original\n");
   });

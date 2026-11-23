@@ -123,7 +123,7 @@ export function runPinnedJob(job: PinnedJob, emit: (line: PinnedLine) => void, h
   if (start.dev !== identity.dev || start.ino !== identity.ino) { emit({ ok: false, at: 0, code: "moved" }); return; }
   for (const [at, op] of job.ops.entries()) {
     let phase: "enter" | "check" | "act" = "enter";
-    const beforeCommit = (): void => { phase = "check"; checkPlanned(op); phase = "act"; hook(`${at}:commit`); };
+    const beforeCommit = (): void => { hook(`${at}:check`); phase = "check"; checkPlanned(op); phase = "act"; hook(`${at}:commit`); };
     try {
       withPinnedDirectory(job.root.path, op.folders, op.makeFolders, (dir) => {
         phase = "act";
@@ -153,8 +153,8 @@ function main(): void {
 const HERE = fileURLToPath(import.meta.url);
 if (process.argv[1] !== undefined && HERE === process.argv[1]) main();
 
-/** A test seam (production passes nothing): the hook script, a shorter timeout, or another child command. */
-export interface PinnedRunOptions { readonly hook?: string; readonly timeoutMs?: number; readonly args?: readonly string[] }
+/** A test seam (production passes nothing): the hook script, a shorter timeout, another child command, the platform. */
+export interface PinnedRunOptions { readonly hook?: string; readonly timeoutMs?: number; readonly args?: readonly string[]; readonly platform?: NodeJS.Platform }
 
 /** How a job ended: how many changes landed (in order), and why the next one did not. `unknown`: it may have landed. */
 export type PinnedOutcome =

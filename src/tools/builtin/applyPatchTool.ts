@@ -6,7 +6,7 @@ import { defineTool } from "../toolRegistry.js";
 import type { FileChange, ToolBodyResult, ToolDefinition, ToolExecution } from "../toolTypes.js";
 import { MAX_PATCH_BYTES, parsePatch, type PatchSection } from "./applyPatchParse.js";
 import { applyHunks, locateBudget, type LocateBudget } from "./applyPatchPlan.js";
-import { commitPlanned, CommitStopped, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, type PlannedChange } from "./fsWritePrimitives.js";
+import { commitPlanned, CommitStopped, readBeforeWrite, refuseUnpinnablePlatform, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, type PlannedChange } from "./fsWritePrimitives.js";
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
 import type { FileCheckpoint } from "./fileCheckpoint.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
@@ -208,6 +208,7 @@ export function applyPatchTool(deps: { readonly ledger: ReadBeforeEditLedger; re
       if (execution.effectiveMode === "SIMULATE") {
         return { ok: true, output: render(`SIMULATE apply_patch: ${operations.length} file(s), nothing written`, operations), bytes: 0 };
       }
+      refuseUnpinnablePlatform("apply_patch", deps.pinned?.platform);
       checkpointAll(deps.checkpoint, execution, operations);
       const planned = operations.flatMap(plannedWrites);
       const sectionOf = operations.flatMap((op, index) => plannedWrites(op).map(() => index));
