@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,7 @@ import { initWorkspace } from "../src/workspace.js";
 import { labelUntrusted } from "../src/tools/builtin/nativeToolBreadth/governedFetch.js";
 import { scanUntrustedText } from "../src/shield/injection/untrustedTextScan.js";
 import { ensureSigningKeys } from "../src/crypto/keys.js";
-import { folderContentVerdict, recordFolderConsent, requireWorkspaceTrust } from "../src/security/workspaceTrust.js";
+import { folderContentVerdict, noteFolderInitialisedWithoutConsent, recordFolderConsent, requireWorkspaceTrust } from "../src/security/workspaceTrust.js";
 import { SessionService } from "../src/session/sessionService.js";
 
 /** HP-20: which skills skill.load withholds, what it says, and what the withheld-skills plugin records. */
@@ -156,6 +156,22 @@ describe("folder trust records", () => {
     expect(requireWorkspaceTrust(root, "cli-flag")).toMatchObject({ ok: true, verdict: { reason: "committed-keys" } });
     expect(folderContentVerdict(root)).toEqual({ loaded: true, reason: "consented" });
     expect(recordFolderConsent(root, "command")).toBe(true); // already recorded: nothing rewritten
+  });
+
+  it("an agent's process never records trust, and the unconsented list is noted once and fails closed when unreadable", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp19-agent-")));
+    roots.push(root);
+    ensureSigningKeys(root);
+    vi.stubEnv("CLAUDECODE", "1");
+    expect(recordFolderConsent(root, "env")).toBe(false);
+    vi.stubEnv("CLAUDECODE", "");
+    noteFolderInitialisedWithoutConsent(root);
+    noteFolderInitialisedWithoutConsent(root);
+    const home = process.env["AMC_HOME"]!;
+    expect(JSON.parse(readFileSync(join(home, "state", "folder-trust-unconsented.json"), "utf8")).workspaces).toHaveLength(1);
+    writeFileSync(join(home, "state", "folder-trust-unconsented.json"), "{nope");
+    try { expect(() => noteFolderInitialisedWithoutConsent(root)).toThrow(/folder trust list .* is unreadable/); }
+    finally { rmSync(join(home, "state", "folder-trust-unconsented.json")); }
   });
 
   it("an unreadable store records nothing, and a check that throws reads as not trusted", () => {
