@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { recordFolderConsent } from "./security/workspaceTrust.js";
 import { captureMatureWorkspaceInitialization } from "./workspaceMatureInitialization.js";
 import { initWorkspace, type InitWorkspaceOptions } from "./workspace.js";
 import { keysetDeclared } from "./keys/keyset.js";
@@ -12,6 +13,9 @@ export async function initWorkspaceAsync(input: InitWorkspaceOptions = {}): Prom
   options.workspacePath = workspace;
   const matureWorkspace = resolve(workspace);
   const mature = captureMatureWorkspaceInitialization(matureWorkspace, { ...options, workspacePath: matureWorkspace });
-  if (mature !== null) return mature.initialize();
-  return keysetDeclared(workspace) ? captureWorkspaceColdOrgPrerequisites(workspace, options.agentId).initializeWorkspace(options) : initWorkspace(options);
+  const initialized = mature !== null ? await mature.initialize()
+    : keysetDeclared(workspace) ? await captureWorkspaceColdOrgPrerequisites(workspace, options.agentId).initializeWorkspace(options) : initWorkspace(options);
+  // HP-19: `amc init` records that this machine trusts the folder's own files (instruction files, skills, hooks, MCP).
+  recordFolderConsent(workspace, "command");
+  return initialized;
 }

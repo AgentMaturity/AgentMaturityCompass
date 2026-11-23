@@ -10,6 +10,7 @@
  * unknown: the compiler never guesses a fact, so the plan stays blocked until the operator states them, and activating
  * it needs a plan review approved by two OWNER or AUDITOR users other than its requester. Nothing is activated here.
  */
+import { recordFolderConsent } from "../security/workspaceTrust.js";
 import { readFileSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join, relative } from "node:path";
@@ -345,7 +346,7 @@ export async function runStarterInit(workspace: string, kind: StarterProfileKind
   }
   let initialized = false;
   try {
-    initWorkspace({ workspacePath: workspace }); initialized = true;
+    initWorkspace({ workspacePath: workspace }); initialized = true; recordFolderConsent(workspace, "command"); // HP-19
     const report = await applyStarterProfileAsync(workspace, kind, owner, webHosts);
     printReport(workspace, report); return report;
   } catch (cause) { throw new StarterProfilePublicationError(Object.freeze(initialized ? ["workspace-initialized"] : []), "starter-init", cause); }
