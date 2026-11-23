@@ -110,14 +110,14 @@ describe("session.spill_read session-bound retained output", () => {
     expect(Buffer.byteLength(largest.output)).toBeLessThanOrEqual(DEFAULT_SPILL_POLICY.maxInlineBytes);
     const eof = await run({ locator: f.locator, offset: FULL.length, limit: 1 });
     expect(eof.ok).toBe(true);
-    expect(JSON.parse(eof.output)).toMatchObject({ content: "", encoding: "utf8", returnedBytes: 0, nextOffset: null });
+    expect(JSON.parse(eof.output)).toMatchObject({ content: expect.stringMatching(/\]\n\n\[amc: end of part of a stored tool result [0-9a-f]{12}\]$/), encoding: "utf8", returnedBytes: 0, nextOffset: null });
   });
 
   it("returns readable log text and preserves split UTF-8 bytes as base64", async () => {
     const f = fixture();
     const plain = await run({ locator: f.locator, limit: 7 });
     expect(plain.ok).toBe(true);
-    expect(JSON.parse(plain.output)).toMatchObject({ content: "header\n", encoding: "utf8", returnedBytes: 7 });
+    expect(JSON.parse(plain.output)).toMatchObject({ content: expect.stringMatching(/\]\nheader\n\n\[amc: end of part of a stored tool result [0-9a-f]{12}\]$/), encoding: "utf8", returnedBytes: 7 });
     expect(JSON.parse(plain.output).contentBase64).toBeUndefined();
     const offset = FULL.indexOf(Buffer.from("界")) + 1;
     const split = JSON.parse((await run({ locator: f.locator, offset, limit: 1 })).output);

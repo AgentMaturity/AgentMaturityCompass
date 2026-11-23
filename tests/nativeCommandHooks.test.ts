@@ -27,6 +27,7 @@ import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../src/llm/adapter/llmRuntime.js";
 import { FixedCredentials, LOOP_MODEL, LOOP_PROVIDER, scriptedAdapter, silentTransport, textStep } from "./helpers/agentLoopHarness.js";
 import { imageInput } from "./fixtures/nativeAcpImageRuntime.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /**
  * SH-EXT-01: operator command hooks (.amc/hooks.json). The fixtures run bound scripts using the test's Node executable.
@@ -38,13 +39,14 @@ afterAll(() => rmSync(scripts, { recursive: true, force: true }));
 let scriptCount = 0;
 
 /** A workspace with its own AMC home, so trust marks never touch the developer's machine state. */
-function workspace(): string {
+function workspace(trust = true): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-command-hooks-")));
   directories.push(root);
   const home = realpathSync(mkdtempSync(join(tmpdir(), "amc-command-hooks-home-")));
   directories.push(home);
   vi.stubEnv("AMC_HOME", home);
   mkdirSync(join(root, ".amc"), { recursive: true });
+  if (trust) trustFolderForTest(root); // HP-19: hooks load only from a folder this machine trusts
   return root;
 }
 const node = (root: string, script: string) => {
@@ -247,7 +249,7 @@ describe("trust on this machine", () => {
     expect(loadNativeCommandHooks(root).status).toBe("trusted");
   });
   it("reports a trust it could not record instead of claiming success (skeptic)", () => {
-    const root = workspace();
+    const root = workspace(false);
     install(root, { Stop: [{ hooks: [{ type: "command", command: node(root, "process.exit(0)") }] }] }, false);
     const home = process.env["AMC_HOME"]!;
     chmodSync(home, 0o500);

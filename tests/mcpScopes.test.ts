@@ -14,15 +14,17 @@ import { loadNativeMcpConfiguration } from "../src/setup/nativeMcpConfig.js";
 import {
   assertPrivateFile, listScopedMcpConfigs, mergeScopedMcpSelection, removeScopedMcpConfig, resolveScopedMcpSelection, scopedMcpDirs, scopedProjectSignatureValid, writeScopedMcpConfig
 } from "../src/mcp/mcpScopes.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /** SH-EXT-02: user and project MCP config scopes, `amc mcp add|remove|list|get|sign`, and `--mcp <id>`. */
 const directories: string[] = [];
 afterEach(() => { vi.unstubAllEnvs(); for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
 const temp = (prefix: string) => { const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix))); directories.push(dir); return dir; };
-function fixture() {
+function fixture(trust = false) {
   const workspace = temp("amc-mcp-scopes-ws-"), home = temp("amc-mcp-scopes-home-");
   chmodSync(home, 0o700);
   vi.stubEnv("AMC_HOME", home);
+  if (trust) trustFolderForTest(workspace); // HP-19: project files load only from a folder this machine trusts (amc init folders already do)
   const dirs = scopedMcpDirs(workspace);
   return { workspace, home, dirs };
 }
@@ -102,7 +104,7 @@ describe("scoped files", () => {
 
 describe("--mcp resolution", () => {
   it("refuses a missing id, an id in both scopes, and an unsigned project file; admits a qualified or user file with its pin", () => {
-    const { workspace, dirs } = fixture();
+    const { workspace, dirs } = fixture(true);
     expect(() => resolveScopedMcpSelection(workspace, ["nothere"], dirs)).toThrow(/no .*nothere\.json/);
     expect(() => resolveScopedMcpSelection(workspace, ["bad:x"], dirs)).toThrow(/scope must be project or user/);
     const user = writeScopedMcpConfig(dirs, "user", stdio("both"));

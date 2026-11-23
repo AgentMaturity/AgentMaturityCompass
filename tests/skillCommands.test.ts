@@ -15,15 +15,17 @@ import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { registerAgentCommands } from "../src/cli-agent-commands.js";
 import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /** SH-EXT-05: command files, YAML frontmatter fields, $ARGUMENTS and disallowed-tools. */
 const directories: string[] = [];
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
-function workspace(): string {
+function workspace(trust = true): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-skill-commands-")));
   directories.push(root);
   mkdirSync(join(root, ".amc", "skills"), { recursive: true });
   mkdirSync(join(root, ".amc", "commands", "ops"), { recursive: true });
+  if (trust) trustFolderForTest(root); // HP-19: skills load only from a folder this machine trusts (amc init folders already do)
   return root;
 }
 const file = (front: string, body: string) => `---\n${front}\n---\n${body}\n`;
@@ -192,7 +194,7 @@ describe("disallowed-tools", () => {
 
 describe("real surface", () => {
   it("agent-loop run resolves a namespaced command file and refuses a disallowed tool it cannot apply", async () => {
-    const root = workspace();
+    const root = workspace(false);
     const home = realpathSync(mkdtempSync(join(tmpdir(), "amc-skill-home-"))); directories.push(home);
     initWorkspace({ workspacePath: root, agentId: "default", trustBoundaryMode: "isolated" });
     writeFileSync(join(root, ".amc", "commands", "ops", "deploy.md"), file("description: deploy\ndisallowed-tools: [fs.write]", "Deploy $ARGUMENTS."));
@@ -216,7 +218,7 @@ describe("real surface", () => {
     } finally { process.chdir(cwd); }
   }, 60_000);
   it("agent-loop run --delegate cannot hand a skill's disallowed tool back through a delegated child (S8)", async () => {
-    const root = workspace();
+    const root = workspace(false);
     const home = realpathSync(mkdtempSync(join(tmpdir(), "amc-skill-home-"))); directories.push(home);
     const controls = realpathSync(mkdtempSync(join(tmpdir(), "amc-skill-controls-"))); directories.push(controls);
     process.env["AMC_CONTROL_CHECKPOINT_DIR"] = controls; process.env["AMC_VAULT_PASSPHRASE"] = "skill-delegate-fixture";

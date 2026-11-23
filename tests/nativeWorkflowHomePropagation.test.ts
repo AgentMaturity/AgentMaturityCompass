@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../src/setup/nativeInteractiveSession.js";
 import { renderNativeGuideCommand } from "../src/setup/nativeFirstUseGuide.js";
 import { prepareSkillTurn } from "../src/skills/skillTurn.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 // This is a composition regression, not a real PTY, provider or signed-session
 // acceptance. The child is simulated; its actual emitted argv selects the real
@@ -101,6 +102,7 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     const secrets = join(root, "independent credential store");
     mkdirSync(join(workspace, ".amc"), { recursive: true });
     writeFileSync(join(workspace, ".amc", "amc.config.yaml"), "profile: dev\n");
+    trustFolderForTest(workspace); // HP-19: skills load only from a folder this machine trusts
     mkdirSync(home, { mode: 0o700 });
     mkdirSync(secrets, { mode: 0o700 });
     file = join(secrets, "selected.yaml");

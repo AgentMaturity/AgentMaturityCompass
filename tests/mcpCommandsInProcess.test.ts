@@ -12,6 +12,7 @@ import { nativeMcpToolName } from "../src/mcp/nativeMcpClient.js";
 import { registerMcpCommands } from "../src/mcp/mcpCli.js";
 import { reviewAndAllowMcpServer } from "../src/mcp/mcpAddReviewCli.js";
 import { scopedMcpDirs } from "../src/mcp/mcpScopes.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /** `amc mcp config | list-tools | add | remove | list | get | sign` and the add review, run in-process (no child CLI). */
 const directories: string[] = [];
@@ -69,6 +70,7 @@ function workspaceFixture(init: boolean) {
     initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
     initBudgets(workspace, "default"); writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
   }
+  trustFolderForTest(workspace); // HP-19: project files load only from a folder this machine trusts
   const log = join(workspace, "fixture.log"); writeFileSync(log, "");
   process.chdir(workspace);
   return { workspace, home, log, dirs: scopedMcpDirs(workspace) };

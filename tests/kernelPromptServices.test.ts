@@ -11,6 +11,7 @@ import {
 } from "../src/prompt/assembly/promptTypes.js";
 import { PROMPT_SEAM, promptServices } from "../src/kernel/services/promptServices.js";
 import type { PromptSeamService } from "../src/kernel/services/promptServices.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /**
  * P3.3 stage 4 — the prompt seam on the composed tree.
@@ -36,6 +37,7 @@ describe("the prompt seam on the composed tree", () => {
   beforeEach(() => {
     workspace = mkdtempSync(join(tmpdir(), "amc-kernel-prompt-"));
     home = mkdtempSync(join(tmpdir(), "amc-kernel-prompt-home-"));
+    trustFolderForTest(workspace); // HP-19: instruction files load only from a folder this machine trusts
   });
 
   afterEach(() => {
