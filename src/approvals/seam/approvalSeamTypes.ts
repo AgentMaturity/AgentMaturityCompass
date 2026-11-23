@@ -58,6 +58,11 @@ export interface ApprovalAsk {
    */
   readonly intentPayload: Record<string, unknown>;
   readonly display?: ApprovalAskDisplay;
+  /**
+   * HP-14: the call's arguments were coerced before this question (field and types, never values). Recorded on the
+   * `approval/request` row, so a refused call still says why the bytes asked about differ from the model's text.
+   */
+  readonly argumentCoercions?: readonly { readonly field: string; readonly from: string; readonly to: string }[];
   /** Defaults to EXECUTE — a seam that asks permission is asking to act. */
   readonly mode?: ExecutionMode;
   readonly workOrderId?: string;

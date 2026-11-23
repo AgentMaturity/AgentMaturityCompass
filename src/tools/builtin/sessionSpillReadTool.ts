@@ -23,6 +23,7 @@ export function sessionSpillReadTool(options: {
   const currentSession = sessionIdResolver(options.sessionId);
   return defineTool({
     name: "session.spill_read",
+    argumentDrift: {},
     actionClass: "READ_ONLY",
     description: "Read a byte range from retained output committed by the current session. Returns readable UTF-8 content, or base64 when the range is not valid UTF-8. Offset and limit count bytes.",
     parameters: {

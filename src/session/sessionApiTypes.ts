@@ -248,6 +248,8 @@ export type ApprovalRecord =
        */
       readonly toolName?: string | null;
       readonly actionClass?: string | null;
+      /** HP-14: how the call's arguments were coerced before the question (field and types, never values). */
+      readonly argumentCoercions?: readonly { readonly field: string; readonly from: string; readonly to: string }[];
     }
   | {
       readonly phase: "answer";

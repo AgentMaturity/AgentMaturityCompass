@@ -1,0 +1,772 @@
+{
+ "files": {
+  "lf": "function f() {\n    return 1;\n}\n\nconst s = \"hi\";\n",
+  "crlf": "function f() {\r\n    return 1;\r\n}\r\n\r\nconst s = \"hi\";\r\n",
+  "tabs": "def f():\n\treturn 1\n\nx = 2\n",
+  "spaces4": "def f():\n    return 1\n",
+  "trailing": "a = 1   \nb = 2\t\nc = 3\n",
+  "nfd": "café = 1\nother = 2\n",
+  "nfc": "café = 1\n",
+  "curly": "say “hello” and ‘bye’\n",
+  "nbsp": "price: 100\nnext\n",
+  "nofinal": "first line\nlast line",
+  "dup": "x = 1\ny = 2\nx = 1\n",
+  "dupcanon": "x = 1  \ny\nx = 1\t\n",
+  "secret": "API_KEY=sk-live-abcdef1234567890abcdef\nname = 1\n",
+  "bom": "﻿hello\r\nworld\r\n",
+  "empty": "",
+  "mixed": "one\r\ntwo\nthree\r\n",
+  "long": "line 1 value 0\nline 2 value 7\nline 3 value 14\nline 4 value 21\nline 5 value 28\nline 6 value 35\nline 7 value 42\nline 8 value 49\nline 9 value 56\nline 10 value 63\nline 11 value 70\nline 12 value 77\nline 13 value 84\nline 14 value 91\nline 15 value 98\nline 16 value 105\nline 17 value 112\nline 18 value 119\nline 19 value 126\nline 20 value 133\nline 21 value 140\nline 22 value 147\nline 23 value 154\nline 24 value 161\nline 25 value 168\nline 26 value 175\nline 27 value 182\nline 28 value 189\nline 29 value 196\nline 30 value 203\nline 31 value 210\nline 32 value 217\nline 33 value 224\nline 34 value 231\nline 35 value 238\nline 36 value 245\nline 37 value 252\nline 38 value 259\nline 39 value 266\nline 40 value 273\nline 41 value 280\nline 42 value 287\nline 43 value 294\nline 44 value 301\nline 45 value 308\nline 46 value 315\nline 47 value 322\nline 48 value 329\nline 49 value 336\nline 50 value 343\nline 51 value 350\nline 52 value 357\nline 53 value 364\nline 54 value 371\nline 55 value 378\nline 56 value 385\nline 57 value 392\nline 58 value 399\nline 59 value 406\nline 60 value 413\nline 61 value 420\nline 62 value 427\nline 63 value 434\nline 64 value 441\nline 65 value 448\nline 66 value 455\nline 67 value 462\nline 68 value 469\nline 69 value 476\nline 70 value 483\nline 71 value 490\nline 72 value 497\nline 73 value 504\nline 74 value 511\nline 75 value 518\nline 76 value 525\nline 77 value 532\nline 78 value 539\nline 79 value 546\nline 80 value 553\nline 81 value 560\nline 82 value 567\nline 83 value 574\nline 84 value 581\nline 85 value 588\nline 86 value 595\nline 87 value 602\nline 88 value 609\nline 89 value 616\nline 90 value 623\nline 91 value 630\nline 92 value 637\nline 93 value 644\nline 94 value 651\nline 95 value 658\nline 96 value 665\nline 97 value 672\nline 98 value 679\nline 99 value 686\nline 100 value 693\nline 101 value 700\nline 102 value 707\nline 103 value 714\nline 104 value 721\nline 105 value 728\nline 106 value 735\nline 107 value 742\nline 108 value 749\nline 109 value 756\nline 110 value 763\nline 111 value 770\nline 112 value 777\nline 113 value 784\nline 114 value 791\nline 115 value 798\nline 116 value 805\nline 117 value 812\nline 118 value 819\nline 119 value 826\nline 120 value 833\nline 121 value 840\nline 122 value 847\nline 123 value 854\nline 124 value 861\nline 125 value 868\nline 126 value 875\nline 127 value 882\nline 128 value 889\nline 129 value 896\nline 130 value 903\nline 131 value 910\nline 132 value 917\nline 133 value 924\nline 134 value 931\nline 135 value 938\nline 136 value 945\nline 137 value 952\nline 138 value 959\nline 139 value 966\nline 140 value 973\nline 141 value 980\nline 142 value 987\nline 143 value 994\nline 144 value 1001\nline 145 value 1008\nline 146 value 1015\nline 147 value 1022\nline 148 value 1029\nline 149 value 1036\nline 150 value 1043\nline 151 value 1050\nline 152 value 1057\nline 153 value 1064\nline 154 value 1071\nline 155 value 1078\nline 156 value 1085\nline 157 value 1092\nline 158 value 1099\nline 159 value 1106\nline 160 value 1113\nline 161 value 1120\nline 162 value 1127\nline 163 value 1134\nline 164 value 1141\nline 165 value 1148\nline 166 value 1155\nline 167 value 1162\nline 168 value 1169\nline 169 value 1176\nline 170 value 1183\nline 171 value 1190\nline 172 value 1197\nline 173 value 1204\nline 174 value 1211\nline 175 value 1218\nline 176 value 1225\nline 177 value 1232\nline 178 value 1239\nline 179 value 1246\nline 180 value 1253\nline 181 value 1260\nline 182 value 1267\nline 183 value 1274\nline 184 value 1281\nline 185 value 1288\nline 186 value 1295\nline 187 value 1302\nline 188 value 1309\nline 189 value 1316\nline 190 value 1323\nline 191 value 1330\nline 192 value 1337\nline 193 value 1344\nline 194 value 1351\nline 195 value 1358\nline 196 value 1365\nline 197 value 1372\nline 198 value 1379\nline 199 value 1386\nline 200 value 1393\n"
+ },
+ "cases": [
+  {
+   "id": "exact-lf",
+   "kind": "fs.edit",
+   "file": "lf",
+   "args": {
+    "find": "return 1;",
+    "replace": "return 2;"
+   }
+  },
+  {
+   "id": "exact-crlf",
+   "kind": "fs.edit",
+   "file": "crlf",
+   "args": {
+    "find": "return 1;",
+    "replace": "return 2;"
+   }
+  },
+  {
+   "id": "exact-dollar",
+   "kind": "fs.edit",
+   "file": "lf",
+   "args": {
+    "find": "\"hi\"",
+    "replace": "\"$&$$\""
+   }
+  },
+  {
+   "id": "exact-multiline-crlf",
+   "kind": "fs.edit",
+   "file": "crlf",
+   "args": {
+    "find": "{\r\n    return 1;\r\n}",
+    "replace": "{\r\n    return 3;\r\n}"
+   }
+  },
+  {
+   "id": "lf-find-on-crlf",
+   "kind": "fs.edit",
+   "file": "crlf",
+   "args": {
+    "find": "{\n    return 1;\n}",
+    "replace": "{\n    return 3;\n}"
+   }
+  },
+  {
+   "id": "trailing-ws-missing",
+   "kind": "fs.edit",
+   "file": "trailing",
+   "args": {
+    "find": "a = 1\nb = 2\n",
+    "replace": "a = 10\nb = 20\n"
+   }
+  },
+  {
+   "id": "trailing-ws-extra",
+   "kind": "fs.edit",
+   "file": "lf",
+   "args": {
+    "find": "return 1;  \n}",
+    "replace": "return 9;\n}"
+   }
+  },
+  {
+   "id": "nfc-find-on-nfd",
+   "kind": "fs.edit",
+   "file": "nfd",
+   "args": {
+    "find": "café = 1",
+    "replace": "café = 2"
+   }
+  },
+  {
+   "id": "nfd-find-on-nfc",
+   "kind": "fs.edit",
+   "file": "nfc",
+   "args": {
+    "find": "café = 1",
+    "replace": "tea = 1"
+   }
+  },
+  {
+   "id": "straight-on-curly",
+   "kind": "fs.edit",
+   "file": "curly",
+   "args": {
+    "find": "say \"hello\"",
+    "replace": "say \"hi\""
+   }
+  },
+  {
+   "id": "straight-single-on-curly",
+   "kind": "fs.edit",
+   "file": "curly",
+   "args": {
+    "find": "'bye'",
+    "replace": "'ciao'"
+   }
+  },
+  {
+   "id": "space-on-nbsp",
+   "kind": "fs.edit",
+   "file": "nbsp",
+   "args": {
+    "find": "price: 100",
+    "replace": "price: 200"
+   }
+  },
+  {
+   "id": "final-newline-missing",
+   "kind": "fs.edit",
+   "file": "nofinal",
+   "args": {
+    "find": "last line\n",
+    "replace": "final line\n"
+   }
+  },
+  {
+   "id": "spaces-on-tab",
+   "kind": "fs.edit",
+   "file": "tabs",
+   "args": {
+    "find": "def f():\n    return 1\n",
+    "replace": "def f():\n    return 2\n"
+   }
+  },
+  {
+   "id": "tab-on-spaces",
+   "kind": "fs.edit",
+   "file": "spaces4",
+   "args": {
+    "find": "def f():\n\treturn 1\n",
+    "replace": "def f():\n\treturn 5\n"
+   }
+  },
+  {
+   "id": "not-found",
+   "kind": "fs.edit",
+   "file": "lf",
+   "args": {
+    "find": "return 42;",
+    "replace": "return 43;"
+   }
+  },
+  {
+   "id": "not-found-near",
+   "kind": "fs.edit",
+   "file": "long",
+   "args": {
+    "find": "line 120 value 834\nline 121 value 840",
+    "replace": "x"
+   }
+  },
+  {
+   "id": "ambiguous-exact",
+   "kind": "fs.edit",
+   "file": "dup",
+   "args": {
+    "find": "x = 1",
+    "replace": "x = 2"
+   }
+  },
+  {
+   "id": "ambiguous-canonical",
+   "kind": "fs.edit",
+   "file": "dupcanon",
+   "args": {
+    "find": "x = 1\n",
+    "replace": "x = 2\n"
+   }
+  },
+  {
+   "id": "identical",
+   "kind": "fs.edit",
+   "file": "lf",
+   "args": {
+    "find": "return 1;",
+    "replace": "return 1;"
+   }
+  },
+  {
+   "id": "empty-find",
+   "kind": "fs.edit",
+   "file": "lf",
+   "args": {
+    "find": "",
+    "replace": "x"
+   }
+  },
+  {
+   "id": "replaceall-exact",
+   "kind": "fs.edit",
+   "file": "dup",
+   "args": {
+    "find": "x = 1",
+    "replace": "x = 3",
+    "replaceAll": true
+   }
+  },
+  {
+   "id": "replaceall-canonical",
+   "kind": "fs.edit",
+   "file": "crlf",
+   "args": {
+    "find": "{\n    return 1;\n}",
+    "replace": "{}",
+    "replaceAll": true
+   }
+  },
+  {
+   "id": "multi-one-canonical",
+   "kind": "fs.edit",
+   "file": "crlf",
+   "args": {
+    "edits": [
+     {
+      "find": "return 1;",
+      "replace": "return 4;"
+     },
+     {
+      "find": "}\n\nconst",
+      "replace": "}\n\nlet"
+     }
+    ]
+   }
+  },
+  {
+   "id": "multi-second-missing",
+   "kind": "fs.edit",
+   "file": "lf",
+   "args": {
+    "edits": [
+     {
+      "find": "return 1;",
+      "replace": "return 4;"
+     },
+     {
+      "find": "nope",
+      "replace": "x"
+     }
+    ]
+   }
+  },
+  {
+   "id": "unread-exact",
+   "kind": "fs.edit",
+   "file": "lf",
+   "args": {
+    "find": "return 1;",
+    "replace": "return 2;"
+   },
+   "read": false
+  },
+  {
+   "id": "unread-canonical",
+   "kind": "fs.edit",
+   "file": "crlf",
+   "args": {
+    "find": "{\n    return 1;\n}",
+    "replace": "{}"
+   },
+   "read": false
+  },
+  {
+   "id": "redaction-placeholder",
+   "kind": "fs.edit",
+   "file": "lf",
+   "args": {
+    "find": "return 1;",
+    "replace": "return [AMC_REDACTED:api_key];"
+   }
+  },
+  {
+   "id": "secret-canonical",
+   "kind": "fs.edit",
+   "file": "secret",
+   "args": {
+    "find": "API_KEY=sk-live-abcdef1234567890abcdef  \nname = 1",
+    "replace": "API_KEY=changed\nname = 1"
+   }
+  },
+  {
+   "id": "secret-not-found",
+   "kind": "fs.edit",
+   "file": "secret",
+   "args": {
+    "find": "API_KEY=sk-live-zzz",
+    "replace": "x"
+   }
+  },
+  {
+   "id": "bom-lf-find",
+   "kind": "fs.edit",
+   "file": "bom",
+   "args": {
+    "find": "hello\nworld",
+    "replace": "hi\nthere"
+   }
+  },
+  {
+   "id": "empty-file",
+   "kind": "fs.edit",
+   "file": "empty",
+   "args": {
+    "find": "x",
+    "replace": "y"
+   }
+  },
+  {
+   "id": "mixed-eol-lf-find",
+   "kind": "fs.edit",
+   "file": "mixed",
+   "args": {
+    "find": "one\ntwo",
+    "replace": "1\n2"
+   }
+  },
+  {
+   "id": "outside-workspace",
+   "kind": "fs.edit",
+   "file": "lf",
+   "args": {
+    "find": "return 1;",
+    "replace": "x"
+   },
+   "path": "../escape.txt"
+  },
+  {
+   "id": "canonical-equal-replace",
+   "kind": "fs.edit",
+   "file": "trailing",
+   "args": {
+    "find": "a = 1\n",
+    "replace": "a = 1   \n"
+   }
+  },
+  {
+   "id": "latin1-file",
+   "kind": "fs.edit",
+   "file": "latin1",
+   "args": {
+    "find": "caf",
+    "replace": "tea"
+   },
+   "bytesBase64": "Y2Fm6Qo="
+  },
+  {
+   "id": "patch-exact",
+   "kind": "apply_patch",
+   "file": "lf",
+   "patch": "*** Begin Patch\n*** Update File: f.txt\n@@\n function f() {\n-    return 1;\n+    return 2;\n }\n*** End Patch"
+  },
+  {
+   "id": "patch-trailing",
+   "kind": "apply_patch",
+   "file": "trailing",
+   "patch": "*** Begin Patch\n*** Update File: f.txt\n@@\n-a = 1\n+a = 7\n b = 2\n*** End Patch"
+  },
+  {
+   "id": "patch-curly",
+   "kind": "apply_patch",
+   "file": "curly",
+   "patch": "*** Begin Patch\n*** Update File: f.txt\n@@\n-say \"hello\" and 'bye'\n+say \"hi\"\n*** End Patch"
+  },
+  {
+   "id": "patch-nbsp",
+   "kind": "apply_patch",
+   "file": "nbsp",
+   "patch": "*** Begin Patch\n*** Update File: f.txt\n@@\n-price: 100\n+price: 300\n next\n*** End Patch"
+  },
+  {
+   "id": "patch-tab",
+   "kind": "apply_patch",
+   "file": "tabs",
+   "patch": "*** Begin Patch\n*** Update File: f.txt\n@@\n def f():\n-    return 1\n+    return 2\n*** End Patch"
+  },
+  {
+   "id": "patch-missing",
+   "kind": "apply_patch",
+   "file": "lf",
+   "patch": "*** Begin Patch\n*** Update File: f.txt\n@@\n-return 99;\n+return 2;\n*** End Patch"
+  },
+  {
+   "id": "read-valid",
+   "kind": "args",
+   "tool": "fs.read",
+   "args": {
+    "path": "f.txt",
+    "offset": 2,
+    "limit": 1
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "read-offset-string",
+   "kind": "args",
+   "tool": "fs.read",
+   "args": {
+    "path": "f.txt",
+    "offset": "2",
+    "limit": "1"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "read-maxbytes-string",
+   "kind": "args",
+   "tool": "fs.read",
+   "args": {
+    "path": "f.txt",
+    "maxBytes": "10"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "read-offset-null",
+   "kind": "args",
+   "tool": "fs.read",
+   "args": {
+    "path": "f.txt",
+    "offset": null
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "read-offset-fraction",
+   "kind": "args",
+   "tool": "fs.read",
+   "args": {
+    "path": "f.txt",
+    "offset": "2.5"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "read-offset-leading-zero",
+   "kind": "args",
+   "tool": "fs.read",
+   "args": {
+    "path": "f.txt",
+    "offset": "02"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "read-offset-space",
+   "kind": "args",
+   "tool": "fs.read",
+   "args": {
+    "path": "f.txt",
+    "offset": " 2"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "read-offset-huge",
+   "kind": "args",
+   "tool": "fs.read",
+   "args": {
+    "path": "f.txt",
+    "offset": "99999999999999999999"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "read-path-number",
+   "kind": "args",
+   "tool": "fs.read",
+   "args": {
+    "path": 5
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "read-path-null",
+   "kind": "args",
+   "tool": "fs.read",
+   "args": {
+    "path": null
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "read-path-missing",
+   "kind": "args",
+   "tool": "fs.read",
+   "args": {},
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "read-file-path-alias",
+   "kind": "args",
+   "tool": "fs.read",
+   "args": {
+    "file_path": "f.txt"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "read-both-names",
+   "kind": "args",
+   "tool": "fs.read",
+   "args": {
+    "file_path": "other.txt",
+    "path": "f.txt"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "read-outside",
+   "kind": "args",
+   "tool": "fs.read",
+   "args": {
+    "path": "../x.txt",
+    "offset": "1"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "grep-bool-string",
+   "kind": "args",
+   "tool": "grep",
+   "args": {
+    "pattern": "return",
+    "caseInsensitive": "true"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "grep-bool-yes",
+   "kind": "args",
+   "tool": "grep",
+   "args": {
+    "pattern": "return",
+    "caseInsensitive": "yes"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "grep-path-null",
+   "kind": "args",
+   "tool": "grep",
+   "args": {
+    "pattern": "return",
+    "path": null
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "grep-context-string",
+   "kind": "args",
+   "tool": "grep",
+   "args": {
+    "pattern": "return",
+    "context": "1"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "glob-max-string",
+   "kind": "args",
+   "tool": "glob",
+   "args": {
+    "pattern": "*.txt",
+    "maxResults": "5"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "ls-bool-string",
+   "kind": "args",
+   "tool": "ls",
+   "args": {
+    "includeIgnored": "false"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "ls-max-array",
+   "kind": "args",
+   "tool": "ls",
+   "args": {
+    "maxEntries": [
+     5
+    ]
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "edit-aliases",
+   "kind": "args",
+   "tool": "fs.edit",
+   "args": {
+    "file_path": "f.txt",
+    "old_string": "return 1;",
+    "new_string": "return 2;"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "edit-alias-replace-all",
+   "kind": "args",
+   "tool": "fs.edit",
+   "args": {
+    "path": "f.txt",
+    "old_string": "x = 1",
+    "new_string": "x = 9",
+    "replace_all": "true"
+   },
+   "file": "dup",
+   "read": true
+  },
+  {
+   "id": "edit-replaceall-string",
+   "kind": "args",
+   "tool": "fs.edit",
+   "args": {
+    "path": "f.txt",
+    "find": "x = 1",
+    "replace": "x = 9",
+    "replaceAll": "true"
+   },
+   "file": "dup",
+   "read": true
+  },
+  {
+   "id": "edit-edits-json-string",
+   "kind": "args",
+   "tool": "fs.edit",
+   "args": {
+    "path": "f.txt",
+    "edits": "[{\"find\":\"return 1;\",\"replace\":\"return 2;\"}]"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "edit-edits-single-object",
+   "kind": "args",
+   "tool": "fs.edit",
+   "args": {
+    "path": "f.txt",
+    "edits": {
+     "find": "return 1;",
+     "replace": "return 2;"
+    }
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "edit-find-number",
+   "kind": "args",
+   "tool": "fs.edit",
+   "args": {
+    "path": "f.txt",
+    "find": 1,
+    "replace": "2"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "edit-unread-coerced",
+   "kind": "args",
+   "tool": "fs.edit",
+   "args": {
+    "path": "f.txt",
+    "find": "x = 1",
+    "replace": "x = 9",
+    "replaceAll": "true"
+   },
+   "file": "dup",
+   "read": false
+  },
+  {
+   "id": "write-content-number",
+   "kind": "args",
+   "tool": "fs.write",
+   "args": {
+    "path": "g.txt",
+    "content": 5
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "write-alias",
+   "kind": "args",
+   "tool": "fs.write",
+   "args": {
+    "file_path": "g.txt",
+    "content": "new"
+   },
+   "file": "lf",
+   "read": true
+  },
+  {
+   "id": "edit-valid-with-replace-all-alias",
+   "kind": "args",
+   "tool": "fs.edit",
+   "args": {
+    "path": "f.txt",
+    "find": "x = 1",
+    "replace": "x = 9",
+    "replace_all": true
+   },
+   "file": "dup",
+   "read": true
+  },
+  {
+   "id": "edit-edits-with-old-string",
+   "kind": "args",
+   "tool": "fs.edit",
+   "args": {
+    "path": "f.txt",
+    "edits": [
+     {
+      "find": "return 1;",
+      "replace": "return 2;"
+     }
+    ],
+    "old_string": "x"
+   },
+   "file": "lf",
+   "read": true
+  }
+ ]
+}

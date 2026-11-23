@@ -1,4 +1,5 @@
 import type { ToolSchema } from "../llm/request/requestSpec.js";
+import { aliasConflict, coerceToolArguments } from "../tools/toolArguments.js";
 import { EXCLUSIVE_CLASSES, type ToolPipeline } from "../tools/toolPipeline.js";
 import type { ToolRegistry } from "../tools/toolRegistry.js";
 import type { ToolOutcome as PipelineOutcome } from "../tools/toolTypes.js";
@@ -113,6 +114,20 @@ export function pipelineToolSeam(init: PipelineToolSeamInit): AgentToolSeam {
       return denied;
     },
 
+    coerceArguments(request: ToolCallRequest) {
+      let args: Record<string, unknown>;
+      try {
+        args = parseArguments(request.rawArguments);
+      } catch {
+        return null; // `execute` answers unparseable arguments with an ERROR.
+      }
+      const definition = init.registry.visible(init.agentId).get(request.toolName);
+      const conflict = aliasConflict(definition, args);
+      if (conflict !== null) return { refusal: conflict };
+      const coerced = coerceToolArguments(definition, args);
+      return coerced === null ? null : { rawArguments: JSON.stringify(coerced.arguments), coercions: coerced.coercions };
+    },
+
     bindApprovalGate(gate) {
       init.pipeline.bindApprovalGate(gate);
     },
@@ -179,6 +194,8 @@ export function pipelineToolSeam(init: PipelineToolSeamInit): AgentToolSeam {
           signal: request.signal,
           ownerStep: { sessionId: request.sessionId, turn: request.turn, step: request.step, callId: request.callId },
           ...(request.beforeEffect === undefined ? {} : { beforeEffect: request.beforeEffect }),
+          ...(request.argumentCoercions === undefined ? {} : { argumentCoercions: request.argumentCoercions }),
+          ...(request.argumentRefusal === undefined ? {} : { argumentRefusal: request.argumentRefusal }),
           ...(request.authority === undefined ? {} : { authority: request.authority }),
           ...(request.refusedBeforeApproval === undefined ? {} : { refusedBeforeApproval: request.refusedBeforeApproval })
         });

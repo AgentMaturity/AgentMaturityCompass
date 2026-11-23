@@ -54,6 +54,8 @@ export interface ToolExecution {
   readonly arguments: Readonly<Record<string, unknown>>;
   /** Token of the enclosing call, or null at the top of a chain. */
   readonly parentToken: string | null;
+  /** HP-14: how the model's arguments were coerced before anything read them (field and types, never a value). */
+  readonly argumentCoercions?: readonly ArgumentCoercion[];
   /**
    * Guard labels composed for this call (P5.2a evidence binding). Optional so
    * a pipeline built without a registry — every existing test fixture — stays
@@ -154,6 +156,8 @@ export interface ToolOutcome {
   readonly outputDigest?: OutputDigest;
   /** Every file the body changed (SH-TOOLS-06c); copied from the body result, absent when it declared none. */
   readonly fileChanges?: readonly FileChange[];
+  /** A refusal's name (HP-13: `ambiguous-canonical`, `canonical-budget`), copied from the body result for the audit row. */
+  readonly refusal?: string;
 }
 
 /**
@@ -161,6 +165,13 @@ export interface ToolOutcome {
  * redacted diff it returned. Never the content. `beforeSha256` is null for a created file; `afterSha256` is null for a
  * deleted one; `replacements` is null for a write; `diffSha256` is null when no diff was shown.
  */
+/** One HP-14 coercion: the field, and what it was read from and as ("string" to "integer", "name file_path" to "name path"). */
+export interface ArgumentCoercion {
+  readonly field: string;
+  readonly from: string;
+  readonly to: string;
+}
+
 export interface FileChange {
   readonly path: string;
   readonly beforeSha256: string | null;
@@ -170,6 +181,8 @@ export interface FileChange {
   readonly replacements: number | null;
   readonly diffSha256: string | null;
   readonly diffTruncated: boolean;
+  /** HP-13: edits found by a canonical form, not byte for byte (1-based edit, form name). Present only when one was. */
+  readonly canonicalMatches?: readonly { readonly edit: number; readonly form: string }[];
 }
 
 /** What a tool body receives and returns. */
@@ -189,6 +202,8 @@ export interface ToolBodyResult {
   readonly externalRef?: string;
   /** Every file this body wrote or deleted, for the audit row's payload (and resume, which reads it). Digests and sizes only. */
   readonly fileChanges?: readonly FileChange[];
+  /** A refusal's name, never its text, for the audit row (HP-13). */
+  readonly refusal?: string;
 }
 
 /**
@@ -228,6 +243,12 @@ export interface ToolDefinition {
    * a deliberate way to register a tool that only other code dispatches.
    */
   readonly parameters?: Record<string, unknown>;
+  /**
+   * HP-14, opt-in: arguments that drift from `parameters` in harmless, well-known ways are coerced before validation
+   * (`coerceToolArguments` in ./toolArguments.ts). `aliases` maps another name a model uses to the parameter's own name;
+   * `exact` names fields never coerced in any way (a string field is never coerced, whatever this says).
+   */
+  readonly argumentDrift?: { readonly aliases?: Readonly<Record<string, string>>; readonly exact?: readonly string[] };
   /**
    * Presentation and invocation route, always subordinate to scope restrictions and guards.
    * Direct and deferred tools may run on either route; deferred schemas need explicit activation before offering.

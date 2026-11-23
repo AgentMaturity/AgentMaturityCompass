@@ -99,6 +99,32 @@ describe("session audit for the console", () => {
       .toMatchObject({ unavailable: expect.stringContaining("no agent session") });
   });
 
+  it("HP-14: a coerced call is shown as it runs, says which fields AMC converted, and may be approved here", () => {
+    const sessionId = "cli-chat-hp14";
+    const s = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"));
+    s.open({ sessionId, agentId: "default", harnessVersion: "audit-test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") });
+    s.startTurn({ trigger: "user" }); s.startStep();
+    s.recordToolCall({ toolCallId: "call-c", toolName: "fs.write", args: '{"file_path":"hello.txt","content":"hi\\n"}', dispatch: "native", parentToken: null });
+    const coercions = [{ field: "path", from: "name file_path", to: "name path" }];
+    s.recordApproval({ phase: "request", approvalId: "appr-c", toolCallId: "call-c", toolName: "fs.write", actionClass: "WRITE_LOW", question: "write?", argumentCoercions: coercions });
+    s.recordApproval({ phase: "request", approvalId: "appr-x", toolCallId: "call-c", toolName: "fs.write", actionClass: "WRITE_LOW", question: "write?",
+      argumentCoercions: [{ field: "offset", from: "string", to: "integer" }] });
+    s.disposeWithoutClosing();
+    const ran = JSON.stringify({ content: "hi\n", path: "hello.txt" });
+    const request = { intentId: "appr-c", toolName: "fs.write", actionClass: "WRITE_LOW",
+      boundHashes: { intentHash: sha256Hex(canonicalize({ toolName: "fs.write", rawArguments: ran })) } } as unknown as ApprovalRequestRecord;
+    const shown = approvalCallFor(workspace, request, "PENDING");
+    expect(shown).toMatchObject({ title: "Write a file", approveHere: true,
+      adjusted: "AMC converted part of this call before anyone was asked, because the agent sent it in a slightly different form: path (sent as the name file_path, read as the name path). What is shown here is what will run." });
+    expect("lines" in shown && shown.lines.join("\n")).toContain("hello.txt");
+    // A real mismatch still fails closed: a request bound to other bytes is not shown.
+    const other = { ...request, boundHashes: { intentHash: sha256Hex("else") } } as unknown as ApprovalRequestRecord;
+    expect(approvalCallFor(workspace, other, "PENDING")).toMatchObject({ unavailable: expect.stringContaining("does not match") });
+    // Recorded coercions that the tool's rules do not repeat: not shown.
+    expect(approvalCallFor(workspace, { ...request, intentId: "appr-x" } as ApprovalRequestRecord, "PENDING"))
+      .toMatchObject({ unavailable: expect.stringContaining("could not be repeated here") });
+  });
+
   it("security: the call goes only to someone who may decide this request or who raised it, with no host path", () => {
     const clean = JSON.stringify({ path: "notes.txt", content: `workspace ${workspace}\nhome ${homedir()}\n` });
     chat(clean);

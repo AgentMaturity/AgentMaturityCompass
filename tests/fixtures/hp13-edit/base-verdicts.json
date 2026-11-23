@@ -1,0 +1,594 @@
+{
+ "exact-lf": {
+  "ok": true,
+  "denied": null,
+  "schemaError": false,
+  "output": "edited f.txt (1 replacement)\n--- a/f.txt\n+++ b/f.txt\n@@ -1,5 +1,5 @@\n function f() {\n-    return 1;\n+    return 2;\n }\n \n const s = \"hi\";",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAyOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "exact-crlf": {
+  "ok": true,
+  "denied": null,
+  "schemaError": false,
+  "output": "edited f.txt (1 replacement)\n--- a/f.txt\n+++ b/f.txt\n@@ -1,5 +1,5 @@\n function f() {\r\n-    return 1;\r\n+    return 2;\r\n }\r\n \r\n const s = \"hi\";\r",
+  "after": "ZnVuY3Rpb24gZigpIHsNCiAgICByZXR1cm4gMjsNCn0NCg0KY29uc3QgcyA9ICJoaSI7DQo=",
+  "coercions": []
+ },
+ "exact-dollar": {
+  "ok": true,
+  "denied": null,
+  "schemaError": false,
+  "output": "edited f.txt (1 replacement)\n--- a/f.txt\n+++ b/f.txt\n@@ -2,4 +2,4 @@\n     return 1;\n }\n \n-const s = \"hi\";\n+const s = \"$&$$\";",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gIiQmJCQiOwo=",
+  "coercions": []
+ },
+ "exact-multiline-crlf": {
+  "ok": true,
+  "denied": null,
+  "schemaError": false,
+  "output": "edited f.txt (1 replacement)\n--- a/f.txt\n+++ b/f.txt\n@@ -1,5 +1,5 @@\n function f() {\r\n-    return 1;\r\n+    return 3;\r\n }\r\n \r\n const s = \"hi\";\r",
+  "after": "ZnVuY3Rpb24gZigpIHsNCiAgICByZXR1cm4gMzsNCn0NCg0KY29uc3QgcyA9ICJoaSI7DQo=",
+  "coercions": []
+ },
+ "lf-find-on-crlf": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "ZnVuY3Rpb24gZigpIHsNCiAgICByZXR1cm4gMTsNCn0NCg0KY29uc3QgcyA9ICJoaSI7DQo=",
+  "coercions": []
+ },
+ "trailing-ws-missing": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "YSA9IDEgICAKYiA9IDIJCmMgPSAzCg==",
+  "coercions": []
+ },
+ "trailing-ws-extra": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "nfc-find-on-nfd": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "Y2FmZcyBID0gMQpvdGhlciA9IDIK",
+  "coercions": []
+ },
+ "nfd-find-on-nfc": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "Y2Fmw6kgPSAxCg==",
+  "coercions": []
+ },
+ "straight-on-curly": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "c2F5IOKAnGhlbGxv4oCdIGFuZCDigJhieWXigJkK",
+  "coercions": []
+ },
+ "straight-single-on-curly": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "c2F5IOKAnGhlbGxv4oCdIGFuZCDigJhieWXigJkK",
+  "coercions": []
+ },
+ "space-on-nbsp": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "cHJpY2U6wqAxMDAKbmV4dAo=",
+  "coercions": []
+ },
+ "final-newline-missing": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "Zmlyc3QgbGluZQpsYXN0IGxpbmU=",
+  "coercions": []
+ },
+ "spaces-on-tab": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "ZGVmIGYoKToKCXJldHVybiAxCgp4ID0gMgo=",
+  "coercions": []
+ },
+ "tab-on-spaces": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "ZGVmIGYoKToKICAgIHJldHVybiAxCg==",
+  "coercions": []
+ },
+ "not-found": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "not-found-near": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "bGluZSAxIHZhbHVlIDAKbGluZSAyIHZhbHVlIDcKbGluZSAzIHZhbHVlIDE0CmxpbmUgNCB2YWx1ZSAyMQpsaW5lIDUgdmFsdWUgMjgKbGluZSA2IHZhbHVlIDM1CmxpbmUgNyB2YWx1ZSA0MgpsaW5lIDggdmFsdWUgNDkKbGluZSA5IHZhbHVlIDU2CmxpbmUgMTAgdmFsdWUgNjMKbGluZSAxMSB2YWx1ZSA3MApsaW5lIDEyIHZhbHVlIDc3CmxpbmUgMTMgdmFsdWUgODQKbGluZSAxNCB2YWx1ZSA5MQpsaW5lIDE1IHZhbHVlIDk4CmxpbmUgMTYgdmFsdWUgMTA1CmxpbmUgMTcgdmFsdWUgMTEyCmxpbmUgMTggdmFsdWUgMTE5CmxpbmUgMTkgdmFsdWUgMTI2CmxpbmUgMjAgdmFsdWUgMTMzCmxpbmUgMjEgdmFsdWUgMTQwCmxpbmUgMjIgdmFsdWUgMTQ3CmxpbmUgMjMgdmFsdWUgMTU0CmxpbmUgMjQgdmFsdWUgMTYxCmxpbmUgMjUgdmFsdWUgMTY4CmxpbmUgMjYgdmFsdWUgMTc1CmxpbmUgMjcgdmFsdWUgMTgyCmxpbmUgMjggdmFsdWUgMTg5CmxpbmUgMjkgdmFsdWUgMTk2CmxpbmUgMzAgdmFsdWUgMjAzCmxpbmUgMzEgdmFsdWUgMjEwCmxpbmUgMzIgdmFsdWUgMjE3CmxpbmUgMzMgdmFsdWUgMjI0CmxpbmUgMzQgdmFsdWUgMjMxCmxpbmUgMzUgdmFsdWUgMjM4CmxpbmUgMzYgdmFsdWUgMjQ1CmxpbmUgMzcgdmFsdWUgMjUyCmxpbmUgMzggdmFsdWUgMjU5CmxpbmUgMzkgdmFsdWUgMjY2CmxpbmUgNDAgdmFsdWUgMjczCmxpbmUgNDEgdmFsdWUgMjgwCmxpbmUgNDIgdmFsdWUgMjg3CmxpbmUgNDMgdmFsdWUgMjk0CmxpbmUgNDQgdmFsdWUgMzAxCmxpbmUgNDUgdmFsdWUgMzA4CmxpbmUgNDYgdmFsdWUgMzE1CmxpbmUgNDcgdmFsdWUgMzIyCmxpbmUgNDggdmFsdWUgMzI5CmxpbmUgNDkgdmFsdWUgMzM2CmxpbmUgNTAgdmFsdWUgMzQzCmxpbmUgNTEgdmFsdWUgMzUwCmxpbmUgNTIgdmFsdWUgMzU3CmxpbmUgNTMgdmFsdWUgMzY0CmxpbmUgNTQgdmFsdWUgMzcxCmxpbmUgNTUgdmFsdWUgMzc4CmxpbmUgNTYgdmFsdWUgMzg1CmxpbmUgNTcgdmFsdWUgMzkyCmxpbmUgNTggdmFsdWUgMzk5CmxpbmUgNTkgdmFsdWUgNDA2CmxpbmUgNjAgdmFsdWUgNDEzCmxpbmUgNjEgdmFsdWUgNDIwCmxpbmUgNjIgdmFsdWUgNDI3CmxpbmUgNjMgdmFsdWUgNDM0CmxpbmUgNjQgdmFsdWUgNDQxCmxpbmUgNjUgdmFsdWUgNDQ4CmxpbmUgNjYgdmFsdWUgNDU1CmxpbmUgNjcgdmFsdWUgNDYyCmxpbmUgNjggdmFsdWUgNDY5CmxpbmUgNjkgdmFsdWUgNDc2CmxpbmUgNzAgdmFsdWUgNDgzCmxpbmUgNzEgdmFsdWUgNDkwCmxpbmUgNzIgdmFsdWUgNDk3CmxpbmUgNzMgdmFsdWUgNTA0CmxpbmUgNzQgdmFsdWUgNTExCmxpbmUgNzUgdmFsdWUgNTE4CmxpbmUgNzYgdmFsdWUgNTI1CmxpbmUgNzcgdmFsdWUgNTMyCmxpbmUgNzggdmFsdWUgNTM5CmxpbmUgNzkgdmFsdWUgNTQ2CmxpbmUgODAgdmFsdWUgNTUzCmxpbmUgODEgdmFsdWUgNTYwCmxpbmUgODIgdmFsdWUgNTY3CmxpbmUgODMgdmFsdWUgNTc0CmxpbmUgODQgdmFsdWUgNTgxCmxpbmUgODUgdmFsdWUgNTg4CmxpbmUgODYgdmFsdWUgNTk1CmxpbmUgODcgdmFsdWUgNjAyCmxpbmUgODggdmFsdWUgNjA5CmxpbmUgODkgdmFsdWUgNjE2CmxpbmUgOTAgdmFsdWUgNjIzCmxpbmUgOTEgdmFsdWUgNjMwCmxpbmUgOTIgdmFsdWUgNjM3CmxpbmUgOTMgdmFsdWUgNjQ0CmxpbmUgOTQgdmFsdWUgNjUxCmxpbmUgOTUgdmFsdWUgNjU4CmxpbmUgOTYgdmFsdWUgNjY1CmxpbmUgOTcgdmFsdWUgNjcyCmxpbmUgOTggdmFsdWUgNjc5CmxpbmUgOTkgdmFsdWUgNjg2CmxpbmUgMTAwIHZhbHVlIDY5MwpsaW5lIDEwMSB2YWx1ZSA3MDAKbGluZSAxMDIgdmFsdWUgNzA3CmxpbmUgMTAzIHZhbHVlIDcxNApsaW5lIDEwNCB2YWx1ZSA3MjEKbGluZSAxMDUgdmFsdWUgNzI4CmxpbmUgMTA2IHZhbHVlIDczNQpsaW5lIDEwNyB2YWx1ZSA3NDIKbGluZSAxMDggdmFsdWUgNzQ5CmxpbmUgMTA5IHZhbHVlIDc1NgpsaW5lIDExMCB2YWx1ZSA3NjMKbGluZSAxMTEgdmFsdWUgNzcwCmxpbmUgMTEyIHZhbHVlIDc3NwpsaW5lIDExMyB2YWx1ZSA3ODQKbGluZSAxMTQgdmFsdWUgNzkxCmxpbmUgMTE1IHZhbHVlIDc5OApsaW5lIDExNiB2YWx1ZSA4MDUKbGluZSAxMTcgdmFsdWUgODEyCmxpbmUgMTE4IHZhbHVlIDgxOQpsaW5lIDExOSB2YWx1ZSA4MjYKbGluZSAxMjAgdmFsdWUgODMzCmxpbmUgMTIxIHZhbHVlIDg0MApsaW5lIDEyMiB2YWx1ZSA4NDcKbGluZSAxMjMgdmFsdWUgODU0CmxpbmUgMTI0IHZhbHVlIDg2MQpsaW5lIDEyNSB2YWx1ZSA4NjgKbGluZSAxMjYgdmFsdWUgODc1CmxpbmUgMTI3IHZhbHVlIDg4MgpsaW5lIDEyOCB2YWx1ZSA4ODkKbGluZSAxMjkgdmFsdWUgODk2CmxpbmUgMTMwIHZhbHVlIDkwMwpsaW5lIDEzMSB2YWx1ZSA5MTAKbGluZSAxMzIgdmFsdWUgOTE3CmxpbmUgMTMzIHZhbHVlIDkyNApsaW5lIDEzNCB2YWx1ZSA5MzEKbGluZSAxMzUgdmFsdWUgOTM4CmxpbmUgMTM2IHZhbHVlIDk0NQpsaW5lIDEzNyB2YWx1ZSA5NTIKbGluZSAxMzggdmFsdWUgOTU5CmxpbmUgMTM5IHZhbHVlIDk2NgpsaW5lIDE0MCB2YWx1ZSA5NzMKbGluZSAxNDEgdmFsdWUgOTgwCmxpbmUgMTQyIHZhbHVlIDk4NwpsaW5lIDE0MyB2YWx1ZSA5OTQKbGluZSAxNDQgdmFsdWUgMTAwMQpsaW5lIDE0NSB2YWx1ZSAxMDA4CmxpbmUgMTQ2IHZhbHVlIDEwMTUKbGluZSAxNDcgdmFsdWUgMTAyMgpsaW5lIDE0OCB2YWx1ZSAxMDI5CmxpbmUgMTQ5IHZhbHVlIDEwMzYKbGluZSAxNTAgdmFsdWUgMTA0MwpsaW5lIDE1MSB2YWx1ZSAxMDUwCmxpbmUgMTUyIHZhbHVlIDEwNTcKbGluZSAxNTMgdmFsdWUgMTA2NApsaW5lIDE1NCB2YWx1ZSAxMDcxCmxpbmUgMTU1IHZhbHVlIDEwNzgKbGluZSAxNTYgdmFsdWUgMTA4NQpsaW5lIDE1NyB2YWx1ZSAxMDkyCmxpbmUgMTU4IHZhbHVlIDEwOTkKbGluZSAxNTkgdmFsdWUgMTEwNgpsaW5lIDE2MCB2YWx1ZSAxMTEzCmxpbmUgMTYxIHZhbHVlIDExMjAKbGluZSAxNjIgdmFsdWUgMTEyNwpsaW5lIDE2MyB2YWx1ZSAxMTM0CmxpbmUgMTY0IHZhbHVlIDExNDEKbGluZSAxNjUgdmFsdWUgMTE0OApsaW5lIDE2NiB2YWx1ZSAxMTU1CmxpbmUgMTY3IHZhbHVlIDExNjIKbGluZSAxNjggdmFsdWUgMTE2OQpsaW5lIDE2OSB2YWx1ZSAxMTc2CmxpbmUgMTcwIHZhbHVlIDExODMKbGluZSAxNzEgdmFsdWUgMTE5MApsaW5lIDE3MiB2YWx1ZSAxMTk3CmxpbmUgMTczIHZhbHVlIDEyMDQKbGluZSAxNzQgdmFsdWUgMTIxMQpsaW5lIDE3NSB2YWx1ZSAxMjE4CmxpbmUgMTc2IHZhbHVlIDEyMjUKbGluZSAxNzcgdmFsdWUgMTIzMgpsaW5lIDE3OCB2YWx1ZSAxMjM5CmxpbmUgMTc5IHZhbHVlIDEyNDYKbGluZSAxODAgdmFsdWUgMTI1MwpsaW5lIDE4MSB2YWx1ZSAxMjYwCmxpbmUgMTgyIHZhbHVlIDEyNjcKbGluZSAxODMgdmFsdWUgMTI3NApsaW5lIDE4NCB2YWx1ZSAxMjgxCmxpbmUgMTg1IHZhbHVlIDEyODgKbGluZSAxODYgdmFsdWUgMTI5NQpsaW5lIDE4NyB2YWx1ZSAxMzAyCmxpbmUgMTg4IHZhbHVlIDEzMDkKbGluZSAxODkgdmFsdWUgMTMxNgpsaW5lIDE5MCB2YWx1ZSAxMzIzCmxpbmUgMTkxIHZhbHVlIDEzMzAKbGluZSAxOTIgdmFsdWUgMTMzNwpsaW5lIDE5MyB2YWx1ZSAxMzQ0CmxpbmUgMTk0IHZhbHVlIDEzNTEKbGluZSAxOTUgdmFsdWUgMTM1OApsaW5lIDE5NiB2YWx1ZSAxMzY1CmxpbmUgMTk3IHZhbHVlIDEzNzIKbGluZSAxOTggdmFsdWUgMTM3OQpsaW5lIDE5OSB2YWx1ZSAxMzg2CmxpbmUgMjAwIHZhbHVlIDEzOTMK",
+  "coercions": []
+ },
+ "ambiguous-exact": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "that text appears 2 times in f.txt; include more context or set replaceAll",
+  "after": "eCA9IDEKeSA9IDIKeCA9IDEK",
+  "coercions": []
+ },
+ "ambiguous-canonical": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "eCA9IDEgIAp5CnggPSAxCQo=",
+  "coercions": []
+ },
+ "identical": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "find and replace are identical; nothing would change",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "empty-find": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "[\n  {\n    \"origin\": \"string\",\n    \"code\": \"too_small\",\n    \"minimum\": 1,\n    \"inclusive\": true,\n    \"path\": [\n      \"find\"\n    ],\n    \"message\": \"Too small: expected string to have >=1 characters\"\n  }\n]",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "replaceall-exact": {
+  "ok": true,
+  "denied": null,
+  "schemaError": false,
+  "output": "edited f.txt (2 replacements)\n--- a/f.txt\n+++ b/f.txt\n@@ -1,3 +1,3 @@\n-x = 1\n+x = 3\n y = 2\n-x = 1\n+x = 3",
+  "after": "eCA9IDMKeSA9IDIKeCA9IDMK",
+  "coercions": []
+ },
+ "replaceall-canonical": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "ZnVuY3Rpb24gZigpIHsNCiAgICByZXR1cm4gMTsNCn0NCg0KY29uc3QgcyA9ICJoaSI7DQo=",
+  "coercions": []
+ },
+ "multi-one-canonical": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "edit 2 of 2: no occurrence of that text in f.txt",
+  "after": "ZnVuY3Rpb24gZigpIHsNCiAgICByZXR1cm4gMTsNCn0NCg0KY29uc3QgcyA9ICJoaSI7DQo=",
+  "coercions": []
+ },
+ "multi-second-missing": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "edit 2 of 2: no occurrence of that text in f.txt",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "unread-exact": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "edit requires reading \"/private<ws>/f.txt\" first — read the file, then retry",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "unread-canonical": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "edit requires reading \"/private<ws>/f.txt\" first — read the file, then retry",
+  "after": "ZnVuY3Rpb24gZigpIHsNCiAgICByZXR1cm4gMTsNCn0NCg0KY29uc3QgcyA9ICJoaSI7DQo=",
+  "coercions": []
+ },
+ "redaction-placeholder": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "fs.edit refused: the content contains an AMC redaction placeholder ([AMC_REDACTED:…]) copied from redacted tool output; writing it would replace a real value on disk. Edit around the redacted span instead.",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "secret-canonical": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "QVBJX0tFWT1zay1saXZlLWFiY2RlZjEyMzQ1Njc4OTBhYmNkZWYKbmFtZSA9IDEK",
+  "coercions": []
+ },
+ "secret-not-found": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "QVBJX0tFWT1zay1saXZlLWFiY2RlZjEyMzQ1Njc4OTBhYmNkZWYKbmFtZSA9IDEK",
+  "coercions": []
+ },
+ "bom-lf-find": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "77u/aGVsbG8NCndvcmxkDQo=",
+  "coercions": []
+ },
+ "empty-file": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "",
+  "coercions": []
+ },
+ "mixed-eol-lf-find": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "b25lDQp0d28KdGhyZWUNCg==",
+  "coercions": []
+ },
+ "outside-workspace": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "path escapes the workspace: ../escape.txt",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "canonical-equal-replace": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "no occurrence of that text in f.txt",
+  "after": "YSA9IDEgICAKYiA9IDIJCmMgPSAzCg==",
+  "coercions": []
+ },
+ "latin1-file": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "\"f.txt\" is not valid UTF-8; fs.edit would change bytes it was not asked to change",
+  "after": "Y2Fm6Qo=",
+  "coercions": []
+ },
+ "patch-exact": {
+  "ok": true,
+  "denied": null,
+  "schemaError": false,
+  "output": "applied patch: 1 file(s)\nupdated f.txt (2 lines changed)\n--- a/f.txt\n+++ b/f.txt\n@@ -1,5 +1,5 @@\n function f() {\n-    return 1;\n+    return 2;\n }\n \n const s = \"hi\";",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAyOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "patch-trailing": {
+  "ok": true,
+  "denied": null,
+  "schemaError": false,
+  "output": "applied patch: 1 file(s)\nupdated f.txt (2 lines changed)\n[amc: hunk 1 matched ignoring trailing whitespace]\n--- a/f.txt\n+++ b/f.txt\n@@ -1,3 +1,3 @@\n-a = 1   \n+a = 7\n b = 2\t\n c = 3",
+  "after": "YSA9IDcKYiA9IDIJCmMgPSAzCg==",
+  "coercions": []
+ },
+ "patch-curly": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "hunk 1 of f.txt does not match the file; read the file again and re-copy the context",
+  "after": "c2F5IOKAnGhlbGxv4oCdIGFuZCDigJhieWXigJkK",
+  "coercions": []
+ },
+ "patch-nbsp": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "hunk 1 of f.txt does not match the file; read the file again and re-copy the context",
+  "after": "cHJpY2U6wqAxMDAKbmV4dAo=",
+  "coercions": []
+ },
+ "patch-tab": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "hunk 1 of f.txt does not match the file; read the file again and re-copy the context",
+  "after": "ZGVmIGYoKToKCXJldHVybiAxCgp4ID0gMgo=",
+  "coercions": []
+ },
+ "patch-missing": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "hunk 1 of f.txt does not match the file; read the file again and re-copy the context",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "read-valid": {
+  "ok": true,
+  "denied": null,
+  "schemaError": false,
+  "output": "     2\t    return 1;\n[amc: lines 2-2 of 5]",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "read-offset-string": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/offset must be integer, data/limit must be integer",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "read-maxbytes-string": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/maxBytes must be integer",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "read-offset-null": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/offset must be integer",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "read-offset-fraction": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/offset must be integer",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "read-offset-leading-zero": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/offset must be integer",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "read-offset-space": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/offset must be integer",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "read-offset-huge": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/offset must be integer",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "read-path-number": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/path must be string",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "read-path-null": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/path must be string",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "read-path-missing": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data must have required property 'path'",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "read-file-path-alias": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data must have required property 'path'",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "read-both-names": {
+  "ok": true,
+  "denied": null,
+  "schemaError": false,
+  "output": "function f() {\n    return 1;\n}\n\nconst s = \"hi\";\n",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "read-outside": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/offset must be integer",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "grep-bool-string": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/caseInsensitive must be boolean",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "grep-bool-yes": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/caseInsensitive must be boolean",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "grep-path-null": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/path must be string",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "grep-context-string": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/context must be integer",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "glob-max-string": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/maxResults must be integer",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "ls-bool-string": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/includeIgnored must be boolean",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "ls-max-array": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/maxEntries must be integer",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "edit-aliases": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data must have required property 'path'",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "edit-alias-replace-all": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "[\n  {\n    \"code\": \"custom\",\n    \"path\": [],\n    \"message\": \"pass either find and replace (with optional replaceAll) or edits, not both\"\n  }\n]",
+  "after": "eCA9IDEKeSA9IDIKeCA9IDEK",
+  "coercions": []
+ },
+ "edit-replaceall-string": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/replaceAll must be boolean",
+  "after": "eCA9IDEKeSA9IDIKeCA9IDEK",
+  "coercions": []
+ },
+ "edit-edits-json-string": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/edits must be array",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "edit-edits-single-object": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/edits must be array",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "edit-find-number": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/find must be string",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "edit-unread-coerced": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/replaceAll must be boolean",
+  "after": "eCA9IDEKeSA9IDIKeCA9IDEK",
+  "coercions": []
+ },
+ "write-content-number": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data/content must be string",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "write-alias": {
+  "ok": false,
+  "denied": null,
+  "schemaError": true,
+  "output": "arguments do not match the published schema: data must have required property 'path'",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ },
+ "edit-valid-with-replace-all-alias": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "that text appears 2 times in f.txt; include more context or set replaceAll",
+  "after": "eCA9IDEKeSA9IDIKeCA9IDEK",
+  "coercions": []
+ },
+ "edit-edits-with-old-string": {
+  "ok": true,
+  "denied": null,
+  "schemaError": false,
+  "output": "edited f.txt (1 replacement)\n--- a/f.txt\n+++ b/f.txt\n@@ -1,5 +1,5 @@\n function f() {\n-    return 1;\n+    return 2;\n }\n \n const s = \"hi\";",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAyOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
+ }
+}

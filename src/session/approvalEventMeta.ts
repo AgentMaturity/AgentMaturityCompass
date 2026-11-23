@@ -64,7 +64,9 @@ export function buildApprovalRow(
         toolCallId: record.toolCallId,
         toolName: record.toolName ?? null,
         actionClass: record.actionClass ?? null,
-        question: record.question
+        question: record.question,
+        // Present only when used, so rows from before HP-14 keep their bytes.
+        ...(record.argumentCoercions === undefined ? {} : { argumentCoercions: record.argumentCoercions })
       }
     };
   }
