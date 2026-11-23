@@ -83,7 +83,7 @@ import { AutoCompactor } from "./compaction/autoCompact.js";
 import { SessionHookEvents } from "./commandHookEvents.js";
 import { RunLimitTracker, type RunLimitBreach, type RunLimits } from "./runLimits.js";
 import { resolveRouteCompaction } from "./compaction/promptPressure.js";
-import { shutdownTimeoutMs, shutdownToolResults, type AgentShutdownResult } from "./agentShutdown.js";
+import { shutdownResult, shutdownTimeoutMs, type AgentShutdownResult } from "./agentShutdown.js";
 export type { AgentShutdownResult } from "./agentShutdown.js";
 
 export interface AgentDriverInit {
@@ -433,12 +433,8 @@ export class AgentDriver {
     else await this.sessionHooks.end("shutdown"); // before the host seals the session; observe-only, never throws
     if (this.phase.kind === "failed" && errors.length === 0) errors.push("Native shutdown left an incomplete turn; recovery is required.");
     const pending = [...this.inbox.nextStep, ...this.inbox.nextTurn].map(message => message.messageId);
-    let tools: ReturnType<typeof shutdownToolResults> = { settled: Object.freeze([]), cancelled: Object.freeze([]), unknown: Object.freeze([]) };
-    try { tools = shutdownToolResults(this.session.readEvents(), turn); }
-    catch (error) { errors.push(error instanceof Error ? error.message : String(error)); }
-    return Object.freeze({ sessionId: this.sessionId, state: !timedOut && this.phase.kind === "idle" && pending.length === 0 && errors.length === 0 ? "settled" : "incomplete",
-      driverStatus: this.status, turn, timedOut, ...tools, cancelledMessageIds: Object.freeze(queued.filter(id => !pending.includes(id))),
-      pendingMessageIds: Object.freeze(pending), errors: Object.freeze(errors), verification: "not-verified" });
+    return shutdownResult({ sessionId: this.sessionId, readEvents: () => this.session.readEvents(), driverStatus: this.status,
+      idle: this.phase.kind === "idle", turn, timedOut, queued, pending, errors });
   }
 
 

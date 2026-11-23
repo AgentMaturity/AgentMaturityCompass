@@ -11,8 +11,8 @@ import type { SubagentRunContext, SubagentRunResult, SubagentRunner } from "./su
  * answer is a refusal, a question for a person, or nothing.
  */
 
-/** The guard label a PermissionRequest refusal carries in the call's record. */
-export const PERMISSION_HOOK_LABEL = "hooks.json PermissionRequest";
+import { PERMISSION_HOOK_LABEL } from "../tools/toolPipelineTypes.js";
+export { NOBODY_TO_ASK, PERMISSION_HOOK_LABEL } from "../tools/toolPipelineTypes.js";
 
 /** Guard labels whose refusal text a hook program wrote (command hooks and signed executable-extension hooks). */
 const HOOK_GUARD_LABELS: ReadonlySet<string> = new Set(["native-extensions", PERMISSION_HOOK_LABEL]);

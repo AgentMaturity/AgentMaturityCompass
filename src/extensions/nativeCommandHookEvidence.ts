@@ -51,7 +51,7 @@ export function projectHookRuns(events: readonly { readonly event_type: string; 
   for (const row of events) {
     if (row.event_type !== "audit" || row.meta_json === null || !row.meta_json.includes(HOOK_RUN_AUDIT)) continue;
     let meta: Record<string, unknown>;
-    try { meta = JSON.parse(row.meta_json) as Record<string, unknown>; } catch { continue; }
+    try { meta = JSON.parse(row.meta_json) as Record<string, unknown>; } catch { continue; } // counted by unreadableHookRows
     if (meta.auditType !== HOOK_RUN_AUDIT) continue;
     runs.push({ event: str(meta.event) ?? "unknown", hook: str(meta.hook), commandSha256: str(meta.commandSha256), decision: str(meta.decision) ?? "unknown",
       ignored: Array.isArray(meta.ignored) ? meta.ignored.flatMap(item => str(item) ?? []) : [], code: str(meta.code), exitCode: num(meta.exitCode),
@@ -68,14 +68,24 @@ const CODE_WORDS: Readonly<Record<string, string>> = {
   HOOKS_INVALID: "the hooks file is not valid", INPUT_TOO_LARGE: "the call's arguments were too large for the hook"
 };
 
-/** One plain line per hook run, for `amc session show`. */
+/** Hook-run rows that could not be parsed (review L7): said, not silently dropped. */
+function unreadableHookRows(events: readonly { readonly event_type: string; readonly meta_json: string | null }[]): number {
+  return events.filter(row => {
+    if (row.event_type !== "audit" || row.meta_json === null || !row.meta_json.includes(HOOK_RUN_AUDIT)) return false;
+    try { const meta: unknown = JSON.parse(row.meta_json); return meta === null || typeof meta !== "object" || Array.isArray(meta); } catch { return true; }
+  }).length;
+}
+
+/** One plain line per hook run, for `amc session show`, then how many hook rows could not be read. */
 export function describeHookRuns(events: readonly { readonly event_type: string; readonly meta_json: string | null }[]): string[] {
-  return projectHookRuns(events).map(run => {
+  const unreadable = unreadableHookRows(events);
+  const tail = unreadable === 0 ? [] : [`${unreadable} hook row${unreadable === 1 ? "" : "s"} could not be read, so this list may be incomplete.`];
+  return [...projectHookRuns(events).map(run => {
     const what = `${run.event} hook${run.hook === null ? "" : ` ${run.hook.slice(run.event.length + 1)}`}${run.toolName === null ? "" : ` for ${run.toolName}`}`
       + `${run.preApproval === true ? " (before the approval question)" : ""}`;
     const why = run.code === null ? "" : ` (${CODE_WORDS[run.code] ?? run.code})`;
     const ignored = run.ignored.length === 0 ? "" : `; its "${run.ignored.join("\", \"")}" answer was ignored, because a hook cannot allow anything`;
     const timing = run.durationMs === null ? "" : `, ${run.durationMs} ms`;
     return `Hook: ${what} ${DECISION_WORDS[run.decision] ?? run.decision}${why}${ignored}${timing}.`;
-  });
+  }), ...tail];
 }

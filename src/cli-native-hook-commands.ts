@@ -25,6 +25,7 @@ function fail(error: unknown, json: boolean): void {
   process.exitCode = 1;
 }
 
+const PERMISSION_NO_GATE_NOTE = "PermissionRequest: in a run with no approval gate (no --approval-mode or --approve-tools), a refusal is still honoured and an ask is refused, because nobody can be asked; the same holds for an ask in a run with no terminal.";
 function inspection(workspace: string) {
   const load = loadNativeCommandHooks(workspace);
   const handlers = load.status === "trusted" || load.status === "untrusted" ? load.handlers.map(handler => ({
@@ -32,9 +33,12 @@ function inspection(workspace: string) {
     acceptTruncatedInput: handler.acceptTruncatedInput, emitted: NATIVE_COMMAND_HOOK_EMITTED.includes(handler.event),
     denyCapable: NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(handler.event),
     // Built-in names only: MCP tools are mcp_<server>_<hash> and exist per mount, so a matcher for one is checked at run time.
-    matchesBuiltinTools: handler.event === "PreToolUse" || handler.event === "PostToolUse" ? BUILTIN_NAMES.filter(name => commandHookMatches(handler.matcher, name)) : null
+    matchesBuiltinTools: handler.event === "PreToolUse" || handler.event === "PostToolUse" || handler.event === "PermissionRequest"
+      ? BUILTIN_NAMES.filter(name => commandHookMatches(handler.matcher, name)) : null
   })) : [];
-  return { ok: true, ...load, handlers, authority: "Hooks observe, or deny PreToolUse, UserPromptSubmit and PermissionRequest; a PermissionRequest hook may also ask for a person's decision. They never allow, rewrite arguments, add context or bypass an approval (D55)." };
+  // Review M3: say what a PermissionRequest hook does in a run that composes no approval gate.
+  const notes = handlers.some(handler => handler.event === "PermissionRequest") ? [PERMISSION_NO_GATE_NOTE] : [];
+  return { ok: true, ...load, handlers, notes, authority: "Hooks observe, or deny PreToolUse, UserPromptSubmit and PermissionRequest; a PermissionRequest hook may also ask for a person's decision. They never allow, rewrite arguments, add context or bypass an approval (D55)." };
 }
 
 export function registerNativeHookCommands(extension: Command): void {
@@ -53,6 +57,7 @@ export function registerNativeHookCommands(extension: Command): void {
           const warn = handler.denyCapable && handler.matchesBuiltinTools !== null && handler.matchesBuiltinTools.length === 0 ? " (matches no built-in tool; only an MCP tool of that name would be guarded)" : "";
           console.log(`${handler.event} #${handler.index} matcher=${handler.matcher} ${handler.emitted ? "" : "[not emitted by this build] "}timeout=${handler.timeoutMs}ms: ${handler.argv.join(" ")}${warn}`);
         }
+        for (const note of view.notes) console.log(note);
         console.log(view.authority);
       } catch (error) { fail(error, opts.json === true); }
     });

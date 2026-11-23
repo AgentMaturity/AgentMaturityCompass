@@ -27,8 +27,8 @@ export interface NativeHookRuntime {
   fire?(event: NativeCommandHookEvent, key: string, detail: Record<string, unknown>, signal?: AbortSignal): Promise<void>;
   /** HP-28 PermissionRequest; `gated` says a person is about to be asked anyway. */
   permissionRequest?(execution: ToolExecution, gated: boolean): Promise<PermissionHookAnswer>;
-  /** Whether a trusted handler exists for the event (so a caller can skip work nobody asked for). */
-  handles?(event: NativeCommandHookEvent): boolean;
+  /** Whether a trusted handler exists for the event and, given one, a matcher that matches `key` (a tool name for tool events). */
+  handles?(event: NativeCommandHookEvent, key?: string): boolean;
 }
 
 /** HP-28: one PermissionRequest answer from several parts; any denial wins, then any ask. */
@@ -58,7 +58,7 @@ function composeNativeHooks(parts: readonly (NativeHookRuntime | undefined)[]): 
     guard: execution => { for (const part of present) { const reason = part.guard(execution); if (reason !== undefined) return reason; } return undefined; },
     fire: async (event, key, detail, signal) => { for (const part of present) await part.fire?.(event, key, detail, signal); },
     permissionRequest: (execution, gated) => composedPermission(present, execution, gated),
-    handles: event => present.some(part => part.handles?.(event) === true)
+    handles: (event, key) => present.some(part => part.handles?.(event, key) === true)
   };
 }
 

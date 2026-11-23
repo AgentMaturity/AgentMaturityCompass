@@ -681,6 +681,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
                   riskTier: gate.riskTier,
                   ...(gate.gatesClasses === undefined ? {} : { gatesClasses: gate.gatesClasses }),
                   ...(gate.exemptToolNames === undefined ? {} : { exemptToolNames: gate.exemptToolNames }),
+                  forcedQuestions: opts.interactiveApprovals === true || process.stdin.isTTY === true, // HP-28 review M4: someone can answer
                   answerers: gate.answerers,
                   onRaised: (event) => {
                     if (opts.interactiveApprovals) {

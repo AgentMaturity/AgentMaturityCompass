@@ -37,6 +37,7 @@
  * forced every gated call exclusive would serialize work for a reason that has
  * nothing to do with the tools.
  */
+import { NOBODY_TO_ASK } from "../tools/toolPipelineTypes.js";
 import type { AuthorizationIntentResult } from "../actions/authorize.js";
 import { managedApprovalRequirement } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
@@ -83,6 +84,11 @@ export interface ToolApprovalGateOptions {
   readonly gatesClasses?: ReadonlySet<ActionClass>;
   /** Tools never asked about even when their class is gated (a mode's `ask_user`). */
   readonly exemptToolNames?: readonly string[];
+  /**
+   * HP-28 (review M4): a person can answer a question this gate would not have asked, such as a PermissionRequest hook's
+   * "ask" (a terminal or the chat approval channel). Absent: such an "ask" is refused at once instead of waiting.
+   */
+  readonly forcedQuestions?: boolean;
 }
 
 /** Whether this call must be approved. Omitting both lists gates everything; a class nobody can name is gated; a class the organisation floor requires is always gated. */
@@ -150,6 +156,7 @@ export function gateToolCallsOnApproval(
   };
   inner.bindApprovalGate?.({
     gates: (call) => isGated(options, call.name, call.actionClass),
+    ...(options.forcedQuestions === true ? { forcedQuestions: true } : {}),
     ask: async (execution, intent) => {
       const decision = await ask(approval, options, { callId: execution.callId, toolName: execution.name, intent,
         where: `from inside the program of call ${execution.rootCallId}`, signal: execution.signal,
@@ -176,8 +183,10 @@ export function gateToolCallsOnApproval(
       if (request.argumentRefusal !== undefined) return inner.execute(request);
       const gated = isGated(options, request.toolName, classOf(request.toolName));
       // HP-28: a call no question covers is put to the PermissionRequest hooks, when there are any; "ask" puts it to a person.
-      const forced = !gated && inner.supportsEffectGuard === true && inner.extensionHooks?.handles?.("PermissionRequest") === true
+      const asked = !gated && inner.supportsEffectGuard === true && inner.extensionHooks?.handles?.("PermissionRequest", request.toolName) === true
         ? await inner.denialBeforeApproval?.(request, false) ?? null : null;
+      // Review M4: a hook's "ask" that nobody here can answer is refused at once; it never leaves a request pending.
+      const forced = asked === "ask" && options.forcedQuestions !== true ? NOBODY_TO_ASK : asked;
       if (!gated && forced === null) return inner.execute(request);
 
       const intent = inner.authorizationIntent?.(request) ?? null;

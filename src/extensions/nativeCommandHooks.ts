@@ -140,7 +140,7 @@ export class NativeCommandHooks implements NativeHookRuntime {
   get active(): boolean { return true; }
   get sha256(): string | null { return this.load.sha256; }
   reports(): readonly NativeExtensionHookFailure[] { return this.failures.map(report => ({ ...report })); }
-  handles(event: NativeCommandHookEvent): boolean { return this.handlers(event).length > 0; }
+  handles(event: NativeCommandHookEvent, key?: string): boolean { return this.handlers(event, key).length > 0; }
 
   private identity(handler?: NativeCommandHookHandler): string {
     return `hooks.json sha256 ${this.sha256 ?? "unreadable"}${handler === undefined ? "" : ` ${handler.event} #${handler.index}`}`;

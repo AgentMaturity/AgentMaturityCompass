@@ -39,10 +39,13 @@ function processRefusal(outcome: ProcessOutcome): string | undefined {
   return undefined;
 }
 
+/** Review L3: an answer hidden behind text or an invalid byte (`checking...\n{"decision":"deny"}`) is malformed, not plain text. */
+const EMBEDDED_ANSWER = /[{[]\s*"(?:decision|permissionDecision|hookSpecificOutput|continue|reason)"/;
 /** Plain text is null (ignored); text that opens like JSON must be one object, or it is "malformed". */
 function parseOutput(stdout: string): Record<string, unknown> | null | "malformed" {
+  if (stdout.includes("\uFFFD")) return "malformed";
   let parsed: unknown;
-  try { parsed = JSON.parse(stdout); } catch { return /^[[{]/.test(stdout) ? "malformed" : null; }
+  try { parsed = JSON.parse(stdout); } catch { return /^[[{]/.test(stdout) || EMBEDDED_ANSWER.test(stdout) ? "malformed" : null; }
   if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
   return /^[[{]/.test(stdout) ? "malformed" : null;
 }
@@ -53,12 +56,13 @@ function answerOf(output: Record<string, unknown>, event: NativeCommandHookEvent
   const forbidden = FORBIDDEN_OUTPUT.find(field => Object.hasOwn(output, field) || Object.hasOwn(specific, field) || Object.hasOwn(permission, field));
   if (forbidden !== undefined) return deny(`hook output asked for authority AMC does not grant (${forbidden})`);
   if (output.continue === false) return deny(safeHookText(text(output.stopReason)) || "hook asked to stop (continue: false)");
-  const decision = text(output.decision, specific.permissionDecision, permission.behavior);
-  if (decision === "deny" || decision === "block") {
+  // Review L2: every decision field is read and the strictest wins (deny, then ask, then none); allow is never honoured.
+  const decisions = [output.decision, specific.permissionDecision, permission.behavior].filter((value): value is string => typeof value === "string");
+  if (decisions.some(decision => decision === "deny" || decision === "block")) {
     return deny(safeHookText(text(output.reason, specific.permissionDecisionReason, permission.message)) || "hook denied");
   }
-  if (decision === "ask") return event === "PermissionRequest" ? { kind: "ask" } : deny(ASK_DENIED);
-  return { kind: "abstain", ignored: decision === "allow" || decision === "approve" ? [decision] : [] };
+  if (decisions.includes("ask")) return event === "PermissionRequest" ? { kind: "ask" } : deny(ASK_DENIED);
+  return { kind: "abstain", ignored: decisions.filter(decision => decision === "allow" || decision === "approve") };
 }
 
 export function hookAnswerOf(outcome: ProcessOutcome, event: NativeCommandHookEvent): NativeCommandHookAnswer {

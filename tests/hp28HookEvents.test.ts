@@ -259,6 +259,32 @@ describe("composition and the session show view", () => {
     expect(lines).toEqual([
       'Hook: PreToolUse hook #2 for bash (before the approval question) let it go on; its "allow" answer was ignored, because a hook cannot allow anything, 5 ms.',
       "Hook: SessionStart hook did not run (the hooks file is not trusted on this machine, or a file it runs changed).",
-      "Hook: Stop hook #1 odd (WEIRD)."]);
+      "Hook: Stop hook #1 odd (WEIRD).",
+      "1 hook row could not be read, so this list may be incomplete."]);
+  });
+});
+
+describe("HP-28 review: answer reading", () => {
+  it("L2: when one answer holds several decisions the strictest wins, and an allow anywhere is recorded as ignored", () => {
+    // MUTATION (review L2): take the first decision field again; this goes red.
+    expect(hookAnswerOf(outcome(JSON.stringify({ decision: "allow", hookSpecificOutput: { decision: { behavior: "deny" } } })), "PermissionRequest")).toMatchObject({ kind: "deny" });
+    expect(hookAnswerOf(outcome(JSON.stringify({ decision: "approve", hookSpecificOutput: { permissionDecision: "deny" } })), "PreToolUse")).toMatchObject({ kind: "deny" });
+    expect(hookAnswerOf(outcome(JSON.stringify({ hookSpecificOutput: { permissionDecision: "ask", decision: { behavior: "deny" } } })), "PermissionRequest")).toMatchObject({ kind: "deny" });
+    expect(hookAnswerOf(outcome(JSON.stringify({ decision: "allow", hookSpecificOutput: { permissionDecision: "ask" } })), "PermissionRequest")).toEqual({ kind: "ask" });
+    expect(hookAnswerOf(outcome(JSON.stringify({ decision: "allow", hookSpecificOutput: { decision: { behavior: "approve" } } })), "PermissionRequest")).toEqual({ kind: "abstain", ignored: ["allow", "approve"] });
+  });
+
+  it("L3: text or an invalid byte before a JSON answer is malformed output, so it denies; plain text alone still does not", () => {
+    // MUTATION (review L3): drop the embedded-answer check in parseOutput; this goes red.
+    expect(hookAnswerOf(outcome("checking policy...\n{\"decision\":\"deny\"}"), "PreToolUse")).toMatchObject({ kind: "deny", reason: expect.stringContaining("not one JSON object") });
+    expect(hookAnswerOf(outcome("\uFFFD{\"decision\":\"deny\"}"), "PermissionRequest")).toMatchObject({ kind: "deny" });
+    expect(hookAnswerOf(outcome("ok \uFFFD"), "UserPromptSubmit")).toMatchObject({ kind: "deny" });
+    expect(hookAnswerOf(outcome("checking the call"), "PreToolUse")).toEqual({ kind: "abstain", ignored: [] });
+    expect(hookAnswerOf(outcome("42"), "PreToolUse")).toEqual({ kind: "abstain", ignored: [] });
+  });
+
+  it("L7: session show says how many hook rows it could not read", () => {
+    expect(describeHookRuns([{ event_type: "audit", meta_json: "{NATIVE_COMMAND_HOOK_RUN" }, { event_type: "audit", meta_json: "[\"NATIVE_COMMAND_HOOK_RUN\"" }]))
+      .toEqual(["2 hook rows could not be read, so this list may be incomplete."]);
   });
 });

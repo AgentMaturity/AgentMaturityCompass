@@ -48,6 +48,18 @@ describe("amc native-extension hooks test", () => {
     expect(JSON.parse((await hooksCli(root, ["test", "PermissionRequest", "--tool", "bash", "--json"])).join("\n")).runs).toEqual([]);
   });
 
+  it("L4/M3: hooks inspect warns when a PermissionRequest matcher reaches no built-in tool, and says what happens with no approval gate", async () => {
+    const root = folder(true);
+    writeFileSync(join(root, ".amc", "hooks", "ask.js"), "process.exit(0)");
+    writeFileSync(join(root, ".amc", "hooks.json"), JSON.stringify({ hooks: { PermissionRequest: [{ matcher: "Write", hooks: [{ type: "command", command: [process.execPath, ".amc/hooks/ask.js"] }] }] } }));
+    const inspected = JSON.parse((await hooksCli(root, ["inspect", "--json"])).join("\n")) as { handlers: { matchesBuiltinTools: string[] | null }[]; notes: string[] };
+    expect(inspected.handlers[0]!.matchesBuiltinTools).toEqual([]);
+    expect(inspected.notes.join(" ")).toMatch(/no approval gate/);
+    const text = (await hooksCli(root, ["inspect"])).join("\n");
+    expect(text).toMatch(/PermissionRequest #1 .*matches no built-in tool/);
+    expect(text).toMatch(/no approval gate/);
+  });
+
   it("says why an untrusted folder's hooks do not run, and runs nothing", async () => {
     const root = folder(false);
     writeFileSync(join(root, ".amc", "hooks", "mark.js"), "require('fs').writeFileSync('ran','x')");
