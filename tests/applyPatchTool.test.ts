@@ -11,6 +11,7 @@ import { applyPatchTool } from "../src/tools/builtin/applyPatchTool.js";
 import { fsTools } from "../src/tools/builtin/fsTools.js";
 import { ReadBeforeEditLedger, type EditVerdict } from "../src/tools/builtin/readBeforeEdit.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { pinnedHook } from "./helpers/pinnedHook.js";
 
 /**
  * apply_patch (SH-TOOLS-01) through the pipeline: every section checked before any write, the read-before-edit
@@ -268,9 +269,10 @@ describe("apply_patch", () => {
 });
 
 /**
- * The commit-time checks (R8). Phase 1 passes; the ledger's second `mayEdit` for the same file is the commit check,
- * and this ledger changes the file right before it. Dropping the digest check in `deleteIfUnchanged` or
- * `writeIfUnchanged` lets the file go, which these tests catch.
+ * The commit-time checks (R8). Phase 1 passes; the ledger's second `mayEdit` for the same file is this process's commit
+ * check, and this ledger changes the file right before it. Every section is checked here before any lands, so such a
+ * change stops the whole patch with nothing written. Dropping the digest check in `commitPlanned` lets the file go.
+ * The helper process's own check, after earlier sections landed, is raced by a hook script instead (`hook`).
  */
 class RaceLedger extends ReadBeforeEditLedger {
   constructor(private readonly target: string, private readonly rewrite: () => void) { super(); }
@@ -281,14 +283,17 @@ class RaceLedger extends ReadBeforeEditLedger {
   }
 }
 
-function raceHarness(name: string, content: string) {
+function raceHarness(name: string, content: string, hookAt?: RegExp) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-apply-patch-race-")));
   dirs.push(dir);
   const target = join(dir, name);
-  const ledger = new RaceLedger(target, () => writeFileSync(target, "late change\n"));
+  const hook = hookAt === undefined ? undefined : pinnedHook(hookAt, `fs.writeFileSync(${JSON.stringify(target)}, "late change\\n");`);
+  const ledger = hook === undefined ? new RaceLedger(target, () => writeFileSync(target, "late change\n")) : new ReadBeforeEditLedger();
+  const pinned = hook === undefined ? {} : { pinned: { hook: hook.script } };
+  if (hook !== undefined) dirs.push(hook.script.replace(/\/hook\.mjs$/, ""));
   const registry = new ToolRegistry();
   for (const tool of fsTools({ ledger })) registry.define(tool);
-  registry.define(applyPatchTool({ ledger }));
+  registry.define(applyPatchTool({ ledger, ...pinned }));
   const records: ToolEvidenceRecord[] = [];
   const pipeline = new ToolPipeline({ registry, workspace: dir, record: (execution, outcome) => records.push(...toolEvidenceFor(execution, outcome)) });
   writeFileSync(target, content);
@@ -306,8 +311,18 @@ describe("apply_patch commit checks", () => {
     expect(readFileSync(h.target, "utf8")).toBe("late change\n");
   });
 
-  it("refuses an update whose file changed between planning and commit, after an earlier section landed", async () => {
+  it("refuses a patch, writing nothing, when a later section's file changed between planning and commit", async () => {
     const h = raceHarness("u.txt", "original\n");
+    expect((await h.run("fs.read", { path: "u.txt" })).ok).toBe(true);
+    const outcome = await h.run("apply_patch", { patch: patch("*** Add File: first.txt\n+first\n*** Update File: u.txt\n@@\n-original\n+changed") });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toContain("changed while this call ran");
+    expect(existsSync(join(h.dir, "first.txt"))).toBe(false);
+    expect(readFileSync(h.target, "utf8")).toBe("late change\n");
+  });
+
+  it("refuses an update whose file changed between planning and commit, after an earlier section landed", async () => {
+    const h = raceHarness("u.txt", "original\n", /^0:commit$/);
     expect((await h.run("fs.read", { path: "u.txt" })).ok).toBe(true);
     const outcome = await h.run("apply_patch", { patch: patch("*** Add File: first.txt\n+first\n*** Update File: u.txt\n@@\n-original\n+changed") });
     expect(outcome.ok).toBe(false);
@@ -321,8 +336,21 @@ describe("apply_patch commit checks", () => {
     expect(audit.fileChanges).toMatchObject([{ path: "first.txt", afterSha256: sha256Hex("first\n") }]);
   });
 
-  it("reports a move whose target landed before its source delete failed as written, from what landed", async () => {
+  it("refuses a move, writing nothing, when its source changed between planning and commit", async () => {
     const h = raceHarness("b.txt", "b\n");
+    writeFileSync(join(h.dir, "a.txt"), "a\n");
+    expect((await h.run("fs.read", { path: "a.txt" })).ok).toBe(true);
+    expect((await h.run("fs.read", { path: "b.txt" })).ok).toBe(true);
+    const outcome = await h.run("apply_patch", { patch: patch("*** Update File: a.txt\n@@\n-a\n+A\n*** Update File: b.txt\n*** Move to: moved/b.txt\n@@\n-b\n+B") });
+    expect(outcome.ok).toBe(false);
+    expect(readFileSync(join(h.dir, "a.txt"), "utf8")).toBe("a\n");
+    expect(existsSync(join(h.dir, "moved"))).toBe(false);
+    expect(readFileSync(h.target, "utf8")).toBe("late change\n");
+  });
+
+  it("reports a move whose target landed before its source delete failed as written, from what landed", async () => {
+    // Changes in order: a.txt (0), moved/b.txt (1), remove b.txt (2). b.txt changes right before the new file is made.
+    const h = raceHarness("b.txt", "b\n", /^1:commit$/);
     writeFileSync(join(h.dir, "a.txt"), "a\n");
     expect((await h.run("fs.read", { path: "a.txt" })).ok).toBe(true);
     expect((await h.run("fs.read", { path: "b.txt" })).ok).toBe(true);

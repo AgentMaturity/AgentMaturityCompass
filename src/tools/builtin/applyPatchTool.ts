@@ -1,5 +1,4 @@
-import { mkdirSync, statSync } from "node:fs";
-import { dirname } from "node:path";
+import { statSync } from "node:fs";
 import { z } from "zod";
 import { sessionPayloadCap } from "../../session/sessionPayloadCap.js";
 import { sha256Hex } from "../../utils/hash.js";
@@ -7,7 +6,8 @@ import { defineTool } from "../toolRegistry.js";
 import type { FileChange, ToolBodyResult, ToolDefinition, ToolExecution } from "../toolTypes.js";
 import { MAX_PATCH_BYTES, parsePatch, type PatchSection } from "./applyPatchParse.js";
 import { applyHunks, locateBudget, type LocateBudget } from "./applyPatchPlan.js";
-import { deleteIfUnchanged, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, writeIfUnchanged } from "./fsWritePrimitives.js";
+import { commitPlanned, CommitStopped, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, type PlannedChange } from "./fsWritePrimitives.js";
+import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
 import type { FileCheckpoint } from "./fileCheckpoint.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
 import { insideWorkspaceNoLinks } from "./workspacePath.js";
@@ -20,10 +20,12 @@ import { insideWorkspaceNoLinks } from "./workspacePath.js";
  * failure with no effect, including a read that fails for any reason but absence (a directory in the way, no
  * permission). Phase 1 also projects the call's `fileChanges` evidence and refuses a patch whose evidence row would
  * not fit the workspace's signed per-event payload cap: the edit must never land while its evidence is lost. Phase 2
- * publishes each section in order through the shared primitives, each one re-checked at commit against the bytes
- * phase 1 planned on. A phase-2 failure after some files were written is reported, not hidden: the result is
- * `ok: false, effect: "applied"`, its output lists the files written and not written (from what actually landed), and
- * `fileChanges` names every file that changed. There is no rollback; the files written hold exactly the planned bytes.
+ * re-checks every section against the bytes phase 1 planned on (all of them before any lands), then lands them in order
+ * through one helper process (./pinnedWriteHelper.ts), which checks each again right before its system call. A phase-2
+ * failure after some files were written is reported, not hidden: the result is `ok: false, effect: "applied"` (or
+ * `"unknown"` when the helper process died, with the file it was changing named as maybe written), its output lists the
+ * files written and not written (from what actually landed), and `fileChanges` names every file that changed. There is
+ * no rollback; the files written hold exactly the planned bytes.
  *
  * Paths must not traverse a symlink below the workspace root (`insideWorkspaceNoLinks`): a delete or move acts on the
  * entry named, never on a link's target elsewhere in the workspace, which the signed `allow.paths` globs never saw.
@@ -114,33 +116,15 @@ function plannedChanges(op: Operation): FileChange[] {
   return [change(op.moveTo.rel, null, op.after, op.replacements, op.diff, op.truncated), change(op.target.rel, op.before, null, null, null)];
 }
 
-/** Phase 2 for one operation; pushes each change as it lands. Throws after zero or more of them landed. */
-function commit(execution: ToolExecution, ledger: ReadBeforeEditLedger, op: Operation, changes: readonly FileChange[], landed: FileChange[]): void {
-  const agent = execution.agentId;
-  if (op.kind === "add") {
-    mkdirSync(dirname(op.target.full), { recursive: true });
-    writeIfUnchanged(execution, ledger, op.target.full, op.target.path, null, op.after);
-    ledger.recordRead(agent, op.target.full, op.after);
-    landed.push(changes[0]!);
-    return;
-  }
-  if (op.kind === "delete") {
-    deleteIfUnchanged(execution, ledger, op.target.full, op.target.path, op.before);
-    landed.push(changes[0]!);
-    return;
-  }
-  if (op.moveTo === null) {
-    writeIfUnchanged(execution, ledger, op.target.full, op.target.path, op.before, op.after);
-    ledger.recordRead(agent, op.target.full, op.after);
-    landed.push(changes[0]!);
-    return;
-  }
-  mkdirSync(dirname(op.moveTo.full), { recursive: true });
-  writeIfUnchanged(execution, ledger, op.moveTo.full, op.moveTo.path, null, op.after, op.mode ?? undefined);
-  ledger.recordRead(agent, op.moveTo.full, op.after);
-  landed.push(changes[0]!);
-  deleteIfUnchanged(execution, ledger, op.target.full, op.target.path, op.before);
-  landed.push(changes[1]!);
+/** Phase 2's changes for one operation, in the order `plannedChanges` lists their evidence: a move writes, then removes. */
+function plannedWrites(op: Operation): PlannedChange[] {
+  const write = (target: Target, after: Buffer, mode?: number): PlannedChange =>
+    ({ kind: "write", full: target.full, path: target.path, before: null, after, makeFolders: true, ...(mode === undefined ? {} : { mode }) });
+  if (op.kind === "add") return [write(op.target, op.after)];
+  const remove: PlannedChange = { kind: "remove", full: op.target.full, path: op.target.path, before: op.before };
+  if (op.kind === "delete") return [remove];
+  if (op.moveTo === null) return [{ kind: "write", full: op.target.full, path: op.target.path, before: op.before, after: op.after, makeFolders: false }];
+  return [write(op.moveTo, op.after, op.mode ?? undefined), remove];
 }
 
 const describe = (op: Operation): string => op.kind === "add" ? `added ${op.target.path} (${op.after.length} bytes)`
@@ -165,7 +149,7 @@ function checkpointAll(checkpoint: FileCheckpoint | undefined, execution: ToolEx
   }
 }
 
-export function applyPatchTool(deps: { readonly ledger: ReadBeforeEditLedger; readonly checkpoint?: FileCheckpoint }): ToolDefinition {
+export function applyPatchTool(deps: { readonly ledger: ReadBeforeEditLedger; readonly checkpoint?: FileCheckpoint; readonly pinned?: PinnedRunOptions }): ToolDefinition {
   const { ledger } = deps;
   return defineTool({
     name: "apply_patch",
@@ -225,24 +209,33 @@ export function applyPatchTool(deps: { readonly ledger: ReadBeforeEditLedger; re
         return { ok: true, output: render(`SIMULATE apply_patch: ${operations.length} file(s), nothing written`, operations), bytes: 0 };
       }
       checkpointAll(deps.checkpoint, execution, operations);
-      const landed: FileChange[] = [];
-      for (let index = 0; index < operations.length; index++) {
-        try {
-          commit(execution, ledger, operations[index]!, changes[index]!, landed);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          if (landed.length === 0) throw refuseBeforeWrite(message);
-          // From what landed, not from the section index: a move whose target was written before its source delete
-          // failed has written one file and not the other.
-          const written = new Set(landed.map((entry) => entry.path));
-          const done = operations.slice(0, index);
-          const output = [`apply_patch stopped at section ${index + 1} of ${operations.length}: ${message}`,
-            `written: ${operations.flatMap(targetsOf).filter((target) => written.has(target.rel)).map((target) => target.path).join(", ")}`,
-            `not written: ${operations.flatMap(targetsOf).filter((target) => !written.has(target.rel)).map((target) => target.path).join(", ")}`,
-            ...done.map(diffOf).filter((diff) => diff !== "")].join("\n");
-          return { ok: false, output, effect: "applied", fileChanges: landed };
-        }
+      const planned = operations.flatMap(plannedWrites);
+      const sectionOf = operations.flatMap((op, index) => plannedWrites(op).map(() => index));
+      const all = changes.flat();
+      const remember = (count: number): void => {
+        for (const change of planned.slice(0, count)) if (change.kind === "write") ledger.recordRead(execution.agentId, change.full, change.after);
+      };
+      try {
+        commitPlanned(execution, ledger, planned, deps.pinned);
+      } catch (error) {
+        if (!(error instanceof CommitStopped)) throw error;
+        remember(error.landed);
+        const landed = all.slice(0, error.landed);
+        if (landed.length === 0 && !error.unknown) throw refuseBeforeWrite(error.message);
+        // From what landed, not from the section index: a move whose target was written before its source delete
+        // failed has written one file and not the other.
+        const index = sectionOf[error.landed] ?? operations.length - 1;
+        const written = new Set(landed.map((entry) => entry.path));
+        const maybe = error.unknown ? planned[error.landed]?.path : undefined;
+        const output = [`apply_patch stopped at section ${index + 1} of ${operations.length}: ${error.message}`,
+          `written: ${operations.flatMap(targetsOf).filter((target) => written.has(target.rel)).map((target) => target.path).join(", ")}`,
+          ...(maybe === undefined ? [] : [`may have been written: ${maybe}`]),
+          `not written: ${operations.flatMap(targetsOf).filter((target) => !written.has(target.rel) && target.path !== maybe).map((target) => target.path).join(", ")}`,
+          ...operations.slice(0, index).map(diffOf).filter((diff) => diff !== "")].join("\n");
+        return { ok: false, output, effect: error.unknown ? "unknown" : "applied", fileChanges: landed };
       }
+      remember(planned.length);
+      const landed = all;
       const bytes = landed.reduce((sum, entry) => sum + entry.bytesAfter, 0);
       const jsonNotes = operations.map(op => op.kind === "delete" ? "" : strictJsonNote((op.kind === "update" && op.moveTo !== null ? op.moveTo : op.target).path, op.after)).join("");
       return { ok: true, output: render(`applied patch: ${operations.length} file(s)`, operations) + jsonNotes, bytes, effect: "applied", fileChanges: landed };

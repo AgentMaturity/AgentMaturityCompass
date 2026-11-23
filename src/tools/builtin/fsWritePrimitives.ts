@@ -1,13 +1,14 @@
-import { unlinkSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
 import { redactSecrets } from "../../shield/redaction/redactSecrets.js";
 import { containsRedactionPlaceholder, REDACTION_PLACEHOLDER_PREFIX } from "../../shield/redaction/toolOutputRedaction.js";
 import { sha256Hex } from "../../utils/hash.js";
 import type { ToolExecution } from "../toolTypes.js";
 import { DefiniteFailureError } from "../toolTypes.js";
-import { writeFileAtomicSync } from "./atomicWrite.js";
 import { readRegularFile } from "./fsRegularFile.js";
 import { unifiedDiff } from "./lineDiff.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
+import { runPinnedHelper, type PinnedJob, type PinnedOp, type PinnedOutcome, type PinnedRunOptions } from "./pinnedWriteHelper.js";
 import { insideWorkspace } from "./workspacePath.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
 
@@ -93,7 +94,7 @@ export function refuseRedactionPlaceholder(content: string, tool: string): void 
   }
 }
 
-/** The commit-time check both publication and deletion make: same location, same bytes the plan described. */
+/** The commit-time check every change makes in this process: same location, same bytes the plan described. */
 function stillAsPlanned(execution: ToolExecution, ledger: ReadBeforeEditLedger, full: string, path: string, before: Buffer | null): void {
   if (insideWorkspace(execution.workspace, path).full !== full) {
     throw new Error(`"${path}" changed location while this call ran — read it again, then retry`);
@@ -105,25 +106,80 @@ function stillAsPlanned(execution: ToolExecution, ledger: ReadBeforeEditLedger, 
 }
 
 /**
- * Validate the planning snapshot and observation at publication, after staging has finished. `mode` is the permission
- * bits a created file takes (a move keeps its source's); a replaced file keeps its own.
- *
- * These synchronous bodies cannot interleave within one JavaScript thread. Portable Node has no digest-CAS against
- * external writers: an uncooperative process can still race the final check and rename.
+ * One planned change at its resolved workspace path. A write creates when `before` is null (never over a file that
+ * appeared meanwhile) and otherwise replaces; `mode` is the permission bits a created file takes (a move keeps its
+ * source's), a replaced file keeps its own. `makeFolders` makes missing folders on the way.
  */
-export function writeIfUnchanged(execution: ToolExecution, ledger: ReadBeforeEditLedger, full: string, path: string,
-  before: Buffer | null, after: Buffer, mode?: number): void {
-  writeFileAtomicSync(full, after, {
-    createOnly: before === null,
-    ...(mode === undefined ? {} : { mode }),
-    beforeCommit: () => stillAsPlanned(execution, ledger, full, path, before)
-  });
+export type PlannedChange =
+  | { readonly kind: "write"; readonly full: string; readonly path: string; readonly before: Buffer | null; readonly after: Buffer; readonly mode?: number; readonly makeFolders: boolean }
+  | { readonly kind: "remove"; readonly full: string; readonly path: string; readonly before: Buffer };
+
+/** The changes before `landed` landed; the one at `landed` did not, or (`unknown`) may have. */
+export class CommitStopped extends Error {
+  constructor(message: string, readonly landed: number, readonly unknown: boolean) {
+    super(message);
+    this.name = "CommitStopped";
+  }
 }
 
-/** Unlink a file the agent has read, only while it still holds the bytes the plan described. Same race note as above. */
-export function deleteIfUnchanged(execution: ToolExecution, ledger: ReadBeforeEditLedger, full: string, path: string, before: Buffer): void {
-  stillAsPlanned(execution, ledger, full, path, before);
-  unlinkSync(full);
+function failureText(change: PlannedChange, failure: Exclude<PinnedOutcome["failure"], null>): string {
+  const path = change.path;
+  if ("unknown" in failure) {
+    return `the helper process that changes "${path}" ${failure.unknown}; "${path}" may or may not have changed — read it before trying again`;
+  }
+  switch (failure.code) {
+    case "moved": return `"${path}" changed location while this call ran — read it again, then retry`;
+    case "changed": return `"${path}" changed while this call ran — read it again, then retry`;
+    case "not-regular": return `"${path}" is not a regular file; refusing filesystem access`;
+    case "system": return `"${path}" could not be ${change.kind === "write" ? "written" : "removed"} (${failure.errno ?? "unknown"})`;
+    case "refused": return `"${path}" was not changed: the file tools do not write on this system (Windows, or a process that cannot hold a folder)`;
+    default: return `"${path}" was not changed: the helper process refused the request`;
+  }
+}
+
+/** The helper's job: each change as folder names and a plain name below the real workspace root, or a refusal. */
+function jobFor(workspace: string, changes: readonly PlannedChange[]): PinnedJob {
+  const root = realpathSync.native(workspace);
+  const id = statSync(root, { bigint: true });
+  const ops = changes.map((change): PinnedOp => {
+    const parts = relative(root, change.full).split(sep);
+    const name = parts.pop() ?? "";
+    if (join(root, ...parts, name) !== change.full || name === "" || parts[0] === "..") {
+      throw new CommitStopped(`"${change.path}" changed location while this call ran — read it again, then retry`, 0, false);
+    }
+    const expect = change.before === null ? null : sha256Hex(change.before);
+    return change.kind === "remove"
+      ? { kind: "remove", folders: parts, name, folder: dirname(change.full), makeFolders: false, expect }
+      : { kind: "write", folders: parts, name, folder: dirname(change.full), makeFolders: change.makeFolders, expect,
+          data: change.after.toString("base64"), ...(change.mode === undefined ? {} : { mode: change.mode }) };
+  });
+  return { root: { path: root, dev: String(id.dev), ino: String(id.ino) }, ops };
+}
+
+/**
+ * Land the changes in order, each only while its file still holds the bytes the plan described and its folder is
+ * still the folder at the planned place. Every check this process makes runs first, for all of them, so nothing lands
+ * unless all pass here; then one helper process (./pinnedWriteHelper.ts) makes them from inside each folder and checks
+ * again right before each system call, so a folder swapped for a link by another process cannot send a write, a
+ * removal or a new folder outside the workspace. Throws CommitStopped. `pinned` is a test seam; production passes none.
+ *
+ * What stays open, and is stated rather than hidden: a process that rewrites the file itself between the helper's last
+ * check and its rename loses that write, because portable Node has no compare-and-swap on file content; and a folder
+ * the helper holds that another process moves away in that same moment takes the change with it (as openat would),
+ * wherever it was moved. Neither can point the change at a file or folder the plan did not name.
+ */
+export function commitPlanned(execution: ToolExecution, ledger: ReadBeforeEditLedger, changes: readonly PlannedChange[], pinned?: PinnedRunOptions): void {
+  if (process.platform === "win32") {
+    throw new CommitStopped("the file tools do not write on Windows yet: the check that keeps a write inside the workspace has not been verified there; nothing was written", 0, false);
+  }
+  for (const change of changes) {
+    try { stillAsPlanned(execution, ledger, change.full, change.path, change.before); }
+    catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), 0, false); }
+  }
+  const outcome = runPinnedHelper(jobFor(execution.workspace, changes), pinned);
+  if (outcome.failure === null) return;
+  const at = changes[outcome.landed] ?? changes[changes.length - 1]!;
+  throw new CommitStopped(failureText(at, outcome.failure), outcome.landed, "unknown" in outcome.failure);
 }
 
 /**
