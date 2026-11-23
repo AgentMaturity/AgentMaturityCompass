@@ -6,6 +6,7 @@ import {
   agentDefinitionRoots, agentDefinitionsDigest, applyAgentDefinition, readAgentDefinitions, renderAgentDefinitionPreface,
   resolveAgentDefinition, type AgentDefinition
 } from "../src/agent/agentDefinitions.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /**
  * Custom agent definitions (SH-ORCH-01): `.amc/agents/<name>.md`, narrowing only.
@@ -175,7 +176,9 @@ describe("where definitions are looked for", () => {
     const dir = layer({});
     mkdirSync(join(dir, ".git"));
     const home = layer({});
-    const roots = agentDefinitionRoots(dir, home);
-    expect(roots).toEqual([join(home, "agents"), join(dir, ".amc", "agents")]);
+    // HP-19: a folder nobody trusted contributes no agent definitions; only the home layer is read.
+    expect(agentDefinitionRoots(dir, home)).toEqual([join(home, "agents")]);
+    trustFolderForTest(dir);
+    expect(agentDefinitionRoots(dir, home)).toEqual([join(home, "agents"), join(dir, ".amc", "agents")]);
   });
 });
