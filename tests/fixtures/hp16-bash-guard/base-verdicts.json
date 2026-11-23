@@ -1,6 +1,6 @@
 {
   "generatedFrom": "258ef1fb160671c1600e278be644608771ceeab7",
-  "generator": "work/lanes-1118/shell/scripts/gen-base-verdicts.ts",
+  "generator": "work/lanes-1118/shell/scripts/gen-base-verdicts.mts",
   "configs": {
     "default": {
       "name": "bash",
@@ -1443,6 +1443,218 @@
     },
     {
       "command": "echo trailing\\",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git status\rgit push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test\rrm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git status\r; git push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git status\r\ngit push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "npm test\r\nrm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo a\\\r\nrm -rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "\"echo a\\\r\nb\"",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git\u000bpush",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "rm\u000b-rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git status\fgit push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "rm\f-rf x",
+      "base": {
+        "default": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm\\s+-rf(\\s|$)"
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)rm(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo a\u0000rm -rf x",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git push",
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": false,
+          "reason": "argv blocked by deny pattern: (^|\\s)git\\s+push(\\s|$)"
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "'git status\rgit push'",
       "base": {
         "default": {
           "ok": true

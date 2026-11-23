@@ -53,8 +53,6 @@ function connectorAt(command: string, index: number): {
   if (char === "|") return { connector: "pipe", width: 1 };
   if (char === ";") return { connector: "sequence", width: 1 };
   if (char === "\n") return { connector: "newline", width: 1 };
-  if (char === "\r" && next === "\n") return { connector: "newline", width: 2 };
-  if (char === "\r") return { connector: "newline", width: 1 };
   return null;
 }
 
@@ -87,6 +85,10 @@ export function parseShellCommandPlan(command: string): ShellCommandPlan {
   if (Buffer.byteLength(command, "utf8") > MAX_COMMAND_BYTES) {
     return invalidPlan("COMMAND_TOO_LONG");
   }
+  // HP-16: a carriage return is an ordinary character to the shell, also before a new line and after a backslash, so
+  // any reading of it here could disagree with what runs; NUL cannot reach a process at all. The command is refused,
+  // never rewritten: the bytes judged are the bytes run.
+  if (command.includes("\r") || command.includes("\0")) return invalidPlan("COMMAND_SYNTAX_UNSUPPORTED");
   if (!command.trim()) return invalidPlan("COMMAND_EMPTY");
 
   const segments: ShellCommandSegment[] = [];
@@ -139,10 +141,6 @@ export function parseShellCommandPlan(command: string): ShellCommandPlan {
           index += 1;
           continue;
         }
-        if (next === "\r" && command[index + 2] === "\n") {
-          index += 2;
-          continue;
-        }
         token += next;
         tokenStarted = true;
         index += 1;
@@ -166,10 +164,6 @@ export function parseShellCommandPlan(command: string): ShellCommandPlan {
         index += 1;
         continue;
       }
-      if (next === "\r" && command[index + 2] === "\n") {
-        index += 2;
-        continue;
-      }
       token += next;
       tokenStarted = true;
       index += 1;
@@ -188,11 +182,14 @@ export function parseShellCommandPlan(command: string): ShellCommandPlan {
       continue;
     }
 
-    if (/\s/.test(char)) {
+    if (char === " " || char === "\t") {
       const tokenError = finishToken();
       if (tokenError) return invalidPlan(tokenError);
       continue;
     }
+    // The shell splits words only at spaces and tabs; a vertical tab, form feed or Unicode space outside quotes is part
+    // of a word to it, so this reader refuses rather than guess (HP-16).
+    if (/\s/u.test(char)) return invalidPlan("COMMAND_SYNTAX_UNSUPPORTED");
     token += char;
     tokenStarted = true;
   }
@@ -267,7 +264,7 @@ const UNREAD_REASONS: Record<ShellCommandPlanReasonCode, string> = {
   COMMAND_EMPTY_SEGMENT: "it has an empty part between ;, |, && or ||",
   COMMAND_UNTERMINATED_QUOTE: "a quote is not closed",
   COMMAND_UNTERMINATED_ESCAPE: "it ends with a backslash",
-  COMMAND_SYNTAX_UNSUPPORTED: "it uses $, a backquote, < or >, a wildcard (* ? [ ]), brackets ( ) { }, ~ or a single &",
+  COMMAND_SYNTAX_UNSUPPORTED: "it uses $, a backquote, < or >, a wildcard (* ? [ ]), brackets ( ) { }, ~, a single &, a carriage return, or a space character other than a plain space or tab",
   COMMAND_SEGMENT_LIMIT_EXCEEDED: `it has more than ${MAX_SEGMENTS} commands`,
   COMMAND_TOKEN_LIMIT_EXCEEDED: `one command has more than ${MAX_TOKENS_PER_SEGMENT} words`,
 };

@@ -432,11 +432,6 @@ function nativeShellPlanVerdict(tool: ToolDefinition, command: string): { ok: bo
   if (plan.status === "invalid") {
     return { ok: false, reason: `AMC could not read this shell command (${unreadCommandReason(plan)}), so it cannot check it against the allowed commands in the signed tools config` };
   }
-  // The reader splits words at any Unicode space, the shell only at spaces, tabs and new lines: such a line could name
-  // one program to the reader and another to the shell.
-  if (/[^\S \t\r\n]/u.test(command)) {
-    return { ok: false, reason: "the command contains a space character other than a plain space or tab, so AMC cannot check it against the allowed commands in the signed tools config" };
-  }
   const words = rules.map(commandRuleWords).filter((rule): rule is string[] => rule !== null);
   const outside = plan.segments.find(segment => !commandRulesCoverSegment(words, segment));
   return outside === undefined ? { ok: true }

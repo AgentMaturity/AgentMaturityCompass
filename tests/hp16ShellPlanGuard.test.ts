@@ -38,7 +38,7 @@ describe("differential: the new guard is never more permissive than the base gua
   it("covers the required corpus", () => {
     expect(fixture.generatedFrom).toBe("258ef1fb160671c1600e278be644608771ceeab7");
     const commands = fixture.cases.map(c => c.command).join("\n");
-    for (const needle of ["$(", "`", ";", "&&", "||", " | ", ">", "<<", "FOO=1", "eval", "bash -c", "xargs", "-exec", "\n", "；", "a".repeat(9000)]) {
+    for (const needle of ["$(", "`", ";", "&&", "||", " | ", ">", "<<", "FOO=1", "eval", "bash -c", "xargs", "-exec", "\n", "；", "\r", "\r\n", "\v", "\f", "\0", "\u00a0", "a".repeat(9000)]) {
       expect(commands).toContain(needle);
     }
   });
@@ -113,10 +113,11 @@ describe("allow.commands scopes bash to commands and their arity", () => {
     expect(verdict.reason).toBe(`the command "${outside}" is not one of the allowed commands in the signed tools config`);
   });
 
-  it("refuses a line with a Unicode space the shell would not split on", () => {
-    const verdict = judge(tool, "git\u00a0status");
+  it.each(["git status\rgit push", "git status\r\ngit push", "git status\r; npm test", "git\vstatus", "git status\fnpm test", "git\u00a0status",
+    "npm test\0", "'git status\rnpm test'"])("never covers %j: the reader and the shell would split it differently", (command) => {
+    const verdict = judge(tool, command);
     expect(verdict.ok).toBe(false);
-    expect(verdict.reason).toBe("the command contains a space character other than a plain space or tab, so AMC cannot check it against the allowed commands in the signed tools config");
+    expect(verdict.reason).toContain("so it cannot check it against the allowed commands");
   });
 
   it("cannot cover a command the tokenizer cannot read, approved or not", () => {
@@ -130,7 +131,7 @@ describe("allow.commands scopes bash to commands and their arity", () => {
 
 describe("a command the tokenizer cannot read runs only with a person's approval", () => {
   const guard = toolhubAllowlistGuard(WS, undefined, undefined, undefined, snapshot([bash()]));
-  const reason = "AMC could not read this shell command (it uses $, a backquote, < or >, a wildcard (* ? [ ]), brackets ( ) { }, ~ or a single &), so it runs only after a person approves it, and no approval was given. Write it as plain commands AMC can read, or run with approvals on (--approval-mode default).";
+  const reason = "AMC could not read this shell command (it uses $, a backquote, < or >, a wildcard (* ? [ ]), brackets ( ) { }, ~, a single &, a carriage return, or a space character other than a plain space or tab), so it runs only after a person approves it, and no approval was given. Write it as plain commands AMC can read, or run with approvals on (--approval-mode default).";
 
   it("refuses it without an approval, in plain words", () => {
     expect(guard(call("echo $(git status)"))).toBe(reason);
@@ -144,6 +145,11 @@ describe("a command the tokenizer cannot read runs only with a person's approval
   ])("names why (%s)", (_code, command, why) => {
     expect(guard(call(command))).toContain(`AMC could not read this shell command (${why})`);
   });
+
+  it.each(["git status\rgit push", "echo a\\\r\nb", "\"a\\\r\nb\"", "git\vpush", "git\fpush", "git\u00a0push", "echo a\0b"])(
+    "refuses %j unapproved: a character the shell does not split on is never read as a separator", (command) => {
+      expect(guard(call(command))).toBe(reason);
+    });
 
   it("lets it through to the other checks once a person's approval is bound, and on a SIMULATE or early look", () => {
     expect(guard(call("echo $(git status)", approved))).toBeUndefined();
