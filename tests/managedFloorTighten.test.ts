@@ -21,6 +21,7 @@ import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { ToolHubService } from "../src/toolhub/toolhubServer.js";
 import { signToolsConfig, toolsConfigPath } from "../src/toolhub/toolhubValidators.js";
 import { governedCallDenial } from "../src/tools/guards/governedCallDecision.js";
+import { nativeShellSandboxPolicy } from "../src/sandbox/nativeSandboxPolicy.js";
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { initWorkspace } from "../src/workspace.js";
 import { permitAgentActions } from "./helpers/actionPolicyFixtures.js";
@@ -157,6 +158,11 @@ describe("each v1 setting refuses the attack on every plane it applies to", () =
     installLayer({ tools: { shellEgress: false } });
     const call = { name: "bash", agentId, actionClass: "WRITE_HIGH" as const, arguments: { command: "curl example.com" }, requestedMode: "EXECUTE" as const };
     expect(governedCallDenial(dir, call)?.reason).toMatch(/managed-floor: tools\.shellEgress is false, and this workspace's signed bash grants 1 network host/);
+    // MUTATION (#21): drop the floor from nativeShellSandboxPolicy and a raced call's sandbox still gets the hosts.
+    expect(nativeShellSandboxPolicy(dir, 1000).allowHosts).toBeUndefined();
+    removeLayer();
+    expect(nativeShellSandboxPolicy(dir, 1000).allowHosts).toEqual(["example.com"]);
+    installLayer({ tools: { shellEgress: false } });
     resignTools(dir, tools => tools.map(tool => tool.name === "bash" ? { ...tool, nativeSandbox: { kind: "os-native", writableDirectories: ["."] } } : tool));
     expect(governedCallDenial(dir, call)?.label).not.toBe("managed-floor");
   });

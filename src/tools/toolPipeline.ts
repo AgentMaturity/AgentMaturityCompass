@@ -244,7 +244,8 @@ export class ToolPipeline {
     const routeDenial = this.init.registry.invocationDenial(input.name, input.agentId, (input.parentToken ?? null) !== null);
     if (routeDenial !== undefined) return { ok: false, failures: ["tool_changed"], reason: routeDenial };
     const definition = this.init.registry.visible(input.agentId).get(input.name);
-    if (!definition || !this.authorizes(definition.actionClass)) return null;
+    // HP-22: a class the organisation floor requires approval for is bound too, so the person approves this exact call.
+    if (!definition || (!this.authorizes(definition.actionClass) && (this.init.managedApproval?.({ name: definition.name, actionClass: definition.actionClass } as ToolExecution) ?? null) === null)) return null;
     return authorizationIntentFor({ workspace: this.init.workspace, name: definition.name, actionClass: definition.actionClass,
       // The intent a person is asked to approve is the call as it runs once approved.
       effectiveMode: this.entryMode(definition.name, definition.actionClass, input, true), arguments: input.arguments }, this.init.authorizationContext?.());

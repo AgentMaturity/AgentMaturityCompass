@@ -8,13 +8,12 @@
  */
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { initWorkspace } from "../src/workspace.js";
-import { orgKey, policyBody } from "./helpers/managedLayer.js";
+import { layerBase, orgKey, policyBody } from "./helpers/managedLayer.js";
 
 const CLI = resolve("dist/cli.js");
 const HOOK = resolve("tests/fixtures/managed/pathsHook.mjs");
@@ -31,7 +30,7 @@ function install(name: string, from: string): void {
 }
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp22-e2e-")));
+  root = realpathSync(mkdtempSync(join(layerBase(), "amc-hp22-e2e-")));
   workspace = join(root, "ws"); org = join(root, "org"); folder = join(root, "system", "managed");
   for (const dir of [workspace, org, join(root, "home"), join(root, "creds")]) mkdirSync(dir, { recursive: true });
   mkdirSync(folder, { recursive: true, mode: 0o755 });

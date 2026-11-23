@@ -7,8 +7,9 @@
  */
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { generateKeyPairSync } from "node:crypto";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { rootOwnedDirectories } from "../../src/sandbox/rootOwnedPath.js";
 import { ed25519KeyId } from "../../src/trust/trustList.js";
 import { signManagedPolicy, type ManagedEnvelope } from "../../src/managed/managedPolicy.js";
 
@@ -28,9 +29,23 @@ export function policyBody(floor: Record<string, unknown>, extra: Record<string,
   return { type: "amc.managed-policy", version: 1, policyId: "acme-eng", sequence: 7, issuedAt: new Date(Date.now() - 60_000).toISOString(), floor, ...extra };
 }
 
-/** A fresh folder (0755, under a 0700 temp parent) that the mocked loader reads; returns it. */
+/**
+ * A base folder whose whole chain passes the loader's owner and write-bit check for this test's uid. The temp folder
+ * does on macOS; on Linux it is /tmp (mode 1777, writable by others), which the loader rightly refuses, so the home
+ * folder is used there. Fails loudly when neither passes rather than testing a refused folder by accident.
+ */
+export function layerBase(): string {
+  const owner = (uid: number): boolean => uid === 0 || uid === process.getuid!();
+  for (const candidate of [tmpdir(), homedir()]) {
+    const real = realpathSync(candidate);
+    if (rootOwnedDirectories(real, owner)) return real;
+  }
+  throw new Error("test fixture: neither the temp folder nor the home folder is owned by root or this user without group/other write");
+}
+
+/** A fresh folder (0755, under a 0700 parent in layerBase()) that the mocked loader reads; returns it. */
 export function newLayerDir(): string {
-  const parent = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp22-org-")));
+  const parent = realpathSync(mkdtempSync(join(layerBase(), "amc-hp22-org-")));
   const dir = join(parent, "managed");
   mkdirSync(dir, { mode: 0o755 });
   chmodSync(dir, 0o755);

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { MANAGED_DIR, trustedOwner, writableByThisProcess } from "../src/managed/managedPaths.js";
 import { rootOwnedDirectories } from "../src/sandbox/rootOwnedPath.js";
+import { layerBase } from "./helpers/managedLayer.js";
 
 const dirs: string[] = [];
 afterEach(() => { while (dirs.length > 0) rmSync(dirs.pop()!, { recursive: true, force: true }); });
@@ -33,7 +34,7 @@ describe("the organisation folder seam", () => {
   });
 
   it("walks every folder up to the root for owner and write bits", () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp22-chain-")));
+    const dir = realpathSync(mkdtempSync(join(layerBase(), "amc-hp22-chain-")));
     dirs.push(dir);
     expect(rootOwnedDirectories("/usr/bin")).toBe(true);
     expect(rootOwnedDirectories(dir)).toBe(false);
