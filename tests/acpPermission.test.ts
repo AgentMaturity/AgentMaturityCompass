@@ -20,6 +20,7 @@ import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initWorkspace } from "../src/workspace.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /**
  * SH-UI-04: `session/request_permission`. The approvals engine raises the signed request first; the client only picks
@@ -32,6 +33,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "sh-ui-acp-permission");
   workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-acp-permission-")));
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
+  trustFolderForTest(workspace); // HP-19: a person trusted this test folder
   initActionPolicy(workspace); initToolsConfig(workspace); initBudgets(workspace, "default");
 });
 afterEach(() => { rmSync(workspace, { recursive: true, force: true }); vi.unstubAllEnvs(); });

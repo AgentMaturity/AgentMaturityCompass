@@ -6,6 +6,8 @@ import { initWorkspace } from "../src/workspace.js";
 import { initWorkspaceAsync } from "../src/workspaceInitializationAsync.js";
 import { WorkspaceManager } from "../src/workspaces/workspaceManager.js";
 import { runQuickSetup } from "../src/setup/quickSetup.js";
+import { recordPersonFolderTrust } from "../src/security/folderTrustPrompt.js";
+import { workspaceScope } from "../src/keys/highWater.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -193,9 +195,9 @@ describe("folder trust on the composed loop", () => {
     // Source check: only `amc setup` (quickSetup) and the amc init paths may add a person's record; nothing else does.
     for (const file of ["src/cli.ts", "src/workspaces/workspaceManager.ts", "src/workspaces/workspaceRouter.ts", "src/workspaces/hostCli.ts",
       "src/persistence/postgres/postgresMigration.ts", "src/watch/continuousMonitor.ts", "src/demo/demoRun.ts"]) {
-      expect(readFileSync(file, "utf8"), file).not.toMatch(/recordPersonFolderConsent|recordFolderConsent|trustWorkspace\(/);
+      expect(readFileSync(file, "utf8"), file).not.toMatch(/askFolderTrust|recordPersonFolderTrust|recordFolderConsent|trustWorkspace\(/);
     }
-    expect(readFileSync("src/setup/quickSetup.ts", "utf8")).toContain("recordPersonFolderConsent(workspace);");
+    expect(readFileSync("src/setup/quickSetup.ts", "utf8")).toContain("await askFolderTrust(workspace, options.auto === true);");
   }, 120_000);
 
   it("an unreadable list of unconsented folders fails closed", () => {
@@ -292,5 +294,93 @@ describe("amc trust workspace for a folder's own files", () => {
   it("says what to do in a folder that has no keys yet", async () => {
     const dir = folder(false);
     expect((await trust(dir, true)).err.join("\n")).toContain("This folder has no AMC keys yet");
+  });
+});
+
+describe("security review of the initialiser ordering and the person paths", () => {
+  const listed = (dir: string): boolean => {
+    const path = join(home, "state", "folder-trust-unconsented.json");
+    try { return (JSON.parse(readFileSync(path, "utf8")) as { workspaces: string[] }).workspaces.includes(workspaceScope(dir)); } catch { return false; }
+  };
+  const blocked = (): string => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp19-kill-")));
+    dirs.push(dir);
+    mkdirSync(join(dir, ".amc"), { recursive: true });
+    writeFileSync(join(dir, ".amc", "keys"), "not a directory"); // the initialiser fails part-way
+    return dir;
+  };
+
+  it("an initialisation that fails part-way leaves the folder listed and untrusted, and a later one keeps it listed", () => {
+    const dir = blocked();
+    expect(() => initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" })).toThrow();
+    expect(listed(dir)).toBe(true);
+    rmSync(join(dir, ".amc", "keys"));
+    initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
+    expect(listed(dir)).toBe(true);
+    expect(folderContentVerdict(dir)).toEqual({ loaded: false, reason: "not-trusted" });
+  }, 60_000);
+
+  it("the async initialiser notes the folder before any branch can fail", async () => {
+    const dir = blocked();
+    await expect(initWorkspaceAsync({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" })).rejects.toThrow();
+    expect(listed(dir)).toBe(true);
+  }, 60_000);
+
+  describe("a person's setup command in a folder with its own files", () => {
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    beforeEach(() => { Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true }); });
+    afterEach(() => { if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else Reflect.deleteProperty(process.stdin, "isTTY"); });
+    const keyed = (files: Record<string, string>): string => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp19-ask-")));
+      dirs.push(dir);
+      for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+      ensureSigningKeys(dir);
+      return dir;
+    };
+    const io = (answer: string | null, noQuestion = false) => { const logged: string[] = [];
+      return { logged, io: { line: async () => answer, log: (line: string) => { logged.push(line); }, ...(noQuestion ? { noQuestion } : {}) } }; };
+
+    it("an empty folder is recorded without a question", async () => {
+      const dir = keyed({});
+      const asked = io(null);
+      expect(await recordPersonFolderTrust(dir, asked.io)).toBe(true);
+      expect(asked.logged).toEqual([]);
+    });
+
+    it("a folder with a CLAUDE.md lists it and records only on a typed yes", async () => {
+      const noAnswer = keyed({ "CLAUDE.md": "Rule.\n" });
+      const quiet = io(null);
+      expect(await recordPersonFolderTrust(noAnswer, quiet.io)).toBe(false);
+      expect(quiet.logged).toContain("  instruction file CLAUDE.md");
+      expect(quiet.logged.at(-1)).toContain("To trust them later, run: amc trust workspace");
+      expect(listed(noAnswer)).toBe(true);
+      const yes = keyed({ "CLAUDE.md": "Rule.\n" });
+      expect(await recordPersonFolderTrust(yes, io(" YES ").io)).toBe(true);
+      expect(folderContentVerdict(yes)).toEqual({ loaded: true, reason: "consented" });
+    });
+
+    it("--auto never answers the question, and a pipe never records", async () => {
+      const auto = keyed({ "CLAUDE.md": "Rule.\n" });
+      const asked = io("yes", true);
+      expect(await recordPersonFolderTrust(auto, asked.io)).toBe(false);
+      expect(asked.logged).not.toContain("  instruction file CLAUDE.md");
+      expect(folderContentVerdict(auto).loaded).toBe(false);
+      Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: false });
+      expect(await recordPersonFolderTrust(keyed({}), io("yes").io)).toBe(false);
+    });
+
+    it("lists skills, hooks and project MCP servers too, and caps the list", async () => {
+      const dir = keyed({});
+      mkdirSync(join(dir, ".amc", "mcp"), { recursive: true });
+      for (let index = 0; index < 22; index += 1) writeFileSync(join(dir, ".amc", "mcp", `s${index}.json`), "{}");
+      writeFileSync(join(dir, ".amc", "hooks.json"), "{}");
+      mkdirSync(join(dir, ".amc", "skills", "notes"), { recursive: true });
+      writeFileSync(join(dir, ".amc", "skills", "notes", "SKILL.md"), "---\nname: notes\ndescription: Notes.\n---\nWrite.\n");
+      const asked = io(null);
+      await recordPersonFolderTrust(dir, asked.io);
+      expect(asked.logged).toContain("  skill notes");
+      expect(asked.logged).toContain("  hooks file .amc/hooks.json");
+      expect(asked.logged.some(line => /^ {2}and \d+ more$/.test(line))).toBe(true);
+    });
   });
 });

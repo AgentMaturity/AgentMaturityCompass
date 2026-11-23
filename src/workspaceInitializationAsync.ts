@@ -1,5 +1,11 @@
 import { resolve } from "node:path";
-import { folderAlreadyInitialised, noteFolderInitialisedWithoutConsent, recordPersonFolderConsent } from "./security/workspaceTrust.js";
+import { folderAlreadyInitialised, noteFolderInitialisedWithoutConsent } from "./security/workspaceTrust.js";
+
+/** A person's setup command trusts the folder: at a terminal, asking first when it has its own files (src/security/folderTrustPrompt.ts). */
+export async function askFolderTrust(workspace: string, noQuestion = false): Promise<boolean> {
+  const [{ recordPersonFolderTrust }, { terminalAdoptionIo }] = await Promise.all([import("./security/folderTrustPrompt.js"), import("./setup/codingAdoption.js")]);
+  return recordPersonFolderTrust(workspace, { line: terminalAdoptionIo.line, log: terminalAdoptionIo.log, noQuestion });
+}
 import { captureMatureWorkspaceInitialization } from "./workspaceMatureInitialization.js";
 import { initWorkspace, type InitWorkspaceOptions } from "./workspace.js";
 import { keysetDeclared } from "./keys/keyset.js";
@@ -8,16 +14,17 @@ import { captureWorkspaceColdOrgPrerequisites } from "./workspaceColdOrgPrerequi
 /** Selected mature workspaces retain original inputs through cold/core/late signing stages.
  * Fresh, unsigned and unsupported tails keep their existing workspace spelling and entry recipe.
  */
-export async function initWorkspaceAsync(input: InitWorkspaceOptions = {}, consent: { readonly recordConsent?: boolean } = {}): Promise<ReturnType<typeof initWorkspace>> {
+export async function initWorkspaceAsync(input: InitWorkspaceOptions = {}, consent: { readonly recordConsent?: boolean; readonly noQuestion?: boolean } = {}): Promise<ReturnType<typeof initWorkspace>> {
   const options = structuredClone(input), workspace = options.workspacePath ?? process.cwd();
   options.workspacePath = workspace;
-  const matureWorkspace = resolve(workspace), initialisedBefore = folderAlreadyInitialised(workspace);
+  const matureWorkspace = resolve(workspace);
+  // HP-19: noted before any branch writes keys or signatures (the mature and cold-org branches sign before or without
+  // the sync initialiser); a folder already initialised is left as it is.
+  if (!folderAlreadyInitialised(workspace)) noteFolderInitialisedWithoutConsent(workspace);
   const mature = captureMatureWorkspaceInitialization(matureWorkspace, { ...options, workspacePath: matureWorkspace });
   const initialized = mature !== null ? await mature.initialize()
     : keysetDeclared(workspace) ? await captureWorkspaceColdOrgPrerequisites(workspace, options.agentId).initializeWorkspace(options) : initWorkspace(options);
-  // HP-19: initWorkspace notes a folder it initialised as unconsented; the mature branch does not pass through it, so it
-  // is noted here when this call initialised it. Only the `amc init` handlers add a person's record on top.
-  if (mature !== null && !initialisedBefore) noteFolderInitialisedWithoutConsent(workspace);
-  if (consent.recordConsent === true) recordPersonFolderConsent(workspace);
+  // Only the `amc init` handlers add a person's record on top, asking first when the folder has its own files.
+  if (consent.recordConsent === true) await askFolderTrust(workspace, consent.noQuestion === true);
   return initialized;
 }

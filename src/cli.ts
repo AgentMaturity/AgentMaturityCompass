@@ -2147,7 +2147,7 @@ async function initializeMinimalStartupWorkspace(opts: {
     riskTier: "low",
     channels: ["cli"],
     tools: ["filesystem", "http"]
-  }, { recordConsent: opts.recordConsent === true });
+  }, { recordConsent: opts.recordConsent === true, noQuestion: true }); // --minimal asks nothing
   const profiled = applyAMCConfigProfile(opts.profile, loadAMCConfig(process.cwd()));
   profiled.security.trustBoundaryMode = trustBoundaryMode;
   await saveAMCConfigAsync(process.cwd(), profiled);

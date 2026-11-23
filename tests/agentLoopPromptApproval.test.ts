@@ -35,6 +35,7 @@ import { registerAgentCommands, type AgentLoopCliIo } from "../src/cli-agent-com
 import { PromptAssemblyError } from "../src/prompt/assembly/promptErrors.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { Command } from "commander";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /** Capture the command surface's three edges without touching the console. */
 interface Captured {
@@ -111,6 +112,7 @@ describe("a governed agent turn: identity, context, and a human in the loop", ()
     process.env["AMC_HOME"] = home;
     credentialsHome = mkdtempSync(join(tmpdir(), "amc-p33-creds-"));
     initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
+    trustFolderForTest(workspace); // HP-19: a person trusted this test folder
     initActionPolicy(workspace);
     initToolsConfig(workspace);
     initBudgets(workspace, "default");

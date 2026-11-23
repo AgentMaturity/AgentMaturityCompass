@@ -36,11 +36,12 @@ function skillAnchor(path: string): string {
 }
 
 /** Where skills are looked for, in ascending precedence. */
-export function workspaceSkillRoots(workspace: string, amcHome?: string): string[] {
+export function workspaceSkillRoots(workspace: string, amcHome?: string, opts: { readonly ignoreFolderTrust?: boolean } = {}): string[] {
   const roots: string[] = [];
   if (amcHome !== undefined && amcHome.length > 0) roots.push(join(skillAnchor(amcHome), "skills"));
   // HP-19: a folder this machine has not trusted contributes no skills or commands; the person's own home ones still load.
-  if (!admitFolderContent(resolve(workspace)).loaded) return roots;
+  // `ignoreFolderTrust` is only for listing what trusting the folder would load (src/security/folderTrustPrompt.ts).
+  if (opts.ignoreFolderTrust !== true && !admitFolderContent(resolve(workspace)).loaded) return roots;
   const cwd = skillAnchor(workspace), chain = [cwd];
   let repositoryFound = false, boundaryComplete = false;
   // Never search indefinitely or read ambient skills above the nearest Git root.

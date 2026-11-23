@@ -297,7 +297,9 @@ export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath:
   const workspace = opts.workspacePath ?? process.cwd();
   const paths = getWorkspacePaths(workspace, opts.agentId);
   // Only a new workspace starts the WITNESSING_ENABLED pair (decided before init writes anything).
-  const isNew = workspaceIsNew(workspace), initialisedBefore = folderAlreadyInitialised(workspace); // HP-19: decided before writing
+  const isNew = workspaceIsNew(workspace);
+  // HP-19: noted before any key or signature exists, so a run killed part-way never leaves a signed, un-noted folder.
+  if (!folderAlreadyInitialised(workspace)) noteFolderInitialisedWithoutConsent(workspace);
 
   ensureDir(paths.amcDir); ensureAmcGitignore(paths.amcDir); // H1: secrets and runtime state never reach git
   ensureDir(paths.keysDir);
@@ -428,7 +430,6 @@ export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath:
 
   // Sign the security config so its trustBoundaryMode claim is verifiable.
   try { signAmcConfig(workspace); } catch { /* vault locked; amc verify --sign-config can sign later */ }
-  if (!initialisedBefore) noteFolderInitialisedWithoutConsent(workspace); // HP-19: keys made by this call never trust the folder
 
   return {
     workspacePath: workspace,

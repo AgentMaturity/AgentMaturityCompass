@@ -197,6 +197,7 @@ describe("real surface", () => {
     const root = workspace(false);
     const home = realpathSync(mkdtempSync(join(tmpdir(), "amc-skill-home-"))); directories.push(home);
     initWorkspace({ workspacePath: root, agentId: "default", trustBoundaryMode: "isolated" });
+    trustFolderForTest(root); // HP-19: a person trusted this test folder
     writeFileSync(join(root, ".amc", "commands", "ops", "deploy.md"), file("description: deploy\ndisallowed-tools: [fs.write]", "Deploy $ARGUMENTS."));
     const cwd = process.cwd(); process.chdir(root);
     try {
@@ -223,6 +224,7 @@ describe("real surface", () => {
     const controls = realpathSync(mkdtempSync(join(tmpdir(), "amc-skill-controls-"))); directories.push(controls);
     process.env["AMC_CONTROL_CHECKPOINT_DIR"] = controls; process.env["AMC_VAULT_PASSPHRASE"] = "skill-delegate-fixture";
     initWorkspaceWithoutActionPolicy({ workspacePath: root, trustBoundaryMode: "isolated" }); // with the default policy every EXECUTE is simulated
+    trustFolderForTest(root); // HP-19: a person trusted this test folder
     initBudgets(root, "default"); writeRuntimeFirewallPolicy({ workspace: root, mode: "observe" });
     const tools = loadToolsConfig(root);
     initToolsConfig(root, { ...tools, tools: { ...tools.tools, allowedTools: [...tools.tools.allowedTools, { name: "delegate", actionClass: "READ_ONLY" }] } });

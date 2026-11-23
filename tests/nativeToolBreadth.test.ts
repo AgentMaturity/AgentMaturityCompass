@@ -30,6 +30,7 @@ import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { registerAgentCommands, type AgentLoopCliIo } from "../src/cli-agent-commands.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /**
  * The P1-43 breadth tools (DXC-27, WP40): web_fetch, web_search, ask_user,
@@ -83,6 +84,7 @@ beforeAll(async () => {
 
   workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-breadth-")));
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  trustFolderForTest(workspace); // HP-19: a person trusted this test folder
   const ledger = openLedger(workspace);
   ledger.startSession({ sessionId: SESSION, runtime: "amc", binaryPath: "test", binarySha256: "test" });
   ledger.close();
@@ -406,6 +408,7 @@ describe("amc agent-loop run flags (D45, DXC-24, DXC-25)", () => {
     dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-breadth-cli-")));
     home = realpathSync(mkdtempSync(join(tmpdir(), "amc-breadth-cli-home-")));
     initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
+    trustFolderForTest(dir); // HP-19: a person trusted this test folder
     initBudgets(dir, "default");
     writeRuntimeFirewallPolicy({ workspace: dir, mode: "observe" });
     const config = loadToolsConfig(dir);

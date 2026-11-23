@@ -1,5 +1,5 @@
 import { adoptVaultPassphraseFile } from "../vault/passphraseFile.js";
-import { recordPersonFolderConsent } from "../security/workspaceTrust.js";
+import { askFolderTrust } from "../workspaceInitializationAsync.js";
 import { join, resolve } from "node:path";
 import inquirer from "inquirer";
 import { presetGatewayConfigForProvider, saveGatewayConfig, signGatewayConfig, type GatewayConfig } from "../gateway/config.js";
@@ -238,7 +238,7 @@ export async function runQuickSetup(options: QuickSetupOptions): Promise<QuickSe
       process.env.AMC_VAULT_PASSPHRASE = generated;
     }
     initWorkspace({ workspacePath: workspace });
-    recordPersonFolderConsent(workspace); // HP-19: `amc setup` is a person's command for this folder (recorded only at a terminal)
+    await askFolderTrust(workspace, options.auto === true); // HP-19: `amc setup` is a person's command for this folder; --auto never answers
     if (generated !== null) logger.log(`Vault passphrase generated and remembered in ${rememberVaultPassphrase(workspace, generated).location}.`);
     bootstrapped = true;
     logger.log("Initialized AMC workspace (.amc/)");

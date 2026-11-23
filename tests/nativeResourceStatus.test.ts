@@ -13,6 +13,7 @@ import { prepareAcpNativeSession } from "../src/acp/acpNativeSession.js";
 import { composeNativePrompt } from "../src/agent/nativeAgentComposition.js";
 import { agentPromptProfile } from "../src/prompt/agentPromptProfile.js";
 import { bindNativeMcpResourceStatus, projectNativeResourceStatus, type NativeResourceStatus } from "../src/prompt/context/nativeResourceStatus.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 const directories: string[] = [];
 const MCP_SERVER = String.raw`
@@ -46,6 +47,7 @@ function extension() {
   const workspace = directory();
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "native-resource-status-passphrase");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  trustFolderForTest(workspace); // HP-19: a person trusted this test folder
   const contentPath = join(workspace, "context.md");
   const content = "PRIVATE_EXTENSION_BODY {{not_a_variable}}";
   writeFileSync(contentPath, content);
@@ -150,6 +152,7 @@ describe("read-only live native resource projection", () => {
     const workspace = directory();
     vi.stubEnv("AMC_VAULT_PASSPHRASE", "native-resource-status-passphrase");
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    trustFolderForTest(workspace); // HP-19: a person trusted this test folder
     const toolset = agentToolset({ workspace, agentId: "default", sessionId: "resource-status-mcp" });
     const server = { id: "fixture", command: process.execPath, args: ["-e", MCP_SERVER], timeoutMs: 2_000 };
     let mount: MountedNativeMcpServer | undefined;
@@ -208,6 +211,7 @@ describe("read-only live native resource projection", () => {
     const workspace = directory(), home = directory();
     vi.stubEnv("AMC_VAULT_PASSPHRASE", "native-resource-status-passphrase");
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    trustFolderForTest(workspace); // HP-19: a person trusted this test folder
     mkdirSync(join(workspace, ".amc", "skills", "local"), { recursive: true });
     writeFileSync(join(workspace, ".amc", "skills", "local", "SKILL.md"), "---\nname: local\ndescription: A local skill\n---\nPRIVATE_LOCAL_BODY");
     mkdirSync(join(home, "skills", "shared"), { recursive: true });

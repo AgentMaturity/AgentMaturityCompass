@@ -135,6 +135,7 @@ describe("real surfaces", () => {
     const controls = temp("amc-mcp-scopes-controls-");
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", controls); vi.stubEnv("AMC_VAULT_PASSPHRASE", "mcp-scopes-fixture");
     initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
+    trustFolderForTest(workspace); // HP-19: a person trusted this test folder
     initBudgets(workspace, "default"); writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
     const log = join(workspace, "fixture.log"); writeFileSync(log, "");
     const secrets = temp("amc-mcp-scopes-secret-"); chmodSync(secrets, 0o700);
@@ -185,6 +186,7 @@ describe("real surfaces", () => {
     const controls = temp("amc-mcp-scopes-controls-");
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", controls); vi.stubEnv("AMC_VAULT_PASSPHRASE", "mcp-scopes-fixture");
     initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
+    trustFolderForTest(workspace); // HP-19: a person trusted this test folder
     initBudgets(workspace, "default"); writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
     const log = join(workspace, "fixture.log"); writeFileSync(log, "");
     const cli = join(process.cwd(), "dist", "cli.js");

@@ -16,6 +16,7 @@ import { decodeNativeOrderedInput } from "../src/attachments/nativeOrderedInput.
 import { audioInput, audioResponse } from "./fixtures/nativeSignedAudio.js";
 import { imageInput } from "./fixtures/nativeAcpImageRuntime.js";
 import { FixedCredentials, LOOP_MODEL, LOOP_PROVIDER, scriptedAdapter, silentTransport, textStep } from "./helpers/agentLoopHarness.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 const dirs: string[] = [], sessions: AgentSession[] = [];
 afterEach(() => {
@@ -25,6 +26,7 @@ afterEach(() => {
 function workspace() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-session-skills-"))); dirs.push(dir);
   initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
+  trustFolderForTest(dir); // HP-19: a person trusted this test folder
   const skillDir = join(dir, ".agents", "skills", "review"); mkdirSync(skillDir, { recursive: true });
   const raw = "---\nname: review\ndescription: Review the change\n---\nPreserve {{workspace_secret}} and $(touch NEVER_RUN) literally.\n";
   writeFileSync(join(skillDir, "SKILL.md"), raw);

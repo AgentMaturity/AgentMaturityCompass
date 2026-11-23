@@ -26,7 +26,7 @@
  * on the CLI and ACP, `trustWorkspace` on the SDK, or `AMC_TRUST_WORKSPACE=1` for a headless host. Never from a file in
  * the workspace.
  */
-import { agentMarker, interactiveOperator } from "../vault/operatorContext.js";
+import { agentMarker } from "../vault/operatorContext.js";
 import { getMode } from "../mode/mode.js";
 import { mkdirSync, realpathSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
@@ -362,11 +362,6 @@ export function noteFolderInitialisedWithoutConsent(workspace: string, opts: Tru
 /** Already initialised by AMC: a key set committed here and a verifying signed `amc.config.yaml` (rule (b)'s test). */
 export function folderAlreadyInitialised(workspace: string): boolean {
   try { return keysetAnchoring(workspace).state === "committed" && verifyAmcConfigSignature(workspace).valid; } catch { return false; }
-}
-
-/** Record consent only for a person at their own terminal (the existing operator check); used by `amc init` and the coding setup. */
-export function recordPersonFolderConsent(workspace: string, opts: TrustOptions = {}): boolean {
-  return interactiveOperator({ workspace, ...(opts.env === undefined ? {} : { env: opts.env }) }).ok && recordFolderConsent(workspace, "command", opts);
 }
 
 /** The one sentence a person reads when a folder's files were not loaded, with the command that trusts it. */

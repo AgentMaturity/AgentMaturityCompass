@@ -21,6 +21,7 @@ import { Command } from "commander";
 import { registerAgentCommands, type AgentLoopCliIo } from "../src/cli-agent-commands.js";
 import { registerSessionCommands } from "../src/cli-session-commands.js";
 import { workspaceSkillRoots } from "../src/skills/skillTurn.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /**
  * HP-19/HP-20 on the real composed loop (openAgentSession: the SDK, ACP and Studio path): instruction files from
@@ -48,6 +49,7 @@ function workspace(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp20-")));
   dirs.push(dir);
   initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
+  trustFolderForTest(dir); // HP-19: a person trusted this test folder
   initBudgets(dir, "default");
   writeRuntimeFirewallPolicy({ workspace: dir, mode: "observe" });
   const config = loadToolsConfig(dir);
