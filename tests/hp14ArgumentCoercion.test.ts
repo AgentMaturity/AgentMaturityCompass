@@ -6,7 +6,7 @@ import { runToolCalls } from "../src/agent/toolCalls.js";
 import type { ApprovalAsk, ApprovalDecision } from "../src/approvals/seam/approvalSeamTypes.js";
 import { toolCallId, type ToolUseContentBlock } from "../src/llm/streamChunk.js";
 import type { SessionService } from "../src/session/sessionService.js";
-import { coerceToolArguments } from "../src/tools/toolArguments.js";
+import { argumentSchemaError, coerceToolArguments, freezeToolArguments } from "../src/tools/toolArguments.js";
 import { describeToolCallReadings, toolEvidenceFor } from "../src/tools/toolEvidence.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
 import { ToolRegistry } from "../src/tools/toolRegistry.js";
@@ -43,6 +43,7 @@ describe("coerceToolArguments", () => {
     ["a list sent as JSON text", { path: "a", counts: "[1, 2]" }, { path: "a", counts: [1, 2] }, [{ field: "counts", from: "string", to: "array" }]],
     ["one object for a list of objects, its number as text", { path: "a", items: { n: "3" } }, { path: "a", items: [{ n: 3 }] },
       [{ field: "items", from: "object", to: "array" }, { field: "items[].n", from: "string", to: "integer" }]],
+    ["text items of a list", { path: "a", counts: ["1", 2] }, { path: "a", counts: [1, 2] }, [{ field: "counts[]", from: "string", to: "integer" }]],
     ["a declared alias", { file_path: "a" }, { path: "a" }, [{ field: "path", from: "name file_path", to: "name path" }]]
   ])("coerces %s", (_title, args, expected, coercions) => {
     expect(coerce(args)).toEqual({ arguments: expected, coercions });
@@ -63,9 +64,40 @@ describe("coerceToolArguments", () => {
     ["a field the tool marks exact", { path: "a", content: "[{}]" }],
     ["text that reads as a list, for a list of strings", { path: "a", tags: "[\"x\"]" }],
     ["an alias next to the parameter itself", { path: "a", file_path: "b" }],
-    ["a coercion that still fails the schema", { path: "a", offset: "0" }]
+    ["a coercion that still fails the schema", { path: "a", offset: "0" }],
+    ["list text that is not JSON", { path: "a", counts: "[1," }]
   ])("leaves %s as sent", (_title, args) => {
     expect(coerce(args)).toBeNull();
+  });
+
+  test("a schema without properties is read only for its aliases", () => {
+    expect(coerceToolArguments({ parameters: { type: "object" }, argumentDrift: { aliases: { a: "b" } } }, { a: 1 }))
+      .toEqual({ arguments: { b: 1 }, coercions: [{ field: "b", from: "name a", to: "name b" }] });
+  });
+
+  test("session show lines skip rows that are not tool calls and name an unknown form as recorded", () => {
+    expect(describeToolCallReadings([
+      { event_type: "audit", meta_json: null },
+      { event_type: "audit", meta_json: JSON.stringify({ auditType: "OTHER", argumentCoercions: [{ field: "x", from: "string", to: "integer" }] }) },
+      { event_type: "metric", meta_json: "{}" },
+      { event_type: "audit", meta_json: JSON.stringify({ auditType: "TOOL_CALL_FAILED", toolName: "apply_patch", editCanonicalMatches: [{ edit: 2, form: "future-form" }] }) }
+    ])).toEqual(["apply_patch: the text to replace was not in the file byte for byte; AMC found it edit 2 by future-form, and changed only that place."]);
+  });
+
+  test("the seam leaves unparseable arguments for execute to answer", () => {
+    const registry = new ToolRegistry();
+    registry.define({ name: "t", actionClass: "READ_ONLY", description: "t", parameters, argumentDrift: {}, body: () => ({ ok: true, output: "" }) });
+    const seam = pipelineToolSeam({ registry, pipeline: new ToolPipeline({ registry, workspace: "/tmp/amc-hp14" }), agentId: "agent" });
+    const request = { callId: "c", toolName: "t", rawArguments: "{", sessionId: "s", turn: 1, step: 1, parentToken: null, dispatch: "native" as const, signal: new AbortController().signal };
+    expect(seam.coerceArguments!(request)).toBeNull();
+    expect(seam.coerceArguments!({ ...request, rawArguments: "{\"path\":\"a\",\"offset\":\"2\"}" })).toEqual({ rawArguments: "{\"path\":\"a\",\"offset\":2}", coercions: [{ field: "offset", from: "string", to: "integer" }] });
+  });
+
+  test("the checks coercion relies on: lossy arguments are refused and a broken schema fails closed", () => {
+    expect(() => freezeToolArguments({ n: Number.NaN })).toThrow(/arguments.n is NaN/);
+    expect(() => freezeToolArguments({ n: [1, 1n] } as unknown as Record<string, unknown>)).toThrow(/arguments.n\[1\] is bigint/);
+    expect(argumentSchemaError({ type: "no-such-type" }, {})).toMatch(/^the published argument schema does not compile/);
+    expect(coerceToolArguments({ parameters: { type: "no-such-type" }, argumentDrift: {} }, { a: "1" })).toBeNull();
   });
 
   test("a tool that does not opt in is never coerced", () => {

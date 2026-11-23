@@ -122,9 +122,9 @@ function coerceValue(schema: unknown, value: unknown, field: string, exact: Read
     if (typeof value === "string" && itemType !== "string" && value.trimStart().startsWith("[")) {
       let parsed: unknown;
       try { parsed = JSON.parse(value); } catch { return value; }
-      if (!Array.isArray(parsed)) return value;
+      // Text that starts with "[" and parses is a JSON array.
       out.push({ field, from: "string", to: "array" });
-      return parsed.map((item) => coerceValue(items, item, `${field}[]`, exact, out));
+      return (parsed as unknown[]).map((item) => coerceValue(items, item, `${field}[]`, exact, out));
     }
     if (Array.isArray(value)) return value.map((item) => coerceValue(items, item, `${field}[]`, exact, out));
     // One value of the items' own type, where a one-element array is asked for. A string that reads as a list is not one.
