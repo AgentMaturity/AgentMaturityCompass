@@ -20,20 +20,20 @@ const NATIVE: ReadonlyMap<string, NativeToolCapability> = new Map([...NATIVE_BUI
 export const managedLabel = (policy: ManagedPolicy): string => `${policy.policyId} #${policy.sequence}`;
 
 /** The words every action refused under a refused floor carries. */
-export function refusedFloorWords(reason: string): string {
+function refusedFloorWords(reason: string): string {
   return `managed-floor: the organisation floor installed on this machine cannot be used (${reason}). Nothing that acts runs until an administrator fixes it; amc managed show explains.`;
 }
 
-export interface ManagedToolIdentity { readonly key: string; readonly builtInClass: ActionClass | null }
+interface ManagedToolIdentity { readonly key: string; readonly builtInClass: ActionClass | null }
 
 /** How a floor names this tool: its built-in identity, `mcp:<serverId>/<name>`, or `toolhub:<name>`. */
-export function managedToolIdentity(name: string, definition: Pick<ToolDefinition, "context"> | null | undefined): ManagedToolIdentity {
+function managedToolIdentity(name: string, definition: Pick<ToolDefinition, "context"> | null | undefined): ManagedToolIdentity {
   if (definition?.context?.kind === "mcp") return { key: `mcp:${definition.context.server.id}/${name}`, builtInClass: null };
   const native = NATIVE.get(name);
   return native === undefined ? { key: `toolhub:${name}`, builtInClass: null } : { key: name, builtInClass: native.actionClass };
 }
 
-export interface ManagedCall {
+interface ManagedCall {
   readonly name: string;
   /** The signed tools.yaml entry for this name, when there is one (for MCP context and shell grants only, never its class). */
   readonly definition: ToolDefinition | null;

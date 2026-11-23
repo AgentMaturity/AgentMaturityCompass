@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { isGated } from "../src/agent/approvalGate.js";
+import { isGated, type ToolApprovalGateOptions } from "../src/agent/approvalGate.js";
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES } from "../src/agent/nativeToolCapabilities.js";
 import { RouteFailover, type FailoverContext, type RouteAttempt } from "../src/agent/routeFailover.js";
 import type { LoopRoute } from "../src/agent/stepRunner.js";
@@ -72,11 +72,11 @@ function governedCorpus(kind: string): Record<string, string | null> {
 }
 
 function gateCorpus(): Record<string, boolean> {
-  const options = [
+  const options: [string, Partial<ToolApprovalGateOptions>][] = [
     ["all", {}],
     ["bash-only", { toolNames: ["bash"] }],
-    ...APPROVAL_MODES.map(mode => [`mode-${mode}`, { gatesClasses: approvalModeGatedClasses(mode) ?? new Set(), exemptToolNames: ["ask_user"] }])
-  ] as const;
+    ...APPROVAL_MODES.map((mode): [string, Partial<ToolApprovalGateOptions>] => [`mode-${mode}`, { gatesClasses: approvalModeGatedClasses(mode) ?? new Set(), exemptToolNames: ["ask_user"] }])
+  ];
   const out: Record<string, boolean> = {};
   for (const [label, option] of options) for (const name of NAMES) for (const actionClass of [...ACTION_CLASSES, null]) {
     out[`${label}|${name}|${actionClass}`] = isGated({ actionClass: "WRITE_HIGH", riskTier: "high", ...option }, name, actionClass);

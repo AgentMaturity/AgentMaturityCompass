@@ -5,7 +5,7 @@ import type { ToolDefinition } from "../../toolhub/toolsSchema.js";
 import type { ToolExecution, ToolGuard } from "../toolTypes.js";
 
 /** The signed tools.yaml entry for `name` from this pass's verified read, or null when none verifies. */
-export function signedToolDefinition(readTools: () => VerifiedToolsConfigSnapshot, name: string): ToolDefinition | null {
+function signedToolDefinition(readTools: () => VerifiedToolsConfigSnapshot, name: string): ToolDefinition | null {
   const snapshot = readTools();
   return snapshot.signatureValid && snapshot.config ? findToolDefinition(snapshot.config, name) : null;
 }

@@ -52,8 +52,9 @@ export function installLayer(floor: Record<string, unknown>, opts: { keys?: OrgK
   if (layer.dir === null) newLayerDir();
   const keys = opts.keys ?? [orgKey()];
   const signers = opts.signers ?? keys;
+  const body = policyBody(floor, opts.extra);
   let envelope: ManagedEnvelope | undefined;
-  for (const key of signers) envelope = signManagedPolicy(policyBody(floor, opts.extra), key.privateKeyPem, envelope);
+  for (const key of signers) envelope = signManagedPolicy(body, key.privateKeyPem, envelope);
   writeLayerFile("managed-roots.json", { type: "amc.managed-roots", version: 1, roots: keys.map(key => key.keyId), threshold: opts.threshold ?? 1 });
   writeLayerFile("managed-policy.json", envelope);
   return envelope!;

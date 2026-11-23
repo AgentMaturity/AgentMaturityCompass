@@ -3,7 +3,8 @@
  * to a temporary one by a test-only loader hook (tests/fixtures/managed/pathsHook.mjs swaps dist/managed/managedPaths.js
  * for a stub that names the folder and accepts this test's uid as the owner). Nothing in dist is changed; no real
  * root-owned folder is touched. Exercised: sign, verify, show, a native run refused by the model list, a run refused
- * by signing.required, and a refused floor that blocks a run while show, verify, session show and agent-loop verify work.
+ * by signing.required, and a refused floor that blocks a run while show, verify, session show, agent-loop verify, session
+ * export and amc verify work.
  */
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -98,7 +99,7 @@ describe("the organisation floor through the built CLI", () => {
     expect(refused.all).toMatch(/managed-floor: signing\.required is true \(acme-eng #7\)/);
   });
 
-  it("a refused floor blocks a run, while show, verify, session show and agent-loop verify still work", () => {
+  it("a refused floor blocks a run, while show, verify, session show, agent-loop verify, export and amc verify still work", () => {
     rmSync(join(folder, "managed-roots.json"));
     const refused = run();
     expect(refused.status).not.toBe(0);
@@ -111,5 +112,9 @@ describe("the organisation floor through the built CLI", () => {
     expect(session.status, session.all).toBe(0);
     const verify = cli(["agent-loop", "verify", sessionId]);
     expect(verify.all).toMatch(/managed floor {7}no managed floor recorded/);
+    const exported = cli(["session", "export", sessionId, "--out", join(root, "export.json")]);
+    expect(exported.status, exported.all).toBe(0);
+    const verifyAll = cli(["verify"]);
+    expect(verifyAll.all).not.toMatch(/managed-floor/);
   });
 });

@@ -149,6 +149,13 @@ The claim each command checks: `bundle verify` and `cert verify` use the run sea
 
 The package ships `dist/trust/amc-distrust.json` (outside any `data/` directory, which the release bundle's tarball safety check refuses) (`{ "distrust": [] }` until P0-37 adds the keys exposed in public history). `loadTrustContext` and `workspaceSelfTrust` always include it, and `admitKey` applies it first: no flag, environment variable or trust list turns it off, and it beats every pin, including `--pubkey` pins and key-history anchors. Every wired verify command applies it. A malformed file stops verification instead of being ignored.
 
+## Organisation floor
+
+The organisation floor ([MANAGED_POLICY.md](MANAGED_POLICY.md)) reuses this file's rules for its own key pin and
+signatures: strict schemas, no repeated keys or `__proto__`, every signature row must verify, and an m-of-n
+threshold of pinned keys. Its pin is a root-owned file in a system folder rather than a trust list, and its keys are
+Ed25519.
+
 ## Workspace self-trust
 
 `workspaceSelfTrust(workspace)` pins the workspace's own role keys for their role purposes (`monitor`: `ledger-row`, `receipt`; `auditor`: `artifact-seal`, `revocation-list`, `config-signature`; `lease`; `session`). It exists for internal round trips, such as an export re-checking what the workspace just signed. Its admissions carry source `workspace-self`, and reports built from it carry a warning saying they are a self-check. A workspace can sign its own configuration, so these keys never count as an independent issuer: `independent-attestation`, `evidence-authority` and `trust-list-root` are never admitted this way, and CLI and API verdicts must not use it.

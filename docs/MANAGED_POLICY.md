@@ -1,0 +1,217 @@
+# Organisation floor (managed policy)
+
+An organisation floor is a short signed file an administrator installs on a machine. It sets limits that every AMC
+workspace on that machine must stay inside. A workspace can make its own rules stricter, but it cannot make them
+looser than the floor.
+
+Why it exists: a workspace signs its own settings with its own keys. Anyone who can make a new folder, run
+`amc init` and sign a permissive `tools.yaml` could otherwise give an agent any tool, model or shell. The floor lives
+outside every workspace, in a system folder only root can change, so a person or an agent working as an ordinary
+user cannot remove or loosen it.
+
+## Where it lives
+
+| Platform | Folder |
+|---|---|
+| macOS | `/Library/Application Support/AMC/managed/` |
+| Linux | `/etc/amc/managed/` |
+| Windows | none in this version (see "Limits") |
+
+The folder is fixed. No environment variable, setting or flag moves it. It holds two files:
+
+- `managed-roots.json`, the key pin: which organisation keys may sign the policy, and how many must.
+- `managed-policy.json`, the signed policy.
+
+AMC uses the folder only when the folder, both files and every folder above it are owned by root and not writable by
+group or others, when neither file nor the folder is a symbolic link, and when the person running AMC cannot write
+them by another route (such as a macOS access-control entry). These are the same checks `sudo` makes on its own files.
+
+## File format
+
+The key pin:
+
+```json
+{ "type": "amc.managed-roots", "version": 1, "roots": ["<64-hex key id>"], "threshold": 1 }
+```
+
+A key id is the SHA-256 of the key's public PEM text, as `amc managed sign` prints it. `threshold` is how many of the
+listed keys must have signed the policy.
+
+The signed policy (the values are an example):
+
+```json
+{
+  "policy": {
+    "type": "amc.managed-policy", "version": 1, "policyId": "acme-eng", "sequence": 7,
+    "issuedAt": "2026-12-01T00:00:00Z", "expiresAt": "2027-03-01T00:00:00Z",
+    "floor": {
+      "tools":       { "deny": ["web_fetch"], "allowOnly": ["fs.read", "fs.edit", "bash", "mcp:crm/lookup"], "shellEgress": false },
+      "execute":     { "denyClasses": ["DEPLOY", "FINANCIAL"] },
+      "approvals":   { "requiredClasses": ["WRITE_HIGH", "NETWORK_EXTERNAL"] },
+      "models":      { "allow": [{ "provider": "anthropic", "origins": ["https://api.anthropic.com"], "models": ["claude-*"] }] },
+      "shell":       { "allowUnconfined": false },
+      "signing":     { "required": true },
+      "folderTrust": { "requirePersonConsent": true }
+    }
+  },
+  "signatures": [{ "keyId": "<64 hex>", "publicKeyPem": "<SPKI PEM>", "signature": "<base64>" }]
+}
+```
+
+Every section of `floor` is optional; a section that is absent sets no limit. `expiresAt` is optional too. Each
+signature covers a fixed tag and the SHA-256 of the policy in canonical JSON. Organisation keys are Ed25519.
+
+What each setting does:
+
+| Setting | Effect |
+|---|---|
+| `tools.deny` | These tools never run. |
+| `tools.allowOnly` | Only these tools run. A tool that is not built into AMC runs only when it is named here in full. |
+| `tools.shellEgress: false` | The native shell is refused while this workspace's signed `bash` entry grants any network host. |
+| `execute.denyClasses` | No tool in these action classes runs for real. |
+| `approvals.requiredClasses` | A tool in these classes runs only after a person approves it. An execution ticket does not count, and `--approval-exception` cannot be used. |
+| `models.allow` | A model request goes out only to a listed provider, at a listed address, for a model that matches a listed pattern. |
+| `shell.allowUnconfined: false` | `--unsafe-unconfined-shell` (and Studio's matching setting) is refused; the shell is not offered. |
+| `signing.required: true` | A native session cannot start with `AMC_NO_SIGN=1`. |
+| `folderTrust.requirePersonConsent: true` | Keys made on this machine no longer trust a folder by themselves. A person must trust it with `amc trust workspace` or `--trust-workspace`. `AMC_TRUST_WORKSPACE=1` does not count, and neither does a process that carries an AI-agent marker or a workspace in agent mode. |
+
+How tools are named. A built-in tool is named by its built-in name (`fs.read`, `bash`, `web_fetch`). Its class is the
+one built into AMC, never the class a workspace's `tools.yaml` gives it. An MCP tool is named `mcp:<server id>/<tool
+name>`. Any other tool declared in `tools.yaml` (ToolHub and hook control use these, for example `process.spawn`) is
+named `toolhub:<name>`. While the floor has a `tools` or `execute` section, a tool that is not built in runs only when
+`tools.allowOnly` names it in full. Its declared class never lets it skip a class rule, and while the floor lists
+approval classes it always needs a person's approval.
+
+Model patterns are matched exactly, with capital letters counted: `*` stands for any run of characters except `/`.
+The address is the request's own origin (scheme, host and port), worked out from the route AMC is about to use.
+
+## Installing it (a person or MDM)
+
+AMC never runs `sudo` and has no install command. An administrator, or a device-management tool such as Jamf, Kandji,
+Intune, Ansible, Puppet or a base image, installs the two files.
+
+On macOS:
+
+```sh
+sudo install -d -o root -g wheel -m 0755 "/Library/Application Support/AMC/managed"
+sudo install -o root -g wheel -m 0644 managed-roots.json "/Library/Application Support/AMC/managed/managed-roots.json"
+sudo install -o root -g wheel -m 0644 managed-policy.json "/Library/Application Support/AMC/managed/managed-policy.json"
+```
+
+On Linux:
+
+```sh
+sudo install -d -o root -g root -m 0755 /etc/amc/managed
+sudo install -o root -g root -m 0644 managed-roots.json /etc/amc/managed/managed-roots.json
+sudo install -o root -g root -m 0644 managed-policy.json /etc/amc/managed/managed-policy.json
+```
+
+In a container image, copy both files in as root and run AMC as a user that is not root. In CI, put them in the
+runner image, or install them in a privileged step before the job runs as an ordinary user.
+
+To remove the floor, an administrator deletes both files (or the folder).
+
+## Writing and checking a policy
+
+The administrator keeps the policy in the organisation's own repository and signs it on their own machine:
+
+```sh
+amc managed sign policy.json --key org-key.pem --out managed-policy.json
+amc managed verify managed-policy.json --roots managed-roots.json
+```
+
+`amc managed verify` checks the signatures, the threshold and the dates before the file is installed. Without a pin
+file, `--root <key id>` (repeatable) and `--threshold <n>` give the keys directly.
+
+On any machine, `amc managed show` prints the floor in force, when it was issued and expires, the file's SHA-256 and
+signers, and for each setting the organisation's value, this workspace's own value and whether the floor is stricter.
+`amc managed show --json` prints the same as JSON.
+
+## Changing keys (rotation)
+
+There is no separate rotation chain: whoever can write the root-owned folder is the authority.
+
+1. Sign the policy with the old key and the new key:
+   `amc managed sign policy.json --key new.pem --out both.json --add-to old-signed.json`.
+2. Install a pin that lists both keys, then the policy signed by both.
+3. Later, install a pin that lists only the new key.
+
+`sequence` is recorded in the evidence for people to read. AMC does not refuse a lower number; only root can put an
+older file back.
+
+## When the floor cannot be used
+
+| What AMC finds | Result |
+|---|---|
+| No folder | No floor: everything behaves as it did before this feature. |
+| A root-owned folder with neither file | No floor. Removing both files needs root, so this is an administrator's uninstall. |
+| A folder on the way cannot be searched (a permission error) | Refused. A hidden folder never reads as "no floor". |
+| The folder or a file is not root's, is writable by group, others or this user, or is a symbolic link | Refused, naming the path. |
+| A pin but no policy, or a policy but no pin | Refused. |
+| A signature that does not verify, or fewer pinned signatures than the threshold | Refused, naming the key ids. |
+| `expiresAt` has passed | Refused until a fresh policy arrives. Leave `expiresAt` out if stopping work on expiry is not wanted. |
+| `issuedAt` more than five minutes ahead of this machine's clock | Refused as not yet valid. |
+| An unknown field, or a newer policy version than this AMC knows | Refused: update AMC. |
+| Malformed JSON, a repeated key or `__proto__` | Refused. |
+
+While the floor is refused, AMC starts no native session, runs no governed tool call and sends no model request. These
+still work, so a person can see what is wrong and keep their records: `amc managed show`, `amc managed verify`,
+`amc session show`, `amc agent-loop verify`, `amc verify` and export.
+
+The floor is read again at every decision, so a floor installed, changed or removed while a session is open applies
+from the next tool call or model request.
+
+## What the floor covers
+
+Bound:
+
+- the native agent on every surface (CLI, Studio, ACP, SDK), including in-process sub-agents: every tool call goes
+  through the `managed-floor` check, placed right after the compiled-policy check;
+- ToolHub intents and hook control for Claude Code, Codex, Gemini CLI and pi (the same check in the shared governed-call
+  decision), including the approval classes;
+- native model requests: before the signed request header, again at dispatch, and on every fallback route (a fallback
+  the floor does not list is passed over for the next one);
+- session start (refused floor, `signing.required`), the unconfined-shell opt-in, folder consent and
+  `--approval-exception`;
+- foreign sub-agents (`claude -p`, `codex exec` as a delegate): not started while a floor is installed, because their
+  own tools are outside it.
+
+Not bound in this version:
+
+- gateway model routing for foreign agents (leases), the evaluation API client and the bridge router;
+- the kernel tool service, which no host composes;
+- a foreign harness's own tools outside AMC's hooks;
+- an SDK program that supplies its own approval answerer: AMC records which answerer approved, but cannot tell a
+  person from a program there;
+- budgets, approval quorums and time limits, run-integrity, trust-tier and evidence floors, retention, residency,
+  required hooks and firewall mode. These read values the workspace signs with its own key, so a floor over them
+  would only hold for an honest workspace. They are planned for a later version and will be labelled that way.
+
+## Evidence
+
+Each effective-policy receipt a native session writes records the floor it claimed: `managedFloor` with the policy
+id, sequence, the SHA-256 of the signed file and the signer key ids (or `null` with no floor). A floor that changes
+during a session writes a new receipt. `amc agent-loop verify` prints one line, `managed floor`, listing the floors the
+session's receipts name, or "no managed floor recorded". Receipts written before this feature read as none.
+
+A refused tool call carries the reason, starting `managed-floor:` and naming the setting and policy, for example
+`managed-floor: tools.deny names web_fetch (acme-eng #7)`. A refused model request is signed into the session and
+`amc session show` says which model and why.
+
+The receipt shows which floor the run claimed, not proof that it was enforced. The row is as trustworthy as the
+workspace key that signed it. An auditor can check offline that the claimed policy was signed by the organisation:
+hash the policy file they hold and compare it with the recorded SHA-256, then run `amc managed verify` on it.
+
+## Limits
+
+- **An agent running as root** (common in containers) can change or remove the floor. Run AMC as an ordinary user.
+- **Linux user namespaces**: a process that can make a user namespace in which it appears as root may be able to
+  present a different file tree to AMC. Lock namespaces down where that matters.
+- **An older AMC**, for example one started with `npx`, does not know the floor and ignores it. Its receipts have no
+  `managedFloor`, which an auditor can see. Control the installed binary through MDM.
+- **Windows**: no organisation folder in this version.
+- **Same-user programs posing as a person**: folder consent under `requirePersonConsent` is only as strong as AMC's
+  agent detection (environment markers and agent mode). A program that hides those markers passes as a person.
+- The floor shows what AMC was told to enforce. It does not make any agent safe or correct.
+
+See also: [Workspace trust](WORKSPACE_TRUST.md), [Enterprise rollout](ENTERPRISE.md), [Trust lists](TRUST_LIST.md).

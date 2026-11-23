@@ -13,7 +13,7 @@ The whole AMC product, the trust stack and all 41 Industry Packs, is free and MI
 Everything else:
 - Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport
 - All <!-- amc:count:adapters -->16<!-- /amc:count --> framework adapters
-- 1,307 CLI command paths
+- 1,311 CLI command paths
 - 244 default diagnostic questions plus the free, opt-in 20-question lifecycle expansion
 - <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered adversarial assurance packs
 - All 41 Industry Packs
@@ -36,6 +36,15 @@ All 41 domain-specific packs are free for everyone in the current source build (
 
 All deployment options use the same AMC trust stack. No feature differences by deployment type.
 
+### Organisation floor on managed machines
+
+An administrator can set limits that every workspace on a machine must stay inside: tools, action classes, approval
+classes, models and provider addresses, the shell's network and the unconfined-shell opt-in, signed evidence and folder
+consent. The floor is one signed file installed by MDM or configuration management (Jamf, Kandji, Intune, Ansible,
+Puppet, a base image) in a root-owned system folder; AMC runs no server for it. Write and sign it with
+`amc managed sign`, check it with `amc managed verify` before publishing, and see it on a machine with
+`amc managed show`. Format, install lines, rotation and limits: [MANAGED_POLICY.md](MANAGED_POLICY.md).
+
 ## How to engage
 
 1. Start with the free open-source tier — it includes the full trust stack
@@ -44,6 +53,7 @@ All deployment options use the same AMC trust stack. No feature differences by d
 4. See `docs/PRICING.md` and `docs/PRODUCT_EDITIONS.md` for the full matrix
 
 ## Read next
+- `docs/MANAGED_POLICY.md`
 - `docs/PRICING.md`
 - `docs/PRODUCT_EDITIONS.md`
 - `docs/DEPLOYMENT_OPTIONS.md`

@@ -24,13 +24,13 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize, isCanonicalSignatureBase64 } from "../utils/json.js";
 import { MANAGED_DIR, trustedOwner, writableByThisProcess } from "./managedPaths.js";
 
-export const MANAGED_POLICY_FILE = "managed-policy.json";
-export const MANAGED_ROOTS_FILE = "managed-roots.json";
-export const MANAGED_POLICY_VERSION = 1;
+const MANAGED_POLICY_FILE = "managed-policy.json";
+const MANAGED_ROOTS_FILE = "managed-roots.json";
+const MANAGED_POLICY_VERSION = 1;
 const MAX_BYTES = 1024 * 1024;
 const DOMAIN_TAG = "AMC_MANAGED_POLICY_V1";
 /** How far ahead of this machine's clock an issue time may be. Expiry has no tolerance. */
-export const MANAGED_CLOCK_SKEW_MS = 300_000;
+const MANAGED_CLOCK_SKEW_MS = 300_000;
 
 const keyIdSchema = z.string().regex(/^[0-9a-f]{64}$/, "must be 64 lowercase hex");
 const classSchema = z.enum(ACTION_CLASSES as [string, ...string[]]);
@@ -40,7 +40,7 @@ const originSchema = z.string().max(512).refine(value => {
   try { return new URL(value).origin === value; } catch { return false; }
 }, "must be an origin such as https://api.anthropic.com (scheme, host, optional port; no path)");
 
-export const managedFloorSchema = z.strictObject({
+const managedFloorSchema = z.strictObject({
   tools: z.strictObject({
     deny: z.array(toolKeySchema).max(512).optional(),
     allowOnly: z.array(toolKeySchema).max(512).optional(),
@@ -60,7 +60,7 @@ export const managedFloorSchema = z.strictObject({
   folderTrust: z.strictObject({ requirePersonConsent: z.boolean() }).optional()
 });
 
-export const managedPolicySchema = z.strictObject({
+const managedPolicySchema = z.strictObject({
   type: z.literal("amc.managed-policy"),
   version: z.literal(MANAGED_POLICY_VERSION),
   policyId: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/),
@@ -79,7 +79,7 @@ const envelopeSchema = z.strictObject({
   })).min(1).max(64).refine(rows => new Set(rows.map(row => row.keyId)).size === rows.length, "one signature per key")
 });
 
-export const managedRootsSchema = z.strictObject({
+const managedRootsSchema = z.strictObject({
   type: z.literal("amc.managed-roots"),
   version: z.literal(1),
   roots: z.array(keyIdSchema).min(1).max(64).refine(roots => new Set(roots).size === roots.length, "duplicate root"),
@@ -88,7 +88,7 @@ export const managedRootsSchema = z.strictObject({
 
 export type ManagedFloor = z.infer<typeof managedFloorSchema>;
 export type ManagedPolicy = z.infer<typeof managedPolicySchema>;
-export type ManagedRoots = z.infer<typeof managedRootsSchema>;
+type ManagedRoots = z.infer<typeof managedRootsSchema>;
 export type ManagedEnvelope = z.infer<typeof envelopeSchema>;
 
 export type ManagedState =
@@ -126,7 +126,7 @@ function createPublicPem(privateKeyPem: string): string {
 }
 
 /** The policy under a strict schema; a newer version names the update the person needs. */
-export function parseManagedPolicy(value: unknown): ManagedPolicy {
+function parseManagedPolicy(value: unknown): ManagedPolicy {
   const version = (value as { version?: unknown } | null)?.version;
   if (typeof version === "number" && version > MANAGED_POLICY_VERSION) {
     throw new ManagedRefusal(`this AMC build is older than the organisation policy (version ${version}); update AMC`);

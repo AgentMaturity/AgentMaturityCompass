@@ -8,7 +8,7 @@ import { managedLabel } from "./managedFloor.js";
 import { MANAGED_DIR } from "./managedPaths.js";
 import { loadManagedState, type ManagedFloor } from "./managedPolicy.js";
 
-export interface ManagedSettingRow {
+interface ManagedSettingRow {
   readonly setting: string;
   /** The organisation's value, or null when the floor does not set it. */
   readonly floor: unknown;
@@ -19,7 +19,7 @@ export interface ManagedSettingRow {
   readonly clamped: boolean;
 }
 
-export interface ManagedFloorReport {
+interface ManagedFloorReport {
   readonly state: "none" | "active" | "refused";
   readonly folder: string | null;
   readonly reason: string | null;
