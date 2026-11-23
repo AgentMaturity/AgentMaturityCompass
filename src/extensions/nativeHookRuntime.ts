@@ -6,6 +6,7 @@ import type { NativeExtensionHookFailure } from "./nativeExtensionHooks.js";
 import type { NativeExtensionHookEvent } from "./nativeExtensionHookSchema.js";
 import { loadNativeCommandHooks, type NativeCommandHookEvent } from "./nativeCommandHookConfig.js";
 import { NativeCommandHooks } from "./nativeCommandHooks.js";
+import { loadRunnableCommandHooks } from "./nativeCommandHookGate.js";
 import type { HookRunRecorder } from "./nativeCommandHookEvidence.js";
 
 /** A PermissionRequest hook's answer: refuse (the question is skipped), ask a person, or nothing to add. Never allow. */
@@ -74,11 +75,8 @@ export function managedSkippedWorkspaceHooks(workspace: string): string | null {
 
 export function workspaceNativeHooks(workspace: string, sessionId: () => string | null, extension?: NativeHookRuntime,
   options: { readonly record?: HookRunRecorder; readonly delegated?: boolean } = {}): NativeHookRuntime | undefined {
-  // HP-19: a folder this machine has not trusted contributes no hooks, even ones accepted by digest.
-  if (!admitFolderContent(workspace).loaded) return extension;
-  // HP-22: an organisation floor with extensions.workspaceCommandHooks false (or refused) runs no folder command hook.
-  if (managedExtensionRefusal(loadManagedState(), "workspaceCommandHooks") !== null) return extension;
-  const load = loadNativeCommandHooks(workspace);
+  // HP-19 folder trust and the HP-22 floor switch: one gated loader for every path that runs a folder hook (HP-28).
+  const load = loadRunnableCommandHooks(workspace);
   if (load.status === "absent") return extension;
   return composeNativeHooks([extension, new NativeCommandHooks(load, { workspace, sessionId, ...options })]);
 }

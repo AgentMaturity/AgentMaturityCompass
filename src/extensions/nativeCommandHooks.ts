@@ -12,8 +12,9 @@ import type { NativeHookRuntime, PermissionHookAnswer } from "./nativeHookRuntim
 import { hookChildPath, outsideHookWorkspace, resolveHookProgram } from "./nativeCommandHookArgv.js";
 import { hookAnswerOf, safeHookText } from "./nativeCommandHookAnswer.js";
 import { hookRunRow, type HookRunRecorder } from "./nativeCommandHookEvidence.js";
+import { loadRunnableCommandHooks } from "./nativeCommandHookGate.js";
 import {
-  commandHookMatches, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_LIMITS, staleCommandHookReferences,
+  commandHookMatches, NATIVE_COMMAND_HOOK_LIMITS, staleCommandHookReferences,
   type NativeCommandHookEvent, type NativeCommandHookHandler, type NativeCommandHookLoad, type NativeCommandHookReference
 } from "./nativeCommandHookConfig.js";
 
@@ -292,7 +293,9 @@ export class NativeCommandHooks implements NativeHookRuntime {
 /** For the run path: the workspace's UserPromptSubmit denial, or undefined when there is no hooks.json or no denial. */
 export async function denyPromptByCommandHooks(init: { readonly workspace: string; readonly prompt: string; readonly signal?: AbortSignal; readonly skill?: string;
   readonly sessionId?: string; readonly record?: HookRunRecorder }): Promise<string | undefined> {
-  const load = loadNativeCommandHooks(init.workspace);
+  // Folder trust and the floor switch, as for every other event (HP-28 review): an untrusted folder or a floor that turns
+  // folder hooks off runs no UserPromptSubmit hook.
+  const load = loadRunnableCommandHooks(init.workspace);
   if (load.status === "absent") return undefined;
   return new NativeCommandHooks(load, { workspace: init.workspace, sessionId: () => init.sessionId ?? null, ...(init.record === undefined ? {} : { record: init.record }) })
     .promptSubmit(init.prompt, init.signal, init.skill);

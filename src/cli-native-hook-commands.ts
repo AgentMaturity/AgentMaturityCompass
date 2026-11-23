@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { loadRunnableCommandHooks } from "./extensions/nativeCommandHookGate.js";
 import { agentMarker } from "./vault/operatorContext.js";
 import { getMode } from "./mode/mode.js";
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES } from "./agent/nativeToolCapabilities.js";
@@ -86,7 +87,11 @@ export function registerNativeHookCommands(extension: Command): void {
       try {
         const event = NATIVE_COMMAND_HOOK_EVENTS.find(candidate => candidate === eventInput) as NativeCommandHookEvent | undefined;
         if (event === undefined) throw new NativeCommandHookError("EVENT_UNKNOWN", `Unknown hook event ${JSON.stringify(eventInput)}; one of ${NATIVE_COMMAND_HOOK_EVENTS.join(", ")}.`);
-        const load = loadNativeCommandHooks(process.cwd());
+        // Runs handlers, so it takes the gated loader: an untrusted folder or a floor switch runs nothing here either.
+        const load = loadRunnableCommandHooks(process.cwd());
+        if (load.status === "absent" && loadNativeCommandHooks(process.cwd()).status !== "absent") {
+          throw new NativeCommandHookError("HOOKS_NOT_RUN", "This folder's hooks do not run: either this machine has not trusted the folder (amc trust workspace), or your organisation's settings turn folder hooks off (amc managed show).");
+        }
         if (load.status !== "trusted") throw new NativeCommandHookError(load.status === "absent" ? "HOOKS_ABSENT" : "HOOKS_UNTRUSTED", load.status === "absent" ? `${load.path} does not exist.` : load.reason);
         const tool = opts.tool ?? "fs.write";
         const input = nativeCommandHookInput(event, { sessionId: null, cwd: process.cwd() }, event === "PreToolUse" || event === "PermissionRequest"
