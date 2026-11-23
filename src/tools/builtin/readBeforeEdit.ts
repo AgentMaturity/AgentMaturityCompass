@@ -31,7 +31,12 @@ import { regularFileStat, scanRegularFile } from "./fsRegularFile.js";
 export interface ReadRecord {
   readonly digest: string;
   readonly readAt: number;
+  /** The 1-based line ranges shown of these bytes, or null when the whole file was (HP-13: the hint shows only these). */
+  readonly seen?: SeenLines;
 }
+
+/** 1-based inclusive line ranges a model has been shown, or null for the whole file. */
+export type SeenLines = readonly (readonly [number, number])[] | null;
 
 export type EditVerdict =
   | { readonly ok: true }
@@ -65,11 +70,20 @@ export class ReadBeforeEditLedger {
     this.recordReadDigest(agentId, path, digestOf(bytes));
   }
 
-  /** Record a full-file digest obtained by a streamed read. */
-  recordReadDigest(agentId: string, path: string, digest: string): void {
+  /** Record a full-file digest obtained by a streamed read; `shown` is the line range it showed, null for all of it. */
+  recordReadDigest(agentId: string, path: string, digest: string, shown: readonly [number, number] | null = null): void {
     const perAgent = this.reads.get(agentId) ?? new Map<string, ReadRecord>();
-    perAgent.set(canonicalKey(path), { digest, readAt: Date.now() });
+    const key = canonicalKey(path), earlier = perAgent.get(key);
+    // Ranges add up only over the same bytes; any read of the whole file, or of other bytes, starts again.
+    const seen: SeenLines = shown === null ? null
+      : earlier?.digest === digest && earlier.seen !== null ? [...(earlier.seen ?? []), shown] : [shown];
+    perAgent.set(key, { digest, readAt: Date.now(), seen });
     this.reads.set(agentId, perAgent);
+  }
+
+  /** The lines of the recorded bytes this agent has been shown (null: all of them). */
+  seenLines(agentId: string, path: string): SeenLines {
+    return this.reads.get(agentId)?.get(canonicalKey(path))?.seen ?? null;
   }
 
   /**

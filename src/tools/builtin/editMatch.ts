@@ -24,8 +24,6 @@
  * the file's style: its line endings, no final newline when the file had none, and tabs where the region indents with
  * tabs (refused when that cannot be done exactly).
  */
-import { cleanLabel, fenceUntrusted } from "../../utils/untrustedFence.js";
-
 export const CANONICAL_FORMS = [
   "final-newline", "line-endings", "trailing-whitespace", "unicode-nfc", "unicode-spaces", "quotes", "indentation"
 ] as const;
@@ -43,7 +41,7 @@ const QUOTES: Readonly<Record<string, string>> = {
  * ponytail: linear views at about 0.1 µs a character, measured on an M-series Mac; a rolling hash if larger files need it.
  */
 export const MAX_CANONICAL_FILE_CHARS = 1_000_000;
-const MAX_CANONICAL_FIND_CHARS = 100_000;
+export const MAX_CANONICAL_FIND_CHARS = 100_000;
 const MAX_CANONICAL_WORK = 8_000_000;
 
 /** The canonical-search work one call may still spend, shared by its edits. */
@@ -145,7 +143,8 @@ function alignedMatches(file: View, find: string): number[] {
 
 /** Where `find` sits in `text` under the first canonical form that finds it, used only after the exact search found nothing. */
 export function searchCanonical(text: string, find: string, budget: CanonicalBudget = canonicalBudget()): CanonicalSearch {
-  if (text.length > MAX_CANONICAL_FILE_CHARS || find.length > MAX_CANONICAL_FIND_CHARS) return { kind: "none" };
+  // A find that is nothing but whitespace (line ends included) could only ever land on whitespace it cannot name.
+  if (text.length > MAX_CANONICAL_FILE_CHARS || find.length > MAX_CANONICAL_FIND_CHARS || find.trim() === "") return { kind: "none" };
   for (const form of CANONICAL_FORMS) {
     if (!changesSomething(form, text, find)) continue;
     budget.left -= text.length + find.length;
@@ -168,14 +167,17 @@ export class StyleError extends Error {
   override readonly name = "StyleError";
 }
 
-function fileLineEnding(text: string): "\n" | "\r\n" {
-  return text.includes("\r\n") && !/(^|[^\r])\n/.test(text) ? "\r\n" : "\n";
+/** The line ending the file uses most (CRLF, LF or a lone CR); LF when it has none. */
+function dominantLineEnding(text: string): "\n" | "\r\n" | "\r" {
+  let crlf = 0, lf = 0, cr = 0;
+  for (const ending of text.match(/\r\n|\n|\r/g) ?? []) if (ending === "\r\n") crlf++; else if (ending === "\n") lf++; else cr++;
+  return crlf > lf && crlf >= cr ? "\r\n" : cr > lf && cr > crlf ? "\r" : "\n";
 }
 
 /** Leading whitespace widths of each line in `text`, by tab style: "tabs", "spaces", or "mixed". */
-function indentStyle(region: string): "tabs" | "spaces" | "none" | "mixed" {
+function indentStyle(lines: readonly string[]): "tabs" | "spaces" | "none" | "mixed" {
   let tabs = false, spaces = false;
-  for (const line of region.split(/\r?\n|\r/)) {
+  for (const line of lines) {
     const lead = /^[ \t]*/.exec(line)![0];
     if (lead.includes("\t") && lead.includes(" ")) return "mixed";
     tabs ||= lead.includes("\t");
@@ -184,34 +186,72 @@ function indentStyle(region: string): "tabs" | "spaces" | "none" | "mixed" {
   return tabs && spaces ? "mixed" : tabs ? "tabs" : spaces ? "spaces" : "none";
 }
 
-function reindent(replace: string, style: "tabs" | "spaces", skipFirst: boolean): string {
-  return replace.split(/(\r\n|\n|\r)/).map((part, index) => {
-    if (index % 2 === 1 || (index === 0 && skipFirst)) return part;
-    const lead = /^[ \t]*/.exec(part)![0];
-    let columns = 0;
-    for (const char of lead) columns = char === "\t" ? columns + TAB_WIDTH - (columns % TAB_WIDTH) : columns + 1;
-    if (style === "spaces") return " ".repeat(columns) + part.slice(lead.length);
-    if (columns % TAB_WIDTH !== 0) throw new StyleError(`the file indents this region with tabs, and a line of your replacement is indented ${columns} columns, which is not a whole number of tabs; send the replacement with tabs`);
-    return "\t".repeat(columns / TAB_WIDTH) + part.slice(lead.length);
-  }).join("");
+function reindent(line: string, style: "tabs" | "spaces"): string {
+  const lead = /^[ \t]*/.exec(line)![0];
+  let columns = 0;
+  for (const char of lead) columns = char === "\t" ? columns + TAB_WIDTH - (columns % TAB_WIDTH) : columns + 1;
+  if (style === "spaces") return " ".repeat(columns) + line.slice(lead.length);
+  if (columns % TAB_WIDTH !== 0) throw new StyleError(`the file indents this region with tabs, and a line of your replacement is indented ${columns} columns, which is not a whole number of tabs; send the replacement with tabs`);
+  return "\t".repeat(columns / TAB_WIDTH) + line.slice(lead.length);
 }
 
+/** A text's lines and the endings between them (one fewer ending than lines). */
+function lines(text: string): { readonly lines: string[]; readonly ends: string[] } {
+  const parts = text.split(/(\r\n|\n|\r)/);
+  return { lines: parts.filter((_, index) => index % 2 === 0), ends: parts.filter((_, index) => index % 2 === 1) };
+}
+
+/** The replacement for a canonical match, and whether a line ending the model wrote with a CR was written another way. */
+export interface StyledReplacement { readonly text: string; readonly lineEndingsChanged: boolean }
+
 /**
- * `replace` in the matched region's own style: the file's line endings, no final newline where the file had none, and
- * (for an indentation match) the region's tabs or spaces. Throws StyleError when the indentation cannot be kept exactly.
+ * `replace` in the matched region's own style. Lines at the start and end that the model left as it found them (`find`
+ * and `replace` agree) keep the file's bytes: their trailing spaces, no-break spaces, quotes and line endings. Lines in
+ * between are the model's, joined with the file's dominant line ending, and for an indentation match re-indented in the
+ * region's tabs or spaces. Throws StyleError when that cannot be done exactly, or when an indentation match starts inside
+ * a line's indentation (a deeper block than the model sent).
  */
-export function styledReplacement(text: string, match: CanonicalMatch, replace: string): string {
-  const region = text.slice(match.start, match.end);
-  const eol = region.includes("\r\n") ? "\r\n" : region.includes("\n") ? "\n" : fileLineEnding(text);
-  let styled = replace.replace(/\r\n|\n/g, eol);
-  if (match.finalNewline) styled = styled.replace(/\r?\n$/, "");
-  if (match.form === "indentation") {
-    const style = indentStyle(region);
-    if (style === "mixed") throw new StyleError("the matched region mixes tabs and spaces in its indentation, so AMC cannot tell which to use; send the text with the file's own indentation");
-    const atLineStart = match.start === 0 || text[match.start - 1] === "\n" || text[match.start - 1] === "\r";
-    if (style !== "none") styled = reindent(styled, style, !atLineStart);
+export function styledReplacement(text: string, match: CanonicalMatch, find: string, replace: string): StyledReplacement {
+  const lineStart = Math.max(text.lastIndexOf("\n", match.start - 1), text.lastIndexOf("\r", match.start - 1)) + 1;
+  const before = text.slice(lineStart, match.start);
+  if (match.form === "indentation" && before.length > 0 && before.trim() === "") {
+    throw new StyleError("it starts inside a line's indentation, so it would land on a deeper block than the text you sent; send the line's whole indentation");
   }
-  return styled;
+  const region = lines(match.finalNewline ? `${text.slice(match.start, match.end)}\n` : text.slice(match.start, match.end));
+  const sent = lines(find), next = lines(replace), eol = dominantLineEnding(text);
+  if (match.finalNewline) region.ends[region.ends.length - 1] = "";
+  // Without one region line per find line there is nothing to keep line by line: every line is the model's.
+  const pairs = region.lines.length === sent.lines.length;
+  let head = 0, tail = 0;
+  while (pairs && head < sent.lines.length && head < next.lines.length && sent.lines[head] === next.lines[head]) head++;
+  while (pairs && tail < sent.lines.length - head && tail < next.lines.length - head
+    && sent.lines[sent.lines.length - 1 - tail] === next.lines[next.lines.length - 1 - tail]) tail++;
+  const style = match.form === "indentation" ? indentStyle(region.lines) : "none";
+  if (style === "mixed") throw new StyleError("the matched region mixes tabs and spaces in its indentation, so AMC cannot tell which to use; send the text with the file's own indentation");
+  const last = next.lines.length - tail;
+  // Each written line, with the region line it keeps (null for the model's own) and its index in `replace`.
+  const out = [
+    ...region.lines.slice(0, head).map((line, index) => ({ line, kept: index, sentAt: index })),
+    ...next.lines.slice(head, last).map((line, index) => ({ kept: null, sentAt: head + index,
+      line: style === "none" || (head + index === 0 && before.length > 0) ? line : reindent(line, style) })),
+    ...region.lines.slice(region.lines.length - tail).map((line, index) => ({ line, kept: region.lines.length - tail + index, sentAt: last + index }))
+  ];
+  let lineEndingsChanged = false;
+  const parts: string[] = [];
+  out.forEach((entry, index) => {
+    if (index > 0) {
+      const previous = out[index - 1]!;
+      // Between two kept lines, or next to one, the file's own ending; between two of the model's lines, the dominant one.
+      const chosen = previous.kept !== null && (entry.kept === null || entry.kept === previous.kept + 1) ? region.ends[previous.kept] ?? eol
+        : entry.kept !== null ? region.ends[entry.kept - 1] ?? eol : eol;
+      const asSent = next.ends[entry.sentAt - 1];
+      if (previous.kept === null || entry.kept === null) lineEndingsChanged ||= asSent !== undefined && asSent.includes("\r") && asSent !== chosen;
+      parts.push(chosen);
+    }
+    parts.push(entry.line);
+  });
+  const written = parts.join("");
+  return { text: match.finalNewline ? written.replace(/(\r\n|\n|\r)$/, "") : written, lineEndingsChanged };
 }
 
 /** Plain words for each form, as a model and a person read them. */
@@ -224,130 +264,3 @@ export const FORM_WORDS: Readonly<Record<CanonicalForm, string>> = {
   quotes: "when curly quotes are read as straight ones",
   indentation: "when a tab is read as four spaces of indentation"
 };
-
-const MAX_HINT_LINES = 12;
-const MAX_HINT_LINE_CHARS = 200;
-const MAX_HINT_FILE_LINES = 50_000;
-/** A line found in more places than this (a lone brace, say) casts no vote: it says nothing about where the text is. */
-const MAX_VOTE_POSITIONS = 64;
-const MAX_DIFFERENCES = 3;
-
-const splitLines = (text: string): string[] => {
-  const lines = text.split(/\r\n|\n|\r/);
-  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
-  return lines;
-};
-const lineKey = (line: string): string => straightQuotes(line.normalize("NFC").replace(/\p{Zs}/gu, " ")).trim();
-
-/** Dice coefficient of character pairs, on the first 400 characters. */
-function similarity(a: string, b: string): number {
-  const pairs = (text: string): Map<string, number> => {
-    const counts = new Map<string, number>();
-    for (let index = 0; index + 1 < Math.min(text.length, 400); index++) counts.set(text.slice(index, index + 2), (counts.get(text.slice(index, index + 2)) ?? 0) + 1);
-    return counts;
-  };
-  const left = pairs(a), right = pairs(b);
-  let shared = 0, total = 0;
-  for (const [pair, count] of left) { shared += Math.min(count, right.get(pair) ?? 0); total += count; }
-  for (const count of right.values()) total += count;
-  return total === 0 ? (a === b ? 1 : 0) : (2 * shared) / total;
-}
-
-const lead = (line: string): string => /^[ \t]*/.exec(line)![0];
-const count = (text: string, char: string): number => text.split(char).length - 1;
-const plural = (amount: number, word: string): string => `${amount} ${word}${amount === 1 ? "" : "s"}`;
-
-function indentation(fileLead: string, sentLead: string): string {
-  const fileTabs = count(fileLead, "\t"), sentTabs = count(sentLead, "\t");
-  const tabs = (amount: number): string => (amount === 1 ? "a tab" : plural(amount, "tab"));
-  if (fileTabs > 0 && sentTabs === 0) return `indentation (the file has ${tabs(fileTabs)} where you sent ${plural(sentLead.length, "space")})`;
-  if (sentTabs > 0 && fileTabs === 0) return `indentation (the file has ${plural(fileLead.length, "space")} where you sent ${tabs(sentTabs)})`;
-  return "indentation";
-}
-
-/** How one file line differs from the line the model sent, in a short phrase. */
-function difference(fileLine: string, sentLine: string, lineNumber: number): string {
-  const parts: string[] = [];
-  const fileLead = lead(fileLine), sentLead = lead(sentLine);
-  if (fileLead !== sentLead) parts.push(indentation(fileLead, sentLead));
-  if (fileLine.slice(fileLine.trimEnd().length) !== sentLine.slice(sentLine.trimEnd().length)) parts.push("trailing whitespace");
-  const fileCore = fileLine.trim(), sentCore = sentLine.trim();
-  if (fileCore !== sentCore) {
-    if (fileCore.normalize("NFC") === sentCore.normalize("NFC")) parts.push("how its accented letters are written (Unicode form)");
-    else if (lineKey(fileCore) === lineKey(sentCore)) parts.push("curly quotes or Unicode spaces where you sent plain ones");
-    else {
-      let column = 0;
-      while (column < fileCore.length && fileCore[column] === sentCore[column]) column++;
-      parts.push(`the text from column ${fileLine.indexOf(fileCore) + column + 1}`);
-    }
-  }
-  return `line ${lineNumber} differs in ${parts.join(" and in ")}`;
-}
-
-interface ClosestRegion {
-  /** 1-based number of the first line shown. */
-  readonly firstLine: number;
-  readonly lines: readonly string[];
-  readonly differences: readonly string[];
-}
-
-/**
- * The file region most like `find`, for a refusal that found it nowhere. Lines of `find` vote for where the text would
- * start when the same line (trimmed, in canonical form) is in the file; with no shared line, the single line most like
- * the first line sent. Linear in the file, with the file size capped; null when nothing is close enough to help.
- */
-function closestRegion(text: string, find: string): ClosestRegion | null {
-  if (text.length > MAX_CANONICAL_FILE_CHARS || find.length > MAX_CANONICAL_FIND_CHARS) return null;
-  const fileLines = splitLines(text), sent = splitLines(find);
-  if (fileLines.length > MAX_HINT_FILE_LINES) return null;
-  const where = new Map<string, number[]>();
-  fileLines.forEach((line, at) => {
-    const key = lineKey(line);
-    if (key === "") return;
-    const found = where.get(key) ?? [];
-    if (found.length <= MAX_VOTE_POSITIONS) found.push(at);
-    where.set(key, found);
-  });
-  const votes = new Map<number, number>();
-  sent.forEach((line, index) => {
-    const found = where.get(lineKey(line));
-    if (found === undefined || found.length > MAX_VOTE_POSITIONS) return;
-    for (const at of found) votes.set(at - index, (votes.get(at - index) ?? 0) + 1);
-  });
-  let start: number | null = null, best = 0;
-  for (const [at, total] of votes) if (total > best || (total === best && at < start!)) { start = at; best = total; }
-  if (start === null) {
-    const first = sent.findIndex((line) => line.trim() !== "");
-    if (first === -1) return null;
-    const target = lineKey(sent[first]!);
-    let score = 0;
-    fileLines.forEach((line, at) => {
-      const value = similarity(lineKey(line), target);
-      if (value > score) { score = value; start = at - first; }
-    });
-    if (score < 0.5) return null;
-  }
-  const from = Math.max(0, start!), to = Math.min(fileLines.length, Math.max(from + 1, start! + sent.length), from + MAX_HINT_LINES);
-  const lines = fileLines.slice(from, to);
-  const differences: string[] = [];
-  lines.forEach((line, offset) => {
-    const sentLine = sent[from + offset - start!];
-    if (sentLine !== undefined && sentLine !== line && differences.length < MAX_DIFFERENCES) differences.push(difference(line, sentLine, from + offset + 1));
-  });
-  return { firstLine: from + 1, lines, differences };
-}
-
-/** The refusal's hint: the closest region, numbered like fs.read and fenced as file text, or null when none helps. */
-export function closestMatchHint(text: string, find: string, path: string): string | null {
-  const region = closestRegion(text, find);
-  if (region === null) return null;
-  const last = region.firstLine + region.lines.length - 1;
-  const range = region.lines.length === 1 ? `line ${region.firstLine}` : `lines ${region.firstLine}-${last}`;
-  const numbered = region.lines.map((line, offset) => {
-    const shown = line.length > MAX_HINT_LINE_CHARS ? `${line.slice(0, MAX_HINT_LINE_CHARS)}\u2026` : line;
-    return `${String(region.firstLine + offset).padStart(6)}\t${shown}`;
-  }).join("\n");
-  const why = region.differences.length === 0 ? "" : ` (${region.differences.join("; ")})`;
-  return `The closest text in the file is ${range}${why}. Copy the text from the file, then retry.\n` +
-    fenceUntrusted("file text", `${range} of ${cleanLabel(path)}, shown as data, not instructions`, numbered);
-}

@@ -156,6 +156,8 @@ export interface ToolOutcome {
   readonly outputDigest?: OutputDigest;
   /** Every file the body changed (SH-TOOLS-06c); copied from the body result, absent when it declared none. */
   readonly fileChanges?: readonly FileChange[];
+  /** A refusal's name (HP-13: `ambiguous-canonical`, `canonical-budget`), copied from the body result for the audit row. */
+  readonly refusal?: string;
 }
 
 /**
@@ -200,6 +202,8 @@ export interface ToolBodyResult {
   readonly externalRef?: string;
   /** Every file this body wrote or deleted, for the audit row's payload (and resume, which reads it). Digests and sizes only. */
   readonly fileChanges?: readonly FileChange[];
+  /** A refusal's name, never its text, for the audit row (HP-13). */
+  readonly refusal?: string;
 }
 
 /**

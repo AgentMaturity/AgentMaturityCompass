@@ -3,6 +3,8 @@ import { gateToolCallsOnApproval } from "../src/agent/approvalGate.js";
 import { observedToolSeam } from "../src/agent/agentDriverSupport.js";
 import { pipelineToolSeam } from "../src/agent/pipelineToolSeam.js";
 import { runToolCalls } from "../src/agent/toolCalls.js";
+import { TurnGuards } from "../src/agent/turnGuards.js";
+import { buildApprovalRow } from "../src/session/approvalEventMeta.js";
 import type { ApprovalAsk, ApprovalDecision } from "../src/approvals/seam/approvalSeamTypes.js";
 import { toolCallId, type ToolUseContentBlock } from "../src/llm/streamChunk.js";
 import type { SessionService } from "../src/session/sessionService.js";
@@ -118,7 +120,7 @@ describe("coerceToolArguments", () => {
 const granted = { proceed: true, answer: "allow", answeredBy: "tester", reason: "ok", approvalId: "apr_1", approvalRequestId: null } as unknown as ApprovalDecision;
 
 /** The loop, the observed seam, the approval gate and the pipeline, composed as a native session composes them. */
-function compose(drift: ToolDefinition["argumentDrift"] | undefined) {
+function compose(drift: ToolDefinition["argumentDrift"] | undefined, guards?: TurnGuards) {
   const registry = new ToolRegistry();
   const ran: Record<string, unknown>[] = [], guarded: Record<string, unknown>[] = [], recorded: ReturnType<typeof toolEvidenceFor>[] = [];
   registry.define({ name: "fs.read", actionClass: "WRITE_LOW", description: "fixture", parameters,
@@ -132,9 +134,44 @@ function compose(drift: ToolDefinition["argumentDrift"] | undefined) {
   const results: { content: unknown; outcome: unknown }[] = [];
   const session = { sessionId: "s", recordToolResult: (row: { content: unknown; outcome: unknown }) => { results.push(row); return { eventId: "e" }; } } as unknown as SessionService;
   const run = (args: string) => runToolCalls({ session, tools: seam, turn: 1, step: 1, signal: new AbortController().signal, maxParallel: 1,
-    abandonGraceMs: 10, parentToken: null, acceptContext: () => {}, calls: [{ kind: "tool_use", id: toolCallId("c1"), name: "fs.read", arguments: args } as ToolUseContentBlock] });
+    abandonGraceMs: 10, parentToken: null, acceptContext: () => {}, ...(guards === undefined ? {} : { guards }),
+    calls: [{ kind: "tool_use", id: toolCallId("c1"), name: "fs.read", arguments: args } as ToolUseContentBlock] });
   return { run, ran, guarded, asks, recorded, results };
 }
+
+describe("review fixes L1, L5, M2 through the composed loop", () => {
+  const aliased = { aliases: { file_path: "path" } };
+  test("L1: one parameter sent twice with different values is refused, nobody is asked, the body never runs", async () => {
+    const { run, ran, asks, results, recorded } = compose(aliased);
+    await run(JSON.stringify({ file_path: "a.txt", path: "b.txt", offset: "3" }));
+    expect(asks).toHaveLength(0);
+    expect(ran).toEqual([]);
+    expect(String(results[0]!.content)).toContain("the arguments name \"path\" twice, as \"file_path\" and \"path\", with different values; send it once, as \"path\"");
+    expect(recorded[0]!.find((row) => row.meta.auditType === "TOOL_CALL_FAILED")).toBeDefined();
+  });
+
+  test("L1: the same value under both names is one argument", async () => {
+    const { run, ran } = compose(aliased);
+    await run(JSON.stringify({ file_path: "a.txt", path: "a.txt", offset: "3" }));
+    expect(ran).toEqual([{ path: "a.txt", offset: 3 }]);
+  });
+
+  test("L5: the repeated-call guard counts text and number sent for one value as the same call", async () => {
+    const guards = new TurnGuards({ repeatedCalls: 3 });
+    const { run, ran } = compose({}, guards);
+    for (const offset of ["3", 3, "3"]) await run(JSON.stringify({ path: "a.txt", offset }));
+    expect(ran.length).toBeLessThan(3);
+  });
+
+  test("M2: the approval request names the coercions, so a refused call still records them", async () => {
+    const { run, asks } = compose({});
+    await run(JSON.stringify({ path: "a.txt", offset: "3" }));
+    expect(asks[0]!.argumentCoercions).toEqual([{ field: "offset", from: "string", to: "integer" }]);
+    expect(buildApprovalRow({ phase: "request", approvalId: "a", toolCallId: "c", question: "q", argumentCoercions: asks[0]!.argumentCoercions }, 1, 1).meta)
+      .toMatchObject({ argumentCoercions: [{ field: "offset", from: "string", to: "integer" }] });
+    expect(buildApprovalRow({ phase: "request", approvalId: "a", toolCallId: "c", question: "q" }, 1, 1).meta).not.toHaveProperty("argumentCoercions");
+  });
+});
 
 describe("coercion through the composed loop", () => {
   test("the person, the guards and the body see the coerced arguments, and the evidence names the coercion", async () => {

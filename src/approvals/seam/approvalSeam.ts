@@ -166,7 +166,8 @@ export class ApprovalSeam {
       toolCallId: ask.toolCallId,
       question: ask.question,
       toolName: ask.toolName,
-      actionClass: ask.actionClass
+      actionClass: ask.actionClass,
+      ...(ask.argumentCoercions === undefined || ask.argumentCoercions.length === 0 ? {} : { argumentCoercions: ask.argumentCoercions })
     });
 
     const settled = await this.settle(approvalId, ask);

@@ -19,7 +19,10 @@ import { summarizeNativeSessions } from "../session/latestSession.js";
 import { callMatchesRequest, describeReportedCall } from "../setup/nativeApprovalPreview.js";
 import { secretRegions } from "../shield/redaction/redactSecrets.js";
 import type { EvidenceEvent } from "../types.js";
+import { nativeToolDefinition } from "../tools/builtin/nativeToolSchemas.js";
+import { coerceToolArguments } from "../tools/toolArguments.js";
 import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
 
 /** A native session id as AMC mints them; anything else is refused before it reaches a file name or a store. */
 export const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
@@ -176,8 +179,36 @@ export function sessionAuditExport(workspace: string, sessionId: string, format:
     : { status: 200, fileName, contentType: "text/html; charset=utf-8", body: renderSessionExportHtml(doc) };
 }
 
+type Coercions = readonly { readonly field: string; readonly from: string; readonly to: string }[];
+const TYPE_WORDS: Readonly<Record<string, string>> = { string: "text", integer: "a whole number", number: "a number", boolean: "true or false",
+  array: "a list", object: "an object", null: "empty", omitted: "left out" };
+const typeWords = (type: string): string => TYPE_WORDS[type] ?? type.replace(/^name /, "the name ");
+
+/** HP-14, for an approver: which fields AMC converted before anyone saw the call, in words. */
+function adjustedWords(coercions: Coercions): string {
+  return `AMC converted part of this call before anyone was asked, because the agent sent it in a slightly different form: ${
+    coercions.map((item) => `${item.field} (sent as ${typeWords(item.from)}, read as ${typeWords(item.to)})`).join(", ")}. What is shown here is what will run.`;
+}
+
+/**
+ * HP-14: the call as it runs, when its approval row says AMC coerced it: the recorded model text coerced again by the
+ * tool's own rules. It is shown only if that repeats exactly the coercions the row recorded; the digest check follows.
+ */
+function coercedCall(workspace: string, call: { toolName: string; rawArguments: string }, recorded: unknown):
+  { toolName: string; rawArguments: string; adjusted?: Coercions } | { unavailable: string } {
+  if (!Array.isArray(recorded) || recorded.length === 0) return call;
+  let args: unknown;
+  try { args = JSON.parse(call.rawArguments); } catch { args = null; }
+  const again = args !== null && typeof args === "object" && !Array.isArray(args)
+    ? coerceToolArguments(nativeToolDefinition(workspace, call.toolName), args as Record<string, unknown>) : null;
+  if (again === null || canonicalize(again.coercions) !== canonicalize(recorded)) {
+    return { unavailable: "AMC adjusted this call's arguments, and that adjustment could not be repeated here, so the call is not shown" };
+  }
+  return { toolName: call.toolName, rawArguments: JSON.stringify(again.arguments), adjusted: again.coercions };
+}
+
 /** The approval's own session row, then the tool call it asked about; null when no session recorded it. */
-function recordedCall(workspace: string, request: ApprovalRequestRecord): { toolName: string; rawArguments: string } | { unavailable: string } {
+function recordedCall(workspace: string, request: ApprovalRequestRecord): { toolName: string; rawArguments: string; adjusted?: Coercions } | { unavailable: string } {
   const events = loadSessionEventHistory({ workspace }).events;
   const asked = events.find((row) => row.event_type === "approval/request" && meta(row).approvalId === request.intentId);
   const callId = asked === undefined ? null : text(meta(asked).toolCallId);
@@ -187,7 +218,8 @@ function recordedCall(workspace: string, request: ApprovalRequestRecord): { tool
   const payload = readEventPayload(workspace, call);
   if (payload.status !== "ok") return { unavailable: "the recorded arguments cannot be read here (the vault may be locked)" };
   if (sha256Hex(payload.bytes) !== call.payload_sha256) return { unavailable: "the recorded arguments failed their digest check, so they are not shown" };
-  return { toolName: text(meta(call).toolName) ?? request.toolName, rawArguments: payload.bytes.toString("utf8") };
+  return coercedCall(workspace, { toolName: text(meta(call).toolName) ?? request.toolName, rawArguments: payload.bytes.toString("utf8") },
+    meta(asked!).argumentCoercions);
 }
 
 /**
@@ -212,7 +244,7 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
     const derived = secretKinds(JSON.stringify(shown), "");
     if (derived.length > 0) return { withheld: derived, digest, approveHere: false };
     // Approve is offered only for a call shown whole (M3), as the terminal allows a local decision only then.
-    return { ...shown, digest, approveHere: shown.complete };
+    return { ...shown, digest, approveHere: shown.complete, ...(call.adjusted === undefined ? {} : { adjusted: adjustedWords(call.adjusted) }) };
   } catch (error) {
     void error; // its text can name host paths; the card gets a fixed reason
     return { unavailable: "the call could not be shown here" };
@@ -223,7 +255,9 @@ type ShownCall = { readonly title: string; readonly lines: readonly string[]; re
   /** The digest of the exact arguments the signed request binds: what the approval covers, not this rendering. */
   readonly digest?: string;
   /** Whether a console card may offer Approve: only for a call shown whole and with nothing secret-shaped in it. */
-  readonly approveHere?: boolean };
+  readonly approveHere?: boolean;
+  /** HP-14: in words, which fields AMC converted before the question (the call shown is the converted one). */
+  readonly adjusted?: string };
 
 /**
  * The call as it may leave this machine's process for a browser: host paths (the workspace, the home folder) written

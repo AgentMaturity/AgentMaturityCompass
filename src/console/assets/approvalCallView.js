@@ -37,6 +37,7 @@ export function approvalCallHtml(row) {
   if (call.unavailable) return `<section class="card approval-call"><h3>What you are approving</h3>${facts()}<p class="status-bad">The call cannot be shown: ${esc(call.unavailable)}.</p></section>`;
   const folder = call.folder === "." ? "this workspace (the folder AMC runs in); paths below are inside it" : esc(call.folder);
   return `<section class="card approval-call"><h3>What you are approving: ${esc(call.title)}</h3>${facts(fact("Working folder", folder))}
+    ${call.adjusted ? `<p class="muted">${esc(call.adjusted)}</p>` : ""}
     ${linesHtml(Array.isArray(call.lines) ? call.lines : [])}
     ${call.complete ? moreInfo("What approving covers", `${covers}<p class="muted">This is the whole call, checked against the signed request.</p>`)
       : `<p class="status-bad">Part of this call is not shown here (it is long, or has hidden or unreadable characters), so it cannot be approved from this page. Decide it at the terminal where the agent is running, where the whole call is visible, or refuse it here.</p>${moreInfo("What approving covers", covers)}`}

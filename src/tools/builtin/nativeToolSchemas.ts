@@ -66,6 +66,11 @@ function inertDefinitions(workspace: string): ToolDefinition[] {
   ];
 }
 
+/** One native built-in tool's inert definition (schema and HP-14 argument rules; its body never runs), or undefined. */
+export function nativeToolDefinition(workspace: string, name: string): ToolDefinition | undefined {
+  return inertDefinitions(workspace).find((tool) => tool.name === name);
+}
+
 /** Every listed schema validated as a JSON Schema; an invalid one throws, naming the tool. */
 export function nativeToolSchemas(workspace: string): NativeToolSchemaListing {
   const validator = new AjvJsonSchemaValidator();

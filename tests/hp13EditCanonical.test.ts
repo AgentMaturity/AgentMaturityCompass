@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parsePatch } from "../src/tools/builtin/applyPatchParse.js";
 import { applyHunks } from "../src/tools/builtin/applyPatchPlan.js";
 import { secretRedactionFilter } from "../src/shield/redaction/toolOutputRedaction.js";
-import { CANONICAL_FORMS, closestMatchHint, MAX_CANONICAL_FILE_CHARS, searchCanonical, styledReplacement } from "../src/tools/builtin/editMatch.js";
+import { closestMatchHint } from "../src/tools/builtin/editHint.js";
+import { CANONICAL_FORMS, MAX_CANONICAL_FILE_CHARS, searchCanonical, styledReplacement } from "../src/tools/builtin/editMatch.js";
 import { EditPlanError, planLiteralEdits } from "../src/tools/builtin/fsEditPlan.js";
 import { fsTools } from "../src/tools/builtin/fsTools.js";
 import { ReadBeforeEditLedger } from "../src/tools/builtin/readBeforeEdit.js";
@@ -115,12 +116,12 @@ describe("safety of a canonical match", () => {
 describe("styledReplacement", () => {
   it("uses the file's line ending when the region has no newline", () => {
     const text = "a\r\nb c\r\n";
-    expect(styledReplacement(text, { form: "quotes", start: 3, end: 4, finalNewline: false }, "x\ny")).toBe("x\r\ny");
+    expect(styledReplacement(text, { form: "quotes", start: 3, end: 4, finalNewline: false }, "b", "x\ny").text).toBe("x\r\ny");
   });
 
   it("leaves the first line alone when the match starts mid-line", () => {
     const text = "x = {\n\tA\n}\n";
-    expect(styledReplacement(text, { form: "indentation", start: 4, end: 9, finalNewline: false }, "  {\n    B\n")).toBe("  {\n\tB\n");
+    expect(styledReplacement(text, { form: "indentation", start: 4, end: 9, finalNewline: false }, "{\n    A\n", "  {\n    B\n").text).toBe("  {\n\tB\n");
   });
 });
 
@@ -159,7 +160,8 @@ describe("fs.edit with canonical matching and the closest-match hint", () => {
     expect(change.canonicalMatches).toEqual([{ edit: 1, form: "line-endings" }]);
     const events = ws.rows.flat().map((row) => ({ event_type: row.eventType, meta_json: JSON.stringify(row.meta) }));
     expect(describeToolCallReadings([...events, { event_type: "audit", meta_json: "not json" }])).toEqual([
-      "fs.edit: the text to replace was not in the file byte for byte; AMC found it by ignoring line endings (edit 1), and changed only that place."
+      "fs.edit: the text to replace was not in the file byte for byte; AMC found it by ignoring line endings (edit 1), and changed only that place.",
+      "1 audit row could not be read, so this list may be incomplete."
     ]);
   });
 

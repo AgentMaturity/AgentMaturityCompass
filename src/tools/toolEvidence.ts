@@ -136,7 +136,8 @@ export function toolEvidenceFor(execution: RecordedToolCall, outcome: ToolOutcom
   const canonical = changes.flatMap((change) => change.canonicalMatches ?? []);
   const readAs = {
     ...(canonical.length === 0 ? {} : { editCanonicalMatches: canonical }),
-    ...(execution.argumentCoercions === undefined || execution.argumentCoercions.length === 0 ? {} : { argumentCoercions: execution.argumentCoercions })
+    ...(execution.argumentCoercions === undefined || execution.argumentCoercions.length === 0 ? {} : { argumentCoercions: execution.argumentCoercions }),
+    ...(outcome.refusal === undefined ? {} : { editRefusal: outcome.refusal })
   };
 
   const call = {
@@ -264,10 +265,11 @@ const words = (value: unknown): string => String(value).replace(/[^\w .[\]-]/g, 
  */
 export function describeToolCallReadings(events: readonly { readonly event_type: string; readonly meta_json: string | null }[]): string[] {
   const lines: string[] = [];
+  let unreadable = 0;
   for (const row of events) {
     if (row.event_type !== "audit") continue;
     let meta: Record<string, unknown>;
-    try { meta = JSON.parse(row.meta_json ?? "{}") as Record<string, unknown>; } catch { continue; }
+    try { meta = JSON.parse(row.meta_json ?? "{}") as Record<string, unknown>; } catch { unreadable++; continue; }
     if (meta.auditType !== "TOOL_CALL_ALLOWED" && meta.auditType !== "TOOL_CALL_DENIED" && meta.auditType !== "TOOL_CALL_FAILED") continue;
     const step = meta.ownerStep as { turn?: unknown } | undefined;
     const where = `${typeof step?.turn === "number" ? `Turn ${step.turn}: ` : ""}${words(meta.toolName)}`;
@@ -279,6 +281,12 @@ export function describeToolCallReadings(events: readonly { readonly event_type:
       const each = meta.editCanonicalMatches.map((item: { edit?: unknown; form?: unknown }) => `by ${FORM_PHRASES[String(item.form)] ?? words(item.form)} (edit ${words(item.edit)})`);
       lines.push(`${where}: the text to replace was not in the file byte for byte; AMC found it ${each.join(", ")}, and changed only that place.`);
     }
+    if (meta.editRefusal === "ambiguous-canonical") {
+      lines.push(`${where}: the text to replace was not in the file byte for byte and matched more than one place when read leniently, so AMC changed nothing.`);
+    } else if (meta.editRefusal === "canonical-budget") {
+      lines.push(`${where}: the text to replace was not in the file byte for byte, and the call had used its budget for looking again, so AMC changed nothing.`);
+    }
   }
+  if (unreadable > 0) lines.push(`${unreadable} audit row${unreadable === 1 ? "" : "s"} could not be read, so this list may be incomplete.`);
   return lines;
 }

@@ -4,7 +4,8 @@ import { defineTool } from "../toolRegistry.js";
 import type { ToolDefinition, ToolExecution } from "../toolTypes.js";
 import type { FileCheckpoint } from "./fileCheckpoint.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
-import { closestMatchHint, FORM_WORDS } from "./editMatch.js";
+import { closestMatchHint } from "./editHint.js";
+import { FORM_WORDS } from "./editMatch.js";
 import { EditPlanError, planLiteralEdits, type LiteralEdit } from "./fsEditPlan.js";
 import { scanRegularFile } from "./fsRegularFile.js";
 import { commitOne, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, writeTarget } from "./fsWritePrimitives.js";
@@ -125,16 +126,26 @@ function readPresentation(full: string, path: string, maxBytes: number, range: {
   // model's context and the ledger. NUL-free invalid UTF-8 (Latin-1, CP1252) is still shown, lossily and labelled.
   if (range === null && slice.subarray(0, 8_000).includes(0)) {
     const description = `[amc: "${path}" is binary (${binaryMediaType(slice)}, ${observation.bytes} bytes, sha256 ${observation.digest}); fs.read shows UTF-8 text only]`;
-    return { ...observation, retainedBytes: 0, output: description };
+    return { ...observation, retainedBytes: 0, seen: null, output: description };
   }
   const notice = range === null && utf8(slice) === null ? "\n[amc: not valid UTF-8; shown with replacement characters]" : "";
-  return { ...observation, retainedBytes: slice.length, output: `${slice.toString("utf8")}${truncated}${notice}${trailer}` };
+  // HP-13: the lines this read showed, so a later edit's hint stays inside them (null: the whole file).
+  const shownLines = slice.toString("utf8").split("\n").length;
+  const seen: readonly [number, number] | null = range === null ? (truncated === "" ? null : [1, shownLines])
+    : [range.offset, Math.min(totalLines, range.offset + (truncated === "" ? range.limit : shownLines) - 1)];
+  return { ...observation, retainedBytes: slice.length, seen, output: `${slice.toString("utf8")}${truncated}${notice}${trailer}` };
 }
 
 function editsOf(args: z.infer<typeof editArgs>): LiteralEdit[] {
   if (args.edits !== undefined) return args.edits;
   return [{ find: args.find ?? "", replace: args.replace ?? "", ...(args.replaceAll === undefined ? {} : { replaceAll: args.replaceAll }) }];
 }
+
+/** The file's dominant line ending, in words for a result line. */
+const eolName = (bytes: Buffer): string => {
+  const text = bytes.toString("utf8"), crlf = text.split("\r\n").length - 1, cr = text.split("\r").length - 1 - crlf, lf = text.split("\n").length - 1 - crlf;
+  return crlf > lf && crlf >= cr ? "CRLF" : cr > lf && cr > crlf ? "CR" : "LF";
+};
 
 const withDiff = (head: string, diff: string): string => (diff === "" ? head : `${head}\n${diff}`);
 
@@ -180,7 +191,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
           : { offset: args.offset ?? 1, limit: args.limit ?? DEFAULT_LINE_LIMIT };
         const shown = readPresentation(full, args.path, args.maxBytes, range);
         // The streamed digest covers bytes outside the retained prefix/range too.
-        ledger.recordReadDigest(execution.agentId, full, shown.digest);
+        ledger.recordReadDigest(execution.agentId, full, shown.digest, shown.seen);
         return { ok: true, output: shown.output, bytes: shown.retainedBytes };
       }
     }),
@@ -280,13 +291,19 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
           plan = planLiteralEdits(before, edits, args.path);
         } catch (error) {
           // HP-13: after the read-before-edit check, so the hint shows only a file this agent may edit. File text: fenced.
-          const hint = error instanceof EditPlanError && error.unmatched !== null ? closestMatchHint(error.unmatched.text, error.unmatched.find, args.path) : null;
-          throw refuseBeforeWrite((error instanceof Error ? error.message : String(error)) + (hint === null ? "" : `. ${hint}`));
+          const hint = error instanceof EditPlanError && error.unmatched !== null
+            ? closestMatchHint(error.unmatched.text, error.unmatched.find, args.path, ledger.seenLines(execution.agentId, full)) : null;
+          const message = (error instanceof Error ? error.message : String(error)) + (hint === null ? "" : `. ${hint}`);
+          // A canonical refusal is named in the audit row (by name only); every other refusal stays as before.
+          if (error instanceof EditPlanError && error.refusal !== null) return { ok: false, output: message, effect: "not_applied", refusal: error.refusal };
+          throw refuseBeforeWrite(message);
         }
         const after = Buffer.from(plan.after, "utf8");
         const diff = shownDiff(rel, raw, after);
         const matched = plan.matches.map((match) => `${plan.matches.length === 1 && edits.length === 1 ? "the text" : `edit ${match.edit}`} matched ${FORM_WORDS[match.form]}`);
-        const summary = `${plan.replacements} replacement${plan.replacements === 1 ? "" : "s"}${matched.length === 0 ? "" : `; ${matched.join(", ")}`}`;
+        const converted = plan.lineEndingsChanged.length === 0 ? []
+          : [`your replacement's line endings were written as the file's (${eolName(after)})`];
+        const summary = `${plan.replacements} replacement${plan.replacements === 1 ? "" : "s"}${[...matched, ...converted].map((part) => `; ${part}`).join("")}`;
         if (simulated(execution)) {
           return { ok: true, output: withDiff(`SIMULATE fs.edit ${args.path} (${summary})`, diff.text), bytes: 0 };
         }

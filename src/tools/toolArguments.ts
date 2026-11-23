@@ -1,4 +1,5 @@
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import { canonicalize } from "../utils/json.js";
 import type { ArgumentCoercion, ToolDefinition } from "./toolTypes.js";
 
 /**
@@ -140,6 +141,29 @@ function coerceValue(schema: unknown, value: unknown, field: string, exact: Read
 }
 
 /**
+ * HP-14: why a call that does not fit the schema names one parameter twice (under its own name and a declared alias, or
+ * two aliases) with different values, or null. Choosing one of the two would be a guess, so the call is refused.
+ */
+export function aliasConflict(definition: Pick<ToolDefinition, "parameters" | "argumentDrift"> | undefined,
+  args: Readonly<Record<string, unknown>>): string | null {
+  const aliases = definition?.argumentDrift?.aliases, schema = definition?.parameters;
+  if (aliases === undefined || schema === undefined || argumentSchemaError(schema, args) === null) return null;
+  const sent = new Map<string, { readonly names: string[]; readonly values: Set<string> }>();
+  for (const [alias, name] of Object.entries(aliases)) {
+    for (const key of [alias, name]) {
+      if (!Object.hasOwn(args, key)) continue;
+      const group = sent.get(name) ?? { names: [], values: new Set<string>() };
+      if (!group.names.includes(key)) { group.names.push(key); group.values.add(canonicalize(args[key])); }
+      sent.set(name, group);
+    }
+  }
+  for (const [name, group] of sent) {
+    if (group.values.size > 1) return `the arguments name "${name}" twice, as ${group.names.map((key) => `"${key}"`).join(" and ")}, with different values; send it once, as "${name}"`;
+  }
+  return null;
+}
+
+/**
  * HP-14: a native tool's arguments with harmless, well-known schema drift undone, or null to use them as they came. Only
  * for a tool that opts in with `argumentDrift`. Coerced: a number or boolean sent as its text, `null` for an optional
  * non-string field, a single value where a one-element array is asked for, an array sent as JSON text, and a declared
@@ -153,14 +177,17 @@ export function coerceToolArguments(definition: Pick<ToolDefinition, "parameters
   const drift = definition?.argumentDrift, schema = definition?.parameters;
   // A call that already fits the schema is never touched, aliases included: base behaviour stays byte for byte.
   if (drift === undefined || schema === undefined || argumentSchemaError(schema, args) === null) return null;
+  if (aliasConflict(definition, args) !== null) return null;
   const coercions: ArgumentCoercion[] = [];
   const declared = isRecord(schema.properties) ? schema.properties : {};
   let renamed: Record<string, unknown> = { ...args };
   for (const [alias, name] of Object.entries(drift.aliases ?? {})) {
-    if (!Object.hasOwn(renamed, alias) || Object.hasOwn(renamed, name) || Object.hasOwn(declared, alias)) continue;
+    if (!Object.hasOwn(renamed, alias) || Object.hasOwn(declared, alias)) continue;
     const { [alias]: value, ...rest } = renamed;
-    renamed = { ...rest, [name]: value };
-    coercions.push({ field: name, from: `name ${alias}`, to: `name ${name}` });
+    // The same value under both names is one argument: the other name is dropped (a different value is a conflict).
+    const twice = Object.hasOwn(renamed, name);
+    renamed = twice ? rest : { ...rest, [name]: value };
+    coercions.push({ field: name, from: `name ${alias}`, to: twice ? `name ${name}, sent twice with one value` : `name ${name}` });
   }
   const coerced = argumentSchemaError(schema, renamed) === null ? renamed
     : coerceValue(schema, renamed, "", new Set(drift.exact ?? []), coercions) as Record<string, unknown>;

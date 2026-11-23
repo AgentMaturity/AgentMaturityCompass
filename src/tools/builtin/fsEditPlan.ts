@@ -9,7 +9,7 @@
  * HP-13: an edit with no exact occurrence is looked for under the canonical forms of `editMatch.ts`, once and only for
  * a single replacement; the plan names each edit that matched that way and the form.
  */
-import { canonicalBudget, FORM_WORDS, searchCanonical, StyleError, styledReplacement, type CanonicalForm } from "./editMatch.js";
+import { canonicalBudget, FORM_WORDS, searchCanonical, StyleError, styledReplacement, type CanonicalBudget, type CanonicalForm } from "./editMatch.js";
 
 export interface LiteralEdit {
   readonly find: string;
@@ -29,15 +29,22 @@ export interface EditPlan {
   readonly perEdit: readonly number[];
   /** Edits that matched by canonical form, not byte for byte (HP-13). Empty when every edit matched exactly. */
   readonly matches: readonly CanonicalEditMatch[];
+  /** Edits (1-based) whose replacement held a CR line ending that was written as the file's own. */
+  readonly lineEndingsChanged: readonly number[];
 }
+
+/** Why a canonical search refused, by name, for the audit row (HP-13 review L9). */
+export type EditRefusal = "ambiguous-canonical" | "canonical-budget";
 
 export class EditPlanError extends Error {
   override readonly name = "EditPlanError";
   /** Set when an edit's text was found nowhere, exactly or by any canonical form: the text the hint looks for, and where. */
   readonly unmatched: { readonly text: string; readonly find: string } | null;
-  constructor(message: string, unmatched: { readonly text: string; readonly find: string } | null = null) {
+  readonly refusal: EditRefusal | null;
+  constructor(message: string, unmatched: { readonly text: string; readonly find: string } | null = null, refusal: EditRefusal | null = null) {
     super(message);
     this.unmatched = unmatched;
+    this.refusal = refusal;
   }
 }
 
@@ -60,44 +67,52 @@ function replaceEvery(text: string, find: string, replace: string): { readonly t
   return { text: parts.join(""), count: (parts.length - 1) / 2 };
 }
 
+type Refuse = (problem: string, unmatched?: EditPlanError["unmatched"], refusal?: EditRefusal) => EditPlanError;
+
+/** One edit with no exact occurrence, looked for by canonical form: the text after it and how it was styled. */
+function canonicalEdit(text: string, before: string, edit: LiteralEdit, budget: CanonicalBudget, path: string, refuse: Refuse) {
+  // The hint looks in the file as it is on disk, so its line numbers are the file's own.
+  const notFound = () => refuse(`no occurrence of that text in ${path}`, { text: before, find: edit.find });
+  // A canonical match replaces one place; replaceAll by canonical form would widen what one call can change.
+  if (edit.replaceAll === true) throw notFound();
+  const search = searchCanonical(text, edit.find, budget);
+  if (search.kind === "none") throw notFound();
+  if (search.kind === "spent") {
+    throw refuse(`no exact occurrence of that text in ${path}, and this call has used its budget for looking again ignoring invisible differences; send fewer edits per call, copied from the file`, null, "canonical-budget");
+  }
+  if (search.kind === "ambiguous") {
+    throw refuse(`that text is not in ${path} exactly, and it matches ${search.count} places ${FORM_WORDS[search.form]}; include more context, copied from the file`, null, "ambiguous-canonical");
+  }
+  const { match } = search;
+  let styled;
+  try {
+    styled = styledReplacement(text, match, edit.find, edit.replace);
+  } catch (error) {
+    if (error instanceof StyleError) throw refuse(`that text matches one place ${FORM_WORDS[match.form]}, but ${error.message}`);
+    throw error;
+  }
+  if (styled.text === text.slice(match.start, match.end)) {
+    throw refuse(`that text matches one place ${FORM_WORDS[match.form]}, and the replacement in the file's style is the same bytes; nothing would change`);
+  }
+  return { text: text.slice(0, match.start) + styled.text + text.slice(match.end), form: match.form, lineEndingsChanged: styled.lineEndingsChanged };
+}
+
 export function planLiteralEdits(before: string, edits: readonly LiteralEdit[], path = "the file"): EditPlan {
   let text = before;
-  const perEdit: number[] = [];
-  const matches: CanonicalEditMatch[] = [];
+  const perEdit: number[] = [], matches: CanonicalEditMatch[] = [], lineEndingsChanged: number[] = [];
   const budget = canonicalBudget();
   edits.forEach((edit, index) => {
     const label = edits.length === 1 ? "" : `edit ${index + 1} of ${edits.length}: `;
-    const refuse = (problem: string, unmatched: EditPlanError["unmatched"] = null) => new EditPlanError(label + problem, unmatched);
+    const refuse: Refuse = (problem, unmatched = null, refusal) => new EditPlanError(label + problem, unmatched, refusal ?? null);
     if (edit.find.length === 0) throw refuse("find is empty");
     if (edit.find === edit.replace) throw refuse("find and replace are identical; nothing would change");
     const at = text.indexOf(edit.find);
     if (at === -1) {
-      // The hint looks in the file as it is on disk, so its line numbers are the file's own.
-      const notFound = () => refuse(`no occurrence of that text in ${path}`, { text: before, find: edit.find });
-      // A canonical match replaces one place; replaceAll by canonical form would widen what one call can change.
-      if (edit.replaceAll === true) throw notFound();
-      const search = searchCanonical(text, edit.find, budget);
-      if (search.kind === "none") throw notFound();
-      if (search.kind === "spent") {
-        throw refuse(`no exact occurrence of that text in ${path}, and this call has used its budget for looking again ignoring invisible differences; send fewer edits per call, copied from the file`);
-      }
-      if (search.kind === "ambiguous") {
-        throw refuse(`that text is not in ${path} exactly, and it matches ${search.count} places ${FORM_WORDS[search.form]}; include more context, copied from the file`);
-      }
-      const { match } = search;
-      let replacement: string;
-      try {
-        replacement = styledReplacement(text, match, edit.replace);
-      } catch (error) {
-        if (error instanceof StyleError) throw refuse(`that text matches one place ${FORM_WORDS[match.form]}, but ${error.message}`);
-        throw error;
-      }
-      if (replacement === text.slice(match.start, match.end)) {
-        throw refuse(`that text matches one place ${FORM_WORDS[match.form]}, and the replacement in the file's style is the same bytes; nothing would change`);
-      }
-      text = text.slice(0, match.start) + replacement + text.slice(match.end);
+      const found = canonicalEdit(text, before, edit, budget, path, refuse);
+      text = found.text;
       perEdit.push(1);
-      matches.push({ edit: index + 1, form: match.form });
+      matches.push({ edit: index + 1, form: found.form });
+      if (found.lineEndingsChanged) lineEndingsChanged.push(index + 1);
       return;
     }
     if (edit.replaceAll === true) {
@@ -111,5 +126,5 @@ export function planLiteralEdits(before: string, edits: readonly LiteralEdit[], 
     text = text.slice(0, at) + edit.replace + text.slice(at + edit.find.length);
     perEdit.push(1);
   });
-  return { after: text, replacements: perEdit.reduce((sum, count) => sum + count, 0), perEdit, matches };
+  return { after: text, replacements: perEdit.reduce((sum, count) => sum + count, 0), perEdit, matches, lineEndingsChanged };
 }

@@ -50,6 +50,8 @@ export interface ToolCallRequest {
   readonly beforeEffect?: () => string | null;
   /** HP-14: set only by the loop when `rawArguments` are the seam's coercion of the model's text (field and types). */
   readonly argumentCoercions?: readonly ArgumentCoercion[];
+  /** HP-14: set only by the loop when the arguments name one parameter twice with different values; the call fails. */
+  readonly argumentRefusal?: string;
 }
 
 /** What running one tool produced. */
@@ -122,7 +124,8 @@ export interface AgentToolSeam {
    * HP-14, pipeline-backed seams: the call's arguments with schema drift undone, or null to send them as they came. The
    * loop asks once, before anything else sees the call, so approval, guards and the body all read the same bytes.
    */
-  coerceArguments?(request: ToolCallRequest): { readonly rawArguments: string; readonly coercions: readonly ArgumentCoercion[] } | null;
+  coerceArguments?(request: ToolCallRequest): { readonly rawArguments: string; readonly coercions: readonly ArgumentCoercion[] }
+    | { readonly refusal: string } | null;
 }
 
 /**

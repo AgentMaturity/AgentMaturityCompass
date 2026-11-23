@@ -13,11 +13,12 @@ import type { ActionClass } from "../types.js";
 import { lifecycleAdmission } from "../lifecycle/reassessment.js";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
 import { sha256Hex } from "../utils/hash.js";
-import { canonicalize } from "../utils/json.js";
-import { digestField, type OutputDigest } from "../dataflow/tokenizer.js";
 import { outputDigestFor } from "../dataflow/tokenVault.js";
 import { argumentSchemaError, freezeToolArguments } from "./toolArguments.js";
-import { denialOutcome, effectGuardDenial, effectVerdict, notDispatched, thrownOutcome, unboundFreezeDenial } from "./toolOutcomes.js";
+import {
+  denialOutcome, effectGuardDenial, effectVerdict, notDispatched, outcomeDigest, thrownOutcome, unboundFreezeDenial, waitingOnApproval,
+  type DigestedOutcome
+} from "./toolOutcomes.js";
 import type { ToolRegistry } from "./toolRegistry.js";
 import {
   DefiniteFailureError,
@@ -178,6 +179,8 @@ export interface ToolCallInput extends Pick<ToolExecution, "argumentCoercions"> 
   readonly beforeEffect?: () => string | null;
   /** Trusted composition only (UX-03): the guards' early refusal, recorded as this call's denial. */
   readonly refusedBeforeApproval?: ToolDenial;
+  /** Trusted composition only (HP-14): why the call's arguments cannot be read as one call; recorded as a failed call. */
+  readonly argumentRefusal?: string;
 }
 
 /** What the authorization stage needs, decided when the call entered. */
@@ -194,18 +197,6 @@ interface CallAuthorization {
 const HEARTBEAT_MS = 10_000;
 
 /**
- * What a receipt binds about an outcome: its facts and the output's digest, never the output. The digest's form is part
- * of the bound object: `outputSha256` (plain, as before) or, in a workspace that opted in to protected-data redaction
- * (P2-02), `outputDigest: { kind: "hmac-sha256", value }`, keyed so a short output (an SSN, a card number) cannot be
- * brute-forced from it. The call's `stdout` evidence row carries the same field, so a verifier knows which form to check.
- */
-function outcomeDigest(outcome: DigestedOutcome): string {
-  return sha256Hex(canonicalize({ ok: outcome.ok, exitCode: outcome.exitCode, timedOut: outcome.timedOut, bytes: outcome.bytes,
-    ...digestField("output", outcome.outputDigest) }));
-}
-type DigestedOutcome = ToolOutcome & { readonly outputDigest: OutputDigest };
-
-/**
  * The call once its record binds: the record, its execution id and AMC's key (P1-04) on the carrier the signed tool
  * definition declares. An `argument` carrier overwrites whatever the model passed there; the digest never covered it.
  */
@@ -217,17 +208,6 @@ function boundExecution(draft: ToolExecution, bound: Extract<BindResult, { ok: t
     ...(key === null ? {} : { idempotencyKey: key }),
     ...(carrier?.carrier === "http-header" ? { idempotencyHeader: carrier.name } : {}),
     ...(carrier?.carrier === "argument" ? { arguments: freezeToolArguments({ ...draft.arguments, [carrier.name]: key }) } : {}) };
-}
-
-
-/** Bracket an approval wait for the caller's clock. The bracket closes however the wait ends. */
-async function waitingOnApproval<T>(execution: ToolExecution, wait: () => Promise<T>): Promise<T> {
-  execution.onApprovalWait?.(true);
-  try {
-    return await wait();
-  } finally {
-    execution.onApprovalWait?.(false);
-  }
 }
 
 
@@ -321,6 +301,7 @@ export class ToolPipeline {
         // is one nobody can review (P1-78, L0-TOOL-01).
         return this.refuseUnresolved(input, null, `unknown tool "${input.name}"`);
       }
+      if (input.argumentRefusal !== undefined) return this.recordUnresolved(input, definition.actionClass, thrownOutcome(input.argumentRefusal));
 
       const nested = (input.parentToken ?? null) !== null;
       const routeDenial = this.init.registry.invocationDenial(input.name, input.agentId, nested);
@@ -343,7 +324,8 @@ export class ToolPipeline {
         effectiveMode: this.entryMode(definition.name, definition.actionClass, input, approved),
         arguments: freezeToolArguments(input.arguments),
         parentToken: input.parentToken ?? null,
-        ...(input.ownerStep === undefined ? {} : { ownerStep: Object.freeze({ ...input.ownerStep }) }), ...(input.argumentCoercions && { argumentCoercions: input.argumentCoercions }),
+        ...(input.ownerStep === undefined ? {} : { ownerStep: Object.freeze({ ...input.ownerStep }) }),
+        ...(input.argumentCoercions === undefined ? {} : { argumentCoercions: input.argumentCoercions }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
         ...(input.onApprovalWait === undefined ? {} : { onApprovalWait: input.onApprovalWait })
       };
@@ -573,6 +555,7 @@ export class ToolPipeline {
       output,
       ...(result.effect === undefined ? {} : { effect: result.effect }),
       ...(result.fileChanges === undefined || result.fileChanges.length === 0 ? {} : { fileChanges: result.fileChanges }),
+      ...(result.refusal === undefined ? {} : { refusal: result.refusal }),
       bytes: result.bytes ?? Buffer.byteLength(output, "utf8")
     };
   }

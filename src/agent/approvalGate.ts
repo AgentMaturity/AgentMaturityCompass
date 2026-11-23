@@ -103,7 +103,7 @@ function refusalText(decision: ApprovalDecision, toolName: string): string {
 async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions, call: {
   readonly callId: string; readonly toolName: string; readonly where: string; readonly signal?: AbortSignal;
   readonly intent: AuthorizationIntentResult | null; readonly legacyPayload: Record<string, unknown>;
-  readonly display: ApprovalAskDisplay;
+  readonly display: ApprovalAskDisplay; readonly argumentCoercions?: ToolCallRequest["argumentCoercions"];
 }): Promise<ApprovalDecision> {
   const intent = call.intent?.ok === true ? call.intent : null;
   const reviewed = options.reviewedActionClasses;
@@ -120,6 +120,7 @@ async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions,
     intentPayload: intent?.payload ?? call.legacyPayload,
     // Not hashed, not stored: what a person at a prompt is shown.
     display: call.display,
+    ...(call.argumentCoercions === undefined ? {} : { argumentCoercions: call.argumentCoercions }),
     // The turn's signal, so a cancelled turn withdraws the question instead of leaving a live grant behind.
     ...(call.signal === undefined ? {} : { signal: call.signal })
   });
@@ -167,7 +168,8 @@ export function gateToolCallsOnApproval(
     executionMode: (request: ToolCallRequest): "parallel" | "exclusive" =>
       inner.executionMode(request),
     execute: async (request: ToolCallRequest): Promise<ToolCallOutcome> => {
-      if (!isGated(options, request.toolName, classOf(request.toolName))) return inner.execute(request);
+      // A call whose arguments cannot be read as one call (HP-14) fails in the pipeline; nobody is asked about it.
+      if (request.argumentRefusal !== undefined || !isGated(options, request.toolName, classOf(request.toolName))) return inner.execute(request);
 
       const intent = inner.authorizationIntent?.(request) ?? null;
       // A call whose intent cannot bind is not put to a human: the pipeline denies it with the reason.
@@ -183,7 +185,8 @@ export function gateToolCallsOnApproval(
       const decision = await ask(approval, options, { callId: request.callId, toolName: request.toolName, intent,
         where: `during turn ${request.turn}, step ${request.step}`, signal: request.signal,
         // Without an intent, the model's own arguments, verbatim.
-        legacyPayload: { toolName: request.toolName, rawArguments: request.rawArguments }, display: { rawArguments: request.rawArguments } });
+        legacyPayload: { toolName: request.toolName, rawArguments: request.rawArguments }, display: { rawArguments: request.rawArguments },
+        ...(request.argumentCoercions === undefined ? {} : { argumentCoercions: request.argumentCoercions }) });
 
       if (!decision.proceed) {
         return {

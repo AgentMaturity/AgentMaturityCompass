@@ -82,7 +82,7 @@ function planSection(execution: ToolExecution, ledger: ReadBeforeEditLedger, sec
   if (text === null) throw refuseBeforeWrite(`"${section.path}" is not valid UTF-8; apply_patch would change bytes it was not asked to change`);
   let plan;
   try {
-    plan = applyHunks(text, section.hunks, section.path, budget);
+    plan = applyHunks(text, section.hunks, section.path, budget, ledger.seenLines(execution.agentId, target.full));
   } catch (error) {
     throw refuseBeforeWrite(error instanceof Error ? error.message : String(error));
   }
