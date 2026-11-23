@@ -55,7 +55,7 @@ import { DEFAULT_MAX_DELEGATION_DEPTH } from "./agent/delegationIdentity.js";
 import { parseDelegationScope } from "./agent/delegationScope.js";
 import { parseSubagentStopConditions } from "./agent/subagentStopConditions.js";
 import { applySkillToolRestriction, prepareSkillTurn, workspaceSkillRoots } from "./skills/skillTurn.js";
-import { buildSkillCatalog } from "./skills/skillCatalog.js";
+import { governedSkillCatalog } from "./skills/skillTiers.js";
 import { loadNativeExtensions, type NativeExtensionManager, type NativeExtensionTurn } from "./extensions/nativeExtensionRuntime.js";
 import { denyPromptByCommandHooks } from "./extensions/nativeCommandHooks.js";
 import { mergeScopedMcpSelection } from "./mcp/mcpScopes.js";
@@ -299,9 +299,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       let extensionTurn: NativeExtensionTurn;
       let extensions: NativeExtensionManager;
       try {
-        const catalog = buildSkillCatalog(workspaceSkillRoots(process.cwd(), opts.credentialsHome));
+        const catalog = governedSkillCatalog(workspaceSkillRoots(process.cwd(), opts.credentialsHome));
         extensions = loadNativeExtensions({ workspace: process.cwd(), manifestPaths: opts.extension,
-          expectedDigests: opts.extensionPin, reservedCommands: [...catalog.skills, ...catalog.problems].map(skill => skill.name) });
+          expectedDigests: opts.extensionPin, reservedCommands: [...catalog.skills, ...catalog.problems, ...catalog.held].map(skill => skill.name) });
         extensionTurn = extensions.prepareTurn();
         rawPrompt = extensions.expandCommand(rawPrompt)?.prompt ?? rawPrompt;
       } catch (error) {

@@ -186,7 +186,7 @@ interface Candidate { readonly name: string; readonly rel: string; readonly sour
  * A root that does not exist contributes nothing and is not an error: layering a
  * workspace directory over a shared one means the workspace usually has none.
  */
-export function buildSkillCatalog(roots: readonly string[], layout: CatalogLayout = SKILL_LAYOUT): SkillCatalog {
+export function buildSkillCatalog(roots: readonly string[], layout: CatalogLayout = SKILL_LAYOUT, opts: { readonly commands?: false } = {}): SkillCatalog {
   const winners = new Map<string, Skill>();
   const problems = new Map<string, SkillProblem>();
   const observations: { sourcePath: string; status: "absent" | "read" | "incomplete" }[] = [];
@@ -287,7 +287,8 @@ export function buildSkillCatalog(roots: readonly string[], layout: CatalogLayou
     report("*roots", "", `Skill roots exceed the ${SKILL_CATALOG_LIMITS.roots} root limit.`);
   for (const input of roots.slice(0, SKILL_CATALOG_LIMITS.roots)) {
     const layerNames = new Set<string>();
-    const layer: ReadonlyArray<readonly [string, Skill["kind"]]> = layout === SKILL_LAYOUT
+    // HP-29: a Claude Code skill root is read without the `commands` folder beside it.
+    const layer: ReadonlyArray<readonly [string, Skill["kind"]]> = layout === SKILL_LAYOUT && opts.commands !== false
       ? [[resolve(input), "skill"], [commandsRootFor(input), "command"]] : [[resolve(input), "skill"]];
     for (const [root, kind] of layer) {
       const observation = { sourcePath: root, status: "read" as "absent" | "read" | "incomplete" };

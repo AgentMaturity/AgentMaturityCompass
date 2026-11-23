@@ -1,0 +1,83 @@
+import { join } from "node:path";
+import type { FileCheckpoint } from "../tools/builtin/fileCheckpoint.js";
+import { markSkills } from "./skillTrustStore.js";
+import type { GovernedSkillCatalog } from "./skillTiers.js";
+
+/**
+ * HP-29 evidence: one signed row per session with what discovery decided (each loadable skill with its tier, source and
+ * digests; each held one with its state), the `NATIVE_SKILL_LOAD` rows skill.load already writes (now with tier, scope
+ * and tree digest), and how `amc session show` reads both back. Names and paths only: never a description or body.
+ */
+export const SKILL_DISCOVERY_AUDIT = "NATIVE_SKILL_DISCOVERY";
+const SKILL_LOAD_AUDIT = "NATIVE_SKILL_LOAD";
+const MAX_ROWS = 128;
+
+export function skillDiscoveryRow(catalog: GovernedSkillCatalog, sessionId: string): Record<string, unknown> {
+  return { schemaVersion: "2026-11-24", auditType: SKILL_DISCOVERY_AUDIT, sessionId,
+    loadable: catalog.skills.slice(0, MAX_ROWS).map(skill => ({ name: skill.name, tier: skill.governance.tier, scope: skill.governance.scope,
+      origin: skill.governance.origin, digest: skill.digest, treeSha256: skill.governance.treeSha256, sourcePath: skill.sourcePath,
+      shadows: skill.governance.shadows })),
+    held: catalog.held.slice(0, MAX_ROWS).map(held => ({ name: held.name, state: held.state, scope: held.governance.scope,
+      treeSha256: held.governance.treeSha256, sourcePath: held.sourcePath, shadows: held.governance.shadows })),
+    truncated: catalog.skills.length > MAX_ROWS || catalog.held.length > MAX_ROWS };
+}
+
+type EventRow = { readonly event_type: string; readonly meta_json: string | null };
+const printable = (value: unknown): string => typeof value === "string" ? value.replace(/[^\x20-\x7e]/g, "?").slice(0, 200) : "?";
+
+function metas(events: readonly EventRow[], auditType: string): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const row of events) {
+    if (row.event_type !== "audit" || row.meta_json === null || !row.meta_json.includes(auditType)) continue;
+    try {
+      const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+      if (meta.auditType === auditType) out.push(meta);
+    } catch {
+      out.push({ unreadable: true });
+    }
+  }
+  return out;
+}
+
+/** Plain lines for `amc session show`: what discovery offered and held, then every skill the model loaded with its tier. */
+export function describeSkillRows(events: readonly EventRow[]): string[] {
+  const lines: string[] = [];
+  for (const meta of metas(events, SKILL_DISCOVERY_AUDIT)) {
+    if (meta.unreadable === true) { lines.push("A skill discovery row could not be read."); continue; }
+    const loadable = Array.isArray(meta.loadable) ? meta.loadable as Record<string, unknown>[] : [];
+    const held = Array.isArray(meta.held) ? meta.held as Record<string, unknown>[] : [];
+    lines.push(`Skills offered: ${loadable.length === 0 ? "none" : loadable.map(one => `${printable(one.name)} (${printable(one.tier)}, ${printable(one.scope)})`).join(", ")}.`);
+    if (held.length > 0) lines.push(`Skills not loaded: ${held.map(one => `${printable(one.name)} (${printable(one.state)})`).join(", ")}.`);
+  }
+  for (const meta of metas(events, SKILL_LOAD_AUDIT)) {
+    if (meta.unreadable === true) { lines.push("A skill load row could not be read."); continue; }
+    if (meta.decision !== "allow") continue;
+    const tier = meta.tier === undefined ? "tier not recorded (session from before HP-29)" : `${printable(meta.tier)}, ${printable(meta.scope)}`;
+    lines.push(`Skill loaded by the model: ${printable(meta.skill)} (${tier}; sha256 ${printable(meta.skillDigest).slice(0, 16)}).`);
+  }
+  return lines;
+}
+
+/** Where a workspace-relative path lands in a skill: the skill's folder (or command file), or null when not under a skill root. */
+export function skillOfWrite(workspace: string, rel: string): string | null {
+  const parts = rel.split(/[\\/]+/);
+  for (let at = 0; at + 2 < parts.length; at++) {
+    if (![".amc", ".agents", ".claude"].includes(parts[at]!)) continue;
+    if (parts[at + 1] === "skills") return join(workspace, ...parts.slice(0, at + 3));
+    if (parts[at + 1] === "commands" && parts[at] !== ".agents") return join(workspace, ...parts);
+  }
+  return null;
+}
+
+/**
+ * HP-29: a native file tool (fs.write, fs.edit, apply_patch) that writes under a skill root marks that skill as
+ * agent-authored before the write, so it needs a person's review in every later session. Shell writes are caught by the
+ * session baseline instead (src/skills/skillTiers.ts). A mark that cannot be written refuses the write.
+ */
+export function markSkillWrites(inner: FileCheckpoint): FileCheckpoint {
+  return (execution, rel, before, after) => {
+    const skill = execution.effectiveMode === "SIMULATE" ? null : skillOfWrite(execution.workspace, rel);
+    if (skill !== null) markSkills([skill], { origin: "agent-authored", from: `${execution.name} call ${execution.callId}` });
+    inner(execution, rel, before, after);
+  };
+}

@@ -19,7 +19,7 @@ import { createNativeInteractiveAskUser } from "./nativeInteractiveAskUser.js";
 import { renderSessionLists } from "../tools/builtin/todoTool.js";
 import { loadNativeExtensions, nativeExtensionRunArgv, type NativeExtensionManager } from "../extensions/nativeExtensionRuntime.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
-import { buildSkillCatalog } from "../skills/skillCatalog.js";
+import { governedSkillCatalog, skillBaseline } from "../skills/skillTiers.js";
 import { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
 import { describeTurnCheck, needsCheckWarning } from "../agent/turnVerification.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
@@ -174,9 +174,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   if (entry === undefined) { io.error("The AMC CLI entrypoint is unavailable."); io.fail(); return; }
   const cwd = resolve(options.workspace);
   let selectedAgentId: string | null = null;
+  // HP-29: the skills as the chat started; one written or changed since is held (and marked for review) on every line.
+  const chatSkills = skillBaseline(governedSkillCatalog(workspaceSkillRoots(cwd, options.credentialsHome)));
   const skillNames = () => {
-    const catalog = buildSkillCatalog(workspaceSkillRoots(cwd, options.credentialsHome));
-    return new Set([...catalog.skills, ...catalog.problems].map(skill => skill.name));
+    const catalog = governedSkillCatalog(workspaceSkillRoots(cwd, options.credentialsHome), { baseline: chatSkills });
+    return new Set([...catalog.skills, ...catalog.problems, ...catalog.held].map(skill => skill.name));
   };
   // Asked before the line editor exists: a readline left on stdin would also take the keys of a masked question (the
   // credential, the vault passphrase) into its line and history.
@@ -694,7 +696,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         if (text.startsWith("/")) {
           const expanded = extensions.expandCommand(text);
           if (expanded === null) {
-            const skill = prepareSkillTurn({ workspace: cwd, prompt: text, amcHome: options.credentialsHome, acceptedBy: "cli" });
+            const skill = prepareSkillTurn({ workspace: cwd, prompt: text, amcHome: options.credentialsHome, acceptedBy: "cli", baseline: chatSkills });
             if (!skill.ok) { io.error(skill.reason); continue; }
             // Preserve the slash command: the child resolves and records its own
             // skill context alongside workspace instructions and extensions.

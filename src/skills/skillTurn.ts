@@ -1,6 +1,8 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { buildSkillCatalog, resolveSkillCommand, type Skill } from "./skillCatalog.js";
+import { resolveSkillCommand, type Skill } from "./skillCatalog.js";
+import { governedSkillCatalog, type SkillBaseline } from "./skillTiers.js";
+import { cleanLabel } from "../utils/untrustedFence.js";
 import { scanSkill, skillContextPlugin } from "./skillPrompt.js";
 import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan.js";
 import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../security/workspaceTrust.js";
@@ -72,6 +74,8 @@ export interface PrepareSkillTurnInit {
    * AMC's scan flagged loads only then; the SDK, ACP, Studio, wire and trial paths are refused.
    */
   readonly acceptedBy?: "cli";
+  /** HP-29: the skills as the session (a chat) started; one written or changed since does not load. */
+  readonly baseline?: SkillBaseline;
 }
 
 export type PreparedSkillTurn =
@@ -129,7 +133,7 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
   let roots: string[];
   try { roots = workspaceSkillRoots(init.workspace, init.amcHome); }
   catch (error) { return { ok: false, reason: error instanceof Error ? error.message : "Skill root discovery is incomplete." }; }
-  const catalog = buildSkillCatalog(roots);
+  const catalog = governedSkillCatalog(roots, init.baseline === undefined ? {} : { baseline: init.baseline });
   const resolved = resolveSkillCommand(catalog, init.prompt);
 
   if (resolved.kind === "message") {
@@ -137,6 +141,9 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
   }
 
   if (resolved.kind === "unknown-skill") {
+    // HP-29: a held skill is named to the person with AMC's reason only, never its description or body.
+    const held = catalog.held.find((one) => one.name === resolved.name);
+    if (held) return { ok: false, reason: `skill "${cleanLabel(held.name)}" is not loaded: ${held.reason}` };
     const broken = catalog.problems.find((one) => one.name === resolved.name);
     if (broken) {
       return {

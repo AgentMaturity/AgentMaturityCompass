@@ -24,6 +24,8 @@ import { fileCheckpoints, type FileCheckpointWriter } from "../tools/builtin/fil
 import { planExitTool } from "../tools/builtin/planExitTool.js";
 import { skillLoadTool } from "../skills/skillLoadTool.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
+import { governedSkillCatalog } from "../skills/skillTiers.js";
+import { markSkillWrites, skillDiscoveryRow } from "../skills/skillEvidence.js";
 import type { NativeReceiptRecorder } from "../tools/builtin/nativeToolBreadth/nativeReceipt.js";
 import type { ToolExecution } from "../tools/toolTypes.js";
 import {
@@ -254,6 +256,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const hooksSkipped = managedSkippedWorkspaceHooks(workspace);
   if (hooksSkipped !== null) process.stderr.write(`${hooksSkipped}\n`);
   let hooksSkippedRecorded = hooksSkipped === null;
+  let skillDiscoveryRecorded = false;
   // P1-12: an active compiled plan makes this a regulated profile. One that does not verify refuses the session.
   let compiled: ReturnType<typeof loadActiveCompiledPolicy>;
   try {
@@ -294,7 +297,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
 
   const ledger = new ReadBeforeEditLedger();
   const recorder = options.recorder;
-  const checkpoint = fileCheckpoints(() => recorder?.retainFileCheckpoint === undefined ? null : recorder as FileCheckpointWriter);
+  // HP-29: a native file write under a skill root marks that skill for a person's review first.
+  const checkpoint = markSkillWrites(fileCheckpoints(() => recorder?.retainFileCheckpoint === undefined ? null : recorder as FileCheckpointWriter));
   for (const tool of fsTools({ ledger, checkpoint })) registry.define(tool);
   registry.define(applyPatchTool({ ledger, checkpoint }));
   registry.define(lsTool());
@@ -464,7 +468,9 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.define(askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { answerer: options.askUser } : {}) }));
   registry.define(todoTool({ sessionId: currentSessionId, record: recordNative }));
   registry.define(planTool({ sessionId: currentSessionId, record: recordNative }));
-  registry.define(skillLoadTool({ roots: options.skillRoots ?? workspaceSkillRoots(workspace), record: recordNative, ...(options.skillAllow === undefined ? {} : { allow: new Set(options.skillAllow) }) }));
+  const skillRoots = options.skillRoots ?? workspaceSkillRoots(workspace);
+  const skillCatalog = governedSkillCatalog(skillRoots);
+  registry.define(skillLoadTool({ roots: skillRoots, initial: skillCatalog, record: recordNative, ...(options.skillAllow === undefined ? {} : { allow: new Set(options.skillAllow) }) }));
   registry.define(goalTool(options.getGoal));
   for (const tool of background.tools) registry.define(tool);
   // Kept-open delegates (SH-ORCH-05) belong to this toolset: shutdown releases them before the session is sealed.
@@ -509,6 +515,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     try {
       ensureReceipt(registry.guardLabelsFor(execution));
       if (!hooksSkippedRecorded) { recordAudit({ schemaVersion: "2026-11-24", auditType: "MANAGED_FLOOR_HOOKS_SKIPPED", reason: hooksSkipped, sessionId: options.sessionId }); hooksSkippedRecorded = true; }
+      // HP-29: what skill discovery decided, once per composition, in the same first receipt pass.
+      if (!skillDiscoveryRecorded) { recordAudit(skillDiscoveryRow(skillCatalog, options.sessionId)); skillDiscoveryRecorded = true; }
     } catch (error) {
       return `effective-policy receipt could not be recorded: ${error instanceof Error ? error.message : String(error)}`;
     }
