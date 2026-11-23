@@ -176,16 +176,16 @@ describe("AMC-1483 compound-command blast radius", () => {
     ]);
     expect(parsed.segments[0]?.argv).toEqual(["-e", "console.log('a && b')"]);
 
+    // HP-16: any backslash outside single quotes is refused (escapes and line continuations included): the shell's
+    // reading of them is what a reader can get wrong, as a comment ending in a backslash showed.
     const continued = parseShellCommandPlan("node -e one\\;two && \\\n git status");
-    expect(continued.status).toBe("parsed");
-    expect(continued.segments[0]?.argv).toEqual(["-e", "one;two"]);
-    expect(continued.segments[1]?.connector).toBe("and");
+    expect(continued).toMatchObject({ status: "invalid", reasonCodes: ["COMMAND_SYNTAX_UNSUPPORTED"] });
 
     const alternative = parseShellCommandPlan("node -v || python -V");
     expect(alternative.segments.map((segment) => segment.connector)).toEqual([null, "or"]);
 
     const quotedEscape = parseShellCommandPlan('node "one\\"two"');
-    expect(quotedEscape.segments[0]?.argv).toEqual(['one"two']);
+    expect(quotedEscape).toMatchObject({ status: "invalid", reasonCodes: ["COMMAND_SYNTAX_UNSUPPORTED"] });
   });
 
   test("fails closed before partial output for malformed, unsupported, or over-bounded syntax", () => {

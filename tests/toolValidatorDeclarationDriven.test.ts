@@ -284,11 +284,11 @@ describe("declared binary and argv policies need the call to name what they chec
     expect(verdict).toEqual({ ok: false, reason: "a command is required" });
   });
 
-  it("skips a deny pattern that is not a valid regular expression and still applies the others", () => {
+  it("refuses every call when a declared deny pattern is not a valid regular expression (HP-16: never skipped)", () => {
     const deny = { argvRegexDenylist: ["(unclosed", "(^|\\s)sudo(\\s|$)"] };
-    expect(validateToolRequest({ workspace: workspace(), tool: tool({ name: "runner.go", deny } as never), args: { command: "sudo reboot" } }))
-      .toEqual({ ok: false, reason: "argv blocked by deny pattern: (^|\\s)sudo(\\s|$)" });
-    expect(validateToolRequest({ workspace: workspace(), tool: tool({ name: "runner.go", deny } as never), args: { command: "ls" } }).ok).toBe(true);
+    const unreadable = { ok: false, reason: "deny pattern \"(unclosed\" in the signed tools config is not a valid regular expression; fix it and sign the file again (amc tools sign)" };
+    expect(validateToolRequest({ workspace: workspace(), tool: tool({ name: "runner.go", deny } as never), args: { command: "sudo reboot" } })).toEqual(unreadable);
+    expect(validateToolRequest({ workspace: workspace(), tool: tool({ name: "runner.go", deny } as never), args: { command: "ls" } })).toEqual(unreadable);
   });
 
   it("a tool with no host list and no deny-by-default allows any host when asked directly; deny-by-default allows none", () => {

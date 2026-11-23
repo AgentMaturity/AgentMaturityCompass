@@ -936,7 +936,6 @@
     {"id":"f72396fb8953c33d9f0bee858d752485be0e1c194e8311dbe072cf0d00993c3f","paths":["gateway/server.ts","toolhub/toolhubClient.ts"],"format":"typescript"},
     {"id":"f738249e81ab75781fc47afbf0919b2e36b736cc005c2759c643de0844c42787","paths":["redteam/jailbreak/runner.ts","redteam/mcpAgentProvider.ts"],"format":"typescript"},
     {"id":"f802bd5b258d982853c3f493806211da56b5c50fbeb238dbe98f7567eca348a0","paths":["watch/bishengObservabilityLiveDrift.ts","watch/lmnrObservabilityLiveDrift.ts"],"format":"typescript"},
-    {"id":"f80cdc943e3541b1c35a0db767b08b78ff2e0d8a6dce9bff557f163c92fde46b","paths":["enforce/shellCommandPlan.ts","enforce/shellCommandPlan.ts"],"format":"typescript"},
     {"id":"f8e3ea8d46a839454e793c5709ad89e483a0e3ce7ca7c48c751a51a25aa731f2","paths":["bridge/tests/fakeProviders/fakeAnthropic.ts","bridge/tests/fakeProviders/fakeOpenAI.ts"],"format":"typescript"},
     {"id":"f92af6f62294beb7f829f08355700d07f5aa2c69ff64037b56bc1ac3b310b9af","paths":["assurance/assuranceCertificates.ts","benchmarks/benchVerify.ts"],"format":"typescript"},
     {"id":"f93ccc58f44508ec9407118d3c8e8335596d83639e9e269ca888ea363de84366","paths":["bridge/bridgeServer.ts","bridge/bridgeServer.ts"],"format":"typescript"},

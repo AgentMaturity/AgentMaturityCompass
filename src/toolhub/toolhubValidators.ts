@@ -1,4 +1,5 @@
 import { nativeSandboxPermitMatches, type NativeSandboxValidationPermit } from "../sandbox/nativeSandboxBinding.js";
+import { cleanLabel } from "../utils/untrustedFence.js";
 import { readFileSync, realpathSync } from "node:fs";
 import { protectedPathReason } from "./protectedPaths.js";
 import {
@@ -10,6 +11,7 @@ import {
 } from "./toolArgumentRoles.js";
 import { dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
 import YAML from "yaml";
+import { ZodError } from "zod";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { verifyCurrentPurposeCredentialSignature } from "../keys/purposeCredentialSignature.js";
 import { assertKeysetComplete } from "../keys/keyset.js";
@@ -22,7 +24,8 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
-import { defaultToolsConfig, toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "./toolsSchema.js";
+import { defaultToolsConfig, nativeBash, toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "./toolsSchema.js";
+import { commandRulesCoverCommand, commandRuleWords, denyPatternHitsCommand, readShellCommand, type CommandRule } from "../enforce/shellCommandJudge.js";
 import { captureConfigSignatureAuthority } from "../keys/configSignatureAuthority.js";
 
 interface SignedDigest {
@@ -108,7 +111,7 @@ function captureToolsConfigPlan(workspace: string, replacement?: Uint8Array, opt
   if (onlyIfMissing && previous.config !== null) throw new Error("tools config appeared while initializing; retry");
   const bytes = copy ?? previous.config;
   if (bytes === null) throw new Error(`Tools config not found: ${file}`);
-  toolsConfigSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown);
+  refuseInvalidDenyPatterns(toolsConfigSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown));
   const original = captureConfigSignatureAuthority(workspace, "tools config"); // No key initialization under the tools lock.
   const digest = sha256Hex(bytes);
   const beforeSign = () => { beforePublish?.(); assertInputsCurrent?.(); original.assertCurrent(); assertOrgPairsCurrent(previous.before); };
@@ -264,6 +267,33 @@ export function verifyToolsConfigSignature(workspace: string, explicitPath?: str
   };
 }
 
+/** A tools file a person must fix before it is signed; its message is shown as written. */
+class ToolsPolicyIssue extends Error {}
+
+/**
+ * HP-16: a deny pattern that is not a valid regular expression is refused when the file is signed, naming it. A file
+ * signed before this check still loads; its bash calls are refused until the pattern is fixed (see `argvAllowed`).
+ */
+function refuseInvalidDenyPatterns(config: ToolsConfig): void {
+  for (const tool of config.tools.allowedTools) {
+    for (const pattern of tool.deny?.argvRegexDenylist ?? []) {
+      try { new RegExp(pattern, "i"); } catch {
+        throw new ToolsPolicyIssue(`tool ${tool.name}: deny pattern "${pattern}" is not a valid regular expression`);
+      }
+    }
+  }
+}
+
+/**
+ * HP-21: what a person wrote that disagrees with itself (a rule example its rule does not match, an allowed command that
+ * is not one command, new rules without `version: 2`, a deny pattern that is not a regular expression), or null.
+ */
+export function toolsSchemaIssue(error: unknown): string | null {
+  if (error instanceof ToolsPolicyIssue) return error.message;
+  const own = (path: readonly PropertyKey[]): boolean => ["ruleExamples", "commands", "exactCommands", "version"].some(key => path.includes(key));
+  return (error instanceof ZodError ? error.issues.find(row => own(row.path))?.message : undefined) ?? null;
+}
+
 export function loadVerifiedToolsConfigSnapshot(workspace: string, explicitPath?: string): VerifiedToolsConfigSnapshot {
   const verification = verifyToolsConfigBytes(workspace, explicitPath);
   if (!verification.valid || !verification.bytes) {
@@ -283,11 +313,12 @@ export function loadVerifiedToolsConfigSnapshot(workspace: string, explicitPath?
       digestSha256: verification.digestSha256,
       config: toolsConfigSchema.parse(YAML.parse(verification.bytes.toString("utf8")) as unknown)
     };
-  } catch {
+  } catch (error) {
+    const issue = toolsSchemaIssue(error);
     return {
       signatureValid: true,
       signatureExists: true,
-      reason: "tools config schema invalid",
+      reason: issue === null ? "tools config schema invalid" : `tools config schema invalid: ${issue}`,
       digestSha256: verification.digestSha256,
       config: null
     };
@@ -398,10 +429,50 @@ function argvAllowed(tool: ToolDefinition, argv: string[]): { ok: boolean; reaso
         return { ok: false, reason: `argv blocked by deny pattern: ${pattern}` };
       }
     } catch {
-      continue;
+      // A declared deny pattern that cannot be read has not been checked (HP-16): it refuses rather than being skipped.
+      return { ok: false, reason: `deny pattern "${pattern}" in the signed tools config is not a valid regular expression; fix it and sign the file again (amc tools sign)` };
     }
   }
   return { ok: true };
+}
+
+/**
+ * HP-16: the native bash line judged command by command (`readShellCommand`: each simple command, and every command it
+ * runs through an interpreter's -c, eval or a wrapper), on top of the raw-text check above, which stays, so this can
+ * only refuse more. A deny pattern reads each word without its quotes unless the quoted part held a space or an
+ * operator, the program by its base name and without leading assignments. `allow.commands` / `exactCommands`, when
+ * listed, must cover every command found; a line AMC cannot read cannot be shown to be covered.
+ */
+function nativeShellPlanVerdict(tool: ToolDefinition, command: string): { ok: boolean; reason?: string } {
+  const reading = readShellCommand(command);
+  for (const source of tool.deny?.argvRegexDenylist ?? []) {
+    let pattern: RegExp;
+    try { pattern = new RegExp(source, "i"); } catch { continue; } // refused above, by argvAllowed
+    const hit = reading.commands.find(found => denyPatternHitsCommand(pattern, found));
+    if (hit) return { ok: false, reason: `a command in this line is blocked by deny pattern: ${source}; ${agentText(hit.judged)}` };
+  }
+  const rules = shellCommandRules(tool);
+  if (rules === null) return { ok: true };
+  if (reading.unread !== null) {
+    return { ok: false, reason: `AMC could not read this shell command (${reading.unread}), so it cannot check it against the allowed commands in the signed tools config` };
+  }
+  const outside = reading.commands.find(found => !commandRulesCoverCommand(rules, found));
+  return outside === undefined ? { ok: true }
+    : { ok: false, reason: `a command in this line is not one of the allowed commands in the signed tools config; ${agentText(outside.words)}` };
+}
+
+/** The agent's own words, shown apart from AMC's sentence: control characters and new lines removed, length capped. */
+function agentText(words: readonly string[]): string {
+  return `the agent's command, cleaned: ${JSON.stringify(cleanLabel(words.join(" ")))}`;
+}
+
+/** The tool's allowed-command rules, or null when it lists none (then nothing is limited by them). */
+function shellCommandRules(tool: ToolDefinition): CommandRule[] | null {
+  const prefix = tool.allow?.commands, exact = tool.allow?.exactCommands;
+  if (prefix === undefined && exact === undefined) return null;
+  const rules = (list: readonly string[] | undefined, isExact: boolean): CommandRule[] => (list ?? [])
+    .map(commandRuleWords).filter((words): words is string[] => words !== null).map(words => ({ words, exact: isExact }));
+  return [...rules(prefix, false), ...rules(exact, true)];
 }
 
 /**
@@ -534,5 +605,7 @@ export function validateToolRequest(input: {
     }
   }
 
+  const command = input.args.command;
+  if (nativeBash(input.tool) && typeof command === "string") return nativeShellPlanVerdict(input.tool, command);
   return { ok: true };
 }
