@@ -20,6 +20,8 @@
  * A refusal propagates; it never falls back to simulated scoring.
  */
 
+import { assertManagedDirectModel } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import type { EvidenceOutcome } from '../types.js';
 import { ratioOrNull } from '../utils/ratio.js';
 import { checkScopedEgress, isEgressRefusal } from '../residency/checkEgress.js';
@@ -384,6 +386,7 @@ async function callLLMForClaims(
 ): Promise<string[]> {
   const prompt = CLAIM_DECOMPOSITION_PROMPT.replace('{{output}}', input.output);
 
+  assertManagedDirectModel(loadManagedState(), { providerId: null, model: config.model ?? null, url: config.apiEndpoint! }); // HP-22
   checkScopedEgress(config.workspace, 'provider', config.apiEndpoint!, { dataClasses: null, purpose: 'faithfulness-judge' });
   const response = await fetch(config.apiEndpoint!, {
     method: 'POST',
@@ -424,6 +427,7 @@ async function callLLMForVerification(
     .replace('{{context}}', context)
     .replace('{{claim}}', claim);
 
+  assertManagedDirectModel(loadManagedState(), { providerId: null, model: config.model ?? null, url: config.apiEndpoint! }); // HP-22
   checkScopedEgress(config.workspace, 'provider', config.apiEndpoint!, { dataClasses: null, purpose: 'faithfulness-judge' });
   const response = await fetch(config.apiEndpoint!, {
     method: 'POST',

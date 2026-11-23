@@ -352,7 +352,8 @@ export function managedFloorsRecorded(rows: readonly EvidenceEvent[]): string[] 
     if (row.event_type !== "audit") return [];
     try {
       const meta = JSON.parse(row.meta_json) as { auditType?: unknown; managedFloor?: { policyId?: unknown; sequence?: unknown; sha256?: unknown } | null };
-      const floor = meta.auditType === "EFFECTIVE_POLICY" ? meta.managedFloor : null;
+      // A receipt carries it as `managedFloor`; the session-start row (HP-22 review L6) carries the fields themselves.
+      const floor = meta.auditType === "EFFECTIVE_POLICY" ? meta.managedFloor : meta.auditType === "MANAGED_FLOOR" ? meta as { policyId?: unknown; sequence?: unknown; sha256?: unknown } : null;
       return floor && typeof floor.sha256 === "string" ? [`${String(floor.policyId)} #${String(floor.sequence)} (sha256 ${floor.sha256.slice(0, 16)})`] : [];
     } catch {
       return []; // An unreadable row is reported by the chain checks above; it names no floor.

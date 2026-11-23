@@ -2,7 +2,7 @@
  * HP-22: the floor at session start, folder consent, the unconfined shell, approval exceptions, foreign children, the
  * refused state, and the evidence a session records about the floor it claimed.
  */
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
@@ -29,6 +29,11 @@ import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { initWorkspace } from "../src/workspace.js";
+import { Command } from "commander";
+import { registerAgentCommands } from "../src/cli-agent-commands.js";
+import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 import { permitAgentActions } from "./helpers/actionPolicyFixtures.js";
 import { installLayer, layer, removeLayer } from "./helpers/managedLayer.js";
 import { asPreHp19InitForTest } from "./helpers/trustFolder.js";
@@ -195,8 +200,39 @@ describe("evidence", () => {
     expect(managedFloorsRecorded([old])).toEqual([]);
   });
 
-  it("in-process children are composed by agentToolset, so they carry the managed-floor guard", () => {
-    const source = readFileSync(join("src", "agent", "subagentRunner.ts"), "utf8");
-    expect(source).toMatch(/const childTools = agentToolset\(/);
-  });
+  it("an in-process delegated child meets the floor: its write is refused while the same delegation writes with no floor", async () => {
+    // Behavioural (review L7): the parent delegates through the stub provider and the child tries fs.write.
+    const root = workspace(false);
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp22-child-home-"))); dirs.push(home);
+    initWorkspaceWithoutActionPolicy({ workspacePath: root, trustBoundaryMode: "isolated" });
+    trustFolderForTest(root);
+    initBudgets(root, "default"); writeRuntimeFirewallPolicy({ workspace: root, mode: "observe" });
+    const tools = loadToolsConfig(root);
+    initToolsConfig(root, { ...tools, tools: { ...tools.tools, allowedTools: [...tools.tools.allowedTools, { name: "delegate", actionClass: "READ_ONLY" }] } });
+    const childWrite = JSON.stringify({ tool: "fs.write", arguments: { path: "workspace/output/child.txt", content: "written by child" } });
+    const delegateCall = JSON.stringify({ tool: "delegate", arguments: { runAs: "writer", goal: childWrite } });
+    const target = join(root, "workspace", "output", "child.txt");
+    const cwd = process.cwd(); process.chdir(root);
+    try {
+      const invoke = async () => {
+        const out: string[] = [], errors: string[] = [], failures: number[] = [];
+        const program = new Command(); program.exitOverride();
+        registerAgentCommands(program, { log: line => out.push(line), error: line => errors.push(line), fail: () => failures.push(1) });
+        await program.parseAsync(["node", "amc", "agent-loop", "run", delegateCall, "--tools", "workspace", "--delegate", "--credentials-home", home, "--json"]);
+        expect(failures, errors.join("\n")).toEqual([]);
+      };
+      await invoke();
+      expect(existsSync(target)).toBe(true);
+      rmSync(target);
+      installLayer({ tools: { deny: ["fs.write"] } });
+      await invoke();
+      expect(existsSync(target)).toBe(false);
+      const ledger = openLedger(root, { readonly: true });
+      try {
+        const denials = ledger.getAllEvents().map(row => JSON.parse(row.meta_json) as { auditType?: string; toolName?: string; denialReason?: string })
+          .filter(meta => meta.auditType === "TOOL_CALL_DENIED" && meta.toolName === "fs.write");
+        expect(denials.map(meta => meta.denialReason)).toContainEqual(expect.stringMatching(/managed-floor: tools\.deny names fs\.write/));
+      } finally { ledger.close(); }
+    } finally { process.chdir(cwd); }
+  }, 120_000);
 });

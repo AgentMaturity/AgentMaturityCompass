@@ -17,7 +17,8 @@ user cannot remove or loosen it.
 | Linux | `/etc/amc/managed/` |
 | Windows | none in this version (see "Limits") |
 
-The folder is fixed. No environment variable, setting or flag moves it. It holds two files:
+The folder is fixed: no AMC setting, flag or AMC environment variable moves it. (Whoever controls how AMC itself is
+started can still change what runs; see "Limits".) It holds two files:
 
 - `managed-roots.json`, the key pin: which organisation keys may sign the policy, and how many must.
 - `managed-policy.json`, the signed policy.
@@ -50,6 +51,7 @@ The signed policy (the values are an example):
       "approvals":   { "requiredClasses": ["WRITE_HIGH", "NETWORK_EXTERNAL"] },
       "models":      { "allow": [{ "provider": "anthropic", "origins": ["https://api.anthropic.com"], "models": ["claude-*"] }] },
       "shell":       { "allowUnconfined": false },
+      "extensions":  { "workspaceCommandHooks": false, "workspaceMcpServers": false },
       "signing":     { "required": true },
       "folderTrust": { "requirePersonConsent": true }
     }
@@ -67,22 +69,35 @@ What each setting does:
 |---|---|
 | `tools.deny` | These tools never run. |
 | `tools.allowOnly` | Only these tools run. A tool that is not built into AMC runs only when it is named here in full. |
-| `tools.shellEgress: false` | The native shell is refused while this workspace's signed `bash` entry grants any network host. |
+| `tools.shellEgress: false` | The native shell is refused while this workspace's signed `bash` entry grants any network host, and the unconfined-shell opt-in is refused (an unconfined shell has the network). |
 | `execute.denyClasses` | No tool in these action classes runs for real. |
 | `approvals.requiredClasses` | A tool in these classes runs only after a person approves it. An execution ticket does not count, and `--approval-exception` cannot be used. |
 | `models.allow` | A model request goes out only to a listed provider, at a listed address, for a model that matches a listed pattern. |
 | `shell.allowUnconfined: false` | `--unsafe-unconfined-shell` (and Studio's matching setting) is refused; the shell is not offered. |
+| `extensions.workspaceCommandHooks: false` | The folder's command hooks (`.amc/hooks.json`) do not run at all; the session says so once, on the terminal and in its evidence. |
+| `extensions.workspaceMcpServers: false` | No MCP server is started or connected, whether the folder, the person's home settings or a `--mcp-config` names it, local (stdio) or remote; a session that asks for one is refused with the reason, so none of its tools exist. |
 | `signing.required: true` | A native session cannot start with `AMC_NO_SIGN=1`. |
 | `folderTrust.requirePersonConsent: true` | Keys made on this machine no longer trust a folder by themselves. A person must trust it with `amc trust workspace` or `--trust-workspace`. `AMC_TRUST_WORKSPACE=1` does not count, and neither does a process that carries an AI-agent marker or a workspace in agent mode. |
 
 How tools are named. A built-in tool is named by its built-in name (`fs.read`, `bash`, `web_fetch`). Its class is the
 one built into AMC, never the class a workspace's `tools.yaml` gives it. An MCP tool is named `mcp:<server id>/<tool
-name>`. Any other tool declared in `tools.yaml` (ToolHub and hook control use these, for example `process.spawn`) is
-named `toolhub:<name>`. While the floor has a `tools` or `execute` section, a tool that is not built in runs only when
-`tools.allowOnly` names it in full. Its declared class never lets it skip a class rule, and while the floor lists
-approval classes it always needs a person's approval.
+name>`, with the tool's own name as the server lists it (on the native agent AMC resolves its internal
+`mcp_<id>_<hash>` label back to these two). Any other tool declared in `tools.yaml` (ToolHub and hook control use
+these, for example `process.spawn`) is named `toolhub:<name>`. Code Mode's `run_code` is one of these: a floor with a
+`tools` section that should keep Code Mode lists `toolhub:run_code` in `allowOnly`, for example
+`"allowOnly": ["fs.read", "fs.edit", "toolhub:run_code"]` (each call the program makes is still checked on its own).
 
-Model patterns are matched exactly, with capital letters counted: `*` stands for any run of characters except `/`.
+While the floor has a `tools` or `execute` section, a tool that is not built in runs only when `tools.allowOnly` names
+it in full. Naming it is the organisation's grant: class rules do not look inside a tool that is not built in, because
+only its declared class is known, except that a declared class the floor denies still denies. While the floor lists any
+approval class, every call to a tool that is not built in needs a person's approval, whatever class it declares.
+
+The MCP server id is a label the workspace chooses on every plane, so `allowOnly` for an MCP tool is a grant by label,
+not by the server's command or address. Pinning a server by its command or URL is planned for a later version; a strict
+floor sets `extensions.workspaceMcpServers: false`.
+
+Model patterns are matched exactly, with capital letters counted: `*` stands for a run of letters, digits and
+`. _ : @ -` only (never `/`, `%`, `?`, `#` or a line break). A pattern with any other character refuses the floor.
 The address is the request's own origin (scheme, host and port), worked out from the route AMC is about to use.
 
 ## Installing it (a person or MDM)
@@ -154,12 +169,15 @@ older file back.
 | An unknown field, or a newer policy version than this AMC knows | Refused: update AMC. |
 | Malformed JSON, a repeated key or `__proto__` | Refused. |
 
-While the floor is refused, AMC starts no native session, runs no governed tool call and sends no model request. These
+While the floor is refused, AMC starts no native session, runs no governed tool call, starts no command hook or MCP
+server, and sends no model request from the native agent or the bound commands listed below. These
 still work, so a person can see what is wrong and keep their records: `amc managed show`, `amc managed verify`,
 `amc session show`, `amc agent-loop verify`, `amc verify` and export.
 
 The floor is read again at every decision, so a floor installed, changed or removed while a session is open applies
-from the next tool call or model request.
+from the next tool call or model request. Two things are decided when a session starts: which shell it has (a floor
+that forbids the unconfined shell also stops an already-offered unconfined shell at its next call) and which command
+hooks and MCP servers it composed (a floor that turns them off applies to the next session).
 
 ## What the floor covers
 
@@ -174,11 +192,19 @@ Bound:
 - session start (refused floor, `signing.required`), the unconfined-shell opt-in, folder consent and
   `--approval-exception`;
 - foreign sub-agents (`claude -p`, `codex exec` as a delegate): not started while a floor is installed, because their
-  own tools are outside it.
+  own tools are outside it;
+- with `extensions` set to false: the folder's command hooks and every MCP server; and in any case a call the floor
+  denies never reaches a hook, so no hook sees its arguments;
+- commands that call a model themselves: the faithfulness judge, the steer race, model listing, and everything built on
+  the evaluation API client (the hallucination judge, the red-team attacker).
 
 Not bound in this version:
 
-- gateway model routing for foreign agents (leases), the evaluation API client and the bridge router;
+- gateway model routing for foreign agents (leases), the bridge router, and the demo run (which talks to the local
+  gateway);
+- without an `extensions` section: the folder's command hooks and MCP servers. Both are code the workspace chooses and
+  both run outside the floor (a hook as an ordinary process with the network; an MCP server as its own process from the
+  moment it is mounted). Set `extensions` to false for a strict floor;
 - the kernel tool service, which no host composes;
 - a foreign harness's own tools outside AMC's hooks;
 - an SDK program that supplies its own approval answerer: AMC records which answerer approved, but cannot tell a
@@ -190,8 +216,10 @@ Not bound in this version:
 ## Evidence
 
 Each effective-policy receipt a native session writes records the floor it claimed: `managedFloor` with the policy
-id, sequence, the SHA-256 of the signed file and the signer key ids (or `null` with no floor). A floor that changes
-during a session writes a new receipt. `amc agent-loop verify` prints one line, `managed floor`, listing the floors the
+id, sequence, the SHA-256 of the signed file and the signer key ids (or `null` with no floor). With no floor a receipt
+differs from one written before this feature in two ways only: `managedFloor: null` and the `managed-floor` guard label.
+A floor that changes during a session writes a new receipt. A session also writes one `MANAGED_FLOOR` row when its
+composition is recorded, so a session that makes no tool call still names its floor. `amc agent-loop verify` prints one line, `managed floor`, listing the floors the
 session's receipts name, or "no managed floor recorded". Receipts written before this feature read as none.
 
 A refused tool call carries the reason, starting `managed-floor:` and naming the setting and policy, for example
@@ -210,6 +238,9 @@ hash the policy file they hold and compare it with the recorded SHA-256, then ru
 - **An older AMC**, for example one started with `npx`, does not know the floor and ignores it. Its receipts have no
   `managedFloor`, which an auditor can see. Control the installed binary through MDM.
 - **Windows**: no organisation folder in this version.
+- **Whoever controls how AMC starts**: a same-user process that sets `NODE_OPTIONS`, a Node loader or import flag, CA
+  certificate or proxy variables, or runs a patched or older AMC binary, is outside the floor. The floor binds an
+  unmodified AMC started normally. MDM should control the installed binary and the environment it runs with.
 - **Same-user programs posing as a person**: folder consent under `requirePersonConsent` is only as strong as AMC's
   agent detection (environment markers and agent mode). A program that hides those markers passes as a person.
 - The floor shows what AMC was told to enforce. It does not make any agent safe or correct.

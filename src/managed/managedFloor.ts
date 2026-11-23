@@ -6,8 +6,10 @@
  *
  * TOOL IDENTITY. A floor names tools by what they are, never by what a workspace's tools.yaml says about them: a built-in
  * tool by its built-in name and class (src/agent/nativeToolCapabilities.ts), an MCP tool as `mcp:<serverId>/<name>`, and
- * any other declared tool as `toolhub:<name>`. A tool that is not built in is allowed only when `tools.allowOnly` names it
- * in full, and its declared class can never exempt it from a class rule.
+ * any other declared tool as `toolhub:<name>`. A natively mounted MCP tool is resolved back from its `mcp_<id>_<hash>`
+ * label to its server id and remote tool name. A tool that is not built in runs only when `tools.allowOnly` names it in
+ * full: naming it is the organisation's grant, and class rules do not look inside it, except that a declared class the
+ * floor denies still denies. While the floor lists approval classes, every tool that is not built in needs approval.
  */
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES, type NativeToolCapability } from "../agent/nativeToolCapabilities.js";
 import type { ToolDefinition } from "../toolhub/toolsSchema.js";
@@ -26,8 +28,20 @@ function refusedFloorWords(reason: string): string {
 
 interface ManagedToolIdentity { readonly key: string; readonly builtInClass: ActionClass | null }
 
+/** Natively mounted MCP tools: registry label -> `mcp:<serverId>/<remote name>`, kept while the mount lives. */
+const mountedMcp = new Map<string, string>();
+
+/** Called by a native MCP mount for each tool it registers; the returned function forgets it when the mount closes. */
+export function noteMountedMcpTool(label: string, serverId: string, remoteName: string): () => void {
+  const key = `mcp:${serverId}/${remoteName}`;
+  mountedMcp.set(label, key);
+  return () => { if (mountedMcp.get(label) === key) mountedMcp.delete(label); };
+}
+
 /** How a floor names this tool: its built-in identity, `mcp:<serverId>/<name>`, or `toolhub:<name>`. */
 function managedToolIdentity(name: string, definition: Pick<ToolDefinition, "context"> | null | undefined): ManagedToolIdentity {
+  const mounted = mountedMcp.get(name);
+  if (mounted !== undefined) return { key: mounted, builtInClass: null };
   if (definition?.context?.kind === "mcp") return { key: `mcp:${definition.context.server.id}/${name}`, builtInClass: null };
   const native = NATIVE.get(name);
   return native === undefined ? { key: `toolhub:${name}`, builtInClass: null } : { key: name, builtInClass: native.actionClass };
@@ -92,10 +106,13 @@ export function managedApprovalExceptionRefusal(state: ManagedState): string | n
   return required.length === 0 ? null : `managed-floor: approvals.requiredClasses names ${required.join(", ")} (${managedLabel(state.policy)}), so a person answers those questions; --approval-exception cannot be used on this machine.`;
 }
 
-/** The refusal of an unconfined shell opt-in, or null. */
+/** The refusal of an unconfined shell opt-in, or null. An unconfined shell has the network, so shellEgress false refuses it too. */
 export function managedUnconfinedShellRefusal(state: ManagedState): string | null {
   if (state.state === "none") return null;
   if (state.state === "refused") return refusedFloorWords(state.reason);
+  if (state.policy.floor.tools?.shellEgress === false) {
+    return `managed-floor: tools.shellEgress is false (${managedLabel(state.policy)}), and an unconfined shell has the network, so the native shell is not offered.`;
+  }
   return state.policy.floor.shell?.allowUnconfined === false
     ? `managed-floor: shell.allowUnconfined is false (${managedLabel(state.policy)}): your organisation does not allow an unconfined shell on this machine, so the native shell is not offered.`
     : null;
@@ -113,6 +130,16 @@ export function managedSessionRefusal(state: ManagedState, env: NodeJS.ProcessEn
 /** True when the floor takes network egress away from the native shell (or is refused). */
 export function managedShellEgressForbidden(state: ManagedState): boolean {
   return state.state === "refused" || (state.state === "active" && state.policy.floor.tools?.shellEgress === false);
+}
+
+/** Why the folder's command hooks or MCP servers must not start: the floor's `extensions` section says false, or it is refused. */
+export function managedExtensionRefusal(state: ManagedState, setting: "workspaceCommandHooks" | "workspaceMcpServers"): string | null {
+  if (state.state === "none") return null;
+  if (state.state === "refused") return refusedFloorWords(state.reason);
+  if (state.policy.floor.extensions?.[setting] !== false) return null;
+  return setting === "workspaceCommandHooks"
+    ? `managed-floor: extensions.workspaceCommandHooks is false (${managedLabel(state.policy)}), so this folder's command hooks do not run.`
+    : `managed-floor: extensions.workspaceMcpServers is false (${managedLabel(state.policy)}), so no MCP server is started.`;
 }
 
 /** A foreign child runs another program AMC cannot bind to the floor: refused while any floor is installed. */
@@ -135,9 +162,9 @@ export class ManagedModelRefused extends Error {
   }
 }
 
-/** Case-sensitive pattern: `*` matches any run of characters except `/`. */
+/** Case-sensitive pattern: `*` matches a run of letters, digits and `. _ : @ -` only (never `/`, `%`, `?`, `#` or a newline). */
 function patternMatches(pattern: string, value: string): boolean {
-  const body = pattern.split("*").map(part => part.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("[^/]*");
+  const body = pattern.split("*").map(part => part.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("[A-Za-z0-9._:@-]*");
   return new RegExp(`^${body}$`).test(value);
 }
 
@@ -151,6 +178,29 @@ export function managedModelRefusal(state: ManagedState, providerId: string, mod
   try { origin = new URL(url).origin; } catch { origin = ""; }
   const ok = allow.some(rule => rule.provider === providerId && rule.origins.includes(origin) && rule.models.some(pattern => patternMatches(pattern, model)));
   return ok ? null : `managed-floor: models.allow does not list ${providerId}/${model} at ${origin || url} (${managedLabel(state.policy)})`;
+}
+
+/**
+ * HP-22 review M4: a model request from a command that calls a provider itself (not through the native runtime). With a
+ * provider id the rule must name it; without one (an endpoint a person typed), any rule with that origin may match. With
+ * no model (a model list request), the origin alone is checked.
+ */
+export function managedDirectModelRefusal(state: ManagedState, call: { readonly providerId: string | null; readonly model: string | null; readonly url: string }): string | null {
+  if (state.state === "none") return null;
+  if (state.state === "refused") return refusedFloorWords(state.reason);
+  const allow = state.policy.floor.models?.allow;
+  if (allow === undefined) return null;
+  let origin: string;
+  try { origin = new URL(call.url).origin; } catch { origin = ""; }
+  const ok = allow.some(rule => (call.providerId === null || rule.provider === call.providerId) && rule.origins.includes(origin)
+    && (call.model === null || rule.models.some(pattern => patternMatches(pattern, call.model!))));
+  return ok ? null : `managed-floor: models.allow does not list ${call.providerId ?? "this endpoint"}${call.model === null ? "" : `/${call.model}`} at ${origin || call.url} (${managedLabel(state.policy)})`;
+}
+
+/** Throws ManagedModelRefused when the floor refuses a direct model request (see managedDirectModelRefusal). */
+export function assertManagedDirectModel(state: ManagedState, call: { readonly providerId: string | null; readonly model: string | null; readonly url: string }): void {
+  const refusal = managedDirectModelRefusal(state, call);
+  if (refusal !== null) throw new ManagedModelRefused(refusal);
 }
 
 /** True when consent to a folder must come from a person (or the floor is refused, which counts as yes). */

@@ -6,13 +6,22 @@
  * gate's inputs, fallback-route admission and the session trust verdict. `tests/fixtures/managed/no-layer-baseline.json`
  * was recorded by this file on f5677e4a7 (AMC_RECORD_MANAGED_BASELINE=1) before any HP-22 source change; every later
  * build must reproduce it exactly. The organisation folder does not exist on a test machine, so the real loader is used.
+ *
+ * Receipts (review L9): with no floor, each workspace's effective-policy receipt must equal the base receipt plus exactly
+ * two things, `managedFloor: null` and the `managed-floor` guard label right after `compiled-policy`.
+ * `tests/fixtures/managed/no-layer-receipts.json` holds the base receipts. It was written by this file after HP-22 with
+ * those two additions taken out (AMC_RECORD_MANAGED_RECEIPTS=1), because the receipt builder and the guard list differ
+ * from base by exactly those two (git diff f5677e4a7 -- src/policy/effectivePolicyReceipt.ts src/agent/agentToolset.ts).
  */
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { agentToolset } from "../src/agent/agentToolset.js";
 import { isGated, type ToolApprovalGateOptions } from "../src/agent/approvalGate.js";
+import { buildEffectivePolicyReceipt } from "../src/policy/effectivePolicyReceipt.js";
+import { loadActiveCompiledPolicy } from "../src/catalog/compiler/activate.js";
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES } from "../src/agent/nativeToolCapabilities.js";
 import { RouteFailover, type FailoverContext, type RouteAttempt } from "../src/agent/routeFailover.js";
 import type { LoopRoute } from "../src/agent/stepRunner.js";
@@ -30,6 +39,7 @@ import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 
 const BASELINE = resolve("tests/fixtures/managed/no-layer-baseline.json");
+const RECEIPTS = resolve("tests/fixtures/managed/no-layer-receipts.json");
 const OWNER = { username: "floor-owner", password: "floor-owner-password" };
 const KINDS = ["default", "coding", "regulated", "loose"] as const;
 const NAMES = [...new Set([...NATIVE_BUILTIN_CAPABILITIES, ...NATIVE_DELEGATION_CAPABILITIES].map(tool => tool.name)),
@@ -131,7 +141,33 @@ afterAll(() => {
   vi.unstubAllEnvs();
 });
 
+/** The receipt a session in this workspace would write now, without the per-run fields. */
+function receiptOf(root: string): Record<string, unknown> {
+  const toolset = agentToolset({ workspace: root, agentId: "default", sessionId: "corpus-session" });
+  try {
+    const labels = toolset.registry.guardLabelsFor({ agentId: "default" } as never);
+    const { receiptId: _id, issuedAt: _at, workspaceId: _ws, sessionId: _s, ...rest } = buildEffectivePolicyReceipt({ workspace: root, sessionId: "corpus-session",
+      agentId: "default", policy: loadActiveCompiledPolicy(root), guardLabels: labels, managedFloor: null });
+    return rest;
+  } finally {
+    toolset.close();
+  }
+}
+
 describe("no organisation floor: decisions identical to base f5677e4a7", () => {
+  it("writes the base receipt plus managedFloor: null and the managed-floor label, nothing else", () => {
+    const strip = (receipt: Record<string, unknown>) => {
+      const { managedFloor, ...rest } = receipt;
+      expect(managedFloor).toBeNull();
+      const labels = rest.guardLabels as string[];
+      expect(labels.slice(0, 2)).toEqual(["compiled-policy", "managed-floor"]);
+      return { ...rest, guardLabels: labels.filter(label => label !== "managed-floor") };
+    };
+    const now = Object.fromEntries(KINDS.map(kind => [kind, strip(receiptOf(workspaces.get(kind)!))]));
+    if (process.env.AMC_RECORD_MANAGED_RECEIPTS === "1") writeFileSync(RECEIPTS, `${JSON.stringify(now, null, 1)}\n`);
+    expect(now).toEqual(JSON.parse(readFileSync(RECEIPTS, "utf8")) as unknown);
+  }, 60_000);
+
   it("reproduces the recorded corpus", async () => {
     const corpus: Record<string, unknown> = { gate: gateCorpus() };
     for (const kind of KINDS) {

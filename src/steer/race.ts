@@ -10,6 +10,8 @@
  * whole race, typed, rather than letting the other candidates win by fallback.
  */
 
+import { assertManagedDirectModel } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
 import type { SteerStage, SteerRequestContext, SteerResponseContext } from "./types.js";
 import { microScore, type MicroScoreResult, type MicroScoreOptions } from "./microScore.js";
@@ -129,6 +131,8 @@ export async function raceModels(
 
   // Synchronous and before the first dispatch, so a refusal sends nothing to any candidate.
   for (const candidate of options.candidates) {
+    const model = (candidate.bodyOverrides?.model ?? baseBody?.model) as unknown;
+    assertManagedDirectModel(loadManagedState(), { providerId: null, model: typeof model === "string" ? model : null, url: candidate.url }); // HP-22
     checkScopedEgress(options.workspace, "provider", candidate.url,
       { ...(options.agentId === undefined ? {} : { agentId: options.agentId }), dataClasses: null, purpose: "steer-race" });
   }

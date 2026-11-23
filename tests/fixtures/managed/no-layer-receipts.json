@@ -1,0 +1,390 @@
+{
+ "default": {
+  "schema": "amc.effective-policy-receipt/v1",
+  "agentId": "default",
+  "compiledPolicy": null,
+  "controls": [],
+  "guardLabels": [
+   "compiled-policy",
+   "prompt-injection",
+   "runtime-firewall",
+   "budgets",
+   "action-policy",
+   "network-egress",
+   "tool-allowlist",
+   "native-tool-identity"
+  ],
+  "guardrails": [
+   {
+    "name": "prompt-injection-detection",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "pii-redaction",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "output-toxicity-filter",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "hallucination-detector",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "cost-budget-limit",
+    "enforcement": "enforced",
+    "boundary": "tool-pipeline:guard:budgets"
+   },
+   {
+    "name": "tool-call-allowlist",
+    "enforcement": "enforced",
+    "boundary": "tool-pipeline:guard:tool-allowlist"
+   },
+   {
+    "name": "data-exfiltration-guard",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "rate-limiter",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "audit-trail-enforcer",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "human-approval-gate",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "model-version-pin",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "context-window-guard",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "compliance-boundary",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "credential-rotation",
+    "enforcement": "none",
+    "boundary": null
+   }
+  ],
+  "domainRules": [],
+  "strictEvidenceBinding": {
+   "enabled": true,
+   "source": "default"
+  },
+  "downgrades": [
+   "no_compiled_policy"
+  ],
+  "leaseId": null
+ },
+ "coding": {
+  "schema": "amc.effective-policy-receipt/v1",
+  "agentId": "default",
+  "compiledPolicy": null,
+  "controls": [],
+  "guardLabels": [
+   "compiled-policy",
+   "prompt-injection",
+   "runtime-firewall",
+   "budgets",
+   "action-policy",
+   "network-egress",
+   "tool-allowlist",
+   "native-tool-identity"
+  ],
+  "guardrails": [
+   {
+    "name": "prompt-injection-detection",
+    "enforcement": "observed",
+    "boundary": "runtime-firewall.rules.promptInjection"
+   },
+   {
+    "name": "pii-redaction",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "output-toxicity-filter",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "hallucination-detector",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "cost-budget-limit",
+    "enforcement": "enforced",
+    "boundary": "tool-pipeline:guard:budgets"
+   },
+   {
+    "name": "tool-call-allowlist",
+    "enforcement": "enforced",
+    "boundary": "tool-pipeline:guard:tool-allowlist"
+   },
+   {
+    "name": "data-exfiltration-guard",
+    "enforcement": "observed",
+    "boundary": "runtime-firewall.rules.secretExposure"
+   },
+   {
+    "name": "rate-limiter",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "audit-trail-enforcer",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "human-approval-gate",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "model-version-pin",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "context-window-guard",
+    "enforcement": "observed",
+    "boundary": "runtime-firewall.rules.payloadAnomaly"
+   },
+   {
+    "name": "compliance-boundary",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "credential-rotation",
+    "enforcement": "none",
+    "boundary": null
+   }
+  ],
+  "domainRules": [],
+  "strictEvidenceBinding": {
+   "enabled": true,
+   "source": "default"
+  },
+  "downgrades": [
+   "no_compiled_policy"
+  ],
+  "leaseId": null
+ },
+ "regulated": {
+  "schema": "amc.effective-policy-receipt/v1",
+  "agentId": "default",
+  "compiledPolicy": null,
+  "controls": [],
+  "guardLabels": [
+   "compiled-policy",
+   "prompt-injection",
+   "runtime-firewall",
+   "budgets",
+   "action-policy",
+   "network-egress",
+   "tool-allowlist",
+   "native-tool-identity"
+  ],
+  "guardrails": [
+   {
+    "name": "prompt-injection-detection",
+    "enforcement": "enforced",
+    "boundary": "runtime-firewall.rules.promptInjection"
+   },
+   {
+    "name": "pii-redaction",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "output-toxicity-filter",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "hallucination-detector",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "cost-budget-limit",
+    "enforcement": "enforced",
+    "boundary": "tool-pipeline:guard:budgets"
+   },
+   {
+    "name": "tool-call-allowlist",
+    "enforcement": "enforced",
+    "boundary": "tool-pipeline:guard:tool-allowlist"
+   },
+   {
+    "name": "data-exfiltration-guard",
+    "enforcement": "enforced",
+    "boundary": "runtime-firewall.rules.secretExposure"
+   },
+   {
+    "name": "rate-limiter",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "audit-trail-enforcer",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "human-approval-gate",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "model-version-pin",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "context-window-guard",
+    "enforcement": "enforced",
+    "boundary": "runtime-firewall.rules.payloadAnomaly"
+   },
+   {
+    "name": "compliance-boundary",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "credential-rotation",
+    "enforcement": "none",
+    "boundary": null
+   }
+  ],
+  "domainRules": [],
+  "strictEvidenceBinding": {
+   "enabled": true,
+   "source": "default"
+  },
+  "downgrades": [
+   "no_compiled_policy"
+  ],
+  "leaseId": null
+ },
+ "loose": {
+  "schema": "amc.effective-policy-receipt/v1",
+  "agentId": "default",
+  "compiledPolicy": null,
+  "controls": [],
+  "guardLabels": [
+   "compiled-policy",
+   "prompt-injection",
+   "runtime-firewall",
+   "budgets",
+   "action-policy",
+   "network-egress",
+   "tool-allowlist",
+   "native-tool-identity"
+  ],
+  "guardrails": [
+   {
+    "name": "prompt-injection-detection",
+    "enforcement": "observed",
+    "boundary": "runtime-firewall.rules.promptInjection"
+   },
+   {
+    "name": "pii-redaction",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "output-toxicity-filter",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "hallucination-detector",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "cost-budget-limit",
+    "enforcement": "enforced",
+    "boundary": "tool-pipeline:guard:budgets"
+   },
+   {
+    "name": "tool-call-allowlist",
+    "enforcement": "enforced",
+    "boundary": "tool-pipeline:guard:tool-allowlist"
+   },
+   {
+    "name": "data-exfiltration-guard",
+    "enforcement": "observed",
+    "boundary": "runtime-firewall.rules.secretExposure"
+   },
+   {
+    "name": "rate-limiter",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "audit-trail-enforcer",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "human-approval-gate",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "model-version-pin",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "context-window-guard",
+    "enforcement": "observed",
+    "boundary": "runtime-firewall.rules.payloadAnomaly"
+   },
+   {
+    "name": "compliance-boundary",
+    "enforcement": "none",
+    "boundary": null
+   },
+   {
+    "name": "credential-rotation",
+    "enforcement": "none",
+    "boundary": null
+   }
+  ],
+  "domainRules": [],
+  "strictEvidenceBinding": {
+   "enabled": true,
+   "source": "default"
+  },
+  "downgrades": [
+   "no_compiled_policy"
+  ],
+  "leaseId": null
+ }
+}

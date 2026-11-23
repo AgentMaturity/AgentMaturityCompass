@@ -43,7 +43,7 @@ import { approvalModeGatedClasses, approvalModeNarrowing, type ApprovalMode } fr
 import { redactionCountsFor, secretRedactionFilter } from "../shield/redaction/toolOutputRedaction.js";
 import { compiledApprovalClasses, compiledPolicyFacts, compiledPolicyGuard, compiledPolicyShows, planRequiresAgentLease } from "../tools/guards/compiledPolicyGuard.js";
 import { managedApprovalFor, managedFloorGuard } from "../tools/guards/managedFloorGuard.js";
-import { managedFloorEvidence } from "../managed/managedFloor.js";
+import { managedFloorEvidence, managedUnconfinedShellRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { DEFAULT_AUTHORIZE_CLASSES, ToolPipeline } from "../tools/toolPipeline.js";
 import type { ActionClass } from "../types.js";
@@ -63,7 +63,7 @@ import { workflowTool } from "../workflow/workflowTool.js";
 import { delegateContinueTool, openDelegates } from "./delegateContinuations.js";
 import { pipelineToolSeam } from "./pipelineToolSeam.js";
 import type { AgentToolSeam } from "./toolSeam.js";
-import { workspaceNativeHooks, type NativeHookRuntime } from "../extensions/nativeHookRuntime.js";
+import { managedSkippedWorkspaceHooks, workspaceNativeHooks, type NativeHookRuntime } from "../extensions/nativeHookRuntime.js";
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools, type NativeToolCapability } from "./nativeToolCapabilities.js";
 
 /**
@@ -368,6 +368,10 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const { workspace, agentId } = options;
   // The workspace's trusted command hooks ride every toolset built here: root, delegated child and ACP/SDK session alike.
   const extensionHooks = workspaceNativeHooks(workspace, () => options.sessionId, options.extensionHooks);
+  // HP-22: a floor that turns the folder's hooks off says so once, on the terminal and in the session's first receipt pass.
+  const hooksSkipped = managedSkippedWorkspaceHooks(workspace);
+  if (hooksSkipped !== null) process.stderr.write(`${hooksSkipped}\n`);
+  let hooksSkippedRecorded = hooksSkipped === null;
   // P1-12: an active compiled plan makes this a regulated profile. One that does not verify refuses the session.
   let compiled: ReturnType<typeof loadActiveCompiledPolicy>;
   try {
@@ -548,6 +552,9 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     process.stderr.write(`${shell.reason}\n`);
     const unconfined = bashTool({ scrubValues });
     registry.define({ ...unconfined, body: execution => {
+      // HP-22: a floor installed or changed mid-session takes the unconfined shell away at the next call.
+      const floor = managedUnconfinedShellRefusal(loadManagedState());
+      if (floor !== null) throw new Error(floor);
       // Recorded before the command runs, so no unconfined execution goes unreceipted.
       if (execution.effectiveMode !== "SIMULATE") {
         recordUnconfinedEnabled();
@@ -618,6 +625,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     }
     try {
       ensureReceipt(registry.guardLabelsFor(execution));
+      if (!hooksSkippedRecorded) { recordAudit({ schemaVersion: "2026-11-24", auditType: "MANAGED_FLOOR_HOOKS_SKIPPED", reason: hooksSkipped, sessionId: options.sessionId }); hooksSkippedRecorded = true; }
     } catch (error) {
       return `effective-policy receipt could not be recorded: ${error instanceof Error ? error.message : String(error)}`;
     }
@@ -652,7 +660,9 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
 
   const facts = compiled ? compiledPolicyFacts(compiled) : null;
   pipeline = new ToolPipeline({
-    prepareGuards: extensionHooks?.prepare,
+    // HP-22: a call the organisation floor denies never reaches a hook, so no hook sees its arguments.
+    prepareGuards: extensionHooks === undefined ? undefined
+      : execution => managedFloorGuard(() => loadVerifiedToolsConfigSnapshot(workspace))(execution) === undefined ? extensionHooks.prepare(execution) : Promise.resolve(),
     registry,
     workspace,
     ...(options.mode ? { mode: options.mode } : {}),

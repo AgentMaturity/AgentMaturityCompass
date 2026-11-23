@@ -52,10 +52,12 @@ const managedFloorSchema = z.strictObject({
     allow: z.array(z.strictObject({
       provider: z.string().min(1).max(128),
       origins: z.array(originSchema).min(1).max(32),
-      models: z.array(z.string().min(1).max(256)).min(1).max(128)
+      // HP-22 review L2: letters, digits, `. _ : @ -`, `/` and the `*` wildcard only.
+      models: z.array(z.string().min(1).max(256).regex(/^[A-Za-z0-9._:@*\/-]+$/, "model patterns hold letters, digits, . _ : @ - / and * only")).min(1).max(128)
     })).max(64)
   }).optional(),
   shell: z.strictObject({ allowUnconfined: z.boolean() }).optional(),
+  extensions: z.strictObject({ workspaceCommandHooks: z.boolean().optional(), workspaceMcpServers: z.boolean().optional() }).optional(),
   signing: z.strictObject({ required: z.boolean() }).optional(),
   folderTrust: z.strictObject({ requirePersonConsent: z.boolean() }).optional()
 });
@@ -161,7 +163,8 @@ export function parseManagedRoots(value: unknown): ManagedRoots {
 function readRootOwnedFile(path: string): Buffer | null {
   let fd: number;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    // O_NONBLOCK: a FIFO or device opens at once and fstat refuses it, instead of blocking every AMC process.
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT") return null;
@@ -180,8 +183,22 @@ function readRootOwnedFile(path: string): Buffer | null {
 }
 
 /**
- * Whether the folder is absent: true only when looking it up says "no such file" and every folder above it that is
- * missing is missing for the same reason, so a folder hidden by a permission error never reads as "no floor".
+ * Whether `path` and every folder above it is owned by root, not writable by group or others (mode bits), and not
+ * writable by this process by any other route (group membership, a macOS ACL): nobody but root can rename anything away.
+ */
+function trustedChain(path: string): boolean {
+  const real = realpathSync(path);
+  if (!rootOwnedDirectories(real, trustedOwner)) return false;
+  for (let current = real; ; current = dirname(current)) {
+    if (writableByThisProcess(current)) return false;
+    if (current === dirname(current)) return true;
+  }
+}
+
+/**
+ * Whether the folder is absent: true only when looking it up says "no such file", every folder above it that is
+ * missing is missing for the same reason (a folder hidden by a permission error never reads as "no floor"), and the
+ * first folder that exists is one only root can change (else someone could have renamed the organisation folder away).
  */
 function folderAbsent(dir: string): boolean {
   for (let current = dir; ; current = dirname(current)) {
@@ -189,6 +206,7 @@ function folderAbsent(dir: string): boolean {
       const info = lstatSync(current);
       if (current === dir) return false;
       if (!info.isDirectory()) throw new ManagedRefusal(`${current} is not a folder, so the organisation folder ${dir} cannot be checked`);
+      if (!trustedChain(current)) throw new ManagedRefusal(`the organisation folder ${dir} is absent, and ${current} above it cannot be trusted: it and every folder above it must be owned by root and not writable by group, others or this user`);
       return true;
     } catch (error) {
       if (error instanceof ManagedRefusal) throw error;
@@ -202,7 +220,7 @@ function folderAbsent(dir: string): boolean {
 function checkFolder(dir: string): void {
   const info = lstatSync(dir);
   if (info.isSymbolicLink() || !info.isDirectory()) throw new ManagedRefusal(`${dir} must be a real folder owned by root, not a symbolic link`);
-  if (!rootOwnedDirectories(realpathSync(dir), trustedOwner) || writableByThisProcess(dir)) {
+  if (!trustedChain(dir)) {
     throw new ManagedRefusal(`${dir} and every folder above it must be owned by root and not writable by group, others or this user`);
   }
 }

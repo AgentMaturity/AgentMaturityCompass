@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { managedExtensionRefusal, noteMountedMcpTool } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -82,6 +84,12 @@ export interface NativeMcpGrant {
   readonly actionClass: ActionClass;
   /** Operator-declared provider name; the signed allowlist identity remains nativeMcpToolName. */
   readonly alias?: string;
+}
+
+/** HP-22: no MCP server process is started or connected while the floor says extensions.workspaceMcpServers false (or is refused). */
+function assertManagedMcpAllowed(): void {
+  const refusal = managedExtensionRefusal(loadManagedState(), "workspaceMcpServers");
+  if (refusal !== null) throw new Error(refusal);
 }
 
 export function nativeMcpToolName(serverId: string, remoteName: string): string {
@@ -185,6 +193,7 @@ function withDiagnostics(error: Error, diagnostics: DiagnosticsTail): Error {
 }
 
 function parameters(server: NativeMcpServer, workspace: string): { transport: Transport; client: Client; timeout: number; maxTotal: number; diagnostics: DiagnosticsTail } {
+  assertManagedMcpAllowed();
   if (!/^[a-zA-Z0-9_-]{1,32}$/.test(server.id)) throw new Error("MCP server id must be 1–32 letters, digits, underscores or hyphens");
   const timeout = server.timeoutMs ?? 30_000;
   if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 300_000) throw new Error("MCP timeout must be between 1 and 300000 milliseconds");
@@ -522,6 +531,7 @@ export async function mountNativeMcpServer(options: {
       while (restarts < NATIVE_MCP_STDIO_RESTARTS && !closed) {
         const attempt = ++restarts;
         await nativeMcpWait(Math.min(NATIVE_MCP_RECONNECT_LIMITS.maxBackoffMs, NATIVE_MCP_RECONNECT_LIMITS.initialDelayMs * 2 ** (attempt - 1)), stopRestart.signal);
+        assertManagedMcpAllowed();
         transport = stdioTransport(server as NativeMcpStdioServer, workspace, diagnostics);
         try {
           const again = await negotiate(client, transport, server, timeout, stopRestart.signal, capabilities);
@@ -584,6 +594,7 @@ export async function mountNativeMcpServer(options: {
       }
       // The canonical identity governs policy; an optional reviewed alias changes provider presentation only.
       const name = nativeMcpToolName(server.id, remote.name);
+      dispose.push(noteMountedMcpTool(name, server.id, remote.name)); // HP-22: the floor names it mcp:<server id>/<remote name>
       // Each reviewed schema has its own namespace. Reusing an Ajv instance
       // lets one tool's $id select a different tool's previously cached schema.
       const validate = new AjvJsonSchemaValidator().getValidator(remote.inputSchema);

@@ -36,3 +36,8 @@ export function managedApprovalFor(workspace: string): (draft: ToolExecution) =>
     return managedApprovalRequirement(state, draft.name, definition, draft.actionClass);
   };
 }
+
+/** HP-22: ToolHub's question for a declared tool: the floor's reason this call needs a person's signed approval, or null. */
+export function managedToolhubApproval(tool: ToolDefinition, actionClass: ToolExecution["actionClass"]): string | null {
+  return managedApprovalRequirement(loadManagedState(), tool.name, tool, actionClass);
+}

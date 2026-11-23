@@ -1,4 +1,6 @@
 /** Remote model IDs are advisory input to an explicit review, never route or capability authorization. */
+import { assertManagedDirectModel } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { z } from "zod";
 import { credentialRef, type CredentialRef } from "../credentials/credentialRef.js";
 import type { CredentialsService } from "../credentials/credentialsService.js";
@@ -105,6 +107,7 @@ export async function enumerateRemoteModels(input: ModelEnumerationInput): Promi
     ? credentialRef(provider.defaultCredentialRef) : input.credentialRef;
   const secret = ref == null ? null : normalizeCredentialValue(input.credentials.resolve(ref));
   if (secret === null) throw new Error("Model enumeration credential is unavailable");
+  assertManagedDirectModel(loadManagedState(), { providerId: input.providerId, model: null, url }); // HP-22
   checkEgress({ workspace: input.workspace, channel: "provider", url, providerId: input.providerId });
   const signal = AbortSignal.timeout(30_000);
   const response = await fetch(url, { method: "GET", headers: { accept: "application/json", authorization: `Bearer ${secret}` },
