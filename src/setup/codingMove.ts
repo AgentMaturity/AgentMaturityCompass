@@ -88,7 +88,7 @@ export async function runCodingMove<R>(workspace: string, webHosts: readonly str
   recordAdopted(workspace, { owner: adoption.owner.username, osAccount: adoption.osAccount, passphraseChanged: passphraseChange,
     firewallKept: keepFirewall, webHosts: [...webHosts] });
   // HP-19: the person who adopted the coding setup at their terminal trusts this folder's files on this machine.
-  await recordPersonFolderTrust(workspace, io);
+  await recordPersonFolderTrust(workspace, io, false); // an existing workspace is never an empty folder
   return report;
 }
 

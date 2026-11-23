@@ -4,13 +4,14 @@
  * instruction files, skills, hooks and MCP servers, so:
  *
  * - not a person at a terminal (`interactiveOperator`): nothing is recorded;
- * - a folder with none of those files: recorded;
- * - a folder with some: what would load is listed (kinds and names, cleaned, at most 20) and one question is asked,
- *   default no. Only a typed `yes` records. A flag never answers it (`noQuestion` from `--auto` and the like).
+ * - a folder that did not exist or was empty (no entry at all, dotfiles included) when the command started: recorded;
+ * - any other folder: one question, default no. Only a typed `yes` records. A flag never answers it (`noQuestion` from
+ *   `--auto`, `--minimal` and the like), and no question possible means no record.
  *
- * When nothing is recorded the folder stays noted as initialised without consent, and one line names `amc trust workspace`.
- * The enumeration reuses the loaders' own discovery: instruction files, the skill catalog, the hooks file and the project
- * MCP directory.
+ * The list shown before the question is for the person only and decides nothing: it reuses the loaders' discovery
+ * (root instruction files, the skill catalog, the hooks file, the project MCP directory), says when a step could not be
+ * read, and says that instruction files in subfolders load too when the agent works there. When nothing is recorded the
+ * folder stays noted as initialised without consent, and one line names `amc trust workspace`.
  */
 import { readdirSync } from "node:fs";
 import { loadInstructionFiles } from "../prompt/context/instructionFiles.js";
@@ -24,15 +25,19 @@ import { noteFolderInitialisedWithoutConsent, recordFolderConsent } from "./work
 
 const SHOWN = 20;
 
-/** What would load from this folder once trusted, as "kind name" lines; empty when nothing would. */
-export function folderGatedContent(workspace: string): string[] {
+/** Display only: what would load from this folder once trusted, and whether every source could be listed. */
+export function folderGatedContent(workspace: string): { readonly lines: readonly string[]; readonly complete: boolean } {
   const found: string[] = [];
-  const quietly = (read: () => void): void => { try { read(); } catch { /* an unreadable source loads nothing either */ } };
-  quietly(() => { for (const file of loadInstructionFiles({ workspace, workspaceOnly: true }).included) found.push(`instruction file ${file.candidate.displayPath}`); });
-  quietly(() => { for (const skill of buildSkillCatalog(workspaceSkillRoots(workspace, undefined, { ignoreFolderTrust: true })).skills) found.push(`${skill.kind} ${skill.name}`); });
-  quietly(() => { if (loadNativeCommandHooks(workspace).status !== "absent") found.push("hooks file .amc/hooks.json"); });
-  quietly(() => { for (const name of readdirSync(scopedMcpDirs(workspace).project)) if (name.endsWith(".json")) found.push(`MCP server .amc/mcp/${name}`); });
-  return found.map(cleanLabel);
+  let complete = true;
+  const list = (read: () => void): void => { try { read(); } catch { complete = false; } };
+  list(() => { for (const file of loadInstructionFiles({ workspace, workspaceOnly: true }).included) found.push(`instruction file ${file.candidate.displayPath}`); });
+  list(() => { for (const skill of buildSkillCatalog(workspaceSkillRoots(workspace, undefined, { ignoreFolderTrust: true })).skills) found.push(`${skill.kind} ${skill.name}`); });
+  list(() => { if (loadNativeCommandHooks(workspace).status !== "absent") found.push("hooks file .amc/hooks.json"); });
+  list(() => {
+    try { for (const name of readdirSync(scopedMcpDirs(workspace).project)) if (name.endsWith(".json")) found.push(`MCP server .amc/mcp/${name}`); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  });
+  return { lines: found.map(cleanLabel), complete };
 }
 
 export interface FolderTrustQuestion {
@@ -43,16 +48,19 @@ export interface FolderTrustQuestion {
   readonly noQuestion?: boolean;
 }
 
-/** Record trust for a person's setup command in this folder, asking first when the folder has its own files. */
-export async function recordPersonFolderTrust(workspace: string, io: FolderTrustQuestion): Promise<boolean> {
+/** Record trust for a person's setup command in this folder: silently only for a folder that started empty. */
+export async function recordPersonFolderTrust(workspace: string, io: FolderTrustQuestion, startedEmpty: boolean,
+  listing: (workspace: string) => ReturnType<typeof folderGatedContent> = folderGatedContent): Promise<boolean> {
   if (!interactiveOperator({ workspace }).ok) return false;
-  const content = folderGatedContent(workspace);
-  if (content.length === 0) return recordFolderConsent(workspace, "command");
+  if (startedEmpty) return recordFolderConsent(workspace, "command");
   let trusted = false;
   if (io.noQuestion !== true) {
-    io.log("This folder has its own files AMC would give the agent once you trust it:");
-    for (const line of content.slice(0, SHOWN)) io.log(`  ${line}`);
-    if (content.length > SHOWN) io.log(`  and ${content.length - SHOWN} more`);
+    const content = listing(workspace);
+    io.log("This folder already had files before this command. Once you trust it, AMC gives the agent its own files, including:");
+    for (const line of content.lines.slice(0, SHOWN)) io.log(`  ${line}`);
+    if (content.lines.length > SHOWN) io.log(`  and ${content.lines.length - SHOWN} more`);
+    if (!content.complete) io.log("  (this folder's files could not be fully listed)");
+    io.log("Instruction files in subfolders (AGENTS.md, CLAUDE.md and the like) load too when the agent works there.");
     const answer = await io.line("Trust this folder's files on this machine? Type yes to trust them, anything else to leave them out: ");
     trusted = answer?.trim().toLowerCase() === "yes" && recordFolderConsent(workspace, "command");
   }

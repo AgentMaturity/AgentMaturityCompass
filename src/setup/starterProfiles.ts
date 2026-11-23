@@ -10,7 +10,7 @@
  * unknown: the compiler never guesses a fact, so the plan stays blocked until the operator states them, and activating
  * it needs a plan review approved by two OWNER or AUDITOR users other than its requester. Nothing is activated here.
  */
-import { askFolderTrust } from "../workspaceInitializationAsync.js";
+import { askFolderTrust, folderStartedEmpty } from "../workspaceInitializationAsync.js";
 import { readFileSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join, relative } from "node:path";
@@ -327,7 +327,7 @@ function printReport(workspace: string, report: StarterProfileReport): void {
  */
 export async function runStarterInit(workspace: string, kind: StarterProfileKind, force = false, webHosts: readonly string[] = [],
   adoptionIo: CodingAdoptionIo = terminalAdoptionIo): Promise<StarterProfileReport | null> {
-  const amcDir = join(workspace, ".amc");
+  const amcDir = join(workspace, ".amc"), startedEmpty = folderStartedEmpty(workspace);
   if (kind === "coding" && !force && pathExists(amcDir)) {
     return runCodingMove(workspace, webHosts, adoptionIo, { apply: async (owner, keepFirewall) => {
       const report = await applyStarterProfileAsync(workspace, "coding", owner, webHosts, { keepFirewall });
@@ -346,7 +346,7 @@ export async function runStarterInit(workspace: string, kind: StarterProfileKind
   }
   let initialized = false;
   try {
-    initWorkspace({ workspacePath: workspace }); initialized = true; await askFolderTrust(workspace); // HP-19: reached only from `amc init --coding|--regulated`
+    initWorkspace({ workspacePath: workspace }); initialized = true; await askFolderTrust(workspace, startedEmpty); // HP-19: reached only from `amc init --coding|--regulated`
     const report = await applyStarterProfileAsync(workspace, kind, owner, webHosts);
     printReport(workspace, report); return report;
   } catch (cause) { throw new StarterProfilePublicationError(Object.freeze(initialized ? ["workspace-initialized"] : []), "starter-init", cause); }
