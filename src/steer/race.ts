@@ -10,7 +10,8 @@
  * whole race, typed, rather than letting the other candidates win by fallback.
  */
 
-import { assertManagedDirectModel } from "../managed/managedFloor.js";
+import { assertManagedDirectModel, ManagedModelRefused } from "../managed/managedFloor.js";
+import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
 import type { SteerStage, SteerRequestContext, SteerResponseContext } from "./types.js";
@@ -75,21 +76,33 @@ function candidateBody(candidate: RaceCandidate, baseInit: RequestInit, baseBody
   return baseBody && candidate.bodyOverrides ? JSON.stringify({ ...baseBody, ...candidate.bodyOverrides }) : baseInit.body as string | undefined;
 }
 
-/** HP-22: the model named in the exact body sent, or null when there is none (a refusal under a models section). */
-function sentModel(body: string | undefined): string | null {
-  if (typeof body !== "string") return null;
-  try {
-    const model = (JSON.parse(body) as { model?: unknown } | null)?.model;
-    return typeof model === "string" ? model : null;
-  } catch {
-    return null; // not JSON: no model can be read from what is sent, so the floor refuses it
+/**
+ * HP-22: the body a candidate is sent under an organisation floor. Without a floor it is the body as before. With one,
+ * the body must be JSON with no repeated key, its model is checked, and the re-serialised parsed body is what is sent,
+ * so the bytes the provider reads are the bytes the floor checked. Throws ManagedModelRefused otherwise.
+ */
+function floorCheckedBody(candidate: RaceCandidate, baseInit: RequestInit, baseBody: Record<string, unknown> | null): string | undefined {
+  const state = loadManagedState();
+  const text = candidateBody(candidate, baseInit, baseBody);
+  if (state.state === "none") return text;
+  let parsed: unknown = null;
+  if (typeof text === "string") {
+    try {
+      parsed = JSON.parse(text);
+      assertNoDuplicateJsonKeys(text);
+    } catch (error) {
+      throw new ManagedModelRefused(`managed-floor: the request body for ${candidate.url} is not JSON with one value per key (${error instanceof Error ? error.message : String(error)}), so it is not sent; a repeated key could be read two ways`);
+    }
   }
+  const model = (parsed as { model?: unknown } | null)?.model;
+  assertManagedDirectModel(state, { providerId: null, model: typeof model === "string" ? model : null, url: candidate.url });
+  return parsed === null ? text : JSON.stringify(parsed);
 }
 
 async function fetchCandidate(
   candidate: RaceCandidate,
   baseInit: RequestInit,
-  baseBody: Record<string, unknown> | null,
+  bodyStr: string | undefined,
   timeoutMs: number,
 ): Promise<{ body: Record<string, unknown>; latencyMs: number }> {
   const start = Date.now();
@@ -103,8 +116,6 @@ async function fetchCandidate(
         headers.set(k, v);
       }
     }
-
-    const bodyStr = candidateBody(candidate, baseInit, baseBody);
 
     const response = await fetch(candidate.url, {
       ...baseInit,
@@ -142,14 +153,15 @@ export async function raceModels(
   }
 
   // Synchronous and before the first dispatch, so a refusal sends nothing to any candidate.
+  const bodies = new Map<RaceCandidate, string | undefined>();
   for (const candidate of options.candidates) {
-    assertManagedDirectModel(loadManagedState(), { providerId: null, model: sentModel(candidateBody(candidate, init, baseBody)), url: candidate.url }); // HP-22
+    bodies.set(candidate, floorCheckedBody(candidate, init, baseBody)); // HP-22: what is checked is what is sent
     checkScopedEgress(options.workspace, "provider", candidate.url,
       { ...(options.agentId === undefined ? {} : { agentId: options.agentId }), dataClasses: null, purpose: "steer-race" });
   }
   const results = await Promise.allSettled(
     options.candidates.map((candidate) =>
-      fetchCandidate(candidate, init, baseBody, timeoutMs).then(
+      fetchCandidate(candidate, init, bodies.get(candidate), timeoutMs).then(
         ({ body, latencyMs }) => {
           const text = extractResponseText(body);
           const score = microScore(text, options.scoring);

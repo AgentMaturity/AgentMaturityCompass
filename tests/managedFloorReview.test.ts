@@ -172,7 +172,7 @@ describe("M4 and L2: direct model callers and model patterns", () => {
     try {
       const { LLMApiClient } = await import("../src/eval/llmApiIntegration.js");
       const client = new LLMApiClient({ workspace: workspace(), provider: "openai", apiKey: "k", timeout: 5_000, maxRetries: 0, rateLimit: 60 });
-      await expect(client.request({ model: "gpt-5", prompt: "hi" })).rejects.toThrow(/managed-floor: models\.allow does not list openai\/gpt-5/);
+      await expect(client.request({ model: "gpt-5", prompt: "hi", temperature: 0, maxTokens: 8 })).rejects.toThrow(/managed-floor: models\.allow does not list openai\/gpt-5/);
       const { raceModels } = await import("../src/steer/race.js");
       await expect(raceModels({ method: "POST", body: JSON.stringify({ model: "gpt-5" }) }, { candidates: [{ id: "a", url: "https://api.openai.com/v1/chat/completions" }] }))
         .rejects.toThrow(/managed-floor: models\.allow/);
@@ -209,6 +209,28 @@ describe("M4 and L2: direct model callers and model patterns", () => {
       await expect(enumerateRemoteModels({ workspace: workspace(), providerId: "deepseek", protocol: "deepseek-chat-completions", baseUrl: "https://judge.example",
         credentialRef: credentialRef("AMC_TEST_LLM_KEY"), credentials: { resolve: () => "k" } })).rejects.toThrow(/managed-floor: models\.allow does not list deepseek at https:\/\/judge\.example/);
       expect(sent).not.toHaveBeenCalled();
+    } finally {
+      sent.mockRestore();
+    }
+  });
+
+  it("the steer race refuses a body with a repeated key under a floor, and sends the exact bytes it checked", async () => {
+    // MUTATION (#44): drop the duplicate-key refusal and the repeated model key reaches the provider.
+    installLayer({ models: { allow: [{ provider: "openai", origins: ["https://judge.example"], models: ["claude-*"] }] } });
+    const bodies: string[] = [];
+    const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      bodies.push(String((init as RequestInit).body));
+      return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200 });
+    });
+    try {
+      const { raceModels } = await import("../src/steer/race.js");
+      const candidates = [{ id: "a", url: "https://judge.example/v1" }];
+      for (const body of ['{"model":"claude-x","model":"gpt-5"}', '{"model":"gpt-5","model":"claude-x"}']) {
+        await expect(raceModels({ method: "POST", body }, { candidates })).rejects.toThrow(/managed-floor: .*repeated key/);
+      }
+      expect(sent).not.toHaveBeenCalled();
+      await raceModels({ method: "POST", body: '{ "model" : "claude-x", "messages": [] }' }, { candidates });
+      expect(bodies).toEqual(['{"model":"claude-x","messages":[]}']);
     } finally {
       sent.mockRestore();
     }
