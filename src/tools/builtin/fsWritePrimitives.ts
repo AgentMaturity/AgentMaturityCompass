@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, realpathSync, statSync, unlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, realpathSync, statSync, unlinkSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { redactSecrets } from "../../shield/redaction/redactSecrets.js";
 import { containsRedactionPlaceholder, REDACTION_PLACEHOLDER_PREFIX } from "../../shield/redaction/toolOutputRedaction.js";
@@ -143,8 +143,26 @@ function failureText(change: PlannedChange, failure: Exclude<PinnedOutcome["fail
 const PLATFORM: NodeJS.Platform = process.platform;
 
 /**
+ * Windows only: make the missing folders on the way to `full` one at a time, each only while the path still resolves
+ * to the planned place and the folder it is made in is still its own real path (no link swapped in on the way).
+ */
+function makeFoldersChecked(workspace: string, full: string, path: string): void {
+  const root = realpathSync.native(workspace);
+  let current = root;
+  for (const part of relative(root, dirname(full)).split(sep).filter((name) => name !== "")) {
+    current = join(current, part);
+    if (lstatSync(current, { throwIfNoEntry: false })?.isDirectory() === true) continue;
+    if (insideWorkspace(workspace, path).full !== full || realpathSync.native(dirname(current)) !== dirname(current)) {
+      throw new Error(`"${path}" changed location while this call ran — read it again, then retry`);
+    }
+    mkdirSync(current);
+  }
+}
+
+/**
  * Windows only: the writes as they were before the helper (701ef541b), in this process by absolute path, each checked
- * right before it lands. The folder-swap protection is NOT in force here: on Windows neither what the working folder
+ * right before it lands, and missing folders made one at a time, each after the same location check. The folder-swap
+ * protection is NOT in force here: on Windows neither what the working folder
  * reports after entering through a link nor O_NOFOLLOW has been verified, so the helper does not run there, and
  * another process that swaps a folder for a link between the last check and the system call can still redirect it.
  */
@@ -156,7 +174,7 @@ function commitInProcess(execution: ToolExecution, ledger: ReadBeforeEditLedger,
         unlinkSync(change.full);
         continue;
       }
-      if (change.makeFolders) mkdirSync(dirname(change.full), { recursive: true });
+      if (change.makeFolders) makeFoldersChecked(execution.workspace, change.full, change.path);
       writeFileAtomicSync(change.full, change.after, { createOnly: change.before === null, ...(change.mode === undefined ? {} : { mode: change.mode }),
         beforeCommit: () => stillAsPlanned(execution, ledger, change.full, change.path, change.before) });
     } catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), landed, false); }

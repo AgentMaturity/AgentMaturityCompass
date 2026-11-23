@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +16,7 @@ import { ToolRegistry } from "../src/tools/toolRegistry.js";
  * darwin and linux (read from the process, or injected) the in-process writer is never called, while win32 calls it.
  */
 const calls = vi.hoisted(() => ({ atomic: 0 }));
+vi.mock("node:fs", async (original) => ({ ...await original<typeof import("node:fs")>() }));
 vi.mock("../src/tools/builtin/atomicWrite.js", async (original) => {
   const real = await original<typeof import("../src/tools/builtin/atomicWrite.js")>();
   return { writeFileAtomicSync: (...args: Parameters<typeof real.writeFileAtomicSync>) => { calls.atomic++; real.writeFileAtomicSync(...args); } };
@@ -22,7 +24,7 @@ vi.mock("../src/tools/builtin/atomicWrite.js", async (original) => {
 
 let root: string;
 beforeEach(() => { root = realpathSync(mkdtempSync(join(tmpdir(), "amc-win-path-"))); calls.atomic = 0; writeFileSync(join(root, "f.txt"), "original\n"); });
-afterEach(() => { rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { vi.restoreAllMocks(); rmSync(root, { recursive: true, force: true }); });
 
 const source = readFileSync(new URL("../src/tools/builtin/fsWritePrimitives.ts", import.meta.url), "utf8");
 
@@ -34,10 +36,15 @@ describe("the in-process writes are reachable on Windows only", () => {
     const start = source.indexOf("function commitInProcess");
     const body = source.slice(start, source.indexOf("\n}\n", start));
     const outside = source.slice(0, start) + source.slice(start + body.length);
-    for (const call of ["writeFileAtomicSync(", "unlinkSync(", "mkdirSync("]) {
+    for (const call of ["writeFileAtomicSync(", "unlinkSync("]) {
       expect(body).toContain(call);
       expect(outside).not.toContain(call);
     }
+    // Folders are made by makeFoldersChecked, called only from commitInProcess; mkdirSync appears nowhere else.
+    expect(body).toContain("makeFoldersChecked(");
+    expect(source.split("makeFoldersChecked(").length - 1).toBe(2);
+    expect(source.split("mkdirSync(").length - 1).toBe(1);
+    expect(source.slice(source.indexOf("function makeFoldersChecked"), start)).toContain("mkdirSync(current)");
   });
 
   async function runAll(pinned?: PinnedRunOptions) {
@@ -65,5 +72,29 @@ describe("the in-process writes are reachable on Windows only", () => {
   it("win32, injected: the same calls use the in-process writer", async () => {
     await runAll({ platform: "win32" });
     expect(calls.atomic).toBe(4);
+  });
+
+  it("win32, injected: a link swapped in before a folder is made is refused, and nothing is made outside", async () => {
+    // MUTATION: drop the location check in makeFoldersChecked and outside gains x/ before the write is refused.
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "amc-win-path-outside-")));
+    mkdirSync(join(root, "sub"));
+    // The swap lands right after sub/ was seen as a real folder, when the next missing folder (sub/x) is looked at.
+    const lstat = fs.lstatSync;
+    let armed = true;
+    vi.spyOn(fs, "lstatSync").mockImplementation(((path: fs.PathLike, options?: fs.StatSyncOptions) => {
+      if (armed && String(path) === join(root, "sub", "x")) { armed = false; renameSync(join(root, "sub"), join(root, "sub.real")); symlinkSync(outside, join(root, "sub")); }
+      return lstat(path, options);
+    }) as typeof fs.lstatSync);
+    const registry = new ToolRegistry();
+    for (const tool of fsTools({ ledger: new ReadBeforeEditLedger(), pinned: { platform: "win32" } })) registry.define(tool);
+    const pipeline = new ToolPipeline({ registry, workspace: root });
+    try {
+      const outcome = await pipeline.execute({ name: "fs.write", agentId: "a", arguments: { path: "sub/x/new.txt", content: "n\n" }, requestedMode: "EXECUTE" });
+      expect(armed).toBe(false);
+      expect(outcome.ok).toBe(false);
+      expect(outcome.output).toMatch(/escapes the workspace|changed location/);
+      expect(readdirSync(outside)).toEqual([]);
+      expect(readdirSync(join(root, "sub.real"))).toEqual([]);
+    } finally { rmSync(outside, { recursive: true, force: true }); }
   });
 });
