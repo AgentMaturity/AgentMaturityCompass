@@ -66,7 +66,7 @@ describe("scope and name clashes", () => {
 
 const modeGate = (mode: ApprovalMode) => ({ actionClass: "WRITE_HIGH" as const, riskTier: "high" as const, answerers: [],
   gatesClasses: approvalModeGatedClasses(mode)!, exemptToolNames: approvalModeExemptTools(mode) });
-const parent = (mode: ApprovalMode | undefined, gate = mode === undefined || mode === "plan" ? undefined : modeGate(mode)): ParentLimits => ({ model: "m-1", approvalMode: mode, gate });
+const parent = (mode: ApprovalMode | undefined, gate: ParentLimits["gate"] = mode === undefined || mode === "plan" ? undefined : modeGate(mode)): ParentLimits => ({ model: "m-1", approvalMode: mode, gate });
 const binding = (fields: Record<string, unknown>) => ({ name: "r", sha256: "a".repeat(64), ...fields });
 
 describe("a child is never looser than its parent", () => {
