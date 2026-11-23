@@ -516,7 +516,7 @@ describe("real surfaces", () => {
     expect(amc("trust", "--sha256", untrusted.mark).status).toBe(0);
     const inspected = JSON.parse(amc("inspect", "--json").stdout);
     expect(inspected.status).toBe("trusted");
-    expect(inspected.handlers).toMatchObject([{ event: "PreToolUse", matchesBuiltinTools: ["fs.write"], denyCapable: true, emitted: true }, { event: "SessionStart", emitted: false }]);
+    expect(inspected.handlers).toMatchObject([{ event: "PreToolUse", matchesBuiltinTools: ["fs.write"], denyCapable: true, emitted: true }, { event: "SessionStart", emitted: true, denyCapable: false }]); // HP-28: every parsed event now fires
     const tested = JSON.parse(amc("test", "PreToolUse", "--tool", "fs.write", "--json").stdout);
     expect(tested).toMatchObject({ outcome: "deny", runs: [{ decision: "deny", reason: "writes need review", exitCode: 2 }] });
     expect(JSON.parse(amc("test", "PreToolUse", "--tool", "fs.read", "--json").stdout).runs).toEqual([]);

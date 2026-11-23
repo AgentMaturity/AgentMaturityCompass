@@ -232,3 +232,33 @@ describe("hook input is the call as it will run (HP-14)", () => {
     expect(seen(root).map(input => input.tool_input)).toEqual([{ count: 5 }]);
   });
 });
+
+describe("composition and the session show view", () => {
+  it("an executable-extension runtime and command hooks compose: any refusal wins, then any ask; fire and handles reach the command part", async () => {
+    const root = workspace();
+    install(root, { PermissionRequest: on(script(root, "console.log(JSON.stringify({decision:'ask'}))")), SessionStart: on(script(root, "process.exit(0)")) });
+    const extension = { active: true, reports: () => [], observe: async () => [], prepare: async () => undefined, guard: () => undefined };
+    const composed = workspaceNativeHooks(root, () => "s-1", extension)!;
+    expect(composed.handles?.("PermissionRequest")).toBe(true);
+    expect(composed.handles?.("PostCompact")).toBe(false);
+    expect(await composed.permissionRequest?.(call(root), false)).toBe("ask");
+    await composed.fire?.("SessionStart", "startup", {});
+    expect(seen(root).map(input => input.hook_event_name)).toEqual(["PermissionRequest", "SessionStart"]);
+    const refusing = workspaceNativeHooks(root, () => "s-1", { ...extension, permissionRequest: async () => ({ deny: "extension says no" }) })!;
+    expect(await refusing.permissionRequest?.(call(root), true)).toEqual({ deny: "extension says no" });
+  });
+
+  it("describes refusals, ignored answers, not-run codes and the pre-approval run; skips rows it cannot read", () => {
+    const rows = [
+      { auditType: "NATIVE_COMMAND_HOOK_RUN", event: "PreToolUse", hook: "PreToolUse #2", decision: "abstain", ignored: ["allow"], durationMs: 5, toolName: "bash", preApproval: true },
+      { auditType: "NATIVE_COMMAND_HOOK_RUN", event: "SessionStart", hook: null, decision: "not-run", code: "HOOKS_UNTRUSTED", ignored: [] },
+      { auditType: "NATIVE_COMMAND_HOOK_RUN", event: "Stop", hook: "Stop #1", decision: "odd", code: "WEIRD", ignored: "x" },
+      { auditType: "OTHER", event: "x" }
+    ].map(meta => ({ event_type: "audit", meta_json: JSON.stringify(meta) }));
+    const lines = describeHookRuns([...rows, { event_type: "audit", meta_json: "{NATIVE_COMMAND_HOOK_RUN" }, { event_type: "metric", meta_json: null }]);
+    expect(lines).toEqual([
+      'Hook: PreToolUse hook #2 for bash (before the approval question) let it go on; its "allow" answer was ignored, because a hook cannot allow anything, 5 ms.',
+      "Hook: SessionStart hook did not run (the hooks file is not trusted on this machine, or a file it runs changed).",
+      "Hook: Stop hook #1 odd (WEIRD)."]);
+  });
+});
