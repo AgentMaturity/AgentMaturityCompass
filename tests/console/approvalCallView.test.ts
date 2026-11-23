@@ -22,4 +22,10 @@ describe("approval controls from the server's flag", () => {
     expect(partial).toContain("cannot be approved from this page");
     expect(partial).toContain("&lt;img src=x onerror=alert(1)&gt;");
   });
+  it("HP-14: says in words which fields AMC converted, as text, and keeps Approve for a call shown whole", () => {
+    const row = { ...base, call: { title: "Run a shell command", lines: ["Command: echo hi"], complete: true, folder: ".", digest: "d".repeat(64), approveHere: true,
+      adjusted: "AMC converted part of this call before anyone was asked: timeoutMs (sent as text, read as a whole number) <b>." } };
+    expect(approvalCallHtml(row)).toContain("AMC converted part of this call before anyone was asked: timeoutMs (sent as text, read as a whole number) &lt;b&gt;.");
+    expect(offersApprove(row)).toBe(true);
+  });
 });
