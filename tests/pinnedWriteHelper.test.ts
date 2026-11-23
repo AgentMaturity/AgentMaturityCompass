@@ -6,13 +6,16 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { applyPatchTool } from "../src/tools/builtin/applyPatchTool.js";
 import { fsTools } from "../src/tools/builtin/fsTools.js";
-import { parsePinnedJob, runPinnedHelper, runPinnedJob, type PinnedJob, type PinnedLine, type PinnedOp, type PinnedRunOptions } from "../src/tools/builtin/pinnedWriteHelper.js";
+import { encodePinnedJob, parsePinnedJob, runPinnedHelper, runPinnedJob, type PinnedJob, type PinnedLine, type PinnedOp, type PinnedRunOptions } from "../src/tools/builtin/pinnedWriteHelper.js";
 import { ReadBeforeEditLedger } from "../src/tools/builtin/readBeforeEdit.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
 import { effectVerdict } from "../src/tools/toolOutcomes.js";
 import type { ToolExecution } from "../src/tools/toolTypes.js";
 import { ToolRegistry } from "../src/tools/toolRegistry.js";
 import { pinnedHook } from "./helpers/pinnedHook.js";
+import { openActionJournal, type ActionJournal } from "../src/actions/actionJournal.js";
+import { initWorkspace } from "../src/workspace.js";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** The write helper itself: its job function in this process, the parent's reading of the child, and child failures. */
 let root: string, outside: string;
@@ -32,13 +35,14 @@ afterEach(() => {
   for (const dir of [root, outside]) rmSync(dir, { recursive: true, force: true });
 });
 
+const JOB_ID = "00000000-0000-4000-8000-000000000000";
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const job = (ops: PinnedOp[], at = root): PinnedJob => {
   const id = statSync(at, { bigint: true });
-  return { root: { path: at, dev: String(id.dev), ino: String(id.ino) }, ops };
+  return { id: JOB_ID, root: { path: at, dev: String(id.dev), ino: String(id.ino) }, ops };
 };
 const write = (folders: string[], name: string, data: string, expect: string | null, extra: Partial<PinnedOp> = {}): PinnedOp =>
-  ({ kind: "write", folders, name, folder: join(root, ...folders), makeFolders: false, expect, data: Buffer.from(data).toString("base64"), ...extra });
+  ({ kind: "write", folders, name, folder: join(root, ...folders), makeFolders: false, expect, data: Buffer.from(data), ...extra });
 const remove = (folders: string[], name: string, expect: string): PinnedOp => ({ kind: "remove", folders, name, folder: join(root, ...folders), makeFolders: false, expect });
 
 /** Run a job in this process (as the child would, from the root), restoring the working folder after. */
@@ -53,7 +57,7 @@ describe("runPinnedJob, in this process", () => {
   it("creates, replaces keeping the mode, and removes, one done line each, then ok", () => {
     writeFileSync(join(root, "sub", "d.txt"), "doomed\n");
     const lines = inProcess(job([write(["sub"], "new.txt", "new\n", null), write(["sub"], "f.txt", "replaced\n", sha("original\n")), remove(["sub"], "d.txt", sha("doomed\n"))]));
-    expect(lines).toEqual([{ done: 0 }, { done: 1 }, { done: 2 }, { ok: true }]);
+    expect(lines).toEqual([{ done: 0 }, { done: 1 }, { done: 2 }, { ok: true, id: JOB_ID }]);
     expect(readFileSync(join(root, "sub", "new.txt"), "utf8")).toBe("new\n");
     expect(readFileSync(join(root, "sub", "f.txt"), "utf8")).toBe("replaced\n");
     expect(statSync(join(root, "sub", "f.txt")).mode & 0o7777).toBe(0o640);
@@ -62,7 +66,7 @@ describe("runPinnedJob, in this process", () => {
 
   it("makes missing folders one at a time and gives a created file the mode asked for", () => {
     const lines = inProcess(job([write(["a", "b"], "n.txt", "deep\n", null, { makeFolders: true, mode: 0o600, folder: join(root, "a", "b") })]));
-    expect(lines).toEqual([{ done: 0 }, { ok: true }]);
+    expect(lines).toEqual([{ done: 0 }, { ok: true, id: JOB_ID }]);
     expect(statSync(join(root, "a", "b", "n.txt")).mode & 0o7777).toBe(0o600);
   });
 
@@ -73,23 +77,23 @@ describe("runPinnedJob, in this process", () => {
     const lines: PinnedLine[] = [];
     process.chdir(other);
     try { runPinnedJob(j, (line) => lines.push(line)); } finally { process.chdir(originalCwd); }
-    expect(lines).toEqual([{ ok: false, at: 0, code: "moved" }]);
+    expect(lines).toEqual([{ ok: false, at: 0, code: "moved", id: JOB_ID }]);
     expect(existsSync(join(root, "sub", "n.txt"))).toBe(false);
   });
 
   it("stops at the first change that cannot land, after the ones before it landed", () => {
     const lines = inProcess(job([write(["sub"], "n.txt", "x", null), write(["sub"], "f.txt", "y", sha("not what is there"))]));
-    expect(lines).toEqual([{ done: 0 }, { ok: false, at: 1, code: "changed" }]);
+    expect(lines).toEqual([{ done: 0 }, { ok: false, at: 1, code: "changed", id: JOB_ID }]);
     expect(readFileSync(join(root, "sub", "f.txt"), "utf8")).toBe("original\n");
   });
 
   it("names a file that appeared, a folder where a file was planned, a missing folder and a file it may not write", () => {
-    expect(inProcess(job([write(["sub"], "f.txt", "x", null)]))).toEqual([{ ok: false, at: 0, code: "changed" }]);
+    expect(inProcess(job([write(["sub"], "f.txt", "x", null)]))).toEqual([{ ok: false, at: 0, code: "changed", id: JOB_ID }]);
     mkdirSync(join(root, "sub", "dir"));
-    expect(inProcess(job([write(["sub"], "dir", "x", sha("x"))]))).toEqual([{ ok: false, at: 0, code: "not-regular" }]);
-    expect(inProcess(job([write(["gone"], "n.txt", "x", null, { folder: join(root, "gone") })]))).toEqual([{ ok: false, at: 0, code: "moved" }]);
+    expect(inProcess(job([write(["sub"], "dir", "x", sha("x"))]))).toEqual([{ ok: false, at: 0, code: "not-regular", id: JOB_ID }]);
+    expect(inProcess(job([write(["gone"], "n.txt", "x", null, { folder: join(root, "gone") })]))).toEqual([{ ok: false, at: 0, code: "moved", id: JOB_ID }]);
     chmodSync(join(root, "sub", "f.txt"), 0o444);
-    expect(inProcess(job([write(["sub"], "f.txt", "x", sha("original\n"))]))).toEqual([{ ok: false, at: 0, code: "system", errno: "EACCES" }]);
+    expect(inProcess(job([write(["sub"], "f.txt", "x", sha("original\n"))]))).toEqual([{ ok: false, at: 0, code: "system", errno: "EACCES", id: JOB_ID }]);
     expect(readFileSync(join(root, "sub", "f.txt"), "utf8")).toBe("original\n");
   });
 
@@ -97,7 +101,7 @@ describe("runPinnedJob, in this process", () => {
     const lines = inProcess(job([write(["sub"], "f.txt", "x", sha("original\n"))]), (point) => {
       if (point === "0:stage") { renameSync(join(root, "sub"), join(root, "sub.real")); symlinkSync(outside, join(root, "sub")); }
     });
-    expect(lines).toEqual([{ ok: false, at: 0, code: "moved" }]);
+    expect(lines).toEqual([{ ok: false, at: 0, code: "moved", id: JOB_ID }]);
     expect(readFileSync(join(outside, "f.txt"), "utf8")).toBe("outside\n");
     expect(readdirSync(join(root, "sub.real"))).toEqual(["f.txt"]);
   });
@@ -106,7 +110,7 @@ describe("runPinnedJob, in this process", () => {
     const lines = inProcess(job([remove(["sub"], "f.txt", sha("original\n"))]), (point) => {
       if (point === "0:commit") { renameSync(join(root, "sub"), join(root, "sub.real")); symlinkSync(outside, join(root, "sub")); }
     });
-    expect(lines).toEqual([{ done: 0 }, { ok: true }]);
+    expect(lines).toEqual([{ done: 0 }, { ok: true, id: JOB_ID }]);
     expect(readFileSync(join(outside, "f.txt"), "utf8")).toBe("outside\n");
     expect(readdirSync(join(root, "sub.real"))).toEqual([]);
   });
@@ -115,36 +119,61 @@ describe("runPinnedJob, in this process", () => {
     const lines = inProcess(job([write(["sub"], "f.txt", "x", sha("original\n"))]), (point) => {
       if (point === "0:stage") throw Object.assign(new Error("/private/secret/path"), { code: "EIO" });
     });
-    expect(lines).toEqual([{ ok: false, at: 0, code: "system", errno: "EIO" }]);
+    expect(lines).toEqual([{ ok: false, at: 0, code: "system", errno: "EIO", id: JOB_ID }]);
     expect(JSON.stringify(lines)).not.toContain("secret");
   });
 });
 
 describe("parsePinnedJob", () => {
   const good = () => job([write(["sub"], "f.txt", "x", sha("original\n")), remove(["sub"], "f.txt", sha("x"))]);
-  it("accepts a well-formed job and refuses anything else", () => {
-    expect(parsePinnedJob(JSON.stringify(good()))).toEqual(good());
-    const bad: unknown[] = [
-      "not json", null, {}, { ...good(), root: { path: root, dev: "x", ino: "1" } }, { ...good(), ops: [] },
-      { ...good(), hook: 7 }, { ...good(), ops: [{ ...good().ops[0], kind: "chmod" }] },
-      { ...good(), ops: [{ ...good().ops[0], name: "a/b" }] }, { ...good(), ops: [{ ...good().ops[0], folders: [".."] }] },
-      { ...good(), ops: [{ ...good().ops[0], expect: "abc" }] }, { ...good(), ops: [{ ...good().ops[0], mode: 0o10000 }] },
-      { ...good(), ops: [{ ...good().ops[0], data: 5 }] }, { ...good(), ops: [{ ...good().ops[1], data: "eA==" }] },
-      { ...good(), ops: [{ ...good().ops[1], expect: null }] }, { ...good(), ops: [{ ...good().ops[0], makeFolders: "yes" }] },
-      { ...good(), ops: [{ ...good().ops[0], temp: "../x" }] }, { ...good(), ops: [{ ...good().ops[1], temp: `.amc-tmp-${"0".repeat(36)}` }] },
-      { ...good(), ops: [{ ...good().ops[1], kind: "discard", expect: null, name: "f.txt" }] },
-      { ...good(), ops: [{ ...good().ops[0], kind: "discard", expect: null, name: `.amc-tmp-${"0".repeat(36)}` }] }
+  /** The wire form of a job whose header was edited by `change` (bytes as encoded). */
+  const edited = (change: (header: Record<string, unknown>) => unknown, bytes = Buffer.from("x")): Buffer => {
+    const header = JSON.parse(encodePinnedJob(good()).toString("utf8").split("\n")[0]!) as Record<string, unknown>;
+    return Buffer.concat([Buffer.from(`${JSON.stringify(change(header))}\n`), bytes]);
+  };
+  const op = (header: Record<string, unknown>, index: number) => (header.ops as Array<Record<string, unknown>>)[index]!;
+  const withOp = (index: number, fields: Record<string, unknown>) => (header: Record<string, unknown>) =>
+    ({ ...header, ops: (header.ops as unknown[]).map((entry, i) => (i === index ? { ...(entry as object), ...fields } : entry)) });
+
+  it("accepts a well-formed job, raw bytes after one header line", () => {
+    expect(parsePinnedJob(encodePinnedJob(good()))).toEqual(good());
+    const big = job([write(["sub"], "big.bin", "", null, { data: Buffer.alloc(3 * 1024 * 1024 + 7, 0xab) })]);
+    expect(parsePinnedJob(encodePinnedJob(big))?.ops[0]?.data?.equals(big.ops[0]!.data!)).toBe(true);
+  });
+
+  it("refuses anything else, unknown fields included", () => {
+    const bad: Buffer[] = [
+      Buffer.from("not json\n"), Buffer.from("{}"), edited(() => null), edited(() => ({})),
+      edited((h) => ({ ...h, extra: 1 })), edited((h) => ({ ...h, root: { ...(h.root as object), extra: 1 } })),
+      edited((h) => ({ ...h, root: { ...(h.root as object), dev: "x" } })), edited((h) => ({ ...h, ops: [] })),
+      edited((h) => ({ ...h, id: "short" })), edited((h) => ({ ...h, hook: "/tmp/x.mjs" })),
+      edited(withOp(0, { extra: 1 })), edited(withOp(1, { mode: 0o600 })), edited(withOp(0, { kind: "chmod" })),
+      edited(withOp(0, { name: "a/b" })), edited(withOp(0, { folders: [".."] })), edited(withOp(0, { folder: "/etc" })),
+      edited(withOp(0, { expect: "abc" })), edited(withOp(0, { mode: 0o10000 })), edited(withOp(0, { size: -1 })),
+      edited(withOp(1, { expect: null })), edited(withOp(0, { makeFolders: "yes" })), edited(withOp(0, { temp: "../x" })),
+      edited(withOp(1, { kind: "discard", expect: null, name: "f.txt" })), edited(withOp(0, { size: 2 })),
+      edited((h) => h, Buffer.from("xy"))
     ];
-    for (const value of bad) expect(parsePinnedJob(typeof value === "string" ? value : JSON.stringify(value))).toBe(null);
+    for (const value of bad) expect(parsePinnedJob(value)).toBe(null);
+    expect(op(JSON.parse(encodePinnedJob(good()).toString("utf8").split("\n")[0]!) as Record<string, unknown>, 0).size).toBe(1);
+  });
+
+  it("accepts the test-only hook only when the helper was started with the test flag", () => {
+    // MUTATION: accept "hook" whatever allowHook says and the first expectation turns into a parsed job.
+    const hooked = encodePinnedJob({ ...good(), hook: "/tmp/hook.mjs" });
+    expect(parsePinnedJob(hooked)).toBe(null);
+    expect(parsePinnedJob(hooked, true)?.hook).toBe("/tmp/hook.mjs");
   });
 });
 
-/** A stand-in child: prints `stdout` and ends with `ending`. */
+/** A stand-in child: prints `stdout`, with ID replaced by the id of the job it was sent, and ends with `ending`. */
 function fakeChild(stdout: string, ending = "process.exit(0);"): PinnedRunOptions {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-helper-fake-")));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const script = join(dir, "child.mjs");
-  writeFileSync(script, `import { writeSync } from "node:fs";\nwriteSync(1, ${JSON.stringify(stdout)});\n${ending}\n`);
+  writeFileSync(script, `import { readFileSync, writeSync } from "node:fs";\nconst input = readFileSync(0);\n`
+    + `const id = JSON.parse(input.subarray(0, input.indexOf(10)).toString()).id;\n`
+    + `writeSync(1, ${JSON.stringify(stdout)}.replaceAll("ID", id));\n${ending}\n`);
   return { args: [script], timeoutMs: 5_000 };
 }
 
@@ -156,18 +185,19 @@ describe("runPinnedHelper reads only a clean, well-formed answer", () => {
   });
 
   it("passes on a closed refusal code", () => {
-    expect(runPinnedHelper(two(), fakeChild('{"done":0}\n{"ok":false,"at":1,"code":"system","errno":"ENOSPC"}\n')))
+    expect(runPinnedHelper(two(), fakeChild('{"done":0}\n{"ok":false,"at":1,"code":"system","errno":"ENOSPC","id":"ID"}\n')))
       .toEqual({ landed: 1, failure: { code: "system", errno: "ENOSPC" } });
   });
 
   it.each([
     ["garbage", () => fakeChild("garbage\n"), 0, "gave an answer AMC could not read"],
     ["done lines out of order", () => fakeChild('{"done":1}\n'), 0, "gave an answer AMC could not read"],
-    ["ok before every change landed", () => fakeChild('{"done":0}\n{"ok":true}\n'), 1, "gave an answer AMC could not read"],
-    ["a line after the final one", () => fakeChild('{"done":0}\n{"done":1}\n{"ok":true}\n{"ok":true}\n'), 2, "gave an answer AMC could not read"],
-    ["an unknown code", () => fakeChild('{"ok":false,"at":0,"code":"other"}\n'), 0, "gave an answer AMC could not read"],
+    ["ok before every change landed", () => fakeChild('{"done":0}\n{"ok":true,"id":"ID"}\n'), 1, "gave an answer AMC could not read"],
+    ["a line after the final one", () => fakeChild('{"done":0}\n{"done":1}\n{"ok":true,"id":"ID"}\n{"ok":true,"id":"ID"}\n'), 2, "gave an answer AMC could not read"],
+    ["an ok naming another job", () => fakeChild('{"done":0}\n{"done":1}\n{"ok":true,"id":"00000000-0000-4000-8000-0000000000ff"}\n'), 2, "gave an answer AMC could not read"],
+    ["an unknown code", () => fakeChild('{"ok":false,"at":0,"code":"other","id":"ID"}\n'), 0, "gave an answer AMC could not read"],
     ["no final line", () => fakeChild('{"done":0}\n'), 1, "gave an answer AMC could not read"],
-    ["a non-zero exit", () => fakeChild('{"done":0}\n{"done":1}\n{"ok":true}\n', "process.exit(3);"), 2, "ended with exit status 3"],
+    ["a non-zero exit", () => fakeChild('{"done":0}\n{"done":1}\n{"ok":true,"id":"ID"}\n', "process.exit(3);"), 2, "ended with exit status 3"],
     ["a signal", () => fakeChild('{"done":0}\n', 'process.kill(process.pid, "SIGKILL");'), 1, "was stopped (SIGKILL)"],
     ["a timeout", () => ({ ...fakeChild('{"done":0}\n', "setInterval(() => {}, 1000);"), timeoutMs: 1_000 }), 1, "did not finish in time and was stopped"],
     ["a child that cannot start", () => ({ args: [join(root, "no-such-child.mjs")], timeoutMs: 5_000 }), 0, "ended with exit status 1"]
@@ -256,12 +286,12 @@ describe("a helper that fails leaves the call failed, and changes nothing outsid
 
 describe("each refusal code reads as fixed wording that names the path the agent gave", () => {
   it.each([
-    ['{"ok":false,"at":0,"code":"moved"}', '"sub/n.txt" changed location while this call ran'],
-    ['{"ok":false,"at":0,"code":"changed"}', '"sub/n.txt" changed while this call ran'],
-    ['{"ok":false,"at":0,"code":"not-regular"}', '"sub/n.txt" is not a regular file'],
-    ['{"ok":false,"at":0,"code":"system","errno":"ENOSPC"}', '"sub/n.txt" could not be written (ENOSPC)'],
-    ['{"ok":false,"at":0,"code":"refused"}', "the helper process cannot hold a folder on this system"],
-    ['{"ok":false,"at":0,"code":"invalid"}', "the helper process refused the request"]
+    ['{"ok":false,"at":0,"code":"moved","id":"ID"}', '"sub/n.txt" changed location while this call ran'],
+    ['{"ok":false,"at":0,"code":"changed","id":"ID"}', '"sub/n.txt" changed while this call ran'],
+    ['{"ok":false,"at":0,"code":"not-regular","id":"ID"}', '"sub/n.txt" is not a regular file'],
+    ['{"ok":false,"at":0,"code":"system","errno":"ENOSPC","id":"ID"}', '"sub/n.txt" could not be written (ENOSPC)'],
+    ['{"ok":false,"at":0,"code":"refused","id":"ID"}', "the helper process cannot hold a folder on this system"],
+    ['{"ok":false,"at":0,"code":"invalid","id":"ID"}', "the helper process refused the request"]
   ])("%s", async (line, wording) => {
     const outcome = await tools(fakeChild(`${line}\n`))("fs.write", { path: "sub/n.txt", content: "x" });
     expect(outcome.ok).toBe(false);
@@ -323,7 +353,7 @@ describe("what the action journal records when the helper fails", () => {
   });
 
   it("apply_patch refused cleanly by the helper with nothing landed: a definite failure, as before", async () => {
-    const { verdict } = await settled(fakeChild('{"ok":false,"at":0,"code":"moved"}\n'), "apply_patch", { patch: "*** Begin Patch\n*** Add File: sub/one.txt\n+1\n*** End Patch" });
+    const { verdict } = await settled(fakeChild('{"ok":false,"at":0,"code":"moved","id":"ID"}\n'), "apply_patch", { patch: "*** Begin Patch\n*** Add File: sub/one.txt\n+1\n*** End Patch" });
     expect(verdict).toEqual({ state: "completed", effect: "not_applied", reasonCode: "definite_failure" });
   });
 });
@@ -357,6 +387,116 @@ describe("Windows: the earlier in-process writes, without the folder-swap protec
   });
 });
 
+const HELPER = fileURLToPath(new URL("../src/tools/builtin/pinnedWriteHelper.ts", import.meta.url));
+const LOADER = pathToFileURL(fileURLToPath(new URL("../node_modules/tsx/dist/loader.mjs", import.meta.url))).href;
+
+describe("review fixes", () => {
+  it("a hung helper blocks the call for at most the 8 s budget, write and clean-up together", async () => {
+    // MUTATION: give the clean-up the write's 6 s instead of what is left (capped at 2 s) and this takes about 12 s.
+    const hung = { args: fakeChild("").args, };
+    writeFileSync(hung.args![0]!, "setInterval(() => {}, 1000);\n");
+    const run = tools(hung);
+    expect((await run("fs.read", { path: "sub/f.txt" })).ok).toBe(true);
+    const started = Date.now();
+    const outcome = await run("fs.write", { path: "sub/f.txt", content: "new\n" });
+    const blocked = Date.now() - started;
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toContain("did not finish in time");
+    expect(outcome.output).toContain("may be left beside it");
+    expect(blocked).toBeLessThan(8_700);
+    expect(readFileSync(join(root, "sub", "f.txt"), "utf8")).toBe("original\n");
+  }, 30_000);
+
+  it("a helper that could not be started ran nothing: a definite failure that says why, for all three tools", async () => {
+    // MUTATION: drop the never-started branch in runPinnedHelper and these become unknown outcomes.
+    const missing = { node: join(root, "no-such-node") };
+    for (const [name, args] of [["fs.write", { path: "sub/f.txt", content: "x" }], ["fs.edit", { path: "sub/f.txt", find: "original", replace: "x" }],
+      ["apply_patch", { patch: "*** Begin Patch\n*** Update File: sub/f.txt\n@@\n-original\n+x\n*** End Patch" }]] as const) {
+      const { verdict, error } = await settled(missing, name, args, ["sub/f.txt"]);
+      expect(verdict).toEqual({ state: "completed", effect: "not_applied", reasonCode: "definite_failure" });
+      expect((error as Error).message).toContain("AMC could not start its file helper (ENOENT)");
+      expect((error as Error).message).toContain("Restart AMC");
+    }
+    expect(readFileSync(join(root, "sub", "f.txt"), "utf8")).toBe("original\n");
+  });
+
+  it("journal-backed: a never-started helper leaves no unknown execution behind; a dead one does", async () => {
+    initWorkspace({ workspacePath: root, agentId: "default", trustBoundaryMode: "isolated" });
+    let journal: ActionJournal | undefined;
+    const pipeline = (pinned: PinnedRunOptions) => {
+      const ledger = new ReadBeforeEditLedger();
+      const registry = new ToolRegistry();
+      for (const tool of fsTools({ ledger, pinned })) registry.define(tool);
+      return new ToolPipeline({ registry, workspace: root, authorizeClasses: new Set(["WRITE_LOW"]), journal: () => (journal ??= openActionJournal(root)) });
+    };
+    try {
+      const blocking = () => journal!.blockingExecutions({ workspaceId: journal!.workspaceId, agentId: "default" });
+      const never = pipeline({ node: join(root, "no-such-node") });
+      const refused = await never.execute({ name: "fs.write", agentId: "default", arguments: { path: "sub/n.txt", content: "x" }, requestedMode: "EXECUTE" });
+      expect(refused.ok).toBe(false);
+      expect(refused.output).toContain("AMC could not start its file helper");
+      expect(blocking()).toEqual([]);
+      const dead = pipeline(fakeChild("garbage\n"));
+      expect((await dead.execute({ name: "fs.write", agentId: "default", arguments: { path: "sub/m.txt", content: "x" }, requestedMode: "EXECUTE" })).ok).toBe(false);
+      expect(blocking()).toHaveLength(1);
+    } finally { journal?.close(); }
+  });
+
+  it("started through a link to the helper (as under --preserve-symlinks), the helper still runs", () => {
+    const link = join(outside, "linked-helper.ts");
+    symlinkSync(HELPER, link);
+    const outcome = runPinnedHelper(job([write(["sub"], "n.txt", "n", null)]), { args: ["--preserve-symlinks", "--import", LOADER, link, "--amc-pinned-write"] });
+    expect(outcome).toEqual({ landed: 1, failure: null });
+    expect(readFileSync(join(root, "sub", "n.txt"), "utf8")).toBe("n");
+  });
+
+  it("a job carrying a hook is refused unless the helper was started with the test flag", () => {
+    const marker = join(outside, "hook-ran");
+    const hook = pinnedHook(/./, `fs.writeFileSync(${JSON.stringify(marker)}, "ran");`);
+    cleanups.push(hook.cleanup);
+    const outcome = runPinnedHelper(job([write(["sub"], "n.txt", "n", null)]), { hook: hook.script, args: ["--import", LOADER, HELPER, "--amc-pinned-write"] });
+    expect(outcome).toEqual({ landed: 0, failure: { code: "invalid" } });
+    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(join(root, "sub", "n.txt"))).toBe(false);
+  });
+
+  it("an ok that the file does not bear out is an unknown outcome, never a success", async () => {
+    // MUTATION: return on ok without firstUnconfirmed and fs.write reports success for a file it never wrote.
+    const run = tools(fakeChild('{"done":0}\n{"ok":true,"id":"ID"}\n'));
+    const outcome = await run("fs.write", { path: "sub/n.txt", content: "x" });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toContain('AMC\'s file helper reported "sub/n.txt" written, but reading it back does not show that');
+    expect(existsSync(join(root, "sub", "n.txt"))).toBe(false);
+  });
+
+  it("a temp name swapped for a link before the rename is refused; the target stays the regular file it was", () => {
+    // MUTATION: drop the temp identity check in pinnedDirectory write and the target becomes a link to outside.
+    const temp = `.amc-tmp-${"a".repeat(8)}-aaaa-4aaa-8aaa-${"a".repeat(12)}`;
+    const lines = inProcess(job([write(["sub"], "f.txt", "x", sha("original\n"), { temp })]), (point) => {
+      if (point === "0:commit") { symlinkSync(join(outside, "f.txt"), join(root, "sub", "evil")); renameSync(join(root, "sub", "evil"), join(root, "sub", temp)); }
+    });
+    expect(lines).toEqual([{ ok: false, at: 0, code: "changed", id: JOB_ID }]);
+    expect(lstatSync(join(root, "sub", "f.txt")).isFile()).toBe(true);
+    expect(readFileSync(join(root, "sub", "f.txt"), "utf8")).toBe("original\n");
+    expect(readFileSync(join(outside, "f.txt"), "utf8")).toBe("outside\n");
+    expect(lstatSync(join(root, "sub", temp)).isSymbolicLink()).toBe(true);
+  });
+
+  it("fs.write and fs.edit record a definite helper refusal as definite, like apply_patch", async () => {
+    for (const [name, args] of [["fs.write", { path: "sub/f.txt", content: "x" }], ["fs.edit", { path: "sub/f.txt", find: "original", replace: "x" }]] as const) {
+      const { verdict } = await settled(fakeChild('{"ok":false,"at":0,"code":"moved","id":"ID"}\n'), name, args, ["sub/f.txt"]);
+      expect(verdict).toEqual({ state: "completed", effect: "not_applied", reasonCode: "definite_failure" });
+    }
+  });
+
+  it("a 32 MiB write goes as raw bytes, not as one string", async () => {
+    const run = tools();
+    const content = "y".repeat(32 * 1024 * 1024);
+    expect((await run("fs.write", { path: "sub/big.txt", content })).ok).toBe(true);
+    expect(statSync(join(root, "sub", "big.txt")).size).toBe(content.length);
+  }, 60_000);
+});
+
 describe("the hook is a test seam tool arguments cannot reach", () => {
   it("a hook named in fs.write's arguments is ignored, and apply_patch refuses the extra argument", async () => {
     const hook = pinnedHook(/./, `fs.writeFileSync(${JSON.stringify(join(outside, "ran"))}, "hook ran");`);
@@ -383,9 +523,11 @@ describe("a separate process racing the write", () => {
         swapper.kill("SIGCONT");
         const outcome = await run("fs.write", { path: `out/evil-${tries}.txt`, content: "ATTACKER CONTENT\n" });
         swapper.kill("SIGSTOP");
-        if (outcome.ok) landed++;
+        void outcome;
         await new Promise((resolve) => setTimeout(resolve, 2));
         if (readdirSync(outside).some((name) => name.startsWith("evil-"))) wins++;
+        // Landed in the real folder, under whichever name it has now (the read-back may have called it unknown).
+        for (const dir of [a, b]) { try { if (lstatSync(dir).isDirectory() && readdirSync(dir).length > 0) landed++; } catch { /* absent */ } }
         for (const dir of [a, b]) { try { if (lstatSync(dir).isDirectory()) for (const name of readdirSync(dir)) unlinkSync(join(dir, name)); } catch { /* absent */ } }
       }
     } finally {
@@ -395,6 +537,6 @@ describe("a separate process racing the write", () => {
       await exited;
     }
     expect(wins).toBe(0);
-    expect(landed, "some writes must land, or the race never ran").toBeGreaterThan(0);
+    expect(landed, "some writes must land in the real folder, or the race never ran").toBeGreaterThan(0);
   }, 600_000);
 });

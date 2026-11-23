@@ -7,7 +7,7 @@ import { sha256Hex } from "../../utils/hash.js";
 import type { ToolExecution } from "../toolTypes.js";
 import { DefiniteFailureError } from "../toolTypes.js";
 import { writeFileAtomicSync } from "./atomicWrite.js";
-import { readRegularFile } from "./fsRegularFile.js";
+import { readRegularFile, regularFileStat } from "./fsRegularFile.js";
 import { unifiedDiff } from "./lineDiff.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
 import { runPinnedHelper, type PinnedJob, type PinnedOp, type PinnedOutcome, type PinnedRunOptions } from "./pinnedWriteHelper.js";
@@ -118,14 +118,30 @@ export type PlannedChange =
 
 /** The changes before `landed` landed; the one at `landed` did not, or (`unknown`) may have. */
 export class CommitStopped extends Error {
-  constructor(message: string, readonly landed: number, readonly unknown: boolean) {
+  /** `inProcess`: from the Windows-only in-process path, whose failures keep their earlier (unknown) classification. */
+  constructor(message: string, readonly landed: number, readonly unknown: boolean, readonly inProcess = false) {
     super(message);
     this.name = "CommitStopped";
   }
 }
 
+/**
+ * fs.write and fs.edit: a stop with nothing landed and nothing unknown is a definite failure (as apply_patch records
+ * it); an unknown outcome stays a plain throw, which the journal records as unknown.
+ */
+export function commitOne(execution: ToolExecution, ledger: ReadBeforeEditLedger, change: PlannedChange, pinned?: PinnedRunOptions): void {
+  try { commitPlanned(execution, ledger, [change], pinned); }
+  catch (error) {
+    if (error instanceof CommitStopped && !error.unknown && !error.inProcess) throw refuseBeforeWrite(error.message);
+    throw error;
+  }
+}
+
 function failureText(change: PlannedChange, failure: Exclude<PinnedOutcome["failure"], null>): string {
   const path = change.path;
+  if ("notStarted" in failure) {
+    return `AMC could not start its file helper (${failure.notStarted}), so "${path}" was not changed. The usual cause: the Node program this AMC process was started with is gone, for example after Node was upgraded. Restart AMC, then try again`;
+  }
   if ("unknown" in failure) {
     return `the helper process that changes "${path}" ${failure.unknown}; "${path}" may or may not have changed — read it before trying again`;
   }
@@ -177,7 +193,7 @@ function commitInProcess(execution: ToolExecution, ledger: ReadBeforeEditLedger,
       if (change.makeFolders) makeFoldersChecked(execution.workspace, change.full, change.path);
       writeFileAtomicSync(change.full, change.after, { createOnly: change.before === null, ...(change.mode === undefined ? {} : { mode: change.mode }),
         beforeCommit: () => stillAsPlanned(execution, ledger, change.full, change.path, change.before) });
-    } catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), landed, false); }
+    } catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), landed, false, true); }
   }
 }
 
@@ -195,10 +211,37 @@ function jobFor(workspace: string, changes: readonly PlannedChange[]): PinnedJob
     return change.kind === "remove"
       ? { kind: "remove", folders: parts, name, folder: dirname(change.full), makeFolders: false, expect }
       : { kind: "write", folders: parts, name, folder: dirname(change.full), makeFolders: change.makeFolders, expect,
-          data: change.after.toString("base64"), ...(change.mode === undefined ? {} : { mode: change.mode }),
+          data: change.after, ...(change.mode === undefined ? {} : { mode: change.mode }),
           ...(expect === null ? {} : { temp: `.amc-tmp-${randomUUID()}` }) };
   });
-  return { root: { path: root, dev: String(id.dev), ino: String(id.ino) }, ops };
+  return { id: randomUUID(), root: { path: root, dev: String(id.dev), ino: String(id.ino) }, ops };
+}
+
+/**
+ * One tool call never blocks this process longer than WRITE_TIMEOUT_MS + CLEANUP_TIMEOUT_MS = 8 s: the write's helper
+ * gets 6 s, and a clean-up after an unknown outcome gets what is left of the budget, at most 2 s. Measured on the
+ * development Mac (Node 22, built helper with raw-byte framing, through the tool pipeline, load average about 5):
+ * 1 KiB p95 74 ms, 5 MiB replace p95 176 ms, 100 MiB about 0.77 s, 400 MiB 2.9 s (read-back included). A tool's content
+ * is one JavaScript string, at most about 512 MiB of text, so the largest write takes about 4 s at that rate. 8 s stays under the tool pipeline's 10 s heartbeat
+ * (toolPipeline.ts HEARTBEAT_MS), so at most one beat is late, and far under the 60 s stale windows
+ * (actionRecovery.ts DEFAULT_ACTION_STALE_AFTER_MS, ledgerVerification.ts SESSION_STALE_AFTER_MS,
+ * sessionOwnership.ts DEFAULT_SESSION_LEASE_MS). A write that needs longer fails as an unknown outcome.
+ */
+const WRITE_TIMEOUT_MS = 6_000;
+const CLEANUP_TIMEOUT_MS = 2_000;
+const CALL_BUDGET_MS = WRITE_TIMEOUT_MS + CLEANUP_TIMEOUT_MS;
+
+/**
+ * After the helper said ok, look without writing: each written file, read link-free by its planned path, holds the
+ * planned bytes, and each removed file is gone. Returns the index of the first change that does not, or -1.
+ */
+function firstUnconfirmed(changes: readonly PlannedChange[]): number {
+  return changes.findIndex((change) => {
+    try {
+      if (change.kind === "remove") return regularFileStat(change.full) !== null;
+      return sha256Hex(readRegularFile(change.full)) !== sha256Hex(change.after);
+    } catch { return true; }
+  });
 }
 
 /**
@@ -221,23 +264,33 @@ export function commitPlanned(execution: ToolExecution, ledger: ReadBeforeEditLe
     catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), 0, false); }
   }
   const job = jobFor(execution.workspace, changes);
-  const outcome = runPinnedHelper(job, pinned);
-  if (outcome.failure === null) return;
+  const deadline = Date.now() + CALL_BUDGET_MS;
+  const outcome = runPinnedHelper(job, { ...pinned, timeoutMs: Math.min(pinned?.timeoutMs ?? WRITE_TIMEOUT_MS, WRITE_TIMEOUT_MS) });
+  if (outcome.failure === null) {
+    const unconfirmed = firstUnconfirmed(changes);
+    if (unconfirmed < 0) return;
+    const change = changes[unconfirmed]!;
+    throw new CommitStopped(`AMC's file helper reported "${change.path}" ${change.kind === "write" ? "written" : "removed"}, but reading it back does not show that (it may have been moved or changed since); read it before trying again`, unconfirmed, true);
+  }
   const at = changes[outcome.landed] ?? changes[changes.length - 1]!;
   const unknown = "unknown" in outcome.failure;
-  throw new CommitStopped(failureText(at, outcome.failure) + (unknown ? discardTemp(job, outcome.landed, pinned) : ""), outcome.landed, unknown);
+  throw new CommitStopped(failureText(at, outcome.failure) + (unknown ? discardTemp(job, outcome.landed, pinned, deadline) : ""), outcome.landed, unknown);
 }
 
 /**
  * After an unknown outcome: remove the temp file the dead helper was told to use, if it is there, from inside a fresh
  * pinned helper (never by absolute path). Returns "" when nothing is left, else a sentence for the failure text.
  */
-function discardTemp(job: PinnedJob, at: number, pinned: PinnedRunOptions | undefined): string {
+function discardTemp(job: PinnedJob, at: number, pinned: PinnedRunOptions | undefined, deadline: number): string {
   const op = job.ops[at];
   if (op?.temp === undefined) return "";
+  const left = `; a temporary file named ${op.temp} may be left beside it, and AMC could not remove it`;
+  const timeoutMs = Math.min(CLEANUP_TIMEOUT_MS, deadline - Date.now());
+  if (timeoutMs <= 0) return left;
   const { hook: _hook, ...options } = pinned ?? {};
-  const cleanup = runPinnedHelper({ root: job.root, ops: [{ kind: "discard", folders: op.folders, name: op.temp, folder: op.folder, makeFolders: false, expect: null }] }, options);
-  return cleanup.failure === null ? "" : `; a temporary file named ${op.temp} may be left beside it, and AMC could not remove it`;
+  const cleanup = runPinnedHelper({ id: randomUUID(), root: job.root,
+    ops: [{ kind: "discard", folders: op.folders, name: op.temp, folder: op.folder, makeFolders: false, expect: null }] }, { ...options, timeoutMs });
+  return cleanup.failure === null ? "" : left;
 }
 
 /**

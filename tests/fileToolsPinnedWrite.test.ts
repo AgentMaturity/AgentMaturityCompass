@@ -14,7 +14,8 @@ import { pinnedHook, swapForLink } from "./helpers/pinnedHook.js";
  * (src/tools/builtin/pinnedWriteHelper.ts). Each test swaps a workspace folder for a link to an outside folder at one
  * point between a check and the system call it guards (a hook script the helper runs there), and shows the outside
  * folder never gains, loses or changes a file, a folder or a mode. A swap before the helper's last check is refused; a
- * swap after it lands the change in the folder that was checked, now under its other name, never outside.
+ * swap after it lands the change in the folder that was checked, now under its other name, never outside; the read-back
+ * by the planned path then cannot confirm it, so the call ends as an unknown outcome, never as a success.
  */
 let workspace: string, outside: string;
 const cleanups: Array<() => void> = [];
@@ -70,7 +71,9 @@ describe("fs.write", () => {
     // MUTATION: openSync(join(process.cwd(), name), CREATE_NEW) in pinnedDirectory write (create) and outside new.txt changes.
     const { outcome, points, real } = await swapAt(/^0:commit$/, "sub", { tool: "fs.write", args: { path: "sub/new.txt", content: "created\n" } });
     expect(points).toEqual(["0:enter:sub", "0:check", "0:commit"]);
-    expect(outcome.ok).toBe(true);
+    // The change landed in the checked folder; the read-back by the planned path (now a link) cannot confirm it.
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toContain("reading it back does not show that");
     expect(text(join(real, "new.txt"))).toBe("created\n");
   });
 
@@ -97,7 +100,9 @@ describe("fs.write", () => {
   it("replace: a swap after the last check renames inside the checked folder, keeping the mode", async () => {
     // MUTATION: renameSync(temporary, join(process.cwd(), name)) and outside f.txt changes.
     const { outcome, real } = await swapAt(/^0:commit$/, "sub", { tool: "fs.write", args: { path: "sub/f.txt", content: "replaced\n" } }, ["sub/f.txt"]);
-    expect(outcome.ok).toBe(true);
+    // The change landed in the checked folder; the read-back by the planned path (now a link) cannot confirm it.
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toContain("reading it back does not show that");
     expect(text(join(real, "f.txt"))).toBe("replaced\n");
     expect(lstatSync(join(real, "f.txt")).mode & 0o7777).toBe(0o640);
   });
@@ -132,7 +137,9 @@ describe("fs.edit", () => {
 
   it("a swap after the last check edits the checked file", async () => {
     const { outcome, real } = await swapAt(/^0:commit$/, "sub", { tool: "fs.edit", args: { path: "sub/f.txt", find: "original", replace: "edited" } }, ["sub/f.txt"]);
-    expect(outcome.ok).toBe(true);
+    // The change landed in the checked folder; the read-back by the planned path (now a link) cannot confirm it.
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toContain("reading it back does not show that");
     expect(text(join(real, "f.txt"))).toBe("edited\n");
   });
 });
@@ -147,7 +154,9 @@ describe("apply_patch", () => {
 
   it("add: a swap after the last check creates in the checked folder", async () => {
     const { outcome, real } = await swapAt(/^0:commit$/, "sub", { tool: "apply_patch", args: { patch: patch("*** Add File: sub/new.txt\n+hi") } });
-    expect(outcome.ok).toBe(true);
+    // The change landed in the checked folder; the read-back by the planned path (now a link) cannot confirm it.
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toContain("reading it back does not show that");
     expect(text(join(real, "new.txt"))).toBe("hi\n");
   });
 
@@ -160,7 +169,9 @@ describe("apply_patch", () => {
   it("delete: a swap after the last check removes the checked file, never the outside one", async () => {
     // MUTATION: unlinkSync(join(process.cwd(), name)) in pinnedDirectory remove and outside loses d.txt.
     const { outcome, real } = await swapAt(/^0:commit$/, "sub", { tool: "apply_patch", args: { patch: patch("*** Delete File: sub/d.txt") } }, ["sub/d.txt"]);
-    expect(outcome.ok).toBe(true);
+    // The change landed in the checked folder; the read-back by the planned path (now a link) cannot confirm it.
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toContain("reading it back does not show that");
     expect(existsSync(join(real, "d.txt"))).toBe(false);
   });
 
@@ -173,7 +184,9 @@ describe("apply_patch", () => {
   it("move: the new file is made in the checked destination folder when that folder is swapped", async () => {
     mkdirSync(join(workspace, "dst"));
     const { outcome, real } = await swapAt(/^0:commit$/, "dst", { tool: "apply_patch", args: { patch: patch("*** Update File: sub/f.txt\n*** Move to: dst/f.txt\n@@\n-original\n+moved") } }, ["sub/f.txt"]);
-    expect(outcome.ok).toBe(true);
+    // The change landed in the checked folder; the read-back by the planned path (now a link) cannot confirm it.
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toContain("reading it back does not show that");
     expect(text(join(real, "f.txt"))).toBe("moved\n");
     expect(lstatSync(join(real, "f.txt")).mode & 0o7777).toBe(0o640);
     expect(existsSync(join(workspace, "sub", "f.txt"))).toBe(false);
@@ -182,7 +195,9 @@ describe("apply_patch", () => {
   it("move: the source is removed from the checked source folder when that folder is swapped", async () => {
     const { outcome, points, real } = await swapAt(/^1:commit$/, "sub", { tool: "apply_patch", args: { patch: patch("*** Update File: sub/f.txt\n*** Move to: dst/f.txt\n@@\n-original\n+moved") } }, ["sub/f.txt"]);
     expect(points).toEqual(["0:mkdir:dst", "0:enter:dst", "0:check", "0:commit", "1:enter:sub", "1:check", "1:commit"]);
-    expect(outcome.ok).toBe(true);
+    // The change landed in the checked folder; the read-back by the planned path (now a link) cannot confirm it.
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toContain("reading it back does not show that");
     expect(existsSync(join(real, "f.txt"))).toBe(false);
     expect(text(join(workspace, "dst", "f.txt"))).toBe("moved\n");
   });

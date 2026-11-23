@@ -20,10 +20,11 @@
  * process-wide hazard above never reaches the agent loop.
  *
  * Errors carry a code: ERR_AMC_PIN_MOVED (a folder on the way is not the one expected), ERR_AMC_PIN_NAME (not a plain
- * name), ERR_AMC_NON_REGULAR_FILE, ERR_AMC_PIN_REFUSED (cannot pin in this process), ERR_AMC_PIN_RESTORE (see below).
+ * name), ERR_AMC_NON_REGULAR_FILE, ERR_AMC_TEMP_CHANGED (a replace's temp name no longer names the file it made),
+ * ERR_AMC_PIN_REFUSED (cannot pin in this process), ERR_AMC_PIN_RESTORE (see below).
  */
 import { randomUUID } from "node:crypto";
-import { accessSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { accessSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, statSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import { isMainThread } from "node:worker_threads";
 
@@ -153,15 +154,28 @@ function write(name: string, data: Buffer, opts: WriteOptions): void {
     accessSync(target, constants.W_OK);
     const temporary = opts.temporary === undefined ? `./.amc-tmp-${process.pid}-${randomUUID()}` : own(opts.temporary);
     let renamed = false;
+    let held: Stats | undefined;
     try {
       opts.beforeStage?.();
       const fd = openSync(temporary, CREATE_NEW, 0o600);
-      try { fill(fd, data, opts.mode ?? existing.mode & 0o7777); } finally { closeSync(fd); }
-      opts.beforeCommit();
-      renameSync(temporary, target);
-      renamed = true;
+      try {
+        held = fstatSync(fd);
+        fill(fd, data, opts.mode ?? existing.mode & 0o7777);
+        opts.beforeCommit();
+        // The temp name must still be the regular file this call made (one link, same inode as the descriptor held):
+        // a name swapped for a link or another file is refused, so the rename never installs something else.
+        const named = lstatSync(temporary);
+        if (!named.isFile() || named.dev !== held.dev || named.ino !== held.ino || named.nlink !== 1) {
+          throw failure("ERR_AMC_TEMP_CHANGED", "the temporary file was replaced; nothing was changed");
+        }
+        renameSync(temporary, target);
+        renamed = true;
+      } finally { closeSync(fd); }
     } finally {
-      if (!renamed) { try { unlinkSync(temporary); } catch { /* never created */ } }
+      // Remove only the inode this call created, never whatever another process put under its name.
+      if (!renamed && held !== undefined) {
+        try { const now = lstatSync(temporary); if (now.dev === held.dev && now.ino === held.ino) unlinkSync(temporary); } catch { /* already gone */ }
+      }
     }
   }
   syncFolder();
