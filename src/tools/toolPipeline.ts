@@ -343,8 +343,7 @@ export class ToolPipeline {
         effectiveMode: this.entryMode(definition.name, definition.actionClass, input, approved),
         arguments: freezeToolArguments(input.arguments),
         parentToken: input.parentToken ?? null,
-        ...(input.ownerStep === undefined ? {} : { ownerStep: Object.freeze({ ...input.ownerStep }) }),
-        ...(input.argumentCoercions === undefined ? {} : { argumentCoercions: input.argumentCoercions }),
+        ...(input.ownerStep === undefined ? {} : { ownerStep: Object.freeze({ ...input.ownerStep }) }), ...(input.argumentCoercions && { argumentCoercions: input.argumentCoercions }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
         ...(input.onApprovalWait === undefined ? {} : { onApprovalWait: input.onApprovalWait })
       };

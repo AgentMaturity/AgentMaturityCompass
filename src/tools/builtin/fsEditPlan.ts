@@ -17,7 +17,7 @@ export interface LiteralEdit {
   readonly replaceAll?: boolean;
 }
 
-export interface CanonicalEditMatch {
+interface CanonicalEditMatch {
   /** 1-based position of the edit in the call. */
   readonly edit: number;
   readonly form: CanonicalForm;
