@@ -24,7 +24,7 @@ import { fileCheckpoints, type FileCheckpointWriter } from "../tools/builtin/fil
 import { planExitTool } from "../tools/builtin/planExitTool.js";
 import { skillLoadTool } from "../skills/skillLoadTool.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
-import { governedSkillCatalog } from "../skills/skillTiers.js";
+import { governedSkillCatalog, skillBaseline, skillMarkRoots } from "../skills/skillTiers.js";
 import { markSkillWrites, skillDiscoveryRow } from "../skills/skillEvidence.js";
 import type { NativeReceiptRecorder } from "../tools/builtin/nativeToolBreadth/nativeReceipt.js";
 import type { ToolExecution } from "../tools/toolTypes.js";
@@ -298,7 +298,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const ledger = new ReadBeforeEditLedger();
   const recorder = options.recorder;
   // HP-29: a native file write under a skill root marks that skill for a person's review first.
-  const checkpoint = markSkillWrites(fileCheckpoints(() => recorder?.retainFileCheckpoint === undefined ? null : recorder as FileCheckpointWriter));
+  const checkpoint = markSkillWrites(fileCheckpoints(() => recorder?.retainFileCheckpoint === undefined ? null : recorder as FileCheckpointWriter), () => skillMarkRoots(skillRoots));
   for (const tool of fsTools({ ledger, checkpoint })) registry.define(tool);
   registry.define(applyPatchTool({ ledger, checkpoint }));
   registry.define(lsTool());
@@ -470,7 +470,12 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.define(planTool({ sessionId: currentSessionId, record: recordNative }));
   const skillRoots = options.skillRoots ?? workspaceSkillRoots(workspace);
   const skillCatalog = governedSkillCatalog(skillRoots);
-  registry.define(skillLoadTool({ roots: skillRoots, initial: skillCatalog, record: recordNative, ...(options.skillAllow === undefined ? {} : { allow: new Set(options.skillAllow) }) }));
+  // HP-29: the skills as this session started. After every step and at close, a skill written or changed since (by any
+  // tool, the shell included) is marked for review; skill.load also refuses it for the rest of the session.
+  // ponytail: one catalog read per step; a file watcher if large skill sets make that slow.
+  const sessionSkills = skillBaseline(skillCatalog);
+  const checkSkillChanges = (): void => { governedSkillCatalog(skillRoots, { baseline: sessionSkills }); };
+  registry.define(skillLoadTool({ roots: skillRoots, initial: skillCatalog, record: recordNative, touched: { workspace, paths: () => ledger.touchedPaths() }, ...(options.skillAllow === undefined ? {} : { allow: new Set(options.skillAllow) }) }));
   registry.define(goalTool(options.getGoal));
   for (const tool of background.tools) registry.define(tool);
   // Kept-open delegates (SH-ORCH-05) belong to this toolset: shutdown releases them before the session is sealed.
@@ -633,11 +638,12 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const seam = pipelineToolSeam({ registry, pipeline, agentId });
   const closeHandles = (): void => { ledgerHandle?.close(); ledgerHandle = null; journal?.close(); journal = null; };
   const hasOwnedWork = (): boolean => background.hasOwnedWork() || delegates.hasOwnedWork();
-  const shutdown = (): Promise<boolean> => Promise.all([delegates.closeAll(), background.shutdown()]).then(done => done.every(Boolean));
+  const shutdown = (): Promise<boolean> => { checkSkillChanges(); return Promise.all([delegates.closeAll(), background.shutdown()]).then(done => done.every(Boolean)); };
   return {
     seam: { ...seam, extensionHooks, shutdown, hasOwnedWork, hasBackgroundWork: () => background.hasOwnedWork(),
       ...(options.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: options.expectedToolsDigest }), schemas: () => {
       recordUnconfinedEnabled();
+      checkSkillChanges();
       const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
       admittedCatalog(agentId, snapshot, false);
       // The body guard runs after model/approval waits. It cannot stop a newer

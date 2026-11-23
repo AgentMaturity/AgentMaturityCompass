@@ -21,6 +21,8 @@ export interface SkillFields {
   readonly allowedTools?: readonly string[];
   /** Narrows the turn's toolset. */
   readonly disallowedTools?: readonly string[];
+  /** HP-29: workspace-relative globs; the model is offered the skill only after the session read or edited a matching file. */
+  readonly paths?: readonly string[];
   /** Reported only. */
   readonly model?: string;
   readonly effort?: string;
@@ -28,6 +30,8 @@ export interface SkillFields {
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
 const TOOL = /^[A-Za-z0-9_.:-]{1,128}$/;
+/** A relative glob: no leading slash, no `..` segment, no control characters, at most 256 characters. */
+const PATH_GLOB = /^(?![\\/])(?!(?:.*[\\/])?\.\.(?:[\\/]|$))[^\u0000-\u001f]{1,256}$/;
 const TEXT_MAX = 1_024;
 
 class FieldError extends Error {}
@@ -128,6 +132,7 @@ export function parseSkillFrontmatter(front: string): { fields: SkillFields } | 
       ...(list(fields, "arguments", NAME, "argument name") === undefined ? {} : { argumentNames: list(fields, "arguments", NAME, "argument name")! }),
       ...(list(fields, "allowed-tools", TOOL, "tool name") === undefined ? {} : { allowedTools: list(fields, "allowed-tools", TOOL, "tool name")! }),
       ...(list(fields, "disallowed-tools", TOOL, "tool name") === undefined ? {} : { disallowedTools: list(fields, "disallowed-tools", TOOL, "tool name")! }),
+      ...(list(fields, "paths", PATH_GLOB, "relative path glob") === undefined ? {} : { paths: list(fields, "paths", PATH_GLOB, "relative path glob")! }),
       ...(text(fields, "model") === undefined ? {} : { model: text(fields, "model")! }),
       ...(text(fields, "effort") === undefined ? {} : { effort: text(fields, "effort")! })
     } };

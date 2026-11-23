@@ -46,7 +46,8 @@ const homeOf = (opts: SkillTrustOptions): string => opts.amcHome ?? resolveAmcHo
 /** The real path of a skill's directory or file; for one not written yet, its nearest existing parent's real path plus the rest. */
 export function realSkillPath(path: string): string {
   const absolute = resolve(path);
-  try { return realpathSync(absolute); } catch {
+  // native: the on-disk spelling on a case-insensitive file system, so `.Claude/Skills` and `.claude/skills` are one path.
+  try { return realpathSync.native(absolute); } catch {
     const parent = dirname(absolute);
     return parent === absolute ? absolute : join(realSkillPath(parent), basename(absolute));
   }

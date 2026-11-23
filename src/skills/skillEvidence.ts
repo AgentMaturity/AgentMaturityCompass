@@ -1,6 +1,6 @@
-import { join } from "node:path";
+import { resolve, sep } from "node:path";
 import type { FileCheckpoint } from "../tools/builtin/fileCheckpoint.js";
-import { markSkills } from "./skillTrustStore.js";
+import { markSkills, realSkillPath } from "./skillTrustStore.js";
 import type { GovernedSkillCatalog } from "./skillTiers.js";
 
 /**
@@ -58,25 +58,32 @@ export function describeSkillRows(events: readonly EventRow[]): string[] {
   return lines;
 }
 
-/** Where a workspace-relative path lands in a skill: the skill's folder (or command file), or null when not under a skill root. */
-export function skillOfWrite(workspace: string, rel: string): string | null {
-  const parts = rel.split(/[\\/]+/);
-  for (let at = 0; at + 2 < parts.length; at++) {
-    if (![".amc", ".agents", ".claude"].includes(parts[at]!)) continue;
-    if (parts[at + 1] === "skills") return join(workspace, ...parts.slice(0, at + 3));
-    if (parts[at + 1] === "commands" && parts[at] !== ".agents") return join(workspace, ...parts);
+/**
+ * Where a written file lands in a skill: the skill's folder (or the command file), or null when it is under no skill
+ * root. Decided on real paths (symbolic-link parents resolved, the nearest existing parent for a file not written yet)
+ * and compared without regard to case, so `.Claude/Skills/x` on a case-insensitive disk is the `.claude/skills` root.
+ * Comparing without case can only mark more, never less.
+ */
+export function skillOfWrite(target: string, roots: readonly { readonly root: string; readonly unit: "folder" | "file" }[]): string | null {
+  const real = realSkillPath(target);
+  for (const { root, unit } of roots) {
+    const prefix = `${realSkillPath(root)}${sep}`;
+    if (!real.toLowerCase().startsWith(prefix.toLowerCase()) || real.length === prefix.length) continue;
+    if (unit === "file") return real;
+    return real.slice(0, prefix.length) + real.slice(prefix.length).split(sep)[0]!;
   }
   return null;
 }
 
 /**
  * HP-29: a native file tool (fs.write, fs.edit, apply_patch) that writes under a skill root marks that skill as
- * agent-authored before the write, so it needs a person's review in every later session. Shell writes are caught by the
- * session baseline instead (src/skills/skillTiers.ts). A mark that cannot be written refuses the write.
+ * agent-authored before the write, so it needs a person's review in every later session. Other writers (the shell, MCP
+ * tools) are caught by the session baseline, compared after every step and at close (src/agent/agentToolset.ts). A mark
+ * that cannot be written refuses the write.
  */
-export function markSkillWrites(inner: FileCheckpoint): FileCheckpoint {
+export function markSkillWrites(inner: FileCheckpoint, roots: () => readonly { readonly root: string; readonly unit: "folder" | "file" }[]): FileCheckpoint {
   return (execution, rel, before, after) => {
-    const skill = execution.effectiveMode === "SIMULATE" ? null : skillOfWrite(execution.workspace, rel);
+    const skill = execution.effectiveMode === "SIMULATE" ? null : skillOfWrite(resolve(execution.workspace, rel), roots());
     if (skill !== null) markSkills([skill], { origin: "agent-authored", from: `${execution.name} call ${execution.callId}` });
     inner(execution, rel, before, after);
   };

@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { resolveSkillCommand, type Skill } from "./skillCatalog.js";
-import { governedSkillCatalog, type SkillBaseline } from "./skillTiers.js";
+import { governedSkillCatalog, stillAsDecided, type GovernedSkill, type SkillBaseline } from "./skillTiers.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
 import { scanSkill, skillContextPlugin } from "./skillPrompt.js";
 import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan.js";
@@ -162,6 +162,7 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
     };
   }
 
+  if (!stillAsDecided(resolved.skill as GovernedSkill)) return { ok: false, reason: `skill "${cleanLabel(resolved.skill.name)}" changed while it was being loaded, so it was not loaded; try again` };
   const flagged = scanSkill(resolved.skill);
   if (flagged !== null && init.acceptedBy === undefined) {
     return { ok: false, reason: `skill "${resolved.skill.name}" is withheld: AMC's scan found ${describeUntrustedFindings(flagged.findings)}. Only a person at the terminal can load it, with amc agent-loop run or chat.` };

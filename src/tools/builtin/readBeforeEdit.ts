@@ -83,6 +83,11 @@ export class ReadBeforeEditLedger {
     this.reads.set(agentId, perAgent);
   }
 
+  /** HP-29: every file any agent of this toolset read or wrote, as real paths (at most `limit`). */
+  touchedPaths(limit = 4096): string[] {
+    return [...new Set([...this.reads.values()].flatMap(perAgent => [...perAgent.keys()]))].slice(0, limit);
+  }
+
   /** The lines of the recorded bytes this agent has been shown (null: all of them). */
   seenLines(agentId: string, path: string): SeenLines {
     return this.reads.get(agentId)?.get(canonicalKey(path))?.seen ?? null;

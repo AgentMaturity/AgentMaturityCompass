@@ -1,11 +1,12 @@
 import { homedir } from "node:os";
+import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { basename, dirname, join } from "node:path";
 import { managedExtensionRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { buildSkillCatalog, type Skill, type SkillCatalog } from "./skillCatalog.js";
 import { scanSkill } from "./skillPrompt.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
-import { skillTreeDigest } from "./skillTree.js";
+import { skillTreeDigest, TREE_CHANGED } from "./skillTree.js";
 import { verifySkillSignature, type SignatureVerdict } from "./skillSignature.js";
 import { markSkills, readSkillTrust, realSkillPath, reviewKey, type SkillTrustOptions, type SkillTrustStore } from "./skillTrustStore.js";
 import { pluginSkillLayers } from "./claudePlugins.js";
@@ -130,6 +131,11 @@ interface Entry { readonly winner: GovernedSkill | HeldSkill; readonly shadows: 
 
 function govern(skill: Skill, scope: SkillScope, ctx: Context): GovernedSkill | HeldSkill {
   const tree = skillTreeDigest(skill);
+  if (tree === TREE_CHANGED) {
+    return { name: skill.name, kind: skill.kind, sourcePath: skill.sourcePath, state: "changed-this-session", skill,
+      reason: "its files changed while AMC was reading them, so it was not loaded; try again",
+      governance: { tier: "unreviewed", scope, treeSha256: null, origin: null, shadows: [] } };
+  }
   const store = ctx.store === "corrupt" ? undefined : ctx.store;
   const origin = store?.marks[realSkillPath(skill.directory ?? skill.sourcePath)]?.origin ?? (scope === "plugin" ? "plugin" : null);
   const decision = decide(skill, scope, tree, scope === "amc" && origin === null, ctx);
@@ -172,10 +178,28 @@ export function governedSkillCatalog(roots: readonly string[], opts: GovernOptio
     held: all.filter((one): one is HeldSkill => "state" in one && !amcProblems.has(one.name)).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
+/** Every root a write could land a skill in (AMC's, the `commands` beside them, the AMC home, the new layers), for marking. */
+export function skillMarkRoots(roots: readonly string[], opts: GovernOptions = {}): { readonly root: string; readonly unit: "folder" | "file" }[] {
+  const amc = [...roots, join(resolveAmcHome({ env: opts.env }), "skills")];
+  return [...amc.map(root => ({ root, unit: "folder" as const })), ...amc.map(root => ({ root: join(dirname(root), "commands"), unit: "file" as const })),
+    ...newLayers(amc, readSkillTrust(opts), opts).map(layer => ({ root: layer.root, unit: "folder" as const }))];
+}
+
 /** A skill changed in-session is marked for review; when the mark cannot be written it is still held (said on stderr). */
 function markChanged(paths: readonly string[], opts: SkillTrustOptions): void {
   try { markSkills(paths, { origin: "agent-authored", from: "written or changed during a session" }, opts); }
   catch (error) { process.stderr.write(`AMC could not mark ${paths.length} changed skill(s) for review: ${error instanceof Error ? error.message : String(error)}\n`); }
+}
+
+/**
+ * At load time: do the skill's files still hash to the digest its tier (and any review or signature) was decided on?
+ * Called by every loader just before the text is handed over; false means hold it as changed. A legacy skill too
+ * large to digest has no tree digest and is checked by its SKILL.md digest alone.
+ */
+export function stillAsDecided(skill: GovernedSkill): boolean {
+  const now = skillTreeDigest(skill);
+  if (now === TREE_CHANGED) return false;
+  return skill.governance.treeSha256 === null || now === skill.governance.treeSha256;
 }
 
 /** What a session starts from: every skill's tree digest (SKILL.md digest when it has none), held ones included. */

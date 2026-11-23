@@ -1,5 +1,5 @@
 import { lstatSync, readdirSync, readlinkSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -35,9 +35,16 @@ function walk(root: string, rel: string, depth: number, out: Entry[], budget: { 
   }
 }
 
-/** The digest of a skill's directory (or of a command file), or null when it is too large or cannot be read. */
-export function skillTreeDigest(skill: { readonly directory?: string; readonly digest: string }): string | null {
-  if (skill.directory === undefined) return skill.digest;
+/** The file changed between the catalog's parse and this read: hold it, never decide a tier on other bytes. */
+export const TREE_CHANGED = "changed";
+
+/**
+ * The digest of a skill's directory (or of a command file), null when it is too large or cannot be read, or
+ * TREE_CHANGED when the SKILL.md (or command file) read now does not hash to `skill.digest`, the digest of the bytes the
+ * catalog parsed. So a tier, a review and a signature are always decided on the same bytes the model would be given.
+ */
+export function skillTreeDigest(skill: { readonly directory?: string; readonly digest: string; readonly sourcePath: string }): string | null {
+  if (skill.directory === undefined) return commandDigest(skill);
   const entries: Entry[] = [];
   try {
     walk(skill.directory, "", 0, entries, { bytes: LIMITS.bytes });
@@ -46,5 +53,14 @@ export function skillTreeDigest(skill: { readonly directory?: string; readonly d
     if (error instanceof Error) return null;
     throw error;
   }
+  if (entries.find(entry => entry.path === "SKILL.md")?.sha256 !== skill.digest) return TREE_CHANGED;
   return sha256Hex(canonicalize({ type: "amc.skill-tree", version: 1, entries }));
+}
+
+function commandDigest(skill: { readonly digest: string; readonly sourcePath: string }): string | null {
+  let bytes: Buffer | null;
+  try { bytes = readContainedOrNull(dirname(skill.sourcePath), basename(skill.sourcePath), LIMITS.bytes); }
+  catch (error) { if (error instanceof Error) return null; throw error; }
+  if (bytes === null) return null;
+  return sha256Hex(bytes) === skill.digest ? skill.digest : TREE_CHANGED;
 }
