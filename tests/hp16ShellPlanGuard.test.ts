@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { validateToolRequest, type VerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
 import { defaultToolsConfig, type ToolDefinition, type ToolsConfig } from "../src/toolhub/toolsSchema.js";
 import { toolhubAllowlistGuard } from "../src/tools/guards/policyGuards.js";
-import { parseShellCommandPlan } from "../src/enforce/shellCommandPlan.js";
+import { parseShellCommandPlan, type ShellCommandPlan } from "../src/enforce/shellCommandPlan.js";
+import { checkExec } from "../src/enforce/execGuard.js";
 import type { ToolExecution } from "../src/tools/toolTypes.js";
 
 /**
@@ -17,7 +18,7 @@ interface Verdict { readonly ok: boolean; readonly reason?: string }
 interface Fixture {
   readonly generatedFrom: string;
   readonly configs: Record<"default" | "custom" | "noDeny", ToolDefinition>;
-  readonly cases: readonly { readonly command: string; readonly base: Record<"default" | "custom" | "noDeny", Verdict> }[];
+  readonly cases: readonly { readonly command: string; readonly basePlan: ShellCommandPlan; readonly base: Record<"default" | "custom" | "noDeny", Verdict> }[];
 }
 const fixture = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures/hp16-bash-guard/base-verdicts.json"), "utf8")) as Fixture;
 
@@ -66,6 +67,21 @@ describe("differential: the new guard is never more permissive than the base gua
   });
 });
 
+describe("differential: the reader itself only refuses more (its other users: hook bridge, Codex guard, exec check)", () => {
+  it("every plan is refused or identical to the base plan, so no surface reads different words", () => {
+    const changed = fixture.cases.filter(({ command, basePlan }) => {
+      const plan = parseShellCommandPlan(command);
+      return plan.status === "parsed" && JSON.stringify(plan.segments) !== JSON.stringify(basePlan.segments);
+    }).map(c => c.command);
+    expect(changed).toEqual([]);
+  });
+
+  it("the exec check still refuses a quoted backslash spelling of rm -rf / (base read it as rm -rf /)", () => {
+    expect(fixture.cases.find(c => c.command === '"r\\m" -rf /')?.basePlan.segments[0]?.binary).toBe("rm");
+    expect(checkExec('"r\\m" -rf /')).toMatchObject({ allowed: false, blockedPattern: "COMMAND_SYNTAX_UNSUPPORTED" });
+  });
+});
+
 describe("each simple command is judged after quotes are removed", () => {
   const tool = defaultToolsConfig().tools.allowedTools.find(t => t.name === "bash")!;
 
@@ -94,7 +110,6 @@ describe("each simple command is judged after quotes are removed", () => {
 
 describe("the reader passes the words the shell passes", () => {
   it.each([
-    ['git "st\\atus"', ["git", "st\\atus"]],
     ['echo "a\\"b"', ["echo", "a\"b"]],
     ['echo "\\$HOME"', ["echo", "$HOME"]],
     ['echo "a\\\\b"', ["echo", "a\\b"]],
@@ -105,8 +120,8 @@ describe("the reader passes the words the shell passes", () => {
     expect(plan.segments.map(segment => [segment.binary, ...segment.argv])).toEqual([words]);
   });
 
-  it("does not cover a quoted word the shell keeps a backslash in", () => {
-    expect(judge(bash({ allow: { commands: ["git status"] } }), 'git "st\\atus"').ok).toBe(false);
+  it.each(['git "st\\atus"', '"r\\m" -rf /', 'grep "a\\.b"'])("refuses %j: inside double quotes the shell keeps that backslash", (command) => {
+    expect(parseShellCommandPlan(command)).toMatchObject({ status: "invalid", reasonCodes: ["COMMAND_SYNTAX_UNSUPPORTED"] });
   });
 });
 
@@ -150,7 +165,7 @@ describe("allow.commands scopes bash to commands and their arity", () => {
 
 describe("a command the tokenizer cannot read runs only with a person's approval", () => {
   const guard = toolhubAllowlistGuard(WS, undefined, undefined, undefined, snapshot([bash()]));
-  const reason = "AMC could not read this shell command (it uses $, a backquote, < or >, a wildcard (* ? [ ]), brackets ( ) { }, ~, a single &, a carriage return, or a space character other than a plain space or tab), so it runs only after a person approves it, and no approval was given. Write it as plain commands AMC can read, or run with approvals on (--approval-mode default).";
+  const reason = "AMC could not read this shell command (it uses $, a backquote, < or >, a wildcard (* ? [ ]), brackets ( ) { }, ~, a single &, a carriage return, a space character other than a plain space or tab, or a backslash inside double quotes before another character), so it runs only after a person approves it, and no approval was given. Write it as plain commands AMC can read, or run with approvals on (--approval-mode default).";
 
   it("refuses it without an approval, in plain words", () => {
     expect(guard(call("echo $(git status)"))).toBe(reason);

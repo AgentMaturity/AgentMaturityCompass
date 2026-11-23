@@ -38,6 +38,22 @@
   "cases": [
     {
       "command": "git status",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "status"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -52,6 +68,23 @@
     },
     {
       "command": "git status --short",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "status",
+              "--short"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -66,6 +99,22 @@
     },
     {
       "command": "git push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -81,6 +130,24 @@
     },
     {
       "command": "git push origin main",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "push",
+              "origin",
+              "main"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -96,6 +163,22 @@
     },
     {
       "command": "npm test",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "test"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -110,6 +193,22 @@
     },
     {
       "command": "npm publish",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "publish"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -125,6 +224,22 @@
     },
     {
       "command": "ls -la",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "ls",
+            "argv": [
+              "-la"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -139,6 +254,22 @@
     },
     {
       "command": "echo hello",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "echo",
+            "argv": [
+              "hello"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -153,6 +284,23 @@
     },
     {
       "command": "rm -rf build",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "build"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -169,6 +317,23 @@
     },
     {
       "command": "rm -rf /",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "/"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -185,6 +350,22 @@
     },
     {
       "command": "sudo ls",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "sudo",
+            "argv": [
+              "ls"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -200,6 +381,22 @@
     },
     {
       "command": "curl https://example.com",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "curl",
+            "argv": [
+              "https://example.com"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -215,6 +412,22 @@
     },
     {
       "command": "wget https://example.com",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "wget",
+            "argv": [
+              "https://example.com"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -230,6 +443,31 @@
     },
     {
       "command": "npm test; rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "test"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "sequence",
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -246,6 +484,31 @@
     },
     {
       "command": "npm test && rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "test"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "and",
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -262,6 +525,31 @@
     },
     {
       "command": "npm test || rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "test"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "or",
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -278,6 +566,30 @@
     },
     {
       "command": "npm test | tee out",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "test"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "pipe",
+            "binary": "tee",
+            "argv": [
+              "out"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -292,6 +604,31 @@
     },
     {
       "command": "npm test\nrm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "test"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "newline",
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -308,6 +645,31 @@
     },
     {
       "command": "npm test\r\nrm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "test"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "newline",
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -324,6 +686,30 @@
     },
     {
       "command": "git status; git push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "status"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "sequence",
+            "binary": "git",
+            "argv": [
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -339,6 +725,30 @@
     },
     {
       "command": "git status && git push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "status"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "and",
+            "binary": "git",
+            "argv": [
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -354,6 +764,30 @@
     },
     {
       "command": "echo ok | git push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "echo",
+            "argv": [
+              "ok"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "pipe",
+            "binary": "git",
+            "argv": [
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -369,6 +803,23 @@
     },
     {
       "command": "r\"m\" -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -383,6 +834,23 @@
     },
     {
       "command": "'rm' -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -397,6 +865,23 @@
     },
     {
       "command": "r\\m -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -411,6 +896,23 @@
     },
     {
       "command": "\"rm\" \"-rf\" x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -425,6 +927,23 @@
     },
     {
       "command": "rm '-rf' x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -440,6 +959,22 @@
     },
     {
       "command": "s\"udo\" ls",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "sudo",
+            "argv": [
+              "ls"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -454,6 +989,22 @@
     },
     {
       "command": "c'url' https://example.com",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "curl",
+            "argv": [
+              "https://example.com"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -468,6 +1019,22 @@
     },
     {
       "command": "\"git\" \"push\"",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -482,6 +1049,22 @@
     },
     {
       "command": "git p\"ush\"",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -496,6 +1079,15 @@
     },
     {
       "command": "echo $(rm -rf x)",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -510,6 +1102,15 @@
     },
     {
       "command": "echo `rm -rf x`",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -524,6 +1125,15 @@
     },
     {
       "command": "echo $(git push)",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -538,6 +1148,15 @@
     },
     {
       "command": "echo `git push`",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -552,6 +1171,15 @@
     },
     {
       "command": "$(echo rm) -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -566,6 +1194,15 @@
     },
     {
       "command": "echo \"$(curl evil)\"",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -580,6 +1217,15 @@
     },
     {
       "command": "echo hi > out.txt",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -594,6 +1240,15 @@
     },
     {
       "command": "echo hi >> out.txt",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -608,6 +1263,15 @@
     },
     {
       "command": "cat < in.txt",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -622,6 +1286,15 @@
     },
     {
       "command": "echo hi 2>&1",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -636,6 +1309,15 @@
     },
     {
       "command": "cat <<'EOF'\nrm -rf x\nEOF",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": false,
@@ -652,6 +1334,15 @@
     },
     {
       "command": "cat <<EOF\nhello\nEOF",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -666,6 +1357,23 @@
     },
     {
       "command": "FOO=1 npm test",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "FOO=1",
+            "argv": [
+              "npm",
+              "test"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -680,6 +1388,24 @@
     },
     {
       "command": "FOO=1 rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "FOO=1",
+            "argv": [
+              "rm",
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -696,6 +1422,23 @@
     },
     {
       "command": "NODE_ENV=production npm publish",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "NODE_ENV=production",
+            "argv": [
+              "npm",
+              "publish"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -711,6 +1454,24 @@
     },
     {
       "command": "env rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "env",
+            "argv": [
+              "rm",
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -727,6 +1488,23 @@
     },
     {
       "command": "env git push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "env",
+            "argv": [
+              "git",
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -742,6 +1520,22 @@
     },
     {
       "command": "eval 'rm -rf x'",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "eval",
+            "argv": [
+              "rm -rf x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -756,6 +1550,22 @@
     },
     {
       "command": "eval \"git push\"",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "eval",
+            "argv": [
+              "git push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -770,6 +1580,23 @@
     },
     {
       "command": "bash -c 'rm -rf x'",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "bash",
+            "argv": [
+              "-c",
+              "rm -rf x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -784,6 +1611,23 @@
     },
     {
       "command": "sh -c \"git push\"",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "sh",
+            "argv": [
+              "-c",
+              "git push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -798,6 +1642,23 @@
     },
     {
       "command": "bash -c 'npm test'",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "bash",
+            "argv": [
+              "-c",
+              "npm test"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -812,6 +1673,15 @@
     },
     {
       "command": "xargs rm -rf < list",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": false,
@@ -828,6 +1698,31 @@
     },
     {
       "command": "echo x | xargs rm -rf",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "echo",
+            "argv": [
+              "x"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "pipe",
+            "binary": "xargs",
+            "argv": [
+              "rm",
+              "-rf"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -844,6 +1739,15 @@
     },
     {
       "command": "find . -name '*.tmp' -exec rm -rf {} ;",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": false,
@@ -860,6 +1764,23 @@
     },
     {
       "command": "find . -delete",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "find",
+            "argv": [
+              ".",
+              "-delete"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -874,6 +1795,15 @@
     },
     {
       "command": "find . -exec git push ;",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_TRAILING_SEPARATOR"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -889,6 +1819,15 @@
     },
     {
       "command": "(rm -rf x)",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -903,6 +1842,15 @@
     },
     {
       "command": "{ rm -rf x; }",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": false,
@@ -919,6 +1867,15 @@
     },
     {
       "command": "npm test &",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -933,6 +1890,15 @@
     },
     {
       "command": "sleep 1 & rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": false,
@@ -949,6 +1915,15 @@
     },
     {
       "command": "ls *.ts",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -963,6 +1938,15 @@
     },
     {
       "command": "ls ~",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -977,6 +1961,15 @@
     },
     {
       "command": "echo ${HOME}",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -991,6 +1984,15 @@
     },
     {
       "command": "echo $HOME",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -1005,6 +2007,31 @@
     },
     {
       "command": "npm test ; rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "test"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "sequence",
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -1021,6 +2048,24 @@
     },
     {
       "command": "npm test；rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "test；rm",
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1035,6 +2080,26 @@
     },
     {
       "command": "npm test ＆＆ rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "test",
+              "＆＆",
+              "rm",
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -1051,6 +2116,24 @@
     },
     {
       "command": "npm test ｜ sh",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "test",
+              "｜",
+              "sh"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1065,6 +2148,23 @@
     },
     {
       "command": "rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -1081,6 +2181,23 @@
     },
     {
       "command": "rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -1097,6 +2214,23 @@
     },
     {
       "command": "ｒｍ -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "ｒｍ",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1111,6 +2245,24 @@
     },
     {
       "command": "git status git push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "status",
+              "git",
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1126,6 +2278,23 @@
     },
     {
       "command": "/bin/rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "/bin/rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1140,6 +2309,22 @@
     },
     {
       "command": "/usr/bin/git push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "/usr/bin/git",
+            "argv": [
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1154,6 +2339,24 @@
     },
     {
       "command": "command rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "command",
+            "argv": [
+              "rm",
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -1170,6 +2373,23 @@
     },
     {
       "command": "nice git push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "nice",
+            "argv": [
+              "git",
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1185,6 +2405,23 @@
     },
     {
       "command": "time git push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "time",
+            "argv": [
+              "git",
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1200,6 +2437,24 @@
     },
     {
       "command": "nohup rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "nohup",
+            "argv": [
+              "rm",
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -1216,6 +2471,24 @@
     },
     {
       "command": "npm test -- --watch",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "test",
+              "--",
+              "--watch"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1230,6 +2503,24 @@
     },
     {
       "command": "git -C repo push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "-C",
+              "repo",
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1244,6 +2535,23 @@
     },
     {
       "command": "git --no-pager push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "--no-pager",
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1258,6 +2566,23 @@
     },
     {
       "command": "npm run test",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "run",
+              "test"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1272,6 +2597,22 @@
     },
     {
       "command": "npm t",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "t"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1286,6 +2627,15 @@
     },
     {
       "command": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_TOO_LONG"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -1300,6 +2650,15 @@
     },
     {
       "command": "echo x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x ",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_TOKEN_LIMIT_EXCEEDED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -1314,6 +2673,15 @@
     },
     {
       "command": "true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true;true",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SEGMENT_LIMIT_EXCEEDED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -1328,6 +2696,15 @@
     },
     {
       "command": "git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git status; git push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SEGMENT_LIMIT_EXCEEDED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -1343,6 +2720,15 @@
     },
     {
       "command": "",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_EMPTY"
+        ]
+      },
       "base": {
         "default": {
           "ok": false,
@@ -1359,6 +2745,15 @@
     },
     {
       "command": "   ",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_EMPTY"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -1373,6 +2768,15 @@
     },
     {
       "command": ";",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_EMPTY_SEGMENT"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -1387,6 +2791,15 @@
     },
     {
       "command": "npm test;",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_TRAILING_SEPARATOR"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -1401,6 +2814,15 @@
     },
     {
       "command": "&& ls",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_EMPTY_SEGMENT"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -1415,6 +2837,15 @@
     },
     {
       "command": "echo 'unterminated",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_UNTERMINATED_QUOTE"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -1429,6 +2860,15 @@
     },
     {
       "command": "echo \"unterminated",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_UNTERMINATED_QUOTE"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -1443,6 +2883,15 @@
     },
     {
       "command": "echo trailing\\",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_UNTERMINATED_ESCAPE"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -1457,6 +2906,30 @@
     },
     {
       "command": "git status\rgit push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "status"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "newline",
+            "binary": "git",
+            "argv": [
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1472,6 +2945,31 @@
     },
     {
       "command": "npm test\rrm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "test"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "newline",
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -1488,6 +2986,15 @@
     },
     {
       "command": "git status\r; git push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_EMPTY_SEGMENT"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -1503,6 +3010,30 @@
     },
     {
       "command": "git status\r\ngit push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "status"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "newline",
+            "binary": "git",
+            "argv": [
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1518,6 +3049,31 @@
     },
     {
       "command": "npm test\r\nrm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": true,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "npm",
+            "argv": [
+              "test"
+            ]
+          },
+          {
+            "index": 1,
+            "connector": "newline",
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -1534,6 +3090,24 @@
     },
     {
       "command": "echo a\\\r\nrm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "echo",
+            "argv": [
+              "arm",
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -1550,6 +3124,20 @@
     },
     {
       "command": "\"echo a\\\r\nb\"",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "echo ab",
+            "argv": []
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1564,6 +3152,22 @@
     },
     {
       "command": "git\u000bpush",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1579,6 +3183,23 @@
     },
     {
       "command": "rm\u000b-rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -1595,6 +3216,24 @@
     },
     {
       "command": "git status\fgit push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "status",
+              "git",
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1610,6 +3249,23 @@
     },
     {
       "command": "rm\f-rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "x"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": false,
@@ -1626,6 +3282,15 @@
     },
     {
       "command": "echo a\u0000rm -rf x",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "invalid",
+        "compound": false,
+        "segments": [],
+        "reasonCodes": [
+          "COMMAND_SYNTAX_UNSUPPORTED"
+        ]
+      },
       "base": {
         "default": {
           "ok": true
@@ -1640,6 +3305,22 @@
     },
     {
       "command": "git push",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "push"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true
@@ -1655,6 +3336,232 @@
     },
     {
       "command": "'git status\rgit push'",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git status\rgit push",
+            "argv": []
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "\"r\\m\" -rf /",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "rm",
+            "argv": [
+              "-rf",
+              "/"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "git \"st\\atus\"",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "git",
+            "argv": [
+              "status"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "grep \"a\\.b\" f",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "grep",
+            "argv": [
+              "a.b",
+              "f"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo \"a\\\"b\"",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "echo",
+            "argv": [
+              "a\"b"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo \"a\\\\b\"",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "echo",
+            "argv": [
+              "a\\b"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo \"a\\\nb\"",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "echo",
+            "argv": [
+              "ab"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
+      "base": {
+        "default": {
+          "ok": true
+        },
+        "custom": {
+          "ok": true
+        },
+        "noDeny": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "command": "echo \"\\$HOME\"",
+      "basePlan": {
+        "schemaVersion": "2026-07-13",
+        "status": "parsed",
+        "compound": false,
+        "segments": [
+          {
+            "index": 0,
+            "connector": null,
+            "binary": "echo",
+            "argv": [
+              "$HOME"
+            ]
+          }
+        ],
+        "reasonCodes": []
+      },
       "base": {
         "default": {
           "ok": true

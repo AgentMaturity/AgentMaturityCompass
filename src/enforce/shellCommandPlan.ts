@@ -137,15 +137,13 @@ export function parseShellCommandPlan(command: string): ShellCommandPlan {
       if (char === "\\") {
         const next = command[index + 1];
         if (next === undefined) return invalidPlan("COMMAND_UNTERMINATED_ESCAPE");
-        // Inside double quotes the shell drops a backslash only before $ ` " \ and a new line, and keeps it before
-        // anything else (HP-16: the words read here are the words the shell passes).
-        if (next === "\n" || next === "$" || next === "`" || next === "\"" || next === "\\") {
-          if (next !== "\n") token += next;
-          index += 1;
-        } else {
-          token += char;
-        }
+        // Inside double quotes the shell drops a backslash only before $ ` " \ and a new line and keeps it before
+        // anything else. Reading either way could disagree with the shell or with how this reader read it before, so
+        // such a line is refused (HP-16).
+        if (next !== "\n" && next !== "$" && next !== "`" && next !== "\"" && next !== "\\") return invalidPlan("COMMAND_SYNTAX_UNSUPPORTED");
+        if (next !== "\n") token += next;
         tokenStarted = true;
+        index += 1;
         continue;
       }
       if (expansionUnsupported(char)) return invalidPlan("COMMAND_SYNTAX_UNSUPPORTED");
@@ -266,7 +264,7 @@ const UNREAD_REASONS: Record<ShellCommandPlanReasonCode, string> = {
   COMMAND_EMPTY_SEGMENT: "it has an empty part between ;, |, && or ||",
   COMMAND_UNTERMINATED_QUOTE: "a quote is not closed",
   COMMAND_UNTERMINATED_ESCAPE: "it ends with a backslash",
-  COMMAND_SYNTAX_UNSUPPORTED: "it uses $, a backquote, < or >, a wildcard (* ? [ ]), brackets ( ) { }, ~, a single &, a carriage return, or a space character other than a plain space or tab",
+  COMMAND_SYNTAX_UNSUPPORTED: "it uses $, a backquote, < or >, a wildcard (* ? [ ]), brackets ( ) { }, ~, a single &, a carriage return, a space character other than a plain space or tab, or a backslash inside double quotes before another character",
   COMMAND_SEGMENT_LIMIT_EXCEEDED: `it has more than ${MAX_SEGMENTS} commands`,
   COMMAND_TOKEN_LIMIT_EXCEEDED: `one command has more than ${MAX_TOKENS_PER_SEGMENT} words`,
 };
