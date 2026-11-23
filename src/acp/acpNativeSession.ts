@@ -42,6 +42,8 @@ export async function prepareAcpNativeSession(options: {
     }),
     // bindTools below gates every call (EMPTY_TOOL_SEAM included) whenever an approval is configured, so the prompt may say so.
     approvalGated: options.approval !== undefined,
+    // HP-20: what the scan found in the mounted servers' descriptions, recorded at the first step (ACP and Studio).
+    untrustedFindings: () => mounts.flatMap(mount => mount.untrustedFindings),
     bindTools: context => {
       binding.value = context;
       const inner = context.toolset?.seam ?? EMPTY_TOOL_SEAM;

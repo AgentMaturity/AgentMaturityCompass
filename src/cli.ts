@@ -2192,7 +2192,8 @@ program
     try {
       adoptVaultPassphraseFile(); // AMC_VAULT_PASSPHRASE_FILE seals the new vault as AMC_VAULT_PASSPHRASE does
       const starter = starterProfileFlag(opts); if (opts.force) refuseForceOverCommittedKeys(process.cwd()); // UX-29: before .amc is deleted
-      if (starter) { await runStarterInit(process.cwd(), starter, opts.force, opts.webAllowHost); return; }
+      // HP-19: `amc init` (every form) records that this machine trusts the folder's own files.
+      if (starter) { await runStarterInit(process.cwd(), starter, opts.force, opts.webAllowHost); (await import("./security/workspaceTrust.js")).recordFolderConsent(process.cwd(), "command"); return; }
     } catch (error) { console.error(chalk.red(toErrorMessage(error))); process.exit(1); }
     const skip = opts.skipVault && !opts.minimal ? skipVaultPassphrase() : { generated: null }; // LIVE-VAULT-04: refused before any write
     if ("refused" in skip) { console.error(chalk.red(skip.refused)); process.exit(1); }
@@ -2211,6 +2212,7 @@ program
         profile: opts.profile,
         trustBoundary: opts.trustBoundary
       });
+      (await import("./security/workspaceTrust.js")).recordFolderConsent(process.cwd(), "command");
       return;
     }
     if (existingVaultLeftAlone(process.cwd())) return;
@@ -2253,6 +2255,7 @@ program
     const profiled = applyAMCConfigProfile(opts.profile, loadAMCConfig(process.cwd()));
     profiled.security.trustBoundaryMode = trustBoundaryMode;
     await saveAMCConfigAsync(process.cwd(), profiled);
+    (await import("./security/workspaceTrust.js")).recordFolderConsent(process.cwd(), "command");
     const fmt = await import("./cliFormat.js");
     console.log(fmt.logo());
     console.log(fmt.pass("Workspace initialized"));

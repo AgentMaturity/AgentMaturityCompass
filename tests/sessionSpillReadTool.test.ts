@@ -89,7 +89,9 @@ describe("session.spill_read session-bound retained output", () => {
     const result = await run({ locator: f.locator, offset: 41, limit: 73 });
     expect(result.ok).toBe(true);
     const page = JSON.parse(result.output);
-    expect(Buffer.from(page.content, page.encoding === "base64" ? "base64" : "utf8")).toEqual(FULL.subarray(41, 114));
+    // HP-20: UTF-8 text comes back inside AMC's fence; the exact bytes are the fenced body.
+    const body = page.encoding === "base64" ? page.content : (/^\[amc: part of a stored tool result [0-9a-f]{12}; [^\n]*\]\n([\s\S]*)\n\[amc: end of part of a stored tool result [0-9a-f]{12}\]$/.exec(page.content) ?? [])[1];
+    expect(Buffer.from(body, page.encoding === "base64" ? "base64" : "utf8")).toEqual(FULL.subarray(41, 114));
     expect(page).toMatchObject({ locator: f.locator, offset: 41, returnedBytes: 73, totalBytes: FULL.length,
       nextOffset: 114, sessionIds: ["origin"], verification: { fullContentVerified: true } });
     expect(page.eventIds).toContain(f.commitment.id);

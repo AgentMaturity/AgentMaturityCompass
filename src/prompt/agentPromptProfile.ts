@@ -36,7 +36,9 @@ import type { InstructionLoad } from "./context/instructionFiles.js";
 import { createTimeContextPlugin } from "./context/timeContext.js";
 import { createMissionContextPlugin } from "./context/missionContext.js";
 import { createPlanModeContextPlugin } from "../agent/planMode.js";
-import { withheldSkillsContextPlugin } from "../skills/skillPrompt.js";
+import { withheldSkills, withheldSkillsContextPlugin } from "../skills/skillPrompt.js";
+import { admitFolderContent, type FolderContentVerdict } from "../security/workspaceTrust.js";
+import type { UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { amcVersion } from "../version.js";
 
@@ -157,10 +159,28 @@ function governanceSection(
   };
 }
 
+/** The finding row that records a folder whose files were not loaded (HP-19). No path: the session names its workspace. */
+const FOLDER_NOT_TRUSTED: UntrustedSourceFindings = Object.freeze({ kind: "workspace-folder", location: ".", sha256: "0".repeat(64),
+  findings: Object.freeze([Object.freeze({ category: "not-trusted", line: 0 })]) as never, withheld: true });
+
+/**
+ * HP-19: the instruction files load only from a folder this machine trusts (`admitFolderContent`). The check runs at the
+ * first step, after the session exists (a run makes its keys before it composes), and holds for the composition. When
+ * the folder is not trusted the model is told so instead, and the finding is recorded once in the session evidence. Same
+ * plugin name and order, so the composition digest does not change.
+ */
+function folderGated(workspace: string, plugin: ContextPlugin): ContextPlugin {
+  let verdict: FolderContentVerdict | undefined;
+  return { name: plugin.name, order: plugin.order,
+    collect: async input => (verdict ??= admitFolderContent(workspace)).loaded ? plugin.collect(input)
+      : "This folder's instruction files, skills, hooks and project MCP servers were not loaded: nobody has trusted this folder on this machine. Work without them.",
+    findings: () => verdict === undefined ? [] : verdict.loaded ? plugin.findings?.() ?? [] : [FOLDER_NOT_TRUSTED] };
+}
+
 /** The default runtime context of a native run: what the workspace says, and when it is. */
 function defaultContextPlugins(options: AgentPromptProfileOptions): readonly ContextPlugin[] {
   return [
-    createInstructionsContextPlugin({
+    folderGated(options.workspace, createInstructionsContextPlugin({
       workspace: options.workspace,
       workspaceOnly: true,
       ...(options.amcHome === undefined ? {} : { amcHome: options.amcHome }),
@@ -172,9 +192,10 @@ function defaultContextPlugins(options: AgentPromptProfileOptions): readonly Con
         ? {}
         : { maxTotalBytes: options.maxInstructionTotalBytes }),
       ...(options.onInstructionLoad === undefined ? {} : { onLoad: options.onInstructionLoad })
-    }),
-    // HP-20: skills skill.load withholds (their text was flagged) are recorded in the session evidence.
-    withheldSkillsContextPlugin(() => workspaceSkillRoots(options.workspace)),
+    })),
+    // HP-20: skills skill.load withholds (their text was flagged) are recorded in the session evidence. Registered only
+    // when one is withheld, so a session with none composes exactly as before this lane (its digest and resume unchanged).
+    ...(withheldSkills(() => workspaceSkillRoots(options.workspace)).length === 0 ? [] : [withheldSkillsContextPlugin(() => workspaceSkillRoots(options.workspace))]),
     createPlanModeContextPlugin(options.planMode === true),
     createTimeContextPlugin({
       ...(options.now === undefined ? {} : { now: options.now }),

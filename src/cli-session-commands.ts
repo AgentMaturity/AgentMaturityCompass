@@ -135,7 +135,7 @@ export function registerSessionCommands(program: Command): void {
           const { describeRouteFailovers } = await import("./session/routeFailoverRule.js");
           const { describeUntrustedContent } = await import("./prompt/context/untrustedContentEvidence.js");
           console.log(JSON.stringify({ sessionId: id, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks,
-            routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(events, id) }, null, 2));
+            routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(process.cwd(), events, id) }, null, 2));
           return;
         }
         console.log(chalk.bold(`Session ${id}`) + chalk.gray(` · ${events.length} events`));
@@ -155,7 +155,7 @@ export function registerSessionCommands(program: Command): void {
         for (const line of describeCompactionFollowUps(process.cwd(), events)) console.log(escapeTerminalControls(line));
         for (const row of turnChecks) console.log(describeTurnCheck(row)); // HP-04: every turn's recorded check status
         const { describeUntrustedContent } = await import("./prompt/context/untrustedContentEvidence.js");
-        for (const line of describeUntrustedContent(events, id)) console.log(chalk.yellow(escapeTerminalControls(line))); // HP-20
+        for (const line of describeUntrustedContent(process.cwd(), events, id)) console.log(chalk.yellow(escapeTerminalControls(line))); // HP-20
         const { describeRouteFailovers } = await import("./session/routeFailoverRule.js");
         for (const line of describeRouteFailovers(events)) console.log(escapeTerminalControls(line)); // HP-09
         const { describeSessionRewinds } = await import("./session/sessionRewindEvidence.js");

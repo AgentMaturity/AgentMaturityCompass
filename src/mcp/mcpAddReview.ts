@@ -14,7 +14,7 @@ import YAML from "yaml";
 import type { ActionClass } from "../types.js";
 import type { NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "../toolhub/toolsSchema.js";
-import { nativeMcpToolName, type NativeMcpCatalog } from "./nativeMcpClient.js";
+import { mcpSchemaText, nativeMcpToolName, type NativeMcpCatalog } from "./nativeMcpClient.js";
 
 export const MCP_ADD_DEFAULT_CLASS: ActionClass = "WRITE_HIGH";
 
@@ -69,6 +69,9 @@ export function mcpAddReviewLines(catalog: NativeMcpCatalog, selection: McpAddSe
     lines.push(`  ${grant ? "+" : "-"} ${shownServerText(tool.name, 80)}${grant ? `  (the agent sees it as ${grant.amcName})` : `  not allowed: ${skip?.reason ?? "skipped"}`}`);
     if (tool.description) lines.push(`      "${shownServerText(tool.description)}"`);
     const found = scanUntrustedText(`${tool.name}\n${tool.description}`, "mcp-description");
+    const schemaText = mcpSchemaText(tool.inputSchema);
+    const schemaFound = schemaText === "" ? [] : scanUntrustedText(schemaText, "mcp-description");
+    if (schemaFound.length) lines.push(`      Warning: AMC's scan found ${describeUntrustedFindings(schemaFound)} in its argument descriptions. Saying yes allows it anyway.`);
     if (found.length) lines.push(`      Warning: AMC's scan found ${describeUntrustedFindings(found)}. Saying yes allows it anyway.`);
   }
   if (catalog.instructions?.text) {

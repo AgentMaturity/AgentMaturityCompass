@@ -150,7 +150,7 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
         }
         if (context.toolMode === "workspace") for (const line of renderSessionLists(process.cwd(), summary.sessionId)) io.log(line);
         // HP-20: what AMC's scan flagged in this run's outside text, once per source.
-        for (const line of describeUntrustedContent(readNativeSessionEvents(process.cwd(), summary.sessionId), summary.sessionId)) io.log(chalk.yellow(escapeTerminalControls(line)));
+        for (const line of describeUntrustedContent(process.cwd(), readNativeSessionEvents(process.cwd(), summary.sessionId), summary.sessionId)) io.log(chalk.yellow(escapeTerminalControls(line)));
         io.log("Verify the recorded evidence (this does not evaluate answer quality):\n  " + renderNativeVerifyHint(process.cwd(), summary.sessionId));
       }
       if (outcome.guardStop !== undefined) io.error(chalk.yellow(`${describeTurnStop(outcome.guardStop)} The signed loop/cancel row names it. To carry on, continue the session with new instructions (--continue).`));

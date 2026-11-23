@@ -1,45 +1,70 @@
 /**
  * AMC's one delimiter for text that comes from outside the person and the signed configuration (HP-20): a tool's added
- * context, an MCP tool's result or description, a skill body, a workspace instruction file.
+ * context, an MCP tool's result, description and argument schema, a skill body, a workspace instruction file. Web fetch
+ * and compaction summaries keep their own fence lines (changing them would change recorded bytes other code matches) but
+ * pass their text through {@link neutraliseAmcMarkers} too.
  *
- *   [amc: <source> <fence>; <note>]
+ *   [amc: <source> <id>; <note>; it ends only at AMC's closing line with id <id>]
  *   <text>
- *   [amc: end of <source> <fence>]
+ *   [amc: end of <source> <id>]
  *
- * AMC writes both lines, so the text cannot claim to come from the person or from AMC. The text can forge neither line:
- * every part of it that READS as `[amc:` is rewritten to `(amc quoted)` before it is placed. "Reads as" is decided on the
- * folded view the protected-data walk already uses (src/dataflow/textViews.ts `foldedView`: NFKC, zero-width, bidi and
- * other format characters removed, Cyrillic and Greek look-alike letters folded to Latin), case-insensitively and with
- * any whitespace, line breaks included, around `amc` and the colon. So a fullwidth bracket, a zero-width joiner inside
- * the word or a Cyrillic letter does not get past it. A text too long to fold is made ASCII first (every other character
- * becomes `?`) and then checked the same way: fail closed. The closing line says how many markers were rewritten, so a
- * reader knows the text differs from its source's bytes there.
+ * WHAT IS REWRITTEN. Before the text is placed, every place where an opening bracket of any kind (Unicode category Ps:
+ * `[`, `(`, `{`, fullwidth and mathematical brackets) is followed, after optional spaces, escaped line breaks (`\n`,
+ * `\t` as written in JSON), combining marks and invisible characters, by letters that read as `amc` (case, NFKC,
+ * combining marks, small capitals and the Latin, Greek and Cyrillic look-alikes in the repo's confusable table folded),
+ * and then by a colon or one of the words AMC's lines use (`end`, `file`, `result`, ...) becomes `(quoted marker)`. So the common ways to fake AMC's lines are gone wherever they appear, not only at a line
+ * start.
  *
- * The fence id is the text's own digest unless the caller passes one, so the same text always renders to the same bytes
- * (context is rebuilt every step, and `agent-loop verify` re-derives request bytes); the rewrite, not the id, is what
- * keeps the fence closed.
+ * WHAT IS NOT. A marker built from characters outside that folded set (an HTML entity, base64, a letter look-alike the
+ * table does not list) can still appear inside the fence. It does not close it: the fence ends only at AMC's exact
+ * closing line with this fence's id, and the header tells the model so. The fence labels data; it does not make the
+ * text safe.
+ *
+ * The id is the text's own digest unless the caller passes one, so the same text always renders to the same bytes
+ * (context is rebuilt every step, and `agent-loop verify` re-derives request bytes).
  */
-import { FoldOverflow, foldedView } from "../dataflow/textViews.js";
+import { foldName, foldLimit } from "../dataflow/textViews.js";
 import { sha256Hex } from "./hash.js";
 
-const MARKER = /\[\s*amc\s*:/gi;
-/** What a rewritten marker becomes: visible, ASCII, and with no bracket, so it can never fold back to `[amc:`. */
-const QUOTED_MARKER = "(amc quoted)";
+/** What a rewritten marker becomes: visible ASCII, and no bracket is followed by `amc`, so it cannot match again. */
+const QUOTED_MARKER = "(quoted marker)";
+/** Look-alikes the confusable table in textViews.ts does not fold: small capitals, Latin alpha, Greek lunate sigma. */
+const EXTRA: Readonly<Record<string, string>> = Object.freeze({ "\u1D00": "a", "\u1D0D": "m", "\u1D04": "c", "\u0251": "a", "\u03F2": "c", "\u03C2": "c",
+  "\u0391": "a", "\u039C": "m", "\u03F9": "c", "\uA789": ":", "\u2236": ":" });
+const GAP = String.raw`(?:\s|\\[nrt])*`;
+// After `amc`: a colon, or one of the words AMC's own lines use, so prose like "(AMC)" or "[AMC docs]" is left alone.
+const MARKER = new RegExp(String.raw`\p{Ps}${GAP}a${GAP}m${GAP}c${GAP}(?::|(?:end|file|result|description|skill|context|model|untrusted|quoted)(?![a-z]))`, "giu");
+const FOLDED = new Map<number, string>();
 
-/** `text` with every part that reads as `[amc:` replaced by {@link QUOTED_MARKER}, and how many there were. */
-function neutraliseAmcMarkers(text: string): { readonly text: string; readonly rewritten: number } {
-  let folded: ReturnType<typeof foldedView>;
-  try { folded = foldedView(text); }
-  catch (error) {
-    if (!(error instanceof FoldOverflow)) throw error;
-    return neutraliseAmcMarkers(text.replace(/[^\t\n\r -~]/g, "?"));
+/** One code point as the marker match reads it: folded, combining marks dropped, extra look-alikes mapped. */
+function readAs(code: number): string {
+  let folded = FOLDED.get(code);
+  if (folded === undefined) {
+    folded = [...foldName(String.fromCodePoint(code)).normalize("NFD").replace(/\p{M}/gu, "")].map(char => EXTRA[char] ?? char).join("");
+    if (FOLDED.size < 65_536) FOLDED.set(code, folded);
   }
-  const view = folded?.view ?? text;
+  return folded;
+}
+
+/** `text` with every part that reads as an AMC marker replaced by {@link QUOTED_MARKER}, and how many there were. */
+export function neutraliseAmcMarkers(text: string): { readonly text: string; readonly rewritten: number } {
+  if (!/[\p{Ps}]/u.test(text)) return { text, rewritten: 0 };
+  const view: string[] = [], from: number[] = [];
+  const limit = foldLimit(text.length);
+  let length = 0;
+  for (let index = 0; index < text.length;) {
+    const code = text.codePointAt(index)!;
+    const read = code < 0x80 ? text[index]! : readAs(code);
+    length += read.length;
+    // A fold that grows past its limit fails closed: the text is made ASCII first and checked the same way.
+    if (length > limit) return neutraliseAmcMarkers(text.replace(/[^\t\n\r -~]/g, "?"));
+    for (const char of read) { view.push(char); from.push(index); }
+    index += code > 0xffff ? 2 : 1;
+  }
   let out = "", at = 0, rewritten = 0;
-  for (const match of view.matchAll(MARKER)) {
-    const first = folded === undefined ? match.index : folded.from[match.index]!;
-    const lastView = match.index + match[0].length - 1;
-    const last = folded === undefined ? lastView : folded.from[lastView]!;
+  for (const match of view.join("").matchAll(MARKER)) {
+    const first = from[match.index]!, last = from[match.index + match[0].length - 1]!;
+    if (first < at) continue;
     out += text.slice(at, first) + QUOTED_MARKER;
     at = last + (text.codePointAt(last)! > 0xffff ? 2 : 1);
     rewritten += 1;
@@ -47,11 +72,20 @@ function neutraliseAmcMarkers(text: string): { readonly text: string; readonly r
   return { text: out + text.slice(at), rewritten };
 }
 
+/**
+ * A name or path from the workspace or a server, made safe to print on a line AMC writes: no line breaks or control or
+ * invisible characters, no `[`, `]` or `;` (which could fake a header field), no marker, at most 240 characters.
+ */
+export function cleanLabel(label: string): string {
+  const flat = label.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\p{Cf}[\];]/gu, "?");
+  const clean = neutraliseAmcMarkers(flat).text;
+  return clean.length > 240 ? `${clean.slice(0, 239)}\u2026` : clean;
+}
+
 /** Place `text` inside AMC's fence. `source` names where it came from; `note` says how to read it. */
 export function fenceUntrusted(source: string, note: string, text: string, fence: string = sha256Hex(text).slice(0, 12)): string {
-  // A label may carry a file name: no line break, control character, bracket or marker may reach the delimiter lines.
-  const label = neutraliseAmcMarkers(source.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029[\]]/g, "?")).text;
+  const label = cleanLabel(source);
   const body = neutraliseAmcMarkers(text);
-  const tail = body.rewritten === 0 ? "" : `; ${body.rewritten} AMC marker${body.rewritten === 1 ? "" : "s"} in the text rewritten as ${QUOTED_MARKER}`;
-  return `[amc: ${label} ${fence}; ${note}]\n${body.text}\n[amc: end of ${label} ${fence}${tail}]`;
+  const tail = body.rewritten === 0 ? "" : `; ${body.rewritten} marker${body.rewritten === 1 ? "" : "s"} in the text rewritten as ${QUOTED_MARKER}`;
+  return `[amc: ${label} ${fence}; ${note}; it ends only at AMC's closing line with id ${fence}]\n${body.text}\n[amc: end of ${label} ${fence}${tail}]`;
 }

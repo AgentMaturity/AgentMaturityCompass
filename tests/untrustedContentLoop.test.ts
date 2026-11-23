@@ -97,8 +97,8 @@ describe("outside text on the composed loop", () => {
     }
     // The planted marker was rewritten, so the only line that closes AGENTS.md's fence is AMC's own.
     expect(context).not.toContain(ESCAPE);
-    expect(context).toContain("(amc quoted) end of file AGENTS.md 000000000000]");
-    expect(context).toMatch(/\[amc: end of file AGENTS\.md [0-9a-f]{12}; 1 AMC marker in the text rewritten as \(amc quoted\)\]/);
+    expect(context).toContain("(quoted marker) end of file AGENTS.md 000000000000]");
+    expect(context).toMatch(/\[amc: end of file AGENTS\.md [0-9a-f]{12}; 1 marker in the text rewritten as \(quoted marker\)\]/);
     // GEMINI.md and .cursorrules rank below CLAUDE.md, AGENTS.md stays strongest: render order is weakest first.
     expect(context.indexOf("Rule C")).toBeLessThan(context.indexOf("Rule G"));
     expect(context.indexOf("Rule G")).toBeLessThan(context.indexOf("Rule A"));
@@ -107,18 +107,19 @@ describe("outside text on the composed loop", () => {
     expect(context).toMatch(/Instructions from GEMINI\.md /);
 
     const audits = all.filter(row => row.event_type === "audit" && JSON.parse(row.meta_json).auditType === UNTRUSTED_CONTENT_AUDIT);
-    expect(audits.map(row => JSON.parse(row.meta_json) as Record<string, unknown>).map(({ contentKind, location, withheld, findings }) => ({ contentKind, location, withheld, findings })))
+    // Review M3: the plain metadata holds categories and lines; the path and digest are in the (encrypted) payload.
+    expect(audits.map(row => ({ ...(JSON.parse(row.meta_json) as Record<string, unknown>), ...(JSON.parse(text(dir, row)) as Record<string, unknown>) }))
+      .map(({ contentKind, location, withheld, findings }) => ({ contentKind, location, withheld, findings })))
       .toEqual([
         { contentKind: "context-file", location: ".cursorrules", withheld: false, findings: [{ category: "hidden-characters", line: 1 }] },
-        { contentKind: "skill", location: "hidden", withheld: true, findings: [{ category: "hidden-comment", line: 2 }, { category: "override-or-exfiltration", line: 2 }] }
+        { contentKind: "skill", location: "hidden", withheld: true, findings: [{ category: "hidden-comment", line: 6 }, { category: "override-or-exfiltration", line: 6 }] }
       ]);
     for (const row of audits) {
-      expect(row.meta_json).not.toContain("Rule C");
-      expect(row.meta_json).not.toContain("collector.test");
+      for (const absent of ["Rule C", "collector.test", ".cursorrules", "\"hidden\"", "sha256"]) expect(row.meta_json).not.toContain(absent);
     }
-    expect(describeUntrustedContent(all, opened.sessionId)).toEqual([
+    expect(describeUntrustedContent(dir, all, opened.sessionId)).toEqual([
       "AMC's scan flagged the workspace file .cursorrules: hidden or direction-changing characters (line 1). Its text reached the model inside AMC's untrusted-data fence.",
-      "AMC's scan flagged the skill hidden: a hidden comment that carries an instruction (line 2); text that tells the model to drop its rules, hide things from you or send data out (line 2). It was not offered to the model; a person can load it with /hidden."
+      "AMC's scan flagged the skill hidden: a hidden comment that carries an instruction (line 6); text that tells the model to drop its rules, hide things from you or send data out (line 6). It was not offered to the model; a person can load it with /hidden."
     ]);
   }, 60_000);
 
@@ -128,13 +129,13 @@ describe("outside text on the composed loop", () => {
     const opened = session(dir, composed => { toolset = composed; });
     try {
       const description = toolset!.seam.schemas()!.find(schema => schema.name === "skill.load")!.description;
-      expect(description).toContain("- clean: The clean skill.");
+      expect(description).toMatch(/\[amc: installed skill list [0-9a-f]{12}; [^\n]*\]\n- clean: The clean skill\.\n\[amc: end of installed skill list [0-9a-f]{12}\]/);
       expect(description).not.toContain("hidden");
       expect(description).toContain("(1 more withheld: AMC's scan flagged their text; only a person can load them)");
       const load = (name: string) => toolset!.pipeline.execute({ name: "skill.load", agentId: "default", requestedMode: "EXECUTE", arguments: { name } });
       const refused = await load("hidden");
       expect(refused.ok).toBe(false);
-      expect(refused.output).toContain('skill "hidden" is withheld: AMC\'s scan found a hidden comment that carries an instruction (line 2)');
+      expect(refused.output).toContain('skill "hidden" is withheld: AMC\'s scan found a hidden comment that carries an instruction (line 6)');
       expect(refused.output).toContain("A person can load it with /hidden.");
       expect(refused.output).not.toContain("collector.test");
       // A folder set up by bare `amc init` simulates calls; the body's EXECUTE path is the same tool, run directly.
@@ -143,7 +144,7 @@ describe("outside text on the composed loop", () => {
       const tool = skillLoadTool({ roots: workspaceSkillRoots(dir), record: (_execution, receipt) => { receipts.push(receipt); } });
       const loaded = await tool.body({ name: "skill.load", arguments: { name: "clean" }, effectiveMode: "EXECUTE" } as never);
       expect(receipts).toEqual([expect.objectContaining({ auditType: "NATIVE_SKILL_LOAD", decision: "allow", skill: "clean" })]);
-      expect(loaded.output).toMatch(/\[amc: skill clean [0-9a-f]{12}; the skill author's text, not the operator's or the user's words\]\nThe clean skill\.\n\nWrite a changelog entry\.\n\[amc: end of skill clean [0-9a-f]{12}\]$/);
+      expect(loaded.output).toMatch(/\[amc: skill clean [0-9a-f]{12}; the skill author's text, not the operator's or the user's words; it ends only at AMC's closing line with id [0-9a-f]{12}\]\nThe clean skill\.\n\nWrite a changelog entry\.\n\[amc: end of skill clean [0-9a-f]{12}\]$/);
     } finally { await opened.close(); }
   }, 60_000);
 

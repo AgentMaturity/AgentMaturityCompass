@@ -230,7 +230,7 @@ describe("amc system-prompt — the operator surface", () => {
     ]);
     // The plan-mode plugin is registered on every native profile (SH-LOOP-04) so the plugin list is the same for a
     // planning turn and the executing turn that resumes it; it says nothing unless plan mode is on.
-    expect(report.contexts).toEqual(["context:workspace-instructions", "context:plan-mode", "context:withheld-skills", "context:time"]);
+    expect(report.contexts).toEqual(["context:workspace-instructions", "context:plan-mode", "context:time"]);
   });
 
   it("shows the assembled prompt and, on request, the context it would carry", async () => {

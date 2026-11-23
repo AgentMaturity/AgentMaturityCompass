@@ -1,5 +1,6 @@
 import type { Command } from "commander";
-import { repairWorkspaceTrustStore, revokeWorkspaceTrust, trustWorkspace, workspaceTrustVerdict } from "./security/workspaceTrust.js";
+import { folderContentVerdict, recordFolderConsent, repairWorkspaceTrustStore, revokeWorkspaceTrust, trustWorkspace, workspaceTrustVerdict } from "./security/workspaceTrust.js";
+import { interactiveOperator, operatorRefusalText } from "./vault/operatorContext.js";
 
 /**
  * `amc trust workspace` (SH-SANDBOX-07): the operator's consent record for a workspace's signed configuration.
@@ -32,6 +33,19 @@ export function registerSandboxCommands(program: Command): void {
         return;
       }
       const before = workspaceTrustVerdict(workspace);
+      // HP-19: a folder trusted only because its keys were made here still needs a person's word before its own files load.
+      if (!opts.status && before.state === "trusted" && before.reason !== "consented" && !folderContentVerdict(workspace).loaded) {
+        const person = interactiveOperator({ workspace });
+        if (!person.ok) { console.error(`Trusting this folder's files needs you at your own terminal, and ${operatorRefusalText(person)}. Nothing was changed.`); process.exitCode = 1; return; }
+        if (!recordFolderConsent(workspace, "command")) {
+          console.error(before.reason === "no-signer"
+            ? "This folder has no AMC keys yet, so there is nothing to sign a trust record against. Run amc init here first."
+            : "The trust record could not be written; run amc trust workspace --repair-store if the store is unreadable.");
+          process.exitCode = 1; return;
+        }
+        emit({ workspace, state: "trusted", reason: "consented" }, `Trusted ${workspace} on this machine: its instruction files, skills, hooks and project MCP servers now load.`);
+        return;
+      }
       if (opts.status || before.state === "trusted" || before.state === "refused") {
         const text = before.state === "trusted" ? `${workspace}: trusted (${before.reason}).`
           : before.state === "refused" ? `${workspace}: refused: ${before.reason}`

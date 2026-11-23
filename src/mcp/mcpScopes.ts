@@ -1,4 +1,5 @@
 import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync } from "node:fs";
+import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../security/workspaceTrust.js";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
@@ -128,6 +129,8 @@ export function resolveScopedMcpSelection(workspace: string, selection: readonly
     if (scope === null && present.length > 1) return refuse(`--mcp ${id} exists in both scopes (${dirs.project}/${id}.json and ${dirs.user}/${id}.json); select project:${id} or user:${id} explicitly.`, "mcp-scope-ambiguous");
     const chosen = scope ?? present[0]!;
     if (!present.includes(chosen)) return refuse(`--mcp ${item}: no ${dirs[chosen]}/${id}.json.`, "mcp-scope-missing");
+    // HP-19: a project server is the folder's own file; it is used only from a folder this machine trusts.
+    if (chosen === "project" && !admitFolderContent(workspace).loaded) return refuse(`--mcp ${id}: ${FOLDER_NOT_TRUSTED_WORDS}`, "mcp-scope-untrusted-folder");
     const entry = describe(workspace, chosen, join(dirs[chosen], `${id}.json`), uid);
     if (entry.scope === "project" && entry.signatureValid !== true) return refuse(`${entry.path} needs a valid BUNDLE signature in ${entry.path}.sig; review it, then run amc mcp sign ${id} --scope project --expect-digest ${entry.sha256}.`, "mcp-scope-unsigned");
     paths.push(entry.path); pins.push(entry.sha256); entries.push(entry);

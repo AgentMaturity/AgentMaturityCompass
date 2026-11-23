@@ -313,7 +313,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       // that would not be in the prompt the row commits to.
       const skillTurn = prepareSkillTurn({
         workspace: process.cwd(),
-        prompt: rawPrompt,
+        prompt: rawPrompt, acceptedBy: "cli",
         ...(opts.credentialsHome === undefined ? {} : { amcHome: opts.credentialsHome })
       });
       if (!skillTurn.ok) {
@@ -669,9 +669,13 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
             // Contributed as plugins so `ContextPluginHost` stamps them
             // `literal` exactly as it does for AGENTS.md: one place decides that
             // workspace text is data, not two that could drift.
-            // HP-20: the mounts' description scan reaches the session evidence through the same context recorder.
-            extraContextPlugins: [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins,
-              { name: "context:mcp-scan", order: 0, collect: async () => "", findings: () => mcpMounts.flatMap(mount => mount.untrustedFindings) }]
+            // HP-20: the mounts' description scan reaches the session evidence through the same context recorder. The
+            // plugin is added only when a description was flagged, so other runs compose (and resume) as before this lane.
+            ...(skillTurn.contextPlugins.length + extensionTurn.contextPlugins.length === 0 && !mcpMounts.some(mount => mount.untrustedFindings.length > 0)
+              ? {}
+              : { extraContextPlugins: [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins,
+                ...(mcpMounts.some(mount => mount.untrustedFindings.length > 0)
+                  ? [{ name: "context:mcp-scan", order: 0, collect: async () => "", findings: () => mcpMounts.flatMap(mount => mount.untrustedFindings) }] : [])] })
           },
           ...(gate === undefined
             ? {}
