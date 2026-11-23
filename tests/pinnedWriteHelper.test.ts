@@ -207,6 +207,20 @@ describe("a helper that fails leaves the call failed, and changes nothing outsid
     expect(readFileSync(join(outside, "f.txt"), "utf8")).toBe("outside\n");
   });
 
+  it("the child killed during a replace, after staging: the file is unchanged, nothing is outside, one temp file is left", async () => {
+    // As with the in-process write before: a temp file filled and not yet renamed stays when the process dies.
+    const hook = pinnedHook(/^0:check$/, 'process.kill(process.ppid, "SIGKILL");');
+    cleanups.push(hook.cleanup);
+    const run = tools({ hook: hook.script });
+    expect((await run("fs.read", { path: "sub/f.txt" })).ok).toBe(true);
+    const outcome = await run("fs.write", { path: "sub/f.txt", content: "new\n" });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toContain("was stopped (SIGKILL)");
+    expect(readFileSync(join(root, "sub", "f.txt"), "utf8")).toBe("original\n");
+    expect(temps(join(root, "sub"))).toHaveLength(1);
+    expect(readdirSync(outside)).toEqual(["f.txt"]);
+  });
+
   it("the child killed mid-patch: apply_patch reports what landed, names the file in progress, and records the outcome as unknown", async () => {
     const hook = pinnedHook(/^1:commit$/, 'process.kill(process.ppid, "SIGKILL");');
     cleanups.push(hook.cleanup);
