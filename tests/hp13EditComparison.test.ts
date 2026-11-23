@@ -72,7 +72,7 @@ describe("HP-13/HP-14 against the base build's verdicts", () => {
   it("the drift and canonical cases the lane is for now apply", async () => {
     const applied = ["lf-find-on-crlf", "trailing-ws-missing", "nfc-find-on-nfd", "straight-on-curly", "space-on-nbsp", "final-newline-missing",
       "spaces-on-tab", "tab-on-spaces", "multi-one-canonical", "bom-lf-find", "mixed-eol-lf-find", "patch-curly", "patch-nbsp",
-      "read-offset-string", "read-offset-null", "edit-aliases", "edit-alias-replace-all", "write-alias"];
+      "read-offset-string", "read-offset-null", "edit-aliases", "write-alias"];
     const results = await Promise.all(applied.map(async (id) => [id, (await runCase(corpus.cases.find((c) => c.id === id)!)).ok] as const));
     expect(results.filter(([, ok]) => !ok)).toEqual([]);
     // grep's search runs in a worker built into dist; here the coercion itself is checked.
@@ -82,7 +82,7 @@ describe("HP-13/HP-14 against the base build's verdicts", () => {
   it("refusals the lane must keep stay refused", async () => {
     const kept = ["ambiguous-canonical", "replaceall-canonical", "canonical-equal-replace", "unread-canonical", "patch-tab", "read-offset-fraction",
       "read-offset-leading-zero", "read-path-number", "read-path-null", "grep-bool-yes", "grep-path-null", "edit-edits-json-string",
-      "edit-edits-single-object", "edit-find-number", "edit-unread-coerced", "write-content-number", "ls-max-array", "secret-not-found", "not-found"];
+      "edit-edits-single-object", "edit-find-number", "edit-unread-coerced", "write-content-number", "ls-max-array", "edit-alias-replace-all", "secret-not-found", "not-found"];
     const results = await Promise.all(kept.map(async (id) => [id, (await runCase(corpus.cases.find((c) => c.id === id)!)).ok] as const));
     expect(results.filter(([, ok]) => ok)).toEqual([]);
   });

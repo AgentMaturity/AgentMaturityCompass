@@ -96,6 +96,15 @@ describe("safety of a canonical match", () => {
     expect(searchCanonical(big, "x\nend").kind).toBe("none");
   });
 
+  it("skips a form that changes nothing and stops when the call's budget is spent", () => {
+    expect(searchCanonical("plain ascii text\n", "missing\n", { left: 0 })).toEqual({ kind: "none" });
+    expect(searchCanonical("a\r\nb\r\n", "a\nb", { left: 5 })).toEqual({ kind: "spent" });
+    const file = `${"x".repeat(900_000)}\r\n${Array.from({ length: 10 }, (_, index) => `k${index}\r\n`).join("")}`;
+    const edits = Array.from({ length: 10 }, (_, index) => ({ find: `k${index}\n`, replace: `K${index}\n` }));
+    expect(() => planLiteralEdits(file, edits, "f.txt")).toThrow(/^edit 9 of 10: no exact occurrence .* used its budget/);
+    expect(planLiteralEdits(file, edits.slice(0, 8), "f.txt").matches).toHaveLength(8);
+  });
+
   it("applies each edit of a list in order, by exact or canonical form", () => {
     const result = planLiteralEdits("a\r\nb\r\n", [{ find: "a", replace: "A" }, { find: "A\nb", replace: "AB" }], "f.txt");
     expect(result.after).toBe("AB\r\n");

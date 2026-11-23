@@ -574,5 +574,21 @@
   "output": "arguments do not match the published schema: data must have required property 'path'",
   "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAxOwp9Cgpjb25zdCBzID0gImhpIjsK",
   "coercions": []
+ },
+ "edit-valid-with-replace-all-alias": {
+  "ok": false,
+  "denied": null,
+  "schemaError": false,
+  "output": "that text appears 2 times in f.txt; include more context or set replaceAll",
+  "after": "eCA9IDEKeSA9IDIKeCA9IDEK",
+  "coercions": []
+ },
+ "edit-edits-with-old-string": {
+  "ok": true,
+  "denied": null,
+  "schemaError": false,
+  "output": "edited f.txt (1 replacement)\n--- a/f.txt\n+++ b/f.txt\n@@ -1,5 +1,5 @@\n function f() {\n-    return 1;\n+    return 2;\n }\n \n const s = \"hi\";",
+  "after": "ZnVuY3Rpb24gZigpIHsKICAgIHJldHVybiAyOwp9Cgpjb25zdCBzID0gImhpIjsK",
+  "coercions": []
  }
 }

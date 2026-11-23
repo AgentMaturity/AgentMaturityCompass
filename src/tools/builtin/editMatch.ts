@@ -37,11 +37,31 @@ const QUOTES: Readonly<Record<string, string>> = {
   "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u201c": "\"", "\u201d": "\"", "\u201e": "\"", "\u201f": "\""
 };
 /**
- * Past these sizes only the exact search runs, and a refusal carries no hint.
- * ponytail: seven linear passes and an indexOf scan per form; a rolling hash if edits on larger files need it.
+ * Past these sizes only the exact search runs, and a refusal carries no hint. One call (all its edits) may read at
+ * most MAX_CANONICAL_WORK characters through forms; past it the search stops and says so. A form that would change
+ * nothing in either text (no CR, no tab, no non-ASCII character, ...) is skipped, so most code files cost one or two views.
+ * ponytail: linear views at about 0.1 µs a character, measured on an M-series Mac; a rolling hash if larger files need it.
  */
-export const MAX_CANONICAL_FILE_CHARS = 2_000_000;
+export const MAX_CANONICAL_FILE_CHARS = 1_000_000;
 const MAX_CANONICAL_FIND_CHARS = 100_000;
+const MAX_CANONICAL_WORK = 8_000_000;
+
+/** The canonical-search work one call may still spend, shared by its edits. */
+export interface CanonicalBudget { left: number }
+export const canonicalBudget = (): CanonicalBudget => ({ left: MAX_CANONICAL_WORK });
+
+const NON_ASCII = /[^\x00-\x7f]/;
+/** Whether reading through `form` can differ from the form before it, for either text. Skipping is then exact. */
+function changesSomething(form: CanonicalForm, text: string, find: string): boolean {
+  const either = (pattern: RegExp): boolean => pattern.test(text) || pattern.test(find);
+  switch (form) {
+    case "final-newline": return text.length > 0 && !/[\r\n]$/.test(text);
+    case "line-endings": return either(/\r/);
+    case "trailing-whitespace": return either(/[ \t](?:\r|\n)/) || /[ \t]$/.test(text);
+    case "indentation": return either(/\t/);
+    default: return either(NON_ASCII);
+  }
+}
 
 /** A text read through one form: each code unit of `text` with the original range it came from. */
 interface View { readonly text: string; readonly start: readonly number[]; readonly end: readonly number[] }
@@ -107,10 +127,11 @@ export interface CanonicalMatch {
   readonly finalNewline: boolean;
 }
 
-export type CanonicalSearch =
+type CanonicalSearch =
   | { readonly kind: "match"; readonly match: CanonicalMatch }
   | { readonly kind: "ambiguous"; readonly form: CanonicalForm; readonly count: number }
-  | { readonly kind: "none" };
+  | { readonly kind: "none" }
+  | { readonly kind: "spent" };
 
 /** Start positions of `find` in the view that begin and end on whole characters of the original. */
 function alignedMatches(file: View, find: string): number[] {
@@ -123,9 +144,12 @@ function alignedMatches(file: View, find: string): number[] {
 }
 
 /** Where `find` sits in `text` under the first canonical form that finds it, used only after the exact search found nothing. */
-export function searchCanonical(text: string, find: string): CanonicalSearch {
+export function searchCanonical(text: string, find: string, budget: CanonicalBudget = canonicalBudget()): CanonicalSearch {
   if (text.length > MAX_CANONICAL_FILE_CHARS || find.length > MAX_CANONICAL_FIND_CHARS) return { kind: "none" };
   for (const form of CANONICAL_FORMS) {
+    if (!changesSomething(form, text, find)) continue;
+    budget.left -= text.length + find.length;
+    if (budget.left < 0) return { kind: "spent" };
     const level = LEVEL[form];
     const sought = view(find, level, false).text;
     if (sought.length === 0) continue;
@@ -140,10 +164,9 @@ export function searchCanonical(text: string, find: string): CanonicalSearch {
   return { kind: "none" };
 }
 
-class StyleError extends Error {
+export class StyleError extends Error {
   override readonly name = "StyleError";
 }
-export { StyleError };
 
 function fileLineEnding(text: string): "\n" | "\r\n" {
   return text.includes("\r\n") && !/(^|[^\r])\n/.test(text) ? "\r\n" : "\n";
@@ -261,7 +284,7 @@ function difference(fileLine: string, sentLine: string, lineNumber: number): str
   return `line ${lineNumber} differs in ${parts.join(" and in ")}`;
 }
 
-export interface ClosestRegion {
+interface ClosestRegion {
   /** 1-based number of the first line shown. */
   readonly firstLine: number;
   readonly lines: readonly string[];
@@ -273,7 +296,7 @@ export interface ClosestRegion {
  * start when the same line (trimmed, in canonical form) is in the file; with no shared line, the single line most like
  * the first line sent. Linear in the file, with the file size capped; null when nothing is close enough to help.
  */
-export function closestRegion(text: string, find: string): ClosestRegion | null {
+function closestRegion(text: string, find: string): ClosestRegion | null {
   if (text.length > MAX_CANONICAL_FILE_CHARS || find.length > MAX_CANONICAL_FIND_CHARS) return null;
   const fileLines = splitLines(text), sent = splitLines(find);
   if (fileLines.length > MAX_HINT_FILE_LINES) return null;

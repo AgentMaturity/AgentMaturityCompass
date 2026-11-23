@@ -142,14 +142,16 @@ function coerceValue(schema: unknown, value: unknown, field: string, exact: Read
  * HP-14: a native tool's arguments with harmless, well-known schema drift undone, or null to use them as they came. Only
  * for a tool that opts in with `argumentDrift`. Coerced: a number or boolean sent as its text, `null` for an optional
  * non-string field, a single value where a one-element array is asked for, an array sent as JSON text, and a declared
- * alias of a parameter name (renamed only when the parameter itself is absent). Never: a string field (paths,
+ * alias of a parameter name (renamed only when the parameter itself is absent). Only a call that fails the schema as
+ * sent is coerced. Never: a string field (paths,
  * commands, patterns, content), a field the tool marks exact, a missing required value, a union type, a truncation.
  * The result is used only when it then satisfies the published schema; otherwise the call goes on exactly as sent.
  */
 export function coerceToolArguments(definition: Pick<ToolDefinition, "parameters" | "argumentDrift"> | undefined,
   args: Readonly<Record<string, unknown>>): { readonly arguments: Record<string, unknown>; readonly coercions: readonly ArgumentCoercion[] } | null {
   const drift = definition?.argumentDrift, schema = definition?.parameters;
-  if (drift === undefined || schema === undefined) return null;
+  // A call that already fits the schema is never touched, aliases included: base behaviour stays byte for byte.
+  if (drift === undefined || schema === undefined || argumentSchemaError(schema, args) === null) return null;
   const coercions: ArgumentCoercion[] = [];
   const declared = isRecord(schema.properties) ? schema.properties : {};
   let renamed: Record<string, unknown> = { ...args };

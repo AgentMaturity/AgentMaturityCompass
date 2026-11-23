@@ -64,6 +64,7 @@ describe("coerceToolArguments", () => {
     ["a field the tool marks exact", { path: "a", content: "[{}]" }],
     ["text that reads as a list, for a list of strings", { path: "a", tags: "[\"x\"]" }],
     ["an alias next to the parameter itself", { path: "a", file_path: "b" }],
+    ["an alias in a call that already fits the schema", { path: "a", file_path: "b", offset: 1 }],
     ["a coercion that still fails the schema", { path: "a", offset: "0" }],
     ["list text that is not JSON", { path: "a", counts: "[1," }]
   ])("leaves %s as sent", (_title, args) => {
@@ -71,7 +72,7 @@ describe("coerceToolArguments", () => {
   });
 
   test("a schema without properties is read only for its aliases", () => {
-    expect(coerceToolArguments({ parameters: { type: "object" }, argumentDrift: { aliases: { a: "b" } } }, { a: 1 }))
+    expect(coerceToolArguments({ parameters: { type: "object", required: ["b"] }, argumentDrift: { aliases: { a: "b" } } }, { a: 1 }))
       .toEqual({ arguments: { b: 1 }, coercions: [{ field: "b", from: "name a", to: "name b" }] });
   });
 

@@ -737,6 +737,36 @@
    },
    "file": "lf",
    "read": true
+  },
+  {
+   "id": "edit-valid-with-replace-all-alias",
+   "kind": "args",
+   "tool": "fs.edit",
+   "args": {
+    "path": "f.txt",
+    "find": "x = 1",
+    "replace": "x = 9",
+    "replace_all": true
+   },
+   "file": "dup",
+   "read": true
+  },
+  {
+   "id": "edit-edits-with-old-string",
+   "kind": "args",
+   "tool": "fs.edit",
+   "args": {
+    "path": "f.txt",
+    "edits": [
+     {
+      "find": "return 1;",
+      "replace": "return 2;"
+     }
+    ],
+    "old_string": "x"
+   },
+   "file": "lf",
+   "read": true
   }
  ]
 }

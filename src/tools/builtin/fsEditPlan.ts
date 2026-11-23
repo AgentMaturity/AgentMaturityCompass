@@ -9,7 +9,7 @@
  * HP-13: an edit with no exact occurrence is looked for under the canonical forms of `editMatch.ts`, once and only for
  * a single replacement; the plan names each edit that matched that way and the form.
  */
-import { FORM_WORDS, searchCanonical, StyleError, styledReplacement, type CanonicalForm } from "./editMatch.js";
+import { canonicalBudget, FORM_WORDS, searchCanonical, StyleError, styledReplacement, type CanonicalForm } from "./editMatch.js";
 
 export interface LiteralEdit {
   readonly find: string;
@@ -64,6 +64,7 @@ export function planLiteralEdits(before: string, edits: readonly LiteralEdit[], 
   let text = before;
   const perEdit: number[] = [];
   const matches: CanonicalEditMatch[] = [];
+  const budget = canonicalBudget();
   edits.forEach((edit, index) => {
     const label = edits.length === 1 ? "" : `edit ${index + 1} of ${edits.length}: `;
     const refuse = (problem: string, unmatched: EditPlanError["unmatched"] = null) => new EditPlanError(label + problem, unmatched);
@@ -74,8 +75,11 @@ export function planLiteralEdits(before: string, edits: readonly LiteralEdit[], 
       const notFound = () => refuse(`no occurrence of that text in ${path}`, { text, find: edit.find });
       // A canonical match replaces one place; replaceAll by canonical form would widen what one call can change.
       if (edit.replaceAll === true) throw notFound();
-      const search = searchCanonical(text, edit.find);
+      const search = searchCanonical(text, edit.find, budget);
       if (search.kind === "none") throw notFound();
+      if (search.kind === "spent") {
+        throw refuse(`no exact occurrence of that text in ${path}, and this call has used its budget for looking again ignoring invisible differences; send fewer edits per call, copied from the file`);
+      }
       if (search.kind === "ambiguous") {
         throw refuse(`that text is not in ${path} exactly, and it matches ${search.count} places ${FORM_WORDS[search.form]}; include more context, copied from the file`);
       }
