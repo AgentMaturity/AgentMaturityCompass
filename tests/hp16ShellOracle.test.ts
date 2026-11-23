@@ -88,7 +88,7 @@ describe("the shell runs only what the reader reported", () => {
 
   it("the reviewer's lines, which the old reader misread, are not read at all", () => {
     for (const command of ["git status #\\\nr\\m -rf zz", "git status #'\necho $HOME > leaked.txt\n#'", "bash -c 'r\\m -rf x'", "eval 'r\\m -rf x'",
-      "alias zz='r\\m -rf x'\nzz"]) {
+      "alias zz='r\\m -rf x'\nzz", "find . -exec ./{} ';'", "find . -exec sh -c '{}' ';'", "find . -exec '{}/x' ';'", "find . -exec env '{}' ';'"]) {
       expect({ command, read: readShellCommand(command).unread === null }).toEqual({ command, read: false });
     }
   });

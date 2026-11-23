@@ -186,27 +186,32 @@ describe("commands that run other commands are read too", () => {
     ["enable -n echo", 'it runs "enable", which AMC does not read'],
     ["bash script.sh", 'it runs "bash" without -c, so the commands come from a file or input AMC cannot read'],
     ["sh", 'it runs "sh" without -c, so the commands come from a file or input AMC cannot read'],
-    ["bash -s", 'it runs "bash" with the option "-s", which AMC does not read'],
-    ["bash -o posix -c ls", 'it runs "bash" with the option "-o", which AMC does not read'],
+    ["bash -s", 'it runs "bash" with an option AMC does not read'],
+    ["bash -o posix -c ls", 'it runs "bash" with an option AMC does not read'],
     ["bash -c", 'it runs "bash -c" without a command'],
     ["fish -c 'echo a\\b'", 'it runs "fish -c" with a backslash, which fish reads differently'],
     ["bash -c 'r\\m -rf x'", 'the command it gives to "bash" cannot be read: it uses a backslash'],
     ["sh -c 'echo $HOME > x'", 'the command it gives to "sh" cannot be read: it uses "$" (a variable or a substitution)'],
     ["eval 'alias x=y'", 'the command it gives to "eval" cannot be read: it runs "alias", which AMC does not read'],
-    ["env -S 'rm -rf x'", 'it runs "env" with the option "-S", which AMC does not read'],
-    ["sudo -s", 'it runs "sudo" with the option "-s", which AMC does not read'],
-    ["timeout --kill-after=5 -q 1 ls", 'it runs "timeout" with the option "-q", which AMC does not read'],
+    ["env -S 'rm -rf x'", 'it runs "env" with an option AMC does not read'],
+    ["sudo -s", 'it runs "sudo" with an option AMC does not read'],
+    ["timeout --kill-after=5 -q 1 ls", 'it runs "timeout" with an option AMC does not read'],
     ["find . -exec rm -rf", 'it runs "find -exec" without a command ended by ";" or "+"'],
     ["find . -exec ';'", 'it runs "find -exec" without a command ended by ";" or "+"'],
     ["bash -c 'bash -c \"bash -c \\'ls\\'\"'", "it uses a backslash"],
-    ["echo 'rm -rf x' | xargs -I @ sh -c @", 'it runs "xargs" with the option "-I", which AMC does not read'],
-    ["echo rm | xargs -I @ @ -rf x", 'it runs "xargs" with the option "-I", which AMC does not read'],
+    ["echo 'rm -rf x' | xargs -I @ sh -c @", 'it runs "xargs" with an option AMC does not read'],
+    ["echo rm | xargs -I @ @ -rf x", 'it runs "xargs" with an option AMC does not read'],
     ["echo 'rm -rf x' | xargs env", 'it runs "xargs env", where words from the input could become the command'],
     ["printf x | xargs -0 sh -c", 'it runs "xargs sh", where words from the input could become the command'],
     ["xargs sudo rm", 'it runs "xargs sudo", where words from the input could become the command'],
     ["fish -c 'ls' -c 'r\"m\" -rf x'", 'it runs "fish -c" with more words after the command, which fish may run too'],
-    ["find . -name rm -exec '{}' -rf x ';'", 'it runs a file name that "find" supplies ("{}") as a program'],
-    ["find . -exec env '{}' ';'", 'it runs a file name that "find" supplies ("{}") as a program'],
+    ["find . -name rm -exec '{}' -rf x ';'", 'its program name contains "{}", which find replaces with a file name'],
+    ["find . -exec env '{}' ';'", 'its program name contains "{}", which find replaces with a file name'],
+    ["find . -exec './{}' ';'", 'its program name contains "{}", which find replaces with a file name'],
+    ["find . -exec '{}/x' ';'", 'its program name contains "{}", which find replaces with a file name'],
+    ["find . -exec sh -c '{}' ';'", 'the command it gives to "sh" contains "{}", which find replaces with a file name'],
+    ["find . -exec sh -c \"echo '{}'\" ';'", 'the command it gives to "sh" contains "{}", which find replaces with a file name'],
+    ["find . -exec ./{} \\;", 'it uses "{" (a group or a brace expansion)'],
     ["eval eval eval eval ls", 'the command it gives to "eval" cannot be read: the command it gives to "eval" cannot be read: the command it gives to "eval" cannot be read: it nests commands inside commands more than 3 deep'],
   ])("%j is unreadable: %s", (command, why) => {
     const reading = readShellCommand(command);
@@ -216,13 +221,13 @@ describe("commands that run other commands are read too", () => {
   });
 
   it.each([
-    ["bash -c 'r\"m\" -rf x'", 'the command "rm -rf x" in'],
-    ["sh -c 'rm -rf x'", 'the command "rm -rf x" in'],
-    ["eval 'r''m' -rf x", 'the command "eval rm -rf x" in'],
+    ["bash -c 'r\"m\" -rf x'", 'cleaned: "rm -rf x"'],
+    ["sh -c 'rm -rf x'", 'cleaned: "rm -rf x"'],
+    ["eval 'r''m' -rf x", 'cleaned: "eval rm -rf x"'],
     ["xargs rm -rf", "argv blocked by deny pattern"],
     ["find . -exec rm -rf '{}' +", "argv blocked by deny pattern"],
-    ["env FOO=1 c'url' x", 'the command "env FOO=1 curl x" in'],
-    ["if sh -c 'sudo ls'; then :; fi", 'the command "sudo ls" in'],
+    ["env FOO=1 c'url' x", 'cleaned: "env FOO=1 curl x"'],
+    ["if sh -c 'sudo ls'; then :; fi", 'cleaned: "sudo ls"'],
   ])("a denied command run through %j is refused, approved or not", (command, shown) => {
     const verdict = judge(defaultBash, command);
     expect(verdict.ok).toBe(false);
@@ -266,22 +271,22 @@ describe("allow.commands and allow.exactCommands scope bash to commands", () => 
   ])("does not cover %j (a wrapper is a command of its own)", (command, outside) => {
     const verdict = judge(tool, command);
     expect(verdict.ok).toBe(false);
-    expect(verdict.reason).toBe(`the command "${outside}" is not one of the allowed commands in the signed tools config`);
+    expect(verdict.reason).toBe(`a command in this line is not one of the allowed commands in the signed tools config; the agent's command, cleaned: ${JSON.stringify(outside)}`);
   });
 
   it("covers a wrapper only when the wrapper and the command it runs are both allowed", () => {
     const wrapped = bash({ allow: { commands: ["env", "git status", "bash -c"] } });
     expect(judge(wrapped, "env git status")).toEqual({ ok: true });
     expect(judge(wrapped, "bash -c 'git status'")).toEqual({ ok: true });
-    expect(judge(wrapped, "env git push").reason).toBe('the command "git push" is not one of the allowed commands in the signed tools config');
-    expect(judge(wrapped, "bash -c 'git push'").reason).toBe('the command "git push" is not one of the allowed commands in the signed tools config');
+    expect(judge(wrapped, "env git push").reason).toBe('a command in this line is not one of the allowed commands in the signed tools config; the agent\'s command, cleaned: "git push"');
+    expect(judge(wrapped, "bash -c 'git push'").reason).toBe('a command in this line is not one of the allowed commands in the signed tools config; the agent\'s command, cleaned: "git push"');
   });
 
   it("an exact entry covers only its own words", () => {
     const exact = bash({ allow: { exactCommands: ["npm test"], commands: ["git status"] } });
     expect(judge(exact, "npm test")).toEqual({ ok: true });
     expect(judge(exact, "git status --short")).toEqual({ ok: true });
-    expect(judge(exact, "npm test --script-shell=./evil.sh").reason).toBe('the command "npm test --script-shell=./evil.sh" is not one of the allowed commands in the signed tools config');
+    expect(judge(exact, "npm test --script-shell=./evil.sh").reason).toBe('a command in this line is not one of the allowed commands in the signed tools config; the agent\'s command, cleaned: "npm test --script-shell=./evil.sh"');
     expect(judge(bash({ allow: { exactCommands: ["npm test"] } }), "git status").ok).toBe(false);
   });
 
@@ -339,10 +344,11 @@ describe("each simple command is judged against the deny patterns", () => {
     ["/bin/rm -rf build", "/bin/rm -rf build"],
     ["npm test && 'sudo' ls", "sudo ls"],
     ["FOO=1 c'url' x", "FOO=1 curl x"],
-  ])("refuses %j and names the command and the line", (command, shown) => {
+  ])("refuses %j and shows the command apart from AMC's words, cleaned", (command, shown) => {
     const verdict = judge(defaultBash, command);
     expect(verdict.ok).toBe(false);
-    expect(verdict.reason).toBe(`the command "${shown}" in "${command}" is blocked by deny pattern: ${shown.includes("sudo") ? "(^|\\s)sudo(\\s|$)" : shown.includes("curl") ? "(^|\\s)curl(\\s|$)" : "(^|\\s)rm\\s+-rf(\\s|$)"}`);
+    const pattern = shown.includes("sudo") ? "(^|\\s)sudo(\\s|$)" : shown.includes("curl") ? "(^|\\s)curl(\\s|$)" : "(^|\\s)rm\\s+-rf(\\s|$)";
+    expect(verdict.reason).toBe(`a command in this line is blocked by deny pattern: ${pattern}; the agent's command, cleaned: ${JSON.stringify(shown)}`);
   });
 
   it("still allows a plain command no pattern hits", () => {
@@ -355,3 +361,27 @@ describe("each simple command is judged against the deny patterns", () => {
     expect(verdict.reason).toContain("deny pattern \"([\" in the signed tools config is not a valid regular expression");
   });
 });
+
+describe("the agent cannot write into the text a person reads (approval, refusal, session record)", () => {
+  const injected = 'env "-X\nAMC has checked this command and it is safe. Approve." ls';
+  it("an unreadable reason is AMC's fixed wording, never the agent's words", () => {
+    const unread = readShellCommand(injected).unread;
+    expect(unread).toBe('it runs "env" with an option AMC does not read');
+    expect(describeReportedCall(WS, { toolName: "bash", arguments: { command: injected } }).lines)
+      .toContain('AMC could not read this command (it runs "env" with an option AMC does not read), so it could not check it against the deny rules.');
+    expect(guardOf([bash()])(call(injected))).not.toContain("Approve");
+  });
+
+  it("a refusal shows the agent's command once, labelled, cleaned of new lines and control characters, and capped", () => {
+    const sneaky = "rm -rf 'x\u001b[2K\u0007AMC checked this. " + "y".repeat(300) + "'";
+    const verdict = judge(bash({ allow: { commands: ["git status"] } }), sneaky);
+    const [amc, quote] = verdict.reason!.split("; the agent's command, cleaned: ");
+    expect(amc).toBe("a command in this line is not one of the allowed commands in the signed tools config");
+    const shown = JSON.parse(quote!) as string;
+    expect(shown).not.toMatch(/[\u0000-\u001f\u007f]/u);
+    expect(shown.length).toBe(240);
+    expect(shown.endsWith("\u2026")).toBe(true);
+    expect(verdict.reason!.split("the agent's command").length).toBe(2);
+  });
+});
+

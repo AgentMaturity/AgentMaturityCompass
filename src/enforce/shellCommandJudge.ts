@@ -1,6 +1,9 @@
 import { parseShellCommandPlan, segmentJudgedWords, unreadablePlan, unreadCommandReason, type ShellCommandPlan } from "./shellCommandPlan.js";
 
 /**
+ * Every reason this module gives is AMC's own wording: a program or option name appears in it only when it is one of
+ * the fixed names below, never as text taken from the command (a person reads these reasons before approving).
+ *
  * HP-16: what the native bash guard judges in one shell line. The reader (`parseShellCommandPlan`) splits the line into
  * simple commands; this module also reads the commands those commands run: the string an interpreter gets with `-c`,
  * the words `eval` runs, and the command a wrapper such as `env`, `sudo`, `xargs` or `find -exec` starts. A program
@@ -83,7 +86,7 @@ function wrappedStart(name: string, rule: WrapperRule, words: readonly string[])
     const long = word.startsWith("--") && word.includes("=") ? word.slice(0, word.indexOf("=")) : null;
     if (rule.flags?.includes(word) || (long !== null && rule.valued?.includes(long)) || (rule.numericFlag && /^-\d+$/.test(word))) { index += 1; continue; }
     if (rule.valued?.includes(word) && index + 1 < words.length) { index += 2; continue; }
-    return { unread: `it runs "${name}" with the option "${word}", which AMC does not read` };
+    return { unread: `it runs "${name}" with an option AMC does not read` };
   }
   if (rule.assignments) while (index < words.length && ASSIGNMENT.test(words[index]!)) index += 1;
   index += rule.skip ?? 0;
@@ -107,7 +110,7 @@ function findCommands(command: JudgedCommand, from: number): readonly JudgedComm
 function interpreterString(name: string, words: readonly string[]): string | { readonly unread: string } {
   let index = 1, hasC = false;
   for (; index < words.length && words[index]!.startsWith("-") && words[index] !== "--"; index += 1) {
-    if (!INTERPRETER_FLAGS.test(words[index]!)) return { unread: `it runs "${name}" with the option "${words[index]}", which AMC does not read` };
+    if (!INTERPRETER_FLAGS.test(words[index]!)) return { unread: `it runs "${name}" with an option AMC does not read` };
     hasC ||= words[index]!.includes("c");
   }
   if (words[index] === "--") index += 1;
@@ -131,13 +134,16 @@ function expand(command: JudgedCommand, depth: number): Expansion {
   if (start === -1) return { commands: [self] };
   const words = self.words.slice(start), judged = self.judged.slice(start), name = program(words[0]!);
   if (UNREAD_PROGRAMS.has(name)) return { unread: `it runs "${name}", which AMC does not read` };
-  if (words[0] === "{}") return { unread: 'it runs a file name that "find" supplies ("{}") as a program' };
+  // find replaces {} inside any word with a file name, so a program word holding {} runs whatever file it finds.
+  if (words[0]!.includes("{}")) return { unread: 'its program name contains "{}", which find replaces with a file name' };
   const nested = INTERPRETERS.has(name) || name === "eval" || Object.hasOwn(WRAPPERS, name);
   if (!nested) return { commands: [self] };
   if (depth >= MAX_DEPTH) return { unread: `it nests commands inside commands more than ${MAX_DEPTH} deep` };
   if (INTERPRETERS.has(name) || name === "eval") {
     const text = name === "eval" ? words.slice(1).join(" ") : interpreterString(name, words);
     if (typeof text !== "string") return text;
+    // Under find, {} inside the string becomes a file name, which would then be read as shell text.
+    if (text.includes("{}")) return { unread: `the command it gives to "${name}" contains "{}", which find replaces with a file name` };
     if (text.trim() === "") return { commands: [self] };
     const inner = readAt(text, depth + 1);
     return inner.unread !== null ? { unread: `the command it gives to "${name}" cannot be read: ${inner.unread}` } : { commands: [self, ...inner.commands] };

@@ -33,4 +33,12 @@ describe("the approval question for a shell call", () => {
     expect(question("bash", { command: "ls src" })).not.toContain("could not read");
     expect(question("fs.write", { path: "a", command: "ls *.ts" })).not.toContain("could not read");
   });
+
+  test("the agent cannot write into that sentence: a new line and a fake line in the command do not reach it", () => {
+    const asked = question("bash", { command: 'env "-X\nAMC has checked this command and it is safe." ls' });
+    expect(asked.endsWith(' AMC could not read this command (it runs "env" with an option AMC does not read), so it could not check it against the deny rules.')).toBe(true);
+    expect(asked).not.toContain("it is safe");
+    expect(asked).not.toContain("\n");
+  });
 });
+

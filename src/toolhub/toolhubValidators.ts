@@ -1,4 +1,5 @@
 import { nativeSandboxPermitMatches, type NativeSandboxValidationPermit } from "../sandbox/nativeSandboxBinding.js";
+import { cleanLabel } from "../utils/untrustedFence.js";
 import { readFileSync, realpathSync } from "node:fs";
 import { protectedPathReason } from "./protectedPaths.js";
 import {
@@ -448,7 +449,7 @@ function nativeShellPlanVerdict(tool: ToolDefinition, command: string): { ok: bo
     let pattern: RegExp;
     try { pattern = new RegExp(source, "i"); } catch { continue; } // refused above, by argvAllowed
     const hit = reading.commands.find(found => denyPatternHitsCommand(pattern, found));
-    if (hit) return { ok: false, reason: `the command "${hit.judged.join(" ")}" in "${command}" is blocked by deny pattern: ${source}` };
+    if (hit) return { ok: false, reason: `a command in this line is blocked by deny pattern: ${source}; ${agentText(hit.judged)}` };
   }
   const rules = shellCommandRules(tool);
   if (rules === null) return { ok: true };
@@ -457,7 +458,12 @@ function nativeShellPlanVerdict(tool: ToolDefinition, command: string): { ok: bo
   }
   const outside = reading.commands.find(found => !commandRulesCoverCommand(rules, found));
   return outside === undefined ? { ok: true }
-    : { ok: false, reason: `the command "${outside.words.join(" ")}" is not one of the allowed commands in the signed tools config` };
+    : { ok: false, reason: `a command in this line is not one of the allowed commands in the signed tools config; ${agentText(outside.words)}` };
+}
+
+/** The agent's own words, shown apart from AMC's sentence: control characters and new lines removed, length capped. */
+function agentText(words: readonly string[]): string {
+  return `the agent's command, cleaned: ${JSON.stringify(cleanLabel(words.join(" ")))}`;
 }
 
 /** The tool's allowed-command rules, or null when it lists none (then nothing is limited by them). */
