@@ -170,14 +170,7 @@ function patternMatches(pattern: string, value: string): boolean {
 
 /** The refusal of a model request to `url` for provider/model, or null. The origin is the request's resolved one. */
 export function managedModelRefusal(state: ManagedState, providerId: string, model: string, url: string): string | null {
-  if (state.state === "none") return null;
-  if (state.state === "refused") return refusedFloorWords(state.reason);
-  const allow = state.policy.floor.models?.allow;
-  if (allow === undefined) return null;
-  let origin: string;
-  try { origin = new URL(url).origin; } catch { origin = ""; }
-  const ok = allow.some(rule => rule.provider === providerId && rule.origins.includes(origin) && rule.models.some(pattern => patternMatches(pattern, model)));
-  return ok ? null : `managed-floor: models.allow does not list ${providerId}/${model} at ${origin || url} (${managedLabel(state.policy)})`;
+  return managedDirectModelRefusal(state, { providerId, model, url });
 }
 
 /**

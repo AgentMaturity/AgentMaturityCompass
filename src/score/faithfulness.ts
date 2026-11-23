@@ -380,14 +380,20 @@ export async function scoreFaithfulnessLLM(
 
 /* ── LLM API helpers ──────────────────────────────────────────────── */
 
+/** HP-22: the one model value a judge request sends, after the organisation floor has checked it with the endpoint. */
+function checkedJudgeModel(config: FaithfulnessConfig): string {
+  const model = config.model ?? 'gpt-4o';
+  assertManagedDirectModel(loadManagedState(), { providerId: null, model, url: config.apiEndpoint! });
+  return model;
+}
+
 async function callLLMForClaims(
   input: FaithfulnessInput,
   config: FaithfulnessConfig,
 ): Promise<string[]> {
   const prompt = CLAIM_DECOMPOSITION_PROMPT.replace('{{output}}', input.output);
 
-  const model = config.model ?? 'gpt-4o'; // one value: the floor checks the model this request sends
-  assertManagedDirectModel(loadManagedState(), { providerId: null, model, url: config.apiEndpoint! }); // HP-22
+  const model = checkedJudgeModel(config);
   checkScopedEgress(config.workspace, 'provider', config.apiEndpoint!, { dataClasses: null, purpose: 'faithfulness-judge' });
   const response = await fetch(config.apiEndpoint!, {
     method: 'POST',
@@ -428,8 +434,7 @@ async function callLLMForVerification(
     .replace('{{context}}', context)
     .replace('{{claim}}', claim);
 
-  const model = config.model ?? 'gpt-4o'; // one value: the floor checks the model this request sends
-  assertManagedDirectModel(loadManagedState(), { providerId: null, model, url: config.apiEndpoint! }); // HP-22
+  const model = checkedJudgeModel(config);
   checkScopedEgress(config.workspace, 'provider', config.apiEndpoint!, { dataClasses: null, purpose: 'faithfulness-judge' });
   const response = await fetch(config.apiEndpoint!, {
     method: 'POST',

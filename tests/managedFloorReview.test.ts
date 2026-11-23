@@ -258,7 +258,7 @@ describe("L1 and L3: the loader", () => {
     installLayer({});
     rmSync(join(layer.dir!, "managed-policy.json"));
     const fifo = join(layer.dir!, "managed-policy.json");
-    expect(spawnSync("mkfifo", [fifo]).status).toBe(0);
+    expect(spawnSync("/bin/sh", ["-c", `mkfifo "${fifo}"`]).status).toBe(0);
     // A writer that opens the FIFO after a second, so a blocking open (the defect) returns late instead of hanging the test.
     const writer = spawn("/bin/sh", ["-c", `sleep 1; exec 3>"${fifo}"; sleep 1`], { stdio: "ignore" });
     try {
