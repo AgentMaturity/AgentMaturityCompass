@@ -359,12 +359,9 @@ export function noteFolderInitialisedWithoutConsent(workspace: string, opts: Tru
   } });
 }
 
-/**
- * The end of every initialiser of a folder: a person who asked for it at their terminal records consent; otherwise the
- * folder is noted as initialised without consent.
- */
-export function settleInitialisedFolder(workspace: string, personAsked: boolean, opts: TrustOptions = {}): void {
-  if (!(personAsked && recordPersonFolderConsent(workspace, opts))) noteFolderInitialisedWithoutConsent(workspace, opts);
+/** Already initialised by AMC: a key set committed here and a verifying signed `amc.config.yaml` (rule (b)'s test). */
+export function folderAlreadyInitialised(workspace: string): boolean {
+  try { return keysetAnchoring(workspace).state === "committed" && verifyAmcConfigSignature(workspace).valid; } catch { return false; }
 }
 
 /** Record consent only for a person at their own terminal (the existing operator check); used by `amc init` and the coding setup. */

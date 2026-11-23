@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initWorkspaceAsync } from "../src/workspaceInitializationAsync.js";
+import { WorkspaceManager } from "../src/workspaces/workspaceManager.js";
+import { runQuickSetup } from "../src/setup/quickSetup.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -20,7 +22,7 @@ import { resolveScopedMcpSelection } from "../src/mcp/mcpScopes.js";
 import { agentPromptProfile } from "../src/prompt/agentPromptProfile.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { FixedCredentials } from "./helpers/agentLoopHarness.js";
-import { clearAgentMarkersForTest } from "./helpers/trustFolder.js";
+import { asPreHp19InitForTest, clearAgentMarkersForTest } from "./helpers/trustFolder.js";
 import { Command } from "commander";
 import { registerSandboxCommands } from "../src/cli-sandbox-commands.js";
 import { ensureSigningKeys } from "../src/crypto/keys.js";
@@ -53,6 +55,7 @@ function folder(init: boolean): string {
     initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
     initBudgets(dir, "default");
     writeRuntimeFirewallPolicy({ workspace: dir, mode: "observe" });
+    asPreHp19InitForTest(dir); // as `amc init` left a folder before this lane
   }
   writeFileSync(join(dir, "AGENTS.md"), `${RULE}\n`);
   mkdirSync(join(dir, ".amc", "skills", "notes"), { recursive: true });
@@ -169,6 +172,31 @@ describe("folder trust on the composed loop", () => {
     }
     expect(readFileSync("src/cli.ts", "utf8")).toContain("recordConsent: true,");
   });
+
+  it("Studio, bootstrap or amc up starting on a folder amc init made before this lane leaves its files loading (review A)", async () => {
+    const dir = folder(true);
+    await initWorkspaceAsync({ workspacePath: dir, trustBoundaryMode: "isolated" });
+    expect(folderContentVerdict(dir)).toEqual({ loaded: true, reason: "initialised" });
+    expect((await turn(dir)).context).toContain(RULE);
+  }, 60_000);
+
+  it("every synchronous initialiser leaves a fresh folder untrusted: the CLI instant score, amc setup off a terminal, the workspace manager (review B)", async () => {
+    // initWorkspace itself notes a folder it initialised; driven through the workspace manager and amc setup.
+    const managed = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp19-wsm-")));
+    dirs.push(managed);
+    new WorkspaceManager({ workspaceDir: managed }).workspaceDir("default");
+    expect(folderContentVerdict(managed)).toEqual({ loaded: false, reason: "not-trusted" });
+    const setup = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp19-setup-")));
+    dirs.push(setup);
+    await runQuickSetup({ cwd: setup, provider: "openai", auto: true, logger: { log: () => {} } });
+    expect(folderContentVerdict(setup)).toEqual({ loaded: false, reason: "not-trusted" });
+    // Source check: only `amc setup` (quickSetup) and the amc init paths may add a person's record; nothing else does.
+    for (const file of ["src/cli.ts", "src/workspaces/workspaceManager.ts", "src/workspaces/workspaceRouter.ts", "src/workspaces/hostCli.ts",
+      "src/persistence/postgres/postgresMigration.ts", "src/watch/continuousMonitor.ts", "src/demo/demoRun.ts"]) {
+      expect(readFileSync(file, "utf8"), file).not.toMatch(/recordPersonFolderConsent|recordFolderConsent|trustWorkspace\(/);
+    }
+    expect(readFileSync("src/setup/quickSetup.ts", "utf8")).toContain("recordPersonFolderConsent(workspace);");
+  }, 120_000);
 
   it("an unreadable list of unconsented folders fails closed", () => {
     const dir = folder(true);

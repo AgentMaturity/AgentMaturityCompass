@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { folderAlreadyInitialised, noteFolderInitialisedWithoutConsent } from "./security/workspaceTrust.js";
 import { join } from "node:path";
 import inquirer from "inquirer";
 import YAML from "yaml";
@@ -296,7 +297,7 @@ export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath:
   const workspace = opts.workspacePath ?? process.cwd();
   const paths = getWorkspacePaths(workspace, opts.agentId);
   // Only a new workspace starts the WITNESSING_ENABLED pair (decided before init writes anything).
-  const isNew = workspaceIsNew(workspace);
+  const isNew = workspaceIsNew(workspace), initialisedBefore = folderAlreadyInitialised(workspace); // HP-19: decided before writing
 
   ensureDir(paths.amcDir); ensureAmcGitignore(paths.amcDir); // H1: secrets and runtime state never reach git
   ensureDir(paths.keysDir);
@@ -423,13 +424,11 @@ export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath:
   if (!pathExists(auditMapBuiltinPath(workspace)) || !pathExists(auditMapActivePath(workspace))) {
     initAuditMaps(workspace);
   }
-
-  if (!opts.agentId) {
-    ensureDefaultFleetAgent(workspace);
-  }
+  if (!opts.agentId) ensureDefaultFleetAgent(workspace);
 
   // Sign the security config so its trustBoundaryMode claim is verifiable.
   try { signAmcConfig(workspace); } catch { /* vault locked; amc verify --sign-config can sign later */ }
+  if (!initialisedBefore) noteFolderInitialisedWithoutConsent(workspace); // HP-19: keys made by this call never trust the folder
 
   return {
     workspacePath: workspace,
