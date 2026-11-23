@@ -133,3 +133,18 @@ describe("through fs.edit", () => {
       .toEqual(["2 audit rows could not be read, so this list may be incomplete."]);
   });
 });
+
+describe("L6: the ledger keeps the lines each read showed", () => {
+  it("adds ranges over the same bytes, starts again for other bytes, and a whole read stays whole", () => {
+    const ledger = new ReadBeforeEditLedger();
+    expect(ledger.seenLines("a", "/no/such/file")).toBeNull();
+    ledger.recordReadDigest("a", "/x", "d1", [1, 2]);
+    ledger.recordReadDigest("a", "/x", "d1", [5, 6]);
+    expect(ledger.seenLines("a", "/x")).toEqual([[1, 2], [5, 6]]);
+    ledger.recordReadDigest("a", "/x", "d2", [3, 3]);
+    expect(ledger.seenLines("a", "/x")).toEqual([[3, 3]]);
+    ledger.recordReadDigest("a", "/x", "d2");
+    ledger.recordReadDigest("a", "/x", "d2", [9, 9]);
+    expect(ledger.seenLines("a", "/x")).toBeNull();
+  });
+});

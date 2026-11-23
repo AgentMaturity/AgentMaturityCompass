@@ -75,8 +75,10 @@ export class ReadBeforeEditLedger {
     const perAgent = this.reads.get(agentId) ?? new Map<string, ReadRecord>();
     const key = canonicalKey(path), earlier = perAgent.get(key);
     // Ranges add up only over the same bytes; any read of the whole file, or of other bytes, starts again.
-    const seen: SeenLines = shown === null ? null
-      : earlier?.digest === digest && earlier.seen !== null ? [...(earlier.seen ?? []), shown] : [shown];
+    const same = earlier?.digest === digest;
+    // A whole read of these bytes stays whole: a later partial read hides nothing the agent has seen.
+    const seen: SeenLines = shown === null || (same && (earlier.seen ?? null) === null) ? null
+      : same ? [...earlier.seen!, shown] : [shown];
     perAgent.set(key, { digest, readAt: Date.now(), seen });
     this.reads.set(agentId, perAgent);
   }
