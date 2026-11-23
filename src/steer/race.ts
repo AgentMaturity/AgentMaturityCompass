@@ -10,6 +10,9 @@
  * whole race, typed, rather than letting the other candidates win by fallback.
  */
 
+import { assertManagedDirectModel, ManagedModelRefused } from "../managed/managedFloor.js";
+import { assertNoDuplicateJsonKeys } from "../utils/json.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
 import type { SteerStage, SteerRequestContext, SteerResponseContext } from "./types.js";
 import { microScore, type MicroScoreResult, type MicroScoreOptions } from "./microScore.js";
@@ -68,10 +71,38 @@ function extractResponseText(body: Record<string, unknown>): string {
   return "";
 }
 
+/** The exact body a candidate is sent: the base body, or the base merged with the candidate's overrides. */
+function candidateBody(candidate: RaceCandidate, baseInit: RequestInit, baseBody: Record<string, unknown> | null): string | undefined {
+  return baseBody && candidate.bodyOverrides ? JSON.stringify({ ...baseBody, ...candidate.bodyOverrides }) : baseInit.body as string | undefined;
+}
+
+/**
+ * HP-22: the body a candidate is sent under an organisation floor. Without a floor it is the body as before. With one,
+ * the body must be JSON with no repeated key, its model is checked, and the re-serialised parsed body is what is sent,
+ * so the bytes the provider reads are the bytes the floor checked. Throws ManagedModelRefused otherwise.
+ */
+function floorCheckedBody(candidate: RaceCandidate, baseInit: RequestInit, baseBody: Record<string, unknown> | null): string | undefined {
+  const state = loadManagedState();
+  const text = candidateBody(candidate, baseInit, baseBody);
+  if (state.state === "none") return text;
+  let parsed: unknown = null;
+  if (typeof text === "string") {
+    try {
+      parsed = JSON.parse(text);
+      assertNoDuplicateJsonKeys(text);
+    } catch (error) {
+      throw new ManagedModelRefused(`managed-floor: the request body for ${candidate.url} is not JSON with one value per key (${error instanceof Error ? error.message : String(error)}), so it is not sent; a repeated key could be read two ways`);
+    }
+  }
+  const model = (parsed as { model?: unknown } | null)?.model;
+  assertManagedDirectModel(state, { providerId: null, model: typeof model === "string" ? model : null, url: candidate.url });
+  return parsed === null ? text : JSON.stringify(parsed);
+}
+
 async function fetchCandidate(
   candidate: RaceCandidate,
   baseInit: RequestInit,
-  baseBody: Record<string, unknown> | null,
+  bodyStr: string | undefined,
   timeoutMs: number,
 ): Promise<{ body: Record<string, unknown>; latencyMs: number }> {
   const start = Date.now();
@@ -84,12 +115,6 @@ async function fetchCandidate(
       for (const [k, v] of Object.entries(candidate.headers)) {
         headers.set(k, v);
       }
-    }
-
-    let bodyStr = baseInit.body as string | undefined;
-    if (baseBody && candidate.bodyOverrides) {
-      const merged = { ...baseBody, ...candidate.bodyOverrides };
-      bodyStr = JSON.stringify(merged);
     }
 
     const response = await fetch(candidate.url, {
@@ -128,13 +153,15 @@ export async function raceModels(
   }
 
   // Synchronous and before the first dispatch, so a refusal sends nothing to any candidate.
+  const bodies = new Map<RaceCandidate, string | undefined>();
   for (const candidate of options.candidates) {
+    bodies.set(candidate, floorCheckedBody(candidate, init, baseBody)); // HP-22: what is checked is what is sent
     checkScopedEgress(options.workspace, "provider", candidate.url,
       { ...(options.agentId === undefined ? {} : { agentId: options.agentId }), dataClasses: null, purpose: "steer-race" });
   }
   const results = await Promise.allSettled(
     options.candidates.map((candidate) =>
-      fetchCandidate(candidate, init, baseBody, timeoutMs).then(
+      fetchCandidate(candidate, init, bodies.get(candidate), timeoutMs).then(
         ({ body, latencyMs }) => {
           const text = extractResponseText(body);
           const score = microScore(text, options.scoring);

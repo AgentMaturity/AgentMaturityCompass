@@ -1,4 +1,6 @@
 import type { NativeContextSession } from "../../agent/loopTypes.js";
+import { managedFloorEvidence } from "../../managed/managedFloor.js";
+import { loadManagedState } from "../../managed/managedPolicy.js";
 import type { AgentToolSeam } from "../../agent/toolSeam.js";
 import type { LoopRoute } from "../../agent/stepRunner.js";
 import { readEventPayload } from "../../session/eventPayload.js";
@@ -54,6 +56,9 @@ export function recordNativeComposition(session: NativeContextSession, assembly:
   sources.push(compositionSource("policy", "declared-policy", declared.policyDigest ?? null),
     compositionSource("policy", "declared-composition", declared.compositionDigest ?? null));
   recordCompositionSources(session, "compose", [...sources, ...extraSources]);
+  // HP-22: the organisation floor this session runs under, recorded at composition so a session with no tool call names it too.
+  const floor = managedFloorEvidence(loadManagedState());
+  if (floor !== null) session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: "MANAGED_FLOOR", ...floor } });
 }
 
 export function recordCompositionSources(session: NativeContextSession, phase: "compose" | "context", sources: readonly CompositionSource[], boundary?: { readonly turn: number; readonly step: number }): void {

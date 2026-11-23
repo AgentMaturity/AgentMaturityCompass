@@ -63,6 +63,15 @@ real path, and holds the key-set generation and digest, the signed `tools.yaml`
 digest, the signed presets digest, the time and the source of consent.
 `AMC_HOME` moves it with the rest of the AMC home.
 
+## A floor above the workspace
+
+Consent decides whether this machine applies a workspace's own signed settings. It cannot stop someone who makes a
+new folder from signing permissive settings there. An administrator who needs limits no workspace can loosen installs
+an organisation floor in a root-owned system folder ([MANAGED_POLICY.md](MANAGED_POLICY.md)). With
+`folderTrust.requirePersonConsent` in that floor, keys made on this machine no longer trust a folder by themselves,
+`AMC_TRUST_WORKSPACE=1` does not count as consent, and a process that carries an AI-agent marker (or a workspace in
+agent mode) cannot record consent, through `amc trust workspace` or any other entry.
+
 ## Limits
 
 - A workspace that migrated from 1.x on this machine (an explicit vault

@@ -66,6 +66,10 @@ Keys are stable; lanes cite them.
   files, skills or MCP descriptions.
 - HP-21 Policies have no inline match/not_match examples checked at parse time.
 - HP-22 No managed (organisation) config layer above the workspace; a cloned workspace can sign its own floor.
+  Built (lane `managed`): a signed organisation floor in a root-owned system folder, tighten-only, hard denies only
+  (tools, execute classes, approval classes, models, shell egress, unconfined shell, signing, person consent); the
+  key pin is the system folder only (D1). Budgets, quorums, run-integrity and retention floors are phase 2.
+  docs/MANAGED_POLICY.md.
 - HP-23 No denial tracking per agent.
 - HP-24 No LLM approval reviewer. Kept out on purpose as an approver; see "Not building".
 

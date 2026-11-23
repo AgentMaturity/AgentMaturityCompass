@@ -28,6 +28,8 @@
  */
 import { agentMarker } from "../vault/operatorContext.js";
 import { getMode } from "../mode/mode.js";
+import { managedRequiresPersonConsent, managedSessionRefusal } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { mkdirSync, realpathSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
@@ -139,14 +141,16 @@ function workspaceTrustSurface(workspace: string): WorkspaceTrustSurface {
 
 /** How this machine holds the workspace's configuration. Never throws on a bad store: that is the `refused` verdict. */
 export function workspaceTrustVerdict(workspace: string, opts: TrustOptions = {}): WorkspaceTrustVerdict {
+  // HP-22: under an organisation floor that requires a person's consent, keys made here and "nothing signed" trust nothing.
+  const personConsent = managedRequiresPersonConsent(loadManagedState());
   let surface: WorkspaceTrustSurface;
   try {
-    if (keysetAnchoring(workspace).state === "committed") return { state: "trusted", reason: "committed-keys", record: null };
+    if (!personConsent && keysetAnchoring(workspace).state === "committed") return { state: "trusted", reason: "committed-keys", record: null };
     surface = workspaceTrustSurface(workspace);
   } catch (error) {
     return { state: "refused", reason: `the workspace's signing keys cannot be read: ${error instanceof Error ? error.message : String(error)}` };
   }
-  if (surface.signer === null) return { state: "trusted", reason: "no-signer", record: null };
+  if (surface.signer === null) return personConsent ? { state: "first-use", surface } : { state: "trusted", reason: "no-signer", record: null };
   const store = readStore(opts);
   if (store === "corrupt") return { state: "refused", reason: `the workspace trust store at ${homeOf(opts)}/${STORE_REL} is unreadable; run \`amc trust workspace --repair-store\` to move it aside, then trust the workspace again` };
   const record = store?.workspaces[workspaceScope(workspace)] ?? null;
@@ -173,6 +177,8 @@ function writeStore(opts: TrustOptions, mutate: (store: Store) => Store): Store 
 
 /** Record the operator's consent for this workspace as it is now. Throws when there is nothing to trust or the store is corrupt. */
 export function trustWorkspace(workspace: string, by: TrustConsentSource, opts: TrustOptions = {}): WorkspaceTrustRecord {
+  const refusal = personConsentRefusal(workspace, by, opts);
+  if (refusal !== null) throw new Error(refusal);
   const surface = workspaceTrustSurface(workspace);
   if (surface.signer === null) throw new Error("this workspace has no signing key, so nothing signed in it can verify; there is nothing to trust");
   const record: WorkspaceTrustRecord = { realpath: realWorkspace(workspace), keysetSha256: surface.signer.sha256, keysetGeneration: surface.signer.generation,
@@ -249,7 +255,11 @@ export function consentedPresetsDigest(check: Extract<WorkspaceTrustCheck, { ok:
 }
 
 export function requireWorkspaceTrust(workspace: string, consent: TrustConsentSource | null, opts: TrustOptions = {}): WorkspaceTrustCheck {
+  // HP-22: a refused organisation floor, or unsigned evidence it forbids, stops every native session here.
+  const floor = managedSessionRefusal(loadManagedState(), opts.env ?? process.env);
+  if (floor !== null) return { ok: false, reason: floor };
   const verdict = workspaceTrustVerdict(workspace, opts);
+  if (verdict.state === "first-use" && verdict.surface.signer === null) return unsignedFolderUnderFloor(workspace, consent, opts);
   if (verdict.state === "trusted") {
     // HP-19: consent supplied for a folder trusted only by keys made here also covers its files, once there is a signer.
     if (consent !== null && verdict.reason === "committed-keys") recordFolderConsent(workspace, consent, opts);
@@ -274,6 +284,27 @@ export function requireWorkspaceTrust(workspace: string, consent: TrustConsentSo
 }
 
 /**
+ * HP-22: under an organisation floor that requires a person's consent, the consent must come from a person: never from
+ * AMC_TRUST_WORKSPACE=1, a process carrying an agent marker, or a workspace in agent mode (HP-49 is the known limit: a
+ * same-user program that hides the markers). Null when the consent may be recorded.
+ */
+function personConsentRefusal(workspace: string, by: TrustConsentSource, opts: TrustOptions): string | null {
+  if (!managedRequiresPersonConsent(loadManagedState())) return null;
+  if (by === "env") return `managed-floor: folderTrust.requirePersonConsent is set, so ${TRUST_WORKSPACE_ENV}=1 does not count; a person runs amc trust workspace`;
+  if (agentMarker(opts.env ?? process.env) !== null || getMode(workspace) === "agent") {
+    return "managed-floor: folderTrust.requirePersonConsent is set, and this process is an agent's; a person runs amc trust workspace";
+  }
+  return null;
+}
+
+/** A folder with no signer under a person-consent floor: it runs only with a person's consent for this run (nothing to record). */
+function unsignedFolderUnderFloor(workspace: string, consent: TrustConsentSource | null, opts: TrustOptions): WorkspaceTrustCheck {
+  const refusal = consent === null ? "managed-floor: folderTrust.requirePersonConsent is set; a person agrees to run in this folder with --trust-workspace"
+    : personConsentRefusal(workspace, consent, opts);
+  return refusal === null ? { ok: true, verdict: { state: "trusted", reason: "no-signer", record: null }, recorded: null } : { ok: false, reason: refusal };
+}
+
+/**
  * HP-19: may this folder's own files (instruction files, skills, hooks, project MCP servers) load into a native run?
  *
  * Yes when this machine holds a trust record for the folder (written by `amc trust workspace`, `amc init`, the coding
@@ -295,7 +326,7 @@ export function folderContentVerdict(workspace: string, opts: TrustOptions = {})
     // (Studio, bootstrap, `amc up`, quickstart, the setup wizard, a non-person `amc init`) is listed and does not get it.
     const unconsented = readUnconsented(opts);
     if (unconsented === "corrupt" || unconsented.includes(workspaceScope(workspace))) return { loaded: false, reason: unconsented === "corrupt" ? "store-unreadable" : "not-trusted" };
-    if (keysetAnchoring(workspace).state === "committed" && verifyAmcConfigSignature(workspace).valid) return { loaded: true, reason: "initialised" };
+    if (!managedRequiresPersonConsent(loadManagedState()) && keysetAnchoring(workspace).state === "committed" && verifyAmcConfigSignature(workspace).valid) return { loaded: true, reason: "initialised" };
   } catch {
     return { loaded: false, reason: "not-trusted" };
   }

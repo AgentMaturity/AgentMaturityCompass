@@ -38,6 +38,8 @@
  * nothing to do with the tools.
  */
 import type { AuthorizationIntentResult } from "../actions/authorize.js";
+import { managedApprovalRequirement } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import type { ActionClass } from "../types.js";
 import type {
   ApprovalAsk,
@@ -83,8 +85,10 @@ export interface ToolApprovalGateOptions {
   readonly exemptToolNames?: readonly string[];
 }
 
-/** Whether this call must be approved. Omitting both lists gates everything; a class nobody can name is gated. */
+/** Whether this call must be approved. Omitting both lists gates everything; a class nobody can name is gated; a class the organisation floor requires is always gated. */
 export function isGated(options: ToolApprovalGateOptions, toolName: string, actionClass: ActionClass | null): boolean {
+  // HP-22: a class the organisation floor requires approval for is always asked, whatever the gate narrows.
+  if (managedApprovalRequirement(loadManagedState(), toolName, null, actionClass) !== null) return true;
   if (options.exemptToolNames?.includes(toolName)) return false;
   if (options.toolNames !== undefined && !options.toolNames.includes(toolName)) return false;
   return options.gatesClasses === undefined || actionClass === null || options.gatesClasses.has(actionClass);

@@ -27,6 +27,8 @@ import { LlmCapabilityError } from "../llm/adapter/providerCapabilities.js";
 import { isLlmError } from "../llm/llmFailure.js";
 import { RequestEncodingError } from "../llm/request/requestSpec.js";
 import { checkEgress, EgressBlocked } from "../residency/checkEgress.js";
+import { ManagedModelRefused, managedModelRefusal } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { ForeignReasoningRefused } from "../llm/request/prepareRequest.js";
 import type { EvidenceEvent } from "../types.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
@@ -66,6 +68,7 @@ function preHeaderRefusal(error: unknown): FailoverSkipReason | null {
   if (error instanceof ForeignReasoningRefused) return "reasoning-in-history";
   if (error instanceof RequestEncodingError) return "history-replay";
   if (error instanceof LlmRouteError) return "route-unavailable";
+  if (error instanceof ManagedModelRefused) return "managed-floor";
   return null;
 }
 
@@ -178,7 +181,7 @@ export class RouteFailover {
     return false;
   }
 
-/** Residency of the candidate's destination, checked as dispatch would check it; a kill switch ends the step. */
+/** Residency and the organisation floor for the candidate's destination, as dispatch would check them; a kill switch ends the step. */
   private precheck(ctx: FailoverContext, candidate: LoopRoute): FailoverSkipReason | null {
     let url: string;
     try {
@@ -186,6 +189,8 @@ export class RouteFailover {
       if (pinned === undefined) return "route-unavailable";
       url = pinned.adapter.envelope({ baseUrl: pinned.baseUrl, model: pinned.model, body: Buffer.alloc(0), credential: null, extraHeaders: {} }).url;
     } catch { return "route-unavailable"; }
+    // HP-22: a candidate the organisation floor does not list is passed over for the next one.
+    if (managedModelRefusal(loadManagedState(), candidate.providerId, candidate.model, url) !== null) return "managed-floor";
     try { checkEgress({ workspace: ctx.session.workspace, channel: "provider", url, providerId: candidate.providerId }); }
     catch (error: unknown) {
       if (error instanceof EgressBlocked) return "residency";

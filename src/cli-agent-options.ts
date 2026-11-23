@@ -1,4 +1,6 @@
 /** Parsing, provider routing, approval policy selection and progress formatting for the native CLI. */
+import { managedApprovalExceptionRefusal } from "./managed/managedFloor.js";
+import { loadManagedState } from "./managed/managedPolicy.js";
 import chalk from "chalk";
 import { InvalidArgumentError, type Command } from "commander";
 import { readFileSync } from "node:fs";
@@ -282,6 +284,8 @@ export function approvalGateFor(
     io.fail();
     return null;
   }
+  const floorRefusal = opts.approvalException === undefined ? null : managedApprovalExceptionRefusal(loadManagedState());
+  if (floorRefusal !== null) { io.error(chalk.red(floorRefusal)); io.fail(); return null; }
   const answerers: ApprovalAnswerer[] = [];
   const regulated = opts.approvalException === undefined ? null : regulatedApprovalControls(scope.workspace, actionClass);
   if (opts.approvalException !== undefined && regulated !== null) {

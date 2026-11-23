@@ -7,6 +7,8 @@
  * Issue: AMC-48 — BUILD: LLM-as-Judge Metrics (API Integration)
  */
 
+import { assertManagedDirectModel } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { randomUUID } from "node:crypto";
 import { sha256Hex } from "../utils/hash.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
@@ -236,6 +238,7 @@ export class LLMApiClient {
     // Runs after native rate-limit waits and immediately before each actual strict provider dispatch.
     if (this.config.captureWire) assertStrictJudgeRequest(this.config.workspace, request);
     const init: RequestInit = { method: "POST", headers, body, signal: AbortSignal.timeout(this.config.timeout) };
+    assertManagedDirectModel(loadManagedState(), { providerId: errorLabel.toLowerCase(), model: request.model, url }); // HP-22
     checkScopedEgress(this.config.workspace, "provider", url, { ...(this.config.agentId === undefined ? {} : { agentId: this.config.agentId }),
       dataClasses: null, purpose: "llm-api" });
     // A 3xx is returned, never followed: the check covered only this URL.

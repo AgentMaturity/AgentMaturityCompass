@@ -2,6 +2,7 @@ import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdtempSync, op
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { NAMESPACE_FLAGS, bwrapBackend, bwrapCommandExit, linuxSocketDenyFilter, unconsumedFds } from "../sandbox/bwrapBackend.js";
+import { rootOwnedDirectories } from "../sandbox/rootOwnedPath.js";
 import type { SandboxPolicy } from "../sandbox/sandboxTypes.js";
 import { assertTerminalDimensions } from "./terminalTypes.js";
 import { NATIVE_PTY_HELPER } from "./nativePtyHelper.js";
@@ -34,11 +35,7 @@ export function nativePtySupport(): NativePtySupport {
     const binary = realpathSync(PYTHON);
     const info = statSync(binary);
     if (!info.isFile() || info.uid !== 0 || (info.mode & 0o6022) !== 0 || (info.mode & 0o111) === 0) throw new Error("untrusted Python");
-    for (let path = dirname(binary); ; path = dirname(path)) {
-      const parent = lstatSync(path);
-      if (!parent.isDirectory() || parent.uid !== 0 || (parent.mode & 0o022) !== 0) throw new Error("untrusted installation");
-      if (path === "/") break;
-    }
+    if (!rootOwnedDirectories(dirname(binary))) throw new Error("untrusted installation");
     return { ...base, prerequisitesAvailable: true, reason: "System Bubblewrap and Python exist; Python 3.11+ and devpts remain unverified until launch." };
   } catch {
     return { ...base, prerequisitesAvailable: false, reason: "A root-owned, non-setuid system Python 3.11+ at /usr/bin/python3 is required. No host-shell fallback is available." };

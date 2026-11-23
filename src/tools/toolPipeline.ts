@@ -143,6 +143,8 @@ export interface ToolPipelineInit {
   readonly authorizeClasses?: ReadonlySet<string>;
   /** Authorized classes that need a signed approval through `authority` even with no gate bound (hooks, ToolHub). */
   readonly boundApprovalRequiredFor?: ReadonlySet<string>;
+  /** HP-22: read per call, the organisation floor's reason this call needs a signed approval, or null. */
+  readonly managedApproval?: (draft: ToolExecution) => string | null;
   /** Who is acting, for the record. Read per call, because the CLI binds its session after composing. */
   readonly authorizationContext?: () => Omit<AuthorizationContext, "authority">;
   /**
@@ -189,8 +191,8 @@ interface CallAuthorization {
   readonly refused: ToolDenial | null;
   readonly context: AuthorizationContext | null;
   readonly bound: BindResult | null;
-  /** A bound gate gates this call, so it needs a signed approval. */
-  readonly required: boolean;
+  /** A bound gate gates this call, so it needs a signed approval; a string is the organisation floor's reason (HP-22). */
+  readonly required: boolean | string;
 }
 
 /** How often a running journaled body refreshes its heartbeat, for recovery on another host. */
@@ -242,7 +244,8 @@ export class ToolPipeline {
     const routeDenial = this.init.registry.invocationDenial(input.name, input.agentId, (input.parentToken ?? null) !== null);
     if (routeDenial !== undefined) return { ok: false, failures: ["tool_changed"], reason: routeDenial };
     const definition = this.init.registry.visible(input.agentId).get(input.name);
-    if (!definition || !this.authorizes(definition.actionClass)) return null;
+    // HP-22: a class the organisation floor requires approval for is bound too, so the person approves this exact call.
+    if (!definition || (!this.authorizes(definition.actionClass) && (this.init.managedApproval?.({ name: definition.name, actionClass: definition.actionClass } as ToolExecution) ?? null) === null)) return null;
     return authorizationIntentFor({ workspace: this.init.workspace, name: definition.name, actionClass: definition.actionClass,
       // The intent a person is asked to approve is the call as it runs once approved.
       effectiveMode: this.entryMode(definition.name, definition.actionClass, input, true), arguments: input.arguments }, this.init.authorizationContext?.());
@@ -463,7 +466,8 @@ export class ToolPipeline {
    * guard's denial is still the one reported for a call the guards refuse.
    */
   private async enter(draft: ToolExecution, supplied: ToolAuthority | undefined, gate: BoundApprovalGate | undefined): Promise<CallAuthorization> {
-    const authorizes = this.authorizes(draft.actionClass);
+    const managed = this.init.managedApproval?.(draft) ?? null;
+    const authorizes = this.authorizes(draft.actionClass) || managed !== null;
     let authority = supplied;
     if (gate !== undefined && draft.parentToken !== null) {
       const early = await this.earlyGuardDenial(draft);
@@ -487,7 +491,7 @@ export class ToolPipeline {
       return { refused: reason === null ? null : { stage: "authorization", reason, guardLabel: null }, context: null, bound: null, required: false };
     }
     const context: AuthorizationContext = { ...(this.init.authorizationContext?.() ?? {}), ...(authority ? { authority } : {}) };
-    const required = gate !== undefined || (this.init.boundApprovalRequiredFor?.has(draft.actionClass) ?? false);
+    const required = managed ?? (gate !== undefined || (this.init.boundApprovalRequiredFor?.has(draft.actionClass) ?? false));
     return { refused: null, context, bound: bindAuthorization(draft, context), required };
   }
 
@@ -514,8 +518,8 @@ export class ToolPipeline {
   private bindingDenial({ bound, context, required }: CallAuthorization): { readonly reason: string; readonly code: string } | null {
     if (bound === null || context === null) return null;
     if (!bound.ok) return { reason: `${bound.failures.join(", ")}: ${bound.reason}`, code: bound.failures.join(",") };
-    if (required && bound.record.authority.approvals.length === 0) {
-      return { reason: "approval_missing: this composition requires a signed approval named through the authority channel", code: "approval_missing" };
+    if (required !== false && bound.record.authority.approvals.length === 0) {
+      return { reason: `approval_missing: ${typeof required === "string" ? required : "this composition requires a signed approval named through the authority channel"}`, code: "approval_missing" };
     }
     return null;
   }

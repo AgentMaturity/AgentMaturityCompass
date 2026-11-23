@@ -19,6 +19,7 @@ const GUIDANCE = {
   ABORTED: ["The request ended without a completed provider response.", "Inspect the recorded cancellation/termination cause and any partial output before a deliberate continuation. Do not infer zero usage or completion."],
   AMC_NATIVE_BUDGET_REFUSED: ["AMC's signed budget for this agent refused the model request before sending it.", "Run amc budgets status --agent <agent>: it names the limit that was reached and the command, or the wait, that lets you continue (docs/BUDGETS.md, Missing Usage and Recovery)."],
   DATA_FLOW_REFUSED: ["Protected-data admission refused this model request before it was sent (P2-02).", "Inspect the recorded refusal reason, processor and purpose, then the signed processor registry (.amc/dataflow/processors.yaml) the operator maintains. Do not retry the same request or remove the registry to bypass admission."],
+  AMC_MANAGED_MODEL_REFUSED: ["Your organisation's floor on this machine does not allow this model or provider address, so AMC refused the request before sending it.", "Run amc managed show to see the models your organisation allows, and start the run with one of them (--provider, --model). Only an administrator can change the floor (docs/MANAGED_POLICY.md)."],
   AMC_RESIDENCY_EGRESS_BLOCKED: ["AMC's residency check refused the model request before sending it.", "Run amc residency status in the workspace folder to see what the registry declares; an owner declares the destination, with its region, and signs the registry with amc residency init --file <registry.yaml> (docs/OPS_HARDENING.md, Residency routing). Do not remove the registry to bypass the check."],
   AMC_EVIDENCE_INTEGRITY: ["Workspace evidence failed verification before budget admission.", "Run amc verify and amc budgets verify. Rows written with AMC_NO_SIGN=1, or edited rows, make signed budgets unverifiable in this workspace. Do not reset budgets to bypass this."],
   METADATA_UNAVAILABLE: ["Recorded failure metadata is missing or inconsistent.", "Inspect amc session show <session-id> and separately run amc agent-loop verify <session-id>. Do not infer a provider failure class or repair history implicitly."],
@@ -90,7 +91,7 @@ export function nativeFailureGuidance(code: unknown, status?: unknown): NativeFa
 export function liveNativeFailureGuidance(error: unknown): NativeFailureGuidance {
   if (error instanceof DataFlowRefused) return nativeFailureGuidance(error.code);
   const code = own(error, "code");
-  if (code === "AMC_NATIVE_BUDGET_REFUSED") return nativeFailureGuidance(code);
+  if (code === "AMC_NATIVE_BUDGET_REFUSED" || code === "AMC_MANAGED_MODEL_REFUSED") return nativeFailureGuidance(code);
   const failure = own(error, "failure");
   return own(failure, "code") === code && typeof code === "string"
     ? nativeFailureGuidance(code, own(failure, "status")) : nativeFailureGuidance("UNKNOWN");
@@ -109,14 +110,16 @@ export function projectNativeRunDiagnostics(events: readonly EvidenceEvent[], se
   const settled = new Set<string>(), failureTurns = new Set<number>();
   // Per turn, the protected-data refusal that ended its latest request attempt; a later request header clears it.
   const refusals = new Map<number, DataFlowRefused | null>();
+  const managedRefusals = new Set<number>(); // HP-22: turns whose model request the organisation floor refused before any header
   const rows: NativeRunDiagnostic[] = [];
   for (const event of events) {
     if (event.session_id !== sessionId) continue;
     const at = event.event_type === "request/header" || event.event_type === "audit" ? position(extractEnvelope(event.meta_json)?.turn) : null;
     if (event.event_type === "audit") {
-      let refusal: DataFlowRefused | null = null;
-      try { refusal = DataFlowRefused.fromEvidence(JSON.parse(event.meta_json)); } catch { /* not a refusal row */ }
+      let refusal: DataFlowRefused | null = null, audit: unknown = null;
+      try { audit = JSON.parse(event.meta_json); refusal = DataFlowRefused.fromEvidence(audit); } catch { /* not a refusal row */ }
       if (refusal !== null && at !== null) refusals.set(at, refusal);
+      if (at !== null && own(audit, "auditType") === "MANAGED_MODEL_REFUSED") managedRefusals.add(at);
       continue;
     }
     if (event.event_type === "request/header") {
@@ -157,6 +160,7 @@ export function projectNativeRunDiagnostics(events: readonly EvidenceEvent[], se
       continue;
     }
     if (failureTurns.has(ending.turn)) continue;
+    if (managedRefusals.has(ending.turn)) { rows.push({ eventId: event.id, source: "turn-error", turn: ending.turn, step: null, guidance: nativeFailureGuidance("AMC_MANAGED_MODEL_REFUSED") }); continue; }
     rows.push({ eventId: event.id, source: "turn-error", turn: ending.turn, step: null, guidance: nativeFailureGuidance("UNKNOWN") });
   }
   return rows;

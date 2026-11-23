@@ -33,7 +33,7 @@ const FAILOVER_CLASSES = ["connect-failed", "unavailable", "rate-limited"] as co
 export type FailoverClass = (typeof FAILOVER_CLASSES)[number];
 
 /** The closed set of reasons a fallback is passed over without being used. */
-const FAILOVER_SKIP_REASONS = ["residency", "data-flow", "capability", "history-replay", "reasoning-in-history", "route-unavailable"] as const;
+const FAILOVER_SKIP_REASONS = ["residency", "data-flow", "capability", "history-replay", "reasoning-in-history", "route-unavailable", "managed-floor"] as const;
 export type FailoverSkipReason = (typeof FAILOVER_SKIP_REASONS)[number];
 
 export interface RouteRef { readonly providerId: string; readonly model: string }
@@ -51,7 +51,8 @@ const SKIP_WORDS: Record<FailoverSkipReason, string> = {
   capability: "it cannot serve what this session needs",
   "history-replay": "it cannot faithfully carry this session's earlier messages and tool calls",
   "reasoning-in-history": "this session holds model reasoning that another provider must not receive",
-  "route-unavailable": "it is not available in this run"
+  "route-unavailable": "it is not available in this run",
+  "managed-floor": "your organisation's floor does not list that model or destination"
 };
 
 /**
@@ -128,7 +129,7 @@ export function currentRouteOf(rows: readonly EvidenceEvent[]): RouteRef | null 
   return current;
 }
 
-/** Plain-words lines for `amc session show`: the declared fallback list, every move and every route passed over. */
+/** Plain-words lines for `amc session show`: the declared fallback list, every move, every route passed over, and a request the organisation floor refused. */
 export function describeRouteFailovers(events: readonly EvidenceEvent[]): string[] {
   const lines: string[] = [];
   let declared: string | null = null;
@@ -144,6 +145,9 @@ export function describeRouteFailovers(events: readonly EvidenceEvent[]): string
       const from = routeOf(meta.from), to = routeOf(meta.to), route = routeOf(meta.route);
       if (meta.decision === "switch" && from !== null && to !== null && isClass(meta.failureClass)) lines.push(switchWords(from, to, meta.failureClass));
       else if (meta.decision === "skip" && route !== null && isSkip(meta.reason)) lines.push(skipWords(route, meta.reason));
+    } else if (meta.auditType === "MANAGED_MODEL_REFUSED" && typeof meta.reason === "string" && meta.reason.startsWith("managed-floor:")) {
+      // HP-22: AMC's own refusal text, printable characters only.
+      lines.push(`AMC sent no model request: ${meta.reason.replace(/[^\x20-\x7e]/g, " ").slice(0, 400)}`);
     }
   }
   return lines;

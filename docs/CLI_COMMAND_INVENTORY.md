@@ -711,6 +711,10 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc maintenance rotate-logs` | Rotate Studio logs based on ops policy | - | - |
 | `amc maintenance stats` | Show DB/blob/archive/cache operational stats | - | - |
 | `amc maintenance vacuum` | Run SQLite VACUUM + ANALYZE | - | - |
+| `amc managed` | Show, check or sign the organisation floor (a signed policy above every workspace on this machine) | - | - |
+| `amc managed show` | Show the organisation floor installed on this machine and where it is stricter than this workspace | `--workspace <dir>`<br>`--json` | - |
+| `amc managed sign` | Sign an organisation policy with an Ed25519 key (for the administrator) | `--key <pem>`<br>`--out <file>`<br>`--add-to <file>` | - |
+| `amc managed verify` | Check a signed organisation policy before installing it | `--roots <file>`<br>`--root <keyId...>`<br>`--threshold <n>`<br>`--json` | - |
 | `amc marketplace` | AMC Pack Marketplace — browse, install, rate community packs | - | - |
 | `amc marketplace deprecate` | Deprecate a pack | `--note <text>` | - |
 | `amc marketplace featured` | Show featured packs | `--json` | - |

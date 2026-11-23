@@ -58,6 +58,8 @@ import {
   type ToolHubContextProjection
 } from "./toolContext.js";
 import { inCheckPass } from "../utils/checkPass.js";
+import { ACTION_CLASSES } from "../governor/actionCatalog.js";
+import { managedToolhubApproval } from "../tools/guards/managedFloorGuard.js";
 const TOOLHUB_DECIDES = ["action-policy", "freeze", "tool-allowlist"]; // AXR-01: decided here (work order, EXECUTE-only freeze, validateToolArgs)
 
 export interface ToolIntentRequest {
@@ -142,20 +144,7 @@ export interface ExecutionRecord {
 
 function normalizeActionClass(value: unknown): ActionClass {
   const text = String(value ?? "").trim().toUpperCase();
-  const valid: ActionClass[] = [
-    "READ_ONLY",
-    "WRITE_LOW",
-    "WRITE_HIGH",
-    "DEPLOY",
-    "SECURITY",
-    "FINANCIAL",
-    "NETWORK_EXTERNAL",
-    "DATA_EXPORT",
-    "IDENTITY"
-  ];
-  if (!valid.includes(text as ActionClass)) {
-    throw new Error(`invalid action class: ${String(value ?? "")}`);
-  }
+  if (!(ACTION_CLASSES as string[]).includes(text)) throw new Error(`invalid action class: ${String(value ?? "")}`);
   return text as ActionClass;
 }
 
@@ -459,7 +448,7 @@ export class ToolHubService {
     }
     const approvalRequired =
       normalizeMode(input.requestedMode) === "EXECUTE" &&
-      (tool.requireExecTicket === true || (approvalPolicySig.valid && manualApprovalsRequired > 0));
+      (tool.requireExecTicket === true || (approvalPolicySig.valid && manualApprovalsRequired > 0) || managedToolhubApproval(tool, normalizeActionClass(tool.actionClass)) !== null);
     const blastRadiusConsent = buildToolBlastRadiusConsent({
       intentId,
       agentId: input.agentId,
@@ -724,7 +713,8 @@ export class ToolHubService {
     let ticketValid = false;
     let approvalUsedId: string | null = null;
     let approvalDecisionReceiptId: string | null = null;
-    const ticketRequired = tool.requireExecTicket === true || intent.decision.requiredExecTicket || intent.approvalRequired;
+    const managedNeed = managedToolhubApproval(tool, intent.actionClass); // HP-22: re-read; an exec ticket never satisfies it
+    const ticketRequired = tool.requireExecTicket === true || intent.decision.requiredExecTicket || intent.approvalRequired || managedNeed !== null;
     if (requestedMode === "EXECUTE" && ticketRequired) {
       const approvalRef = input.approvalRequestId ?? input.approvalId;
       if (approvalRef) {
@@ -753,9 +743,8 @@ export class ToolHubService {
         approvalUsedId = approvalRef;
         ticketValid = true;
       } else {
-        if (!input.execTicket) {
-          reasons.push("Execution ticket missing.");
-          return this.auditDenied(intent, "EXEC_TICKET_MISSING", "Execute attempted without required ticket", {
+        if (!input.execTicket || managedNeed !== null) {
+          return this.auditDenied(intent, managedNeed === null ? "EXEC_TICKET_MISSING" : "MANAGED_APPROVAL_REQUIRED", managedNeed ?? "Execute attempted without required ticket", {
             executeAttempted: true,
             executeWithoutTicketAttempted: true
           });

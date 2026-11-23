@@ -2,6 +2,8 @@ import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
+import { managedShellEgressForbidden } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { DEFAULT_MAX_PROCESSES } from "./processCap.js";
 import type { SandboxPolicy } from "./sandboxTypes.js";
 
@@ -59,5 +61,6 @@ export function nativeShellSandboxPolicy(workspace: string, timeoutMs: number, s
     sourcePolicySha256: snapshot.digestSha256,
     readDeny: (sandbox?.readDeny ?? []).map(path => readDenyPath(root, path)),
     maxProcesses: sandbox?.maxProcesses ?? DEFAULT_MAX_PROCESSES,
-    ...(sandbox?.egress ? { allowHosts: [...sandbox.egress.allowHosts] } : {}) };
+    // HP-22: the floor's shellEgress false is denied by its guard first; this keeps a raced call off the network too.
+    ...(sandbox?.egress && !managedShellEgressForbidden(loadManagedState()) ? { allowHosts: [...sandbox.egress.allowHosts] } : {}) };
 }

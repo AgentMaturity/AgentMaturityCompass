@@ -137,15 +137,18 @@ export const trustListSchema = z.strictObject({
   rootThreshold: z.number().int().positive().max(64).optional()
 });
 
+/** One signature row: the key id, its public key and a signature in its one canonical base64 spelling (also the organisation floor's, HP-22). */
+export const trustSignatureRowSchema = z.strictObject({
+  keyId: keyIdSchema,
+  publicKeyPem: z.string().min(1).max(4096),
+  signature: z.string().refine(isCanonicalSignatureBase64, "signature must be canonical base64 of 64 bytes")
+});
+
 /** One row per root key, each in its one canonical base64 spelling, so a list has no second encoding of the same signatures. */
 export const signedTrustListSchema = z.strictObject({
   signatureVersion: z.literal(2).optional(),
   list: trustListSchema,
-  signatures: z.array(z.strictObject({
-    keyId: keyIdSchema,
-    publicKeyPem: z.string().min(1).max(4096),
-    signature: z.string().refine(isCanonicalSignatureBase64, "signature must be canonical base64 of 64 bytes")
-  })).max(64).refine(rows => new Set(rows.map(row => row.keyId)).size === rows.length, "one signature per root key")
+  signatures: z.array(trustSignatureRowSchema).max(64).refine(rows => new Set(rows.map(row => row.keyId)).size === rows.length, "one signature per root key")
 });
 
 export type TrustListEntry = z.infer<typeof trustListEntrySchema>;

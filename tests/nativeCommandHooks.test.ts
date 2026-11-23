@@ -14,6 +14,7 @@ import { SessionService } from "../src/session/sessionService.js";
 import { ToolRegistry, defineTool } from "../src/tools/toolRegistry.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
 import { agentToolset } from "../src/agent/agentToolset.js";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
 import {
   commandHookMatches, loadNativeCommandHooks, parseNativeCommandHooks, trustNativeCommandHooks, untrustNativeCommandHooks
@@ -505,7 +506,8 @@ describe("real surfaces", () => {
       SessionStart: [{ hooks: [{ type: "command", command: [direct("trust-one")] }] }] }, false);
     const cli = join(process.cwd(), "dist", "cli.js");
     const amc = (...args: string[]) => spawnSync(process.execPath, [cli, "native-extension", "hooks", ...args], { cwd: root, encoding: "utf8",
-      env: { ...process.env, AMC_HOME: process.env.AMC_HOME, AMC_NO_AUTO_REBUILD: "1", NO_COLOR: "1" } });
+      // A person's terminal: since HP-22, `hooks trust` refuses a process with an AI-agent marker, and this suite may run under one.
+      env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !AGENT_ENV_MARKERS.includes(name))), AMC_HOME: process.env.AMC_HOME, AMC_NO_AUTO_REBUILD: "1", NO_COLOR: "1" } });
     const untrusted = JSON.parse(amc("inspect", "--json").stdout);
     // Review happens BEFORE acceptance: the untrusted view shows the handlers, the bound files and the value to type.
     expect(untrusted).toMatchObject({ status: "untrusted", sha256, mark: expect.stringMatching(/^[0-9a-f]{64}$/), references: [{ rel: expect.stringMatching(/^\.amc\/hooks\/hook-/) }], handlers: [{ event: "PreToolUse", matchesBuiltinTools: ["fs.write"] }, { event: "SessionStart" }] });

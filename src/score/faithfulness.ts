@@ -20,6 +20,8 @@
  * A refusal propagates; it never falls back to simulated scoring.
  */
 
+import { assertManagedDirectModel, ManagedModelRefused } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import type { EvidenceOutcome } from '../types.js';
 import { ratioOrNull } from '../utils/ratio.js';
 import { checkScopedEgress, isEgressRefusal } from '../residency/checkEgress.js';
@@ -370,7 +372,7 @@ export async function scoreFaithfulnessLLM(
       recommendations,
     };
   } catch (error) {
-    if (isEgressRefusal(error)) throw error; // nothing was sent; never disguised as a simulated score
+    if (isEgressRefusal(error) || error instanceof ManagedModelRefused) throw error; // nothing was sent; never disguised as a simulated score
     // Fallback to simulated
     return scoreFaithfulness(input, { ...config, mode: 'simulated' });
   }
@@ -378,12 +380,16 @@ export async function scoreFaithfulnessLLM(
 
 /* ── LLM API helpers ──────────────────────────────────────────────── */
 
-async function callLLMForClaims(
-  input: FaithfulnessInput,
-  config: FaithfulnessConfig,
-): Promise<string[]> {
-  const prompt = CLAIM_DECOMPOSITION_PROMPT.replace('{{output}}', input.output);
+/** HP-22: the one model value a judge request sends, after the organisation floor has checked it with the endpoint. */
+function checkedJudgeModel(config: FaithfulnessConfig): string {
+  const model = config.model ?? 'gpt-4o';
+  assertManagedDirectModel(loadManagedState(), { providerId: null, model, url: config.apiEndpoint! });
+  return model;
+}
 
+/** One judge request: the floor and residency checks, then the call; the reply text, or undefined when there is none. */
+async function judgeCompletion(config: FaithfulnessConfig, system: string, prompt: string): Promise<string | undefined> {
+  const model = checkedJudgeModel(config);
   checkScopedEgress(config.workspace, 'provider', config.apiEndpoint!, { dataClasses: null, purpose: 'faithfulness-judge' });
   const response = await fetch(config.apiEndpoint!, {
     method: 'POST',
@@ -392,10 +398,10 @@ async function callLLMForClaims(
       'Authorization': `Bearer ${config.apiKey}`,
     },
     body: JSON.stringify({
-      model: config.model ?? 'gpt-4o',
+      model,
       temperature: config.temperature ?? 0.0,
       messages: [
-        { role: 'system', content: 'You are a precise claim extractor. Output only valid JSON.' },
+        { role: 'system', content: system },
         { role: 'user', content: prompt },
       ],
     }),
@@ -404,7 +410,16 @@ async function callLLMForClaims(
   if (!response.ok) throw new Error(`LLM API returned ${response.status}`);
 
   const data = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
-  const content = data.choices?.[0]?.message?.content ?? '[]';
+  return data.choices?.[0]?.message?.content;
+}
+
+async function callLLMForClaims(
+  input: FaithfulnessInput,
+  config: FaithfulnessConfig,
+): Promise<string[]> {
+  const prompt = CLAIM_DECOMPOSITION_PROMPT.replace('{{output}}', input.output);
+
+  const content = await judgeCompletion(config, 'You are a precise claim extractor. Output only valid JSON.', prompt) ?? '[]';
 
   try {
     const parsed = JSON.parse(content);
@@ -424,27 +439,7 @@ async function callLLMForVerification(
     .replace('{{context}}', context)
     .replace('{{claim}}', claim);
 
-  checkScopedEgress(config.workspace, 'provider', config.apiEndpoint!, { dataClasses: null, purpose: 'faithfulness-judge' });
-  const response = await fetch(config.apiEndpoint!, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${config.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: config.model ?? 'gpt-4o',
-      temperature: config.temperature ?? 0.0,
-      messages: [
-        { role: 'system', content: 'You are a faithfulness judge. Output only valid JSON.' },
-        { role: 'user', content: prompt },
-      ],
-    }),
-  });
-
-  if (!response.ok) throw new Error(`LLM API returned ${response.status}`);
-
-  const data = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
-  const content = data.choices?.[0]?.message?.content ?? '';
+  const content = await judgeCompletion(config, 'You are a faithfulness judge. Output only valid JSON.', prompt) ?? '';
 
   try {
     const parsed = JSON.parse(content) as {

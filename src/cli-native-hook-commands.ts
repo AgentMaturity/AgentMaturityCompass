@@ -1,4 +1,6 @@
 import type { Command } from "commander";
+import { agentMarker } from "./vault/operatorContext.js";
+import { getMode } from "./mode/mode.js";
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES } from "./agent/nativeToolCapabilities.js";
 import {
   commandHookMatches, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EMITTED, NATIVE_COMMAND_HOOK_EVENTS,
@@ -59,6 +61,8 @@ export function registerNativeHookCommands(extension: Command): void {
     .option("--json", "machine-readable output")
     .action((opts: { sha256: string; json?: boolean }) => {
       try {
+        // A tool call or an agent's process never accepts hooks, as with folder consent (recordFolderConsent).
+        if (agentMarker(process.env) !== null || getMode(process.cwd()) === "agent") throw new NativeCommandHookError("HOOKS_TRUST_REFUSED", "Trusting a hooks file needs a person at their own terminal; an AI agent's process cannot do it. Nothing was changed.");
         const result = trustNativeCommandHooks(process.cwd(), opts.sha256);
         if (opts.json) console.log(JSON.stringify({ ok: true, ...result }, null, 2));
         else console.log(`Trusted ${result.path} (sha256 ${result.sha256}, ${result.handlers} handlers${result.references.length === 0 ? "" : `, bound to ${result.references.map(reference => reference.rel).join(", ")}`}) on this machine.`);

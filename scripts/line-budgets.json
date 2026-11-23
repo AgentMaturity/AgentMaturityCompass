@@ -33,7 +33,7 @@
     "src/guide/guideGenerator.ts": 1256,
     "src/workspaces/hostDb.ts": 1248,
     "src/score/operationalIndependence.ts": 1202,
-    "src/toolhub/toolhubServer.ts": 1131,
+    "src/toolhub/toolhubServer.ts": 1120,
     "src/org/orgRun.ts": 1124,
     "src/bundles/bundle.ts": 1101,
     "src/audit/binderCollector.ts": 1086,
