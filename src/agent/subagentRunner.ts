@@ -19,6 +19,7 @@ import type { LoopLlm, LoopRoute } from "./stepRunner.js";
 import type { SubagentRunContext, SubagentRunResult, SubagentRunner } from "./subagentSpawn.js";
 import { issueChildLease } from "../leases/delegatedLease.js";
 import type { AgentDefinition } from "./agentDefinitions.js";
+import { childDefinitionLimits } from "./subagentDefinitionLimits.js";
 
 /**
  * The runner that actually executes a child (P6.1a).
@@ -222,11 +223,18 @@ function recordHookControl(input: HookControlRecordInput): void {
     // `registry.restrict({ allow })` applied, so a reader sees the bound and the enforcement from one source.
     agentDefinition: ctx.agentDefinition === undefined ? null : { name: ctx.agentDefinition.name, sha256: ctx.agentDefinition.sha256,
       tools: ctx.agentDefinition.tools === undefined ? null : [...ctx.agentDefinition.tools],
-      maxSteps: ctx.agentDefinition.maxSteps ?? null },
+      maxSteps: ctx.agentDefinition.maxSteps ?? null, ...hp25Record(ctx.agentDefinition) },
     // The ceiling actually composed, so a reader can check that a definition only ever lowered it.
     stepCeiling: input.stepCeiling,
     governedAs: ctx.toolsetAgentId, runAs: ctx.identity.runAs, depth: ctx.identity.depth
   } });
+}
+
+/** HP-25 fields in the child's hook-control row: the scope always, the rest only when the definition set them. */
+function hp25Record(binding: NonNullable<SubagentRunContext["agentDefinition"]>): Record<string, unknown> {
+  return { ...(binding.origin === undefined ? {} : { origin: binding.origin }), ...(binding.model === undefined ? {} : { model: binding.model }),
+    ...(binding.permissionMode === undefined ? {} : { permissionMode: binding.permissionMode }),
+    ...(binding.skills === undefined ? {} : { skills: [...binding.skills] }), ...(binding.shadows === undefined ? {} : { shadows: { ...binding.shadows } }) };
 }
 
 /**
@@ -268,6 +276,10 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
     let descendantStops: readonly string[] | undefined;
     try { descendantStops = descendantStopConditions(ctx.stopConditions, grant?.stopConditions); }
     catch (error) { return { ok: false, text: "", reason: `child stop conditions: ${error instanceof Error ? error.message : String(error)}` }; }
+    // HP-25: a definition's model must be the parent's, and its permission mode equal or stricter, composed on the parent's gate.
+    const limits = childDefinitionLimits(ctx.agentDefinition, { model: init.route.model, approvalMode: init.approvalMode, gate });
+    if (!limits.ok) return { ok: false, text: "", reason: limits.reason };
+    const childGate = limits.gate, childMode = limits.approvalMode;
     const session = redactingSessionFor(new SessionService(init.workspace)); // P2-02: opt-in redaction before commit
     let toolset: ReturnType<typeof agentToolset> | undefined;
     let driver: AgentDriver | undefined;
@@ -389,7 +401,8 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
               ...(ctx.getGoal === undefined ? {} : { getGoal: ctx.getGoal }),
               parentShell: init.parentShell ?? null,
               ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
-              ...(init.approvalMode === undefined ? {} : { approvalMode: init.approvalMode }),
+              ...(childMode === undefined ? {} : { approvalMode: childMode }),
+              ...(ctx.agentDefinition?.skills === undefined ? {} : { skillAllow: ctx.agentDefinition.skills }),
               ...(childLease === undefined ? {} : { leaseToken: childLease }),
               delegation: { runAs: ctx.identity.runAs, depth: ctx.identity.depth, parentExecutionId: ctx.packetId ?? null,
                 ...(scope === undefined ? {} : { allowedActionClasses: scope }) },
@@ -410,16 +423,16 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
             if (scope !== undefined) childTools.registry.restrict({ deny: new Set(deniedToolNamesForScope(childTools.registry, scope)) });
             // Allow intersects and fails closed: a tool mounted later is hidden too unless the definition names it.
             if (ctx.agentDefinition?.tools !== undefined) childTools.registry.restrict({ allow: new Set(ctx.agentDefinition.tools) });
-            const approval = gate === undefined ? undefined : new ApprovalSeam({ session, workspace: init.workspace,
+            const approval = childGate === undefined ? undefined : new ApprovalSeam({ session, workspace: init.workspace,
               agentId: ctx.toolsetAgentId,
-              ...(gate.answerers === undefined ? {} : { answerers: gate.answerers }),
-              ...(gate.onRaised === undefined ? {} : { onRaised: gate.onRaised }),
-              ...(gate.initiator === undefined ? {} : { initiator: gate.initiator }) });
-            return approval === undefined || gate === undefined ? childTools.seam : gateToolCallsOnApproval(childTools.seam, approval, gate);
+              ...(childGate.answerers === undefined ? {} : { answerers: childGate.answerers }),
+              ...(childGate.onRaised === undefined ? {} : { onRaised: childGate.onRaised }),
+              ...(childGate.initiator === undefined ? {} : { initiator: childGate.initiator }) });
+            return approval === undefined || childGate === undefined ? childTools.seam : gateToolCallsOnApproval(childTools.seam, approval, childGate);
           },
           cleanup: () => toolset?.shutdown() ?? Promise.resolve(true),
           hasOwnedWork: () => toolset?.hasOwnedWork() ?? false,
-          admit: () => recordHookControl({ session, ctx, inherited, gate, scope, descendantScope, descendantStops, approvalMode: init.approvalMode,
+          admit: () => recordHookControl({ session, ctx, inherited, gate: childGate, scope, descendantScope, descendantStops, approvalMode: childMode,
             stepCeiling: childConfig?.maxStepsPerTurn ?? DEFAULT_AGENT_LOOP_CONFIG.maxStepsPerTurn }),
           // HP-04: a child never runs the workspace checks; its parent's turn does (data passed down, never re-read).
           driver: { verifyOnStop: { parent: init.parentChecks ?? "no-checks" }, ...(childConfig === undefined ? {} : { config: childConfig }) }
