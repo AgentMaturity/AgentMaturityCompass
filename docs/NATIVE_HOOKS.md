@@ -40,7 +40,8 @@ The trust value binds the hooks.json digest to the digest of every regular file 
 
 Each hook starts in a private temporary directory. For an interpreter, AMC verifies and copies the accepted bytes into that directory before starting the process. The input's `cwd` and `AMC_WORKSPACE` still identify the actual workspace. The child `PATH` contains only absolute directories outside the workspace. Hooks run with your rights. External executables and code a hook explicitly loads outside the copied tree are the operator's responsibility.
 ```text
-amc native-extension hooks inspect            # path, sha256, trust state, handlers, bound files and the trust value; runs nothing
+amc native-extension hooks inspect            # path, sha256, trust state, handlers, bound files and the trust value; runs nothing; warns when a
+                                              # PreToolUse, PostToolUse or PermissionRequest matcher reaches no built-in tool
 amc native-extension hooks trust --sha256 …   # accept exactly that trust value on this machine
 amc native-extension hooks untrust            # retire this machine's acceptance
 amc native-extension hooks test PreToolUse --tool fs.write   # run the matching handlers with a synthetic input
@@ -71,12 +72,14 @@ Answers, on a deny-capable event:
 | exit 2 | deny; the first stderr line is the reason |
 | exit 0 with `{"decision":"deny","reason":…}`, `{"decision":"block"}` or `{"hookSpecificOutput":{"permissionDecision":"deny",…}}` | deny |
 | `PermissionRequest` only: `{"hookSpecificOutput":{"decision":{"behavior":"deny","message":…}}}` | deny |
+| several decisions in one answer (for example `decision` and `hookSpecificOutput.permissionDecision`) | the strictest wins: deny, then ask, then nothing |
 | `allow` or `approve` (as `decision`, `permissionDecision` or `decision.behavior`) | nothing: an abstention, recorded as an ignored answer in the hook's evidence row (a hook grants nothing) |
 | `ask` on `PermissionRequest` | a person is asked before the call runs, also for a call no question would cover |
 | `ask` on `PreToolUse` or `UserPromptSubmit` | deny, as before: nobody is asked there, and a question a person could answer yes would let through a call AMC refused |
 | `updatedInput`, `additionalContext`, `updatedPermissions`, `systemMessage`, `continue: false` | deny: the hook asked for authority AMC does not hand a hook |
 | exit 0 with plain text or no output | nothing |
 | exit 0 with output that starts like JSON (`{` or `[`) but is not one JSON object | deny: the answer could not be read |
+| exit 0 with text, or an invalid byte, before a JSON answer (`checking...` then `{"decision":"deny"}`), or any invalid byte | deny: the answer could not be read as one JSON object |
 | stdout over 64 KiB | deny: the answer could not be read in full (the capture keeps head and tail), so it is not read as an abstention |
 | any other exit, a timeout, a spawn failure, a cancellation | deny (fail closed) |
 
@@ -89,7 +92,7 @@ A hook's refusal reason reaches the model inside AMC's untrusted-text fence, at 
 | Event | Fires |
 |---|---|
 | `PreToolUse` | with the guards, before a person is asked and again before the call runs |
-| `PermissionRequest` | after every guard (the organisation floor included) let the call through, right before a person is asked; with an approval gate, also for a call the gate would not ask about, when a `PermissionRequest` handler exists (that call then gets the early look too, so its `PreToolUse` hooks run twice, the first time with `pre_approval: true`). A refusal skips the question. Without any approval gate (no `--approval-mode` or `--approve-tools`) nobody can be asked, so it does not fire |
+| `PermissionRequest` | after every guard (the organisation floor included) let the call through, right before a person is asked. It also runs for a call no question covers, when a `PermissionRequest` handler's matcher matches that tool: a top-level call the approval gate would not ask about, a call made from inside a Code Mode program, and any call in a run with no approval gate at all (no `--approval-mode` or `--approve-tools`). Such a call gets the early look first, so its `PreToolUse` hooks run twice, the first time with `pre_approval: true`; calls the matcher does not match are not affected. A refusal skips the question and the call does not run. An `ask` puts the call to a person only where a person can answer it: a run with an approval gate and a terminal, or chat. In a run with no approval gate, or with no terminal (stdin not a terminal, CI), an `ask` is refused at once with a reason and never left waiting; use `deny` in hooks meant for unattended runs |
 | `Notification` | right after `PermissionRequest`, when a person is about to be asked |
 | `PostToolUse` | when a tool call settles |
 | `UserPromptSubmit` | before a prompt is admitted |
