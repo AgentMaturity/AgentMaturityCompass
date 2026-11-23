@@ -70,6 +70,22 @@ function extractResponseText(body: Record<string, unknown>): string {
   return "";
 }
 
+/** The exact body a candidate is sent: the base body, or the base merged with the candidate's overrides. */
+function candidateBody(candidate: RaceCandidate, baseInit: RequestInit, baseBody: Record<string, unknown> | null): string | undefined {
+  return baseBody && candidate.bodyOverrides ? JSON.stringify({ ...baseBody, ...candidate.bodyOverrides }) : baseInit.body as string | undefined;
+}
+
+/** HP-22: the model named in the exact body sent, or null when there is none (a refusal under a models section). */
+function sentModel(body: string | undefined): string | null {
+  if (typeof body !== "string") return null;
+  try {
+    const model = (JSON.parse(body) as { model?: unknown } | null)?.model;
+    return typeof model === "string" ? model : null;
+  } catch {
+    return null; // not JSON: no model can be read from what is sent, so the floor refuses it
+  }
+}
+
 async function fetchCandidate(
   candidate: RaceCandidate,
   baseInit: RequestInit,
@@ -88,11 +104,7 @@ async function fetchCandidate(
       }
     }
 
-    let bodyStr = baseInit.body as string | undefined;
-    if (baseBody && candidate.bodyOverrides) {
-      const merged = { ...baseBody, ...candidate.bodyOverrides };
-      bodyStr = JSON.stringify(merged);
-    }
+    const bodyStr = candidateBody(candidate, baseInit, baseBody);
 
     const response = await fetch(candidate.url, {
       ...baseInit,
@@ -131,8 +143,7 @@ export async function raceModels(
 
   // Synchronous and before the first dispatch, so a refusal sends nothing to any candidate.
   for (const candidate of options.candidates) {
-    const model = (candidate.bodyOverrides?.model ?? baseBody?.model) as unknown;
-    assertManagedDirectModel(loadManagedState(), { providerId: null, model: typeof model === "string" ? model : null, url: candidate.url }); // HP-22
+    assertManagedDirectModel(loadManagedState(), { providerId: null, model: sentModel(candidateBody(candidate, init, baseBody)), url: candidate.url }); // HP-22
     checkScopedEgress(options.workspace, "provider", candidate.url,
       { ...(options.agentId === undefined ? {} : { agentId: options.agentId }), dataClasses: null, purpose: "steer-race" });
   }

@@ -181,15 +181,19 @@ export function managedModelRefusal(state: ManagedState, providerId: string, mod
 }
 
 /**
- * HP-22 review M4: a model request from a command that calls a provider itself (not through the native runtime). With a
- * provider id the rule must name it; without one (an endpoint a person typed), any rule with that origin may match. With
- * no model (a model list request), the origin alone is checked.
+ * A model request from a command that calls a provider itself (not through the native runtime). The URL and model must
+ * be the very values the request sends. With a provider id the rule must name it; without one (an endpoint a person
+ * typed), any rule with that origin may match. A chat or completion request with no model is refused under a models
+ * section; only a call that has no model at all (`listing`, a model list request) is checked by origin alone.
  */
-export function managedDirectModelRefusal(state: ManagedState, call: { readonly providerId: string | null; readonly model: string | null; readonly url: string }): string | null {
+interface DirectModelCall { readonly providerId: string | null; readonly model: string | null; readonly url: string; readonly listing?: true }
+
+export function managedDirectModelRefusal(state: ManagedState, call: DirectModelCall): string | null {
   if (state.state === "none") return null;
   if (state.state === "refused") return refusedFloorWords(state.reason);
   const allow = state.policy.floor.models?.allow;
   if (allow === undefined) return null;
+  if (call.model === null && call.listing !== true) return `managed-floor: models.allow is set (${managedLabel(state.policy)}), and this request names no model, so it is not sent`;
   let origin: string;
   try { origin = new URL(call.url).origin; } catch { origin = ""; }
   const ok = allow.some(rule => (call.providerId === null || rule.provider === call.providerId) && rule.origins.includes(origin)
@@ -198,7 +202,7 @@ export function managedDirectModelRefusal(state: ManagedState, call: { readonly 
 }
 
 /** Throws ManagedModelRefused when the floor refuses a direct model request (see managedDirectModelRefusal). */
-export function assertManagedDirectModel(state: ManagedState, call: { readonly providerId: string | null; readonly model: string | null; readonly url: string }): void {
+export function assertManagedDirectModel(state: ManagedState, call: DirectModelCall): void {
   const refusal = managedDirectModelRefusal(state, call);
   if (refusal !== null) throw new ManagedModelRefused(refusal);
 }

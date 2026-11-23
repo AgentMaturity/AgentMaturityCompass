@@ -20,7 +20,7 @@
  * A refusal propagates; it never falls back to simulated scoring.
  */
 
-import { assertManagedDirectModel } from "../managed/managedFloor.js";
+import { assertManagedDirectModel, ManagedModelRefused } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import type { EvidenceOutcome } from '../types.js';
 import { ratioOrNull } from '../utils/ratio.js';
@@ -372,7 +372,7 @@ export async function scoreFaithfulnessLLM(
       recommendations,
     };
   } catch (error) {
-    if (isEgressRefusal(error)) throw error; // nothing was sent; never disguised as a simulated score
+    if (isEgressRefusal(error) || error instanceof ManagedModelRefused) throw error; // nothing was sent; never disguised as a simulated score
     // Fallback to simulated
     return scoreFaithfulness(input, { ...config, mode: 'simulated' });
   }
@@ -386,7 +386,8 @@ async function callLLMForClaims(
 ): Promise<string[]> {
   const prompt = CLAIM_DECOMPOSITION_PROMPT.replace('{{output}}', input.output);
 
-  assertManagedDirectModel(loadManagedState(), { providerId: null, model: config.model ?? null, url: config.apiEndpoint! }); // HP-22
+  const model = config.model ?? 'gpt-4o'; // one value: the floor checks the model this request sends
+  assertManagedDirectModel(loadManagedState(), { providerId: null, model, url: config.apiEndpoint! }); // HP-22
   checkScopedEgress(config.workspace, 'provider', config.apiEndpoint!, { dataClasses: null, purpose: 'faithfulness-judge' });
   const response = await fetch(config.apiEndpoint!, {
     method: 'POST',
@@ -395,7 +396,7 @@ async function callLLMForClaims(
       'Authorization': `Bearer ${config.apiKey}`,
     },
     body: JSON.stringify({
-      model: config.model ?? 'gpt-4o',
+      model,
       temperature: config.temperature ?? 0.0,
       messages: [
         { role: 'system', content: 'You are a precise claim extractor. Output only valid JSON.' },
@@ -427,7 +428,8 @@ async function callLLMForVerification(
     .replace('{{context}}', context)
     .replace('{{claim}}', claim);
 
-  assertManagedDirectModel(loadManagedState(), { providerId: null, model: config.model ?? null, url: config.apiEndpoint! }); // HP-22
+  const model = config.model ?? 'gpt-4o'; // one value: the floor checks the model this request sends
+  assertManagedDirectModel(loadManagedState(), { providerId: null, model, url: config.apiEndpoint! }); // HP-22
   checkScopedEgress(config.workspace, 'provider', config.apiEndpoint!, { dataClasses: null, purpose: 'faithfulness-judge' });
   const response = await fetch(config.apiEndpoint!, {
     method: 'POST',
@@ -436,7 +438,7 @@ async function callLLMForVerification(
       'Authorization': `Bearer ${config.apiKey}`,
     },
     body: JSON.stringify({
-      model: config.model ?? 'gpt-4o',
+      model,
       temperature: config.temperature ?? 0.0,
       messages: [
         { role: 'system', content: 'You are a faithfulness judge. Output only valid JSON.' },

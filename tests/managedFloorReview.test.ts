@@ -4,7 +4,7 @@
  * the loader's FIFO and ancestor checks (L1, L3), model patterns (L2), shell egress and the unconfined shell (L4), and
  * the floor recorded at session start (L6). Folder path and owner test replaced (tests/helpers/managedLayer.ts).
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { sign } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -160,8 +160,8 @@ describe("M4 and L2: direct model callers and model patterns", () => {
     const state = loadManagedState();
     expect(managedDirectModelRefusal(state, { providerId: null, model: "gpt-5-mini", url: "https://api.openai.com/v1/chat/completions" })).toBeNull();
     expect(managedDirectModelRefusal(state, { providerId: null, model: "gpt-5-mini", url: "https://judge.example/v1" })).toMatch(/managed-floor: models\.allow/);
-    expect(managedDirectModelRefusal(state, { providerId: "openai", model: null, url: "https://api.openai.com/v1/models" })).toBeNull();
-    expect(managedDirectModelRefusal(state, { providerId: "anthropic", model: null, url: "https://api.openai.com/v1/models" })).toMatch(/models\.allow/);
+    expect(managedDirectModelRefusal(state, { providerId: "openai", model: null, url: "https://api.openai.com/v1/models", listing: true })).toBeNull();
+    expect(managedDirectModelRefusal(state, { providerId: "anthropic", model: null, url: "https://api.openai.com/v1/models", listing: true })).toMatch(/models\.allow/);
     expect(managedDirectModelRefusal({ state: "refused", reason: "broken" }, { providerId: null, model: null, url: "https://x.example" })).toMatch(/cannot be used/);
   });
 
@@ -176,6 +176,38 @@ describe("M4 and L2: direct model callers and model patterns", () => {
       const { raceModels } = await import("../src/steer/race.js");
       await expect(raceModels({ method: "POST", body: JSON.stringify({ model: "gpt-5" }) }, { candidates: [{ id: "a", url: "https://api.openai.com/v1/chat/completions" }] }))
         .rejects.toThrow(/managed-floor: models\.allow/);
+      expect(sent).not.toHaveBeenCalled();
+    } finally {
+      sent.mockRestore();
+    }
+  });
+
+  it("checks exactly the model each direct caller sends, and refuses a chat request with no model under a models section", async () => {
+    // MUTATION (#40): faithfulness checks config.model ?? null instead of the default it sends. (#41): the race checks a
+    // best-effort model instead of the body it sends. (#42): a null model passes the helper for a chat request.
+    installLayer({ models: { allow: [{ provider: "openai", origins: ["https://judge.example"], models: ["claude-*"] }] } });
+    const state = loadManagedState();
+    expect(managedDirectModelRefusal(state, { providerId: null, model: null, url: "https://judge.example/v1" })).toMatch(/no model/);
+    expect(managedDirectModelRefusal(state, { providerId: "openai", model: null, url: "https://judge.example/v1/models", listing: true })).toBeNull();
+    const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async () => { throw new Error("sent"); });
+    try {
+      const { scoreFaithfulnessLLM } = await import("../src/score/faithfulness.js");
+      // No model configured: the judge sends its default (gpt-4o), which the floor does not list.
+      await expect(scoreFaithfulnessLLM({ output: "The sky is blue.", context: "The sky is blue." },
+        { mode: "llm", apiEndpoint: "https://judge.example/v1/chat/completions", apiKey: "k", workspace: workspace() }))
+        .rejects.toThrow(/managed-floor: models\.allow does not list this endpoint\/gpt-4o/);
+      const { raceModels } = await import("../src/steer/race.js");
+      // The base body names a listed model, but the override that is actually sent names another.
+      await expect(raceModels({ method: "POST", body: JSON.stringify({ model: "claude-x" }) },
+        { candidates: [{ id: "a", url: "https://judge.example/v1", bodyOverrides: { model: "gpt-5" } }] })).rejects.toThrow(/gpt-5/);
+      // No model in the body that is sent: refused.
+      await expect(raceModels({ method: "POST", body: JSON.stringify({ messages: [] }) }, { candidates: [{ id: "a", url: "https://judge.example/v1" }] }))
+        .rejects.toThrow(/no model/);
+      // Model listing has no model: checked by provider and origin; an unlisted provider is refused before the request.
+      const { enumerateRemoteModels } = await import("../src/llm/modelEnumeration.js");
+      const { credentialRef } = await import("../src/credentials/credentialRef.js");
+      await expect(enumerateRemoteModels({ workspace: workspace(), providerId: "deepseek", protocol: "deepseek-chat-completions", baseUrl: "https://judge.example",
+        credentialRef: credentialRef("AMC_TEST_LLM_KEY"), credentials: { resolve: () => "k" } })).rejects.toThrow(/managed-floor: models\.allow does not list deepseek at https:\/\/judge\.example/);
       expect(sent).not.toHaveBeenCalled();
     } finally {
       sent.mockRestore();
@@ -203,10 +235,17 @@ describe("L1 and L3: the loader", () => {
     // MUTATION (#35): drop O_NONBLOCK and the open blocks.
     installLayer({});
     rmSync(join(layer.dir!, "managed-policy.json"));
-    expect(spawnSync("mkfifo", [join(layer.dir!, "managed-policy.json")]).status).toBe(0);
-    const started = Date.now();
-    expect(loadManagedState()).toMatchObject({ state: "refused", reason: expect.stringMatching(/plain file/) });
-    expect(Date.now() - started).toBeLessThan(2000);
+    const fifo = join(layer.dir!, "managed-policy.json");
+    expect(spawnSync("mkfifo", [fifo]).status).toBe(0);
+    // A writer that opens the FIFO after a second, so a blocking open (the defect) returns late instead of hanging the test.
+    const writer = spawn("/bin/sh", ["-c", `sleep 1; exec 3>"${fifo}"; sleep 1`], { stdio: "ignore" });
+    try {
+      const started = Date.now();
+      expect(loadManagedState()).toMatchObject({ state: "refused", reason: expect.stringMatching(/plain file/) });
+      expect(Date.now() - started).toBeLessThan(800);
+    } finally {
+      writer.kill("SIGKILL");
+    }
   });
 
   it("refuses an absent folder whose first existing parent others can write, and a writable folder on the way", () => {
