@@ -12,7 +12,7 @@
  * A firewall policy the move wrote stays: its signed journal has a host-side checkpoint and cannot be taken back, and it
  * only adds protection.
  */
-import { recordFolderConsent } from "../security/workspaceTrust.js";
+import { recordPersonFolderConsent } from "../security/workspaceTrust.js";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { approvalPolicyPath } from "../approvals/approvalPolicyEngine.js";
@@ -88,7 +88,7 @@ export async function runCodingMove<R>(workspace: string, webHosts: readonly str
   recordAdopted(workspace, { owner: adoption.owner.username, osAccount: adoption.osAccount, passphraseChanged: passphraseChange,
     firewallKept: keepFirewall, webHosts: [...webHosts] });
   // HP-19: the person who adopted the coding setup at their terminal trusts this folder's files on this machine.
-  recordFolderConsent(workspace, "command");
+  recordPersonFolderConsent(workspace);
   return report;
 }
 

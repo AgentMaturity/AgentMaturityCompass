@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearAgentMarkersForTest } from "./helpers/trustFolder.js";
 import { skillLoadTool } from "../src/skills/skillLoadTool.js";
 import { scanSkill, skillContextPlugin, withheldSkillsContextPlugin } from "../src/skills/skillPrompt.js";
 import { buildSkillCatalog } from "../src/skills/skillCatalog.js";
@@ -93,18 +94,18 @@ describe("reading the recorded findings back", () => {
     session.open({ sessionId: "rows", agentId: "default", harnessVersion: "t", compositionDigest: "c", policyDigest: "p" });
     try {
       const record = createUntrustedContentRecorder();
-      const base = { kind: "skill" as const, location: "bad", sha256: "a".repeat(64), findings: [{ category: "hidden-comment" as const, line: 6 }] };
+      const base = { kind: "skill" as const, location: "flagged-notes", sha256: "a".repeat(64), findings: [{ category: "hidden-comment" as const, line: 6 }] };
       record(session, [{ ...base, withheld: true }]);
       record(session, [{ ...base, withheld: true }, { ...base, withheld: false, acceptedBy: "cli" }]);
       record(session, [{ ...base, withheld: false, acceptedBy: "cli" }]);
       const events = session.readEvents();
       const audits = events.filter(row => row.event_type === "audit" && JSON.parse(row.meta_json).auditType === "NATIVE_UNTRUSTED_CONTENT");
       expect(audits).toHaveLength(2);
-      expect(audits.every(row => !row.meta_json.includes("bad") && !row.meta_json.includes("a".repeat(64)))).toBe(true);
+      expect(audits.every(row => !row.meta_json.includes("flagged-notes") && !row.meta_json.includes("a".repeat(64)))).toBe(true);
       const junk = [{ ...audits[0]!, id: "x0", payload_inline: null, payload_path: null, canonical_payload_path: null, payload_sha256: "f".repeat(64) },
         { ...audits[0]!, id: "x1", meta_json: "{not json" }, { ...audits[0]!, id: "x2", meta_json: JSON.stringify({ auditType: "NATIVE_UNTRUSTED_CONTENT", contentKind: "skill", withheld: true, findings: [{ category: "made-up", line: 1 }] }) }] as EvidenceEvent[];
       expect(describeUntrustedContent(root, [...events, ...junk], "rows")).toEqual([
-        "AMC's scan flagged the skill bad: a hidden comment that carries an instruction (line 6). A person loaded it at the terminal; its text reached the model inside AMC's untrusted-data fence."]);
+        "AMC's scan flagged the skill flagged-notes: a hidden comment that carries an instruction (line 6). A person loaded it at the terminal; its text reached the model inside AMC's untrusted-data fence."]);
     } finally { session.disposeWithoutClosing(); }
   });
 });
@@ -145,6 +146,8 @@ describe("smaller review fixes", () => {
 });
 
 describe("folder trust records", () => {
+  beforeEach(() => { clearAgentMarkersForTest(); });
+  afterEach(() => { vi.unstubAllEnvs(); });
   it("--trust-workspace or AMC_TRUST_WORKSPACE on a folder trusted only by its keys records the folder", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp19-flag-")));
     roots.push(root);

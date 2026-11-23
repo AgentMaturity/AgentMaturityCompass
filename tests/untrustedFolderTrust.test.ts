@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
+import { initWorkspaceAsync } from "../src/workspaceInitializationAsync.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -19,6 +20,7 @@ import { resolveScopedMcpSelection } from "../src/mcp/mcpScopes.js";
 import { agentPromptProfile } from "../src/prompt/agentPromptProfile.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { FixedCredentials } from "./helpers/agentLoopHarness.js";
+import { clearAgentMarkersForTest } from "./helpers/trustFolder.js";
 import { Command } from "commander";
 import { registerSandboxCommands } from "../src/cli-sandbox-commands.js";
 import { ensureSigningKeys } from "../src/crypto/keys.js";
@@ -37,6 +39,7 @@ beforeEach(() => {
   dirs.push(home);
   vi.stubEnv("AMC_HOME", home);
   vi.stubEnv("AMC_TRUST_WORKSPACE", undefined);
+  clearAgentMarkersForTest();
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -121,6 +124,58 @@ describe("folder trust on the composed loop", () => {
     expect(folderContentVerdict(dir)).toEqual({ loaded: true, reason: "initialised" });
     expect((await turn(dir)).context).toContain(RULE);
   }, 60_000);
+
+  /**
+   * Security review of 72f0c4516: only `amc init` at a person's terminal records trust. Studio (two paths), bootstrap,
+   * `amc up`'s ensureWorkspace and the setup wizard all initialise through initWorkspaceAsync with no consent asked; a
+   * folder they initialise stays untrusted even though its keys and signed config were made here.
+   */
+  it("a folder initialised without a person's consent stays untrusted: no record, nothing loaded, notice and row present", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp19-svc-")));
+    dirs.push(dir);
+    writeFileSync(join(dir, "AGENTS.md"), `${RULE}\n`);
+    await initWorkspaceAsync({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
+    expect(folderContentVerdict(dir)).toEqual({ loaded: false, reason: "not-trusted" });
+    const { context, all, sessionId } = await turn(dir);
+    expect(context).not.toContain(RULE);
+    expect(folderRows(all)).toHaveLength(1);
+    expect(describeUntrustedContent(dir, all, sessionId)).toEqual([expect.stringContaining("amc trust workspace")]);
+  }, 60_000);
+
+  it("amc init records trust only for a person at a terminal; an agent's or a pipe's amc init does not", async () => {
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    const init = async (isTTY: boolean, marker: string): Promise<string> => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp19-init-")));
+      dirs.push(dir);
+      Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: isTTY });
+      vi.stubEnv("CLAUDECODE", marker);
+      try { await initWorkspaceAsync({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" }, { recordConsent: true }); }
+      finally { if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else Reflect.deleteProperty(process.stdin, "isTTY"); vi.stubEnv("CLAUDECODE", ""); }
+      return dir;
+    };
+    expect(folderContentVerdict(await init(true, ""))).toEqual({ loaded: true, reason: "consented" });
+    expect(folderContentVerdict(await init(false, ""))).toEqual({ loaded: false, reason: "not-trusted" });
+    expect(folderContentVerdict(await init(true, "1"))).toEqual({ loaded: false, reason: "not-trusted" });
+  }, 120_000);
+
+  it("the five non-init callers initialise without asking for consent (source check)", () => {
+    const calls = [["src/workspace.ts", 1], ["src/cli.ts", 3], ["src/studio/studioSupervisor.ts", 2], ["src/bootstrap/bootstrap.ts", 1]] as const;
+    for (const [file] of calls) {
+      const source = readFileSync(file, "utf8");
+      const recorded = [...source.matchAll(/initWorkspaceAsync\(\{[\s\S]*?\}\s*(,\s*\{\s*recordConsent:[^}]*\})?\)/g)];
+      expect(recorded.length, file).toBeGreaterThan(0);
+      // Only the two `amc init` handlers in cli.ts pass recordConsent; nothing else does.
+      expect(recorded.filter(match => match[1] !== undefined).length, file).toBe(file === "src/cli.ts" ? 2 : 0);
+    }
+    expect(readFileSync("src/cli.ts", "utf8")).toContain("recordConsent: true,");
+  });
+
+  it("an unreadable list of unconsented folders fails closed", () => {
+    const dir = folder(true);
+    mkdirSync(join(home, "state"), { recursive: true });
+    writeFileSync(join(home, "state", "folder-trust-unconsented.json"), "{nope");
+    expect(folderContentVerdict(dir)).toEqual({ loaded: false, reason: "store-unreadable" });
+  });
 
   it("fails closed on an unreadable trust store, even for a workspace amc init made", async () => {
     const dir = folder(true);

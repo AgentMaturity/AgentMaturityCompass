@@ -26,6 +26,8 @@
  * on the CLI and ACP, `trustWorkspace` on the SDK, or `AMC_TRUST_WORKSPACE=1` for a headless host. Never from a file in
  * the workspace.
  */
+import { agentMarker, interactiveOperator } from "../vault/operatorContext.js";
+import { getMode } from "../mode/mode.js";
 import { mkdirSync, realpathSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
@@ -289,6 +291,10 @@ export function folderContentVerdict(workspace: string, opts: TrustOptions = {})
     if (store === "corrupt") return { loaded: false, reason: "store-unreadable" };
     const record = store?.workspaces[workspaceScope(workspace)];
     if (record !== undefined && record.realpath === realWorkspace(workspace)) return { loaded: true, reason: "consented" };
+    // Rule (b) is for folders `amc init` made before HP-19. A folder AMC initialised since without a person's consent
+    // (Studio, bootstrap, `amc up`, quickstart, the setup wizard, a non-person `amc init`) is listed and does not get it.
+    const unconsented = readUnconsented(opts);
+    if (unconsented === "corrupt" || unconsented.includes(workspaceScope(workspace))) return { loaded: false, reason: unconsented === "corrupt" ? "store-unreadable" : "not-trusted" };
     if (keysetAnchoring(workspace).state === "committed" && verifyAmcConfigSignature(workspace).valid) return { loaded: true, reason: "initialised" };
   } catch {
     return { loaded: false, reason: "not-trusted" };
@@ -307,8 +313,13 @@ export function admitFolderContent(workspace: string, opts: TrustOptions = {}): 
   return consent !== null && recordFolderConsent(workspace, consent, opts) ? folderContentVerdict(workspace, opts) : verdict;
 }
 
-/** Record consent for the folder as it is now; false when it has no signer yet or the store cannot be written. */
+/**
+ * Record consent for the folder as it is now; false when it has no signer yet, the store cannot be written, or the
+ * process is an agent's (an agent marker in the environment, or the workspace in agent mode): a tool call or hook never
+ * records trust, whatever the entry point (HP-49 is the known limit: a same-user program that hides the markers).
+ */
 export function recordFolderConsent(workspace: string, by: TrustConsentSource, opts: TrustOptions = {}): boolean {
+  if (agentMarker(opts.env ?? process.env) !== null || getMode(workspace) === "agent") return false;
   try {
     const store = readStore(opts);
     if (store === "corrupt") return false;
@@ -318,6 +329,47 @@ export function recordFolderConsent(workspace: string, by: TrustConsentSource, o
   } catch {
     return false;
   }
+}
+
+const UNCONSENTED_REL = "state/folder-trust-unconsented.json";
+const unconsentedSchema = z.strictObject({ type: z.literal("amc.folder-trust-unconsented"), version: z.literal(1),
+  workspaces: z.array(z.string().regex(/^[0-9a-f]{16}$/)).max(100_000) });
+
+/** Folders AMC initialised without a person's consent (HP-19); a separate file so the trust store keeps its shape for older CLIs. */
+function readUnconsented(opts: TrustOptions): string[] | "corrupt" {
+  const bytes = readContainedOrNull(homeOf(opts), UNCONSENTED_REL, MAX_BYTES);
+  if (bytes === null) return [];
+  try { return unconsentedSchema.parse(parseCanonicalJson(bytes)).workspaces; } catch { return "corrupt"; }
+}
+
+/**
+ * Note that AMC initialised this folder without a person's consent, so the keys and signed config it just wrote never
+ * count as trust. Throws when the note cannot be written: an initialiser that cannot keep the folder untrusted fails.
+ */
+export function noteFolderInitialisedWithoutConsent(workspace: string, opts: TrustOptions = {}): void {
+  const home = homeOf(opts);
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  ensureContainedDir(home, "state");
+  withControlFileLock({ root: `${home}/state`, name: "folder-trust-unconsented", operation: () => {
+    const current = readUnconsented(opts);
+    if (current === "corrupt") throw new Error(`the folder trust list at ${home}/${UNCONSENTED_REL} is unreadable; move it aside and run this again`);
+    const scope = workspaceScope(workspace);
+    if (current.includes(scope)) return;
+    writeContained(home, UNCONSENTED_REL, canonicalize({ type: "amc.folder-trust-unconsented", version: 1, workspaces: [...current, scope] }), 0o600);
+  } });
+}
+
+/**
+ * The end of every initialiser of a folder: a person who asked for it at their terminal records consent; otherwise the
+ * folder is noted as initialised without consent.
+ */
+export function settleInitialisedFolder(workspace: string, personAsked: boolean, opts: TrustOptions = {}): void {
+  if (!(personAsked && recordPersonFolderConsent(workspace, opts))) noteFolderInitialisedWithoutConsent(workspace, opts);
+}
+
+/** Record consent only for a person at their own terminal (the existing operator check); used by `amc init` and the coding setup. */
+export function recordPersonFolderConsent(workspace: string, opts: TrustOptions = {}): boolean {
+  return interactiveOperator({ workspace, ...(opts.env === undefined ? {} : { env: opts.env }) }).ok && recordFolderConsent(workspace, "command", opts);
 }
 
 /** The one sentence a person reads when a folder's files were not loaded, with the command that trusts it. */
