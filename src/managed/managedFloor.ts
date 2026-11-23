@@ -123,6 +123,8 @@ export function managedForeignChildRefusal(state: ManagedState): string | null {
 }
 
 export const MANAGED_MODEL_REFUSED = "AMC_MANAGED_MODEL_REFUSED";
+/** The audit row a pre-header refusal writes, so `amc session show` can say why the turn ended. */
+export const MANAGED_MODEL_REFUSED_AUDIT = "MANAGED_MODEL_REFUSED";
 
 /** Thrown before a model request's signed header when the floor does not list its provider, origin and model. */
 export class ManagedModelRefused extends Error {

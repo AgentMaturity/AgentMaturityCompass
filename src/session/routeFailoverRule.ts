@@ -129,7 +129,7 @@ export function currentRouteOf(rows: readonly EvidenceEvent[]): RouteRef | null 
   return current;
 }
 
-/** Plain-words lines for `amc session show`: the declared fallback list, every move and every route passed over. */
+/** Plain-words lines for `amc session show`: the declared fallback list, every move, every route passed over, and a request the organisation floor refused. */
 export function describeRouteFailovers(events: readonly EvidenceEvent[]): string[] {
   const lines: string[] = [];
   let declared: string | null = null;
@@ -145,6 +145,9 @@ export function describeRouteFailovers(events: readonly EvidenceEvent[]): string
       const from = routeOf(meta.from), to = routeOf(meta.to), route = routeOf(meta.route);
       if (meta.decision === "switch" && from !== null && to !== null && isClass(meta.failureClass)) lines.push(switchWords(from, to, meta.failureClass));
       else if (meta.decision === "skip" && route !== null && isSkip(meta.reason)) lines.push(skipWords(route, meta.reason));
+    } else if (meta.auditType === "MANAGED_MODEL_REFUSED" && typeof meta.reason === "string" && meta.reason.startsWith("managed-floor:")) {
+      // HP-22: AMC's own refusal text, printable characters only.
+      lines.push(`AMC sent no model request: ${meta.reason.replace(/[^\x20-\x7e]/g, " ").slice(0, 400)}`);
     }
   }
   return lines;

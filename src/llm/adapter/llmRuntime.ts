@@ -38,7 +38,7 @@
  * row records both the provider's facts and the retry verdict the route's frozen
  * policy reached.
  */
-import { MANAGED_MODEL_REFUSED, ManagedModelRefused, managedModelRefusal } from "../../managed/managedFloor.js";
+import { MANAGED_MODEL_REFUSED, MANAGED_MODEL_REFUSED_AUDIT, ManagedModelRefused, managedModelRefusal } from "../../managed/managedFloor.js";
 import { loadManagedState } from "../../managed/managedPolicy.js";
 import type { CredentialsService } from "../../credentials/credentialsService.js";
 import { credentialRefName } from "../../credentials/credentialRef.js";
@@ -233,7 +233,11 @@ export class LlmRuntime {
     const route = spec.pinned ?? this.init.registry.pin({ providerId: spec.providerId, model: spec.model });
     // HP-22: the organisation floor's model list, on the request's resolved origin, before any signed header row.
     const floor = managedRouteRefusal(route);
-    if (floor !== null) throw new ManagedModelRefused(floor);
+    if (floor !== null) {
+      // Signed before the throw, so the session shows why its turn ended (no request header exists for it).
+      this.init.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: MANAGED_MODEL_REFUSED_AUDIT, providerId: route.providerId, model: route.model, reason: floor } });
+      throw new ManagedModelRefused(floor);
+    }
     assertRequiredCapabilities(route.capabilities, spec.requiredCapabilities);
     if (spec.requiredProtocol !== undefined && route.capabilities?.protocol !== spec.requiredProtocol) {
       throw new LlmCapabilityError("required-protocol", route.capabilities === null ? "unknown" : "unsupported");
