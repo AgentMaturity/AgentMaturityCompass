@@ -247,7 +247,7 @@ describe("agent-loop run --list-agents", () => {
   it("lists admitted definitions with their digests and withholds broken ones", async () => {
     mkdirSync(join(dir, ".amc", "agents"), { recursive: true });
     writeFileSync(join(dir, ".amc", "agents", "reviewer.md"), "---\nname: reviewer\ndescription: reviews\ntools: fs.read\n---\nBe strict.\n", "utf8");
-    writeFileSync(join(dir, ".amc", "agents", "broken.md"), "---\nname: broken\ndescription: x\nmodel: gpt\n---\n", "utf8");
+    writeFileSync(join(dir, ".amc", "agents", "broken.md"), "---\nname: broken\ndescription: x\nfork: inherit\n---\n", "utf8");
     const { program, captured } = programWith();
     await run(program, ["agent-loop", "run", "--credentials-home", home, "--list-agents", "--json"]);
     const listed = lastJson(captured) as { ok: boolean; agents: Array<{ name: string; tools: string[] | null; sha256: string }>; problems: Array<{ name: string }> };
