@@ -36,6 +36,7 @@ import { ContextPluginHost } from "../prompt/context/contextHost.js";
 import { createContextPreStep } from "../prompt/context/contextPreStep.js";
 import { compositionSource, type CompositionSource } from "../prompt/context/compositionProvenance.js";
 import { createSessionTouchedPaths, lastRecordedContextSnapshot, recordCompositionSources, recordNativeComposition } from "../prompt/context/nativeCompositionContext.js";
+import { createUntrustedContentRecorder } from "../prompt/context/untrustedContentEvidence.js";
 import { projectNativeResourceStatus, type NativeResourceStatus } from "../prompt/context/nativeResourceStatus.js";
 import { LlmRouteError } from "../llm/adapter/adapterRegistry.js";
 
@@ -64,6 +65,7 @@ export function composeNativePrompt(profile: AgentPromptProfile, options: Native
   const registry = buildAgentPromptRegistry(profile);
   const host = new ContextPluginHost(profile.contextPlugins);
   const touchedPaths = createSessionTouchedPaths();
+  const recordUntrusted = createUntrustedContentRecorder();
   let disposed = false;
   const seam = createContextPreStep({ registry, host,
     ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
@@ -82,6 +84,8 @@ export function composeNativePrompt(profile: AgentPromptProfile, options: Native
         ...contexts.map(context => compositionSource("context", context.name, context.text)),
         compositionSource("prompt", "runtime-context-source", snapshot)
       ], input);
+      // HP-20: what the scan found in this snapshot's outside text (or withheld), once per source and digest.
+      if (session !== undefined) recordUntrusted(session, host.findings());
     }
   });
   return { registry, host, preStep: seam.preStep,

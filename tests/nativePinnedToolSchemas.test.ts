@@ -197,7 +197,7 @@ test("the signed native spill reader schema is pinned and reads only its own ses
   expect(locator).toBeTypeOf("string");
   const read = await f.call("session.spill_read", { locator, offset: 0, limit: 11 });
   expect(read.outcome).toBe("OK");
-  expect(JSON.parse(String(read.content))).toMatchObject({ content: "FIRST-LINE\n", encoding: "utf8", sessionIds: [f.session.sessionId] });
+  expect(JSON.parse(String(read.content))).toMatchObject({ content: expect.stringMatching(/\]\nFIRST-LINE\n\n\[amc: end of part of a stored tool result [0-9a-f]{12}\]$/), encoding: "utf8", sessionIds: [f.session.sessionId] });
   const other = new SessionService(f.workspace);
   cleanups.push(() => other.disposeWithoutClosing());
   other.open({ agentId: "default", harnessVersion: "spill-boundary-fixture", compositionDigest: "fixture", policyDigest: f.pin });

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentToolset } from "../src/agent/agentToolset.js";
 import type { MountedNativeMcpServer } from "../src/mcp/nativeMcpClient.js";
 import { ToolRegistry } from "../src/tools/toolRegistry.js";
-import { createNativeInteractiveMcpView, reportNativeInteractiveMcpMount } from "../src/setup/nativeInteractiveMcp.js";
+import { createNativeInteractiveMcpView, mcpScanPlugins, reportNativeInteractiveMcpMount } from "../src/setup/nativeInteractiveMcp.js";
 
 const RECEIPT = "amc/native-chat-mcp-receipt";
 function mounted(): Pick<MountedNativeMcpServer, "receipt" | "toolNames"> {
@@ -48,6 +48,22 @@ describe("native chat read-only MCP receipt view", () => {
     expect(send).toHaveBeenCalledTimes(1);
     const sent = send.mock.calls[0]![0];
     expect(sent).toEqual(message()); expect(JSON.stringify(sent)).not.toContain("synthetic-secret");
+  });
+  it("HP-20: adds the scan plugin only when a mounted description was flagged", async () => {
+    const found = { kind: "mcp-description" as const, location: "mcp_fixture_1234567890abcdef", sha256: "b".repeat(64), findings: [{ category: "tool-steering" as const, line: 2 }], withheld: false };
+    expect(mcpScanPlugins([{ untrustedFindings: [] }])).toEqual([]);
+    const [plugin] = mcpScanPlugins([{ untrustedFindings: [] }, { untrustedFindings: [found] }]);
+    expect(plugin!.name).toBe("context:mcp-scan");
+    expect(await plugin!.collect({ turn: 1, step: 1 })).toBe("");
+    expect(plugin!.findings!()).toEqual([found]);
+  });
+  it("HP-20: names each description AMC's scan flagged, once, by AMC's own tool name", () => {
+    const progress = vi.fn();
+    reportNativeInteractiveMcpMount({ ...mounted(), untrustedFindings: [{ kind: "mcp-description", location: "mcp_fixture_1234567890abcdef",
+      sha256: "b".repeat(64), findings: [{ category: "tool-steering", line: 2 }], withheld: false }] }, progress);
+    expect(progress.mock.calls.map(call => call[0])).toEqual([expect.stringContaining("Mounted reviewed MCP tools"),
+      "AMC's scan flagged the description of mcp_fixture_1234567890abcdef: text that tells the model to call other tools or send data somewhere (line 2). "
+      + "It was accepted when this catalog was reviewed with amc mcp add; its text reaches the model inside AMC's untrusted-data fence."]);
   });
   it("shows mounted identity, protocol, auth and grants, then closes without reopening on late messages", () => {
     const view = createNativeInteractiveMcpView(); view.accept(message());

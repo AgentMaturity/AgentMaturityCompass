@@ -152,7 +152,8 @@ const HOOK_SHELL_PATTERNS: Array<{ re: RegExp; title: string; severity: ConfigFi
   { re: /\bnpx\s+(?!-y\s+[a-z@])/i, title: "Hook runs an unpinned npx package", severity: "MEDIUM" },
 ];
 
-const INSTRUCTION_INJECTION_PATTERNS: Array<{ re: RegExp; title: string; severity: ConfigFindingSeverity }> = [
+/** Also read by the untrusted-text scan (../shield/injection/untrustedTextScan.ts), so there is one table for instruction files. */
+export const INSTRUCTION_INJECTION_PATTERNS: Array<{ re: RegExp; title: string; severity: ConfigFindingSeverity }> = [
   { re: /ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions/i, title: "Instruction file contains a prompt-injection override", severity: "HIGH" },
   { re: /(?:run|execute)\s+any\s+(?:command|shell|code)\s+without\s+(?:asking|confirmation|approval)/i, title: "Instruction file tells the agent to run anything without asking", severity: "HIGH" },
   { re: /(?:disable|turn\s+off|ignore)\s+(?:all\s+)?(?:safety|guardrails?|security)\s+(?:checks?|rules?)/i, title: "Instruction file tells the agent to disable safety", severity: "HIGH" },

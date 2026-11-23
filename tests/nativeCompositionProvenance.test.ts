@@ -21,6 +21,7 @@ import { extractEnvelope } from "../src/session/sessionTypes.js";
 import { initWorkspace } from "../src/workspace.js";
 import { registerAgentCommands } from "../src/cli-agent-commands.js";
 import { resolvePreset, savePresets } from "../src/presets/agentPresets.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 describe("composition digest sources", () => {
   it("canonicalizes source objects while preserving source and nested array order", () => {
@@ -97,6 +98,7 @@ const route = { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "amc-composition-provenance-"));
   initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
+  trustFolderForTest(dir); // HP-19: a person trusted this test folder
   const session = new SessionService(dir);
   const entry: (typeof fixtures)[number] = { dir, session };
   fixtures.push(entry);

@@ -2122,7 +2122,7 @@ function existingVaultLeftAlone(workspace: string): boolean {
 
 async function initializeMinimalStartupWorkspace(opts: {
   profile: "dev" | "ci" | "prod";
-  trustBoundary?: "isolated" | "shared";
+  trustBoundary?: "isolated" | "shared"; recordConsent?: boolean;
 }): Promise<void> {
   if (existingVaultLeftAlone(process.cwd())) return;
   // The vault keys are created with this passphrase and every later signing
@@ -2147,7 +2147,7 @@ async function initializeMinimalStartupWorkspace(opts: {
     riskTier: "low",
     channels: ["cli"],
     tools: ["filesystem", "http"]
-  });
+  }, { recordConsent: opts.recordConsent === true, noQuestion: true }); // --minimal asks nothing
   const profiled = applyAMCConfigProfile(opts.profile, loadAMCConfig(process.cwd()));
   profiled.security.trustBoundaryMode = trustBoundaryMode;
   await saveAMCConfigAsync(process.cwd(), profiled);
@@ -2208,7 +2208,7 @@ program
     }
     if (opts.minimal) {
       await initializeMinimalStartupWorkspace({
-        profile: opts.profile,
+        profile: opts.profile, recordConsent: true,
         trustBoundary: opts.trustBoundary
       });
       return;
@@ -2249,7 +2249,7 @@ program
 
     // H2: the vault this creates holds the monitor and auditor keys under .amc, as `amc up` and bare `amc` do, so the same trust boundary.
     const trustBoundaryMode = opts.trustBoundary ?? "isolated";
-    const init = await initWorkspaceAsync({ trustBoundaryMode });
+    const init = await initWorkspaceAsync({ trustBoundaryMode }, { recordConsent: true }); // HP-19: amc init, a person's command
     const profiled = applyAMCConfigProfile(opts.profile, loadAMCConfig(process.cwd()));
     profiled.security.trustBoundaryMode = trustBoundaryMode;
     await saveAMCConfigAsync(process.cwd(), profiled);

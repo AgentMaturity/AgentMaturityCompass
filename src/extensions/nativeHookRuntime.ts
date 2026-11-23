@@ -1,4 +1,5 @@
 import type { ToolExecution } from "../tools/toolTypes.js";
+import { admitFolderContent } from "../security/workspaceTrust.js";
 import type { NativeExtensionHookFailure } from "./nativeExtensionHooks.js";
 import type { NativeExtensionHookEvent } from "./nativeExtensionHookSchema.js";
 import { loadNativeCommandHooks } from "./nativeCommandHookConfig.js";
@@ -40,6 +41,8 @@ function composeNativeHooks(parts: readonly (NativeHookRuntime | undefined)[]): 
  * cannot be routed around through `delegate`. With no hooks.json present the caller's runtime is returned unchanged.
  */
 export function workspaceNativeHooks(workspace: string, sessionId: () => string | null, extension?: NativeHookRuntime): NativeHookRuntime | undefined {
+  // HP-19: a folder this machine has not trusted contributes no hooks, even ones accepted by digest.
+  if (!admitFolderContent(workspace).loaded) return extension;
   const load = loadNativeCommandHooks(workspace);
   if (load.status === "absent") return extension;
   return composeNativeHooks([extension, new NativeCommandHooks(load, { workspace, sessionId })]);

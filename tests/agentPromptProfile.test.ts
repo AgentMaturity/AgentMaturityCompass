@@ -17,6 +17,7 @@ import {
 import { ContextPluginHost } from "../src/prompt/context/contextHost.js";
 import { registerPromptCommands, type PromptCliIo } from "../src/cli-prompt-commands.js";
 import { amcVersion } from "../src/version.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /**
  * P3.3 stage 4 — the profile a native agent runs under, and the operator's view of it.
@@ -47,6 +48,7 @@ describe("the native-agent prompt profile", () => {
 
   beforeEach(() => {
     workspace = mkdtempSync(join(tmpdir(), "amc-prompt-profile-"));
+    trustFolderForTest(workspace); // HP-19: instruction files load only from a folder this machine trusts
   });
 
   afterEach(() => {
@@ -183,6 +185,7 @@ describe("amc system-prompt — the operator surface", () => {
     // instruction file the developer running the suite happens to have.
     priorHome = process.env["AMC_HOME"];
     process.env["AMC_HOME"] = home;
+    trustFolderForTest(workspace);
     writeFileSync(join(workspace, "AGENTS.md"), "# House rules\n\nNever force-push to main.\n");
   });
 
@@ -272,6 +275,8 @@ describe("amc system-prompt — the operator surface", () => {
     // the harness, not of what happens to exist. The old assertion listed the legacy user-plus-root scan, which
     // named $AMC_HOME files a native run never loads (SH-LOOP-05): the command now reports workspace-only discovery.
     expect(report.searched).toEqual([
+      ".cursorrules",
+      "GEMINI.md",
       "CLAUDE.md",
       "AMC.md",
       "AGENTS.md",

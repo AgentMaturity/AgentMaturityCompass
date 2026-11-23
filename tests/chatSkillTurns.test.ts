@@ -17,6 +17,7 @@ import { registerAgentCommands } from "../src/cli-agent-commands.js";
 import { verifyAgentRun, type AgentRunSummary } from "../src/agent/runReport.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
 import { initWorkspace } from "../src/workspace.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /**
  * UX-02: chat runs each turn as `agent-loop run --session <id>`. A `/skill` turn and a plain turn in one session were
@@ -29,6 +30,7 @@ describe("one session holds skill turns and plain turns (UX-02)", () => {
     dir = mkdtempSync(join(tmpdir(), "amc-skill-turns-"));
     home = mkdtempSync(join(tmpdir(), "amc-skill-turns-home-"));
     initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
+    trustFolderForTest(dir); // HP-19: a person trusted this test folder
     mkdirSync(join(dir, ".agents", "skills", "tidy_notes"), { recursive: true });
     writeFileSync(join(dir, ".agents", "skills", "tidy_notes", "SKILL.md"),
       "---\nname: tidy_notes\ndescription: Summarise a notes file.\n---\nRead $ARGUMENTS and summarise it in three bullet points.\n");

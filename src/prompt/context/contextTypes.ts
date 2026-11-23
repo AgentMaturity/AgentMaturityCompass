@@ -30,6 +30,7 @@
  * runtime inputs this process does not control, so that text must never be
  * scanned for `{{variable}}` references.
  */
+import type { UntrustedSourceFindings } from "../../shield/injection/untrustedTextScan.js";
 
 /** What the loop tells a plugin about the boundary it is contributing to. */
 export interface ContextCollectInput {
@@ -76,6 +77,8 @@ export interface ContextPlugin {
   /** Ascending join order within the snapshot. See the band constants below. */
   readonly order: number;
   collect(input: ContextCollectInput): Promise<string>;
+  /** HP-20: what AMC's scan found in the outside text this plugin carries (or withheld), as of its last collect. */
+  findings?(): readonly UntrustedSourceFindings[];
 }
 
 /**

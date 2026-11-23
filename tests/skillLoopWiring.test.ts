@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../src/skills/skillTurn.js";
 import { agentPromptProfile } from "../src/prompt/agentPromptProfile.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /**
  * `/name` reaching the agent loop (plan P6.2).
@@ -28,6 +29,7 @@ function workspace(skills: Record<string, string> = {}): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-skill-turn-")));
   dirs.push(dir);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+  trustFolderForTest(dir); // HP-19: a person trusted this test folder
   for (const [name, body] of Object.entries(skills)) {
     const skillDir = join(dir, ".amc", "skills", name);
     mkdirSync(skillDir, { recursive: true });

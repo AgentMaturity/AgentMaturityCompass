@@ -376,7 +376,7 @@ describe("files read again after compaction (HP-05 item 4)", () => {
   const restoreCalls = (calls: readonly ToolCallRequest[]) => calls.filter(call => call.callId.startsWith("amc-restore-")).map(call => JSON.parse(call.rawArguments).path as string);
   /** Restored file text the model would still see: live, unreplaced user-role entries carrying the restore header. */
   const liveRestores = (h: LoopHarness, rows: readonly EvidenceEvent[]) => foldSurfaceEntries(rows).filter(entry => entry.role === "user"
-    && entry.sourceEventId === entry.originEventId && text(h, rows.find(row => row.id === entry.sourceEventId)!).includes("[amc: file read again after compaction: "));
+    && entry.sourceEventId === entry.originEventId && text(h, rows.find(row => row.id === entry.sourceEventId)!).includes("AMC: file read again after compaction: "));
 
   it("re-reads a changed file whole through the real read path, as fenced file data, and keeps read-before-edit truthful", async () => {
     const calls: ToolCallRequest[] = [];
@@ -415,7 +415,7 @@ describe("files read again after compaction (HP-05 item 4)", () => {
     expect(restoredFiles(h, rows)).toEqual([[["small.txt", false]], [["small.txt", false]]]);
     expect(liveRestores(h, rows)).toHaveLength(1);
     // The first restore's message was dropped by a signed receipt in turn 2; its row is still in the record.
-    const firstRestore = rowsOf(rows, "user/message").find(row => text(h, row).includes("[amc: file read again after compaction: "))!;
+    const firstRestore = rowsOf(rows, "user/message").find(row => text(h, row).includes("AMC: file read again after compaction: "))!;
     const drops = rowsOf(rows, "loop/compact").filter(row => compactionReceipt(row).sources.some(source => source.originEventId === firstRestore.id));
     expect(drops).toHaveLength(1);
     expect(compactionReceipt(drops[0]!).mode).toBe("drop");

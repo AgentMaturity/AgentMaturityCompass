@@ -12,6 +12,7 @@ import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
+import { mcpResultJson } from "./helpers/mcpResultFence.js";
 
 const SECRET = "synthetic-resource-http-credential-2718";
 const URI = "resource://fixture/docs/pinned";
@@ -132,7 +133,7 @@ describe("governed native MCP HTTP resources", () => {
     const mounted = await f.mount();
     expect((await f.call("resources/list")).outcome).toBe("OK"); expect(f.reads()).toEqual([]);
     const read = await f.call(); expect(read.outcome).toBe("OK");
-    const payload = JSON.parse(String(read.content));
+    const payload = mcpResultJson(read.content);
     expect(payload.contents).toEqual([{ uri: foreign.uri, mimeType: "text/plain", text: "HTTP resource text" }]);
     expect(payload.amcProvenance).toMatchObject({ trust: "untrusted-external", catalogDigest: mounted.catalog.digest });
     expect(foreign.hits()).toBe(0); expect(f.reads()).toHaveLength(1);

@@ -27,6 +27,7 @@ import { createNativeTaskService } from "../src/studio/nativeTaskService.js";
 import { NATIVE_DEFAULT_SYSTEM_PROMPT } from "../src/studio/nativeTaskContext.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { FixedCredentials, LOOP_MODEL, LOOP_PROVIDER, scriptedAdapter, textStep } from "./helpers/agentLoopHarness.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /**
  * GAP-WP39: every native surface composes its agent through one path, so the
@@ -58,6 +59,7 @@ function workspace(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-wp39-")));
   dirs.push(dir);
   initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
+  trustFolderForTest(dir); // HP-19: a person trusted this test folder
   initBudgets(dir, "default");
   writeRuntimeFirewallPolicy({ workspace: dir, mode: "observe" });
   writeFileSync(join(dir, "AGENTS.md"), `# House rules\n\n${RULE}\n`);

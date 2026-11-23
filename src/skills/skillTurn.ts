@@ -1,7 +1,9 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { buildSkillCatalog, resolveSkillCommand, type Skill } from "./skillCatalog.js";
-import { skillContextPlugin } from "./skillPrompt.js";
+import { scanSkill, skillContextPlugin } from "./skillPrompt.js";
+import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan.js";
+import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../security/workspaceTrust.js";
 import { renderSkillBody, SkillArgumentError } from "./skillArguments.js";
 import type { ContextPlugin } from "../prompt/context/contextTypes.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "../agent/nativeToolCapabilities.js";
@@ -34,9 +36,12 @@ function skillAnchor(path: string): string {
 }
 
 /** Where skills are looked for, in ascending precedence. */
-export function workspaceSkillRoots(workspace: string, amcHome?: string): string[] {
+export function workspaceSkillRoots(workspace: string, amcHome?: string, opts: { readonly ignoreFolderTrust?: boolean } = {}): string[] {
   const roots: string[] = [];
   if (amcHome !== undefined && amcHome.length > 0) roots.push(join(skillAnchor(amcHome), "skills"));
+  // HP-19: a folder this machine has not trusted contributes no skills or commands; the person's own home ones still load.
+  // `ignoreFolderTrust` is only for listing what trusting the folder would load (src/security/folderTrustPrompt.ts).
+  if (opts.ignoreFolderTrust !== true && !admitFolderContent(resolve(workspace)).loaded) return roots;
   const cwd = skillAnchor(workspace), chain = [cwd];
   let repositoryFound = false, boundaryComplete = false;
   // Never search indefinitely or read ambient skills above the nearest Git root.
@@ -62,6 +67,11 @@ export interface PrepareSkillTurnInit {
   readonly workspace: string;
   readonly prompt: string;
   readonly amcHome?: string;
+  /**
+   * HP-20: set only by the CLI, where a person typed the line at a terminal (HP-49 is the known limit of that). A skill
+   * AMC's scan flagged loads only then; the SDK, ACP, Studio, wire and trial paths are refused.
+   */
+  readonly acceptedBy?: "cli";
 }
 
 export type PreparedSkillTurn =
@@ -134,6 +144,7 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
         reason: `skill "${resolved.name}" could not be loaded: ${broken.reason} (${broken.sourcePath})`
       };
     }
+    if (!admitFolderContent(resolve(init.workspace)).loaded) return { ok: false, reason: `no skill named "${resolved.name}" was loaded. ${FOLDER_NOT_TRUSTED_WORDS}` };
     const discovery = catalog.problems.find((one) => one.name.startsWith("*"));
     if (discovery) return { ok: false, reason: `skill discovery is incomplete: ${discovery.reason} (${discovery.sourcePath})` };
     return {
@@ -144,6 +155,10 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
     };
   }
 
+  const flagged = scanSkill(resolved.skill);
+  if (flagged !== null && init.acceptedBy === undefined) {
+    return { ok: false, reason: `skill "${resolved.skill.name}" is withheld: AMC's scan found ${describeUntrustedFindings(flagged.findings)}. Only a person at the terminal can load it, with amc agent-loop run or chat.` };
+  }
   if (resolved.skill.userInvocable === false) {
     return { ok: false, reason: `skill "${resolved.skill.name}" is model-invoked only (user-invocable: false); the model loads it through skill.load` };
   }
@@ -162,8 +177,9 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
     // instructions are loaded, but an empty user turn hands it a loaded skill
     // and no request. The description is the skill's own one-line statement of
     // what it does, which is the closest thing to what the user meant.
-    prompt: resolved.rest.length > 0 ? resolved.rest : resolved.skill.description,
-    contextPlugins: [skillContextPlugin(resolved.skill, rendering)],
+    // A flagged skill's description is not sent as the person's words (review M4): a fixed AMC sentence is.
+    prompt: resolved.rest.length > 0 ? resolved.rest : flagged === null ? resolved.skill.description : `Run the skill ${resolved.skill.name}.`,
+    contextPlugins: [skillContextPlugin(resolved.skill, rendering, flagged === null ? undefined : init.acceptedBy)],
     loaded: resolved.skill,
     disallowedTools: resolved.skill.disallowedTools ?? []
   };

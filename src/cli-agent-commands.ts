@@ -89,6 +89,7 @@ import {
   type AgentLoopCliIo, type RunOptions
 } from "./cli-agent-options.js";
 import { readHeadlessPrompt, runWithOutput, type RunOutput } from "./cli/agentLoopOutputOptions.js";
+import type { ContextPlugin } from "./prompt/context/contextTypes.js";
 export type { AgentLoopCliIo, RunOptions } from "./cli-agent-options.js";
 
 export function registerAgentCommands(program: Command, io: AgentLoopCliIo = defaultAgentLoopIo): void {
@@ -313,7 +314,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       // that would not be in the prompt the row commits to.
       const skillTurn = prepareSkillTurn({
         workspace: process.cwd(),
-        prompt: rawPrompt,
+        prompt: rawPrompt, acceptedBy: "cli",
         ...(opts.credentialsHome === undefined ? {} : { amcHome: opts.credentialsHome })
       });
       if (!skillTurn.ok) {
@@ -669,9 +670,8 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
             // Contributed as plugins so `ContextPluginHost` stamps them
             // `literal` exactly as it does for AGENTS.md: one place decides that
             // workspace text is data, not two that could drift.
-            ...(skillTurn.contextPlugins.length + extensionTurn.contextPlugins.length === 0
-              ? {}
-              : { extraContextPlugins: [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins] })
+            ...((plugins: ContextPlugin[]) => plugins.length === 0 ? {} : { extraContextPlugins: plugins })(
+              [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins, ...(await import("./setup/nativeInteractiveMcp.js")).mcpScanPlugins(mcpMounts)])
           },
           ...(gate === undefined
             ? {}

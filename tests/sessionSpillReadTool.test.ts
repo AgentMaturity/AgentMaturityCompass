@@ -89,7 +89,9 @@ describe("session.spill_read session-bound retained output", () => {
     const result = await run({ locator: f.locator, offset: 41, limit: 73 });
     expect(result.ok).toBe(true);
     const page = JSON.parse(result.output);
-    expect(Buffer.from(page.content, page.encoding === "base64" ? "base64" : "utf8")).toEqual(FULL.subarray(41, 114));
+    // HP-20: UTF-8 text comes back inside AMC's fence; the exact bytes are the fenced body.
+    const body = page.encoding === "base64" ? page.content : (/^\[amc: part of a stored tool result [0-9a-f]{12}; [^\n]*\]\n([\s\S]*)\n\[amc: end of part of a stored tool result [0-9a-f]{12}\]$/.exec(page.content) ?? [])[1];
+    expect(Buffer.from(body, page.encoding === "base64" ? "base64" : "utf8")).toEqual(FULL.subarray(41, 114));
     expect(page).toMatchObject({ locator: f.locator, offset: 41, returnedBytes: 73, totalBytes: FULL.length,
       nextOffset: 114, sessionIds: ["origin"], verification: { fullContentVerified: true } });
     expect(page.eventIds).toContain(f.commitment.id);
@@ -108,14 +110,14 @@ describe("session.spill_read session-bound retained output", () => {
     expect(Buffer.byteLength(largest.output)).toBeLessThanOrEqual(DEFAULT_SPILL_POLICY.maxInlineBytes);
     const eof = await run({ locator: f.locator, offset: FULL.length, limit: 1 });
     expect(eof.ok).toBe(true);
-    expect(JSON.parse(eof.output)).toMatchObject({ content: "", encoding: "utf8", returnedBytes: 0, nextOffset: null });
+    expect(JSON.parse(eof.output)).toMatchObject({ content: expect.stringMatching(/\]\n\n\[amc: end of part of a stored tool result [0-9a-f]{12}\]$/), encoding: "utf8", returnedBytes: 0, nextOffset: null });
   });
 
   it("returns readable log text and preserves split UTF-8 bytes as base64", async () => {
     const f = fixture();
     const plain = await run({ locator: f.locator, limit: 7 });
     expect(plain.ok).toBe(true);
-    expect(JSON.parse(plain.output)).toMatchObject({ content: "header\n", encoding: "utf8", returnedBytes: 7 });
+    expect(JSON.parse(plain.output)).toMatchObject({ content: expect.stringMatching(/\]\nheader\n\n\[amc: end of part of a stored tool result [0-9a-f]{12}\]$/), encoding: "utf8", returnedBytes: 7 });
     expect(JSON.parse(plain.output).contentBase64).toBeUndefined();
     const offset = FULL.indexOf(Buffer.from("界")) + 1;
     const split = JSON.parse((await run({ locator: f.locator, offset, limit: 1 })).output);

@@ -26,6 +26,8 @@
  * on the CLI and ACP, `trustWorkspace` on the SDK, or `AMC_TRUST_WORKSPACE=1` for a headless host. Never from a file in
  * the workspace.
  */
+import { agentMarker } from "../vault/operatorContext.js";
+import { getMode } from "../mode/mode.js";
 import { mkdirSync, realpathSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
@@ -37,6 +39,7 @@ import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { readPresets } from "../presets/agentPresets.js";
 import { ensureContainedDir, readContainedOrNull, writeContained } from "../utils/containedFs.js";
+import { verifyAmcConfigSignature } from "../config/amcConfigSignature.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 
@@ -247,7 +250,11 @@ export function consentedPresetsDigest(check: Extract<WorkspaceTrustCheck, { ok:
 
 export function requireWorkspaceTrust(workspace: string, consent: TrustConsentSource | null, opts: TrustOptions = {}): WorkspaceTrustCheck {
   const verdict = workspaceTrustVerdict(workspace, opts);
-  if (verdict.state === "trusted") return { ok: true, verdict, recorded: null };
+  if (verdict.state === "trusted") {
+    // HP-19: consent supplied for a folder trusted only by keys made here also covers its files, once there is a signer.
+    if (consent !== null && verdict.reason === "committed-keys") recordFolderConsent(workspace, consent, opts);
+    return { ok: true, verdict, recorded: null };
+  }
   if (verdict.state === "refused") return { ok: false, reason: `workspace trust: ${verdict.reason}` };
   if (consent !== null) {
     try {
@@ -265,3 +272,98 @@ export function requireWorkspaceTrust(workspace: string, consent: TrustConsentSo
     + `${verdict.surface.toolsSummary}${presets}. Review .amc/tools.yaml and .amc/agents.yaml, then trust it with \`amc trust workspace\` (or pass --trust-workspace; `
     + `headless hosts set ${TRUST_WORKSPACE_ENV}=1). A workspace file can never grant this.` };
 }
+
+/**
+ * HP-19: may this folder's own files (instruction files, skills, hooks, project MCP servers) load into a native run?
+ *
+ * Yes when this machine holds a trust record for the folder (written by `amc trust workspace`, `amc init`, the coding
+ * setup, `--trust-workspace` or `AMC_TRUST_WORKSPACE=1`), or when the folder's key set was committed here AND its
+ * `amc.config.yaml` signature verifies: only `amc init` and its siblings write that file, never the keys a run creates on
+ * the spot in a folder it has never seen. Otherwise no. An unreadable store, or a check that throws, is a no (fail closed).
+ */
+export type FolderContentVerdict =
+  | { readonly loaded: true; readonly reason: "consented" | "initialised" }
+  | { readonly loaded: false; readonly reason: "not-trusted" | "store-unreadable" };
+
+export function folderContentVerdict(workspace: string, opts: TrustOptions = {}): FolderContentVerdict {
+  try {
+    const store = readStore(opts);
+    if (store === "corrupt") return { loaded: false, reason: "store-unreadable" };
+    const record = store?.workspaces[workspaceScope(workspace)];
+    if (record !== undefined && record.realpath === realWorkspace(workspace)) return { loaded: true, reason: "consented" };
+    // Rule (b) is for folders `amc init` made before HP-19. A folder AMC initialised since without a person's consent
+    // (Studio, bootstrap, `amc up`, quickstart, the setup wizard, a non-person `amc init`) is listed and does not get it.
+    const unconsented = readUnconsented(opts);
+    if (unconsented === "corrupt" || unconsented.includes(workspaceScope(workspace))) return { loaded: false, reason: unconsented === "corrupt" ? "store-unreadable" : "not-trusted" };
+    if (keysetAnchoring(workspace).state === "committed" && verifyAmcConfigSignature(workspace).valid) return { loaded: true, reason: "initialised" };
+  } catch {
+    return { loaded: false, reason: "not-trusted" };
+  }
+  return { loaded: false, reason: "not-trusted" };
+}
+
+/**
+ * The check every loader of folder files makes. A headless host's `AMC_TRUST_WORKSPACE=1` is recorded here once the
+ * folder has a signer (a run makes keys before it composes), so it covers the first run too. Nothing else records.
+ */
+export function admitFolderContent(workspace: string, opts: TrustOptions = {}): FolderContentVerdict {
+  const verdict = folderContentVerdict(workspace, opts);
+  if (verdict.loaded || verdict.reason === "store-unreadable") return verdict;
+  const consent = suppliedTrustConsent(undefined, opts.env);
+  return consent !== null && recordFolderConsent(workspace, consent, opts) ? folderContentVerdict(workspace, opts) : verdict;
+}
+
+/**
+ * Record consent for the folder as it is now; false when it has no signer yet, the store cannot be written, or the
+ * process is an agent's (an agent marker in the environment, or the workspace in agent mode): a tool call or hook never
+ * records trust, whatever the entry point (HP-49 is the known limit: a same-user program that hides the markers).
+ */
+export function recordFolderConsent(workspace: string, by: TrustConsentSource, opts: TrustOptions = {}): boolean {
+  if (agentMarker(opts.env ?? process.env) !== null || getMode(workspace) === "agent") return false;
+  try {
+    const store = readStore(opts);
+    if (store === "corrupt") return false;
+    if (store?.workspaces[workspaceScope(workspace)] !== undefined) return true;
+    trustWorkspace(workspace, by, opts);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const UNCONSENTED_REL = "state/folder-trust-unconsented.json";
+const unconsentedSchema = z.strictObject({ type: z.literal("amc.folder-trust-unconsented"), version: z.literal(1),
+  workspaces: z.array(z.string().regex(/^[0-9a-f]{16}$/)).max(100_000) });
+
+/** Folders AMC initialised without a person's consent (HP-19); a separate file so the trust store keeps its shape for older CLIs. */
+function readUnconsented(opts: TrustOptions): string[] | "corrupt" {
+  const bytes = readContainedOrNull(homeOf(opts), UNCONSENTED_REL, MAX_BYTES);
+  if (bytes === null) return [];
+  try { return unconsentedSchema.parse(parseCanonicalJson(bytes)).workspaces; } catch { return "corrupt"; }
+}
+
+/**
+ * Note that AMC initialised this folder without a person's consent, so the keys and signed config it just wrote never
+ * count as trust. Throws when the note cannot be written: an initialiser that cannot keep the folder untrusted fails.
+ */
+export function noteFolderInitialisedWithoutConsent(workspace: string, opts: TrustOptions = {}): void {
+  const home = homeOf(opts);
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  ensureContainedDir(home, "state");
+  withControlFileLock({ root: `${home}/state`, name: "folder-trust-unconsented", operation: () => {
+    const current = readUnconsented(opts);
+    if (current === "corrupt") throw new Error(`the folder trust list at ${home}/${UNCONSENTED_REL} is unreadable; move it aside and run this again`);
+    const scope = workspaceScope(workspace);
+    if (current.includes(scope)) return;
+    writeContained(home, UNCONSENTED_REL, canonicalize({ type: "amc.folder-trust-unconsented", version: 1, workspaces: [...current, scope] }), 0o600);
+  } });
+}
+
+/** Already initialised by AMC: a key set committed here and a verifying signed `amc.config.yaml` (rule (b)'s test). */
+export function folderAlreadyInitialised(workspace: string): boolean {
+  try { return keysetAnchoring(workspace).state === "committed" && verifyAmcConfigSignature(workspace).valid; } catch { return false; }
+}
+
+/** The one sentence a person reads when a folder's files were not loaded, with the command that trusts it. */
+export const FOLDER_NOT_TRUSTED_WORDS = "AMC did not load this folder's instruction files, skills, hooks or project MCP servers: nobody has trusted "
+  + "this folder on this machine. To trust it, a person runs: amc trust workspace";

@@ -3149,7 +3149,6 @@
     {"id":"b977e1d9604f5a612055b41fe870fd66ab4a21b0a157204755ad223623cd930b","file":"src/setup/setupWizard.ts","kind":"types"},
     {"id":"619c9bac87c8b79b780367728587b93c08f48197d7ffd884c824ec779c4dbcb7","file":"src/shield/agentConfigScanner.ts","kind":"types"},
     {"id":"dbbad0780c42cf2e737d7dcc0b160f54b914b59562023fe6efe04a513aa073b7","file":"src/shield/agentConfigScanner.ts","kind":"types"},
-    {"id":"de2eec15b2ad70a6550eb22427509a3dd0112aa093be9e50878a14d38020f266","file":"src/shield/agentConfigScanner.ts","kind":"types"},
     {"id":"e2777c692db7a45445e96e190af38be980f671de92114d1ef0054e7190765af6","file":"src/shield/agentConfigScanner.ts","kind":"types"},
     {"id":"73e1e8041598e7e5b123492caeb1c5415d058bda1f61b87ccebf6138e8d70fee","file":"src/shield/detector.ts","kind":"types"},
     {"id":"6a561bfe903f897f5beeecedd2f85ef2397a8038307c83bbb1a215c2236f28be","file":"src/shield/exploitConfirmation.ts","kind":"exports"},

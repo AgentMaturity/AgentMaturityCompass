@@ -35,6 +35,7 @@ import { NO_HOOKS } from "../../src/agent/loopTypes.js";
 import type { AgentToolSeam, ToolCallOutcome, ToolCallRequest } from "../../src/agent/toolSeam.js";
 import type { EvidenceEvent } from "../../src/types.js";
 import { initWorkspaceWithoutActionPolicy } from "./actionPolicyFixtures.js";
+import { trustFolderForTest } from "./trustFolder.js";
 
 export const LOOP_PROVIDER = "anthropic";
 export const LOOP_MODEL = "claude-loop-test";
@@ -285,6 +286,7 @@ export function recordingRetryRuntime(random = 0.5): LoopRetryRuntime & { readon
 export function loopHarness(options: LoopHarnessOptions): LoopHarness {
   const dir = mkdtempSync(join(tmpdir(), "amc-agent-loop-"));
   initWorkspaceWithoutActionPolicy({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" }); // AXR-02 "not configured": never had an Action Policy; this file is not about it.
+  trustFolderForTest(dir); // HP-19: harness folders load their own instruction files, as a trusted folder does
 
   const session = new SessionService(dir);
   session.open({

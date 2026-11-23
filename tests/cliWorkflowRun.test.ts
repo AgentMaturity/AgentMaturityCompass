@@ -8,6 +8,7 @@ import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { registerAgentCommands, type AgentLoopCliIo } from "../src/cli-agent-commands.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /**
  * `amc agent-loop run --workflow-plan <file>` and `--list-agents` (SH-ORCH-01/03),
@@ -25,6 +26,7 @@ beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-cli-workflow-")));
   home = realpathSync(mkdtempSync(join(tmpdir(), "amc-cli-workflow-home-")));
   initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
+  trustFolderForTest(dir); // HP-19: a person trusted this test folder
   initBudgets(dir, "default");
   writeRuntimeFirewallPolicy({ workspace: dir, mode: "observe" });
   const config = loadToolsConfig(dir);

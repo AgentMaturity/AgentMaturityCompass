@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
 import { resolve } from "node:path";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
 import type { AgentDriver, AgentShutdownResult } from "./agentDriver.js";
@@ -119,6 +120,8 @@ export interface AgentSessionInit {
   readonly verifyOnStop?: false;
   readonly resourceStatus?: () => NativeResourceStatus;
   readonly compositionSources?: readonly CompositionSource[];
+  /** HP-20: scan findings of outside text the caller mounted after open (MCP descriptions), recorded once in this session. */
+  readonly untrustedFindings?: () => readonly UntrustedSourceFindings[];
   /** Bind approvals/extensions to the real owning session and its existing pipeline. */
   readonly bindTools?: (context: { readonly session: SessionService; readonly toolset: AgentToolset | null }) => AgentToolSeam;
   /** Merged over every row of a new session (an experiment trial's case execution identity, GAP-WP04); refused on resume. */
@@ -322,7 +325,8 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       const profile = agentPromptProfile({ workspace, agentId: init.agentId, persona: init.systemPrompt, approvalGated: init.approvalGated === true,
         ...(init.missionContext === true ? { missionContext: true } : {}),
         extraContextPlugins: [{ name: "context:operator-skill", order: SKILL_CONTEXT_ORDER,
-          collect: async (context) => activeSkill === undefined ? "" : activeSkill.collect(context) }] });
+          collect: async (context) => activeSkill === undefined ? "" : activeSkill.collect(context),
+          findings: () => [...(activeSkill?.findings?.() ?? []), ...(init.untrustedFindings?.() ?? [])] }] });
       composing = true;
       composed = composeNativeAgent({
         session,

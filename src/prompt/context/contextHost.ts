@@ -42,6 +42,7 @@
 import { PromptAssemblyError } from "../assembly/promptErrors.js";
 import type { PromptAssemblyRegistry } from "../assembly/promptRegistry.js";
 import type { ContextCollectInput, ContextPlugin } from "./contextTypes.js";
+import type { UntrustedSourceFindings } from "../../shield/injection/untrustedTextScan.js";
 
 /** Total comparison: order first, then a locale-independent name comparison. */
 function comparePlugins(a: ContextPlugin, b: ContextPlugin): number {
@@ -110,6 +111,11 @@ export class ContextPluginHost {
     input.signal?.throwIfAborted();
     this.cache = next;
     return next;
+  }
+
+  /** HP-20: every plugin's scan findings as of the last refresh, in plugin order. */
+  findings(): readonly UntrustedSourceFindings[] {
+    return this.plugins.flatMap(plugin => plugin.findings?.() ?? []);
   }
 
   /** The text one plugin produced at the last refresh, or `""` if it has none. */

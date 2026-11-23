@@ -19,6 +19,7 @@ import { loadNativeCommandHooks, trustNativeCommandHooks } from "../src/extensio
 import { renderSessionTranscript } from "../src/session/sessionTranscript.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /**
  * UX-03 against the REAL composed toolset (B1): the early guard look must judge the same call the real guard stage judges.
@@ -38,6 +39,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_HOME", amcHome);
   // The coding profile's signed Action Policy: an approved WRITE_LOW / WRITE_HIGH call runs (executeOnApproval).
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
+  trustFolderForTest(workspace); // HP-19: a person trusted this test folder
   initBudgets(workspace, "default");
   initActionPolicy(workspace, codingActionPolicy());
   initApprovalPolicy(workspace);

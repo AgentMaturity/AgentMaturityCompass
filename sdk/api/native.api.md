@@ -403,6 +403,7 @@ export interface AgentSessionInit {
     readonly verifyOnStop?: false;
     readonly resourceStatus?: () => NativeResourceStatus;
     readonly compositionSources?: readonly CompositionSource[];
+    readonly untrustedFindings?: () => readonly UntrustedSourceFindings[];
     readonly bindTools?: (context: {
         readonly session: SessionService;
         readonly toolset: AgentToolset | null;
