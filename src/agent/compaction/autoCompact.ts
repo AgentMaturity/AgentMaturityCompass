@@ -16,6 +16,7 @@
  * original error, as before; no summary is requested on overflow. After a compaction that removed a file's read from
  * context, recent files are read again through the tool seam (`compactionFollowUp.ts`).
  */
+import { compactionHook } from "../commandHookEvents.js";
 import { DataFlowRefused } from "../../dataflow/purposePolicy.js";
 import type { SettledStream } from "../../llm/adapter/streamRecorder.js";
 import { isLlmError, LLM_FAILURE_CODE } from "../../llm/llmFailure.js";
@@ -166,8 +167,10 @@ export class AutoCompactor {
     if (this.count >= this.config.maxPerTurn) end(`this turn already compacted ${this.count} time(s), so the turn ends`);
     const trigger: Trigger = { kind: "overflow", contextWindowTokens: this.config.contextWindowTokens, failureEventId: failure!.id,
       failureCode: LLM_FAILURE_CODE.CONTEXT_WINDOW_EXCEEDED };
+    await compactionHook(this.init.tools.extensionHooks, "PreCompact", "overflow", { turn, step }, signal); // HP-28
     const pruned = this.prune(trigger, 0), dropped = dropRestoredContext(session, trigger);
     const eventIds = [...pruned, ...dropped];
+    await compactionHook(this.init.tools.extensionHooks, "PostCompact", "overflow", { turn, step, removed: eventIds.length }, signal);
     if (eventIds.length === 0) end("compaction found nothing it could remove, so the turn ends");
     this.count += 1;
     if (!admit()) end("a run limit or the step limit leaves no room to ask again, so the turn ends", eventIds);
@@ -210,10 +213,12 @@ export class AutoCompactor {
     const trigger: Trigger = { kind: "automatic", promptTokens: pressure.promptTokens, contextWindowTokens: window,
       threshold: this.config.threshold, ratio: pressure.ratio, measuredAtEventId, formula: pressure.formula,
       ...(reserve == null ? {} : { reserveTokens: reserve }) };
+    await compactionHook(this.init.tools.extensionHooks, "PreCompact", "automatic", { turn, step }, signal); // HP-28
     const keep = this.config.keepRecentSteps, pruned = this.prune(trigger, keep);
     // Summarize when pruning found nothing, or when an earlier boundary of this turn already compacted and pressure is still high.
     const summarized = this.config.summarize && (pruned.length === 0 || this.count > 0) ? await this.summarize(turn, trigger, signal, notify) : NOTHING;
     const eventIds = [...pruned, ...summarized.eventIds];
+    await compactionHook(this.init.tools.extensionHooks, "PostCompact", "automatic", { turn, step, removed: eventIds.length }, signal);
     if (eventIds.length === 0) {
       notify(`${measured}; nothing was eligible for automatic compaction`);
       return summarized.steps;

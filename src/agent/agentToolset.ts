@@ -64,6 +64,7 @@ import { delegateContinueTool, openDelegates } from "./delegateContinuations.js"
 import { pipelineToolSeam } from "./pipelineToolSeam.js";
 import type { AgentToolSeam } from "./toolSeam.js";
 import { managedSkippedWorkspaceHooks, workspaceNativeHooks, type NativeHookRuntime } from "../extensions/nativeHookRuntime.js";
+import { hookedSubagentCapability, permissionHookDenial } from "./commandHookEvents.js";
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools, type NativeToolCapability } from "./nativeToolCapabilities.js";
 
 /**
@@ -114,6 +115,8 @@ export interface AgentToolsetOptions {
    * child is composed under its parent's mode.
    */
   readonly approvalMode?: ApprovalMode;
+  /** HP-25: a delegated child's definition names the only skills its `skill.load` offers. */
+  readonly skillAllow?: readonly string[];
   /**
    * Enables the `delegate` tool (P6.1a).
    *
@@ -367,7 +370,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // is the escape; tests/subagentSpawn.test.ts turns red if it happens.
   const { workspace, agentId } = options;
   // The workspace's trusted command hooks ride every toolset built here: root, delegated child and ACP/SDK session alike.
-  const extensionHooks = workspaceNativeHooks(workspace, () => options.sessionId, options.extensionHooks);
+  // HP-28: each command-hook run leaves a row in this session (recordAudit is declared below and read only when a hook runs).
+  const extensionHooks = workspaceNativeHooks(workspace, () => options.sessionId, options.extensionHooks, { record: row => recordAudit(row), delegated: options.delegation !== undefined });
   // HP-22: a floor that turns the folder's hooks off says so once, on the terminal and in the session's first receipt pass.
   const hooksSkipped = managedSkippedWorkspaceHooks(workspace);
   if (hooksSkipped !== null) process.stderr.write(`${hooksSkipped}\n`);
@@ -582,7 +586,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.define(askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { answerer: options.askUser } : {}) }));
   registry.define(todoTool({ sessionId: currentSessionId, record: recordNative }));
   registry.define(planTool({ sessionId: currentSessionId, record: recordNative }));
-  registry.define(skillLoadTool({ roots: options.skillRoots ?? workspaceSkillRoots(workspace), record: recordNative }));
+  registry.define(skillLoadTool({ roots: options.skillRoots ?? workspaceSkillRoots(workspace), record: recordNative, ...(options.skillAllow === undefined ? {} : { allow: new Set(options.skillAllow) }) }));
   registry.define(goalTool(options.getGoal));
   for (const tool of background.tools) registry.define(tool);
   // Kept-open delegates (SH-ORCH-05) belong to this toolset: shutdown releases them before the session is sealed.
@@ -594,12 +598,13 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       && selectSupportedNativeTools(snapshot, NATIVE_DELEGATION_CAPABILITIES).some(tool => tool.name === "delegate_continue")
       && registry.visible(agentId).get("delegate_continue")?.actionClass === nativeIdentities.get("delegate_continue")?.actionClass;
   });
-  const grantSubagents = (capability: SubagentCapability): void => {
+  const grantSubagents = (granted: SubagentCapability): void => {
     // From one capability. `delegate` is one child; `workflow` is a declared
     // plan of them; `delegate_continue` reaches a child `delegate` kept open.
     // Each is still gated a second time by the operator's signed allowlist, and
     // separately -- permitting one does not permit another, because their
     // fan-out and lifetime differ.
+    const capability = hookedSubagentCapability(granted, extensionHooks); // HP-28 SubagentStart/SubagentStop
     registry.define(delegateTool(capability, delegates));
     registry.define(workflowTool(capability));
     if (capability.continuable === true) registry.define(delegateContinueTool(delegates));
@@ -663,6 +668,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     // HP-22: a call the organisation floor denies never reaches a hook, so no hook sees its arguments.
     prepareGuards: extensionHooks === undefined ? undefined
       : execution => managedFloorGuard(() => loadVerifiedToolsConfigSnapshot(workspace))(execution) === undefined ? extensionHooks.prepare(execution) : Promise.resolve(),
+    ...(extensionHooks?.permissionRequest === undefined ? {} : { beforeAsk: (execution: ToolExecution, gated: boolean) => permissionHookDenial(extensionHooks, execution, gated) }),
     registry,
     workspace,
     ...(options.mode ? { mode: options.mode } : {}),

@@ -128,6 +128,8 @@ export interface BoundApprovalGate {
 export interface ToolPipelineInit {
   /** Bounded asynchronous guard preparation; synchronous guards still decide after every wait. */
   readonly prepareGuards?: (execution: ToolExecution) => Promise<void>;
+  /** HP-28 PermissionRequest hooks, after every guard passed and before a person is asked; never an allow. */
+  readonly beforeAsk?: (execution: ToolExecution, gated: boolean) => Promise<ToolDenial | "ask" | null>;
   readonly registry: ToolRegistry;
   readonly workspace: string;
   /** Defaults to `native`. */
@@ -252,17 +254,20 @@ export class ToolPipeline {
   }
 
   /** UX-03: the guards' refusal before anyone is asked, or null to ask (a route or schema refusal is reported when it runs). */
-  async denialBeforeApproval(input: Pick<ToolCallInput, "name" | "agentId" | "arguments" | "requestedMode" | "parentToken" | "callId" | "signal">): Promise<ToolDenial | null> {
+  /** HP-28: `gated: false` asks the PermissionRequest hooks about a call no question covers; only then can it answer "ask". */
+  async denialBeforeApproval(input: Pick<ToolCallInput, "name" | "agentId" | "arguments" | "requestedMode" | "parentToken" | "callId" | "signal">, gated = true): Promise<ToolDenial | "ask" | null> {
     const definition = this.init.registry.visible(input.agentId).get(input.name), arguments_ = freezeToolArguments(input.arguments), callId = input.callId ?? randomUUID();
     if (!definition || this.init.registry.invocationDenial(input.name, input.agentId, (input.parentToken ?? null) !== null) !== undefined
       || argumentSchemaError(definition.parameters, arguments_) !== null) return null;
     return this.earlyGuardDenial({ token: `tok_${randomUUID()}`, callId, rootCallId: callId, name: definition.name, agentId: input.agentId,
       workspace: this.init.workspace, actionClass: definition.actionClass, requestedMode: input.requestedMode, effectiveMode: this.entryMode(definition.name, definition.actionClass, input, true),
-      arguments: arguments_, parentToken: input.parentToken ?? null, ...(input.signal === undefined ? {} : { signal: input.signal }) });
+      arguments: arguments_, parentToken: input.parentToken ?? null, ...(input.signal === undefined ? {} : { signal: input.signal }) }, gated);
   }
 
   /** The early look at one execution: entry refusals, then every guard, on a SIMULATE copy bound like the real call. */
-  private async earlyGuardDenial(execution: ToolExecution): Promise<ToolDenial | null> {
+  private async earlyGuardDenial(execution: ToolExecution, gated?: true): Promise<ToolDenial | null>;
+  private async earlyGuardDenial(execution: ToolExecution, gated: boolean): Promise<ToolDenial | "ask" | null>;
+  private async earlyGuardDenial(execution: ToolExecution, gated = true): Promise<ToolDenial | "ask" | null> {
     const draft: ToolExecution = { ...execution, effectiveMode: "SIMULATE", preApproval: { mode: execution.effectiveMode } }, entered = await this.enter(draft, undefined, undefined);
     if (entered.refused !== null) return entered.refused;
     const look = entered.bound?.ok ? boundExecution(draft, entered.bound) : draft;
@@ -271,7 +276,9 @@ export class ToolPipeline {
     selectedAvailability.set(look, selectedAvailability.get(execution) ?? this.init.registry.admissionCheck(execution.name, execution.agentId, execution.parentToken !== null));
     const denied = await Promise.resolve(this.init.prepareGuards?.(look)).then(() => this.init.registry.guardReason(look)).catch(() => undefined)
       .finally(() => { selectedDefinitions.delete(look); selectedAvailability.delete(look); });
-    return denied ? { stage: "guard", reason: denied.reason, guardLabel: denied.label } : null;
+    if (denied) return { stage: "guard", reason: denied.reason, guardLabel: denied.label };
+    const hooked = await this.init.beforeAsk?.(look, gated) ?? null; // HP-28: every guard first, so no hook sees a refused call
+    return gated && hooked === "ask" ? null : hooked;
   }
 
   private entryMode(name: string, actionClass: ActionClass, input: Pick<ToolCallInput, "agentId" | "requestedMode">, approved: boolean): ToolMode {

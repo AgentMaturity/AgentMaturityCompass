@@ -4,6 +4,7 @@ import { EXCLUSIVE_CLASSES, type ToolPipeline } from "../tools/toolPipeline.js";
 import type { ToolRegistry } from "../tools/toolRegistry.js";
 import type { ToolOutcome as PipelineOutcome } from "../tools/toolTypes.js";
 import type { AgentToolSeam, ToolCallOutcome, ToolCallRequest } from "./toolSeam.js";
+import { modelFacingDenialReason } from "./commandHookEvents.js";
 
 /**
  * The loop's tool seam, backed by the P4.1 pipeline.
@@ -63,7 +64,7 @@ function toLoopOutcome(outcome: PipelineOutcome, aborted: boolean): ToolCallOutc
       outcome: "DENIED",
       // The reason reaches the model. A model told only "denied" retries the
       // same call; one told which stage refused it, and why, can change course.
-      content: `[amc] ${outcome.denied.stage} denied: ${outcome.denied.reason}`,
+      content: `[amc] ${outcome.denied.stage} denied: ${modelFacingDenialReason(outcome.denied)}`, // HP-28: a hook's words fenced
       exitCode: outcome.exitCode,
       timedOut: outcome.timedOut,
       denied: true
@@ -102,7 +103,7 @@ export function pipelineToolSeam(init: PipelineToolSeamInit): AgentToolSeam {
       return init.pipeline.authorizationIntent({ name: request.toolName, agentId: init.agentId, arguments: args, requestedMode: "EXECUTE", parentToken: request.parentToken });
     },
 
-    async denialBeforeApproval(request: ToolCallRequest) {
+    async denialBeforeApproval(request: ToolCallRequest, gated = true) {
       let args: Record<string, unknown>;
       try {
         args = parseArguments(request.rawArguments);
@@ -110,7 +111,7 @@ export function pipelineToolSeam(init: PipelineToolSeamInit): AgentToolSeam {
         return null;
       }
       const denied = await init.pipeline.denialBeforeApproval({ name: request.toolName, agentId: init.agentId, arguments: args,
-        requestedMode: "EXECUTE", parentToken: request.parentToken, callId: request.callId, signal: request.signal });
+        requestedMode: "EXECUTE", parentToken: request.parentToken, callId: request.callId, signal: request.signal }, gated);
       return denied;
     },
 

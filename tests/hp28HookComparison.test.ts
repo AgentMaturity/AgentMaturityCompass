@@ -6,7 +6,10 @@
  * the synchronous guard), the UserPromptSubmit decision and the observe reports for PostToolUse and Stop; the decision
  * for a hooks file that names each event base did not parse; and the reading and narrowing of agent definitions that
  * use none of the new fields. Digests and absolute paths are replaced by placeholders so the file is the same on every
- * machine. A later build may add evidence rows; it may not change one decision here.
+ * machine. A later build may add evidence rows; it may not change one decision here, except the documented ones below:
+ * malformed JSON on a deciding event now denies (fail closed); a hooks file naming PermissionRequest, PostCompact or
+ * SubagentStart, which base could not read at all (so it refused every call), now loads; definitions using the HP-25
+ * fields, which base withheld as unknown, are now read (their limits are enforced by the runner).
  */
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -46,7 +49,8 @@ const UNPARSED_ON_BASE = ["PermissionRequest", "PostCompact", "SubagentStart"] a
 
 /** Digests and machine paths out, so the fixture is portable. */
 const normal = (value: unknown): unknown => value === undefined ? null
-  : JSON.parse(JSON.stringify(value).replace(/[0-9a-f]{64}/g, "<sha256>").replaceAll(tmpdir(), "<tmp>").replaceAll(realpathSync(tmpdir()), "<tmp>"));
+  : JSON.parse(JSON.stringify(value).replace(/[0-9a-f]{64}/g, "<sha256>").replaceAll(tmpdir(), "<tmp>").replaceAll(realpathSync(tmpdir()), "<tmp>")
+    .replace(/amc-hp25-base-[A-Za-z0-9]{6}/g, "amc-hp25-base-<dir>"));
 
 function workspace(): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp28-base-")));
@@ -128,9 +132,25 @@ describe("HP-28/HP-25 base comparison (recorded on feeaef7cc)", () => {
       mkdirSync(resolve("tests/fixtures/hooks"), { recursive: true });
       writeFileSync(BASELINE, `${JSON.stringify(current, null, 2)}\n`);
     }
-    const base = JSON.parse(readFileSync(BASELINE, "utf8")) as Record<string, Record<string, unknown>>;
-    expect(current.answers).toEqual(base.answers);
-    expect(current.definitions).toEqual(base.definitions);
-    expect(current.unparsed).toEqual(base.unparsed);
-  }, 60_000);
+    // The recorded file kept its temporary folder's random name; it is folded the same way here (no decision depends on it).
+    const base = normal(JSON.parse(readFileSync(BASELINE, "utf8"))) as Record<string, Record<string, unknown>>;
+    expect(current.answers).toEqual({ ...base.answers, ...MALFORMED_NOW_DENIED });
+    expect(current.unparsed).toEqual(Object.fromEntries(UNPARSED_ON_BASE.map(event => [event, { status: "trusted", preToolUse: "allow" }])));
+    const now = current.definitions as { definitions: Record<string, unknown>[]; problems: unknown[]; applied: { request?: { agentDefinition?: Record<string, unknown> } }[] };
+    const was = base.definitions as unknown as typeof now;
+    // The two definitions base admitted read and narrow exactly as before; the only new key is their scope.
+    const baseNames = was.definitions.map(one => one.name);
+    expect(now.definitions.filter(one => baseNames.includes(one.name)).map(({ origin, ...rest }) => { expect(origin).toBe("project"); return rest; })).toEqual(was.definitions);
+    expect(now.applied.filter(one => baseNames.includes(String(one.request?.agentDefinition?.name)))
+      .map(one => ({ ...one, request: { ...one.request, agentDefinition: (({ origin: _origin, ...rest }) => rest)(one.request!.agentDefinition!) } }))).toEqual(was.applied);
+    // The four base withheld for naming HP-25 fields are now read; `picky` is refused later, by the runner (another model).
+    expect(now.problems).toEqual([]);
+    expect(now.definitions.map(one => one.name).sort()).toEqual(["forky", "modey", "picky", "plain", "reviewer", "skilly"]);
+  }, 240_000); // 19 hook processes x 4 events; slow under a loaded machine
 });
+
+/** Documented difference 1: stdout that opens like JSON but is not one object no longer reads as "no objection". */
+const MALFORMED_NOW_DENIED = Object.fromEntries(["json-array", "malformed-json"].map(name => [name, {
+  preToolUse: "hooks.json sha256 <sha256> PreToolUse #1: hook printed JSON that is not one JSON object; its decision could not be read",
+  userPromptSubmit: "hooks.json sha256 <sha256> UserPromptSubmit #1: hook printed JSON that is not one JSON object; its decision could not be read",
+  postToolUse: ["HOOK_FAILED"], stop: ["HOOK_FAILED"] }]));

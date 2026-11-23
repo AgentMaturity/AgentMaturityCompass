@@ -165,7 +165,7 @@ export function gateToolCallsOnApproval(
     ...(inner.hasOwnedWork === undefined ? {} : { hasOwnedWork: () => inner.hasOwnedWork!() }),
     ...(inner.hasBackgroundWork === undefined ? {} : { hasBackgroundWork: () => inner.hasBackgroundWork!() }),
     ...(inner.actionClassOf === undefined ? {} : { actionClassOf: (toolName: string) => inner.actionClassOf!(toolName) }),
-    ...(inner.denialBeforeApproval === undefined ? {} : { denialBeforeApproval: (request: ToolCallRequest) => inner.denialBeforeApproval!(request) }),
+    ...(inner.denialBeforeApproval === undefined ? {} : { denialBeforeApproval: (request: ToolCallRequest, gated?: boolean) => inner.denialBeforeApproval!(request, gated) }),
     ...(inner.coerceArguments === undefined ? {} : { coerceArguments: (request: ToolCallRequest) => inner.coerceArguments!(request) }),
     asksBeforeRunning: (toolName: string): boolean => isGated(options, toolName, classOf(toolName)),
     schemas: (): readonly ToolSchema[] | null => inner.schemas(),
@@ -173,15 +173,20 @@ export function gateToolCallsOnApproval(
       inner.executionMode(request),
     execute: async (request: ToolCallRequest): Promise<ToolCallOutcome> => {
       // A call whose arguments cannot be read as one call (HP-14) fails in the pipeline; nobody is asked about it.
-      if (request.argumentRefusal !== undefined || !isGated(options, request.toolName, classOf(request.toolName))) return inner.execute(request);
+      if (request.argumentRefusal !== undefined) return inner.execute(request);
+      const gated = isGated(options, request.toolName, classOf(request.toolName));
+      // HP-28: a call no question covers is put to the PermissionRequest hooks, when there are any; "ask" puts it to a person.
+      const forced = !gated && inner.supportsEffectGuard === true && inner.extensionHooks?.handles?.("PermissionRequest") === true
+        ? await inner.denialBeforeApproval?.(request, false) ?? null : null;
+      if (!gated && forced === null) return inner.execute(request);
 
       const intent = inner.authorizationIntent?.(request) ?? null;
       // A call whose intent cannot bind is not put to a human: the pipeline denies it with the reason.
       if (intent?.ok === false) return inner.execute(request);
       // UX-03: a call the automatic checks refuse is not put to a person. It still goes through `execute`, which records
       // the guards' refusal; its effect guard refuses too, so the call cannot run unasked if they change their answer.
-      const early = inner.supportsEffectGuard === true ? await inner.denialBeforeApproval?.(request) ?? null : null;
-      if (early !== null) {
+      const early = forced ?? (inner.supportsEffectGuard === true ? await inner.denialBeforeApproval?.(request) ?? null : null);
+      if (early !== null && early !== "ask") {
         // The pipeline records the early refusal as the call's denial; the effect guard is the backstop if a wrapper drops it.
         return inner.execute({ ...request, refusedBeforeApproval: early,
           beforeEffect: () => `not run: the automatic checks refused it before anyone was asked (${early.reason})` });

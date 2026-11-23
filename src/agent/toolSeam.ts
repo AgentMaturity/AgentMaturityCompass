@@ -112,8 +112,10 @@ export interface AgentToolSeam {
   /**
    * Pipeline-backed seams: why the automatic checks (guards, hooks) would refuse this call, asked before a person is
    * (UX-03); null to ask. A gate that skips the question still runs the call through `execute`, where they decide again.
+   * HP-28: `gated: false` is for a call no question covers, asked only when PermissionRequest hooks exist; "ask" means a
+   * hook wants a person asked.
    */
-  denialBeforeApproval?(request: ToolCallRequest): Promise<ToolDenial | null>;
+  denialBeforeApproval?(request: ToolCallRequest, gated?: boolean): Promise<ToolDenial | "ask" | null>;
   /** Pipeline-backed seams: a composed approval gate binds itself, so sub-calls are asked and approvals required. */
   bindApprovalGate?(gate: BoundApprovalGate): void;
   /** The signed action class of a visible tool, or null when the seam cannot name it (an approval mode then gates it). */

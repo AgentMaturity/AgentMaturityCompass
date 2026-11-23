@@ -80,7 +80,7 @@ export function registerNativeHookCommands(extension: Command): void {
     });
   hooks.command("test <event>")
     .description(`Run the trusted handlers for one event with a synthetic input: ${NATIVE_COMMAND_HOOK_EVENTS.join(", ")}`)
-    .option("--tool <name>", "tool name for PreToolUse/PostToolUse matchers (default fs.write)")
+    .option("--tool <name>", "tool name for PreToolUse/PostToolUse/PermissionRequest matchers (default fs.write)")
     .option("--json", "machine-readable output")
     .action(async (eventInput: string, opts: { tool?: string; json?: boolean }) => {
       try {
@@ -89,11 +89,13 @@ export function registerNativeHookCommands(extension: Command): void {
         const load = loadNativeCommandHooks(process.cwd());
         if (load.status !== "trusted") throw new NativeCommandHookError(load.status === "absent" ? "HOOKS_ABSENT" : "HOOKS_UNTRUSTED", load.status === "absent" ? `${load.path} does not exist.` : load.reason);
         const tool = opts.tool ?? "fs.write";
-        const input = nativeCommandHookInput(event, { sessionId: null, cwd: process.cwd() }, event === "PreToolUse"
-          ? { tool_name: tool, tool_use_id: "hooks-test", action_class: "WRITE_LOW", requested_mode: "SIMULATE", tool_input: { path: "hooks-test.txt", content: "" }, tool_input_truncated: false, synthetic: true }
+        const input = nativeCommandHookInput(event, { sessionId: null, cwd: process.cwd() }, event === "PreToolUse" || event === "PermissionRequest"
+          ? { tool_name: tool, tool_use_id: "hooks-test", action_class: "WRITE_LOW", requested_mode: "SIMULATE", tool_input: { path: "hooks-test.txt", content: "" }, tool_input_truncated: false,
+            ...(event === "PermissionRequest" ? { would_ask: true } : {}), synthetic: true }
           : event === "PostToolUse" ? { tool_name: tool, tool_use_id: "hooks-test", tool_response: { ok: true, output_sha256: "0".repeat(64), output_bytes: 0 }, synthetic: true }
           : event === "UserPromptSubmit" ? { prompt: "hooks test", prompt_truncated: false, synthetic: true } : { synthetic: true });
-        const matching = load.handlers.filter(handler => handler.event === event && (handler.event !== "PreToolUse" && handler.event !== "PostToolUse" || commandHookMatches(handler.matcher, tool)));
+        const byTool = event === "PreToolUse" || event === "PostToolUse" || event === "PermissionRequest";
+        const matching = load.handlers.filter(handler => handler.event === event && (!byTool || commandHookMatches(handler.matcher, tool)));
         const runs = [];
         for (const handler of matching) {
           const stale = staleCommandHookReferences(process.cwd(), load); // before every spawn, as the loop does
@@ -103,7 +105,8 @@ export function registerNativeHookCommands(extension: Command): void {
         }
         const denied = NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(event) ? runs.find(run => run.decision === "deny") : undefined;
         const result = { ok: true, event, tool, emitted: NATIVE_COMMAND_HOOK_EMITTED.includes(event), denyCapable: NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(event),
-          outcome: denied ? "deny" : NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(event) ? "allowed-to-proceed (no hook denied; the loop's own guards still apply)" : "observed", runs };
+          outcome: denied ? "deny" : runs.some(run => run.decision === "ask") ? "ask (a person is asked before the call runs)"
+            : NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(event) ? "allowed-to-proceed (no hook denied; the loop's own guards still apply)" : "observed", runs };
         if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
         console.log(`${event} (${tool}): ${result.outcome}${result.emitted ? "" : " [event not emitted by this build]"}`);
         for (const run of runs) console.log(`#${run.index} ${run.argv.join(" ")}: ${run.decision}${run.reason === undefined ? "" : ` (${run.reason})`} exit=${run.exitCode ?? run.terminatedBy ?? "none"}${run.stderr ? ` stderr: ${run.stderr}` : ""}`);

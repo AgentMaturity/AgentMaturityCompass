@@ -370,7 +370,8 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
      * hooks see the submitted text (every text part, as typed) and the skill it names, and may refuse it before it is queued.
      */
     const promptRefusal = async (submitted: string, skill?: string): Promise<string | undefined> => {
-      const denied = await denyPromptByCommandHooks({ workspace, prompt: submitted, ...(skill === undefined ? {} : { skill }) });
+      const denied = await denyPromptByCommandHooks({ workspace, prompt: submitted, ...(skill === undefined ? {} : { skill }), sessionId,
+        record: row => session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row }) }); // HP-28 row
       return denied === undefined ? undefined : `prompt refused by hook: ${denied}`;
     };
     const textOf = (parts: readonly { readonly type: string; readonly text?: string }[]): string => parts.flatMap(part => part.type === "text" && part.text !== undefined ? [part.text] : []).join("\n");
