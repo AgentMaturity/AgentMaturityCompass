@@ -113,6 +113,12 @@ describe("allow.commands scopes bash to commands and their arity", () => {
     expect(verdict.reason).toBe(`the command "${outside}" is not one of the allowed commands in the signed tools config`);
   });
 
+  it("refuses a line with a Unicode space the shell would not split on", () => {
+    const verdict = judge(tool, "git\u00a0status");
+    expect(verdict.ok).toBe(false);
+    expect(verdict.reason).toBe("the command contains a space character other than a plain space or tab, so AMC cannot check it against the allowed commands in the signed tools config");
+  });
+
   it("cannot cover a command the tokenizer cannot read, approved or not", () => {
     const verdict = judge(tool, "npm test > out.txt");
     expect(verdict.ok).toBe(false);
@@ -124,7 +130,7 @@ describe("allow.commands scopes bash to commands and their arity", () => {
 
 describe("a command the tokenizer cannot read runs only with a person's approval", () => {
   const guard = toolhubAllowlistGuard(WS, undefined, undefined, undefined, snapshot([bash()]));
-  const reason = "AMC could not read this shell command (it uses $, a backquote, < or >, a wildcard (* ? [ ]), brackets ( ) { }, ~ or a single &), so it runs only after a person approves it, and no approval was given. Write it without those, or run with approvals on (--approval-mode default).";
+  const reason = "AMC could not read this shell command (it uses $, a backquote, < or >, a wildcard (* ? [ ]), brackets ( ) { }, ~ or a single &), so it runs only after a person approves it, and no approval was given. Write it as plain commands AMC can read, or run with approvals on (--approval-mode default).";
 
   it("refuses it without an approval, in plain words", () => {
     expect(guard(call("echo $(git status)"))).toBe(reason);

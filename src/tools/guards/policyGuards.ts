@@ -167,7 +167,7 @@ function unreadShellCommand(execution: ToolExecution, definition: ReturnType<typ
   if (execution.effectiveMode === "SIMULATE" || approvalBound(execution)) return undefined;
   const plan = parseShellCommandPlan(command);
   return plan.status === "parsed" ? undefined
-    : `AMC could not read this shell command (${unreadCommandReason(plan)}), so it runs only after a person approves it, and no approval was given. Write it without those, or run with approvals on (--approval-mode default).`;
+    : `AMC could not read this shell command (${unreadCommandReason(plan)}), so it runs only after a person approves it, and no approval was given. Write it as plain commands AMC can read, or run with approvals on (--approval-mode default).`;
 }
 
 /**
