@@ -51,7 +51,8 @@ function stubbed(): string {
   for (const name of names) {
     if (!/^[A-Za-z0-9._+-]+$/.test(name) || name === "." || name === "..") continue;
     const file = join(bin, name);
-    writeFileSync(file, "#!/bin/sh\n{ printf '%s\\037' \"${0##*/}\" \"$@\"; printf '\\036'; } >> \"$AMC_ORACLE_LOG\"\nexit 0\n");
+    // One append per run: pipe members run at once, and a record written in two parts could interleave with another.
+    writeFileSync(file, "#!/bin/sh\nrecord=$(printf '%s\\037' \"${0##*/}\" \"$@\")\nprintf '%s\\036' \"$record\" >> \"$AMC_ORACLE_LOG\"\nexit 0\n");
     chmodSync(file, 0o755);
   }
   return bin;
