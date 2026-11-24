@@ -6,6 +6,7 @@ import { verifyLedgerIntegrity } from "../ledger/ledgerVerification.js";
 import { describeMeasuredLiveEntries, prepareSurfaceCompaction } from "./surfaceCompaction.js";
 import { compactionReceipt } from "./surfaceCompactionValidation.js";
 import { resumeSession } from "./sessionResume.js";
+import type { SessionResumeNotice } from "./sessionOrphanDisposition.js";
 import type { SessionService } from "./sessionService.js";
 import type { EvidenceEvent } from "../types.js";
 import { redactCompactionReplacement } from "../dataflow/redactingSession.js";
@@ -69,7 +70,7 @@ export function compactReleasedSession(input: SessionCompactionInput) {
   prepareSurfaceCompaction(input.workspace, source.rows, { origins: input.originEventIds, mode: input.mode,
     reason: input.reason, ...(redacted === null ? {} : { replacement: redacted.text }),
     ...(input.summaryRole === undefined ? {} : { summaryRole: input.summaryRole }) }, { trust: input.trust });
-  return withReleasedNativeWriter(input.workspace, input.sessionId, source.rows, source.head.id, "no compaction applied, list it again", service => {
+  return withReleasedNativeWriter(input.workspace, input.sessionId, source.rows, source.head.id, "no compaction applied, list it again", (service, orphanSessions) => {
     redacted?.writeReceipt(service);
     const replacement = redacted?.text ?? "";
     const ref = input.mode === "drop"
@@ -84,7 +85,7 @@ export function compactReleasedSession(input: SessionCompactionInput) {
     return { ok: true as const, sessionId: input.sessionId, eventId: ref.eventId, eventHash: ref.eventHash, mode: input.mode,
       replacedBytes: receipt.replacedBytes, replacementBytes: receipt.replacementBytes, savedBytes: receipt.savedBytes,
       measurement: receipt.measurement, trustRootAnchored: source.anchored,
-      evidenceRetained: true, writerReleased: true };
+      evidenceRetained: true, writerReleased: true, ...(orphanSessions === undefined ? {} : { orphanSessions }) };
   });
 }
 
@@ -93,7 +94,7 @@ export function compactReleasedSession(input: SessionCompactionInput) {
  * still the reviewed one, apply one change, and release without sealing.
  */
 export function withReleasedNativeWriter<T>(workspace: string, sessionId: string, rows: readonly EvidenceEvent[], expectedHeadEventId: string,
-  refusal: string, apply: (service: SessionService) => T): T {
+  refusal: string, apply: (service: SessionService, orphanSessions?: SessionResumeNotice) => T): T {
   const opened = rows.find(row => row.event_type === "session/open");
   if (!opened) throw new Error("Session has no supported native identity");
   const identity = JSON.parse(opened.meta_json) as Record<string, unknown>;
@@ -110,7 +111,7 @@ export function withReleasedNativeWriter<T>(workspace: string, sessionId: string
       claimant: { pid: process.pid, hostId: hostname(), bootId: randomUUID(), startedAt: Math.round(Date.now() - process.uptime() * 1000) } });
     service = resumed.service;
     if (resumed.report.observedHeadEventId !== expectedHeadEventId) throw new Error(`Session changed during writer acquisition; ${refusal}`);
-    return apply(service);
+    return apply(service, resumed.report.orphanSessions);
   } finally {
     if (service) {
       // A release failure overrides success; disposal never claims a signed release.

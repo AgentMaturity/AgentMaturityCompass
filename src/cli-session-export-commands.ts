@@ -57,11 +57,6 @@ async function writeSessionExport(id: string, opts: ExportOptions): Promise<void
     if (opts.includeContent || opts.decryptContent || opts.jsonOut !== undefined) {
       throw new Error("The viewer options require an .html or .htm --out path. A .json --out path writes the sealed bundle.");
     }
-    const { readSessionStoreMarker } = await import("./persistence/openSessionEventStore.js");
-    if (readSessionStoreMarker(workspace) !== "postgres") {
-      const { loadScopedSessionEventHistory } = await import("./session/sessionEventHistory.js");
-      orphanCount = loadScopedSessionEventHistory({ workspace, sessionId: id }, "export").findings.length;
-    }
     const { exportSessionBundle } = await import("./evidence/sessionExport.js");
     const bundle = exportSessionBundle({ workspace, sessionId: id });
     writeFileSync(outFile, `${JSON.stringify(bundle, null, 2)}\n`, { mode: 0o600 });

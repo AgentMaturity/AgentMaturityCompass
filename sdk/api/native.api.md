@@ -274,6 +274,7 @@ Experimental members: promptAudioParts, promptParts.
 export declare class AMCNativeSession {
     readonly sessionId: string;
     readonly history: readonly AMCNativeUpdate[];
+    readonly orphanSessions?: SessionResumeNotice | undefined;
     readonly state: "accepted";
     get lifecycle(): "accepted" | "releasing" | "released" | "closed";
     prompt(text: string, options?: {
@@ -356,6 +357,7 @@ export interface AgentPromptOptions {
 ```ts
 export interface AgentSession {
     readonly sessionId: string;
+    readonly orphanSessions?: SessionResumeNotice;
     resourceStatus?(): NativeResourceStatus;
     prompt(text: string, images?: readonly NativeImageInput[], options?: AgentPromptOptions): Promise<AgentPromptResult>;
     promptParts?(parts: readonly NativeInputPart[], options?: AgentPromptOptions): Promise<AgentPromptResult>;
@@ -732,6 +734,15 @@ export type SessionHistoryRefusal = "INVALID_INPUT" | "MISSING" | "UNSUPPORTED_F
 export declare class SessionHistoryRefused extends Error {
     readonly code: SessionHistoryRefusal;
     constructor(code: SessionHistoryRefusal, message: string);
+}
+```
+
+## SessionResumeNotice (experimental)
+
+```ts
+export interface SessionResumeNotice {
+    readonly count: number;
+    readonly sessionIds: readonly string[];
 }
 ```
 

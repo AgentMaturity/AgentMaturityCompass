@@ -68,19 +68,34 @@ or unsettled preparation/cleanup is never replaced on a timeout assumption.
 
 ## Sessions with incomplete records
 
-An orphan session has signed events or lifecycle records that are incomplete. For example, a start record may have no signed opening, or a signed close may have no closing seal. `amc sessions list` shows damaged sessions. `amc session verify --orphans` lists each session's reason and quarantine status.
+An orphan session has signed events or lifecycle records that are incomplete. For example, a start record may have no
+signed opening, or a signed close may have no closing seal. The text output of `amc sessions list` shows damaged
+sessions. Use `amc session verify --orphans --json` for each finding's reason and quarantine status in JSON.
+`amc sessions list --json` returns the observability session summaries.
 
-AMC can export or continue a different, intact session if the event chain and the selected session pass their checks. The command reports how many sessions failed and tells you how to list them. Unsafe history, including a broken signature or an unreadable log, still blocks these checks.
+AMC can export an HTML viewer or continue a different, intact session if the event chain and the selected session pass
+their checks. The command reports how many sessions failed and tells you how to list them. Unsafe history, including a
+broken signature or an unreadable log, still blocks these checks. Exporting a sealed JSON bundle checks the selected
+session's signed events and closing seal. Run `amc session verify` to check the whole workspace.
 
-A workspace owner at a terminal can acknowledge a specific finding:
+A workspace owner can acknowledge a specific finding from a terminal.
 
 ```sh
 amc session verify --quarantine SESSION_ID
 ```
 
-This appends a signed acknowledgment and keeps the original evidence in place. The workspace check, `amc session verify`, lists the session as quarantined. `amc agent-loop verify SESSION_ID` still fails for that session. AMC cannot tell whether a missing lifecycle record was lost in a crash or removed. If the finding changes, the acknowledgment no longer applies and the workspace check fails again.
+This appends a signed acknowledgment and keeps the original evidence in place. `amc agent-loop verify SESSION_ID`
+still fails for that session. AMC cannot tell whether a missing lifecycle record was lost, removed, or already damaged
+before removal. If the finding changes, the acknowledgment stops applying and the workspace check fails again.
 
-To lift quarantine, run `amc session verify --unquarantine SESSION_ID` from an owner's terminal. AMC appends a second signed record and reports any remaining damage in the workspace check.
+With a trusted monitor key and no other failures, `amc session verify` reports that the workspace verified with
+quarantined sessions and exits with code 3. If this machine has a matching quarantine checkpoint, add
+`--accept-quarantined` to allow exit 0. When this machine has no matching checkpoint, JSON reports
+`rollbackChecked: false`. Use both `--accept-quarantined` and `--accept-unanchored-quarantine` to allow exit 0 in that
+case. In both cases JSON still reports `ok: false` and `status: "verified-with-quarantine"`.
+
+To lift quarantine, run `amc session verify --unquarantine SESSION_ID` from an owner's terminal. AMC appends a second
+signed record and reports any remaining damage in the workspace check.
 
 ## JSONL recovery boundary
 

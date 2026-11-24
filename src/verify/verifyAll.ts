@@ -44,9 +44,10 @@ import { listPassportExportFiles, passportPolicySigPath, verifyPassportPolicySig
 import { verifyPassportWorkspace } from "../passport/passportVerifier.js";
 import { verifyStandardSchemas } from "../standard/standardGenerator.js";
 import { verifyA4Projects } from "../a4/a4Verify.js";
+import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "../session/sessionOrphanDisposition.js";
 
 /** NOT_CONFIGURED: an optional feature the workspace never set up, so there is nothing to verify; SKIP: something exists but was not verified. */
-type VerifyStatus = "PASS" | "FAIL" | "SKIP" | "NOT_CONFIGURED";
+type VerifyStatus = "PASS" | "FAIL" | "SKIP" | "WARN" | "NOT_CONFIGURED";
 
 export interface VerifyAllCheck {
   id: string;
@@ -55,9 +56,10 @@ export interface VerifyAllCheck {
   details: string[];
 }
 
-export interface VerifyAllReport {
+export interface VerifyAllReport extends Partial<Omit<QuarantineVerification, "status">> {
   /** INCOMPLETE: nothing failed, but a critical check was skipped, so the headline is withheld rather than PASS (WP37). */
-  status: "PASS" | "FAIL" | "INCOMPLETE";
+  status: "PASS" | "FAIL" | "INCOMPLETE" | typeof VERIFIED_WITH_QUARANTINE;
+  ok: boolean;
   criticalFail: boolean;
   /** Ids of critical checks recorded as SKIP (never performed). */
   skippedCritical: string[];
@@ -181,7 +183,7 @@ export async function verifyAll(params: {
     ledgerError = String(error);
   }
   // Only a verified ledger whose monitor key is anchored to the pinned fingerprint can witness, or show the absence of witnesses.
-  const ledgerWitness = ledger?.ok === true && ledger.trustRoot.anchored ? ledger.audits ?? null : null;
+  const ledgerWitness = ledger?.errors.length === 0 && ledger.trustRoot.anchored ? ledger.audits ?? null : null;
   const entries = tlog?.ok === true ? tlog.entries : null;
   const witness: Witness = { ledger: ledgerWitness, markedAtCreation: ledgerWitness !== null && markedAtCreation(ledger?.firstAudit, entries), log: entries === null ? null : {
     types: new Set(entries.map((entry) => entry.type)),
@@ -445,13 +447,16 @@ export async function verifyAll(params: {
     // Open sessions (a running Studio's gateway, an in-flight request) are named, never failed (sessionLiveness.ts).
     const live = ledger.sessions.liveLegacy, open = live.length ? [describeOpenSessions(live, Date.now())] : [];
     const notEvaluated = ledger.payloadsNotEvaluated ?? [];
-    const count = ledger.sessions.orphans?.filter(row => row.disposition === "quarantined").length ?? 0;
+    const count = ledger.quarantinedSessions?.length ?? 0;
     const quarantined = count ? [`${count} ${count === 1 ? "session remains" : "sessions remain"} quarantined. Run amc session verify --orphans to see them.`] : [];
+    if (count && ledger.rollbackChecked === false) quarantined.push(QUARANTINE_ROLLBACK_UNCHECKED);
     checks.push(
-      !ledger.ok ? fail("ledger-hash-chain", true, [...ledger.errors, ...quarantined])
+      ledger.errors.length > 0 ? fail("ledger-hash-chain", true, [...ledger.errors, ...quarantined])
         // B1: not performed in full, so SKIP (the headline becomes INCOMPLETE), worded apart from a failure.
         : notEvaluated.length > 0 ? skip("ledger-hash-chain", true, [describePayloadsNotEvaluated(notEvaluated), ...open, ...quarantined])
-        : pass("ledger-hash-chain", true, ["event hash-chain and signatures verified", ...open, ...quarantined])
+        : ledger.status === VERIFIED_WITH_QUARANTINE
+          ? { id: "ledger-hash-chain", status: "WARN", critical: true, details: [...quarantined, ...open] }
+          : pass("ledger-hash-chain", true, ["event hash-chain and signatures verified", ...open])
     );
     const monitor = ledger.trustRoot.monitorAdmission;
     checks.push(ledger.trustRoot.anchored
@@ -631,9 +636,12 @@ export async function verifyAll(params: {
   const criticalFail = checks.some((check) => check.critical && check.status === "FAIL");
   const anyFail = checks.some((check) => check.status === "FAIL");
   const skippedCritical = checks.filter((check) => check.critical && check.status === "SKIP").map((check) => check.id);
+  const status = anyFail ? "FAIL" : skippedCritical.length > 0 ? "INCOMPLETE" : ledger?.status ?? "PASS";
 
   return {
-    status: anyFail ? "FAIL" : skippedCritical.length > 0 ? "INCOMPLETE" : "PASS",
+    status,
+    ok: status === "PASS",
+    ...(ledger?.quarantinedSessions ? { quarantinedSessions: ledger.quarantinedSessions, rollbackChecked: ledger.rollbackChecked } : {}),
     criticalFail,
     skippedCritical,
     notConfigured: checks.filter((check) => check.status === "NOT_CONFIGURED").map((check) => check.id),

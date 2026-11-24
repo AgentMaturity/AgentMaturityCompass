@@ -40,7 +40,8 @@ import { verifyOutcomeEvents } from "./outcomeVerification.js";
 import { verifyAlternateBackendEvidence } from "./alternateBackendVerification.js";
 import { readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
 import { describeSessionOrphan, findSessionLifecycleOrphans, sessionLifecycleIdentityErrors, verifySessionRecords } from "../persistence/sessionRecordVerification.js";
-import { resolveSessionOrphanDispositions, type SessionOrphanFinding } from "../session/sessionOrphanDisposition.js";
+import { resolveSessionOrphanDispositions, VERIFIED_WITH_QUARANTINE, type QuarantineVerification, type SessionOrphanFinding } from "../session/sessionOrphanDisposition.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import type { EvidenceEvent } from "../types.js";
 import { admitKey, type IssuerAdmission } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
@@ -59,7 +60,7 @@ import { gatewaySealWitnesses } from "./interruptedSessions.js";
  */
 export const SESSION_STALE_AFTER_MS = 60_000;
 
-export interface VerifyResult {
+export interface VerifyResult extends Partial<QuarantineVerification> {
   /** Everything below, conjoined. Unchanged: no caller gets a weaker verdict. */
   ok: boolean;
   /** Every error, in one list. Unchanged: no caller loses information. */
@@ -188,6 +189,8 @@ export interface LedgerVerifyOptions {
   blobKeyOptional?: boolean;
   /** Workspace-facing verdict that reports a signed acknowledgment of missing lifecycle evidence. */
   sessionQuarantine?: boolean;
+  /** Selected verification must reject a quarantined subject regardless of the workspace verdict. */
+  targetSessionId?: string;
   /** Native resume preflight only. Unrelated lifecycle omissions cannot become writer or seal authority. */
   isolateSessionOrphans?: boolean;
 }
@@ -406,6 +409,7 @@ interface SessionLifecycle {
   liveLegacy: LiveLegacySession[];
   orphans?: readonly SessionOrphanFinding[];
   orphanWarnings?: readonly string[];
+  rollbackChecked?: boolean;
 }
 
 /** P0-14: the native session a continuation resumes; every recorded row and every present seal is still checked. */
@@ -478,7 +482,7 @@ function verifySessions(
     if (!admitted.has(sessionId)) errors.push(describeSessionOrphan({ sessionId, reason: "its first signed native event is not a session/open" }));
   }
 
-  const lifecycle: SessionLifecycle = { open: [], released: [], interrupted: [], closed: [], liveLegacy: [],
+  const lifecycle: SessionLifecycle = { open: [], released: [], interrupted: [], closed: [], liveLegacy: [], rollbackChecked: resolved?.rollbackChecked,
     ...(resolved?.findings.length ? { orphans: resolved.findings } : {}), ...(resolved?.warnings.length ? { orphanWarnings: resolved.warnings } : {}) };
   // verifyEvents and verifySessionChains ran first. Never accept a handoff
   // from unauthenticated evidence; lifecycle labels do not suppress their errors.
@@ -686,12 +690,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   let sessionLifecycle: SessionLifecycle = { open: [], released: [], interrupted: [], closed: [], liveLegacy: [] };
   const audits: AuditCollector | undefined = options.auditTypes ? { wanted: new Set(options.auditTypes), found: new Map() } : undefined;
   let auditsRead = false;
-
-  // The trust root comes first: if the key every signature is checked against
-  // is not the key the operator expects, nothing below this line means
-  // anything. An explicit option wins over the environment so a caller can
-  // verify one workspace against a specific key without changing process state.
-  // Fingerprints are lowercase hex; the trust context lowercases its pin, so the comparison here must too.
+  // An explicit monitor pin wins over the environment. Normalize both to lowercase hex.
   const expectedFingerprint =
     (options.expectedMonitorFingerprint ?? process.env["AMC_EXPECTED_MONITOR_FINGERPRINT"])?.trim().toLowerCase() || null;
   let monitorFingerprint: string | null = null;
@@ -715,14 +714,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
       );
     }
   }
-
-  // A workspace pinned to the JSONL backend keeps its evidence in
-  // .amc/sessions/*.jsonl, not in the evidence_events table this function
-  // reads. Verifying only the table would find it EMPTY and report success —
-  // demonstrated: a JSONL workspace whose evidence had been openly rewritten
-  // returned chain.ok = true with no errors. A verifier that cannot see the
-  // evidence must never call it verified, so the JSONL rows are verified
-  // through the backend-independent verifier and their failures land here.
+  // Verify alternate stores separately; the SQLite operations table cannot vouch for their session rows.
   try {
     const marker = readSessionStoreMarker(workspacePath);
     const jsonlBackend = marker === "jsonl" || marker === "postgres"; // session rows live outside evidence_events
@@ -734,7 +726,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     if (continuation && (!ledger || jsonlBackend)) {
       chainErrors.push("Native continuation requires the SQLite native session store");
     }
-    let alternate = { findings: [] as readonly SessionOrphanFinding[], warnings: [] as readonly string[] };
+    let alternate: ReturnType<typeof resolveSessionOrphanDispositions> = { findings: [], warnings: [], rollbackChecked: false };
     chainErrors.push(...verifyAlternateBackendEvidence(workspacePath, expectedFingerprint, options.trust, liveness,
       options.sessionQuarantine ? result => { alternate = result; } : undefined));
     if (ledger) {
@@ -754,6 +746,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
       if (scope === undefined) verifySnapshot(); else selected.db.transaction(verifySnapshot)();
     }
     if (alternate.findings.length) sessionLifecycle.orphans = alternate.findings;
+    if (jsonlBackend) sessionLifecycle.rollbackChecked = alternate.rollbackChecked;
     if (alternate.warnings.length) sessionLifecycle.orphanWarnings = alternate.warnings;
     if (ledger || jsonlBackend) {
       try {
@@ -773,12 +766,18 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     ledger?.close();
   }
 
+  const { rollbackChecked, ...sessions } = sessionLifecycle;
+  const quarantined = sessions.orphans?.filter(finding => finding.disposition === "quarantined") ?? [];
+  const subject = quarantined.find(finding => finding.sessionId === options.targetSessionId);
+  if (subject) chainErrors.push(`Session ${oneLineText(subject.sessionId)} is quarantined because ${subject.reason}.`);
   const errors = [...chainErrors, ...governanceErrors];
   const monitorAdmission = options.trust
     ? admitKey({ publicKeyPem: monitorPem, purpose: "ledger-row", signature: "ledger monitor key", context: options.trust })
     : undefined;
   return {
-    ok: errors.length === 0,
+    ok: errors.length === 0 && quarantined.length === 0,
+    ...(quarantined.length ? { quarantinedSessions: quarantined.map(finding => finding.sessionId), rollbackChecked: rollbackChecked === true } : {}),
+    ...(errors.length === 0 && payloadsNotEvaluated.length === 0 && quarantined.length ? { status: VERIFIED_WITH_QUARANTINE } : {}),
     errors,
     chain: { ok: chainErrors.length === 0, errors: chainErrors },
     governance: { ok: governanceErrors.length === 0, errors: governanceErrors },
@@ -790,7 +789,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
       expectedFingerprint,
       ...(monitorAdmission ? { monitorAdmission } : {})
     },
-    sessions: sessionLifecycle,
+    sessions,
     ...(payloadsNotEvaluated.length ? { payloadsNotEvaluated } : {}),
     ...(auditsRead && audits ? { audits: audits.found, ...(audits.first ? { firstAudit: audits.first } : {}) } : {})
   };

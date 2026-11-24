@@ -33,6 +33,7 @@ import { createNativeInteractiveMcpView } from "./nativeInteractiveMcp.js";
 import { renderNativeInteractiveToolResults } from "./nativeInteractiveResults.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { listNativeQueuedSubmissions, withdrawNativeQueuedSubmission } from "./nativeInteractiveWithdraw.js";
+import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { nativeUnknownUsageNotice } from "../budgets/nativeBudgetAdmission.js";
 import { VAULT_LOCKED_PREFIX } from "../vault/vaultLockedError.js";
 import { chatVaultPassphrase } from "./nativeChatVault.js";
@@ -598,6 +599,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         const id = await question("Message ID to withdraw (blank cancels): ");
         if (!id?.trim()) return false;
         const outcome = withdrawNativeQueuedSubmission(cwd, sessionId, id.trim(), queued.headEventId);
+        const warning = sessionOrphanWarning(outcome.orphanSessions?.count ?? 0);
+        if (warning !== null) io.error(warning);
         const shown = escapeTerminalControls(outcome.messageId);
         io.log(outcome.status === "withdrawn" ? `Withdrawn: ${shown} was removed from the queue by a signed cancel row; other queued work is unchanged.`
           : outcome.status === "in-flight" ? `Not withdrawn: ${shown} was already dispatched to a turn that has no recorded ending; it is in flight or its outcome is TOOL_OUTCOME_UNKNOWN. /inspect shows what was recorded.`

@@ -106,6 +106,7 @@ export class JsonlSessionEventStore implements SessionEventStore {
   private readonly events: AppendOnlyFile | null;
   private readonly sessions: AppendOnlyFile | null;
   private readonly unsignedSignatures: boolean;
+  private readonly continuationSessionId: string | undefined;
 
   /**
    * Every event id already in the log, seeded once at open.
@@ -134,6 +135,7 @@ export class JsonlSessionEventStore implements SessionEventStore {
     let sessions: AppendOnlyFile | null = null;
     let head: string = GLOBAL_GENESIS;
     let ids = new Set<string>();
+    let target: string | undefined;
 
     // A read-only open creates nothing and locks nothing: a verifier that had
     // to mkdir, ensure keys, or take a lock before inspecting a workspace would
@@ -152,7 +154,7 @@ export class JsonlSessionEventStore implements SessionEventStore {
         // Neither verification reads an empty operations database as history.
         const prior = withContainedJsonlReads(() => readEventRows(workspace));
         const records = [...withContainedJsonlReads(() => readSessionRecords(workspace)).values()];
-        const target = nativeContinuationTarget(workspace, options.beforeWriterOpen);
+        target = nativeContinuationTarget(workspace, options.beforeWriterOpen);
         if (prior.length && !authenticatesWriterHistory(workspace, prior, records, target)) {
           throw new Error("JSONL writer refused: existing history failed authentication; restore the original evidence before appending");
         }
@@ -178,10 +180,11 @@ export class JsonlSessionEventStore implements SessionEventStore {
     this.sessions = sessions;
     this.headHash = head;
     this.knownEventIds = ids;
+    this.continuationSessionId = target;
   }
 
   startSession(params: SessionStoreStartParams): void {
-    this.assertWritable();
+    this.assertWritable(params.sessionId);
     if (readSessionRecords(this.workspace).has(params.sessionId)) {
       throw new Error(`session already started: ${params.sessionId}`);
     }
@@ -197,7 +200,7 @@ export class JsonlSessionEventStore implements SessionEventStore {
   }
 
   appendSessionEvent(input: SessionStoreAppendInput): SessionStoreAppendResult {
-    this.assertWritable();
+    this.assertWritable(input.sessionId);
     assertAdmittedSessionRow(input);
     const sessionRows = this.readSessionEvents(input.sessionId);
     assertSessionWriteAllowed(input, sessionRows[sessionRows.length - 1] ?? null, this.readSessionRecord(input.sessionId));
@@ -244,7 +247,7 @@ export class JsonlSessionEventStore implements SessionEventStore {
   }
 
   sealSession(sessionId: string): SessionStoreSeal {
-    this.assertWritable();
+    this.assertWritable(sessionId);
     const record = readSessionRecords(this.workspace).get(sessionId);
     if (record === undefined) {
       throw new Error(`cannot seal unknown session: ${sessionId}`);
@@ -312,10 +315,13 @@ export class JsonlSessionEventStore implements SessionEventStore {
    * a way for an evaluated agent process — the untrusted party AMC exists to
    * observe — to write evidence the SQLite backend would have refused.
    */
-  private assertWritable(): void {
+  private assertWritable(sessionId: string): void {
     this.assertOpen();
     if (this.readOnly) {
       throw new Error(SESSION_STORE_READ_ONLY);
+    }
+    if (this.continuationSessionId !== undefined && sessionId !== this.continuationSessionId) {
+      throw new Error("This JSONL continuation writer may only write its authenticated session.");
     }
     this.lock?.assertHeld();
     if (process.env.AMC_EVALUATED_AGENT === "1") {

@@ -5,6 +5,7 @@ import { GATEWAY_SESSION_STALE_AFTER_MS, LEGACY_START_GRACE_MS } from "../ledger
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { normalizeSha256 } from "../utils/hash.js";
 import { oneLineText } from "../utils/terminalEscape.js";
+import { EMPTY_SESSION_SEAL_DIGEST } from "./sessionEventRows.js";
 
 const ORPHAN_REASONS = {
   "empty-start": "its lifecycle start record has no signed events",
@@ -113,6 +114,9 @@ export function verifySessionRecords(
     // signature would let a sealer commit to any hash it liked and still
     // produce a valid-looking seal over it.
     const last = lastHashBySession.get(record.session_id);
+    if (last === undefined && record.session_final_event_hash !== EMPTY_SESSION_SEAL_DIGEST) {
+      errors.push(`Session ${oneLineText(record.session_id)} seal names an event hash but it has no stored events`);
+    }
     if (last !== undefined && last !== record.session_final_event_hash) {
       errors.push(
         `Session ${record.session_id} seal names ${record.session_final_event_hash.slice(0, 16)}… ` +

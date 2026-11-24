@@ -396,7 +396,8 @@ export async function handleEvidenceRoute(
       const { sessionAuditExport } = await import('../evidence/sessionAudit.js');
       const file = sessionAuditExport(workspace, decodeURIComponent(sessionExport[1]!), format);
       if (file.status !== 200) { apiError(res, file.status, file.error); return true; }
-      res.writeHead(200, { 'Content-Type': file.contentType, 'Content-Disposition': `attachment; filename="${file.fileName}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
+      res.writeHead(200, { 'Content-Type': file.contentType, 'Content-Disposition': `attachment; filename="${file.fileName}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
+        ...(file.workspaceWarning === undefined ? {} : { 'X-AMC-Workspace-Notice': file.workspaceWarning }) });
       res.end(file.body);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'The session could not be exported');

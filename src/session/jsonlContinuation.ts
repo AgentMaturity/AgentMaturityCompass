@@ -9,6 +9,7 @@ import type { SessionEventStore } from "../persistence/sessionEventStore.js";
 import type { EvidenceEvent, RuntimeName } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadScopedSessionEventHistory, loadSessionEventHistory, SessionHistoryRefused, type SessionEventHistory } from "./sessionEventHistory.js";
+import { sessionResumeNotice, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
 import { hasCompleteJsonlRecords } from "./jsonlAppendBoundary.js";
 import { exactHistoryId } from "./sessionHistoryReader.js";
 import { assertSessionOwnerAvailable, SessionWriterRefused } from "./sessionOwnership.js";
@@ -39,9 +40,12 @@ export interface JsonlContinuationOptions {
 // A generic writer callback cannot opt itself into scoped native continuation.
 const nativeContinuationPreflights = new WeakMap<() => void, { workspace: string; sessionId: string }>();
 
-export function jsonlNativeContinuationPreflight(options: JsonlContinuationOptions): () => void {
+export function jsonlNativeContinuationPreflight(options: JsonlContinuationOptions, onChecked?: (notice?: SessionResumeNotice) => void): () => void {
   const bound = { ...options, workspace: realpathSync(options.workspace), isolateOrphans: true };
-  const callback = () => { authenticateJsonlContinuation(bound); };
+  const callback = () => {
+    const authenticated = authenticateJsonlContinuation(bound);
+    onChecked?.(authenticated.orphanSessions);
+  };
   nativeContinuationPreflights.set(callback, { workspace: bound.workspace, sessionId: bound.sessionId });
   return callback;
 }
@@ -59,6 +63,7 @@ export interface AuthenticatedJsonlContinuation {
   readonly pendingInputIds: readonly string[];
   readonly unknownToolCallIds: readonly string[];
   readonly unsettledRequestIds: readonly string[];
+  readonly orphanSessions?: SessionResumeNotice;
 }
 
 function recoveryState(history: SessionEventHistory, rows: readonly EvidenceEvent[], sessionId: string) {
@@ -150,9 +155,9 @@ export function authenticateJsonlContinuation(options: JsonlContinuationOptions)
   if (options.agentId !== undefined) exactHistoryId(options.agentId, "agentId");
   const historyOptions = { workspace: options.workspace, verifyPayloads: options.verifyPayloads ?? true,
     ...(options.expectedMonitorFingerprint === undefined ? {} : { expectedMonitorFingerprint: options.expectedMonitorFingerprint }) };
-  const history = options.isolateOrphans && !options.allowSealed
-    ? loadScopedSessionEventHistory(historyOptions, "continuation", options.sessionId).history
-    : loadSessionEventHistory(historyOptions);
+  const scoped = options.isolateOrphans && !options.allowSealed
+    ? loadScopedSessionEventHistory(historyOptions, "continuation", options.sessionId) : null;
+  const history = scoped?.history ?? loadSessionEventHistory(historyOptions);
   if (history.backend !== "jsonl") refuse("BACKEND_MISMATCH", "This recovery requires the original JSONL backend, not replacement history.");
   const rows = history.events.filter(row => row.session_id === options.sessionId).map(row => ({ ...row }));
   const record = history.sessions.find(value => value.session_id === options.sessionId);
@@ -181,7 +186,8 @@ export function authenticateJsonlContinuation(options: JsonlContinuationOptions)
     throw error;
   }
   assertAccounting(history.workspace, rows, opening.agentId, state);
-  return { history, rows, ...state };
+  const orphanSessions = scoped === null ? undefined : sessionResumeNotice(scoped.findings);
+  return { history, rows, ...state, ...(orphanSessions === undefined ? {} : { orphanSessions }) };
 }
 
 export interface JsonlSessionRecoveryReadiness {

@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { z } from "zod";
-import { compareHighWater, readHighWater } from "../keys/highWater.js";
+import { checkHighWater } from "../keys/highWater.js";
 import { openUpdateSqliteLedger, readUpdateAuditInSession } from "../lifecycle/updateEvidenceReader.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -51,6 +51,7 @@ export function readSessionQuarantineJournal(workspace: string, backend: Backend
   const latest = new Map<string, SessionQuarantineStatement>();
   const warnings: string[] = [];
   let sequence = 0, head = sha256Hex("");
+  let rollbackChecked = false;
   try {
     const ids = journalIds(workspace);
     if (ids.length > MAX_ENTRIES) throw new Error("The disposition journal exceeds its read limit.");
@@ -68,7 +69,7 @@ export function readSessionQuarantineJournal(workspace: string, backend: Backend
       head = sha256Hex(bytes);
       latest.set(body.sessionId, body);
     }
-    compareHighWater(key, readHighWater(key), sequence, head);
+    rollbackChecked = checkHighWater(key, sequence, head)?.sequence === sequence;
   } catch (error) {
     // No earlier quarantine can take effect after a missing, changed or unverifiable later entry.
     latest.clear();
@@ -76,5 +77,5 @@ export function readSessionQuarantineJournal(workspace: string, backend: Backend
     warnings.push(rollback ? "The quarantine journal is older than or differs from the head this machine recorded."
       : "A quarantine record could not be authenticated. Quarantine records were ignored.");
   }
-  return { latest, warnings, sequence, head };
+  return { latest, warnings, sequence, head, rollbackChecked };
 }

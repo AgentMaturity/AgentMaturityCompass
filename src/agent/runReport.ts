@@ -46,6 +46,7 @@ import { readSessionRecords } from "../persistence/jsonl/sessionRecords.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import { projectNativeRunUsage, renderNativeRunUsage, type NativeRunUsage } from "./nativeRunUsage.js";
 import { projectNativeRunDiagnostics, renderNativeRunDiagnostics, type NativeRunDiagnostic } from "./nativeFailureGuidance.js";
+import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "../session/sessionOrphanDisposition.js";
 import { compactionSummaryRows } from "./compaction/summaryPrompt.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 
@@ -196,7 +197,7 @@ export interface RequestDerivationRow {
   readonly detail: string | null;
 }
 
-export interface AgentRunVerification {
+export interface AgentRunVerification extends Partial<QuarantineVerification> {
   readonly sessionId: string;
   /** HP-22: the distinct organisation floors this session's effective-policy receipts claimed; empty when none. Absent before HP-22. */
   readonly managedFloors?: readonly string[];
@@ -229,7 +230,6 @@ export interface AgentRunVerification {
    */
   readonly scope?: "complete-ledger" | "verified-prefix" | "ledger-with-quarantined-sessions";
   readonly unfinalizedSessions?: readonly string[];
-  readonly quarantinedSessions?: readonly string[];
   /**
    * P0-57, live scope only: whether the target session is closed with a valid seal, and whether every check other than
    * that one passed, both from the same read as the chain verdict, so a caller decides finalization and integrity on
@@ -279,11 +279,11 @@ export async function verifyAgentRun(workspace: string, sessionId: string, trust
   const live = options.allowLiveLegacySessions === true && readSessionStoreMarker(workspace) === "sqlite"
     ? verifyNativeSessionContinuation(workspace, sessionId, trust ? { trust } : {}) : null;
   const result = live ?? verifyLedgerIntegrity(workspace, { ...(trust ? { trust } : {}),
-    ...(options.allowQuarantinedSessions ? { sessionQuarantine: true } : {}) });
+    ...(options.allowQuarantinedSessions ? { sessionQuarantine: true, targetSessionId: sessionId } : {}) });
   return verifyAgentRunSession(workspace, sessionId, result, live !== null, trust);
 }
 
-type RunLedgerProof = Pick<VerifyResult, "chain" | "trustRoot" | "sessions" | "payloadsNotEvaluated">;
+type RunLedgerProof = Pick<VerifyResult, "chain" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "status" | "quarantinedSessions" | "rollbackChecked">;
 type AgentRunInputs = { readonly rows: readonly EvidenceEvent[]; readonly errors: readonly string[] };
 
 function readAgentRunInputs(workspace: string, ids: ReadonlySet<string>, batch: boolean): (id: string) => AgentRunInputs {
@@ -364,9 +364,7 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
   }
   const { rows: sessionRows, errors } = batch?.inputs ?? readAgentRunInputs(workspace, new Set([sessionId]), false)(sessionId);
   sessionChainErrors.push(...errors);
-  const quarantined = result.sessions.orphans?.filter(finding => finding.disposition === "quarantined") ?? [];
-  const targetQuarantine = quarantined.find(finding => finding.sessionId === sessionId);
-  if (targetQuarantine) sessionChainErrors.push(`Session ${oneLineText(sessionId)} is quarantined because ${targetQuarantine.reason}.`);
+  const quarantined = result.quarantinedSessions ?? [];
   const unsignedRowIds = sessionRows.filter(event => event.writer_sig === UNSIGNED).map(event => event.id);
   const payloadsNotEvaluated = (result.payloadsNotEvaluated ?? []).filter(detail =>
     sessionRows.some(event => detail.startsWith(`Event ${event.id} payload not evaluated:`)));
@@ -385,7 +383,7 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
     : quarantined.length > 0 ? "ledger-with-quarantined-sessions" : "complete-ledger";
   return {
     sessionId,
-    ok: integrityOk && anchoredOk && scope !== "verified-prefix",
+    ok: integrityOk && anchoredOk && scope === "complete-ledger",
     prefixVerified: live && integrityOk && anchoredOk && scope === "verified-prefix",
     integrityOk,
     ledgerOk: result.chain.ok,
@@ -396,7 +394,8 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
     requests,
     scope,
     unfinalizedSessions,
-    ...(quarantined.length ? { quarantinedSessions: quarantined.map(finding => finding.sessionId) } : {}),
+    ...(quarantined.length ? { quarantinedSessions: quarantined, rollbackChecked: result.rollbackChecked } : {}),
+    ...(integrityOk && result.status === VERIFIED_WITH_QUARANTINE ? { status: VERIFIED_WITH_QUARANTINE } : {}),
     // Only the live scope requires a finalized target (P0-14); the strict verifier keeps its own rules.
     ...(live ? { targetFinalized, intactUnlessUnfinalized } : {}),
     trustRoot: result.trustRoot,
@@ -465,16 +464,18 @@ export function renderRunSummary(summary: AgentRunSummary): string {
 /** Render a verification report for a terminal. */
 export function renderVerifyReport(report: AgentRunVerification): string {
   const lines = [
-    `session ${oneLineText(report.sessionId)}: ${report.scope === "verified-prefix"
+    `session ${oneLineText(report.sessionId)}: ${report.status === VERIFIED_WITH_QUARANTINE && report.trustRoot.anchored
+      ? "VERIFIED WITH QUARANTINED SESSIONS" : report.scope === "verified-prefix"
       ? report.prefixVerified ? `VERIFIED PREFIX (not finalized: ${(report.unfinalizedSessions ?? []).join(", ")})`
         : report.integrityOk ? "NOT VERIFIED: UNANCHORED PREFIX (prefix integrity verified, authorship not)" : "NOT VERIFIED"
-      : report.ok ? "VERIFIED" : report.integrityOk ? "NOT VERIFIED: UNANCHORED (integrity verified, authorship not)" : "NOT VERIFIED"}`,
+      : report.ok ? "VERIFIED" : report.integrityOk && !report.trustRoot.anchored ? "NOT VERIFIED: UNANCHORED (integrity verified, authorship not)" : "NOT VERIFIED"}`,
     `  ledger chain        ${report.ledgerOk ? "ok" : `${report.ledgerErrors.length} error(s)`}`,
     `  session chain       ${report.sessionChainErrors.length === 0 ? "ok" : `${report.sessionChainErrors.length} error(s)`}`,
     `  unsigned rows       ${report.unsignedRowIds.length}`,
     `  requests derived    ${report.requests.filter((request) => request.status === "reconstructed").length}/${report.requests.length}`,
     ...(report.scope ? [`  scope               ${report.scope}${report.unfinalizedSessions?.length ? ` (not finalized: ${report.unfinalizedSessions.join(", ")})` : ""}`] : []),
     ...(report.quarantinedSessions?.length ? [`  quarantined         ${report.quarantinedSessions.map(id => oneLineText(id)).join(", ")}. Run amc session verify --orphans for details.`] : []),
+    ...(report.rollbackChecked === false ? [`  ${QUARANTINE_ROLLBACK_UNCHECKED}`] : []),
     // Say what the verdict rests on. VERIFIED over an unanchored run means the
     // rows are internally consistent, not that this workspace wrote them: the
     // key they were checked against lives inside the workspace being checked.

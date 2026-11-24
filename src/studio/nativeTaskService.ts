@@ -38,6 +38,7 @@ import { NativeTaskDescriptors, nativeTaskId, taskBodyHash, type NativeTaskDescr
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
 import { readNativeTaskProjection, projectNativeTaskUpdate, type NativeTaskProjection } from "./nativeTaskProjection.js";
 import { inspectJsonlSessionRecovery } from "../session/jsonlContinuation.js";
+import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { deriveExecutionStatus } from "../execution/executionContract.js";
 import { sessionReceipts } from "../execution/executionStatus.js";
 import { assertNativeStorageAdmission, nativeTurnFailure, nativeTurnFailureWords, nativeUpdateStartupRefusal, turnFailureWords } from "./nativeResidency.js";
@@ -322,7 +323,6 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         !!d.validation && d.pendingTurn && (entry.state === "starting" || (["running", "cancel-requested"].includes(entry.state) && (p?.validation.turn ?? null) === entry.validationPriorTurn)),
         d.pendingTurn && (!entry.client || (p?.validation.turn ?? null) === entry.validationPriorTurn));
     const running = ["running", "cancel-requested"].includes(entry.state) || (entry.state === "starting" && d.pendingTurn);
-    // P2-13: each phase from its own source; Studio's verdict feeds only evidence-verification.
     const execution = d.sessionId ? deriveExecutionStatus({ sessionId: d.sessionId, admission: "admitted",
       turn: running ? "running" : p ? p.ending : "unreadable", receiptStates: p ? entry.receipts?.states ?? null : null,
       recheckFailures: entry.receipts?.recheckFailures ?? [],
@@ -332,13 +332,14 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: !entry.client && p?.closed ? "closed" : entry.state,
       createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, error: entry.projectionError ?? entry.error,
-      validationSelection: d.validation ?? null,
-      validation, plans: p?.plans ?? [], usage: p?.usage, validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
+      validationSelection: d.validation ?? null, validation, plans: p?.plans ?? [], usage: p?.usage,
+      validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
       verification: entry.verification, verificationScope: entry.verification === "externally-anchored" || entry.verification === "anchored-prefix" ? entry.verificationScope ?? null : null, approvals: p?.approvals ?? [], approvalError: p?.approvalError ?? null,
       nextCursor: p?.nextCursor ?? 0, firstCursor: p?.firstCursor ?? 1, droppedEvents: p?.droppedEvents ?? 0,
       history, resumeBlockedReason, recovery: recovery ? { eligible: recovery.eligible, state: recovery.state, message: recovery.message } : null,
       canResume: !!d.sessionId && !!p && (p.history.backend === "sqlite" || recovery?.eligible === true) && !d.closed && !p.closed && !entry.client && entry.state !== "starting" && entry.state !== "verifying",
-      execution, delegation: delegationView(entry) };
+      execution, delegation: delegationView(entry), ...(entry.session?.orphanSessions === undefined ? {} : {
+        orphanSessions: entry.session.orphanSessions, workspaceWarning: sessionOrphanWarning(entry.session.orphanSessions.count)! }) };
     // Released task history is reconstructed on demand, not retained for every descriptor in memory.
     if (!entry.client && !retainProjection) { entry.projection = undefined; entry.projectionAt = 0; }
     return result;
@@ -513,7 +514,6 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       && (Date.now() - entry.runtimeStartedAt >= LIMITS.lifetimeMs - SWEEP_MS || (!entry.turn && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry);
   }, SWEEP_MS);
   sweep.unref();
-
   return {
     shellOptIn: unconfinedShell ? "cli-flag" : null,
     configuration,

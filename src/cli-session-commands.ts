@@ -22,6 +22,7 @@ import type { ReplayRequestOptions } from "./cli-session-replay-run.js";
 import { finishVerify, ledgerExitCode, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
 import { admitKey, buildVerifierReport, withPins } from "./trust/index.js";
 import { fileSha256 } from "./trust/signatureCheck.js";
+import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
 
 interface VerifySessionOptions extends TrustFlags {
   orphans?: boolean;
@@ -29,7 +30,7 @@ interface VerifySessionOptions extends TrustFlags {
   unquarantine?: string;
 }
 
-const ORPHAN_ACKNOWLEDGEMENT = "AMC cannot tell whether a missing lifecycle record was lost in a crash or removed.";
+const ORPHAN_ACKNOWLEDGEMENT = "AMC cannot tell whether a missing lifecycle record was lost, removed, or already damaged before removal.";
 
 async function runOrphanCommand(workspace: string, opts: VerifySessionOptions): Promise<void> {
   try {
@@ -54,6 +55,7 @@ async function runOrphanCommand(workspace: string, opts: VerifySessionOptions): 
           console.log(`  ${oneLineText(finding.sessionId)} · ${status} · ${oneLineText(finding.reason, 1024)}`);
         }
         for (const warning of result.warnings) console.log(`  Warning: ${oneLineText(warning, 1024)}`);
+        if (!result.rollbackChecked && result.findings.some(finding => finding.disposition === "quarantined")) console.log(QUARANTINE_ROLLBACK_UNCHECKED);
         if (result.findings.length) console.log(ORPHAN_ACKNOWLEDGEMENT);
       }
       return;
@@ -94,7 +96,7 @@ export function registerSessionCommands(program: Command): void {
     .option("--orphans", "List sessions whose recorded events or lifecycle are incomplete")
     .option("--quarantine <id>", "Sign an acknowledgment of one session's missing records (requires a person at a terminal)")
     .option("--unquarantine <id>", "Lift one session's quarantine with a second signed record")
-    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true })
+    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, quarantine: true })
     .action(async (opts: VerifySessionOptions) => {
       if (opts.orphans || opts.quarantine !== undefined || opts.unquarantine !== undefined) return runOrphanCommand(process.cwd(), opts);
       const { verifyLedgerIntegrity } = await import("./ledger/ledger.js");
@@ -110,12 +112,12 @@ export function registerSessionCommands(program: Command): void {
       // exitCode, not exit(): the claim-label hook runs after the action (src/cli/claimLabelHooks.ts).
       if (opts.json) {
         console.log(escapeTerminalControls(JSON.stringify(withClaimFields(result, claim), null, 2)));
-        process.exitCode = ledgerExitCode(result, trust);
+        process.exitCode = ledgerExitCode(result, trust, opts);
         return;
       }
       console.log(renderLedgerVerdict(result, trust.allowUnanchored));
       // Say why, as amc verify does: a bare FAILED left the cause untraced (HP-51).
-      if (!result.ok) {
+      if (result.errors.length > 0) {
         for (const error of result.errors.slice(0, 10)) console.log(`- ${oneLineText(error, 1024)}`);
         if (result.errors.length > 10) console.log(chalk.gray(`  ... and ${result.errors.length - 10} more`));
       }
@@ -138,7 +140,7 @@ export function registerSessionCommands(program: Command): void {
         console.log(chalk.yellow(`    quarantined: ${oneLineText(finding.sessionId)} · ${oneLineText(finding.reason, 1024)}`));
       }
       for (const warning of result.sessions.orphanWarnings ?? []) console.log(chalk.yellow(`  Warning: ${oneLineText(warning, 1024)}`));
-      process.exitCode = ledgerExitCode(result, trust);
+      process.exitCode = ledgerExitCode(result, trust, opts);
     });
 
   session

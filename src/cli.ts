@@ -223,8 +223,9 @@ import { registerVaultZkCommands } from "./cli-vault-zk-commands.js";
 import { registerKeysCommands, registerVaultHistoryCommands, registerVaultRotationCommand } from "./cli-vault-history-commands.js";
 import { registerEvidenceStoreCommands, renderLedgerVerdict } from "./cli-evidence-store-commands.js";
 import { registerLifecycleGovernanceCommands } from "./cli-lifecycle-governance-commands.js";
+import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
 import {
-  exitIfUntrusted, finishVerify, ledgerExitCode, trustFromFlags, unsignedArtifactReport, verifyAllExit, withTrustFlags, type TrustFlags
+  exitIfUntrusted, finishVerify, ledgerExitCode, trustFromFlags, unsignedArtifactReport, verifyAllExit, workspaceVerificationHeadline, withTrustFlags, type TrustFlags
 } from "./cli-trust-flags.js";
 import { printArchivedStoreNote, runVerifyRepair } from "./cli-verify-repair.js";
 import { relabelLegacyArtifacts, type RelabelOptions } from "./migration/legacy/scan.js";
@@ -6128,7 +6129,7 @@ async function relabelLegacy(opts: { dryRun: boolean; path: string[] }, verified
   }
 }
 
-withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true })
+withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: true, json: true })
   .option("--repair", "Diagnose a failed verification and print a recovery plan (changes nothing)", false)
   .option("--apply", "With --repair: move a failing evidence store to .amc/quarantine/ with a signed receipt", false)
   .option("--yes", "With --repair --apply: confirm without the typed prompt", false)
@@ -6146,21 +6147,19 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true })
       // Repaired what it could (or nothing needed it): end with plain verify's verdict and exit code, UNANCHORED included.
     } else if (opts.apply || opts.yes) { console.error("--apply and --yes only work with --repair"); process.exit(2); }
     const trust = trustFromFlags(opts, ["ledger-row"]);
-    // B1: payloads a locked vault keeps closed are NOT EVALUATED (exit 1), never "authentication failed".
     const result = await verifyLedgerIntegrity(process.cwd(), { trust, blobKeyOptional: true, sessionQuarantine: !opts.repair && !opts.relabelLegacy, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {}) });
-    if (result.ok) {
+    if (opts.json && !opts.repair && !opts.relabelLegacy) { console.log(escapeTerminalControls(JSON.stringify(result, null, 2))); process.exitCode = ledgerExitCode(result, trust, opts); return; }
+    if (result.errors.length === 0) {
       console.log(renderLedgerVerdict(result, trust.allowUnanchored));
       printArchivedStoreNote(process.cwd());
-      const code = ledgerExitCode(result, trust);
+      const code = ledgerExitCode(result, trust, opts);
       if (opts.relabelLegacy && code === 1) console.log("Legacy relabel skipped: the integrity check failed. Nothing was written.");
       else if (opts.relabelLegacy) await relabelLegacy(opts, { trust, ledgerCheck: result });
       if (code !== 0) process.exit(code);
       return;
     }
 
-    // Say which of the two failed. "Ledger verification FAILED" over a
-    // gateway config signature reads as evidence tampering, which devalues the
-    // alarm for the case where evidence really was altered.
+    // Distinguish chain failures from configuration signature failures.
     if (!result.chain.ok) {
       console.log(chalk.red("Ledger verification FAILED — evidence chain"));
     } else {
@@ -6183,6 +6182,7 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true })
         console.log(chalk.gray(`  ... and ${result.errors.length - 10} more errors`));
       }
     }
+    if (result.rollbackChecked === false) console.log(QUARANTINE_ROLLBACK_UNCHECKED);
     console.log(chalk.gray("\n  Tip: amc verify --repair explains the failure; it changes nothing without --apply."));
     printArchivedStoreNote(process.cwd());
     if (opts.relabelLegacy) console.log("Legacy relabel skipped: the integrity check failed. Nothing was written.");
@@ -6192,7 +6192,7 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true })
 withTrustFlags(verifyCmd
   .command("all")
   .description("Verify trust/policies/plugins/logs/ledger/artifacts in one pass")
-  .option("--json", "emit JSON", false), { expectMonitor: true, ledgerOnly: true })
+  .option("--json", "emit JSON", false), { expectMonitor: true, ledgerOnly: true, quarantine: true })
   .action(async (opts: { json: boolean } & TrustFlags) => {
     const trust = trustFromFlags(opts, ["ledger-row"]);
     const out = await verifyAll({ workspace: process.cwd(), trust, sessionQuarantine: true });
@@ -6201,7 +6201,7 @@ withTrustFlags(verifyCmd
     if (opts.json) {
       console.log(JSON.stringify(withClaimFields(out, claim), null, 2));
     } else {
-      console.log(`status: ${out.status}`);
+      console.log(workspaceVerificationHeadline(out));
       printClaimResult(claim, {});
       for (const check of out.checks) {
         console.log(`- ${check.id}: ${check.status}${check.critical ? " [CRITICAL]" : ""}`);
@@ -6222,7 +6222,7 @@ withTrustFlags(verifyCmd
     if (out.status === "FAIL") {
       process.exit(1);
     }
-    verifyAllExit(out, trust);
+    verifyAllExit(out, trust, opts);
   });
 
 const target = program.command("target").description("Target profile operations");
@@ -7379,14 +7379,14 @@ Use --dry-run to preview the exact capture command and next score step.
 withTrustFlags(evidence
   .command("verify")
   .description("Run full workspace verification suite")
-  .option("--json", "emit JSON output", false), { expectMonitor: true, ledgerOnly: true })
+  .option("--json", "emit JSON output", false), { expectMonitor: true, ledgerOnly: true, quarantine: true })
   .action(async (opts: { json: boolean } & TrustFlags) => {
     const trust = trustFromFlags(opts, ["ledger-row"]);
     const out = await verifyAll({ workspace: process.cwd(), trust, sessionQuarantine: true });
     if (opts.json) {
       console.log(JSON.stringify(out, null, 2));
     } else {
-      console.log(`status: ${out.status}`);
+      console.log(workspaceVerificationHeadline(out));
       for (const check of out.checks) {
         console.log(`- ${check.id}: ${check.status}${check.critical ? " [CRITICAL]" : ""}`);
       }
@@ -7400,7 +7400,7 @@ withTrustFlags(evidence
     if (out.status === "FAIL") {
       process.exit(1);
     }
-    verifyAllExit(out, trust);
+    verifyAllExit(out, trust, opts);
   });
 
 incidents

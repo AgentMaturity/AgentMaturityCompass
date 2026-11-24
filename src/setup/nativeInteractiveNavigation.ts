@@ -1,6 +1,3 @@
-import { lstatSync } from "node:fs";
-import { join } from "node:path";
-import type { SessionSummary } from "../observability/sessionCorrelator.js";
 import { summarizeNativeSessions, type NativeSessionSummary } from "../session/latestSession.js";
 import { loadListableSessionHistory } from "../session/sessionEventHistory.js";
 import { escapeTerminalControls, oneLineText } from "../utils/terminalEscape.js";
@@ -34,16 +31,6 @@ export function renderNativeSessionList(workspace: string, agentId: string, limi
     .map(row => escapeTerminalControls(`${row.sessionId} · updated ${new Date(row.updatedAt).toISOString()} · ${row.state} · ${row.turns} turns · `
       + (row.canResume ? `resume: amc agent-loop chat --session ${row.sessionId} (with the original --provider/--model)`
         : `inspect: amc session show ${row.sessionId} · continue in a fork: amc agent-loop chat --fork-from ${row.sessionId}`)))];
-}
-
-/** Keep the observability array and include damaged native sessions as explicit unreadable rows. */
-export function renderSessionListJson(workspace: string, sessions: readonly SessionSummary[]): string {
-  if (lstatSync(join(workspace, ".amc"), { throwIfNoEntry: false }) === undefined) {
-    return escapeTerminalControls(JSON.stringify(sessions, null, 2));
-  }
-  const { unreadable } = loadListableSessionHistory(workspace);
-  const damaged = unreadable.map(({ sessionId, ...problem }) => ({ sessionId, unreadable: problem }));
-  return escapeTerminalControls(JSON.stringify([...damaged, ...sessions], null, 2));
 }
 
 /** Re-read authenticated metadata after inspection/confirmation and again before dispatch. */

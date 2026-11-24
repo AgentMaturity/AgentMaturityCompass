@@ -5,6 +5,7 @@
  * says so, and names the command that does.
  */
 import { createHash } from "node:crypto";
+import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import type { SessionExportDocument } from "./sessionExport.js";
 
 const SESSION_EXPORT_JSON_ID = "amc-session-export";
@@ -142,6 +143,8 @@ pre.content{white-space:pre-wrap;word-break:break-word;background:var(--bg);padd
 
 function renderWith(doc: SessionExportDocument, script: string, style: string): string {
   const scriptHash = createHash("sha256").update(script, "utf8").digest("base64");
+  const count = doc.workspaceNotice?.orphanSessionCount ?? 0;
+  const notice = Number.isSafeInteger(count) && count > 0 ? sessionOrphanWarning(count) : null;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -153,7 +156,7 @@ function renderWith(doc: SessionExportDocument, script: string, style: string): 
 </head>
 <body>
 <noscript><p>This viewer needs JavaScript to render the embedded rows. The signed data is in the application/json block below; verify it with amc session verify-export.</p></noscript>
-<main id="amc-view"></main>
+${notice === null ? "" : `<p class="warn">Workspace note at export time (unsigned). ${notice}</p>\n`}<main id="amc-view"></main>
 <script type="application/json" id="${SESSION_EXPORT_JSON_ID}">${embedJson(doc)}</script>
 <script>${script}</script>
 </body>

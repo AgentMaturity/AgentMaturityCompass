@@ -53,6 +53,7 @@ import { authenticateJsonlContinuation, jsonlNativeContinuationPreflight, type A
 import { realpathSync } from "node:fs";
 import { canonicalize } from "../utils/json.js";
 import { loadScopedSessionEventHistory, loadSessionEventHistory } from "./sessionEventHistory.js";
+import { sessionResumeNotice, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
 import { assertSessionContinuationConfiguration, assertSessionContinuationControls, SessionContinuationControlRefused, type ContinuationControlRefusal } from "./sessionContinuationControls.js";
 
 export const SESSION_ENVELOPE_VERSION = 1;
@@ -96,6 +97,8 @@ export interface ResumeReport {
   readonly resumedAfterSeq: number;
   /** Present when the tail was a crash and recovery closed it first. */
   readonly recovery: RecoveryReport | null;
+  /** Unrelated sessions whose incomplete lifecycle was isolated during authentication. */
+  readonly orphanSessions?: SessionResumeNotice;
   /** How each interrupted call was settled after resume (P2-12), when the caller ran `reconcileInterruptedCalls`. */
   readonly interruptedCalls?: readonly InterruptedCallOutcome[];
   /** Automatic compactions a crash or failure interrupted, settled on this resume (PI-025); absent when none. */
@@ -217,6 +220,7 @@ export function resumeSession(params: ResumeSessionParams): { service: SessionSe
   const staleAfterMs = params.staleAfterMs ?? DEFAULT_STALE_AFTER_MS;
   let recovery: RecoveryReport | null = null;
   let jsonl: AuthenticatedJsonlContinuation | null = null;
+  let orphanSessions: SessionResumeNotice | undefined;
 
   // 1. Verify and classify through a read-only handle: no writer lock is held
   //    while the answer may still be "refuse".
@@ -235,7 +239,8 @@ export function resumeSession(params: ResumeSessionParams): { service: SessionSe
     // reconstruct a missing parent controller. Authenticate the full original
     // store so a child's apparently ordinary root-agent opening cannot hide its
     // parent's grant/stop boundary. This is not used by read-only fork lineage.
-    const { history } = loadScopedSessionEventHistory({ workspace: params.workspace }, "continuation", params.sessionId);
+    const { history, findings } = loadScopedSessionEventHistory({ workspace: params.workspace }, "continuation", params.sessionId);
+    orphanSessions = sessionResumeNotice(findings);
     const current = history.events.filter(row => row.session_id === params.sessionId);
     if (history.backend !== "sqlite" || current.at(-1)?.event_hash !== rows.at(-1)?.event_hash) {
       throw new SessionResumeRefused("TAMPERED", "the authenticated continuation history changed before control inspection");
@@ -279,7 +284,8 @@ export function resumeSession(params: ResumeSessionParams): { service: SessionSe
 
   // Re-authenticate under the JSONL mutex, before append descriptors are opened.
   // The SQLite path retains its existing immediate-transaction head fence.
-  const beforeWriterOpen = jsonlNativeContinuationPreflight({ ...params, expectedHeadEventHash: head.event_hash });
+  const beforeWriterOpen = jsonlNativeContinuationPreflight({ ...params, expectedHeadEventHash: head.event_hash },
+    notice => { orphanSessions = notice; });
   const store = params.store ?? openSessionEventStore(params.workspace, undefined, jsonl ? { beforeWriterOpen } : {});
   try {
     if (jsonl && params.store) beforeWriterOpen();
@@ -314,6 +320,7 @@ export function resumeSession(params: ResumeSessionParams): { service: SessionSe
         observedHeadEventId: head.id,
         resumedAfterSeq: extractEnvelope(head.meta_json)!.seq,
         recovery,
+        ...(orphanSessions === undefined ? {} : { orphanSessions }),
         ...(interruptedCompactions === 0 ? {} : { interruptedCompactions })
       }
     };

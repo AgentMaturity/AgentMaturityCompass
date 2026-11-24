@@ -775,7 +775,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .command("verify")
     .description("Re-derive every model request in a session from the log and check the chains")
     .argument("<sessionId>", "session id, as reported by `agent-loop run`")
-    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true })
+    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, quarantine: true })
     .action(async (sessionId: string, opts: TrustFlags) => {
       const trust = trustFromFlags(opts, ["ledger-row"]);
       const report = await verifyAgentRun(process.cwd(), sessionId, trust, { allowQuarantinedSessions: true });
@@ -789,8 +789,8 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         : [renderVerifyReport(report), ...describeUpdatePolicyRows(updateDecisions)].join("\n");
       io.log(escapeTerminalControls(output));
       // An unanchored run fails (P0-09 step 9); --allow-unanchored makes it an integrity-only exit 2.
-      const code = ledgerExitCode({ ok: report.integrityOk, trustRoot: report.trustRoot }, trust);
+      const code = ledgerExitCode({ ...report, ok: report.integrityOk && report.quarantinedSessions === undefined }, trust, opts);
       if (code === 1) io.fail();
-      if (code === 2) process.exitCode = 2;
+      if (code > 1) process.exitCode = code;
     });
 }

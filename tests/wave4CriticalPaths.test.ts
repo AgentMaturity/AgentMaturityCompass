@@ -251,6 +251,7 @@ describe("wave4 critical scoring + verification paths", () => {
   test("verifyAllTopReasons returns only top 5 critical failures", () => {
     const report: VerifyAllReport = {
       status: "FAIL",
+      ok: false,
       criticalFail: true,
       skippedCritical: [],
       notConfigured: [],

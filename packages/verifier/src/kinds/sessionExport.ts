@@ -25,7 +25,7 @@ const BUNDLE_KIND = "amc.session-export";
 const VIEWER_SCHEMA = "amc.session-export/v1";
 const GENESIS = "SESSION_GENESIS";
 const BUNDLE_KEYS = ["v", "kind", "sessionId", "exportedTs", "descriptor", "record", "rows", "monitorPublicKeys"];
-const VIEWER_KEYS = ["schema", "exportedAt", "sessionId", "monitorPublicKeyPem", "monitorKeyFingerprint", "record", "rows", "content", "usage"];
+const VIEWER_KEYS = ["schema", "exportedAt", "sessionId", "monitorPublicKeyPem", "monitorKeyFingerprint", "record", "rows", "content", "usage", "workspaceNotice"];
 const HEX64 = /^[0-9a-f]{64}$/;
 const CONTENT_EVENT_TYPES = new Set(["system/prompt", "user/message", "assistant/block", "tool/call", "tool/result"]);
 
@@ -55,6 +55,14 @@ export function isSessionExport(value: Record<string, unknown>): boolean {
 
 const str = (value: unknown): value is string => typeof value === "string";
 const nullableStr = (value: unknown): boolean => value === null || value === undefined || typeof value === "string";
+
+function validWorkspaceNotice(notice: unknown): boolean {
+  if (!isRecord(notice) || Object.keys(notice).length !== 2) return false;
+  const count = notice.orphanSessionCount;
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 1) return false;
+  const failed = count === 1 ? "session in this workspace failed its checks" : "sessions in this workspace failed their checks";
+  return notice.text === `${count} ${failed}. Run amc session verify --orphans to list them.`;
+}
 
 function asRow(value: unknown, index: number): Row {
   if (!isRecord(value)) throw new Error(`rows[${index}] is not an object`);
@@ -254,6 +262,10 @@ export function evaluateSessionExport(value: Record<string, unknown>, env: Env, 
   const unknown = Object.keys(value).filter((key) => !keys.includes(key));
   if (unknown.length > 0) return refused("session-export", { code: "UNKNOWN_FIELD", detail: `unknown top-level field(s): ${unknown.slice(0, 5).join(", ")}` });
   if (value.kind === BUNDLE_KIND && !isRecord(value.descriptor)) return refused("session-export", { code: "MALFORMED", detail: "a sealed bundle must carry its descriptor" });
+  const hasNotice = value.workspaceNotice !== undefined;
+  if (hasNotice && !validWorkspaceNotice(value.workspaceNotice)) {
+    return refused("session-export", { code: "MALFORMED", detail: "the export's workspace notice is malformed" });
+  }
   let parsed: Parsed;
   try {
     parsed = parse(value);
@@ -275,6 +287,7 @@ export function evaluateSessionExport(value: Record<string, unknown>, env: Env, 
   if (fromHtml) notEstablished.push("the readable page was not checked against the record: only the signed data inside it was (amc session verify-export checks the page)");
   const admission = admit({ signature: "session events and seal", keyId: signer?.keyId ?? null, purpose: "ledger-row" }, env.ctx);
   if (value.schema === VIEWER_SCHEMA) warnings.push("the usage and cost summary in this export was not checked");
+  if (hasNotice) warnings.push("the workspace notice is unsigned context from export time and was not checked against the signed session");
   warnings.push("not checked: the workspace's chain across other sessions, and any public log anchoring");
   const last = parsed.rows[parsed.rows.length - 1]!;
   return {

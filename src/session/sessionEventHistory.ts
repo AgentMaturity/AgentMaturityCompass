@@ -156,9 +156,9 @@ export function loadScopedSessionEventHistory(options: SessionEventHistoryOption
 }
 
 export function inspectSessionOrphans(options: SessionEventHistoryOptions, trust?: TrustContext) {
-  const { history, findings, unreadable, warnings } = loadHistory(options, "list", undefined, trust);
+  const { history, findings, unreadable, warnings, rollbackChecked } = loadHistory(options, "list", undefined, trust);
   const eligible = new Set(unreadable.filter(entry => entry.disposition !== undefined).map(entry => entry.sessionId));
-  return { backend: history.backend, findings: findings.filter(entry => eligible.has(entry.sessionId)), warnings };
+  return { backend: history.backend, findings: findings.filter(entry => eligible.has(entry.sessionId)), warnings, rollbackChecked };
 }
 
 type HistoryScope = "strict" | "list" | "export" | "continuation";
@@ -249,8 +249,10 @@ function loadHistory(options: SessionEventHistoryOptions, scope: HistoryScope, t
     if (!result.ok || result.trustRoot.monitorFingerprint === null) {
       historyRefuse("TAMPERED", "Persisted evidence failed native signature, chain or requested payload verification; no rows were returned.");
     }
-    const { findings, warnings } = resolveSessionOrphanDispositions({ workspace: reader.workspace, backend: reader.backend, events: all,
+    const resolved = resolveSessionOrphanDispositions({ workspace: reader.workspace, backend: reader.backend, events: all,
       sessionRecords: records, scope, ...(target === undefined ? {} : { targetSessionId: target }) });
+    // Strict history has always projected sessions backed by rows. A workspace verdict checks expired record-only starts separately.
+    const findings = scope === "strict" ? resolved.findings.filter(finding => finding.reasonCode !== "empty-start") : resolved.findings;
     const { checked, unreadable } = lifecycleView(reader.workspace, all, records, scope, target, findings);
     const hidden = new Set(unreadable.map(entry => entry.sessionId));
     // Continuation controls still inspect signed parent and child rows, even for unreadable sessions.
@@ -260,7 +262,8 @@ function loadHistory(options: SessionEventHistoryOptions, scope: HistoryScope, t
     const sessions = options.sessionId === undefined ? kept : kept.filter(record => record.session_id === options.sessionId);
     const history = historyResult(options, reader, all, events, sessions, result.trustRoot);
     reader.assertUnchanged();
-    return { history, unreadable: Object.freeze(unreadable), findings, warnings, verifiedStore: { events: readable, sessions: kept } };
+    return { history, unreadable: Object.freeze(unreadable), findings, warnings: resolved.warnings,
+      rollbackChecked: resolved.rollbackChecked, verifiedStore: { events: readable, sessions: kept } };
   } catch (error) {
     if (error instanceof SessionHistoryRefused) throw error;
     return historyRefuse("UNREADABLE", "Persisted history could not be decoded or verified; no partial rows or fallback history were returned.");

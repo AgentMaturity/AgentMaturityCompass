@@ -13,6 +13,7 @@ import { resolveAgentId } from "./fleet/paths.js";
 import { buildDashboard } from "./dashboard/build.js";
 import { serveDashboard } from "./dashboard/serve.js";
 import { toErrorMessage } from "./utils/errors.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { pathExists, readUtf8 } from "./utils/fs.js";
 import { runAttackPlugins, listAttackPlugins, renderAttackPluginReport } from "./redteam/attackPlugins.js";
 import { runRedTeam, renderRedTeamMarkdown, listStrategies, redTeamExtras, withRedTeamExtras, type RedTeamExtraOptions } from "./redteam/index.js";
@@ -1362,12 +1363,11 @@ export function registerLateStageCliCommands({
       const { createSessionCorrelator } = await import("./observability/sessionCorrelator.js");
       const agentId = opts.agent ?? resolveAgentId(process.cwd());
       const sessions = createSessionCorrelator({ workspace: process.cwd(), agentId }).listSessions(parseInt(opts.limit, 10), opts.sort as "recent" | "quality" | "cost");
-      const { renderNativeSessionList, renderSessionListJson } = await import("./setup/nativeInteractiveNavigation.js");
       if (opts.json) {
-        console.log(renderSessionListJson(process.cwd(), sessions));
+        console.log(escapeTerminalControls(JSON.stringify(sessions, null, 2)));
       } else {
         console.log(chalk.cyan(`\n📊 Sessions — ${agentId}\n`));
-        const native = renderNativeSessionList(process.cwd(), agentId, parseInt(opts.limit, 10));
+        const native = (await import("./setup/nativeInteractiveNavigation.js")).renderNativeSessionList(process.cwd(), agentId, parseInt(opts.limit, 10));
         console.log([chalk.bold(`Native agent-loop sessions (${native.length === 0 ? "none" : "newest first"}):`), ...native.map(line => `  ${line}`), chalk.bold("\nObservability sessions:")].join("\n"));
         if (sessions.length === 0) console.log(chalk.gray("No observability sessions tracked yet. Connect an observability provider with `amc watch connect`."));
         for (const s of sessions) {

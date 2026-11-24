@@ -7,10 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerAgentCommands } from "../src/cli-agent-commands.js";
 import { registerLateStageCliCommands } from "../src/cli-late-stage-commands.js";
 import { registerSessionCommands } from "../src/cli-session-commands.js";
-import { trustFromFlags } from "../src/cli-trust-flags.js";
+import { trustFromFlags, verifyAllExit } from "../src/cli-trust-flags.js";
 import { verifyAll } from "../src/verify/verifyAll.js";
 import { getPublicKeyPem } from "../src/crypto/keys.js";
 import { openLedger } from "../src/ledger/ledger.js";
+import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { closeSqlitePool } from "../src/storage/sqlitePool.js";
 import { setMode } from "../src/mode/mode.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
@@ -33,13 +34,14 @@ const injected = new Error("simulated interruption at the write boundary");
 const cwd = process.cwd();
 const originalTTY = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
 let workspace: string;
+let alternateHome: string | undefined;
 
 beforeEach(() => {
   vi.stubEnv("AMC_NO_SIGN", undefined);
   vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-orphan-repair-fixture");
   workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-orphan-repair-")));
-  initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated", witnessing: false });
+  initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
   process.chdir(workspace);
 });
 afterEach(() => {
@@ -50,6 +52,8 @@ afterEach(() => {
   if (originalTTY === undefined) Reflect.deleteProperty(process.stdin, "isTTY");
   else Object.defineProperty(process.stdin, "isTTY", originalTTY);
   rmSync(workspace, { force: true, recursive: true });
+  if (alternateHome) rmSync(alternateHome, { force: true, recursive: true });
+  alternateHome = undefined;
 });
 
 function openInput() {
@@ -190,12 +194,12 @@ function run(prompt: string, ...flags: string[]) {
   return cli("agent-loop", "run", prompt, "--provider", "stub", "--tools", "none", "--credentials-home", join(workspace, "credentials"), "--json", ...flags);
 }
 
-function verify(id: string) {
-  return cli("agent-loop", "verify", id, "--expect-monitor", sha256Hex(getPublicKeyPem(workspace, "monitor")));
+function verify(id: string, ...flags: string[]) {
+  return cli("agent-loop", "verify", id, "--expect-monitor", sha256Hex(getPublicKeyPem(workspace, "monitor")), ...flags);
 }
 
-function verifyWorkspace() {
-  return cli("session", "verify", "--expect-monitor", sha256Hex(getPublicKeyPem(workspace, "monitor")));
+function verifyWorkspace(...flags: string[]) {
+  return cli("session", "verify", "--expect-monitor", sha256Hex(getPublicKeyPem(workspace, "monitor")), ...flags);
 }
 
 function operator(tty = true) {
@@ -281,11 +285,11 @@ describe.each(["sqlite", "jsonl"] as const)("%s orphan isolation", backend => {
     expect(JSON.parse(quarantine.out)).toMatchObject({ ok: true, sessionId: orphan, action: "quarantine" });
     expect(stored(backend, orphan)).toEqual(originalOrphan);
     const after = await verifyWorkspace();
-    expect(after.status, output(after)).toBe(0);
+    expect(after.status, output(after)).toBe(3);
     expect(after.out).toMatch(/quarantined/i);
     expect(after.out).toContain(orphan);
-    expect((await verify(intact)).status).toBe(0);
-    const selected = await verify(orphan);
+    expect((await verify(intact)).status).toBe(3);
+    const selected = await verify(orphan, "--accept-quarantined", "--accept-unanchored-quarantine");
     expect(selected.status, output(selected)).toBe(1);
     expect(output(selected)).toMatch(/quarantined/i);
     const listedAfter = await cli("sessions", "list");
@@ -378,6 +382,30 @@ function closeOpsPool(root = workspace) {
 }
 
 describe.each(["sqlite", "jsonl"] as const)("%s signed lifecycle dispositions", backend => {
+  it("requires an explicit exit override and reports quarantine even when accepted", async () => {
+    const intact = await start(backend);
+    inject(backend, "record-only");
+    await acknowledge();
+    const expected = { ok: false, status: "verified-with-quarantine", quarantinedSessions: [orphan], rollbackChecked: true };
+    for (const command of [verifyWorkspace, (...flags: string[]) => verify(intact, ...flags)]) {
+      const defaultRun = await command("--json");
+      expect(defaultRun.status, output(defaultRun)).toBe(3);
+      expect(JSON.parse(defaultRun.out)).toMatchObject(expected);
+      const acknowledged = await command("--json", "--accept-quarantined");
+      expect(acknowledged.status, output(acknowledged)).toBe(0);
+      expect(JSON.parse(acknowledged.out)).toMatchObject(expected);
+    }
+  });
+
+  it.each(stages)("refuses a quarantined %s in the shared subject verdict", async stage => {
+    await start(backend);
+    inject(backend, stage);
+    await acknowledge();
+    const shared = verifyLedgerIntegrity(workspace, { sessionQuarantine: true, targetSessionId: orphan });
+    expect(shared.chain.ok).toBe(false);
+    expect(shared.chain.errors).toContainEqual(expect.stringContaining(`Session ${orphan} is quarantined`));
+  });
+
   it("includes acknowledged damage in the full workspace report", async () => {
     await start(backend);
     inject(backend, "record-only");
@@ -385,7 +413,13 @@ describe.each(["sqlite", "jsonl"] as const)("%s signed lifecycle dispositions", 
     const trust = trustFromFlags({ expectMonitor: sha256Hex(getPublicKeyPem(workspace, "monitor")) }, ["ledger-row"]);
     const report = await verifyAll({ workspace, trust, sessionQuarantine: true });
     const check = report.checks.find(row => row.id === "ledger-hash-chain");
-    expect(check).toMatchObject({ status: "PASS", details: expect.arrayContaining([expect.stringContaining("1 session remains quarantined")]) });
+    expect(check).toMatchObject({ status: "WARN", details: expect.arrayContaining([expect.stringContaining("1 session remains quarantined")]) });
+    expect(report, report.skippedCritical.join(", ")).toMatchObject({ ok: false, status: "verified-with-quarantine", quarantinedSessions: [orphan], rollbackChecked: true });
+    const exit = vi.spyOn(process, "exit").mockImplementation((code => { throw new Error(`exit ${code}`); }) as typeof process.exit);
+    try {
+      expect(() => verifyAllExit(report, trust)).toThrow("exit 3");
+      expect(() => verifyAllExit(report, trust, { acceptQuarantined: true })).not.toThrow();
+    } finally { exit.mockRestore(); }
   });
 
   it("detects rollback past the owner's signed reversal", async () => {
@@ -402,6 +436,19 @@ describe.each(["sqlite", "jsonl"] as const)("%s signed lifecycle dispositions", 
     const checked = await verifyWorkspace();
     expect(checked.status, output(checked)).toBe(1);
     expect(output(checked)).toContain("older than or differs from the head this machine recorded");
+
+    alternateHome = mkdtempSync(join(tmpdir(), "amc-orphan-fresh-home-"));
+    vi.stubEnv("AMC_HOME", alternateHome);
+    const unanchored = { ok: false, status: "verified-with-quarantine", quarantinedSessions: [orphan], rollbackChecked: false };
+    const refused = await verifyWorkspace("--json", "--accept-quarantined");
+    expect(refused.status, output(refused)).toBe(3);
+    expect(JSON.parse(refused.out)).toMatchObject(unanchored);
+    const secondFlagAlone = await verifyWorkspace("--accept-unanchored-quarantine");
+    expect(secondFlagAlone.status, output(secondFlagAlone)).toBe(3);
+    expect(output(secondFlagAlone)).toContain("Rollback of a later reversal cannot be checked on this machine");
+    const accepted = await verifyWorkspace("--json", "--accept-quarantined", "--accept-unanchored-quarantine");
+    expect(accepted.status, output(accepted)).toBe(0);
+    expect(JSON.parse(accepted.out)).toMatchObject(unanchored);
   });
 
   it("refuses a disposition copied from a different workspace", async () => {

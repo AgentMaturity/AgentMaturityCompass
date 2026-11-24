@@ -7,6 +7,15 @@ import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { readSessionQuarantineJournal } from "./sessionQuarantineJournal.js";
 
+export const VERIFIED_WITH_QUARANTINE = "verified-with-quarantine";
+export const QUARANTINE_ROLLBACK_UNCHECKED = "Quarantine is present. Rollback of a later reversal cannot be checked on this machine.";
+
+export interface QuarantineVerification {
+  readonly status: typeof VERIFIED_WITH_QUARANTINE;
+  readonly quarantinedSessions: readonly string[];
+  readonly rollbackChecked: boolean;
+}
+
 export interface SessionOrphanFinding {
   readonly sessionId: string;
   readonly reasonCode: "missing-lifecycle" | "missing-open" | "missing-seal" | "empty-start";
@@ -30,12 +39,13 @@ interface DispositionInput {
 export function resolveSessionOrphanDispositions(input: DispositionInput): {
   findings: readonly SessionOrphanFinding[];
   warnings: readonly string[];
+  rollbackChecked: boolean;
 } {
-  if (input.backend === "postgres") return { findings: [], warnings: [] };
+  if (input.backend === "postgres") return { findings: [], warnings: [], rollbackChecked: false };
   // A scoped operation depends on the current authenticated lifecycle, independently of any owner disposition.
-  const { latest, warnings } = input.scope === "workspace" || input.scope === "list"
+  const { latest, warnings, rollbackChecked } = input.scope === "workspace" || input.scope === "list"
     ? readSessionQuarantineJournal(input.workspace, input.backend)
-    : { latest: new Map<string, never>(), warnings: [] as string[] };
+    : { latest: new Map<string, never>(), warnings: [] as string[], rollbackChecked: false };
   const seen = new Set<string>();
   const witnesses = gatewaySealWitnesses(input.events);
   const findings = findSessionLifecycleOrphans(input.events, input.sessionRecords, input.now ?? Date.now(), input.legacyStaleAfterMs)
@@ -62,11 +72,22 @@ export function resolveSessionOrphanDispositions(input: DispositionInput): {
     [...latest.values()].some(receipt => receipt.action === "quarantine" && !seen.has(receipt.sessionId))) {
     warnings.push("A quarantined session's evidence changed. The earlier quarantine was ignored.");
   }
-  return { findings, warnings };
+  return { findings, warnings, rollbackChecked };
 }
 
 export function sessionOrphanWarning(count: number): string | null {
   if (count === 0) return null;
   const failed = count === 1 ? "session in this workspace failed its checks" : "sessions in this workspace failed their checks";
   return `${count} ${failed}. Run amc session verify --orphans to list them.`;
+}
+
+export interface SessionResumeNotice {
+  readonly count: number;
+  readonly sessionIds: readonly string[];
+}
+
+export function sessionResumeNotice(findings: readonly SessionOrphanFinding[]): SessionResumeNotice | undefined {
+  if (!findings.length) return undefined;
+  const sessionIds = findings.map(finding => finding.sessionId).sort();
+  return Object.freeze({ count: sessionIds.length, sessionIds: Object.freeze(sessionIds) });
 }

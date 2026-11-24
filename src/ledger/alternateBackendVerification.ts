@@ -20,13 +20,13 @@ import { readSessionRecords } from "../persistence/jsonl/sessionRecords.js";
 import { describeSessionOrphan, findSessionLifecycleOrphans, sessionLifecycleIdentityErrors, verifySessionRecords } from "../persistence/sessionRecordVerification.js";
 import { verifyStoredSessionEvents } from "../persistence/sessionStoreVerification.js";
 import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
-import { resolveSessionOrphanDispositions, type SessionOrphanFinding } from "../session/sessionOrphanDisposition.js";
+import { resolveSessionOrphanDispositions } from "../session/sessionOrphanDisposition.js";
 import { hasCompleteJsonlRecords } from "../session/jsonlAppendBoundary.js";
 import { openHistoryReader } from "../session/sessionHistoryReader.js";
 import { containedExists } from "../utils/containedFs.js";
 import type { TrustContext } from "../trust/trustContext.js";
 
-type ReportQuarantine = (report: { readonly findings: readonly SessionOrphanFinding[]; readonly warnings: readonly string[] }) => void;
+type ReportQuarantine = (report: ReturnType<typeof resolveSessionOrphanDispositions>) => void;
 
 export function verifyAlternateBackendEvidence(
   workspace: string,
