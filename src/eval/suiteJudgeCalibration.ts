@@ -16,6 +16,7 @@ import { z } from "zod";
 import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import type { TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
+import { nativeRouteFor } from "../cli-agent-options.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { JUDGE_PROMPT_SHA256, runJudge } from "./judgeGrader.js";
@@ -36,7 +37,7 @@ const counts = z.object({ passPass: z.number().int().min(0), passFail: z.number(
 /** Keys are `<label><Judge>`: `passFail` is an item labelled pass that the judge called fail. */
 export type CalibrationCounts = z.infer<typeof counts>;
 
-const judgeKeySchema = z.object({ providerId: z.string(), model: z.string(), promptSha256: z.string(), rubricSha256: z.string(), labelSetSha256: z.string() }).strict();
+const judgeKeySchema = z.object({ providerId: z.string(), model: z.string(), baseUrl: z.string(), promptSha256: z.string(), rubricSha256: z.string(), labelSetSha256: z.string() }).strict();
 export type JudgeKey = z.infer<typeof judgeKeySchema>;
 const recordSchema = z.object({ schema: z.literal("amc.eval-judge-calibration/v1"), key: judgeKeySchema, counts, at: z.number().int(),
   judgeSessions: z.array(z.string()).max(200) }).strict();
@@ -46,8 +47,14 @@ function parseLabelSet(bytes: Buffer): LabelSet {
   return labelSetSchema.parse(YAML.parse(bytes.toString("utf8")));
 }
 
+/**
+ * The model and endpoint the judge route resolves to, not the flags as typed: with `--model` left out the route's
+ * default model is what answers, and a calibration must name it.
+ */
 export function judgeKey(provider: TrialProviderSelection, check: EvalJudgeCheck, labelSetSha256: string): JudgeKey {
-  return { providerId: provider.providerId, model: provider.model ?? "", promptSha256: JUDGE_PROMPT_SHA256, rubricSha256: sha256Hex(check.rubric), labelSetSha256 };
+  const route = nativeRouteFor(provider.providerId, { ...(provider.baseUrl === undefined ? {} : { baseUrl: provider.baseUrl }),
+    ...(provider.credential === undefined ? {} : { credential: provider.credential }) }, provider.model);
+  return { providerId: route.providerId, model: route.models?.[0] ?? "", baseUrl: route.baseUrl, promptSha256: JUDGE_PROMPT_SHA256, rubricSha256: sha256Hex(check.rubric), labelSetSha256 };
 }
 
 /** Agreement and Cohen's kappa from the counts; a judge error is a disagreement and backs neither verdict. */

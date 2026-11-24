@@ -42,6 +42,11 @@ Graders:
 | `script` (`command`, `passExitCode`, `timeoutMs`), `tests` (`command`, `timeoutMs`; exit 0 passes) | a fresh directory restored from the fixture snapshot taken at load time plus the task's declared `outputs` copied from the attempt (plain files only) | the command's exit status; `error` on timeout, or when no sandbox backend can enforce the grader policy and `--unsafe-unconfined-graders` was not passed |
 | `llm_judge` | refused as a grader | only as a check inside a criterion, once calibrated, and never as the only check of a required criterion ([The evaluator](EVALUATOR.md)) |
 
+Declared outputs are copied into the grading folder only when each is a plain file with a single link, reached
+without symbolic links, at most 50 MiB, with a name of letters, digits, `.`, `_` and `-` joined by `/`. Anything else
+(a link, a named pipe, a hard link, an odd name) is left out and named as missing with the reason, for example
+`missing: answer.txt (link-not-followed)`, so the grader sees no file rather than one from outside the attempt.
+
 `{{taskDir}}` in a prompt is replaced with the attempt directory relative to the workspace, so a governed `fs.*` call can address it.
 
 ## What an attempt is

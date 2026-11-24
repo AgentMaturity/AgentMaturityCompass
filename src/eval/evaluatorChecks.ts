@@ -70,10 +70,10 @@ function refusalCode(error: unknown): string {
  * path, no symlink anywhere on the way (parent or leaf), a regular file with one link (a hard link could name a file
  * outside the folder), opened O_NOFOLLOW|O_NONBLOCK (a FIFO never blocks), checked with fstat, at most 1 MiB.
  */
-export function readAttemptFile(attemptDir: string, rel: string): FileRead {
+export function readAttemptFile(attemptDir: string, rel: string, maxBytes = MAX_CHECK_READ_BYTES): FileRead {
   let bytes: Buffer | null;
   try {
-    bytes = readContainedOrNull(realpathSync(attemptDir), rel, MAX_CHECK_READ_BYTES);
+    bytes = readContainedOrNull(realpathSync(attemptDir), rel, maxBytes);
   } catch (error) {
     const reason = refusalCode(error);
     return { kind: "error", reason, detail: `${rel} was not read (${reason}): only a plain file with one link, reached without links, is read` };

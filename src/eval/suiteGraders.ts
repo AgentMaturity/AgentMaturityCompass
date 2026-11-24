@@ -4,7 +4,7 @@
  * no enforced backend means the grader is REFUSED (status `error`), never run unconfined by default. A grader error is
  * neither a pass nor a fail.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { SandboxRunner } from "../sandbox/sandboxRunner.js";
@@ -25,6 +25,8 @@ export interface GraderResult {
 }
 
 const MAX_DETAIL = 2_000;
+/** One staged output at most: the fixture budget, far above any answer file, never unbounded. */
+const MAX_STAGED_OUTPUT_BYTES = 50 * 1024 * 1024;
 const clip = (text: string): string => text.length > MAX_DETAIL ? `${text.slice(0, MAX_DETAIL)}…` : text;
 
 /** The deterministic text graders over the attempt's final assistant text. */
@@ -91,10 +93,10 @@ export function stageGradingDir(input: CommandGradingInput): { dir: string; copi
     if (!inside(dir, target)) { missingOutputs.push(output); continue; }
     // The attempt directory is the agent's: a symlinked leaf or parent, a FIFO or a hard link could point the grader at a
     // file outside it, so only a plain single-link file reached without links crosses (HP-36 review).
-    const read = readAttemptFile(input.attemptDir, output);
-    if (read.kind !== "ok") { missingOutputs.push(output); continue; }
+    const read = readAttemptFile(input.attemptDir, output, MAX_STAGED_OUTPUT_BYTES);
+    if (read.kind !== "ok") { missingOutputs.push(read.kind === "absent" ? output : `${output} (${read.reason})`); continue; }
     mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, read.bytes);
+    writeFileSync(target, read.bytes, { mode: lstatSync(join(realpathSync(input.attemptDir), ...output.split("/"))).mode & 0o777 });
     copiedOutputs.push(output);
   }
   writeSnapshot(dir, input.graderFixture ?? []);

@@ -1,6 +1,6 @@
 /** HP-36: the evaluator's pure parts: schema rules, timing from rows, the ranking rule, judge parsing and the calibration rule. */
 import { spawnSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, statSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -61,7 +61,7 @@ describe("timing from rows", () => {
   const step = (s: number) => ({ turn: 1, step: s });
   it("splits wall, model, tool and approval wait; tool time is the step's tool phase minus approval waits", () => {
     const rows = [row("turn/start", 0, { turn: 1 }), row("request/header", 1, step(1), "h1"), row("tool/call", 30, { ...step(1), toolCallId: "c1" }),
-      row("request/response", 40, { ...step(1), headerEventId: "h1", durationMs: 39 }), row("approval/request", 50, { ...step(1), approvalId: "a1" }),
+      row("request/response", 40, { ...step(1), headerEventId: "h1", durationMs: 39 }), row("approval/request", 50, { turn: 1, step: null, approvalId: "a1", toolCallId: "c1" }),
       row("approval/answer", 250, { ...step(1), approvalId: "a1" }), row("tool/result", 300, { ...step(1), toolCallId: "c1" }),
       row("request/header", 301, step(2), "h2"), row("request/response", 320, { ...step(2), headerEventId: "h2", durationMs: 19 }), row("turn/end", 330, { turn: 1 })];
     const timing = runTimingOf(rows);
@@ -75,8 +75,10 @@ describe("timing from rows", () => {
     expect(timing).toMatchObject({ wallMs: null, modelMs: null, toolMs: null, approvalWaitMs: 0 });
     expect(timing.unknown).toEqual(["wall-unknown", "model-unknown", "tool-unknown"]);
     expect(scoredTimeMs(timing)).toBeNull();
-    const unanswered = runTimingOf([row("approval/request", 5, { ...step(1), approvalId: "x" }), row("tool/call", 6, { ...step(1), toolCallId: "c" })]);
+    const unanswered = runTimingOf([row("approval/request", 5, { ...step(1), approvalId: "x", toolCallId: "c" }), row("tool/call", 6, { ...step(1), toolCallId: "c" })]);
     expect(unanswered).toMatchObject({ approvalWaitMs: null, toolMs: null });
+    const stray = runTimingOf([row("approval/request", 5, { ...step(1), approvalId: "y", toolCallId: "nope" }), row("approval/answer", 9, { ...step(1), approvalId: "y" })]);
+    expect(stray, "a wait that names no recorded call cannot be taken out of tool time").toMatchObject({ approvalWaitMs: 4, toolMs: null });
     expect(runTimingOf([row("request/response", 3, { ...step(1), headerEventId: "h", durationMs: "7" })]).modelMs, "a malformed duration is unknown").toBeNull();
   });
 });
@@ -179,8 +181,20 @@ describe("file and json checks (bounded, fail closed)", () => {
     const staged = stageGradingDir({ fixture: [], attemptDir: dir, outputs: ["sub/secret.txt", "hard.txt", "pipe"], allowUnconfined: false, workspace: dir });
     try {
       expect(staged.copiedOutputs).toEqual([]);
-      expect(staged.missingOutputs).toEqual(["sub/secret.txt", "hard.txt", "pipe"]);
+      expect(staged.missingOutputs).toEqual(["sub/secret.txt (link-not-followed)", "hard.txt (hard-link)", "pipe (not-a-plain-file)"]);
       expect(existsSync(join(staged.dir, "sub", "secret.txt"))).toBe(false);
+    } finally { rmSync(staged.dir, { recursive: true, force: true }); }
+  });
+
+  it("stages a plain output over the check read limit, with its mode, for command graders", () => {
+    const dir = tmp();
+    writeFileSync(join(dir, "big.bin"), Buffer.alloc(MAX_CHECK_READ_BYTES + 10));
+    writeFileSync(join(dir, "run.sh"), "#!/bin/sh\n", { mode: 0o755 });
+    const staged = stageGradingDir({ fixture: [], attemptDir: dir, outputs: ["big.bin", "run.sh", "absent.txt"], allowUnconfined: false, workspace: dir });
+    try {
+      expect(staged.copiedOutputs).toEqual(["big.bin", "run.sh"]);
+      expect(staged.missingOutputs).toEqual(["absent.txt"]);
+      expect(statSync(join(staged.dir, "run.sh")).mode & 0o777).toBe(0o755);
     } finally { rmSync(staged.dir, { recursive: true, force: true }); }
   });
 

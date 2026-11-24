@@ -3,8 +3,8 @@
  *
  * - wall: each turn from its `turn/start` row to its `turn/end` row.
  * - model: the sum of `durationMs` on every `request/response` and `request/failure` row (dispatch to termination).
- * - tool: per step, from the step's last request settlement to its last `tool/result`, minus the approval waits in that
- *   step. Tool calls are recorded while the model streams, so a call row's own time would count stream time twice;
+ * - tool: per step, from the step's last request settlement to its last `tool/result`, minus the approval waits for that
+ *   step's tool calls (matched by tool call id; a wait naming no recorded call makes tool time unknown). Tool calls are recorded while the model streams, so a call row's own time would count stream time twice;
  *   measuring the step's tool phase also counts parallel calls once.
  * - approval wait: each `approval/request` row to its `approval/answer` row. Reported, never scored.
  *
@@ -59,22 +59,26 @@ function modelTime(rows: readonly Row[]): number | null {
   return total;
 }
 
-/** Each approval's wait, by step; null when a request has no answer. */
-function approvalWaits(rows: readonly Row[]): Map<string, number> | null {
+/** Each approval's wait, by the tool call it asked about; null when a request has no answer. */
+function approvalWaits(rows: readonly Row[]): Map<string | null, number> | null {
   const answers = new Map(rows.filter((r) => r.row.event_type === "approval/answer").map((r) => [str(r.meta.approvalId), r.row.ts] as const));
-  const waits = new Map<string, number>();
+  const waits = new Map<string | null, number>();
   for (const r of rows.filter((x) => x.row.event_type === "approval/request")) {
     const answered = answers.get(str(r.meta.approvalId));
     if (answered === undefined) return null;
-    waits.set(stepKey(r.meta), (waits.get(stepKey(r.meta)) ?? 0) + (answered - r.row.ts));
+    const call = str(r.meta.toolCallId);
+    waits.set(call, (waits.get(call) ?? 0) + (answered - r.row.ts));
   }
   return waits;
 }
 
-function toolTime(rows: readonly Row[], waits: Map<string, number> | null): number | null {
+function toolTime(rows: readonly Row[], waits: Map<string | null, number> | null): number | null {
   const calls = rows.filter((r) => r.row.event_type === "tool/call");
-  if (calls.length === 0) return 0;
   if (waits === null) return null;
+  // A wait that names no recorded call cannot be taken out of any step: the human's time would stay in tool time.
+  const callIds = new Set(calls.map((r) => str(r.meta.toolCallId)));
+  if ([...waits.keys()].some((id) => id === null || !callIds.has(id))) return null;
+  if (calls.length === 0) return 0;
   const results = new Map(rows.filter((r) => r.row.event_type === "tool/result").map((r) => [str(r.meta.toolCallId), r] as const));
   let total = 0;
   for (const key of new Set(calls.map((r) => stepKey(r.meta)))) {
@@ -83,7 +87,8 @@ function toolTime(rows: readonly Row[], waits: Map<string, number> | null): numb
     const settlements = rows.filter((r) => (r.row.event_type === "request/response" || r.row.event_type === "request/failure") && stepKey(r.meta) === key);
     if (ends.some((ts) => ts === undefined) || settlements.length === 0) return null;
     const start = Math.max(...settlements.map((r) => r.row.ts));
-    total += Math.max(0, Math.max(...(ends as number[])) - start - (waits.get(key) ?? 0));
+    const waited = inStep.reduce((sum, r) => sum + (waits.get(str(r.meta.toolCallId)) ?? 0), 0);
+    total += Math.max(0, Math.max(...(ends as number[])) - start - waited);
   }
   return total;
 }

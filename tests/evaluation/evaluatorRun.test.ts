@@ -192,6 +192,11 @@ describe("judge calibration records", () => {
     const sha = recordCalibration(ws, record);
     expect(findCalibration(ws, key)).toEqual({ status: "calibrated", recordSha256: sha });
     expect(findCalibration(ws, { ...key, rubricSha256: sha256Hex("another rubric") }).status, "rubric changed").toBe("uncalibrated");
+    // The key names the model and endpoint the route resolves to, not the flags as typed.
+    expect(judgeKey({ providerId: "stub", model: "amc-stub-1" }, check, sha256Hex(bytes))).toEqual(key);
+    expect(key.model).toBe("amc-stub-1");
+    const local = (baseUrl: string) => judgeKey({ providerId: "ollama", model: "m", baseUrl }, check, sha256Hex(bytes));
+    expect(local("http://127.0.0.1:11434").baseUrl, "another endpoint is another judge").not.toBe(local("http://127.0.0.1:11435").baseUrl);
     const stale = findCalibration(ws, { ...key, model: "other" });
     expect(stale).toMatchObject({ status: "uncalibrated" });
     expect(JSON.stringify(stale)).toContain("calibrate again");

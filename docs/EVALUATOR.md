@@ -73,7 +73,9 @@ Each attempt records four times, all read from its signed session records:
 - model time: the sum of every model request's recorded duration;
 - tool time: for each step, from the end of its model request to its last tool result, minus approval waits in that
   step (so parallel tool calls are counted once);
-- approval wait: from each approval question to its answer. Shown, never scored.
+- approval wait: from each approval question to its answer. Shown, never scored. Each wait is taken out of the tool
+  time of the step whose tool call it asked about (matched by tool call id); a wait that names no recorded call makes
+  tool time unknown.
 
 A missing record makes that time "unknown" (`null`), never zero and never an estimate.
 
@@ -86,7 +88,8 @@ A missing record makes that time "unknown" (`null`), never zero and never an est
 3. optional criteria passed (not counting advisory judge criteria), most first;
 4. only when 1 to 3 are equal: model time plus tool time over all attempts, least first. Approval wait is left out.
    Two times within 50 ms or 5 % of the smaller one are a tie, and an unknown time is a tie;
-5. tied variants share a rank and are marked as tied.
+5. tied variants share a rank and are marked as tied. A tie is judged against the variant just above, so a chain of
+   ties can join variants whose times differ by more than the tolerance.
 
 Time is never compared before step 4, so a faster variant that failed a required criterion can never rank above a
 slower one that passed it. Variants must have run the same suite, fixtures, grader files, task selection and number
@@ -110,7 +113,8 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   least 10 items, at least 3 of each label, agreement of at least 0.85 and Cohen's kappa of at least 0.6. Agreement
   alone would reward a judge that always says "pass" on a set of mostly passing answers; kappa discounts the agreement
   chance alone would give. A judge error counts as a disagreement. Changing the model, the rubric, the labelled set or
-  AMC's judge instructions means calibrating again. Do not tune the rubric on the labelled set.
+  AMC's judge instructions means calibrating again. The model and endpoint in the key are the ones the route resolves to
+  (on the stub, `amc-stub-1`), not the flags as typed. Do not tune the rubric on the labelled set.
 - Without a valid calibration the judge check is `not-run` with reason `judge-uncalibrated`, and `run` says so. An
   uncalibrated judge never decides a criterion and never passes anything.
 - A criterion checked only by judges is advisory: it is reported but never decides a verdict and never counts in a
@@ -122,6 +126,10 @@ On the stub provider the judge is a fixed rule (the rubric's first quoted phrase
 judge path and the calibration bookkeeping, not judgement. A result on the stub says nothing about a real agent.
 
 ## Limits
+
+- There is no separate `evaluate <run>` command: the evaluator needs the attempt folders, which are removed after
+  grading unless `--keep-dirs`, so it runs inside `run` right after each session closes. A results file is checked
+  again later by `rank`, against its signed records.
 
 - One attempt at a time; each check reads the whole verified ledger for its session.
 - A calibration has no expiry date; it is dated and replaced by calibrating again.
