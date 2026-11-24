@@ -12,6 +12,10 @@ evaluator's work is its own sealed, signed session naming the harness digests it
 `amc eval suite rank` (orders variants by criteria passed; time only breaks ties, approval wait excluded) and
 `amc eval suite calibrate` (checks a model judge against a labelled set stored with the suite). A model judge is used
 only once calibrated and never as the only check of a required criterion; otherwise it is reported as not run.
-Suites without criteria keep their verdicts. See docs/EVALUATOR.md.
+Suites without criteria keep their verdicts. Two runs are ranked or gated against each other only when they were graded
+the same way (evaluator build, grader files, criteria, judge calibration, sandbox mode); otherwise the commands name the
+difference. A judge's labelled set must be accepted by a person at a terminal (`--accept-labels`) or signed by a
+trust-list key, and a calibration needs at least 50 labelled items. The shipped `stub-smoke` suite now keeps its test in
+a grader-only folder. Command graders that cannot be sandboxed report `grader-not-confined`. See docs/EVALUATOR.md.
 
 freeze-exception: SH-OBS — amc eval suite calibrate and rank, the evaluator commands built under HP-36 of the harness-papers plan (judge calibration under D-12, variant ranking for the evolve lane)

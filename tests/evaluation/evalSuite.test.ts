@@ -103,7 +103,9 @@ describe("scoring and graders (pure)", () => {
   it("loader snapshots fixtures and refuses a fixture outside the suite directory", () => {
     const loaded = loadEvalSuite(SUITE);
     expect(loaded.suite.tasks).toHaveLength(3);
-    expect([...loaded.fixtures.get("answer-file")!].map((file) => file.relativePath)).toEqual(["check.mjs"]);
+    // HP-36 review: the shipped test is grader-only; nothing of it is copied into the attempt folder.
+    expect(loaded.fixtures.has("answer-file")).toBe(false);
+    expect([...loaded.graderFixtures.get("answer-file")!].map((file) => file.relativePath)).toEqual(["check.mjs"]);
     const dir = join(ws, "suite");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "bad.yaml"), "version: 1\nsuiteId: bad\ntasks:\n  - id: a\n    prompt: p\n    fixture: { dir: fx/../../workspace }\n    graders: [{ type: exact, expected: x }]\n");
@@ -121,7 +123,9 @@ describe("scoring and graders (pure)", () => {
     expect(readFileSync(join(staged.dir, "check.mjs"), "utf8"), "the grader runs the pinned test, not the agent's copy").toBe("original");
     expect(readFileSync(join(staged.dir, "answer.txt"), "utf8")).toBe("42");
     expect(existsSync(join(staged.dir, "secret.txt"))).toBe(false);
-    expect(staged.missingOutputs).toEqual(["../escape.txt", "missing.txt"]);
+    // HP-36 review: an unsafe declared output is refused (a check error), no longer reported as merely missing.
+    expect(staged.missingOutputs).toEqual(["missing.txt"]);
+    expect(staged.refusedOutputs).toEqual(["../escape.txt (path-not-allowed)"]);
   });
 
   type Counts = Record<string, { attempts: number; passes: number; errors: number }>;
@@ -237,7 +241,7 @@ describe("end to end through the CLI with the stub provider", () => {
     }
     expect(results.summary.cost.attributedUsd).toBeNull();
     expect(results.summary.cost.complete).toBe(false);
-    expect(results.fixtures["answer-file"]!["check.mjs"]).toMatch(/^[0-9a-f]{64}$/);
+    expect(results.graderFixtures["answer-file"]!["check.mjs"]).toMatch(/^[0-9a-f]{64}$/);
     // The repository task: the governed fs.write landed inside the attempt directory only, and the pinned test graded it
     // under the OS sandbox, or was refused when no backend exists here.
     const repo = byTask["answer-file"]!;

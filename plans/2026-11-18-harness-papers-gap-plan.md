@@ -144,7 +144,9 @@ Keys are stable; lanes cite them.
   files (`graderFixture`); per-criterion `pass | fail | error | not-run` with reason codes and evidence references;
   wall, model, tool and approval-wait time from the rows (unknown when a row is missing); `rankVariants` and
   `amc eval suite rank` (criteria first, model+tool time only as a tiebreaker); `amc eval suite calibrate`. The
-  evaluator is a separate pass, not a separate adversarial model agent. See docs/EVALUATOR.md.
+  evaluator is a separate pass, not a separate adversarial model agent. After an independent review: runs compare only
+  under equal grading conditions (a grading manifest in results and baselines), the newest calibration decides, label sets
+  need a person's acceptance or a trust-list signature, 50+ items with a Wilson lower bound of 0.80. See docs/EVALUATOR.md.
 - HP-37 `runImprovementLoop` has no model-backed editor and no CLI or Studio caller;
   `amc experiment optimize` ranks estimates and never runs a candidate.
 - HP-38 The held-out cases also pick the winner; there is no untouched test split; no
@@ -194,7 +196,9 @@ first, then either keeps the decision or writes here why it changes.
   Lane `evaluator` (2026-11-24) keeps D-12's stated reason ("a judge must run as a signed, budgeted native session") and
   meets it: a judge runs as its own governed native session (agent `eval-judge`, no tools, one step). It is used only
   with a signed calibration for exactly its provider, model, judge prompt, rubric and labelled set (at least 10 items, 3
-  of each label, agreement >= 0.85, kappa >= 0.6); a judge-only criterion is advisory and cannot be required; without a
+  of each label, agreement >= 0.85, kappa >= 0.6; after review: 50 items, 10 of each label, 95 % Wilson lower bound of
+  agreement >= 0.80, kappa >= 0.6, the newest calibration decides, and the labelled set needs a person's acceptance or a
+  trust-list signature); a judge-only criterion is advisory and cannot be required; without a
   calibration the check is `not-run: judge-uncalibrated`. The repo holds D-12's uses, not its own text (no decision
   record defines it); the reason above is the one the code and docs give.
 - Sub-agent `model` must be `inherit`; "auto" and "on-failure" approval modes are refused; OpenAI

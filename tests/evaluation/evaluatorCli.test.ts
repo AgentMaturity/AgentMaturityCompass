@@ -1,20 +1,27 @@
 /** HP-36: `amc eval suite run | calibrate | rank` on the shipped evaluator demo with the stub provider. */
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerEvalSuiteCommands } from "../../src/cli-eval-suite-commands.js";
 import { installClaimLabelHooks } from "../../src/cli/claimLabelHooks.js";
+import { recordLabelAcceptance } from "../../src/eval/labelProvenance.js";
+import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
 import type { EvalResults } from "../../src/eval/suiteRunner.js";
 import { removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 
 vi.setConfig({ testTimeout: 300_000 });
 const DEMO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "examples", "eval-suites", "evaluator-demo", "suite.yaml");
-let ws: string;
+let ws: string, amcHome: string;
 const cwd = process.cwd();
-beforeEach(() => { ws = stubWorkspace("amc-evaluator-cli-"); process.chdir(ws); });
-afterEach(() => { process.chdir(cwd); process.exitCode = undefined; vi.restoreAllMocks(); vi.unstubAllEnvs(); removeWorkspace(ws); });
+beforeEach(() => {
+  amcHome = mkdtempSync(join(tmpdir(), "amc-evaluator-cli-home-"));
+  vi.stubEnv("AMC_HOME", amcHome);
+  ws = stubWorkspace("amc-evaluator-cli-"); process.chdir(ws);
+});
+afterEach(() => { process.chdir(cwd); process.exitCode = undefined; vi.restoreAllMocks(); vi.unstubAllEnvs(); removeWorkspace(ws); rmSync(amcHome, { recursive: true, force: true }); });
 
 function cli(): { run: (...args: string[]) => Promise<string[]> } {
   const program = new Command();
@@ -28,8 +35,14 @@ function cli(): { run: (...args: string[]) => Promise<string[]> } {
   return { run: async (...args) => { logs.length = 0; await program.parseAsync(["eval", "suite", ...args], { from: "user" }); return [...logs]; } };
 }
 
+/** What `--accept-labels` records for a person at a terminal (the terminal check itself is tested in the skills review tests). */
+function personAccepts(): void {
+  const labels = [...loadEvalSuite(DEMO).labelSets.values()][0]!;
+  recordLabelAcceptance(labels, 50, ws, { env: {}, amcHome });
+}
+
 describe("eval suite evaluator commands", () => {
-  it("runs two variants, shows an uncalibrated judge as not run, ranks by criteria, calibrates, then shows the judge as advisory", async () => {
+  it("runs two variants and ranks them by criteria; an uncalibrated judge is shown as not run", async () => {
     const { run } = cli();
     const slow = join(ws, "four-steps.json"), fast = join(ws, "one-step.json");
     const first = await run("run", DEMO, "--out", slow);
@@ -37,26 +50,40 @@ describe("eval suite evaluator commands", () => {
     expect(first.join("\n")).toContain("style not-run: judge-uncalibrated (advisory, not counted)");
     expect(first.join("\n")).toContain("1 judge check(s) not run: no valid calibration");
     expect(first.join("\n")).toMatch(/time: model \d+ ms, tools \d+ ms, approval wait 0 ms \(not scored\)/);
-    expect(first.join("\n")).toContain("graded by evaluator session eval-evaluator-");
     await run("run", DEMO, "--max-steps", "1", "--out", fast);
-    const fastResults = JSON.parse(readFileSync(fast, "utf8")) as EvalResults;
-    expect(fastResults.tasks[0]!.attempts[0]!.verdict).toBe("fail");
+    expect((JSON.parse(readFileSync(fast, "utf8")) as EvalResults).tasks[0]!.attempts[0]!.verdict).toBe("fail");
     const ranked = await run("rank", slow, fast);
     expect(process.exitCode, ranked.join("\n")).toBeUndefined();
     expect(ranked.find((line) => line.includes(" 1. "))).toContain("four-steps.json: 2/2 attempts passed");
     expect(ranked.find((line) => line.includes(" 2. "))).toContain("one-step.json: 1/2 attempts passed");
-    const json = JSON.parse((await run("rank", slow, fast, "--json")).join("\n")) as { ranking: Array<{ id: string; rank: number }>; timeBasis: string };
+    const json = JSON.parse((await run("rank", slow, fast, "--json")).join("\n")) as { status: string; ranking: Array<{ id: string }>; timeBasis: string };
+    expect(json).toMatchObject({ status: "ranked", timeBasis: "model+tool" });
     expect(json.ranking.map((variant) => variant.id)).toEqual(["four-steps.json", "one-step.json"]);
-    expect(json.timeBasis).toBe("model+tool");
-    const calibrated = await run("calibrate", DEMO);
-    expect(process.exitCode, calibrated.join("\n")).toBeUndefined();
-    expect(calibrated.join("\n")).toContain("say-answer/style: calibrated, agreement 0.90, kappa 0.80 over 10 labelled item(s)");
-    const after = await run("run", DEMO, "--tasks", "say-answer");
-    expect(after.join("\n")).toContain("style pass: ok (advisory, not counted)");
-    expect(after.join("\n")).toContain("stub judge: a fixed rule");
   });
 
-  it("refuses to rank an edited results file and reports a bad suite", async () => {
+  it("calibrates only accepted labels, states the interval, then shows the judge as advisory; runs under other conditions do not rank", async () => {
+    const { run } = cli();
+    const before = join(ws, "before.json"), after = join(ws, "after.json");
+    await run("run", DEMO, "--tasks", "say-answer", "--out", before);
+    const refused = await run("calibrate", DEMO);
+    expect(process.exitCode).toBe(1);
+    expect(refused.join("\n")).toContain("has no provenance");
+    process.exitCode = undefined;
+    const noTerminal = await run("calibrate", DEMO, "--accept-labels", [...loadEvalSuite(DEMO).labelSets.values()][0]!.sha256);
+    expect(noTerminal.join("\n")).toContain("needs a person at an interactive terminal");
+    process.exitCode = undefined;
+    personAccepts();
+    const calibrated = await run("calibrate", DEMO);
+    expect(process.exitCode, calibrated.join("\n")).toBeUndefined();
+    expect(calibrated.join("\n")).toMatch(/say-answer\/style: calibrated, agreement 48\/50 = 0\.960 \(95% interval 0\.86\d to 0\.98\d\), kappa 0\.92/);
+    const runAfter = await run("run", DEMO, "--tasks", "say-answer", "--out", after);
+    expect(runAfter.join("\n")).toContain("style pass: ok (advisory, not counted)");
+    const notComparable = await run("rank", before, after);
+    expect(process.exitCode).toBe(2);
+    expect(notComparable.join("\n")).toContain("not comparable: before.json against after.json: judges");
+  });
+
+  it("refuses to rank an edited results file and reports a suite with no judge", async () => {
     const { run } = cli();
     const out = join(ws, "r.json");
     await run("run", DEMO, "--tasks", "say-answer", "--out", out);

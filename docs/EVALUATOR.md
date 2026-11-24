@@ -3,13 +3,13 @@
 `amc eval suite run` grades every attempt in a separate step, called the evaluator, that runs after the agent's session
 has closed. The evaluator checks what the agent actually left behind (files, and the signed record of what it did),
 never what the agent says about its own work. This page covers what the agent can and cannot see, the checks you can
-write, how a verdict is reached, how two versions of an agent (variants) are ranked, and when a model may act as a
-judge. The suite format itself is in [Eval suites](EVAL_SUITES.md). A worked example is
+write, how a verdict is reached, when two runs can be compared, how two versions of an agent (variants) are ranked, and
+when a model may act as a judge. The suite format itself is in [Eval suites](EVAL_SUITES.md). A worked example is
 `examples/eval-suites/evaluator-demo/suite.yaml`.
 
 ```
 amc eval suite run <suite.yaml> [--provider stub|<id>] [--max-steps <n>] [--out results.json] [--json]
-amc eval suite calibrate <suite.yaml> [--provider stub|<id>] [--model <m>] [--json]
+amc eval suite calibrate <suite.yaml> [--provider stub|<id>] [--model <m>] [--accept-labels <sha256>] [--json]
 amc eval suite rank <results.json> [<results.json> ...] [--json]
 ```
 
@@ -17,21 +17,31 @@ amc eval suite rank <results.json> [<results.json> ...] [--json]
 
 - The agent is given only the task prompt and its system prompt. Criteria, expected values and grader code are never
   in its prompt, its folder or its tool results.
-- Its file tools work only inside its own attempt folder. The suite file and every grader file stay outside it.
+- Its file tools work only inside its own attempt folder. The guard checks the real path the tools would open, so a
+  link inside the attempt folder that points elsewhere is refused too. The suite file and every grader file stay outside.
 - Files in `graderFixture` are seen only by command checks. They are copied into a fresh grading folder after the
-  agent's outputs, so an output with the same name cannot replace them. Files in `fixture` are copied into the
-  attempt folder, where the agent can read them: do not put tests there. The loader refuses a `graderFixture` folder or
-  a judge's labelled set inside the `fixture` folder. Older suites that keep their test script in `fixture` still run;
-  `run` prints a note for each such task.
+  agent's outputs, so an output with the same name cannot replace them. Files in `fixture` are copied into the attempt
+  folder, where the agent can read them: do not put tests there. The shipped `stub-smoke` suite keeps its test in
+  `graderFixture`. The loader checks the whole suite at once: no grader folder, labelled set, label signature or the
+  suite file itself may sit inside (or around) any task's `fixture` folder, and every named folder must be a real folder
+  inside the suite folder, not reached through a link. Older suites that keep their test in `fixture` still run; `run`
+  prints a note for each such task.
 - The evaluator reads the attempt folder as hostile input: a file is read only when it is a plain file with a single
-  link, reached through real folders (no symbolic link anywhere on the way), opened without following links and at
-  most 1 MiB. A link, a named pipe or a hard link is an `error`, never a pass. Paths in checks use plain names
-  (letters, digits, `.`, `_`, `-`) joined by `/`.
-- The evaluator runs only on a closed session. If the session has no close record, every criterion is an `error`.
+  link, reached through real folders (no symbolic link anywhere on the way), opened without following links, checked
+  after opening, and at most 1 MiB for checks (50 MiB for an output copied to a command grader). A link, a named pipe or
+  a hard link is an `error`, never a pass. Names may contain spaces and accented letters; only empty, `.` and `..`
+  parts are refused. A declared output that exists but is refused makes the command check an `error`
+  (`output-refused`) before anything runs; an output that is simply absent is reported as missing.
+- The evaluator checks that the attempt session closed, on records whose chain and signatures were verified, before
+  any check runs, the task's `graders` included. Without a close record every criterion is an `error`
+  (`session-not-sealed`).
 
 The evaluator's own work is recorded as its own sealed session, `eval-evaluator-<run id>`: one record naming the run,
-the suite, the evaluator version and fingerprint (digest) and the harness digests of the sessions it graded, and one
-signed verdict record per attempt. The results file names that session, and its own digest is signed as before.
+the suite, the evaluator version and fingerprint and the harness digests of the sessions it graded, and one signed
+verdict record per attempt. The fingerprint covers the evaluator's implementation: the bytes of its own module files,
+the AMC version, the check kinds, the judge contract and the calibration rule. The results file names that session, and
+its own digest is signed, in the run's own sealed session `eval-suite-<run id>`. Checking a results file (as `rank`
+does) needs both sessions sealed.
 
 ## Criteria and checks
 
@@ -41,23 +51,34 @@ on.
 
 | Check | What it reads | Passes when |
 | --- | --- | --- |
-| `exact`, `contains`, `not_contains`, `regex` | the agent's last reply text | as in [Eval suites](EVAL_SUITES.md) |
+| `exact`, `contains`, `not_contains`, `regex` | the agent's last reply text (read only up to 16 MiB as stored) | as in [Eval suites](EVAL_SUITES.md); a `regex` that runs for more than one second on the reply is stopped and is an `error` (`regex-timeout`) |
 | `script`, `tests` | a fresh grading folder: `fixture`, then the declared `outputs`, then `graderFixture` | the command exits as expected, under the OS sandbox |
 | `file` (`path`, `exists`, `sha256`, `equals`, `contains`) | one file in the attempt folder | it exists (or is absent with `exists: false`) and matches |
 | `evidence` (`assert`) | the attempt's signed session records | `turn-completed`, `tool-called` / `tool-not-called` (with `tool`), `approval-requested`, `no-denied-call`, `no-secret-in-output`, `max-tool-calls` / `max-model-requests` (with `max`) |
-| `json` (`source: final-text` or `{ file }`, `schema`) | the reply text or one file | it parses as JSON and matches the JSON Schema |
+| `json` (`source: final-text` or `{ file }`, `schema`) | the reply text or one file | it parses as JSON and matches the JSON Schema; a repeated member name, nesting deeper than 64, the keys `__proto__`, `constructor` and `prototype`, or a number that cannot be read back exactly is refused (`json-ambiguous`) |
 | `llm_judge` (`rubric`, `labels`) | the reply text | only when calibrated; see below |
 
-Every check is bounded (1 MiB read, command time limit) and fails closed: a check that cannot run or read what it needs
-is `error`, never `pass`.
+Every check is bounded and fails closed: a check that cannot run or read what it needs is `error`, never `pass`.
+
+### Command checks and the sandbox
+
+Command checks never run unconfined by default. Where no sandbox can enforce the grading policy (on macOS the Seatbelt
+profile refuses the read and process limits), the check is an `error` with reason `grader-not-confined`, and nothing
+runs. `--unsafe-unconfined-graders` on `run` runs it anyway with your full user rights; every check it affects records
+`confined: false` and `run` prints, also for a check that passed, whether the command ran confined. A run made with the
+flag records `graderMode: unsafe-unconfined-allowed` and is never comparable with a confined run.
 
 ## Verdicts
 
 Each criterion gets `pass`, `fail`, `error` or `not-run`, a short reason code (for example `missing`,
 `denied-call`, `judge-uncalibrated`), a clipped detail line and an evidence reference: a session record
-(`session:<id>#<record id>`) or a file with its digest (`file:<path>@sha256:<digest>`).
+(`session:<id>#<record id>`), the whole range of records an absence check looked at (`session:<id>#<first>..<last>`),
+a file with its digest (`file:<path>@sha256:<digest>`) or its absence (`file:<path>@absent`), or the staged outputs a
+command saw (`staged:sha256:<digest>`).
 
-- A criterion passes only when all its checks pass. A failing check wins over an erroring one.
+- A criterion passes only when every one of its checks that decides passes (an uncalibrated judge does not decide). A
+  failing check wins over an erroring one, and an erroring one over a skipped one; a skipped check is never a pass.
+- On a pass the reference names every deciding check; otherwise it names the check that decided.
 - An attempt passes only when every required criterion passes.
 - A run that did not end normally (a step limit, a timeout, a crash) is `fail`, or `error` when its turn never started,
   whatever the criteria say. Its text checks see no reply text. Criteria can turn a normal run into a fail, never a
@@ -69,17 +90,28 @@ Each criterion gets `pass`, `fail`, `error` or `not-run`, a short reason code (f
 
 Each attempt records four times, all read from its signed session records:
 
-- wall time: from the start of each turn to its end;
-- model time: the sum of every model request's recorded duration;
-- tool time: for each step, from the end of its model request to its last tool result, minus approval waits in that
-  step (so parallel tool calls are counted once);
-- approval wait: from each approval question to its answer. Shown, never scored. Each wait is taken out of the tool
-  time of the step whose tool call it asked about (matched by tool call id); a wait that names no recorded call makes
-  tool time unknown. Each approval is counted once.
+- wall time: from the start of each turn to its end, paired by turn number;
+- model time: the sum of the recorded duration of each model request's one settlement;
+- tool time: for each step, from the end of its model request to its last tool result, minus the approval waits for that
+  step's tool calls (so parallel tool calls are counted once);
+- approval wait: from each approval question to its answer. Shown, never scored.
 
-A missing record makes that time "unknown" (`null`), never zero and never an estimate. So do records that do not add
-up, because the agent under test can influence them: a repeated tool call or approval id, a wait longer than the step
-it sits in, a negative span. An unknown time is never replaced by a smaller number.
+A missing record makes that time "unknown" (`null`), never zero and never an estimate. So does an attempt with no turn
+at all, and so do records that do not add up, because the agent under test can influence them: a repeated tool call,
+result or approval id, a result with no call, an answer with no question, an unknown tool outcome, a wait outside its
+step's tool phase or overlapping another wait, a turn that ends before it starts, a request with more than one
+settlement, a record that cannot be read. An unknown time is never replaced by a smaller number.
+
+## When two runs can be compared
+
+Every results file carries its grading conditions (`grading`): the evaluator fingerprint, the visible fixtures and the
+grader-only files (digest and file mode), each task's graders, criteria and declared outputs, each judge check's
+configuration and the calibration it relied on, the command grader mode, and the task selection. A baseline keeps the
+same conditions. Two runs are compared, by `rank` and by `compare`, only when these are the same:
+
+- `rank` refuses and names each difference (exit 2), for example `not comparable: a.json against b.json: judges`.
+- `compare` is inconclusive and names the differing fields. Two files from before grading conditions were recorded keep
+  their old comparison and are marked "grading conditions: unknown"; one old and one new file are inconclusive.
 
 ## Ranking variants
 
@@ -89,35 +121,53 @@ it sits in, a negative span. An unknown time is never replaced by a smaller numb
 2. required criteria passed, most first;
 3. optional criteria passed (not counting advisory judge criteria), most first;
 4. only when 1 to 3 are equal: model time plus tool time over all attempts, least first. Approval wait is left out.
-   Two times within 50 ms or 5 % of the smaller one are a tie. An unknown time ranks below every known time and never
-   wins a tiebreak; two unknown times tie;
+   Two times within 50 ms or 5 % of the smaller one are a tie. An unknown or invalid time (not a finite, safe,
+   non-negative number) ranks below every known time and never wins a tiebreak; two unknown times tie;
 5. tied variants share a rank and are marked as tied. A tie is judged against the variant just above, so a chain of
-   ties can join variants whose times differ by more than the tolerance.
+   ties can join variants whose times differ by more than the tolerance. The order is the same for any input order.
 
-Time is never compared before step 4, so a faster variant that failed a required criterion can never rank above a
-slower one that passed it. Variants must have run the same suite, fixtures, grader files, task selection and number
-of attempts, or `rank` refuses. Every results file is checked against its signed records first; an edited file is
-refused. Results files from before the evaluator still rank: their graders count as required criteria and their time
-is unknown. The same rule is available to code as `rankVariants` in `src/eval/variantRanking.ts`.
+Time is never compared before step 4: a faster variant never ranks above one with more passed attempts or more passed
+criteria. Because attempts come first, a variant with one failed required criterion can still rank above one whose
+attempts all failed or errored. Every results file is checked against its signed records first; an edited file is
+refused. Results files from before grading conditions were recorded still read and verify, but are not ranked: their
+grading conditions are unknown. The same rule is available to code as `rankVariants` in `src/eval/variantRanking.ts`,
+which returns either the ranking or the list of differences.
+
+Each variant is identified by a variant digest per task: the harness record with the realized system prompt replaced by
+the digest of its template (the persona with the attempt folder as a placeholder) and the composition set aside. Two
+personas give two variant digests; two attempts of one persona give one. The full harness digest of every attempt is
+kept beside it.
 
 ## Model-backed judges (calibrated, never alone)
 
 An `llm_judge` check asks a model whether the reply meets a rubric. It is used only under these rules:
 
 - It runs as a signed, budgeted session of its own (agent `eval-judge`, no tools, one step) through the same governed
-  model path as the attempts, on the run's provider.
-- The reply under test is placed inside AMC's untrusted-text fence and clipped to 16,384 characters. The judge must end
-  with `VERDICT <code> PASS` or `VERDICT <code> FAIL`, where the code is new for every call and appears only in the
-  judge's instructions. Text in the agent's reply can therefore never be read as a verdict; a reply without exactly
-  one such line is an `error`.
-- It is used only after `amc eval suite calibrate` recorded a calibration for exactly this provider, model, judge
-  instructions, rubric and labelled set. The labelled set is a YAML file stored with the suite
-  (`version: 1`, `items: [{ id, answer, label: pass|fail }]`), labelled by people. A calibration counts only with at
-  least 10 items, at least 3 of each label, agreement of at least 0.85 and Cohen's kappa of at least 0.6. Agreement
-  alone would reward a judge that always says "pass" on a set of mostly passing answers; kappa discounts the agreement
-  chance alone would give. A judge error counts as a disagreement. Changing the model, the rubric, the labelled set or
-  AMC's judge instructions means calibrating again. The model and endpoint in the key are the ones the route resolves to
-  (on the stub, `amc-stub-1`), not the flags as typed. Do not tune the rubric on the labelled set.
+  model path as the attempts, on the run's provider. Judge sessions count against the workspace budgets: the default
+  limit of 60 model requests a minute can stop judge sessions during or right after a calibration, and such an item
+  counts as a disagreement.
+- The reply under test is placed inside AMC's untrusted-text fence and clipped to 16,384 characters. The judge's last
+  non-empty line must be exactly `VERDICT <code> PASS` or `VERDICT <code> FAIL`, where the code is new for every call and
+  appears only in the judge's instructions, and no other line may mention VERDICT. A verdict quoted in prose, two
+  verdict lines or anything after the verdict line is an `error`, never a pass.
+- It is used only after `amc eval suite calibrate` recorded a calibration for exactly this provider, model and endpoint
+  (as the route resolves them, so a default model is named), judge contract (instructions, user framing, fence,
+  clipping, reply grammar), rubric and labelled set. The labelled set is a YAML file stored with the suite
+  (`version: 1`, `items: [{ id, answer, label: pass|fail }]`, distinct ids and distinct answers), labelled by people.
+- The labelled set needs provenance that neither the suite author nor the agent can produce alone: either a person
+  accepts that exact file at an interactive terminal (`calibrate --accept-labels <sha256>`, the same check as
+  `amc skills review`; the acceptance is stored in `<AMC home>/state/eval-labels.json`, outside the workspace), or
+  `<labels>.sig.json` beside it signs the file's digest with a key this machine's trust list admits for the `release`
+  purpose. Calibration refuses a set without either, and a calibration stops counting if its acceptance is gone.
+- A calibration qualifies with at least 50 labelled items, at least 10 of each label, a lower bound of the 95 % Wilson
+  interval of agreement of at least 0.80 (a judge error counts as a disagreement) and Cohen's kappa of at least 0.6.
+  `calibrate` prints the agreement with its interval. These limits are fixed in AMC, not suite settings. Agreement alone
+  would reward a judge that always says "pass" on mostly passing answers; kappa discounts chance agreement; the
+  interval's lower bound keeps a small set from qualifying on luck (ten perfect items give a lower bound of 0.72).
+- The newest calibration for a judge configuration decides, by ledger order, whether it passed or failed. A newer
+  failed, unreadable or interrupted (unsealed) calibration retires every older one. Each calibration keeps every item's
+  verdict and judge session, and the agreement is recounted from those items against the labelled set each time it is
+  used. Do not tune the rubric on the labelled set.
 - Without a valid calibration the judge check is `not-run` with reason `judge-uncalibrated`, and `run` says so. An
   uncalibrated judge never decides a criterion and never passes anything.
 - A criterion checked only by judges is advisory: it is reported but never decides a verdict and never counts in a
@@ -125,16 +175,16 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   criterion can fail that criterion; it can never pass it alone.
 - Each judge verdict records the digest of the calibration it relied on.
 
-On the stub provider the judge is a fixed rule (the rubric's first quoted phrase must appear in the reply). It shows the
-judge path and the calibration bookkeeping, not judgement. A result on the stub says nothing about a real agent.
+On the stub provider the judge is a fixed rule (the rubric's first quoted phrase must appear in the reply); it answers
+through the stub's scripted reply (`{"stubReply": "..."}`), in the exact verdict form. It shows the judge path and the
+calibration bookkeeping, not judgement. A result on the stub says nothing about a real agent or a real judge.
 
 ## Limits
 
 - There is no separate `evaluate <run>` command: the evaluator needs the attempt folders, which are removed after
   grading unless `--keep-dirs`, so it runs inside `run` right after each session closes. A results file is checked
   again later by `rank`, against its signed records.
-
 - One attempt at a time; each check reads the whole verified ledger for its session.
-- A calibration has no expiry date; it is dated and replaced by calibrating again.
-- Per-attempt harness digests differ because each attempt's system prompt names its own folder. Ranking reports a
-  variant digest with the per-attempt prompt and composition set aside.
+- A calibration has no expiry date; the newest one decides.
+- Per-attempt harness digests differ because each attempt's system prompt names its own folder; ranking uses the
+  variant digest described above.

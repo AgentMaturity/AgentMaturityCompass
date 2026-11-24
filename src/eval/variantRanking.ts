@@ -10,14 +10,17 @@
  *     (any attempt with a missing or inconsistent row) ranks below every known time and never wins a tiebreak; two
  *     unknown times tie;
  *  5. ties keep a stable order by variant id and share a rank.
- * Time never enters before step 4, so a variant with a failed required criterion can never outrank one with more passes
- * however fast it is. Variants must have run the same suite (suite, fixture and grader-file digests, task selection and
+ * Time never enters before step 4: a faster variant never outranks one with more passed attempts, more passed required
+ * criteria or more passed optional criteria. (A variant with one failed required criterion can still outrank one whose
+ * attempts all failed or errored: attempts passed come first.) Times are checked as finite, safe, non-negative
+ * durations; anything else is unknown. Variants must have run the same suite (suite, fixture and grader-file digests, task selection and
  * attempts per task); otherwise the call refuses, because their counts would not be comparable.
  *
  * Results from before HP-36 still rank: their graders count as required criteria and their time is unknown.
  */
 import { canonicalize } from "../utils/json.js";
-import { scoredTimeMs, type RunTiming } from "./runTiming.js";
+import { scoredTimeMs, validDuration, type RunTiming } from "./runTiming.js";
+import { gradingDifferences, type GradingManifest } from "./gradingManifest.js";
 
 export const TIE_TOLERANCE = { absoluteMs: 50, relative: 0.05 } as const;
 export const RANKING_RULE = "attempts passed, then required criteria passed, then optional criteria passed; only then model+tool time (approval wait excluded), ties within max(50 ms, 5%); an unknown time ranks below every known one";
@@ -39,6 +42,8 @@ export interface RankableResults {
   readonly taskSelection: unknown;
   readonly attemptsPerTask: number;
   readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly AttemptView[] }>;
+  /** The grading conditions (absent on results from before the HP-36 review: unknown, never comparable). */
+  readonly grading?: GradingManifest;
 }
 
 export interface VariantInput {
@@ -79,11 +84,24 @@ function measure(input: VariantInput): Omit<RankedVariant, "rank" | "tie"> {
     requiredPassed: criteria.filter((criterion) => criterion.required && criterion.status === "pass").length,
     requiredTotal: criteria.filter((criterion) => criterion.required).length,
     optionalPassed: criteria.filter((criterion) => !criterion.required && criterion.advisory !== true && criterion.status === "pass").length,
-    timeMs: times.some((time) => time === null) ? null : times.reduce<number>((sum, time) => sum + time!, 0) };
+    timeMs: times.some((time) => time === null) ? null : validDuration(times.reduce<number>((sum, time) => sum + time!, 0)) };
 }
 
+const selection = (value: unknown): unknown => Array.isArray(value) ? [...value].map(String).sort() : value ?? null;
 const sameSuite = (results: RankableResults): string => canonicalize({ suite: results.suiteSha256, fixtures: results.fixtures, graderFixtures: results.graderFixtures ?? {},
-  selection: results.taskSelection, attempts: results.attemptsPerTask });
+  selection: selection(results.taskSelection), attempts: results.attemptsPerTask });
+
+export interface NotComparable { readonly variant: string; readonly against: string; readonly differences: readonly string[] }
+export type RankOutcome = { readonly status: "ranked"; readonly ranking: readonly RankedVariant[] } | { readonly status: "not-comparable"; readonly differences: readonly NotComparable[] };
+
+/** Why each variant cannot be ranked against the first: a different suite run, or different grading conditions. */
+function comparability(inputs: readonly VariantInput[]): NotComparable[] {
+  const first = inputs[0]!;
+  return inputs.slice(1).flatMap((input) => {
+    const differences = [...(sameSuite(input.results) === sameSuite(first.results) ? [] : ["suite-or-attempts"]), ...gradingDifferences(first.results.grading, input.results.grading)];
+    return differences.length === 0 ? [] : [{ variant: input.id, against: first.id, differences }];
+  });
+}
 
 const scoreOrder = (a: Omit<RankedVariant, "rank" | "tie">, b: Omit<RankedVariant, "rank" | "tie">): number =>
   b.attemptsPassed - a.attemptsPassed || b.requiredPassed - a.requiredPassed || b.optionalPassed - a.optionalPassed;
@@ -92,13 +110,17 @@ function withinTolerance(a: number, b: number): boolean {
   return Math.abs(a - b) <= Math.max(TIE_TOLERANCE.absoluteMs, TIE_TOLERANCE.relative * Math.min(a, b));
 }
 
-/** Ranks variants by the rule above; deterministic for the same inputs. */
-export function rankVariants(inputs: readonly VariantInput[]): RankedVariant[] {
+/**
+ * Ranks variants by the rule above; deterministic for the same inputs in any order. Variants that did not run the same
+ * suite under the same grading conditions are not ranked: the outcome names each difference instead.
+ */
+export function rankVariants(inputs: readonly VariantInput[]): RankOutcome {
   if (inputs.length === 0) throw new Error("rankVariants needs at least one variant");
   if (new Set(inputs.map((input) => input.id)).size !== inputs.length) throw new Error("variant ids must be distinct");
-  const suite = sameSuite(inputs[0]!.results);
-  const other = inputs.find((input) => sameSuite(input.results) !== suite);
-  if (other !== undefined) throw new Error(`variant ${other.id} ran a different suite, fixtures, task selection or attempt count than ${inputs[0]!.id}; their counts are not comparable`);
+  const ordered = [...inputs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const differences = comparability(ordered);
+  if (differences.length > 0) return { status: "not-comparable", differences };
+  if (ordered[0]!.results.grading === undefined) return { status: "not-comparable", differences: [{ variant: ordered[0]!.id, against: ordered[0]!.id, differences: ["grading-conditions-unknown"] }] };
   // Sort on the score keys and the exact time (unknown last), then mark ties in a separate pass: tolerance is not transitive, so it is never a comparator.
   const sorted = inputs.map(measure).sort((a, b) => scoreOrder(a, b)
     || (a.timeMs === null ? 1 : 0) - (b.timeMs === null ? 1 : 0) || (a.timeMs ?? 0) - (b.timeMs ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -111,5 +133,5 @@ export function rankVariants(inputs: readonly VariantInput[]): RankedVariant[] {
         : withinTolerance(above.timeMs, variant.timeMs) ? "same-score-time-within-tolerance" as const : null;
     ranked.push({ ...variant, rank: tie === null ? index + 1 : above!.rank, tie });
   });
-  return ranked;
+  return { status: "ranked", ranking: ranked };
 }

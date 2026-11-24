@@ -22,7 +22,9 @@ tasks:
     # {{taskDir}} is replaced with the attempt directory, relative to the workspace, so the governed fs.write lands there.
     prompt: '{"tool":"fs.write","arguments":{"path":"{{taskDir}}/answer.txt","content":"42\n"}}'
     tools: workspace
-    fixture: { dir: fixtures/answer-file }
+    # The test that grades the answer lives in a grader-only folder: never copied into the attempt directory, so the
+    # agent cannot read it (docs/EVALUATOR.md).
+    graderFixture: { dir: grader/answer-file }
     outputs: [answer.txt]
     graders:
       - { type: tests, command: ["node", "check.mjs"], timeoutMs: 30000 }

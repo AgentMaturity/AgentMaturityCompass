@@ -28,7 +28,7 @@ tasks:
   - id: answer-file
     prompt: '{"tool":"fs.write","arguments":{"path":"{{taskDir}}/answer.txt","content":"42\n"}}'
     tools: workspace
-    fixture: { dir: fixtures/answer-file }   # relative to the suite file, never outside it
+    graderFixture: { dir: grader/answer-file }   # grader-only files, relative to the suite file; never in the attempt
     outputs: [answer.txt]                     # the only attempt files the graders may see
     graders:
       - { type: tests, command: ["node", "check.mjs"] }
@@ -39,7 +39,7 @@ Graders:
 | Type | Input | Verdict |
 | --- | --- | --- |
 | `exact` (`normalize`: `trim`, `whitespace`, `none`), `contains`, `not_contains` (`caseSensitive`), `regex` (`pattern`, `flags`) | the attempt's last assistant text block, read from the verified rows with a digest check | `pass` / `fail`; `error` when the text cannot be read as committed (a pruned payload never passes `not_contains`) |
-| `script` (`command`, `passExitCode`, `timeoutMs`), `tests` (`command`, `timeoutMs`; exit 0 passes) | a fresh directory restored from the fixture snapshot taken at load time plus the task's declared `outputs` copied from the attempt (plain files only) | the command's exit status; `error` on timeout, or when no sandbox backend can enforce the grader policy and `--unsafe-unconfined-graders` was not passed |
+| `script` (`command`, `passExitCode`, `timeoutMs`), `tests` (`command`, `timeoutMs`; exit 0 passes) | a fresh directory restored from the fixture snapshot taken at load time, then the task's declared `outputs` copied from the attempt (plain files only), then the `graderFixture` snapshot | the command's exit status; `error` on timeout, or when no sandbox backend can enforce the grader policy and `--unsafe-unconfined-graders` was not passed |
 | `llm_judge` | refused as a grader | only as a check inside a criterion, once calibrated, and never as the only check of a required criterion ([The evaluator](EVALUATOR.md)) |
 
 Declared outputs are copied into the grading folder only when each is a plain file with a single link, reached

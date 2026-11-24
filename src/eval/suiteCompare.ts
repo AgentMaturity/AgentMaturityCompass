@@ -13,6 +13,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { wilsonInterval } from "../experiments/stats.js";
 import { appendSealedEvalAudit } from "./evalAudit.js";
+import { gradingDifferences, type GradingManifest } from "./gradingManifest.js";
 import { EVAL_RESULTS_SCHEMA, EVAL_SUITE_RUN_AUDIT } from "./suiteRunner.js";
 
 const EVAL_BASELINE_SCHEMA = "amc.eval-baseline/v1";
@@ -22,12 +23,14 @@ const counts = z.object({ attempts: z.number().int().min(0), passes: z.number().
 const fixtures = z.record(z.string(), z.record(z.string(), z.string()));
 const baselineSchema = z.object({
   schema: z.literal(EVAL_BASELINE_SCHEMA), suiteId: z.string(), suiteSha256: z.string(), fixtures, fromRunId: z.string(), resultsSha256: z.string(),
-  tasks: z.record(z.string(), counts), cost: z.object({ attributedUsd: z.number().nullable(), complete: z.boolean() }).strict()
+  tasks: z.record(z.string(), counts), cost: z.object({ attributedUsd: z.number().nullable(), complete: z.boolean() }).strict(),
+  /** HP-36 review: the grading conditions of the run the baseline came from (absent on baselines from before). */
+  grading: z.record(z.string(), z.unknown()).optional()
 }).strict();
 export type EvalBaseline = z.infer<typeof baselineSchema>;
 
 const resultsShape = z.object({
-  schema: z.literal(EVAL_RESULTS_SCHEMA), runId: z.string(), suiteId: z.string(), suiteSha256: z.string(), fixtures,
+  schema: z.literal(EVAL_RESULTS_SCHEMA), runId: z.string(), suiteId: z.string(), suiteSha256: z.string(), fixtures, grading: z.record(z.string(), z.unknown()).optional(),
   tasks: z.array(z.object({ taskId: z.string(), score: counts.extend({ passRate: z.number().nullable() }).passthrough() }).passthrough()),
   summary: z.object({ attempts: z.number().int(), passes: z.number().int(), errors: z.number().int(), passRate: z.number().nullable(),
     cost: z.object({ attributedUsd: z.number().nullable(), complete: z.boolean() }).passthrough() }).passthrough()
@@ -46,7 +49,8 @@ export function baselineFromResults(resultsJson: string): EvalBaseline {
   const results = resultsShape.parse(JSON.parse(resultsJson));
   return { schema: EVAL_BASELINE_SCHEMA, suiteId: results.suiteId, suiteSha256: results.suiteSha256, fixtures: results.fixtures, fromRunId: results.runId, resultsSha256: sha256Hex(resultsJson),
     tasks: Object.fromEntries(results.tasks.map((task) => [task.taskId, { attempts: task.score.attempts, passes: task.score.passes, errors: task.score.errors }])),
-    cost: { attributedUsd: results.summary.cost.attributedUsd, complete: results.summary.cost.complete } };
+    cost: { attributedUsd: results.summary.cost.attributedUsd, complete: results.summary.cost.complete },
+    ...(results.grading === undefined ? {} : { grading: results.grading as Record<string, unknown> }) };
 }
 
 /**
@@ -79,6 +83,8 @@ interface CompareVerdict {
   readonly improvedTasks: readonly string[];
   readonly passRate: { readonly baseline: number | null; readonly current: number | null };
   readonly costRatio: number | null;
+  /** HP-36 review: whether both runs were graded the same way; "unknown" for two files from before grading manifests. */
+  readonly gradingEquivalence: "same" | "different" | "unknown";
 }
 
 /** Can these graded counts separate even a total regression (all pass before, none now) at 95 %? Four per side is the floor. */
@@ -95,6 +101,11 @@ export function compareResults(input: { baselineJson: string; resultsJson: strin
   if (!input.recorded.runs.has(baseline.resultsSha256)) inconclusive.push("the baseline's source results digest is not a recorded EVAL_SUITE_RUN (the baseline was built from an edited file)");
   if (input.gate.requireSameSuite && baseline.suiteSha256 !== results.suiteSha256) inconclusive.push(`suite changed: baseline ${baseline.suiteSha256.slice(0, 12)}… vs current ${results.suiteSha256.slice(0, 12)}…`);
   if (input.gate.requireSameSuite && canonicalize(baseline.fixtures) !== canonicalize(results.fixtures)) inconclusive.push("fixture files changed between the baseline run and this run (the graders' inputs differ)");
+  const gradingEquivalence = baseline.grading === undefined && results.grading === undefined ? "unknown" as const
+    : gradingDifferences(baseline.grading as GradingManifest | undefined, results.grading as GradingManifest | undefined).filter((field) => field !== "taskSelection");
+  if (input.gate.requireSameSuite && Array.isArray(gradingEquivalence) && gradingEquivalence.length > 0) {
+    inconclusive.push(`grading conditions differ between the baseline run and this run (${gradingEquivalence.join(", ")}): the runs were not graded the same way`);
+  }
   const regressed: string[] = [], improved: string[] = [];
   const covered = new Set(results.tasks.map((task) => task.taskId));
   for (const taskId of Object.keys(baseline.tasks)) if (!covered.has(taskId)) inconclusive.push(`baseline task ${taskId} is absent from the results (a --tasks subset run cannot gate the whole suite)`);
@@ -130,5 +141,6 @@ export function compareResults(input: { baselineJson: string; resultsJson: strin
   const baselinePasses = Object.values(baseline.tasks).reduce((sum, task) => sum + task.passes, 0);
   const status = results.tasks.length === 0 ? "inconclusive" : failed.length > 0 ? "fail" : inconclusive.length > 0 ? "inconclusive" : "pass";
   return { status, reasons: [...failed, ...inconclusive], regressedTasks: regressed, improvedTasks: improved,
+    gradingEquivalence: gradingEquivalence === "unknown" ? "unknown" : gradingEquivalence.length === 0 ? "same" : "different",
     passRate: { baseline: baselineGraded > 0 ? baselinePasses / baselineGraded : null, current: results.summary.passRate }, costRatio };
 }

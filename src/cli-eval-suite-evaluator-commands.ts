@@ -12,6 +12,9 @@ import { emitClaimResult } from "./cli/claimOutput.js";
 import type { CriterionVerdict } from "./eval/evaluator.js";
 import type { RunTiming } from "./eval/runTiming.js";
 import type { LoadedSuite } from "./eval/suiteLoader.js";
+import type { EvalJudgeCheck } from "./eval/suiteSchema.js";
+import type { RankedVariant } from "./eval/variantRanking.js";
+import { personConfirms, type PersonCheck } from "./cli-skills-commands.js";
 import type { EvalResults } from "./eval/suiteRunner.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 
@@ -22,8 +25,15 @@ const text = (value: string): string => oneLineText(value, 200);
 
 /** Lines for the named criteria that did not pass, and every advisory one. */
 export function describeCriteria(attempts: ReadonlyArray<{ readonly attempt: number; readonly criteria?: readonly CriterionVerdict[] }>): string[] {
-  return attempts.flatMap((attempt) => (attempt.criteria ?? []).filter((c) => !/^grader-\d+$/.test(c.id) && (c.status !== "pass" || c.advisory))
-    .map((c) => chalk.gray(`    #${attempt.attempt} ${text(c.id)} ${c.status}: ${text(c.reason)}${c.advisory ? " (advisory, not counted)" : c.required ? "" : " (optional)"}${c.status === "pass" ? "" : ` - ${text(c.detail)}`}`)));
+  return attempts.flatMap((attempt) => (attempt.criteria ?? []).flatMap((c) => {
+    const lines = !/^grader-\d+$/.test(c.id) && (c.status !== "pass" || c.advisory)
+      ? [chalk.gray(`    #${attempt.attempt} ${text(c.id)} ${c.status}: ${text(c.reason)}${c.advisory ? " (advisory, not counted)" : c.required ? "" : " (optional)"}${c.status === "pass" ? "" : ` - ${text(c.detail)}`}`)] : [];
+    // HP-36 review: how every command check that ran was confined, also when it passed.
+    for (const check of c.checks) if (check.confined !== undefined && check.status === "pass") {
+      lines.push(chalk.gray(`    #${attempt.attempt} ${text(c.id)} command ran ${check.confined ? `confined (${text(check.backend ?? "?")})` : "UNCONFINED (--unsafe-unconfined-graders)"}`));
+    }
+    return lines;
+  }));
 }
 
 function sumKnown(timings: readonly RunTiming[], key: "modelMs" | "toolMs" | "approvalWaitMs"): string {
@@ -57,51 +67,94 @@ function selection(opts: ProviderOptions): { providerId: string; model?: string;
     ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
 }
 
-async function calibrateAction(suitePath: string, opts: ProviderOptions, claim: SuiteClaim): Promise<void> {
+interface CalibrateOptions extends ProviderOptions { acceptLabels?: string }
+type Judge = { task: string; criterion: string; check: EvalJudgeCheck };
+
+/** `--accept-labels <digest>`: a person at a terminal accepts the labelled set with exactly that digest, then it is recorded. */
+async function acceptLabels(loaded: LoadedSuite, digest: string, person: PersonCheck): Promise<void> {
+  const { recordLabelAcceptance } = await import("./eval/labelProvenance.js");
+  const { parseLabelSet } = await import("./eval/suiteJudgeCalibration.js");
+  const match = [...loaded.labelSets.entries()].find(([, labels]) => labels.sha256 === digest);
+  if (match === undefined) throw new Error(`no labelled set of this suite has the digest ${text(digest)}; run "amc eval suite calibrate" without --accept-labels to see them`);
+  const items = parseLabelSet(match[1].bytes).items;
+  console.log(`Labelled set ${text(match[0])}: ${items.length} item(s), ${items.filter((item) => item.label === "pass").length} labelled pass, sha256 ${digest}. Read it before you accept; a judge will be measured against these labels.`);
+  const refused = await person(process.cwd(), "accept", `accept labelled set ${text(match[0])} at this digest`);
+  if (refused !== null) throw new Error(refused);
+  recordLabelAcceptance(match[1], items.length, process.cwd());
+}
+
+async function calibrateOne(loaded: LoadedSuite, judge: Judge, provider: ReturnType<typeof selection>) {
+  const { calibrateJudge, calibrationStats, recordCalibration } = await import("./eval/suiteJudgeCalibration.js");
+  const labels = loaded.labelSets.get(judge.check.labels)!;
+  const record = await calibrateJudge({ workspace: process.cwd(), provider, check: judge.check, labels, label: `${loaded.suite.suiteId}:${judge.task}` });
+  return { task: judge.task, criterion: judge.criterion, labelSetSha256: labels.sha256, provenance: record.provenance, recordSha256: recordCalibration(process.cwd(), record), ...calibrationStats(record.items) };
+}
+
+function printCalibration(out: ReadonlyArray<Awaited<ReturnType<typeof calibrateOne>>>, rule: Record<string, number>, providerId: string): void {
+  for (const judge of out) {
+    console.log(`  ${text(judge.task)}/${text(judge.criterion)}: ${judge.calibrated ? chalk.green("calibrated") : chalk.yellow("not calibrated")}, agreement ${judge.agreements}/${judge.items} = ${judge.agreement.toFixed(3)} (95% interval ${judge.agreement95.lower.toFixed(3)} to ${judge.agreement95.upper.toFixed(3)}), kappa ${judge.kappa.toFixed(2)}`);
+    console.log(chalk.gray(`    labels ${judge.labelSetSha256.slice(0, 16)} (${judge.provenance.status}); record ${judge.recordSha256.slice(0, 16)}; needs ${rule.minItems}+ items, ${rule.minPerLabel}+ of each label, agreement lower bound ${rule.minAgreementLower95}+, kappa ${rule.minKappa}+`));
+  }
+  if (providerId === "stub") console.log(chalk.gray("  stub judge: a fixed rule (the rubric's quoted phrase in the answer); this checks the calibration path, not a model."));
+}
+
+async function calibrateAction(suitePath: string, opts: CalibrateOptions, claim: SuiteClaim, person: PersonCheck): Promise<void> {
   const { loadEvalSuite } = await import("./eval/suiteLoader.js");
-  const { calibrateJudge, calibrationStats, recordCalibration, CALIBRATION_RULE } = await import("./eval/suiteJudgeCalibration.js");
+  const { CALIBRATION_RULE } = await import("./eval/suiteJudgeCalibration.js");
   if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode cannot calibrate a judge: the calibration record must be signed");
   const loaded = loadEvalSuite(suitePath);
   const provider = selection(opts);
-  const judges = loaded.suite.tasks.flatMap((task) => task.criteria.flatMap((criterion) => criterion.checks.flatMap((check) => check.type === "llm_judge" ? [{ task: task.id, criterion: criterion.id, check }] : [])));
+  const judges: Judge[] = loaded.suite.tasks.flatMap((task) => task.criteria.flatMap((criterion) => criterion.checks.flatMap((check) => check.type === "llm_judge" ? [{ task: task.id, criterion: criterion.id, check }] : [])));
   if (judges.length === 0) throw new Error("the suite has no llm_judge checks to calibrate");
+  if (opts.acceptLabels !== undefined) await acceptLabels(loaded, opts.acceptLabels, person);
   const out = [];
-  for (const judge of judges) {
-    const record = await calibrateJudge({ workspace: process.cwd(), provider, check: judge.check, labelSet: loaded.labelSets.get(judge.check.labels)!.bytes, label: `${loaded.suite.suiteId}:${judge.task}` });
-    out.push({ task: judge.task, criterion: judge.criterion, recordSha256: recordCalibration(process.cwd(), record), ...calibrationStats(record.counts), counts: record.counts });
-  }
+  for (const judge of judges) out.push(await calibrateOne(loaded, judge, provider));
   const result = { suiteId: loaded.suite.suiteId, provider, rule: CALIBRATION_RULE, judges: out };
   if (emitClaimResult(chalk.bold(`Judge calibration for ${text(loaded.suite.suiteId)} (${text(provider.providerId)}${provider.model ? `/${text(provider.model)}` : ""})`), result, claim("eval-suite:calibrate", provider.providerId), opts)) return;
-  for (const judge of out) {
-    console.log(`  ${text(judge.task)}/${text(judge.criterion)}: ${judge.calibrated ? chalk.green("calibrated") : chalk.yellow("not calibrated")}, agreement ${judge.agreement.toFixed(2)}, kappa ${judge.kappa.toFixed(2)} over ${judge.items} labelled item(s)`);
-    console.log(chalk.gray(`    record ${judge.recordSha256.slice(0, 16)}; needs ${CALIBRATION_RULE.minItems}+ items, ${CALIBRATION_RULE.minPerLabel}+ of each label, agreement ${CALIBRATION_RULE.minAgreement}+, kappa ${CALIBRATION_RULE.minKappa}+`));
+  printCalibration(out, CALIBRATION_RULE, provider.providerId);
+}
+
+function rankInputs(paths: readonly string[], verify: (json: string) => { ok: boolean; legacy: boolean; problems: readonly string[] }) {
+  return paths.map((path) => {
+    const json = readFileSync(resolve(path), "utf8");
+    const check = verify(json);
+    if (!check.ok) throw new Error(`${text(path)} does not match its signed records (${check.problems.join(", ")}); an edited results file is never ranked`);
+    return { id: paths.filter((other) => basename(other) === basename(path)).length > 1 ? path : basename(path), results: JSON.parse(json) as EvalResults, legacy: check.legacy };
+  });
+}
+
+function printRanking(ranking: readonly RankedVariant[], rule: string): void {
+  for (const variant of ranking) {
+    console.log(`  ${String(variant.rank).padStart(2)}. ${text(variant.id)}: ${variant.attemptsPassed}/${variant.attempts} attempts passed, ${variant.requiredPassed}/${variant.requiredTotal} required criteria, ${variant.optionalPassed} optional; time ${variant.timeMs === null ? "unknown" : `${variant.timeMs} ms`}${variant.tie ? chalk.yellow(` (tie: ${variant.tie})`) : ""}`);
+    console.log(chalk.gray(`      variant digests (persona template, per task): ${variant.recordedHarness.map((digest) => text(digest.slice(0, 12))).join(", ")}`));
   }
-  if (provider.providerId === "stub") console.log(chalk.gray("  stub judge: a fixed rule (the rubric's quoted phrase in the answer); this checks the calibration path, not a model."));
+  console.log(chalk.gray(`  rule: ${rule}`));
 }
 
 async function rankAction(paths: readonly string[], opts: { json?: boolean }, claim: SuiteClaim): Promise<void> {
   const { verifyEvaluatedResults } = await import("./eval/evaluatorRecord.js");
   const { rankVariants, RANKING_RULE, TIE_TOLERANCE } = await import("./eval/variantRanking.js");
   if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode cannot rank: the results and verdicts it would check are not signed");
-  const inputs = paths.map((path) => {
-    const json = readFileSync(resolve(path), "utf8");
-    const check = verifyEvaluatedResults(process.cwd(), json);
-    if (!check.ok) throw new Error(`${path} does not match its signed records (${check.problems.join(", ")}); an edited results file is never ranked`);
-    const results = JSON.parse(json) as EvalResults;
-    return { id: paths.filter((other) => basename(other) === basename(path)).length > 1 ? path : basename(path), results, legacy: check.legacy };
-  });
-  const ranking = rankVariants(inputs);
-  const result = { rule: RANKING_RULE, tolerance: TIE_TOLERANCE, timeBasis: "model+tool", ranking };
-  if (emitClaimResult(chalk.bold(`Ranking of ${inputs.length} variant(s)`), result, claim("eval-suite:rank", inputs[0]!.results.provider.providerId), opts)) return;
-  for (const variant of ranking) {
-    console.log(`  ${String(variant.rank).padStart(2)}. ${text(variant.id)}: ${variant.attemptsPassed}/${variant.attempts} attempts passed, ${variant.requiredPassed}/${variant.requiredTotal} required criteria, ${variant.optionalPassed} optional; time ${variant.timeMs === null ? "unknown" : `${variant.timeMs} ms`}${variant.tie ? chalk.yellow(` (tie: ${variant.tie})`) : ""}`);
-    console.log(chalk.gray(`      harness digests (per task, prompt folder set aside): ${variant.recordedHarness.map((digest) => text(digest.slice(0, 12))).join(", ")}`));
+  const inputs = rankInputs(paths, (json) => verifyEvaluatedResults(process.cwd(), json));
+  const outcome = rankVariants(inputs);
+  // The claim follows the weakest provenance: any stub run makes the whole comparison a synthetic example.
+  const providers = [...new Set(inputs.map((input) => input.results.provider.providerId))].sort();
+  const result = { rule: RANKING_RULE, tolerance: TIE_TOLERANCE, timeBasis: "model+tool", providers, ...outcome };
+  if (emitClaimResult(chalk.bold(`Ranking of ${inputs.length} variant(s)`), result, claim("eval-suite:rank", providers.includes("stub") ? "stub" : providers[0]), opts)) {
+    if (outcome.status === "not-comparable") process.exitCode = 2;
+    return;
   }
-  console.log(chalk.gray(`  rule: ${RANKING_RULE}`));
-  if (inputs.some((input) => input.legacy)) console.log(chalk.gray("  a results file from before the evaluator has no criteria or timing: its graders count as required criteria and its time is unknown."));
+  if (providers.length > 1) console.log(chalk.yellow(`  providers differ across variants: ${providers.map(text).join(", ")}`));
+  if (outcome.status === "not-comparable") {
+    for (const item of outcome.differences) console.log(chalk.yellow(`  not comparable: ${text(item.variant)} against ${text(item.against)}: ${item.differences.map(text).join(", ")}`));
+    console.log("  Variants are ranked only when they ran the same suite under the same grading conditions (docs/EVALUATOR.md).");
+    process.exitCode = 2;
+    return;
+  }
+  printRanking(outcome.ranking, RANKING_RULE);
 }
 
-export function registerEvalSuiteEvaluatorCommands(suite: Command, claim: SuiteClaim): void {
+export function registerEvalSuiteEvaluatorCommands(suite: Command, claim: SuiteClaim, person: PersonCheck = personConfirms): void {
   suite.command("calibrate")
     .description("Calibrate a suite's judge checks against their labelled sets; a judge is used only once calibrated")
     .argument("<suite>", "suite YAML (amc.eval-suite/v1)")
@@ -109,9 +162,10 @@ export function registerEvalSuiteEvaluatorCommands(suite: Command, claim: SuiteC
     .option("--model <model>", "model for the provider route")
     .option("--base-url <url>", "provider base URL override")
     .option("--credential <ref>", "credential reference for the provider")
+    .option("--accept-labels <digest>", "as a person at a terminal, accept the labelled set with this sha256 before calibrating")
     .option("--json", "Output as JSON")
-    .action(async (suitePath: string, opts: ProviderOptions) => {
-      try { await calibrateAction(suitePath, opts, claim); } catch (error) {
+    .action(async (suitePath: string, opts: CalibrateOptions) => {
+      try { await calibrateAction(suitePath, opts, claim, person); } catch (error) {
         console.error(chalk.red(`eval suite calibrate failed: ${text(error instanceof Error ? error.message : String(error))}`));
         process.exitCode = 1;
       }

@@ -11,3 +11,17 @@ export function appendSealedEvalAudit(workspace: string, sessionId: string, suit
     ledger.close();
   }
 }
+
+/**
+ * Sessions that carry a seal. Seals that are present were already checked against their final row by the verified
+ * reader (readBudgetEvents); this answers the other half: whether a seal is there at all (an interrupted write leaves a
+ * signed row in an unsealed session).
+ */
+export function sealedSessionIds(workspace: string): ReadonlySet<string> {
+  const ledger = openLedger(workspace);
+  try {
+    return new Set(ledger.getAllSessions().filter((session) => Boolean(session.session_seal_sig) && Boolean(session.session_final_event_hash)).map((session) => session.session_id));
+  } finally {
+    ledger.close();
+  }
+}

@@ -1,16 +1,18 @@
 /**
  * HP-36: where an attempt's time went, read from its signed session rows only, never from a clock the runner kept.
  *
- * - wall: each turn from its `turn/start` row to its `turn/end` row.
- * - model: the sum of `durationMs` on every `request/response` and `request/failure` row (dispatch to termination).
+ * - wall: each turn from its `turn/start` row to its `turn/end` row, paired by turn number.
+ * - model: the sum of `durationMs` on the one settlement (`request/response` or `request/failure`) of each request.
  * - tool: per step, from the step's last request settlement to its last `tool/result`, minus the approval waits for that
- *   step's tool calls (matched by tool call id; a wait naming no recorded call makes tool time unknown). Tool calls are recorded while the model streams, so a call row's own time would count stream time twice;
- *   measuring the step's tool phase also counts parallel calls once.
+ *   step's tool calls. Tool calls are recorded while the model streams, so a call row's own time would count stream time
+ *   twice; measuring the step's tool phase also counts parallel calls once.
  * - approval wait: each `approval/request` row to its `approval/answer` row. Reported, never scored.
  *
- * A missing or inconsistent row makes that figure `null` (unknown), never 0, never clamped and never an estimate: a
- * request without its settlement, a tool call without its result, a repeated tool call or approval id, an approval
- * without its answer or tied to no single call, a wait longer than its step, a negative span, a turn without its end.
+ * The agent under test influences these rows, so anything that does not add up gives `null` (unknown), never 0, never a
+ * clamp and never an estimate (HP-36 review): no turn at all (an absent attempt is not a zero-time one), a turn without
+ * one start and one end or ending before it starts, a request without exactly one settlement, a repeated id, a result
+ * with no call, a call with no result, an unknown tool outcome, an approval without exactly one answer, an answer before
+ * its question, a wait outside its step's tool phase or overlapping another, an unreadable row.
  */
 import type { EvidenceEvent } from "../types.js";
 
@@ -25,113 +27,129 @@ export interface RunTiming {
 
 type Meta = Record<string, unknown>;
 interface Row { readonly row: EvidenceEvent; readonly meta: Meta }
+interface Wait { readonly toolCallId: string | null; readonly from: number; readonly to: number }
 
-function metaOf(row: EvidenceEvent): Meta {
-  try {
-    const parsed: unknown = JSON.parse(row.meta_json);
-    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Meta : {};
-  } catch {
-    return {}; // an unreadable meta matches no pairing below, so the figure it would feed becomes unknown
-  }
-}
-
+const SETTLEMENTS = new Set(["request/response", "request/failure"]);
 const stepKey = (meta: Meta): string => `${String(meta.turn ?? "")}:${String(meta.step ?? "")}`;
 const str = (value: unknown): string | null => typeof value === "string" ? value : null;
+const ofType = (rows: readonly Row[], type: string): Row[] => rows.filter((r) => r.row.event_type === type);
+const finite = (value: number): number | null => Number.isFinite(value) && value >= 0 ? value : null;
+
+/** One row per key, or null when a key is missing or repeats. */
+function uniqueBy(rows: readonly Row[], key: (r: Row) => string | null): Map<string, Row> | null {
+  const out = new Map<string, Row>();
+  for (const r of rows) {
+    const k = key(r);
+    if (k === null || out.has(k)) return null;
+    out.set(k, r);
+  }
+  return out;
+}
 
 function wallTime(rows: readonly Row[]): number | null {
-  const starts = rows.filter((r) => r.row.event_type === "turn/start");
-  const ends = rows.filter((r) => r.row.event_type === "turn/end");
-  if (starts.length === 0 || starts.length !== ends.length) return null;
+  const starts = uniqueBy(ofType(rows, "turn/start"), (r) => String(r.meta.turn ?? ""));
+  const ends = uniqueBy(ofType(rows, "turn/end"), (r) => String(r.meta.turn ?? ""));
+  if (starts === null || ends === null || starts.size === 0 || starts.size !== ends.size) return null;
   let total = 0;
-  for (let index = 0; index < starts.length; index += 1) total += ends[index]!.row.ts - starts[index]!.row.ts;
+  for (const [turn, start] of starts) {
+    const span = ends.get(turn) === undefined ? null : finite(ends.get(turn)!.row.ts - start.row.ts);
+    if (span === null) return null;
+    total += span;
+  }
   return total;
 }
 
 function modelTime(rows: readonly Row[]): number | null {
-  const headers = rows.filter((r) => r.row.event_type === "request/header").map((r) => r.row.id);
-  const settled = rows.filter((r) => r.row.event_type === "request/response" || r.row.event_type === "request/failure");
-  const settledHeaders = new Set(settled.map((r) => str(r.meta.headerEventId)));
-  if (headers.some((id) => !settledHeaders.has(id))) return null;
+  const headers = uniqueBy(ofType(rows, "request/header"), (r) => r.row.id);
+  const settled = uniqueBy(rows.filter((r) => SETTLEMENTS.has(r.row.event_type)), (r) => str(r.meta.headerEventId));
+  if (headers === null || settled === null || headers.size !== settled.size || [...settled.keys()].some((id) => !headers.has(id))) return null;
   let total = 0;
-  for (const r of settled) {
-    if (typeof r.meta.durationMs !== "number" || !Number.isFinite(r.meta.durationMs) || r.meta.durationMs < 0) return null;
-    total += r.meta.durationMs;
+  for (const r of settled.values()) {
+    const ms = typeof r.meta.durationMs === "number" ? finite(r.meta.durationMs) : null;
+    if (ms === null) return null;
+    total += ms;
   }
   return total;
 }
 
-const finite = (value: number): number | null => Number.isFinite(value) && value >= 0 ? value : null;
-
-/**
- * Each approval's wait, counted once per approval id. Null when a request has no answer, an approval id repeats, or a
- * wait is negative or not finite: rows the agent could influence that do not add up give unknown, never a smaller time.
- */
-function approvalWaits(rows: readonly Row[]): Array<{ toolCallId: string | null; ms: number }> | null {
-  const answers = new Map<string | null, number>();
-  for (const r of rows.filter((x) => x.row.event_type === "approval/answer")) {
-    if (answers.has(str(r.meta.approvalId))) return null;
-    answers.set(str(r.meta.approvalId), r.row.ts);
-  }
-  const requests = rows.filter((x) => x.row.event_type === "approval/request");
-  if (new Set(requests.map((r) => str(r.meta.approvalId))).size !== requests.length) return null;
-  const waits: Array<{ toolCallId: string | null; ms: number }> = [];
-  for (const r of requests) {
-    const answered = answers.get(str(r.meta.approvalId));
-    const ms = answered === undefined ? null : finite(answered - r.row.ts);
-    if (ms === null) return null;
-    waits.push({ toolCallId: str(r.meta.toolCallId), ms });
+/** Every approval with exactly one answer at or after its question; null otherwise. */
+function approvalWaits(rows: readonly Row[]): Wait[] | null {
+  const requests = uniqueBy(ofType(rows, "approval/request"), (r) => str(r.meta.approvalId));
+  const answers = uniqueBy(ofType(rows, "approval/answer"), (r) => str(r.meta.approvalId));
+  if (requests === null || answers === null || requests.size !== answers.size) return null;
+  const waits: Wait[] = [];
+  for (const [id, request] of requests) {
+    const answer = answers.get(id);
+    if (answer === undefined || finite(answer.row.ts - request.row.ts) === null) return null;
+    waits.push({ toolCallId: str(request.meta.toolCallId), from: request.row.ts, to: answer.row.ts });
   }
   return waits;
 }
 
-/** Each step's approval wait. Null unless every tool call id is unique and every wait ties to exactly one call. */
-function waitsByStep(calls: readonly Row[], waits: ReadonlyArray<{ toolCallId: string | null; ms: number }>): Map<string, number> | null {
-  const stepOfCall = new Map<string, string>();
-  for (const call of calls) {
-    const id = str(call.meta.toolCallId);
-    if (id === null || stepOfCall.has(id)) return null; // a repeated or missing call id could subtract one wait twice
-    stepOfCall.set(id, stepKey(call.meta));
+/** One step's tool phase minus its waits, or null when the waits are not all inside it and disjoint. */
+function stepToolTime(start: number, end: number, waits: readonly Wait[]): number | null {
+  const phase = finite(end - start);
+  if (phase === null) return null;
+  const sorted = [...waits].sort((a, b) => a.from - b.from);
+  let waited = 0, last = start;
+  for (const wait of sorted) {
+    if (wait.from < last || wait.to > end) return null; // overlapping, or outside the phase it is meant to be taken from
+    waited += wait.to - wait.from;
+    last = wait.to;
   }
-  const byStep = new Map<string, number>();
-  for (const wait of waits) {
-    const step = wait.toolCallId === null ? undefined : stepOfCall.get(wait.toolCallId);
-    if (step === undefined) return null; // a wait tied to no recorded call would stay inside tool time
-    byStep.set(step, (byStep.get(step) ?? 0) + wait.ms);
-  }
-  return byStep;
+  return phase - waited;
 }
 
-function toolTime(rows: readonly Row[], waits: ReadonlyArray<{ toolCallId: string | null; ms: number }> | null): number | null {
-  if (waits === null) return null;
-  const calls = rows.filter((r) => r.row.event_type === "tool/call");
-  const byStep = waitsByStep(calls, waits);
-  if (byStep === null) return null;
-  const results = new Map(rows.filter((r) => r.row.event_type === "tool/result").map((r) => [str(r.meta.toolCallId), r] as const));
+function toolTime(rows: readonly Row[], waits: readonly Wait[] | null): number | null {
+  const calls = uniqueBy(ofType(rows, "tool/call"), (r) => str(r.meta.toolCallId));
+  const results = uniqueBy(ofType(rows, "tool/result"), (r) => str(r.meta.toolCallId));
+  if (waits === null || calls === null || results === null || results.size !== calls.size) return null;
+  if ([...results.values()].some((r) => !calls.has(str(r.meta.toolCallId)!) || r.meta.outcome === "TOOL_OUTCOME_UNKNOWN")) return null;
+  if (waits.some((wait) => wait.toolCallId === null || !calls.has(wait.toolCallId))) return null;
   let total = 0;
-  for (const key of new Set(calls.map((r) => stepKey(r.meta)))) {
-    const ends = calls.filter((r) => stepKey(r.meta) === key).map((r) => results.get(str(r.meta.toolCallId))?.row.ts);
-    const settlements = rows.filter((r) => (r.row.event_type === "request/response" || r.row.event_type === "request/failure") && stepKey(r.meta) === key);
-    if (ends.some((ts) => ts === undefined) || settlements.length === 0) return null;
-    const phase = finite(Math.max(...(ends as number[])) - Math.max(...settlements.map((r) => r.row.ts)));
-    const waited = byStep.get(key) ?? 0;
-    // A wait longer than the step it sits in does not add up: unknown, never clamped to a smaller time.
-    if (phase === null || waited > phase) return null;
-    total += phase - waited;
+  for (const key of new Set([...calls.values()].map((r) => stepKey(r.meta)))) {
+    const inStep = [...calls.values()].filter((r) => stepKey(r.meta) === key);
+    const settlements = rows.filter((r) => SETTLEMENTS.has(r.row.event_type) && stepKey(r.meta) === key);
+    if (settlements.length === 0) return null;
+    const ids = new Set(inStep.map((r) => str(r.meta.toolCallId)));
+    const span = stepToolTime(Math.max(...settlements.map((r) => r.row.ts)), Math.max(...inStep.map((r) => results.get(str(r.meta.toolCallId)!)!.row.ts)),
+      waits.filter((wait) => ids.has(wait.toolCallId)));
+    if (span === null) return null;
+    total += span;
   }
   return total;
 }
 
+function parsedRows(sessionRows: readonly EvidenceEvent[]): Row[] | null {
+  const rows: Row[] = [];
+  for (const row of sessionRows) {
+    let meta: unknown;
+    try { meta = JSON.parse(row.meta_json); } catch { return null; } // reported as meta-unreadable by the caller
+    if (meta === null || typeof meta !== "object" || Array.isArray(meta)) return null;
+    rows.push({ row, meta: meta as Meta });
+  }
+  return rows;
+}
+
 /** The timing of one attempt from its session rows (already verified and selected by the caller). */
 export function runTimingOf(sessionRows: readonly EvidenceEvent[]): RunTiming {
-  const rows = sessionRows.map((row) => ({ row, meta: metaOf(row) }));
+  const rows = parsedRows(sessionRows);
+  if (rows === null) return { wallMs: null, modelMs: null, toolMs: null, approvalWaitMs: null, unknown: ["meta-unreadable"] };
+  if (!rows.some((r) => r.row.event_type === "turn/start")) return { wallMs: null, modelMs: null, toolMs: null, approvalWaitMs: null, unknown: ["no-turn"] };
   const waits = approvalWaits(rows);
-  const approvalWaitMs = waits === null ? null : waits.reduce((sum, wait) => sum + wait.ms, 0);
-  const timing = { wallMs: wallTime(rows), modelMs: modelTime(rows), toolMs: toolTime(rows, waits), approvalWaitMs };
+  const timing = { wallMs: wallTime(rows), modelMs: modelTime(rows), toolMs: toolTime(rows, waits),
+    approvalWaitMs: waits === null ? null : waits.reduce((sum, wait) => sum + (wait.to - wait.from), 0) };
   const unknown = Object.entries(timing).filter(([, value]) => value === null).map(([name]) => `${name.replace(/Ms$/, "")}-unknown`);
   return { ...timing, unknown };
 }
 
-/** Model plus tool time: the time basis ranking uses. Null when either is unknown. */
+/** A duration usable for ranking: a finite, safe, non-negative number; anything else is unknown. */
+export function validDuration(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(Math.round(value)) && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/** Model plus tool time: the time basis ranking uses. Null when either is unknown or not a valid duration. */
 export function scoredTimeMs(timing: Pick<RunTiming, "modelMs" | "toolMs">): number | null {
-  return timing.modelMs === null || timing.toolMs === null ? null : timing.modelMs + timing.toolMs;
+  const model = validDuration(timing.modelMs), tool = validDuration(timing.toolMs);
+  return model === null || tool === null ? null : validDuration(model + tool);
 }
