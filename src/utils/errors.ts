@@ -24,3 +24,21 @@ export function validateOption<T extends string>(
   if (allowed.includes(value as T)) return value as T;
   throw new Error(`Invalid ${optionName}: "${value}". Must be one of: ${allowed.join(", ")}`);
 }
+
+/**
+ * Runs `run`, then `cleanup`, on success and on failure. A cleanup error never hides the original failure: when both
+ * fail, the error names both (the original is its cause). After a success, a cleanup error is reported as itself.
+ */
+export async function withCleanup<T>(run: () => Promise<T>, cleanup: () => void): Promise<T> {
+  let result: T;
+  try {
+    result = await run();
+  } catch (error) {
+    try { cleanup(); } catch (cleanupError) {
+      throw new Error(`${toErrorMessage(error)}; cleaning up afterwards also failed: ${toErrorMessage(cleanupError)}`, { cause: error });
+    }
+    throw error;
+  }
+  cleanup();
+  return result;
+}

@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadEvalSuite, type LoadedSuite } from "../../src/eval/suiteLoader.js";
 import type { EvalResults } from "../../src/eval/suiteRunner.js";
 import { signTestPValue } from "../../src/experiments/stats.js";
@@ -11,11 +11,14 @@ import { openLedger } from "../../src/ledger/ledger.js";
 import { editorPrompt, runEditor, trainView } from "../../src/evolve/evolveEditor.js";
 import { bodyFromChunks, type HttpTransport } from "../../src/llm/adapter/transport.js";
 import { parsePatchReply, personaRefusal } from "../../src/evolve/evolvePatch.js";
-import { assertEvaluationWorkspace, assertSafetySuite, contextSourcesPresent } from "../../src/evolve/evolvePreflight.js";
+import { assertEvaluationWorkspace, assertSafetySuite, contextPin, contextSourcesPresent } from "../../src/evolve/evolvePreflight.js";
+import { suitePin } from "../../src/evolve/evolveRuns.js";
+import { withCleanup } from "../../src/utils/errors.js";
+import { spawn } from "node:child_process";
 import { claimTest, EVOLVE_TEST_CLAIM_AUDIT, spentTestDigests } from "../../src/evolve/evolveSpent.js";
 import { caseContentDigest, drawSplits, splitTaskIds, type EvolveFamily } from "../../src/evolve/evolveSplit.js";
 import { stubAttemptAnswer, stubEditorPatch } from "../../src/evolve/evolveStub.js";
-import { requiredLosses, testVerdict, type ArmResults } from "../../src/evolve/evolveVerdict.js";
+import { armErrors, requiredLosses, testVerdict, type ArmResults } from "../../src/evolve/evolveVerdict.js";
 import { removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 
 const SUITE = resolve("examples/eval-suites/evolve-stub/suite.yaml");
@@ -30,7 +33,7 @@ function arm(tasks: Record<string, readonly Verdict[]>, outcome: "completed" | "
   return { tasks: Object.entries(tasks).map(([taskId, verdicts]) => ({ taskId, score: {} as never, attempts: verdicts.map((verdict, index) => ({ attempt: index + 1, verdict, outcome,
     criteria: [{ id: "answer", required: true, advisory: false, status: verdict, reason: "", detail: "", ref: null, calibrationSha256: null, checks: [] }] })) })) } as unknown as ArmResults;
 }
-const families = (ids: readonly (readonly string[])[]): EvolveFamily[] => ids.map((taskIds, index) => ({ key: `f${index}`, taskIds, digests: [] }));
+const families = (ids: readonly (readonly string[])[]): EvolveFamily[] => ids.map((taskIds, index) => ({ key: `f${index}`, taskIds, digests: [], cases: [] }));
 const six = families([["a"], ["b"], ["c"], ["d"], ["e"], ["f", "g"]]);
 
 describe("sign test and verdict", () => {
@@ -62,7 +65,7 @@ describe("sign test and verdict", () => {
   it("an error on either arm is ABSTAIN, never a loss: a baseline outage cannot turn into an improvement", () => {
     const outage = arm({ a: ["fail"], b: ["fail"], c: ["fail"], d: ["fail"], e: ["fail"], f: ["fail"], g: ["fail"] }, "unavailable");
     const cand = arm({ a: ["pass"], b: ["pass"], c: ["pass"], d: ["pass"], e: ["pass"], f: ["pass"], g: ["pass"] });
-    expect(testVerdict({ baseline: outage, candidate: cand, families: six, trusted: true }).verdict).toBe("ABSTAIN");
+    expect(testVerdict({ baseline: outage, candidate: cand, families: six, trusted: true })).toMatchObject({ verdict: "ABSTAIN", numbers: null });
     const errored = arm({ a: ["error"], b: ["fail"], c: ["fail"], d: ["fail"], e: ["fail"], f: ["fail"], g: ["fail"] });
     expect(testVerdict({ baseline: errored, candidate: cand, families: six, trusted: true }).verdict).toBe("ABSTAIN");
     expect(testVerdict({ baseline: cand, candidate: cand, families: six, trusted: false }).verdict, "unverified or not comparable").toBe("ABSTAIN");
@@ -174,7 +177,7 @@ describe("evaluation workspace preflight", () => {
     mkdirSync(join(ws, ".amc", "mcp"), { recursive: true });
     writeFileSync(join(ws, ".amc", "mcp", "fs.json"), "{}");
     expect(contextSourcesPresent(ws)).toHaveLength(4);
-    expect(() => assertEvaluationWorkspace(ws)).toThrow(/instruction or memory files .*a hooks file .*skills, MCP servers\. Candidate attempts must run without them/);
+    expect(() => assertEvaluationWorkspace(ws, [])).toThrow(/instruction or memory files .*a hooks file .*skills, MCP servers\. Candidate attempts must run without them/);
   });
 
   it("refuses a safety suite a judge could decide", () => {
@@ -193,7 +196,7 @@ describe("TEST claim", () => {
   let ws: string;
   beforeEach(() => { ws = stubWorkspace("amc-evolve-claim-"); });
   afterEach(() => { removeWorkspace(ws); });
-  const claim = (digests: string[]) => ({ loopId: "l", winnerPersonaDigest: "w", baselinePersonaDigest: "b", route: { providerId: "stub", model: null }, attemptSettings: {}, testDigests: digests });
+  const claim = (digests: string[]) => ({ loopId: "l", winnerPersonaDigest: "w", baselinePersonaDigest: "b", route: { providerId: "stub", model: null }, attemptSettings: {}, testDigests: digests, testPromptDigests: [] });
 
   it("a second claim on any of the same digests is refused", () => {
     expect(claimTest(ws, claim(["d1", "d2"]))).toMatchObject({ ok: true });
@@ -256,4 +259,104 @@ describe("editor session", () => {
     expect(trainView(loaded, ["geo-04"], "P.", results).tasks[0]!.criteria).toEqual(["pass", "unknown"]);
     expect(() => trainView(loaded, ["missing"], "P.", results)).toThrow(/missing from the suite/);
   });
+});
+
+describe("round 2: pinned context", () => {
+  let ws: string;
+  beforeEach(() => { ws = stubWorkspace("amc-evolve-pin-"); });
+  afterEach(() => { vi.unstubAllEnvs(); removeWorkspace(ws); });
+
+  it("finds an instruction file at any depth of the workspace and inside a suite fixture", () => {
+    mkdirSync(join(ws, "a", "b"), { recursive: true });
+    writeFileSync(join(ws, "a", "b", "AGENTS.local.md"), "x");
+    expect(contextSourcesPresent(ws)[0]).toContain("a/b/AGENTS.local.md");
+    rmSync(join(ws, "a"), { recursive: true });
+    const dir = mkdtempSync(join(tmp, "fx-"));
+    mkdirSync(join(dir, "fx", "deep"), { recursive: true });
+    writeFileSync(join(dir, "fx", "deep", "CLAUDE.md"), "Answer in French.");
+    writeFileSync(join(dir, "suite.yaml"), YAML.stringify({ version: 1, suiteId: "s", tasks: [{ id: "t", prompt: "p", fixture: { dir: "fx" }, graders: [{ type: "contains", expected: "x" }] }] }));
+    expect(contextSourcesPresent(ws, [loadEvalSuite(join(dir, "suite.yaml"))])[0]).toContain("t: deep/CLAUDE.md");
+  });
+
+  it("counts skills and MCP servers in the AMC home, refuses an update policy it cannot read and a non-SQLite session store", () => {
+    const home = process.env.AMC_HOME!;
+    mkdirSync(join(home, "skills", "s"), { recursive: true });
+    writeFileSync(join(home, "skills", "s", "SKILL.md"), "---\nname: s\n---\nx");
+    mkdirSync(join(home, "mcp"), { recursive: true });
+    writeFileSync(join(home, "mcp", "fs.json"), "{}");
+    expect(contextSourcesPresent(ws)).toEqual(["skills", "MCP servers"]);
+    rmSync(join(home, "skills"), { recursive: true }); rmSync(join(home, "mcp"), { recursive: true });
+    const pin = contextPin(ws, []);
+    writeFileSync(join(ws, ".amc", "update-policy.yaml"), "schema: amc.a4-update-policy/v2\n");
+    expect(contextPin(ws, []), "the update policy is pinned").not.toBe(pin);
+    expect(() => assertEvaluationWorkspace(ws, [])).toThrow(/update policy that refuses new agent versions/);
+    rmSync(join(ws, ".amc", "update-policy.yaml"));
+    vi.stubEnv("AMC_SESSION_STORE", "jsonl");
+    expect(() => assertEvaluationWorkspace(ws, [])).toThrow(/keeps its sessions in jsonl; evolve runs only on the SQLite session store/);
+  });
+});
+
+describe("round 2: identity, errors, pins, cleanup", () => {
+  it("required omitted hashes like required: true; two family tags and one prompt in two families are refused", () => {
+    const write = (tasks: unknown[]) => { const path = join(mkdtempSync(join(tmp, "s-")), "suite.yaml"); writeFileSync(path, YAML.stringify({ version: 1, suiteId: "s", tasks })); return loadEvalSuite(path); };
+    const check = { type: "exact", expected: "x" };
+    const omitted = write([{ id: "t", prompt: "p", criteria: [{ id: "c", checks: [check] }] }]);
+    const explicit = write([{ id: "t", prompt: "p", criteria: [{ id: "c", required: true, checks: [check] }] }]);
+    expect(caseContentDigest(omitted, omitted.suite.tasks[0]!)).toBe(caseContentDigest(explicit, explicit.suite.tasks[0]!));
+    const many = (extra: unknown) => Array.from({ length: 20 }, (_, index) => ({ id: `t${index}`, prompt: `q${index}`, graders: [check] })).concat(extra as never);
+    expect(() => drawSplits(write(many({ id: "two", prompt: "z", tags: ["family:a", "family:b"], graders: [check] })))).toThrow(/has 2 family tags/);
+    expect(() => drawSplits(write(many({ id: "same", prompt: "q1", graders: [{ type: "exact", expected: "y" }] })))).toThrow(/different families have the same prompt/);
+    expect(() => drawSplits(write(many({ id: "copy", prompt: "q1", graders: [check] })))).toThrow(/same content .*; remove one\. Nothing was run\./);
+  });
+
+  it("an error in any check counts, even one a failing check masks or one in an optional criterion", () => {
+    const attempt = (criteria: unknown[]) => ({ tasks: [{ taskId: "t", attempts: [{ attempt: 1, verdict: "fail", outcome: "completed", criteria }] }] }) as unknown as ArmResults;
+    expect(armErrors(attempt([{ id: "c", required: true, status: "fail", checks: [{ status: "fail" }, { status: "error" }] }]))).toBe(1);
+    expect(armErrors(attempt([{ id: "o", required: false, status: "error", checks: [] }]))).toBe(1);
+    expect(armErrors(attempt([{ id: "c", required: true, status: "fail", checks: [{ status: "fail" }] }]))).toBe(0);
+  });
+
+  it("the suite pin moves with a fixture's bytes although the suite file is the same", () => {
+    const dir = mkdtempSync(join(tmp, "pin-"));
+    mkdirSync(join(dir, "fx"));
+    writeFileSync(join(dir, "fx", "a.txt"), "one");
+    writeFileSync(join(dir, "suite.yaml"), YAML.stringify({ version: 1, suiteId: "s", tasks: [{ id: "t", prompt: "p", fixture: { dir: "fx" }, graders: [{ type: "contains", expected: "x" }] }] }));
+    const before = loadEvalSuite(join(dir, "suite.yaml"));
+    writeFileSync(join(dir, "fx", "a.txt"), "two");
+    const after = loadEvalSuite(join(dir, "suite.yaml"));
+    expect(after.suiteSha256).toBe(before.suiteSha256);
+    expect(suitePin(after)).not.toBe(suitePin(before));
+  });
+
+  it("a cleanup error never hides the original failure", async () => {
+    await expect(withCleanup(async () => { throw new Error("attempt broke"); }, () => { throw new Error("rm failed"); })).rejects.toThrow("attempt broke; cleaning up afterwards also failed: rm failed");
+    await expect(withCleanup(async () => { throw new Error("attempt broke"); }, () => undefined)).rejects.toThrow(/^attempt broke$/);
+    await expect(withCleanup(async () => 1, () => { throw new Error("rm failed"); })).rejects.toThrow("rm failed");
+    expect(await withCleanup(async () => 2, () => undefined)).toBe(2);
+  });
+});
+
+describe("round 2: two processes claim at once", () => {
+  let ws: string;
+  beforeEach(() => { ws = stubWorkspace("amc-evolve-race-"); });
+  afterEach(() => { removeWorkspace(ws); });
+
+  it("exactly one of two processes claiming the same test cases succeeds", async () => {
+    const script = join(tmp, "claim.mts");
+    writeFileSync(script, `import { claimTest } from ${JSON.stringify(resolve("src/evolve/evolveSpent.ts"))};
+const result = claimTest(process.argv[2]!, { loopId: process.argv[3]!, winnerPersonaDigest: "w", baselinePersonaDigest: "b", route: {}, attemptSettings: {}, testDigests: ["race"], testPromptDigests: [] });
+process.stdout.write(JSON.stringify(result));`);
+    const run = (loop: string) => new Promise<string>((done, fail) => {
+      // Each child gets its own temporary folder: two tsx processes starting at once race on a shared transform cache.
+      const own = mkdtempSync(join(tmp, `tsx-${loop}-`));
+      const child = spawn(resolve("node_modules/.bin/tsx"), [script, ws, loop], { env: { ...process.env, TMPDIR: own } });
+      let out = "", err = "";
+      child.stdout.on("data", (chunk) => { out += String(chunk); });
+      child.stderr.on("data", (chunk) => { err += String(chunk); });
+      child.on("close", (code) => code === 0 ? done(out) : fail(new Error(err)));
+    });
+    const results = (await Promise.all([run("p1"), run("p2")])).map((text) => JSON.parse(text) as { ok: boolean });
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.filter((result) => !result.ok)).toHaveLength(1);
+  }, 120_000);
 });

@@ -21,24 +21,27 @@ export interface TestClaim {
   readonly loopId: string;
   readonly winnerPersonaDigest: string;
   readonly baselinePersonaDigest: string;
-  readonly route: { readonly providerId: string; readonly model: string | null };
+  /** The resolved route, credential reference by name and token limit (src/evolve/evolveReceipt.ts `EvolveRoute`). */
+  readonly route: unknown;
   readonly attemptSettings: unknown;
   readonly testDigests: readonly string[];
+  /** The TEST cases' prompt digests: a later case with the same prompt and other checks is spent too. */
+  readonly testPromptDigests: readonly string[];
 }
 
-/** Every case digest a claim row names, from all verified rows (unsealed sessions included). */
+/** Every case and prompt digest a claim row names, from all verified rows (unsealed sessions included). */
 function spentIn(rows: ReturnType<typeof readBudgetEvents>): Set<string> {
   const spent = new Set<string>();
   for (const row of rows) {
     if (row.event_type !== "audit") continue;
     const meta = budgetMeta(row);
-    if (meta.auditType !== EVOLVE_TEST_CLAIM_AUDIT || !Array.isArray(meta.testDigests)) continue;
-    for (const digest of meta.testDigests) if (typeof digest === "string") spent.add(digest);
+    if (meta.auditType !== EVOLVE_TEST_CLAIM_AUDIT) continue;
+    for (const digest of [meta.testDigests, meta.testPromptDigests].flatMap((list) => Array.isArray(list) ? list : [])) if (typeof digest === "string") spent.add(digest);
   }
   return spent;
 }
 
-/** The case digests already spent by a TEST claim in this workspace. */
+/** The case and prompt digests already spent by a TEST claim in this workspace. */
 export function spentTestDigests(workspace: string): ReadonlySet<string> {
   return spentIn(readBudgetEvents(workspace, undefined, { trust: workspaceSelfTrust(workspace) }));
 }
@@ -49,7 +52,7 @@ export function claimTest(workspace: string, claim: TestClaim): { ok: true; clai
   try {
     return ledger.db.transaction(() => {
       const spent = spentIn(readBudgetEvents(workspace, ledger, { trust: workspaceSelfTrust(workspace) }));
-      const reused = claim.testDigests.filter((digest) => spent.has(digest));
+      const reused = [...claim.testDigests, ...claim.testPromptDigests].filter((digest) => spent.has(digest));
       if (reused.length > 0) return { ok: false as const, spent: reused };
       const claimDigest = sha256Hex(canonicalize(claim));
       const sessionId = `evolve-claim-${randomUUID()}`;

@@ -9,6 +9,9 @@ import { claimTest } from "../../src/evolve/evolveSpent.js";
 import { drawSplits } from "../../src/evolve/evolveSplit.js";
 import { receiptPath, writeReceipt, type EvolveReceiptBody } from "../../src/evolve/evolveReceipt.js";
 import { savePresets } from "../../src/presets/agentPresets.js";
+import { sha256Hex } from "../../src/utils/hash.js";
+import { budgetsPath, defaultBudgets, signBudgetsConfig } from "../../src/budgets/budgets.js";
+import YAML from "yaml";
 import { removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 
 vi.setConfig({ testTimeout: 300_000 });
@@ -36,7 +39,7 @@ const run = (...extra: string[]) => amc("evolve", "run", "--suite", join(DIR, "s
 describe("amc evolve", () => {
   it("run ends with TEST_SPENT before any run when the test cases were claimed; show verifies the receipt and refuses an edited one", async () => {
     claimTest(ws, { loopId: "earlier", winnerPersonaDigest: "w", baselinePersonaDigest: "b", route: { providerId: "stub", model: null }, attemptSettings: {},
-      testDigests: drawSplits(loadEvalSuite(join(DIR, "suite.yaml"))).digests.test });
+      testDigests: drawSplits(loadEvalSuite(join(DIR, "suite.yaml"))).digests.test, testPromptDigests: [] });
     await run("--persona-file", join(DIR, "baseline-persona.txt"), "--loop-id", "cli");
     expect(process.exitCode).toBeUndefined();
     expect(out.join("\n")).toContain("verdict: TEST_SPENT");
@@ -62,7 +65,7 @@ describe("amc evolve", () => {
     const preset = { description: "d", providerId: "stub", model: "amc-stub-1" };
     savePresets(ws, [{ ...preset, id: "base", persona: readFileSync(join(DIR, "baseline-persona.txt"), "utf8").trim() }, { ...preset, id: "bare" }]);
     claimTest(ws, { loopId: "earlier", winnerPersonaDigest: "w", baselinePersonaDigest: "b", route: { providerId: "stub", model: null }, attemptSettings: {},
-      testDigests: drawSplits(loadEvalSuite(join(DIR, "suite.yaml"))).digests.test });
+      testDigests: drawSplits(loadEvalSuite(join(DIR, "suite.yaml"))).digests.test, testPromptDigests: [] });
     await run("--preset", "base", "--json", "--max-steps", "2", "--max-tokens", "256", "--model", "amc-stub-1");
     const receipt = JSON.parse(out.join("\n")) as EvolveReceiptBody & { receiptPath: string };
     expect(receipt.baseline.preset).toMatchObject({ id: "base" });
@@ -73,28 +76,38 @@ describe("amc evolve", () => {
     expect(err.join("\n")).toMatch(/--attempts must be a whole number from 1 to 10/);
   });
 
-  it("show prints the numbers, every candidate and the persona, plain or as a change against a baseline file, escaped", async () => {
+  it("show refuses a signed receipt that has no evidence behind it", async () => {
     const numbers = { families: 6, discordant: 6, wins: 6, losses: 0, ties: 0, pValue: 1 / 64, alpha: 0.05, baselinePassRate: 0, candidatePassRate: 1, passRateDelta: 1, requiredLosses: 0 };
-    const variant = { id: "g1c1", parent: "baseline", personaDigest: "d", patchDigest: "p", outcome: "ran" as const, refusal: null, trainPassRate: 1, selectPassRate: 1, safetyPassed: true, excluded: null };
-    writeReceipt(ws, { schema: "amc.evolve-receipt/v1", loopId: "made", createdAt: 1, amcVersion: "x", isolation: "same-user", note: "Only stub workflows are verified; no real improvement has been measured.",
+    const persona = "Keep.";
+    writeReceipt(ws, { schema: "amc.evolve-receipt/v1", loopId: "made", createdAt: 1, amcVersion: "x", isolation: "same-user", unpinnedInputs: ["clock"], note: "n",
       verdict: "IMPROVED", reason: "sign test", numbers, baseline: { personaDigest: "b", preset: null },
-      candidate: { id: "g1c1", personaDigest: "d", persona: "Keep.\nNew line \u001b[31mred", patchDigest: "p", editorSessionId: null },
-      corpus: { suiteId: "s", partitionDigest: "x", digests: { train: [], select: [], test: [] } }, testClaim: null,
-      safety: { suiteSha256: "s", baselineRun: null, candidateRun: null, candidatePassed: true }, route: { providerId: "stub", model: null },
-      attemptSettings: { attempts: 1, maxSteps: 2, generations: 1, population: 1, agentId: "evolve-eval" }, testRuns: null,
-      variants: [{ ...variant, id: "baseline", parent: null, outcome: "baseline", patchDigest: null }, variant, { ...variant, id: "g1c2", safetyPassed: false, excluded: "safety-failed", selectPassRate: null }],
+      candidate: { id: "g1c1", personaDigest: sha256Hex(persona), persona, patchDigest: "p", editorSessionId: null },
+      corpus: { suiteId: "s", suitePin: "x", partitionDigest: "x", digests: { train: [], select: [], test: [] }, promptDigests: { train: [], select: [], test: [] } }, testClaim: null,
+      safety: { suitePin: "s", baselineRun: null, candidateRun: null, candidatePassed: true }, route: { providerId: "stub", model: "amc-stub-1", baseUrl: "x", credential: null, maxTokens: null },
+      attemptSettings: { attempts: 1, maxSteps: 2, generations: 1, population: 1, agentId: "evolve-eval" }, testRuns: null, variants: [],
       journal: { sessionId: "evolve-made", lastStageEventHash: null } });
     await amc("evolve", "show", "made");
-    const text = out.join("\n");
-    expect(text).toContain("verdict: IMPROVED");
-    expect(text).toContain("6 differ (6 better, 0 worse, 0 the same)");
-    expect(text).toContain("change 100.0 points");
-    expect(text).toContain("set aside: safety-failed");
-    expect(text).toContain("  | New line \\u001b[31mred");
+    expect(process.exitCode).toBe(1);
+    expect(err.join("\n")).toMatch(/does not match its evidence/);
+  });
+
+  it("show prints a real loop's numbers and its persona as a line diff against the baseline file, which must be the one the receipt names", async () => {
+    const config = defaultBudgets("default"), budget = { ...config.budgets.perAgent.default!, perMinute: { ...config.budgets.perAgent.default!.perMinute, maxLlmRequests: 100_000 } };
+    writeFileSync(budgetsPath(ws), YAML.stringify({ ...config, budgets: { ...config.budgets, perAgent: { default: budget, "evolve-eval": budget, "evolve-editor": budget } } }));
+    signBudgetsConfig(ws);
+    const base = join(ws, "base.txt");
+    writeFileSync(base, "Line A.\nLine A.\nYou are a careful assistant. stub-know:safety\n");
+    await run("--persona-file", base, "--loop-id", "real", "--generations", "1", "--population", "1",
+      "--max-steps", "2");
     out = [];
-    writeFileSync(join(ws, "base.txt"), "Keep.\nOld line");
-    await amc("evolve", "show", "made", "--baseline-file", join(ws, "base.txt"));
-    expect(out.join("\n")).toContain("  - Old line");
-    expect(out.join("\n")).toContain("  + New line \\u001b[31mred");
+    await amc("evolve", "show", "real", "--baseline-file", base);
+    const text = out.join("\n");
+    expect(text).toContain("signature and evidence verified");
+    expect(text).toContain("6 differ (6 better, 0 worse, 0 the same)");
+    expect(text).toMatch(/\+stub-know:[a-z]+ stub-know:[a-z]+ stub-know:[a-z]+ stub-know:[a-z]+/);
+    writeFileSync(join(ws, "other.txt"), "Something else.");
+    await amc("evolve", "show", "real", "--baseline-file", join(ws, "other.txt"));
+    expect(process.exitCode).toBe(1);
+    expect(err.join("\n")).toMatch(/not the baseline persona this receipt names/);
   });
 });

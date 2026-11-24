@@ -31,4 +31,13 @@ describe("persona seam", () => {
     if (ranked.status === "ranked") expect(ranked.ranking[0]!.id).toBe("knows");
     expect(existsSync(join(ws, "workspace", "output", "amc-eval")) ? readdirSync(join(ws, "workspace", "output", "amc-eval")) : []).toEqual([]);
   });
+
+  it("--keep-dirs still keeps the opaque attempt folders", async () => {
+    const loaded = loadEvalSuite(SUITE);
+    const { results } = await runEvalSuite({ workspace: ws, loaded, provider: { providerId: "stub", maxSteps: 2 }, attempts: 1, taskIds: ["geo-02"], persona: "P.", opaqueAttemptDirs: true,
+      keepDirs: true, stubTransport: evolveStubAttemptTransport() });
+    const kept = readdirSync(join(ws, "workspace", "output", "amc-eval", results.runId));
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatch(/^[0-9a-f]{16}$/);
+  });
 });

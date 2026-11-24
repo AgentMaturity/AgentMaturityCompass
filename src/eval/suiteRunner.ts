@@ -18,6 +18,7 @@ import type { ToolGuard } from "../tools/toolTypes.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { withCleanup } from "../utils/errors.js";
 import { isWithin } from "../utils/pathSafety.js";
 import { amcVersion } from "../version.js";
 import { appendSealedEvalAudit } from "./evalAudit.js";
@@ -208,7 +209,8 @@ async function runAgentTrial(plan: AttemptPlan, folder: { attemptDir: string; at
       ...(options.stubTransport === undefined ? {} : { stubTransport: options.stubTransport }) });
   const began = Date.now();
   options.onProgress?.(`${label} running`);
-  const result = await runBounded(runTrial, { view: { caseId: task.id, prompt: task.prompt.replaceAll("{{taskDir}}", relDir), context: null,
+  // The case guard's refusal text names the view's case id: an opaque attempt names its folder, never the task id.
+  const result = await runBounded(runTrial, { view: { caseId: options.opaqueAttemptDirs === true ? basename(attemptDir) : task.id, prompt: task.prompt.replaceAll("{{taskDir}}", relDir), context: null,
     allowedActionClasses: task.allowedActionClasses ?? suite.defaults.allowedActionClasses }, config: Buffer.from(systemPrompt, "utf8"), stamp, mode: "supervise" },
   task.timeoutMs ?? suite.defaults.timeoutMs);
   const durationMs = Date.now() - began;
@@ -236,7 +238,7 @@ function simulatedReasonOf(rows: readonly EvidenceEvent[]): string | null {
 /** One attempt; its folder is removed afterwards, on failure as well as success, unless `keepDirs`. */
 async function runAttempt(plan: AttemptPlan): Promise<AttemptRun> {
   const folder = prepareAttemptDir(plan);
-  try { return await runPreparedAttempt(plan, folder); } finally { if (!plan.options.keepDirs) rmSync(folder.attemptDir, { recursive: true, force: true }); }
+  return withCleanup(() => runPreparedAttempt(plan, folder), () => { if (!plan.options.keepDirs) rmSync(folder.attemptDir, { recursive: true, force: true }); });
 }
 
 /** One attempt: the agent's sealed session, then the evaluator pass over its rows and end state. */
@@ -296,7 +298,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const durations: number[] = [];
   let costUsd = 0, costComplete = true, unknownCostRequests = 0;
 
-  try {
+  await withCleanup(async () => {
     for (const task of selected) {
       const records: EvalAttemptRecord[] = [];
       for (let attempt = 1; attempt <= options.attempts; attempt += 1) {
@@ -309,9 +311,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
       }
       tasks.push({ taskId: task.id, attempts: records, score: scoreTask(task.id, records.map((record) => record.verdict)) });
     }
-  } finally {
-    if (!options.keepDirs) rmSync(runRoot, { recursive: true, force: true });
-  }
+  }, () => { if (!options.keepDirs) rmSync(runRoot, { recursive: true, force: true }); });
   const summary = summarizeSuite(tasks.map((task) => task.score), durations);
   const evaluator = recordEvaluation(options.workspace, runId, options.loaded.suiteSha256, evaluations);
   const results: EvalResults = { schema: EVAL_RESULTS_SCHEMA, runId, suiteId: suite.suiteId, suiteSha256: options.loaded.suiteSha256, suitePath: options.loaded.path, fixtures: fixtureDigests(options.loaded),

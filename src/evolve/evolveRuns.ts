@@ -12,7 +12,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { verifyEvaluatedResults } from "../eval/evaluatorRecord.js";
-import type { LoadedSuite } from "../eval/suiteLoader.js";
+import { fixtureManifest, type LoadedSuite } from "../eval/suiteLoader.js";
 import { runEvalSuite, type EvalResults } from "../eval/suiteRunner.js";
 import { improvementJournal, type ImprovementJournal } from "../experiments/improvementJournal.js";
 import type { TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
@@ -21,6 +21,9 @@ import type { HttpTransport } from "../llm/adapter/transport.js";
 import { resumeSession } from "../session/sessionResume.js";
 import { SessionService } from "../session/sessionService.js";
 import { writeFileAtomic } from "../utils/fs.js";
+import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
+import { readEventPayload } from "../session/eventPayload.js";
+import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { amcVersion } from "../version.js";
 import { personaDigest } from "./evolvePatch.js";
@@ -41,10 +44,23 @@ export interface LoopContext {
   readonly agentId: string;
   readonly attemptTransport?: HttpTransport;
   readonly onProgress?: (line: string) => void;
+  /** Throws {@link LoopAbstain} when the context pin moved; called before every run and editor call. */
+  readonly guard: () => void;
+}
+
+/** A condition that ends the loop with ABSTAIN and this reason (an error anywhere, a moved context pin). */
+export class LoopAbstain extends Error {
+  constructor(reason: string) { super(reason); this.name = "LoopAbstain"; }
+}
+
+/** The pin of a suite: its file bytes and the bytes and modes of every fixture, grader-only file and labelled set. */
+export function suitePin(loaded: LoadedSuite): string {
+  return sha256Hex(canonicalize({ suite: loaded.suiteSha256, fixtures: fixtureManifest(loaded, "fixtures"), graderFixtures: fixtureManifest(loaded, "graderFixtures"),
+    labels: [...loaded.labelSets.entries()].map(([path, set]) => [path, set.sha256, set.signature === null ? null : sha256Hex(set.signature)]).sort() }));
 }
 
 export const journalSessionId = (loopId: string): string => `evolve-${loopId}`;
-const loopDir = (workspace: string, loopId: string): string => join(workspace, ".amc", "evolve", loopId);
+export const loopDir = (workspace: string, loopId: string): string => join(workspace, ".amc", "evolve", loopId);
 
 /** Whether the loop's journal session is absent, open (a loop that stopped part-way), or sealed (a finished loop). */
 export function journalState(workspace: string, loopId: string): "absent" | "open" | "sealed" {
@@ -76,20 +92,23 @@ function refuseInterrupted(what: string): never {
   throw new Error(`this loop stopped while ${what} was running, so what it did is unknown and it is not repeated; start a new loop id`);
 }
 
-function loadRun(ctx: LoopContext, done: { runId: string; resultsSha256: string }): RunRecord {
-  const json = readFileSync(join(loopDir(ctx.workspace, ctx.loopId), "runs", `${done.runId}.json`), "utf8");
+/** A results file the loop wrote, re-read and re-verified against the digest the journal recorded. */
+export function loadRun(workspace: string, loopId: string, done: { runId: string; resultsSha256: string }): RunRecord {
+  if (!/^[0-9a-f]{16}$/.test(done.runId)) throw new Error("a recorded run id is malformed");
+  const json = readFileSync(join(loopDir(workspace, loopId), "runs", `${done.runId}.json`), "utf8");
   if (sha256Hex(json) !== done.resultsSha256) throw new Error(`the results file of run ${done.runId} changed since the loop recorded it`);
-  const check = verifyEvaluatedResults(ctx.workspace, json);
+  const check = verifyEvaluatedResults(workspace, json);
   return { ...done, results: JSON.parse(json) as EvalResults, verified: check.ok && !check.legacy };
 }
 
 /** One suite run of one persona on one split, under a claimed `probe` stage. */
 export async function probe(ctx: LoopContext, input: { label: string; loaded: LoadedSuite; persona: string; taskIds?: readonly string[] }): Promise<RunRecord> {
-  const stageInput = { label: input.label, suiteSha256: input.loaded.suiteSha256, persona: personaDigest(input.persona), tasks: input.taskIds ?? null };
+  const stageInput = { label: input.label, suite: suitePin(input.loaded), persona: personaDigest(input.persona), tasks: input.taskIds ?? null };
   const key = ctx.journal.stageKey("probe", stageInput);
   const done = ctx.journal.completed(key) as { runId: string; resultsSha256: string } | undefined;
-  if (done !== undefined) return loadRun(ctx, done);
+  if (done !== undefined) return loadRun(ctx.workspace, ctx.loopId, done);
   if (ctx.journal.unknown(key) !== undefined) refuseInterrupted(`the ${input.label} run`);
+  ctx.guard();
   ctx.journal.start("probe", key, stageInput);
   ctx.onProgress?.(`running ${input.label}`);
   const { results, resultsSha256, json } = await runEvalSuite({ workspace: ctx.workspace, loaded: input.loaded, provider: ctx.provider, attempts: ctx.attempts, agentId: ctx.agentId,
@@ -104,12 +123,13 @@ export async function probe(ctx: LoopContext, input: { label: string; loaded: Lo
 }
 
 /** A completion-only or effect stage, reused when completed; `run` computes its output once. */
-export async function stage<T>(ctx: LoopContext, kind: "setup" | "edit" | "select", input: unknown, what: string, run: () => Promise<T> | T): Promise<T> {
+export async function stage<T>(ctx: LoopContext, kind: "setup" | "plan" | "edit" | "select", input: unknown, what: string, run: () => Promise<T> | T): Promise<T> {
   const key = ctx.journal.stageKey(kind, input);
   const done = ctx.journal.completed(key);
   if (done !== undefined) return done as T;
   if (kind === "edit") {
     if (ctx.journal.unknown(key) !== undefined) refuseInterrupted(what);
+    ctx.guard();
     ctx.journal.start(kind, key, input);
   }
   const output = await run();
@@ -120,3 +140,35 @@ export async function stage<T>(ctx: LoopContext, kind: "setup" | "edit" | "selec
 
 /** The hash of the journal's last row, which the receipt binds. */
 export const journalHead = (session: SessionService): string | null => session.readEvents().at(-1)?.event_hash ?? null;
+
+/** The final stage's input: its output is the receipt body, so a receipt is always derived from the journal. */
+export const FINAL_STAGE = { final: "receipt" } as const;
+
+export interface JournalView {
+  readonly sealed: boolean;
+  readonly eventHashes: ReadonlySet<string>;
+  /** Completed probe stages: run id -> results digest. */
+  readonly runs: ReadonlyMap<string, string>;
+  /** The receipt body the final stage recorded, or null. */
+  readonly final: unknown;
+}
+
+/** Reads the loop's journal session read-only from the verified history (chain and signatures checked by the reader). */
+export function readJournal(workspace: string, loopId: string): JournalView {
+  const sessionId = journalSessionId(loopId);
+  if (journalState(workspace, loopId) === "absent") return { sealed: false, eventHashes: new Set(), runs: new Map(), final: null };
+  const history = loadSessionEventHistory({ workspace, sessionId });
+  const rows = history.events.filter((row) => row.session_id === sessionId);
+  const runs = new Map<string, string>();
+  let final: unknown = null;
+  for (const row of rows) {
+    const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+    if (meta.kind !== "improvement/stage" || meta.status !== "completed" || row.event_type !== "audit") continue;
+    const payload = readEventPayload(workspace, row);
+    if (payload.status !== "ok" || sha256Hex(payload.bytes) !== row.payload_sha256) throw new Error("a journal stage payload does not verify");
+    const value = parseCanonicalJson(payload.bytes) as Record<string, unknown>;
+    if (meta.stage === "probe" && typeof value.runId === "string" && typeof value.resultsSha256 === "string") runs.set(value.runId, value.resultsSha256);
+    if (meta.stage === "plan") final = value;
+  }
+  return { sealed: journalState(workspace, loopId) === "sealed", eventHashes: new Set(rows.map((row) => row.event_hash)), runs, final };
+}

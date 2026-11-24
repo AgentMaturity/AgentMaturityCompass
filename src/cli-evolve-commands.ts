@@ -4,11 +4,13 @@
  * docs/AGENT_EVOLUTION.md.
  */
 import type { Command } from "commander";
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import chalk from "chalk";
 import { envelopeForSyntheticExample, envelopeForUnboundResult } from "./claims/eligibility/adapters.js";
 import { emitClaimResult } from "./cli/claimOutput.js";
+import { sha256Hex } from "./utils/hash.js";
+import { unifiedDiff } from "./tools/builtin/lineDiff.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import type { EvolveReceiptBody } from "./evolve/evolveReceipt.js";
 
@@ -51,7 +53,7 @@ function printReceipt(receipt: EvolveReceiptBody): void {
     const rate = (value: number | null) => value === null ? "-" : `${(value * 100).toFixed(0)}%`;
     console.log(chalk.gray(`  ${t(variant.id).padEnd(9)} train ${rate(variant.trainPassRate).padStart(4)}  select ${rate(variant.selectPassRate).padStart(4)} (exploratory)  safety ${variant.safetyPassed === null ? "-" : variant.safetyPassed ? "passed" : "failed"}${variant.excluded ? `  set aside: ${t(variant.excluded)}` : ""}`));
   }
-  console.log(chalk.yellow(`  ${receipt.note} Same-user isolation: anyone with this OS user's file access can read the held-out cases.`));
+  console.log(chalk.yellow(`  ${receipt.note} Same-user isolation: anyone with this OS user's file access can read the held-out cases. Not pinned: ${receipt.unpinnedInputs.join(", ")}.`));
 }
 
 async function runAction(opts: RunOptions): Promise<void> {
@@ -71,24 +73,29 @@ async function runAction(opts: RunOptions): Promise<void> {
   console.log(`  next: amc evolve show ${t(loopId)}`);
 }
 
-/** Line-by-line persona change for the reviewer: removed lines with `-`, added with `+`; every line escaped for the terminal. */
-function personaDiff(before: string, after: string): string[] {
-  const old = before.split("\n"), now = after.split("\n");
-  return [...old.filter((line) => !now.includes(line)).map((line) => `  - ${escapeTerminalControls(line)}`), ...now.filter((line) => !old.includes(line)).map((line) => `  + ${escapeTerminalControls(line)}`)];
+const MAX_BASELINE_BYTES = 16 * 1024;
+
+/** The baseline persona file for a review diff: a plain file, size checked before it is read, and the persona the receipt names. */
+function baselineFile(path: string, expectedDigest: string): string {
+  const absolute = resolve(path);
+  const stat = lstatSync(absolute);
+  if (!stat.isFile() || stat.size > MAX_BASELINE_BYTES) throw new Error(`--baseline-file must be a plain file (not a link) of at most ${MAX_BASELINE_BYTES} bytes`);
+  const text = readFileSync(absolute, "utf8");
+  if (sha256Hex(Buffer.from(text, "utf8")) !== expectedDigest) throw new Error("--baseline-file is not the baseline persona this receipt names (its digest differs)");
+  return text;
 }
 
 async function showAction(loopId: string, opts: { json?: boolean; baselineFile?: string }): Promise<void> {
-  const { readReceipt } = await import("./evolve/evolveReceipt.js");
-  const { receipt, signatureValid } = readReceipt(process.cwd(), loopId);
-  if (!signatureValid) throw new Error(`the receipt of loop ${loopId} does not verify (edited, or signed by another workspace); do not rely on it`);
-  if (emitClaimResult(chalk.bold(`Evolve loop ${t(receipt.loopId)} (signature verified)`), receipt, claimFor("evolve:show", receipt.route.providerId), opts)) return;
+  const { verifyEvolveReceipt } = await import("./evolve/evolveVerify.js");
+  const { receipt, problems } = verifyEvolveReceipt(process.cwd(), loopId);
+  if (problems.length > 0) throw new Error(`the receipt of loop ${loopId} does not match its evidence, so do not rely on it: ${problems.join("; ")}`);
+  if (emitClaimResult(chalk.bold(`Evolve loop ${t(receipt.loopId)} (signature and evidence verified)`), receipt, claimFor("evolve:show", receipt.route.providerId), opts)) return;
   printReceipt(receipt);
-  if (receipt.candidate !== null) {
-    console.log(`  candidate ${t(receipt.candidate.id)} persona (editor text, untrusted):`);
-    const lines = opts.baselineFile === undefined ? receipt.candidate.persona.split("\n").map((line) => `  | ${escapeTerminalControls(line)}`)
-      : personaDiff(readFileSync(resolve(opts.baselineFile), "utf8"), receipt.candidate.persona);
-    for (const line of lines) console.log(line);
-  }
+  if (receipt.candidate === null) return;
+  console.log(`  candidate ${t(receipt.candidate.id)} persona (editor text, untrusted):`);
+  const lines = opts.baselineFile === undefined ? receipt.candidate.persona.split("\n").map((line) => `  | ${line}`)
+    : unifiedDiff("persona", baselineFile(opts.baselineFile, receipt.baseline.personaDigest), receipt.candidate.persona, { context: 2, maxOutputLines: 400 }).text.split("\n").map((line) => `  ${line}`);
+  for (const line of lines) console.log(escapeTerminalControls(line));
 }
 
 export function registerEvolveCommands(program: Command): void {
