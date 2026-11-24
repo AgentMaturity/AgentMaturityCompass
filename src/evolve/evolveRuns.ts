@@ -60,7 +60,7 @@ export function suitePin(loaded: LoadedSuite): string {
 }
 
 export const journalSessionId = (loopId: string): string => `evolve-${loopId}`;
-export const loopDir = (workspace: string, loopId: string): string => join(workspace, ".amc", "evolve", loopId);
+const loopDir = (workspace: string, loopId: string): string => join(workspace, ".amc", "evolve", loopId);
 
 /** Whether the loop's journal session is absent, open (a loop that stopped part-way), or sealed (a finished loop). */
 export function journalState(workspace: string, loopId: string): "absent" | "open" | "sealed" {

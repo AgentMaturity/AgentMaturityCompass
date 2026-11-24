@@ -18,8 +18,7 @@
 import { loadEvalSuite, type LoadedSuite } from "../eval/suiteLoader.js";
 import type { EvalResults } from "../eval/suiteRunner.js";
 import { rankVariants } from "../eval/variantRanking.js";
-import type { TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
-import { nativeRouteFor } from "../cli-agent-options.js";
+import { resolvedTrialRoute, type TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import { runEditor, trainView } from "./evolveEditor.js";
 import { finish, finishRecorded, republishSealed, type EvolveRunResult, type Loop, type Variant } from "./evolveFinish.js";
@@ -199,9 +198,7 @@ function spentSplit(workspace: string, splits: EvolveSplits): string | null {
 
 /** The route as the runtime resolves it, the credential by reference name and the token limit. */
 function routeOf(provider: TrialProviderSelection): Loop["route"] {
-  const route = nativeRouteFor(provider.providerId, { ...(provider.baseUrl === undefined ? {} : { baseUrl: provider.baseUrl }),
-    ...(provider.credential === undefined ? {} : { credential: provider.credential }) }, provider.model);
-  return { providerId: route.providerId, model: route.models?.[0] ?? "", baseUrl: route.baseUrl, credential: provider.credential ?? null, maxTokens: provider.maxTokens ?? null };
+  return { ...resolvedTrialRoute(provider), credential: provider.credential ?? null, maxTokens: provider.maxTokens ?? null };
 }
 
 async function runOpened(loop: Loop, splits: EvolveSplits): Promise<EvolveRunResult> {

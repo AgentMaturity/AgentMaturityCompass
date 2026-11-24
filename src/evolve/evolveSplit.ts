@@ -22,7 +22,7 @@ const MIN_TEST_FAMILIES = 5;
 
 type SplitName = "train" | "select" | "test";
 
-export interface EvolveCase { readonly taskId: string; readonly digest: string; readonly promptDigest: string }
+interface EvolveCase { readonly taskId: string; readonly digest: string; readonly promptDigest: string }
 export interface EvolveFamily { readonly key: string; readonly taskIds: readonly string[]; readonly digests: readonly string[]; readonly cases: readonly EvolveCase[] }
 export interface EvolveSplits {
   readonly partitionDigest: string;

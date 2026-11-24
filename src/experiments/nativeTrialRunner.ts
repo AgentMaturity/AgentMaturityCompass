@@ -119,6 +119,13 @@ export interface TrialProviderSelection {
   readonly leaseToken?: string;
 }
 
+/** The provider, model and endpoint a selection resolves to (what runs, not the flags as typed). */
+export function resolvedTrialRoute(selection: TrialProviderSelection): { providerId: string; model: string; baseUrl: string } {
+  const route = nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
+    ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);
+  return { providerId: route.providerId, model: route.models?.[0] ?? "", baseUrl: route.baseUrl };
+}
+
 /**
  * A native trial runner on one configured provider route, with the workspace's own credentials; and its executor identity.
  * `transport` replaces the stub route's in-process transport only (the eval judge's fixed stub rule, HP-36); a configured
