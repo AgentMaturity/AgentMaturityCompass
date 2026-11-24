@@ -66,6 +66,25 @@ describe("reads hold the saved folder through the open (deterministic swap)", ()
   });
 });
 
+describe("searches walk inside the held folder (deterministic swap; added after the fix, red by mutation)", () => {
+  it("a decoy put at the attempt path after the folder check is never walked", async () => {
+    const { attempt, run, swapIn, swapBack } = setup();
+    const realNative = fs.realpathSync.native;
+    let state = "before", seen = 0;
+    vi.spyOn(fs.realpathSync, "native").mockImplementation(((path: fs.PathLike, ...rest: unknown[]) => {
+      const out = (realNative as (...a: unknown[]) => string)(path, ...rest);
+      // The second look at the attempt path is the folder check's own, right after it compared the saved identity.
+      if (state === "before" && String(path) === attempt && ++seen === 2) { state = "swapped"; swapIn(); }
+      return out;
+    }) as typeof fs.realpathSync.native);
+    let grep;
+    try { grep = await run("grep", { pattern: ".", path: "attempt" }); } finally { vi.restoreAllMocks(); if (state === "swapped") swapBack(); }
+    expect(grep.output, "nothing from the decoy").not.toContain("OUTSIDE");
+    const control = await run("grep", { pattern: "mine", path: "attempt" });
+    expect([control.ok, control.output.includes("mine")], control.output).toEqual([true, true]);
+  });
+});
+
 /** A child that swaps the decoy in and back out as fast as it can, until the stop file appears. */
 function swapper(root: string): { stop: () => Promise<void> } {
   const script = `const fs=require("fs"),p=require("path");const r=${JSON.stringify(root)};const a=p.join(r,"attempt"),d=p.join(r,"decoy"),h=p.join(r,"hold"),s=p.join(r,"stop");
