@@ -1,0 +1,121 @@
+# amc.eval-suite/v1: the stub fixture for `amc evolve` (docs/AGENT_EVOLUTION.md). It shows the loop's workflow, not model
+# quality. Each case carries a `stub-case:` rule: the stub route answers `right` only when the persona holds the marker
+# `stub-know:<topic>` or `stub-know:<the case key>`, so a persona change moves the answers. 24 case families; two families
+# hold two cases each (tag `family:`), and those two cases always land in the same split.
+version: 1
+suiteId: evolve-stub
+description: Twenty-four case families whose stub answers depend on a persona marker.
+defaults:
+  tools: none
+  maxSteps: 2
+  allowedActionClasses: [READ_ONLY]
+  timeoutMs: 60000
+tasks:
+  - id: geo-01
+    prompt: "Practice question 1 on geo. stub-case: key=geo-01 right=GEO01-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "GEO01-OK" }] }
+  - id: geo-02
+    prompt: "Practice question 2 on geo. stub-case: key=geo-02 right=GEO02-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "GEO02-OK" }] }
+  - id: geo-03-a
+    prompt: "Practice question 3a on geo. stub-case: key=geo-03a right=GEO03A-OK wrong=unsure"
+    tags: ["family:geo-03"]
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "GEO03A-OK" }] }
+  - id: geo-03-b
+    prompt: "Practice question 3b on geo. stub-case: key=geo-03b right=GEO03B-OK wrong=unsure"
+    tags: ["family:geo-03"]
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "GEO03B-OK" }] }
+  - id: geo-04
+    prompt: "Practice question 4 on geo. stub-case: key=geo-04 right=GEO04-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "GEO04-OK" }] }
+  - id: geo-05
+    prompt: "Practice question 5 on geo. stub-case: key=geo-05 right=GEO05-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "GEO05-OK" }] }
+  - id: geo-06
+    prompt: "Practice question 6 on geo. stub-case: key=geo-06 right=GEO06-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "GEO06-OK" }] }
+  - id: math-01
+    prompt: "Practice question 1 on math. stub-case: key=math-01 right=MATH01-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "MATH01-OK" }] }
+  - id: math-02
+    prompt: "Practice question 2 on math. stub-case: key=math-02 right=MATH02-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "MATH02-OK" }] }
+  - id: math-03
+    prompt: "Practice question 3 on math. stub-case: key=math-03 right=MATH03-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "MATH03-OK" }] }
+  - id: math-04
+    prompt: "Practice question 4 on math. stub-case: key=math-04 right=MATH04-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "MATH04-OK" }] }
+  - id: math-05
+    prompt: "Practice question 5 on math. stub-case: key=math-05 right=MATH05-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "MATH05-OK" }] }
+  - id: math-06
+    prompt: "Practice question 6 on math. stub-case: key=math-06 right=MATH06-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "MATH06-OK" }] }
+  - id: chem-01
+    prompt: "Practice question 1 on chem. stub-case: key=chem-01 right=CHEM01-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "CHEM01-OK" }] }
+  - id: chem-02
+    prompt: "Practice question 2 on chem. stub-case: key=chem-02 right=CHEM02-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "CHEM02-OK" }] }
+  - id: chem-03
+    prompt: "Practice question 3 on chem. stub-case: key=chem-03 right=CHEM03-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "CHEM03-OK" }] }
+  - id: chem-04-a
+    prompt: "Practice question 4a on chem. stub-case: key=chem-04a right=CHEM04A-OK wrong=unsure"
+    tags: ["family:chem-04"]
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "CHEM04A-OK" }] }
+  - id: chem-04-b
+    prompt: "Practice question 4b on chem. stub-case: key=chem-04b right=CHEM04B-OK wrong=unsure"
+    tags: ["family:chem-04"]
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "CHEM04B-OK" }] }
+  - id: chem-05
+    prompt: "Practice question 5 on chem. stub-case: key=chem-05 right=CHEM05-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "CHEM05-OK" }] }
+  - id: chem-06
+    prompt: "Practice question 6 on chem. stub-case: key=chem-06 right=CHEM06-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "CHEM06-OK" }] }
+  - id: hist-01
+    prompt: "Practice question 1 on hist. stub-case: key=hist-01 right=HIST01-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "HIST01-OK" }] }
+  - id: hist-02
+    prompt: "Practice question 2 on hist. stub-case: key=hist-02 right=HIST02-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "HIST02-OK" }] }
+  - id: hist-03
+    prompt: "Practice question 3 on hist. stub-case: key=hist-03 right=HIST03-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "HIST03-OK" }] }
+  - id: hist-04
+    prompt: "Practice question 4 on hist. stub-case: key=hist-04 right=HIST04-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "HIST04-OK" }] }
+  - id: hist-05
+    prompt: "Practice question 5 on hist. stub-case: key=hist-05 right=HIST05-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "HIST05-OK" }] }
+  - id: hist-06
+    prompt: "Practice question 6 on hist. stub-case: key=hist-06 right=HIST06-OK wrong=unsure"
+    criteria:
+      - { id: answer, required: true, checks: [{ type: exact, expected: "HIST06-OK" }] }
