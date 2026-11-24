@@ -4833,6 +4833,7 @@ Calibrate a suite's judge checks against their labelled sets; a judge is used on
 | `--model <model>` | - |
 | `--base-url <url>` | - |
 | `--credential <ref>` | - |
+| `--accept-labels <digest>` | - |
 | `--json` | - |
 
 #### `amc eval suite compare`

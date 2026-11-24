@@ -421,7 +421,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc eval status` | Show imported eval coverage per AMC dimension | `--agent <agentId>`<br>`--window <window>`<br>`--json` | - |
 | `amc eval suite` | Task suites run against the native agent: graders, pass@k, baselines and gates | - | - |
 | `amc eval suite baseline` | Reduce a recorded results file to a baseline and record its digest in the ledger | `--out <path>` | - |
-| `amc eval suite calibrate` | Calibrate a suite's judge checks against their labelled sets; a judge is used only once calibrated | `--provider <id>`<br>`--model <model>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--json` | - |
+| `amc eval suite calibrate` | Calibrate a suite's judge checks against their labelled sets; a judge is used only once calibrated | `--provider <id>`<br>`--model <model>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--accept-labels <digest>`<br>`--json` | - |
 | `amc eval suite compare` | Gate a results file against a baseline: pass (0), fail (1) or inconclusive (2) | `--gate <path>`<br>`--json` | - |
 | `amc eval suite rank` | Rank variants (results files of one suite) by verified criteria; time only breaks ties | `--json` | - |
 | `amc eval suite run` | Run every task of a suite N times through the governed native agent and grade each attempt | `--provider <id>`<br>`--model <model>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--attempts <n>`<br>`--out <path>`<br>`--tasks <ids>`<br>`--agent <agentId>`<br>`--max-steps <n>`<br>`--unsafe-unconfined-graders`<br>`--keep-dirs`<br>`--json` | - |
