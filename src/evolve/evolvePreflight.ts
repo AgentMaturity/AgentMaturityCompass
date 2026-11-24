@@ -33,7 +33,9 @@ import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
-const INSTRUCTION_NAMES = new Set([...INSTRUCTION_FILE_NAMES, ...LOCAL_OVERLAY_FILE_NAMES]);
+/** Lower-cased: on a case-insensitive file system (the macOS default) the loader opens `agents.md` for `AGENTS.md`. */
+const INSTRUCTION_NAMES = new Set([...INSTRUCTION_FILE_NAMES, ...LOCAL_OVERLAY_FILE_NAMES].map((name) => name.toLowerCase()));
+const isInstructionName = (name: string): boolean => INSTRUCTION_NAMES.has(name.toLowerCase());
 const MAX_SCANNED_ENTRIES = 200_000;
 
 /** The instruction files anywhere under `root` (links not followed; `.git` internals skipped), as relative paths. */
@@ -46,7 +48,7 @@ function instructionFilesUnder(root: string): string[] {
     for (const name of names.sort()) {
       if (++seen > MAX_SCANNED_ENTRIES) throw new Error(`the evaluation workspace holds more than ${MAX_SCANNED_ENTRIES} entries, too many to check for instruction files; use a smaller evaluation workspace. Nothing was run.`);
       const path = join(dir, name), at = rel === "" ? name : `${rel}/${name}`;
-      if (INSTRUCTION_NAMES.has(name)) found.push(at);
+      if (isInstructionName(name)) found.push(at);
       const stat = lstatSync(path);
       if (stat.isDirectory() && !stat.isSymbolicLink() && name !== ".git") walk(path, at);
     }
@@ -58,7 +60,7 @@ function instructionFilesUnder(root: string): string[] {
 /** Instruction-named files in the agent-visible fixtures of the suites (copied into attempt folders). */
 function fixtureInstructionFiles(suites: readonly LoadedSuite[]): string[] {
   return suites.flatMap((loaded) => [...loaded.fixtures.entries()].flatMap(([taskId, files]) =>
-    files.filter((file) => INSTRUCTION_NAMES.has(basename(file.relativePath))).map((file) => `${taskId}: ${file.relativePath}`)));
+    files.filter((file) => isInstructionName(basename(file.relativePath))).map((file) => `${taskId}: ${file.relativePath}`)));
 }
 
 /** Whether a folder exists and holds anything (a skill that does not load still counts). */

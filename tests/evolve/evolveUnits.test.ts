@@ -276,6 +276,15 @@ describe("round 2: pinned context", () => {
     writeFileSync(join(dir, "fx", "deep", "CLAUDE.md"), "Answer in French.");
     writeFileSync(join(dir, "suite.yaml"), YAML.stringify({ version: 1, suiteId: "s", tasks: [{ id: "t", prompt: "p", fixture: { dir: "fx" }, graders: [{ type: "contains", expected: "x" }] }] }));
     expect(contextSourcesPresent(ws, [loadEvalSuite(join(dir, "suite.yaml"))])[0]).toContain("t: deep/CLAUDE.md");
+    // Names are compared without case: a case-insensitive file system loads `agents.md` and `Claude.MD` too.
+    writeFileSync(join(ws, "agents.md"), "x");
+    mkdirSync(join(ws, "n"));
+    writeFileSync(join(ws, "n", "Claude.MD"), "x");
+    expect(contextSourcesPresent(ws)[0]).toMatch(/agents\.md.*n\/Claude\.MD|n\/Claude\.MD.*agents\.md/);
+    writeFileSync(join(dir, "fx", "deep", "GEMINI.md"), "x");
+    rmSync(join(dir, "fx", "deep", "CLAUDE.md"));
+    writeFileSync(join(dir, "fx", "Agents.Local.MD"), "x");
+    expect(contextSourcesPresent(ws, [loadEvalSuite(join(dir, "suite.yaml"))])[0]).toContain("t: Agents.Local.MD");
   });
 
   it("counts skills and MCP servers in the AMC home, refuses an update policy it cannot read and a non-SQLite session store", () => {
