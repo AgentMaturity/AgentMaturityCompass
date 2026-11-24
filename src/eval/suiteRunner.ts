@@ -187,11 +187,13 @@ async function runAttempt(plan: AttemptPlan): Promise<AttemptRun> {
   const turnStarted = rows.some((row) => row.event_type === "turn/start");
   const agentSessionId = sessionId ?? session?.sessionId ?? null;
   const criteria = await evaluateAttempt({ workspace: options.workspace, loaded: options.loaded, task, provider: options.provider, allowUnconfined: options.allowUnconfinedGraders === true,
-    label: `${suite.suiteId}:${task.id}`, calibrations: plan.calibrations, evidence: { workspace: options.workspace, sessionId: agentSessionId, attemptDir, rows, finalText: text },
+    label: `${suite.suiteId}:${task.id}`, calibrations: plan.calibrations, evidence: { workspace: options.workspace, sessionId: agentSessionId, attemptDir, rows, finalText: result.ok ? text : null },
     ...(options.stubJudgeTransport === undefined ? {} : { stubJudgeTransport: options.stubJudgeTransport }) }, graders);
-  const verdict: EvalAttemptRecord["verdict"] = !turnStarted && !result.ok ? "error" : simulatedReason !== null ? (result.ok ? "error" : "fail")
-    : task.criteria.length > 0 ? verdictFromCriteria(criteria)
-      : !result.ok ? "fail" : graders.some((g) => g.status === "error") ? "error" : graders.every((g) => g.status === "pass") ? "pass" : "fail";
+  // The rule before HP-36 holds for every task: a run that did not end ok is `fail` (or `error` when its turn never
+  // started), whatever the criteria say. Criteria can only turn an ok run into a fail or an error, never the reverse.
+  const verdict: EvalAttemptRecord["verdict"] = !result.ok ? (turnStarted ? "fail" : "error")
+    : simulatedReason !== null ? "error" : task.criteria.length > 0 ? verdictFromCriteria(criteria)
+      : graders.some((g) => g.status === "error") ? "error" : graders.every((g) => g.status === "pass") ? "pass" : "fail";
   const cost = session?.cost ?? null;
   const timing = runTimingOf(rows);
   const evaluation: AttemptEvaluation = { taskId: task.id, attempt, agentSessionId, ...attemptHarness(rows), verdict, criteria, timing };

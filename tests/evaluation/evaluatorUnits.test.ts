@@ -1,5 +1,6 @@
 /** HP-36: the evaluator's pure parts: schema rules, timing from rows, the ranking rule, judge parsing and the calibration rule. */
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +9,7 @@ import { checkResult, fileCheck, jsonCheck, MAX_CHECK_READ_BYTES, type AttemptEv
 import { judgeSystemPrompt, judgeUserPrompt, parseJudgeReply, stubJudgeRule } from "../../src/eval/judgeGrader.js";
 import { runTimingOf, scoredTimeMs } from "../../src/eval/runTiming.js";
 import { calibrationStats } from "../../src/eval/suiteJudgeCalibration.js";
+import { stageGradingDir } from "../../src/eval/suiteGraders.js";
 import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
 import { suiteSchema } from "../../src/eval/suiteSchema.js";
 import { rankVariants, type RankableResults } from "../../src/eval/variantRanking.js";
@@ -158,8 +160,28 @@ describe("file and json checks (bounded, fail closed)", () => {
     expect(fileCheck({ type: "file", path: "gone.txt", exists: false }, evidence(dir)).status).toBe("pass");
     expect(fileCheck({ type: "file", path: "gone.txt", exists: true }, evidence(dir)).reason).toBe("missing");
     expect(fileCheck({ type: "file", path: "a.txt", exists: false }, evidence(dir)).reason).toBe("present");
-    expect(fileCheck({ type: "file", path: "link.txt", exists: true }, evidence(dir))).toMatchObject({ status: "error", reason: "not-a-plain-file" });
+    expect(fileCheck({ type: "file", path: "link.txt", exists: true }, evidence(dir))).toMatchObject({ status: "error", reason: "link-not-followed" });
     expect(fileCheck({ type: "file", path: "big.txt", exists: true }, evidence(dir))).toMatchObject({ status: "error", reason: "too-large" });
+  });
+
+  it("treats the attempt directory as hostile: a symlinked parent, a FIFO and a hard link to an outside file are refused, never read or passed", () => {
+    const dir = tmp(), outside = tmp();
+    writeFileSync(join(outside, "secret.txt"), "outside 42\n");
+    symlinkSync(outside, join(dir, "sub"));
+    linkSync(join(outside, "secret.txt"), join(dir, "hard.txt"));
+    const fifo = spawnSync("mkfifo", [join(dir, "pipe")]);
+    expect(fifo.status).toBe(0);
+    expect(fileCheck({ type: "file", path: "sub/secret.txt", exists: true, contains: "42" }, evidence(dir))).toMatchObject({ status: "error", reason: "link-not-followed" });
+    expect(fileCheck({ type: "file", path: "sub/missing.txt", exists: false }, evidence(dir)), "an absence check under a linked parent is no pass").toMatchObject({ status: "error", reason: "link-not-followed" });
+    expect(fileCheck({ type: "file", path: "hard.txt", exists: true, contains: "42" }, evidence(dir))).toMatchObject({ status: "error", reason: "hard-link" });
+    expect(fileCheck({ type: "file", path: "pipe", exists: true }, evidence(dir))).toMatchObject({ status: "error", reason: "not-a-plain-file" });
+    expect(jsonCheck({ type: "json", source: { file: "sub/secret.txt" }, schema: {} }, evidence(dir)).status).toBe("error");
+    const staged = stageGradingDir({ fixture: [], attemptDir: dir, outputs: ["sub/secret.txt", "hard.txt", "pipe"], allowUnconfined: false, workspace: dir });
+    try {
+      expect(staged.copiedOutputs).toEqual([]);
+      expect(staged.missingOutputs).toEqual(["sub/secret.txt", "hard.txt", "pipe"]);
+      expect(existsSync(join(staged.dir, "sub", "secret.txt"))).toBe(false);
+    } finally { rmSync(staged.dir, { recursive: true, force: true }); }
   });
 
   it("json: parses and matches a schema; an unreadable text or a bad schema is an error, not a pass", () => {

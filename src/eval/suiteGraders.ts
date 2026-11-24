@@ -4,13 +4,14 @@
  * no enforced backend means the grader is REFUSED (status `error`), never run unconfined by default. A grader error is
  * neither a pass nor a fail.
  */
-import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { SandboxRunner } from "../sandbox/sandboxRunner.js";
 import { isWithin } from "../utils/pathSafety.js";
 import type { SandboxOutcome, SandboxPolicy } from "../sandbox/sandboxTypes.js";
 import type { FixtureFile } from "./suiteLoader.js";
+import { readAttemptFile } from "./evaluatorChecks.js";
 import type { EvalGrader } from "./suiteSchema.js";
 
 export interface GraderResult {
@@ -86,14 +87,14 @@ export function stageGradingDir(input: CommandGradingInput): { dir: string; copi
   const copiedOutputs: string[] = [];
   const missingOutputs: string[] = [];
   for (const output of input.outputs) {
-    const source = resolve(input.attemptDir, output);
     const target = resolve(dir, output);
-    if (!inside(input.attemptDir, source) || !inside(dir, target)) { missingOutputs.push(output); continue; }
-    const stat = lstatSync(source, { throwIfNoEntry: false });
-    // A symlink the agent planted could point the grader at a file outside the attempt; only plain files cross.
-    if (!stat?.isFile()) { missingOutputs.push(output); continue; }
+    if (!inside(dir, target)) { missingOutputs.push(output); continue; }
+    // The attempt directory is the agent's: a symlinked leaf or parent, a FIFO or a hard link could point the grader at a
+    // file outside it, so only a plain single-link file reached without links crosses (HP-36 review).
+    const read = readAttemptFile(input.attemptDir, output);
+    if (read.kind !== "ok") { missingOutputs.push(output); continue; }
     mkdirSync(dirname(target), { recursive: true });
-    copyFileSync(source, target);
+    writeFileSync(target, read.bytes);
     copiedOutputs.push(output);
   }
   writeSnapshot(dir, input.graderFixture ?? []);

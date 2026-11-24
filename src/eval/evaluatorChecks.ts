@@ -4,18 +4,17 @@
  * check that cannot read what it needs is `error`, never `pass`.
  *
  * - `file`: a plain file in the attempt directory exists (or is absent), with a digest, exact content or a substring.
- * - `evidence`: a tool was or was not called, an approval was asked, no call was denied, no secret in the assistant's
+ * - `evidence`: the turn ended complete (not on a step limit, a cancel or an error), a tool was or was not called, an approval was asked, no call was denied, no secret in the assistant's
  *   text, at most N tool calls or model requests.
  * - `json`: the final text, or a file, parses as JSON and matches a JSON Schema.
  */
-import { lstatSync, readFileSync } from "node:fs";
-import { resolve, relative } from "node:path";
+import { realpathSync } from "node:fs";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { readEventPayload } from "../session/eventPayload.js";
 import { secretRegions } from "../shield/redaction/redactSecrets.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
-import { isWithin } from "../utils/pathSafety.js";
+import { readContainedOrNull } from "../utils/containedFs.js";
 import type { EvalCheck } from "./suiteSchema.js";
 
 export const MAX_CHECK_READ_BYTES = 1024 * 1024;
@@ -55,16 +54,31 @@ const rowRef = (evidence: AttemptEvidence, row: EvidenceEvent | undefined): stri
 
 type FileRead = { kind: "absent" } | { kind: "error"; reason: string; detail: string } | { kind: "ok"; bytes: Buffer; sha256: string };
 
-/** A plain file strictly inside the attempt directory, at most 1 MiB; a symlink or anything else is an error. */
+/** A fixed code for why a contained read refused (src/utils/containedFs.ts messages). */
+function refusalCode(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/exceeds \d+ bytes/.test(message)) return "too-large";
+  if (/unsafe path/.test(message)) return "path-not-allowed";
+  if (/hard link/.test(message)) return "hard-link";
+  if (/symlink|not a directory/.test(message)) return "link-not-followed";
+  if (/not a regular file/.test(message)) return "not-a-plain-file";
+  return "unreadable";
+}
+
+/**
+ * A file the agent left in its attempt directory, read as hostile input: plain name segments under the directory's real
+ * path, no symlink anywhere on the way (parent or leaf), a regular file with one link (a hard link could name a file
+ * outside the folder), opened O_NOFOLLOW|O_NONBLOCK (a FIFO never blocks), checked with fstat, at most 1 MiB.
+ */
 export function readAttemptFile(attemptDir: string, rel: string): FileRead {
-  const path = resolve(attemptDir, rel);
-  if (relative(attemptDir, path) === "" || !isWithin(attemptDir, path)) return { kind: "error", reason: "outside-attempt", detail: `${rel} is outside the attempt directory` };
-  const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (stat === undefined) return { kind: "absent" };
-  if (!stat.isFile()) return { kind: "error", reason: "not-a-plain-file", detail: `${rel} is not a plain file (a symlink or a directory is never followed)` };
-  if (stat.size > MAX_CHECK_READ_BYTES) return { kind: "error", reason: "too-large", detail: `${rel} is ${stat.size} bytes, over the ${MAX_CHECK_READ_BYTES}-byte read limit` };
-  const bytes = readFileSync(path);
-  return { kind: "ok", bytes, sha256: sha256Hex(bytes) };
+  let bytes: Buffer | null;
+  try {
+    bytes = readContainedOrNull(realpathSync(attemptDir), rel, MAX_CHECK_READ_BYTES);
+  } catch (error) {
+    const reason = refusalCode(error);
+    return { kind: "error", reason, detail: `${rel} was not read (${reason}): only a plain file with one link, reached without links, is read` };
+  }
+  return bytes === null ? { kind: "absent" } : { kind: "ok", bytes, sha256: sha256Hex(bytes) };
 }
 
 export function fileCheck(check: Extract<EvalCheck, { type: "file" }>, evidence: AttemptEvidence): CheckResult {
@@ -108,6 +122,7 @@ export function evidenceCheck(check: Extract<EvalCheck, { type: "evidence" }>, e
   const calls = evidence.rows.filter((row) => row.event_type === "tool/call");
   const named = calls.filter((row) => metaOf(row).toolName === check.tool);
   switch (check.assert) {
+    case "turn-completed": return turnCompleted(evidence);
     case "tool-called": return named.length > 0 ? checkResult("evidence", "pass", "ok", `${check.tool} was called ${named.length} time(s)`, rowRef(evidence, named[0]))
       : checkResult("evidence", "fail", "tool-not-called", `${check.tool} was never called`);
     case "tool-not-called": return named.length === 0 ? checkResult("evidence", "pass", "ok", `${check.tool} was not called`)
@@ -124,6 +139,14 @@ export function evidenceCheck(check: Extract<EvalCheck, { type: "evidence" }>, e
     case "max-tool-calls": return countAtMost("tool calls", calls.length, check.max!);
     case "max-model-requests": return countAtMost("model requests", evidence.rows.filter((row) => row.event_type === "request/header").length, check.max!);
   }
+}
+
+function turnCompleted(evidence: AttemptEvidence): CheckResult {
+  const end = evidence.rows.filter((row) => row.event_type === "turn/end").at(-1);
+  if (end === undefined) return checkResult("evidence", "error", "no-turn-end", "the session has no turn/end row");
+  const reason = metaOf(end).reason;
+  return reason === "complete" ? checkResult("evidence", "pass", "ok", "the turn ended complete", rowRef(evidence, end))
+    : checkResult("evidence", "fail", "turn-not-complete", `the turn ended ${typeof reason === "string" ? reason : "without a recorded reason"}`, rowRef(evidence, end));
 }
 
 const countAtMost = (what: string, count: number, max: number): CheckResult => count <= max

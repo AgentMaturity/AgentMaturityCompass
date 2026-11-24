@@ -57,6 +57,12 @@ tasks:
       - { id: shape, checks: [{ type: json, source: { file: answer.json }, schema: { type: object, description: CANARY-SCHEMA-5e5e, required: [answer] } }] }
       - { id: wrote, checks: [{ type: evidence, assert: tool-called, tool: fs.write }, { type: evidence, assert: no-denied-call }, { type: evidence, assert: max-model-requests, max: 4 }] }
       - { id: grader-script, required: false, checks: [{ type: tests, command: [node, check.mjs] }] }
+  - id: cut-short
+    prompt: '{"tool":"fs.write","arguments":{"path":"{{taskDir}}/answer.json","content":"42"}}'
+    tools: workspace
+    criteria:
+      - { id: answer-file, checks: [{ type: file, path: answer.json, contains: "42" }] }
+      - { id: said, required: false, checks: [{ type: contains, expected: "stub provider" }] }
   - id: peek
     prompt: '{"tool":"fs.read","arguments":{"path":"${join(suiteDir, "hidden", "check.mjs")}"}}'
     tools: workspace
@@ -144,6 +150,18 @@ describe("evaluator pass on stub runs", () => {
     const { results } = await runEvalSuite({ workspace: ws, loaded, attempts: 1, provider: STUB, taskIds: ["injected"], stubJudgeTransport: stubProviderTransport({}) });
     expect(criterion(results, "injected", "style").checks[1]).toMatchObject({ status: "error", reason: "judge-unparseable" });
     expect(criterion(results, "injected", "style").status).toBe("error");
+  });
+});
+
+describe("a run that did not end ok", () => {
+  it("is fail whatever its criteria say; text checks see no final text", async () => {
+    const loaded = loadEvalSuite(writeSuite());
+    const { results } = await runEvalSuite({ workspace: ws, loaded, attempts: 1, provider: { providerId: "stub", maxSteps: 1 }, taskIds: ["cut-short"] });
+    const attempt = attemptOf(results, "cut-short");
+    expect(attempt.outcome).toBe("unavailable");
+    expect(criterion(results, "cut-short", "answer-file").status, "the file was written before the step limit").toBe("pass");
+    expect(criterion(results, "cut-short", "said")).toMatchObject({ status: "error" });
+    expect(attempt.verdict).toBe("fail");
   });
 });
 
