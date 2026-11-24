@@ -11,6 +11,7 @@ import { extractSpillRef } from "../src/session/spill/spillTypes.js";
 import { getPublicKeyPem, getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { canonicalMetadataForHash } from "../src/ledger/eventHash.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { expectStoredMetadataParity } from "./helpers/sessionVerificationParity.js";
 import { lockVault } from "../src/vault/vault.js";
 import type { EvidenceEvent } from "../src/types.js";
 import * as readerModule from "../src/session/sessionHistoryReader.js";
@@ -54,7 +55,9 @@ function snapshot() {
 function mutateEvents(change: (rows: EvidenceEvent[]) => EvidenceEvent[]) {
   const path = join(workspace, ".amc/jsonl/events.jsonl");
   const rows = readFileSync(path, "utf8").trim().split("\n").map(line => JSON.parse(line) as EvidenceEvent);
-  writeFileSync(path, change(rows).map(row => JSON.stringify(row)).join("\n") + "\n");
+  const changed = change(rows);
+  expectStoredMetadataParity(workspace, changed.map(row => [row]));
+  writeFileSync(path, changed.map(row => JSON.stringify(row)).join("\n") + "\n");
 }
 function resign(rows: EvidenceEvent[]): EvidenceEvent[] {
   // Hostile synthetic fixture: every global signature is real, so envelope and

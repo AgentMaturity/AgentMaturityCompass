@@ -1,4 +1,5 @@
 import type { EvidenceEvent } from "../types.js";
+import { join } from "node:path";
 import { decryptField, inlinePayloadAad } from "../ledger/encryption/ledgerCipher.js";
 import { sanitizeMetaForHash } from "../ledger/eventHash.js";
 import { decodeBlobV1, decryptBlobV1 } from "../storage/blobs/blobEncryptor.js";
@@ -10,7 +11,7 @@ import { readSpilled } from "./spill/spillStore.js";
 import { extractSpillRef, parseSpillLocator, SPILL_META_KEY } from "./spill/spillTypes.js";
 
 export type SubjectSearchField = "inline" | "blob" | "metadata" | "spill" | "pre-image";
-export type SubjectContentOmission = "payload-unavailable" | "spill-unavailable" | "unsupported-content" | "byte-limit";
+type SubjectContentOmission = "payload-unavailable" | "spill-unavailable" | "unsupported-content" | "byte-limit" | "archived-or-pruned";
 const SUBJECT_FIELD_BYTES = 256 * 1024;
 
 const EMPTY_PAYLOAD_SHA256 = sha256Hex(Buffer.alloc(0));
@@ -47,14 +48,18 @@ function checkedText(bytes: Buffer, reader: ContentReader, field: SubjectSearchF
 function payload(workspace: string, row: EvidenceEvent, reader: ContentReader): void {
   const path = row.canonical_payload_path ?? row.payload_path;
   const inline = row.canonical_payload_inline ?? row.payload_inline;
+  if (row.archived === 1 || row.payload_pruned === 1) { reader.omit("archived-or-pruned"); return; }
   if (!inline && !path && row.payload_sha256 === EMPTY_PAYLOAD_SHA256) return;
-  if (row.archived === 1 || row.payload_pruned === 1) { reader.omit("payload-unavailable"); return; }
   if (inline !== null && Buffer.byteLength(inline) > SUBJECT_FIELD_BYTES) { reader.omit("byte-limit"); return; }
   let bytes: Buffer;
   try {
     bytes = inline !== null ? Buffer.from(decryptField(workspace, inline, inlinePayloadAad(row.id)), "utf8")
       : path !== null ? safeBlob(workspace, path) : Buffer.alloc(0);
-  } catch { reader.omit("payload-unavailable"); return; }
+  } catch (error) {
+    const oversized = path !== null && error instanceof Error && error.message === `${join(workspace, path)} exceeds ${SUBJECT_FIELD_BYTES} bytes`;
+    reader.omit(oversized ? "byte-limit" : "payload-unavailable");
+    return;
+  }
   if (sha256Hex(bytes) !== row.payload_sha256) { reader.omit("payload-unavailable"); return; }
   checkedText(bytes, reader, inline !== null ? "inline" : "blob");
 }

@@ -10,6 +10,7 @@ import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { GATEWAY_SESSION_STALE_AFTER_MS } from "../src/ledger/sessionLiveness.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
+import { expectSqliteMetadataParity } from "./helpers/sessionVerificationParity.js";
 
 /**
  * LIVE-INTEGRITY-08: the tampering a live deployment must keep catching while its gateway runs, and, as truth tests, the
@@ -52,7 +53,10 @@ function lastRowId(sessionId: string): string {
   try { return (db.prepare("SELECT id FROM evidence_events WHERE session_id = ? ORDER BY rowid DESC LIMIT 1").get(sessionId) as { id: string }).id; }
   finally { db.close(); }
 }
-const verdict = (now?: number) => verifyLedgerIntegrity(root, now === undefined ? {} : { now });
+function verdict(now?: number) {
+  expectSqliteMetadataParity(root);
+  return verifyLedgerIntegrity(root, now === undefined ? {} : { now });
+}
 
 test("baseline: the running gateway's session is open and the ledger verifies", () => {
   expect(verdict()).toMatchObject({ ok: true, errors: [] });
