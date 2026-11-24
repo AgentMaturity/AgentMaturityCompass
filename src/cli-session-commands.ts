@@ -18,6 +18,7 @@ import { registerSessionContinuityCommands } from "./cli-session-continuity-comm
 import { registerSessionSpillReadCommand } from "./cli-session-spill-read-command.js";
 import { registerSessionExportCommands } from "./cli-session-export-commands.js";
 import { registerSessionRewindCommand } from "./cli-session-rewind-command.js";
+import type { ReplayRequestOptions } from "./cli-session-replay-run.js";
 import { finishVerify, ledgerExitCode, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
 import { admitKey, buildVerifierReport, withPins } from "./trust/index.js";
 import { fileSha256 } from "./trust/signatureCheck.js";
@@ -146,6 +147,8 @@ export function registerSessionCommands(program: Command): void {
         });
         const { sessionContextAccounting, renderSessionContextAccounting } = await import("./session/sessionContextAccounting.js");
         const context = sessionContextAccounting(events);
+        const { readSessionReplayReceipt, renderSessionReplayReceipt } = await import("./session/sessionReplayReceipt.js");
+        const replay = readSessionReplayReceipt(events);
         if (opts.json) {
           const { sessionTokenCounts } = await import("./session/sessionTokenCounts.js");
           const { describeRouteFailovers } = await import("./session/routeFailoverRule.js");
@@ -154,7 +157,8 @@ export function registerSessionCommands(program: Command): void {
             routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(process.cwd(), events, id),
             toolCallReadings: describeToolCallReadings(events), hookRuns: projectHookRuns(events), skills: describeSkillRows(events),
             ...(updateDecisions.length === 0 ? {} : { updateDecisions: updateDecisions.map(row => ({ ...row, verification: "not-checked" })) }),
-            harness: harnessRowsOf(events).map(({ eventId, harnessDigest, workspaceDigest, problem }) => ({ eventId, harnessDigest, workspaceDigest, problem })) }, null, 2);
+            harness: harnessRowsOf(events).map(({ eventId, harnessDigest, workspaceDigest, problem }) => ({ eventId, harnessDigest, workspaceDigest, problem })),
+            ...(replay.receipt === null ? {} : { replay: replay.receipt, replayVerifiedHere: false }), ...(replay.problem === null ? {} : { replayProblem: replay.problem }) }, null, 2);
           console.log(updateDecisions.length === 0 ? json : escapeTerminalControls(json));
           return;
         }
@@ -185,10 +189,15 @@ export function registerSessionCommands(program: Command): void {
         for (const line of describeToolCallReadings(events)) console.log(escapeTerminalControls(line)); // HP-13, HP-14
         for (const line of describeHookRuns(events)) console.log(escapeTerminalControls(line)); // HP-28
         for (const line of describeSkillRows(events)) console.log(escapeTerminalControls(line)); // HP-29
-        for (const line of describeHarnessRows(events)) console.log(escapeTerminalControls(line)); // HP-35
+        if (replay.receipt === null) for (const line of describeHarnessRows(events)) console.log(escapeTerminalControls(line)); // HP-35
         for (const line of describeUpdatePolicyRows(updateDecisions)) console.log(escapeTerminalControls(`${line} (signature not checked)`));
         const { describeSessionRewinds } = await import("./session/sessionRewindEvidence.js");
         for (const line of describeSessionRewinds(process.cwd(), id, events)) console.log(line); // HP-06
+        if (replay.problem !== null) console.log(replay.problem);
+        if (replay.receipt !== null) {
+          console.log("Replay receipt unverified here; run agent-loop verify.");
+          for (const line of renderSessionReplayReceipt(replay.receipt)) console.log(escapeTerminalControls(line));
+        }
         console.log("");
         if (!opts.spine) { console.log(chalk.gray(`Event spine: ${spine.length} recorded events; add --spine to list them.`)); return; }
         console.log(chalk.bold("Event spine"));
@@ -319,7 +328,18 @@ export function registerSessionCommands(program: Command): void {
     .argument("<id>", "session id")
     .option("--json", "Output as JSON")
     .option("--out <path>", "Write the reconstructed bytes of the first request to a file")
-    .action(async (id: string, opts: { json?: boolean; out?: string }) => {
+    .option("--run", "Re-run the native loop using recorded model and tool results")
+    .option("--source-workspace <path>", "Read the original session from this workspace and record the replay here (requires --run)")
+    .option("--expect-monitor <sha256>", "Pin the source session's monitor key by its independently saved fingerprint (requires --run)")
+    .option("--trust-list <paths...>", "Verify the source using these signed trust lists (requires --run)")
+    .option("--trust-root <fingerprints...>", "Pin the trust-list signing authorities (requires --run)")
+    .option("--allow-self-reported", "Check source consistency using the source workspace's own key (requires --run)")
+    .option("--live-model", "Request a live model comparison (unavailable in this build)")
+    .action(async (id: string, opts: ReplayRequestOptions) => {
+      if (opts.run || opts.sourceWorkspace !== undefined || opts.expectMonitor !== undefined || opts.trustList || opts.trustRoot || opts.allowSelfReported || opts.liveModel) {
+        const { runSessionReplayRequest } = await import("./cli-session-replay-run.js");
+        return runSessionReplayRequest(id, opts);
+      }
       const { deriveSessionRequests } = await import("./llm/request/deriveRequest.js");
       const { verifyLedgerIntegrity } = await import("./ledger/ledgerVerification.js");
       const { writeFileSync } = await import("node:fs");

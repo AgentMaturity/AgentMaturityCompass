@@ -56,7 +56,7 @@ export interface StoredSessionVerifyOptions {
    * `verifyLedgerIntegrity` — a second verifier that quietly dropped the anchor
    * would be a way around ADR-0007.
    */
-  readonly expectedMonitorFingerprint?: string;
+  readonly expectedMonitorFingerprint?: string | null;
   /** Session lifecycle rows, when the caller can supply them. */
   readonly sessionRecords?: readonly SessionRecord[];
   /** Bounded local evidence snapshots cannot admit foreign history or reread delegated streams. */
@@ -304,7 +304,7 @@ export function verifyStoredSessionEventMetadata(
 /** Both verdicts: trust root, operational rows, chain and signatures, envelopes, records; `full` adds payloads and compactions. */
 function verifyStoredSession(workspace: string, rows: readonly EvidenceEvent[], options: StoredSessionVerifyOptions, full: boolean): StoredSessionVerifyResult {
   const errors: string[] = [];
-  const expected = options.expectedMonitorFingerprint ?? monitorPinFromEnv() ?? null;
+  const expected = options.expectedMonitorFingerprint === undefined ? monitorPinFromEnv() ?? null : options.expectedMonitorFingerprint;
   const local = options.localAuthorityOnly ? currentLocalAuthority(workspace, expected, errors, options.trust) : null;
   const trustRoot = local?.root ?? verifyMonitorTrustRoot(workspace, expected, errors, options.trust);
   if (local && local.keys.length === 0) return { ok: false, errors, trustRoot };

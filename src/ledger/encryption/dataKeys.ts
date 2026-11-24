@@ -19,8 +19,8 @@ import { KEY_PROVIDER_IDS, KeyProviderError, type KeyProvider, type KeyProviderI
 import { unwrapKeySync } from "./syncUnwrap.js";
 import { unwrapFileKeySync } from "../../keys/providers/file.js";
 import { loadKeyProvider } from "../../keys/purposeProviders.js";
-import { AntiRollbackError, highWaterKey, recordHighWater, workspaceScope } from "../../keys/highWater.js";
-import { statStamp } from "../../utils/containedFs.js";
+import { AntiRollbackError, checkHighWater, highWaterKey, recordHighWater, workspaceScope } from "../../keys/highWater.js";
+import { readContained, readContainedOrNull, statStamp } from "../../utils/containedFs.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../../utils/fs.js";
 import { sha256Hex } from "../../utils/hash.js";
 
@@ -37,9 +37,10 @@ type DekFile = z.infer<typeof dekFileSchema>;
 
 /** The wrapping key used when none is named: a vault-held AES key (file provider), for development. */
 const DEFAULT_LEDGER_WRAP_REF: KeyRef = { provider: "file", id: "ledger-dek" };
+const DEK_RELATIVE_PATH = ".amc/keys/ledger-dek.json";
 
 export function ledgerDekPath(workspace: string): string {
-  return join(workspace, ".amc", "keys", "ledger-dek.json");
+  return join(workspace, DEK_RELATIVE_PATH);
 }
 const sigPath = (workspace: string) => `${ledgerDekPath(workspace)}.sig`;
 
@@ -53,18 +54,22 @@ function cacheFor(workspace: string): Map<number, Buffer> {
   return found;
 }
 
-/** The signed key file, re-read and re-verified only after it changed. Unsigned or altered: refused. */
-export function readDataKeyFile(workspace: string): DekFile | null {
+/** The signed key file. Offline replay checks contained bytes without using or warming the ordinary metadata cache. */
+export function readDataKeyFile(workspace: string, localReadOnly = false): DekFile | null {
   const path = ledgerDekPath(workspace);
-  if (!pathExists(path)) return null;
-  const stamp = statStamp([path, sigPath(workspace)]);
-  const cached = files.get(resolve(workspace));
+  if (!localReadOnly && !pathExists(path)) return null;
+  const stamp = localReadOnly ? null : statStamp([path, sigPath(workspace)]);
+  const cached = stamp === null ? undefined : files.get(resolve(workspace));
   if (cached?.stamp === stamp) return cached.file;
-  const bytes = readFileSync(path);
+  const bytes = localReadOnly ? readContainedOrNull(workspace, DEK_RELATIVE_PATH, 1024 * 1024) : readFileSync(path);
+  if (bytes === null) return null;
   const digest = sha256Hex(bytes);
   let sig: z.infer<typeof dekSigSchema>;
   try {
-    sig = dekSigSchema.parse(JSON.parse(readFileSync(sigPath(workspace), "utf8")));
+    const text = localReadOnly
+      ? readContained(workspace, `${DEK_RELATIVE_PATH}.sig`, 64 * 1024).toString("utf8")
+      : readFileSync(sigPath(workspace), "utf8");
+    sig = dekSigSchema.parse(JSON.parse(text));
   } catch {
     throw new KeyProviderError("KEY_PROVIDER_KEY_REFUSED", "file", "ledger data key file signature missing or malformed");
   }
@@ -76,12 +81,13 @@ export function readDataKeyFile(workspace: string): DekFile | null {
   if (file.activeVersion !== Math.max(...file.keys.map(key => key.keyVersion))) throw new KeyProviderError("KEY_PROVIDER_KEY_REFUSED", "file", "ledger data key file's active version is not its newest");
   // Anti-rollback (P1-08 store, outside the workspace): an older validly signed key file is refused, then the mark rises.
   try {
-    recordHighWater(dekMark(workspace), file.sequence, digest);
+    if (localReadOnly) checkHighWater(dekMark(workspace), file.sequence, digest);
+    else recordHighWater(dekMark(workspace), file.sequence, digest);
   } catch (error) {
     if (error instanceof AntiRollbackError) throw new KeyProviderError("KEY_PROVIDER_KEY_REFUSED", "file", `ledger data key file: ${error.code}`);
     throw error;
   }
-  files.set(resolve(workspace), { stamp, file });
+  if (stamp !== null) files.set(resolve(workspace), { stamp, file });
   return file;
 }
 
@@ -100,8 +106,8 @@ function writeDataKeyFile(workspace: string, file: DekFile): void {
 
 const refOf = (key: WrappedDataKey): KeyRef => ({ provider: key.providerId, id: key.keyRef });
 
-function entry(workspace: string, version?: number): WrappedDataKey {
-  const file = readDataKeyFile(workspace);
+function entry(workspace: string, version?: number, localReadOnly?: boolean): WrappedDataKey {
+  const file = readDataKeyFile(workspace, localReadOnly);
   if (file === null) throw new KeyProviderError("KEY_PROVIDER_KEY_REFUSED", "file", "ledger encryption is on but no ledger data key exists; run `amc evidence-stores encrypt`");
   const wanted = version ?? file.activeVersion;
   const found = file.keys.find(key => key.keyVersion === wanted);
@@ -115,22 +121,28 @@ function checkedKey(key: Uint8Array, provider: KeyProviderId): Buffer {
 }
 
 /** The plaintext data key of `version` (default: active), synchronously. Throws KeyProviderError when unavailable. */
-export function dataKeySync(workspace: string, version?: number): { keyVersion: number; key: Buffer } {
-  const wrapped = entry(workspace, version);
-  const cache = cacheFor(workspace);
-  const cached = cache.get(wrapped.keyVersion);
+export function dataKeySync(workspace: string, version?: number, localReadOnly = false): { keyVersion: number; key: Buffer } {
+  const wrapped = entry(workspace, version, localReadOnly);
+  if (localReadOnly && wrapped.providerId !== "file") {
+    throw new KeyProviderError("KEY_PROVIDER_KEY_REFUSED", wrapped.providerId, "offline replay cannot unwrap a key through an external provider");
+  }
+  const cache = localReadOnly ? undefined : cacheFor(workspace);
+  const cached = cache?.get(wrapped.keyVersion);
   if (cached) return { keyVersion: wrapped.keyVersion, key: cached };
   const bytes = Buffer.from(wrapped.wrapped, "base64");
   let unwrapped: Uint8Array;
   try {
-    unwrapped = wrapped.providerId === "file" ? unwrapFileKeySync(workspace, refOf(wrapped), bytes) : unwrapKeySync(refOf(wrapped), bytes);
+    const vaultBytes = localReadOnly ? readContained(workspace, ".amc/vault.amcvault", 16 * 1024 * 1024) : undefined;
+    unwrapped = wrapped.providerId === "file"
+      ? unwrapFileKeySync(workspace, refOf(wrapped), bytes, vaultBytes)
+      : unwrapKeySync(refOf(wrapped), bytes);
   } catch (error) {
     if (error instanceof KeyProviderError) throw error;
     // The vault's own errors (locked, no passphrase) become the provider-unavailable code, with a fixed message.
     throw new KeyProviderError("KEY_PROVIDER_UNAVAILABLE", "file", "the vault holding the ledger wrap key is locked or unreadable");
   }
   const key = checkedKey(unwrapped, wrapped.providerId);
-  cache.set(wrapped.keyVersion, key);
+  cache?.set(wrapped.keyVersion, key);
   return { keyVersion: wrapped.keyVersion, key };
 }
 

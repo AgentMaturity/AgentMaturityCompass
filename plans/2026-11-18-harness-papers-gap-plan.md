@@ -156,7 +156,7 @@ Keys are stable; lanes cite them.
   per-control GRC evidence and a printable HTML binder. Provider records and installed-release binding remain open.
 - HP-42 Production monitoring: C12 adds signed native update-policy admission and a signed post-market
   monitoring report. Version canary, shadow routing, and traffic-level drift remain proposed.
-- HP-43 Replay is playback only; no deterministic re-run from recorded model and tool I/O.
+- HP-43 Offline deterministic replay is implemented for supported sealed native traces through `session replay-request --run`. Full current run composition, spill and retry replay, live-model comparison and large-trace qualification remain open.
 - HP-44 Erasure is per A4 project, not per data subject; no DSAR workflow; timestamp-authority
   certificate revocation is not checked.
 

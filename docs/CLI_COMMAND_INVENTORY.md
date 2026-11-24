@@ -1122,7 +1122,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc session latest` | Show the most recent session `agent-loop run --continue` would continue for this agent, or why none qualifies | `--agent <id>`<br>`--json` | - |
 | `amc session proof` | Export a session's inclusion proof (checkable offline, without this workspace) | `--out <path>` | - |
 | `amc session recover` | Recover a crashed session by appending synthetic closers under a fenced claim (append-only) | `--force`<br>`--close`<br>`--stale-after <ms>`<br>`--json` | - |
-| `amc session replay-request` | Rebuild each request this session sent from its signed rows and check it against the recorded digest | `--json`<br>`--out <path>` | - |
+| `amc session replay-request` | Rebuild each request this session sent from its signed rows and check it against the recorded digest | `--json`<br>`--out <path>`<br>`--run`<br>`--source-workspace <path>`<br>`--expect-monitor <sha256>`<br>`--trust-list <paths...>`<br>`--trust-root <fingerprints...>`<br>`--allow-self-reported`<br>`--live-model` | - |
 | `amc session rewind` | Put back the files a session's file tools changed after a turn, then continue from that turn as a new session | `--to-turn <n>`<br>`--dry-run`<br>`--only-clean`<br>`--json` | - |
 | `amc session show` | Show a session's projected conversation and its event spine | `--json`<br>`--spine`<br>`--limit <rows>`<br>`--cursor <cursor>` | - |
 | `amc session spill-read` | Read a bounded byte range of retained output against its signed origin | `--workspace <path>`<br>`--offset <bytes>`<br>`--limit <bytes>`<br>`--expect-monitor <sha256>`<br>`--json` | - |

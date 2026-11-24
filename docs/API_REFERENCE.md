@@ -10165,6 +10165,13 @@ Rebuild each request this session sent from its signed rows and check it against
 |--------|-------------|
 | `--json` | - |
 | `--out <path>` | - |
+| `--run` | - |
+| `--source-workspace <path>` | - |
+| `--expect-monitor <sha256>` | - |
+| `--trust-list <paths...>` | - |
+| `--trust-root <fingerprints...>` | - |
+| `--allow-self-reported` | - |
+| `--live-model` | - |
 
 #### `amc session rewind`
 

@@ -30,7 +30,7 @@ import { ed25519KeyId } from "../trust/trustList.js";
 import { SIGNING_ALGORITHMS, signingKeyId } from "./algorithmPolicy.js";
 import { KEY_PROVIDER_IDS } from "./provider.js";
 import { LOCAL_PURPOSES, type LocalPurpose } from "../vault/vaultPayload.js";
-import { AntiRollbackError, compareHighWater, highWaterKey, highWaterPath, readHighWater, recordHighWater, workspaceScope } from "./highWater.js";
+import { AntiRollbackError, compareHighWater, hasEphemeralHighWater, highWaterKey, highWaterPath, readHighWater, recordHighWater, workspaceScope } from "./highWater.js";
 import { inCheckPass } from "../utils/checkPass.js";
 
 /**
@@ -187,6 +187,7 @@ const adoptionNotes: string[] = [];
  */
 function adoptUnanchored(workspace: string, keyset: Keyset): void {
   recordHighWater(adoptedKey(workspace), keyset.generation, sha256Hex(canonicalize(keyset)));
+  if (hasEphemeralHighWater()) return;
   const note = `${workspaceScope(workspace)}#${keyset.generation}`;
   if (warnedAdoptions.has(note)) return;
   // Printed when the process exits, after any verdict, so a verifier's first stderr line stays its verdict.

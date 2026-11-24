@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import Database from "better-sqlite3";
 import { dirname, join, resolve } from "node:path";
 import { ensureSigningKeys } from "../crypto/keys.js";
@@ -23,6 +24,13 @@ export type LedgerStore = "unsigned";
 /** The store an evidence writer opens (P0-55): the unsigned one under AMC_NO_SIGN=1, so no unsigned row reaches `.amc/evidence.sqlite`. */
 export const writerStore = (): { store?: LedgerStore } => process.env.AMC_NO_SIGN === "1" ? { store: "unsigned" } : {};
 
+const readSnapshot = new AsyncLocalStorage<{ workspace: string; dbPath: string | null }>();
+
+/** Keep workspace-bound checks on the original identity while every SQLite read uses the private copy. */
+export function withReadOnlyLedgerSnapshot<T>(workspace: string, dbPath: string | null, operation: () => T): T {
+  return readSnapshot.run({ workspace: resolve(workspace), dbPath }, operation);
+}
+
 /** Owns connection setup so evidence readers cannot accidentally initialize writers. */
 export function openLedgerConnection(
   workspace: string,
@@ -31,7 +39,12 @@ export function openLedgerConnection(
   if (options.store === "unsigned" && process.env.AMC_NO_SIGN !== "1") {
     throw new Error("The unsigned evidence store is only for AMC_NO_SIGN=1 runs; signed evidence belongs in .amc/evidence.sqlite.");
   }
-  const dbPath = join(workspace, options.store === "unsigned" ? UNSIGNED_EVIDENCE_STORE : ".amc/evidence.sqlite");
+  const scope = readSnapshot.getStore();
+  const selected = scope?.workspace === resolve(workspace) ? scope : undefined;
+  if (selected && (!options.readonly || options.store !== undefined || selected.dbPath === null)) {
+    throw new Error("The source workspace permits only reads of its verified SQLite snapshot.");
+  }
+  const dbPath = selected?.dbPath ?? join(workspace, options.store === "unsigned" ? UNSIGNED_EVIDENCE_STORE : ".amc/evidence.sqlite");
   if (options.readonly) {
     // Public-only exports must never initialize a vault, replace trust anchors,
     // migrate evidence, or create an empty ledger. SQLite may still create WAL

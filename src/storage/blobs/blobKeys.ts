@@ -228,15 +228,15 @@ export class VaultLockedError extends Error {
   }
 }
 
-export function readBlobKeyMaterial(workspace: string, keyVersion: number): Buffer {
+export function readBlobKeyMaterial(workspace: string, keyVersion: number, keyFileBytes?: Buffer): Buffer {
   // Version 0 is issued only by this code path, so it unambiguously means a
   // real random key held beside the blobs.
   if (keyVersion === UNVAULTED_KEY_VERSION) {
     // Verification is a read: missing/corrupt key material must not create a
     // replacement key and mutate the workspace under inspection.
     const path = unvaultedKeyPath(workspace);
-    if (!pathExists(path)) throw new Error(`unvaulted blob key missing: ${path}`);
-    const encoded = readUtf8(path).trim();
+    if (keyFileBytes === undefined && !pathExists(path)) throw new Error(`unvaulted blob key missing: ${path}`);
+    const encoded = (keyFileBytes === undefined ? readUtf8(path) : keyFileBytes.toString("utf8")).trim();
     const key = Buffer.from(encoded, "base64");
     if (key.length !== 32 || key.toString("base64") !== encoded) {
       throw new Error(`invalid unvaulted blob key material: ${path}`);
@@ -250,8 +250,10 @@ export function readBlobKeyMaterial(workspace: string, keyVersion: number): Buff
     // only key that can still open it. Read-only; nothing writes it again.
     return LEGACY_NO_SIGN_KEY;
   }
-  if (!process.env.AMC_VAULT_PASSPHRASE && !vaultStatus(workspace).unlocked) throw new VaultLockedError(keyVersion);
-  const value = getVaultSecretReadOnly(workspace, blobKeySecretName(keyVersion));
+  if (keyFileBytes === undefined && !process.env.AMC_VAULT_PASSPHRASE && !vaultStatus(workspace).unlocked) {
+    throw new VaultLockedError(keyVersion);
+  }
+  const value = getVaultSecretReadOnly(workspace, blobKeySecretName(keyVersion), keyFileBytes);
   if (!value) {
     throw new Error(`blob key material missing for version ${keyVersion}`);
   }
