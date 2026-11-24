@@ -1,5 +1,6 @@
 import { relative, resolve, sep } from "node:path";
 import { z } from "zod";
+import { nativeUpdateGrantGap } from "../approvals/nativeUpdateGrant.js";
 import { SIGNING_ALGORITHMS } from "../keys/algorithmPolicy.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { signSerializedPayloadWithAuditorAsync } from "../org/orgSigner.js";
@@ -70,6 +71,8 @@ export async function createMonitoringReport(input: MonitoringScope): Promise<Si
   const evidence = await readMonitoringEvidence(scope, gaps);
   const { seenAt, ...activity } = projectMonitoringEvidence(scope, evidence, gaps);
   const records = monitoringApprovals(scope, gaps, [...evidence.operations, ...evidence.verified.flatMap(session => session.rows)]);
+  const grantGap = nativeUpdateGrantGap(scope.workspace, scope.agentId);
+  if (grantGap !== null) gaps.push({ evidenceKind: "approval", id: null, reason: grantGap });
   const approvals = { requested: 0, granted: 0, refused: 0, expired: 0, records };
   for (const row of records) { approvals[row.kind]++; seenAt.push(row.ts); }
   const incidents = evidence.trustRoot === null ? [] : monitoringIncidents(scope, gaps);
@@ -78,7 +81,8 @@ export async function createMonitoringReport(input: MonitoringScope): Promise<Si
     "No data means this report saw no verified records on those UTC days. It cannot tell whether any activity occurred.",
     "Drift checks without a recorded result are shown as not recorded. The drift recorder emits a regression audit only when a rule triggers.",
     "Kill switch activity without sealed evidence is not recorded in the verified totals.",
-    "Approval totals use verified ledger activity. File-only decisions and expirations may have no verified outcome."
+    "Approval totals use verified ledger activity. File-only decisions and expirations may have no verified outcome.",
+    "A fully deleted tail of approval or incident activity can be invisible when there is no independent record of the latest entry."
   ];
   if (activity.sessions.records.some(row => row.ran && row.versionDigest === null)) limitations.push("Some sessions that ran did not record their lifecycle version digest.");
   if (activity.suites.some(row => row.versionDigest === null)) limitations.push("Some suite result digests could not be linked to a single lifecycle version.");

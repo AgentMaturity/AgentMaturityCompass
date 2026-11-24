@@ -11,7 +11,7 @@ import { openLedger } from "../../src/ledger/ledger.js";
 import { appendSealedEvalAudit, runEvalSuite } from "../../src/eval/suiteRunner.js";
 import { admitNativeUpdate } from "../../src/lifecycle/admitNativeUpdate.js";
 import { revokeNativeUpdateApproval } from "../../src/lifecycle/nativeUpdateApproval.js";
-import { readNativeUpdateJournal, UPDATE_POLICY_STREAM } from "../../src/lifecycle/nativeUpdateJournal.js";
+import { readNativeUpdateJournal, UPDATE_POLICY_STREAM, updateGrantStream } from "../../src/lifecycle/nativeUpdateJournal.js";
 import { evaluateNativeUpdate, installNativeUpdatePolicy, readNativeUpdatePolicy, removeNativeUpdatePolicy, requestNativeUpdateApproval } from "../../src/lifecycle/nativeUpdatePolicy.js";
 import { readNativeUpdateObservation } from "../../src/lifecycle/updatePolicyEvidence.js";
 import { SessionService } from "../../src/session/sessionService.js";
@@ -49,6 +49,24 @@ async function install(fixture: ReturnType<typeof workspace>, enforcement: Param
 
 function evaluate(workspace: string, live = current) {
   return evaluateNativeUpdate({ workspace, agentId: AGENT, policy: readNativeUpdatePolicy(workspace), manifest: live });
+}
+
+async function grantVersion(fixture: ReturnType<typeof workspace>, live = current) {
+  const approval = await requestNativeUpdateApproval({ workspace: fixture.workspace, sessionTokenFile: fixture.tokenFile, manifest: live });
+  decideBound(fixture.workspace, approval, [OWNER, AUDITOR]);
+  return approval.approvalRequestId;
+}
+
+function saveGrantLedgerSnapshot(fixture: ReturnType<typeof workspace>): () => void {
+  const database = join(fixture.workspace, ".amc/evidence.sqlite");
+  const pool = `ledger:${fixture.workspace}:${database}`;
+  fixture.ledger.close();
+  closeSqlitePool(pool);
+  copyFileSync(database, `${database}.grant-fixture`);
+  return () => {
+    closeSqlitePool(pool);
+    copyFileSync(`${database}.grant-fixture`, database);
+  };
 }
 
 function suiteResult(fixture: ReturnType<typeof workspace>, evaluated = current, verdict = "pass", runId = "suite-proof-1") {
@@ -161,6 +179,69 @@ describe("signed native update policy", () => {
     }
     decideBound(fixture.workspace, raised, [AUDITOR]);
     expect(evaluate(fixture.workspace)).toMatchObject({ decision: "allow", approvalId: raised.approvalRequestId });
+  });
+
+  it("refuses a grant rollback when the signed revocation is missing", async () => {
+    const fixture = workspace(), root = fixture.workspace;
+    const owner = { workspace: root, agentId: AGENT, sessionTokenFile: fixture.tokenFile };
+    const home = process.env.AMC_HOME;
+    await install(fixture, "block");
+    const priorId = await grantVersion(fixture);
+    const restore = saveGrantLedgerSnapshot(fixture);
+    expect(revokeNativeUpdateApproval(owner)).toEqual({ revoked: true });
+    expect(evaluate(root)).toMatchObject({ decision: "refuse", approvalId: null });
+    restore();
+    expect(evaluate(root)).toMatchObject({ decision: "refuse", missing: expect.stringMatching(/rollback.*grant.*revoke/i) });
+
+    vi.stubEnv("AMC_HOME", join(root, "..", "fresh-grant-home"));
+    try {
+      expect(evaluate(root)).toMatchObject({ decision: "allow", approvalId: priorId });
+    } finally {
+      vi.stubEnv("AMC_HOME", home);
+    }
+    const regrant = await grantVersion(fixture);
+    expect(readNativeUpdateJournal(root, updateGrantStream(AGENT))).toMatchObject({ sequence: 3 });
+    expect(evaluate(root)).toMatchObject({ decision: "allow", approvalId: regrant });
+  });
+
+  it("refuses an older valid grant under notify when a newer grant is missing", async () => {
+    const fixture = workspace(), root = fixture.workspace;
+    await install(fixture, "notify");
+    const previous = await grantVersion(fixture);
+    const restore = saveGrantLedgerSnapshot(fixture);
+    const newer = await grantVersion(fixture, changed);
+    expect(evaluate(root, changed)).toMatchObject({ decision: "allow", approvalId: newer });
+    expect(evaluate(root)).toMatchObject({ decision: "notify", approvalId: null });
+    restore();
+    expect(evaluate(root)).toMatchObject({ decision: "refuse", approvalId: null, missing: expect.stringMatching(/rollback/i) });
+    expect(previous).not.toBe(newer);
+  });
+
+  it("lets an owner revoke a grant with a missing signed journal head", async () => {
+    const fixture = workspace(), root = fixture.workspace;
+    const owner = { workspace: root, agentId: AGENT, sessionTokenFile: fixture.tokenFile };
+    await install(fixture, "notify");
+    const restore = saveGrantLedgerSnapshot(fixture);
+    await grantVersion(fixture);
+    restore();
+    expect(evaluate(root)).toMatchObject({ decision: "refuse", missing: expect.stringMatching(/rollback/i) });
+    expect(revokeNativeUpdateApproval(owner)).toEqual({ revoked: true });
+    expect(readNativeUpdateJournal(root, updateGrantStream(AGENT))).toMatchObject({ sequence: 2, meta: { change: "revoke", grant: null } });
+    expect(revokeNativeUpdateApproval(owner)).toEqual({ revoked: false });
+    expect(evaluate(root)).toMatchObject({ decision: "notify", approvalId: null });
+  });
+
+  it("refuses admission under a grant for the previous installation of the same bytes", async () => {
+    const fixture = workspace(), root = fixture.workspace;
+    await install(fixture, "block");
+    const approvalId = await grantVersion(fixture);
+    const record = vi.fn();
+    const admit = () => admitNativeUpdate({ workspace: root, agentId: AGENT, manifest: () => current, nowTs: Date.now(), record });
+    expect(admit).not.toThrow();
+    expect(record).toHaveBeenLastCalledWith(expect.objectContaining({ meta: expect.objectContaining({ decision: "allow", approvalId }) }));
+    await install(fixture, "block");
+    expect(admit).toThrow(/A person must approve this exact agent version/);
+    expect(record).toHaveBeenLastCalledWith(expect.objectContaining({ meta: expect.objectContaining({ decision: "refuse", approvalId: null }) }));
   });
 
   it("refuses a valid earlier signed pair and deletion after installation", async () => {

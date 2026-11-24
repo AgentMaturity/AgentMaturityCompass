@@ -1,4 +1,4 @@
-import { NATIVE_UPDATE_APPROVAL_SCHEMA } from "../lifecycle/nativeUpdateApproval.js";
+import { NATIVE_UPDATE_APPROVAL_SCHEMA } from "./approvalSchemas.js";
 import { readFileSync } from "node:fs";
 import { managedApprovalRequirement } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";

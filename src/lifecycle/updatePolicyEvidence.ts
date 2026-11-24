@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { harnessRowsOf } from "../harness/harnessRows.js";
 import { readEventRows } from "../persistence/jsonl/jsonlEventLog.js";
-import { agentVersionManifestSchema, manifestDigest } from "./versionManifest.js";
+import { agentVersionManifestSchema, manifestDigest } from "../contracts/v1/agentVersionManifest.js";
 import type { EvidenceEvent } from "../types.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { containedExists } from "../utils/containedFs.js";
@@ -15,7 +15,7 @@ const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const decisionSchema = z.object({
   auditType: z.literal(UPDATE_POLICY_DECISION_AUDIT),
   agentId: z.string().min(1),
-  manifest: z.lazy(() => agentVersionManifestSchema).nullable(),
+  manifest: agentVersionManifestSchema.nullable(),
   versionDigest: digest.nullable(),
   lastApprovedVersionDigest: digest.nullable(),
   approvedAt: z.number().int().nonnegative().nullable(),

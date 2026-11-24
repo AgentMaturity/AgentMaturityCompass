@@ -18,11 +18,15 @@ import { sha256Hex } from "../utils/hash.js";
 
 const LEDGER = ".amc/evidence.sqlite";
 const MAX_SESSION_ROWS = 10_000;
-const MAX_SESSIONS = 50_000;
+const MAX_PERIOD_SESSIONS = 50_000;
+const MAX_PERIOD_ROWS = 250_000;
+const MAX_PERIOD_BYTES = 256 * 1024 * 1024;
 const MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
 const MAX_SESSION_BYTES = 64 * 1024 * 1024;
 const MAX_JSONL_BYTES = 128 * 1024 * 1024;
 const EMPTY_PAYLOAD_DIGEST = sha256Hex(Buffer.alloc(0));
+
+export class MonitoringPeriodLimitError extends Error {}
 
 export function readUpdateSessionStoreMarker(workspace: string): SessionStoreBackendId | null {
   const bytes = readContainedOrNull(workspace, ".amc/session-store.json", 4096);
@@ -81,6 +85,13 @@ function readPayload(workspace: string, row: EvidenceEvent): Buffer | null {
   return checkDigest(row, bytes);
 }
 
+const SESSION_BYTES = ["id", "session_id", "runtime", "event_type", "meta_json", "payload_path", "canonical_payload_path", "payload_inline",
+  "canonical_payload_inline", "payload_sha256", "prev_event_hash", "event_hash", "writer_sig", "blob_ref", "archive_segment_id", "archive_manifest_sha256"]
+  .map(field => `coalesce(length(CAST(${field} AS BLOB)), 0)`).join(" + ");
+const SESSION_SIZE = `SELECT count(*) AS rows, sum(bytes) AS bytes
+  FROM (SELECT ${SESSION_BYTES} AS bytes FROM evidence_events INDEXED BY idx_events_session_ts WHERE session_id = ? LIMIT ?)`;
+type SessionSize = { rows: number; bytes: number | null };
+
 function sqliteSession(db: Database.Database | null, id: string): VerifiedUpdateSession | null {
   if (!db) return null;
   const record = db.prepare(`SELECT * FROM sessions WHERE session_id = ?
@@ -88,12 +99,7 @@ function sqliteSession(db: Database.Database | null, id: string): VerifiedUpdate
     AND coalesce(length(session_final_event_hash), 0) <= 256 AND coalesce(length(session_seal_sig), 0) <= 4096`)
     .get(id) as SessionRecord | undefined;
   if (!record) return null;
-  const fields = ["id", "session_id", "runtime", "event_type", "meta_json", "payload_path", "canonical_payload_path", "payload_inline",
-    "canonical_payload_inline", "payload_sha256", "prev_event_hash", "event_hash", "writer_sig", "blob_ref", "archive_segment_id", "archive_manifest_sha256"];
-  const bytes = fields.map(field => `coalesce(length(CAST(${field} AS BLOB)), 0)`).join(" + ");
-  const size = db.prepare(`SELECT count(*) AS rows, sum(bytes) AS bytes
-    FROM (SELECT ${bytes} AS bytes FROM evidence_events WHERE session_id = ? LIMIT ?)`)
-    .get(id, MAX_SESSION_ROWS + 1) as { rows: number; bytes: number | null };
+  const size = db.prepare(SESSION_SIZE).get(id, MAX_SESSION_ROWS + 1) as SessionSize;
   if (size.rows > MAX_SESSION_ROWS || (size.bytes ?? 0) > MAX_SESSION_BYTES) throw new Error("Session evidence exceeds the scoped read limit");
   const rows = db.prepare("SELECT * FROM evidence_events WHERE session_id = ? ORDER BY rowid").all(id) as EvidenceEvent[];
   return { record, rows };
@@ -141,10 +147,30 @@ function periodSessionIds(db: Database.Database | null, since: number, until: nu
   const rows = db?.prepare(`SELECT id FROM (
       SELECT DISTINCT session_id AS id FROM evidence_events INDEXED BY idx_events_ts WHERE ts >= ? AND ts < ?
     ) AS period WHERE EXISTS (
-      SELECT 1 FROM evidence_events AS opening WHERE opening.session_id = period.id AND opening.event_type = 'session/open'
-    ) LIMIT ?`).all(since, until, MAX_SESSIONS + 1) as { id: string }[] | undefined;
-  if ((rows?.length ?? 0) > MAX_SESSIONS) throw new Error("Monitoring period has too many sessions");
-  return rows?.map(({ id }) => id) ?? [];
+      SELECT 1 FROM evidence_events AS opening INDEXED BY idx_events_session_ts
+        WHERE opening.session_id = period.id AND opening.event_type = 'session/open'
+    ) LIMIT ?`).all(since, until, MAX_PERIOD_SESSIONS + 1) as { id: string }[] | undefined;
+  const ids = rows?.map(({ id }) => id) ?? [];
+  if (db !== null) {
+    const size = db.prepare(SESSION_SIZE);
+    checkPeriodSize(ids, (id, limit) => size.get(id, limit) as SessionSize);
+  }
+  return ids;
+}
+
+function checkPeriodSize(ids: readonly string[], measure: (id: string, limit: number) => SessionSize): void {
+  if (ids.length > MAX_PERIOD_SESSIONS) {
+    throw new MonitoringPeriodLimitError("A monitoring period can include at most 50,000 native sessions. Choose a narrower time window.");
+  }
+  let rows = 0, bytes = 0;
+  for (const id of ids) {
+    const measured = measure(id, MAX_PERIOD_ROWS - rows + 1);
+    rows += measured.rows;
+    bytes += measured.bytes ?? 0;
+    if (rows > MAX_PERIOD_ROWS || bytes > MAX_PERIOD_BYTES) {
+      throw new MonitoringPeriodLimitError("A monitoring period can include at most 250,000 native evidence rows and 256 MiB of native row data. Choose a narrower time window.");
+    }
+  }
 }
 
 function updateTrust(workspace: string, trust?: TrustContext) {
@@ -179,8 +205,10 @@ export function openUpdateEvidence(workspace: string, trust?: TrustContext): Upd
       if (backend === "postgres") throw new Error("Scoped PostgreSQL period evidence is unavailable");
       if (backend === "sqlite") return periodSessionIds(db, since, until);
       jsonl ??= jsonlSnapshot(workspace);
-      return Array.from(jsonl.rowsById).filter(([, rows]) => rows[0]?.event_type === "session/open"
+      const ids = Array.from(jsonl.rowsById).filter(([, rows]) => rows[0]?.event_type === "session/open"
         && rows.some(row => row.ts >= since && row.ts < until)).map(([id]) => id);
+      checkPeriodSize(ids, id => ({ rows: jsonl!.rowsById.get(id)?.length ?? 0, bytes: null }));
+      return ids;
     },
     readPayload: row => readPayload(workspace, row),
     close() { ledger?.close(); }
