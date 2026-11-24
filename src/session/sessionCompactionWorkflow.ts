@@ -1,16 +1,17 @@
 /** Native operator workflow; no provider, external harness or summarizer dependency. */
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
-import { openHistoryReader } from "./sessionHistoryReader.js";
+import { openHistoryReader, SessionHistoryRefused } from "./sessionHistoryReader.js";
 import { verifyLedgerIntegrity } from "../ledger/ledgerVerification.js";
 import { describeMeasuredLiveEntries, prepareSurfaceCompaction } from "./surfaceCompaction.js";
 import { compactionReceipt } from "./surfaceCompactionValidation.js";
-import { resumeSession } from "./sessionResume.js";
-import type { SessionResumeNotice } from "./sessionOrphanDisposition.js";
+import { resumeSession, SessionResumeRefused } from "./sessionResume.js";
 import type { SessionService } from "./sessionService.js";
 import type { EvidenceEvent } from "../types.js";
 import { redactCompactionReplacement } from "../dataflow/redactingSession.js";
 import type { TrustContext } from "../trust/trustContext.js";
+
+const ORPHAN_GUIDANCE = "Run amc session verify --orphans to look for incomplete sessions.";
 
 /** A verified read of one session's rows inside the reader's change fence; never writer admission. */
 export function snapshotReleasedSession(workspace: string, sessionId: string, trust?: TrustContext, measure = true) {
@@ -20,7 +21,9 @@ export function snapshotReleasedSession(workspace: string, sessionId: string, tr
   const reader = openHistoryReader(workspace);
   try {
     const integrity = verifyLedgerIntegrity(reader.workspace, { trust });
-    if (!integrity.chain.ok) throw new Error(`Session compaction refuses invalid evidence: ${integrity.chain.errors.slice(0, 3).join("; ")}`);
+    if (!integrity.chain.ok) {
+      throw new Error(`This workspace has session evidence that failed verification. ${ORPHAN_GUIDANCE} ${integrity.chain.errors.slice(0, 3).join("; ")}`);
+    }
     const store = reader.store;
     const record = store.readSessionRecord(sessionId);
     if (record === null) throw new Error(`No session ${sessionId} exists in this workspace`);
@@ -70,7 +73,7 @@ export function compactReleasedSession(input: SessionCompactionInput) {
   prepareSurfaceCompaction(input.workspace, source.rows, { origins: input.originEventIds, mode: input.mode,
     reason: input.reason, ...(redacted === null ? {} : { replacement: redacted.text }),
     ...(input.summaryRole === undefined ? {} : { summaryRole: input.summaryRole }) }, { trust: input.trust });
-  return withReleasedNativeWriter(input.workspace, input.sessionId, source.rows, source.head.id, "no compaction applied, list it again", (service, orphanSessions) => {
+  return withReleasedNativeWriter(input.workspace, input.sessionId, source.rows, source.head.id, "no compaction applied, list it again", service => {
     redacted?.writeReceipt(service);
     const replacement = redacted?.text ?? "";
     const ref = input.mode === "drop"
@@ -85,7 +88,7 @@ export function compactReleasedSession(input: SessionCompactionInput) {
     return { ok: true as const, sessionId: input.sessionId, eventId: ref.eventId, eventHash: ref.eventHash, mode: input.mode,
       replacedBytes: receipt.replacedBytes, replacementBytes: receipt.replacementBytes, savedBytes: receipt.savedBytes,
       measurement: receipt.measurement, trustRootAnchored: source.anchored,
-      evidenceRetained: true, writerReleased: true, ...(orphanSessions === undefined ? {} : { orphanSessions }) };
+      evidenceRetained: true, writerReleased: true };
   });
 }
 
@@ -94,7 +97,7 @@ export function compactReleasedSession(input: SessionCompactionInput) {
  * still the reviewed one, apply one change, and release without sealing.
  */
 export function withReleasedNativeWriter<T>(workspace: string, sessionId: string, rows: readonly EvidenceEvent[], expectedHeadEventId: string,
-  refusal: string, apply: (service: SessionService, orphanSessions?: SessionResumeNotice) => T): T {
+  refusal: string, apply: (service: SessionService) => T): T {
   const opened = rows.find(row => row.event_type === "session/open");
   if (!opened) throw new Error("Session has no supported native identity");
   const identity = JSON.parse(opened.meta_json) as Record<string, unknown>;
@@ -108,10 +111,16 @@ export function withReleasedNativeWriter<T>(workspace: string, sessionId: string
     const resumed = resumeSession({ workspace, sessionId,
       runtime: opened.runtime, agentId: field("agentId"), harnessVersion: field("harnessVersion"),
       compositionDigest: field("compositionDigest"), policyDigest: field("policyDigest"),
-      claimant: { pid: process.pid, hostId: hostname(), bootId: randomUUID(), startedAt: Math.round(Date.now() - process.uptime() * 1000) } });
+      claimant: { pid: process.pid, hostId: hostname(), bootId: randomUUID(), startedAt: Math.round(Date.now() - process.uptime() * 1000) } },
+    { allowUnrelatedOrphans: false });
     service = resumed.service;
     if (resumed.report.observedHeadEventId !== expectedHeadEventId) throw new Error(`Session changed during writer acquisition; ${refusal}`);
-    return apply(service, resumed.report.orphanSessions);
+    return apply(service);
+  } catch (error) {
+    if (service === undefined && (error instanceof SessionHistoryRefused || (error instanceof SessionResumeRefused && error.code === "TAMPERED"))) {
+      throw new Error(`${error.message}. ${ORPHAN_GUIDANCE}`, { cause: error });
+    }
+    throw error;
   } finally {
     if (service) {
       // A release failure overrides success; disposal never claims a signed release.

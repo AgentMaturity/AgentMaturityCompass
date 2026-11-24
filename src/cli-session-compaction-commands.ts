@@ -2,7 +2,6 @@ import type { Command } from "commander";
 import { constants, openSync, closeSync, fstatSync } from "node:fs";
 import { readBoundedBytes } from "./utils/fs.js";
 import { compactReleasedSession, inspectSessionCompaction } from "./session/sessionCompactionWorkflow.js";
-import { sessionOrphanWarning } from "./session/sessionOrphanDisposition.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 
 interface Options {
@@ -54,14 +53,12 @@ export function registerSessionCompactionCommands(session: Command): void {
           mode: opts.drop ? "drop" : opts.replace ? "replace" : "summarize",
           ...(opts.summaryFile === undefined ? {} : { replacement: summaryFile(opts.summaryFile) }),
           ...(opts.summaryRole === undefined ? {} : { summaryRole: opts.summaryRole }) });
-        const warning = sessionOrphanWarning(result.orphanSessions?.count ?? 0);
-        if (warning !== null) console.error(warning);
         if (opts.json) console.log(escapeTerminalControls(JSON.stringify(result, null, 2)));
         else console.log(`Compacted ${result.replacedBytes} to ${result.replacementBytes} payload bytes (${result.savedBytes} saved).\nOriginal evidence retained; writer released. Receipt: ${result.eventId}\nToken and cost savings were not estimated.`);
       } catch (error) {
         const message = error instanceof Error ? error.message : "Compaction failed";
-        if (opts.json) console.log(JSON.stringify({ ok: false, sessionId: id, error: message }, null, 2));
-        else console.error(message);
+        if (opts.json) console.log(escapeTerminalControls(JSON.stringify({ ok: false, sessionId: id, error: message }, null, 2)));
+        else console.error(escapeTerminalControls(message));
         process.exitCode = 1;
       }
     });

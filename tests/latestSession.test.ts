@@ -27,8 +27,8 @@ beforeEach(() => {
 });
 afterEach(() => { lockVault(workspace); vi.unstubAllEnvs(); rmSync(workspace, { recursive: true, force: true }); });
 
-function session(id: string, options: { agentId?: string; runtime?: "amc" | "claude"; turns?: number; seal?: boolean } = {}) {
-  const service = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"));
+function session(id: string, options: { agentId?: string; runtime?: "amc" | "claude"; turns?: number; seal?: boolean; backend?: "sqlite" | "jsonl" } = {}) {
+  const service = new SessionService(workspace, openSessionEventStore(workspace, options.backend ?? "sqlite"));
   service.open({ sessionId: id, ...identity, ...(options.agentId === undefined ? {} : { agentId: options.agentId }), ...(options.runtime === undefined ? {} : { runtime: options.runtime }) });
   for (let turn = 0; turn < (options.turns ?? 1); turn += 1) {
     service.startTurn({ trigger: turn === 0 ? "user" : "followup" }); service.recordUserMessage(`prompt ${turn}`);
@@ -81,6 +81,31 @@ it("passes over a session that resume's continuation controls would refuse (a pa
   const latest = resolveLatestSession({ workspace, agentId: "default" });
   if (!latest.ok) throw new Error(latest.reason);
   expect(latest.session.sessionId).toBe("plain");
+});
+
+it.each(["sqlite", "jsonl"] as const)("session latest agrees with --continue beside an unrelated %s orphan and names the listing command", async backend => {
+  session("released-target", { backend }).releaseWithoutClosing();
+  const store = openSessionEventStore(workspace, backend);
+  try { store.appendSessionEvent({ sessionId: "missing-lifecycle", runtime: "unknown", eventType: "audit", meta: {} }); }
+  finally { store.close(); }
+  const { continuedSession } = await import("../src/cli/agentLoopContinuityOptions.js");
+  const fail = vi.fn();
+  expect(continuedSession({ log: vi.fn(), error: vi.fn(), fail }, { workspace, agentId: "default" })).toBe("released-target");
+  expect(fail).not.toHaveBeenCalled();
+  const cwd = process.cwd(), exitCode = process.exitCode;
+  const stdout = vi.spyOn(console, "log").mockImplementation(() => {});
+  const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    process.chdir(workspace);
+    const program = new Command().exitOverride(); registerSessionCommands(program);
+    await program.parseAsync(["session", "latest", "--json"], { from: "user" });
+    expect(JSON.parse(String(stdout.mock.calls[0]?.[0]))).toMatchObject({ ok: true, session: { sessionId: "released-target" }, orphanCount: 1 });
+    expect(stderr).toHaveBeenCalledWith("1 session in this workspace failed its checks. Run amc session verify --orphans to list them.");
+  } finally {
+    process.chdir(cwd);
+    process.exitCode = exitCode;
+    stdout.mockRestore(); stderr.mockRestore();
+  }
 });
 
 it("prints ledger-sourced ids with terminal controls escaped: amc session latest and the --continue refusal", async () => {

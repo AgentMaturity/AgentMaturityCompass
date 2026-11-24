@@ -1,18 +1,17 @@
 import { LoopInbox } from "../agent/inbox.js";
 import { readLoopInboxMeta } from "../session/loopEventMeta.js";
 import { snapshotReleasedSession, withReleasedNativeWriter } from "../session/sessionCompactionWorkflow.js";
-import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
 import type { EvidenceEvent } from "../types.js";
 
 interface NativeQueuedSubmission { readonly messageId: string; readonly target: string; readonly origin: string }
 type Fate = "pending" | "dispatched" | "withdrawn";
-export type NativeWithdrawOutcome = (
+export type NativeWithdrawOutcome =
   | { readonly status: "withdrawn"; readonly messageId: string }
   /** Claimed by a turn whose ending is recorded: delivered, never withdrawn. */
   | { readonly status: "dispatched"; readonly messageId: string }
   /** Claimed by a turn with no recorded ending: TOOL_OUTCOME_UNKNOWN, never withdrawn. */
   | { readonly status: "in-flight"; readonly messageId: string }
-  | { readonly status: "already-withdrawn" | "unknown"; readonly messageId: string }) & { readonly orphanSessions?: SessionResumeNotice };
+  | { readonly status: "already-withdrawn" | "unknown"; readonly messageId: string };
 
 /** Fold this session's signed inbox rows: which IDs are still queued, and what became of the rest. */
 function foldInbox(rows: readonly EvidenceEvent[]) {
@@ -50,8 +49,8 @@ export function withdrawNativeQueuedSubmission(workspace: string, sessionId: str
   if (source.record.ended_ts !== null || source.record.session_seal_sig !== null) throw new Error("Closed sessions are immutable; nothing was withdrawn.");
   if (source.interrupted) throw new Error("This session has an unsealed turn whose outcome is unknown (TOOL_OUTCOME_UNKNOWN). Recover it explicitly before withdrawing; nothing was withdrawn.");
   if (source.head.id !== expectedHeadEventId) throw new Error("Session head changed since the queued list was shown; list it again. Nothing was withdrawn.");
-  return withReleasedNativeWriter(workspace, sessionId, source.rows, source.head.id, "nothing was withdrawn; list it again", (service, orphanSessions) => ({
+  return withReleasedNativeWriter(workspace, sessionId, source.rows, source.head.id, "nothing was withdrawn; list it again", service => ({
     status: new LoopInbox(service, () => {}).withdraw(messageId) ? "withdrawn" : "unknown",
-    messageId, ...(orphanSessions === undefined ? {} : { orphanSessions })
+    messageId
   }));
 }

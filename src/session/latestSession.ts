@@ -92,13 +92,13 @@ function continuationBlocker(history: SessionEventHistory, row: NativeSessionSum
 }
 
 /** The newest session this agent can continue in this workspace, or a refusal that names what was skipped. */
-export function resolveLatestSession(params: { readonly workspace: string; readonly agentId: string; readonly allowUnrelatedOrphans?: boolean }): LatestSessionResult {
-  const scoped = params.allowUnrelatedOrphans ? loadScopedSessionEventHistory({ workspace: params.workspace }, "continuation") : null;
-  const history = scoped?.history ?? loadSessionEventHistory({ workspace: params.workspace });
+export function resolveLatestSession(params: { readonly workspace: string; readonly agentId: string }): LatestSessionResult {
+  const { history, findings } = loadScopedSessionEventHistory({ workspace: params.workspace }, "continuation");
+  const orphanCount = findings.length;
   const skipped: { sessionId: string; reason: string }[] = [];
   for (const row of summarizeNativeSessions(params.workspace, params.agentId, history)) {
     const blocker = continuationBlocker(history, row, params.agentId);
-    if (blocker === null) return { ok: true, session: row, ...(scoped ? { orphanCount: scoped.findings.length } : {}) };
+    if (blocker === null) return { ok: true, session: row, ...(orphanCount ? { orphanCount } : {}) };
     if (skipped.length < 10) skipped.push({ sessionId: row.sessionId, reason: blocker });
   }
   return { ok: false, code: "NO_SESSION_TO_CONTINUE",

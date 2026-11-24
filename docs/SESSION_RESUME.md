@@ -84,15 +84,19 @@ A workspace owner can acknowledge a specific finding from a terminal.
 amc session verify --quarantine SESSION_ID
 ```
 
-This appends a signed acknowledgment and keeps the original evidence in place. `amc agent-loop verify SESSION_ID`
-still fails for that session. AMC cannot tell whether a missing lifecycle record was lost, removed, or already damaged
-before removal. If the finding changes, the acknowledgment stops applying and the workspace check fails again.
+This appends a signed acknowledgment and keeps the original evidence in place. The confirmation explains what AMC
+could determine about that session. AMC cannot tell whether a missing lifecycle record was lost, removed, or already
+damaged before removal. A JSONL start record with no signed events looks the same as an unsealed JSONL session whose
+signed events were deleted. `amc agent-loop verify SESSION_ID` still fails for that session. If the finding changes,
+the acknowledgment stops applying and the workspace check fails again.
 
 With a trusted monitor key and no other failures, `amc session verify` reports that the workspace verified with
 quarantined sessions and exits with code 3. If this machine has a matching quarantine checkpoint, add
 `--accept-quarantined` to allow exit 0. When this machine has no matching checkpoint, JSON reports
-`rollbackChecked: false`. Use both `--accept-quarantined` and `--accept-unanchored-quarantine` to allow exit 0 in that
-case. In both cases JSON still reports `ok: false` and `status: "verified-with-quarantine"`.
+`rollbackChecked: false`. The `rollbackChecked` field covers only the quarantine journal. It records whether this
+machine checked for a missing later quarantine change, while the quarantined session's verification still fails.
+Use both `--accept-quarantined` and `--accept-unanchored-quarantine` to allow exit 0 without that journal check.
+In both cases JSON still reports `ok: false` and `status: "verified-with-quarantine"`.
 
 To lift quarantine, run `amc session verify --unquarantine SESSION_ID` from an owner's terminal. AMC appends a second
 signed record and reports any remaining damage in the workspace check.

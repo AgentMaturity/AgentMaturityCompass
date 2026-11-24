@@ -12,6 +12,7 @@ import { setMode } from "../src/mode/mode.js";
 import * as correlators from "../src/observability/sessionCorrelator.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { SESSION_GENESIS } from "../src/session/sessionTypes.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -113,8 +114,8 @@ function init(backend: "sqlite" | "jsonl") {
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
 }
 
-function recordOnly() {
-  const store = openSessionEventStore(workspace, "sqlite");
+function recordOnly(backend: "sqlite" | "jsonl" = "sqlite") {
+  const store = openSessionEventStore(workspace, backend);
   const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() - 120_000);
   try {
     store.startSession({ sessionId: "start-without-rows", runtime: "amc", binaryPath: "default", binarySha256: "0".repeat(64) });
@@ -136,6 +137,63 @@ it("keeps the sessions list JSON observability shape and lists orphans on their 
   expect((await list()).stdout).toContain("start-without-rows");
   const orphans = await verify("--orphans", "--json");
   expect(JSON.parse(orphans.stdout)).toMatchObject({ findings: [{ sessionId: "start-without-rows", reasonCode: "empty-start" }] });
+});
+
+const CLOSING_SESSION = "signed-close-without-seal";
+const STARTING_SESSION = "signed-event-without-opening";
+
+function withoutOpening() {
+  const store = openSessionEventStore(workspace, "sqlite");
+  try {
+    store.startSession({ sessionId: STARTING_SESSION, runtime: "amc", binaryPath: "default", binarySha256: sha256Hex("fixture") });
+    store.appendSessionEvent({ sessionId: STARTING_SESSION, runtime: "amc", eventType: "turn/start",
+      meta: { turn: 1, trigger: "user", amcSession: { v: 1, sessionId: STARTING_SESSION, seq: 0,
+        prevSessionEventHash: SESSION_GENESIS, turn: 1, step: null, surface: { op: "none" }, synthetic: false } } });
+  } finally { store.close(); }
+}
+
+function withoutSeal() {
+  const store = openSessionEventStore(workspace, "sqlite");
+  const writer = new SessionService(workspace, store);
+  const interruption = new Error("fixture: stop before sealing");
+  try {
+    writer.open({ sessionId: CLOSING_SESSION, agentId: "default", harnessVersion: "test",
+      compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") });
+    vi.spyOn(store, "sealSession").mockImplementationOnce(() => { throw interruption; });
+    expect(() => writer.close({ reason: "completed" })).toThrow(interruption);
+  } finally { writer.disposeWithoutClosing(); }
+}
+
+it.each([
+  { id: "start-without-rows", fixture: recordOnly, ambiguity: /cannot tell whether any events were signed/i },
+  { id: STARTING_SESSION, fixture: withoutOpening, ambiguity: /cannot tell why the signed session opening is missing/i },
+  { id: CLOSING_SESSION, fixture: withoutSeal, ambiguity: /closing seal was never saved, was lost, or was removed/i }
+])("explains the uncertainty for $id in the findings and quarantine confirmation", async ({ id, fixture, ambiguity }) => {
+  init("sqlite");
+  fixture();
+  const findings = await verify("--orphans");
+  expect(findings.exit, findings.stderr).toBe(0);
+  expect(findings.stdout).toMatch(ambiguity);
+  const quarantine = await verify("--quarantine", id, "--json");
+  expect(quarantine.exit, quarantine.stderr).toBe(0);
+  expect(JSON.parse(quarantine.stdout)).toMatchObject({ acknowledgment: expect.stringMatching(ambiguity) });
+});
+
+it("explains deleted JSONL events and qualifies rollbackChecked in the empty-start confirmation", async () => {
+  init("jsonl");
+  sealed("healthy-session");
+  recordOnly("jsonl");
+  const expected = /unsealed JSONL session whose signed events were deleted/i;
+  const journalScope = /rollbackChecked.*only the quarantine journal/i;
+  const findings = await verify("--orphans", "--json");
+  expect(findings.exit, findings.stderr).toBe(0);
+  const json = JSON.parse(findings.stdout) as { acknowledgment: string };
+  expect(json.acknowledgment).toMatch(expected);
+  expect(json.acknowledgment).toMatch(journalScope);
+  const quarantine = await verify("--quarantine", "start-without-rows");
+  expect(quarantine.exit, quarantine.stderr).toBe(0);
+  expect(quarantine.stdout).toMatch(expected);
+  expect(quarantine.stdout).toMatch(journalScope);
 });
 
 it.each(["text", "json"] as const)("explains the missing lifecycle record limit in the %s confirmation", async format => {

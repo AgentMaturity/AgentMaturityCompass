@@ -156,15 +156,15 @@ function assertChainIntact(sessionId: string, rows: readonly EvidenceEvent[]): v
 }
 
 /** The ledger's own hash/signature verdict; refused on any chain error. */
-function assertLedgerVerifies(workspace: string, sessionId: string, allowIncompleteLegacy: boolean): void {
-  const verdict = allowIncompleteLegacy ? verifyNativeSessionContinuation(workspace, sessionId, { isolateSessionOrphans: true }) : verifyLedgerIntegrity(workspace);
+function assertLedgerVerifies(workspace: string, sessionId: string, allowIncompleteLegacy: boolean, allowUnrelatedOrphans: boolean): void {
+  const verdict = allowIncompleteLegacy ? verifyNativeSessionContinuation(workspace, sessionId, { isolateSessionOrphans: allowUnrelatedOrphans }) : verifyLedgerIntegrity(workspace);
   if (!verdict.chain.ok) {
     throw new SessionResumeRefused("TAMPERED", "the evidence ledger does not verify", verdict.chain.errors);
   }
 }
 
-function verifiedRows(params: { workspace: string; sessionId: string; store: SessionEventStore }, allowSealed: boolean): EvidenceEvent[] {
-  if (params.store.backendId === "jsonl") return authenticateJsonlContinuation({ ...params, allowSealed, isolateOrphans: !allowSealed }).rows;
+function verifiedRows(params: { workspace: string; sessionId: string; store: SessionEventStore }, allowSealed: boolean, allowUnrelatedOrphans = true): EvidenceEvent[] {
+  if (params.store.backendId === "jsonl") return authenticateJsonlContinuation({ ...params, allowSealed, isolateOrphans: !allowSealed && allowUnrelatedOrphans }).rows;
   const record = params.store.readSessionRecord(params.sessionId);
   if (record === null) throw new SessionResumeRefused("MISSING", `no session ${params.sessionId} in this workspace`);
   if (!allowSealed && (record.session_seal_sig !== null || record.ended_ts !== null)) {
@@ -173,7 +173,7 @@ function verifiedRows(params: { workspace: string; sessionId: string; store: Ses
   const rows = envelopedRows(params.store.readSessionEvents(params.sessionId));
   if (rows.length === 0) throw new SessionResumeRefused("MISSING", `session ${params.sessionId} has no enveloped rows`);
   assertChainIntact(params.sessionId, rows);
-  assertLedgerVerifies(params.workspace, params.sessionId, !allowSealed);
+  assertLedgerVerifies(params.workspace, params.sessionId, !allowSealed, allowUnrelatedOrphans);
   return rows;
 }
 
@@ -216,7 +216,8 @@ export function assertSessionResumeAgent(params: { workspace: string; sessionId:
   withReadOnlyStore(params, store => assertResumeAgent(verifiedRows({ ...params, store }, false), params.agentId));
 }
 
-export function resumeSession(params: ResumeSessionParams): { service: SessionService; report: ResumeReport } {
+export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrphans = true }: { readonly allowUnrelatedOrphans?: boolean } = {}):
+  { service: SessionService; report: ResumeReport } {
   const staleAfterMs = params.staleAfterMs ?? DEFAULT_STALE_AFTER_MS;
   let recovery: RecoveryReport | null = null;
   let jsonl: AuthenticatedJsonlContinuation | null = null;
@@ -226,10 +227,10 @@ export function resumeSession(params: ResumeSessionParams): { service: SessionSe
   //    while the answer may still be "refuse".
   let rows = withReadOnlyStore(params, (store) => {
     if (store.backendId === "jsonl") {
-      jsonl = authenticateJsonlContinuation({ ...params, store, isolateOrphans: true });
+      jsonl = authenticateJsonlContinuation({ ...params, store, isolateOrphans: allowUnrelatedOrphans });
       return jsonl.rows;
     }
-    return verifiedRows({ workspace: params.workspace, sessionId: params.sessionId, store }, false);
+    return verifiedRows({ workspace: params.workspace, sessionId: params.sessionId, store }, false, allowUnrelatedOrphans);
   });
   // Check identity before ownership takeover or crash recovery can append rows.
   assertResumeAgent(rows, params.agentId);
@@ -239,8 +240,10 @@ export function resumeSession(params: ResumeSessionParams): { service: SessionSe
     // reconstruct a missing parent controller. Authenticate the full original
     // store so a child's apparently ordinary root-agent opening cannot hide its
     // parent's grant/stop boundary. This is not used by read-only fork lineage.
-    const { history, findings } = loadScopedSessionEventHistory({ workspace: params.workspace }, "continuation", params.sessionId);
-    orphanSessions = sessionResumeNotice(findings);
+    const historyOptions = { workspace: params.workspace };
+    const scoped = allowUnrelatedOrphans ? loadScopedSessionEventHistory(historyOptions, "continuation", params.sessionId) : null;
+    const history = scoped?.history ?? loadSessionEventHistory(historyOptions);
+    if (scoped) orphanSessions = sessionResumeNotice(scoped.findings);
     const current = history.events.filter(row => row.session_id === params.sessionId);
     if (history.backend !== "sqlite" || current.at(-1)?.event_hash !== rows.at(-1)?.event_hash) {
       throw new SessionResumeRefused("TAMPERED", "the authenticated continuation history changed before control inspection");
@@ -276,7 +279,7 @@ export function resumeSession(params: ResumeSessionParams): { service: SessionSe
     }
     // Recovery released its own claim, so the resume below claims a released owner: no takeover is left to record.
     takeover = null;
-    rows = withReadOnlyStore(params, (store) => verifiedRows({ workspace: params.workspace, sessionId: params.sessionId, store }, false));
+    rows = withReadOnlyStore(params, (store) => verifiedRows({ workspace: params.workspace, sessionId: params.sessionId, store }, false, allowUnrelatedOrphans));
   }
   const head = rows[rows.length - 1]!;
   // This machine accepted this head: an older journal restored later, or a fork of it, is refused from now on.
@@ -284,8 +287,9 @@ export function resumeSession(params: ResumeSessionParams): { service: SessionSe
 
   // Re-authenticate under the JSONL mutex, before append descriptors are opened.
   // The SQLite path retains its existing immediate-transaction head fence.
-  const beforeWriterOpen = jsonlNativeContinuationPreflight({ ...params, expectedHeadEventHash: head.event_hash },
-    notice => { orphanSessions = notice; });
+  const checked = { ...params, expectedHeadEventHash: head.event_hash };
+  const beforeWriterOpen = allowUnrelatedOrphans ? jsonlNativeContinuationPreflight(checked, notice => { orphanSessions = notice; })
+    : () => { authenticateJsonlContinuation({ ...checked, isolateOrphans: false }); };
   const store = params.store ?? openSessionEventStore(params.workspace, undefined, jsonl ? { beforeWriterOpen } : {});
   try {
     if (jsonl && params.store) beforeWriterOpen();

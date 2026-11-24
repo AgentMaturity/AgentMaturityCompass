@@ -92,6 +92,6 @@ export async function publishSessionQuarantine(inputWorkspace: string, sessionId
         if (!recordHighWater(key, body.sequence, sha256Hex(bytes))) throw new Error("The quarantine rollback checkpoint could not be saved.");
       });
     } finally { ledger.close(); }
-    return { sessionId, action };
+    return { sessionId, action, backend: body.backend, reasonCode: body.reasonCode };
   } finally { lock?.release(); }
 }

@@ -54,7 +54,7 @@ export interface ContinuityRun {
 
 /** Resolve `--continue` to a session id, or report why none can be continued; null after a reported refusal. */
 export function continuedSession(io: AgentLoopCliIo, context: { readonly workspace: string; readonly agentId: string }): string | null {
-  const latest = resolveLatestSession({ ...context, allowUnrelatedOrphans: true });
+  const latest = resolveLatestSession(context);
   if (latest.ok) return latest.session.sessionId;
   // Session and agent ids come from the ledger (imported sessions included): escaped like the chat picker's rows.
   io.error(chalk.red(escapeTerminalControls(`${latest.code}: ${latest.reason}`)));

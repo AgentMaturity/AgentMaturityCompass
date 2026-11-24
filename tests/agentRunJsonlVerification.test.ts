@@ -3,10 +3,12 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { verifyAgentRun } from "../src/agent/runReport.js";
 import { openLedger } from "../src/ledger/ledger.js";
-import { jsonlEventsPath, jsonlSessionsPath } from "../src/persistence/jsonl/jsonlEventLog.js";
+import { jsonlEventsPath, jsonlSessionsPath, readEventRows } from "../src/persistence/jsonl/jsonlEventLog.js";
+import { readSessionRecords } from "../src/persistence/jsonl/sessionRecords.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { lockVault } from "../src/vault/vault.js";
 import { loopHarness, textStep, type LoopHarness } from "./helpers/agentLoopHarness.js";
+import { expectStoredMetadataParity } from "./helpers/sessionVerificationParity.js";
 
 // Real signed native session records driven by the existing scripted transport.
 // These tests are local source regressions, never installed/provider acceptance.
@@ -41,6 +43,12 @@ describe("native run verification selects the JSONL lifecycle", () => {
     return id;
   }
 
+  function expectMetadataParity(workspace: string) {
+    return expectStoredMetadataParity(workspace, readEventRows(workspace).map(row => [row]), {
+      sessionRecords: [...readSessionRecords(workspace).values()]
+    });
+  }
+
   test("cold verification finds the recorded session without an operations SQLite lifecycle row", async () => {
     const fixture = await recorded();
     const ledger = openLedger(fixture.dir, { readonly: true });
@@ -57,6 +65,7 @@ describe("native run verification selects the JSONL lifecycle", () => {
     expect(report.requests).toHaveLength(1);
     expect(report.requests[0]?.status).toBe("reconstructed");
     expect(snapshot()).toEqual(before);
+    expect(expectMetadataParity(fixture.dir).ok).toBe(true);
   });
 
   test("an operations SQLite descriptor cannot supply a missing JSONL session", async () => {
@@ -87,6 +96,7 @@ describe("native run verification selects the JSONL lifecycle", () => {
     expect(report.ledgerOk).toBe(false);
     expect(report.unsignedRowIds).toContain(changed);
     expect(report.ledgerErrors.join("\n")).toContain("writer signature invalid");
+    expect(expectMetadataParity(fixture.dir).errors).toContain(`Event ${changed} writer signature invalid`);
   });
 
   test("changed JSONL payload bytes cannot pass through the lifecycle correction", async () => {
@@ -96,6 +106,7 @@ describe("native run verification selects the JSONL lifecycle", () => {
     expect(report.ok).toBe(false);
     expect(report.ledgerOk).toBe(false);
     expect(report.ledgerErrors.join("\n")).toContain("payload hash mismatch");
+    expectMetadataParity(fixture.dir);
   });
 
   test("the expected monitor fingerprint remains mandatory when supplied", async () => {
@@ -106,5 +117,6 @@ describe("native run verification selects the JSONL lifecycle", () => {
     expect(report.ledgerOk).toBe(false);
     expect(report.trustRoot.anchored).toBe(false);
     expect(report.ledgerErrors.join("\n")).toContain("does not match the expected");
+    expect(expectMetadataParity(fixture.dir).ok).toBe(false);
   });
 });

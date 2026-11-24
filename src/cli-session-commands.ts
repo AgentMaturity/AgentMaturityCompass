@@ -21,9 +21,10 @@ import { registerSessionRewindCommand } from "./cli-session-rewind-command.js";
 import { registerSessionSearchCommand } from "./cli-subject-rights-commands.js";
 import type { ReplayRequestOptions } from "./cli-session-replay-run.js";
 import { finishVerify, ledgerExitCode, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
+import type { SessionStoreBackendId } from "./persistence/sessionEventStore.js";
 import { admitKey, buildVerifierReport, withPins } from "./trust/index.js";
 import { fileSha256 } from "./trust/signatureCheck.js";
-import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
+import { QUARANTINE_ROLLBACK_UNCHECKED, type SessionOrphanFinding } from "./session/sessionOrphanDisposition.js";
 
 interface VerifySessionOptions extends TrustFlags {
   orphans?: boolean;
@@ -31,7 +32,22 @@ interface VerifySessionOptions extends TrustFlags {
   unquarantine?: string;
 }
 
-const ORPHAN_ACKNOWLEDGEMENT = "AMC cannot tell whether a missing lifecycle record was lost, removed, or already damaged before removal.";
+type OrphanReason = SessionOrphanFinding["reasonCode"];
+
+const ORPHAN_ACKNOWLEDGEMENTS: Record<OrphanReason, string> = {
+  "empty-start": "The start record has no signed events. AMC cannot tell whether any events were signed.",
+  "missing-lifecycle": "AMC cannot tell whether a missing lifecycle record was lost, removed, or already damaged before removal.",
+  "missing-open": "The signed history starts with a different event. AMC cannot tell why the signed session opening is missing.",
+  "missing-seal": "The signed close is present. AMC cannot tell whether the closing seal was never saved, was lost, or was removed."
+};
+
+function orphanAcknowledgment(reason: OrphanReason, backend: SessionStoreBackendId): string {
+  if (reason === "empty-start" && backend === "jsonl") {
+    return "AMC cannot tell a start with no signed events from an unsealed JSONL session whose signed events were deleted. "
+      + "The rollbackChecked field covers only the quarantine journal.";
+  }
+  return ORPHAN_ACKNOWLEDGEMENTS[reason];
+}
 
 async function runOrphanCommand(workspace: string, opts: VerifySessionOptions): Promise<void> {
   try {
@@ -44,9 +60,10 @@ async function runOrphanCommand(workspace: string, opts: VerifySessionOptions): 
     };
     if (opts.orphans) {
       const result = readSessionOrphans(workspace, trustOptions);
+      const acknowledgment = [...new Set(result.findings.map(finding => orphanAcknowledgment(finding.reasonCode, result.backend)))].join(" ");
       const claim = artifactClaim("ledger:sessions", { recordCount: result.findings.length });
       if (opts.json) {
-        const data = { ...result, ...(result.findings.length === 0 ? {} : { acknowledgment: ORPHAN_ACKNOWLEDGEMENT }) };
+        const data = { ...result, ...(acknowledgment ? { acknowledgment } : {}) };
         console.log(escapeTerminalControls(JSON.stringify(withClaimFields(data, claim), null, 2)));
       } else {
         console.log(result.findings.length === 0 ? "No orphan sessions found." : "Sessions with incomplete records");
@@ -57,20 +74,21 @@ async function runOrphanCommand(workspace: string, opts: VerifySessionOptions): 
         }
         for (const warning of result.warnings) console.log(`  Warning: ${oneLineText(warning, 1024)}`);
         if (!result.rollbackChecked && result.findings.some(finding => finding.disposition === "quarantined")) console.log(QUARANTINE_ROLLBACK_UNCHECKED);
-        if (result.findings.length) console.log(ORPHAN_ACKNOWLEDGEMENT);
+        if (acknowledgment) console.log(acknowledgment);
       }
       return;
     }
     const action = opts.quarantine !== undefined ? "quarantine" : "unquarantine";
     const sessionId = (opts.quarantine ?? opts.unquarantine)!;
-    await publishSessionQuarantine(workspace, sessionId, action, trustOptions);
+    const receipt = await publishSessionQuarantine(workspace, sessionId, action, trustOptions);
+    const acknowledgment = action === "quarantine" ? orphanAcknowledgment(receipt.reasonCode, receipt.backend) : undefined;
     const claim = artifactClaim("ledger:sessions", { recordCount: 1 });
     if (opts.json) {
-      const data = { ok: true, sessionId, action, ...(action === "quarantine" ? { acknowledgment: ORPHAN_ACKNOWLEDGEMENT } : {}) };
+      const data = { ok: true, sessionId, action, acknowledgment };
       console.log(escapeTerminalControls(JSON.stringify(withClaimFields(data, claim), null, 2)));
     } else {
-      console.log(action === "quarantine"
-        ? `Session ${oneLineText(sessionId)} is quarantined. Its verification still fails. ${ORPHAN_ACKNOWLEDGEMENT}`
+      console.log(acknowledgment !== undefined
+        ? `Session ${oneLineText(sessionId)} is quarantined. Its verification still fails. ${acknowledgment}`
         : `Quarantine lifted for session ${oneLineText(sessionId)}. Workspace verification will report any remaining failure.`);
       printClaimResult(claim, {});
     }

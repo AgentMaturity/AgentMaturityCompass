@@ -2,6 +2,8 @@ import { z } from "zod";
 import { openLedger, verifyEvidenceEventIntegrity, type Ledger } from "../ledger/ledger.js";
 import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
 import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
+import { CONTENT_OMISSION_CODES, COVERAGE_FAILURE_CODES } from "../session/subjectSearchOmissions.js";
 import type { EvidenceEvent } from "../types.js";
 
 const AUDIT_TYPE = "DSAR_WORKFLOW";
@@ -16,8 +18,7 @@ const hitSchema = z.strictObject({
   sessionId: id, eventId: id, eventHash: hex, field, identifierIndex: z.number().int().min(0).max(31),
   matchKind: z.enum(["exact", "normalized", "detector"]), wholeField: z.boolean()
 });
-const omission = z.enum(["history-limit", "history-unverified", "time-limit", "hit-limit", "byte-limit", "payload-unavailable",
-  "spill-unavailable", "unsupported-content", "unsafe-address", "reviewed-hit-unavailable"]);
+const omission = z.enum([...COVERAGE_FAILURE_CODES, ...CONTENT_OMISSION_CODES]);
 const rectificationReason = z.enum(["subject-reported-inaccuracy", "source-correction-requested", "manual-follow-up"]);
 const exclusion = z.strictObject({
   hit: z.number().int().min(0).max(255), reason: z.enum(["unrelated", "another-subject", "duplicate", "uncertain"])
@@ -36,14 +37,23 @@ export function erasureEntrySettled({ status }: z.infer<typeof erasureEntry>): b
   return status === "removed" || status === "interrupted-absence";
 }
 const approvalId = z.string().regex(/^apprreq_[a-f0-9]{32}$/);
+const count = z.number().int().nonnegative();
+const searchCoverage = z.strictObject({ rowsScanned: count, sessionsScanned: count, rowsChecked: count, sessionsChecked: count });
+const coverageFailures = z.array(z.enum(COVERAGE_FAILURE_CODES)).max(COVERAGE_FAILURE_CODES.length);
+const contentOmissions = z.array(z.strictObject({ code: z.enum(CONTENT_OMISSION_CODES), count: count.positive(),
+  rows: z.array(z.strictObject({ sessionId: id, eventId: id })) })).max(CONTENT_OMISSION_CODES.length);
 const stepSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("open"), type: z.enum(["access", "erasure", "rectification-note"]),
     identifiers: z.array(hex).min(1).max(8) }),
-  z.strictObject({ action: z.literal("search"), hits: z.array(hitSchema).max(200), complete: z.boolean(), omissions: z.array(omission).max(10) }),
-  z.strictObject({ action: z.literal("review"), exclusions: z.array(exclusion).max(256), reviewSha256: hex }),
+  z.strictObject({ action: z.literal("search"), hits: z.array(hitSchema).max(200), complete: z.boolean(),
+    omissions: z.array(omission).max(omission.options.length), coverage: searchCoverage.optional(),
+    coverageFailures: coverageFailures.optional(), contentOmissions: contentOmissions.optional() }),
+  z.strictObject({ action: z.literal("review"), exclusions: z.array(exclusion).max(256), reviewSha256: hex,
+    contentOmissions: contentOmissions.optional(), omissionDigest: hex.optional() }),
   z.strictObject({ action: z.literal("approval"), approvalId, agentId: id, requestBindingDigest: hex, requesterUserId: id.optional() }),
   z.strictObject({ action: z.literal("access"), packageSha256: hex, fragments: z.number().int().min(0).max(256),
-    complete: z.boolean(), omissions: z.array(omission).max(10) }),
+    complete: z.boolean(), omissions: z.array(omission).max(omission.options.length),
+    coverageFailures: coverageFailures.optional(), contentOmissions: contentOmissions.optional() }),
   z.strictObject({ action: z.literal("erase-started"), approvalId, reviewSha256: hex, pendingSha256: hex }),
   z.strictObject({ action: z.literal("erase-interrupted") }),
   z.strictObject({ action: z.literal("erasure"), entries: z.array(erasureEntry).max(256), auditEventIds: z.array(id).max(MAX_ERASURE_RECEIPTS) }),
@@ -54,6 +64,36 @@ const stepSchema = z.discriminatedUnion("action", [
 
 export type DsarStep = z.infer<typeof stepSchema>;
 export type VerifiedDsarStep = { body: DsarStep; eventId: string; eventHash: string };
+type SearchStep = Extract<DsarStep, { action: "search" }>;
+type ReviewStep = Extract<DsarStep, { action: "review" }>;
+type OmissionAcknowledgement = { contentOmissions: z.infer<typeof contentOmissions>; omissionDigest: string };
+
+export function fitDsarSearchStep(step: SearchStep): SearchStep {
+  if (Buffer.byteLength(JSON.stringify(step)) <= MAX_STEP_BYTES / 2) return step;
+  const reduced: SearchStep = { ...step, complete: false,
+    omissions: [...new Set([...step.omissions, "omission-address-limit" as const])],
+    coverageFailures: [...new Set([...(step.coverageFailures ?? []), "omission-address-limit" as const])],
+    contentOmissions: step.contentOmissions?.map(entry => ({ ...entry, rows: [] })) };
+  return Buffer.byteLength(JSON.stringify(reduced)) <= MAX_STEP_BYTES / 2 ? reduced : { ...reduced, hits: [] };
+}
+
+/** Verify that the signed review acknowledged exactly the omission list in the signed search. */
+export function boundReviewOmissions(search: SearchStep, review: ReviewStep): OmissionAcknowledgement | undefined {
+  const expected = search.contentOmissions;
+  if (searchCoverageFailed(search)) throw new Error("Search coverage must be complete before this review can be used.");
+  if (!expected?.length && review.contentOmissions === undefined && review.omissionDigest === undefined) return undefined;
+  if (!expected?.length || review.contentOmissions === undefined) throw new Error("The review does not bind the search omissions.");
+  const preimage = canonicalize(expected);
+  const omissionDigest = sha256Hex(preimage);
+  if (canonicalize(review.contentOmissions) !== preimage || review.omissionDigest !== omissionDigest) {
+    throw new Error("The review does not bind the search omissions.");
+  }
+  return { contentOmissions: review.contentOmissions, omissionDigest };
+}
+
+export function searchCoverageFailed(search: SearchStep): boolean {
+  return Boolean(search.coverageFailures?.length) || (!search.complete && (!search.coverageFailures || !search.contentOmissions?.length));
+}
 const envelope = z.object({
   auditType: z.literal(AUDIT_TYPE), subjectId: z.string(), dsarVersion: z.literal(1), previous: hex.nullable(), dsarStep: stepSchema
 });

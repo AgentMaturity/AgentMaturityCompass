@@ -6,6 +6,7 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { resolveAgentId } from "./fleet/paths.js";
 import { resolveLatestSession } from "./session/latestSession.js";
+import { sessionOrphanWarning } from "./session/sessionOrphanDisposition.js";
 import { escapeTerminalControls } from "./tools/builtin/askUserTool.js";
 
 export function registerSessionContinuityCommands(session: Command): void {
@@ -17,7 +18,9 @@ export function registerSessionContinuityCommands(session: Command): void {
       const workspace = process.cwd();
       const agentId = resolveAgentId(workspace, opts.agent);
       const latest = resolveLatestSession({ workspace, agentId });
-      if (opts.json) { console.log(JSON.stringify({ agentId, ...latest }, null, 2)); if (!latest.ok) process.exitCode = 1; return; }
+      const warning = latest.ok ? sessionOrphanWarning(latest.orphanCount ?? 0) : null;
+      if (warning !== null) console.error(warning);
+      if (opts.json) { console.log(escapeTerminalControls(JSON.stringify({ agentId, ...latest }, null, 2))); if (!latest.ok) process.exitCode = 1; return; }
       if (latest.ok) {
         const row = latest.session;
         // Session ids and agent ids come from the ledger (imported sessions included): escaped like the chat picker's rows.

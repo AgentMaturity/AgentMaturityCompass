@@ -13,6 +13,7 @@ import * as retention from "../src/ops/retention/regimeRetention.js";
 import * as holds from "../src/residency/legalHoldRegistry.js";
 import * as evidence from "../src/session/sessionSubjectSearch.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
+import { buildSessionOpenMeta } from "../src/session/sessionOpenMeta.js";
 import { ensureBlobKey } from "../src/storage/blobs/blobKeys.js";
 import * as spillStore from "../src/session/spill/spillStore.js";
 import { readSpilled, restoreSpillObject, SessionSpillStore } from "../src/session/spill/spillStore.js";
@@ -81,7 +82,11 @@ function fixture(marker: string, options: { shared?: boolean; sessionId?: string
   let ids: string[];
   try {
     if (!ledger.getAllSessions().some(row => row.session_id === sessionId)) {
-      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: sha256Hex("fixture") });
+      const opening = { runtime: "unknown" as const, agentId: "fixture", harnessVersion: "dsar-erasure-fixture",
+        compositionDigest: sha256Hex("fixture"), policyDigest: sha256Hex("policy") };
+      ledger.startSession({ sessionId, runtime: opening.runtime, binaryPath: opening.agentId, binarySha256: opening.compositionDigest });
+      ledger.appendEvidenceDetailed({ sessionId, runtime: opening.runtime, eventType: "session/open",
+        meta: nativeMeta([], sessionId, buildSessionOpenMeta(opening)) });
     }
     const append = () => ledger.appendEvidenceDetailed({ sessionId, runtime: "unknown", eventType: "tool/spill-commitment",
       meta: nativeMeta(ledger.getAllEvents(), sessionId, { spilled: ref, ...(options.subject === undefined ? {} : { subject: options.subject }) }) });
