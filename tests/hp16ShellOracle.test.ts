@@ -30,7 +30,7 @@ const EXTRA = [
 
 /** Not run: their program is a path, so the shell would start a real program instead of a stub. */
 const PATH_PROGRAM_LINES: string[] = ["/bin/rm -rf x", "/usr/bin/git push", "../../bin/rm -rf x", "./rm -rf x", "ln -s /bin/rm ./zz && ./zz -rf x",
-  "/usr/local/bin/node x", "/bin/rm x", "/usr/bin/curl x"];
+  "/bin/rm x", "/usr/bin/curl x"];
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const root = mkdtempSync(join(tmpdir(), "amc-hp16-oracle-"));
@@ -62,6 +62,8 @@ describe("the shell runs only what the reader reported", () => {
   const bin = stubbed();
 
   it("covers the corpus: every accepted line is run, except these lines whose program is a path", () => {
+    // A bare Node operand could name a subcommand. Its frozen row now requires review before reaching this oracle.
+    expect(readShellCommand("/usr/local/bin/node x").commands[0]?.review?.kind).toBe("code");
     expect(accepted.filter(entry => !runnable.includes(entry)).map(entry => entry.command)).toEqual(PATH_PROGRAM_LINES);
     expect(runnable.length).toBe(accepted.length - PATH_PROGRAM_LINES.length);
     expect(runnable.length).toBeGreaterThan(140);

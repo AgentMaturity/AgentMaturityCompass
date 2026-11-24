@@ -16,7 +16,8 @@ describe("HP-16 destructive command options", () => {
     ["rm --recursive --force /fixture/tree", "rm -rf /"],
     ["rm -Rvf relative /fixture/tree", "rm -rf /"],
     ["rm -f relative -r -- /fixture/tree", "rm -rf /"],
-    ["A=fixture rm -Rf '~'", "rm -rf ~"],
+    // A non-data variable now puts the call under review first; a data variable keeps the deny-form reason.
+    ["LANG=C rm -Rf '~'", "rm -rf ~"],
     ["rm -vrf '*'", "rm -rf *"],
     ["chmod -vR 777 fixture", "chmod -R 777"],
     ["/fixture/bin/chmod --recursive --verbose 777 fixture", "chmod -R 777"],
@@ -27,6 +28,10 @@ describe("HP-16 destructive command options", () => {
     ["echo 'rm -rf /fixture/tree'", "rm -rf /"],
   ])("retains the blocked policy reason for %j", (command, pattern) => {
     expect(checkExec(command)).toMatchObject({ allowed: false, blockedPattern: pattern });
+  });
+
+  it("still refuses a deny form behind a variable that needs review", () => {
+    expect(checkExec("A=fixture rm -Rf '~'").allowed).toBe(false);
   });
 
   it.each([
