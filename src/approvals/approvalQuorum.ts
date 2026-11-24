@@ -1,7 +1,6 @@
 import type { UserRole } from "../auth/roles.js";
 import type { ApprovalPolicy } from "./approvalPolicySchema.js";
-import type { ApprovalDecisionRecord, ApprovalRequestRecord } from "./approvalChainStore.js";
-import { approvalRequestBindingDigest } from "./approvalChainStore.js";
+import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "./approvalSchemas.js";
 import { sha256Hex } from "../utils/hash.js";
 
 export interface QuorumState {

@@ -4,7 +4,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
+import { bodyJson, apiSuccess, apiError, apiRequestError, queryParam } from './apiHelpers.js';
 
 export async function handleCiRoute(
   pathname: string,
@@ -122,7 +122,7 @@ export async function handleCiRoute(
       const result = predictCiGateOutcome({ workspace, agentId: body.agentId, report });
       apiSuccess(res, result);
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'CI gate prediction failed');
+      apiRequestError(res, err, 'CI gate prediction failed', 500);
     }
     return true;
   }

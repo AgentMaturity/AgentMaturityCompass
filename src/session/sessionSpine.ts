@@ -20,6 +20,7 @@ import {
   SessionWriterRefused, STALE_EPOCH_MESSAGE, writerMetaMigration, type SessionWriterState
 } from "./sessionOwnership.js";
 import { markSessionJournal, recordFenceRefusal } from "./writerFence.js";
+import { INBOX_TARGET_REFUSED_AUDIT, suppressedInboxTargetRefusals } from "./loopEventMeta.js";
 
 /**
  * The tier every natively-executed row carries.
@@ -28,6 +29,7 @@ import { markSessionJournal, recordFenceRefusal } from "./writerFence.js";
  * `appendSessionEvent` for why it is `OBSERVED` and not `OBSERVED_HARDENED`.
  */
 export const NATIVE_TRUST_TIER = "OBSERVED" as const;
+const INBOX_REFUSAL_LIMIT = 10; // Match the individual refusal budget in gateway/preAuthAudit.ts.
 
 /**
  * The spine writer: assign the envelope, commit through the signed
@@ -69,6 +71,8 @@ export abstract class SessionEventWriter {
   private epoch = 1;
   private heartbeat: NodeJS.Timeout | null = null;
   private lastAppendAt = 0;
+  private recordedInboxTargetRefusals = 0;
+  private inboxTargetRefusalsSuppressed = 0;
 
   // Turn / step labels. `seq` is the cryptographic order; turn and step are the
   // human-facing counters carried in the envelope for projection and reporting.
@@ -194,7 +198,8 @@ export abstract class SessionEventWriter {
     const released = spec.eventType === "session/release" || spec.eventType === "session/close";
     const claim = spec.eventType === "session/open" || spec.eventType === "session/resume";
     const writer = sessionWriterMeta({ ...this.writerOwner, epoch: this.epoch, leaseMs: DEFAULT_SESSION_LEASE_MS }, released);
-    const meta = embedEnvelope({ trustTier: NATIVE_TRUST_TIER, ...spec.typeMeta, ...this.rowStamp, [SESSION_WRITER_META]: writer }, envelope);
+    const refusalCount = released && this.inboxTargetRefusalsSuppressed > 0 ? { inboxTargetRefusalsSuppressed: this.inboxTargetRefusalsSuppressed } : {};
+    const meta = embedEnvelope({ trustTier: NATIVE_TRUST_TIER, ...spec.typeMeta, ...this.rowStamp, ...refusalCount, [SESSION_WRITER_META]: writer }, envelope);
     const input: SessionStoreAppendInput = {
       sessionId,
       runtime: this.runtime,
@@ -290,6 +295,18 @@ export abstract class SessionEventWriter {
     return this.appendSessionEvent({ eventType, typeMeta, surface: { op: "none" }, turn: null, step: null });
   }
 
+  /** Record only the first refusals and a single notice that later attempts are counted. */
+  recordInboxTargetRefusal(): void {
+    this.ensureUsable();
+    const suppressed = this.recordedInboxTargetRefusals >= INBOX_REFUSAL_LIMIT;
+    if (!suppressed || this.inboxTargetRefusalsSuppressed === 0) {
+      this.appendSessionEvent({ eventType: "audit", payload: "", surface: { op: "none" }, turn: this.currentTurn, step: this.currentStep,
+        typeMeta: { auditType: INBOX_TARGET_REFUSED_AUDIT, ...(suppressed ? { furtherRefusalsNotRecordedIndividually: true } : {}) } });
+    }
+    if (suppressed) this.inboxTargetRefusalsSuppressed += 1;
+    else this.recordedInboxTargetRefusals += 1;
+  }
+
   /**
    * Before any model or tool dispatch (P2-12): this writer's signed claim must still be the session's, read from the store
    * now, or nothing leaves this process. A passing check raises this machine's mark for the session journal.
@@ -356,6 +373,13 @@ export abstract class SessionEventWriter {
       }
       if (row.event_type === "turn/seal" && typeof meta.window_merkle_root === "string") {
         this.window.recordSeal(row.id, row.event_hash, meta.window_merkle_root);
+      }
+      if (row.event_type === "audit" && meta.auditType === INBOX_TARGET_REFUSED_AUDIT) {
+        if (meta.furtherRefusalsNotRecordedIndividually === true) this.inboxTargetRefusalsSuppressed = Math.max(1, this.inboxTargetRefusalsSuppressed);
+        else this.recordedInboxTargetRefusals += 1;
+      }
+      if (row.event_type === "session/release") {
+        this.inboxTargetRefusalsSuppressed = Math.max(this.inboxTargetRefusalsSuppressed, suppressedInboxTargetRefusals(meta));
       }
     }
   }

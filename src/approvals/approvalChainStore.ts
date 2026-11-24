@@ -1,28 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { linkSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
+import { withConfigSignaturePairLock } from "../config/configSignaturePair.js";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { containedExists, removeContained } from "../utils/containedFs.js";
+import { assertVersionApprovalPerson, recordNativeUpdateGrant } from "./nativeUpdateGrant.js";
+import { NATIVE_UPDATE_POLICY_PATH, NATIVE_UPDATE_POLICY_SIGNATURE_PATH, readNativeUpdatePolicy } from "./nativeUpdatePolicyRecord.js";
 import { sha256Hex } from "../utils/hash.js";
-import { canonicalize } from "../utils/json.js";
 import type { ActionClass, ExecutionMode } from "../types.js";
 import type { UserRole } from "../auth/roles.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
-import { signatureSchema, approvalRequestSchema, approvalDecisionSchema, approvalConsumedSchema } from "./approvalSchemas.js";
+import {
+  signatureSchema, approvalRequestSchema, approvalDecisionSchema, approvalConsumedSchema, approvalRequestBindingDigest,
+  NATIVE_UPDATE_APPROVAL_INTENT, NATIVE_UPDATE_APPROVAL_SCHEMA, NATIVE_UPDATE_APPROVAL_TOOL
+} from "./approvalSchemas.js";
 import { inCheckPass, readFileInPass } from "../utils/checkPass.js";
-export { approvalRequestSchema, approvalDecisionSchema, approvalConsumedSchema } from "./approvalSchemas.js";
+export { approvalRequestSchema, approvalDecisionSchema, approvalConsumedSchema, approvalRequestBindingDigest } from "./approvalSchemas.js";
 import type { ApprovalRequestRecord, ApprovalDecisionRecord, ApprovalConsumedRecord, ApprovalRequestStatus, ApprovalDecisionKind } from "./approvalSchemas.js";
 export type { ApprovalRequestRecord, ApprovalDecisionRecord, ApprovalConsumedRecord, ApprovalRequestStatus, ApprovalDecisionKind } from "./approvalSchemas.js";
-
-/**
- * Status evolves; every other request field is part of the reviewed authority, except `initiator` (P1-78): it is kept out
- * so every record digests the same under every AMC version, including verifiers that predate it (a4Verify recomputes this
- * offline). The request file's signature still covers it.
- */
-export function approvalRequestBindingDigest(request: ApprovalRequestRecord): string {
-  return sha256Hex(canonicalize({ ...request, status: "PENDING", initiator: undefined }));
-}
 
 export interface ApprovalChainIntegrity {
   valid: boolean;
@@ -109,7 +106,7 @@ function verifyArtifact(workspace: string, path: string, bytes?: Buffer): { vali
   }
 }
 /** The signature check over bytes just read; within one check pass the same bytes are verified once. */
-const verifyArtifactBytes = inCheckPass((workspace: string, body: Buffer, sidecar: Buffer): { valid: boolean; reason?: string } => {
+export const verifyArtifactBytes = inCheckPass((workspace: string, body: Buffer, sidecar: Buffer): { valid: boolean; reason?: string } => {
   const sig = signatureSchema.parse(JSON.parse(sidecar.toString("utf8")) as unknown);
   const digest = sha256Hex(body);
   if (digest !== sig.digestSha256) {
@@ -273,6 +270,37 @@ export function updateApprovalRequestStatus(params: {
   return next;
 }
 
+function workspaceHasNativeUpdatePolicy(workspace: string): boolean {
+  try {
+    return containedExists(workspace, NATIVE_UPDATE_POLICY_PATH) || containedExists(workspace, NATIVE_UPDATE_POLICY_SIGNATURE_PATH)
+      || readNativeUpdatePolicy(workspace).state !== "absent";
+  } catch {
+    return true; // An unreadable configured path must not switch off the person check.
+  }
+}
+
+function publishVersionDecision(workspace: string, path: string, decision: ApprovalDecisionRecord): string {
+  return withConfigSignaturePairLock(workspace, () => {
+    writeFileAtomic(path, JSON.stringify(decision, null, 2), 0o644);
+    try {
+      const signature = signArtifact(workspace, path);
+      recordNativeUpdateGrant(workspace, decision, {
+        paths: approvalConsumptionPaths({ workspace, agentId: decision.agentId, approvalRequestId: decision.approvalRequestId }),
+        verify: verifyArtifactBytes
+      });
+      return signature;
+    } catch (error) {
+      // A vote whose grant could not be committed must not leave quorum met and block the reviewer's retry.
+      try {
+        for (const file of [sigPathFor(path), path]) removeContained(workspace, relative(workspace, file).split(sep).join("/"));
+      } catch (rollbackError) {
+        throw new AggregateError([error, rollbackError], "Version approval publication failed with incomplete cleanup");
+      }
+      throw error;
+    }
+  });
+}
+
 export function recordApprovalDecision(params: {
   workspace: string;
   agentId?: string;
@@ -283,7 +311,6 @@ export function recordApprovalDecision(params: {
   decision: ApprovalDecisionKind;
   reason: string;
   expectedRequestDigestSha256?: string;
-  /** Recorded on the signed row (H-1); see countedApprovalDecisions. */
   authentication: "authenticated" | "self-asserted" | "terminal";
 }): { decision: ApprovalDecisionRecord; path: string; sigPath: string } {
   const request = loadApprovalRequestRecord({
@@ -293,6 +320,9 @@ export function recordApprovalDecision(params: {
     requireValidSignature: true
   });
   const agentId = request.agentId;
+  const approvingVersion = request.toolName === NATIVE_UPDATE_APPROVAL_TOOL && params.decision !== "DENY";
+  if (approvingVersion && (request.intentId.startsWith(NATIVE_UPDATE_APPROVAL_INTENT) || workspaceHasNativeUpdatePolicy(params.workspace)))
+    assertVersionApprovalPerson(params.workspace, "Approving an agent version");
   if (params.expectedRequestDigestSha256 !== undefined &&
     (request.status !== "PENDING" || params.expectedRequestDigestSha256 !== approvalRequestBindingDigest(request))) {
     throw new Error("approval request changed after review; no bound decision recorded");
@@ -313,13 +343,12 @@ export function recordApprovalDecision(params: {
     decisionTs: Date.now()
   });
   const path = decisionPath(params.workspace, agentId, decision.approvalDecisionId);
+  const versionRequest = request.intentId.startsWith(NATIVE_UPDATE_APPROVAL_INTENT) && request.authorizationIntent?.schema === NATIVE_UPDATE_APPROVAL_SCHEMA;
+  if (approvingVersion && versionRequest) {
+    return { decision, path, sigPath: publishVersionDecision(params.workspace, path, decision) };
+  }
   writeFileAtomic(path, JSON.stringify(decision, null, 2), 0o644);
-  const sigPath = signArtifact(params.workspace, path);
-  return {
-    decision,
-    path,
-    sigPath
-  };
+  return { decision, path, sigPath: signArtifact(params.workspace, path) };
 }
 
 /**

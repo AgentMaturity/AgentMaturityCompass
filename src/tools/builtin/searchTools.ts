@@ -1,9 +1,13 @@
+import { realpathSync } from "node:fs";
 import { Worker } from "node:worker_threads";
 import { z } from "zod";
 import { defineTool } from "../toolRegistry.js";
-import type { ToolDefinition } from "../toolTypes.js";
+import type { ToolDefinition, ToolExecution } from "../toolTypes.js";
 import type { SearchWorkerInput, SearchResult } from "./grepWorker.js";
 import { insideWorkspace } from "./fsTools.js";
+import { runPinnedSearch } from "../../toolhub/toolhubExecutors/pinnedRead.js";
+import type { HeldSearchJob } from "./heldSearch.js";
+import { confinedRoot } from "./workspacePath.js";
 
 /**
  * Search tools (P4.3).
@@ -51,6 +55,16 @@ const grepArgs = z.object({
 });
 
 /** The deadline covers worker startup, the walk, reads and every regex test. */
+/** A confined search: the attempt folder held by its saved identity, paths still shown workspace-relative. */
+function confinedSearch(workspace: string, boundary: NonNullable<ToolExecution["fileBoundary"]>, kind: "grep" | "glob", args: { readonly timeoutMs: number; readonly maxBytes?: number }): SearchResult {
+  const root = confinedRoot(boundary);
+  const maxAnswer = args.maxBytes ?? 1024 * 1024; // glob has no byte cap of its own: its answer is a capped list of paths
+  const job: HeldSearchJob = { kind, args: args as unknown as Record<string, unknown>, root, workspace: realpathSync.native(workspace) };
+  // A failure is a refusal, never a widened search.
+  try { return JSON.parse(runPinnedSearch(root, job, maxAnswer, args.timeoutMs + 2_000).toString("utf8")) as SearchResult; }
+  catch (error) { return { ok: false, output: `[amc: the confined search did not complete (${error instanceof Error ? error.message : String(error)}); no results]` }; }
+}
+
 function searchInWorker(input: SearchWorkerInput, signal?: AbortSignal): Promise<SearchResult> {
   const cancelled = (): SearchResult => ({ ok: false, output: "[amc: search cancelled; results incomplete]" });
   if (signal?.aborted) return Promise.resolve(cancelled());
@@ -104,7 +118,10 @@ export function searchTools(): readonly ToolDefinition[] {
       },
       body: (execution) => {
         const args = globArgs.parse(execution.arguments);
-        if (args.path !== undefined) args.path = insideWorkspace(execution.workspace, args.path).rel;
+        if (args.path === undefined && execution.fileBoundary !== undefined) throw new Error("a confined call names a path inside its folder");
+        if (args.path !== undefined) args.path = insideWorkspace(execution.workspace, args.path, execution.fileBoundary).rel;
+        // HP-36 fifth review: a confined search walks inside the held attempt folder, in its own child.
+        if (execution.fileBoundary !== undefined) return Promise.resolve(confinedSearch(execution.workspace, execution.fileBoundary, "glob", args));
         return searchInWorker({ kind: "glob", workspace: execution.workspace, args }, execution.signal);
       }
     }),
@@ -138,7 +155,10 @@ export function searchTools(): readonly ToolDefinition[] {
       },
       body: (execution) => {
         const args = grepArgs.parse(execution.arguments);
-        if (args.path !== undefined) args.path = insideWorkspace(execution.workspace, args.path).rel;
+        if (args.path === undefined && execution.fileBoundary !== undefined) throw new Error("a confined call names a path inside its folder");
+        if (args.path !== undefined) args.path = insideWorkspace(execution.workspace, args.path, execution.fileBoundary).rel;
+        // HP-36 fifth review: a confined search walks inside the held attempt folder, in its own child.
+        if (execution.fileBoundary !== undefined) return Promise.resolve(confinedSearch(execution.workspace, execution.fileBoundary, "grep", args));
         return searchInWorker({ kind: "grep", workspace: execution.workspace, args }, execution.signal);
       }
     })

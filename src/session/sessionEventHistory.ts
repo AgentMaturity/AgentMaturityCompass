@@ -8,6 +8,7 @@ import { canonicalize } from "../utils/json.js";
 import { monitorPinFromEnv } from "../trust/monitorPinEnv.js";
 import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { verifySessionRecords } from "../persistence/sessionRecordVerification.js";
+import type { TrustContext } from "../trust/trustContext.js";
 
 export { SessionHistoryRefused, type SessionHistoryRefusal } from "./sessionHistoryReader.js";
 export interface SessionEventHistoryOptions {
@@ -95,6 +96,13 @@ export function loadSessionEventHistory(options: SessionEventHistoryOptions): Se
   return loadHistory(options, false).history;
 }
 
+/** Internal reader for replay after the command has resolved the source's authority. */
+export function loadSessionEventHistoryWithTrust(options: SessionEventHistoryOptions, trust: TrustContext):
+  { history: SessionEventHistory; verifiedStore: Pick<SessionEventHistory, "events" | "sessions"> } {
+  const { history, verifiedStore } = loadHistory(options, false, trust);
+  return { history, verifiedStore };
+}
+
 /** A session a listing names but cannot read: its lifecycle record is missing, malformed or disagrees with its rows. */
 export interface UnreadableSession {
   readonly sessionId: string;
@@ -123,10 +131,14 @@ function unreadableSessionReason(code: SessionHistoryRefusal): string {
  * A caller must show each unreadable session, never drop it and never present it as verified.
  */
 export function loadListableSessionHistory(workspace: string): { readonly history: SessionEventHistory; readonly unreadable: readonly UnreadableSession[] } {
-  return loadHistory({ workspace }, true);
+  const { history, unreadable } = loadHistory({ workspace }, true);
+  return { history, unreadable };
 }
 
-function loadHistory(options: SessionEventHistoryOptions, listing: boolean): { readonly history: SessionEventHistory; readonly unreadable: readonly UnreadableSession[] } {
+function loadHistory(options: SessionEventHistoryOptions, listing: boolean, trust?: TrustContext): {
+  readonly history: SessionEventHistory; readonly unreadable: readonly UnreadableSession[];
+  readonly verifiedStore: Pick<SessionEventHistory, "events" | "sessions">;
+} {
   if (!options || typeof options !== "object") historyRefuse("INVALID_INPUT", "Provide workspace and an optional exact session identity.");
   if (options.sessionId !== undefined) exactHistoryId(options.sessionId, "sessionId");
   if (options.agentId !== undefined) {
@@ -137,13 +149,13 @@ function loadHistory(options: SessionEventHistoryOptions, listing: boolean): { r
     if (flag !== undefined && typeof flag !== "boolean") historyRefuse("INVALID_INPUT", "Verification switches must be booleans.");
   }
   // An empty AMC_EXPECTED_MONITOR_FINGERPRINT (a chart or .env with no pin yet) is no pin; an empty explicit option is refused.
-  const expectedMonitorFingerprint = options.expectedMonitorFingerprint ?? monitorPinFromEnv();
+  const expectedMonitorFingerprint = options.expectedMonitorFingerprint ?? (trust === undefined ? monitorPinFromEnv() : undefined);
   for (const digest of [expectedMonitorFingerprint, options.expectedHeadEventHash]) {
     if (digest !== undefined && (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest))) {
       historyRefuse("INVALID_INPUT", "Expected fingerprints and heads must be complete lowercase SHA-256 values obtained independently.");
     }
   }
-  const reader = openHistoryReader(options.workspace);
+  const reader = openHistoryReader(options.workspace, trust === undefined ? undefined : options.workspace);
   try {
     const all = reader.store.readAllEvents();
     assertRows(all);
@@ -159,7 +171,9 @@ function loadHistory(options: SessionEventHistoryOptions, listing: boolean): { r
         unreadable.push({ sessionId: id, code: error.code, reason: unreadableSessionReason(error.code) });
       }
     }
-    const pin = expectedMonitorFingerprint === undefined ? {} : { expectedMonitorFingerprint };
+    const pin = trust === undefined
+      ? expectedMonitorFingerprint === undefined ? {} : { expectedMonitorFingerprint }
+      : { expectedMonitorFingerprint: expectedMonitorFingerprint ?? null, trust };
     // A listing checks each session's record against its own rows below, so one bad record names one session.
     const verifyOptions = listing ? pin : { sessionRecords: records, ...pin };
     const result = (options.verifyPayloads ? verifyStoredSessionEvents : verifyStoredSessionEventMetadata)(reader.workspace, all, verifyOptions);
@@ -191,7 +205,7 @@ function loadHistory(options: SessionEventHistoryOptions, listing: boolean): { r
       verification: Object.freeze({ metadata: "hashes-signatures-global-and-session-chains", checkedStoreEventCount: all.length,
         payloads: options.verifyPayloads ? "verified" : "not-read", retainedOutput: "not-read", trustRoot: Object.freeze(result.trustRoot),
         completeness: "all-available-events-in-requested-scope", rollbackProtection: options.expectedHeadEventHash === undefined ? "no-external-head" : "expected-head-matched" }) });
-    return { history, unreadable: Object.freeze(unreadable) };
+    return { history, unreadable: Object.freeze(unreadable), verifiedStore: { events: readable, sessions: kept } };
   } catch (error) {
     if (error instanceof SessionHistoryRefused) throw error;
     return historyRefuse("UNREADABLE", "Persisted history could not be decoded or verified; no partial rows or fallback history were returned.");

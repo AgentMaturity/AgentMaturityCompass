@@ -71,6 +71,7 @@ import type { SubagentCapability } from "./agent/delegateTool.js";
 import type { ComposedToolSession } from "./kernel/agentLoopRunner.js";
 import { readAgentRunSummary, renderVerifyReport, verifyAgentRun } from "./agent/runReport.js";
 import { recordedExecutionStatus } from "./execution/executionStatus.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { ledgerExitCode, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
 import { registerPromptCommands } from "./cli-prompt-commands.js";
 import { registerNativeScheduleCommands } from "./cli-native-schedule-commands.js";
@@ -784,7 +785,15 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .action(async (sessionId: string, opts: TrustFlags) => {
       const trust = trustFromFlags(opts, ["ledger-row"]);
       const report = await verifyAgentRun(process.cwd(), sessionId, trust);
-      io.log(opts.json ? JSON.stringify({ ...report, execution: recordedExecutionStatus(process.cwd(), sessionId, report.ok) }, null, 2) : renderVerifyReport(report));
+      const { describeUpdatePolicyRows, verifiedUpdatePolicyRows } = await import("./lifecycle/updatePolicyEvidence.js");
+      const updateDecisions = report.integrityOk ? await verifiedUpdatePolicyRows(process.cwd(), { sessionId }, trust).catch(() => {
+        io.error("Update decisions could not be independently verified.");
+        return [];
+      }) : [];
+      const output = opts.json ? JSON.stringify({ ...report, execution: recordedExecutionStatus(process.cwd(), sessionId, report.ok),
+        ...(updateDecisions.length === 0 ? {} : { updateDecisions }) }, null, 2)
+        : [renderVerifyReport(report), ...describeUpdatePolicyRows(updateDecisions)].join("\n");
+      io.log(updateDecisions.length === 0 ? output : escapeTerminalControls(output));
       // An unanchored run fails (P0-09 step 9); --allow-unanchored makes it an integrity-only exit 2.
       const code = ledgerExitCode({ ok: report.integrityOk, trustRoot: report.trustRoot }, trust);
       if (code === 1) io.fail();

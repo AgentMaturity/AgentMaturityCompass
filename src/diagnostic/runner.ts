@@ -3,7 +3,6 @@ import { publishDiagnosticReport } from "./runReportPublication.js";
 import { formatDualityCompliance } from "./dualityCompliance.js";
 import { captureInstantDiagnosticSnapshot, type InstantDiagnosticSnapshot } from "./instantDiagnosticSnapshot.js";
 import { randomUUID } from "node:crypto";
-import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import inquirer from "inquirer";
 import { z } from "zod";
@@ -59,11 +58,13 @@ import { loadAMCConfig } from "../workspace.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { parseWindowToMs, dayKey } from "../utils/time.js";
 import { clamp } from "../utils/ratio.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { loadAssuranceSummary, type AssuranceSummary } from "./assuranceSummary.js";
 import { sealedRunReportVerifies } from "./reportSeal.js";
+import { readRunReportBytes, runReportFilesIn } from "./runReportResolution.js";
 export { loadRunReport, resolveRunReport, type ResolvedRunReport } from "./runReportResolution.js";
 import { getPublicKeyHistory } from "../crypto/keys.js";
 import { getPublicMethodologyManifest } from "../methodology/publicMethodology.js";
@@ -621,16 +622,13 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       proxyDenyByDefault = false;
     }
     const assuranceSummary = loadAssuranceSummary(workspace, agentId, windowStartTs, now);
-    // A report the loader refused is a finding, not a silent absence: someone
-    // wrote a file into reports/assurance/ that does not verify against the
-    // workspace auditor keys, and the diagnostic must say so rather than
-    // quietly scoring around it.
+    // Report unreadable assurance evidence as well as a failed verification.
     const assuranceProvenanceFindings: AuditFinding[] = assuranceSummary.unverifiableReports.map((file) => ({
       auditType: "ASSURANCE_REPORT_UNVERIFIABLE",
       severity: "HIGH",
       sessionId: "system",
       runtime: "unknown",
-      message: `Assurance report failed hash/seal verification and contributed no evidence: ${file}`,
+      message: `Assurance evidence could not be read or verified and contributed no evidence: ${oneLineText(file)}`,
       relatedEventIds: []
     }));
     let eventsAuditMap = buildAuditCountMap(events);
@@ -1172,22 +1170,16 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     // with a high score would otherwise neutralise the regression cap. Skipped
     // quietly rather than as findings — unlike an in-window assurance report,
     // a stale unsigned run is ordinary history on a noSign workspace.
-    const priorRuns = pathExists(agentPaths.runsDir)
-      ? readdirSync(agentPaths.runsDir)
-        .filter((name) => name.endsWith(".json"))
-        .map((name) => {
-          try {
-            const parsed = JSON.parse(readUtf8(join(agentPaths.runsDir, name))) as Record<string, unknown>;
-            return sealedRunReportVerifies(workspace, parsed) ? (parsed as unknown as DiagnosticReport) : null;
-          } catch {
-            /* unparseable evidence event — skip */
-            return null;
-          }
-        })
-        .filter((row): row is DiagnosticReport => row !== null)
-        .filter((row) => row.runId !== runId)
-        .sort((a, b) => b.ts - a.ts)
-      : [];
+    const priorRuns = runReportFilesIn(workspace, agentPaths.runsDir)
+      .flatMap((file): DiagnosticReport[] => {
+        try {
+          const prior = JSON.parse(readRunReportBytes(workspace, file).toString("utf8")) as DiagnosticReport;
+          return prior.runId !== runId && sealedRunReportVerifies(workspace, prior as unknown as Record<string, unknown>) ? [prior] : [];
+        } catch {
+          return []; // An unreadable or malformed report supplies no prior measurement.
+        }
+      })
+      .sort((a, b) => b.ts - a.ts);
 
     if (driftRegressionCount > 0) {
       const previous = priorRuns[0];

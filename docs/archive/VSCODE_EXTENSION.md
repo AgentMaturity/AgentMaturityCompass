@@ -1,4 +1,4 @@
-> **Archived — historical, not current behaviour.** It may describe removed commands, simulated personas or unmeasured numbers. Do not cite it as evidence.
+> **Archived — historical, not current behaviour.** It may describe removed commands, simulated personas or unmeasured numbers. Do not cite it as evidence. See the [current VS Code guide](../EDITOR_EXTENSION.md).
 
 # AMC VS Code Extension Scaffold
 

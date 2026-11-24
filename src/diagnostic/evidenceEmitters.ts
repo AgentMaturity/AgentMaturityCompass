@@ -61,6 +61,7 @@ export const EVIDENCE_EMITTERS: readonly EmitterEntry[] = [
  * so a new audit type is classified before it can be scored. Being listed here can only keep a row from counting.
  */
 export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: string }> = [
+  { module: "src/session/sessionReplayReceipt.ts", why: "offline replay comparison bookkeeping, never new agent performance evidence" },
   { module: "src/prompt/context/nativeCompositionContext.ts", why: "native composition and context source commitments; configuration bookkeeping, never maturity evidence" },
   { module: "src/setup/nativeInteractiveCommandAudit.ts", why: "operator chat command bookkeeping; handler settlement is not task success or maturity evidence" },
   { module: "src/a4/a4Store.ts", why: "A4 project transitions and gate decisions; governance bookkeeping, untagged, never maturity evidence" },
@@ -95,6 +96,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/enforce/inputGuardProfile.ts", why: "operator switched the untrusted-input guard (on, log-only, off): configuration bookkeeping, untagged, never maturity evidence" },
   { module: "src/diagnostic/audits.ts", why: "the diagnostic's own derived findings; excluded from scoring and read as penalties" },
   { module: "src/diagnostic/runner.ts", why: "the diagnostic's own findings about a run" },
+  { module: "src/diagnostic/runVerdictReceipt.ts", why: "signed diagnostic report bookkeeping excluded from later diagnostic evidence selection" },
   { module: "src/drift/driftDetector.ts", why: "drift regressions and freezes; they cap scores" },
   { module: "src/enforce/actionEvidenceLogic.ts", why: "policy evidence-logic changes; untagged, so they bind to no question" },
   { module: "src/enforce/scopeTemplates.ts", why: "policy scope template applied; untagged, so it binds to no question" },
@@ -110,6 +112,8 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/ingest/ingest.ts", why: "ingest bookkeeping; imported rows are self-reported" },
   { module: "src/integrations/integrationDispatcher.ts", why: "outbound integration dispatch bookkeeping" },
   { module: "src/integrations/noCodeWebhookAdapters.ts", why: "webhook ingestion; external reports are self-reported" },
+  { module: "src/lifecycle/nativeUpdateJournal.ts", why: "owner-controlled policy and version authorization records, AMC admission bookkeeping" },
+  { module: "src/lifecycle/updatePolicyEvidence.ts", why: "native version update decisions, AMC admission bookkeeping" },
   { module: "src/lifecycle/governanceLifecycle.ts", why: "agent lifecycle transitions, observed version manifests, reassessments and admission warnings (P2-23): AMC governance bookkeeping, never maturity evidence" },
   { module: "src/llm/adapter/llmRuntime.ts", why: "protected-data admission records (P2-02): aggregate classes and counts only, AMC enforcement bookkeeping, never maturity evidence" },
   { module: "src/mcp/nativeMcpPrompts.ts", why: "operator-selected MCP prompt admission, without maturity attribution" },
@@ -133,6 +137,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/residency/legalHoldRegistry.ts", why: "legal-hold register initialization, rebind and legacy-release acknowledgements (P2-01): owner governance bookkeeping, never maturity evidence" },
   { module: "src/runtime/changeEnvelope.ts", why: "change-envelope decisions, test results and reassessment requests (P2-26); AMC enforcement bookkeeping, untagged, never maturity evidence" },
   { module: "src/runtime/killSwitch.ts", why: "kill-switch activation, release and unverifiable-record alerts (P2-26); AMC enforcement bookkeeping, untagged, never maturity evidence" },
+  { module: "src/lifecycle/controlCheckpointStorage.ts", why: "control-checkpoint storage alerts: a failed checkpoint write, the retained account-home store notice and the overflow-directory warning; AMC storage bookkeeping, untagged, never maturity evidence" },
   { module: "src/sandbox/sandbox.ts", why: "sandbox enablement; untagged, read by the L5 sandbox cap" },
   { module: "src/session/sessionResume.ts", why: "AMC's own session-log boundary record (instrumentation, not maturity)" },
   { module: "src/session/spill/spillLifecycle.ts", why: "AMC's own spill erasure records (instrumentation, not maturity)" },

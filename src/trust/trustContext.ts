@@ -29,6 +29,11 @@ export interface TrustContext {
   readonly distrust: readonly DistrustEntry[]; // built-in plus every list's entries
   readonly allowUnpinned: boolean;
   readonly allowUnanchored: boolean;
+  /**
+   * HP-36 fourth review: per verified list id, a commitment to the operator anchor that admitted it (the pinned root
+   * set, the threshold applied and the pinned roots that signed), so a record can tell one anchor from another.
+   */
+  readonly listAnchors?: Readonly<Record<string, string>>;
 }
 
 export interface LoadTrustContextOptions {
@@ -79,19 +84,25 @@ export function loadTrustContext(opts: LoadTrustContextOptions = {}): TrustConte
   const policy = listPaths.length ? readPinnedTrustRoots(join(trustDir, "..")) : null;
   const roots = opts.trustRoots?.length ? opts.trustRoots.map(root => fingerprint(root, "--trust-root")) : policy?.roots ?? [];
   const now = opts.now ?? new Date();
+  const listAnchors: Record<string, string> = {};
   const lists = listPaths.map(path => {
     if (!roots.length) throw new TrustListError("TRUST_LIST_SIGNATURE_INVALID", `${path}: no trust-list root is pinned (--trust-root or ${rootsFile})`);
     const signed = readSignedTrustListFile(path);
-    const listId = parseTrustValue(signedTrustListSchema, signed, path).list.listId;
+    const parsed = parseTrustValue(signedTrustListSchema, signed, path);
+    const listId = parsed.list.listId;
     const marks = trustListMarks(listId, roots, { amcHome: opts.amcHome, env });
     const list = verifySignedTrustList(signed, { pinnedRootKeyIds: roots, now, threshold: Math.max(policy?.threshold ?? 1, marks.threshold) });
-    marks.accept(list, Math.max(policy?.threshold ?? 1, list.rootThreshold ?? 1));
+    const threshold = Math.max(policy?.threshold ?? 1, list.rootThreshold ?? 1);
+    marks.accept(list, threshold);
+    listAnchors[listId] = sha256Hex(canonicalize({ roots: [...new Set(roots)].sort(), threshold,
+      signers: parsed.signatures.map(({ keyId }) => keyId).filter((keyId) => roots.includes(keyId)).sort() }));
     return list;
   });
   return {
     mode: "pinned", asOf: now, lists, explicitPins,
     distrust: [...builtInDistrust(), ...lists.flatMap(list => list.distrust)],
-    allowUnpinned: opts.allowUnpinned === true, allowUnanchored: opts.allowUnanchored === true
+    allowUnpinned: opts.allowUnpinned === true, allowUnanchored: opts.allowUnanchored === true,
+    ...(lists.length === 0 ? {} : { listAnchors })
   };
 }
 

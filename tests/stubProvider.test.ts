@@ -34,3 +34,13 @@ describe("the stand-in model and a plain sentence (UX-28)", () => {
     expect(await reply(directive, [fsRead, fsWrite])).toMatchObject({ kind: "tool_use", name: "fs.read", arguments: JSON.stringify({ path: "notes.txt" }) });
   });
 });
+
+describe("the stand-in model's scripted reply (HP-36 review)", () => {
+  it("answers exactly the text of a {\"stubReply\"} user message, and treats anything else as a plain sentence", async () => {
+    expect(await reply(JSON.stringify({ stubReply: "VERDICT abc PASS" }), [])).toMatchObject({ kind: "text", text: "VERDICT abc PASS" });
+    for (const other of [JSON.stringify({ stubReply: "x", extra: 1 }), JSON.stringify({ stubReply: 7 }), "[\"stubReply\"]", "not json"]) {
+      const block = await reply(other, []);
+      expect(block?.kind === "text" ? block.text : "", other).toContain("stub provider:");
+    }
+  });
+});

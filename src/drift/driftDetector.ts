@@ -1,14 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { latestAssuranceByPack } from "../assurance/assuranceRunner.js";
 import { sealedRunReportVerifies } from "../diagnostic/reportSeal.js";
-import { refusedRunsBlocking, scanVerifiedRuns } from "../diagnostic/runReportResolution.js";
+import { readRunReportBytes, refusedRunsBlocking, runReportFilesIn, scanVerifiedRuns } from "../diagnostic/runReportResolution.js";
 import { scanTrustedRuns } from "../governor/runTrust.js";
 import { openLedger } from "../ledger/ledger.js";
 import type { DiagnosticReport } from "../types.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
-import { pathExists, writeFileAtomic } from "../utils/fs.js";
+import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { createFreezeIncident, createFreezeIncidentForSnapshot, createFreezeIncidentForAuthority, listIncidents, type FreezeIncident } from "./freezeEngine.js";
 import { dispatchAlert, captureVerifiedAlertsConfig, type AlertPayload } from "./alerts.js";
@@ -23,10 +22,14 @@ const trustedHashes = (runs: readonly DiagnosticReport[]) => new Map(runs.map(ru
  */
 function loadRunRows(workspace: string, agentId: string, trusted = trustedHashes(scanTrustedRuns(workspace, agentId).runs)): Array<{ path: string; bytes: Buffer; run: DiagnosticReport }> {
   const runsDir = getAgentPaths(workspace, agentId).runsDir;
-  if (!pathExists(runsDir)) return [];
-  return readdirSync(runsDir).filter(name => name.endsWith(".json")).flatMap(name => {
-    try { const path = join(runsDir, name), bytes = readFileSync(path), run = JSON.parse(bytes.toString("utf8")) as DiagnosticReport | null;
-      return run !== null && name === `${run.runId}.json` && trusted.get(run.runId) === run.reportJsonSha256 && sealedRunReportVerifies(workspace, run as unknown as Record<string, unknown>) ? [{ path, bytes, run }] : []; }
+  let files: string[];
+  try { files = runReportFilesIn(workspace, runsDir); }
+  catch { return []; } // The caller checks that every previously verified run could be read again.
+  return files.flatMap(path => {
+    const id = basename(path, ".json");
+    if (!trusted.has(id)) return [];
+    try { const bytes = readRunReportBytes(workspace, path), run = JSON.parse(bytes.toString("utf8")) as DiagnosticReport | null;
+      return run !== null && run.runId === id && trusted.get(id) === run.reportJsonSha256 && sealedRunReportVerifies(workspace, run as unknown as Record<string, unknown>) ? [{ path, bytes, run }] : []; }
     catch { return []; }
   }).sort((a, b) => a.run.ts - b.run.ts);
 }
@@ -74,6 +77,7 @@ function prepareDriftDecision(input: DriftCheckParams): { result: DriftCheckResu
   // This agent's history is not whole (unreadable ledger, deleted, hidden, renamed, duplicated or unanchored runs): the
   // pair drift would compare may be stale, so it is never evaluated and never reported as a clean non-trigger.
   if (scan.untrusted.length > 0) return empty([`INSUFFICIENT_EVIDENCE: ${scan.untrusted.join("; ")}; drift not evaluated`], null, runs.at(-1)?.runId ?? null);
+  if (rows.length !== scan.runs.length) return empty(["INSUFFICIENT_EVIDENCE: verified run files changed or could not be read; drift not evaluated"], null, null);
   if (runs.length < 2) return empty(["not enough runs for drift comparison"], null, runs.at(-1)?.runId ?? null);
   const select = (values: ReturnType<typeof loadRunRows>) => {
     const current = (params.currentRunId ? values.find(row => row.run.runId === params.currentRunId) : values.at(-1)) ?? values.at(-1)!;

@@ -27,9 +27,9 @@ import {
   type ToolBlastRadiusConsent,
   type ToolBlastRadiusReviewerDecision
 } from "./blastRadiusConsent.js";
-import { ToolhubJournal, isJournaledToolhubExecution, toolhubLifecycleHold, toolhubApprovalIntent, toolhubExecutionId, openToolhubExecutionEvidence, classifyToolhubOutcome, type JournaledToolhubOutcome } from "./toolhubJournal.js";
+import { ToolhubJournal, isJournaledToolhubExecution, toolhubLifecycleHold, toolhubApprovalIntent, toolhubExecutionId, openToolhubExecutionEvidence, classifyToolhubOutcome, toolhubFailureOutcome, type JournaledToolhubOutcome } from "./toolhubJournal.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
-import { executeFsRead, executeFsWrite } from "./toolhubExecutors/fs.js";
+import { checkFsTarget, executeFsRead, executeFsWrite, type CheckedFile } from "./toolhubExecutors/fs.js";
 import { executeGit } from "./toolhubExecutors/git.js";
 import { executeHttpFetch } from "./toolhubExecutors/http.js";
 import { executeProcessSpawn } from "./toolhubExecutors/process.js";
@@ -773,7 +773,7 @@ export class ToolHubService {
     }
 
     const simulate = effectiveMode !== "EXECUTE";
-    const validation = this.validateToolArgs(tool, intent.request.args);
+    const validation = this.validateToolArgs(tool, intent.request.args, simulate);
     if (!validation.ok) {
       return this.auditDenied(intent, "TOOLHUB_BYPASS_ATTEMPTED", validation.reason ?? "tool argument validation failed", {
         executeAttempted: requestedMode === "EXECUTE",
@@ -846,7 +846,7 @@ export class ToolHubService {
         recordAction: metadata => { evidence = openToolhubExecutionEvidence(evidenceInput, metadata); },
         recordResult: result => { if (!evidence) throw new Error("toolhub evidence recorder unavailable"); evidence.recordResult(result); },
         closeEvidence: () => evidence?.close(),
-        run: (args, key) => this.runTool(tool.name, args, false, key)
+        run: (args, key) => this.runTool(tool.name, args, false, validation.file, key)
       });
       if (outcome.state === "denied") {
         try { return { ...this.auditDenied(intent, "ACTION_DISPATCH_DENIED", outcome.reasonCode, { executeAttempted: true, executionId }), action: outcome.action }; }
@@ -867,7 +867,10 @@ export class ToolHubService {
     }
     const evidence = openToolhubExecutionEvidence(evidenceInput);
     try {
-      const resultPayload = await this.runTool(tool.name, intent.request.args, simulate);
+      const resultPayload = await this.runTool(tool.name, intent.request.args, simulate, validation.file).catch((error: unknown) => {
+        if (!simulate && (tool.name === "fs.read" || tool.name === "fs.write")) evidence.recordResult(toolhubFailureOutcome(tool.name, error));
+        throw error;
+      });
       evidence.recordResult(simulate
         ? { state: "completed", effect: null, reasonCode: "completed", result: resultPayload, bodySucceeded: true }
         : classifyToolhubOutcome(intent.actionClass, resultPayload));
@@ -878,28 +881,16 @@ export class ToolHubService {
     } finally { evidence.close(); }
   }
 
-  private async runTool(toolName: string, args: Record<string, unknown>, simulate: boolean, key?: { idempotencyKey: string; header: string | null }): Promise<Record<string, unknown>> {
+  private async runTool(toolName: string, args: Record<string, unknown>, simulate: boolean,
+    checked: CheckedFile | undefined, key?: { idempotencyKey: string; header: string | null }): Promise<Record<string, unknown>> {
     const cwd = resolve(this.workspace, String(args.cwd ?? this.workspace));
-    if (toolName === "fs.read") {
-      const targetPath = resolve(this.workspace, String(args.path ?? ""));
-      const maxBytes = Number(args.maxBytes ?? 200000);
-      const result = executeFsRead({
-        path: targetPath,
-        maxBytes,
-        simulate
-      });
-      return result;
-    }
-
-    if (toolName === "fs.write") {
-      const targetPath = resolve(this.workspace, String(args.path ?? ""));
-      const content = String(args.content ?? "");
-      const result = executeFsWrite({
-        path: targetPath,
-        content,
-        simulate
-      });
-      return result;
+    if (toolName === "fs.read" || toolName === "fs.write") {
+      const path = resolve(this.workspace, String(args.path ?? ""));
+      if (!simulate && !checked) throw new Error("Missing checked ToolHub file path.");
+      const file = { path, checkedPath: checked?.path ?? path, simulate };
+      return toolName === "fs.read"
+        ? executeFsRead({ ...file, identity: checked?.identity ?? null, root: checked?.root, folders: checked?.folders, maxBytes: Number(args.maxBytes ?? 200000) })
+        : executeFsWrite({ ...file, root: checked?.root, content: String(args.content ?? "") });
     }
 
     if (toolName === "git.status") {
@@ -958,8 +949,11 @@ export class ToolHubService {
     throw new Error(`Unsupported tool implementation: ${toolName}`);
   }
 
-  private validateToolArgs(tool: NonNullable<ReturnType<typeof findToolDefinition>>, args: Record<string, unknown>): { ok: boolean; reason?: string } {
-    return validateToolRequest({ workspace: this.workspace, tool, args });
+  private validateToolArgs(tool: NonNullable<ReturnType<typeof findToolDefinition>>, args: Record<string, unknown>, simulate: boolean):
+    { ok: boolean; reason?: string; file?: CheckedFile } {
+    const verdict = validateToolRequest({ workspace: this.workspace, tool, args });
+    if (!verdict.ok || simulate || (tool.name !== "fs.read" && tool.name !== "fs.write")) return verdict;
+    return checkFsTarget(this.workspace, resolve(this.workspace, String(args.path ?? "")), tool);
   }
 
   private auditDenied(

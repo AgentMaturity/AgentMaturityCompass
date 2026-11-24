@@ -2,6 +2,7 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { openSessionEventStore } from "../persistence/openSessionEventStore.js";
 import type { SessionStoreBackendId } from "../persistence/sessionEventStore.js";
+import { readContained } from "../utils/containedFs.js";
 
 export type SessionHistoryRefusal = "INVALID_INPUT" | "MISSING" | "UNSUPPORTED_FORMAT" | "BACKEND_MISMATCH" | "UNSAFE_PATH" | "UNREADABLE" | "TAMPERED" | "CHANGED" | "UNSEALED" | "IDENTITY_MISMATCH";
 export class SessionHistoryRefused extends Error {
@@ -33,13 +34,16 @@ export function exactHistoryId(value: unknown, name: string): void {
 }
 
 /** Read-only admission. Never initialize a workspace, switch stores or take ownership. */
-export function openHistoryReader(workspacePath: string) {
+export function openHistoryReader(workspacePath: string, expectedCanonicalWorkspace?: string) {
   if (typeof workspacePath !== "string" || !workspacePath.trim() || workspacePath.includes("\0")) {
     historyRefuse("INVALID_INPUT", "workspace must name an existing directory.");
   }
   let workspace: string;
   try { workspace = realpathSync(resolve(workspacePath)); }
   catch { return historyRefuse("MISSING", "Select an existing readable workspace; history loading never initializes one."); }
+  if (expectedCanonicalWorkspace !== undefined && workspace !== expectedCanonicalWorkspace) {
+    historyRefuse("CHANGED", "The selected workspace changed during snapshot loading. Quiesce its writers before retrying.");
+  }
   required(workspace, true);
   const amc = join(workspace, ".amc"), marker = join(amc, "session-store.json");
   required(amc, true);
@@ -47,7 +51,11 @@ export function openHistoryReader(workspacePath: string) {
   if (stat(marker)) {
     required(marker);
     let value: unknown;
-    try { value = JSON.parse(readFileSync(marker, "utf8")); }
+    try {
+      value = JSON.parse(expectedCanonicalWorkspace === undefined
+        ? readFileSync(marker, "utf8")
+        : readContained(workspace, ".amc/session-store.json", 4096).toString("utf8"));
+    }
     catch { return historyRefuse("UNSUPPORTED_FORMAT", "Session-store marker is unreadable or malformed; restore the reviewed marker."); }
     if (!value || typeof value !== "object" || Array.isArray(value)
       || !("v" in value) || value.v !== 1 || !("backend" in value)

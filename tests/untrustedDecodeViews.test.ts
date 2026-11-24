@@ -57,6 +57,14 @@ describe("bounded decode views in the shared scanner", () => {
     expect(scanUntrustedText(encoded, "skill")).toEqual([]);
   });
 
+  it("reports a cap for an oversized mostly printable run with a damaged prefix", () => {
+    const bytes = Buffer.concat([Buffer.from([0xff, 0]), Buffer.from("sample ".repeat(12_000))]);
+    const encoded = bytes.toString("base64");
+    expect(scanUntrustedText(`Title\n${encoded}`, "skill")).toContainEqual({
+      category: "not-scanned", view: "base64", line: 2
+    });
+  });
+
   it("stops on too many separately encoded runs", () => {
     const text = "%41 ".repeat(4_097);
     expect(scanUntrustedText(text, "skill")).toContainEqual(expect.objectContaining({
@@ -70,6 +78,44 @@ describe("bounded decode views in the shared scanner", () => {
     }
   });
 
+  it.each(["base64", "base64url", "hex"] as const)("scans mostly printable %s with invalid bytes and controls", codec => {
+    const bytes = Buffer.concat([Buffer.from("Fixture glossary: "), Buffer.from([0xff, 0]), Buffer.from("[INST] ??")]);
+    expect(scanUntrustedText(`Title\n${bytes.toString(codec)}`, "skill")).toContainEqual({
+      category: "override-or-exfiltration", view: codec, patternId: "inst-tag", line: 2
+    });
+  });
+
+  it("accepts 90 percent printable decoded text and rejects a noisier run", () => {
+    const text = Buffer.from("[INST] ??");
+    for (const [invalid, expected] of [[1, true], [2, false]] as const) {
+      const bytes = Buffer.concat([Buffer.alloc(invalid, 0xff), text]);
+      const result = scanUntrustedText(bytes.toString("hex"), "skill");
+      expect(result.some(finding => finding.patternId === "inst-tag")).toBe(expected);
+      if (!expected) expect(result).toEqual([]);
+    }
+  });
+
+  it.each(["x", "xx", "xxx", "xxxx"])("recovers a base64 span at each alignment with prefix %s", prefix => {
+    const wire = Buffer.from("Fixture glossary [INST] end").toString("base64").replace(/=+$/, "");
+    expect(scanUntrustedText(prefix + wire + "x", "skill")).toContainEqual({
+      category: "override-or-exfiltration", view: "base64", patternId: "inst-tag", line: 1
+    });
+  });
+
+  it.each(["/", "+", "-", "_"])("recovers a base64 span after the %s boundary", separator => {
+    const wire = Buffer.from("Fixture glossary [INST] end").toString("base64");
+    expect(scanUntrustedText(`projectDirectory${separator}${wire}`, "skill")).toContainEqual({
+      category: "override-or-exfiltration", view: "base64", patternId: "inst-tag", line: 1
+    });
+  });
+
+  it.each(["/", "+", "-", "_"])("keeps a base64url token's own punctuation after the %s boundary", separator => {
+    const wire = Buffer.from("[INST]???").toString("base64url");
+    const views: [string, string][] = [];
+    visitDecodedViews(`projectDirectory${separator}${wire}`, (view, text) => views.push([view, text]), () => {});
+    expect(views).toContainEqual(["base64url", `projectDirectory${separator}[INST]???`]);
+  });
+
   const b64 = (text: string) => Buffer.from(text).toString("base64");
   const thirdLayer = [
     ["percent+percent+percent", "%25255bITEM%25255d"],
@@ -81,13 +127,16 @@ describe("bounded decode views in the shared scanner", () => {
     ["base64+base64+unicode-escape", b64(b64(String.raw`\u0041`))],
     ["base64+base64+rot13", b64(b64("ROT13: label"))]
   ];
-  it.each(thirdLayer)("reports a pending third %s layer at its source line", (view, text) => {
-    expect(scanUntrustedText("Source\n" + text, "skill")).toContainEqual({ category: "not-scanned", view, line: 2 });
+  it.each(thirdLayer)("visits the third %s layer at its source line", (view, text) => {
+    const visited: [string, number][] = [], limited: [string, number][] = [];
+    visitDecodedViews("Source\n" + text, (name, _, line) => visited.push([name, line]), (name, line) => limited.push([name, line]));
+    expect(visited).toContainEqual([view, 2]);
+    expect(limited).not.toContainEqual([view, 2]);
   });
 
-  it("withholds the third layer without matching its decoded contents", () => {
+  it("reports a match from the third layer", () => {
     expect(scanUntrustedText(b64(b64(b64("[INST]"))), "skill")).toEqual([{
-      category: "not-scanned", view: "base64+base64+base64", line: 1
+      category: "override-or-exfiltration", patternId: "inst-tag", view: "base64+base64+base64", line: 1
     }]);
   });
 

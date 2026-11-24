@@ -102,6 +102,7 @@ Use this page to reach the shortest evidence-backed path for your task. AMC's pu
 - [Evidence Corruption Runbook](runbooks/evidence-corruption.md)
 - [Observability: OpenTelemetry Export, Usage Reports, Session Export](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/OBSERVABILITY.md)
 - [Eval Suites Against The Native Agent](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/EVAL_SUITES.md)
+- [The Evaluator: Criteria, Timing, Ranking And Calibrated Judges](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/EVALUATOR.md)
 
 ## Understand The Proof
 

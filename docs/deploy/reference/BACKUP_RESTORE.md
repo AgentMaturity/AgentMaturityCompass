@@ -14,6 +14,8 @@ Backups are signed by the workspace auditor key and encrypted with `AMC_BACKUP_P
     kubectl -n <ns> exec deploy/<fullname> -c amc-studio -- tar -czf - -C /home/amc/.config/amc/state control-checkpoints > ./amc-control-checkpoints-<ts>.tgz
     ```
 
+    If the sibling `control-checkpoints.shards` exists on the state claim, include it as a second path in the archive. Restore both paths together. See [checkpoint storage and upgrades](../../runbooks/GUARDRAIL_CONTROL_STATE.md#checkpoint-storage-and-upgrades).
+
     The bundle and this archive must come from one moment: make no firewall, guardrail, legal-hold or compiled-control change from the start of the bundle to the end of the archive, and take both again if one was made. Keep the two files together; a restore needs both.
 
     These Helm forms ran on a throwaway kind cluster on 2026-11-09 ([What was run](#what-was-run)); the Compose forms are in [COMPOSE.md](COMPOSE.md#backup).

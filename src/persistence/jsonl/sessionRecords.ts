@@ -1,7 +1,10 @@
 /** Internal lifecycle parser shared by the JSONL store and actual key-owner cutover capture. */
+import { relative } from "node:path";
 import type { SessionRecord } from "../../types.js";
+import { readContainedOrNull } from "../../utils/containedFs.js";
 import { pathExists, readUtf8 } from "../../utils/fs.js";
 import { jsonlSessionsPath } from "./jsonlEventLog.js";
+import { containedJsonlReadsRequired, visitContainedJsonl } from "./containedJsonl.js";
 
 export type SessionLifecycleLine =
   | {
@@ -28,14 +31,29 @@ export type SessionLifecycleLine =
  * created. A seal for a session with no start is malformed, not ignorable — it
  * would otherwise be a way to manufacture a sealed session out of nothing.
  */
-export function readSessionRecords(workspace: string): Map<string, SessionRecord> {
+export function readSessionRecords(workspace: string, maxBytes?: number): Map<string, SessionRecord> {
   const path = jsonlSessionsPath(workspace);
   const records = new Map<string, SessionRecord>();
-  if (!pathExists(path)) {
+  if (maxBytes === undefined && containedJsonlReadsRequired()) {
+    visitContainedJsonl(workspace, path, (line, number) => updateSessionRecord(records, line, number - 1));
     return records;
   }
-  const lines = readUtf8(path).split("\n").filter((line) => line.trim().length > 0);
-  lines.forEach((line, index) => {
+  if (maxBytes === undefined && !pathExists(path)) {
+    return records;
+  }
+  const text = maxBytes === undefined ? readUtf8(path) : readContainedOrNull(workspace, relative(workspace, path), maxBytes)?.toString("utf8") ?? "";
+  const lines = text.split("\n").filter((line) => line.trim().length > 0);
+  lines.forEach((line, index) => updateSessionRecord(records, line, index));
+  return records;
+}
+
+export function readSelectedSessionRecords(workspace: string, sessionIds: ReadonlySet<string>): Map<string, SessionRecord> {
+  const records = new Map<string, SessionRecord>();
+  visitContainedJsonl(workspace, jsonlSessionsPath(workspace), (line, number) => updateSessionRecord(records, line, number - 1, sessionIds));
+  return records;
+}
+
+function updateSessionRecord(records: Map<string, SessionRecord>, line: string, index: number, selected?: ReadonlySet<string>): void {
     let parsed: SessionLifecycleLine;
     try {
       parsed = JSON.parse(line) as SessionLifecycleLine;
@@ -47,6 +65,7 @@ export function readSessionRecords(workspace: string): Map<string, SessionRecord
       || (parsed.op !== "start" && parsed.op !== "seal")) {
       throw new Error(`jsonl session log line ${index + 1}: unsupported lifecycle record`);
     }
+    if (selected && !selected.has(parsed.session_id)) return;
     if (parsed.op === "start") {
       if (records.has(parsed.session_id) || !Number.isSafeInteger(parsed.started_ts) || parsed.started_ts < 0
         || typeof parsed.runtime !== "string" || !parsed.runtime || typeof parsed.binary_path !== "string"
@@ -80,6 +99,4 @@ export function readSessionRecords(workspace: string): Map<string, SessionRecord
       session_final_event_hash: parsed.session_final_event_hash,
       session_seal_sig: parsed.session_seal_sig
     });
-  });
-  return records;
 }

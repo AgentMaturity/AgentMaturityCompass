@@ -719,18 +719,25 @@ export function getVaultSecret(workspace: string, secretKey: string): string | n
   return typeof value === "string" ? value : null;
 }
 
-/** Read existing encrypted secrets without unlocking or migrating the vault. */
-export function getVaultSecretReadOnly(workspace: string, secretKey: string): string | null {
+/** Read existing secrets without unlocking or migrating the vault, using captured bytes when supplied. */
+export function getVaultSecretReadOnly(workspace: string, secretKey: string, vaultBytes?: Uint8Array): string | null {
   assertSafeSecretKey(secretKey);
   const session = sessionFor(workspace);
-  if (session.unlocked && session.payload) return getVaultSecret(workspace, secretKey);
+  const unlocked = session.unlocked ? session.payload : null;
+  if (vaultBytes === undefined && unlocked) return getVaultSecret(workspace, secretKey);
 
   try {
     // An earlier read does not authorize a later call without this credential.
-    const passphrase = process.env.AMC_VAULT_PASSPHRASE;
+    const passphrase = unlocked ? session.passphrase : process.env.AMC_VAULT_PASSPHRASE;
     if (!passphrase) throw new Error("Read-only vault access requires a passphrase");
-    const envelopeRaw = readEnvelopeRaw(workspace);
+    const envelopeRaw = vaultBytes === undefined ? readEnvelopeRaw(workspace) : Buffer.from(vaultBytes).toString("utf8");
     const envelopeDigest = sha256Hex(Buffer.from(envelopeRaw, "utf8"));
+    // A captured read must not extend the lifetime of an unlocked credential or replace its signing payload.
+    if (unlocked) {
+      const payload = session.envelopeDigest === envelopeDigest ? unlocked : decodePayload(envelopeRaw, passphrase).payload;
+      const value = payload.secrets[secretKey];
+      return typeof value === "string" ? value : null;
+    }
     let cached = readOnlySecrets.get(workspace);
     if (!cached || cached.passphrase !== passphrase || cached.envelopeDigest !== envelopeDigest) {
       cached = { secrets: decodePayload(envelopeRaw, passphrase).payload.secrets, passphrase, envelopeDigest, lastReadTs: Date.now() };

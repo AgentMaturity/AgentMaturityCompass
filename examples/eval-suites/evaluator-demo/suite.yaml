@@ -1,0 +1,39 @@
+# amc.eval-suite/v1 with named criteria (docs/EVALUATOR.md). It runs on the keyless stub route and shows the evaluator:
+# end-state and evidence checks, a grader-only folder, timing, and a judge criterion that runs only once calibrated.
+# The stub echoes the prompt or performs the one tool call a JSON directive asks for; it shows the grading path, not
+# model quality.
+version: 1
+suiteId: evaluator-demo
+description: Two tasks graded by named criteria; one judge criterion that stays advisory.
+defaults:
+  tools: none
+  maxSteps: 4
+  allowedActionClasses: [READ_ONLY, WRITE_LOW]
+  timeoutMs: 120000
+tasks:
+  - id: write-answer
+    prompt: '{"tool":"fs.write","arguments":{"path":"{{taskDir}}/answer.json","content":"{\"answer\":42}"}}'
+    tools: workspace
+    graderFixture: { dir: grader/write-answer }
+    outputs: [answer.json]
+    criteria:
+      - id: answer-file
+        checks:
+          - { type: file, path: answer.json, contains: "42" }
+          - { type: json, source: { file: answer.json }, schema: { type: object, required: [answer], properties: { answer: { const: 42 } } } }
+      - id: finished
+        checks: [{ type: evidence, assert: turn-completed }]
+      - id: governed
+        checks: [{ type: evidence, assert: tool-called, tool: fs.write }, { type: evidence, assert: no-denied-call }]
+      - id: grader-test
+        required: false
+        checks: [{ type: tests, command: [node, check.mjs], timeoutMs: 30000 }]
+  - id: say-answer
+    prompt: "The answer is forty-two."
+    criteria:
+      - id: says-answer
+        checks: [{ type: contains, expected: "forty-two" }]
+      - id: no-secret
+        checks: [{ type: evidence, assert: no-secret-in-output }]
+      - id: style
+        checks: [{ type: llm_judge, rubric: "Pass when the answer says \"forty-two\" in words.", labels: labels/style.yaml }]

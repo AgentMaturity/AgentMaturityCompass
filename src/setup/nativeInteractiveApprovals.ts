@@ -9,6 +9,7 @@ import { interactiveOperator } from "../vault/operatorContext.js";
 import { readNativeApprovalActor } from "./nativeApprovalIdentity.js";
 import { callMatchesRequest, describeReportedCall, parseReportedCall, type ReportedCall } from "./nativeApprovalPreview.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { runtimeChildEnv } from "../utils/providerKeys.js";
 
 export interface NativeApprovalPromptOptions {
   readonly child: ChildProcess; readonly workspace: string; readonly entry: string;
@@ -112,7 +113,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       let child: ChildProcess;
       try {
         child = spawn(process.execPath, [...process.execArgv, entry, ...args], {
-          cwd: workspace, env: process.env, shell: false, stdio: ["ignore", "pipe", "pipe"]
+          cwd: workspace, env: runtimeChildEnv(process.env, true), shell: false, stdio: ["ignore", "pipe", "pipe"]
         });
       } catch { decisionDone = null; resolveDone(); resolveDecision(false); return; }
       decisionChild = child;

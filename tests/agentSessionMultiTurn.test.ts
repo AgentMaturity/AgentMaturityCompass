@@ -3,8 +3,12 @@ import YAML from "yaml";
 import { budgetsPath, loadBudgetsConfig, signBudgetsConfig } from "../src/budgets/budgets.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { openAgentSession, type AgentSession } from "../src/agent/agentSession.js";
+import { harnessRowsOf } from "../src/harness/harnessRows.js";
+import { installNativeUpdatePolicy } from "../src/lifecycle/nativeUpdatePolicy.js";
+import { verifiedUpdatePolicyRows } from "../src/lifecycle/updatePolicyEvidence.js";
+import { manifestDigest } from "../src/lifecycle/versionManifest.js";
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../src/llm/adapter/llmRuntime.js";
 import { credentialRef } from "../src/credentials/credentialRef.js";
@@ -12,6 +16,7 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { initWorkspace } from "../src/workspace.js";
 import { initProcessorRegistry } from "../src/dataflow/processorRegistry.js";
 import { initDestinationRegistry } from "../src/residency/destinationRegistry.js";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import type { EvidenceEvent } from "../src/types.js";
 import {
   SESSION_ENVELOPE_META_KEY,
@@ -26,6 +31,7 @@ import {
   silentTransport,
   textStep
 } from "./helpers/agentLoopHarness.js";
+import { loginAs } from "./governor/governanceFixture.js";
 
 /**
  * One session, several prompts.
@@ -41,8 +47,8 @@ import {
 const dirs: string[] = [];
 const sessions: AgentSession[] = [];
 
-function workspace(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-agentsession-")));
+function workspace(parent = tmpdir()): string {
+  const dir = realpathSync(mkdtempSync(join(parent, "amc-agentsession-")));
   dirs.push(dir);
   initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
   return dir;
@@ -95,9 +101,37 @@ afterEach(() => {
     try { session.close(); } catch { /* already closed */ }
   }
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  vi.unstubAllEnvs();
 });
 
 describe("a session that outlives one prompt", () => {
+  it("binds one verified update decision to the harness used by both prompts", async () => {
+    const root = mkdtempSync(join(tmpdir(), "amc-shared-update-owner-"));
+    dirs.push(root);
+    const dir = workspace(root);
+    for (const key of AGENT_ENV_MARKERS) vi.stubEnv(key, undefined);
+    const { tokenFile } = loginAs(dir, "shared-update-owner", ["OWNER"]);
+    const { policySha256 } = await installNativeUpdatePolicy({ workspace: dir, sessionTokenFile: tokenFile,
+      bytes: Buffer.from(JSON.stringify({ schema: "amc.a4-update-policy/v2", enforcement: "notify", approvalRequired: false,
+        channel: null, versionPin: null, windows: null, autoRollbackOn: [] })) });
+
+    const session = sessionWith(dir, ["first", "second"]);
+    expect(await session.prompt("one")).toMatchObject({ ok: true, text: "first" });
+    expect(await session.prompt("two")).toMatchObject({ ok: true, text: "second" });
+    await session.close();
+
+    const events = eventsFor(dir, session.sessionId);
+    const [harness] = harnessRowsOf(events);
+    expect(harness?.harnessDigest).toMatch(/^[a-f0-9]{64}$/);
+    const decisions = await verifiedUpdatePolicyRows(dir, { sessionId: session.sessionId });
+    expect(decisions).toEqual([expect.objectContaining({ policySha256, decision: "notify", harnessDigest: harness!.harnessDigest })]);
+    const [decision] = decisions;
+    expect(decision?.manifest?.model).toMatchObject({ providerId: LOOP_PROVIDER, model: LOOP_MODEL });
+    expect(decision?.versionDigest).toBe(manifestDigest(decision!.manifest!));
+    expect(events.findIndex(row => row.id === decision!.eventId))
+      .toBeLessThan(events.findIndex(row => row.event_type === "request/header"));
+  });
+
   it("runs three prompts into one session and one chain", async () => {
     const dir = workspace();
     const session = sessionWith(dir, ["first", "second", "third"]);

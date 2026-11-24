@@ -185,16 +185,16 @@ export class Ledger {
   private readonly unsignedSignatures: boolean;
   private incidentStoreInitialized = false;
 
-  // Read-only config for the life of this connection. loadOpsPolicy re-reads and
-  // re-validates .amc/ops-policy.yaml on every call (~156µs), and the append path
-  // consulted it once per event; it is cached here and every hot path reads the
-  // cache instead of the file. A single writer owns a connection, and a policy
-  // change lands through a fresh connection, so there is nothing to invalidate.
+  // Cache the validated ops policy for this connection. New connections pick up policy changes.
   private opsPolicyCache: ReturnType<typeof loadOpsPolicy> | null = null;
 
   // Parse each admitted PEM once; recheck the signing gate on every use.
   private readonly monitorSigningKey: () => KeyObject;
   private readonly receiptWriter: PreparedReceiptWriter;
+
+  get maxPayloadBytesPerEvent(): number {
+    return this.getOpsPolicy().opsPolicy.retention.maxPayloadBytesPerEvent;
+  }
 
   constructor(workspace: string, options: { readonly?: boolean; store?: LedgerStore } = {}) {
     this.workspace = workspace;

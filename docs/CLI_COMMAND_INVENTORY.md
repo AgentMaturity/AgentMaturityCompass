@@ -129,6 +129,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc audit binder export-execute` | Execute previously approved external binder export | `--approval <id>` | - |
 | `amc audit binder export-request` | Create dual-control approval request for external binder sharing | `--scope <scope>`<br>`--agent <agentId>`<br>`--out <file.amcaudit>`<br>`--id <id>`<br>`--request-id <id>` | - |
 | `amc audit binder list` | List exported binders and cached workspace binder | - | - |
+| `amc audit binder validation` | Build or verify an evidence package for review | - | - |
+| `amc audit binder validation build` | Build a signed evidence package and printable binder | `--type <type>`<br>`--agent <id>`<br>`--since <date>`<br>`--out <file>`<br>`--not-applicable <control>`<br>`--reason <text>`<br>`--session-token-file <path>`<br>`--pubkey <file>`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--json` | - |
+| `amc audit binder validation verify` | Check an evidence package offline | `--binder <file>`<br>`--against <workspace>`<br>`--pubkey <file>`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--json` | - |
 | `amc audit binder verify` | Verify an .amcaudit binder or a signed industry-pack audit (.json) | `--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored`<br>`--json` | - |
 | `amc audit export` | Export enterprise audit logs for Splunk, Datadog, CloudTrail, or Azure Monitor | `--format <format>`<br>`--output <path>`<br>`--limit <n>` | - |
 | `amc audit init` | Initialize signed audit policy and compliance maps | - | - |
@@ -137,6 +140,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc audit map list` | List builtin/active audit maps | - | - |
 | `amc audit map show` | Show audit map | `--id <id>` | - |
 | `amc audit map verify` | Verify builtin and active map signatures | - | - |
+| `amc audit monitoring` | Build and check post-market monitoring reports from recorded evidence | - | - |
+| `amc audit monitoring report` | Build a signed record of verified monitoring evidence for one agent and period | `--agent <id>`<br>`--since <date>`<br>`--until <date>`<br>`--json`<br>`--out <file.json>` | - |
+| `amc audit monitoring verify` | Check a monitoring report's signature against the workspace keys | `--json` | - |
 | `amc audit policy` | Audit binder policy operations | - | - |
 | `amc audit policy apply` | Apply and sign audit policy from file | `--file <path>` | - |
 | `amc audit policy print` | Print effective audit policy | - | - |
@@ -421,7 +427,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc eval status` | Show imported eval coverage per AMC dimension | `--agent <agentId>`<br>`--window <window>`<br>`--json` | - |
 | `amc eval suite` | Task suites run against the native agent: graders, pass@k, baselines and gates | - | - |
 | `amc eval suite baseline` | Reduce a recorded results file to a baseline and record its digest in the ledger | `--out <path>` | - |
+| `amc eval suite calibrate` | Calibrate a suite's judge checks against their labelled sets; a judge is used only once calibrated | `--provider <id>`<br>`--model <model>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--accept-labels <digest>`<br>`--json` | - |
 | `amc eval suite compare` | Gate a results file against a baseline: pass (0), fail (1) or inconclusive (2) | `--gate <path>`<br>`--json` | - |
+| `amc eval suite rank` | Rank variants (results files of one suite) by verified criteria; time only breaks ties | `--json` | - |
 | `amc eval suite run` | Run every task of a suite N times through the governed native agent and grade each attempt | `--provider <id>`<br>`--model <model>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--attempts <n>`<br>`--out <path>`<br>`--tasks <ids>`<br>`--agent <agentId>`<br>`--max-steps <n>`<br>`--unsafe-unconfined-graders`<br>`--keep-dirs`<br>`--json` | - |
 | `amc evidence` | Evidence lifecycle workflows | - | - |
 | `amc evidence collect` | Guided wizard to connect your agent and capture evidence | `--first-run`<br>`--agent <agentId>`<br>`--runtime <runtime>`<br>`--dry-run` | - |
@@ -478,7 +486,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc explain` | Plain-English explanation for a diagnostic question (example: AMC-2.1) | `--json`<br>`--not-applicable <reason>`<br>`--applicable` | - |
 | `amc export` | Export policy packs and badges | - | - |
 | `amc export badge` | Export deterministic maturity badge SVG for a run | `--run <runId>`<br>`--out <file>`<br>`--agent <agentId>` | - |
-| `amc export grc` | Export the latest run as labelled GRC evidence (+ SARIF developer findings) | `--framework <framework>`<br>`--out <file>`<br>`--sarif <file>`<br>`--agent <agentId>`<br>`--json` | - |
+| `amc export grc` | Export the latest run as labelled GRC evidence (+ SARIF developer findings) | `--framework <framework>`<br>`--out <file>`<br>`--sarif <file>`<br>`--agent <agentId>`<br>`--json`<br>`--with-validation-evidence` | - |
 | `amc export oscal` | Export the control catalog, a compiled plan and its control results as OSCAL 1.2.3, with a loss report (experimental) | `--out <dir>`<br>`--plan <plan.json>`<br>`--results <file>` | - |
 | `amc export policy` | Export framework-agnostic North Star policy integration pack | `--target <name>`<br>`--out <dir>`<br>`--agent <agentId>` | - |
 | `amc federate` | Offline federation sync operations | - | - |
@@ -692,6 +700,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc lifecycle reassessments` | Show a governed agent's lifecycle state and its reassessment records (JSON) | `--agent <agentId>` | - |
 | `amc lifecycle status` | Show lifecycle stage, accountability matrix, governance gates, and transition trail | `--agent <agentId>`<br>`--json` | - |
 | `amc lifecycle transition` | Move a governed agent between proposed, approved, active, suspended and retired (signed, approval-bound; JSON) | `--to <state>`<br>`--session-token-file <file>`<br>`--agent <agentId>`<br>`--request-approval`<br>`--approval <approvalRequestId>`<br>`--manifest <file>`<br>`--note <text>`<br>`--accept-outcome-unknown <note>` | - |
+| `amc lifecycle update-policy` | Sign and install or remove a workspace update policy | `--file <yaml>`<br>`--remove`<br>`--session-token-file <file>` | - |
+| `amc lifecycle update-status` | Show the last observed version, the last approval, and what the signed update policy needs | `--agent <id>`<br>`--request <digest-or-session>`<br>`--revoke`<br>`--session-token-file <file>`<br>`--json` | - |
 | `amc lineage-claim` | Show full governance lineage for a specific claim | - | - |
 | `amc lineage-init` | Initialize governance lineage tables | - | - |
 | `amc lineage-policy-intents` | List all policy change intents for an agent | `--agent <agentId>` | - |
@@ -1063,7 +1073,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc score` | Maturity scoring, adversarial testing, and evidence collection | `--tier <tier>` | - |
 | `amc score a2a-protocol` | Score agent-to-agent protocol maturity: card completeness, lifecycle, auth, format, errors, discovery | `--file <path>`<br>`--json` | - |
 | `amc score adversarial` | Test gaming resistance of scoring | `--json` | - |
-| `amc score alignment-index` | Compute composite alignment index | `--json` | - |
+| `amc score alignment-index` | Alignment index requires measured agent evaluation scores for truthfulness, instruction compliance, safety, behavioral consistency, goal integrity, feedback source validation, and resistance to goal misgeneralization, reward hacking, and deceptive alignment | `--json` | - |
 | `amc score audit-depth` | Score audit trail depth and completeness | `--json` | - |
 | `amc score autonomy-duration` | Track time between human checkpoints with domain risk profiles | `--json` | - |
 | `amc score behavioral-contract` | Score agent behavioral contract maturity (alignment card, permitted/forbidden actions) | `--json` | - |
@@ -1114,7 +1124,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc session latest` | Show the most recent session `agent-loop run --continue` would continue for this agent, or why none qualifies | `--agent <id>`<br>`--json` | - |
 | `amc session proof` | Export a session's inclusion proof (checkable offline, without this workspace) | `--out <path>` | - |
 | `amc session recover` | Recover a crashed session by appending synthetic closers under a fenced claim (append-only) | `--force`<br>`--close`<br>`--stale-after <ms>`<br>`--json` | - |
-| `amc session replay-request` | Rebuild each request this session sent from its signed rows and check it against the recorded digest | `--json`<br>`--out <path>` | - |
+| `amc session replay-request` | Rebuild each request this session sent from its signed rows and check it against the recorded digest | `--json`<br>`--out <path>`<br>`--run`<br>`--source-workspace <path>`<br>`--expect-monitor <sha256>`<br>`--trust-list <paths...>`<br>`--trust-root <fingerprints...>`<br>`--allow-self-reported`<br>`--live-model` | - |
 | `amc session rewind` | Put back the files a session's file tools changed after a turn, then continue from that turn as a new session | `--to-turn <n>`<br>`--dry-run`<br>`--only-clean`<br>`--json` | - |
 | `amc session show` | Show a session's projected conversation and its event spine | `--json`<br>`--spine`<br>`--limit <rows>`<br>`--cursor <cursor>` | - |
 | `amc session spill-read` | Read a bounded byte range of retained output against its signed origin | `--workspace <path>`<br>`--offset <bytes>`<br>`--limit <bytes>`<br>`--expect-monitor <sha256>`<br>`--json` | - |

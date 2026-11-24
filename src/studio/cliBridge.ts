@@ -17,6 +17,7 @@
  * - Rate limited per client
  */
 import { spawn } from "node:child_process";
+import { runtimeChildEnv } from "../utils/providerKeys.js";
 
 /**
  * WHO MAY DRIVE THE CLI, and why it is not "anyone authenticated".
@@ -219,7 +220,7 @@ export function execCliCommand(
     const child = spawn(process.execPath, [bin, ...argv], {
       cwd: workspace,
       env: {
-        ...process.env,
+        ...runtimeChildEnv(process.env, true),
         AMC_NON_INTERACTIVE: "1",
         NO_COLOR: "1",
         FORCE_COLOR: "0",

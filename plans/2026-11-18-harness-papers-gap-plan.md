@@ -50,6 +50,8 @@ Keys are stable; lanes cite them.
 - HP-12 GenAI spans are exported after the fact, not live.
 
 ### Tools (D3, R5)
+- C3 covers the ToolHub HTTP file executors. `fs.write` uses the native pinned-folder writer on macOS and Linux. Windows retains its in-process writer. `fs.read` checks the opened file's identity. See [ToolHub filesystem calls](../docs/TOOLHUB.md#filesystem-calls).
+  C11 keeps large read results intact for callers, signs a size and digest when the redacted result exceeds the ledger event limit, and reports filesystem errors without reporting host paths from the parent path check.
 - HP-13 Edit tool has no Unicode/whitespace canonicalization and no closest-match hint.
 - HP-14 No argument coercion for schema drift.
 - HP-15 No lint or LSP diagnostics after edits.
@@ -95,7 +97,11 @@ Keys are stable; lanes cite them.
   changes re-derived request bytes, so it needs a versioned projection rule (found in `routes`).
 - HP-55 Session export returns 409 with verification guidance when the session store fails its checks and 404 when verified history has no such session.
   Oversight assessment uses the named agent's evidence-backed diagnostic scores, reports missing evidence explicitly, and returns 404 for an unknown agent in the API.
-  The native agent records a refusal for an invalid inbox target before queuing or waking any work.
+  The native agent refuses invalid inbox targets before queuing or waking any work. It records up to ten individual refusals, one overflow notice, and the suppressed count at session close.
+  Memory assessment uses the named agent's verified diagnostic, preserves measured zero, and reports missing evidence with a null score.
+  Diagnostic and assurance report reads check the directory chain and accept only bounded regular files before using their contents.
+  C11 applies the diagnostic read limit to temporal freshness, Studio agent status, and the public leaderboard. Passport lock discovery and publication snapshots use bounded reads.
+  The alignment-index command reports an unevaluated result because it has no measured inputs. Checkpoint overflow attempts and successful writes have distinct audit phases.
 
 ### Orchestration and protocols (D6, R12, R13)
 - HP-25 Sub-agent definitions lack model, permission-mode and skills fields, scopes and fork modes.
@@ -122,7 +128,7 @@ Keys are stable; lanes cite them.
   (follow-up: pin by commit, no install scripts, quarantine until reviewed).
 - HP-31 MCP: bounded prompt listing and explicit operator use, plus signed opt-in sampling through the approved session model on POSIX initialize-era stdio. The organisation floor can disable sampling. Signed prompt and sampling decisions are visible in `amc session show`.
 - HP-32 No agent-as-model endpoint (`/api/v1/chat/completions` is allow-listed with no handler); no
-  TypeScript SDK; VS Code extension is a scaffold; the GitHub Action only scores.
+  TypeScript SDK. Part c adds workspace-trusted VS Code commands and an evidence-gated suite mode to `amc-action/`.
 - HP-33 Importers bring transcripts only, not settings, skills or config.
   Lane `skills` (2026-11-24): `amc import <folder> --skills-and-settings` reports by default; `--write` copies skills
   as imported (unreviewed); settings never applied (allow rules reported, deny rules printed as candidates).
@@ -138,6 +144,14 @@ Keys are stable; lanes cite them.
   `AgentVersionManifest` (lifecycle) and A4 build digests unchanged. See docs/HARNESS_RECORD.md.
 - HP-36 Evaluator: LLM judge off in suites (D-12); no state verification beyond files; no LLM-time
   versus tool-time split; no time tiebreaker; not a separate adversarial agent.
+  Lane `evaluator` (2026-11-24): a separate evaluator pass after the attempt session closes, recorded as its own sealed
+  session naming the harness digests it graded; named criteria with `file`, `evidence`, `json` checks and grader-only
+  files (`graderFixture`); per-criterion `pass | fail | error | not-run` with reason codes and evidence references;
+  wall, model, tool and approval-wait time from the rows (unknown when a row is missing); `rankVariants` and
+  `amc eval suite rank` (criteria first, model+tool time only as a tiebreaker); `amc eval suite calibrate`. The
+  evaluator is a separate pass, not a separate adversarial model agent. After an independent review: runs compare only
+  under equal grading conditions (a grading manifest in results and baselines), the newest calibration decides, label sets
+  need a person's acceptance or a trust-list signature, 50+ items with a Wilson lower bound of 0.80. See docs/EVALUATOR.md.
 - HP-37 `runImprovementLoop` has no model-backed editor and no CLI or Studio caller;
   `amc experiment optimize` ranks estimates and never runs a candidate.
 - HP-38 The held-out cases also pick the winner; there is no untouched test split; no
@@ -146,11 +160,11 @@ Keys are stable; lanes cite them.
 
 ### Regulated depth
 - HP-40 No 21 CFR Part 11 / EU Annex 11 electronic signature (meaning, re-authentication, manifest).
-- HP-41 No validation package from evidence (IQ/OQ/PQ, SR 11-7, EU AI Act Annex IV); GRC export binds
-  no evidence to controls; no PDF binder.
-- HP-42 Production monitoring: no canary or shadow for agent versions, drift is on score runs not
-  traffic, update policy is recorded but not enforced, no post-market monitoring report.
-- HP-43 Replay is playback only; no deterministic re-run from recorded model and tool I/O.
+- HP-41 Source adds signed evidence packages for IQ/OQ/PQ, historical SR 11-7 and EU AI Act Annex IV,
+  per-control GRC evidence and a printable HTML binder. Provider records and installed-release binding remain open.
+- HP-42 Production monitoring: C12 adds signed native update-policy admission and a signed post-market
+  monitoring report. Version canary, shadow routing, and traffic-level drift remain proposed.
+- HP-43 Offline deterministic replay is implemented for supported sealed native traces through `session replay-request --run`. Full current run composition, spill and retry replay, live-model comparison and large-trace qualification remain open.
 - HP-44 Erasure is per A4 project, not per data subject; no DSAR workflow; timestamp-authority
   certificate revocation is not checked.
 
@@ -184,6 +198,14 @@ first, then either keeps the decision or writes here why it changes.
   session (not a lock); the child is opened only by the composed `--fork-from` path, which cites the rewind.
 - The LLM judge in suites is deferred (D-12). HP-36 turns it on only with a calibration record and
   never as the only grader of a criterion.
+  Lane `evaluator` (2026-11-24) keeps D-12's stated reason ("a judge must run as a signed, budgeted native session") and
+  meets it: a judge runs as its own governed native session (agent `eval-judge`, no tools, one step). It is used only
+  with a signed calibration for exactly its provider, model, judge prompt, rubric and labelled set (at least 10 items, 3
+  of each label, agreement >= 0.85, kappa >= 0.6; after review: 50 items, 10 of each label, 95 % Wilson lower bound of
+  agreement >= 0.80, kappa >= 0.6, the newest calibration decides, and the labelled set needs a person's acceptance or a
+  trust-list signature); a judge-only criterion is advisory and cannot be required; without a
+  calibration the check is `not-run: judge-uncalibrated`. The repo holds D-12's uses, not its own text (no decision
+  record defines it); the reason above is the one the code and docs give.
 - Sub-agent `model` must be `inherit`; "auto" and "on-failure" approval modes are refused; OpenAI
   reasoning output is refused; `scimAdapter` is unmounted. HP-10 and HP-25 read each reason first.
   Lane `hooks` (HP-25, 2026-11-24) keeps the reason (a child runs on its parent's pinned route; route policy,
@@ -268,7 +290,7 @@ Wave 5, platform
 20. `service` HP-32 HP-07: agent-as-model endpoint, TypeScript SDK, steering from chat, SDK, ACP and
     Studio.
 20b. `mcp-more` HP-31: MCP prompts and sampling.
-20c. `editor-ci` HP-32: VS Code extension from scaffold, Action that runs suites.
+20c. `editor-ci` HP-32 part c: VS Code harness, session, suite and approval views, plus signed suite gates in CI.
 21. `connectors` HP-34: Jira, ServiceNow, Teams, live SIEM push.
 
 Wave 6, experience (each walked in a browser, 1440 and 390 px)

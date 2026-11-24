@@ -377,6 +377,8 @@ export interface AgentSession {
 ```ts
 export interface AgentSessionInit {
     readonly workspace: string;
+    readonly fileBoundary?: FileBoundary;
+    readonly fixedContext?: boolean;
     readonly sessionId?: string;
     readonly acceptedWork?: SessionOpenParams["acceptedWork"];
     readonly agentId: string;

@@ -21,8 +21,9 @@
  */
 import { join } from "node:path";
 import type { EvidenceEvent } from "../types.js";
-import { loadBlobPlaintext } from "../storage/blobs/blobStore.js";
-import { decryptField, inlinePayloadAad } from "../ledger/encryption/ledgerCipher.js";
+import { BoundedBlobReadError, loadBlobPlaintext } from "../storage/blobs/blobStore.js";
+import { decryptField, inlinePayloadAad, isEncryptedField, LedgerFieldAuthError } from "../ledger/encryption/ledgerCipher.js";
+import { KeyProviderError } from "../keys/provider.js";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 
@@ -36,11 +37,66 @@ export type EventPayloadRead =
   /** Gone with no prune record, or unreadable. An alarm. */
   | { readonly status: "missing"; readonly detail: string };
 
-/** Read one row's payload, following the verifier's own precedence. */
-export function readEventPayload(workspace: string, event: EvidenceEvent): EventPayloadRead {
+type BoundedEventPayloadRead =
+  | Exclude<EventPayloadRead, { status: "missing" }>
+  | { readonly status: "tampered"; readonly reason: "tampered-payload" }
+  | { readonly status: "missing"; readonly reason: "missing-payload" | "unsafe-payload" | "payload-too-large" | "payload-key-unavailable" | "payload-unreadable" };
+
+function payloadReadFailure(error: unknown): BoundedEventPayloadRead {
+  if (error instanceof LedgerFieldAuthError) return { status: "tampered", reason: "tampered-payload" };
+  if (error instanceof BoundedBlobReadError) {
+    return error.reason === "tampered-payload"
+      ? { status: "tampered", reason: error.reason }
+      : { status: "missing", reason: error.reason };
+  }
+  if (error instanceof KeyProviderError) return { status: "missing", reason: "payload-key-unavailable" };
+  return { status: "missing", reason: "payload-unreadable" };
+}
+
+/** Use signed locators and enforce the plaintext cap before trusting the bytes. */
+function readBoundedEventPayload(workspace: string, event: EvidenceEvent, maxBytes: number): BoundedEventPayloadRead {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) return { status: "missing", reason: "payload-unreadable" };
+  // Ledger encryption can replace a formerly plaintext inline value with ciphertext without rewriting its signed history.
+  // Authenticate the current inline value when present, while honoring the signed choice of locator.
+  const canonicalInline = event.canonical_payload_inline;
+  const inline = canonicalInline == null && event.canonical_payload_path != null ? null : event.payload_inline ?? canonicalInline;
+  const path = event.canonical_payload_path ?? event.payload_path;
+  if (isEncryptedField(canonicalInline) && inline !== canonicalInline) return { status: "tampered", reason: "tampered-payload" };
+  if (inline == null && path == null && event.payload_sha256 !== EMPTY_PAYLOAD_SHA256) {
+    return { status: "missing", reason: "missing-payload" };
+  }
+  try {
+    let bytes: Buffer;
+    if (inline !== null && inline !== undefined) {
+      // The ledger's base64url ciphertext also carries a nonce, tag and key version.
+      const encodedLimit = isEncryptedField(inline) ? Math.ceil(maxBytes * 4 / 3) + 128 : maxBytes;
+      if (inline.length > encodedLimit || Buffer.byteLength(inline, "utf8") > encodedLimit) {
+        return { status: "missing", reason: "payload-too-large" };
+      }
+      const plain = decryptField(workspace, inline, inlinePayloadAad(event.id), true);
+      if (canonicalInline != null && canonicalInline !== inline && canonicalInline !== plain) {
+        return { status: "tampered", reason: "tampered-payload" };
+      }
+      bytes = Buffer.from(plain, "utf8");
+    } else {
+      bytes = path == null ? Buffer.alloc(0) : loadBlobPlaintext(workspace, path, maxBytes).bytes;
+    }
+    if (bytes.length > maxBytes) return { status: "missing", reason: "payload-too-large" };
+    if (sha256Hex(bytes) !== event.payload_sha256) return { status: "tampered", reason: "tampered-payload" };
+    return { status: "ok", bytes };
+  } catch (error) {
+    return payloadReadFailure(error);
+  }
+}
+
+/** Read one row's payload. A byte limit opts into contained reads from signed locators. */
+export function readEventPayload(workspace: string, event: EvidenceEvent, options: { readonly maxBytes: number }): BoundedEventPayloadRead;
+export function readEventPayload(workspace: string, event: EvidenceEvent): EventPayloadRead;
+export function readEventPayload(workspace: string, event: EvidenceEvent, options?: { readonly maxBytes: number }): EventPayloadRead | BoundedEventPayloadRead {
   if (event.payload_pruned === 1) {
     return { status: "pruned" };
   }
+  if (options !== undefined) return readBoundedEventPayload(workspace, event, options.maxBytes);
   if (event.payload_inline !== null && event.payload_inline !== undefined) {
     // P2-09: an encrypted inline payload is opened here, the one shared read path, under the row's AAD.
     try {
