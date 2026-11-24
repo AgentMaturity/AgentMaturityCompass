@@ -65,15 +65,18 @@ it("uses the signed payload location and refuses paths outside the blob director
 });
 
 it("authenticates encrypted blobs within the same plaintext limit", () => {
+  initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
   const blobId = "blob_aaaaaaaaaaaaaaaaaaaaaaaaaa", encryptedPath = blobPathFromId(blobId);
   const key = randomBytes(32);
   writeFileSync(join(root, ".amc", "blobs", "unvaulted.key"), key.toString("base64"));
+  setVaultSecret(root, "vault.secrets.blobKeys.1", randomBytes(32).toString("base64"));
   const encoded = encodeBlobV1(encryptBlobV1({ blobId, keyVersion: 0, key, plaintext: bytes }));
   writeFileSync(join(root, encryptedPath), encoded);
   const encrypted = row({ payload_path: encryptedPath });
   expect(readEventPayload(root, encrypted, { maxBytes: 3 })).toEqual({ status: "ok", bytes });
   expect(readEventPayload(root, encrypted, { maxBytes: 2 })).toEqual({ status: "missing", reason: "payload-too-large" });
-  for (const offset of [blobMagicV1().length, encoded.length - 1]) {
+  // Change the key version to an existing key so the ordinary decryptor can authenticate the AAD.
+  for (const offset of [blobMagicV1().length + 3, encoded.length - 1]) {
     const changed = Buffer.from(encoded);
     changed[offset]! ^= 1;
     writeFileSync(join(root, encryptedPath), changed);
@@ -114,18 +117,22 @@ it("classifies a malformed encrypted inline payload as tampered", () => {
   expect(readEventPayload(root, inline, { maxBytes: 3 })).toEqual({ status: "tampered", reason: "tampered-payload" });
 });
 
-it("refuses a vault symlink even when its session is already unlocked", () => {
+it("refuses a vault symlink even when its session is already unlocked", async () => {
   initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
   const blobId = "blob_aaaaaaaaaaaaaaaaaaaaaaaaaa", encryptedPath = blobPathFromId(blobId);
   const key = randomBytes(32);
   setVaultSecret(root, "vault.secrets.blobKeys.1", key.toString("base64"));
   writeFileSync(join(root, encryptedPath), encodeBlobV1(encryptBlobV1({ blobId, keyVersion: 1, key, plaintext: bytes })));
-  const event = row({ payload_path: encryptedPath });
-  expect(readEventPayload(root, event, { maxBytes: 3 })).toEqual({ status: "ok", bytes });
+  await rotateDataKey(root);
+  const inline = row({ payload_path: null, payload_inline: encryptField(root, bytes.toString("utf8"), inlinePayloadAad("payload")) });
+  const events = [row({ payload_path: encryptedPath }), inline];
+  for (const event of events) expect(readEventPayload(root, event, { maxBytes: 3 })).toEqual({ status: "ok", bytes });
   const vault = join(root, ".amc", "vault.amcvault");
   renameSync(vault, `${vault}.copy`);
   symlinkSync(`${vault}.copy`, vault);
-  expect(readEventPayload(root, event, { maxBytes: 3 })).toEqual({ status: "missing", reason: "payload-key-unavailable" });
+  for (const event of events) {
+    expect(readEventPayload(root, event, { maxBytes: 3 })).toEqual({ status: "missing", reason: "payload-key-unavailable" });
+  }
 });
 
 it("authenticates current inline ciphertext even when signed history stores its plaintext", async () => {

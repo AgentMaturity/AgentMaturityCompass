@@ -74,7 +74,7 @@ export function encodeBlobV1(envelope: BlobEnvelopeV1): Buffer {
   ]);
 }
 
-export function decodeBlobV1(buffer: Buffer, expectedBlobId?: string, verifyAad = false): BlobEnvelopeV1 {
+export function decodeBlobV1(buffer: Buffer, expectedBlobId?: string): BlobEnvelopeV1 {
   let cursor = 0;
   const magic = buffer.subarray(cursor, cursor + MAGIC.length);
   cursor += MAGIC.length;
@@ -106,9 +106,6 @@ export function decodeBlobV1(buffer: Buffer, expectedBlobId?: string, verifyAad 
   }
 
   const blobId = expectedBlobId ?? "unknown";
-  if (verifyAad && !sha256Bytes(buildAad(blobId, keyVersion)).equals(aadHash)) {
-    throw new Error("blob aad hash mismatch");
-  }
   return {
     blobId,
     keyVersion,

@@ -97,8 +97,10 @@ export function loadSessionEventHistory(options: SessionEventHistoryOptions): Se
 }
 
 /** Internal reader for replay after the command has resolved the source's authority. */
-export function loadSessionEventHistoryWithTrust(options: SessionEventHistoryOptions, trust: TrustContext): SessionEventHistory {
-  return loadHistory(options, false, trust).history;
+export function loadSessionEventHistoryWithTrust(options: SessionEventHistoryOptions, trust: TrustContext):
+  { history: SessionEventHistory; verifiedStore: Pick<SessionEventHistory, "events" | "sessions"> } {
+  const { history, verifiedStore } = loadHistory(options, false, trust);
+  return { history, verifiedStore };
 }
 
 /** A session a listing names but cannot read: its lifecycle record is missing, malformed or disagrees with its rows. */
@@ -129,10 +131,14 @@ function unreadableSessionReason(code: SessionHistoryRefusal): string {
  * A caller must show each unreadable session, never drop it and never present it as verified.
  */
 export function loadListableSessionHistory(workspace: string): { readonly history: SessionEventHistory; readonly unreadable: readonly UnreadableSession[] } {
-  return loadHistory({ workspace }, true);
+  const { history, unreadable } = loadHistory({ workspace }, true);
+  return { history, unreadable };
 }
 
-function loadHistory(options: SessionEventHistoryOptions, listing: boolean, trust?: TrustContext): { readonly history: SessionEventHistory; readonly unreadable: readonly UnreadableSession[] } {
+function loadHistory(options: SessionEventHistoryOptions, listing: boolean, trust?: TrustContext): {
+  readonly history: SessionEventHistory; readonly unreadable: readonly UnreadableSession[];
+  readonly verifiedStore: Pick<SessionEventHistory, "events" | "sessions">;
+} {
   if (!options || typeof options !== "object") historyRefuse("INVALID_INPUT", "Provide workspace and an optional exact session identity.");
   if (options.sessionId !== undefined) exactHistoryId(options.sessionId, "sessionId");
   if (options.agentId !== undefined) {
@@ -199,7 +205,7 @@ function loadHistory(options: SessionEventHistoryOptions, listing: boolean, trus
       verification: Object.freeze({ metadata: "hashes-signatures-global-and-session-chains", checkedStoreEventCount: all.length,
         payloads: options.verifyPayloads ? "verified" : "not-read", retainedOutput: "not-read", trustRoot: Object.freeze(result.trustRoot),
         completeness: "all-available-events-in-requested-scope", rollbackProtection: options.expectedHeadEventHash === undefined ? "no-external-head" : "expected-head-matched" }) });
-    return { history, unreadable: Object.freeze(unreadable) };
+    return { history, unreadable: Object.freeze(unreadable), verifiedStore: { events: readable, sessions: kept } };
   } catch (error) {
     if (error instanceof SessionHistoryRefused) throw error;
     return historyRefuse("UNREADABLE", "Persisted history could not be decoded or verified; no partial rows or fallback history were returned.");

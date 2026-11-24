@@ -164,7 +164,7 @@ test.each(["reproduced", "reproduced (with recorded decisions)"] as const)("prin
   vi.mocked(replayNativeSession).mockResolvedValueOnce(reproduced);
   const stdout = vi.spyOn(console, "log").mockImplementation(() => {});
   await replayCommand("--json");
-  expect(JSON.parse(String(stdout.mock.lastCall?.[0]))).toEqual(reproduced);
+  expect(JSON.parse(String(stdout.mock.lastCall?.[0]))).toEqual({ ...reproduced, sourceAuthoritySelfReported: false });
   expect(process.exitCode).toBeUndefined();
   expect(replayNativeSession).toHaveBeenCalledWith({
     sessionId: "source", workspace: "origin", replayWorkspace: process.cwd(), expectedMonitorFingerprint: digest
@@ -178,6 +178,32 @@ test("prints a text divergence and exits nonzero", async () => {
   expect(stdout).toHaveBeenCalledWith("Replay session replay.");
   expect(stdout).toHaveBeenCalledWith("Changed harness fields hooks.");
   expect(process.exitCode).toBe(1);
+});
+
+test.each([
+  ["reproduced", "reproduced", 2],
+  ["reproduced (with recorded decisions)", "reproduced (with recorded decisions)", 2],
+  ["diverged", "diverged at step 1", 3],
+  ["cannot replay", "cannot replay", 3]
+] as const)("qualifies a self-reported %s in text and JSON", async (result, text, code) => {
+  const selfReported = { ...receipt, result,
+    divergence: result === "diverged" ? receipt.divergence : null,
+    sourceAuthority: { fingerprint: digest, kind: "self-reported", trustListId: null } } as const;
+  const label = " (source authority self-reported)";
+  const command = async (...options: string[]) => {
+    const program = new Command().exitOverride();
+    registerSessionCommands(program);
+    vi.mocked(replayNativeSession).mockResolvedValueOnce(selfReported);
+    await program.parseAsync(["node", "amc", "session", "replay-request", "source", "--run", "--source-workspace", "origin", "--allow-self-reported", ...options]);
+  };
+  const stdout = vi.spyOn(console, "log").mockImplementation(() => {});
+  await command("--json");
+  expect(JSON.parse(String(stdout.mock.lastCall?.[0]))).toMatchObject({ result: result + label, sourceAuthoritySelfReported: true });
+  expect(process.exitCode).toBe(code);
+  process.exitCode = undefined;
+  await command();
+  expect(stdout).toHaveBeenCalledWith(`Recorded replay of session source ${text}${label}.`);
+  expect(process.exitCode).toBe(code);
 });
 
 test("reports source authentication refusal without printing the error text", async () => {

@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { openSessionEventStore } from "../persistence/openSessionEventStore.js";
 import type { SessionStoreBackendId } from "../persistence/sessionEventStore.js";
@@ -51,7 +51,11 @@ export function openHistoryReader(workspacePath: string, expectedCanonicalWorksp
   if (stat(marker)) {
     required(marker);
     let value: unknown;
-    try { value = JSON.parse(readContained(workspace, ".amc/session-store.json", 4096).toString("utf8")); }
+    try {
+      value = JSON.parse(expectedCanonicalWorkspace === undefined
+        ? readFileSync(marker, "utf8")
+        : readContained(workspace, ".amc/session-store.json", 4096).toString("utf8"));
+    }
     catch { return historyRefuse("UNSUPPORTED_FORMAT", "Session-store marker is unreadable or malformed; restore the reviewed marker."); }
     if (!value || typeof value !== "object" || Array.isArray(value)
       || !("v" in value) || value.v !== 1 || !("backend" in value)

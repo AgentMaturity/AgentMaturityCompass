@@ -21,6 +21,7 @@ import { SessionService } from "../session/sessionService.js";
 import { writeSessionReplayReceipt, type SessionReplayReceipt } from "../session/sessionReplayReceipt.js";
 import { AgentDriver } from "./agentDriver.js";
 import { NO_HOOKS } from "./loopTypes.js";
+import { NATIVE_BUILTIN_CAPABILITIES } from "./nativeToolCapabilities.js";
 import { recordedReplayModel, type RecordedReplayResponse } from "./recordedReplayModel.js";
 import { readRecordedReplayTape, replayArgsDigest, replayStepEndingDigest, ReplayUnavailable, type RecordedReplayStep } from "./recordedReplayTape.js";
 import type { AgentToolSeam, ToolCallRequest, ToolCallOutcome } from "./toolSeam.js";
@@ -89,8 +90,8 @@ function encryptionPolicy(workspace: string) {
   return opsPolicySchema.parse(YAML.parse(body.toString("utf8"))).opsPolicy.encryption;
 }
 
-function requireEquivalentEncryption(history: SessionEventHistory, workspace: string): void {
-  const source = encryptionPolicy(history.workspace), target = encryptionPolicy(workspace);
+function requireEquivalentEncryption(history: SessionEventHistory, source: ReturnType<typeof encryptionPolicy>, workspace: string): void {
+  const target = encryptionPolicy(workspace);
   const inlineEncrypted = history.events.some(row => isEncryptedField(row.payload_inline) || isEncryptedField(row.canonical_payload_inline));
   const blobEncrypted = history.events.some(row => (row.canonical_payload_path ?? row.payload_path)?.endsWith(".blob"));
   const encryptedLedger = source.ledgerEncryptionEnabled || inlineEncrypted;
@@ -108,34 +109,52 @@ function requireEquivalentEncryption(history: SessionEventHistory, workspace: st
   }
 }
 
-function compareReplayHarness(workspace: string, original: HarnessRecord | null, config: { maxStepsPerTurn: number } | null):
+const REPLAY_HARNESS_COMPONENTS = new Set(["amcVersion", "model", "providerParams", "planMode", "turnGuards"]);
+
+function compareReplayHarness(workspace: string, original: HarnessRecord | null, tape: ReplayTape | null, config: { maxStepsPerTurn: number } | null):
   Pick<SessionReplayReceipt, "replayHarness" | "harnessDifferences"> {
-  if (!original?.run || config === null) return { replayHarness: null, harnessDifferences: [] };
+  if (!original?.run || tape === null || config === null) return { replayHarness: null, harnessDifferences: [] };
   const target = readWorkspaceHarness(workspace, REPLAY_AGENT);
   const recorded = original.run;
-  const run = { model: recorded.model, providerParams: recorded.providerParams, systemPrompt: recorded.systemPrompt,
+  const { providerId, model, params } = tape.steps[0]!.header;
+  const providerParams = sha256Hex(canonicalize({ domain: "amc.harness/provider-params/v1", providerId, model, params: params ?? {} }));
+  const run = { model: { providerId, model }, providerParams, systemPrompt: recorded.systemPrompt,
     offeredTools: recorded.offeredTools, fallbackRoutes: [], loopSettings: sha256Hex(canonicalize(config)),
     composition: REPLAY_COMPOSITION, settings: runSettingsOf({ verifyOnStop: false }, { toolMode: "recorded", tools: "recorded" }) };
   const replay = buildHarnessRecord({ agentId: REPLAY_AGENT, workspace: target.workspace, run });
-  return { replayHarness: harnessDigest(replay), harnessDifferences: diffHarnessRecords(original, replay).changed };
+  return { replayHarness: harnessDigest(replay),
+    harnessDifferences: diffHarnessRecords(original, replay).changed.filter(part => REPLAY_HARNESS_COMPONENTS.has(part)) };
 }
 
 function safeAgentId(agentId: string): boolean {
   return /^[A-Za-z0-9_.-]{1,120}$/.test(agentId) && agentId !== ".." && agentId !== ".";
 }
 
-function checkHarness(history: SessionEventHistory, step: RecordedReplayStep): string {
-  const agentId = step.harness.agentId;
+type InertTool = Pick<NonNullable<ReturnType<typeof nativeToolDefinition>>, "description" | "actionClass">;
+
+interface SourceHarnessSnapshot {
+  readonly record: HarnessRecord;
+  readonly digest: string;
+  readonly tools: ReadonlyMap<string, InertTool>;
+}
+
+function captureSourceHarness(workspace: string, tape: ReplayTape): SourceHarnessSnapshot {
+  const agentId = tape.steps[0]!.harness.agentId;
   if (!safeAgentId(agentId)) throw new ReplayUnavailable("unreadable-harness");
-  const current = readWorkspaceHarness(history.workspace, agentId);
+  const current = readWorkspaceHarness(workspace, agentId);
   if (current.context.unreadable.length > 0) throw new ReplayUnavailable("unreadable-harness");
   const record = buildHarnessRecord({ agentId, workspace: current.workspace, run: null });
-  const expected = workspaceHarnessDigest(step.harness);
-  const actual = workspaceHarnessDigest(record);
-  const diff = diffHarnessRecords(step.harness, record);
-  if (diff.changed.length) throw new ReplayDivergence("harness-changed", { step: step.index, kind: "harness",
-    fields: [...diff.changed], expected, actual });
-  return actual;
+  const offered = new Set<string>();
+  for (const step of tape.steps) {
+    if (step.harness.run?.settings.tools === "workspace") for (const tool of step.schemas ?? []) offered.add(tool.name);
+  }
+  const tools = new Map<string, InertTool>();
+  for (const { name } of NATIVE_BUILTIN_CAPABILITIES) {
+    if (!offered.has(name)) continue;
+    const definition = nativeToolDefinition(workspace, name);
+    if (definition) tools.set(name, { description: definition.description, actionClass: definition.actionClass });
+  }
+  return { record, digest: workspaceHarnessDigest(record), tools };
 }
 
 class ReplayCursor {
@@ -147,9 +166,7 @@ class ReplayCursor {
   private turn = 0;
   private step = 0;
   private toolIndex = 0;
-  private readonly definitions = new Map<string, ReturnType<typeof nativeToolDefinition>>();
-
-  constructor(private readonly history: SessionEventHistory, private readonly steps: readonly RecordedReplayStep[]) {}
+  constructor(private readonly source: SourceHarnessSnapshot, private readonly steps: readonly RecordedReplayStep[]) {}
 
   enter(turn: number, step: number): void {
     this.turn = turn;
@@ -166,11 +183,10 @@ class ReplayCursor {
     if (!step || step.turn !== this.turn || step.step !== this.step) throw new ReplayDivergence("loop-changed", { step: this.requests + 1, kind: "loop",
       fields: ["stepCount"], expected: null, actual: null });
     this.sourceHarness = step.harnessDigest;
-    try { this.currentHarness = checkHarness(this.history, step); }
-    catch (error) {
-      if (error instanceof ReplayDivergence) this.currentHarness = error.finding.actual;
-      throw error;
-    }
+    this.currentHarness = this.source.digest;
+    const diff = diffHarnessRecords(step.harness, this.source.record);
+    if (diff.changed.length) throw new ReplayDivergence("harness-changed", { step: step.index, kind: "harness",
+      fields: [...diff.changed], expected: workspaceHarnessDigest(step.harness), actual: this.currentHarness });
     if (spec.providerId !== step.header.providerId || spec.model !== step.header.model) throw new ReplayUnavailable("unsupported-history");
     if (step.harness.run?.settings.tools === "workspace") this.checkToolDescriptions(step);
     this.active = step;
@@ -178,18 +194,13 @@ class ReplayCursor {
     return step;
   }
 
-  private definition(name: string): ReturnType<typeof nativeToolDefinition> {
-    if (!this.definitions.has(name)) this.definitions.set(name, nativeToolDefinition(this.history.workspace, name));
-    return this.definitions.get(name);
-  }
-
   actionClass(name: string): ReturnType<NonNullable<AgentToolSeam["actionClassOf"]>> {
-    return this.active?.harness.run?.settings.tools === "workspace" ? this.definition(name)?.actionClass ?? null : null;
+    return this.active?.harness.run?.settings.tools === "workspace" ? this.source.tools.get(name)?.actionClass ?? null : null;
   }
 
   private checkToolDescriptions(step: RecordedReplayStep): void {
     for (const tool of step.schemas ?? []) {
-      const definition = this.definition(tool.name);
+      const definition = this.source.tools.get(tool.name);
       if (!definition || definition.description === tool.description) continue;
       throw new ReplayDivergence("harness-changed", { step: step.index, kind: "harness", fields: ["toolSchema"],
         expected: sha256Hex(tool.description), actual: sha256Hex(definition.description) });
@@ -296,29 +307,38 @@ function outcome(error: unknown): Pick<SessionReplayReceipt, "result" | "diverge
 
 type ReplaySource = Parameters<Parameters<typeof withReplaySource>[1]>[0];
 
-function prepareTape(history: SessionEventHistory) {
-  try { return { tape: readRecordedReplayTape(history.workspace, history.events), failure: null }; }
+function prepareTape(source: ReplaySource) {
+  const { history, verifiedStore } = source;
+  try {
+    const tape = readRecordedReplayTape(history.workspace, history.events, verifiedStore);
+    return { tape, harness: captureSourceHarness(history.workspace, tape), failure: null };
+  }
   catch (error) {
     if (error instanceof ReplayUnavailable && error.reason === "tampered-payload") {
       throw new SessionHistoryRefused("TAMPERED", "Source history verification failed for a recorded payload.");
     }
-    return { tape: null, failure: outcome(error) };
+    return { tape: null, harness: null, failure: outcome(error) };
   }
 }
 
-async function replayVerifiedSource(source: ReplaySource, sourceSessionId: string): Promise<SessionReplayReceipt> {
+function prepareSource(source: ReplaySource) {
   const { history, replayWorkspace, authority } = source;
+  const encryption = encryptionPolicy(history.workspace);
+  // Authenticate all required source payloads before opening a destination writer.
+  return { history, replayWorkspace, authority, encryption, ...prepareTape(source) };
+}
+
+async function replayVerifiedSource(source: ReturnType<typeof prepareSource>, sourceSessionId: string): Promise<SessionReplayReceipt> {
+  const { history, replayWorkspace, authority, encryption, tape, harness, failure } = source;
   admitTarget(replayWorkspace);
-  requireEquivalentEncryption(history, replayWorkspace);
-  // A corrupt required payload must refuse before creating any child session or receipt.
-  const { tape, failure } = prepareTape(history);
+  requireEquivalentEncryption(history, encryption, replayWorkspace);
   const config = tape === null ? null : { maxStepsPerTurn: Math.max(...tape.turns.map(turn => turn.length)) };
   unlockWithPassphraseFile(replayWorkspace);
   const session = new SessionService(replayWorkspace);
   try {
     session.open({ agentId: REPLAY_AGENT, harnessVersion: "2", compositionDigest: REPLAY_COMPOSITION,
       policyDigest: config === null ? REPLAY_COMPOSITION : sha256Hex(canonicalize(config)) });
-    const cursor = tape === null ? null : new ReplayCursor(history, tape.steps);
+    const cursor = tape === null || harness === null ? null : new ReplayCursor(harness, tape.steps);
     let status: Pick<SessionReplayReceipt, "result" | "divergence" | "reason">;
     let decisions = { approvals: 0, hooks: 0, subagents: 0, humanAnswers: 0 };
     if (tape === null || cursor === null || config === null) status = failure!;
@@ -333,7 +353,7 @@ async function replayVerifiedSource(source: ReplaySource, sourceSessionId: strin
     const harnesses = harnessRowsOf(history.events);
     const archived = cursor?.sourceHarness ? harnesses.find(row => row.harnessDigest === cursor.sourceHarness) : harnesses.at(-1);
     const receipt: SessionReplayReceipt = {
-      ...status, ...compareReplayHarness(replayWorkspace, archived?.record ?? null, config), decisions,
+      ...status, ...compareReplayHarness(replayWorkspace, archived?.record ?? null, tape, config), decisions,
       sessionId: session.sessionId, sourceSessionId, sourceHead: history.headEventHash, sourceStoreHead: history.storeHeadEventHash,
       sourceAuthority: authority, requests: cursor?.requests ?? 0, calls: cursor?.calls ?? 0,
       sourceHarness: archived?.harnessDigest ?? null, currentHarness: cursor?.currentHarness ?? null
@@ -349,5 +369,6 @@ async function replayVerifiedSource(source: ReplaySource, sourceSessionId: strin
 
 /** Re-execute the native loop in a separately initialized workspace. */
 export async function replayNativeSession(input: ReplayOptions): Promise<SessionReplayReceipt> {
-  return withReplaySource(input, source => replayVerifiedSource(source, input.sessionId));
+  const source = await withReplaySource(input, prepareSource);
+  return replayVerifiedSource(source, input.sessionId);
 }

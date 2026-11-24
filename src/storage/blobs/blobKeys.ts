@@ -5,7 +5,6 @@ import { join, relative, resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../../crypto/keys.js";
 import { getVaultSecretReadOnly, setVaultSecret, vaultStatus } from "../../vault/vault.js";
-import { readContained } from "../../utils/containedFs.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
 import { sha256Hex } from "../../utils/hash.js";
 import {
@@ -229,15 +228,15 @@ export class VaultLockedError extends Error {
   }
 }
 
-export function readBlobKeyMaterial(workspace: string, keyVersion: number, bounded = false): Buffer {
+export function readBlobKeyMaterial(workspace: string, keyVersion: number): Buffer {
   // Version 0 is issued only by this code path, so it unambiguously means a
   // real random key held beside the blobs.
   if (keyVersion === UNVAULTED_KEY_VERSION) {
     // Verification is a read: missing/corrupt key material must not create a
     // replacement key and mutate the workspace under inspection.
     const path = unvaultedKeyPath(workspace);
-    if (!bounded && !pathExists(path)) throw new Error(`unvaulted blob key missing: ${path}`);
-    const encoded = (bounded ? readContained(workspace, ".amc/blobs/unvaulted.key", 128).toString("utf8") : readUtf8(path)).trim();
+    if (!pathExists(path)) throw new Error(`unvaulted blob key missing: ${path}`);
+    const encoded = readUtf8(path).trim();
     const key = Buffer.from(encoded, "base64");
     if (key.length !== 32 || key.toString("base64") !== encoded) {
       throw new Error(`invalid unvaulted blob key material: ${path}`);
@@ -252,7 +251,7 @@ export function readBlobKeyMaterial(workspace: string, keyVersion: number, bound
     return LEGACY_NO_SIGN_KEY;
   }
   if (!process.env.AMC_VAULT_PASSPHRASE && !vaultStatus(workspace).unlocked) throw new VaultLockedError(keyVersion);
-  const value = getVaultSecretReadOnly(workspace, blobKeySecretName(keyVersion), bounded);
+  const value = getVaultSecretReadOnly(workspace, blobKeySecretName(keyVersion));
   if (!value) {
     throw new Error(`blob key material missing for version ${keyVersion}`);
   }

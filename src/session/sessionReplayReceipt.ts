@@ -18,7 +18,8 @@ const fields = {
   loop: ["turnEnding", "stepCount", "toolResults"]
 };
 const unavailable = ["missing-harness", "unsupported-history", "missing-payload", "expired-spill", "unsupported-spill", "unreadable-harness",
-  "request-preparation", "incomplete-replay", "unsafe-payload", "payload-too-large", "payload-key-unavailable", "payload-unreadable"] as const;
+  "request-preparation", "incomplete-replay", "unsafe-payload", "payload-too-large", "payload-key-unavailable", "payload-unreadable",
+  "inconsistent-record", "unrecognised-decision"] as const;
 const harnessParts = [...fields.harness, "model", "fallbackRoutes", "providerParams", "loopSettings", "systemPrompt", "offeredTools",
   "composition", ...RUN_SETTING_NAMES];
 const sourceAuthority = z.discriminatedUnion("kind", [
@@ -66,6 +67,10 @@ const baseReceipt = z.strictObject({
 
 export function isReproducedReplay(result: SessionReplayReceipt["result"]): boolean {
   return result === "reproduced" || result === RECORDED;
+}
+
+export function qualifyReplayResult(result: string, authority: SessionReplayReceipt["sourceAuthority"]): string {
+  return authority?.kind === "self-reported" ? `${result} (source authority self-reported)` : result;
 }
 
 function validResult(receipt: SessionReplayReceipt): boolean {
@@ -151,7 +156,8 @@ export function readSessionReplayReceipt(rows: readonly ReplayRow[]): { receipt:
 
 export function renderSessionReplayReceipt(receipt: SessionReplayReceipt): string[] {
   const result = receipt.divergence === null ? receipt.result : `diverged at step ${receipt.divergence.step}`;
-  const lines = [`Recorded replay of session ${receipt.sourceSessionId} ${result}.`,
+  const label = qualifyReplayResult(result, receipt.sourceAuthority);
+  const lines = [`Recorded replay of session ${receipt.sourceSessionId} ${label}.`,
     `Compared ${receipt.requests} model request(s) and ${receipt.calls} tool call(s).`,
     `Source head digest ${receipt.sourceHead}.`, `Recorded full harness digest ${receipt.sourceHarness ?? "unavailable"}.`,
     `Current workspace harness digest ${receipt.currentHarness ?? "unavailable"}.`];

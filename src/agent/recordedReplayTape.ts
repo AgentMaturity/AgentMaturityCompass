@@ -1,6 +1,7 @@
 import { relative } from "node:path";
 import { z } from "zod";
 import { NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOK_LIMITS } from "../extensions/nativeCommandHookConfig.js";
+import { AUTHZ_DECISION_AUDIT_TYPE, authzDecisionLogEntrySchema } from "../governor/decisionLog.js";
 import { harnessRowsOf, type HarnessRow } from "../harness/harnessRows.js";
 import type { StreamChunk } from "../llm/streamChunk.js";
 import { toolCallId } from "../llm/streamChunk.js";
@@ -9,13 +10,16 @@ import { readApprovalAnswerMeta, readApprovalRequestMeta } from "../session/appr
 import { readEventPayload } from "../session/eventPayload.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import type { RequestResponseMeta } from "../session/requestOutcomeMeta.js";
+import type { SessionEventHistory } from "../session/sessionEventHistory.js";
 import { extractEnvelope, type SessionEnvelope } from "../session/sessionTypes.js";
 import { resolveSpillPath } from "../session/spill/spillStore.js";
 import { extractSpillRef, type SpillRef } from "../session/spill/spillTypes.js";
+import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
 import type { EvidenceEvent } from "../types.js";
 import { containedExists } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { compactionSummaryRows } from "./compaction/summaryPrompt.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "./nativeToolCapabilities.js";
 import type { RecordedReplayResponse } from "./recordedReplayModel.js";
 import type { ToolCallOutcome } from "./toolSeam.js";
@@ -83,20 +87,28 @@ const humanAnswerSchema = z.object({
   schemaVersion: z.literal("2026-10-07"), tool: z.literal("ask_user"), sessionId: shortString, callId: shortString,
   questionId: shortString, questionSha256: sha, answerSha256: sha, questionCount: nonnegative.min(1)
 });
+const authorizationAuditSchema = z.object({
+  toolName: shortString, callId: shortString, agentId: shortString, decisionId: shortString, decision: z.boolean(),
+  ownerStep: z.object({ sessionId: shortString, turn: nonnegative, step: nonnegative, callId: shortString }),
+});
+const authorizationPayloadSchema = z.object({ auditType: z.literal(AUTHZ_DECISION_AUDIT_TYPE), entry: authzDecisionLogEntrySchema });
+const delegationLinkSchema = z.object({ childRunAs: shortString, childSessionId: shortString, packetId: shortString });
 const delegationTools = new Set(NATIVE_DELEGATION_CAPABILITIES.map(tool => tool.name));
 
 type StepKey = `${number}:${number}`;
 type Read = ReturnType<typeof payloadReader>;
 type Span = { rows: EvidenceEvent[]; harness: HarnessRow | null };
+type VerifiedStore = Pick<SessionEventHistory, "events" | "sessions">;
 
 interface RecordedReplayTool {
   readonly id: string;
   readonly name: string;
   readonly argsDigest: string;
-  readonly callSeq: number;
+  readonly decisionAfterSeq: number;
   readonly resultSeq: number;
   readonly resultSha: string;
   readonly result: ToolCallOutcome;
+  readonly delegationRunAs: string | null;
 }
 
 export interface RecordedReplayStep extends RecordedReplayResponse {
@@ -189,17 +201,22 @@ function stepSchemas(rows: readonly EvidenceEvent[], header: RecordedReplayRespo
   return schemas as ToolSchema[];
 }
 
-function recordedTool(call: EvidenceEvent, result: EvidenceEvent | undefined, schemas: readonly ToolSchema[] | null, text: string, read: Read): RecordedReplayTool {
+function recordedTool(call: EvidenceEvent, result: EvidenceEvent | undefined, schemas: readonly ToolSchema[] | null,
+  text: string, read: Read, previous: RecordedReplayTool | undefined): RecordedReplayTool {
   const callMeta = parse(callSchema, JSON.parse(call.meta_json));
   if (!result || !schemas?.some(schema => schema.name === callMeta.toolName) || callMeta.argsSha256 !== call.payload_sha256) {
     throw new ReplayUnavailable("unsupported-history");
   }
   const resultMeta = parse(resultSchema, JSON.parse(result.meta_json));
   if (resultMeta.toolCallId !== callMeta.toolCallId) throw new ReplayUnavailable("unsupported-history");
-  return { id: callMeta.toolCallId, name: callMeta.toolName, argsDigest: replayArgsDigest(text),
-    callSeq: extractEnvelope(call.meta_json)!.seq, resultSeq: extractEnvelope(result.meta_json)!.seq,
+  if ((resultMeta.outcome === "DENIED") !== resultMeta.denied) throw new ReplayUnavailable("inconsistent-record");
+  const argsDigest = replayArgsDigest(text);
+  const runAs: unknown = callMeta.toolName === "delegate" ? JSON.parse(text)?.runAs : null;
+  // Call rows are written as a batch. The previous result is the next unambiguous execution boundary.
+  const decisionAfterSeq = Math.max(extractEnvelope(call.meta_json)!.seq, previous?.resultSeq ?? 0);
+  return { id: callMeta.toolCallId, name: callMeta.toolName, argsDigest, decisionAfterSeq, resultSeq: extractEnvelope(result.meta_json)!.seq,
     resultSha: result.payload_sha256, result: { outcome: resultMeta.outcome, exitCode: resultMeta.exitCode, timedOut: false,
-      denied: resultMeta.denied, content: read(result) } };
+      denied: resultMeta.denied, content: read(result) }, delegationRunAs: typeof runAs === "string" ? runAs.trim() : null };
 }
 
 function recordedBlocks(rows: readonly EvidenceEvent[], response: RequestResponseMeta, schemas: readonly ToolSchema[] | null, read: Read) {
@@ -216,7 +233,7 @@ function recordedBlocks(rows: readonly EvidenceEvent[], response: RequestRespons
     if (ref.kind === "text" && row.event_type === "assistant/block" && !("gemini" in JSON.parse(row.meta_json))) {
       chunks.push({ type: "text-delta", index, text }, { type: "block-end", index, block: { kind: "text", text } });
     } else if (ref.kind === "tool_use" && row.event_type === "tool/call") {
-      const tool = recordedTool(row, resultRows[tools.length], schemas, text, read);
+      const tool = recordedTool(row, resultRows[tools.length], schemas, text, read, tools.at(-1));
       tools.push(tool);
       const id = toolCallId(tool.id);
       chunks.push({ type: "tool-call-delta", index, id, name: tool.name, argumentsDelta: text },
@@ -273,7 +290,11 @@ function decisionToolKey(turn: number | null, step: number | null, id: string): 
 }
 
 function matchesDecisionTool(tool: RecordedReplayTool | undefined, name: string | null, seq: number): tool is RecordedReplayTool {
-  return tool !== undefined && (name === null || name === tool.name) && tool.callSeq < seq && seq < tool.resultSeq;
+  return tool !== undefined && (name === null || name === tool.name) && tool.decisionAfterSeq < seq && seq < tool.resultSeq;
+}
+
+function deniedResult(tool: RecordedReplayTool): boolean {
+  return tool.result.outcome === "DENIED" && tool.result.denied;
 }
 
 function checkHookDecision(meta: unknown, envelope: SessionEnvelope, tools: ReadonlyMap<string, RecordedReplayTool>): void {
@@ -297,7 +318,10 @@ function checkHookDecision(meta: unknown, envelope: SessionEnvelope, tools: Read
   if (toolHook) {
     const tool = hook.callId == null ? undefined : tools.get(decisionToolKey(envelope.turn, envelope.step, hook.callId));
     if (hook.toolName == null || !matchesDecisionTool(tool, hook.toolName, envelope.seq)) {
-      throw new ReplayUnavailable("unsupported-history");
+      throw new ReplayUnavailable("inconsistent-record");
+    }
+    if ((hook.event === "PreToolUse" || hook.event === "PermissionRequest") && hook.decision === "deny" && !deniedResult(tool)) {
+      throw new ReplayUnavailable("inconsistent-record");
     }
   } else if (hook.callId != null || hook.toolName != null) {
     throw new ReplayUnavailable("unsupported-history");
@@ -313,10 +337,10 @@ function recordApprovalDecision(row: EvidenceEvent, tools: ReadonlyMap<string, R
     const tool = request === null ? undefined : tools.get(decisionToolKey(request.turn, request.step, request.toolCallId));
     const coercions: unknown = JSON.parse(row.meta_json).argumentCoercions;
     if (!request || request.turn !== envelope.turn || request.step !== envelope.step || approvals.has(request.approvalId)
-        || !matchesDecisionTool(tool, request.toolName, envelope.seq)
         || (coercions !== undefined && (!Array.isArray(coercions) || coercions.length > 0))) {
       throw new ReplayUnavailable("unsupported-history");
     }
+    if (!matchesDecisionTool(tool, request.toolName, envelope.seq)) throw new ReplayUnavailable("inconsistent-record");
     approvals.set(request.approvalId, { tool, request: envelope, answered: false });
     return;
   }
@@ -324,23 +348,101 @@ function recordApprovalDecision(row: EvidenceEvent, tools: ReadonlyMap<string, R
   const pair = answer && approvals.get(answer.approvalId);
   if (!answer || !pair || pair.answered || answer.turn !== envelope.turn || answer.step !== envelope.step
       || pair.request.turn !== envelope.turn || pair.request.step !== envelope.step
-      || envelope.seq <= pair.request.seq || envelope.seq >= pair.tool.resultSeq
-      || (answer.answer !== "allow" && (pair.tool.result.outcome !== "DENIED" || !pair.tool.result.denied))) {
+      || envelope.seq <= pair.request.seq || envelope.seq >= pair.tool.resultSeq) {
     throw new ReplayUnavailable("unsupported-history");
   }
+  if (answer.answer !== "allow" && !deniedResult(pair.tool)) throw new ReplayUnavailable("inconsistent-record");
   pair.answered = true;
 }
 
+function delegationBounds(rows: readonly EvidenceEvent[], tool: RecordedReplayTool) {
+  const links = rows.filter(row => (row.event_type === "agent_delegation_started" || row.event_type === "agent_delegation_completed")
+    && matchesDecisionTool(tool, "delegate", extractEnvelope(row.meta_json)!.seq));
+  const [opened, closed] = links;
+  if (links.length !== 2 || opened?.event_type !== "agent_delegation_started" || closed?.event_type !== "agent_delegation_completed") {
+    throw new ReplayUnavailable("inconsistent-record");
+  }
+  const start = delegationLinkSchema.extend({ governedAs: shortString }).safeParse(JSON.parse(opened.meta_json));
+  const finish = delegationLinkSchema.extend({ settledAs: z.literal("reported") }).safeParse(JSON.parse(closed.meta_json));
+  if (!start.success || !finish.success || start.data.childRunAs !== tool.delegationRunAs || start.data.childRunAs !== finish.data.childRunAs
+      || start.data.childSessionId !== finish.data.childSessionId || start.data.packetId !== finish.data.packetId) {
+    throw new ReplayUnavailable("inconsistent-record");
+  }
+  return { child: start.data.childSessionId, governedAs: start.data.governedAs, opened, closed };
+}
+
+function completedChild(events: readonly EvidenceEvent[], first: EvidenceEvent, last: EvidenceEvent, governedAs: string): boolean {
+  const turn = events.filter(row => row.event_type === "turn/end").at(-1);
+  return JSON.parse(first.meta_json).agentId === governedAs && JSON.parse(last.meta_json).reason === "completed"
+    && turn !== undefined && readTurnEndMeta(turn.meta_json)?.reason === "complete";
+}
+
+function checkDelegatedResults(spans: ReadonlyMap<StepKey, Span>, steps: readonly RecordedReplayStep[], read: Read, store: VerifiedStore): number {
+  const calls = steps.flatMap(step => step.tools.filter(tool => delegationTools.has(tool.name) && !deniedResult(tool))
+    .map(tool => ({ rows: spans.get(`${step.turn}:${step.step}`)!.rows, tool })));
+  // These result formats have no one-shot child binding in their recorded call.
+  if (calls.some(({ tool }) => tool.name !== "delegate")) throw new ReplayUnavailable("inconsistent-record");
+  const delegated = calls.filter(({ tool }) => tool.result.outcome === "OK");
+  if (delegated.length === 0) return 0;
+  const sealed = new Set(store.sessions.filter(record => record.ended_ts !== null).map(record => record.session_id));
+  const order = new Map(store.events.map((row, index) => [row.id, index]));
+  const evidence = new Map<string, EvidenceEvent[]>();
+  for (const row of store.events) {
+    if (!sealed.has(row.session_id)) continue;
+    const session = evidence.get(row.session_id);
+    if (session === undefined) evidence.set(row.session_id, [row]);
+    else session.push(row);
+  }
+  for (const { rows, tool } of delegated) {
+    const { child, governedAs, opened, closed } = delegationBounds(rows, tool);
+    const events = evidence.get(child), first = events?.[0], last = events?.at(-1);
+    if (events === undefined || first?.event_type !== "session/open" || last?.event_type !== "session/close"
+        || !(order.get(opened.id)! < order.get(first.id)! && order.get(last.id)! < order.get(closed.id)!)) {
+      throw new ReplayUnavailable("inconsistent-record");
+    }
+    if (!completedChild(events, first, last, governedAs)) throw new ReplayUnavailable("inconsistent-record");
+    const inSummary = compactionSummaryRows(events);
+    const text = events.filter(row => row.event_type === "assistant/block" && !inSummary(row) && JSON.parse(row.meta_json).blockKind === "text")
+      .map(row => textPayload(read(row))).join("\n");
+    if (sha256Hex(text) !== tool.resultSha) throw new ReplayUnavailable("inconsistent-record");
+  }
+  return delegated.length;
+}
+
+/** Built-in authorization bookkeeping corroborates the call and records the same final outcome. */
+function checkAuthorizationAudit(row: EvidenceEvent, meta: unknown, tools: ReadonlyMap<string, RecordedReplayTool>, read: Read): void {
+  const parsed = authorizationAuditSchema.safeParse(meta);
+  if (!parsed.success) throw new ReplayUnavailable("inconsistent-record");
+  const audit = parsed.data, envelope = extractEnvelope(row.meta_json)!;
+  const tool = tools.get(decisionToolKey(envelope.turn, envelope.step, audit.callId));
+  if (audit.ownerStep.callId !== audit.callId || audit.ownerStep.sessionId !== envelope.sessionId
+      || audit.ownerStep.turn !== envelope.turn || audit.ownerStep.step !== envelope.step
+      || !matchesDecisionTool(tool, audit.toolName, envelope.seq)
+      || (audit.decision ? tool.result.denied : !deniedResult(tool))) {
+    throw new ReplayUnavailable("inconsistent-record");
+  }
+  const bytes = read(row);
+  let payload: unknown;
+  try { payload = JSON.parse(textPayload(bytes)); }
+  catch { throw new ReplayUnavailable("inconsistent-record"); }
+  const signed = authorizationPayloadSchema.safeParse(payload);
+  if (!signed.success) throw new ReplayUnavailable("inconsistent-record");
+  const { entry } = signed.data;
+  if (entry.decisionId !== audit.decisionId || entry.decision !== audit.decision || entry.subject.id !== audit.agentId
+      || entry.action.properties.tool !== audit.toolName || entry.resource.id !== audit.toolName
+      || (entry.context.sessionId !== null && entry.context.sessionId !== envelope.sessionId)) {
+    throw new ReplayUnavailable("inconsistent-record");
+  }
+}
+
 /** Take decisions only from rows that bind to this verified session and its recorded tool results. */
-function recordedDecisions(rows: readonly EvidenceEvent[], steps: readonly RecordedReplayStep[], read: Read): RecordedReplayTape["decisions"] {
+function recordedDecisions(rows: readonly EvidenceEvent[], steps: readonly RecordedReplayStep[], read: Read): Omit<RecordedReplayTape["decisions"], "subagents"> {
   const tools = new Map<string, RecordedReplayTool>();
-  let subagents = 0;
   for (const step of steps) {
     for (const tool of step.tools) {
       const key = decisionToolKey(step.turn, step.step, tool.id);
       if (tools.has(key)) throw new ReplayUnavailable("unsupported-history");
       tools.set(key, tool);
-      if (delegationTools.has(tool.name)) subagents += 1;
     }
   }
   const approvals = new Map<string, ApprovalPair>();
@@ -356,6 +458,8 @@ function recordedDecisions(rows: readonly EvidenceEvent[], steps: readonly Recor
         checkHookDecision(meta, extractEnvelope(row.meta_json)!, tools);
         read(row);
         hooks += 1;
+      } else if (meta.auditType === AUTHZ_DECISION_AUDIT_TYPE) {
+        checkAuthorizationAudit(row, meta, tools, read);
       } else if (meta.auditType === "NATIVE_ASK_USER" && meta.decision === "allow") {
         const answer = parse(humanAnswerSchema, meta);
         const envelope = extractEnvelope(row.meta_json)!;
@@ -367,14 +471,16 @@ function recordedDecisions(rows: readonly EvidenceEvent[], steps: readonly Recor
         }
         read(row);
         humanAnswers.add(key);
+      } else if (Object.hasOwn(meta, "decision")) {
+        throw new ReplayUnavailable("unrecognised-decision");
       }
     }
   }
   if ([...approvals.values()].some(pair => !pair.answered)) throw new ReplayUnavailable("unsupported-history");
-  return { approvals: approvals.size, hooks, subagents, humanAnswers: humanAnswers.size };
+  return { approvals: approvals.size, hooks, humanAnswers: humanAnswers.size };
 }
 
-export function readRecordedReplayTape(workspace: string, rows: readonly EvidenceEvent[]): RecordedReplayTape {
+export function readRecordedReplayTape(workspace: string, rows: readonly EvidenceEvent[], verifiedStore: VerifiedStore): RecordedReplayTape {
   if (rows.length > MAX_ROWS || !rows.some(row => row.event_type === "request/header")) throw new ReplayUnavailable("unsupported-history");
   const read = payloadReader(workspace);
   const prompts = rows.filter(row => row.event_type === "system/prompt");
@@ -406,5 +512,7 @@ export function readRecordedReplayTape(workspace: string, rows: readonly Evidenc
     turn.push(step);
   }
   if (endings.length !== turns.length || endings.some((turn, i) => turn !== i + 1)) throw new ReplayUnavailable("unsupported-history");
-  return { prompt: textPayload(prompt), steps, turns, decisions: recordedDecisions(rows, steps, read) };
+  const decisions = recordedDecisions(rows, steps, read);
+  const subagents = checkDelegatedResults(spans, steps, read, verifiedStore);
+  return { prompt: textPayload(prompt), steps, turns, decisions: { ...decisions, subagents } };
 }

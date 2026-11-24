@@ -6,9 +6,11 @@ import { verifyAgentRun } from "../src/agent/runReport.js";
 import { replayNativeSession } from "../src/agent/nativeRecordedReplay.js";
 import type { ToolCallOutcome } from "../src/agent/toolSeam.js";
 import { hookRunRow } from "../src/extensions/nativeCommandHookEvidence.js";
+import { decisionEvidence, recordlessDecision } from "../src/governor/decisionLog.js";
 import { recordHarnessRecord } from "../src/harness/harnessEvidence.js";
 import { bodyFromChunks, type HttpTransport } from "../src/llm/adapter/transport.js";
 import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
+import { SessionService } from "../src/session/sessionService.js";
 import { resolveSpillPath } from "../src/session/spill/spillStore.js";
 import { extractSpillRef } from "../src/session/spill/spillTypes.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -74,25 +76,61 @@ function expectTargetEmpty(workspace: string): void {
   finally { ledger.close(); }
 }
 
-async function decisionFixture(callId = "call-0", answerCall = true, badHook = false) {
+type DecisionFixtureOptions = {
+  approvalCall?: string;
+  approvalAnswer?: "allow" | "deny" | null;
+  hookCall?: string;
+  hookDecision?: "allow" | "abstain" | "deny";
+  denied?: boolean;
+  child?: "missing" | "unsealed" | "wrong-output" | "incomplete-turn" | "unconfirmed-close" | "wrong-agent" | "incoherent-outcome";
+};
+
+function recordChild(run: ReturnType<typeof loopHarness>, state: DecisionFixtureOptions["child"]): ToolCallOutcome {
+  if (state === "incoherent-outcome") return { ...ok("recorded delegate result"), outcome: "DENIED" };
+  const childSessionId = "delegate-fixture", childRunAs = "helper", packetId = "packet-fixture";
+  run.session.recordLoopEvent({ kind: "delegation-started", childSessionId, childRunAs, packetId, governedAs: "default", depth: 1 });
+  const output = "recorded delegate result";
+  if (state !== "missing") {
+    const child = new SessionService(run.dir);
+    child.open({ sessionId: childSessionId, agentId: state === "wrong-agent" ? "unrelated" : "default",
+      harnessVersion: "child-fixture", compositionDigest: "1".repeat(64), policyDigest: "2".repeat(64) });
+    child.startTurn({ trigger: "user" });
+    child.startStep();
+    child.recordAssistantBlock({ blockIndex: 0, blockKind: "text", content: state === "wrong-output" ? "different child result" : output, stopReason: "stop" });
+    child.endStep({ stopReason: "stop", usage: null });
+    child.endTurn({ reason: state === "incomplete-turn" ? "max_steps" : "complete" });
+    child.sealTurn();
+    if (state === "unsealed") child.disposeWithoutClosing();
+    else child.close({ reason: state === "unconfirmed-close" ? "resource_outcome_unknown" : "completed" });
+  }
+  run.session.recordLoopEvent({ kind: "delegation-completed", childSessionId, childRunAs, packetId, settledAs: "reported", reason: "child returned" });
+  return ok(output);
+}
+
+async function decisionFixture(options: DecisionFixtureOptions = {}) {
   const tools = new StubToolSeam({ bash: async (): Promise<ToolCallOutcome> => {
-    run.session.recordApproval({ phase: "request", approvalId: "ap-1", toolCallId: callId, question: "Run bash?",
-      toolName: "bash", actionClass: "EXEC" });
-    if (answerCall) run.session.recordApproval({ phase: "answer", approvalId: "ap-1", answer: "allow", answeredBy: "person" });
+    const approvalCall = options.approvalCall ?? "call-0";
+    run.session.recordApproval({ phase: "request", approvalId: "ap-1", toolCallId: approvalCall, question: "Run bash?",
+      toolName: approvalCall === "call-1" ? "delegate" : "bash", actionClass: "EXEC" });
+    if (options.approvalAnswer !== null) {
+      run.session.recordApproval({ phase: "answer", approvalId: "ap-1", answer: options.approvalAnswer ?? "allow", answeredBy: "person" });
+    }
+    const hookCall = options.hookCall ?? "call-0";
     const hook = hookRunRow("PreToolUse", "a".repeat(64), {
       handler: { event: "PreToolUse", matcher: "bash", argv: ["/usr/bin/true"], index: 1, timeoutMs: 1000, acceptTruncatedInput: false },
-      decision: badHook ? "allow" : "abstain", ignored: [], exitCode: 0, terminatedBy: null, durationMs: 1
-    }, { sessionId: run.sessionId, toolName: "bash", callId: "call-0", preApproval: false });
+      decision: options.hookDecision ?? "abstain", ignored: [], exitCode: 0, terminatedBy: null, durationMs: 1
+    }, { sessionId: run.sessionId, toolName: hookCall === "call-1" ? "delegate" : "bash", callId: hookCall, preApproval: false });
     run.session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(hook), meta: hook });
+    if (options.denied) return { outcome: "DENIED", exitCode: null, timedOut: false, denied: true, content: Buffer.from("denied") };
     return ok("recorded tool output");
-  }, delegate: async () => ok("recorded delegate result"), ask_user: async (): Promise<ToolCallOutcome> => {
+  }, delegate: async () => recordChild(run, options.child), ask_user: async (): Promise<ToolCallOutcome> => {
     const answer = { schemaVersion: "2026-10-07", auditType: "NATIVE_ASK_USER", decision: "allow", tool: "ask_user", callId: "call-2",
       sessionId: run.sessionId, questionId: "q_recorded", questionSha256: "b".repeat(64), answerSha256: "c".repeat(64), questionCount: 1 };
     run.session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(answer), meta: answer });
     return ok("recorded human answer");
-  } });
+  } }, ["bash", "delegate", "ask_user"]);
   const { run, input } = scriptedFixture({ tools, scripts: [toolStepMulti([
-    { name: "bash", id: "call-0", args: "{}" }, { name: "delegate", id: "call-1", args: "{}" },
+    { name: "bash", id: "call-0", args: "{}" }, { name: "delegate", id: "call-1", args: '{"runAs":"helper","goal":"find the answer"}' },
     { name: "ask_user", id: "call-2", args: "{}" }
   ]), textStep("done")] });
   run.driver.followup("exercise recorded decisions");
@@ -198,18 +236,61 @@ describe("native replay", () => {
     expect(await verifyAgentRun(input.replayWorkspace, replay.sessionId)).toMatchObject({ integrityOk: true, replay });
   });
 
-  it("refuses a signed approval for a different call", async () => {
-    const input = await decisionFixture("call-1");
-    expect(await replayNativeSession(input)).toMatchObject({ result: "cannot replay", reason: "unsupported-history", requests: 0 });
+  it.each([{ approvalCall: "call-1" }, { hookCall: "call-1" }])("refuses a signed decision for a sibling call %j", async options => {
+    const input = await decisionFixture(options);
+    expect(await replayNativeSession(input)).toMatchObject({ result: "cannot replay", reason: "inconsistent-record", requests: 0 });
+  });
+
+  it.each([{ approvalAnswer: "deny" as const }, { hookDecision: "deny" as const }])("refuses a denying decision when the tool ran %j", async options => {
+    const input = await decisionFixture(options);
+    expect(await replayNativeSession(input)).toMatchObject({ result: "cannot replay", reason: "inconsistent-record", requests: 0 });
+  });
+
+  it("uses denying decisions when the call recorded a denial", async () => {
+    const input = await decisionFixture({ approvalAnswer: "deny", hookDecision: "deny", denied: true });
+    expect(await replayNativeSession(input)).toMatchObject({ result: "reproduced (with recorded decisions)", decisions: { approvals: 1, hooks: 1 } });
+  });
+
+  it.each([
+    "missing", "unsealed", "wrong-output", "incomplete-turn", "unconfirmed-close", "wrong-agent", "incoherent-outcome"
+  ] as const)("refuses a delegate with %s child evidence", async child => {
+    const input = await decisionFixture({ child });
+    expect(await replayNativeSession(input)).toMatchObject({ result: "cannot replay", reason: "inconsistent-record", requests: 0 });
+  });
+
+  it("refuses an unrecognised decision audit row", async () => {
+    const { run, input } = scriptedFixture({ scripts: [textStep("done")] });
+    run.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: "NATIVE_HOOK_RUN", decision: "deny" } });
+    run.driver.followup("exercise the audit");
+    await run.driver.whenIdle();
+    run.finish();
+    expect(await replayNativeSession(input())).toMatchObject({ result: "cannot replay", reason: "unrecognised-decision", requests: 0 });
+  });
+
+  it.each(["call-1", "another-call"])("checks authorization bookkeeping by exact call identity %s", async claimedCall => {
+    const tool = { name: "fs.write", id: "call-1", args: '{"path":"note.txt"}' };
+    const tools = new StubToolSeam({ "fs.write": async request => {
+      const row = decisionEvidence(recordlessDecision({ agentId: "default", toolName: tool.name, actionClass: "WRITE_LOW", args: JSON.parse(tool.args),
+        allowed: true, reasons: [], policyDigest: null, resource: {}, sessionId: request.sessionId }));
+      run.session.recordProjectedEvidence({ ...row, meta: { ...row.meta,
+        toolName: tool.name, callId: claimedCall, ownerStep: { sessionId: request.sessionId, turn: request.turn, step: request.step, callId: claimedCall } } });
+      return ok("recorded write result");
+    } });
+    const { run, input } = scriptedFixture({ tools, scripts: [toolStepMulti([tool]), textStep("done")] });
+    run.driver.followup("exercise native authorization");
+    await run.driver.whenIdle();
+    run.finish();
+    const expected = claimedCall === tool.id ? { result: "reproduced", calls: 1 } : { result: "cannot replay", reason: "inconsistent-record", requests: 0 };
+    expect(await replayNativeSession(input())).toMatchObject(expected);
   });
 
   it("refuses a signed approval request without a matching answer", async () => {
-    const input = await decisionFixture("call-0", false);
+    const input = await decisionFixture({ approvalAnswer: null });
     expect(await replayNativeSession(input)).toMatchObject({ result: "cannot replay", reason: "unsupported-history", requests: 0 });
   });
 
   it("refuses a signed hook row that claims to allow an action", async () => {
-    const input = await decisionFixture("call-0", true, true);
+    const input = await decisionFixture({ hookDecision: "allow" });
     expect(await replayNativeSession(input)).toMatchObject({ result: "cannot replay", reason: "unsupported-history", requests: 0 });
   });
 

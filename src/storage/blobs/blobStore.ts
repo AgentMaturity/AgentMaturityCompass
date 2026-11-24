@@ -192,8 +192,7 @@ function readLegacyOrEncryptedBlob(workspace: string, payloadPath: string, maxBy
     return { encrypted: false, blobId: null, bytes };
   }
   try {
-    // For a bounded replay read, reject a damaged AAD header before asking for its key version.
-    decodeBlobV1(bytes, blobId, maxBytes !== undefined);
+    decodeBlobV1(bytes, blobId);
     return { encrypted: true, blobId, bytes };
   } catch (error) {
     if (maxBytes !== undefined) throw new BoundedBlobReadError("tampered-payload", error);
@@ -294,7 +293,12 @@ export function loadBlobPlaintext(workspace: string, payloadPath: string, maxByt
   const envelope = decodeBlobV1(read.bytes, read.blobId);
   let key: Buffer;
   try {
-    key = readBlobKeyMaterial(workspace, envelope.keyVersion, maxBytes !== undefined);
+    if (maxBytes !== undefined) {
+      // Check key-file containment before delegating to the shared reader.
+      if (envelope.keyVersion === 0) readContained(workspace, ".amc/blobs/unvaulted.key", 128);
+      else if (process.env.AMC_NO_SIGN !== "1") readContained(workspace, ".amc/vault.amcvault", 16 * 1024 * 1024);
+    }
+    key = readBlobKeyMaterial(workspace, envelope.keyVersion);
   } catch (error) {
     if (maxBytes === undefined) throw error;
     throw new BoundedBlobReadError("payload-key-unavailable", error);

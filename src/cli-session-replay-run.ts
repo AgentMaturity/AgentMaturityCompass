@@ -1,5 +1,5 @@
 import { SessionHistoryRefused } from "./session/sessionHistoryReader.js";
-import { isReproducedReplay, renderSessionReplayReceipt } from "./session/sessionReplayReceipt.js";
+import { isReproducedReplay, qualifyReplayResult, renderSessionReplayReceipt } from "./session/sessionReplayReceipt.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 
 export interface ReplayRequestOptions {
@@ -36,12 +36,16 @@ export async function runSessionReplayRequest(sessionId: string, opts: ReplayReq
       ...(opts.trustList === undefined ? {} : { trustLists: opts.trustList }),
       ...(opts.trustRoot === undefined ? {} : { trustRoots: opts.trustRoot }),
       ...(opts.allowSelfReported ? { allowSelfReported: true } : {}) });
-    if (opts.json) console.log(JSON.stringify(receipt, null, 2));
+    const sourceAuthoritySelfReported = receipt.sourceAuthority?.kind === "self-reported";
+    if (opts.json) console.log(JSON.stringify({ ...receipt,
+      result: qualifyReplayResult(receipt.result, receipt.sourceAuthority), sourceAuthoritySelfReported }, null, 2));
     else {
       console.log(escapeTerminalControls(`Replay session ${receipt.sessionId}.`));
       for (const line of renderSessionReplayReceipt(receipt)) console.log(escapeTerminalControls(line));
     }
-    if (!isReproducedReplay(receipt.result)) process.exitCode = 1;
+    const reproduced = isReproducedReplay(receipt.result);
+    if (sourceAuthoritySelfReported) process.exitCode = reproduced ? 2 : 3;
+    else if (!reproduced) process.exitCode = 1;
   } catch (error) {
     const tampered = error instanceof SessionHistoryRefused && error.code === "TAMPERED";
     const reason = tampered ? "Source evidence was altered or failed signature verification."
