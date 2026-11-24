@@ -4,15 +4,13 @@
  * withClaimBody, so the claim comes from the shared service and studioServer.ts does not grow.
  */
 import type { ServerResponse } from "node:http";
-import { join } from "node:path";
 import { labelResult, matchResultRoute, resultFamily, type ResultRoute } from "../api/resultRouteRegistry.js";
 import { envelopeForStoredRun } from "../claims/eligibility/adapters/results.js";
 import { claimFields, type ClaimFields } from "../claims/eligibility/index.js";
 import { evaluateDiagnosticEvidenceReadiness } from "../diagnostic/evidenceReadiness.js";
 import { sealedRunReportVerifies } from "../diagnostic/reportSeal.js";
 import { loadRunReport } from "../diagnostic/runReportResolution.js";
-import { getAgentPaths, normalizeAgentId } from "../fleet/paths.js";
-import type { DiagnosticReport } from "../types.js";
+import { normalizeAgentId } from "../fleet/paths.js";
 
 const DIAGNOSTIC = { source: "diagnostic_report" } as const;
 
@@ -59,17 +57,7 @@ export function studioStoredRunReport(res: ServerResponse, workspace: string, ru
     try { agentId = normalizeAgentId(requestedAgent); } catch { agentId = undefined; }
     if (agentId === undefined || agentId !== requestedAgent || agentId.length > 128) return { status: 400, body: { error: "invalid agent id" } };
   }
-  const reportFiles = [join(getAgentPaths(workspace, agentId).runsDir, runId + ".json"), join(workspace, ".amc", "runs", runId + ".json")];
-  let report: DiagnosticReport;
-  try {
-    report = loadRunReport(workspace, runId, agentId);
-  } catch (error) {
-    const missing = error as NodeJS.ErrnoException | null;
-    if (missing?.code === "ENOENT" && typeof missing.path === "string" && reportFiles.includes(missing.path)) {
-      return { status: 404, body: { error: "run report not found" } };
-    }
-    throw error;
-  }
+  const report = loadRunReport(workspace, runId, agentId);
   // The shared legacy folder, or a file in the wrong folder, can hold another agent's run: answer only for the agent named.
   if (agentId !== undefined && report.agentId !== agentId) return { status: 404, body: { error: "run report not found" } };
   if (!auth.isAdmin && auth.agentId && report.agentId !== auth.agentId) {

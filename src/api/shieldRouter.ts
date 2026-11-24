@@ -252,7 +252,7 @@ export async function handleShieldRoute(
         failClosed: report.questionExplainability?.failClosed ?? true
       });
     } catch (err) {
-      apiError(res, 404, err instanceof Error ? err.message : 'Question explainability receipt not found');
+      apiRequestError(res, err, 'Question explainability receipt not found', 404);
     }
     return true;
   }

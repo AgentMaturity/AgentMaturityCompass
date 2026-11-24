@@ -1,6 +1,6 @@
 # AMC for Visual Studio Code
 
-Use the Command Palette to inspect an AMC workspace. See the [editor guide](../docs/VSCODE_EXTENSION.md) for setup, command details, and manual checks.
+Use the Command Palette to inspect an AMC workspace. See the [editor guide](../docs/EDITOR_EXTENSION.md) for setup, command details, and manual checks.
 
 The extension requires a trusted local workspace and an installed AMC CLI that supports the commands below. It uses the selected folder's `node_modules/.bin/amc` or the absolute executable path you set in your user settings under `amc.cliPath`. The Windows npm `.cmd` shim requires a shell, so on Windows set the path to a directly executable launcher.
 

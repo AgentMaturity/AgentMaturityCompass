@@ -41,6 +41,7 @@ import type { CallerHarnessInputs } from "../harness/harnessEvidence.js";
 import { Context } from "./amcRuntime.js";
 import { randomUUID } from "node:crypto";
 import { gateToolCallsOnApproval, type ToolApprovalGateOptions } from "../agent/approvalGate.js";
+import { bindMcpSampling, type ComposedMcpSampling } from "./nativeMcpSamplingBinding.js";
 import type { ApprovalMode } from "../approvals/approvalModes.js";
 import type { AgentLoopConfig, AgentStatus, CancelOptions, InboxReceipt, LoopHooks, LoopNotification } from "../agent/loopTypes.js";
 import type { LoopRoute } from "../agent/stepRunner.js";
@@ -246,6 +247,8 @@ export interface ComposedTurnOptions {
   readonly approvalMode?: ApprovalMode;
   /** The prompt that opens the turn. Enters the durable inbox like any other message. */
   readonly prompt: string;
+  /** CLI-only preparation and screening of the opening message, bound to the session writer. */
+  readonly prepareMcpPrompt?: (session: ComposedToolSession) => Promise<string>;
   /** Original image bytes, captured before asynchronous composition and queued durably. */
   readonly images?: readonly NativeImageInput[];
   readonly audioParts?: readonly NativeAudioPart[];
@@ -264,6 +267,7 @@ export interface ComposedTurnOptions {
   readonly verifyOnStop?: false;
   /** Binds prebuilt tools after new/resume/fork selects the writer, before dispatch. */
   readonly bindToolSession?: (session: ComposedToolSession) => void;
+  readonly mcpSampling?: ComposedMcpSampling;
   readonly config?: Partial<AgentLoopConfig>;
   readonly credentials?: CredentialsServiceConfig;
   /** Live-only mirror. Never load-bearing: the log is the record. */
@@ -489,12 +493,13 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       resumed = { ...resumed, interruptedCalls: await reconcileInterruptedCalls({ workspace: options.workspace, session,
         adapters: options.resume?.reconcileAdapters ?? new Map() }) };
     }
-    options.bindToolSession?.({
+    const toolSession: ComposedToolSession = {
       sessionId,
       recordProjectedEvidence: (row) => session.recordProjectedEvidence(row),
       assertWritable: () => session.assertWritable(),
       retainFileCheckpoint: (bytes, callId, cap) => session.retainFileCheckpoint(bytes, callId, cap), readEvents: () => session.readEvents()
-    });
+    };
+    options.bindToolSession?.(toolSession);
     // Smoke L-3: a keyless composition (no route names a credential) never reads, or permission-checks, the store.
     const credentialsFiber = ctx.plugin(credentialsServices, { ...options.credentials,
       ...(options.routes.every(route => route.credentialRef === null) ? { lazy: true } : {}) });
@@ -571,6 +576,9 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     evidence.record();
     const failover = (options.fallbackRoutes?.length ?? 0) === 0 ? undefined : new RouteFailover(options.route, options.fallbackRoutes!, session.readEvents());
     failover?.recordPlan(session);
+    const userPrompt = options.prepareMcpPrompt === undefined ? options.prompt : await options.prepareMcpPrompt(toolSession);
+    if (options.mcpSampling !== undefined) bindMcpSampling(options.mcpSampling, options, session, identity, approval,
+      serviceOn<LlmSeamService>(ctx, LLM_SEAM.name), serviceOn<CredentialsSeamService>(ctx, CREDENTIALS_SEAM.name), failover);
 
     // Always present, so context reaches the model whether or not anyone asked
     // to watch. `notify` is the live mirror and is optional; `preStep` is how the
@@ -698,8 +706,6 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
 
     const loopFiber = ctx.plugin(agentLoopServices, {
       session,
-      // The COMPOSED model seam, not a runtime built beside it: that is what
-      // makes this a composition rather than three objects in a function.
       llm: serviceOn<LlmSeamService>(ctx, LLM_SEAM.name),
       route: failover === undefined ? options.route : { ...options.route, failover },
       systemPromptEventId: systemPromptRef.eventId,
@@ -739,7 +745,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       readEvents: () => session.readEvents()
     });
     if (audioParts !== undefined) loop.agent.followupAudioParts(audioParts);
-    else loop.followup(options.prompt, images);
+    else loop.followup(userPrompt, images);
     if (options.onSteer !== undefined) {
       const steer = options.onSteer;
       steerTimer = setTimeout(() => {
@@ -772,6 +778,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     // Reverse order: the loop lets go of the model seam before the model seam
     // lets go of the credentials it resolves per request.
     let disposalError: unknown;
+    await options.mcpSampling?.controller.close();
     for (const fiber of [...fibers].reverse()) {
       try { await fiber.dispose(); }
       catch (error) {

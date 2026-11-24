@@ -51,7 +51,7 @@ The signed policy (the values are an example):
       "approvals":   { "requiredClasses": ["WRITE_HIGH", "NETWORK_EXTERNAL"] },
       "models":      { "allow": [{ "provider": "anthropic", "origins": ["https://api.anthropic.com"], "models": ["claude-*"] }] },
       "shell":       { "allowUnconfined": false },
-      "extensions":  { "workspaceCommandHooks": false, "workspaceMcpServers": false },
+      "extensions":  { "workspaceCommandHooks": false, "workspaceMcpServers": false, "mcpSampling": false },
       "signing":     { "required": true },
       "folderTrust": { "requirePersonConsent": true }
     }
@@ -60,8 +60,9 @@ The signed policy (the values are an example):
 }
 ```
 
-Every section of `floor` is optional; a section that is absent sets no limit. `expiresAt` is optional too. Each
-signature covers a fixed tag and the SHA-256 of the policy in canonical JSON. Organisation keys are Ed25519.
+Every section of `floor` is optional. An absent section sets no limit except for MCP sampling, which requires the
+floor to set `extensions.mcpSampling: true`. `expiresAt` is optional too. Each signature covers a fixed tag and the
+SHA-256 of the policy in canonical JSON. Organisation keys are Ed25519.
 
 What each setting does:
 
@@ -76,6 +77,7 @@ What each setting does:
 | `shell.allowUnconfined: false` | `--unsafe-unconfined-shell` (and Studio's matching setting) is refused; the shell is not offered. |
 | `extensions.workspaceCommandHooks: false` | The folder's command hooks (`.amc/hooks.json`) do not run at all; the session says so once, on the terminal and in its evidence. |
 | `extensions.workspaceMcpServers: false` | No MCP server is started or connected, whether the folder, the person's home settings or a `--mcp-config` names it, local (stdio) or remote; a session that asks for one is refused with the reason, so none of its tools exist. |
+| `extensions.mcpSampling` | With a floor installed, only `true` permits MCP servers to request model calls. An absent key, `false`, or a refused floor disables sampling while other allowed MCP operations stay available. The per-server signature and human approval requirements still apply. |
 | `extensions.unreviewedSkills: false` | Only signed skills load (a skill signed by a key this machine's trust list admits). Reviewed skills and the skills in AMC's own folders that otherwise load unreviewed stay listed but do not load. An older AMC that does not know this setting refuses the whole floor. See NATIVE_SKILLS.md. |
 | `signing.required: true` | A native session cannot start with `AMC_NO_SIGN=1`. |
 | `folderTrust.requirePersonConsent: true` | Keys made on this machine no longer trust a folder by themselves. A person must trust it with `amc trust workspace` or `--trust-workspace`. `AMC_TRUST_WORKSPACE=1` does not count, and neither does a process that carries an AI-agent marker or a workspace in agent mode. |
@@ -190,6 +192,8 @@ Bound:
   decision), including the approval classes;
 - native model requests: before the signed request header, again at dispatch, and on every fallback route (a fallback
   the floor does not list is passed over for the next one);
+- MCP sampling requires `extensions.mcpSampling: true` when a floor is installed. `extensions.workspaceMcpServers: false`
+  disables all MCP. A permitted sampling call still follows `models.allow` on the session's pinned model route.
 - session start (refused floor, `signing.required`), the unconfined-shell opt-in, folder consent and
   `--approval-exception`;
 - foreign sub-agents (`claude -p`, `codex exec` as a delegate): not started while a floor is installed, because their

@@ -3,7 +3,7 @@ import type { ApprovalSeamInit } from "../approvals/seam/approvalSeam.js";
 import { harnessCheckLabel } from "../agent/nativeValidation.js";
 import type { AgentLoopCliIo } from "../cli-agent-options.js";
 import { nativeApprovalInstructions } from "../setup/nativeApprovalInstructions.js";
-import { reportedCallFor } from "../setup/nativeApprovalPreview.js";
+import { describeReportedCall, reportedCallFor } from "../setup/nativeApprovalPreview.js";
 
 /**
  * What `agent-loop run` does when its approval gate raises a question (moved out of cli-agent-commands.ts unchanged,
@@ -22,6 +22,13 @@ export function nativeApprovalRaised(opts: { readonly interactiveApprovals?: boo
         });
       } catch { io.error("Native approval IPC failed; cancelling this turn."); process.emit("SIGINT"); }
       return;
+    }
+    if (event.toolName === "mcp_sampling") {
+      const { call } = reportedCallFor(event);
+      if (call !== undefined) {
+        const preview = describeReportedCall(process.cwd(), call);
+        if (preview.complete) for (const line of [preview.title, ...preview.lines]) io.error(line);
+      }
     }
     // Use the same authenticated/digest-bound decision path as
     // native chat, not the legacy self-supplied reviewer mode.

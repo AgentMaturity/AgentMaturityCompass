@@ -58,6 +58,8 @@ export interface ApprovalAsk {
    */
   readonly intentPayload: Record<string, unknown>;
   readonly display?: ApprovalAskDisplay;
+  /** Require an actual signed human quorum even when this action class allows zero approvals. */
+  readonly humanRequired?: true;
   /**
    * HP-14: the call's arguments were coerced before this question (field and types, never values). Recorded on the
    * `approval/request` row, so a refused call still says why the bytes asked about differ from the model's text.

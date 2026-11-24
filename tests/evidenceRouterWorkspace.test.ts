@@ -24,12 +24,13 @@ describe("evidence routes over a fresh workspace", () => {
     expect((await call("DELETE", "/api/v1/evidence/list")).handled).toBe(false);
   });
 
-  it("gaps: none without runs, none for an empty runs folder, and 500 for a run that does not exist", async () => {
+  it("gaps are empty without runs, and a named missing run returns 404", async () => {
     const runsDir = getAgentPaths(workspace, "agent-x").runsDir;
     expect((await call("GET", "/api/v1/evidence/gaps?agentId=agent-x")).json?.data).toEqual({ agentId: "agent-x", gaps: [], total: 0, note: "No runs found" });
     mkdirSync(runsDir, { recursive: true });
     expect((await call("GET", "/api/v1/evidence/gaps?agentId=agent-x")).json?.data).toEqual({ agentId: "agent-x", gaps: [], total: 0 });
-    expect((await call("GET", "/api/v1/evidence/gaps?runId=run-missing")).status).toBe(500);
+    const missing = await call("GET", "/api/v1/evidence/gaps?runId=run-missing");
+    expect([missing.status, missing.json?.ok, missing.json?.error]).toEqual([404, false, "run report not found"]);
   });
 
   it("each record looked up by an unknown selector is a 404, not a 500", async () => {
@@ -53,14 +54,15 @@ describe("evidence routes over a fresh workspace", () => {
     }
   });
 
-  it("a write naming a run or a path that is not there fails as a server error, never as a success", async () => {
-    for (const [url, body] of [
-      ["/api/v1/evidence/decisions/observe", { runId: "run-missing" }],
-      ["/api/v1/evidence/collect", { inputPath: join(workspace, "no-such-folder"), type: "generic_json" }],
-      ["/api/v1/evidence/bundle", { runId: "run-missing" }]
+  it("refuses writes naming an absent run or input path", async () => {
+    for (const [url, body, status] of [
+      ["/api/v1/evidence/decisions/observe", { runId: "run-missing" }, 404],
+      ["/api/v1/evidence/collect", { inputPath: join(workspace, "no-such-folder"), type: "generic_json" }, 500],
+      ["/api/v1/evidence/bundle", { runId: "run-missing" }, 404]
     ] as const) {
       const failed = await call("POST", url, body);
-      expect([url, failed.status, failed.json?.ok]).toEqual([url, 500, false]);
+      expect([url, failed.status, failed.json?.ok]).toEqual([url, status, false]);
+      if (status === 404) expect(failed.json?.error).toBe("run report not found");
     }
   });
 });
