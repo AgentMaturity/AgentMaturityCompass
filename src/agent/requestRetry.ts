@@ -53,7 +53,6 @@
  */
 import { recordProviderOutage } from "../actions/actionRecovery.js";
 import { DataFlowRefused } from "../dataflow/purposePolicy.js";
-import type { PreparedCall } from "../llm/adapter/llmRuntime.js";
 import type { SettledStream } from "../llm/adapter/streamRecorder.js";
 import { isLlmError, LLM_FAILURE_CODE } from "../llm/llmFailure.js";
 import type { LlmFailure } from "../llm/llmFailure.js";
@@ -278,10 +277,10 @@ async function dispatchOnRoute(
 ): Promise<SettledStream> {
   // Pinned once per STEP (D11): a retry re-sends on the adapter the step's first attempt pinned, so a route replaced or
   // removed during the backoff cannot change which adapter answers this step.
-  let pinned: PreparedCall["route"] | undefined = route.pinned;
+  let pinned = route.pinned;
   for (let attempt = 1; ; attempt += 1) {
     signal.throwIfAborted();
-    let call: PreparedCall;
+    let call: ReturnType<LoopLlm["prepare"]>;
     try {
       call = init.llm.prepare({
         providerId: route.providerId,

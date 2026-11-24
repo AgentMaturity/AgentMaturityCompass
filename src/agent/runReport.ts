@@ -40,6 +40,7 @@ import type { NativeValidationResult } from "./nativeValidation.js";
 import { projectNativeValidation } from "./nativeValidationProjection.js";
 import { describeTurnCheck, projectTurnChecks, turnVerificationErrors, type TurnCheckRow } from "./turnVerification.js";
 import { rewindVerificationErrors } from "../session/sessionRewindEvidence.js";
+import { readSessionReplayReceipt, renderSessionReplayReceipt, type SessionReplayReceipt } from "../session/sessionReplayReceipt.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import { projectNativeRunUsage, renderNativeRunUsage, type NativeRunUsage } from "./nativeRunUsage.js";
 import { projectNativeRunDiagnostics, renderNativeRunDiagnostics, type NativeRunDiagnostic } from "./nativeFailureGuidance.js";
@@ -198,6 +199,8 @@ export interface AgentRunVerification {
   readonly managedFloors?: readonly string[];
   /** HP-35: the distinct harness digests the session recorded, from its verified rows; empty for a session from before HP-35. */
   readonly harnessDigests?: readonly string[];
+  /** HP-43: the replay result signed by the replay workspace. */
+  readonly replay?: SessionReplayReceipt;
   /**
    * Every check below, conjoined, over the complete ledger; with a trust context (P0-09) it also needs the monitor
    * key admitted (anchored). Always false for a verified prefix, which is `prefixVerified`, never `ok`.
@@ -315,6 +318,8 @@ export async function verifyAgentRun(workspace: string, sessionId: string, trust
   // HP-04: each recorded turn check status must match the turn's own rows.
   sessionChainErrors.push(...turnVerificationErrors(sessionRows));
   sessionChainErrors.push(...rewindVerificationErrors(workspace, sessionId, sessionRows)); // HP-06: rewinds and the forks that continue them
+  const replay = readSessionReplayReceipt(sessionRows);
+  if (replay.problem !== null) sessionChainErrors.push(replay.problem);
   // P1-38: a pi-ai request re-derives only through the pinned library, loaded only when this session used it.
   const piEncoders = await (await import("../llm/providers/piAi/piAiAdapter.js")).piAiDerivationEncoders(workspace, sessionId);
   const requests = deriveSessionRequests({ workspace, sessionId, ...(piEncoders === null ? {} : { encoders: piEncoders }) }).map((derivation) => ({
@@ -346,7 +351,8 @@ export async function verifyAgentRun(workspace: string, sessionId: string, trust
     ...(live ? { targetFinalized, intactUnlessUnfinalized } : {}),
     trustRoot: result.trustRoot,
     managedFloors: managedFloorsRecorded(sessionRows),
-    harnessDigests: harnessDigestsRecorded(sessionRows)
+    harnessDigests: harnessDigestsRecorded(sessionRows),
+    ...(replay.receipt !== null && integrityOk ? { replay: replay.receipt } : {})
   };
 }
 
@@ -429,7 +435,8 @@ export function renderVerifyReport(report: AgentRunVerification): string {
     // HP-22: the floor the session's receipts claimed, as recorded; not proof that it was enforced.
     `  managed floor       ${report.managedFloors?.length ? report.managedFloors.join("; ") : "no managed floor recorded"}`,
     // HP-35: more than one digest means the harness changed between two compositions of this session.
-    `  harness record      ${report.harnessDigests?.length ? report.harnessDigests.join("; ") : "no harness record (session from before harness records)"}`
+    `  harness record      ${report.harnessDigests?.length ? report.harnessDigests.join("; ") : "no harness record (session from before harness records)"}`,
+    ...(report.replay === undefined ? [] : renderSessionReplayReceipt(report.replay).map(line => `  ${line}`))
   ];
   const admission = report.trustRoot.monitorAdmission;
   if (admission && isKeyRefused(admission)) {

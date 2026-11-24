@@ -4,9 +4,10 @@ import { basename, join, relative } from "node:path";
 import { z } from "zod";
 import { loadOpsPolicy } from "../../ops/policy.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
+import { readContained } from "../../utils/containedFs.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
-import { decodeBlobV1, decryptBlobV1, encodeBlobV1, encryptBlobV1 } from "./blobEncryptor.js";
+import { blobMagicV1, decodeBlobV1, decryptBlobV1, encodeBlobV1, encryptBlobV1 } from "./blobEncryptor.js";
 import { blobV1Dir, ensureBlobKey, readBlobKeyMaterial, blobsRoot } from "./blobKeys.js";
 import { blobIndexRowSchema, blobIndexSignatureSchema, type BlobIndexRow, type BlobIndexSignature } from "./blobSchema.js";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../../crypto/keys.js";
@@ -19,6 +20,7 @@ import { vaultStatus } from "../../vault/vault.js";
 import { inCheckPass } from "../../utils/checkPass.js";
 
 const blobIdRegex = /^blob_[a-z2-7]{26}$/;
+const blobEnvelopeOverhead = blobMagicV1().length + 4 + 12 + 32 + 32 + 4 + 16;
 
 function toBase32(input: Buffer): string {
   const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
@@ -144,21 +146,32 @@ function normalizeStoredPath(workspace: string, payloadPath: string): string {
   return pathExists(absolute) ? absolute : payloadPath;
 }
 
-function readLegacyOrEncryptedBlob(workspace: string, payloadPath: string): {
+function readBoundedBlob(workspace: string, payloadPath: string, blobId: string | null, maxBytes: number): Buffer {
+  const name = basename(payloadPath);
+  if (payloadPath !== join(".amc", "blobs", name) || (blobId === null && !/^[0-9a-f]{64}\.txt$/.test(name))) {
+    throw new Error("Expected a stored session blob path");
+  }
+  const limit = maxBytes + (blobId === null ? 0 : blobEnvelopeOverhead);
+  if (!Number.isSafeInteger(limit) || maxBytes < 0) throw new Error("Invalid blob size limit");
+  return readContained(workspace, `.amc/blobs/${name}`, limit);
+}
+
+function readLegacyOrEncryptedBlob(workspace: string, payloadPath: string, maxBytes?: number): {
   encrypted: boolean;
   blobId: string | null;
   bytes: Buffer;
 } {
-  const absolute = normalizeStoredPath(workspace, payloadPath);
-  const bytes = readFileSync(absolute);
   const blobId = parseBlobIdFromPath(payloadPath);
+  const bytes = maxBytes === undefined ? readFileSync(normalizeStoredPath(workspace, payloadPath))
+    : readBoundedBlob(workspace, payloadPath, blobId, maxBytes);
   if (!blobId) {
     return { encrypted: false, blobId: null, bytes };
   }
   try {
     decodeBlobV1(bytes, blobId);
     return { encrypted: true, blobId, bytes };
-  } catch {
+  } catch (error) {
+    if (maxBytes !== undefined) throw error;
     return { encrypted: false, blobId: null, bytes };
   }
 }
@@ -240,12 +253,12 @@ export function storeEncryptedBlob(workspace: string, plaintext: Buffer): {
   });
 }
 
-export function loadBlobPlaintext(workspace: string, payloadPath: string): {
+export function loadBlobPlaintext(workspace: string, payloadPath: string, maxBytes?: number): {
   bytes: Buffer;
   payloadSha256: string;
   blobId: string | null;
 } {
-  const read = readLegacyOrEncryptedBlob(workspace, payloadPath);
+  const read = readLegacyOrEncryptedBlob(workspace, payloadPath, maxBytes);
   if (!read.encrypted || !read.blobId) {
     return {
       bytes: read.bytes,

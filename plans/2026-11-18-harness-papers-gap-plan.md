@@ -152,7 +152,7 @@ Keys are stable; lanes cite them.
   no evidence to controls; no PDF binder.
 - HP-42 Production monitoring: no canary or shadow for agent versions, drift is on score runs not
   traffic, update policy is recorded but not enforced, no post-market monitoring report.
-- HP-43 Replay is playback only; no deterministic re-run from recorded model and tool I/O.
+- HP-43 Offline deterministic replay is implemented for supported sealed native traces through `session replay-request --run`. Full current run composition, spill and retry replay, live-model comparison and large-trace qualification remain open.
 - HP-44 Erasure is per A4 project, not per data subject; no DSAR workflow; timestamp-authority
   certificate revocation is not checked.
 
