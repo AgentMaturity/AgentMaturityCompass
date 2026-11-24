@@ -63,6 +63,8 @@ export interface ProcessSpec {
   readonly signal?: AbortSignal;
   /** Explicit launcher-owned descriptors, inherited as fd 3 onward; never inferred from the environment. */
   readonly extraFds?: readonly number[];
+  /** A one-shot shell owns and reaps its POSIX launch group when the command exits. */
+  readonly reapOnExit?: boolean;
 }
 
 export interface CapturedStream {
@@ -92,4 +94,13 @@ export interface ProcessOutcome {
   readonly stderr: CapturedStream;
   readonly pid: number | null;
   readonly durationMs: number;
+  readonly leftoverCleanup?: ShellProcessCleanup;
+}
+
+export interface ShellProcessCleanup {
+  /** Running members seen after the launcher exited. Null means counting was unavailable. */
+  readonly count: number | null;
+  readonly requested: boolean;
+  /** Checks only observed group absence. It never signals a retired group. */
+  groupGone(): boolean;
 }

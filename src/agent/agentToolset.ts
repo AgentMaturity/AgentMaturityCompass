@@ -6,6 +6,7 @@ import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } fro
 import { createNativeSandboxBash } from "../sandbox/nativeSandboxBinding.js";
 import type { ExplicitShellOptIn, NativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { bashDescription, bashTool } from "../tools/builtin/bashTool.js";
+import type { ShellProcessCleanup } from "../exec/processTypes.js";
 import { applyPatchTool } from "../tools/builtin/applyPatchTool.js";
 import { fsTools } from "../tools/builtin/fsTools.js";
 import { lsTool } from "../tools/builtin/lsTool.js";
@@ -418,6 +419,46 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   };
   // Refused means no `bash` at all: a guessed call is an unknown tool, never an unconfined one.
   const shell = readiness.shell;
+  const cleanupScope = { method: "process-group", boundary: "processes-outside-group-undetected" };
+  const cleanupCall = (execution: ToolExecution, namespace: boolean) => ({ callId: execution.callId, sessionId: options.sessionId,
+    ...cleanupScope, ...(namespace ? { boundary: "linux-pid-namespace" } : {}) });
+  const shellCleanup = new Map<ShellProcessCleanup, ReturnType<typeof cleanupCall>>();
+  const activeShells = new Map<ToolExecution, Promise<unknown>>();
+  const onShellRun = (execution: ToolExecution, result: Promise<unknown>): void => {
+    if (background.ownsShell(execution)) return;
+    activeShells.set(execution, result);
+    const settled = (): void => { activeShells.delete(execution); };
+    void result.then(settled, settled);
+  };
+  const writeCleanup = (cleanup: Pick<ShellProcessCleanup, "count" | "requested">, call: ReturnType<typeof cleanupCall>,
+    groupExitProven: boolean, phase: "call" | "turn" | "session-close", turn?: number): void => {
+    recordAudit({ schemaVersion: "2026-11-25", auditType: "NATIVE_SHELL_PROCESS_CLEANUP", phase, ...call,
+      ...(turn === undefined ? {} : { turn }), count: cleanup.count, stopRequested: cleanup.requested, groupExitProven,
+      outcome: groupExitProven && cleanup.requested ? "terminated" : "could-not-determine" });
+  };
+  const recordCleanup = (execution: ToolExecution, cleanup: ShellProcessCleanup, proven: boolean, namespace = false): void => {
+    const call = cleanupCall(execution, namespace);
+    if (!proven) shellCleanup.set(cleanup, call);
+    writeCleanup(cleanup, call, proven, "call", execution.ownerStep?.turn);
+  };
+  const recheckShellCleanup = async (phase: "turn" | "session-close", turn?: number): Promise<boolean> => {
+    if (activeShells.size) {
+      // An abandoned foreground body can still be finishing the bounded runner teardown.
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<void>(resolve => { timeout = setTimeout(resolve, 4_000); });
+      await Promise.race([Promise.allSettled(activeShells.values()), deadline]);
+      clearTimeout(timeout);
+      for (const execution of activeShells.keys()) {
+        writeCleanup({ count: null, requested: false }, cleanupCall(execution, false), false, phase, turn);
+      }
+    }
+    for (const [cleanup, call] of shellCleanup) {
+      const gone = cleanup.groupGone();
+      writeCleanup(cleanup, call, gone, phase, turn);
+      if (gone) shellCleanup.delete(cleanup);
+    }
+    return activeShells.size === 0 && shellCleanup.size === 0;
+  };
   let unconfinedEnabledRecorded = false;
   // Once per composition, lazily: the CLI binds its session writer after composing.
   const recordUnconfinedEnabled = (): void => {
@@ -429,17 +470,21 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   if (shell.decision === "confined") registry.define(createNativeSandboxBash({
     workspace,
     scrubValues,
+    onRun: onShellRun,
     // The per-call refusal stays: availability at composition is a prerequisite, not proof.
     onOutput: (execution, _stream, text) => background.outputShell(execution, text),
     record: (execution, outcome) => {
       background.captureShell(execution, outcome);
+      const namespace = outcome.confined && outcome.backend === "bwrap";
+      if (outcome.leftoverCleanup) recordCleanup(execution, outcome.leftoverCleanup, outcome.treeExitProven === true, namespace);
       return recordAudit({
       schemaVersion: "2026-09-08", auditType: "NATIVE_SHELL_CONFINEMENT", platform: process.platform,
       backend: outcome.backend, confined: outcome.confined, failure: outcome.failure,
       enforcementLevel: outcome.confined ? "enforced" : "none", boundary: shell.boundary,
       writableRoots: outcome.confined ? outcome.writableRoots : [], enforcement: outcome.enforcement ?? null,
       exitCode: outcome.exitCode, timedOut: outcome.timedOut, cancelled: outcome.cancelled ?? false,
-      treeExitProven: outcome.treeExitProven ?? false, droppedBytes: outcome.droppedBytes ?? 0,
+      treeExitProven: outcome.treeExitProven ?? false,
+      cleanupScope: namespace ? { ...cleanupScope, boundary: "linux-pid-namespace" } : cleanupScope, droppedBytes: outcome.droppedBytes ?? 0,
       agentSuppliedDescription: bashDescription(execution.arguments), callId: execution.callId, rootCallId: execution.rootCallId, token: execution.token
       });
     },
@@ -451,7 +496,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   }));
   if (shell.decision === "unconfined-opt-in") {
     process.stderr.write(`${shell.reason}\n`);
-    const unconfined = bashTool({ scrubValues });
+    const unconfined = bashTool({ scrubValues, recordCleanup, onRun: onShellRun });
     registry.define({ ...unconfined, body: execution => {
       // HP-22: a floor installed or changed mid-session takes the unconfined shell away at the next call.
       const floor = managedUnconfinedShellRefusal(loadManagedState());
@@ -460,7 +505,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       if (execution.effectiveMode !== "SIMULATE") {
         recordUnconfinedEnabled();
         recordAudit({ schemaVersion: "2026-09-08", auditType: "NATIVE_SHELL_CONFINEMENT", platform: process.platform,
-          backend: "none", confined: false, enforcementLevel: "none", optInSource: shell.optInSource,
+          backend: "none", confined: false, enforcementLevel: "none", optInSource: shell.optInSource, cleanupScope,
           agentSuppliedDescription: bashDescription(execution.arguments), callId: execution.callId, rootCallId: execution.rootCallId, token: execution.token });
       }
       return unconfined.body(execution);
@@ -645,12 +690,22 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const planModeWithheld = options.planMode === true ? applyPlanMode(registry) : null;
   const seam = pipelineToolSeam({ registry, pipeline, agentId });
   const closeHandles = (): void => { ledgerHandle?.close(); ledgerHandle = null; journal?.close(); journal = null; };
-  const hasOwnedWork = (): boolean => background.hasOwnedWork() || delegates.hasOwnedWork();
+  const hasOwnedWork = (): boolean => activeShells.size > 0 || shellCleanup.size > 0 || background.hasOwnedWork() || delegates.hasOwnedWork();
   // HP-29 review M4: the skill close check runs after delegates and background work have stopped.
-  const shutdown = (): Promise<boolean> => Promise.all([delegates.closeAll(), background.shutdown()])
-    .then(done => { skills.close(row => recordAudit(row)); return done.every(Boolean); });
+  let shutdownResult: Promise<boolean> | undefined;
+  const shutdown = (): Promise<boolean> => shutdownResult ??= Promise.all([delegates.closeAll(), background.shutdown()])
+    .then(async done => {
+      const shellConfirmed = await recheckShellCleanup("session-close");
+      skills.close(row => recordAudit(row));
+      return shellConfirmed && done.every(Boolean);
+    });
   return {
-    seam: { ...seam, extensionHooks, shutdown, hasOwnedWork, harness, hasBackgroundWork: () => background.hasOwnedWork(),
+    seam: { ...seam, extensionHooks, shutdown, hasOwnedWork, harness,
+      recheckShellCleanup: async turn => {
+        await recheckShellCleanup("turn", turn);
+        if (activeShells.size) throw new Error("Shell cleanup could not settle before the turn ended.");
+      },
+      hasBackgroundWork: () => background.hasOwnedWork() || shellCleanup.size > 0 || activeShells.size > 0,
       ...(options.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: options.expectedToolsDigest }), schemas: () => {
       recordUnconfinedEnabled();
       skills.afterStep(row => recordAudit(row)); // HP-29: rows wait until the writer is bound; this is the first model request

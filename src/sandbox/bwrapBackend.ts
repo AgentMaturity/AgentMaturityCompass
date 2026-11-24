@@ -194,6 +194,7 @@ export function bwrapBackend(): SandboxBackend {
       let proxy: ShellEgressProxy | null = null;
       let refusals = (stderr: string, _proxy: ShellEgressProxy | null): string => stderr;
       let launched = false;
+      let leftoverCleanup: SandboxOutcome["leftoverCleanup"];
       const descriptors: number[] = [];
       try {
         const workspace = realpathSync(cwd);
@@ -268,9 +269,10 @@ export function bwrapBackend(): SandboxBackend {
           // there (official tarballs, the node Docker images, GitHub runners) is not found and the launch has no exit.
           env: { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8", ...(proxy ? { AMC_EGRESS_TOKEN: proxy.token } : {}) },
           stdin: "ignore", stdout: "capture", stderr: "capture", maxCaptureBytes: 64_000,
-          scrubValues: [...(policy.scrubValues ?? []), ...(proxy ? [proxy.token] : [])], graceMs: 2_000, timeoutMs: policy.timeoutMs,
+          scrubValues: [...(policy.scrubValues ?? []), ...(proxy ? [proxy.token] : [])], graceMs: 2_000, timeoutMs: policy.timeoutMs, reapOnExit: true,
           ...(policy.onOutput ? { onOutput: policy.onOutput } : {}),
           ...(policy.signal ? { signal: policy.signal } : {}), extraFds: descriptors }).done;
+        leftoverCleanup = outcome.leftoverCleanup;
         const status = statSync(statusPath).size <= 64_000 ? bwrapCommandExit(readFileSync(statusPath, "utf8")) : null;
         const applied = status !== null && status === outcome.exitCode;
         return {
@@ -279,7 +281,7 @@ export function bwrapBackend(): SandboxBackend {
             : !outcome.treeExitProven ? { kind: "runner-failure", reason: "The launcher exited but process-group cleanup could not be confirmed." } : null,
           exitCode: applied ? status : null, timedOut: outcome.terminatedBy === "timeout", cancelled: outcome.terminatedBy === "cancel",
           stdout: outcome.stdout.text, stderr: refusals(outcome.stderr.text, proxy), writableRoots: applied ? writableRoots : [],
-          treeExitProven: outcome.treeExitProven, droppedBytes: outcome.stdout.droppedBytes + outcome.stderr.droppedBytes,
+          treeExitProven: outcome.treeExitProven, leftoverCleanup, droppedBytes: outcome.stdout.droppedBytes + outcome.stderr.droppedBytes,
           ...(applied ? { enforcement: {
             boundary: "linux-bwrap" as const, hostWrites: "declared-roots-only" as const, reads: "workspace-ro-and-runtime" as const,
             network: proxy ? "proxy-allowlist" as const : "denied" as const, allowHosts: proxy ? [...(policy.allowHosts ?? [])] : [],
@@ -296,7 +298,7 @@ export function bwrapBackend(): SandboxBackend {
         };
       } catch {
         // Do not put arbitrary host paths, command text or launcher exceptions into an audit reason.
-        return { ...declined("Linux shell admission or launcher execution failed; no unconfined fallback was attempted."), treeExitProven: !launched };
+        return { ...declined("Linux shell admission or launcher execution failed; no unconfined fallback was attempted."), treeExitProven: !launched, leftoverCleanup };
       } finally {
         proxy?.close();
         for (const fd of descriptors) { try { closeSync(fd); } catch { /* close every owned descriptor */ } }

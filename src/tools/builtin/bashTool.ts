@@ -4,8 +4,9 @@ import { runProcess } from "../../exec/runProcess.js";
 import { controlCheckpointRoot } from "../../lifecycle/controlCheckpointStorage.js";
 import { commandEnv } from "../../utils/providerKeys.js";
 import { defineTool } from "../toolRegistry.js";
-import { DefiniteFailureError, type ToolDefinition, type ToolExecution } from "../toolTypes.js";
+import { DefiniteFailureError, type ToolBodyResult, type ToolDefinition, type ToolExecution } from "../toolTypes.js";
 import type { SandboxOutcome } from "../../sandbox/sandboxTypes.js";
+import type { ShellProcessCleanup } from "../../exec/processTypes.js";
 import { insideWorkspace } from "./fsTools.js";
 
 /**
@@ -57,6 +58,8 @@ export interface BashToolDeps {
   readonly scrubValues?: readonly string[];
   /** Native Linux composition supplies a fail-closed, receipt-recording launcher. */
   readonly runConfined?: (execution: ToolExecution, command: string, timeoutMs: number, cwd: string) => Promise<SandboxOutcome>;
+  readonly onRun?: (execution: ToolExecution, result: Promise<ToolBodyResult>) => void;
+  readonly recordCleanup?: (execution: ToolExecution, cleanup: ShellProcessCleanup, groupExitProven: boolean) => void;
 }
 
 export function bashTool(deps: BashToolDeps = {}): ToolDefinition {
@@ -64,7 +67,7 @@ export function bashTool(deps: BashToolDeps = {}): ToolDefinition {
     name: "bash",
     argumentDrift: {},
     actionClass: "WRITE_HIGH",
-    description: "Run a shell command in the workspace and return its output.",
+    description: "Run a shell command in the workspace and return its output. Background processes in the shell's process group are stopped when the call ends.",
     parameters: {
       type: "object",
       properties: {
@@ -91,63 +94,86 @@ export function bashTool(deps: BashToolDeps = {}): ToolDefinition {
         return { ok: true, output: `SIMULATE bash in ${cwd}${args.description ? ` (${args.description})` : ""}: ${args.command}`, exitCode: null };
       }
 
-      if (deps.runConfined) {
-        const outcome = await deps.runConfined(execution, args.command, args.timeoutMs, cwd);
-        const sections = [outcome.stdout, outcome.stderr].filter(Boolean);
-        if (outcome.droppedBytes) sections.push(`[amc: ${outcome.droppedBytes} bytes of output not shown; head and tail retained]`);
-        if (outcome.timedOut) sections.push(`[amc: killed after ${args.timeoutMs}ms]`);
-        if (outcome.cancelled) sections.push("[amc: shell cancelled]");
-        if (outcome.exitCode !== 0) sections.push(`[amc: exit ${outcome.exitCode ?? "unknown"}]`);
-        // No trustworthy command exit exists on refusal, cancellation or
-        // incomplete cleanup. Proven command exits retain their orthogonal
-        // exit/timeout facts; ok:false keeps nonzero exits on the failure path.
-        if (!outcome.confined || outcome.failure || outcome.treeExitProven !== true || outcome.cancelled) {
-          throw new Error([outcome.failure?.reason ?? `Confined shell did not complete successfully (exit ${outcome.exitCode ?? "unknown"}).`, ...sections].join("\n"));
-        }
-        return { ok: outcome.exitCode === 0 && !outcome.timedOut, output: sections.join("\n"), exitCode: outcome.exitCode, timedOut: outcome.timedOut };
-      }
-
-      const running = runProcess({
-        argv: ["/bin/sh", "-c", args.command],
-        cwd,
-        // An allow-list, as the confined shells use: a shell that can echo
-        // $ANTHROPIC_API_KEY or $AMC_VAULT_PASSPHRASE into model context is a
-        // credential disclosure with extra steps (WP36, DXB-14).
-        env: { ...commandEnv(process.env), AMC_CONTROL_CHECKPOINT_DIR: controlCheckpointRoot(process.env, execution.workspace) },
-        stdin: "ignore",
-        stdout: "capture",
-        stderr: "capture",
-        maxCaptureBytes: MAX_OUTPUT_BYTES,
-        scrubValues: deps.scrubValues ?? [],
-        graceMs: GRACE_MS,
-        timeoutMs: args.timeoutMs,
-        ...(execution.signal ? { signal: execution.signal } : {})
-      });
-
-      const outcome = await running.done;
-      const sections: string[] = [];
-      if (outcome.stdout.text.length > 0) sections.push(outcome.stdout.text);
-      if (outcome.stderr.text.length > 0) sections.push(outcome.stderr.text);
-      const dropped = outcome.stdout.droppedBytes + outcome.stderr.droppedBytes;
-      if (dropped > 0) {
-        sections.push(`[amc: ${dropped} bytes of output not shown; head and tail retained; the cap is ${MAX_OUTPUT_BYTES} per stream]`);
-      }
-      const timedOut = outcome.terminatedBy === "timeout";
-      if (timedOut) {
-        sections.push(`[amc: killed after ${args.timeoutMs}ms]`);
-      }
-      // The status reaches the model in the text too, not only in the error flag.
-      if (outcome.exitCode !== 0) sections.push(`[amc: exit ${outcome.exitCode ?? "unknown"}]`);
-
-      return {
-        // A nonzero, unknown or timed-out exit is a failed call, as on the confined path (DXC-02, PXA-02).
-        ok: outcome.exitCode === 0 && !timedOut,
-        output: sections.join("\n"),
-        // Orthogonal, as everywhere else: a killed process reports the timeout
-        // AND whatever status the kernel gave it.
-        exitCode: outcome.exitCode,
-        timedOut
-      };
+      const result = deps.runConfined ? runConfinedBash(deps.runConfined, execution, args, cwd) : runHostBash(deps, execution, args, cwd);
+      deps.onRun?.(execution, result);
+      return result;
     }
   });
+}
+
+async function runConfinedBash(run: NonNullable<BashToolDeps["runConfined"]>, execution: ToolExecution,
+  args: z.output<typeof bashArgs>, cwd: string): Promise<ToolBodyResult> {
+  const outcome = await run(execution, args.command, args.timeoutMs, cwd);
+  const sections = [outcome.stdout, outcome.stderr].filter(Boolean);
+  if (outcome.droppedBytes) sections.push(`[amc: ${outcome.droppedBytes} bytes of output not shown; head and tail retained]`);
+  if (outcome.timedOut) sections.push(`[amc: ${outcome.treeExitProven === true ? "killed" : "shell timed out"} after ${args.timeoutMs}ms]`);
+  if (outcome.cancelled) sections.push("[amc: shell cancelled]");
+  if (outcome.exitCode !== 0) sections.push(`[amc: exit ${outcome.exitCode ?? "unknown"}]`);
+  appendCleanupNotice(sections, outcome);
+  // No trustworthy command exit exists on refusal, cancellation or
+  // incomplete cleanup. Proven command exits retain their orthogonal
+  // exit/timeout facts; ok:false keeps nonzero exits on the failure path.
+  if (!outcome.confined || outcome.failure || outcome.treeExitProven !== true || outcome.cancelled) {
+    throw new Error([outcome.failure?.reason ?? `Confined shell did not complete successfully (exit ${outcome.exitCode ?? "unknown"}).`, ...sections].join("\n"));
+  }
+  return { ok: outcome.exitCode === 0 && !outcome.timedOut, output: sections.join("\n"), exitCode: outcome.exitCode, timedOut: outcome.timedOut };
+}
+
+async function runHostBash(deps: BashToolDeps, execution: ToolExecution,
+  args: z.output<typeof bashArgs>, cwd: string): Promise<ToolBodyResult> {
+  const running = runProcess({
+    argv: ["/bin/sh", "-c", args.command],
+    cwd,
+    // An allow-list, as the confined shells use: a shell that can echo
+    // $ANTHROPIC_API_KEY or $AMC_VAULT_PASSPHRASE into model context is a
+    // credential disclosure with extra steps (WP36, DXB-14).
+    env: { ...commandEnv(process.env), AMC_CONTROL_CHECKPOINT_DIR: controlCheckpointRoot(process.env, execution.workspace) },
+    stdin: "ignore",
+    stdout: "capture",
+    stderr: "capture",
+    maxCaptureBytes: MAX_OUTPUT_BYTES,
+    scrubValues: deps.scrubValues ?? [],
+    graceMs: GRACE_MS,
+    reapOnExit: true,
+    timeoutMs: args.timeoutMs,
+    ...(execution.signal ? { signal: execution.signal } : {})
+  });
+
+  const outcome = await running.done;
+  if (outcome.leftoverCleanup) deps.recordCleanup?.(execution, outcome.leftoverCleanup, outcome.treeExitProven);
+  const sections: string[] = [];
+  if (outcome.stdout.text.length > 0) sections.push(outcome.stdout.text);
+  if (outcome.stderr.text.length > 0) sections.push(outcome.stderr.text);
+  const dropped = outcome.stdout.droppedBytes + outcome.stderr.droppedBytes;
+  if (dropped > 0) {
+    sections.push(`[amc: ${dropped} bytes of output not shown; head and tail retained; the cap is ${MAX_OUTPUT_BYTES} per stream]`);
+  }
+  const timedOut = outcome.terminatedBy === "timeout";
+  const cancelled = outcome.terminatedBy === "cancel";
+  if (timedOut) sections.push(`[amc: ${outcome.treeExitProven ? "killed" : "shell timed out"} after ${args.timeoutMs}ms]`);
+  if (cancelled) sections.push("[amc: shell cancelled]");
+  // The status reaches the model in the text too, not only in the error flag.
+  if (outcome.exitCode !== 0) sections.push(`[amc: exit ${outcome.exitCode ?? "unknown"}]`);
+  appendCleanupNotice(sections, outcome);
+  if (outcome.leftoverCleanup && !outcome.treeExitProven) {
+    throw new Error(["Shell process-group cleanup could not be confirmed.", ...sections].join("\n"));
+  }
+
+  return {
+    // A nonzero, unknown or timed-out exit is a failed call, as on the confined path (DXC-02, PXA-02).
+    ok: outcome.exitCode === 0 && !timedOut && !cancelled,
+    output: sections.join("\n"),
+    // Orthogonal, as everywhere else: a killed process reports the timeout
+    // AND whatever status the kernel gave it.
+    exitCode: outcome.exitCode,
+    timedOut
+  };
+}
+
+function appendCleanupNotice(sections: string[], outcome: Pick<SandboxOutcome, "leftoverCleanup" | "treeExitProven">): void {
+  const cleanup = outcome.leftoverCleanup;
+  if (!cleanup?.requested || outcome.treeExitProven !== true) return;
+  const processes = cleanup.count === null ? "some background processes"
+    : cleanup.count === 1 ? "1 background process" : `${cleanup.count} background processes`;
+  sections.push(`Stopped ${processes}. Use a terminal session for long-running work.`);
 }

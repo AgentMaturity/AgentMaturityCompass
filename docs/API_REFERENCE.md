@@ -1148,7 +1148,7 @@ AMC provides 1,348 public CLI command paths in the live command inventory.
 | 1129 | `amc session search` | Search verified local session text and return references without excerpts |
 | 1130 | `amc session show` | Show a session's projected conversation and its event spine |
 | 1131 | `amc session spill-read` | Read a bounded byte range of retained output against its signed origin |
-| 1132 | `amc session verify` | Verify the ledger and report per-session lifecycle verdicts (open / released / interrupted / closed) |
+| 1132 | `amc session verify` | Verify the ledger and report open, released, interrupted, closed, and quarantined sessions |
 | 1133 | `amc session verify-export` | Verify an exported session offline against a pinned monitor key fingerprint |
 | 1134 | `amc session verify-proof` | Verify a session inclusion proof offline — needs only the bundle and a pinned fingerprint |
 | 1135 | `amc sessions` | View and analyze user sessions |
@@ -2062,6 +2062,8 @@ Re-derive every model request in a session from the log and check the chains
 | `--trust-list <file>` | - |
 | `--trust-root <sha256>` | - |
 | `--allow-unanchored` | - |
+| `--accept-quarantined` | - |
+| `--accept-unanchored-quarantine` | - |
 
 #### `amc alert config`
 
@@ -5185,6 +5187,8 @@ Run full workspace verification suite
 | `--trust-list <file>` | - |
 | `--trust-root <sha256>` | - |
 | `--allow-unanchored` | - |
+| `--accept-quarantined` | - |
+| `--accept-unanchored-quarantine` | - |
 
 #### `amc evidence-stores encrypt`
 
@@ -10319,16 +10323,21 @@ Read a bounded byte range of retained output against its signed origin
 
 #### `amc session verify`
 
-Verify the ledger and report per-session lifecycle verdicts (open / released / interrupted / closed)
+Verify the ledger and report open, released, interrupted, closed, and quarantined sessions
 
 
 | Option | Description |
 |--------|-------------|
+| `--orphans` | - |
+| `--quarantine <id>` | - |
+| `--unquarantine <id>` | - |
 | `--json` | - |
 | `--expect-monitor <sha256>` | - |
 | `--trust-list <file>` | - |
 | `--trust-root <sha256>` | - |
 | `--allow-unanchored` | - |
+| `--accept-quarantined` | - |
+| `--accept-unanchored-quarantine` | - |
 
 #### `amc session verify-export`
 
@@ -11634,6 +11643,9 @@ Verify integrity across AMC artifacts
 | `--trust-list <file>` | - |
 | `--trust-root <sha256>` | - |
 | `--allow-unanchored` | - |
+| `--json` | - |
+| `--accept-quarantined` | - |
+| `--accept-unanchored-quarantine` | - |
 | `--repair` | - |
 | `--apply` | - |
 | `--yes` | - |
@@ -11654,6 +11666,8 @@ Verify trust/policies/plugins/logs/ledger/artifacts in one pass
 | `--trust-list <file>` | - |
 | `--trust-root <sha256>` | - |
 | `--allow-unanchored` | - |
+| `--accept-quarantined` | - |
+| `--accept-unanchored-quarantine` | - |
 
 #### `amc vibe-audit`
 
