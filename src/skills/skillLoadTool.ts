@@ -99,10 +99,11 @@ function describeSkillCatalog(catalog: SkillCatalog): string {
  * is refused for the rest of this toolset's life.
  */
 export function skillLoadTool(options: { readonly roots: readonly string[]; readonly record: NativeReceiptRecorder; readonly allow?: ReadonlySet<string>;
-  readonly initial?: GovernedSkillCatalog; readonly touched?: TouchedFiles; readonly guard?: SkillSessionGuard }): ToolDefinition {
+  readonly initial?: GovernedSkillCatalog; readonly touched?: TouchedFiles; readonly guard?: () => SkillSessionGuard }): ToolDefinition {
   const initial = options.initial ?? governedSkillCatalog(options.roots);
-  const guard = options.guard ?? (options.roots.length === 0 ? undefined : openSkillSessionGuard({ workspace: process.cwd(), persist: false, rootsOnly: true,
-    extraRoots: [...options.roots, ...newLayers(options.roots, readSkillTrust(), {}).map(layer => layer.root)] }));
+  const own = options.guard !== undefined || options.roots.length === 0 ? undefined : openSkillSessionGuard({ workspace: process.cwd(), persist: false, rootsOnly: true,
+    extraRoots: [...options.roots, ...newLayers(options.roots, readSkillTrust(), {}).map(layer => layer.root)] });
+  const guard = options.guard ?? (own === undefined ? undefined : () => own);
   const activated = pathActivation(initial, options.touched);
   const tool = defineTool({
     name: "skill.load",
@@ -134,7 +135,7 @@ export function skillLoadTool(options: { readonly roots: readonly string[]; read
       if (execution.effectiveMode === "SIMULATE") return { ok: true, output: `[amc: SIMULATE skill.load ${skill.name}; not loaded]` };
       const governance = (skill as GovernedSkill).governance;
       // The bytes handed over must be the ones the tier was decided on (review M, 2026-11-24).
-      const changed = guard?.check(skill) ?? null;
+      const changed = guard?.().check(skill) ?? null;
       if (changed !== null) throw new NativeToolRefusal("skill.load", changed);
       if (!stillAsDecided(skill as GovernedSkill)) throw new NativeToolRefusal("skill.load", `skill "${name}" changed while it was being loaded, so it was not loaded`);
       allow({ skill: skill.name, skillDigest: skill.digest, sourcePath: skill.sourcePath, tier: governance.tier, scope: governance.scope, treeSha256: governance.treeSha256 });

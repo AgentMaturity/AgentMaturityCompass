@@ -302,7 +302,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const recorder = options.recorder;
   // HP-29: skill.load, the session's skill guard (baseline checked at use, after each step and at close) and the
   // file-tool write marks (a write under a skill root marks that skill for a person's review first).
-  const skills = composeToolsetSkills({ workspace, sessionId: options.sessionId, skillRoots: options.skillRoots ?? workspaceSkillRoots(workspace),
+  const skills = composeToolsetSkills({ workspace, sessionId: () => options.sessionId, skillRoots: options.skillRoots ?? workspaceSkillRoots(workspace),
     delegated: options.delegation !== undefined, record: (execution, receipt) => recordNative(execution, receipt), touched: { workspace, paths: () => ledger.touchedPaths() },
     ...(options.skillAllow === undefined ? {} : { allow: options.skillAllow }), events: () => options.recorder?.readEvents?.() ?? [] });
   const checkpoint = skills.wrapCheckpoint(fileCheckpoints(() => recorder?.retainFileCheckpoint === undefined ? null : recorder as FileCheckpointWriter));
@@ -666,7 +666,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     readiness,
     planModeWithheld,
     recordAudit,
-    skillGuard: skills.guard,
+    get skillGuard() { return skills.guard; },
     recordSkillLoad: skills.recordSkillLoad,
     ...(options.askUser ? { humanQuestion: { answerer: options.askUser, sessionId: currentSessionId } } : {}),
     hasOwnedWork,

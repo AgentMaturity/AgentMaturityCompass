@@ -40,6 +40,8 @@ export interface SkillGuardOptions {
   readonly extraRoots?: readonly string[];
   /** Watch only `extraRoots`: no walk, no home roots (a stand-alone skill.load with no session guard). */
   readonly rootsOnly?: boolean;
+  /** A snapshot taken earlier (when the toolset was composed), used as the start unless a resumed start exists. */
+  readonly start?: SkillSnapshot;
 }
 
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } };
@@ -159,7 +161,7 @@ export function activeSkillGuard(workspace: string): SkillSessionGuard | undefin
 
 /** Open the guard for a session: recover leftovers, take or restore the baseline, write the crash file. */
 export function openSkillSessionGuard(opts: SkillGuardOptions): SkillSessionGuard {
-  const now = snapshotSkills(opts.workspace, commonOf(opts));
+  const now = opts.start ?? snapshotSkills(opts.workspace, commonOf(opts));
   const recovered = opts.persist === false ? [] : recoverLeftovers(opts, now);
   const own = opts.sessionId === undefined ? null : readBaselineFile(homeOf(opts), fileOf(opts));
   const earlier = own?.entries ?? baselineFromEvents(opts.events);
