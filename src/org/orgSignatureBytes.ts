@@ -3,14 +3,15 @@ import { signingPurposeForKind, type SignKind } from "../crypto/signing/signerTy
 import { describePolicySigner } from "../crypto/signing/signer.js";
 import { verifySignatureEnvelope } from "../crypto/signing/signatureEnvelope.js";
 import { assertKeysetComplete, boundProviderKey, keysetDeclared } from "../keys/keyset.js";
-import { getPurposeKeyHistory, readHistory } from "../keys/signingKeys.js";
+import { getPurposeKeyHistory, getSigningPublicKeyPem, readHistory } from "../keys/signingKeys.js";
 import { getPublicKeyPem } from "../crypto/keys.js";
 import { verifyWithKey } from "../keys/algorithmPolicy.js";
 import { sha256Hex } from "../utils/hash.js";
 import { inCheckPass } from "../utils/checkPass.js";
 
 /** Explicit-kind same-read verifier for migrated consumers; never changes the trust.yaml/bootstrap facade. */
-export const verifyAuditorSignatureBytes = inCheckPass(function verifyAuditorSignatureBytes(workspace: string, kind: SignKind, bytes: Uint8Array, sidecar: Uint8Array): {
+export const verifyAuditorSignatureBytes = inCheckPass(function verifyAuditorSignatureBytes(workspace: string, kind: SignKind, bytes: Uint8Array, sidecar: Uint8Array,
+  options: { workspacePurposeOnly?: boolean; workspacePurposeKeyPem?: string } = {}): {
   valid: boolean; reason: string | null;
 } {
   try {
@@ -18,7 +19,10 @@ export const verifyAuditorSignatureBytes = inCheckPass(function verifyAuditorSig
     if (signed.digestSha256 !== digest) return { valid: false, reason: "digest mismatch" };
     assertKeysetComplete(workspace);
     const purpose = signingPurposeForKind(kind), keys: string[] = [];
-    if (signed.envelope?.signer.type === "NOTARY") {
+    if (options.workspacePurposeOnly) {
+      if (signed.envelope?.signer.type === "NOTARY") return { valid: false, reason: "signature uses a shared notary authority" };
+      keys.push(options.workspacePurposeKeyPem ?? getSigningPublicKeyPem(workspace, purpose));
+    } else if (signed.envelope?.signer.type === "NOTARY") {
       // A label does not turn an ordinary role/purpose signature into a notary signature.
       const history = readHistory(workspace, "auditor", getPublicKeyPem(workspace, "auditor"));
       keys.push(...(history?.entries.filter(entry => entry.source === "notary").map(entry => entry.publicKeyPem) ?? []));

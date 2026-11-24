@@ -1,3 +1,5 @@
+import { isAbsolute, resolve } from "node:path";
+
 export const PROVIDER_KEY_ENV_NAMES = [
   "OPENAI_API_KEY",
   "AZURE_OPENAI_API_KEY",
@@ -82,11 +84,17 @@ export function dummyProviderKeyEnv(): Record<string, string> {
 const RUNTIME_CHILD_AMC_SECRETS: readonly string[] = ["AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_FILE",
   "AMC_POSTGRES_URL_FILE", "AMC_PRIVACY_HASH_SALT"]; // its evidence store, and the salt its own trace hashes use
 
-/** The SDK child's default environment (WP36, DXC-38): an allow-list, AMC's non-secret settings and the vault. */
-export function runtimeChildEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = commandEnv(parent);
-  for (const [key, value] of Object.entries(parent)) {
-    if (key.startsWith("AMC_") && value !== undefined && (!isAmcSecretEnv(key) || RUNTIME_CHILD_AMC_SECRETS.includes(key))) env[key] = value;
+/** The SDK child changes to its workspace. Anchor inherited home settings in the caller's cwd before that change. */
+export function runtimeChildEnv(parent: NodeJS.ProcessEnv, inheritAll = false): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = inheritAll ? { ...parent } : commandEnv(parent);
+  if (!inheritAll) {
+    for (const [key, value] of Object.entries(parent)) {
+      if (key.startsWith("AMC_") && value !== undefined && (!isAmcSecretEnv(key) || RUNTIME_CHILD_AMC_SECRETS.includes(key))) env[key] = value;
+    }
+  }
+  for (const key of ["HOME", "USERPROFILE", "AMC_HOME", "AMC_CONTROL_CHECKPOINT_DIR"]) {
+    const path = env[key]?.trim();
+    if (path && !isAbsolute(path)) env[key] = resolve(path);
   }
   return env;
 }

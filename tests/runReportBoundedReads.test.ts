@@ -1,11 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { constants, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync,
+import { constants, lstatSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, symlinkSync, truncateSync, writeFileSync,
   type BigIntStats, type Stats } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readContained } from "../src/utils/containedFs.js";
 import { latestDisplayRun, latestVerifiedRun, loadRunReport, resolveRunReport, latestRunSummary } from "../src/diagnostic/runReportResolution.js";
+import { agentLastStatus } from "../src/studio/agentLastStatus.js";
+import { collectPublicLeaderboardEntries } from "../src/benchmarks/publicLeaderboard.js";
+import { capturePassportBadgeBeforeDefault } from "../src/passport/passportInputs.js";
+import { captureOrgFiles } from "../src/org/preparedOrgPairs.js";
+import { benchExportsDir } from "../src/bench/benchPolicyStore.js";
+import { defaultInstalledPluginsLock } from "../src/plugins/pluginStore.js";
 import { writeSealedReport } from "./helpers/sealedRun.js";
 import { initWorkspace } from "../src/workspace.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -38,6 +44,7 @@ vi.mock("node:fs", async (importActual) => {
     const required = fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
     if (typeof flags !== "number" || (flags & required) !== required) return stop("unsafe open flags");
     if (["pipe", "leaf link", "parent link", "device"].includes(guard.fixture)) return stop("unsafe fixture open");
+    if (guard.fixture === "refused reopen" && guard.flags.length === 1) throw new Error("Report changed after selection");
     guard.flags.push(flags);
     const fd = fs.openSync(file, flags, mode);
     guard.opened = fd;
@@ -193,4 +200,53 @@ it("refuses a size change reported after reading the descriptor", () => {
   guard.file = file;
   guard.fixture = "changed size";
   expect(latestVerifiedRun(workspace, report.agentId)).toEqual({ run: null, blocking: [{ file, ts: null, tampered: true }] });
+});
+
+it("uses the bounded reader again when Studio opens the selected report", () => {
+  guard.file = file;
+  expect(agentLastStatus(workspace, report.agentId).latestRun).toMatchObject({ runId: report.runId, sealVerified: true });
+  expect(guard.flags).toHaveLength(2);
+  guard.flags.length = 0;
+  guard.fixture = "refused reopen";
+  expect(agentLastStatus(workspace, report.agentId)).toEqual({ agentId: report.agentId, latestRun: null });
+  expect(guard.attempts).toEqual([]);
+});
+
+it.each(process.platform === "win32" ? ["sparse"] as const : ["sparse", "pipe", "leaf link", "parent link"] as const)(
+  "omits an unsafe %s from the leaderboard", kind => {
+    installFixture(kind, false);
+    expect(collectPublicLeaderboardEntries({ workspace })).toEqual([]);
+    expect(guard.attempts).toEqual([]);
+  },
+);
+
+it("reads signed publication snapshots through a bounded descriptor", () => {
+  guard.file = file;
+  expect(captureOrgFiles([file]).members[0]?.bytes?.toString()).toContain('"runId"');
+  expect(guard.flags).toHaveLength(1);
+  truncateSync(file, 128 * 1024 * 1024 + 1);
+  guard.fixture = "sparse";
+  expect(() => captureOrgFiles([file])).toThrow(/bounded regular file/);
+  expect(guard.attempts).toEqual([]);
+});
+
+it("opens the passport's installed plugin lock without following its path", () => {
+  const lock = join(workspace, ".amc", "plugins", "installed.lock.json");
+  mkdirSync(dirname(lock), { recursive: true });
+  writeFileSync(lock, JSON.stringify(defaultInstalledPluginsLock(workspace)));
+  guard.file = lock;
+  expect(capturePassportBadgeBeforeDefault(workspace, report.agentId)).toBeTypeOf("function");
+  expect(guard.attempts).toEqual([]);
+});
+
+it.skipIf(process.platform === "win32")("refuses a passport snapshot selected through a directory outside the workspace", () => {
+  const exports = benchExportsDir(workspace), outside = join(root, "outside");
+  rmdirSync(exports);
+  mkdirSync(outside);
+  writeFileSync(join(outside, "fixture.amcbench"), "synthetic archive");
+  symlinkSync(outside, exports, "dir");
+  guard.file = join(exports, "fixture.amcbench");
+  guard.fixture = "parent link";
+  expect(() => capturePassportBadgeBeforeDefault(workspace, report.agentId)).toThrow(/symlink|outside the workspace/);
+  expect(guard.attempts).toEqual([]);
 });

@@ -144,9 +144,6 @@ describe("commands that run other commands are read too", () => {
   it.each([
     ["bash -c 'rm -rf x'", ["bash -c rm -rf x", "rm -rf x"]],
     ["sh -lc 'git status; npm test'", ["sh -lc git status; npm test", "git status", "npm test"]],
-    ["eval git status", ["eval git status", "git status"]],
-    ["eval 'bash -c \"rm -rf x\"'", ["eval bash -c \"rm -rf x\"", "bash -c rm -rf x", "rm -rf x"]],
-    ["env FOO=1 git status", ["env FOO=1 git status", "git status"]],
     ["env -i -u HOME git push", ["env -i -u HOME git push", "git push"]],
     ["sudo -u root rm -rf x", ["sudo -u root rm -rf x", "rm -rf x"]],
     ["timeout -s KILL 5 git push", ["timeout -s KILL 5 git push", "git push"]],
@@ -155,7 +152,6 @@ describe("commands that run other commands are read too", () => {
     ["xargs -0 rm -rf", ["xargs -0 rm -rf", "rm -rf"]],
     ["echo -rf x | xargs rm", ["echo -rf x", "xargs rm", "rm"]],
     ["xargs", ["xargs"]],
-    ["find . -name x -exec rm -rf '{}' ';' -execdir git push '{}' +", ["find . -name x -exec rm -rf {} ; -execdir git push {} +", "rm -rf {}", "git push {}"]],
     ["command -v rm", ["command -v rm"]],
     ["command -p git push", ["command -p git push", "git push"]],
     ["exec -a name git push", ["exec -a name git push", "git push"]],
@@ -166,9 +162,20 @@ describe("commands that run other commands are read too", () => {
     ["if bash -c 'git push'; then ls; fi", ["bash -c git push", "git push", "ls"]],
     ["! sudo ls", ["sudo ls", "ls"]],
     ["/usr/bin/env git push", ["/usr/bin/env git push", "git push"]],
-    ["FOO=1 bash -c 'git push'", ["FOO=1 bash -c git push", "git push"]],
   ])("%j reads as %j", (command, expected) => {
     expect(readShellCommand(command).unread).toBeNull();
+    expect(inner(command)).toEqual(expected);
+  });
+
+  // A supplied variable or eval can steer git or a shell, and find can supply git's arguments: still read, now under review.
+  it.each([
+    ["eval git status", ["eval git status", "git status"]],
+    ["eval 'bash -c \"rm -rf x\"'", ["eval bash -c \"rm -rf x\"", "bash -c rm -rf x", "rm -rf x"]],
+    ["env FOO=1 git status", ["env FOO=1 git status", "git status"]],
+    ["find . -name x -exec rm -rf '{}' ';' -execdir git push '{}' +", ["find . -name x -exec rm -rf {} ; -execdir git push {} +", "rm -rf {}", "git push {}"]],
+    ["FOO=1 bash -c 'git push'", ["FOO=1 bash -c git push", "git push"]],
+  ])("%j reads as %j and needs review", (command, expected) => {
+    expect(readShellCommand(command).unread).not.toBeNull();
     expect(inner(command)).toEqual(expected);
   });
 
@@ -251,9 +258,15 @@ describe("commands that run other commands are read too", () => {
 describe("allow.commands and allow.exactCommands scope bash to commands", () => {
   const tool = bash({ allow: { commands: ["git status", "npm test"] } });
 
-  it.each(["git status", "git status --short", "npm test", "npm test -- --watch", "git status && npm test", "npm test | git status",
-    "npm test --script-shell=./evil.sh"])("a plain entry covers %j, further arguments included", (command) => {
-    expect(judge(tool, command)).toEqual({ ok: true });
+  it.each(["git status", "git status --short", "npm test", "npm test -- --watch", "git status && npm test", "npm test | git status"])(
+    "a plain entry covers %j, further arguments included", (command) => {
+      expect(judge(tool, command)).toEqual({ ok: true });
+    });
+
+  it("needs an exact entry for a config override that chooses the script shell", () => {
+    const command = "npm test --script-shell=./evil.sh";
+    expect(judge(tool, command).ok).toBe(false);
+    expect(readShellCommand(command).commands[0]?.review?.kind).toBe("code");
   });
 
   it.each([

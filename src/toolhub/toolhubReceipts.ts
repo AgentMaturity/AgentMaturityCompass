@@ -64,6 +64,19 @@ export function redactedEvidenceValue(workspace: string, value: unknown): unknow
   return JSON.parse(redactToolPayload(workspace, JSON.stringify(value)).redacted) as unknown;
 }
 
+function redactReadResult(workspace: string, payload: Record<string, unknown>, cap: number) {
+  const original = redactToolPayload(workspace, payload, "fs.read");
+  const redactedPayloadBytes = Buffer.byteLength(original.redacted);
+  const result = payload.result;
+  if (redactedPayloadBytes <= cap || result === null || typeof result !== "object"
+    || !("bytes" in result) || typeof result.bytes !== "number") return original;
+
+  const summary = redactToolPayload(workspace, { ...payload, result: {
+    bytes: result.bytes, outputOmitted: true, redactedPayloadBytes, redactedPayloadSha256: original.bodySha256
+  } }, "fs.read");
+  return { ...summary, wasRedacted: original.wasRedacted || summary.wasRedacted };
+}
+
 export function appendToolEvidenceWithReceipt(params: {
   ledger: Ledger;
   workspace: string;
@@ -77,7 +90,9 @@ export function appendToolEvidenceWithReceipt(params: {
   extraMeta?: Record<string, unknown>;
 }): { eventId: string; receipt?: string } {
   const providerId = params.providerId ?? "toolhub";
-  const redacted = redactToolPayload(params.workspace, params.payload, params.eventType === "tool_result" ? params.toolName : undefined);
+  const redacted = params.eventType === "tool_result" && params.toolName === "fs.read"
+    ? redactReadResult(params.workspace, params.payload, params.ledger.maxPayloadBytesPerEvent)
+    : redactToolPayload(params.workspace, params.payload, params.eventType === "tool_result" ? params.toolName : undefined);
 
   if (params.eventType === "tool_action" || params.eventType === "tool_result") {
     const out = params.ledger.appendEvidenceWithReceipt({

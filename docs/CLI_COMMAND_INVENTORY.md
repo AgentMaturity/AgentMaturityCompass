@@ -129,6 +129,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc audit binder export-execute` | Execute previously approved external binder export | `--approval <id>` | - |
 | `amc audit binder export-request` | Create dual-control approval request for external binder sharing | `--scope <scope>`<br>`--agent <agentId>`<br>`--out <file.amcaudit>`<br>`--id <id>`<br>`--request-id <id>` | - |
 | `amc audit binder list` | List exported binders and cached workspace binder | - | - |
+| `amc audit binder validation` | Build or verify an evidence package for review | - | - |
+| `amc audit binder validation build` | Build a signed evidence package and printable binder | `--type <type>`<br>`--agent <id>`<br>`--since <date>`<br>`--out <file>`<br>`--not-applicable <control>`<br>`--reason <text>`<br>`--session-token-file <path>`<br>`--pubkey <file>`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--json` | - |
+| `amc audit binder validation verify` | Check an evidence package offline | `--binder <file>`<br>`--against <workspace>`<br>`--pubkey <file>`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--json` | - |
 | `amc audit binder verify` | Verify an .amcaudit binder or a signed industry-pack audit (.json) | `--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored`<br>`--json` | - |
 | `amc audit export` | Export enterprise audit logs for Splunk, Datadog, CloudTrail, or Azure Monitor | `--format <format>`<br>`--output <path>`<br>`--limit <n>` | - |
 | `amc audit init` | Initialize signed audit policy and compliance maps | - | - |
@@ -478,7 +481,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc explain` | Plain-English explanation for a diagnostic question (example: AMC-2.1) | `--json`<br>`--not-applicable <reason>`<br>`--applicable` | - |
 | `amc export` | Export policy packs and badges | - | - |
 | `amc export badge` | Export deterministic maturity badge SVG for a run | `--run <runId>`<br>`--out <file>`<br>`--agent <agentId>` | - |
-| `amc export grc` | Export the latest run as labelled GRC evidence (+ SARIF developer findings) | `--framework <framework>`<br>`--out <file>`<br>`--sarif <file>`<br>`--agent <agentId>`<br>`--json` | - |
+| `amc export grc` | Export the latest run as labelled GRC evidence (+ SARIF developer findings) | `--framework <framework>`<br>`--out <file>`<br>`--sarif <file>`<br>`--agent <agentId>`<br>`--json`<br>`--with-validation-evidence` | - |
 | `amc export oscal` | Export the control catalog, a compiled plan and its control results as OSCAL 1.2.3, with a loss report (experimental) | `--out <dir>`<br>`--plan <plan.json>`<br>`--results <file>` | - |
 | `amc export policy` | Export framework-agnostic North Star policy integration pack | `--target <name>`<br>`--out <dir>`<br>`--agent <agentId>` | - |
 | `amc federate` | Offline federation sync operations | - | - |
@@ -1063,7 +1066,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc score` | Maturity scoring, adversarial testing, and evidence collection | `--tier <tier>` | - |
 | `amc score a2a-protocol` | Score agent-to-agent protocol maturity: card completeness, lifecycle, auth, format, errors, discovery | `--file <path>`<br>`--json` | - |
 | `amc score adversarial` | Test gaming resistance of scoring | `--json` | - |
-| `amc score alignment-index` | Compute composite alignment index | `--json` | - |
+| `amc score alignment-index` | Alignment index requires measured agent evaluation scores for truthfulness, instruction compliance, safety, behavioral consistency, goal integrity, feedback source validation, and resistance to goal misgeneralization, reward hacking, and deceptive alignment | `--json` | - |
 | `amc score audit-depth` | Score audit trail depth and completeness | `--json` | - |
 | `amc score autonomy-duration` | Track time between human checkpoints with domain risk profiles | `--json` | - |
 | `amc score behavioral-contract` | Score agent behavioral contract maturity (alignment card, permitted/forbidden actions) | `--json` | - |

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync, readdirSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { z } from "zod";
@@ -21,6 +22,12 @@ import { inCheckPass } from "../../utils/checkPass.js";
 
 const blobIdRegex = /^blob_[a-z2-7]{26}$/;
 const blobEnvelopeOverhead = blobMagicV1().length + 4 + 12 + 32 + 32 + 4 + 16;
+const containedReadLimit = new AsyncLocalStorage<number>();
+
+/** Use contained bounded blob reads throughout a verification, including async request re-derivation. */
+export function withContainedBlobReads<T>(maxBytes: number, verify: () => T): T {
+  return containedReadLimit.run(maxBytes, verify);
+}
 
 function toBase32(input: Buffer): string {
   const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
@@ -146,6 +153,11 @@ function normalizeStoredPath(workspace: string, payloadPath: string): string {
   return pathExists(absolute) ? absolute : payloadPath;
 }
 
+function readStoredBlob(workspace: string, payloadPath: string): Buffer {
+  const limit = containedReadLimit.getStore();
+  return limit === undefined ? readFileSync(normalizeStoredPath(workspace, payloadPath)) : readContained(workspace, payloadPath, limit);
+}
+
 type BoundedBlobFailure =
   "missing-payload" | "unsafe-payload" | "payload-too-large" | "payload-key-unavailable" | "payload-unreadable" | "tampered-payload";
 
@@ -166,7 +178,8 @@ function boundedBlobFileFailure(error: unknown): BoundedBlobFailure {
   return "payload-unreadable";
 }
 
-function readBoundedBlob(workspace: string, payloadPath: string, blobId: string | null, maxBytes: number): Buffer {
+/** Adapt replay's plaintext limit and signed locator to the shared stored-byte limit. */
+function readReplayBlob(workspace: string, payloadPath: string, blobId: string | null, maxBytes: number): Buffer {
   const name = basename(payloadPath);
   if (payloadPath !== join(".amc", "blobs", name) || (blobId === null && !/^[0-9a-f]{64}\.txt$/.test(name))) {
     throw new BoundedBlobReadError("unsafe-payload");
@@ -174,7 +187,8 @@ function readBoundedBlob(workspace: string, payloadPath: string, blobId: string 
   const limit = maxBytes + (blobId === null ? 0 : blobEnvelopeOverhead);
   if (!Number.isSafeInteger(limit) || maxBytes < 0) throw new BoundedBlobReadError("payload-unreadable");
   try {
-    return readContained(workspace, `.amc/blobs/${name}`, limit);
+    return withContainedBlobReads(Math.min(limit, containedReadLimit.getStore() ?? limit),
+      () => readStoredBlob(workspace, `.amc/blobs/${name}`));
   } catch (error) {
     throw new BoundedBlobReadError(boundedBlobFileFailure(error), error);
   }
@@ -186,8 +200,8 @@ function readLegacyOrEncryptedBlob(workspace: string, payloadPath: string, maxBy
   bytes: Buffer;
 } {
   const blobId = parseBlobIdFromPath(payloadPath);
-  const bytes = maxBytes === undefined ? readFileSync(normalizeStoredPath(workspace, payloadPath))
-    : readBoundedBlob(workspace, payloadPath, blobId, maxBytes);
+  const bytes = maxBytes === undefined ? readStoredBlob(workspace, payloadPath)
+    : readReplayBlob(workspace, payloadPath, blobId, maxBytes);
   if (!blobId) {
     return { encrypted: false, blobId: null, bytes };
   }

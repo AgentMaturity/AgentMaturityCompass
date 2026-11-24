@@ -1,11 +1,21 @@
 import { join } from "node:path";
 import type { Ledger } from "../ledger/ledger.js";
+import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
 import { captureRunReportOutputs, runReportFailure } from "../ledger/runReportOutputs.js";
 import type { RunHashPublicationOptions } from "../ledger/runHashSignature.js";
 import type { DiagnosticReport } from "../types.js";
 import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { appendDiagnosticFailureReceipt } from "./runVerdictReceipt.js";
+
+function insertDiagnosticRun(ledger: Ledger, report: DiagnosticReport, targetProfileId: string | null): void {
+  runImmediateTransaction(ledger.db, () => {
+    ledger.insertRun({ run_id: report.runId, window_start_ts: report.windowStartTs, window_end_ts: report.windowEndTs,
+      target_profile_id: targetProfileId, report_json_sha256: report.reportJsonSha256, run_seal_sig: report.runSealSig, status: report.status });
+    appendDiagnosticFailureReceipt(ledger, report);
+  });
+}
 
 /** Actual runner tail; the original report calculation and Markdown renderer stay in runner.ts. */
 export async function publishDiagnosticReport(params: {
@@ -28,10 +38,10 @@ export async function publishDiagnosticReport(params: {
     const json = JSON.stringify(report, null, 2); current();
     if (outputs) outputs.write(jsonPath, json); else writeFileAtomic(jsonPath, json, 0o644);
     completed.push(jsonPath);
-    if (!params.noSign || params.unsignedStore) { phase = "diagnostic-sql"; current(); ledger.insertRun({
-      run_id: report.runId, window_start_ts: report.windowStartTs, window_end_ts: report.windowEndTs,
-      target_profile_id: params.targetProfileId, report_json_sha256: hash, run_seal_sig: runSealSig, status: report.status
-    }); completed.push(`run:${report.runId}`); }
+    if (!params.noSign || params.unsignedStore) {
+      phase = "diagnostic-sql"; current(); insertDiagnosticRun(ledger, report, params.targetProfileId);
+      completed.push(`run:${report.runId}`);
+    }
     phase = "diagnostic-markdown"; const markdown = params.render(report); current(); ensureDir(params.reportsDir);
     if (outputs) outputs.write(markdownPath, markdown); else writeFileAtomic(markdownPath, markdown, 0o644);
     completed.push(markdownPath); current(); return report;
