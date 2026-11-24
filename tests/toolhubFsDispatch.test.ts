@@ -89,6 +89,32 @@ it("executes a read through an allowed alias and signs the requested path and re
   expect(result!.body).toMatchObject({ result: expected, simulated: false, success: true });
 });
 
+it.each([200_000, 40_000])("returns a %i-byte read intact and signs a compact result when its JSON exceeds the cap", async byteCount => {
+  const path = "workspace/output/large.txt";
+  const output = '"'.repeat(byteCount); // JSON escaping can exceed the cap even when the file does not.
+  writeFileSync(join(workspace, path), output);
+  const request = intent("fs.read", { path });
+  const execution = await service.executeIntent({ intentId: request.intentId });
+  expect(execution.result).toEqual({ output, bytes: byteCount });
+  const [action, result] = signedEvidence(request.intentId);
+  expect([execution.actionReceipt, execution.resultReceipt]).toEqual([action!.receipt, result!.receipt]);
+  const redactedPayload = JSON.stringify({ ...result!.body, result: execution.result });
+  expect(result!.body).toMatchObject({ success: true, state: "completed", result: {
+    bytes: byteCount, outputOmitted: true, redactedPayloadBytes: Buffer.byteLength(redactedPayload), redactedPayloadSha256: sha256Hex(redactedPayload)
+  } });
+  expect(result!.body.result).not.toHaveProperty("output");
+});
+
+it("keeps the host path out of a missing read error and its signed result", async () => {
+  const path = "workspace/output/missing.txt";
+  const request = intent("fs.read", { path });
+  await expect(service.executeIntent({ intentId: request.intentId })).rejects.toMatchObject({ code: "ENOENT",
+    message: `ToolHub could not read "${path}" (ENOENT).` });
+  const [, result] = signedEvidence(request.intentId);
+  expect(result!.body).toMatchObject({ success: false, reasonCode: "definite_failure", result: { error: `ToolHub could not read "${path}" (ENOENT).` } });
+  expect(JSON.stringify(result!.body)).not.toContain(workspace);
+});
+
 it("signs the exact approved write request and result and writes the UTF-8 bytes", async () => {
   const args = { path: "workspace/output/created.txt", content: "é\n" };
   const created = await service.createIntentAsync({ initiator: "fixture-operator", agentId, toolName: "fs.write", args, requestedMode: "EXECUTE" });

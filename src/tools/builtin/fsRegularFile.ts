@@ -26,7 +26,7 @@ function visitRegularFile(path: string, end: number, consume: (chunk: Buffer) =>
   const expected = resolve(path);
   const before = lstatSync(path, { bigint: true });
   if (!before.isFile()) throw nonRegular(path, identity !== undefined && before.isDirectory() ? "EISDIR" : undefined);
-  const changedPath = () => new Error(`"${path}" changed location while being opened — read it again, then retry`);
+  const changedPath = () => Object.assign(new Error(`"${path}" changed location while being opened — read it again, then retry`), { code: "ESTALE" });
   // Tool callers pass the canonical workspace path. Recheck before opening so
   // replacing an ancestor with a symlink cannot redirect it outside that bound.
   if (realpathSync(path) !== expected) throw changedPath();
@@ -55,7 +55,7 @@ function visitRegularFile(path: string, end: number, consume: (chunk: Buffer) =>
     }
     const after = fstatSync(descriptor, { bigint: true });
     if (bytes !== length || after.size !== status.size || after.mtimeNs !== status.mtimeNs || after.ctimeNs !== status.ctimeNs) {
-      throw new Error(`"${path}" changed while being read — read it again, then retry`);
+      throw Object.assign(new Error(`"${path}" changed while being read — read it again, then retry`), { code: "ESTALE" });
     }
     return bytes;
   } finally {

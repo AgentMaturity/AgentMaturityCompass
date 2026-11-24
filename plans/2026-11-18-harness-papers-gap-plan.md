@@ -51,6 +51,7 @@ Keys are stable; lanes cite them.
 
 ### Tools (D3, R5)
 - C3 covers the ToolHub HTTP file executors. `fs.write` uses the native pinned-folder writer on macOS and Linux. Windows retains its in-process writer. `fs.read` checks the opened file's identity. See [ToolHub filesystem calls](../docs/TOOLHUB.md#filesystem-calls).
+  C11 keeps large read results intact for callers, signs a size and digest when the redacted result exceeds the ledger event limit, and reports filesystem errors without reporting host paths from the parent path check.
 - HP-13 Edit tool has no Unicode/whitespace canonicalization and no closest-match hint.
 - HP-14 No argument coercion for schema drift.
 - HP-15 No lint or LSP diagnostics after edits.
@@ -96,9 +97,11 @@ Keys are stable; lanes cite them.
   changes re-derived request bytes, so it needs a versioned projection rule (found in `routes`).
 - HP-55 Session export returns 409 with verification guidance when the session store fails its checks and 404 when verified history has no such session.
   Oversight assessment uses the named agent's evidence-backed diagnostic scores, reports missing evidence explicitly, and returns 404 for an unknown agent in the API.
-  The native agent records a refusal for an invalid inbox target before queuing or waking any work.
+  The native agent refuses invalid inbox targets before queuing or waking any work. It records up to ten individual refusals, one overflow notice, and the suppressed count at session close.
   Memory assessment uses the named agent's verified diagnostic, preserves measured zero, and reports missing evidence with a null score.
   Diagnostic and assurance report reads check the directory chain and accept only bounded regular files before using their contents.
+  C11 applies the diagnostic read limit to temporal freshness, Studio agent status, and the public leaderboard. Passport lock discovery and publication snapshots use bounded reads.
+  The alignment-index command reports an unevaluated result because it has no measured inputs. Checkpoint overflow attempts and successful writes have distinct audit phases.
 
 ### Orchestration and protocols (D6, R12, R13)
 - HP-25 Sub-agent definitions lack model, permission-mode and skills fields, scopes and fork modes.

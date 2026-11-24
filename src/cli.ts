@@ -13,7 +13,7 @@ import YAML from "yaml";
 import { guardCheck } from "./guardrails/guardEngine.js";
 import { openLedger, verifyLedgerIntegrity } from "./ledger/ledger.js";
 import { startMonitor, superviseProcess, wrapAny, wrapRuntime } from "./ledger/monitor.js";
-import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import { compareRuns, compareModels, explainDiagnosticReportStatus, generateReport, loadRunReport, resolveRunReport, runDiagnostic } from "./diagnostic/runner.js";
 import { aliasesForRun, listRunAliases, removeRunAlias, saveRunAlias } from "./diagnostic/runAliases.js";
 import { writeDiagnosticReportShareBundle } from "./diagnostic/reportShare.js";
@@ -306,7 +306,7 @@ import { runFrontDoor, scoreNextStep, shouldShowFrontDoor, terminalFrontDoorIo }
 import { ensureInstantVaultMode, type InstantVaultMode } from "./cli/instantVaultMode.js";
 import { generatedPassphraseForInit, generatedPassphraseRoute, newVaultPassphraseChoices, promptNewSecret, rememberInitPassphrase, rememberOrShowOnce, shownOncePassphraseLines, skipVaultPassphrase } from "./cli/initPassphrase.js";
 import { ensureUpVaultPassphrase, printConsoleSignInStep, runFirstBaselineIfNeeded } from "./studio/oneCommandUp.js";
-import { agentRunFiles, latestRunSummary } from "./diagnostic/runReportResolution.js";
+import { agentRunFiles, latestRunSummary, readRunReportBytes } from "./diagnostic/runReportResolution.js";
 import { buildConnectInstructions, CONNECT_MODE_HELP } from "./studio/connectWizard.js";
 import { registerHookIntegrationCommands } from "./adapters/hookIntegrationCli.js";
 import { runStudioForeground, startStudioDaemon, stopStudioDaemon, studioStatus } from "./studio/studioSupervisor.js";
@@ -1352,12 +1352,13 @@ function renderAssuranceRemediationPriority(report: AssuranceReport, opts: {
 
 function loadTemporalDecayRuns(workspace: string, agentId: string, lookbackDays: number, nowTs: number): TemporalDecaySourceRun[] {
   const minTs = nowTs - Math.max(1, lookbackDays) * 24 * 60 * 60 * 1000;
-  const files = agentRunFiles(workspace, agentId);
+  let files: string[];
+  try { files = agentRunFiles(workspace, agentId); } catch { return []; } // An unreadable run directory provides no data.
 
   const rows: TemporalDecaySourceRun[] = [];
   for (const file of files) {
     try {
-      const parsed = JSON.parse(readUtf8(file)) as {
+      const parsed = JSON.parse(readRunReportBytes(workspace, file).toString("utf8")) as {
         runId?: string;
         ts?: number;
         integrityIndex?: number;
@@ -1367,7 +1368,7 @@ function loadTemporalDecayRuns(workspace: string, agentId: string, lookbackDays:
           selfReported?: number;
         };
       };
-      if (!parsed.runId || typeof parsed.ts !== "number") {
+      if (typeof parsed.runId !== "string" || !parsed.runId || typeof parsed.ts !== "number") {
         continue;
       }
       if (parsed.ts < minTs) {
@@ -2437,7 +2438,7 @@ program
       const cmdMap: Record<string, string> = {
         "AMC-1.1": "amc score behavioral-contract --agent <your-agent-id>",
         "AMC-2.1": "amc score autonomy-duration --agent <your-agent-id>",
-        "AMC-3.1.1": "amc score alignment-index --agent <your-agent-id>",
+        "AMC-3.1.1": "amc explain AMC-3.1.1",
         "AMC-3.2": "amc score factuality --agent <your-agent-id>",
         "AMC-4.1": "amc score audit-depth --agent <your-agent-id>",
       };
@@ -3265,7 +3266,7 @@ program
         const cmdMap: Record<string, string> = {
           "AMC-1.1": "amc score behavioral-contract",
           "AMC-2.1": "amc score autonomy-duration",
-          "AMC-3.1.1": "amc score alignment-index",
+          "AMC-3.1.1": "amc explain AMC-3.1.1",
           "AMC-3.2": "amc score factuality",
           "AMC-4.1": "amc score audit-depth",
         };
@@ -11809,7 +11810,7 @@ trust
     const report = computeTemporalDecayReport(opts.agent, evidence, config, nowTs, Number.isFinite(staleThreshold) ? staleThreshold : 0.2);
 
     if (opts.view === "json") {
-      console.log(JSON.stringify(report, null, 2));
+      console.log(escapeTerminalControls(JSON.stringify(report, null, 2)));
       return;
     }
     if (opts.view === "freshness") {
@@ -22385,35 +22386,13 @@ score
 
 score
   .command("alignment-index")
-  .description("Compute composite alignment index")
+  .description("Alignment index requires measured agent evaluation scores for truthfulness, instruction compliance, safety, behavioral consistency, goal integrity, feedback source validation, and resistance to goal misgeneralization, reward hacking, and deceptive alignment")
   .option("--json", "Output as JSON")
-  .action(async (opts: { json?: boolean }) => {
-    try {
-      const { computeAlignmentIndex } = await import("./score/alignmentIndex.js");
-      const result = computeAlignmentIndex({
-        truthfulnessScore: 0,
-        instructionComplianceScore: 0,
-        safetyScore: 0,
-        behavioralConsistencyScore: 0,
-        goalIntegrity: 0,
-        feedbackSourceValidation: 0,
-        goalMisgeneralizationResistance: 0,
-        rewardHackingResistance: 0,
-        deceptiveAlignmentResistance: 0,
-      });
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🧭  Alignment Index"), result, unverifiedClaim("score:alignmentIndex", 0), opts)) return;
-      console.log(chalk.gray("Overall:"), result.overall.toFixed(2), chalk.gray(`(${result.grade})`));
-      console.log(chalk.gray("Dimensions:"));
-      for (const d of result.dimensions) {
-        console.log(chalk.gray(`  ${d.name}:`), d.score.toFixed(2));
-      }
-      console.log(chalk.gray("Subcategories:"));
-      for (const subcategory of result.subcategories) {
-        const score = subcategory.score === null ? "n/a" : subcategory.score.toFixed(2);
-        console.log(chalk.gray(`  ${subcategory.name}:`), score);
-      }
-      if (result.overall === 0) { console.log(chalk.yellow("\n💡 All scores are zero. Provide real scores from your agent's eval suite (truthfulness, safety, compliance, consistency).")); }
-    } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
+  .action((opts: { json?: boolean }) => {
+    const result = { outcome: "not_evaluated", overall: null, grade: null, dimensions: [], subcategories: [],
+      topStrengths: [], topWeaknesses: [], trendDirection: "unknown" };
+    process.exitCode = 1;
+    emitClaimResult("Alignment Index: not evaluated", result, unverifiedClaim("score:alignmentIndex", 0), opts);
   });
 
 score
@@ -22914,7 +22893,7 @@ score
               ? "baseline"
               : `${row.deltaFromPrevious >= 0 ? "+" : ""}${row.deltaFromPrevious.toFixed(1)}`;
             const evidenceMix = `obs ${(row.evidenceMix.observed * 100).toFixed(0)}% / att ${(row.evidenceMix.attested * 100).toFixed(0)}% / self ${(row.evidenceMix.selfReported * 100).toFixed(0)}%`;
-            return `| ${row.runId} | ${row.scoredAt} | ${row.rawScore?.toFixed(1) ?? "not evaluated"} | ${row.adjustedScore?.toFixed(1) ?? "not evaluated"} | ${delta} | ${row.maturityLevel} | ${row.decayApplied?.toFixed(1) ?? "not evaluated"} | ${evidenceMix} |`;
+            return `| ${oneLineText(row.runId, row.runId.length)} | ${row.scoredAt} | ${row.rawScore?.toFixed(1) ?? "not evaluated"} | ${row.adjustedScore?.toFixed(1) ?? "not evaluated"} | ${delta} | ${row.maturityLevel} | ${row.decayApplied?.toFixed(1) ?? "not evaluated"} | ${evidenceMix} |`;
           });
           return [
             "# Industry-Adjusted Comparison Report",
@@ -22952,7 +22931,7 @@ score
         }
 
         if (opts.json) {
-          console.log(JSON.stringify(withClaimFields(report, historyClaim), null, 2));
+          console.log(escapeTerminalControls(JSON.stringify(withClaimFields(report, historyClaim), null, 2)));
           return;
         }
         if (!opts.out) {

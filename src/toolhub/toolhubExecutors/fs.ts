@@ -1,5 +1,5 @@
 import { realpathSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, relative } from "node:path";
 import { readRegularFile, regularFileStat, scanRegularFile } from "../../tools/builtin/fsRegularFile.js";
 import { commitPinnedChanges, CommitStopped, pinnedWorkspaceRoot, refuseBeforeWrite } from "../../tools/builtin/fsWritePrimitives.js";
 import { isWithin, physicalPathWithMissingSuffix } from "../../utils/pathSafety.js";
@@ -31,6 +31,16 @@ export function checkFsTarget(workspace: string, path: string, tool: ToolDefinit
   }
 }
 
+function assertNamedReadPath(path: string, checkedPath: string, root: string, phase: "after ToolHub path validation" | "during ToolHub read"): void {
+  let actual: string;
+  try { actual = realpathSync.native(path); } catch (error) {
+    const errno = (error as NodeJS.ErrnoException | null)?.code;
+    const code = typeof errno === "string" && /^E[A-Z0-9_]{1,63}$/.test(errno) ? errno : "ESTALE";
+    throw Object.assign(new Error(`ToolHub could not read "${oneLineText(relative(root, checkedPath) || ".")}" (${code}).`), { code });
+  }
+  if (actual !== checkedPath) throw Object.assign(new Error(`File changed location ${phase}.`), { code: "ESTALE" });
+}
+
 export function executeFsRead(params: {
   path: string;
   checkedPath: string;
@@ -46,11 +56,11 @@ export function executeFsRead(params: {
       bytes: 0
     };
   }
-  if (realpathSync.native(params.path) !== params.checkedPath) throw new Error("File changed location after ToolHub path validation.");
   if (!params.root || !params.folders) throw new Error("Missing checked ToolHub read directories.");
+  assertNamedReadPath(params.path, params.checkedPath, params.root.path, "after ToolHub path validation");
   const slice = process.platform === "win32" ? readRegularFile(params.checkedPath, params.maxBytes, params.identity) :
     runPinnedRead({ root: params.root, path: params.checkedPath, folders: params.folders, identity: params.identity, end: String(params.maxBytes) });
-  if (realpathSync.native(params.path) !== params.checkedPath) throw new Error("File changed location during ToolHub read.");
+  assertNamedReadPath(params.path, params.checkedPath, params.root.path, "during ToolHub read");
   return {
     output: slice.toString("utf8"),
     bytes: slice.length
