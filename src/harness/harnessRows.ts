@@ -3,6 +3,7 @@
  * A4 Review). Each row's record is parsed strictly and its digest recomputed; a row that does not parse or whose digest
  * does not match its record is reported as a problem, never shown as a harness.
  */
+import { z } from "zod";
 import type { EvidenceEvent } from "../types.js";
 import { harnessDigest, harnessRecordSchema, workspaceHarnessDigest, type HarnessRecord } from "./harnessRecord.js";
 
@@ -16,7 +17,11 @@ export interface HarnessRow {
   /** Null when the row's record does not parse (or the row says the record could not be built). */
   readonly record: HarnessRecord | null;
   readonly problem: string | null;
+  /** The skill roots and home the record was read with (context, unhashed), for `amc harness verify`. */
+  readonly inputs: { readonly skillRoots: readonly string[]; readonly amcHome: string | null } | null;
 }
+
+const inputsSchema = z.strictObject({ skillRoots: z.array(z.string().max(4096)).max(512), amcHome: z.string().max(4096).nullable() });
 
 type Row = Pick<EvidenceEvent, "event_type" | "meta_json"> & { readonly id?: string };
 const metaOf = (row: Row): Record<string, unknown> | null => {
@@ -43,7 +48,8 @@ export function harnessRowsOf(events: readonly Row[]): HarnessRow[] {
     const problem = stated ?? (record === null ? "record-invalid" : recomputed !== claimed ? "digest-mismatch" : null);
     // A stored digest is a claim: only the digest recomputed from a record that matches it is returned.
     return [{ eventId: row.id ?? "", harnessDigest: problem === null ? recomputed : null, workspaceDigest: problem === null ? workspaceHarnessDigest(record!) : null,
-      record: problem === null ? record : null, problem }];
+      record: problem === null ? record : null, problem,
+      inputs: inputsSchema.safeParse((meta.context as { inputs?: unknown } | undefined)?.inputs).data ?? null }];
   });
 }
 

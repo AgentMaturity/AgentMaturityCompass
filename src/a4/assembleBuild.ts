@@ -27,7 +27,7 @@ import { lifecyclePath, lifecycleStages } from "../lifecycle/lifecycle.js";
 import { evaluateEnforceResourceLifecycle, projectEnforceResourceLifecycleStatus, proposeEnforceResourceLifecycle } from "../enforce/resourceManifest.js";
 import { writeTypedMultiAgentGraph } from "../fleet/typedGraph.js";
 import { LeasePrincipalRefused, resolveLeasePrincipal } from "../leases/leasePrincipal.js";
-import { harnessDigestsRecorded } from "../harness/harnessRows.js";
+import { harnessRowsOf } from "../harness/harnessRows.js";
 import { openLedger } from "../ledger/ledger.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { readPresets, savePresets } from "../presets/agentPresets.js";
@@ -271,15 +271,20 @@ function verifiedSessionRows(workspace: string, sessionId: string): EvidenceEven
 }
 
 /**
- * HP-35: the harness digests the build session recorded, read from its verified rows, so a release names the harness it
- * was built and reviewed with. Undefined when the session has none (a session from before HP-35), which keeps the
- * review's bytes as before.
+ * HP-35: the harness the build session recorded, read from its verified rows, so a release names the harness it was
+ * built and reviewed with. Verified digests and problem codes are kept apart (review L3): a problem never sits in the
+ * digest list. `none` means the session has no harness row: it started before harness records, or its composition wrote
+ * none (the two cannot be told apart from the rows). Follow-up for lane evolve: refuse a release whose build session has
+ * no verified record.
  */
-export function buildSessionHarness(workspace: string, sessionId: string): { digests: string[] } | { status: "unverified" } | undefined {
+export function buildSessionHarness(workspace: string, sessionId: string):
+  { status: "recorded"; digests: string[]; problems: string[] } | { status: "none" | "unverified" } {
   const rows = verifiedSessionRows(workspace, sessionId);
   if (rows === "unverified") return { status: "unverified" };
-  const digests = rows === "none" ? [] : harnessDigestsRecorded(rows);
-  return digests.length === 0 ? undefined : { digests };
+  const harness = rows === "none" ? [] : harnessRowsOf(rows);
+  if (harness.length === 0) return { status: "none" };
+  return { status: "recorded", digests: [...new Set(harness.flatMap(row => row.harnessDigest === null ? [] : [row.harnessDigest]))],
+    problems: [...new Set(harness.flatMap(row => row.problem === null ? [] : [row.problem]))] };
 }
 
 /**
@@ -522,7 +527,7 @@ export async function reviewAssemble(ctx: A4ProducerContext): Promise<A4Producer
       effectivePolicy: { status: effectivePolicy.status, reason: effectivePolicy.reason, downgrades: effectivePolicy.downgrades,
         receipts: effectivePolicy.receipts.map(({ receiptId, sha256, policyDigest }) => ({ receiptId, sha256, policyDigest })) }, phases,
       coverage: coverage.status === "evaluated" ? { status: coverage.status, calls: coverage.calls, linked: coverage.linked, unknown: coverage.unknown }
-        : { status: coverage.status }, integrity, ...(harness === undefined ? {} : { harness }) });
+        : { status: coverage.status }, integrity, harness });
   }
   let evaluation: { decision: string; canApply: boolean; added: number; changed: number; removed: number } | { error: string };
   try {

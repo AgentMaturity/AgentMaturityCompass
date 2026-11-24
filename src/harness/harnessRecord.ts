@@ -30,7 +30,8 @@ const orUnreadable = <T extends z.ZodTypeAny>(schema: T) => z.union([schema, unr
 
 const workspaceSchema = z.strictObject({
   amcVersion: id,
-  folderTrust: orUnreadable(z.strictObject({ trusted: z.boolean(), reason: id })),
+  /** Whether this machine trusts the folder (what loads follows from it); why is context, not identity (L0). */
+  folderTrust: orUnreadable(z.strictObject({ trusted: z.boolean() })),
   instructionFiles: orUnreadable(z.array(z.strictObject({ path: id, sha256: hex, imports: z.array(z.strictObject({ path: id, sha256: hex })) }))),
   hooks: orUnreadable(z.strictObject({ active: z.boolean(), status: id, trustMark: hex.nullable() })),
   skills: orUnreadable(z.array(z.strictObject({ name: id, tier: id, scope: id, sha256: hex, treeSha256: hex.nullable() }))),
@@ -42,18 +43,26 @@ const workspaceSchema = z.strictObject({
   managedFloor: orUnreadable(z.strictObject({ state: id, policyId: id.nullable(), rulesSha256: hex.nullable() })),
   mcpServers: orUnreadable(z.array(z.strictObject({ scope: id, id, sha256: hex }))),
   subagents: orUnreadable(hex),
-  agentResources: orUnreadable(hex),
+  /** The Enforce resource manifest's digest, or the counts when the agent's folders pass the walk caps (M2). */
+  agentResources: orUnreadable(z.union([hex, z.strictObject({ capped: z.strictObject({ files: z.number().int().nonnegative(), bytes: z.number().int().nonnegative() }) })])),
   sandbox: orUnreadable(id)
 });
 const route = z.strictObject({ providerId: id, model: id });
+/** One run setting: a flag, a number, a mode or a short list, as the run used it; null when not set on this surface. */
+const settingValue = z.union([z.boolean(), z.number(), z.string().max(512), z.array(z.string().max(512)).max(256)]).nullable();
+export const RUN_SETTING_NAMES = ["planMode", "approvalMode", "approvalGate", "runLimits", "turnGuards", "verifyOnStop", "validation", "retries",
+  "delegation", "shell", "toolMode", "tools", "toolFilter", "subagent"] as const;
+export type RunSettingName = typeof RUN_SETTING_NAMES[number];
 const runSchema = z.strictObject({
   model: route,
   fallbackRoutes: z.array(route),
+  /** Effort, thinking, max tokens: hashed with a domain tag and the route, never alone (L9). */
   providerParams: hex,
   loopSettings: id.nullable(),
   systemPrompt: hex,
   offeredTools: hex.nullable(),
-  composition: id.nullable()
+  composition: id.nullable(),
+  settings: z.strictObject(Object.fromEntries(RUN_SETTING_NAMES.map(name => [name, settingValue])) as Record<RunSettingName, typeof settingValue>)
 });
 
 /** Parses a record read from a file or an evidence row. Strict: an unknown key or a malformed value is refused. */
@@ -61,24 +70,20 @@ export const harnessRecordSchema = z.strictObject({
   schema: z.literal(HARNESS_RECORD_SCHEMA),
   agentId: id,
   workspace: workspaceSchema,
-  /** Fixed when a session starts (model, prompt, tools offered, loop settings); null in `amc harness show`. */
+  /** Fixed when a session starts (model, prompt, tools offered, run settings); null in `amc harness show`. */
   run: runSchema.nullable()
 });
 
 export type HarnessRecord = z.infer<typeof harnessRecordSchema>;
 export type WorkspaceHarness = HarnessRecord["workspace"];
 export type RunHarness = NonNullable<HarnessRecord["run"]>;
-type ComponentName = keyof WorkspaceHarness | keyof RunHarness;
+export type RunSettings = RunHarness["settings"];
 
-/**
- * Aggregates: digests other AMC records already keep that cover several components at once. A diff names one only when
- * none of the components that feed it moved; otherwise it is listed as moved because of them.
- */
-const AGGREGATE_FEEDERS: Readonly<Partial<Record<ComponentName, readonly ComponentName[]>>> = {
-  systemPrompt: ["amcVersion", "agentResources"],
-  offeredTools: ["amcVersion", "toolsConfig", "mcpServers", "subagents", "skills", "sandbox", "compiledPolicy", "managedFloor"],
-  composition: ["amcVersion", "model", "fallbackRoutes", "systemPrompt"]
-};
+/** M5: one component checked on its own, so a bad value becomes that part's `invalid` code, never a blank record. */
+export function checkWorkspacePart<K extends keyof WorkspaceHarness>(name: K, value: unknown): WorkspaceHarness[K] {
+  const parsed = workspaceSchema.shape[name].safeParse(value);
+  return (parsed.success ? parsed.data : { unreadable: "invalid" }) as WorkspaceHarness[K];
+}
 
 /** Sorted by UTF-16 code unit, so the bytes never depend on the locale. */
 const byKey = <T>(key: (item: T) => string) => (a: T, b: T): number => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
@@ -111,26 +116,23 @@ export function workspaceHarnessDigest(record: Pick<HarnessRecord, "agentId" | "
 
 export interface HarnessDiff {
   readonly same: boolean;
-  /** Components whose value differs, by name; an aggregate only when nothing that feeds it moved. */
+  /** Every part whose value differs, by name (a run setting by its own name); nothing is inferred or hidden (H3). */
   readonly changed: readonly string[];
-  /** Aggregates that moved because a component that feeds them changed. */
-  readonly movedWith: readonly string[];
-  /** Run components present on one side only (a record from `amc harness show` has none). */
+  /** Run parts present on one side only (a record from `amc harness show` has none). */
   readonly notCompared: readonly string[];
 }
 
-/** Which components differ between two records, by name only (never a value). */
+const differ = (a: unknown, b: unknown): boolean => canonicalize(a) !== canonicalize(b);
+
+/** Which parts differ between two records, by name only (never a value). */
 export function diffHarnessRecords(a: HarnessRecord, b: HarnessRecord): HarnessDiff {
-  const differs = new Set<ComponentName>();
-  for (const key of Object.keys(a.workspace) as (keyof WorkspaceHarness)[]) {
-    if (canonicalize(a.workspace[key]) !== canonicalize(b.workspace[key])) differs.add(key);
-  }
-  const runKeys = Object.keys(runSchema.shape) as (keyof RunHarness)[];
-  const notCompared = a.run === null || b.run === null ? (a.run === b.run ? [] : runKeys) : [];
+  const changed: string[] = a.agentId === b.agentId ? [] : ["agentId"];
+  for (const key of Object.keys(a.workspace) as (keyof WorkspaceHarness)[]) if (differ(a.workspace[key], b.workspace[key])) changed.push(key);
+  const runKeys = Object.keys(runSchema.shape).filter(key => key !== "settings") as Exclude<keyof RunHarness, "settings">[];
+  const notCompared = a.run === null || b.run === null ? (a.run === b.run ? [] : [...runKeys, ...RUN_SETTING_NAMES]) : [];
   if (a.run !== null && b.run !== null) {
-    for (const key of runKeys) if (canonicalize(a.run[key]) !== canonicalize(b.run[key])) differs.add(key);
+    for (const key of runKeys) if (differ(a.run[key], b.run[key])) changed.push(key);
+    for (const name of RUN_SETTING_NAMES) if (differ(a.run.settings[name], b.run.settings[name])) changed.push(name);
   }
-  const movedWith = [...differs].filter(name => AGGREGATE_FEEDERS[name]?.some(feeder => differs.has(feeder)) === true);
-  const changed = [...(a.agentId === b.agentId ? [] : ["agentId"]), ...[...differs].filter(name => !movedWith.includes(name))];
-  return { same: changed.length === 0 && movedWith.length === 0 && notCompared.length === 0, changed, movedWith, notCompared };
+  return { same: changed.length === 0 && notCompared.length === 0, changed, notCompared };
 }

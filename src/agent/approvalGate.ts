@@ -168,6 +168,7 @@ export function gateToolCallsOnApproval(
     ...(inner.extensionHooks === undefined ? {} : { extensionHooks: inner.extensionHooks }),
     ...(inner.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: inner.expectedToolsDigest }),
     ...(inner.supportsEffectGuard === true ? { supportsEffectGuard: true as const } : {}),
+    ...(inner.harness === undefined ? {} : { harness: inner.harness }),
     ...(inner.shutdown === undefined ? {} : { shutdown: () => inner.shutdown!() }),
     ...(inner.hasOwnedWork === undefined ? {} : { hasOwnedWork: () => inner.hasOwnedWork!() }),
     ...(inner.hasBackgroundWork === undefined ? {} : { hasBackgroundWork: () => inner.hasBackgroundWork!() }),

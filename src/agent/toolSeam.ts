@@ -18,6 +18,7 @@
  * exited 137 because it was killed on a deadline is `exitCode: 137` AND
  * `timedOut: true`; collapsing them loses which one an operator is looking at.
  */
+import type { ToolsetHarness } from "../harness/toolsetHarness.js";
 import type { NativeHookRuntime } from "../extensions/nativeHookRuntime.js";
 import type { AuthorizationIntentResult } from "../actions/authorize.js";
 import type { ToolSchema } from "../llm/request/requestSpec.js";
@@ -90,6 +91,8 @@ export interface AgentToolSeam {
   readonly expectedToolsDigest?: string;
   /** The seam enforces ToolCallRequest.beforeEffect after all approval waits, at the actual effect boundary. */
   readonly supportsEffectGuard?: true;
+  /** HP-35: what this toolset hands the harness record (skill roots, offered skills, shell decision). */
+  readonly harness?: ToolsetHarness;
   /** The entered step owns this admission through completion, failure and cancellation. */
   prepareStep?(context: { readonly turn: number; readonly step: number; readonly signal: AbortSignal }): Promise<() => void>;
   /**

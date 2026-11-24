@@ -37,6 +37,7 @@
  * which is the right verdict for a process that died and the wrong one for a
  * command that finished.
  */
+import type { CallerHarnessInputs } from "../harness/harnessEvidence.js";
 import { Context } from "./amcRuntime.js";
 import { randomUUID } from "node:crypto";
 import { gateToolCallsOnApproval, type ToolApprovalGateOptions } from "../agent/approvalGate.js";
@@ -344,6 +345,8 @@ export interface ComposedTurnOptions {
   readonly planMode?: { readonly withheldTools: readonly string[] };
   /** Operator run limits (SH-LOOP-06), enforced by the driver and recorded when they fire; not part of the policy digest. */
   readonly runLimits?: RunLimits;
+  /** HP-35: the caller's harness inputs (credentials home, dispatch and tool modes, a skill's tool filter). */
+  readonly harness?: CallerHarnessInputs;
 }
 
 export interface ComposedTurnOutcome {
@@ -560,7 +563,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       agentId: options.agentId, providerId: options.route.providerId, model: options.route.model, systemPrompt: systemPromptText,
       harnessVersion: identity.harnessVersion, compositionDigest: identity.compositionDigest, fallbacks: options.fallbackRoutes,
       tools: options.tools === undefined ? "none" : "workspace", surface: options.tools ?? EMPTY_TOOL_SEAM }) });
-    recordNativeComposition(session, promptAssembly, tools ?? EMPTY_TOOL_SEAM, options.route, options.compositionSources, options.fallbackRoutes);
+    recordNativeComposition(session, promptAssembly, tools ?? EMPTY_TOOL_SEAM, options.route, options.compositionSources, options.fallbackRoutes, { settings: options, ...(options.harness === undefined ? {} : { caller: options.harness }) });
     const failover = (options.fallbackRoutes?.length ?? 0) === 0 ? undefined : new RouteFailover(options.route, options.fallbackRoutes!, session.readEvents());
     failover?.recordPlan(session);
 

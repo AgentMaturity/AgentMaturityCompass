@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,7 @@ import { loadNativeCommandHooks, trustNativeCommandHooks } from "../src/extensio
 import { buildHarnessRecord, diffHarnessRecords, harnessDigest } from "../src/harness/harnessRecord.js";
 import { floorComponent, readWorkspaceHarness } from "../src/harness/harnessWorkspace.js";
 import type { ManagedState } from "../src/managed/managedPolicy.js";
+import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { getAgentPaths } from "../src/fleet/paths.js";
 import { initWorkspace } from "../src/workspace.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
@@ -101,7 +102,9 @@ describe("the workspace half of the harness record (HP-35)", () => {
   it.each([["budgets", ".amc/budgets.yaml"], ["actionPolicy", ".amc/action-policy.yaml"], ["approvalPolicy", ".amc/approval-policy.yaml"]])(
     "names the %s file when its bytes change", (component, rel) => {
       const dir = folder();
-      expect(changedBetween(dir, () => appendFileSync(join(dir, rel), "\n# changed\n"))).toEqual([component]);
+      if (!existsSync(join(dir, rel))) initApprovalPolicy(dir); // absent reads as the default policy, which this writes
+      expect(changedBetween(dir, () => appendFileSync(join(dir, rel), "\n# a comment alone changes nothing\n"))).toEqual([]);
+      expect(changedBetween(dir, () => appendFileSync(join(dir, rel), "\nzz_harness_test: 1\n"))).toEqual([component]);
     });
 
   it("names the agent's files (the Enforce resource manifest) and the sub-agent definitions", () => {

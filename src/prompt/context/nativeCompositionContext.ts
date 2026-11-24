@@ -1,5 +1,6 @@
 import type { NativeContextSession } from "../../agent/loopTypes.js";
-import { recordHarnessRecord } from "../../harness/harnessEvidence.js";
+import { recordHarnessRecord, type CallerHarnessInputs } from "../../harness/harnessEvidence.js";
+import type { RunSettingInputs } from "../../harness/harnessSettings.js";
 import { managedFloorEvidence } from "../../managed/managedFloor.js";
 import { loadManagedState } from "../../managed/managedPolicy.js";
 import type { AgentToolSeam } from "../../agent/toolSeam.js";
@@ -32,7 +33,7 @@ export function lastRecordedContextSnapshot(session: NativeContextSession): stri
 
 /** Source commitments describe composition-time inputs; request/tools remains the exact per-request tool commitment. */
 export function recordNativeComposition(session: NativeContextSession, assembly: PromptAssembly | string, tools: AgentToolSeam, route: LoopRoute, extraSources: readonly CompositionSource[] = [],
-  fallbacks?: readonly { readonly providerId: string; readonly model: string }[]): void {
+  fallbacks?: readonly { readonly providerId: string; readonly model: string }[], run: { readonly settings?: RunSettingInputs; readonly caller?: CallerHarnessInputs } = {}): void {
   const sources: CompositionSource[] = typeof assembly === "string"
     ? [compositionSource("prompt", "inherited-system-prompt", assembly)]
     : assembly.sections.map(section => compositionSource("prompt", section.name, interpolatePromptText(section, assembly.variables, "section")));
@@ -59,7 +60,8 @@ export function recordNativeComposition(session: NativeContextSession, assembly:
     compositionSource("policy", "declared-composition", declared.compositionDigest ?? null));
   recordCompositionSources(session, "compose", [...sources, ...extraSources]);
   // HP-35: the harness record, from the digests just recorded and the workspace as it is now; a row only when it changed.
-  recordHarnessRecord(session, { route, sources: [...sources, ...extraSources], ...(fallbacks === undefined ? {} : { fallbacks }) });
+  recordHarnessRecord(session, { route, sources: [...sources, ...extraSources], ...(fallbacks === undefined ? {} : { fallbacks }), ...run,
+    ...(tools.harness === undefined ? {} : { toolset: tools.harness }) });
   // HP-22: the organisation floor this session runs under, recorded at composition so a session with no tool call names it too.
   const floor = managedFloorEvidence(loadManagedState());
   if (floor !== null) session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: "MANAGED_FLOOR", ...floor } });

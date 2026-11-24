@@ -123,12 +123,12 @@ describe("amc harness show | diff | verify (HP-35)", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("A4 Review names the harness a build session ran with, from its verified rows; none for a session without a record", async () => {
+  it("A4 Review names the harness a build session ran with, from its verified rows; status none without a record", async () => {
     const dir = workspace();
     const id = session(dir);
     const digest = (await resolveHarnessRef(dir, id)).digest;
-    expect(buildSessionHarness(dir, id)).toEqual({ digests: [digest] });
-    expect(buildSessionHarness(dir, "no-such-session")).toBeUndefined();
+    expect(buildSessionHarness(dir, id)).toEqual({ status: "recorded", digests: [digest], problems: [] });
+    expect(buildSessionHarness(dir, "no-such-session")).toEqual({ status: "none" });
     const ledger = openLedger(dir);
     try {
       ledger.db.exec("DROP TRIGGER IF EXISTS protect_evidence_immutable; DROP TRIGGER IF EXISTS no_update_evidence;");
@@ -173,5 +173,19 @@ describe("amc harness show | diff | verify (HP-35)", () => {
     out.length = 0;
     await run("--json");
     expect(JSON.parse(out.join("\n")).harness).toEqual([expect.objectContaining({ harnessDigest: digest, problem: null })]);
+  });
+
+  it("L1/L4: a file that is not a record prints none of its content; a session id is resolved as such even when a file has its name", async () => {
+    const dir = workspace();
+    const id = session(dir);
+    const secretFile = join(dir, "x.env");
+    writeFileSync(secretFile, "API_KEY=sk-planted-file-secret\n");
+    const text = await cli(dir, "diff", secretFile, id);
+    expect(text).toContain("is not a JSON file this command can read");
+    expect(text).not.toContain("sk-planted");
+    writeFileSync(join(dir, id), "not a record");
+    vi.spyOn(process, "cwd").mockReturnValue(dir);
+    expect((await resolveHarnessRef(dir, id)).label).toBe(`session ${id}`);
+    await expect(resolveHarnessRef(dir, join(dir, id), { file: true })).rejects.toThrow(/is not a JSON file|is not a harness record/);
   });
 });

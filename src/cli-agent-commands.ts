@@ -647,6 +647,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           ...(opts.keepOpen ? { keepOpen: true } : {}),
           ...(continuity.planMode ? { planMode: { withheldTools: workspaceToolset?.planModeWithheld ?? [] } } : {}),
           ...(continuity.runLimits === undefined ? {} : { runLimits: continuity.runLimits }),
+          // HP-35: the inputs the harness record must name that only the CLI knows.
+          harness: { ...(opts.credentialsHome === undefined ? {} : { amcHome: opts.credentialsHome }),
+            extras: { toolMode: dispatchMode, tools: toolMode, ...(skillTurn.ok && skillTurn.disallowedTools.length > 0 ? { toolFilter: skillTurn.disallowedTools } : {}) } },
           workspace: process.cwd(),
           agentId,
           ...(compositionSources === undefined ? {} : { compositionSources }),
