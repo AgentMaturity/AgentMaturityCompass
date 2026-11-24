@@ -1,6 +1,7 @@
 import { isAbsolute, join, normalize, sep } from "node:path";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import type { AddedPlugin } from "./skillTrustStore.js";
 
 /**
@@ -38,7 +39,8 @@ export function readClaudePluginManifest(root: string): ClaudePluginManifest {
   const bytes = readContainedOrNull(root, PLUGIN_MANIFEST, 64 * 1024);
   if (bytes === null) throw new Error(`no ${PLUGIN_MANIFEST} in that folder, so it is not a Claude Code plugin`);
   let raw: unknown;
-  try { raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+  // Review L9: a repeated key is refused, so the manifest a person reads is the one AMC reads.
+  try { const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); assertNoDuplicateJsonKeys(text); raw = JSON.parse(text); }
   catch (error) { throw new Error(`${PLUGIN_MANIFEST} is not valid JSON (${error instanceof Error ? error.message : "parse error"})`); }
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${PLUGIN_MANIFEST} must be a JSON object`);
   const manifest = raw as Record<string, unknown>;

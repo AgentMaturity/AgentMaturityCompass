@@ -1,7 +1,7 @@
 import { resolve, sep } from "node:path";
 import type { FileCheckpoint } from "../tools/builtin/fileCheckpoint.js";
 import { markSkills, realSkillPath } from "./skillTrustStore.js";
-import type { GovernedSkillCatalog } from "./skillTiers.js";
+import type { GovernedSkill, GovernedSkillCatalog } from "./skillTiers.js";
 
 /**
  * HP-29 evidence: one signed row per session with what discovery decided (each loadable skill with its tier, source and
@@ -20,6 +20,13 @@ export function skillDiscoveryRow(catalog: GovernedSkillCatalog, sessionId: stri
     held: catalog.held.slice(0, MAX_ROWS).map(held => ({ name: held.name, state: held.state, scope: held.governance.scope,
       treeSha256: held.governance.treeSha256, sourcePath: held.sourcePath, shadows: held.governance.shadows })),
     truncated: catalog.skills.length > MAX_ROWS || catalog.held.length > MAX_ROWS };
+}
+
+const SKILL_PERSON_LOAD_AUDIT = "NATIVE_SKILL_PERSON_LOAD";
+/** A person's `/name` load: name, tier, source and digests (review M5). Never the text. */
+export function skillLoadRow(skill: GovernedSkill, sessionId: string): Record<string, unknown> {
+  return { schemaVersion: "2026-11-24", auditType: SKILL_PERSON_LOAD_AUDIT, sessionId, skill: skill.name, tier: skill.governance.tier,
+    scope: skill.governance.scope, origin: skill.governance.origin, digest: skill.digest, treeSha256: skill.governance.treeSha256, sourcePath: skill.sourcePath };
 }
 
 type EventRow = { readonly event_type: string; readonly meta_json: string | null };
@@ -49,6 +56,20 @@ export function describeSkillRows(events: readonly EventRow[]): string[] {
     lines.push(`Skills offered: ${loadable.length === 0 ? "none" : loadable.map(one => `${printable(one.name)} (${printable(one.tier)}, ${printable(one.scope)})`).join(", ")}.`);
     if (held.length > 0) lines.push(`Skills not loaded: ${held.map(one => `${printable(one.name)} (${printable(one.state)})`).join(", ")}.`);
   }
+  for (const meta of metas(events, SKILL_PERSON_LOAD_AUDIT)) {
+    if (meta.unreadable === true) { lines.push("A skill load row could not be read."); continue; }
+    lines.push(`Skill loaded by a person (/${printable(meta.skill)}): ${printable(meta.tier)}, ${printable(meta.scope)}; sha256 ${printable(meta.digest).slice(0, 16)}; ${printable(meta.sourcePath)}.`);
+  }
+  for (const meta of metas(events, "NATIVE_SKILL_CHANGED")) {
+    if (meta.unreadable === true) { lines.push("A skill change row could not be read."); continue; }
+    lines.push(`Skill changed during this session, marked for review and not loaded: ${printable(meta.skill)} (${printable(meta.sourcePath)}).`);
+  }
+  for (const meta of metas(events, "NATIVE_SKILL_MARK_FAILED")) lines.push(`A changed skill could not be marked, so no skill loaded for the rest of the session: ${printable(meta.reason)}.`);
+  for (const meta of metas(events, "NATIVE_SKILL_CRASH_RECOVERY")) {
+    const marked = Array.isArray(meta.marked) ? meta.marked.length : 0;
+    lines.push(`Skills checked against session ${printable(meta.leftSessionId)}, which did not close: ${marked} marked for review.`);
+  }
+  if (metas(events, "NATIVE_SKILL_WALK_CAPPED").length > 0) lines.push("The search for skill folders stopped at its limit, so some folders were not watched.");
   for (const meta of metas(events, SKILL_LOAD_AUDIT)) {
     if (meta.unreadable === true) { lines.push("A skill load row could not be read."); continue; }
     if (meta.decision !== "allow") continue;

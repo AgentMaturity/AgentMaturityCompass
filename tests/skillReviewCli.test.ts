@@ -2,7 +2,7 @@
  * HP-29 / HP-30 / HP-33: `amc skills` (list, inbox, review, sign, add-plugin) and `amc import --skills-and-settings`.
  */
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -16,6 +16,8 @@ import { readSkillTrust } from "../src/skills/skillTrustStore.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { operatorTrustHome } from "./helpers/trustContext.js";
 
+// A person at a terminal who types the word asked for (the real check needs a TTY; see the "person check" tests).
+const person = { answer: null as string | null, asked: [] as string[], check: async (_ws: string, word: string, what: string) => { person.asked.push(word); return person.answer === null ? null : person.answer === word ? null : `refused: ${what}`; } };
 let base: string, workspace: string, claude: string, amcHome: string, cwd: string, out: string[], err: string[];
 const skill = (root: string, name: string, description: string, body: string): string => {
   mkdirSync(join(root, name), { recursive: true });
@@ -24,8 +26,8 @@ const skill = (root: string, name: string, description: string, body: string): s
 };
 async function amc(...argv: string[]): Promise<string> {
   const program = new Command().exitOverride();
-  registerSkillsCommands(program);
-  registerNeutralImportCommands(program, () => undefined);
+  registerSkillsCommands(program, person.check);
+  registerNeutralImportCommands(program, () => undefined, person.check);
   out = []; err = []; process.exitCode = undefined;
   await program.parseAsync(["node", "amc", ...argv]);
   return out.join("\n");
@@ -45,6 +47,20 @@ beforeEach(() => {
 });
 afterEach(() => { process.chdir(cwd); vi.restoreAllMocks(); vi.unstubAllEnvs(); process.exitCode = undefined; rmSync(base, { recursive: true, force: true }); });
 
+describe("person check", () => {
+  it("the default check refuses without an interactive terminal, and a wrong typed word records nothing", async () => {
+    const { personConfirms } = await import("../src/cli-skills-commands.js");
+    expect(await personConfirms(workspace, "accept", "accept skill x")).toMatch(/needs a person at an interactive terminal, and stdin is not a terminal/);
+    skill(join(claude, "skills"), "deploy", "Ship it", "Run the deploy.");
+    const digest = held()[0]!.governance.treeSha256!;
+    person.answer = "nope";
+    await amc("skills", "review", "deploy", "--accept", digest);
+    expect(err.join("\n")).toMatch(/refused: accept skill deploy/);
+    expect(readSkillTrust()).toMatchObject({ reviews: {} });
+    person.answer = null;
+  });
+});
+
 describe("amc skills", () => {
   it("lists, shows the inbox, shows the text for review, and records only the exact digest a person accepts", async () => {
     skill(join(claude, "skills"), "deploy", "Ship it", "Run the deploy.");
@@ -52,6 +68,7 @@ describe("amc skills", () => {
     expect(await amc("skills", "inbox")).toMatch(/deploy/);
     const shown = await amc("skills", "review", "deploy");
     expect(shown).toContain("Run the deploy.");
+    expect(shown).toMatch(/File SKILL\.md: \d+ bytes, text, scan: none/);
     const digest = /--accept ([0-9a-f]{64})/.exec(shown)![1]!;
     await amc("skills", "review", "deploy", "--accept", "0".repeat(64));
     expect(err.join("\n")).toMatch(/not this skill's current digest/);
@@ -211,10 +228,18 @@ describe("amc import --skills-and-settings", () => {
     expect(held()).toEqual([expect.objectContaining({ name: "notes", state: "unreviewed", governance: expect.objectContaining({ origin: "imported" }) })]);
   });
 
-  it("copies nothing from a skills folder holding a symbolic link out of it, and says so", async () => {
+  it("refuses a linked skill on its own, copies the rest, and leaves no partial copy (review L5)", async () => {
     const said = await amc("import", claudeFolder(true), "--skills-and-settings", "--write");
-    expect(said).toMatch(/refused \(symbolic-link skill directory\)/);
-    expect(existsSync(join(amcHome, "skills"))).toBe(false);
+    expect(said).toMatch(/Skill evil: refused \(a link or not a folder\)/);
+    expect(said).toMatch(/Skill notes: copied/);
+    expect(existsSync(join(amcHome, "skills", "evil"))).toBe(false);
+    const broken = join(base, "dot-claude", "skills", "broken");
+    mkdirSync(join(broken, "sub"), { recursive: true });
+    writeFileSync(join(broken, "SKILL.md"), "---\nname: broken\ndescription: B\n---\nB.\n");
+    symlinkSync("/etc/hosts", join(broken, "sub", "link"));
+    expect(await amc("import", join(base, "dot-claude"), "--skills-and-settings", "--write")).toMatch(/Skill broken: refused/);
+    expect(existsSync(join(amcHome, "skills", "broken"))).toBe(false);
+    expect(readdirSync(join(amcHome, "state")).filter(name => name.startsWith("import-"))).toEqual([]);
   });
 
   it("refuses --write without --skills-and-settings", async () => {

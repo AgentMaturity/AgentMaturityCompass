@@ -59,23 +59,46 @@ Who loads what:
   with `/name` at your terminal.
 
 A mark means a skill needs a review even in AMC's own folders. A skill gets one when a file tool of an agent writes into
-it (the mark is written before the file is), when it changes during a session by any means (the shell included: AMC
-compares every skill folder against the session's start after every step and when the session closes), when
-`amc import --skills-and-settings --write` copied it in, and when it came from a plugin. A skill written or changed
-during a session never loads in that same session. AMC recognises a skill write by the folders it knows and, failing
-that, by any `.amc`, `.agents` or `.claude` folder followed by `skills` or `commands`, in any letter case.
+it (the mark is written before the file is), when it changes during a session by any means, when
+`amc import --skills-and-settings --write` copied it in, and when it came from a plugin.
+
+A skill written or changed during a session never loads in that same session. When a session starts, AMC records every
+skill it can find with its digest: each `.amc`, `.agents` or `.claude` folder holding `skills` or `commands` anywhere
+under the workspace (any letter case; `node_modules`, `.git` and common build folders are skipped; links are not
+followed), the folders above the workspace up to its Git root, AMC's home, a `--credentials-home` folder, `~/.claude`
+and added plugins. The search stops at 8 folder levels, 4,000 folders or 2,048 skills; if it stops early, the session
+records that and `amc session show` says so. Every way a skill loads (the model's `skill.load`, a person's `/name` on
+any surface, a delegated sub-agent's `skill.load`, which uses its parent's start, and `paths` offers) compares the skill
+with that start at the moment it loads: a skill that was not there, or is different now, is refused for the rest of
+the session and marked at once, and the session records the change (name, folder, digests; never the text). The same
+comparison runs after every step and, when the session closes, after its sub-agents and background jobs have stopped.
+If a mark cannot be written, no skill loads for the rest of that session, and the session records why. A resumed
+session keeps the start of its first run. The start is also kept in `<AMC home>/state/skill-sessions/` until the session
+closes cleanly; if a session process dies, the next session in that workspace compares what it left, marks every skill
+that differs and removes it before anything loads.
 
 Reviewing. `amc skills inbox` lists the skills waiting for a person. `amc skills review <name>` prints the skill's text
 (control characters escaped), its scan findings and its digest, and the exact command to accept or reject that version:
 `amc skills review <name> --accept <digest>` or `--reject <digest>`. A digest that is not the current one is refused.
-Reviews, sign and add-plugin are refused when the process carries an AI-agent marker or the workspace is in agent mode,
-the same check folder trust uses (a program running as you that hides those markers is a known limit). Decisions are
-kept in `<AMC home>/state/skill-trust.json`, outside every workspace; if that file cannot be read, no skill outside the
-shipped ones loads until you move it aside.
+Review, sign, add-plugin and `import --write` need you at an interactive terminal (no AI-agent marker, the workspace
+not in agent mode, input from a terminal, as `amc trust workspace` checks), and then you type the word asked for
+(`accept`, `reject`, `sign`, `add`, `import`); a flag or a pipe never answers. Known limit: with
+`--unsafe-unconfined-shell`, an agent's shell runs as you, so this check, and the file permissions of your own account,
+are the only barrier (with AMC's confined shell, the sandbox also keeps it out of AMC's home and `~/.claude`). Decisions
+are kept in `<AMC home>/state/skill-trust.json`, outside every workspace. Like folder trust, they are machine-local and
+not signed; a session's evidence shows each skill's tier when it is offered or loaded. If that file cannot be read, no
+skill outside the shipped ones loads until you move it aside.
 
-Each session records one evidence row with what discovery decided (every skill offered with its tier, source and
-digests; every skill not loaded with its state), and each `skill.load` row now carries the tier, the source and the
-folder digest. `amc session show` lists both. Older sessions show "tier not recorded".
+When a skill from a new folder and one from a later folder share a name, the later one wins, except that a skill that
+does not load never hides one that does: the loadable one stays, and the listing shows both. The scan reads every text
+file in a skill's folder, not only `SKILL.md`; a file AMC cannot scan (binary, or over 256 KiB) keeps a skill from a new
+folder quarantined unless it is signed. `amc skills review` lists every file with its size and scan result. The digest
+covers each file's bytes, whether it is executable, and every folder.
+
+Each session records, with its first model request, the skills it started with and what discovery decided (every skill
+offered with its tier, source and digests; every skill not loaded with its state). Each `skill.load` row carries the
+tier, the source and the folder digest, and a person's `/name` load is recorded with its name, tier, digest and source
+(in sessions with workspace tools). `amc session show` lists all of them. Older sessions show "tier not recorded".
 
 ### `paths`
 
@@ -97,8 +120,10 @@ web address is not built: nothing is fetched or installed.
 ### Importing from Claude Code or Codex
 
 `amc import <folder> --skills-and-settings` reads a Claude Code folder (`~/.claude` or a project's `.claude`) or a
-Codex folder (`~/.codex`) and reports what it found; it writes nothing. With `--write` it copies each skill into AMC's
-home `skills` folder (never over an existing one, never through a link) and marks it imported, so it waits in
+Codex folder (`~/.codex`) and reports what it found; it writes nothing. With `--write` (and your typed `import` at a terminal) it copies each skill into a
+temporary folder in AMC's home, checks it, and moves it into AMC's home `skills` folder only when all of it copied
+(never over an existing one, never through a link; a linked or broken skill is refused and reported, the rest go on),
+and marks it imported, so it waits in
 `amc skills inbox`. Settings are never applied: permission allow rules are reported and left out, because AMC never
 loosens its policy from another tool's settings; deny rules are printed so you can add them to AMC's policy yourself.
 

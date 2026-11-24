@@ -13,7 +13,7 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { markSkillWrites, skillOfWrite, describeSkillRows, skillDiscoveryRow } from "../src/skills/skillEvidence.js";
 import { skillLoadTool } from "../src/skills/skillLoadTool.js";
-import { governedSkillCatalog, skillMarkRoots, stillAsDecided } from "../src/skills/skillTiers.js";
+import { governedSkillCatalog, stillAsDecided } from "../src/skills/skillTiers.js";
 import { skillTreeDigest, TREE_CHANGED } from "../src/skills/skillTree.js";
 import { compilePathGlob, matchPathGlob, pathBudget } from "../src/skills/skillPathGlob.js";
 import { readSkillTrust } from "../src/skills/skillTrustStore.js";
@@ -30,6 +30,8 @@ const skill = (root: string, name: string, front: string, body: string): string 
 };
 const exec = (name: string): ToolExecution => ({ name: "skill.load", arguments: { name }, effectiveMode: "EXECUTE", agentId: "default",
   callId: "c1", workspace, sessionId: "s1" } as unknown as ToolExecution);
+const markRoots = (ws: string) => [{ root: join(ws, ".amc", "skills"), unit: "folder" as const }, { root: join(ws, ".claude", "skills"), unit: "folder" as const },
+  { root: join(ws, ".amc", "commands"), unit: "file" as const }];
 const marks = (): string[] => { const store = readSkillTrust(); return store === "corrupt" ? ["corrupt"] : Object.keys(store.marks); };
 
 beforeEach(() => {
@@ -45,7 +47,7 @@ describe("write marks on real paths", () => {
   it("marks a write whose path differs only in case on a case-insensitive disk, and through a symbolic-link parent", () => {
     mkdirSync(join(workspace, ".claude", "skills"), { recursive: true });
     mkdirSync(join(workspace, ".amc", "skills"), { recursive: true });
-    const roots = skillMarkRoots([join(workspace, ".amc", "skills")]);
+    const roots = markRoots(workspace);
     // Whether or not this disk ignores case, the case variant is treated as the root (marking more is safe).
     expect(skillOfWrite(join(workspace, ".Claude", "Skills", "x", "SKILL.md"), roots)?.toLowerCase()).toBe(join(workspace, ".claude", "skills", "x").toLowerCase());
     symlinkSync(join(workspace, ".amc"), join(base, "alias"));
@@ -57,7 +59,7 @@ describe("write marks on real paths", () => {
   it("marks before the file tool writes, and never in SIMULATE", () => {
     mkdirSync(join(workspace, ".amc", "skills"), { recursive: true });
     const inner = vi.fn();
-    const checkpoint = markSkillWrites(inner, () => skillMarkRoots([join(workspace, ".amc", "skills")]));
+    const checkpoint = markSkillWrites(inner, () => markRoots(workspace));
     const execution = { name: "fs.write", callId: "c9", workspace, effectiveMode: "SIMULATE" } as unknown as ToolExecution;
     checkpoint(execution, ".amc/skills/new/SKILL.md", null, Buffer.from("x"));
     expect(marks()).toEqual([]);

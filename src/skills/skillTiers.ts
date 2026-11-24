@@ -1,5 +1,4 @@
 import { homedir } from "node:os";
-import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { basename, dirname, join } from "node:path";
 import { managedExtensionRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
@@ -8,7 +7,8 @@ import { scanSkill } from "./skillPrompt.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
 import { skillTreeDigest, TREE_CHANGED } from "./skillTree.js";
 import { verifySkillSignature, type SignatureVerdict } from "./skillSignature.js";
-import { markSkills, readSkillTrust, realSkillPath, reviewKey, type SkillTrustOptions, type SkillTrustStore } from "./skillTrustStore.js";
+import { readSkillTrust, realSkillPath, reviewKey, type SkillTrustOptions, type SkillTrustStore } from "./skillTrustStore.js";
+import { scanSkillTree } from "./skillTreeScan.js";
 import { pluginSkillLayers } from "./claudePlugins.js";
 
 /**
@@ -58,23 +58,20 @@ export interface GovernedSkillCatalog extends SkillCatalog {
   readonly skills: readonly GovernedSkill[];
   readonly held: readonly HeldSkill[];
 }
-/** Skill name to tree digest (or SKILL.md digest) when a session started. */
-export type SkillBaseline = ReadonlyMap<string, string>;
 export interface GovernOptions extends SkillTrustOptions {
-  readonly baseline?: SkillBaseline;
   /** The `.claude` folder whose `skills` are read; default `$AMC_CLAUDE_HOME`, else `~/.claude`. */
   readonly claudeHome?: string;
 }
 
 interface Layer { readonly root: string; readonly scope: SkillScope; readonly namespace?: string }
 
-function defaultClaudeHome(env: NodeJS.ProcessEnv = process.env): string {
+export function defaultClaudeHome(env: NodeJS.ProcessEnv = process.env): string {
   const set = env.AMC_CLAUDE_HOME?.trim();
   return set !== undefined && set.length > 0 ? set : join(homedir(), ".claude");
 }
 
 /** The new layers for these AMC roots. An empty root list (a schema listing) reads nothing at all. */
-function newLayers(roots: readonly string[], store: SkillTrustStore | "corrupt", opts: GovernOptions): Layer[] {
+export function newLayers(roots: readonly string[], store: SkillTrustStore | "corrupt", opts: GovernOptions): Layer[] {
   if (roots.length === 0) return [];
   const projects = roots.filter(root => basename(root) === "skills" && basename(dirname(root)) === ".amc")
     .map(root => ({ root: join(dirname(dirname(root)), ".claude", "skills"), scope: "claude-project" as const }));
@@ -85,8 +82,6 @@ function newLayers(roots: readonly string[], store: SkillTrustStore | "corrupt",
 interface Context {
   readonly store: SkillTrustStore | "corrupt";
   readonly floorAllowsUnreviewed: boolean;
-  readonly baseline: SkillBaseline | undefined;
-  readonly changed: string[];
 }
 
 const SCOPE_WORDS: Readonly<Record<SkillScope, string>> = {
@@ -107,27 +102,27 @@ function tierOf(skill: Skill, tree: string | null, store: SkillTrustStore): { ti
 function decide(skill: Skill, scope: SkillScope, tree: string | null, legacy: boolean, ctx: Context): Decision {
   const name = skill.name;
   if (ctx.store === "corrupt") return { load: false, tier: "unreviewed", state: "unreadable", reason: "the skill review store is unreadable, so no skill outside the shipped ones loads; move <AMC home>/state/skill-trust.json aside and review again" };
-  if (ctx.baseline !== undefined && ctx.baseline.get(name) !== (tree ?? skill.digest)) {
-    ctx.changed.push(skill.directory ?? skill.sourcePath);
-    return { load: false, tier: "unreviewed", state: "changed-this-session", reason: `it was written or changed during this session, so it does not load until the session ends and a person reviews it. ${REVIEW(name)}` };
-  }
   const { tier, decision, signature } = tierOf(skill, tree, ctx.store);
   if (decision === "rejected") return { load: false, tier, state: "rejected", reason: "a person rejected this version of it" };
   if (!ctx.floorAllowsUnreviewed && tier !== "signed" && tier !== "builtin")
     return { load: false, tier, state: "floor", reason: "the organisation floor (extensions.unreviewedSkills: false) lets only signed skills load" };
   if (legacy) return { load: true, tier };
-  const flagged = scanSkill(skill) !== null;
-  // A person's acceptance covers the scan finding they were shown (the HP-20 rule then keeps it from the model).
+  // L4: every file of the folder is scanned; one AMC cannot scan (binary, oversize) quarantines it unless signed.
+  const files = scanSkillTree(skill);
+  const flagged = scanSkill(skill) !== null || files?.flagged === true;
+  const opaque = files?.opaque === true;
+  // A person's acceptance covers the scan findings they were shown (the HP-20 rule then keeps SKILL.md's from the model).
   if (decision === "accepted" || (tier === "signed" && !flagged)) return { load: true, tier };
   if (tree === null) return { load: false, tier, state: "unreadable", reason: "its folder is too large or could not be read, so it cannot be reviewed or signed" };
   if (flagged) return { load: false, tier, state: "quarantined", reason: `AMC's scan flagged its text, so it is quarantined. ${REVIEW(name)}` };
+  if (opaque) return { load: false, tier, state: "quarantined", reason: `it holds a file AMC cannot scan (binary or over 256 KiB), so it is quarantined unless signed. ${REVIEW(name)}` };
   const unsigned = signature.signed ? "" : signature.reason === "no signature" ? "" : ` Its signature was not accepted: ${signature.reason}.`;
   return { load: false, tier, state: "unreviewed", reason: `it comes from ${SCOPE_WORDS[scope]} and nobody has reviewed it on this machine.${unsigned} ${REVIEW(name)}` };
 }
 
 const named = (skill: Skill, namespace: string | undefined): Skill => namespace === undefined ? skill : { ...skill, name: `${namespace}:${skill.name}` };
 
-interface Entry { readonly winner: GovernedSkill | HeldSkill; readonly shadows: string[] }
+interface Entry { readonly winner: GovernedSkill | HeldSkill; readonly shadows: string[]; readonly alsoHeld: readonly HeldSkill[] }
 
 function govern(skill: Skill, scope: SkillScope, ctx: Context): GovernedSkill | HeldSkill {
   const tree = skillTreeDigest(skill);
@@ -149,16 +144,24 @@ function unreadable(name: string, sourcePath: string, scope: SkillScope, detail:
     governance: { tier: "unreviewed", scope, treeSha256: null, origin: null, shadows: [] } };
 }
 
+/**
+ * A later layer wins a name, except (L3) that a held skill never hides a loadable one of the same name: the loadable one
+ * stays the winner and the held one is still listed. A catalog problem in AMC's own roots shadows as before.
+ */
 function place(entries: Map<string, Entry>, next: GovernedSkill | HeldSkill): void {
   const before = entries.get(next.name);
-  entries.set(next.name, { winner: next, shadows: before === undefined ? [] : [...before.shadows, before.winner.sourcePath] });
+  if (before !== undefined && !("state" in before.winner) && "state" in next && next.skill !== undefined) {
+    entries.set(next.name, { ...before, alsoHeld: [...before.alsoHeld, next] });
+    return;
+  }
+  entries.set(next.name, { winner: next, shadows: before === undefined ? [] : [...before.shadows, before.winner.sourcePath], alsoHeld: before?.alsoHeld ?? [] });
 }
 
 /** Read every layer and decide each skill. The result's `skills` holds only what may load; `held` the rest, without text. */
 export function governedSkillCatalog(roots: readonly string[], opts: GovernOptions = {}): GovernedSkillCatalog {
   const base = buildSkillCatalog(roots);
   const store = readSkillTrust(opts);
-  const ctx: Context = { store, floorAllowsUnreviewed: managedExtensionRefusal(loadManagedState(), "unreviewedSkills") === null, baseline: opts.baseline, changed: [] };
+  const ctx: Context = { store, floorAllowsUnreviewed: managedExtensionRefusal(loadManagedState(), "unreviewedSkills") === null };
   const entries = new Map<string, Entry>();
   for (const layer of newLayers(roots, store, opts)) {
     const catalog = buildSkillCatalog([layer.root], undefined, { commands: false });
@@ -169,26 +172,11 @@ export function governedSkillCatalog(roots: readonly string[], opts: GovernOptio
   }
   for (const problem of base.problems) place(entries, unreadable(problem.name, problem.sourcePath, "amc", problem.reason));
   for (const skill of base.skills) place(entries, govern(skill, "amc", ctx));
-  const unmarked = store === "corrupt" ? [] : ctx.changed.filter(path => store.marks[realSkillPath(path)] === undefined);
-  if (unmarked.length > 0) markChanged(unmarked, opts);
-  const all: (GovernedSkill | HeldSkill)[] = [...entries.values()].map(({ winner, shadows }) => ({ ...winner, governance: { ...winner.governance, shadows } }));
+  const all: (GovernedSkill | HeldSkill)[] = [...entries.values()].flatMap(({ winner, shadows, alsoHeld }) => [{ ...winner, governance: { ...winner.governance, shadows } }, ...alsoHeld]);
   const amcProblems = new Set(base.problems.map(problem => problem.name));
   return { ...base,
     skills: all.filter((one): one is GovernedSkill => !("state" in one)).sort((a, b) => a.name.localeCompare(b.name)),
     held: all.filter((one): one is HeldSkill => "state" in one && !amcProblems.has(one.name)).sort((a, b) => a.name.localeCompare(b.name)) };
-}
-
-/** Every root a write could land a skill in (AMC's, the `commands` beside them, the AMC home, the new layers), for marking. */
-export function skillMarkRoots(roots: readonly string[], opts: GovernOptions = {}): { readonly root: string; readonly unit: "folder" | "file" }[] {
-  const amc = [...roots, join(resolveAmcHome({ env: opts.env }), "skills")];
-  return [...amc.map(root => ({ root, unit: "folder" as const })), ...amc.map(root => ({ root: join(dirname(root), "commands"), unit: "file" as const })),
-    ...newLayers(amc, readSkillTrust(opts), opts).map(layer => ({ root: layer.root, unit: "folder" as const }))];
-}
-
-/** A skill changed in-session is marked for review; when the mark cannot be written it is still held (said on stderr). */
-function markChanged(paths: readonly string[], opts: SkillTrustOptions): void {
-  try { markSkills(paths, { origin: "agent-authored", from: "written or changed during a session" }, opts); }
-  catch (error) { process.stderr.write(`AMC could not mark ${paths.length} changed skill(s) for review: ${error instanceof Error ? error.message : String(error)}\n`); }
 }
 
 /**
@@ -200,13 +188,4 @@ export function stillAsDecided(skill: GovernedSkill): boolean {
   const now = skillTreeDigest(skill);
   if (now === TREE_CHANGED) return false;
   return skill.governance.treeSha256 === null || now === skill.governance.treeSha256;
-}
-
-/** What a session starts from: every skill's tree digest (SKILL.md digest when it has none), held ones included. */
-export function skillBaseline(catalog: GovernedSkillCatalog): SkillBaseline {
-  const entries: [string, string][] = catalog.skills.map(skill => [skill.name, skill.governance.treeSha256 ?? skill.digest]);
-  for (const held of catalog.held) {
-    if (held.skill !== undefined) entries.push([held.name, held.governance.treeSha256 ?? held.skill.digest]);
-  }
-  return new Map(entries);
 }

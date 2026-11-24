@@ -15,9 +15,10 @@ import { canonicalize } from "../utils/json.js";
 export const SKILL_SIGNATURE_FILE = "SKILL.sig.json";
 const LIMITS = Object.freeze({ depth: 6, files: 256, bytes: 2 * 1024 * 1024 });
 
-type Entry = { readonly path: string; readonly sha256: string };
+type Entry = { readonly path: string; readonly type: "file" | "dir"; readonly executable?: true; readonly sha256?: string };
+type Collected = { readonly path: string; readonly bytes: Buffer };
 
-function walk(root: string, rel: string, depth: number, out: Entry[], budget: { bytes: number }): void {
+function walk(root: string, rel: string, depth: number, out: Entry[], budget: { bytes: number }, files?: Collected[]): void {
   if (depth > LIMITS.depth) throw new Error("skill tree too deep");
   for (const name of readdirSync(join(root, rel)).sort()) {
     const path = rel.length === 0 ? name : `${rel}/${name}`;
@@ -26,14 +27,24 @@ function walk(root: string, rel: string, depth: number, out: Entry[], budget: { 
     // A link anywhere (the signature file included) refuses the digest, so the skill is held, never decided around it.
     if (stat.isSymbolicLink()) throw new Error(`${path} is a symbolic link`);
     if (path === SKILL_SIGNATURE_FILE) { if (!stat.isFile()) throw new Error(`${path} is not a regular file`); continue; }
-    if (stat.isDirectory()) walk(root, path, depth + 1, out, budget);
+    if (stat.isDirectory()) { out.push({ path, type: "dir" }); walk(root, path, depth + 1, out, budget, files); }
     else if (stat.isFile()) {
       if ((budget.bytes -= stat.size) < 0) throw new Error("skill tree too large");
       const bytes = readContainedOrNull(root, path, LIMITS.bytes);
       if (bytes === null) throw new Error("file vanished during the walk");
-      out.push({ path, sha256: sha256Hex(bytes) });
+      // L1: the type and the executable bit are part of what was reviewed, not only the bytes.
+      out.push({ path, type: "file", ...((stat.mode & 0o111) !== 0 ? { executable: true as const } : {}), sha256: sha256Hex(bytes) });
+      files?.push({ path, bytes });
     } else throw new Error(`${path} is a special file`);
   }
+}
+
+/** Every regular file of a skill folder with its bytes (same walk, same bounds), or null when it cannot be walked. */
+export function readSkillFiles(directory: string): readonly Collected[] | null {
+  const files: Collected[] = [];
+  try { walk(directory, "", 0, [], { bytes: LIMITS.bytes }, files); }
+  catch (error) { if (error instanceof Error) return null; throw error; }
+  return files;
 }
 
 /** The file changed between the catalog's parse and this read: hold it, never decide a tier on other bytes. */
@@ -55,7 +66,7 @@ export function skillTreeDigest(skill: { readonly directory?: string; readonly d
     throw error;
   }
   if (entries.find(entry => entry.path === "SKILL.md")?.sha256 !== skill.digest) return TREE_CHANGED;
-  return sha256Hex(canonicalize({ type: "amc.skill-tree", version: 1, entries }));
+  return sha256Hex(canonicalize({ type: "amc.skill-tree", version: 2, entries }));
 }
 
 function commandDigest(skill: { readonly digest: string; readonly sourcePath: string }): string | null {

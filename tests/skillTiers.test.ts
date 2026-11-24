@@ -6,7 +6,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { governedSkillCatalog, skillBaseline } from "../src/skills/skillTiers.js";
+import { governedSkillCatalog } from "../src/skills/skillTiers.js";
+import { openSkillSessionGuard } from "../src/skills/skillSessionGuard.js";
 import { skillLoadTool } from "../src/skills/skillLoadTool.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../src/skills/skillTurn.js";
 import { markSkills, readSkillTrust, recordSkillReview } from "../src/skills/skillTrustStore.js";
@@ -188,7 +189,7 @@ describe("what reaches the model", () => {
     skill(join(workspace, ".amc", "skills"), "old", "Old one", "Old body.");
     const tool = skillLoadTool({ roots: roots(), record: noRecord });
     const fresh = skill(join(workspace, ".amc", "skills"), "fresh", "Fresh one", "Fresh body.");
-    await expect(tool.body(exec("fresh"))).rejects.toThrow(/no loadable skill named "fresh"/);
+    await expect(tool.body(exec("fresh"))).rejects.toThrow(/skill "fresh" was written or changed during this session/);
     expect((await tool.body(exec("old"))).ok).toBe(true);
     const store = readSkillTrust();
     expect(store !== "corrupt" && Object.keys(store.marks)).toEqual([realpathSync(fresh)]);
@@ -198,9 +199,9 @@ describe("what reaches the model", () => {
   it("holds a skill whose text changed against a chat's baseline", () => {
     trustFolderForTest(workspace);
     const dir = skill(join(workspace, ".amc", "skills"), "notes", "Notes", "First.");
-    const baseline = skillBaseline(governedSkillCatalog(roots()));
+    const guard = openSkillSessionGuard({ workspace, persist: false });
     writeFileSync(join(dir, "SKILL.md"), "---\nname: notes\ndescription: Notes\n---\nSecond.\n");
-    const turn = prepareSkillTurn({ workspace, prompt: "/notes", amcHome, acceptedBy: "cli", baseline });
+    const turn = prepareSkillTurn({ workspace, prompt: "/notes", amcHome, acceptedBy: "cli", guard });
     expect((turn as { reason: string }).reason).toMatch(/written or changed during this session/);
   });
 });

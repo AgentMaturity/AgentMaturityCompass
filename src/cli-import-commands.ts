@@ -47,8 +47,14 @@ function renderNormalization(plan: import("./importers/neutralImporter.js").Neut
 }
 
 /** HP-33: skills and settings from a Claude Code or Codex folder; a report unless --write. */
-async function importConfig(path: string, opts: { json?: boolean; write?: boolean }): Promise<void> {
+async function importConfig(path: string, opts: { json?: boolean; write?: boolean }, person?: import("./cli-skills-commands.js").PersonCheck): Promise<void> {
   const { importSkillsAndSettings } = await import("./importers/configImport.js");
+  if (opts.write === true) {
+    // HP-29 review M2: copying skills in is a person's step, as a review is.
+    const check = person ?? (await import("./cli-skills-commands.js")).personConfirms;
+    const refused = await check(process.cwd(), "import", "copy these skills into AMC's home");
+    if (refused !== null) throw new Error(refused);
+  }
   const report = importSkillsAndSettings(resolve(process.cwd(), path), { write: opts.write === true });
   if (opts.json) { console.log(JSON.stringify(report, null, 2)); return; }
   console.log(chalk.bold(`Skills and settings from ${escapeTerminalControls(report.source)}`) + (report.mode === "report" ? " (report only; nothing written)" : ""));
@@ -59,7 +65,7 @@ async function importConfig(path: string, opts: { json?: boolean; write?: boolea
     : chalk.gray("  Copied skills are unreviewed: see amc skills inbox."));
 }
 
-export function registerNeutralImportCommands(program: Command, activeAgent: (p: Command) => string | undefined): void {
+export function registerNeutralImportCommands(program: Command, activeAgent: (p: Command) => string | undefined, person?: import("./cli-skills-commands.js").PersonCheck): void {
   program
     .command("import <path>")
     .description("Import neutral traces, runs, workflow graphs, configs, memory, evals, benchmarks, and agent sessions: Claude Code transcripts "
@@ -75,7 +81,7 @@ export function registerNeutralImportCommands(program: Command, activeAgent: (p:
     .option("--write", "with --skills-and-settings: copy the skills into AMC's home as unreviewed (settings are never applied)", false)
     .action(async (path: string, opts: { agent?: string; dryRun?: boolean; validate?: boolean; json?: boolean; expectedDigest?: string; retainOriginal?: boolean; keepText?: boolean; skillsAndSettings?: boolean; write?: boolean }) => {
       try {
-        if (opts.skillsAndSettings === true) { await importConfig(path, opts); return; }
+        if (opts.skillsAndSettings === true) { await importConfig(path, opts, person); return; }
         if (opts.write === true) throw new Error("--write goes with --skills-and-settings.");
         const agentId = opts.agent ?? activeAgent(program) ?? "default";
         const mode = opts.validate ? "validate" : opts.dryRun ? "dry-run" : "import";

@@ -22,12 +22,10 @@ import { goalTool } from "../autonomy/goalTool.js";
 import { planTool } from "../tools/builtin/planTool.js";
 import { fileCheckpoints, type FileCheckpointWriter } from "../tools/builtin/fileCheckpoint.js";
 import { planExitTool } from "../tools/builtin/planExitTool.js";
-import { skillLoadTool } from "../skills/skillLoadTool.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
-import { governedSkillCatalog, skillBaseline, skillMarkRoots } from "../skills/skillTiers.js";
-import { join } from "node:path";
-import { resolveAmcHome } from "../credentials/credentialsPaths.js";
-import { markSkillWrites, skillDiscoveryRow } from "../skills/skillEvidence.js";
+import { composeToolsetSkills } from "./toolsetSkills.js";
+import type { SkillSessionGuard } from "../skills/skillSessionGuard.js";
+import type { GovernedSkill } from "../skills/skillTiers.js";
 import type { NativeReceiptRecorder } from "../tools/builtin/nativeToolBreadth/nativeReceipt.js";
 import type { ToolExecution } from "../tools/toolTypes.js";
 import {
@@ -234,6 +232,10 @@ export interface AgentToolset {
   grantSubagents(capability: SubagentCapability): void;
   /** Writes one audit row to this session's evidence; throws when it cannot. MCP stdio restarts record through it. */
   readonly recordAudit?: (receipt: Record<string, unknown>) => string | null;
+  /** HP-29: the session's skill guard; every load path checks a skill against it at use. */
+  readonly skillGuard?: SkillSessionGuard;
+  /** HP-29: record a person's `/name` load (written with the next model request). */
+  recordSkillLoad?(skill: GovernedSkill): void;
   /** The composed `ask_user` answerer and the current session; absent when no human is reachable. MCP elicitation asks through it. */
   readonly humanQuestion?: { readonly answerer: AskUserAnswerer; sessionId(): string };
 }
@@ -258,7 +260,6 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const hooksSkipped = managedSkippedWorkspaceHooks(workspace);
   if (hooksSkipped !== null) process.stderr.write(`${hooksSkipped}\n`);
   let hooksSkippedRecorded = hooksSkipped === null;
-  let skillDiscoveryRecorded = false;
   // P1-12: an active compiled plan makes this a regulated profile. One that does not verify refuses the session.
   let compiled: ReturnType<typeof loadActiveCompiledPolicy>;
   try {
@@ -299,8 +300,12 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
 
   const ledger = new ReadBeforeEditLedger();
   const recorder = options.recorder;
-  // HP-29: a native file write under a skill root marks that skill for a person's review first.
-  const checkpoint = markSkillWrites(fileCheckpoints(() => recorder?.retainFileCheckpoint === undefined ? null : recorder as FileCheckpointWriter), () => skillMarkRoots(skillWatchRoots));
+  // HP-29: skill.load, the session's skill guard (baseline checked at use, after each step and at close) and the
+  // file-tool write marks (a write under a skill root marks that skill for a person's review first).
+  const skills = composeToolsetSkills({ workspace, sessionId: options.sessionId, skillRoots: options.skillRoots ?? workspaceSkillRoots(workspace),
+    delegated: options.delegation !== undefined, record: (execution, receipt) => recordNative(execution, receipt), touched: { workspace, paths: () => ledger.touchedPaths() },
+    ...(options.skillAllow === undefined ? {} : { allow: options.skillAllow }), events: () => options.recorder?.readEvents?.() ?? [] });
+  const checkpoint = skills.wrapCheckpoint(fileCheckpoints(() => recorder?.retainFileCheckpoint === undefined ? null : recorder as FileCheckpointWriter));
   for (const tool of fsTools({ ledger, checkpoint })) registry.define(tool);
   registry.define(applyPatchTool({ ledger, checkpoint }));
   registry.define(lsTool());
@@ -470,16 +475,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.define(askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { answerer: options.askUser } : {}) }));
   registry.define(todoTool({ sessionId: currentSessionId, record: recordNative }));
   registry.define(planTool({ sessionId: currentSessionId, record: recordNative }));
-  const skillRoots = options.skillRoots ?? workspaceSkillRoots(workspace);
-  const skillWatchRoots = [join(resolveAmcHome(), "skills"), ...workspaceSkillRoots(workspace, undefined, { ignoreFolderTrust: true })];
-  const skillCatalog = governedSkillCatalog(skillRoots);
-  // HP-29: the skills as this session started. After every step and at close, a skill written or changed since (by any
-  // tool, the shell included) is marked for review; skill.load also refuses it for the rest of the session.
-  // ponytail: one catalog read per step; a file watcher if large skill sets make that slow.
-  // Watched whether or not the folder is trusted, with the AMC home: marking must never depend on what this session loads.
-  const sessionSkills = skillBaseline(governedSkillCatalog(skillWatchRoots));
-  const checkSkillChanges = (): void => { governedSkillCatalog(skillWatchRoots, { baseline: sessionSkills }); };
-  registry.define(skillLoadTool({ roots: skillRoots, initial: skillCatalog, record: recordNative, touched: { workspace, paths: () => ledger.touchedPaths() }, ...(options.skillAllow === undefined ? {} : { allow: new Set(options.skillAllow) }) }));
+  registry.define(skills.tool);
   registry.define(goalTool(options.getGoal));
   for (const tool of background.tools) registry.define(tool);
   // Kept-open delegates (SH-ORCH-05) belong to this toolset: shutdown releases them before the session is sealed.
@@ -524,9 +520,6 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     try {
       ensureReceipt(registry.guardLabelsFor(execution));
       if (!hooksSkippedRecorded) { recordAudit({ schemaVersion: "2026-11-24", auditType: "MANAGED_FLOOR_HOOKS_SKIPPED", reason: hooksSkipped, sessionId: options.sessionId }); hooksSkippedRecorded = true; }
-      // HP-29: what skill discovery decided (when there is any skill), once per composition, in the same first receipt pass.
-      if (!skillDiscoveryRecorded && (skillCatalog.skills.length > 0 || skillCatalog.held.length > 0)) recordAudit(skillDiscoveryRow(skillCatalog, options.sessionId));
-      skillDiscoveryRecorded = true;
     } catch (error) {
       return `effective-policy receipt could not be recorded: ${error instanceof Error ? error.message : String(error)}`;
     }
@@ -643,12 +636,14 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const seam = pipelineToolSeam({ registry, pipeline, agentId });
   const closeHandles = (): void => { ledgerHandle?.close(); ledgerHandle = null; journal?.close(); journal = null; };
   const hasOwnedWork = (): boolean => background.hasOwnedWork() || delegates.hasOwnedWork();
-  const shutdown = (): Promise<boolean> => { checkSkillChanges(); return Promise.all([delegates.closeAll(), background.shutdown()]).then(done => done.every(Boolean)); };
+  // HP-29 review M4: the skill close check runs after delegates and background work have stopped.
+  const shutdown = (): Promise<boolean> => Promise.all([delegates.closeAll(), background.shutdown()])
+    .then(done => { skills.close(row => recordAudit(row)); return done.every(Boolean); });
   return {
     seam: { ...seam, extensionHooks, shutdown, hasOwnedWork, hasBackgroundWork: () => background.hasOwnedWork(),
       ...(options.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: options.expectedToolsDigest }), schemas: () => {
       recordUnconfinedEnabled();
-      checkSkillChanges();
+      skills.afterStep(row => recordAudit(row)); // HP-29: rows wait until the writer is bound; this is the first model request
       const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
       admittedCatalog(agentId, snapshot, false);
       // The body guard runs after model/approval waits. It cannot stop a newer
@@ -671,6 +666,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     readiness,
     planModeWithheld,
     recordAudit,
+    skillGuard: skills.guard,
+    recordSkillLoad: skills.recordSkillLoad,
     ...(options.askUser ? { humanQuestion: { answerer: options.askUser, sessionId: currentSessionId } } : {}),
     hasOwnedWork,
     shutdown,

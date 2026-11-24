@@ -2,13 +2,14 @@ import { z } from "zod";
 import { isAbsolute, relative, sep } from "node:path";
 import { fenceUntrusted } from "../utils/untrustedFence.js";
 import { compilePathGlob, matchPathGlob, pathBudget, PATH_ACTIVATION_LIMITS } from "./skillPathGlob.js";
-import { realSkillPath } from "./skillTrustStore.js";
+import { readSkillTrust, realSkillPath } from "./skillTrustStore.js";
 import { defineTool } from "../tools/toolRegistry.js";
 import type { ToolDefinition } from "../tools/toolTypes.js";
 import { receiptedBody, type NativeReceiptRecorder } from "../tools/builtin/nativeToolBreadth/nativeReceipt.js";
 import { NativeToolRefusal } from "../tools/builtin/nativeToolBreadth/originPolicy.js";
 import type { Skill, SkillCatalog } from "./skillCatalog.js";
-import { governedSkillCatalog, skillBaseline, stillAsDecided, type GovernedSkill, type GovernedSkillCatalog } from "./skillTiers.js";
+import { governedSkillCatalog, newLayers, stillAsDecided, type GovernedSkill, type GovernedSkillCatalog } from "./skillTiers.js";
+import { openSkillSessionGuard, type SkillSessionGuard } from "./skillSessionGuard.js";
 import { renderSkillContext, scanSkill } from "./skillPrompt.js";
 import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan.js";
 
@@ -93,13 +94,15 @@ function describeSkillCatalog(catalog: SkillCatalog): string {
 /**
  * HP-29: the catalog is the governed one (src/skills/skillTiers.ts), so a held skill (unreviewed, quarantined, changed
  * this session) is in neither the description nor the loadable set, and its name, description and body never reach the
- * model. The catalog read when the tool is defined is the session's baseline: a skill that appears or changes after it
+ * model. Every load is checked against the session's skill guard at use (a look-only guard of its own when none is
+ * given): a skill absent at the session's start or changed since is refused and marked. A skill that appears or changes after it
  * is refused for the rest of this toolset's life.
  */
 export function skillLoadTool(options: { readonly roots: readonly string[]; readonly record: NativeReceiptRecorder; readonly allow?: ReadonlySet<string>;
-  readonly initial?: GovernedSkillCatalog; readonly touched?: TouchedFiles }): ToolDefinition {
+  readonly initial?: GovernedSkillCatalog; readonly touched?: TouchedFiles; readonly guard?: SkillSessionGuard }): ToolDefinition {
   const initial = options.initial ?? governedSkillCatalog(options.roots);
-  const baseline = skillBaseline(initial);
+  const guard = options.guard ?? (options.roots.length === 0 ? undefined : openSkillSessionGuard({ workspace: process.cwd(), persist: false, rootsOnly: true,
+    extraRoots: [...options.roots, ...newLayers(options.roots, readSkillTrust(), {}).map(layer => layer.root)] }));
   const activated = pathActivation(initial, options.touched);
   const tool = defineTool({
     name: "skill.load",
@@ -113,7 +116,7 @@ export function skillLoadTool(options: { readonly roots: readonly string[]; read
     },
     body: receiptedBody("NATIVE_SKILL_LOAD", options.record, async (execution, allow) => {
       const { name } = argsSchema.parse(execution.arguments);
-      const catalog = activated(within(governedSkillCatalog(options.roots, { baseline }), options.allow));
+      const catalog = activated(within(governedSkillCatalog(options.roots), options.allow));
       const skill = offered(catalog).find((one) => one.name === name);
       if (!skill) {
         const held = invocable(catalog).find((one) => one.name === name);
@@ -131,6 +134,8 @@ export function skillLoadTool(options: { readonly roots: readonly string[]; read
       if (execution.effectiveMode === "SIMULATE") return { ok: true, output: `[amc: SIMULATE skill.load ${skill.name}; not loaded]` };
       const governance = (skill as GovernedSkill).governance;
       // The bytes handed over must be the ones the tier was decided on (review M, 2026-11-24).
+      const changed = guard?.check(skill) ?? null;
+      if (changed !== null) throw new NativeToolRefusal("skill.load", changed);
       if (!stillAsDecided(skill as GovernedSkill)) throw new NativeToolRefusal("skill.load", `skill "${name}" changed while it was being loaded, so it was not loaded`);
       allow({ skill: skill.name, skillDigest: skill.digest, sourcePath: skill.sourcePath, tier: governance.tier, scope: governance.scope, treeSha256: governance.treeSha256 });
       return { ok: true, output: renderSkillContext(skill) };

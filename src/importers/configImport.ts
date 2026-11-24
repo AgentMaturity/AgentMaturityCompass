@@ -1,4 +1,5 @@
-import { existsSync, lstatSync, readdirSync, type Stats } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, lstatSync, readdirSync, renameSync, rmSync, type Stats } from "node:fs";
 import { join, resolve } from "node:path";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { buildSkillCatalog } from "../skills/skillCatalog.js";
@@ -50,23 +51,43 @@ function copyTree(from: string, home: string, toRel: string): void {
   walk("", 0);
 }
 
+type SkillLine = ConfigImportReport["skills"][number];
+const SKILL_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
+
+/**
+ * Review L5: each skill is copied into a fresh folder under `<AMC home>/state`, checked there as a skill, and renamed
+ * into `<AMC home>/skills/<name>` only when all of it copied; anything else leaves no partial copy. A linked or broken
+ * skill is refused and reported on its own; the others go on.
+ */
+function copyOne(from: string, name: string, home: string): SkillLine {
+  const to = join(home, "skills", name);
+  const tempRel = `state/import-${randomBytes(6).toString("hex")}`, temp = join(home, tempRel);
+  try {
+    markSkills([to], { origin: "imported", from }); // marked first, so a skill that reaches its place is never unmarked
+    copyTree(from, home, `${tempRel}/${name}`);
+    const parsed = buildSkillCatalog([temp], undefined, { commands: false });
+    if (parsed.skills.length !== 1) throw new Error(parsed.problems[0]?.reason ?? "not a readable skill");
+    ensureContainedDir(home, "skills");
+    if (lstatOrNull(to) !== null) throw new Error("a skill of that name appeared in AMC's home meanwhile");
+    renameSync(join(temp, name), to);
+    return { name, from, to, action: "copied", treeSha256: skillTreeDigest({ directory: to, digest: parsed.skills[0]!.digest, sourcePath: join(to, "SKILL.md") }) };
+  } catch (error) {
+    return { name, from, to, action: "refused", reason: error instanceof Error ? error.message : String(error) };
+  } finally {
+    rmSync(temp, { recursive: true, force: true }); // only this import's own temporary folder
+  }
+}
+
 function importSkills(source: string, write: boolean): ConfigImportReport["skills"] {
-  const home = resolveAmcHome(), target = join(home, "skills");
-  const catalog = buildSkillCatalog([join(source, "skills")], undefined, { commands: false });
-  const refused = catalog.problems.map(problem => ({ name: problem.name, from: problem.sourcePath, to: "", action: "refused" as const, reason: problem.reason }));
-  return [...refused, ...catalog.skills.map(skill => {
-    const to = join(target, skill.name), from = skill.directory ?? skill.sourcePath;
-    if (lstatOrNull(to) !== null) return { name: skill.name, from, to, action: "exists" as const, reason: "a skill of that name is already in AMC's home; nothing was replaced" };
-    if (!write) return { name: skill.name, from, to, action: "would-copy" as const };
-    try {
-      // Marked before the copy, so a copy cut short is never an unmarked skill.
-      markSkills([to], { origin: "imported", from });
-      copyTree(from, home, `skills/${skill.name}`);
-      return { name: skill.name, from, to, action: "copied" as const, treeSha256: skillTreeDigest({ directory: to, digest: skill.digest, sourcePath: join(to, "SKILL.md") }) };
-    } catch (error) {
-      return { name: skill.name, from, to, action: "refused" as const, reason: error instanceof Error ? error.message : String(error) };
-    }
-  })];
+  const home = resolveAmcHome(), root = join(source, "skills");
+  if (lstatOrNull(root)?.isDirectory() !== true) return lstatOrNull(root) === null ? [] : [{ name: "skills", from: root, to: "", action: "refused", reason: "the skills folder is a link or not a folder" }];
+  return readdirSync(root).sort().map((name): SkillLine => {
+    const from = join(root, name), to = join(home, "skills", name), stat = lstatOrNull(from);
+    if (stat === null || stat.isSymbolicLink() || !stat.isDirectory()) return { name, from, to: "", action: "refused", reason: "a link or not a folder" };
+    if (!SKILL_NAME.test(name) || lstatOrNull(join(from, "SKILL.md"))?.isFile() !== true) return { name, from, to: "", action: "refused", reason: "no SKILL.md, or not a skill name" };
+    if (lstatOrNull(to) !== null) return { name, from, to, action: "exists", reason: "a skill of that name is already in AMC's home; nothing was replaced" };
+    return write ? copyOne(from, name, home) : { name, from, to, action: "would-copy" };
+  });
 }
 
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").slice(0, 256) : [];
