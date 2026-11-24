@@ -22,14 +22,14 @@ import { JUDGE_PROMPT_SHA256, runJudge } from "./judgeGrader.js";
 import { appendSealedEvalAudit } from "./evalAudit.js";
 import type { EvalJudgeCheck } from "./suiteSchema.js";
 
-export const EVAL_JUDGE_CALIBRATION_AUDIT = "EVAL_JUDGE_CALIBRATION";
+const EVAL_JUDGE_CALIBRATION_AUDIT = "EVAL_JUDGE_CALIBRATION";
 const SESSION_PREFIX = "eval-judge-calibration-";
 export const CALIBRATION_RULE = { minItems: 10, minPerLabel: 3, minAgreement: 0.85, minKappa: 0.6 } as const;
 
 const labelSetSchema = z.object({ version: z.literal(1),
   items: z.array(z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), answer: z.string().max(16_384), label: z.enum(["pass", "fail"]) }).strict()).min(1).max(200)
 }).strict();
-export type LabelSet = z.infer<typeof labelSetSchema>;
+type LabelSet = z.infer<typeof labelSetSchema>;
 
 const counts = z.object({ passPass: z.number().int().min(0), passFail: z.number().int().min(0), failPass: z.number().int().min(0), failFail: z.number().int().min(0),
   passError: z.number().int().min(0), failError: z.number().int().min(0) }).strict();
@@ -42,7 +42,7 @@ const recordSchema = z.object({ schema: z.literal("amc.eval-judge-calibration/v1
   judgeSessions: z.array(z.string()).max(200) }).strict();
 export type CalibrationRecord = z.infer<typeof recordSchema>;
 
-export function parseLabelSet(bytes: Buffer): LabelSet {
+function parseLabelSet(bytes: Buffer): LabelSet {
   return labelSetSchema.parse(YAML.parse(bytes.toString("utf8")));
 }
 

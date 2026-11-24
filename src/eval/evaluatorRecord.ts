@@ -21,8 +21,8 @@ import { appendSealedEvalAudit } from "./evalAudit.js";
 import { EVALUATOR_VERSION, evaluatorDigest, type CriterionVerdict } from "./evaluator.js";
 import type { RunTiming } from "./runTiming.js";
 
-export const EVAL_EVALUATION_AUDIT = "EVAL_EVALUATION";
-export const EVAL_VERDICT_AUDIT = "EVAL_VERDICT";
+const EVAL_EVALUATION_AUDIT = "EVAL_EVALUATION";
+const EVAL_VERDICT_AUDIT = "EVAL_VERDICT";
 const SESSION_PREFIX = "eval-evaluator-";
 
 export interface AttemptEvaluation {
@@ -58,7 +58,7 @@ export function attemptHarness(rows: readonly EvidenceEvent[]): { harnessDigest:
 }
 
 /** Over the JSON form, so the digest made at write time equals the one recomputed from the parsed row or file. */
-export const verdictsDigest = (evaluations: readonly AttemptEvaluation[]): string => sha256Hex(canonicalize(JSON.parse(JSON.stringify(evaluations)) as unknown));
+const verdictsDigest = (evaluations: readonly AttemptEvaluation[]): string => sha256Hex(canonicalize(JSON.parse(JSON.stringify(evaluations)) as unknown));
 
 /** Writes the evaluator session; returns the section the results file carries. */
 export function recordEvaluation(workspace: string, runId: string, suiteSha256: string, evaluations: readonly AttemptEvaluation[]): EvaluatorSection {

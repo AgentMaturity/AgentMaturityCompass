@@ -169,7 +169,7 @@ describe("file and json checks (bounded, fail closed)", () => {
     writeFileSync(join(outside, "secret.txt"), "outside 42\n");
     symlinkSync(outside, join(dir, "sub"));
     linkSync(join(outside, "secret.txt"), join(dir, "hard.txt"));
-    const fifo = spawnSync("mkfifo", [join(dir, "pipe")]);
+    const fifo = spawnSync("/bin/sh", ["-c", `mkfifo "${join(dir, "pipe")}"`]);
     expect(fifo.status).toBe(0);
     expect(fileCheck({ type: "file", path: "sub/secret.txt", exists: true, contains: "42" }, evidence(dir))).toMatchObject({ status: "error", reason: "link-not-followed" });
     expect(fileCheck({ type: "file", path: "sub/missing.txt", exists: false }, evidence(dir)), "an absence check under a linked parent is no pass").toMatchObject({ status: "error", reason: "link-not-followed" });

@@ -87,7 +87,7 @@ const sameSuite = (results: RankableResults): string => canonicalize({ suite: re
 const scoreOrder = (a: Omit<RankedVariant, "rank" | "tie">, b: Omit<RankedVariant, "rank" | "tie">): number =>
   b.attemptsPassed - a.attemptsPassed || b.requiredPassed - a.requiredPassed || b.optionalPassed - a.optionalPassed;
 
-export function withinTolerance(a: number, b: number): boolean {
+function withinTolerance(a: number, b: number): boolean {
   return Math.abs(a - b) <= Math.max(TIE_TOLERANCE.absoluteMs, TIE_TOLERANCE.relative * Math.min(a, b));
 }
 

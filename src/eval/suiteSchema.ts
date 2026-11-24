@@ -118,4 +118,3 @@ export type EvalTask = EvalSuite["tasks"][number];
 export type EvalGrader = z.infer<typeof graderSchema>;
 export type EvalCheck = z.infer<typeof checkSchema>;
 export type EvalJudgeCheck = z.infer<typeof judgeCheck>;
-export type EvalCriterion = z.infer<typeof criterionSchema>;
