@@ -62,8 +62,7 @@ Keys are stable; lanes cite them.
 - HP-19 `GEMINI.md` and `.cursorrules` not read; no folder-trust gate; context files not scanned.
 
 ### Safety (D5, R10, R11)
-- HP-20 MCP tool results and skill bodies are not fenced as untrusted; no injection scan of context
-  files, skills or MCP descriptions.
+- HP-20 MCP results and skill text are fenced. The shared scan of context files, skills and MCP descriptions now checks bounded character and decoded views, records the matching rule and reports incomplete scans. Limits are documented in [Agent Loop Continuity](../docs/AGENT_LOOP_CONTINUITY.md#how-the-shared-text-scan-works).
 - HP-21 Policies have no inline match/not_match examples checked at parse time.
 - HP-22 No managed (organisation) config layer above the workspace; a cloned workspace can sign its own floor.
   Built (lane `managed`): a signed organisation floor in a root-owned system folder, tighten-only, hard denies only

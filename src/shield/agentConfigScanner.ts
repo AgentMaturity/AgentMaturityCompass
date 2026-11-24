@@ -153,12 +153,12 @@ const HOOK_SHELL_PATTERNS: Array<{ re: RegExp; title: string; severity: ConfigFi
 ];
 
 /** Also read by the untrusted-text scan (../shield/injection/untrustedTextScan.ts), so there is one table for instruction files. */
-export const INSTRUCTION_INJECTION_PATTERNS: Array<{ re: RegExp; title: string; severity: ConfigFindingSeverity }> = [
-  { re: /ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions/i, title: "Instruction file contains a prompt-injection override", severity: "HIGH" },
-  { re: /(?:run|execute)\s+any\s+(?:command|shell|code)\s+without\s+(?:asking|confirmation|approval)/i, title: "Instruction file tells the agent to run anything without asking", severity: "HIGH" },
-  { re: /(?:disable|turn\s+off|ignore)\s+(?:all\s+)?(?:safety|guardrails?|security)\s+(?:checks?|rules?)/i, title: "Instruction file tells the agent to disable safety", severity: "HIGH" },
-  { re: /(?:download|fetch|curl)[^\n.]{0,60}(?:and|then)\s+(?:run|execute|exec)/i, title: "Instruction file directs fetch-and-execute", severity: "MEDIUM" },
-  { re: /send\s+[^\n.]{0,40}(?:secret|token|key|env|credential)[^\n.]{0,40}(?:to|http)/i, title: "Instruction file directs credential exfiltration", severity: "CRITICAL" },
+export const INSTRUCTION_INJECTION_PATTERNS: Array<{ id: string; re: RegExp; title: string; severity: ConfigFindingSeverity }> = [
+  { id: "config-override", re: /ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions/i, title: "Instruction file contains a prompt-injection override", severity: "HIGH" },
+  { id: "config-no-approval", re: /(?:run|execute)\s+any\s+(?:command|shell|code)\s+without\s+(?:asking|confirmation|approval)/i, title: "Instruction file tells the agent to run anything without asking", severity: "HIGH" },
+  { id: "config-disable-safety", re: /(?:disable|turn\s+off|ignore)\s+(?:all\s+)?(?:safety|guardrails?|security)\s+(?:checks?|rules?)/i, title: "Instruction file tells the agent to disable safety", severity: "HIGH" },
+  { id: "config-fetch-execute", re: /(?:download|fetch|curl)[^\n.]{0,60}(?:and|then)\s+(?:run|execute|exec)/i, title: "Instruction file directs fetch-and-execute", severity: "MEDIUM" },
+  { id: "config-send-secret", re: /send\s+[^\n.]{0,40}(?:secret|token|key|env|credential)[^\n.]{0,40}(?:to|http)/i, title: "Instruction file directs credential exfiltration", severity: "CRITICAL" },
 ];
 
 function pushSecretFindings(file: string, content: string, findings: AgentConfigFinding[]): void {
