@@ -1,0 +1,58 @@
+/**
+ * HP-35: reading a session's `HARNESS_RECORD` rows back (`amc session show`, `amc agent-loop verify`, `amc harness`,
+ * A4 Review). Each row's record is parsed strictly and its digest recomputed; a row that does not parse or whose digest
+ * does not match its record is reported as a problem, never shown as a harness.
+ */
+import type { EvidenceEvent } from "../types.js";
+import { harnessDigest, harnessRecordSchema, workspaceHarnessDigest, type HarnessRecord } from "./harnessRecord.js";
+
+export const HARNESS_AUDIT = "HARNESS_RECORD";
+
+export interface HarnessRow {
+  readonly eventId: string;
+  readonly harnessDigest: string | null;
+  readonly workspaceDigest: string | null;
+  /** Null when the row's record does not parse (or the row says the record could not be built). */
+  readonly record: HarnessRecord | null;
+  readonly problem: string | null;
+}
+
+type Row = Pick<EvidenceEvent, "event_type" | "meta_json"> & { readonly id?: string };
+const metaOf = (row: Row): Record<string, unknown> | null => {
+  if (row.event_type !== "audit" || row.meta_json === null || !row.meta_json.includes(HARNESS_AUDIT)) return null;
+  try {
+    const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+    return meta.auditType === HARNESS_AUDIT ? meta : null;
+  } catch {
+    return { auditType: HARNESS_AUDIT, problem: "row-unreadable" }; // reported as a row that could not be read
+  }
+};
+
+/** Every harness row of a session, in order. Digests are recomputed from the record; a row whose digest does not match is a problem. */
+export function harnessRowsOf(events: readonly Row[]): HarnessRow[] {
+  return events.flatMap(row => {
+    const meta = metaOf(row);
+    if (meta === null) return [];
+    const parsed = harnessRecordSchema.safeParse(meta.record);
+    const record = parsed.success ? parsed.data : null;
+    const claimed = typeof meta.harnessDigest === "string" ? meta.harnessDigest : null;
+    const problem = typeof meta.problem === "string" ? meta.problem : record === null ? "record-invalid"
+      : harnessDigest(record) !== claimed ? "digest-mismatch" : null;
+    return [{ eventId: row.id ?? "", harnessDigest: claimed, workspaceDigest: record === null ? null : workspaceHarnessDigest(record), record, problem }];
+  });
+}
+
+/** The distinct harness digests a session recorded, for `amc agent-loop verify`; empty for a session from before HP-35. */
+export function harnessDigestsRecorded(events: readonly Row[]): string[] {
+  return [...new Set(harnessRowsOf(events).map(row => row.problem === null && row.harnessDigest !== null ? row.harnessDigest : `unreadable (${row.problem ?? "no digest"})`))];
+}
+
+/** Plain lines for `amc session show`. */
+export function describeHarnessRows(events: readonly Row[]): string[] {
+  const rows = harnessRowsOf(events);
+  if (rows.length === 0) return ["Harness record: none (this session started before harness records, or never composed)."];
+  return rows.map((row, index) => row.problem !== null
+    ? `Harness record ${index + 1}: could not be read (${row.problem}).`
+    : `Harness record${rows.length > 1 ? ` ${index + 1}` : ""}: ${row.harnessDigest!.slice(0, 16)} (workspace part ${row.workspaceDigest!.slice(0, 16)}).${index > 0 ? " The harness changed during this session." : ""}`);
+}
+

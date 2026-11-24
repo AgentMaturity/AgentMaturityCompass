@@ -94,6 +94,7 @@ export function registerSessionCommands(program: Command): void {
       const { describeToolCallReadings } = await import("./tools/toolEvidence.js");
       const { describeHookRuns, projectHookRuns } = await import("./extensions/nativeCommandHookEvidence.js");
       const { describeSkillRows } = await import("./skills/skillEvidence.js");
+      const { describeHarnessRows, harnessRowsOf } = await import("./harness/harnessRows.js");
       const { projectSurface } = await import("./session/surfaceProjection.js");
       const { extractEnvelope } = await import("./session/sessionTypes.js");
       try {
@@ -139,7 +140,8 @@ export function registerSessionCommands(program: Command): void {
           const { describeUntrustedContent } = await import("./prompt/context/untrustedContentEvidence.js");
           console.log(JSON.stringify({ sessionId: id, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks,
             routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(process.cwd(), events, id),
-            toolCallReadings: describeToolCallReadings(events), hookRuns: projectHookRuns(events), skills: describeSkillRows(events) }, null, 2));
+            toolCallReadings: describeToolCallReadings(events), hookRuns: projectHookRuns(events), skills: describeSkillRows(events),
+            harness: harnessRowsOf(events).map(({ eventId, harnessDigest, workspaceDigest, problem }) => ({ eventId, harnessDigest, workspaceDigest, problem })) }, null, 2));
           return;
         }
         console.log(chalk.bold(`Session ${id}`) + chalk.gray(` · ${events.length} events`));
@@ -165,6 +167,7 @@ export function registerSessionCommands(program: Command): void {
         for (const line of describeToolCallReadings(events)) console.log(escapeTerminalControls(line)); // HP-13, HP-14
         for (const line of describeHookRuns(events)) console.log(escapeTerminalControls(line)); // HP-28
         for (const line of describeSkillRows(events)) console.log(escapeTerminalControls(line)); // HP-29
+        for (const line of describeHarnessRows(events)) console.log(line); // HP-35: digests and AMC's words only
         const { describeSessionRewinds } = await import("./session/sessionRewindEvidence.js");
         for (const line of describeSessionRewinds(process.cwd(), id, events)) console.log(line); // HP-06
         console.log("");
