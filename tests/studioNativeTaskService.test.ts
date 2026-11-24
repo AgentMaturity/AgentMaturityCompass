@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { lockVault } from "../src/vault/vault.js";
 import { budgetsPath, initBudgets, loadBudgetsConfig, signBudgetsConfig } from "../src/budgets/budgets.js";
@@ -93,6 +93,33 @@ async function idle(s: NativeTaskService, id: string): Promise<NativeTaskView> {
     await new Promise(done => setTimeout(done, 50));
   }
 }
+
+test.each(["sqlite", "jsonl"] as const)("Studio resume reports unrelated orphan sessions on %s", async backend => {
+  openSessionEventStore(root, backend).close();
+  const s = service();
+  const started = await s.start(actor, input());
+  const completed = await idle(s, started.taskId);
+  const released = await s.release(actor, completed.taskId, completed.revision);
+  expect(released.canResume).toBe(true);
+  expect(released.orphanSessions).toBeUndefined();
+
+  // Simulate interruption between writing the start record and the first signed event.
+  const orphan = "studio-expired-start";
+  const store = openSessionEventStore(root, backend);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1);
+  try {
+    store.startSession({ sessionId: orphan, runtime: "unknown", binaryPath: "test-fixture", binarySha256: "0".repeat(64) });
+  } finally {
+    clock.mockRestore();
+    store.close();
+  }
+
+  const resumed = await s.resume(actor, released.taskId, released.revision);
+  expect(resumed.error).toBeNull();
+  expect(resumed).toMatchObject({ state: "idle", sessionId: released.sessionId, taskId: released.taskId,
+    orphanSessions: { count: 1, sessionIds: [orphan] } });
+  expect(resumed.workspaceWarning).toBe("1 session in this workspace failed its checks. Run amc session verify --orphans to list them.");
+}, 90_000);
 
 test("real stub turns are committed once, survive release/restart/resume and cold verify", async () => {
   const s = service(), request = input("Synthetic first native Studio turn.");

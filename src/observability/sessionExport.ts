@@ -16,7 +16,8 @@ import { loadBlobMetadata } from "../storage/blobs/blobStore.js";
 import { isEncryptedField } from "../ledger/encryption/ledgerCipher.js";
 import { loadOpsPolicy } from "../ops/policy.js";
 import { readEventPayload } from "../session/eventPayload.js";
-import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
+import { loadScopedSessionEventHistory } from "../session/sessionEventHistory.js";
+import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { extractSpillRef, SPILL_META_KEY } from "../session/spill/spillTypes.js";
 import { readSessionSpillRange } from "../session/spill/spillRead.js";
@@ -51,6 +52,8 @@ export interface SessionExportDocument {
   /** Per event id; null when the export carries digests only. Entries marked unavailable name why. */
   readonly content: Readonly<Record<string, ExportedContent | { readonly unavailable: string }>> | null;
   readonly usage: NativeRunUsage;
+  /** Unsigned workspace context at export time, outside the selected session's signed row evidence. */
+  readonly workspaceNotice?: { readonly orphanSessionCount: number; readonly text: string };
 }
 
 interface SessionExportVerdict {
@@ -150,8 +153,8 @@ function exportContent(workspace: string, rows: readonly EvidenceEvent[]): Recor
  * Read, verify and assemble. Throws on any refusal; never writes a partial document. Content is refused under the
  * ledger encryption regime, and for payloads stored encrypted at rest unless `decryptContent` says to write them out.
  */
-export function buildSessionExport(options: { workspace: string; sessionId: string; includeContent: boolean; decryptContent?: boolean; now?: number }): SessionExportDocument {
-  const history = loadSessionEventHistory({ workspace: options.workspace, sessionId: options.sessionId });
+export function buildSessionExport(options: { workspace: string; sessionId: string; includeContent: boolean; decryptContent?: boolean; now?: number; onOrphans?: (count: number) => void }): SessionExportDocument {
+  const { history, findings } = loadScopedSessionEventHistory({ workspace: options.workspace, sessionId: options.sessionId }, "export");
   const rows = history.events;
   const record = history.sessions.find((session) => session.session_id === options.sessionId) ?? null;
   const pem = ledgerRowKeyPem(options.workspace);
@@ -168,12 +171,19 @@ export function buildSessionExport(options: { workspace: string; sessionId: stri
     throw new Error(`${atRest}; an export with content would write it decrypted into the file. Pass --decrypt-content to accept that, or export digests only (omit --include-content).`);
   }
   const exportedAt = options.now ?? Date.now();
+  if (findings.length) options.onOrphans?.(findings.length);
   return { schema: SESSION_EXPORT_SCHEMA, exportedAt, sessionId: options.sessionId, monitorPublicKeyPem: pem,
     monitorKeyFingerprint: sha256Hex(pem), record, rows, content: options.includeContent ? exportContent(options.workspace, rows) : null,
     usage: projectNativeRunUsage(rows, options.sessionId, exportedAt) };
 }
 
-const DOCUMENT_KEYS = new Set<keyof SessionExportDocument>(["schema", "exportedAt", "sessionId", "monitorPublicKeyPem", "monitorKeyFingerprint", "record", "rows", "content", "usage"]);
+const DOCUMENT_KEYS = new Set<keyof SessionExportDocument>(["schema", "exportedAt", "sessionId", "monitorPublicKeyPem", "monitorKeyFingerprint", "record", "rows", "content", "usage", "workspaceNotice"]);
+
+function validWorkspaceNotice(notice: SessionExportDocument["workspaceNotice"]): boolean {
+  return notice === undefined || (notice !== null && typeof notice === "object" && Object.keys(notice).length === 2
+    && Number.isSafeInteger(notice.orphanSessionCount) && notice.orphanSessionCount > 0
+    && notice.text === sessionOrphanWarning(notice.orphanSessionCount));
+}
 
 /** Exactly the exporter's shape: an unknown top-level key is refused, since the page would carry text the verifier never looked at. */
 function isDocument(value: unknown): value is SessionExportDocument {
@@ -181,6 +191,7 @@ function isDocument(value: unknown): value is SessionExportDocument {
   return !!doc && typeof doc === "object" && Object.keys(doc).every((key) => DOCUMENT_KEYS.has(key as keyof SessionExportDocument))
     && doc.schema === SESSION_EXPORT_SCHEMA && typeof doc.exportedAt === "number" && Number.isFinite(doc.exportedAt) && typeof doc.sessionId === "string"
     && typeof doc.monitorPublicKeyPem === "string" && typeof doc.monitorKeyFingerprint === "string" && Array.isArray(doc.rows)
+    && validWorkspaceNotice(doc.workspaceNotice)
     && (doc.record === null || (typeof doc.record === "object" && doc.record !== undefined && !Array.isArray(doc.record)))
     && (doc.content === null || (typeof doc.content === "object" && doc.content !== undefined && !Array.isArray(doc.content))) && typeof doc.usage === "object" && doc.usage !== null;
 }

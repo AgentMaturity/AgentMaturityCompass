@@ -66,6 +66,41 @@ or unsettled preparation/cleanup is never replaced on a timeout assumption.
 | Closed or archived JSONL session | Supported | Resume refused; a fully closed native session is a read-only recovery no-op | Explicit fork, never an implicit replacement session |
 | JSONL with incomplete tail, incompatible native state or missing original accounting | Available metadata may remain inspectable | Refused without trimming, rewriting or resetting evidence | Only where the original parent authenticates |
 
+## Sessions with incomplete records
+
+An orphan session has signed events or lifecycle records that are incomplete. For example, a start record may have no
+signed opening, or a signed close may have no closing seal. The text output of `amc sessions list` shows damaged
+sessions. Use `amc session verify --orphans --json` for each finding's reason and quarantine status in JSON.
+`amc sessions list --json` returns the observability session summaries.
+
+AMC can export an HTML viewer or continue a different, intact session if the event chain and the selected session pass
+their checks. The command reports how many sessions failed and tells you how to list them. Unsafe history, including a
+broken signature or an unreadable log, still blocks these checks. Exporting a sealed JSON bundle checks the selected
+session's signed events and closing seal. Run `amc session verify` to check the whole workspace.
+
+A workspace owner can acknowledge a specific finding from a terminal.
+
+```sh
+amc session verify --quarantine SESSION_ID
+```
+
+This appends a signed acknowledgment and keeps the original evidence in place. The confirmation explains what AMC
+could determine about that session. AMC cannot tell whether a missing lifecycle record was lost, removed, or already
+damaged before removal. A JSONL start record with no signed events looks the same as an unsealed JSONL session whose
+signed events were deleted. `amc agent-loop verify SESSION_ID` still fails for that session. If the finding changes,
+the acknowledgment stops applying and the workspace check fails again.
+
+With a trusted monitor key and no other failures, `amc session verify` reports that the workspace verified with
+quarantined sessions and exits with code 3. If this machine has a matching quarantine checkpoint, add
+`--accept-quarantined` to allow exit 0. When this machine has no matching checkpoint, JSON reports
+`rollbackChecked: false`. The `rollbackChecked` field covers only the quarantine journal. It records whether this
+machine checked for a missing later quarantine change, while the quarantined session's verification still fails.
+Use both `--accept-quarantined` and `--accept-unanchored-quarantine` to allow exit 0 without that journal check.
+In both cases JSON still reports `ok: false` and `status: "verified-with-quarantine"`.
+
+To lift quarantine, run `amc session verify --unquarantine SESSION_ID` from an owner's terminal. AMC appends a second
+signed record and reports any remaining damage in the workspace check.
+
 ## JSONL recovery boundary
 
 JSONL has one writer per workspace, not one per session. All current JSONL writers

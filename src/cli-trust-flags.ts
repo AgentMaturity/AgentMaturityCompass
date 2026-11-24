@@ -18,6 +18,7 @@ import { isKeyRefused } from "./trust/signatureCheck.js";
 import { envelopeForFailedVerification } from "./claims/eligibility/adapters/results.js";
 import type { ClaimEnvelope } from "./claims/eligibility/types.js";
 import { printClaimResult, withClaimFields } from "./cli/claimOutput.js";
+import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "./session/sessionOrphanDisposition.js";
 
 export interface TrustFlags {
   pubkey?: string;
@@ -27,6 +28,8 @@ export interface TrustFlags {
   allowUnpinned?: boolean;
   allowUnanchored?: boolean;
   json?: boolean;
+  acceptQuarantined?: boolean;
+  acceptUnanchoredQuarantine?: boolean;
 }
 
 const collect = (value: string, previous: string[] = []): string[] => [...previous, value];
@@ -36,7 +39,7 @@ const collect = (value: string, previous: string[] = []): string[] => [...previo
  * issuer-only actions that verify no ledger (backup restore) get no --allow-unanchored.
  */
 export function withTrustFlags(command: Command,
-  extra: { pubkey?: string; expectMonitor?: boolean; json?: boolean; ledgerOnly?: boolean; issuerOnly?: boolean } = {}): Command {
+  extra: { pubkey?: string; expectMonitor?: boolean; json?: boolean; ledgerOnly?: boolean; issuerOnly?: boolean; quarantine?: boolean } = {}): Command {
   if (extra.pubkey) command.option("--pubkey <path>", extra.pubkey);
   if (extra.expectMonitor) {
     command.option("--expect-monitor <sha256>", "pin the monitor key (ledger-row) by a fingerprint recorded outside what is verified");
@@ -47,6 +50,9 @@ export function withTrustFlags(command: Command,
   if (!extra.ledgerOnly) command.option("--allow-unpinned", "integrity-only result for issuer keys nobody pinned (exit 2, never trusted)");
   if (!extra.issuerOnly) command.option("--allow-unanchored", "integrity-only result for an unanchored ledger (exit 2, never trusted)");
   if (extra.json) command.option("--json", "print the result with its verifier report as JSON");
+  if (extra.quarantine) command
+    .option("--accept-quarantined", "allow exit 0 for a verified workspace with quarantined sessions")
+    .option("--accept-unanchored-quarantine", "also allow a quarantine whose rollback cannot be checked on this machine");
   return command;
 }
 
@@ -127,10 +133,17 @@ export function exitIfUntrusted(report: VerifierReportV1): void {
  * allowed. A distrusted or revoked monitor key is 1 whatever the flags: distrust beats every pin and allow flag.
  * Payloads not evaluated (B1: a locked vault) are 1 whatever the flags: integrity was not verified.
  */
+type QuarantineFlags = Pick<TrustFlags, "acceptQuarantined" | "acceptUnanchoredQuarantine">;
+
+function quarantineExitCode(rollbackChecked: boolean | undefined, flags: QuarantineFlags): 0 | 3 {
+  return flags.acceptQuarantined === true && (rollbackChecked === true || flags.acceptUnanchoredQuarantine === true) ? 0 : 3;
+}
+
 export function ledgerExitCode(result: { ok: boolean; trustRoot: { anchored: boolean; monitorAdmission?: IssuerAdmission };
-  payloadsNotEvaluated?: readonly string[] }, trust: TrustContext): 0 | 1 | 2 {
-  if (!result.ok || (result.payloadsNotEvaluated?.length ?? 0) > 0) return 1;
-  if (result.trustRoot.anchored) return 0;
+  payloadsNotEvaluated?: readonly string[] } & Partial<QuarantineVerification>, trust: TrustContext, flags: QuarantineFlags = {}): 0 | 1 | 2 | 3 {
+  const quarantined = result.status === VERIFIED_WITH_QUARANTINE;
+  if ((!result.ok && !quarantined) || (result.payloadsNotEvaluated?.length ?? 0) > 0) return 1;
+  if (result.trustRoot.anchored) return quarantined ? quarantineExitCode(result.rollbackChecked, flags) : 0;
   if (!trust.allowUnanchored || (result.trustRoot.monitorAdmission && isKeyRefused(result.trustRoot.monitorAdmission))) return 1;
   untrusted(["ledger UNANCHORED: the monitor key was read from the workspace being verified (internal consistency only)"], ["allow-unanchored"]);
   return 2;
@@ -140,8 +153,8 @@ export function ledgerExitCode(result: { ok: boolean; trustRoot: { anchored: boo
  * verify all and evidence verify, after no FAIL: exit 2 when the ledger was only allowed unanchored, 1 when INCOMPLETE.
  * A skipped ledger hash chain (B1: payloads not evaluated) is 1 before --allow-unanchored can make it 2.
  */
-export function verifyAllExit(out: { status?: string; skippedCritical?: readonly string[]; checks: ReadonlyArray<{ id: string; status: string }> },
-  trust: TrustContext): void {
+export function verifyAllExit(out: { status?: string; rollbackChecked?: boolean; skippedCritical?: readonly string[]; checks: ReadonlyArray<{ id: string; status: string }> },
+  trust: TrustContext, flags: QuarantineFlags = {}): void {
   const incomplete = () => {
     console.error(`INCOMPLETE: critical checks not performed: ${(out.skippedCritical ?? []).join(", ")}`);
     process.exit(1);
@@ -152,4 +165,13 @@ export function verifyAllExit(out: { status?: string; skippedCritical?: readonly
   if (code !== 0) process.exit(code);
   // A skipped critical check was never performed: withhold PASS rather than exit 0 on it (WP37).
   if (out.status === "INCOMPLETE") incomplete();
+  if (out.status === VERIFIED_WITH_QUARANTINE) {
+    const quarantineCode = quarantineExitCode(out.rollbackChecked, flags);
+    if (quarantineCode !== 0) process.exit(quarantineCode);
+  }
+}
+
+export function workspaceVerificationHeadline(out: { status: string; rollbackChecked?: boolean }): string {
+  const headline = out.status === VERIFIED_WITH_QUARANTINE ? "Workspace verified with quarantined sessions." : `status: ${out.status}`;
+  return out.rollbackChecked === false ? `${headline}\n${QUARANTINE_ROLLBACK_UNCHECKED}` : headline;
 }

@@ -8,6 +8,7 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { lockVault } from "../src/vault/vault.js";
 import { encodeBlobV1, encryptBlobV1 } from "../src/storage/blobs/blobEncryptor.js";
+import { buildSessionOpenMeta } from "../src/session/sessionOpenMeta.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import * as audits from "../src/ops/audit.js";
 import * as storage from "../src/session/spill/spillStore.js";
@@ -34,7 +35,11 @@ function appendReference(sessionId: string, ref: SpillRef, eventType: EvidenceEv
   const ledger = openLedger(workspace);
   try {
     if (!ledger.getAllEvents().some(row => row.session_id === sessionId)) {
-      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "synthetic-lifecycle-fixture", binarySha256: sha256Hex("fixture") });
+      const opening = { runtime: "unknown" as const, agentId: "default", harnessVersion: "spill-fixture",
+        compositionDigest: sha256Hex("fixture"), policyDigest: sha256Hex("policy") };
+      ledger.startSession({ sessionId, runtime: opening.runtime, binaryPath: opening.agentId, binarySha256: opening.compositionDigest });
+      ledger.appendEvidenceDetailed({ sessionId, runtime: opening.runtime, eventType: "session/open",
+        meta: nativeMeta([], sessionId, buildSessionOpenMeta(opening)) });
     }
     const result = ledger.appendEvidenceDetailed({ sessionId, runtime: "unknown", eventType,
       meta: nativeMeta(ledger.getAllEvents(), sessionId, { spilled: ref, fixtureKind: "SYNTHETIC_LIFECYCLE_CONTROL_INPUT", agentId: "default" }) });
@@ -127,7 +132,7 @@ describe("explicit local spill erasure", () => {
     expect(existsSync(selected.path)).toBe(false); expect(readFileSync(other.path)).toEqual(other.encoded);
     const finished = auditRows("SESSION_SPILL_ERASURE_FINISHED")[0]!;
     expect(JSON.parse(finished.payload_inline!)).toMatchObject({ outcomes: result.entries, scope: "local-referenced-spill-objects-only" });
-    // Raw legacy fixture sessions require seals before whole-ledger verification.
+    // Seal the fixture histories before checking the full ledger.
     const ledger = openLedger(workspace);
     try {
       ledger.sealSession(selected.sessionId);

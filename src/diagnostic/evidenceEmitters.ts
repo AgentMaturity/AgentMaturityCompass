@@ -61,6 +61,7 @@ export const EVIDENCE_EMITTERS: readonly EmitterEntry[] = [
  * so a new audit type is classified before it can be scored. Being listed here can only keep a row from counting.
  */
 export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: string }> = [
+  { module: "src/session/sessionOrphanRepair.ts", why: "Owner acknowledgement of missing session lifecycle evidence." },
   { module: "src/vault/dsarWorkflowRecords.ts", why: "data subject request decisions and reports, operational bookkeeping and never maturity evidence" },
   { module: "src/session/sessionReplayReceipt.ts", why: "offline replay comparison bookkeeping, never new agent performance evidence" },
   { module: "src/prompt/context/nativeCompositionContext.ts", why: "native composition and context source commitments; configuration bookkeeping, never maturity evidence" },

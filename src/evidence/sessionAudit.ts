@@ -16,6 +16,7 @@ import { renderSessionExportHtml } from "../observability/sessionExportHtml.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { loadListableSessionHistory, loadSessionEventHistory, SessionHistoryRefused, type SessionHistoryRefusal } from "../session/sessionEventHistory.js";
 import { summarizeNativeSessions } from "../session/latestSession.js";
+import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { callMatchesRequest, describeReportedCall } from "../setup/nativeApprovalPreview.js";
 import { secretRegions } from "../shield/redaction/redactSecrets.js";
 import type { EvidenceEvent } from "../types.js";
@@ -158,9 +159,11 @@ export function listAuditSessions(workspace: string, agentId = "default", page: 
  * route is for AUDITOR and OWNER only (src/api/accessPolicy.ts), as a review packet is.
  */
 export function sessionAuditExport(workspace: string, sessionId: string, format: "json" | "html"):
-  { readonly status: 200; readonly fileName: string; readonly contentType: string; readonly body: string } | { readonly status: 400 | 404 | 409; readonly error: string } {
+  { readonly status: 200; readonly fileName: string; readonly contentType: string; readonly body: string; readonly workspaceWarning?: string }
+  | { readonly status: 400 | 404 | 409; readonly error: string } {
   if (!SESSION_ID.test(sessionId)) return { status: 400, error: "not a session id" };
   let unreadableCount = 0;
+  let orphanSessionCount = 0;
   let doc: ReturnType<typeof buildSessionExport>;
   try {
     const { history, unreadable } = loadListableSessionHistory(workspace);
@@ -168,19 +171,22 @@ export function sessionAuditExport(workspace: string, sessionId: string, format:
     if (broken !== undefined) return { status: 409, error: broken.reason };
     if (!history.sessions.some((record) => record.session_id === sessionId)) return { status: 404, error: "no such session in this workspace" };
     unreadableCount = unreadable.length;
-    doc = buildSessionExport({ workspace, sessionId, includeContent: false });
+    doc = buildSessionExport({ workspace, sessionId, includeContent: false, onOrphans: count => { orphanSessionCount = count; } });
   } catch (error) {
     if (!(error instanceof SessionHistoryRefused)) throw error;
-    // The export reads the whole history strictly: another session's broken record refuses it (amc verify names which).
+    // Workspace integrity failures outside the isolated cases can still block export.
     if (unreadableCount > 0) {
       return { status: 409, error: `This session cannot be exported while ${unreadableCount} other session(s) in this workspace have an incomplete record that cannot be read. Run amc verify in this workspace for the detail.` };
     }
     return { status: 409, error: `No session is exported: this workspace's evidence did not pass its checks (${error.code}). Run amc verify in this workspace for the detail.` };
   }
   const fileName = `amc-session-${sessionId.slice(0, 8)}.${format}`;
+  const workspaceWarning = sessionOrphanWarning(orphanSessionCount);
+  if (workspaceWarning !== null) doc = { ...doc, workspaceNotice: { orphanSessionCount, text: workspaceWarning } };
+  const response = { status: 200 as const, fileName, ...(workspaceWarning === null ? {} : { workspaceWarning }) };
   return format === "json"
-    ? { status: 200, fileName, contentType: "application/json; charset=utf-8", body: JSON.stringify(doc, null, 2) }
-    : { status: 200, fileName, contentType: "text/html; charset=utf-8", body: renderSessionExportHtml(doc) };
+    ? { ...response, contentType: "application/json; charset=utf-8", body: JSON.stringify(doc, null, 2) }
+    : { ...response, contentType: "text/html; charset=utf-8", body: renderSessionExportHtml(doc) };
 }
 
 type Coercions = readonly { readonly field: string; readonly from: string; readonly to: string }[];

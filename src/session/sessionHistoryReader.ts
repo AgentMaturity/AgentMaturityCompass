@@ -10,6 +10,9 @@ export class SessionHistoryRefused extends Error {
     super(`${code}: ${message}`); this.name = "SessionHistoryRefused";
   }
 }
+export class SessionHistoryLimit extends SessionHistoryRefused {
+  constructor() { super("UNREADABLE", "The history exceeds the search limit."); }
+}
 export function historyRefuse(code: SessionHistoryRefusal, message: string): never {
   throw new SessionHistoryRefused(code, message);
 }

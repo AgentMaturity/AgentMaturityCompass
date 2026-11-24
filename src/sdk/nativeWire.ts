@@ -1,8 +1,22 @@
 /** Wire limits and input checks shared by the native SDK client and its turn (moved from nativeAgentClient.ts, P2-13). */
 import { AMCNativeInputError, AMCNativeProtocolError } from "./nativeAgentErrors.js";
+import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
+export type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
 
 export type JsonObject = Record<string, unknown>;
 export const object = (value: unknown): value is JsonObject => value !== null && typeof value === "object" && !Array.isArray(value);
+
+export function readResumeOrphanSessions(result: unknown): SessionResumeNotice | undefined {
+  const meta = object(result) && object(result._meta) ? result._meta["dev.agentmaturity.amc"] : undefined;
+  const notice = object(meta) ? meta.orphanSessions : undefined;
+  if (notice === undefined) return undefined;
+  if (!object(notice) || !Array.isArray(notice.sessionIds) || notice.sessionIds.length === 0
+      || notice.count !== notice.sessionIds.length || notice.sessionIds.some(id => typeof id !== "string" || !id)
+      || new Set(notice.sessionIds).size !== notice.count) {
+    throw new AMCNativeProtocolError("The resume response carries an invalid workspace session notice");
+  }
+  return Object.freeze({ count: notice.sessionIds.length, sessionIds: Object.freeze([...notice.sessionIds] as string[]) });
+}
 export const STOP_REASONS = new Set(["end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled"]);
 export const UPDATE_KINDS = new Set(["agent_message_chunk", "user_message_chunk", "tool_call", "tool_call_update", "plan"]);
 export const MAX_FRAME_BYTES = 1024 * 1024;

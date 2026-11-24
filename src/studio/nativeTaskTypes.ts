@@ -2,6 +2,7 @@ import type { DelegationChainView } from "../agent/delegationChain.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
 import type { AcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
 import type { ExecutionStatus } from "../execution/executionContract.js";
+import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
 
 /** Browser-safe contract. Workspace, credentials, process and grant selection stay server-owned. */
 export type NativeTaskProvider = "stub" | "openai" | "openai-responses" | "anthropic" | "deepseek" | "gemini" | "gemini-audio" | "ollama";
@@ -132,6 +133,9 @@ export interface NativeTaskView {
   readonly nextCursor: number; readonly firstCursor: number; readonly droppedEvents: number;
   readonly canResume: boolean;
   readonly resumeBlockedReason: string | null;
+  /** This successful resume isolated unrelated lifecycle failures. */
+  readonly orphanSessions?: SessionResumeNotice;
+  readonly workspaceWarning?: string;
   /** Read-only eligibility, not an ownership grant or a completed recovery. */
   readonly recovery?: { readonly eligible: boolean; readonly state: "ready" | "interrupted" | "blocked"; readonly message: string } | null;
   readonly history: NativeTaskHistory;

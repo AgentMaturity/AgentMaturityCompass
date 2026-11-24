@@ -572,7 +572,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         const listed = await execute(["session", "compact", sessionId, "--list", "--json"]);
         let head: string;
         try {
-          const plan = JSON.parse(listed.stdout) as { ok?: boolean; headEventHash?: string; entries?: unknown[] };
+          const plan = JSON.parse(listed.stdout) as { ok?: boolean; headEventHash?: string; entries?: unknown[]; error?: unknown };
+          if (listed.code !== 0 && !listed.truncated && plan.ok === false && typeof plan.error === "string") {
+            io.error(escapeTerminalControls(plan.error));
+            return false;
+          }
           if (listed.code !== 0 || listed.truncated || plan.ok !== true || typeof plan.headEventHash !== "string" || !Array.isArray(plan.entries)) throw new Error("Invalid compaction listing");
           head = plan.headEventHash;
           io.log(JSON.stringify(plan.entries, null, 2));
