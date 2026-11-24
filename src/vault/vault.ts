@@ -11,7 +11,7 @@ import { assertKeysetComplete, boundKeyset, commitKeyset, keepPreviousVault, key
 import { logHistoryRevisions, machineMark, preflightHistoryLog } from "../keys/anchors.js";
 import { assertKeyNotRevoked, keyRevocationLocation } from "../keys/keyRevocations.js";
 import { encodeSignedRevocationList, signRevocationList } from "../keys/revocationList.js";
-import { containedExists, readContainedOrNull } from "../utils/containedFs.js";
+import { containedExists, readContained, readContainedOrNull } from "../utils/containedFs.js";
 import { BLOB_AUTHORITY_CURRENT, BLOB_CHILD_FILE, blobAuthorityDigest, blobChildEnvelopeSchema, openBlobChild, parseBlobIndexAuthority } from "../keys/blobIndexAuthority.js";
 import { RECEIPT_AUTHORITY_CURRENT, RECEIPT_CHILD_FILE, receiptAuthorityDigest, receiptChildEnvelopeSchema, openReceiptChild, parseReceiptAuthority } from "../keys/receiptAuthority.js";
 import { canonicalize } from "../utils/json.js";
@@ -720,16 +720,18 @@ export function getVaultSecret(workspace: string, secretKey: string): string | n
 }
 
 /** Read existing encrypted secrets without unlocking or migrating the vault. */
-export function getVaultSecretReadOnly(workspace: string, secretKey: string): string | null {
+export function getVaultSecretReadOnly(workspace: string, secretKey: string, bounded = false): string | null {
   assertSafeSecretKey(secretKey);
   const session = sessionFor(workspace);
-  if (session.unlocked && session.payload) return getVaultSecret(workspace, secretKey);
+  if (!bounded && session.unlocked && session.payload) return getVaultSecret(workspace, secretKey);
 
   try {
     // An earlier read does not authorize a later call without this credential.
-    const passphrase = process.env.AMC_VAULT_PASSPHRASE;
+    const passphrase = (bounded && session.unlocked ? session.passphrase : undefined) ?? process.env.AMC_VAULT_PASSPHRASE;
     if (!passphrase) throw new Error("Read-only vault access requires a passphrase");
-    const envelopeRaw = readEnvelopeRaw(workspace);
+    const envelopeRaw = bounded
+      ? readContained(workspace, ".amc/vault.amcvault", 16 * 1024 * 1024).toString("utf8")
+      : readEnvelopeRaw(workspace);
     const envelopeDigest = sha256Hex(Buffer.from(envelopeRaw, "utf8"));
     let cached = readOnlySecrets.get(workspace);
     if (!cached || cached.passphrase !== passphrase || cached.envelopeDigest !== envelopeDigest) {

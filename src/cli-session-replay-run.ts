@@ -1,5 +1,5 @@
 import { SessionHistoryRefused } from "./session/sessionHistoryReader.js";
-import { renderSessionReplayReceipt } from "./session/sessionReplayReceipt.js";
+import { isReproducedReplay, renderSessionReplayReceipt } from "./session/sessionReplayReceipt.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 
 export interface ReplayRequestOptions {
@@ -9,6 +9,9 @@ export interface ReplayRequestOptions {
   readonly sourceWorkspace?: string;
   readonly expectMonitor?: string;
   readonly liveModel?: boolean;
+  readonly trustList?: readonly string[];
+  readonly trustRoot?: readonly string[];
+  readonly allowSelfReported?: boolean;
 }
 
 function refuse(message: string): void {
@@ -21,25 +24,33 @@ export async function runSessionReplayRequest(sessionId: string, opts: ReplayReq
   if (opts.liveModel) return refuse("Live model comparison is unavailable. Recorded replay never contacts a model provider.");
   if (opts.out !== undefined) return refuse("--out only applies to request reconstruction. Omit it when using --run.");
   if (!opts.sourceWorkspace?.trim()) return refuse("Run in a separate, initialized replay workspace. Name the source with --source-workspace.");
-  if (!opts.expectMonitor || !/^[a-f0-9]{64}$/.test(opts.expectMonitor)) {
+  if (opts.expectMonitor !== undefined && !/^[a-f0-9]{64}$/.test(opts.expectMonitor)) {
     return refuse("Provide the source monitor fingerprint with --expect-monitor. Use all 64 lowercase hexadecimal characters.");
   }
-  const { replayNativeSession } = await import("./agent/nativeRecordedReplay.js");
+  const { replayNativeSession, ReplayDestinationRefused } = await import("./agent/nativeRecordedReplay.js");
+  const { ReplaySourceRefused } = await import("./agent/replaySourceSnapshot.js");
   try {
     const receipt = await replayNativeSession({ workspace: opts.sourceWorkspace, sessionId,
-      replayWorkspace: process.cwd(), expectedMonitorFingerprint: opts.expectMonitor });
+      replayWorkspace: process.cwd(),
+      ...(opts.expectMonitor === undefined ? {} : { expectedMonitorFingerprint: opts.expectMonitor }),
+      ...(opts.trustList === undefined ? {} : { trustLists: opts.trustList }),
+      ...(opts.trustRoot === undefined ? {} : { trustRoots: opts.trustRoot }),
+      ...(opts.allowSelfReported ? { allowSelfReported: true } : {}) });
     if (opts.json) console.log(JSON.stringify(receipt, null, 2));
     else {
       console.log(escapeTerminalControls(`Replay session ${receipt.sessionId}.`));
       for (const line of renderSessionReplayReceipt(receipt)) console.log(escapeTerminalControls(line));
     }
-    if (receipt.result !== "reproduced") process.exitCode = 1;
+    if (!isReproducedReplay(receipt.result)) process.exitCode = 1;
   } catch (error) {
-    const reason = error instanceof SessionHistoryRefused ? `Source history refused (${error.code}).`
+    const tampered = error instanceof SessionHistoryRefused && error.code === "TAMPERED";
+    const reason = tampered ? "Source evidence was altered or failed signature verification."
+      : error instanceof ReplaySourceRefused || error instanceof ReplayDestinationRefused ? error.message
+      : error instanceof SessionHistoryRefused ? `Source history refused (${error.code}).`
       : "Check that the source verifies and the separate replay workspace is initialized and unlocked.";
     if (opts.json) {
-      console.log(JSON.stringify({ result: "cannot replay", reason }, null, 2));
+      console.log(JSON.stringify({ result: tampered ? "tampered source" : "cannot replay", reason }, null, 2));
       process.exitCode = 1;
-    } else refuse(`Cannot replay. ${reason}`);
+    } else refuse(escapeTerminalControls(`${tampered ? "Tampered source." : "Cannot replay."} ${reason}`));
   }
 }

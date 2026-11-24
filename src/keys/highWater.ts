@@ -5,6 +5,7 @@
  * the same sequence with other bytes is FORK_DETECTED. The file is per machine, so a fresh verifier starts at zero:
  * the workspace transparency log is the second floor, and P1-26 anchors that log publicly.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdirSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -47,7 +48,27 @@ export interface HighWaterOptions {
 }
 
 const STATE_REL = "state/high-water.json";
-const homeOf = (opts: HighWaterOptions) => opts.amcHome ?? resolveAmcHome({ env: opts.env });
+const ephemeralHome = new AsyncLocalStorage<{ original: string; copy: string }>();
+const homeOf = (opts: HighWaterOptions) => {
+  const home = opts.amcHome ?? resolveAmcHome({ env: opts.env });
+  const scope = ephemeralHome.getStore();
+  return scope?.original === resolve(home) ? scope.copy : home;
+};
+
+/** Copy existing rollback floors into private replay state and leave subsequent checks scoped to the copy. */
+export function withEphemeralHighWater<T>(copy: string, operation: () => T): T {
+  const home = homeOf({});
+  const bytes = readContainedOrNull(home, STATE_REL, MAX_BYTES);
+  if (bytes !== null) {
+    ensureContainedDir(copy, "state");
+    writeContained(copy, STATE_REL, bytes, 0o600);
+  }
+  return ephemeralHome.run({ original: resolveAmcHome(), copy }, operation);
+}
+
+export function hasEphemeralHighWater(): boolean {
+  return ephemeralHome.getStore() !== undefined;
+}
 
 export function highWaterPath(opts: HighWaterOptions = {}): string {
   return join(homeOf(opts), "state", "high-water.json");

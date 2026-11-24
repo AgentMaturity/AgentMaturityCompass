@@ -58,26 +58,26 @@ export function encryptField(workspace: string, plain: string, aad: LedgerAad, d
 
 /** Thrown when a value is not an authentic ciphertext for this row and column (as opposed to a key being unavailable). */
 export class LedgerFieldAuthError extends Error {
-  constructor(aad: LedgerAad) {
-    super(`ledger field ${aad.table}.${aad.column} of row ${aad.rowId} failed authentication`);
+  constructor(aad: LedgerAad, cause?: unknown) {
+    super(`ledger field ${aad.table}.${aad.column} of row ${aad.rowId} failed authentication`, { cause });
     this.name = "LedgerFieldAuthError";
   }
 }
 
 /** The plaintext of `value`; a value without the prefix is returned as is (rows written before encryption). */
-export function decryptField(workspace: string, value: string, aad: LedgerAad): string {
+export function decryptField(workspace: string, value: string, aad: LedgerAad, localReadOnly = false): string {
   if (!isEncryptedField(value)) return value;
   const parts = value.slice(LEDGER_CIPHER_PREFIX.length).split(":");
   const keyVersion = Number(parts[0]);
   if (parts.length !== 4 || !Number.isInteger(keyVersion) || keyVersion < 1) throw new LedgerFieldAuthError(aad);
-  const { key } = dataKeySync(workspace, keyVersion);
+  const { key } = dataKeySync(workspace, keyVersion, localReadOnly);
   try {
     const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(parts[1]!, "base64url"));
     decipher.setAAD(aadBytes(aad, keyVersion));
     decipher.setAuthTag(Buffer.from(parts[3]!, "base64url"));
     return Buffer.concat([decipher.update(Buffer.from(parts[2]!, "base64url")), decipher.final()]).toString("utf8");
-  } catch {
-    throw new LedgerFieldAuthError(aad);
+  } catch (error) {
+    throw new LedgerFieldAuthError(aad, error);
   }
 }
 

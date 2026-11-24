@@ -148,7 +148,7 @@ export function registerSessionCommands(program: Command): void {
             routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(process.cwd(), events, id),
             toolCallReadings: describeToolCallReadings(events), hookRuns: projectHookRuns(events), skills: describeSkillRows(events),
             harness: harnessRowsOf(events).map(({ eventId, harnessDigest, workspaceDigest, problem }) => ({ eventId, harnessDigest, workspaceDigest, problem })),
-            ...(replay.receipt === null ? {} : { replay: replay.receipt }), ...(replay.problem === null ? {} : { replayProblem: replay.problem }) }, null, 2));
+            ...(replay.receipt === null ? {} : { replay: replay.receipt, replayVerifiedHere: false }), ...(replay.problem === null ? {} : { replayProblem: replay.problem }) }, null, 2));
           return;
         }
         console.log(chalk.bold(`Session ${id}`) + chalk.gray(` · ${events.length} events`));
@@ -175,11 +175,14 @@ export function registerSessionCommands(program: Command): void {
         for (const line of describeToolCallReadings(events)) console.log(escapeTerminalControls(line)); // HP-13, HP-14
         for (const line of describeHookRuns(events)) console.log(escapeTerminalControls(line)); // HP-28
         for (const line of describeSkillRows(events)) console.log(escapeTerminalControls(line)); // HP-29
-        for (const line of describeHarnessRows(events)) console.log(escapeTerminalControls(line)); // HP-35
+        if (replay.receipt === null) for (const line of describeHarnessRows(events)) console.log(escapeTerminalControls(line)); // HP-35
         const { describeSessionRewinds } = await import("./session/sessionRewindEvidence.js");
         for (const line of describeSessionRewinds(process.cwd(), id, events)) console.log(line); // HP-06
         if (replay.problem !== null) console.log(replay.problem);
-        if (replay.receipt !== null) for (const line of renderSessionReplayReceipt(replay.receipt)) console.log(escapeTerminalControls(line));
+        if (replay.receipt !== null) {
+          console.log("Replay receipt unverified here; run agent-loop verify.");
+          for (const line of renderSessionReplayReceipt(replay.receipt)) console.log(escapeTerminalControls(line));
+        }
         console.log("");
         if (!opts.spine) { console.log(chalk.gray(`Event spine: ${spine.length} recorded events; add --spine to list them.`)); return; }
         console.log(chalk.bold("Event spine"));
@@ -313,9 +316,12 @@ export function registerSessionCommands(program: Command): void {
     .option("--run", "Re-run the native loop using recorded model and tool results")
     .option("--source-workspace <path>", "Read the original session from this workspace and record the replay here (requires --run)")
     .option("--expect-monitor <sha256>", "Pin the source session's monitor key by its independently saved fingerprint (requires --run)")
+    .option("--trust-list <paths...>", "Verify the source using these signed trust lists (requires --run)")
+    .option("--trust-root <fingerprints...>", "Pin the trust-list signing authorities (requires --run)")
+    .option("--allow-self-reported", "Check source consistency using the source workspace's own key (requires --run)")
     .option("--live-model", "Request a live model comparison (unavailable in this build)")
     .action(async (id: string, opts: ReplayRequestOptions) => {
-      if (opts.run || opts.sourceWorkspace !== undefined || opts.expectMonitor !== undefined || opts.liveModel) {
+      if (opts.run || opts.sourceWorkspace !== undefined || opts.expectMonitor !== undefined || opts.trustList || opts.trustRoot || opts.allowSelfReported || opts.liveModel) {
         const { runSessionReplayRequest } = await import("./cli-session-replay-run.js");
         return runSessionReplayRequest(id, opts);
       }

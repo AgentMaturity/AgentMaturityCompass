@@ -56,7 +56,7 @@ export interface StoredSessionVerifyOptions {
    * `verifyLedgerIntegrity` — a second verifier that quietly dropped the anchor
    * would be a way around ADR-0007.
    */
-  readonly expectedMonitorFingerprint?: string;
+  readonly expectedMonitorFingerprint?: string | null;
   /** Session lifecycle rows, when the caller can supply them. */
   readonly sessionRecords?: readonly SessionRecord[];
 }
@@ -282,7 +282,8 @@ export function verifyStoredSessionEventMetadata(
 /** Both verdicts: trust root, operational rows, chain and signatures, envelopes, records; `full` adds payloads and compactions. */
 function verifyStoredSession(workspace: string, rows: readonly EvidenceEvent[], options: StoredSessionVerifyOptions, full: boolean): StoredSessionVerifyResult {
   const errors: string[] = [];
-  const trustRoot = verifyMonitorTrustRoot(workspace, options.expectedMonitorFingerprint ?? monitorPinFromEnv() ?? null, errors, options.trust);
+  const expected = options.expectedMonitorFingerprint === undefined ? monitorPinFromEnv() ?? null : options.expectedMonitorFingerprint;
+  const trustRoot = verifyMonitorTrustRoot(workspace, expected, errors, options.trust);
   errors.push(...operationalSessionProblems(workspace, rows, options.trust));
   verifyGlobalChainAndSignatures(rows, workspace, errors, full);
   verifySessionEnvelopeChains(rows, errors);

@@ -435,7 +435,8 @@ export function renderVerifyReport(report: AgentRunVerification): string {
     // HP-22: the floor the session's receipts claimed, as recorded; not proof that it was enforced.
     `  managed floor       ${report.managedFloors?.length ? report.managedFloors.join("; ") : "no managed floor recorded"}`,
     // HP-35: more than one digest means the harness changed between two compositions of this session.
-    `  harness record      ${report.harnessDigests?.length ? report.harnessDigests.join("; ") : "no harness record (session from before harness records)"}`,
+    `  harness record      ${report.replay !== undefined ? "recorded replay (see source and replay digests below)"
+      : report.harnessDigests?.length ? report.harnessDigests.join("; ") : "no harness record (session from before harness records)"}`,
     ...(report.replay === undefined ? [] : renderSessionReplayReceipt(report.replay).map(line => `  ${line}`))
   ];
   const admission = report.trustRoot.monitorAdmission;

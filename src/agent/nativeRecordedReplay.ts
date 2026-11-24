@@ -1,15 +1,22 @@
-import { lstatSync, opendirSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
-import { buildHarnessRecord, diffHarnessRecords, workspaceHarnessDigest } from "../harness/harnessRecord.js";
+import { lstatSync, opendirSync } from "node:fs";
+import { join } from "node:path";
+import YAML from "yaml";
+import { buildHarnessRecord, diffHarnessRecords, harnessDigest, workspaceHarnessDigest, type HarnessRecord } from "../harness/harnessRecord.js";
 import { harnessRowsOf } from "../harness/harnessRows.js";
+import { runSettingsOf } from "../harness/harnessSettings.js";
 import { readWorkspaceHarness } from "../harness/harnessWorkspace.js";
 import { nativeToolDefinition } from "../tools/builtin/nativeToolSchemas.js";
 import type { LlmCallSpec } from "../llm/adapter/llmRuntime.js";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { extractEnvelope } from "../session/sessionTypes.js";
-import { loadSessionEventHistory, type SessionEventHistory } from "../session/sessionEventHistory.js";
+import { SessionHistoryRefused, type SessionEventHistory } from "../session/sessionEventHistory.js";
+import { isEncryptedField } from "../ledger/encryption/ledgerCipher.js";
+import { readDataKeyFile } from "../ledger/encryption/dataKeys.js";
+import { boundProviderKey } from "../keys/keyset.js";
+import { defaultOpsPolicy, opsPolicySchema, verifyOpsPolicyBytes } from "../ops/policy.js";
+import { unlockWithPassphraseFile } from "../vault/passphraseFile.js";
+import { withReplaySource } from "./replaySourceSnapshot.js";
 import { SessionService } from "../session/sessionService.js";
 import { writeSessionReplayReceipt, type SessionReplayReceipt } from "../session/sessionReplayReceipt.js";
 import { AgentDriver } from "./agentDriver.js";
@@ -22,19 +29,22 @@ interface ReplayOptions {
   readonly workspace: string;
   readonly sessionId: string;
   readonly replayWorkspace: string;
-  readonly expectedMonitorFingerprint: string;
+  readonly expectedMonitorFingerprint?: string;
+  readonly allowSelfReported?: boolean;
+  readonly trustLists?: readonly string[];
+  readonly trustRoots?: readonly string[];
 }
 
 type Divergence = NonNullable<SessionReplayReceipt["divergence"]>;
+type ReplayTape = ReturnType<typeof readRecordedReplayTape>;
+const REPLAY_AGENT = "recorded-replay";
+const REPLAY_COMPOSITION = sha256Hex("amc-native-recorded-replay-v2");
 
 class ReplayDivergence extends Error {
   constructor(readonly reason: string, readonly finding: Divergence) { super(reason); }
 }
 
-function contains(parent: string, child: string): boolean {
-  const path = relative(parent, child);
-  return path === "" || (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`));
-}
+export class ReplayDestinationRefused extends Error {}
 
 function checkTargetFiles(root: string): void {
   const pending = [join(root, ".amc")];
@@ -53,43 +63,70 @@ function checkTargetFiles(root: string): void {
   }
 }
 
-function checkSourceSizes(root: string): void {
-  const amc = lstatSync(join(root, ".amc"));
-  if (!amc.isDirectory()) throw new Error("Source workspace state is not a real directory.");
-  const files = ["evidence.sqlite", "evidence.sqlite-wal", "evidence.sqlite-journal", "jsonl/events.jsonl", "jsonl/sessions.jsonl"];
-  let total = 0;
-  for (const file of files) {
-    try {
-      const state = lstatSync(join(root, ".amc", file));
-      if (!state.isFile() || state.nlink !== 1) throw new Error("Source history must use regular, unlinked files.");
-      total += state.size;
-    } catch (error) {
-      if (!(error instanceof Error && (error as NodeJS.ErrnoException).code === "ENOENT")) throw error;
-    }
+function admitTarget(root: string): void {
+  const amc = lstatSync(join(root, ".amc"), { throwIfNoEntry: false });
+  const db = amc?.isDirectory() ? lstatSync(join(root, ".amc", "evidence.sqlite"), { throwIfNoEntry: false }) : null;
+  if (!db?.isFile() || db.nlink !== 1) throw new ReplayDestinationRefused("The replay workspace is not an initialized AMC SQLite workspace.");
+  const marker = readContainedOrNull(root, ".amc/session-store.json", 4096);
+  if ((marker && JSON.parse(marker.toString("utf8")).backend !== "sqlite") ||
+      (process.env.AMC_SESSION_STORE !== undefined && process.env.AMC_SESSION_STORE !== "sqlite")) {
+    throw new ReplayDestinationRefused("Choose an initialized AMC SQLite replay workspace.");
   }
-  if (total > 128 * 1024 * 1024) throw new Error("Source history exceeds the replay size limit.");
-  readContainedOrNull(root, ".amc/session-store.json", 4096);
+  if (process.env.AMC_NO_SIGN === "1") throw new ReplayDestinationRefused("Replay requires a signed destination workspace.");
+  checkTargetFiles(root);
+  if (boundProviderKey(root, "ledger-row") !== null) {
+    throw new ReplayDestinationRefused("Recorded replay requires a local destination ledger signing key.");
+  }
 }
 
-function admitTarget(source: string, path: string): string {
-  const root = realpathSync(path);
-  if (contains(root, source) || contains(source, root)) throw new Error("Source and replay workspaces must be disjoint.");
-  const amc = lstatSync(join(root, ".amc"));
-  const db = lstatSync(join(root, ".amc", "evidence.sqlite"));
-  const marker = readContainedOrNull(root, ".amc/session-store.json", 4096);
-  if (!amc.isDirectory() || !db.isFile() || db.nlink !== 1 ||
-      (marker && JSON.parse(marker.toString("utf8")).backend !== "sqlite") ||
-      (process.env.AMC_SESSION_STORE !== undefined && process.env.AMC_SESSION_STORE !== "sqlite")) {
-    throw new Error("Choose a separate initialized SQLite replay workspace.");
+function encryptionPolicy(workspace: string) {
+  const body = readContainedOrNull(workspace, ".amc/ops-policy.yaml", 64 * 1024);
+  if (body === null) return defaultOpsPolicy().opsPolicy.encryption;
+  const signature = readContainedOrNull(workspace, ".amc/ops-policy.yaml.sig", 64 * 1024);
+  if (!verifyOpsPolicyBytes(workspace, body, signature).valid) {
+    throw new ReplayDestinationRefused("An operations policy did not verify. Check the source and replay workspace policies.");
   }
-  if (process.env.AMC_NO_SIGN === "1") throw new Error("Replay requires a signed destination workspace.");
-  checkTargetFiles(root);
-  return root;
+  return opsPolicySchema.parse(YAML.parse(body.toString("utf8"))).opsPolicy.encryption;
+}
+
+function requireEquivalentEncryption(history: SessionEventHistory, workspace: string): void {
+  const source = encryptionPolicy(history.workspace), target = encryptionPolicy(workspace);
+  const inlineEncrypted = history.events.some(row => isEncryptedField(row.payload_inline) || isEncryptedField(row.canonical_payload_inline));
+  const blobEncrypted = history.events.some(row => (row.canonical_payload_path ?? row.payload_path)?.endsWith(".blob"));
+  const encryptedLedger = source.ledgerEncryptionEnabled || inlineEncrypted;
+  // SQLite session rows put every nonempty replay payload in the destination's blob store.
+  if ((encryptedLedger && !target.ledgerEncryptionEnabled) ||
+      ((encryptedLedger || source.blobEncryptionEnabled || blobEncrypted) && !target.blobEncryptionEnabled)) {
+    throw new ReplayDestinationRefused("Initialise the replay workspace with encryption at least as strong as the source.");
+  }
+  if (target.ledgerEncryptionEnabled) {
+    const keyFile = readDataKeyFile(workspace, true);
+    const active = keyFile?.keys.find(key => key.keyVersion === keyFile.activeVersion);
+    if (active?.providerId !== "file") {
+      throw new ReplayDestinationRefused("Initialise the replay workspace with a local ledger encryption key.");
+    }
+  }
+}
+
+function compareReplayHarness(workspace: string, original: HarnessRecord | null, config: { maxStepsPerTurn: number } | null):
+  Pick<SessionReplayReceipt, "replayHarness" | "harnessDifferences"> {
+  if (!original?.run || config === null) return { replayHarness: null, harnessDifferences: [] };
+  const target = readWorkspaceHarness(workspace, REPLAY_AGENT);
+  const recorded = original.run;
+  const run = { model: recorded.model, providerParams: recorded.providerParams, systemPrompt: recorded.systemPrompt,
+    offeredTools: recorded.offeredTools, fallbackRoutes: [], loopSettings: sha256Hex(canonicalize(config)),
+    composition: REPLAY_COMPOSITION, settings: runSettingsOf({ verifyOnStop: false }, { toolMode: "recorded", tools: "recorded" }) };
+  const replay = buildHarnessRecord({ agentId: REPLAY_AGENT, workspace: target.workspace, run });
+  return { replayHarness: harnessDigest(replay), harnessDifferences: diffHarnessRecords(original, replay).changed };
+}
+
+function safeAgentId(agentId: string): boolean {
+  return /^[A-Za-z0-9_.-]{1,120}$/.test(agentId) && agentId !== ".." && agentId !== ".";
 }
 
 function checkHarness(history: SessionEventHistory, step: RecordedReplayStep): string {
   const agentId = step.harness.agentId;
-  if (!/^[A-Za-z0-9_.-]{1,120}$/.test(agentId) || agentId === ".." || agentId === ".") throw new ReplayUnavailable("unreadable-harness");
+  if (!safeAgentId(agentId)) throw new ReplayUnavailable("unreadable-harness");
   const current = readWorkspaceHarness(history.workspace, agentId);
   if (current.context.unreadable.length > 0) throw new ReplayUnavailable("unreadable-harness");
   const record = buildHarnessRecord({ agentId, workspace: current.workspace, run: null });
@@ -186,7 +223,7 @@ class ReplayCursor {
   }
 }
 
-function checkChild(session: SessionService, tape: ReturnType<typeof readRecordedReplayTape>, cursor: ReplayCursor): void {
+function checkChild(session: SessionService, tape: ReplayTape, cursor: ReplayCursor): void {
   cursor.checkPending();
   const rows = session.readEvents();
   const endings = rows.filter(row => row.event_type === "turn/end");
@@ -219,7 +256,7 @@ function checkChild(session: SessionService, tape: ReturnType<typeof readRecorde
   }
 }
 
-async function runTape(session: SessionService, tape: ReturnType<typeof readRecordedReplayTape>, cursor: ReplayCursor): Promise<void> {
+async function runTape(session: SessionService, tape: ReplayTape, cursor: ReplayCursor, config: { maxStepsPerTurn: number }): Promise<void> {
   const first = tape.steps[0]!.header;
   const llm = recordedReplayModel(session, spec => cursor.next(spec), (recorded, actual) => cursor.compare(recorded, actual));
   const prompt = session.recordSystemPrompt(tape.prompt);
@@ -228,7 +265,7 @@ async function runTape(session: SessionService, tape: ReturnType<typeof readReco
   let failure: unknown;
   const driver = new AgentDriver({
     session, llm, tools, route: { providerId: first.providerId, model: first.model, params: first.params },
-    systemPromptEventId: prompt.eventId, verifyOnStop: false, config: { maxStepsPerTurn: Math.max(...tape.turns.map(turn => turn.length)) },
+    systemPromptEventId: prompt.eventId, verifyOnStop: false, config,
     hooks: { ...NO_HOOKS, preStep: async (input, next) => {
       await next();
       const messages = tape.turns[input.turn - 1]?.[input.step - 1]?.messages ?? [];
@@ -257,32 +294,50 @@ function outcome(error: unknown): Pick<SessionReplayReceipt, "result" | "diverge
   return { result: "cannot replay", divergence: null, reason: error instanceof ReplayUnavailable ? error.reason : "request-preparation" };
 }
 
-/** Re-execute the native loop with recorded inputs in a separately initialized workspace. */
-export async function replayNativeSession(input: ReplayOptions): Promise<SessionReplayReceipt> {
-  const source = realpathSync(input.workspace);
-  checkSourceSizes(source);
-  const history = loadSessionEventHistory({ workspace: source, sessionId: input.sessionId,
-    expectedMonitorFingerprint: input.expectedMonitorFingerprint, requireSealed: true });
-  if (!history.verification.trustRoot.anchored || history.events.some(row => extractEnvelope(row.meta_json) === null)) {
-    throw new Error("Source session failed signature or native history verification.");
+type ReplaySource = Parameters<Parameters<typeof withReplaySource>[1]>[0];
+
+function prepareTape(history: SessionEventHistory) {
+  try { return { tape: readRecordedReplayTape(history.workspace, history.events), failure: null }; }
+  catch (error) {
+    if (error instanceof ReplayUnavailable && error.reason === "tampered-payload") {
+      throw new SessionHistoryRefused("TAMPERED", "Source history verification failed for a recorded payload.");
+    }
+    return { tape: null, failure: outcome(error) };
   }
-  const replayWorkspace = admitTarget(history.workspace, input.replayWorkspace);
+}
+
+async function replayVerifiedSource(source: ReplaySource, sourceSessionId: string): Promise<SessionReplayReceipt> {
+  const { history, replayWorkspace, authority } = source;
+  admitTarget(replayWorkspace);
+  requireEquivalentEncryption(history, replayWorkspace);
+  // A corrupt required payload must refuse before creating any child session or receipt.
+  const { tape, failure } = prepareTape(history);
+  const config = tape === null ? null : { maxStepsPerTurn: Math.max(...tape.turns.map(turn => turn.length)) };
+  unlockWithPassphraseFile(replayWorkspace);
   const session = new SessionService(replayWorkspace);
   try {
-    const identity = sha256Hex("amc-native-recorded-replay-v1");
-    session.open({ agentId: "recorded-replay", harnessVersion: "1", compositionDigest: identity, policyDigest: identity });
-    const base = { sessionId: session.sessionId, sourceSessionId: input.sessionId, sourceHead: history.headEventHash };
-    let cursor: ReplayCursor | undefined;
+    session.open({ agentId: REPLAY_AGENT, harnessVersion: "2", compositionDigest: REPLAY_COMPOSITION,
+      policyDigest: config === null ? REPLAY_COMPOSITION : sha256Hex(canonicalize(config)) });
+    const cursor = tape === null ? null : new ReplayCursor(history, tape.steps);
     let status: Pick<SessionReplayReceipt, "result" | "divergence" | "reason">;
-    try {
-      const tape = readRecordedReplayTape(history.workspace, history.events);
-      cursor = new ReplayCursor(history, tape.steps);
-      await runTape(session, tape, cursor);
-      status = { result: "reproduced", divergence: null, reason: null };
-    } catch (error) { status = outcome(error); }
-    const receipt: SessionReplayReceipt = { ...base, ...status, requests: cursor?.requests ?? 0, calls: cursor?.calls ?? 0,
-      sourceHarness: cursor?.sourceHarness ?? harnessRowsOf(history.events).at(-1)?.harnessDigest ?? null,
-      currentHarness: cursor?.currentHarness ?? null };
+    let decisions = { approvals: 0, hooks: 0, subagents: 0, humanAnswers: 0 };
+    if (tape === null || cursor === null || config === null) status = failure!;
+    else {
+      try {
+        await runTape(session, tape, cursor, config);
+        decisions = tape.decisions;
+        const hasDecisions = Object.values(decisions).some(value => value > 0);
+        status = { result: hasDecisions ? "reproduced (with recorded decisions)" : "reproduced", divergence: null, reason: null };
+      } catch (error) { status = outcome(error); }
+    }
+    const harnesses = harnessRowsOf(history.events);
+    const archived = cursor?.sourceHarness ? harnesses.find(row => row.harnessDigest === cursor.sourceHarness) : harnesses.at(-1);
+    const receipt: SessionReplayReceipt = {
+      ...status, ...compareReplayHarness(replayWorkspace, archived?.record ?? null, config), decisions,
+      sessionId: session.sessionId, sourceSessionId, sourceHead: history.headEventHash, sourceStoreHead: history.storeHeadEventHash,
+      sourceAuthority: authority, requests: cursor?.requests ?? 0, calls: cursor?.calls ?? 0,
+      sourceHarness: archived?.harnessDigest ?? null, currentHarness: cursor?.currentHarness ?? null
+    };
     writeSessionReplayReceipt(session, receipt);
     session.close({ reason: status.result });
     return receipt;
@@ -290,4 +345,9 @@ export async function replayNativeSession(input: ReplayOptions): Promise<Session
     session.disposeWithoutClosing();
     throw error;
   }
+}
+
+/** Re-execute the native loop in a separately initialized workspace. */
+export async function replayNativeSession(input: ReplayOptions): Promise<SessionReplayReceipt> {
+  return withReplaySource(input, source => replayVerifiedSource(source, input.sessionId));
 }

@@ -1,0 +1,78 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import YAML from "yaml";
+import { afterEach, expect, test } from "vitest";
+import { replayNativeSession } from "../src/agent/nativeRecordedReplay.js";
+import { getPublicKeyPem } from "../src/crypto/keys.js";
+import { recordHarnessRecord } from "../src/harness/harnessEvidence.js";
+import { rotateDataKey } from "../src/ledger/encryption/dataKeys.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../src/ops/policy.js";
+import { sha256Hex } from "../src/utils/hash.js";
+import { initWorkspace } from "../src/workspace.js";
+import { LOOP_MODEL, LOOP_PROVIDER, loopHarness, textStep } from "./helpers/agentLoopHarness.js";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+async function admittedSource() {
+  const run = loopHarness({ scripts: [textStep("recorded reply")] });
+  dirs.push(run.dir);
+  recordHarnessRecord(run.session, { route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: { max_tokens: 256 } }, sources: [] });
+  run.driver.followup("recorded input");
+  await run.driver.whenIdle();
+  run.finish();
+  const replayWorkspace = mkdtempSync(join(tmpdir(), "amc-replay-admission-"));
+  dirs.push(replayWorkspace);
+  initWorkspace({ workspacePath: replayWorkspace, agentId: "default" });
+  return { workspace: run.dir, replayWorkspace, sessionId: run.sessionId,
+    expectedMonitorFingerprint: sha256Hex(getPublicKeyPem(run.dir, "monitor")) };
+}
+
+function configureEncryption(workspace: string, ledgerEncryptionEnabled: boolean, blobEncryptionEnabled: boolean): void {
+  const policy = loadOpsPolicy(workspace);
+  Object.assign(policy.opsPolicy.encryption, { ledgerEncryptionEnabled, blobEncryptionEnabled });
+  writeFileSync(opsPolicyPath(workspace), YAML.stringify(policy));
+  signOpsPolicy(workspace);
+}
+
+test("refuses an encrypted source ledger policy before writing into a plaintext replay workspace", async () => {
+  const options = await admittedSource();
+  configureEncryption(options.workspace, true, true);
+  await expect(replayNativeSession(options)).rejects.toThrow(/initiali[sz]e.*encryption/i);
+  const ledger = openLedger(options.replayWorkspace, { readonly: true });
+  try { expect(ledger.getAllSessions().some(row => row.binary_path === "recorded-replay")).toBe(false); }
+  finally { ledger.close(); }
+});
+
+test("requires the blob path also to be encrypted when replaying an encrypted source ledger", async () => {
+  const options = await admittedSource();
+  configureEncryption(options.workspace, true, false);
+  configureEncryption(options.replayWorkspace, true, false);
+  await expect(replayNativeSession(options)).rejects.toThrow(/initiali[sz]e.*encryption/i);
+
+  configureEncryption(options.replayWorkspace, true, true);
+  await rotateDataKey(options.replayWorkspace);
+  const replay = await replayNativeSession(options);
+  expect(replay.result).toBe("reproduced");
+  const ledger = openLedger(options.replayWorkspace, { readonly: true });
+  try {
+    const payloads = ledger.getAllEvents().filter(row => row.session_id === replay.sessionId && row.payload_path !== null);
+    expect(payloads.map(row => row.event_type)).toContain("user/message");
+    expect(payloads.every(row => row.payload_path?.endsWith(".blob"))).toBe(true);
+  } finally { ledger.close(); }
+});
+
+test("reports the offline replay harness difference alongside reproduction", async () => {
+  const options = await admittedSource();
+  const replay = await replayNativeSession(options);
+  expect(replay.result).toBe("reproduced");
+  expect(replay.sourceHarness).toMatch(/^[0-9a-f]{64}$/);
+  expect(replay.replayHarness).toMatch(/^[0-9a-f]{64}$/);
+  expect(replay.replayHarness).not.toBe(replay.sourceHarness);
+  expect(replay.harnessDifferences).toContain("verifyOnStop");
+  expect(replay.sourceAuthority).toEqual({ fingerprint: options.expectedMonitorFingerprint, kind: "explicit-pin", trustListId: null });
+});

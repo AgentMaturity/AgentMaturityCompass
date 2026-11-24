@@ -146,14 +146,38 @@ function normalizeStoredPath(workspace: string, payloadPath: string): string {
   return pathExists(absolute) ? absolute : payloadPath;
 }
 
+type BoundedBlobFailure =
+  "missing-payload" | "unsafe-payload" | "payload-too-large" | "payload-key-unavailable" | "payload-unreadable" | "tampered-payload";
+
+export class BoundedBlobReadError extends Error {
+  constructor(readonly reason: BoundedBlobFailure, cause?: unknown) {
+    super(reason, { cause });
+  }
+}
+
+/** Translate readContained's filesystem refusals without publishing its path-bearing error messages. */
+function boundedBlobFileFailure(error: unknown): BoundedBlobFailure {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  if (code === "ENOENT") return "missing-payload";
+  if (code === "ELOOP" || code === "ENOTDIR") return "unsafe-payload";
+  const text = error instanceof Error ? error.message : "";
+  if (/ exceeds \d+ bytes$/.test(text) || text === "Evidence input must be a bounded regular file") return "payload-too-large";
+  if (/ is (?:a symlink; refusing to follow it|not a (?:regular file|directory))$|; refusing a hard link$/.test(text)) return "unsafe-payload";
+  return "payload-unreadable";
+}
+
 function readBoundedBlob(workspace: string, payloadPath: string, blobId: string | null, maxBytes: number): Buffer {
   const name = basename(payloadPath);
   if (payloadPath !== join(".amc", "blobs", name) || (blobId === null && !/^[0-9a-f]{64}\.txt$/.test(name))) {
-    throw new Error("Expected a stored session blob path");
+    throw new BoundedBlobReadError("unsafe-payload");
   }
   const limit = maxBytes + (blobId === null ? 0 : blobEnvelopeOverhead);
-  if (!Number.isSafeInteger(limit) || maxBytes < 0) throw new Error("Invalid blob size limit");
-  return readContained(workspace, `.amc/blobs/${name}`, limit);
+  if (!Number.isSafeInteger(limit) || maxBytes < 0) throw new BoundedBlobReadError("payload-unreadable");
+  try {
+    return readContained(workspace, `.amc/blobs/${name}`, limit);
+  } catch (error) {
+    throw new BoundedBlobReadError(boundedBlobFileFailure(error), error);
+  }
 }
 
 function readLegacyOrEncryptedBlob(workspace: string, payloadPath: string, maxBytes?: number): {
@@ -168,10 +192,11 @@ function readLegacyOrEncryptedBlob(workspace: string, payloadPath: string, maxBy
     return { encrypted: false, blobId: null, bytes };
   }
   try {
-    decodeBlobV1(bytes, blobId);
+    // For a bounded replay read, reject a damaged AAD header before asking for its key version.
+    decodeBlobV1(bytes, blobId, maxBytes !== undefined);
     return { encrypted: true, blobId, bytes };
   } catch (error) {
-    if (maxBytes !== undefined) throw error;
+    if (maxBytes !== undefined) throw new BoundedBlobReadError("tampered-payload", error);
     return { encrypted: false, blobId: null, bytes };
   }
 }
@@ -267,12 +292,22 @@ export function loadBlobPlaintext(workspace: string, payloadPath: string, maxByt
     };
   }
   const envelope = decodeBlobV1(read.bytes, read.blobId);
-  const key = readBlobKeyMaterial(workspace, envelope.keyVersion);
-  const plaintext = decryptBlobV1({
-    blobId: read.blobId,
-    key,
-    envelope
-  });
+  let key: Buffer;
+  try {
+    key = readBlobKeyMaterial(workspace, envelope.keyVersion, maxBytes !== undefined);
+  } catch (error) {
+    if (maxBytes === undefined) throw error;
+    throw new BoundedBlobReadError("payload-key-unavailable", error);
+  }
+  let plaintext: Buffer;
+  try {
+    plaintext = decryptBlobV1({ blobId: read.blobId, key, envelope });
+  } catch (error) {
+    if (maxBytes === undefined) throw error;
+    // A failure with the public legacy fallback for a versioned key can also mean the real vault is locked.
+    const reason = envelope.keyVersion !== 0 && process.env.AMC_NO_SIGN === "1" ? "payload-key-unavailable" : "tampered-payload";
+    throw new BoundedBlobReadError(reason, error);
+  }
   return {
     bytes: plaintext,
     payloadSha256: envelope.payloadSha256,
