@@ -118,7 +118,9 @@ describe("release:prepare (P0-34)", () => {
       for (const match of text.matchAll(defaults)) expect(match.slice(1).find(Boolean), path).toBe("2.0.0");
       for (const stale of new Set(["1.2.0", unpublished].filter(version => version !== "2.0.0"))) expect(text, path).not.toContain(stale);
     }
-    expect(readFileSync(join(root, "amc-action/action.yml"), "utf8")).toContain("default: '2.0.0'");
+    const action = readFileSync(join(root, "amc-action/action.yml"), "utf8");
+    expect(action).toContain('VERSION="2.0.0"');
+    expect(action).toContain('"${AMC_VERSION:-$VERSION}"');
   });
 
   test("refuses a target the pending changesets do not give, before writing anything", () => {

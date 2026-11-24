@@ -1,7 +1,7 @@
 {
   "name": "amc-vscode",
   "displayName": "Agent Maturity Compass",
-  "description": "Inline AMC trust scoring hints for AI agent projects",
+  "description": "Inspect AMC harnesses, sessions, suites and approvals from Visual Studio Code",
   "version": "0.1.0",
   "publisher": "AgentMaturity",
   "engines": {
@@ -10,11 +10,7 @@
   "categories": ["Linters", "Other"],
   "keywords": ["ai", "agents", "trust", "maturity", "security", "compliance"],
   "activationEvents": [
-    "workspaceContains:.amc/**",
-    "onCommand:amc.quickscore",
-    "onCommand:amc.lint",
-    "onCommand:amc.doctor",
-    "onCommand:amc.dashboard"
+    "workspaceContains:.amc/**"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -34,8 +30,39 @@
       {
         "command": "amc.dashboard",
         "title": "AMC: Open Dashboard"
+      },
+      {
+        "command": "amc.showHarness",
+        "title": "AMC: Show Effective Harness"
+      },
+      {
+        "command": "amc.openSession",
+        "title": "AMC: List and Open Sessions"
+      },
+      {
+        "command": "amc.verifySession",
+        "title": "AMC: Verify a Session"
+      },
+      {
+        "command": "amc.runSuite",
+        "title": "AMC: Run a Suite"
+      },
+      {
+        "command": "amc.pendingApprovals",
+        "title": "AMC: Show Pending Approvals"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "AMC",
+      "properties": {
+        "amc.cliPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Absolute path to an executable AMC CLI. If empty, use the selected workspace\u2019s node_modules/.bin/amc."
+        }
+      }
+    }
   },
   "scripts": {
     "compile": "tsc -p ./",
@@ -49,5 +76,11 @@
     "type": "git",
     "url": "https://github.com/AgentMaturity/AgentMaturityCompass"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "AMC commands require Workspace Trust and are disabled in Restricted Mode."
+    }
+  }
 }
