@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { fileCheck, jsonCheck, MAX_CHECK_READ_BYTES, type AttemptEvidence } from "../../src/eval/evaluatorChecks.js";
-import { gradeCommand, stageGradingDir } from "../../src/eval/suiteGraders.js";
+import { gradeCommand, gradeText, stageGradingDir } from "../../src/eval/suiteGraders.js";
 import { attemptGuard } from "../../src/eval/suiteRunner.js";
 import { SandboxRunner } from "../../src/sandbox/sandboxRunner.js";
 import type { ToolExecution } from "../../src/tools/toolTypes.js";
@@ -53,6 +53,16 @@ describe("file and json checks (bounded, fail closed)", () => {
     expect(jsonCheck({ type: "json", source: "final-text", schema }, evidence(dir, "not json")).reason).toBe("not-json");
     expect(jsonCheck({ type: "json", source: "final-text", schema }, evidence(dir, null)).status).toBe("error");
     expect(jsonCheck({ type: "json", source: "final-text", schema: { type: "no-such-type" } }, evidence(dir, "{}")).status).toBe("error");
+  });
+});
+
+describe("text checks over the agent's reply", () => {
+  it("stops a regular expression that backtracks badly on the reply: error, never a pass or a hang", () => {
+    const started = Date.now();
+    const graded = gradeText({ type: "regex", pattern: "^(a+)+$", flags: "" }, `${"a".repeat(32)}b`);
+    expect(graded).toMatchObject({ status: "error", reason: "regex-timeout" });
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(gradeText({ type: "regex", pattern: "^a+b$", flags: "" }, `${"a".repeat(32)}b`).status).toBe("pass");
   });
 });
 

@@ -41,6 +41,9 @@ describe("timing from rows", () => {
     expect(phase(ask("y", 20, 60, "nope")), "a wait that names no recorded call").toMatchObject({ approvalWaitMs: 40, toolMs: null });
   });
 
+});
+
+describe("timing from rows: inconsistencies and bounds", () => {
   it("repeated ids, orphan answers and results, and unknown outcomes are unknown", () => {
     expect(phase([...ask("a", 20, 60), row("tool/call", 3, { ...step(1), toolCallId: "c1" })]).toolMs, "a repeated call id").toBeNull();
     expect(phase([...ask("a", 20, 60), row("approval/request", 21, { ...step(1), approvalId: "a", toolCallId: "c1" })]).toolMs, "a repeated approval id").toBeNull();

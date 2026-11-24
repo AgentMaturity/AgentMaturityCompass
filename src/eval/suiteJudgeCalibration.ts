@@ -46,7 +46,11 @@ const judgeKeySchema = z.object({ providerId: z.string(), model: z.string(), bas
 export type JudgeKey = z.infer<typeof judgeKeySchema>;
 const itemSchema = z.object({ id: z.string(), label: z.enum(["pass", "fail"]), verdict: z.enum(["pass", "fail", "error"]), sessionId: z.string().nullable() }).strict();
 const provenanceSchema = z.union([z.object({ status: z.literal("accepted"), at: z.string() }).strict(), z.object({ status: z.literal("signed"), keyId: z.string() }).strict()]);
-const recordSchema = z.object({ schema: z.literal("amc.eval-judge-calibration/v2"), key: judgeKeySchema, items: z.array(itemSchema).max(2_000), provenance: provenanceSchema, at: z.number().int() }).strict();
+const statedSchema = z.object({ items: z.number().int(), agreements: z.number().int(), agreement: z.number(), agreement95: z.object({ lower: z.number(), upper: z.number() }).strict(),
+  kappa: z.number(), calibrated: z.boolean() }).strict();
+/** `stated` is what the calibration found when it ran, kept for readers; at use the agreement is always recounted from `items`. */
+const recordSchema = z.object({ schema: z.literal("amc.eval-judge-calibration/v2"), key: judgeKeySchema, items: z.array(itemSchema).max(2_000), provenance: provenanceSchema,
+  stated: statedSchema, at: z.number().int() }).strict();
 export type CalibrationRecord = z.infer<typeof recordSchema>;
 export interface CalibrationStats { readonly items: number; readonly passLabels: number; readonly failLabels: number; readonly agreements: number;
   readonly agreement: number; readonly agreement95: { readonly lower: number; readonly upper: number }; readonly kappa: number; readonly calibrated: boolean }
@@ -88,9 +92,14 @@ export async function calibrateJudge(input: { workspace: string; provider: Trial
   for (const item of set.items) {
     const judged = await runJudge({ workspace: input.workspace, provider: input.provider, rubric: input.check.rubric, answer: item.answer,
       label: `${input.label}:calibration`, ...(input.stubTransport === undefined ? {} : { stubTransport: input.stubTransport }) });
+    // A judge session that did not complete (a budget stop, a crash) says nothing about the judge: stop without a record, so
+    // a passing calibration is not retired by an interruption.
+    if (judged.reason === "judge-failed") throw new Error(`the judge session for item ${item.id} did not complete (${judged.detail}); nothing was recorded. Calibrate again later, or raise the workspace budget for eval-judge`);
     items.push({ id: item.id, label: item.label, verdict: judged.verdict ?? "error", sessionId: judged.sessionId });
   }
-  return { schema: "amc.eval-judge-calibration/v2", key: judgeKey(input.provider, input.check, input.labels.sha256), items, provenance: provenance as z.infer<typeof provenanceSchema>, at: Date.now() };
+  const { items: count, agreements, agreement, agreement95, kappa, calibrated } = calibrationStats(items);
+  return { schema: "amc.eval-judge-calibration/v2", key: judgeKey(input.provider, input.check, input.labels.sha256), items, provenance: provenance as z.infer<typeof provenanceSchema>,
+    stated: { items: count, agreements, agreement, agreement95, kappa, calibrated }, at: Date.now() };
 }
 
 export function calibrationDigest(record: CalibrationRecord): string {

@@ -61,6 +61,9 @@ describe("eval suite evaluator commands", () => {
     expect(json.ranking.map((variant) => variant.id)).toEqual(["four-steps.json", "one-step.json"]);
   });
 
+});
+
+describe("eval suite evaluator commands: calibration and refusals", () => {
   it("calibrates only accepted labels, states the interval, then shows the judge as advisory; runs under other conditions do not rank", async () => {
     const { run } = cli();
     const before = join(ws, "before.json"), after = join(ws, "after.json");

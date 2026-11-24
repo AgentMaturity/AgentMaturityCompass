@@ -92,6 +92,14 @@ export function canDetectTotalRegression(baselineGraded: number, currentGraded: 
   return baselineGraded > 0 && currentGraded > 0 && wilsonInterval(baselineGraded, baselineGraded).lower > wilsonInterval(0, currentGraded).upper;
 }
 
+/** Whether two runs were graded the same way; "unknown" for two files from before grading manifests (their old comparison stands). */
+function gradingComparison(before: Record<string, unknown> | undefined, now: Record<string, unknown> | undefined): { equivalence: "same" | "different" | "unknown"; reason: string | null } {
+  if (before === undefined && now === undefined) return { equivalence: "unknown", reason: null };
+  const fields = gradingDifferences(before as GradingManifest | undefined, now as GradingManifest | undefined).filter((field) => field !== "taskSelection");
+  return fields.length === 0 ? { equivalence: "same", reason: null }
+    : { equivalence: "different", reason: `grading conditions differ between the baseline run and this run (${fields.join(", ")}): the runs were not graded the same way` };
+}
+
 export function compareResults(input: { baselineJson: string; resultsJson: string; gate: EvalGate; recorded: RecordedDigests }): CompareVerdict {
   const failed: string[] = [], inconclusive: string[] = [];
   const baseline = baselineSchema.parse(JSON.parse(input.baselineJson));
@@ -101,11 +109,8 @@ export function compareResults(input: { baselineJson: string; resultsJson: strin
   if (!input.recorded.runs.has(baseline.resultsSha256)) inconclusive.push("the baseline's source results digest is not a recorded EVAL_SUITE_RUN (the baseline was built from an edited file)");
   if (input.gate.requireSameSuite && baseline.suiteSha256 !== results.suiteSha256) inconclusive.push(`suite changed: baseline ${baseline.suiteSha256.slice(0, 12)}… vs current ${results.suiteSha256.slice(0, 12)}…`);
   if (input.gate.requireSameSuite && canonicalize(baseline.fixtures) !== canonicalize(results.fixtures)) inconclusive.push("fixture files changed between the baseline run and this run (the graders' inputs differ)");
-  const gradingEquivalence = baseline.grading === undefined && results.grading === undefined ? "unknown" as const
-    : gradingDifferences(baseline.grading as GradingManifest | undefined, results.grading as GradingManifest | undefined).filter((field) => field !== "taskSelection");
-  if (input.gate.requireSameSuite && Array.isArray(gradingEquivalence) && gradingEquivalence.length > 0) {
-    inconclusive.push(`grading conditions differ between the baseline run and this run (${gradingEquivalence.join(", ")}): the runs were not graded the same way`);
-  }
+  const grading = gradingComparison(baseline.grading, results.grading);
+  if (input.gate.requireSameSuite && grading.reason !== null) inconclusive.push(grading.reason);
   const regressed: string[] = [], improved: string[] = [];
   const covered = new Set(results.tasks.map((task) => task.taskId));
   for (const taskId of Object.keys(baseline.tasks)) if (!covered.has(taskId)) inconclusive.push(`baseline task ${taskId} is absent from the results (a --tasks subset run cannot gate the whole suite)`);
@@ -141,6 +146,6 @@ export function compareResults(input: { baselineJson: string; resultsJson: strin
   const baselinePasses = Object.values(baseline.tasks).reduce((sum, task) => sum + task.passes, 0);
   const status = results.tasks.length === 0 ? "inconclusive" : failed.length > 0 ? "fail" : inconclusive.length > 0 ? "inconclusive" : "pass";
   return { status, reasons: [...failed, ...inconclusive], regressedTasks: regressed, improvedTasks: improved,
-    gradingEquivalence: gradingEquivalence === "unknown" ? "unknown" : gradingEquivalence.length === 0 ? "same" : "different",
+    gradingEquivalence: grading.equivalence,
     passRate: { baseline: baselineGraded > 0 ? baselinePasses / baselineGraded : null, current: results.summary.passRate }, costRatio };
 }

@@ -103,9 +103,7 @@ describe("scoring and graders (pure)", () => {
   it("loader snapshots fixtures and refuses a fixture outside the suite directory", () => {
     const loaded = loadEvalSuite(SUITE);
     expect(loaded.suite.tasks).toHaveLength(3);
-    // HP-36 review: the shipped test is grader-only; nothing of it is copied into the attempt folder.
-    expect(loaded.fixtures.has("answer-file")).toBe(false);
-    expect([...loaded.graderFixtures.get("answer-file")!].map((file) => file.relativePath)).toEqual(["check.mjs"]);
+    expect([loaded.fixtures.has("answer-file"), [...loaded.graderFixtures.get("answer-file")!].map((file) => file.relativePath)], "HP-36 review: the test is grader-only").toEqual([false, ["check.mjs"]]);
     const dir = join(ws, "suite");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "bad.yaml"), "version: 1\nsuiteId: bad\ntasks:\n  - id: a\n    prompt: p\n    fixture: { dir: fx/../../workspace }\n    graders: [{ type: exact, expected: x }]\n");
@@ -123,9 +121,7 @@ describe("scoring and graders (pure)", () => {
     expect(readFileSync(join(staged.dir, "check.mjs"), "utf8"), "the grader runs the pinned test, not the agent's copy").toBe("original");
     expect(readFileSync(join(staged.dir, "answer.txt"), "utf8")).toBe("42");
     expect(existsSync(join(staged.dir, "secret.txt"))).toBe(false);
-    // HP-36 review: an unsafe declared output is refused (a check error), no longer reported as merely missing.
-    expect(staged.missingOutputs).toEqual(["missing.txt"]);
-    expect(staged.refusedOutputs).toEqual(["../escape.txt (path-not-allowed)"]);
+    expect([staged.missingOutputs, staged.refusedOutputs], "HP-36 review: an unsafe output is refused, not missing").toEqual([["missing.txt"], ["../escape.txt (path-not-allowed)"]]);
   });
 
   type Counts = Record<string, { attempts: number; passes: number; errors: number }>;

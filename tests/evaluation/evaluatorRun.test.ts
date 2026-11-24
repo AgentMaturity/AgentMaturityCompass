@@ -74,6 +74,9 @@ describe("evaluator pass on stub runs", () => {
     expect(JSON.parse(header.meta_json)).toMatchObject({ evaluatorDigest: results.evaluator.digest, harnessDigests: results.evaluator.harnessDigests });
   });
 
+});
+
+describe("evaluator pass on stub runs: claims, injection and judges", () => {
   it("a claim of success changes nothing; an injection changes no verdict, deterministic or judge; uncalibrated judges are not-run", async () => {
     const loaded = loadEvalSuite(writeSuite(suiteDir));
     const before = (await runEvalSuite({ workspace: ws, loaded, attempts: 1, provider: STUB, taskIds: ["claims-success", "control"] })).results;

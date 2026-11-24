@@ -11,7 +11,7 @@ import { stubProviderTransport } from "../../src/agent/stubProvider.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { appendSealedEvalAudit } from "../../src/eval/evalAudit.js";
 import { labelProvenance, labelSignatureText, recordLabelAcceptance } from "../../src/eval/labelProvenance.js";
-import { calibrateJudge, calibrationDigest, findCalibration, judgeKey, parseLabelSet, recordCalibration, type CalibrationRecord } from "../../src/eval/suiteJudgeCalibration.js";
+import { calibrateJudge, calibrationDigest, calibrationStats, findCalibration, judgeKey, parseLabelSet, recordCalibration, type CalibrationRecord } from "../../src/eval/suiteJudgeCalibration.js";
 import { loadEvalSuite, type LoadedSuite } from "../../src/eval/suiteLoader.js";
 import { canonicalize } from "../../src/utils/json.js";
 import { sha256Hex } from "../../src/utils/hash.js";
@@ -34,7 +34,9 @@ const keyOf = (loaded: LoadedSuite) => judgeKey(STUB, judgeCheck(loaded), labels
 /** A record written by hand from the labelled set, so lookup rules are tested without sixty judge sessions each. */
 function handRecord(loaded: LoadedSuite, verdict: (label: "pass" | "fail") => "pass" | "fail" | "error"): CalibrationRecord {
   const items = parseLabelSet(labelsOf(loaded).bytes).items.map((item) => ({ id: item.id, label: item.label, verdict: verdict(item.label), sessionId: null }));
-  return { schema: "amc.eval-judge-calibration/v2", key: keyOf(loaded), items, provenance: { status: "accepted", at: new Date().toISOString() }, at: Date.now() };
+  const { items: count, agreements, agreement, agreement95, kappa, calibrated } = calibrationStats(items);
+  return { schema: "amc.eval-judge-calibration/v2", key: keyOf(loaded), items, provenance: { status: "accepted", at: new Date().toISOString() },
+    stated: { items: count, agreements, agreement, agreement95, kappa, calibrated }, at: Date.now() };
 }
 const lookup = (loaded: LoadedSuite) => findCalibration(ws, keyOf(loaded), labelsOf(loaded));
 
@@ -46,11 +48,20 @@ describe("calibrating a judge", () => {
     expect(labelProvenance(labelsOf(loaded)).status).toBe("none");
   });
 
+  it("stops without a record when a judge session does not complete (a budget stop, a crash), so no older pass is retired", async () => {
+    const loaded = loadEvalSuite(writeSuite(suiteDir));
+    acceptLabels(loaded, ws);
+    await expect(calibrateJudge({ workspace: ws, provider: STUB, check: judgeCheck(loaded), labels: labelsOf(loaded), label: "t",
+      stubTransport: async () => { throw new Error("provider down"); } })).rejects.toThrow(/did not complete.*nothing was recorded/);
+  });
+
   it("runs the judge on every item, records each verdict, and qualifies with the interval stated", async () => {
     const loaded = loadEvalSuite(writeSuite(suiteDir));
     acceptLabels(loaded, ws);
     const record = await calibrateJudge({ workspace: ws, provider: STUB, check: judgeCheck(loaded), labels: labelsOf(loaded), label: "t" });
     expect(record.items).toHaveLength(50);
+    expect(record.stated, "the record states the agreement and its interval").toMatchObject({ items: 50, agreements: 50, agreement: 1, calibrated: true });
+    expect(record.stated.agreement95.lower).toBeGreaterThan(0.92);
     expect(record.items.every((item) => item.verdict === item.label && item.sessionId !== null)).toBe(true);
     const sha = recordCalibration(ws, record);
     const found = lookup(loaded);
@@ -93,6 +104,9 @@ describe("which calibration counts", () => {
     expect(lookup(loaded)).toMatchObject({ status: "uncalibrated", detail: expect.stringContaining("unsealed") });
   });
 
+});
+
+describe("which calibration counts: provenance and signatures", () => {
   it("rebuilds counts from the items against the labelled set, and loses its standing when provenance is withdrawn", () => {
     const loaded = loadEvalSuite(writeSuite(suiteDir));
     acceptLabels(loaded, ws);

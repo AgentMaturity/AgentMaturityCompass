@@ -15,6 +15,7 @@ import { providerTrialRunner, type TrialProviderSelection } from "../experiments
 import { runBounded } from "../experiments/trialExecutor.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import type { ToolGuard } from "../tools/toolTypes.js";
+import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { isWithin } from "../utils/pathSafety.js";
@@ -173,15 +174,13 @@ async function gradeLegacy(plan: AttemptPlan, attemptDir: string, text: string |
   return graders;
 }
 
-/** One attempt: the agent's sealed session, then the evaluator pass over its rows and end state. */
-async function runAttempt(plan: AttemptPlan): Promise<AttemptRun> {
+interface AgentTrial { readonly result: { ok: true } | { ok: false; reason: string }; readonly durationMs: number; readonly sessionId: string | null; readonly rows: EvidenceEvent[];
+  readonly session: ReturnType<typeof collectTrialReceipts>["sessions"][number] | null }
+
+/** The agent's governed session for one attempt, then its verified rows (selected by the attempt's exact stamp). */
+async function runAgentTrial(plan: AttemptPlan, attemptDir: string, relDir: string, label: string, systemPrompt: string): Promise<AgentTrial> {
   const { options, task, attempt } = plan;
   const suite = options.loaded.suite;
-  const attemptDir = prepareAttemptDir(plan);
-  const relDir = relative(options.workspace, attemptDir).split(sep).join("/");
-  const label = `eval ${suite.suiteId}/${task.id}#${attempt}`;
-  const template = systemPromptTemplate(task);
-  const systemPrompt = template.replaceAll(TASK_DIR, relDir);
   const stamp = { agentId: plan.agentId, caseExecution: { v: 1 as const, casebookId: `eval-suite:${suite.suiteId}`, caseId: task.id, caseSha256: options.loaded.suiteSha256,
     trialId: `${plan.runId}:${task.id}:${attempt}`, configDigest: sha256Hex(systemPrompt) } };
   let sessionId: string | null = null;
@@ -196,23 +195,37 @@ async function runAttempt(plan: AttemptPlan): Promise<AttemptRun> {
   // Everything graded comes from verified rows carrying this attempt's exact stamp, never from the runner's word.
   const receipt = collectTrialReceipts(options.workspace, stamp);
   const rows = readBudgetEvents(options.workspace).filter((row) => canonicalize(budgetMeta(row).caseExecution ?? null) === canonicalize(stamp.caseExecution));
-  const session = receipt.sessions[0] ?? null;
+  return { result, durationMs, sessionId: sessionId ?? receipt.sessions[0]?.sessionId ?? null, rows, session: receipt.sessions[0] ?? null };
+}
+
+/** Why an attempt has nothing to grade because the Action Policy ran its writes as a simulation, or null. */
+function simulatedReasonOf(rows: readonly EvidenceEvent[]): string | null {
+  // A governed write the Action Policy downgraded to SIMULATE left no output: the attempt cannot be graded, and saying
+  // `fail` would blame the agent for what the workspace's policy decided (docs/GOVERNOR.md "Reaching EXECUTE").
+  const simulatedWrites = rows.filter((row) => { const meta = budgetMeta(row); return row.event_type === "audit" && meta.auditType === "TOOL_CALL_ALLOWED" && meta.effectiveMode === "SIMULATE" && meta.actionClass !== "READ_ONLY"; }).length;
+  return simulatedWrites > 0 ? `${simulatedWrites} governed write call(s) ran in SIMULATE under the workspace Action Policy, so the attempt produced no gradable output; grant EXECUTE for the task's action classes (docs/GOVERNOR.md "Reaching EXECUTE")` : null;
+}
+
+/** One attempt: the agent's sealed session, then the evaluator pass over its rows and end state. */
+async function runAttempt(plan: AttemptPlan): Promise<AttemptRun> {
+  const { options, task, attempt } = plan;
+  const attemptDir = prepareAttemptDir(plan);
+  const relDir = relative(options.workspace, attemptDir).split(sep).join("/");
+  const label = `eval ${options.loaded.suite.suiteId}/${task.id}#${attempt}`;
+  const template = systemPromptTemplate(task);
+  const { result, durationMs, sessionId, rows, session } = await runAgentTrial(plan, attemptDir, relDir, label, template.replaceAll(TASK_DIR, relDir));
   const { text, rowId } = finalAssistantText(options.workspace, rows);
   // HP-36 review: closure is checked before ANY grader runs, legacy graders included (the rows are already chain-verified
   // by readBudgetEvents): an attempt whose session has no close row grades nothing.
   const sealed = rows.some((row) => row.event_type === "session/close");
   const graders = sealed ? await gradeLegacy(plan, attemptDir, text, result.ok)
     : task.graders.map((grader): GraderResult => ({ type: grader.type, status: "error", reason: "session-not-sealed", detail: "the attempt session has no close row, so nothing was graded" }));
-  // A governed write the Action Policy downgraded to SIMULATE left no output: the attempt cannot be graded, and saying
-  // `fail` would blame the agent for what the workspace's policy decided (docs/GOVERNOR.md "Reaching EXECUTE").
-  const simulatedWrites = rows.filter((row) => { const meta = budgetMeta(row); return row.event_type === "audit" && meta.auditType === "TOOL_CALL_ALLOWED" && meta.effectiveMode === "SIMULATE" && meta.actionClass !== "READ_ONLY"; }).length;
-  const simulatedReason = simulatedWrites > 0 ? `${simulatedWrites} governed write call(s) ran in SIMULATE under the workspace Action Policy, so the attempt produced no gradable output; grant EXECUTE for the task's action classes (docs/GOVERNOR.md "Reaching EXECUTE")` : null;
+  const simulatedReason = simulatedReasonOf(rows);
   // A trial that failed before its turn started (a session that never opened, a crashed harness) gave the agent nothing to fail.
   const turnStarted = rows.some((row) => row.event_type === "turn/start");
-  const agentSessionId = sessionId ?? session?.sessionId ?? null;
   const criteria = await evaluateAttempt({ workspace: options.workspace, loaded: options.loaded, task, provider: options.provider, allowUnconfined: options.allowUnconfinedGraders === true,
-    label: `${suite.suiteId}:${task.id}`, calibrations: plan.calibrations, evidence: { workspace: options.workspace, sessionId: agentSessionId, attemptDir, rows, finalText: result.ok ? text : null,
-      finalTextRef: rowId === null ? null : `session:${agentSessionId ?? "?"}#${rowId}` },
+    label: `${options.loaded.suite.suiteId}:${task.id}`, calibrations: plan.calibrations, evidence: { workspace: options.workspace, sessionId, attemptDir, rows, finalText: result.ok ? text : null,
+      finalTextRef: rowId === null ? null : `session:${sessionId ?? "?"}#${rowId}` },
     ...(options.stubJudgeTransport === undefined ? {} : { stubJudgeTransport: options.stubJudgeTransport }) }, graders);
   // The rule before HP-36 holds for every task: a run that did not end ok is `fail` (or `error` when its turn never
   // started), whatever the criteria say. Criteria can only turn an ok run into a fail or an error, never the reverse.
@@ -221,8 +234,8 @@ async function runAttempt(plan: AttemptPlan): Promise<AttemptRun> {
       : graders.some((g) => g.status === "error") ? "error" : graders.every((g) => g.status === "pass") ? "pass" : "fail";
   const cost = session?.cost ?? null;
   const timing = runTimingOf(rows);
-  const evaluation: AttemptEvaluation = { taskId: task.id, attempt, agentSessionId, ...attemptHarness(rows, sha256Hex(template)), verdict, criteria, timing };
-  const record: EvalAttemptRecord = { attempt, sessionId: agentSessionId, outcome: result.ok ? "completed" : "unavailable",
+  const evaluation: AttemptEvaluation = { taskId: task.id, attempt, agentSessionId: sessionId, ...attemptHarness(rows, sha256Hex(template)), verdict, criteria, timing };
+  const record: EvalAttemptRecord = { attempt, sessionId, outcome: result.ok ? "completed" : "unavailable",
     reason: result.ok ? simulatedReason : turnStarted ? result.reason : `the attempt never started its turn: ${result.reason}`, verdict, graders, durationMs,
     usage: session?.usage ?? null, cost: cost === null ? null : { status: cost.status, attributedUsd: cost.attributedSubtotalUsd, unknownRequests: cost.unknownRequests },
     criteria, timing, harnessDigest: evaluation.harnessDigest, variantDigest: evaluation.variantDigest };

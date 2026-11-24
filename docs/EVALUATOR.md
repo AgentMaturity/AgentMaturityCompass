@@ -31,7 +31,9 @@ amc eval suite rank <results.json> [<results.json> ...] [--json]
   after opening, and at most 1 MiB for checks (50 MiB for an output copied to a command grader). A link, a named pipe or
   a hard link is an `error`, never a pass. Names may contain spaces and accented letters; only empty, `.` and `..`
   parts are refused. A declared output that exists but is refused makes the command check an `error`
-  (`output-refused`) before anything runs; an output that is simply absent is reported as missing.
+  (`output-refused`) before anything runs; an output that is simply absent is reported as missing. Fixture and grader
+  files are snapshotted the same way, so a hard-linked file in a suite folder (as some package managers create) is
+  refused when the suite loads.
 - The evaluator checks that the attempt session closed, on records whose chain and signatures were verified, before
   any check runs, the task's `graders` included. Without a close record every criterion is an `error`
   (`session-not-sealed`).
@@ -133,7 +135,8 @@ refused. Results files from before grading conditions were recorded still read a
 grading conditions are unknown. The same rule is available to code as `rankVariants` in `src/eval/variantRanking.ts`,
 which returns either the ranking or the list of differences.
 
-Each variant is identified by a variant digest per task: the harness record with the realized system prompt replaced by
+A task's `systemPrompt` may name `{{taskDir}}`, which is replaced with the attempt folder, as in the prompt. Each
+variant is identified by a variant digest per task: the harness record with the realized system prompt replaced by
 the digest of its template (the persona with the attempt folder as a placeholder) and the composition set aside. Two
 personas give two variant digests; two attempts of one persona give one. The full harness digest of every attempt is
 kept beside it.
