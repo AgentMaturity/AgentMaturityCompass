@@ -1,8 +1,5 @@
 import { projectNativeRunDiagnostics } from "../agent/nativeFailureGuidance.js";
-import { DRIFT_CHECK_RECORDED } from "../drift/driftDetector.js";
-import { readEventPayload } from "../session/eventPayload.js";
 import type { EvidenceEvent } from "../types.js";
-import { sha256Hex } from "../utils/hash.js";
 import { inMonitoringPeriod, monitoringMeta, type MonitoringGap, type MonitoringScope, type readMonitoringEvidence } from "./monitoringEvidence.js";
 import { LIFECYCLE_AUDIT } from "./governanceLifecycle.js";
 import { UPDATE_POLICY_DECISION_AUDIT, updatePolicyRowsOf } from "./updatePolicyEvidence.js";
@@ -151,21 +148,21 @@ function projectBudgets(scope: MonitoringScope, audits: readonly Audit[], eviden
   return [...auditRefusals, ...nativeRefusals].sort(byTime);
 }
 
-function driftOutcome(workspace: string, row: EvidenceEvent): { outcome: string; currentRunId: string | null } | null {
-  const read = readEventPayload(workspace, row, 16_384);
-  if (read.status !== "ok" || read.bytes.length > 16_384 || sha256Hex(read.bytes) !== row.payload_sha256) return null;
+function driftOutcome(payloadBytes: Buffer | undefined): { outcome: string; currentRunId: string | null } | null {
+  if (payloadBytes === undefined || payloadBytes.length > 16_384) return null;
   try {
-    const payload = JSON.parse(read.bytes.toString("utf8")) as Record<string, unknown>;
+    const payload = JSON.parse(payloadBytes.toString("utf8")) as Record<string, unknown>;
     const outcome = text(payload.outcome);
     return outcome !== null && ["not-evaluated", "unconfirmed", "no-rule-triggered"].includes(outcome)
       ? { outcome, currentRunId: text(payload.currentRunId) } : null;
   } catch { return null; }
 }
 
-function projectDrift(scope: MonitoringScope, audits: readonly Audit[], gaps: MonitoringGap[]) {
+function projectDrift(evidence: CheckedEvidence, audits: readonly Audit[], gaps: MonitoringGap[]) {
   return audits.flatMap(({ row, auditType, meta }) => {
-    if (auditType !== "DRIFT_REGRESSION_DETECTED" && auditType !== DRIFT_CHECK_RECORDED) return [];
-    const checked = auditType === "DRIFT_REGRESSION_DETECTED" ? { outcome: "regression", currentRunId: text(meta.currentRunId) } : driftOutcome(scope.workspace, row);
+    if (auditType !== "DRIFT_REGRESSION_DETECTED" && auditType !== "DRIFT_CHECK_RECORDED") return [];
+    const checked = auditType === "DRIFT_REGRESSION_DETECTED" ? { outcome: "regression", currentRunId: text(meta.currentRunId) }
+      : driftOutcome(evidence.driftPayloads.get(row.id));
     if (checked === null) { gaps.push({ evidenceKind: "drift", id: row.id, reason: "verified check has no readable outcome" }); return []; }
     return [{ eventId: row.id, ts: row.ts, ...checked, ruleId: text(meta.ruleId), incidentId: text(meta.incidentId) }];
   }).sort(byTime);
@@ -179,5 +176,5 @@ export function projectMonitoringEvidence(scope: MonitoringScope, evidence: Chec
   return { seenAt: [...audits.map(({ row }) => row.ts), ...evidence.verified.flatMap(session => session.rows
     .filter(row => inMonitoringPeriod(scope, row.ts)).map(row => row.ts))],
     sessions, versions, denials: projectDenials(audits), killSwitches: projectKills(scope, allAudits),
-    suites: projectSuites(audits, suiteVersions, suiteAttempts), driftChecks: projectDrift(scope, audits, gaps), budgetRefusals: projectBudgets(scope, audits, evidence) };
+    suites: projectSuites(audits, suiteVersions, suiteAttempts), driftChecks: projectDrift(evidence, audits, gaps), budgetRefusals: projectBudgets(scope, audits, evidence) };
 }

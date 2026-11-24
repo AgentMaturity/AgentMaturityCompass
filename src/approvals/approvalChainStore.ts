@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { linkSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
+import { withConfigSignaturePairLock } from "../config/configSignaturePair.js";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
-import { containedExists } from "../utils/containedFs.js";
+import { containedExists, removeContained } from "../utils/containedFs.js";
 import { getMode } from "../mode/mode.js";
+import { NATIVE_UPDATE_APPROVAL_SCHEMA, recordNativeUpdateGrant } from "../lifecycle/nativeUpdateApproval.js";
+import { readNativeUpdatePolicy } from "../lifecycle/nativeUpdatePolicy.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -281,7 +284,8 @@ export const NATIVE_UPDATE_POLICY_SIGNATURE_PATH = `${NATIVE_UPDATE_POLICY_PATH}
 
 function workspaceHasNativeUpdatePolicy(workspace: string): boolean {
   try {
-    return containedExists(workspace, NATIVE_UPDATE_POLICY_PATH) || containedExists(workspace, NATIVE_UPDATE_POLICY_SIGNATURE_PATH);
+    return containedExists(workspace, NATIVE_UPDATE_POLICY_PATH) || containedExists(workspace, NATIVE_UPDATE_POLICY_SIGNATURE_PATH)
+      || readNativeUpdatePolicy(workspace).state !== "absent";
   } catch {
     return true; // An unreadable configured path must not switch off the person check.
   }
@@ -294,6 +298,25 @@ export function assertVersionApprovalPerson(workspace: string, activity: string)
   if (agentMarker() !== null || getMode(workspace) === "agent") throw new Error(`${activity} needs a person in owner mode.`);
 }
 
+function publishVersionDecision(workspace: string, path: string, decision: ApprovalDecisionRecord): string {
+  return withConfigSignaturePairLock(workspace, () => {
+    writeFileAtomic(path, JSON.stringify(decision, null, 2), 0o644);
+    try {
+      const signature = signArtifact(workspace, path);
+      recordNativeUpdateGrant(workspace, decision.agentId, decision.approvalRequestId, decision.approvalDecisionId);
+      return signature;
+    } catch (error) {
+      // A vote whose grant could not be committed must not leave quorum met and block the reviewer's retry.
+      try {
+        for (const file of [sigPathFor(path), path]) removeContained(workspace, relative(workspace, file).split(sep).join("/"));
+      } catch (rollbackError) {
+        throw new AggregateError([error, rollbackError], "Version approval publication failed with incomplete cleanup");
+      }
+      throw error;
+    }
+  });
+}
+
 export function recordApprovalDecision(params: {
   workspace: string;
   agentId?: string;
@@ -304,7 +327,6 @@ export function recordApprovalDecision(params: {
   decision: ApprovalDecisionKind;
   reason: string;
   expectedRequestDigestSha256?: string;
-  /** Recorded on the signed row (H-1); see countedApprovalDecisions. */
   authentication: "authenticated" | "self-asserted" | "terminal";
 }): { decision: ApprovalDecisionRecord; path: string; sigPath: string } {
   const request = loadApprovalRequestRecord({
@@ -337,9 +359,12 @@ export function recordApprovalDecision(params: {
     decisionTs: Date.now()
   });
   const path = decisionPath(params.workspace, agentId, decision.approvalDecisionId);
+  const versionRequest = request.intentId.startsWith(NATIVE_UPDATE_APPROVAL_INTENT) && request.authorizationIntent?.schema === NATIVE_UPDATE_APPROVAL_SCHEMA;
+  if (approvingVersion && versionRequest) {
+    return { decision, path, sigPath: publishVersionDecision(params.workspace, path, decision) };
+  }
   writeFileAtomic(path, JSON.stringify(decision, null, 2), 0o644);
-  const sigPath = signArtifact(params.workspace, path);
-  return { decision, path, sigPath };
+  return { decision, path, sigPath: signArtifact(params.workspace, path) };
 }
 
 /**

@@ -277,11 +277,13 @@ function decideChangeEnvelope(workspace: string, agentId: string, live: AgentVer
  * with passing tests, and only when every kind that changed from the bound manifest is one the envelope pins.
  */
 export function admitSessionAtOpen(p: { workspace: string; agentId: string; manifest: () => AgentVersionManifest; now?: number;
-  recordUpdate?: SessionService["recordProjectedEvidence"] }): LifecycleView {
+  recordUpdate?: SessionService["recordProjectedEvidence"]; harnessDigest?: () => string | null }): LifecycleView {
   const nowTs = p.now ?? Date.now();
   let live: AgentVersionManifest | undefined;
   const manifest = (): AgentVersionManifest => (live ??= p.manifest());
-  admitNativeUpdate({ workspace: p.workspace, agentId: p.agentId, manifest, nowTs, ...(p.recordUpdate === undefined ? {} : { record: p.recordUpdate }) });
+  admitNativeUpdate({ workspace: p.workspace, agentId: p.agentId, manifest, nowTs,
+    ...(p.recordUpdate === undefined ? {} : { record: p.recordUpdate }),
+    ...(p.harnessDigest === undefined ? {} : { harnessDigest: p.harnessDigest }) });
   let decision: EnvelopeDecision | undefined;
   const decide = (): EnvelopeDecision => (decision ??= decideChangeEnvelope(p.workspace, p.agentId, manifest(), nowTs));
   const hasEnvelopes = existsSync(envelopeDir(p.workspace));

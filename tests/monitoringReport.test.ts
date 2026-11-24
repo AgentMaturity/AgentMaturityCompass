@@ -4,10 +4,11 @@ import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { createMonitoringReport, readMonitoringReport, renderMonitoringReportHtml, verifyMonitoringReport } from "../src/lifecycle/monitoringReport.js";
 import { openLedger } from "../src/ledger/ledger.js";
-import { runDriftCheck } from "../src/drift/driftDetector.js";
+import { runDriftCheck, runDriftCheckForAuthority } from "../src/drift/driftDetector.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { activateKillSwitch, releaseKillSwitch } from "../src/runtime/killSwitch.js";
 import { approvalRequestBindingDigest, createApprovalRequestRecord, recordApprovalDecision } from "../src/approvals/approvalChainStore.js";
+import { createIncidentStore } from "../src/incidents/incidentStore.js";
 import { manifestDigest, type AgentVersionManifest } from "../src/lifecycle/versionManifest.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -84,6 +85,34 @@ it("names an unverified session and excludes evidence after a signed row is edit
   expect(artifact.report.gaps.unverified).toContainEqual(expect.objectContaining({ evidenceKind: "session", id }));
 });
 
+it("keeps an independently verified session when other evidence does not verify", async () => {
+  const params = fixture();
+  const older = open(params.workspace, "other");
+  const outside = denial(older);
+  older.close({ reason: "completed" });
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+  try {
+    const scope = { ...params, since: Date.now(), until: Date.now() + 1_000 };
+    const healthy = open(params.workspace), damaged = open(params.workspace);
+    const bad = denial(damaged, "excluded");
+    const damagedId = damaged.sessionId;
+    damaged.close({ reason: "completed" });
+    denial(healthy);
+    turn(healthy);
+    healthy.close({ reason: "completed" });
+    const ledger = openLedger(params.workspace);
+    try {
+      ledger.db.exec("DROP TRIGGER IF EXISTS protect_evidence_immutable; DROP TRIGGER IF EXISTS no_update_evidence;");
+      ledger.db.prepare("UPDATE evidence_events SET meta_json = '{}' WHERE id IN (?, ?)").run(outside.eventId, bad.eventId);
+    } finally { ledger.close(); }
+    const artifact = await createMonitoringReport(scope);
+    expect(artifact.report.sessions).toMatchObject({ ran: 1, verified: 1 });
+    expect(artifact.report.denials).toEqual([{ guard: "signed allow-list", actionClass: "WRITE_HIGH", count: 1 }]);
+    expect(artifact.report.gaps.unverified).toContainEqual(expect.objectContaining({ evidenceKind: "session", id: damagedId }));
+    expect(artifact.report.gaps.unverified).not.toContainEqual(expect.objectContaining({ evidenceKind: "session", id: older.sessionId }));
+  } finally { clock.mockRestore(); }
+});
+
 it("verifies the signed artifact and refuses a changed count or altered signature", async () => {
   const params = fixture();
   const artifact = await createMonitoringReport(params);
@@ -93,6 +122,7 @@ it("verifies the signed artifact and refuses a changed count or altered signatur
   } })).toBe(false);
   expect(verifyMonitoringReport(params.workspace, { ...artifact, signature: { ...artifact.signature, signature: "not-a-signature" } })).toBe(false);
   expect(artifact.report.gaps.noData).toEqual([{ since: params.since, until: params.until }]);
+  expect(verifyMonitoringReport(fixture().workspace, artifact)).toBe(false);
 });
 
 it("refuses unsigned signature metadata and removal of the evidence key", async () => {
@@ -125,17 +155,29 @@ it("refuses linked input files before verifying a report", () => {
   expect(() => readMonitoringReport(params.workspace, path)).toThrow(/symlink/);
 });
 
-it("reads the new drift-check outcome and verifies sealed kill and release audits", async () => {
+it("keeps base drift and kill recording behavior and discloses missing report evidence", async () => {
   const params = fixture();
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(params.workspace, "checkpoints"));
+  const noPublish = vi.fn(() => { throw new Error("a clean check attempted to publish"); });
+  const rowCount = () => {
+    const ledger = openLedger(params.workspace, { readonly: true });
+    try { return ledger.db.prepare("SELECT count(*) FROM evidence_events").pluck().get(); }
+    finally { ledger.close(); }
+  };
+  const rowsBefore = rowCount();
   await runDriftCheck(params);
+  await runDriftCheckForAuthority(params, noPublish);
+  expect(noPublish).not.toHaveBeenCalled();
+  expect(rowCount()).toBe(rowsBefore);
   const kill = await activateKillSwitch({ workspace: params.workspace, scope: { kind: "agent", id: params.agentId },
     mode: "stop_new_effects", reason: "monitoring fixture", incidentId: "inc-fixture", issuedBy: "owner" });
   await releaseKillSwitch({ workspace: params.workspace, killId: kill.killId, incidentId: "inc-fixture", releasedBy: "owner" });
   expect(verifyLedgerIntegrity(params.workspace).chain.ok).toBe(true);
   const artifact = await createMonitoringReport(params);
-  expect(artifact.report.killSwitches).toEqual([expect.objectContaining({ killId: kill.killId, releasedAt: expect.any(Number) })]);
-  expect(artifact.report.driftChecks).toEqual([expect.objectContaining({ outcome: "not-evaluated" })]);
+  expect(artifact.report.killSwitches).toEqual([]);
+  expect(artifact.report.driftChecks).toEqual([]);
+  expect(artifact.report.gaps.unverified.filter(row => row.reason.includes("not recorded in a sealed session"))).toHaveLength(2);
+  expect(artifact.report.gaps.limitations).toContainEqual(expect.stringMatching(/drift.*not recorded/i));
 });
 
 it("checks scoped sessions from the bounded JSONL snapshot and its lifecycle seal", async () => {
@@ -180,20 +222,59 @@ it("links exactly the suite whose signed trial stamp and verified version agree"
   expect(artifact.report.suites.map(run => [run.runId, run.versionDigest, run.passes])).toEqual([[runId, versionDigest, 1], ["0123456789abcdee", null, 1]]);
 });
 
-it("derives approval activity from verified request and bound decisions", async () => {
+it("counts chained approval records and lists file-only records as unverified", async () => {
   const params = fixture(), hash = "a".repeat(64);
+  const approvalIds: string[] = [];
   for (const [intentId, decision] of [["grant", "APPROVE_EXECUTE"], ["refuse", "DENY"], ["timeout", null]] as const) {
     const { request } = createApprovalRequestRecord({ workspace: params.workspace, agentId: params.agentId,
       intentId, toolName: "review", actionClass: "WRITE_HIGH", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high",
       rolesAllowed: ["OWNER"], requiredApprovals: 1, requireDistinctUsers: false, ttlMinutes: decision === null ? 1 : 10,
       boundHashes: { intentHash: hash, policyHash: hash, toolsHash: hash, budgetsHash: hash, leaseConstraintsHash: hash } });
+    approvalIds.push(request.approvalRequestId);
     if (decision !== null) recordApprovalDecision({ workspace: params.workspace, agentId: params.agentId, approvalRequestId: request.approvalRequestId,
       userId: "operator", username: "operator", roles: ["OWNER"], decision, reason: "fixture", authentication: "authenticated",
       expectedRequestDigestSha256: approvalRequestBindingDigest(request) });
   }
+  const ledger = openLedger(params.workspace);
+  try {
+    for (const auditType of ["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "APPROVAL_QUORUM_MET"]) {
+      const sessionId = `report-${auditType}`;
+      const meta = { auditType, agentId: params.agentId, approvalRequestId: approvalIds[0], intentId: "grant" };
+      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-toolhub", binarySha256: hash });
+      ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "audit", payload: JSON.stringify(meta), inline: true, meta });
+      ledger.sealSession(sessionId);
+    }
+  } finally { ledger.close(); }
   const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
   try {
     const artifact = await createMonitoringReport({ ...params, until: params.until + 61_000 });
-    expect(artifact.report.approvals).toMatchObject({ requested: 3, granted: 1, refused: 1, expired: 1 });
+    expect(artifact.report.approvals).toMatchObject({ requested: 1, granted: 1, refused: 0, expired: 0 });
+    expect(artifact.report.gaps.unverified).toContainEqual(expect.objectContaining({ evidenceKind: "approval", id: approvalIds[1] }));
+    expect(artifact.report.gaps.unverified).toContainEqual(expect.objectContaining({ evidenceKind: "approval", id: approvalIds[2] }));
   } finally { clock.mockRestore(); }
+});
+
+it("excludes an otherwise signed incident when its predecessor does not verify", async () => {
+  const params = fixture();
+  const ledger = openLedger(params.workspace);
+  let id: string;
+  try {
+    const sessionId = "incidents-fixture";
+    ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-toolhub", binarySha256: "a".repeat(64) });
+    for (const event of ["first", "second"]) {
+      const meta = { auditType: "RESIDENCY_ROUTE_BLOCKED", agentId: params.agentId, event };
+      ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "audit", payload: JSON.stringify(meta), inline: true, meta });
+    }
+    ledger.sealSession(sessionId);
+    const rows = createIncidentStore(ledger.db).getIncidentsByAgent(params.agentId);
+    const chained = rows.find(row => row.prev_incident_hash !== "GENESIS_INCIDENT")!;
+    const predecessor = rows.find(row => row.incident_hash === chained.prev_incident_hash)!;
+    id = chained.incidentId;
+    expect((await createMonitoringReport(params)).report.incidents.map(row => row.incidentId)).toContain(id);
+    ledger.db.exec("DROP TRIGGER protect_incidents_immutable");
+    ledger.db.prepare("UPDATE incidents SET title = 'changed' WHERE incident_id = ?").run(predecessor.incidentId);
+  } finally { ledger.close(); }
+  const artifact = await createMonitoringReport(params);
+  expect(artifact.report.incidents).toEqual([]);
+  expect(artifact.report.gaps.unverified).toContainEqual(expect.objectContaining({ evidenceKind: "incident", id }));
 });

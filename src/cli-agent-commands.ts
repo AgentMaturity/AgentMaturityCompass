@@ -781,7 +781,10 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       const trust = trustFromFlags(opts, ["ledger-row"]);
       const report = await verifyAgentRun(process.cwd(), sessionId, trust);
       const { describeUpdatePolicyRows, verifiedUpdatePolicyRows } = await import("./lifecycle/updatePolicyEvidence.js");
-      const updateDecisions = report.integrityOk ? await verifiedUpdatePolicyRows(process.cwd(), { sessionId }, trust) : [];
+      const updateDecisions = report.integrityOk ? await verifiedUpdatePolicyRows(process.cwd(), { sessionId }, trust).catch(() => {
+        io.error("Update decisions could not be independently verified.");
+        return [];
+      }) : [];
       const output = opts.json ? JSON.stringify({ ...report, execution: recordedExecutionStatus(process.cwd(), sessionId, report.ok),
         ...(updateDecisions.length === 0 ? {} : { updateDecisions }) }, null, 2)
         : [renderVerifyReport(report), ...describeUpdatePolicyRows(updateDecisions)].join("\n");

@@ -12,9 +12,6 @@ import { sha256Hex } from "../utils/hash.js";
 import { createFreezeIncident, createFreezeIncidentForSnapshot, createFreezeIncidentForAuthority, listIncidents, type FreezeIncident } from "./freezeEngine.js";
 import { dispatchAlert, captureVerifiedAlertsConfig, type AlertPayload } from "./alerts.js";
 import { evaluateDriftRules } from "./driftRules.js";
-import { appendOpsAuditEvent } from "../ops/audit.js";
-
-export const DRIFT_CHECK_RECORDED = "DRIFT_CHECK_RECORDED";
 
 /** runId -> ledger-anchored report hash of each trusted run. */
 const trustedHashes = (runs: readonly DiagnosticReport[]) => new Map(runs.map(run => [run.runId, run.reportJsonSha256]));
@@ -67,18 +64,16 @@ export function driftNotEvaluatedAlert(result: DriftCheckResult): AlertPayload {
 const BASELINE_WINDOW_SIZE = 5;
 
 interface DriftCheckParams { workspace: string; agentId?: string; currentRunId?: string }
-type InactiveDrift = { result: DriftCheckResult; outcome: "not-evaluated" | "no-rule-triggered" | "unconfirmed" };
 type ReadyDrift = { agentId: string; previous: DiagnosticReport; current: DiagnosticReport; rule: ReturnType<typeof captureVerifiedAlertsConfig>["config"]["alerts"]["rules"][number];
   evaluated: ReturnType<typeof evaluateDriftRules>; comparisonWindow: NonNullable<FreezeIncident["comparisonWindow"]>; assertInputsCurrent(): void };
 
-function prepareDriftDecision(input: DriftCheckParams): InactiveDrift | ReadyDrift {
+function prepareDriftDecision(input: DriftCheckParams): { result: DriftCheckResult } | ReadyDrift {
   const params = { ...input }, agentId = resolveAgentId(params.workspace, params.agentId), scan = scanTrustedRuns(params.workspace, agentId);
   const rows = loadRunRows(params.workspace, agentId, trustedHashes(scan.runs)), runs = rows.map(row => row.run);
   // Another agent's copy is left out and reported, never blocking, so planting one cannot silence a freeze.
   const unverified = scan.foreign.map(reason => `UNVERIFIED: ${reason}; excluded from drift`);
-  const empty = (reasons: string[], previousRunId: string | null, currentRunId: string | null,
-    outcome: InactiveDrift["outcome"] = "not-evaluated"): InactiveDrift => ({ outcome, result: {
-      agentId, triggered: false, ruleId: null, reasons: [...reasons, ...unverified], previousRunId, currentRunId, incidentId: null } });
+  const empty = (reasons: string[], previousRunId: string | null, currentRunId: string | null): { result: DriftCheckResult } => ({ result: {
+    agentId, triggered: false, ruleId: null, reasons: [...reasons, ...unverified], previousRunId, currentRunId, incidentId: null } });
   // This agent's history is not whole (unreadable ledger, deleted, hidden, renamed, duplicated or unanchored runs): the
   // pair drift would compare may be stale, so it is never evaluated and never reported as a clean non-trigger.
   if (scan.untrusted.length > 0) return empty([`INSUFFICIENT_EVIDENCE: ${scan.untrusted.join("; ")}; drift not evaluated`], null, runs.at(-1)?.runId ?? null);
@@ -108,8 +103,7 @@ function prepareDriftDecision(input: DriftCheckParams): InactiveDrift | ReadyDri
     if (error instanceof Error && error.message.startsWith("INSUFFICIENT_EVIDENCE:")) return empty([error.message], previous.runId, current.runId);
     throw error;
   }
-  if (!evaluated.triggered || !evaluated.ruleId) return empty(evaluated.reasons, previous.runId, current.runId,
-    evaluated.confirmation === "confirmed" ? "no-rule-triggered" : "unconfirmed");
+  if (!evaluated.triggered || !evaluated.ruleId) return empty(evaluated.reasons, previous.runId, current.runId);
   const rule = alerts.config.alerts.rules.find(item => item.id === evaluated.ruleId)!;
   const used = new Set<string>();
   for (const row of alerts.config.alerts.rules) { for (const id of Object.keys(row.when.assuranceDropBelow)) used.add(id); if (row === rule) break; }
@@ -158,7 +152,7 @@ async function refuseUnsignedRegression(params: DriftCheckParams, ready: ReadyDr
 
 /** Retained incident-signing branch for callback-absent registry consumers. */
 export async function runDriftCheck(input: DriftCheckParams): Promise<DriftCheckResult> {
-  const params = { ...input }, ready = prepareDriftDecision(params); if ("result" in ready) return recordInactiveCheck(params.workspace, ready);
+  const params = { ...input }, ready = prepareDriftDecision(params); if ("result" in ready) return ready.result;
   await refuseUnsignedRegression(params, ready);
   const incident = createFreezeIncidentForSnapshot(incidentInput(params, ready), ready.assertInputsCurrent);
   return finishDriftCheck(params, ready, incident, false);
@@ -168,19 +162,10 @@ export async function runDriftCheckAsync(input: DriftCheckParams): Promise<Drift
 }
 /** Internal maintained caller handoff. No request-derived actor or signer selector is accepted. */
 export async function runDriftCheckForAuthority(input: DriftCheckParams, beforePublish: () => void): Promise<DriftCheckResult> {
-  const params = { ...input }, ready = prepareDriftDecision(params); if ("result" in ready) return recordInactiveCheck(params.workspace, ready, beforePublish);
+  const params = { ...input }, ready = prepareDriftDecision(params); if ("result" in ready) return ready.result;
   await refuseUnsignedRegression(params, ready);
   const incident = await createFreezeIncidentForAuthority(incidentInput(params, ready), () => { beforePublish(); ready.assertInputsCurrent(); });
   return finishDriftCheck(params, ready, incident, true);
-}
-
-function recordInactiveCheck(workspace: string, { result, outcome }: InactiveDrift, beforePublish?: () => void): DriftCheckResult {
-  if (process.env.AMC_NO_SIGN !== "1") {
-    beforePublish?.();
-    appendOpsAuditEvent({ workspace, auditType: DRIFT_CHECK_RECORDED, agentId: result.agentId,
-      payload: { outcome, previousRunId: result.previousRunId, currentRunId: result.currentRunId } });
-  }
-  return result;
 }
 
 class DriftPartialError extends Error {
@@ -234,7 +219,6 @@ async function finishDriftCheck(params: DriftCheckParams, ready: ReadyDrift, inc
           agentId,
           incidentId: incident.incidentId,
           ruleId: evaluated.ruleId,
-          currentRunId: current.runId,
           trustTier: "OBSERVED"
         }
       });

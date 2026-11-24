@@ -146,7 +146,7 @@ export function registerSessionCommands(program: Command): void {
           const json = JSON.stringify({ sessionId: id, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks,
             routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(process.cwd(), events, id),
             toolCallReadings: describeToolCallReadings(events), hookRuns: projectHookRuns(events), skills: describeSkillRows(events),
-            ...(updateDecisions.length === 0 ? {} : { updateDecisions }),
+            ...(updateDecisions.length === 0 ? {} : { updateDecisions: updateDecisions.map(row => ({ ...row, verification: "not-checked" })) }),
             harness: harnessRowsOf(events).map(({ eventId, harnessDigest, workspaceDigest, problem }) => ({ eventId, harnessDigest, workspaceDigest, problem })) }, null, 2);
           console.log(updateDecisions.length === 0 ? json : escapeTerminalControls(json));
           return;
@@ -176,7 +176,7 @@ export function registerSessionCommands(program: Command): void {
         for (const line of describeHookRuns(events)) console.log(escapeTerminalControls(line)); // HP-28
         for (const line of describeSkillRows(events)) console.log(escapeTerminalControls(line)); // HP-29
         for (const line of describeHarnessRows(events)) console.log(escapeTerminalControls(line)); // HP-35
-        for (const line of describeUpdatePolicyRows(updateDecisions)) console.log(escapeTerminalControls(line));
+        for (const line of describeUpdatePolicyRows(updateDecisions)) console.log(escapeTerminalControls(`${line} (signature not checked)`));
         const { describeSessionRewinds } = await import("./session/sessionRewindEvidence.js");
         for (const line of describeSessionRewinds(process.cwd(), id, events)) console.log(line); // HP-06
         console.log("");

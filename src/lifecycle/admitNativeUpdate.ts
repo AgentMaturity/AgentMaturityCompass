@@ -13,7 +13,7 @@ export class NativeUpdatePolicyRefused extends Error {
 
 /** Update policy can add a refusal to native admission. Its evidence uses the session's own signed writer. */
 export function admitNativeUpdate(input: { workspace: string; agentId: string; manifest: () => AgentVersionManifest; nowTs: number;
-  record?: SessionService["recordProjectedEvidence"] }): void {
+  record?: SessionService["recordProjectedEvidence"]; harnessDigest?: () => string | null; inheritedFromSessionId?: string }): void {
   const { workspace, agentId, nowTs } = input;
   const policy = readNativeUpdatePolicy(workspace);
   if (policy.state === "absent") return;
@@ -28,7 +28,9 @@ export function admitNativeUpdate(input: { workspace: string; agentId: string; m
     manifest = null; // The policy decision names the unavailable version or signature.
   }
   const decision = evaluateNativeUpdate({ workspace, agentId, policy, manifest, nowTs });
-  const meta = { ...decision, auditType: UPDATE_POLICY_DECISION_AUDIT, agentId, manifest };
+  const meta = { ...decision, auditType: UPDATE_POLICY_DECISION_AUDIT, agentId, manifest,
+    harnessDigest: input.harnessDigest?.() ?? null,
+    ...(input.inheritedFromSessionId === undefined ? {} : { inheritedFromSessionId: input.inheritedFromSessionId }) };
   try { input.record({ eventType: "audit", payload: JSON.stringify(meta), meta }); }
   catch { throw new NativeUpdatePolicyRefused("AMC could not record the signed update decision."); }
   if (decision.decision === "refuse") {

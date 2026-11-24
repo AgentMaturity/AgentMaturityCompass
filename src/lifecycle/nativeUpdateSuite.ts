@@ -1,8 +1,7 @@
 import { z } from "zod";
-import { verifyLedgerIntegrity } from "../ledger/ledgerVerification.js";
-import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { readContained } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { openUpdateEvidence, type VerifiedUpdateSession } from "./updateEvidenceReader.js";
 import { updatePolicyRowsOf } from "./updatePolicyEvidence.js";
 import { manifestDigest, type AgentVersionManifest } from "./versionManifest.js";
 
@@ -38,32 +37,13 @@ const resultSchema = z.object({
   })).min(1).max(200)
 });
 type EvalResult = z.infer<typeof resultSchema>;
-type SessionEvidence = { record: SessionRecord; rows: EvidenceEvent[] };
 
-function sessionEvidence(workspace: string, ids: ReadonlySet<string>): Map<string, SessionEvidence> | null {
-  const evidence = new Map<string, SessionEvidence>();
-  let conflict = false;
-  const verified = verifyLedgerIntegrity(workspace, {
-    evidenceSnapshotLimits: { maxEvents: 100_000, maxSessions: 20_000, maxBytes: 128 * 1024 * 1024, maxPayloadBytes: 16 * 1024 * 1024 },
-    onEvidenceSnapshot: (_backend, rows, sessions) => {
-    const snapshot = new Map<string, SessionEvidence>();
-    for (const record of sessions) {
-      if (!ids.has(record.session_id)) continue;
-      if (evidence.has(record.session_id) || snapshot.has(record.session_id)) conflict = true;
-      snapshot.set(record.session_id, { record, rows: [] });
-    }
-    for (const row of rows) snapshot.get(row.session_id)?.rows.push(row);
-    for (const [id, session] of snapshot) evidence.set(id, session);
-  } });
-  return verified.ok && !verified.payloadsNotEvaluated?.length && !conflict && evidence.size === ids.size ? evidence : null;
-}
-
-function isSealed(session: SessionEvidence): boolean {
+function isSealed(session: VerifiedUpdateSession): boolean {
   return session.record.session_seal_sig !== null && session.record.session_seal_sig !== "unsigned"
     && session.rows.at(-1)?.event_hash === session.record.session_final_event_hash;
 }
 
-function matchesRun(session: SessionEvidence, result: EvalResult, resultsSha256: string): boolean {
+function matchesRun(session: VerifiedUpdateSession, result: EvalResult, resultsSha256: string): boolean {
   if (!isSealed(session) || session.rows.length !== 1 || session.rows[0]?.event_type !== "audit") return false;
   const meta = JSON.parse(session.rows[0].meta_json) as Record<string, unknown>;
   return meta.auditType === "EVAL_SUITE_RUN" && meta.agentId === result.agentId && meta.suiteId === result.suiteId
@@ -71,7 +51,7 @@ function matchesRun(session: SessionEvidence, result: EvalResult, resultsSha256:
     && meta.attempts === result.summary.attempts && meta.passes === result.summary.passes && meta.errors === 0;
 }
 
-function matchesAttempt(session: SessionEvidence, result: EvalResult, taskId: string, attempt: number, liveDigest: string): boolean {
+function matchesAttempt(session: VerifiedUpdateSession, result: EvalResult, taskId: string, attempt: number, liveDigest: string): boolean {
   if (!isSealed(session) || session.rows.at(-1)?.event_type !== "session/close" || session.rows[0]?.event_type !== "session/open") return false;
   const open = JSON.parse(session.rows[0].meta_json) as { agentId?: unknown; compositionDigest?: unknown; harnessVersion?: unknown; caseExecution?: Record<string, unknown> };
   const stamp = open.caseExecution;
@@ -79,7 +59,7 @@ function matchesAttempt(session: SessionEvidence, result: EvalResult, taskId: st
     || stamp.caseId !== taskId || stamp.caseSha256 !== result.suiteSha256 || stamp.trialId !== `${result.runId}:${taskId}:${attempt}`) return false;
   const decisions = updatePolicyRowsOf(session.rows);
   const decision = decisions[0];
-  return decisions.length === 1 && decision?.decision !== "refuse" && decision?.versionDigest === liveDigest
+  return decisions.length === 1 && decision?.decision !== "refuse" && decision?.inheritedFromSessionId == null && decision?.versionDigest === liveDigest
     && decision.agentId === result.agentId && decision.manifest?.compositionDigest === open.compositionDigest
     && decision.manifest?.harnessVersion === open.harnessVersion;
 }
@@ -97,14 +77,19 @@ export function verifiedNativeUpdateSuite(workspace: string, live: AgentVersionM
     const runSession = `eval-suite-${result.runId}`;
     const ids = new Set([runSession, ...result.tasks.flatMap(task => task.attempts.map(attempt => attempt.sessionId))]);
     if (ids.size !== result.summary.attempts + 1) return null;
-    const evidence = sessionEvidence(workspace, ids);
-    const run = evidence?.get(runSession);
-    if (evidence === null || run === undefined || !matchesRun(run, result, digest)) return null;
-    const liveDigest = manifestDigest(live);
-    const allAttemptsMatch = result.tasks.every(task => task.attempts.length === result.attemptsPerTask
-      && task.attempts.every((attempt, index) => attempt.attempt === index + 1
-        && matchesAttempt(evidence.get(attempt.sessionId)!, result, task.taskId, attempt.attempt, liveDigest)));
-    return allAttemptsMatch ? digest : null;
+    const evidence = openUpdateEvidence(workspace);
+    try {
+      const run = evidence.verifySession(runSession, "ops");
+      if (run === null || !matchesRun(run, result, digest)) return null;
+      const liveDigest = manifestDigest(live);
+      const allAttemptsMatch = result.tasks.every(task => task.attempts.length === result.attemptsPerTask
+        && task.attempts.every((attempt, index) => {
+          if (attempt.attempt !== index + 1) return false;
+          const session = evidence.verifySession(attempt.sessionId);
+          return session !== null && matchesAttempt(session, result, task.taskId, attempt.attempt, liveDigest);
+        }));
+      return allAttemptsMatch ? digest : null;
+    } finally { evidence.close(); }
   } catch {
     return null;
   }

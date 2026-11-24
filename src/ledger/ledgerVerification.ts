@@ -39,7 +39,7 @@ import { verifySessionChains } from "./sessionVerification.js";
 import { verifyOutcomeEvents } from "./outcomeVerification.js";
 import { verifyAlternateBackendEvidence } from "./alternateBackendVerification.js";
 import { readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
-import type { EvidenceEvent, SessionRecord } from "../types.js";
+import type { EvidenceEvent } from "../types.js";
 import { admitKey, type IssuerAdmission } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { legacyLedgerRowKeys, operationalLedgerProblems } from "../keys/operationalLedgerReader.js";
@@ -176,9 +176,6 @@ export interface LedgerVerifyOptions {
   auditTypes?: readonly string[];
   /** Runs on the verified read-only handle after its checks, before it closes, so a caller's own reads see the rows verified. */
   onVerifiedLedger?: (ledger: Ledger) => void;
-  /** The rows and session records from the checked snapshot. Treat them as candidates until the verifier returns. */
-  onEvidenceSnapshot?: (backend: "sqlite" | "jsonl" | "postgres", rows: readonly EvidenceEvent[], sessions: readonly SessionRecord[]) => void;
-  evidenceSnapshotLimits?: { maxEvents: number; maxSessions: number; maxBytes: number; maxPayloadBytes?: number };
   /**
    * B1: an encrypted blob payload whose vaulted key a locked vault holds is listed in payloadsNotEvaluated instead of
    * failing (verifyEvidencePayload). Only for a caller that reports payloadsNotEvaluated as not verified (the CLI verify
@@ -308,13 +305,11 @@ function verifyEvents(
   externallyAuthenticatedPayloads?: ReadonlyMap<string, string>,
   notEvaluated?: string[],
   audits?: AuditCollector,
-  blobKeyOptional = false,
-  maxPayloadBytes?: number,
-  maxRetentionBytes?: number
+  blobKeyOptional = false
 ): void {
   const events = ledger.getAllEvents();
   const retentionProofs = events.some((event) => event.archived === 1 || event.payload_pruned === 1)
-    ? buildRetentionProofIndex(workspace, maxRetentionBytes)
+    ? buildRetentionProofIndex(workspace)
     : undefined;
   if (retentionProofs && !retentionProofs.ok) errors.push(...retentionProofs.errors);
   const monitorKeys = legacyLedgerRowKeys(workspace);
@@ -325,7 +320,7 @@ function verifyEvents(
 
   let previous = "GENESIS";
   for (const event of events) {
-    verifyEvidencePayload(event, workspace, errors, externallyAuthenticatedPayloads, retentionProofs, notEvaluated, blobKeyOptional, maxPayloadBytes);
+    verifyEvidencePayload(event, workspace, errors, externallyAuthenticatedPayloads, retentionProofs, notEvaluated, blobKeyOptional);
 
     if (event.prev_event_hash !== previous) {
       errors.push(`Event ${event.id} previous hash mismatch`);
@@ -695,8 +690,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   // evidence must never call it verified, so the JSONL rows are verified
   // through the backend-independent verifier and their failures land here.
   try {
-    const limits = options.evidenceSnapshotLimits;
-    const marker = readSessionStoreMarker(workspacePath, limits !== undefined);
+    const marker = readSessionStoreMarker(workspacePath);
     const jsonlBackend = marker === "jsonl" || marker === "postgres"; // session rows live outside evidence_events
     if (pathExists(join(workspacePath, ".amc", "evidence.sqlite"))) {
       ledger = openLedger(workspacePath, { readonly: true });
@@ -706,29 +700,17 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     if (continuation && (!ledger || jsonlBackend)) {
       chainErrors.push("Native continuation requires the SQLite native session store");
     }
-    chainErrors.push(...verifyAlternateBackendEvidence(workspacePath, expectedFingerprint, options.trust,
-      { marker, capture: options.onEvidenceSnapshot, limits }));
+    chainErrors.push(...verifyAlternateBackendEvidence(workspacePath, expectedFingerprint, options.trust));
     if (ledger) {
-      const handle = ledger;
-      const inspect = () => {
-        if (limits && ((handle.db.prepare("SELECT count(*) AS n FROM evidence_events").get() as { n: number }).n > limits.maxEvents
-          || (handle.db.prepare("SELECT count(*) AS n FROM sessions").get() as { n: number }).n > limits.maxSessions)) {
-          throw new Error("Evidence snapshot exceeds the report limits");
-        }
-        options.onEvidenceSnapshot?.("sqlite", handle.getAllEvents(), handle.getAllSessions());
-        chainErrors.push(...operationalLedgerProblems(workspacePath, handle, options.trust));
-        chainErrors.push(...receiptLedgerProblems(handle, options.trust));
-        verifyEvents(handle, workspacePath, chainErrors, options.externallyAuthenticatedPayloads, payloadsNotEvaluated, audits,
-          options.blobKeyOptional, limits?.maxPayloadBytes, limits?.maxBytes);
-        auditsRead = audits !== undefined;
-        verifySessionChains(handle, chainErrors, { trust: options.trust, maxPayloadBytes: limits?.maxPayloadBytes });
-        sessionLifecycle = verifySessions(handle, workspacePath, chainErrors, staleAfterMs, liveness, continuation);
-        verifyRuns(handle, workspacePath, chainErrors);
-        verifyOutcomeEvents(handle, workspacePath, chainErrors);
-        options.onVerifiedLedger?.(handle);
-      };
-      if (options.onEvidenceSnapshot) handle.db.transaction(inspect)();
-      else inspect();
+      chainErrors.push(...operationalLedgerProblems(workspacePath, ledger, options.trust));
+      chainErrors.push(...receiptLedgerProblems(ledger, options.trust));
+      verifyEvents(ledger, workspacePath, chainErrors, options.externallyAuthenticatedPayloads, payloadsNotEvaluated, audits, options.blobKeyOptional);
+      auditsRead = audits !== undefined;
+      verifySessionChains(ledger, chainErrors, { trust: options.trust });
+      sessionLifecycle = verifySessions(ledger, workspacePath, chainErrors, staleAfterMs, liveness, continuation);
+      verifyRuns(ledger, workspacePath, chainErrors);
+      verifyOutcomeEvents(ledger, workspacePath, chainErrors);
+      options.onVerifiedLedger?.(ledger);
     }
     if (ledger || jsonlBackend) {
       try {

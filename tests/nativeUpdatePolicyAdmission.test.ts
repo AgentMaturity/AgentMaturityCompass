@@ -5,13 +5,15 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openAgentSession } from "../src/agent/agentSession.js";
 import { verifyAgentRun } from "../src/agent/runReport.js";
 import { stubProviderRoute, stubProviderTransport } from "../src/agent/stubProvider.js";
-import { signDigestWithPolicy } from "../src/crypto/signing/signer.js";
+import { harnessRowsOf } from "../src/harness/harnessRows.js";
 import { runComposedTurn } from "../src/kernel/agentLoopRunner.js";
+import { installNativeUpdatePolicy } from "../src/lifecycle/nativeUpdatePolicy.js";
 import { describeUpdatePolicyRows, readNativeUpdateObservation, updatePolicyRowsOf, verifiedUpdatePolicyRows } from "../src/lifecycle/updatePolicyEvidence.js";
 import { manifestDigest } from "../src/lifecycle/versionManifest.js";
-import { sha256Hex } from "../src/utils/hash.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { initWorkspace } from "../src/workspace.js";
+import { loginAs } from "./governor/governanceFixture.js";
 
 const auditType = "AGENT_UPDATE_POLICY_DECISION";
 const route = { providerId: "stub", model: "amc-stub-1", params: { max_tokens: 64 } };
@@ -23,7 +25,9 @@ beforeEach(() => {
   scratch = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp42-open-")));
   workspace = join(scratch, "workspace");
   credentialsHome = join(scratch, "credentials");
+  vi.stubEnv("HOME", scratch);
   vi.stubEnv("AMC_HOME", join(scratch, "amc-home"));
+  for (const key of AGENT_ENV_MARKERS) vi.stubEnv(key, undefined);
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
 });
 afterEach(() => {
@@ -73,14 +77,16 @@ test("notify records one signed exact version that the session display and verif
   const sessionId = "hp42-notify";
   const policy = JSON.stringify({ schema: "amc.a4-update-policy/v2", channel: null, versionPin: null,
     approvalRequired: false, windows: null, autoRollbackOn: [], enforcement: "notify" });
-  const file = join(workspace, ".amc", "update-policy.yaml");
-  writeFileSync(file, policy);
-  writeFileSync(`${file}.sig`, JSON.stringify(signDigestWithPolicy({ workspace, kind: "OPS_POLICY", digestHex: sha256Hex(policy) })));
+  const { tokenFile } = loginAs(workspace, "native-policy-owner", ["OWNER"]);
+  await installNativeUpdatePolicy({ workspace, bytes: Buffer.from(policy), sessionTokenFile: tokenFile });
   expect((await run(sessionId)).status).toBe("idle");
   const rows = await verifiedUpdatePolicyRows(workspace, { sessionId });
   expect(rows).toEqual([expect.objectContaining({ outcome: "notify", decision: "notify", eventId: decisions(sessionId)[0]?.id })]);
   const row = rows[0]!;
   expect(row.versionDigest).toBe(manifestDigest(row.manifest!));
+  const harness = harnessRowsOf(readNativeSessionEvents(workspace, sessionId));
+  expect(row.harnessDigest).toMatch(/^(?:sha256:)?[a-f0-9]{64}$/);
+  expect(row.harnessDigest).toBe(harness[0]?.harnessDigest);
   expect(describeUpdatePolicyRows(rows)).toEqual([expect.stringContaining(`notify reported an unapproved version · ${row.versionDigest}`)]);
   expect(await readNativeUpdateObservation(workspace, "default")).toEqual({ manifest: row.manifest, ts: row.ts });
   const forged = { ...decisions(sessionId)[0]!, meta_json: JSON.stringify({ ...row, versionDigest: `sha256:${"0".repeat(64)}` }) };

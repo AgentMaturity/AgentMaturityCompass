@@ -266,18 +266,12 @@ export class PostgresSessionEventStore implements SessionEventStore {
    * snapshot (REPEATABLE READ), so a live writer cannot make them disagree.
    * Null on a read-only open of a workspace that never wrote to Postgres.
    */
-  readChainSnapshot(limits?: { maxEvents: number; maxSessions: number; maxBytes: number }): (PostgresChainSnapshot & { readonly sessions: SessionRecord[] }) | null {
+  readChainSnapshot(): (PostgresChainSnapshot & { readonly sessions: SessionRecord[] }) | null {
     this.assertOpen();
     const chainId = this.chainId;
     if (chainId === null) return null;
     return this.transaction(() => {
       const head = this.client.query("SELECT head_hash, head_seq FROM amc_chain_heads WHERE chain_id = $1", [chainId]).rows[0];
-      if (limits) {
-        const events = this.client.query("SELECT count(*) AS count, sum(octet_length(row_to_json(evidence_events)::text)) AS bytes FROM evidence_events WHERE chain_id = $1", [chainId]).rows[0];
-        const sessions = this.client.query("SELECT count(*) AS count, sum(octet_length(row_to_json(sessions)::text)) AS bytes FROM sessions WHERE chain_id = $1", [chainId]).rows[0];
-        if (events === undefined || sessions === undefined || Number(events.count) > limits.maxEvents || Number(sessions.count) > limits.maxSessions
-          || Number(events.bytes) + Number(sessions.bytes) > limits.maxBytes) throw new Error("Evidence snapshot exceeds the report limits");
-      }
       const events = this.client.query(`SELECT chain_seq, ${EVENT_READ_COLUMNS.join(", ")} FROM evidence_events WHERE chain_id = $1 ORDER BY chain_seq ASC`, [chainId])
         .rows.map((row) => ({ seq: Number(row.chain_seq), event: toEvent(Object.fromEntries(Object.entries(row).filter(([key]) => key !== "chain_seq"))) }));
       const sessions = this.client.query(`${SESSION_SELECT} WHERE chain_id = $1`, [chainId]).rows.map(toSession);

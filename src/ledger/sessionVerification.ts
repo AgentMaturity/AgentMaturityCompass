@@ -29,7 +29,7 @@ import type { OperationalEvidenceOptions } from "../keys/operationalLedgerReader
  * Only legacy non-session rows without an envelope are skipped. Native rows
  * with missing, malformed or unsupported envelopes are verification errors.
  */
-export function verifySessionChains(ledger: Ledger, errors: string[], options: OperationalEvidenceOptions & { maxPayloadBytes?: number } = {}): void {
+export function verifySessionChains(ledger: Ledger, errors: string[], options: OperationalEvidenceOptions = {}): void {
   const events = ledger.getAllEvents();
   try { validateSurfaceCompactions(ledger.workspace, events, { ...options, ledger }); }
   catch (error) { errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`); }

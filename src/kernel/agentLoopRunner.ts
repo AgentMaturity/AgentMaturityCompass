@@ -106,7 +106,7 @@ import type { AgentLoopSeamService } from "./services/agentLoopServices.js";
 import { assertSecondSessionWriter } from "../persistence/openSessionEventStore.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import type { EvidenceEvent } from "../types.js";
-import { recordNativeComposition } from "../prompt/context/nativeCompositionContext.js";
+import { prepareCompositionEvidence, recordNativeComposition } from "../prompt/context/nativeCompositionContext.js";
 import type { NativeResourceStatus } from "../prompt/context/nativeResourceStatus.js";
 import type { CompositionSource } from "../prompt/context/compositionProvenance.js";
 import { renderPrompt } from "../prompt/assembly/interpolate.js";
@@ -559,11 +559,16 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
         ? options.tools
         : gateToolCallsOnApproval(options.tools ?? EMPTY_TOOL_SEAM, approval, gate);
     // P2-23 reassessment triggers and P2-26 change envelopes run on the rendered prompt and composed tools, before the first request.
-    admitSessionAtOpen({ workspace: options.workspace, agentId: options.agentId, recordUpdate: row => session.recordProjectedEvidence(row), manifest: () => nativeSessionManifest({ workspace: options.workspace,
+    let liveManifest: ReturnType<typeof nativeSessionManifest> | undefined;
+    const manifest = () => liveManifest ??= nativeSessionManifest({ workspace: options.workspace,
       agentId: options.agentId, providerId: options.route.providerId, model: options.route.model, systemPrompt: systemPromptText,
       harnessVersion: identity.harnessVersion, compositionDigest: identity.compositionDigest, fallbacks: options.fallbackRoutes,
-      tools: options.tools === undefined ? "none" : "workspace", surface: options.tools ?? EMPTY_TOOL_SEAM }) });
-    recordNativeComposition(session, promptAssembly, tools ?? EMPTY_TOOL_SEAM, options.route, options.compositionSources, options.fallbackRoutes, { settings: options, ...(options.harness === undefined ? {} : { caller: options.harness }) });
+      tools: options.tools === undefined ? "none" : "workspace", surface: options.tools ?? EMPTY_TOOL_SEAM });
+    const evidence = prepareCompositionEvidence(session, () => recordNativeComposition(session, promptAssembly, tools ?? EMPTY_TOOL_SEAM,
+      options.route, options.compositionSources, options.fallbackRoutes, { settings: options, ...(options.harness === undefined ? {} : { caller: options.harness }) }));
+    admitSessionAtOpen({ workspace: options.workspace, agentId: options.agentId, manifest, harnessDigest: evidence.harnessDigest,
+      recordUpdate: row => session.recordProjectedEvidence(row) });
+    evidence.record();
     const failover = (options.fallbackRoutes?.length ?? 0) === 0 ? undefined : new RouteFailover(options.route, options.fallbackRoutes!, session.readEvents());
     failover?.recordPlan(session);
 
@@ -597,6 +602,10 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
         const runNative: SubagentRunner = (child) => runner!(child);
         runner = createDriverRunner({
           workspace: options.workspace,
+          parentUpdate: { sessionId: session.sessionId, manifest: () => {
+            if (liveManifest === undefined) throw new Error("The parent version was not captured when its session opened");
+            return liveManifest;
+          } },
           makeLlm: (childSession) => llmSeam.runtimeForSession(childSession),
           // HP-09: a child is given the route the session is on when it is spawned, never the list.
           route: failover === undefined ? options.route : failover.view(options.route),

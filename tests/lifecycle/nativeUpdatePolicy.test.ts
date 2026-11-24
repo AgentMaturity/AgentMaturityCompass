@@ -1,13 +1,16 @@
-import { symlinkSync } from "node:fs";
+import { readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import YAML from "yaml";
-import { loadApprovalRequestRecord, recordApprovalDecision } from "../../src/approvals/approvalChainStore.js";
+import { approvalConsumptionPaths, approvalRequestBindingDigest, loadApprovalRequestRecord, recordApprovalDecision } from "../../src/approvals/approvalChainStore.js";
+import { getSigningKey, signHexDigest } from "../../src/crypto/keys.js";
 import { signDigestWithPolicy } from "../../src/crypto/signing/signer.js";
 import { requestTransitionApproval, transitionAgent } from "../../src/lifecycle/governanceLifecycle.js";
 import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
+import { openLedger } from "../../src/ledger/ledger.js";
 import { appendSealedEvalAudit, runEvalSuite } from "../../src/eval/suiteRunner.js";
-import { evaluateNativeUpdate, installNativeUpdatePolicy, readNativeUpdatePolicy, requestNativeUpdateApproval } from "../../src/lifecycle/nativeUpdatePolicy.js";
+import { revokeNativeUpdateApproval } from "../../src/lifecycle/nativeUpdateApproval.js";
+import { evaluateNativeUpdate, installNativeUpdatePolicy, readNativeUpdatePolicy, removeNativeUpdatePolicy, requestNativeUpdateApproval } from "../../src/lifecycle/nativeUpdatePolicy.js";
 import { readNativeUpdateObservation } from "../../src/lifecycle/updatePolicyEvidence.js";
 import { SessionService } from "../../src/session/sessionService.js";
 import { manifestDigest } from "../../src/lifecycle/versionManifest.js";
@@ -83,15 +86,22 @@ describe("signed native update policy", () => {
     expect(evaluate(second.workspace)).toMatchObject({ decision: "refuse", missing: expect.stringMatching(/read/i) });
   });
 
-  it("reads the existing A4 package signature and approval rule when explicitly installed", () => {
+  it("ignores an A4 package policy until explicitly adopted by the owner", async () => {
     const fixture = workspace();
     const bytes = Buffer.from(YAML.stringify({ schema: "amc.a4-update-policy/v1", ...base, enforcement: "none",
       enforcementNote: "Recorded and signed in the package; no runner enforces it yet (P2-34)." }));
     const signature = signDigestWithPolicy({ workspace: fixture.workspace, kind: "A4_PACKAGE", digestHex: sha256Hex(bytes) });
     writeContained(fixture.workspace, POLICY, bytes, 0o600);
     writeContained(fixture.workspace, `${POLICY}.sig`, JSON.stringify(signature), 0o600);
-    expect(readNativeUpdatePolicy(fixture.workspace)).toMatchObject({ state: "verified", outcome: "block", policySha256: sha256Hex(bytes) });
+    expect(readNativeUpdatePolicy(fixture.workspace)).toEqual({ state: "absent" });
+    expect(evaluate(fixture.workspace)).toMatchObject({ decision: "allow", outcome: null });
+    await expect(installNativeUpdatePolicy({ workspace: fixture.workspace, sessionTokenFile: fixture.tokenFile, bytes })).rejects.toThrow(/package signature/i);
+    await installNativeUpdatePolicy({ workspace: fixture.workspace, sessionTokenFile: fixture.tokenFile, bytes, legacySignature: Buffer.from(JSON.stringify(signature)) });
+    expect(readNativeUpdatePolicy(fixture.workspace)).toMatchObject({ state: "verified", outcome: "block", sequence: 1 });
     expect(evaluate(fixture.workspace)).toMatchObject({ decision: "refuse", versionDigest: manifestDigest(current) });
+    writeContained(fixture.workspace, POLICY, bytes, 0o600);
+    writeContained(fixture.workspace, `${POLICY}.sig`, JSON.stringify(signature), 0o600);
+    expect(evaluate(fixture.workspace)).toMatchObject({ decision: "refuse", missing: expect.stringMatching(/installed/i) });
   });
 
   it("records a notify outcome and refuses edited bytes", async () => {
@@ -117,16 +127,130 @@ describe("signed native update policy", () => {
     expect(evaluate(fixture.workspace, changed)).toMatchObject({ decision: "allow", approvalId: newer.approvalRequestId });
     expect(evaluate(fixture.workspace)).toMatchObject({ decision: "refuse", lastApprovedVersionDigest: manifestDigest(changed) });
     const request = loadApprovalRequestRecord({ workspace: fixture.workspace, agentId: AGENT, approvalRequestId: newer.approvalRequestId });
-    vi.spyOn(Date, "now").mockReturnValue(request.expiresTs + 1);
-    expect(evaluate(fixture.workspace, changed)).toMatchObject({ decision: "refuse", missing: expect.stringMatching(/expired/i),
-      lastApprovedVersionDigest: manifestDigest(changed) });
+    vi.spyOn(Date, "now").mockReturnValue(request.expiresTs + 90 * 24 * 60 * 60 * 1000);
+    expect(evaluate(fixture.workspace, changed)).toMatchObject({ decision: "allow", approvalId: newer.approvalRequestId });
+    const paths = approvalConsumptionPaths({ workspace: fixture.workspace, agentId: AGENT, approvalRequestId: newer.approvalRequestId });
+    const requestPath = join(paths.requests, `${newer.approvalRequestId}.json`);
+    removeContained(fixture.workspace, requestPath.slice(fixture.workspace.length + 1));
+    removeContained(fixture.workspace, `${requestPath.slice(fixture.workspace.length + 1)}.sig`);
+    expect(evaluate(fixture.workspace, changed)).toMatchObject({ decision: "allow", approvalId: newer.approvalRequestId });
+    const ledger = openLedger(fixture.workspace);
+    try {
+      const controlIds = ledger.db.prepare("SELECT id FROM evidence_events WHERE session_id LIKE 'native-update-%'").pluck().all() as string[];
+      expect(controlIds).toHaveLength(3);
+      ledger.markEventsArchived(controlIds, "seg_fixture", "a".repeat(64));
+    } finally { ledger.close(); }
+    expect(evaluate(fixture.workspace, changed)).toMatchObject({ decision: "allow", approvalId: newer.approvalRequestId });
   });
 
-  it("recognizes the signed lifecycle transition and its exact consumed approval", async () => {
+  it("allows the same reviewer to retry after a failed grant publication", async () => {
+    const fixture = workspace();
+    await install(fixture, "block");
+    const raised = await requestNativeUpdateApproval({ workspace: fixture.workspace, sessionTokenFile: fixture.tokenFile, manifest: current });
+    decideBound(fixture.workspace, raised, [OWNER]);
+    fixture.ledger.db.exec(`CREATE TRIGGER fixture_fail_version_grant BEFORE INSERT ON sessions
+      WHEN NEW.session_id LIKE 'native-update-grant-%' BEGIN SELECT RAISE(ABORT, 'fixture publication failure'); END`);
+    try {
+      expect(() => decideBound(fixture.workspace, raised, [AUDITOR])).toThrow("fixture publication failure");
+      expect(evaluate(fixture.workspace)).toMatchObject({ decision: "refuse", approvalId: null });
+    } finally {
+      fixture.ledger.db.exec("DROP TRIGGER fixture_fail_version_grant");
+    }
+    decideBound(fixture.workspace, raised, [AUDITOR]);
+    expect(evaluate(fixture.workspace)).toMatchObject({ decision: "allow", approvalId: raised.approvalRequestId });
+  });
+
+  it("refuses a valid earlier signed pair and deletion after installation", async () => {
+    const fixture = workspace();
+    await install(fixture, "notify");
+    const bytes = readFileSync(join(fixture.workspace, POLICY));
+    const sig = readFileSync(join(fixture.workspace, `${POLICY}.sig`));
+    await install(fixture, "block");
+    writeContained(fixture.workspace, POLICY, bytes, 0o600);
+    writeContained(fixture.workspace, `${POLICY}.sig`, sig, 0o600);
+    expect(evaluate(fixture.workspace)).toMatchObject({ decision: "refuse", missing: expect.stringMatching(/install/i) });
+    removeContained(fixture.workspace, POLICY);
+    removeContained(fixture.workspace, `${POLICY}.sig`);
+    expect(evaluate(fixture.workspace)).toMatchObject({ decision: "refuse", missing: expect.stringMatching(/missing/i) });
+  });
+
+  it("changes the policy epoch, revokes a grant, and removes policy only through signed owner actions", async () => {
+    const fixture = workspace();
+    await install(fixture, "block");
+    const earlier = await requestNativeUpdateApproval({ workspace: fixture.workspace, manifest: current, sessionTokenFile: fixture.tokenFile });
+    await install(fixture, "block");
+    decideBound(fixture.workspace, earlier, [OWNER, AUDITOR]);
+    expect(evaluate(fixture.workspace)).toMatchObject({ decision: "refuse", approvalId: null });
+    const approval = await requestNativeUpdateApproval({ workspace: fixture.workspace, manifest: current, sessionTokenFile: fixture.tokenFile });
+    decideBound(fixture.workspace, approval, [OWNER, AUDITOR]);
+    expect(evaluate(fixture.workspace)).toMatchObject({ decision: "allow", approvalId: approval.approvalRequestId });
+
+    const owner = { workspace: fixture.workspace, sessionTokenFile: fixture.tokenFile };
+    vi.stubEnv("CODEX_SANDBOX", "1");
+    expect(() => revokeNativeUpdateApproval({ ...owner, agentId: AGENT })).toThrow(/person/i);
+    expect(() => removeNativeUpdatePolicy(owner)).toThrow(/person/i);
+    vi.stubEnv("CODEX_SANDBOX", undefined);
+
+    expect(revokeNativeUpdateApproval({ ...owner, agentId: AGENT })).toEqual({ revoked: true });
+    expect(evaluate(fixture.workspace)).toMatchObject({ decision: "refuse", approvalId: null });
+    expect(removeNativeUpdatePolicy(owner)).toEqual({ removed: true });
+    expect(readNativeUpdatePolicy(fixture.workspace)).toEqual({ state: "absent" });
+    expect(evaluate(fixture.workspace)).toMatchObject({ decision: "allow", outcome: null });
+  });
+
+  it.each(["metadata", "seal locator"])("fails closed if the newest policy anchor loses its %s", async (part) => {
+    const fixture = workspace();
+    await install(fixture, "notify");
+    await install(fixture, "block");
+    removeContained(fixture.workspace, POLICY);
+    removeContained(fixture.workspace, `${POLICY}.sig`);
+    const ledger = openLedger(fixture.workspace);
+    try {
+      ledger.db.exec(part === "metadata" ? "DROP TRIGGER protect_evidence_immutable" : "DROP TRIGGER no_delete_sessions");
+      const latest = ledger.db.prepare("SELECT MAX(session_id) FROM sessions WHERE session_id LIKE 'native-update-policy-%'").pluck().get() as string;
+      const statement = part === "metadata" ? "UPDATE evidence_events SET meta_json = '{}' WHERE session_id = ?"
+        : "DELETE FROM sessions WHERE session_id = ?";
+      expect(ledger.db.prepare(statement).run(latest).changes).toBe(1);
+    } finally { ledger.close(); }
+    expect(evaluate(fixture.workspace)).toMatchObject({ decision: "refuse", missing: expect.stringMatching(/installation record/i) });
+  });
+
+  it.each(["initiator", "wrong intent hash", "unauthenticated"])("refuses to publish a grant after a decision with %s", async (guard) => {
+    const fixture = workspace();
+    await install(fixture, "block");
+    const { workspace: root, tokenFile: sessionTokenFile } = fixture;
+    const raised = await requestNativeUpdateApproval({ workspace: root, sessionTokenFile, manifest: current });
+    const lookup = { workspace: root, agentId: AGENT, approvalRequestId: raised.approvalRequestId };
+    const request = loadApprovalRequestRecord(lookup);
+    // Model a valid signed request whose configured approval class does not itself reject its initiator.
+    if (guard !== "unauthenticated") {
+      if (guard === "initiator") request.requireDistinctUsers = false;
+      if (guard === "wrong intent hash") request.boundHashes.intentHash = "f".repeat(64);
+      const bytes = Buffer.from(JSON.stringify(request));
+      const digestSha256 = sha256Hex(bytes);
+      const signature = signHexDigest(digestSha256, getSigningKey(root, "artifact-seal"));
+      const dir = approvalConsumptionPaths(lookup).requests.slice(root.length + 1);
+      const path = `${dir}/${request.approvalRequestId}.json`;
+      writeContained(root, path, bytes, 0o600);
+      writeContained(root, `${path}.sig`, JSON.stringify({ digestSha256, signature, signedTs: Date.now(), signer: "auditor" }), 0o600);
+    }
+    const writeDecision = (userId: string, role: typeof OWNER.role | typeof AUDITOR.role, authentication: "self-asserted" | "authenticated") =>
+      recordApprovalDecision({ ...lookup, userId, username: userId, roles: [role], authentication,
+        decision: "APPROVE_EXECUTE", reason: "signed fixture", expectedRequestDigestSha256: approvalRequestBindingDigest(request) });
+    writeDecision(OWNER.id, OWNER.role, "authenticated");
+    writeDecision(guard === "initiator" ? request.initiator! : AUDITOR.id, AUDITOR.role,
+      guard === "unauthenticated" ? "self-asserted" : "authenticated");
+    expect(evaluate(root)).toMatchObject({ decision: "refuse", approvalId: null });
+  });
+
+  it("requires a fresh grant when the earlier lifecycle approval predates installation", async () => {
     const fixture = workspace();
     await activate(fixture.workspace, ownerActor(fixture.workspace), current);
     await install(fixture, "block");
-    expect(evaluate(fixture.workspace)).toMatchObject({ decision: "allow", lastApprovedVersionDigest: manifestDigest(current) });
+    expect(evaluate(fixture.workspace)).toMatchObject({ decision: "refuse", approvalId: null });
+    const raised = await requestNativeUpdateApproval({ workspace: fixture.workspace, sessionTokenFile: fixture.tokenFile, manifest: current });
+    decideBound(fixture.workspace, raised, [OWNER, AUDITOR]);
+    expect(evaluate(fixture.workspace)).toMatchObject({ decision: "allow", approvalId: raised.approvalRequestId });
     expect(evaluate(fixture.workspace, changed)).toMatchObject({ decision: "refuse", lastApprovedVersionDigest: manifestDigest(current) });
   });
 
@@ -143,6 +267,7 @@ describe("signed native update policy", () => {
     removeContained(root, POLICY);
     expect(() => decideBound(root, approval, [AUDITOR])).toThrow(/person/i); // a sidecar alone is an invalid policy
     removeContained(root, `${POLICY}.sig`);
+    expect(() => decideBound(root, approval, [AUDITOR])).toThrow(/person/i); // the installation record still applies
     symlinkSync(join(root, "missing-policy"), join(root, POLICY));
     expect(() => decideBound(root, approval, [AUDITOR])).toThrow(/person/i); // an unreadable policy is still configured
   });
@@ -164,6 +289,15 @@ describe("signed native update policy", () => {
     expect(evaluate(fixture.workspace)).toMatchObject({ decision: "refuse", missing: expect.stringMatching(/suite/i) });
     const suiteResultSha256 = suiteResult(fixture);
     await install(fixture, "require-suite", suiteSha256, suiteResultSha256);
+    expect(evaluate(fixture.workspace)).toMatchObject({ decision: "allow", suiteResultSha256, missing: null });
+    appendSealedEvalAudit(fixture.workspace, "unrelated-eval-run", suiteSha256,
+      { auditType: "EVAL_SUITE_RUN", agentId: "another-agent" });
+    const ledger = openLedger(fixture.workspace);
+    try {
+      ledger.db.exec("DROP TRIGGER protect_evidence_immutable");
+      ledger.db.prepare("UPDATE evidence_events SET ts = ts + 1 WHERE session_id = ?").run("unrelated-eval-run");
+    }
+    finally { ledger.close(); }
     expect(evaluate(fixture.workspace)).toMatchObject({ decision: "allow", suiteResultSha256, missing: null });
     expect(evaluate(fixture.workspace, changed)).toMatchObject({ decision: "refuse", suiteResultSha256: null });
     suiteResult(fixture, current, "pass", "other-passing-run");

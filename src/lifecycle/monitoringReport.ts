@@ -69,14 +69,16 @@ export async function createMonitoringReport(input: MonitoringScope): Promise<Si
   const gaps: MonitoringGap[] = [], createdAt = Date.now();
   const evidence = await readMonitoringEvidence(scope, gaps);
   const { seenAt, ...activity } = projectMonitoringEvidence(scope, evidence, gaps);
-  const records = monitoringApprovals(scope, gaps, createdAt);
+  const records = monitoringApprovals(scope, gaps, [...evidence.operations, ...evidence.verified.flatMap(session => session.rows)]);
   const approvals = { requested: 0, granted: 0, refused: 0, expired: 0, records };
   for (const row of records) { approvals[row.kind]++; seenAt.push(row.ts); }
-  const incidents = monitoringIncidents(scope, gaps);
+  const incidents = evidence.trustRoot === null ? [] : monitoringIncidents(scope, gaps);
   seenAt.push(...incidents.map(row => row.openedAt));
   const limitations = [
     "No data means this report saw no verified records on those UTC days. It cannot tell whether any activity occurred.",
-    "Earlier drift checks recorded regressions only. Results of earlier checks that did not raise an alert may be unavailable."
+    "Drift checks without a recorded result are shown as not recorded. The drift recorder emits a regression audit only when a rule triggers.",
+    "Kill switch activity without sealed evidence is not recorded in the verified totals.",
+    "Approval totals use verified ledger activity. File-only decisions and expirations may have no verified outcome."
   ];
   if (activity.sessions.records.some(row => row.ran && row.versionDigest === null)) limitations.push("Some sessions that ran did not record their lifecycle version digest.");
   if (activity.suites.some(row => row.versionDigest === null)) limitations.push("Some suite result digests could not be linked to a single lifecycle version.");

@@ -481,7 +481,7 @@ export interface IncidentStoreInstance {
   insertIncidentTransition: (transition: IncidentTransition) => void;
   insertCausalEdge: (incidentId: string, edge: CausalEdge) => void;
   getIncident: (incidentId: string) => Incident | null;
-  getIncidentsByAgent: (agentId: string, state?: IncidentState, limit?: number, createdBetween?: readonly [number, number]) => Incident[];
+  getIncidentsByAgent: (agentId: string, state?: IncidentState) => Incident[];
   getOpenIncidents: (agentId: string) => Incident[];
   getIncidentTransitions: (incidentId: string) => IncidentTransition[];
   getLatestIncidentStates: (incidentIds: string[]) => Map<string, IncidentState>;
@@ -499,8 +499,7 @@ export function createIncidentStore(db: Database.Database): IncidentStoreInstanc
     insertIncidentTransition: (transition: IncidentTransition) => insertIncidentTransition(db, transition),
     insertCausalEdge: (incidentId: string, edge: CausalEdge) => insertCausalEdge(db, incidentId, edge),
     getIncident: (incidentId: string) => getIncident(db, incidentId),
-    getIncidentsByAgent: (agentId: string, state?: IncidentState, limit?: number, createdBetween?: readonly [number, number]) =>
-      getIncidentsByAgent(db, agentId, state, limit, createdBetween),
+    getIncidentsByAgent: (agentId: string, state?: IncidentState) => getIncidentsByAgent(db, agentId, state),
     getOpenIncidents: (agentId: string) => getOpenIncidents(db, agentId),
     getIncidentTransitions: (incidentId: string) => getIncidentTransitions(db, incidentId),
     getLatestIncidentStates: (incidentIds: string[]) => getLatestIncidentStates(db, incidentIds),

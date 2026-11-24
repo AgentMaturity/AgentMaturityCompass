@@ -3,18 +3,9 @@ import { loadBlobPlaintext, maybeBlobIdFromPayloadPath } from "../storage/blobs/
 import { decodeBlobV1, decryptBlobV1 } from "../storage/blobs/blobEncryptor.js";
 import { readBlobKeyMaterial } from "../storage/blobs/blobKeys.js";
 import type { EvidenceEvent } from "../types.js";
-import { readContained } from "../utils/containedFs.js";
+import { containedSize, readContained } from "../utils/containedFs.js";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-
-function blobKey(workspace: string, keyVersion: number): Buffer {
-  if (keyVersion !== 0) return readBlobKeyMaterial(workspace, keyVersion);
-  // Version zero is the shared blob store's unvaulted key format.
-  const encoded = readContained(workspace, ".amc/blobs/unvaulted.key", 128).toString("utf8").trim();
-  const key = Buffer.from(encoded, "base64");
-  if (key.length !== 32 || key.toString("base64") !== encoded) throw new Error("Invalid unvaulted blob key material");
-  return key;
-}
 
 /** When bounded, read the stored object through the same descriptor that checks containment. */
 export function readEvidenceBlob(workspace: string, payloadPath: string, maxBytes?: number): { bytes: Buffer; payloadSha256: string } {
@@ -27,7 +18,10 @@ export function readEvidenceBlob(workspace: string, payloadPath: string, maxByte
     try { envelope = decodeBlobV1(bytes, blobId); } catch { /* Its signed raw-byte digest still has to verify. */ }
   }
   if (blobId === null || envelope === null) return { bytes, payloadSha256: sha256Hex(bytes) };
-  return { bytes: decryptBlobV1({ blobId, envelope, key: blobKey(workspace, envelope.keyVersion) }),
+  if (envelope.keyVersion === 0 && (containedSize(workspace, ".amc/blobs/unvaulted.key") ?? Infinity) > 128) {
+    throw new Error("Unvaulted blob key is missing or exceeds its read bound");
+  }
+  return { bytes: decryptBlobV1({ blobId, envelope, key: readBlobKeyMaterial(workspace, envelope.keyVersion) }),
     payloadSha256: envelope.payloadSha256 };
 }
 

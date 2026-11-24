@@ -20,11 +20,15 @@ Choose a new `.json` path inside the workspace and outside `.amc`. AMC writes it
 amc audit monitoring verify reports/claims-review.json --json
 ```
 
-A successful check prints `{"ok":true}` and exits `0`. An invalid signature or an unreadable file exits `1`. AMC checks the signed JSON against the workspace keys. Run the check in a workspace whose keys you trust. The HTML is a reading copy of the JSON.
+A successful check prints `{"ok":true}` and exits `0`. An invalid signature or an unreadable file exits `1`. Trust requires the issuing workspace's report-signing public key or a trust-list entry that pins it, obtained independently of the report. Run the command in a workspace with the independently trusted issuing key in its admitted `BUNDLE` signing keys or key history. Use a trust-list entry to corroborate the installed key independently of this command. The JSON carries the signer's claimed key, and the HTML is a reading copy.
 
 ## Read the gaps
 
-AMC counts records only after their signed evidence verifies. A session with no verified version observation has an unknown version. A result without a verified version link cannot be attributed to a version. Earlier sessions and some evidence sources may lack those links. Workspace-wide records can describe a control that applies to more than one agent.
+AMC counts records only after their signed evidence verifies. Sessions that fail verification are listed as unverified and excluded from the counts. A session with no verified version observation has an unknown version. A result without a verified version link cannot be attributed to a version. Earlier sessions and some evidence sources may lack those links. Clean drift checks and kill-switch events without a verified session seal may be listed as unrecorded. Workspace-wide records can describe a control that applies to more than one agent.
+
+On SQLite, AMC selects sessions with activity in the report period and checks each session through its seal, including related evidence outside the period when a record cites it. JSONL uses a bounded snapshot of its append-only files. PostgreSQL native sessions, evidence that requires unavailable retention proofs, and provider-delegated ledger evidence without a scoped quota proof are listed as gaps when the reader cannot verify them.
+
+Approval totals come from verified ledger activity with a binding to the request or outcome. Files with no verified binding are listed as gaps. Incidents require their signed records and a verified link to the previous incident for the same agent.
 
 **Sessions run** counts verified sessions with a turn that started in the period. **Verified sessions** also includes other verified session activity in the period, such as a start that the update policy refused and AMC sealed.
 
