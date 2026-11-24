@@ -49,10 +49,10 @@ import { extractEnvelope, SESSION_ENVELOPE_META_KEY, SESSION_GENESIS } from "./s
 import { openHistoryReader, SessionHistoryRefused } from "./sessionHistoryReader.js";
 import { selectForkPrefix, prepareForkConversation, copyForkConversation } from "./forkConversation.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
-import { authenticateJsonlContinuation, type AuthenticatedJsonlContinuation } from "./jsonlContinuation.js";
+import { authenticateJsonlContinuation, jsonlNativeContinuationPreflight, type AuthenticatedJsonlContinuation } from "./jsonlContinuation.js";
 import { realpathSync } from "node:fs";
 import { canonicalize } from "../utils/json.js";
-import { loadSessionEventHistory } from "./sessionEventHistory.js";
+import { loadScopedSessionEventHistory, loadSessionEventHistory } from "./sessionEventHistory.js";
 import { assertSessionContinuationConfiguration, assertSessionContinuationControls, SessionContinuationControlRefused, type ContinuationControlRefusal } from "./sessionContinuationControls.js";
 
 export const SESSION_ENVELOPE_VERSION = 1;
@@ -154,14 +154,14 @@ function assertChainIntact(sessionId: string, rows: readonly EvidenceEvent[]): v
 
 /** The ledger's own hash/signature verdict; refused on any chain error. */
 function assertLedgerVerifies(workspace: string, sessionId: string, allowIncompleteLegacy: boolean): void {
-  const verdict = allowIncompleteLegacy ? verifyNativeSessionContinuation(workspace, sessionId) : verifyLedgerIntegrity(workspace);
+  const verdict = allowIncompleteLegacy ? verifyNativeSessionContinuation(workspace, sessionId, { isolateSessionOrphans: true }) : verifyLedgerIntegrity(workspace);
   if (!verdict.chain.ok) {
     throw new SessionResumeRefused("TAMPERED", "the evidence ledger does not verify", verdict.chain.errors);
   }
 }
 
 function verifiedRows(params: { workspace: string; sessionId: string; store: SessionEventStore }, allowSealed: boolean): EvidenceEvent[] {
-  if (params.store.backendId === "jsonl") return authenticateJsonlContinuation({ ...params, allowSealed }).rows;
+  if (params.store.backendId === "jsonl") return authenticateJsonlContinuation({ ...params, allowSealed, isolateOrphans: !allowSealed }).rows;
   const record = params.store.readSessionRecord(params.sessionId);
   if (record === null) throw new SessionResumeRefused("MISSING", `no session ${params.sessionId} in this workspace`);
   if (!allowSealed && (record.session_seal_sig !== null || record.ended_ts !== null)) {
@@ -222,7 +222,7 @@ export function resumeSession(params: ResumeSessionParams): { service: SessionSe
   //    while the answer may still be "refuse".
   let rows = withReadOnlyStore(params, (store) => {
     if (store.backendId === "jsonl") {
-      jsonl = authenticateJsonlContinuation({ ...params, store });
+      jsonl = authenticateJsonlContinuation({ ...params, store, isolateOrphans: true });
       return jsonl.rows;
     }
     return verifiedRows({ workspace: params.workspace, sessionId: params.sessionId, store }, false);
@@ -235,7 +235,7 @@ export function resumeSession(params: ResumeSessionParams): { service: SessionSe
     // reconstruct a missing parent controller. Authenticate the full original
     // store so a child's apparently ordinary root-agent opening cannot hide its
     // parent's grant/stop boundary. This is not used by read-only fork lineage.
-    const history = loadSessionEventHistory({ workspace: params.workspace });
+    const { history } = loadScopedSessionEventHistory({ workspace: params.workspace }, "continuation", params.sessionId);
     const current = history.events.filter(row => row.session_id === params.sessionId);
     if (history.backend !== "sqlite" || current.at(-1)?.event_hash !== rows.at(-1)?.event_hash) {
       throw new SessionResumeRefused("TAMPERED", "the authenticated continuation history changed before control inspection");
@@ -279,9 +279,7 @@ export function resumeSession(params: ResumeSessionParams): { service: SessionSe
 
   // Re-authenticate under the JSONL mutex, before append descriptors are opened.
   // The SQLite path retains its existing immediate-transaction head fence.
-  const beforeWriterOpen = (): void => {
-    authenticateJsonlContinuation({ ...params, expectedHeadEventHash: head.event_hash });
-  };
+  const beforeWriterOpen = jsonlNativeContinuationPreflight({ ...params, expectedHeadEventHash: head.event_hash });
   const store = params.store ?? openSessionEventStore(params.workspace, undefined, jsonl ? { beforeWriterOpen } : {});
   try {
     if (jsonl && params.store) beforeWriterOpen();

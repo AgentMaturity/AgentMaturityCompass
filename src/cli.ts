@@ -6147,7 +6147,7 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true })
     } else if (opts.apply || opts.yes) { console.error("--apply and --yes only work with --repair"); process.exit(2); }
     const trust = trustFromFlags(opts, ["ledger-row"]);
     // B1: payloads a locked vault keeps closed are NOT EVALUATED (exit 1), never "authentication failed".
-    const result = await verifyLedgerIntegrity(process.cwd(), { trust, blobKeyOptional: true, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {}) });
+    const result = await verifyLedgerIntegrity(process.cwd(), { trust, blobKeyOptional: true, sessionQuarantine: !opts.repair && !opts.relabelLegacy, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {}) });
     if (result.ok) {
       console.log(renderLedgerVerdict(result, trust.allowUnanchored));
       printArchivedStoreNote(process.cwd());
@@ -6177,7 +6177,7 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true })
       console.log(chalk.gray("  The reported signature checks failed; keep the files and run amc verify --repair to see the options."));
     } else {
       for (const error of result.errors.slice(0, 10)) {
-        console.log(`- ${error}`);
+        console.log(`- ${oneLineText(error, 1024)}`);
       }
       if (result.errors.length > 10) {
         console.log(chalk.gray(`  ... and ${result.errors.length - 10} more errors`));
@@ -6195,7 +6195,7 @@ withTrustFlags(verifyCmd
   .option("--json", "emit JSON", false), { expectMonitor: true, ledgerOnly: true })
   .action(async (opts: { json: boolean } & TrustFlags) => {
     const trust = trustFromFlags(opts, ["ledger-row"]);
-    const out = await verifyAll({ workspace: process.cwd(), trust });
+    const out = await verifyAll({ workspace: process.cwd(), trust, sessionQuarantine: true });
     // Integrity checks prove the workspace records are unchanged, not that what they record is true.
     const claim = artifactClaim("verify:workspace", { recordCount: out.checks.length });
     if (opts.json) {
@@ -7382,7 +7382,7 @@ withTrustFlags(evidence
   .option("--json", "emit JSON output", false), { expectMonitor: true, ledgerOnly: true })
   .action(async (opts: { json: boolean } & TrustFlags) => {
     const trust = trustFromFlags(opts, ["ledger-row"]);
-    const out = await verifyAll({ workspace: process.cwd(), trust });
+    const out = await verifyAll({ workspace: process.cwd(), trust, sessionQuarantine: true });
     if (opts.json) {
       console.log(JSON.stringify(out, null, 2));
     } else {

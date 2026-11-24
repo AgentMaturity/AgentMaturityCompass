@@ -779,7 +779,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true })
     .action(async (sessionId: string, opts: TrustFlags) => {
       const trust = trustFromFlags(opts, ["ledger-row"]);
-      const report = await verifyAgentRun(process.cwd(), sessionId, trust);
+      const report = await verifyAgentRun(process.cwd(), sessionId, trust, { allowQuarantinedSessions: true });
       const { describeUpdatePolicyRows, verifiedUpdatePolicyRows } = await import("./lifecycle/updatePolicyEvidence.js");
       const updateDecisions = report.integrityOk ? await verifiedUpdatePolicyRows(process.cwd(), { sessionId }, trust).catch(() => {
         io.error("Update decisions could not be independently verified.");
@@ -788,7 +788,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       const output = opts.json ? JSON.stringify({ ...report, execution: recordedExecutionStatus(process.cwd(), sessionId, report.ok),
         ...(updateDecisions.length === 0 ? {} : { updateDecisions }) }, null, 2)
         : [renderVerifyReport(report), ...describeUpdatePolicyRows(updateDecisions)].join("\n");
-      io.log(updateDecisions.length === 0 ? output : escapeTerminalControls(output));
+      io.log(escapeTerminalControls(output));
       // An unanchored run fails (P0-09 step 9); --allow-unanchored makes it an integrity-only exit 2.
       const code = ledgerExitCode({ ok: report.integrityOk, trustRoot: report.trustRoot }, trust);
       if (code === 1) io.fail();

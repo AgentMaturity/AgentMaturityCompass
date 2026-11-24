@@ -16,7 +16,7 @@ import { loadBlobMetadata } from "../storage/blobs/blobStore.js";
 import { isEncryptedField } from "../ledger/encryption/ledgerCipher.js";
 import { loadOpsPolicy } from "../ops/policy.js";
 import { readEventPayload } from "../session/eventPayload.js";
-import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
+import { loadScopedSessionEventHistory } from "../session/sessionEventHistory.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { extractSpillRef, SPILL_META_KEY } from "../session/spill/spillTypes.js";
 import { readSessionSpillRange } from "../session/spill/spillRead.js";
@@ -150,8 +150,8 @@ function exportContent(workspace: string, rows: readonly EvidenceEvent[]): Recor
  * Read, verify and assemble. Throws on any refusal; never writes a partial document. Content is refused under the
  * ledger encryption regime, and for payloads stored encrypted at rest unless `decryptContent` says to write them out.
  */
-export function buildSessionExport(options: { workspace: string; sessionId: string; includeContent: boolean; decryptContent?: boolean; now?: number }): SessionExportDocument {
-  const history = loadSessionEventHistory({ workspace: options.workspace, sessionId: options.sessionId });
+export function buildSessionExport(options: { workspace: string; sessionId: string; includeContent: boolean; decryptContent?: boolean; now?: number; onOrphans?: (count: number) => void }): SessionExportDocument {
+  const { history, findings } = loadScopedSessionEventHistory({ workspace: options.workspace, sessionId: options.sessionId }, "export");
   const rows = history.events;
   const record = history.sessions.find((session) => session.session_id === options.sessionId) ?? null;
   const pem = ledgerRowKeyPem(options.workspace);
@@ -168,6 +168,7 @@ export function buildSessionExport(options: { workspace: string; sessionId: stri
     throw new Error(`${atRest}; an export with content would write it decrypted into the file. Pass --decrypt-content to accept that, or export digests only (omit --include-content).`);
   }
   const exportedAt = options.now ?? Date.now();
+  if (findings.length) options.onOrphans?.(findings.length);
   return { schema: SESSION_EXPORT_SCHEMA, exportedAt, sessionId: options.sessionId, monitorPublicKeyPem: pem,
     monitorKeyFingerprint: sha256Hex(pem), record, rows, content: options.includeContent ? exportContent(options.workspace, rows) : null,
     usage: projectNativeRunUsage(rows, options.sessionId, exportedAt) };

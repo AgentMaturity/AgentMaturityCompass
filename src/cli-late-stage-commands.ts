@@ -1361,13 +1361,13 @@ export function registerLateStageCliCommands({
     .action(async (opts: { agent?: string; limit: string; sort: string; json?: boolean }) => {
       const { createSessionCorrelator } = await import("./observability/sessionCorrelator.js");
       const agentId = opts.agent ?? resolveAgentId(process.cwd());
-      const correlator = createSessionCorrelator({ workspace: process.cwd(), agentId });
-      const sessions = correlator.listSessions(parseInt(opts.limit, 10), opts.sort as "recent" | "quality" | "cost");
+      const sessions = createSessionCorrelator({ workspace: process.cwd(), agentId }).listSessions(parseInt(opts.limit, 10), opts.sort as "recent" | "quality" | "cost");
+      const { renderNativeSessionList, renderSessionListJson } = await import("./setup/nativeInteractiveNavigation.js");
       if (opts.json) {
-        console.log(JSON.stringify(sessions, null, 2));
+        console.log(renderSessionListJson(process.cwd(), sessions));
       } else {
         console.log(chalk.cyan(`\n📊 Sessions — ${agentId}\n`));
-        const native = (await import("./setup/nativeInteractiveNavigation.js")).renderNativeSessionList(process.cwd(), agentId, parseInt(opts.limit, 10));
+        const native = renderNativeSessionList(process.cwd(), agentId, parseInt(opts.limit, 10));
         console.log([chalk.bold(`Native agent-loop sessions (${native.length === 0 ? "none" : "newest first"}):`), ...native.map(line => `  ${line}`), chalk.bold("\nObservability sessions:")].join("\n"));
         if (sessions.length === 0) console.log(chalk.gray("No observability sessions tracked yet. Connect an observability provider with `amc watch connect`."));
         for (const s of sessions) {

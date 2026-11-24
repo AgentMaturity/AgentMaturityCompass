@@ -237,16 +237,19 @@ export function registerEvidenceStoreCommands(program: Command): void {
 export function renderLedgerVerdict(result: Pick<VerifyResult, "ok" | "trustRoot" | "sessions" | "payloadsNotEvaluated">, allowUnanchored = false): string {
   if (!result.ok) return chalk.red("Ledger verification FAILED");
   const open = result.sessions.liveLegacy, notEvaluated = result.payloadsNotEvaluated ?? [];
+  const quarantined = result.sessions.orphans?.filter(finding => finding.disposition === "quarantined").length ?? 0;
   return (notEvaluated.length > 0
     ? `${chalk.yellow("Ledger verification NOT EVALUATED")}\n${chalk.gray(`  ${describePayloadsNotEvaluated(notEvaluated)}`)}`
-    : renderHeldVerdict(result.trustRoot, allowUnanchored))
-    + (open.length > 0 ? `\n${chalk.gray(`  ${describeOpenSessions(open, Date.now())}`)}` : "");
+    : renderHeldVerdict(result.trustRoot, allowUnanchored, quarantined > 0))
+    + (open.length > 0 ? `\n${chalk.gray(`  ${describeOpenSessions(open, Date.now())}`)}` : "")
+    + (quarantined ? `\n  ${quarantined} ${quarantined === 1 ? "session remains" : "sessions remain"} quarantined. Run amc session verify --orphans to see them.` : "");
 }
 
-function renderHeldVerdict(trustRoot: VerifyResult["trustRoot"], allowUnanchored: boolean): string {
+function renderHeldVerdict(trustRoot: VerifyResult["trustRoot"], allowUnanchored: boolean, hasQuarantined: boolean): string {
   const fingerprint = trustRoot.monitorFingerprint;
   if (trustRoot.anchored) {
-    return `${chalk.green("Ledger verification PASSED")}\n${chalk.gray(`  Anchored to the pinned monitor key ${fingerprint ?? ""}`)}`;
+    const verdict = hasQuarantined ? chalk.yellow("Ledger verified with quarantined sessions") : chalk.green("Ledger verification PASSED");
+    return `${verdict}\n${chalk.gray(`  Anchored to the pinned monitor key ${fingerprint ?? ""}`)}`;
   }
   const admission = trustRoot.monitorAdmission;
   if (admission && isKeyRefused(admission)) {

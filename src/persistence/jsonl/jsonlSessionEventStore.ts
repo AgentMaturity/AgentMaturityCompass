@@ -41,6 +41,11 @@ import { join } from "node:path";
 import type { EvidenceEvent, SessionRecord } from "../../types.js";
 import { assertSessionWriteAllowed } from "../../session/sessionOwnership.js";
 import { verifyStoredSessionEventMetadata } from "../sessionStoreVerification.js";
+import { sessionLifecycleIdentityErrors, verifySessionRecords } from "../sessionRecordVerification.js";
+import { nativeContinuationTarget } from "../../session/jsonlContinuation.js";
+import { resolveSessionOrphanDispositions } from "../../session/sessionOrphanDisposition.js";
+import { legacyLedgerRowKeys } from "../../keys/operationalLedgerReader.js";
+import { withContainedJsonlReads } from "./containedJsonl.js";
 import { ensureSigningKeys, signHexDigestWith } from "../../crypto/keys.js";
 import { cachedSigningKey } from "../../keys/cachedSigningKey.js";
 import { withOperationalLedgerRow } from "../../keys/operationalLedgerWriter.js";
@@ -72,6 +77,19 @@ import {
   readEventRows,
   serializeEventRow
 } from "./jsonlEventLog.js";
+
+function authenticatesWriterHistory(workspace: string, prior: readonly EvidenceEvent[], records: readonly SessionRecord[], target?: string): boolean {
+  const trust = workspaceSelfTrust(workspace);
+  if (target === undefined) return verifyStoredSessionEventMetadata(workspace, prior, { sessionRecords: records, trust }).ok;
+  if (!verifyStoredSessionEventMetadata(workspace, prior, { trust }).ok || sessionLifecycleIdentityErrors(prior, records).length) return false;
+  const { findings } = resolveSessionOrphanDispositions({ workspace, backend: "jsonl", events: prior,
+    sessionRecords: records, scope: "continuation", targetSessionId: target });
+  if (findings.some(finding => finding.sessionId === target)) return false;
+  const missing = new Set(findings.filter(finding => finding.reasonCode === "missing-lifecycle").map(finding => finding.sessionId));
+  const errors: string[] = [];
+  verifySessionRecords(prior, records, legacyLedgerRowKeys(workspace), errors, missing);
+  return errors.length === 0;
+}
 
 export class JsonlSessionEventStore implements SessionEventStore {
   readonly workspace: string;
@@ -132,11 +150,11 @@ export class JsonlSessionEventStore implements SessionEventStore {
         // continuation callback separately checks original native identity,
         // selected workspace, ownership, configuration and reconstruction.
         // Neither verification reads an empty operations database as history.
-        const prior = readEventRows(workspace);
-        const records = [...readSessionRecords(workspace).values()];
-        if (prior.length) {
-          const verified = verifyStoredSessionEventMetadata(workspace, prior, { sessionRecords: records, trust: workspaceSelfTrust(workspace) });
-          if (!verified.ok) throw new Error("JSONL writer refused: existing history failed authentication; restore the original evidence before appending");
+        const prior = withContainedJsonlReads(() => readEventRows(workspace));
+        const records = [...withContainedJsonlReads(() => readSessionRecords(workspace)).values()];
+        const target = nativeContinuationTarget(workspace, options.beforeWriterOpen);
+        if (prior.length && !authenticatesWriterHistory(workspace, prior, records, target)) {
+          throw new Error("JSONL writer refused: existing history failed authentication; restore the original evidence before appending");
         }
         options.beforeWriterOpen?.();
         lock.assertHeld();

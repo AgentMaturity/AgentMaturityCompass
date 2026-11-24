@@ -151,6 +151,7 @@ export async function verifyAll(params: {
   workspace: string;
   /** The operator's trust context (P0-09): it anchors the ledger and admits release keys; --allow-unanchored lives here. */
   trust: TrustContext;
+  sessionQuarantine?: boolean;
 }): Promise<VerifyAllReport> {
   const workspace = resolve(params.workspace);
   const checks: VerifyAllCheck[] = [];
@@ -168,7 +169,8 @@ export async function verifyAll(params: {
     // The witness rows come from the rows this verification checked, on its one ledger handle; the file is never reopened.
     // The A4 projects are read on that same verified handle before it closes (a4-projects below).
     // B1: a payload a locked vault keeps closed is reported as not evaluated (the ledger check below), never as tampering.
-    ledger = await verifyLedgerIntegrity(workspace, { trust: params.trust, auditTypes: WITNESS_GROUPS.flat(), blobKeyOptional: true, onVerifiedLedger: (handle) => {
+    ledger = await verifyLedgerIntegrity(workspace, { trust: params.trust, auditTypes: WITNESS_GROUPS.flat(), blobKeyOptional: true,
+      ...(params.sessionQuarantine ? { sessionQuarantine: true } : {}), onVerifiedLedger: (handle) => {
       try {
         a4.rows = verifyA4Projects(handle, params.trust);
       } catch (error) {
@@ -443,11 +445,13 @@ export async function verifyAll(params: {
     // Open sessions (a running Studio's gateway, an in-flight request) are named, never failed (sessionLiveness.ts).
     const live = ledger.sessions.liveLegacy, open = live.length ? [describeOpenSessions(live, Date.now())] : [];
     const notEvaluated = ledger.payloadsNotEvaluated ?? [];
+    const count = ledger.sessions.orphans?.filter(row => row.disposition === "quarantined").length ?? 0;
+    const quarantined = count ? [`${count} ${count === 1 ? "session remains" : "sessions remain"} quarantined. Run amc session verify --orphans to see them.`] : [];
     checks.push(
-      !ledger.ok ? fail("ledger-hash-chain", true, ledger.errors)
+      !ledger.ok ? fail("ledger-hash-chain", true, [...ledger.errors, ...quarantined])
         // B1: not performed in full, so SKIP (the headline becomes INCOMPLETE), worded apart from a failure.
-        : notEvaluated.length > 0 ? skip("ledger-hash-chain", true, [describePayloadsNotEvaluated(notEvaluated), ...open])
-        : pass("ledger-hash-chain", true, ["event hash-chain and signatures verified", ...open])
+        : notEvaluated.length > 0 ? skip("ledger-hash-chain", true, [describePayloadsNotEvaluated(notEvaluated), ...open, ...quarantined])
+        : pass("ledger-hash-chain", true, ["event hash-chain and signatures verified", ...open, ...quarantined])
     );
     const monitor = ledger.trustRoot.monitorAdmission;
     checks.push(ledger.trustRoot.anchored

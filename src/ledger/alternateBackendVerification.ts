@@ -11,18 +11,29 @@
  * routes those rows through the backend-independent verifier so their failures
  * reach the same chain errors as the SQLite path.
  */
+import { realpathSync } from "node:fs";
 import { readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
 import { postgresChainProblems, readSignedPostgresHeadForCheck } from "../persistence/postgres/postgresHead.js";
 import { PostgresSessionEventStore, readPostgresChainId } from "../persistence/postgres/postgresSessionEventStore.js";
-import { jsonlEventsPath, readEventRows } from "../persistence/jsonl/jsonlEventLog.js";
+import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
+import { readSessionRecords } from "../persistence/jsonl/sessionRecords.js";
+import { describeSessionOrphan, findSessionLifecycleOrphans, sessionLifecycleIdentityErrors, verifySessionRecords } from "../persistence/sessionRecordVerification.js";
 import { verifyStoredSessionEvents } from "../persistence/sessionStoreVerification.js";
-import { pathExists } from "../utils/fs.js";
+import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
+import { resolveSessionOrphanDispositions, type SessionOrphanFinding } from "../session/sessionOrphanDisposition.js";
+import { hasCompleteJsonlRecords } from "../session/jsonlAppendBoundary.js";
+import { openHistoryReader } from "../session/sessionHistoryReader.js";
+import { containedExists } from "../utils/containedFs.js";
 import type { TrustContext } from "../trust/trustContext.js";
+
+type ReportQuarantine = (report: { readonly findings: readonly SessionOrphanFinding[]; readonly warnings: readonly string[] }) => void;
 
 export function verifyAlternateBackendEvidence(
   workspace: string,
   expectedMonitorFingerprint: string | null,
-  trust?: TrustContext
+  trust?: TrustContext,
+  liveness: { readonly now: number; readonly legacyStaleAfterMs?: number } = { now: Date.now() },
+  onQuarantine?: ReportQuarantine
 ): string[] {
   const marker = readSessionStoreMarker(workspace);
   if (marker === "postgres") return verifyPostgresEvidence(workspace, expectedMonitorFingerprint, trust);
@@ -30,19 +41,53 @@ export function verifyAlternateBackendEvidence(
     return [];
   }
   try {
-    if (!pathExists(jsonlEventsPath(workspace))) {
+    if (!containedExists(workspace, ".amc/jsonl/events.jsonl")) {
       return ["jsonl session event log is missing; a backend marker is not evidence"];
     }
-    const rows = readEventRows(workspace);
-    const stored = verifyStoredSessionEvents(workspace, rows, {
-      trust,
-      ...(expectedMonitorFingerprint ? { expectedMonitorFingerprint } : {})
-    });
-    return [...stored.errors];
+    if (!containedExists(workspace, ".amc/jsonl/sessions.jsonl")) {
+      return ["jsonl session lifecycle log is missing; restore the original session records"];
+    }
+    return verifyJsonlEvidence(workspace, expectedMonitorFingerprint, trust, liveness, onQuarantine);
   } catch {
     // Native diagnostics may include private filesystem paths or key/provider details.
     return ["jsonl session store could not be read: unreadable or unauthenticated evidence"];
   }
+}
+
+function verifyJsonlEvidence(workspace: string, expectedMonitorFingerprint: string | null, trust: TrustContext | undefined,
+  liveness: { readonly now: number; readonly legacyStaleAfterMs?: number },
+  onQuarantine?: ReportQuarantine): string[] {
+  const root = realpathSync(workspace);
+  const reader = openHistoryReader(root, root);
+  try {
+    if (reader.backend !== "jsonl" || !hasCompleteJsonlRecords(workspace)) {
+      return ["jsonl session log has an incomplete record or changed backend; restore the original evidence"];
+    }
+    return withContainedJsonlReads(() => {
+      const rows = reader.store.readAllEvents();
+      const records = [...readSessionRecords(workspace).values()];
+      const stored = verifyStoredSessionEvents(workspace, rows, {
+        trust, ...(onQuarantine === undefined ? { sessionRecords: records } : {}),
+        ...(expectedMonitorFingerprint ? { expectedMonitorFingerprint } : {})
+      });
+      const errors = [...stored.errors, ...sessionLifecycleIdentityErrors(rows, records)];
+      const resolved = onQuarantine && errors.length === 0 ? resolveSessionOrphanDispositions({ workspace, backend: "jsonl", events: rows,
+        sessionRecords: records, scope: "workspace", ...liveness }) : undefined;
+      const accepted = new Set(resolved?.findings.filter(row => row.disposition === "quarantined").map(row => row.sessionId));
+      if (onQuarantine) {
+        const missing = new Set(resolved?.findings.filter(row => row.reasonCode === "missing-lifecycle" && row.disposition === "quarantined").map(row => row.sessionId));
+        verifySessionRecords(rows, records, legacyLedgerRowKeys(workspace), errors, missing);
+      }
+      const orphans = findSessionLifecycleOrphans(rows, records, liveness.now, liveness.legacyStaleAfterMs);
+      errors.push(...orphans.filter(orphan => orphan.reasonCode !== "missing-lifecycle" && !accepted.has(orphan.sessionId)).map(describeSessionOrphan));
+      reader.assertUnchanged();
+      if (resolved) {
+        errors.push(...resolved.warnings);
+        onQuarantine?.(resolved);
+      }
+      return errors;
+    });
+  } finally { reader.store.close(); }
 }
 
 /**

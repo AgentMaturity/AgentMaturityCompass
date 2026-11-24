@@ -52,9 +52,15 @@ async function writeSessionExport(id: string, opts: ExportOptions): Promise<void
   let eventCount: number;
   let description = "";
   let metadataNote = false;
+  let orphanCount = 0;
   if (ext === ".json") {
     if (opts.includeContent || opts.decryptContent || opts.jsonOut !== undefined) {
       throw new Error("The viewer options require an .html or .htm --out path. A .json --out path writes the sealed bundle.");
+    }
+    const { readSessionStoreMarker } = await import("./persistence/openSessionEventStore.js");
+    if (readSessionStoreMarker(workspace) !== "postgres") {
+      const { loadScopedSessionEventHistory } = await import("./session/sessionEventHistory.js");
+      orphanCount = loadScopedSessionEventHistory({ workspace, sessionId: id }, "export").findings.length;
     }
     const { exportSessionBundle } = await import("./evidence/sessionExport.js");
     const bundle = exportSessionBundle({ workspace, sessionId: id });
@@ -66,13 +72,18 @@ async function writeSessionExport(id: string, opts: ExportOptions): Promise<void
     if (opts.jsonOut !== undefined && exportExtension(opts.jsonOut) !== ".json") throw new Error("--json-out requires a .json path.");
     const { buildSessionExport } = await import("./observability/sessionExport.js");
     const { renderSessionExportHtml } = await import("./observability/sessionExportHtml.js");
-    const doc = buildSessionExport({ workspace, sessionId: id, includeContent: opts.includeContent === true, decryptContent: opts.decryptContent === true });
+    const doc = buildSessionExport({ workspace, sessionId: id, includeContent: opts.includeContent === true,
+      decryptContent: opts.decryptContent === true, onOrphans: count => { orphanCount = count; } });
     writeFileSync(outFile, renderSessionExportHtml(doc), { mode: 0o600 });
     if (opts.jsonOut !== undefined) writeFileSync(resolve(opts.jsonOut), JSON.stringify(doc, null, 2), { mode: 0o600 });
     monitorKeyFingerprint = doc.monitorKeyFingerprint;
     eventCount = doc.rows.length;
     metadataNote = doc.content === null;
     description = ` (${eventCount} rows, ${metadataNote ? "payload digests only" : "content included"}, tail ${doc.record?.ended_ts != null ? "sealed" : "unproven"})`;
+  }
+  if (orphanCount) {
+    const { sessionOrphanWarning } = await import("./session/sessionOrphanDisposition.js");
+    console.error(sessionOrphanWarning(orphanCount));
   }
   if (opts.json) {
     console.log(JSON.stringify({ outFile, sessionId: id, eventCount, monitorKeyFingerprint }, null, 2));
