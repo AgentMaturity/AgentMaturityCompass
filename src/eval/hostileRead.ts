@@ -107,12 +107,13 @@ function walkFolders(root: string, folders: readonly string[]): HostileRead | nu
 
 /** One file under `root` read as hostile input; never throws for what the folder holds (a failed restore aborts). */
 export function readHostileFile(root: string, rel: string, maxBytes: number, opts: HostileReadOptions = {}): HostileRead {
+  // HP-36 fourth review: no attempt path is classified (not even as absent) where a folder cannot be held, and absence
+  // comes only from the held walk below: a missing folder on the way is ENOENT from entering it.
+  if (pinnedDirectoryRefusal() !== null) return refused("platform-unsupported", "a folder cannot be held on this platform or thread, so nothing is read or called absent");
   const parts = relativeParts(rel);
   if (parts === null) return refused("path-not-allowed", "the path is absolute, empty or climbs with '..'");
   const folders = parts.slice(0, -1);
   try {
-    const early = walkFolders(root, folders);
-    if (early !== null) return early;
     // The authoritative walk: the held chain from the saved root identity, then the open, in one operation.
     const beforeStep = opts.beforeStep;
     return withPinnedDirectory(root, folders, false, () => readLeaf(parts[parts.length - 1]!, maxBytes), {

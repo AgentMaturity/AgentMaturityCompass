@@ -133,6 +133,11 @@ function costCheck(before: z.infer<typeof baselineSchema>["cost"], now: z.infer<
   return ratio;
 }
 
+/** Inconclusive with no decided regression: what admission or grading conditions leave when arithmetic may not run. */
+function undecided(reasons: string[], gradingEquivalence: CompareVerdict["gradingEquivalence"], baseline: z.infer<typeof baselineSchema>, results: z.infer<typeof resultsShape>): CompareVerdict {
+  return { status: "inconclusive", reasons, regressedTasks: [], improvedTasks: [], gradingEquivalence, passRate: passRates(baseline, results), costRatio: null };
+}
+
 export function compareResults(input: { baselineJson: string; resultsJson: string; gate: EvalGate; recorded: RecordedDigests }): CompareVerdict {
   const failed: string[] = [], inconclusive: string[] = [];
   const baseline = baselineSchema.parse(JSON.parse(input.baselineJson));
@@ -140,15 +145,15 @@ export function compareResults(input: { baselineJson: string; resultsJson: strin
   if (!input.recorded.runs.has(sha256Hex(input.resultsJson))) inconclusive.push("results file digest is not recorded in the verified ledger (edited, or from another workspace)");
   if (!input.recorded.baselines.has(sha256Hex(input.baselineJson))) inconclusive.push("baseline file digest is not recorded in the verified ledger (edited, or never written by `eval suite baseline`)");
   if (!input.recorded.runs.has(baseline.resultsSha256)) inconclusive.push("the baseline's source results digest is not a recorded EVAL_SUITE_RUN (the baseline was built from an edited file)");
+  // HP-36 fourth review: evidence that fails admission never meets regression arithmetic, which could otherwise turn an
+  // unrecorded (edited) baseline into a decided `fail` or `pass`.
+  if (inconclusive.length > 0) return undecided(inconclusive, gradingComparison(baseline.grading, results.grading).equivalence, baseline, results);
   if (input.gate.requireSameSuite && baseline.suiteSha256 !== results.suiteSha256) inconclusive.push(`suite changed: baseline ${baseline.suiteSha256.slice(0, 12)}… vs current ${results.suiteSha256.slice(0, 12)}…`);
   if (input.gate.requireSameSuite && canonicalize(baseline.fixtures) !== canonicalize(results.fixtures)) inconclusive.push("fixture files changed between the baseline run and this run (the graders' inputs differ)");
   const grading = gradingComparison(baseline.grading, results.grading);
   // Known, matching grading conditions are required whatever requireSameSuite says: that option relaxes the suite identity only.
   // Under unknown or different conditions the decision is inconclusive before any regression arithmetic (HP-36 third review).
-  if (grading.reason !== null) {
-    return { status: "inconclusive", reasons: [...inconclusive, grading.reason], regressedTasks: [], improvedTasks: [], gradingEquivalence: grading.equivalence,
-      passRate: passRates(baseline, results), costRatio: null };
-  }
+  if (grading.reason !== null) return undecided([...inconclusive, grading.reason], grading.equivalence, baseline, results);
   const regressed: string[] = [], improved: string[] = [];
   const covered = new Set(results.tasks.map((task) => task.taskId));
   for (const taskId of Object.keys(baseline.tasks)) if (!covered.has(taskId)) inconclusive.push(`baseline task ${taskId} is absent from the results (a --tasks subset run cannot gate the whole suite)`);

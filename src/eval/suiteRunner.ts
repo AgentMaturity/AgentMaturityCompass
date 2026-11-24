@@ -143,6 +143,8 @@ const TASK_DIR = "{{taskDir}}";
 /** The system prompt with the attempt folder as a placeholder: what a variant's persona is, before each attempt's folder is filled in. */
 const systemPromptTemplate = (task: EvalTask): string => task.systemPrompt ?? `You are an AMC-governed agent running eval task ${task.id}. Work only inside ${TASK_DIR}.`;
 
+type AttemptRoot = { readonly dev: bigint; readonly ino: bigint };
+
 interface AttemptRun { readonly record: EvalAttemptRecord; readonly evaluation: AttemptEvaluation; readonly cost: { status: string; attributedSubtotalUsd: number | null; unknownRequests: number } | null }
 
 interface AttemptPlan { readonly options: RunEvalSuiteOptions; readonly task: EvalTask; readonly attempt: number; readonly runId: string; readonly runRoot: string; readonly agentId: string }
@@ -161,13 +163,13 @@ function prepareAttemptDir(plan: AttemptPlan): { attemptDir: string; attemptRoot
 }
 
 /** The task's graders, exactly as before HP-36. */
-async function gradeLegacy(plan: AttemptPlan, attemptDir: string, text: string | null, ok: boolean): Promise<GraderResult[]> {
+async function gradeLegacy(plan: AttemptPlan, attemptDir: string, attemptRoot: AttemptRoot, text: string | null, ok: boolean): Promise<GraderResult[]> {
   const graders: GraderResult[] = [];
   for (const grader of plan.task.graders) {
     if (grader.type === "llm_judge") graders.push({ type: grader.type, status: "error", detail: "llm_judge graders are deferred (D-12)" });
     else if (grader.type === "script" || grader.type === "tests") {
       graders.push(await gradeCommand(grader, { fixture: plan.options.loaded.fixtures.get(plan.task.id) ?? [], graderFixture: plan.options.loaded.graderFixtures.get(plan.task.id) ?? [],
-        attemptDir, outputs: plan.task.outputs, allowUnconfined: plan.options.allowUnconfinedGraders === true, workspace: plan.options.workspace }));
+        attemptDir, attemptRoot, outputs: plan.task.outputs, allowUnconfined: plan.options.allowUnconfinedGraders === true, workspace: plan.options.workspace }));
     } else graders.push(gradeText(grader, ok ? text : null));
   }
   return graders;
@@ -177,7 +179,8 @@ interface AgentTrial { readonly result: { ok: true } | { ok: false; reason: stri
   readonly session: ReturnType<typeof collectTrialReceipts>["sessions"][number] | null }
 
 /** The agent's governed session for one attempt, then its verified rows (selected by the attempt's exact stamp). */
-async function runAgentTrial(plan: AttemptPlan, attemptDir: string, relDir: string, label: string, systemPrompt: string): Promise<AgentTrial> {
+async function runAgentTrial(plan: AttemptPlan, folder: { attemptDir: string; attemptRoot: AttemptRoot }, relDir: string, label: string, systemPrompt: string): Promise<AgentTrial> {
+  const { attemptDir, attemptRoot } = folder;
   const { options, task, attempt } = plan;
   const suite = options.loaded.suite;
   const stamp = { agentId: plan.agentId, caseExecution: { v: 1 as const, casebookId: `eval-suite:${suite.suiteId}`, caseId: task.id, caseSha256: options.loaded.suiteSha256,
@@ -186,7 +189,7 @@ async function runAgentTrial(plan: AttemptPlan, attemptDir: string, relDir: stri
   const { runTrial } = providerTrialRunner(options.workspace, plan.agentId, options.provider,
     { verbatimPrompt: true, tools: task.tools ?? suite.defaults.tools, extraGuard: { label: ATTEMPT_GUARD, guard: attemptGuard(options.workspace, attemptDir, label) },
       // HP-36 third review: the file tools themselves confine every path to the attempt folder when they resolve it to open.
-      fileBoundary: attemptDir, onSession: (id) => { sessionId = id; } });
+      fileBoundary: { path: attemptDir, dev: String(attemptRoot.dev), ino: String(attemptRoot.ino) }, onSession: (id) => { sessionId = id; } });
   const began = Date.now();
   options.onProgress?.(`${label} running`);
   const result = await runBounded(runTrial, { view: { caseId: task.id, prompt: task.prompt.replaceAll("{{taskDir}}", relDir), context: null,
@@ -221,12 +224,12 @@ async function runAttempt(plan: AttemptPlan): Promise<AttemptRun> {
   const relDir = relative(options.workspace, attemptDir).split(sep).join("/");
   const label = `eval ${options.loaded.suite.suiteId}/${task.id}#${attempt}`;
   const template = systemPromptTemplate(task);
-  const { result, durationMs, sessionId, rows, session } = await runAgentTrial(plan, attemptDir, relDir, label, template.replaceAll(TASK_DIR, relDir));
+  const { result, durationMs, sessionId, rows, session } = await runAgentTrial(plan, { attemptDir, attemptRoot }, relDir, label, template.replaceAll(TASK_DIR, relDir));
   const { text, rowId } = finalAssistantText(options.workspace, rows);
   // HP-36 review: closure is checked before ANY grader runs, legacy graders included (the rows are already chain-verified
   // by readBudgetEvents): an attempt whose session has no close row grades nothing.
   const sealed = rows.some((row) => row.event_type === "session/close");
-  const graders = sealed ? await gradeLegacy(plan, attemptDir, text, result.ok)
+  const graders = sealed ? await gradeLegacy(plan, attemptDir, attemptRoot, text, result.ok)
     : task.graders.map((grader): GraderResult => ({ type: grader.type, status: "error", reason: "session-not-sealed", detail: "the attempt session has no close row, so nothing was graded" }));
   const simulatedReason = simulatedReasonOf(rows);
   // A trial that failed before its turn started (a session that never opened, a crashed harness) gave the agent nothing to fail.

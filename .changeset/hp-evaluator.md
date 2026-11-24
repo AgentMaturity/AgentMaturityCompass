@@ -17,10 +17,14 @@ the same way and both recorded how (evaluator build, grader files, criteria, jud
 command checks actually ran); otherwise the commands name the difference, and a run graded by unsandboxed command checks
 is never ranked or gated. Grading conditions use the `amc.eval-grading/v2` manifest, with every field required and
 what applied in each attempt recorded; incomplete or varying conditions are unknown and never ranked or gated. A
-judge runs with a fixed context, and each calibration item is bound to its run, labelled answer, judge key and the
+judge runs with its exact instructions as the literal system text (calibrations from before are void), and each calibration item is bound to its run, labelled answer, judge key and the
 trust root that admitted the labels. A calibration records a pending entry before its first judge call and recounts every item
 from its own sealed judge session, so a calibration that stops leaves the judge uncalibrated. A judge's labelled set must be accepted by a person at a terminal (`--accept-labels`) or signed by a
 trust-list key, and a calibration needs at least 50 labelled items. The shipped `stub-smoke` suite now keeps its test in
 a grader-only folder. Command graders that cannot be sandboxed report `grader-not-confined`. See docs/EVALUATOR.md.
+
+sdk-api: `AgentSessionInit` gains two optional fields, `fileBoundary` (a folder, with its saved device and inode, that
+the file tools confine every path to at use) and `fixedContext` (the system prompt is the whole context, sent literally),
+both absent unless an eval attempt or the eval judge sets them.
 
 freeze-exception: SH-OBS — amc eval suite calibrate and rank, the evaluator commands built under HP-36 of the harness-papers plan (judge calibration under D-12, variant ranking for the evolve lane)

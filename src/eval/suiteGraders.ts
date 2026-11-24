@@ -82,6 +82,8 @@ interface CommandGradingInput {
   /** Files only the grader sees (HP-36 `graderFixture`), written last so no attempt output can replace them. */
   readonly graderFixture?: readonly FixtureFile[];
   readonly attemptDir: string;
+  /** The attempt folder's identity saved when it was made (HP-36 fourth review): outputs are read only from that folder. */
+  readonly attemptRoot?: { readonly dev: bigint; readonly ino: bigint };
   readonly outputs: readonly string[];
   /** Explicit CLI opt-in only; never a suite-file field. */
   readonly allowUnconfined: boolean;
@@ -115,7 +117,7 @@ function stageOutputs(dir: string, input: CommandGradingInput): Omit<StagedGradi
     if (target === null || !inside(dir, target)) { refusedOutputs.push(`${output} (path-not-allowed)`); continue; }
     // The attempt folder is the agent's: a link on the way, a pipe or a hard link could point the grader at a file outside
     // it, so only a plain single-link file reached without links crosses (HP-36 review). Absent and refused differ.
-    const read = readAttemptFile(input.attemptDir, output, MAX_STAGED_OUTPUT_BYTES);
+    const read = readAttemptFile(input.attemptDir, output, MAX_STAGED_OUTPUT_BYTES, input.attemptRoot);
     if (read.kind === "absent") { missingOutputs.push(output); continue; }
     if (read.kind === "error") { refusedOutputs.push(`${output} (${read.reason})`); continue; }
     mkdirSync(dirname(target), { recursive: true });

@@ -37,10 +37,14 @@ amc eval suite rank <results.json> [<results.json> ...] [--json]
   `error`, never a pass. Names are read as the platform spells them: on macOS and Linux only `/` separates parts (a
   backslash is part of a name), `./a` and `a//b` mean what they always meant, and `..` is refused. These reads need the
   folder-holding support, which Windows and worker threads do not have: there such a check is an `error` with reason
-  `platform-unsupported` when it runs, while loading the suite works as before. If the working folder cannot be restored
+  `platform-unsupported` when it runs, also a check that a file is absent (absence is only ever read from the held walk),
+  and a declared output for a command check is refused; loading the suite works as before. If the working folder cannot be restored
   after a read, the whole evaluation stops; it is never reported as one unreadable file. During the attempt the agent's
   own file tools (`fs.read`, `fs.write`, `fs.edit`, `glob`, `grep`) are confined to the attempt folder by the same path
-  resolution that opens the file, not only by a check before the call. A declared output that exists but is refused makes the command check an `error`
+  resolution that opens the file, not only by a check before the call, and the folder's saved device and inode are
+  the authority where the file is used: a read is kept only if the folder is still that folder after the open, writes
+  pin that folder by its identity, a search checks it before and after its walk, and command staging enters only that
+  folder. Where the held folder cannot be had (a write on Windows), the call is refused, never widened to the workspace. A declared output that exists but is refused makes the command check an `error`
   (`output-refused`) before anything runs; an output that is simply absent is reported as missing. Fixture and grader
   files are snapshotted the same way, so a hard-linked file in a suite folder (as some package managers create) is
   refused when the suite loads.
@@ -134,6 +138,8 @@ only when these are known and the same:
   facts (a judge's calibration changed during the run, or a command was confined in one attempt and refused in
   another). A run with unknown conditions is never ranked or gated, and the reason is named.
 - `rank` refuses and names each difference (exit 2), for example `not comparable: a.json against b.json: applied`.
+- `compare` is inconclusive, with no regression decided, whenever the results file, the baseline file or the baseline's
+  source run is not recorded in the verified ledger: an edited baseline never decides `fail` or `pass`.
 - `compare` is inconclusive and names the differing fields, whatever `requireSameSuite` says (that option relaxes only
   the suite identity). Under unknown or different conditions it decides `inconclusive` before any regression
   arithmetic: a collapse in pass rate is not turned into `fail`, nor a rise into `pass`.
@@ -195,7 +201,8 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   `<labels>.sig.json` beside it signs the file's digest with a key this machine's trust list admits for the `release`
   purpose. Both routes count only when the AMC home they are read from is outside the workspace. Calibration refuses a
   set without either. The calibration records the trust root that admitted the set (the person's acceptance record, or
-  the trust-list key id and key fingerprint) and stops counting when that root no longer admits it: an acceptance
+  the trust-list key id and key fingerprint together with a commitment to the operator anchor, the pinned root set,
+  threshold and signing roots, that admitted the trust list) and stops counting when that root no longer admits it: an acceptance
   withdrawn, or the set signed by another key instead.
 - A calibration qualifies with at least 50 labelled items, at least 10 of each label, a lower bound of the 95 % Wilson
   interval of agreement of at least 0.80 (a judge error counts as a disagreement) and Cohen's kappa of at least 0.6.
@@ -209,9 +216,13 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   is used, every item's verdict is recounted from that session. The session must be sealed and stamped with this
   calibration run, the item, a commitment to the labelled set and the item's exact answer, and the full judge key
   (provider, model, endpoint, contract, rubric, labelled set); its only user message must be the item's fenced answer,
-  and its turn must have completed with a completed model response. Do not tune the rubric on the labelled set.
-- A judge session has a fixed context: the judge instructions and the fenced answer, with no runtime context (time,
-  workspace instructions, skills) beside them, so one calibration always stands for the same effective instructions.
+  and its turn must have completed with a completed model response. Its signed system text must be exactly the judge
+  instructions with this rubric and the item's code, and its signed request header's physical route (provider, model,
+  endpoint) must be the judge key's. Do not tune the rubric on the labelled set.
+- A judge session has a fixed context: the system text is exactly the judge instructions, sent literally (no AMC
+  identity, no governance, no runtime context, no `{{variable}}` expansion, so a rubric may contain `{{nonce}}`), and the
+  only user message is the fenced answer. The judge key includes the digest of that exact system text; calibrations
+  made before this rule no longer match any key and must be redone.
 - Without a valid calibration the judge check is `not-run` with reason `judge-uncalibrated`, and `run` says so. An
   uncalibrated judge never decides a criterion and never passes anything.
 - A criterion checked only by judges is advisory: it is reported but never decides a verdict and never counts in a

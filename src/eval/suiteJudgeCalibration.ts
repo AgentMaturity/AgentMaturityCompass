@@ -27,7 +27,7 @@ import { wilsonInterval } from "../experiments/stats.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { appendSealedEvalAudit, sealedSessionIds } from "./evalAudit.js";
-import { JUDGE_PROMPT_SHA256, runJudge } from "./judgeGrader.js";
+import { JUDGE_PROMPT_SHA256, judgeSystemPrompt, runJudge } from "./judgeGrader.js";
 import { labelProvenance, type LabelProvenance } from "./labelProvenance.js";
 import { calibrationCasebook, sessionVerdicts } from "./calibrationItems.js";
 import type { EvidenceEvent } from "../types.js";
@@ -46,7 +46,8 @@ const labelSetSchema = z.object({ version: z.literal(1),
 });
 type LabelSet = z.infer<typeof labelSetSchema>;
 
-const judgeKeySchema = z.object({ providerId: z.string(), model: z.string(), baseUrl: z.string(), contractSha256: z.string(), rubricSha256: z.string(), labelSetSha256: z.string() }).strict();
+const judgeKeySchema = z.object({ providerId: z.string(), model: z.string(), baseUrl: z.string(), contractSha256: z.string(), rubricSha256: z.string(), systemTextSha256: z.string(),
+  labelSetSha256: z.string() }).strict();
 export type JudgeKey = z.infer<typeof judgeKeySchema>;
 const itemSchema = z.object({ id: z.string(), label: z.enum(["pass", "fail"]), verdict: z.enum(["pass", "fail", "error"]), sessionId: z.string().min(1),
   nonce: z.string().regex(/^[0-9a-f]{32}$/) }).strict();
@@ -54,10 +55,10 @@ const provenanceSchema = z.union([z.object({ status: z.literal("accepted"), at: 
   z.object({ status: z.literal("signed"), keyId: z.string(), root: z.string().min(1) }).strict()]);
 const statedSchema = z.object({ items: z.number().int(), agreements: z.number().int(), agreement: z.number(), agreement95: z.object({ lower: z.number(), upper: z.number() }).strict(),
   kappa: z.number(), calibrated: z.boolean() }).strict();
-const SCHEMA = "amc.eval-judge-calibration/v4";
+const SCHEMA = "amc.eval-judge-calibration/v5";
 const pendingSchema = z.object({ schema: z.literal(SCHEMA), status: z.literal("pending"), key: judgeKeySchema, runId: z.string().min(1), at: z.number().int() }).strict();
 /** `stated` and each item's `verdict` are what the calibration found when it ran, kept for readers; at use every verdict is recounted from its session. */
-const completeSchema = z.object({ schema: z.literal(SCHEMA), status: z.literal("complete"), key: judgeKeySchema, runId: z.string().min(1), items: z.array(itemSchema).max(2_000),
+const completeSchema = z.object({ schema: z.literal(SCHEMA), status: z.literal("complete"), key: judgeKeySchema, runId: z.string().min(1), rubric: z.string(), items: z.array(itemSchema).max(2_000),
   provenance: provenanceSchema, stated: statedSchema, at: z.number().int() }).strict();
 const recordSchema = z.union([pendingSchema, completeSchema]);
 export type CalibrationRecord = z.infer<typeof completeSchema>;
@@ -73,7 +74,10 @@ export function parseLabelSet(bytes: Buffer): LabelSet {
 export function judgeKey(provider: TrialProviderSelection, check: EvalJudgeCheck, labelSetSha256: string): JudgeKey {
   const route = nativeRouteFor(provider.providerId, { ...(provider.baseUrl === undefined ? {} : { baseUrl: provider.baseUrl }),
     ...(provider.credential === undefined ? {} : { credential: provider.credential }) }, provider.model);
-  return { providerId: route.providerId, model: route.models?.[0] ?? "", baseUrl: route.baseUrl, contractSha256: JUDGE_PROMPT_SHA256, rubricSha256: sha256Hex(check.rubric), labelSetSha256 };
+  // HP-36 fourth review: the exact system text the judge sends (with a fixed placeholder for the per-call code) is part
+  // of the key, so a change in how the instructions are rendered is another judge; earlier calibrations no longer match.
+  return { providerId: route.providerId, model: route.models?.[0] ?? "", baseUrl: route.baseUrl, contractSha256: JUDGE_PROMPT_SHA256, rubricSha256: sha256Hex(check.rubric),
+    systemTextSha256: sha256Hex(judgeSystemPrompt(check.rubric, "0".repeat(32))), labelSetSha256 };
 }
 const keyDigest = (key: JudgeKey): string => sha256Hex(canonicalize(key));
 
@@ -115,7 +119,7 @@ export async function calibrateJudge(input: { workspace: string; provider: Trial
     items.push({ id: item.id, label: item.label, verdict: judged.verdict ?? "error", sessionId: judged.sessionId, nonce: judged.nonce });
   }
   const { items: count, agreements, agreement, agreement95, kappa, calibrated } = calibrationStats(items);
-  return { schema: SCHEMA, status: "complete", key, runId, items, provenance: provenance as z.infer<typeof provenanceSchema>,
+  return { schema: SCHEMA, status: "complete", key, runId, rubric: input.check.rubric, items, provenance: provenance as z.infer<typeof provenanceSchema>,
     stated: { items: count, agreements, agreement, agreement95, kappa, calibrated }, at: Date.now() };
 }
 
@@ -158,8 +162,9 @@ function judgeNewest(newest: Newest | null, key: JudgeKey, labels: LabelSetSnaps
   if (!itemsMatchLabels(record, labels)) return uncalibrated("the newest calibration's items do not match the labelled set; calibrate again");
   if (provenance.status === "none") return uncalibrated(`the labelled set has no provenance now: ${provenance.reason}`);
   if (provenance.root !== record.provenance.root) return uncalibrated(`the trust root that admitted the labelled set for this calibration (${record.provenance.root.slice(0, 40)}) is not available now; calibrate again`);
+  if (sha256Hex(record.rubric) !== key.rubricSha256) return uncalibrated("the newest calibration's rubric does not match its judge key; calibrate again");
   const answers = new Map(parseLabelSet(labels.bytes).items.map((item) => [item.id, item.answer]));
-  const counted = sessionVerdicts({ ...sessions, runId: record.runId, items: record.items, key, answers });
+  const counted = sessionVerdicts({ ...sessions, runId: record.runId, items: record.items, key, answers, rubric: record.rubric });
   if ("problem" in counted) return uncalibrated(`the newest calibration's judge sessions do not stand: ${counted.problem}`);
   const stats = calibrationStats(record.items.map((item, index) => ({ label: item.label, verdict: counted.verdicts[index]! })));
   return stats.calibrated ? { status: "calibrated", recordSha256: newest.meta.recordSha256 as string, stats }

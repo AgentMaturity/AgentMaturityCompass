@@ -82,7 +82,7 @@ async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promise<Check
       case "json": return jsonCheck(check, ctx.evidence);
       case "llm_judge": return await judgeCheck(check, ctx);
       case "script": case "tests": return fromGrader(await gradeCommand(check, { fixture: ctx.loaded.fixtures.get(ctx.task.id) ?? [], graderFixture: ctx.loaded.graderFixtures.get(ctx.task.id) ?? [],
-        attemptDir: ctx.evidence.attemptDir, outputs: ctx.task.outputs, allowUnconfined: ctx.allowUnconfined, workspace: ctx.workspace }), ctx.evidence);
+        attemptDir: ctx.evidence.attemptDir, ...(ctx.evidence.attemptRoot === undefined ? {} : { attemptRoot: ctx.evidence.attemptRoot }), outputs: ctx.task.outputs, allowUnconfined: ctx.allowUnconfined, workspace: ctx.workspace }), ctx.evidence);
       default: return fromGrader(gradeText(check, ctx.evidence.finalText), ctx.evidence);
     }
   } catch (error) {

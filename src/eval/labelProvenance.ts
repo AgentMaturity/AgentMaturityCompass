@@ -100,7 +100,11 @@ function signedBy(labels: LabelSetSnapshot): Extract<LabelProvenance, { status: 
   if (check.admission.status !== "admitted" || check.admission.source !== "trust-list" || check.admission.keyId === null) {
     return { status: "none", reason: `the label signing key is not admitted by this machine's trust list (${check.admission.status})` };
   }
-  return { status: "signed", keyId: check.admission.keyId, root: `trust-list:${check.admission.keyId}:${sha256Hex(parsed.publicKeyPem.trim())}` };
+  // HP-36 fourth review: the root names the operator anchor that admitted the list too, so the same leaf key admitted
+  // under another anchor is another root and does not carry an earlier calibration forward.
+  const anchor = check.admission.listId === null ? undefined : context.listAnchors?.[check.admission.listId];
+  if (anchor === undefined) return { status: "none", reason: "the operator anchor that admitted the label signing key cannot be named" };
+  return { status: "signed", keyId: check.admission.keyId, root: `trust-list:${check.admission.keyId}:${sha256Hex(parsed.publicKeyPem.trim())}:anchor:${anchor}` };
 }
 
 /** Where this labelled set's authority comes from, or why it has none. */
