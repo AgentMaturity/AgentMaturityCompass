@@ -226,7 +226,7 @@ export function createSubjectErasureApproval(authority: SubjectErasureApprovalAu
   const { workspace, requestId, reviewSha256, requesterUserId } = authority;
   return createApproval({ workspace, agentId, initiator: requesterUserId, intentId: `dsar:${requestId}`,
     toolName: SUBJECT_ERASURE_APPROVAL_TOOL, actionClass: "WRITE_HIGH", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high",
-    intentPayload: subjectErasureApprovalIntent(requestId, reviewSha256, requesterUserId),
+    intentPayload: subjectErasureApprovalIntent(requestId, reviewSha256, requesterUserId, authority.omissionDigest),
     quorumFloor: { requiredApprovals: 2, requireDistinctUsers: true } }, authority);
 }
 

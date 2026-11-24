@@ -7,7 +7,7 @@ import { canonicalMetadataForHash } from "../src/ledger/eventHash.js";
 import type { Ledger } from "../src/ledger/ledger.js";
 import { verifySessionChains } from "../src/ledger/sessionVerification.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
-import { verifyStoredSessionEventMetadata, verifyStoredSessionEvents } from "../src/persistence/sessionStoreVerification.js";
+import { verifyStoredSessionEvents } from "../src/persistence/sessionStoreVerification.js";
 import { loadSessionEventHistory, SessionHistoryRefused } from "../src/session/sessionEventHistory.js";
 import { SessionService } from "../src/session/sessionService.js";
 import type { SessionHistoryRefusal } from "../src/session/sessionHistoryReader.js";
@@ -15,6 +15,7 @@ import type { EvidenceEvent } from "../src/types.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
+import { expectStoredMetadataParity } from "./helpers/sessionVerificationParity.js";
 
 let workspace: string;
 let original: EvidenceEvent[];
@@ -78,7 +79,7 @@ const verifiers = [
     return errors;
   } },
   { name: "stored full verification", verify: (rows: EvidenceEvent[]) => verifyStoredSessionEvents(workspace, rows).errors },
-  { name: "stored metadata verification", verify: (rows: EvidenceEvent[]) => verifyStoredSessionEventMetadata(workspace, rows).errors }
+  { name: "stored metadata verification", verify: (rows: EvidenceEvent[]) => expectStoredMetadataParity(workspace, rows.map(row => [row])).errors }
 ];
 
 describe.each(verifiers)("DXB-01 $name", ({ verify }) => {

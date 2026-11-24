@@ -5,10 +5,11 @@ import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
-import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
+import { verifyLedgerIntegrity as verifySqliteLedger } from "../src/ledger/ledgerVerification.js";
 import { GATEWAY_SESSION_STALE_AFTER_MS } from "../src/ledger/sessionLiveness.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { SESSION_ENVELOPE_META_KEY } from "../src/session/sessionTypes.js";
+import { expectSqliteMetadataParity } from "./helpers/sessionVerificationParity.js";
 
 /**
  * Negative coverage for the P2.2 session verifier.
@@ -24,6 +25,11 @@ import { SESSION_ENVELOPE_META_KEY } from "../src/session/sessionTypes.js";
  * threat model under which these verifier checks matter.
  */
 const PASS = "session-verifier-negative-passphrase";
+
+function verifyLedgerIntegrity(workspace: string, options?: Parameters<typeof verifySqliteLedger>[1]) {
+  expectSqliteMetadataParity(workspace);
+  return verifySqliteLedger(workspace, options);
+}
 
 function buildSession(build: (svc: SessionService) => void): {
   workspace: string;

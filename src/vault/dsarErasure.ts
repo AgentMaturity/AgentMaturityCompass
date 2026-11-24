@@ -18,7 +18,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { subjectErasureApprovalIntent } from "./dsarApprovalAuthority.js";
-import { erasureEntrySettled, INTERRUPTED_ERASURE_MESSAGE, readDsarWorkflowSteps, type DsarStep, type VerifiedDsarStep } from "./dsarWorkflowRecords.js";
+import { boundReviewOmissions, erasureEntrySettled, INTERRUPTED_ERASURE_MESSAGE, readDsarWorkflowSteps, type DsarStep, type VerifiedDsarStep } from "./dsarWorkflowRecords.js";
 import { interactiveOperator } from "./operatorContext.js";
 
 const DAY_MS = 86_400_000;
@@ -55,24 +55,24 @@ function lastStep<Action extends DsarStep["action"]>(records: readonly VerifiedD
   return [...records].reverse().find(record => record.body.action === action)?.body as Step<Action> | undefined;
 }
 
-function reviewedHits(records: readonly VerifiedDsarStep[]): { hits: SessionSubjectHit[]; reviewSha256: string } | null {
+function reviewedHits(records: readonly VerifiedDsarStep[]) {
   const search = [...records].reverse().find(record => record.body.action === "search");
   const review = lastStep(records, "review");
   if (search?.body.action !== "search" || review === undefined) return null;
   const excluded = new Set(review.exclusions.map(entry => entry.hit));
   const hits = search.body.hits.filter((_, index) => !excluded.has(index));
   const reviewSha256 = sha256Hex(canonicalize({ hits, exclusions: review.exclusions, search: search.eventHash }));
-  return reviewSha256 === review.reviewSha256 ? { hits, reviewSha256 } : null;
+  return reviewSha256 === review.reviewSha256 ? { hits, reviewSha256, omissionDigest: boundReviewOmissions(search.body, review)?.omissionDigest } : null;
 }
 
-function exactConsumedApproval(workspace: string, requestId: string, approval: Step<"approval">, reviewSha256: string): boolean {
+function exactConsumedApproval(workspace: string, requestId: string, approval: Step<"approval">, review: NonNullable<ReturnType<typeof reviewedHits>>): boolean {
   if (approval.requesterUserId === undefined) return false;
   const selection = { workspace, agentId: approval.agentId, approvalRequestId: approval.approvalId };
   const consumed = loadApprovalConsumed(selection);
   const intentId = `dsar:${requestId}`;
   if (consumed?.executionId !== intentId) return false;
   const request = loadApprovalRequestRecord(selection);
-  const intentHash = sha256Hex(canonicalize(subjectErasureApprovalIntent(requestId, reviewSha256, approval.requesterUserId)));
+  const intentHash = sha256Hex(canonicalize(subjectErasureApprovalIntent(requestId, review.reviewSha256, approval.requesterUserId, review.omissionDigest)));
   if (request.approvalRequestId !== approval.approvalId || request.agentId !== approval.agentId || request.intentId !== intentId
       || request.toolName !== APPROVAL_TOOL || request.actionClass !== "WRITE_HIGH" || request.status !== "CONSUMED"
       || request.initiator !== approval.requesterUserId
@@ -97,7 +97,7 @@ function assertErasureAuthorization(input: Input): void {
     const pending = review.hits.filter(hit => !prior?.entries.some(entry => entry.eventId === hit.eventId && entry.field === hit.field && erasureEntrySettled(entry)));
     const pendingSha256 = sha256Hex(canonicalize(pending));
     return start.pendingSha256 === pendingSha256 && sha256Hex(canonicalize(input.hits)) === pendingSha256
-      && exactConsumedApproval(input.workspace, input.requestId, approval, review.reviewSha256);
+      && exactConsumedApproval(input.workspace, input.requestId, approval, review);
   };
   let admitted = false;
   try { admitted = authorized(); } catch { /* Unverified records never authorize deletion. */ }
@@ -254,7 +254,7 @@ export function subjectErasureVerificationLines(workspace: string, sessionRows: 
     const review = reviewedHits(records), approval = lastStep(records, "approval");
     const outcome = projectSubjectErasureOutcome(workspace, requestId, lastStep(records, "erasure"));
     if (approval === undefined || review === null || outcome === undefined
-        || !exactConsumedApproval(workspace, requestId, approval, review.reviewSha256)) return [];
+        || !exactConsumedApproval(workspace, requestId, approval, review)) return [];
     const removed = new Set(outcome.entries.filter(entry => entry.status === "removed" && entry.reason === "local-spill-removed"
       && (entry.field === "spill" || entry.field === "pre-image")).map(entry => `${entry.eventId}:${entry.field}`));
     const accepted = new Map(review.hits.filter(hit => removed.has(`${hit.eventId}:${hit.field}`)).map(hit => [hit.eventId, hit]));

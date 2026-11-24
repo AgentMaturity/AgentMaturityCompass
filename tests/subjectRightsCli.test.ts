@@ -78,13 +78,44 @@ test("a private search writes omissions to JSON without printing the query and e
   registerSessionCommands(cli);
   const query = "private-search-incomplete";
   const { workspace, output, error, prompt } = operator([query]);
-  vi.mocked(searchSessionSubjects).mockReturnValue({ rowsScanned: 50, sessionsScanned: 20, complete: false, omissions: ["history-limit"], hits: [], trustRoot: null });
+  vi.mocked(searchSessionSubjects).mockReturnValue({ rowsScanned: 50, sessionsScanned: 20, rowsChecked: 51, sessionsChecked: 0,
+    peakEventRows: null, complete: false, omissions: ["history-limit"], coverageFailures: ["history-limit"],
+    contentOmissions: [], hits: [], trustRoot: null });
   await cli.parseAsync(["node", "amc", "session", "search", "-", "--json"]);
-  expect(searchSessionSubjects).toHaveBeenCalledWith(workspace, [query], undefined);
+  expect(searchSessionSubjects).toHaveBeenCalledWith(workspace, [query], undefined, undefined);
   expect(prompt).toHaveBeenCalledWith({ input: process.stdin, output: process.stderr });
   expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toMatchObject({ complete: false, omissions: ["history-limit"] });
   expect(JSON.stringify(output.mock.calls)).not.toContain(query);
   expect(error).not.toHaveBeenCalled();
+  expect(process.exitCode).toBe(1);
+});
+
+test("passes a raised deadline through both search commands and exits incomplete", async () => {
+  const { cli } = program();
+  const { workspace, output } = operator(["deadline-fixture", "deadline-fixture"]);
+  registerSessionCommands(cli);
+  registerDsarCommands(cli.command("vault"));
+  vi.mocked(searchSessionSubjects).mockReturnValue({ complete: false, omissions: ["time-limit"], hits: [], rowsScanned: 3,
+    sessionsScanned: 1, rowsChecked: 4, sessionsChecked: 0, peakEventRows: 1, trustRoot: null,
+    coverageFailures: ["time-limit"], contentOmissions: [] });
+  await cli.parseAsync(["node", "amc", "session", "search", "-", "--json", "--deadline-ms", "12000"]);
+  expect(searchSessionSubjects).toHaveBeenCalledExactlyOnceWith(workspace, ["deadline-fixture"], undefined, 12000);
+  expect(process.exitCode).toBe(1);
+  process.exitCode = 0;
+  output.mockClear();
+  vi.mocked(workflow.searchSubjectRequest).mockReturnValue({ search: { complete: false } } as never);
+  await cli.parseAsync(["node", "amc", "vault", "dsar", "search", "fixture", "--deadline-ms", "12000", "--json"]);
+  expect(workflow.searchSubjectRequest).toHaveBeenCalledExactlyOnceWith(workspace, "fixture", ["deadline-fixture"], 12000);
+  expect(process.exitCode).toBe(1);
+});
+
+test("refuses an out-of-range deadline before prompting for a private identifier", async () => {
+  const { cli } = program();
+  const { output, prompt } = operator();
+  registerSessionCommands(cli);
+  await cli.parseAsync(["node", "amc", "session", "search", "-", "--deadline-ms", "120001", "--json"]);
+  expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toEqual({ ok: false, error: "Choose a search time limit from 1 to 120,000 milliseconds." });
+  expect(prompt).not.toHaveBeenCalled();
   expect(process.exitCode).toBe(1);
 });
 
@@ -94,12 +125,13 @@ test("human search output escapes row references and explains the trust pin", as
   const { workspace, output, error } = operator();
   const fingerprint = "a".repeat(64);
   vi.mocked(searchSessionSubjects).mockReturnValue({
-    rowsScanned: 1, sessionsScanned: 1, complete: true, omissions: [], trustRoot: { monitorFingerprint: fingerprint, anchored: true },
+    rowsScanned: 1, sessionsScanned: 1, rowsChecked: 1, sessionsChecked: 1, peakEventRows: 1,
+    complete: true, omissions: [], coverageFailures: [], contentOmissions: [], trustRoot: { monitorFingerprint: fingerprint, anchored: true },
     hits: [{ sessionId: "fixture\u202E-session", eventId: "fixture-event", eventHash: "b".repeat(64),
       field: "blob", matchKind: "exact", identifierIndex: 0, wholeField: true }]
   });
   await cli.parseAsync(["node", "amc", "session", "search", "operator-query", "--expect-monitor", fingerprint]);
-  expect(searchSessionSubjects).toHaveBeenCalledExactlyOnceWith(workspace, ["operator-query"], fingerprint);
+  expect(searchSessionSubjects).toHaveBeenCalledExactlyOnceWith(workspace, ["operator-query"], fingerprint, undefined);
   const printed = String(output.mock.calls[0]?.[0]);
   expect(printed).toContain("Monitor fingerprint matched.");
   expect(printed).toContain("fixture\\u202e-session");
@@ -116,11 +148,12 @@ function dsarCommand() {
 
 test.each([
   { args: ["open", "access"], call: "openSubjectRequest", input: ["access", ["identifier-fixture"]] },
-  { args: ["search", "fixture"], call: "searchSubjectRequest", input: ["fixture", ["identifier-fixture"]] },
+  { args: ["search", "fixture"], call: "searchSubjectRequest", input: ["fixture", ["identifier-fixture"], undefined] },
   { args: ["review", "fixture", "--exclude", "0:duplicate"], call: "reviewSubjectRequest", input: ["fixture", [{ hit: 0, reason: "duplicate" }]] },
+  { args: ["review", "fixture", "--acknowledge-omissions"], call: "reviewSubjectRequest", input: ["fixture", [], true] },
   { args: ["request-erasure-approval", "fixture", "--agent", "default", "--session-token-file", "requester.token"],
     call: "requestSubjectErasureApproval", input: ["fixture", "default", "requester.token"] },
-  { args: ["export", "fixture"], call: "exportSubjectRequest", input: ["fixture", ["identifier-fixture"], "synthetic-recipient-passphrase"] },
+  { args: ["export", "fixture"], call: "exportSubjectRequest", input: ["fixture", ["identifier-fixture"], "synthetic-recipient-passphrase", undefined] },
   { args: ["erase", "fixture"], call: "eraseSubjectRequest", input: ["fixture"] },
   { args: ["rectification-note", "fixture", "manual-follow-up"], call: "recordSubjectRectificationNote", input: ["fixture", "manual-follow-up"] },
   { args: ["close", "fixture"], call: "closeSubjectRequest", input: ["fixture"] },
@@ -302,7 +335,7 @@ test("a saved access export is retrieved without prompting for replacement crede
   vi.mocked(workflow.exportSubjectRequest).mockReturnValueOnce({ report: { state: "access" }, package: { fixture: true } } as never);
   await dsarCommand()(["export", "fixture"]);
   expect(prompt).not.toHaveBeenCalled();
-  expect(workflow.exportSubjectRequest).toHaveBeenCalledExactlyOnceWith(workspace, "fixture", [], "");
+  expect(workflow.exportSubjectRequest).toHaveBeenCalledExactlyOnceWith(workspace, "fixture", [], "", undefined);
 });
 
 test("malformed exclusions are refused without printing the supplied text", async () => {
