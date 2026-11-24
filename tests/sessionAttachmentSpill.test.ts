@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { renderVerifyReport, verifyAgentRun } from "../src/agent/runReport.js";
 import { initWorkspace } from "../src/workspace.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
@@ -20,7 +21,7 @@ import { SessionSpillCapError, sessionPayloadCap, sessionSpillCap } from "../src
 import { decodeSpilledInputDescriptor, resolveSpilledInputPayload, SPILL_COMMITMENT_EVENT_TYPE, SPILL_SUBJECT_META_KEY,
   SpilledInputRetentionError } from "../src/session/spill/spillInput.js";
 import { extractSpillRef, SPILL_META_KEY } from "../src/session/spill/spillTypes.js";
-import { resolveSpillPath, spillRoot } from "../src/session/spill/spillStore.js";
+import { resolveSpillPath, restoreSpillObject, spillRoot } from "../src/session/spill/spillStore.js";
 import { retrieveSpilledContent, verifySpilledContent } from "../src/session/spill/spillEvidence.js";
 import { eraseSessionSpills, exportSessionSpills, inventorySessionSpills } from "../src/session/spill/spillLifecycle.js";
 import { projectAcpAttachment } from "../src/acp/acpImageHistory.js";
@@ -263,6 +264,37 @@ describe("user attachments above the per-event cap are retained through the sign
     const db = new Database(join(h.root, ".amc", "evidence.sqlite"));
     try { dropTriggers(db); db.prepare("DELETE FROM evidence_events WHERE id = ?").run(commitment.id); } finally { db.close(); }
     expect(deriveSessionRequests({ workspace: h.root, sessionId })[0]).toMatchObject({ status: "evidence-inconsistent", bytes: null });
+  });
+
+  test("agent-loop verify cannot reconstruct a request after its spilled input is erased and reports it as missing", async () => {
+    const { root, writer, cap, system } = opened();
+    writer.recordUserAttachment({ filename: "large.png", content: png(cap + 1), mimeType: "image/png", kind: "image" });
+    const store = new LocalCredentialsService({ env: {}, homeDir: join(root, "empty-credentials"), projectDir: null, includeDotenv: false, watch: false });
+    credentials.push(store);
+    const registry = new AdapterRegistry();
+    registry.register({ providerId: "spill-fixture", adapter: anthropicAdapter, baseUrl: "https://spill.invalid", credentialRef: null, models: ["fixture-model"] });
+    const runtime = new LlmRuntime({ session: writer, credentials: store, registry, transport: async () => sseResponse() });
+    await drain(runtime.prepare({ providerId: "spill-fixture", model: "fixture-model", params: { stream: true, max_tokens: 64 }, systemPromptEventId: system.eventId, tools: null }).stream());
+    writer.endStep({ stopReason: "complete", usage: null }); writer.endTurn({ reason: "complete" }); writer.sealTurn();
+    writer.close({ reason: "fixture-completed" }); writers.delete(writer);
+    const sessionId = writer.sessionId, events = coldRows(root, sessionId);
+    const { commitment, attachment } = attachmentRows(events);
+    const ref = extractSpillRef(attachment.meta_json)!;
+    const path = resolveSpillPath(root, ref.locator!)!, encoded = readFileSync(path);
+    const before = await verifyAgentRun(root, sessionId);
+    expect(before.ledgerOk).toBe(true);
+    expect(before.requests).toMatchObject([{ status: "reconstructed" }]);
+    rmSync(path);
+    const silent = await verifyAgentRun(root, sessionId);
+    restoreSpillObject(root, ref, encoded);
+    expect(eraseSessionSpills({ workspace: root, events, scope: { eventIds: [commitment.id, attachment.id] }, reason: "fixture erasure",
+      privateRequest: { id: "33b555bf-7651-4885-85b4-92a6a85bf846", maxBytes: cap + 1, beforeRemove: () => undefined } }).auditEventIds).toHaveLength(2);
+    const erased = await verifyAgentRun(root, sessionId), rendered = renderVerifyReport(erased);
+    expect(erased).toMatchObject({ ok: false, ledgerOk: true, requests: [{ status: "payload-missing" }] });
+    expect(erased.requests).toEqual(silent.requests);
+    expect(rendered).toContain("requests derived    0/1");
+    expect(rendered).toContain("payload-missing");
+    expect(rendered).not.toContain("payload erased under request");
   });
 
   test("retention, erasure and export already cover the spilled attachment through its signed references", () => {

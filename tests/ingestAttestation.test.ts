@@ -6,6 +6,7 @@ import { bundleDigest, effectiveTrustTier, readerTrustFor, type BundleEntry } fr
 import { generateComplianceReport, initComplianceMaps } from "../src/compliance/complianceEngine.js";
 import { getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { runDiagnostic } from "../src/diagnostic/runner.js";
+import { diagnosticVerdictPrefix } from "../src/diagnostic/runVerdictReceipt.js";
 import { attestIngestSession, ingestBundleHash, ingestEvidence } from "../src/ingest/ingest.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { ed25519KeyId, type KeyPurpose, type TrustContext } from "../src/trust/index.js";
@@ -210,6 +211,23 @@ describe("an attested event counts for its subject, once, in its own window", ()
     expect(effectiveTrustTier(copy, reader)).toBe("ATTESTED");
     expect(compliance(workspace, "agent-b").attested).toBe(0);
   });
+
+  test("a failed diagnostic run's own receipt does not change the agent's attested share in the compliance engine", async () => {
+    const { workspace, meta } = attestedSession();
+    const agentId = String(meta.agentId);
+    const before = compliance(workspace, agentId);
+    expect(before.attested).toBeGreaterThan(0);
+    expect((await runDiagnostic({ workspace, agentId, window: "14d", claimMode: "auto" })).status).toBe("INVALID");
+    const ledger = openLedger(workspace);
+    try {
+      const receipts = ledger.getAllEvents().filter((event) => event.session_id.startsWith(diagnosticVerdictPrefix));
+      expect(receipts.map((event) => JSON.parse(event.meta_json).auditType)).toEqual(["DIAGNOSTIC_RUN_FAILED"]);
+      expect(JSON.parse(receipts[0]!.meta_json).agentId).toBe(agentId);
+    } finally {
+      ledger.close();
+    }
+    expect(compliance(workspace, agentId)).toEqual(before);
+  }, 120_000);
 
   test("a second copy of the same attested event counts once in the compliance engine and the diagnostic", async () => {
     const { workspace, sessionId, meta } = attestedSession();

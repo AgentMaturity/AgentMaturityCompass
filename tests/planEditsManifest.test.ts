@@ -96,6 +96,8 @@ describe("committed plan-edits manifest (D-15)", () => {
     expect(validatePlanEdits(manifest([cli2]))).toEqual([cli2]);
     const pages = entry({ issue: "L-CONSOLE-PAGES-1115", archivePath: "unused-code/plan-edits/L-CONSOLE-PAGES-1115/src/a.ts.landed" });
     expect(validatePlanEdits(manifest([pages]))).toEqual([pages]);
+    const harness = entry({ issue: "HP-41", archivePath: "unused-code/plan-edits/HP-41/src/a.ts.landed" });
+    expect(validatePlanEdits(manifest([harness]))).toEqual([harness]);
     const bad: Array<[unknown, string]> = [
       [{ ...manifest([]), schemaVersion: 2 }, "header"],
       [{ ...manifest([]), decision: "D-14" }, "header"],
@@ -109,7 +111,8 @@ describe("committed plan-edits manifest (D-15)", () => {
       [manifest([entry({ issue: "P9-01", archivePath: "unused-code/plan-edits/P9-01/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ issue: "AXE-22", archivePath: "unused-code/plan-edits/AXE-22/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ issue: "GAP-WP3", archivePath: "unused-code/plan-edits/GAP-WP3/src/a.ts.landed" })]), "issue"],
-      [manifest([entry({ issue: "LIVE-VAULT-7", archivePath: "unused-code/plan-edits/LIVE-VAULT-7/src/a.ts.landed" })]), "issue"],
+      [manifest([entry({ issue: "HP-4", archivePath: "unused-code/plan-edits/HP-4/src/a.ts.landed" })]), "issue"],
+      [manifest([entry({ issue: "LIVE-VAULT-7",archivePath: "unused-code/plan-edits/LIVE-VAULT-7/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ issue: "LIVE-OTHER-01", archivePath: "unused-code/plan-edits/LIVE-OTHER-01/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ path: "../outside.ts", archivePath: "unused-code/plan-edits/P0-06/../outside.ts.landed" })]), "path"],
       [manifest([entry({ path: "src\\a.ts", archivePath: "unused-code/plan-edits/P0-06/src\\a.ts.landed" })]), "path"],

@@ -231,6 +231,7 @@ import { printArchivedStoreNote, runVerifyRepair } from "./cli-verify-repair.js"
 import { relabelLegacyArtifacts, type RelabelOptions } from "./migration/legacy/scan.js";
 import { loadTrustContext } from "./trust/trustContext.js";
 import { registerSessionCommands } from "./cli-session-commands.js";
+import { registerDsarCommands } from "./cli-subject-rights-commands.js";
 import { registerSpillCommands } from "./cli-spill-commands.js";
 import { registerWireCommands } from "./wire/wireCli.js";
 import { registerAcpCommands } from "./acp/acpCli.js";
@@ -2093,6 +2094,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     chalk.level = 0;
   }
   const path = commandPath(actionCommand);
+  if (/^(?:session search$|vault dsar (?!submit$|status$|list$|complete$))/.test(path) && !interactiveOperator({ workspace: process.cwd() }).ok) return;
   // Commands that read a workspace and would otherwise report its missing files as failures, or ask for a passphrase.
   // CLI-16: verify read a missing ledger as "FAILED", user init as "Vault locked", connect threw a raw "Gateway config not found".
   if (/^(evidence verify|verify all|verify|vault unlock|user init|user add|connect)$/.test(path) && !isWorkspaceInitialized(process.cwd())) {
@@ -2100,8 +2102,8 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     process.exit(1);
   }
   if (path.length > 0) assertOwnerMode(process.cwd(), path);
-  // Replay checks overlap before either vault or the machine's trust state is opened.
-  if (path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run) return;
+  if ((path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run)
+    || (path === "integrations test" && actionCommand.opts<{ dryRun?: boolean }>().dryRun)) return;
   // B1: AMC_VAULT_PASSPHRASE_FILE opens the vault as AMC_VAULT_PASSPHRASE does (that wins); up, bootstrap, host bootstrap, studio start and doctor read it themselves. `mcp serve` never holds the vault; `mcp add`/`mcp sign` sign like `tools sign`.
   if (!/^(up|mcp serve|connect hooks forward|bootstrap|host bootstrap|studio start|doctor)( |$)/.test(path)) unlockWithPassphraseFile(process.cwd());
   // B2: `amc up` reads it itself (--no-remember); the agent host's MCP server and hook forwarder never hold the vault.
@@ -21366,117 +21368,7 @@ vault
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
   });
 
-const dsar = vault.command("dsar").description("Persistent DSAR (Data Subject Access Request) workflow");
-
-dsar
-  .command("submit")
-  .description("Submit a persistent DSAR request")
-  .requiredOption("--subject <id>", "data subject identifier")
-  .option("--type <type>", "access|delete|portability", "access")
-  .option("--json", "Output as JSON")
-  .action(async (opts: { subject: string; type: "access" | "delete" | "deletion" | "portability"; json?: boolean }) => {
-    try {
-      const { submitDsarForCli } = await import("./vault/dsarCli.js");
-      const result = submitDsarForCli({ workspace: process.cwd(), subject: opts.subject, type: opts.type });
-      if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      console.log(chalk.bold.green("\nDSAR request submitted"));
-      console.log(chalk.gray("  Request ID:"), result.request.requestId);
-      console.log(chalk.gray("  Type:"), result.request.type);
-      console.log(chalk.gray("  Status:"), result.request.status);
-      console.log(chalk.gray("  Store:"), result.storePath);
-      console.log(chalk.gray("  Audit:"), result.auditPath);
-    } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
-  });
-
-dsar
-  .command("status <requestId>")
-  .description("Show a persistent DSAR request")
-  .option("--json", "Output as JSON")
-  .action(async (requestId: string, opts: { json?: boolean }) => {
-    try {
-      const { getDsarStatusForCli } = await import("./vault/dsarCli.js");
-      const result = getDsarStatusForCli({ workspace: process.cwd(), requestId });
-      if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      console.log(chalk.bold.green("\nDSAR request status"));
-      console.log(chalk.gray("  Request ID:"), result.request.requestId);
-      console.log(chalk.gray("  Subject:"), result.request.subject);
-      console.log(chalk.gray("  Type:"), result.request.type);
-      console.log(chalk.gray("  Status:"), result.request.status);
-      console.log(chalk.gray("  Created:"), new Date(result.request.createdTs).toISOString());
-      console.log(chalk.gray("  Updated:"), new Date(result.request.updatedTs).toISOString());
-    } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
-  });
-
-dsar
-  .command("list")
-  .description("List persistent DSAR requests")
-  .option("--json", "Output as JSON")
-  .action(async (opts: { json?: boolean }) => {
-    try {
-      const { listDsarForCli } = await import("./vault/dsarCli.js");
-      const result = listDsarForCli({ workspace: process.cwd() });
-      if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      console.log(chalk.bold.green("\nDSAR requests"));
-      if (result.requests.length === 0) {
-        console.log(chalk.gray("  No DSAR requests found."));
-        console.log(chalk.gray("  Store:"), result.storePath);
-        return;
-      }
-      for (const request of result.requests) {
-        console.log(`  ${request.requestId} ${request.type.padEnd(11)} ${request.status.padEnd(10)} ${request.subject}`);
-      }
-      console.log(chalk.gray("  Store:"), result.storePath);
-      console.log(chalk.gray("  Audit:"), result.auditPath);
-    } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
-  });
-
-dsar
-  .command("complete <requestId>")
-  .description("Mark a DSAR request complete and append an audit event")
-  .option("--json", "Output as JSON")
-  .action(async (requestId: string, opts: { json?: boolean }) => {
-    try {
-      const { completeDsarForCli } = await import("./vault/dsarCli.js");
-      const result = await completeDsarForCli({ workspace: process.cwd(), requestId });
-      if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      if (result.request.status === "complete") {
-        console.log(chalk.green(`DSAR request completed: ${result.request.requestId}`));
-      } else {
-        // No fulfilment handler ran, so no data was accessed, exported or erased.
-        console.log(chalk.yellow(`DSAR request awaiting fulfilment: ${result.request.requestId}`));
-        console.log(
-          chalk.gray("  AMC recorded the request but did not access, export or erase any data.")
-        );
-        console.log(chalk.gray("  Complete the data work in your systems, then record it here."));
-      }
-      console.log(chalk.gray("  Audit:"), result.auditPath);
-    } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
-  });
-
-vault
-  .command("dsar-status")
-  .description("Show DSAR (Data Subject Access Request) status")
-  .option("--json", "Output as JSON")
-  .action(async (opts: { json?: boolean }) => {
-    try {
-      const { listDsarForCli, summarizeDsarRequests } = await import("./vault/dsarCli.js");
-      const result = listDsarForCli({ workspace: process.cwd() });
-      const summary = summarizeDsarRequests(result.requests);
-      if (opts.json) {
-        console.log(JSON.stringify({
-          ...summary,
-          requests: result.requests,
-          storePath: result.storePath,
-          auditPath: result.auditPath
-        }, null, 2));
-        return;
-      }
-      console.log(chalk.bold.green("\n🔒  DSAR Status"));
-      console.log(chalk.gray("Pending Requests:"), summary.pending);
-      console.log(chalk.gray("Complete Requests:"), summary.complete);
-      console.log(chalk.gray("Store:"), result.storePath);
-    } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
-  });
+registerDsarCommands(vault);
 
 vault
   .command("privacy-budget <agentId>")

@@ -10,7 +10,7 @@ import {
   updateApprovalRequestStatus
 } from "./approvalChainStore.js";
 import { deliverApprovalLifecycle, type ApprovalDeliverySummary } from "./approvalDelivery.js";
-import { approvalStatusPayload, decideApprovalForIntent } from "./approvalEngine.js";
+import { approvalStatusPayload, decideApprovalForIntent, SUBJECT_ERASURE_APPROVAL_TOOL } from "./approvalEngine.js";
 import { getApprovalInboxItem } from "./approvalInbox.js";
 import { loadApprovalPolicy } from "./approvalPolicyEngine.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -193,6 +193,9 @@ export async function decideApprovalInStudio(params: {
     agentId: params.agentId,
     approvalRequestId: params.approvalRequestId
   });
+  if (inbox.request.toolName === SUBJECT_ERASURE_APPROVAL_TOOL) {
+    throw new ApprovalStudioError(403, "Use the signed-in approvals command from your own terminal for an erasure decision.");
+  }
   const policy = loadApprovalPolicy(params.workspace);
   const rule = policy.approvalPolicy.actionClasses[inbox.request.actionClass];
   const rolesAllowed = new Set((rule?.rolesAllowed ?? ["APPROVER", "OWNER"]) as UserRole[]);

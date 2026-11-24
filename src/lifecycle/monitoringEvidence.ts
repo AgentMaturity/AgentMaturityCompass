@@ -4,7 +4,6 @@ import { isDeepStrictEqual } from "node:util";
 import { verifyAgentRuns } from "../agent/runReport.js";
 import { turnVerificationErrors } from "../agent/turnVerification.js";
 import { UNSIGNED_EVIDENCE_STORE } from "../ledger/ledgerConnection.js";
-import { piAiEncodersFromEvents } from "../llm/providers/piAi/piAiAdapter.js";
 import { deriveRequestsFromEvents } from "../llm/request/deriveRequest.js";
 import { overflowRetryProblems } from "../session/overflowRetryRule.js";
 import { routeFailoverProblems } from "../session/routeFailoverRule.js";
@@ -162,6 +161,8 @@ function needsWorkspaceProof({ id, rows }: NativeEvidence, subjects: ReadonlySet
 async function verifyWithoutWorkspaceProof(workspace: string, rows: readonly EvidenceEvent[]): Promise<boolean> {
   if (turnVerificationErrors(rows).length || overflowRetryProblems(rows).length || routeFailoverProblems(rows).length) return false;
   return withBoundedVerificationReads(workspace, async () => {
+    // Loaded lazily, as in runReport: a native route must never evaluate the optional pi modules.
+    const { piAiEncodersFromEvents } = await import("../llm/providers/piAi/piAiAdapter.js");
     const encoders = (await piAiEncodersFromEvents(rows)) ?? undefined;
     return deriveRequestsFromEvents(workspace, rows, encoders).every(request => request.status === "reconstructed");
   });

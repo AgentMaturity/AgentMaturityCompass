@@ -60,7 +60,7 @@ Keys are stable; lanes cite them.
 - HP-17 No remoting seam for native tools (container, SSH, micro-VM). Windows sandbox is a disabled prototype.
 
 ### Memory and context (D4, R6, R7)
-- HP-18 No persistent agent memory with a review step; no session search.
+- HP-18 C13 adds bounded, person-run native session search. Persistent agent memory with a review step remains open.
 - HP-19 `GEMINI.md` and `.cursorrules` not read; no folder-trust gate; context files not scanned.
 
 ### Safety (D5, R10, R11)
@@ -132,7 +132,7 @@ Keys are stable; lanes cite them.
 - HP-33 Importers bring transcripts only, not settings, skills or config.
   Lane `skills` (2026-11-24): `amc import <folder> --skills-and-settings` reports by default; `--write` copies skills
   as imported (unreviewed); settings never applied (allow rules reported, deny rules printed as candidates).
-- HP-34 Connectors: no Jira, ServiceNow or Teams; SIEM and GRC are file exports, no live push.
+- HP-34 Connectors: Jira Cloud, ServiceNow, Teams Workflows, Splunk HEC and HTTPS JSON share the signed retry queue. Connector credentials are scoped to a channel and origin, and outdated signed connector configurations are refused. The queue receives notifications from the existing approval lifecycle, incident open and close, native guard denials, native verification failures, native update-policy refusals, and Studio passport verification. Direct native approval creation remains outside the existing notification flow. GRC remains a file export.
 
 ### Harness evolution (paper 1)
 - HP-35 The harness of one agent is split across the Enforce resource manifest, `AgentVersionManifest`
@@ -165,8 +165,8 @@ Keys are stable; lanes cite them.
 - HP-42 Production monitoring: C12 adds signed native update-policy admission and a signed post-market
   monitoring report. Version canary, shadow routing, and traffic-level drift remain proposed.
 - HP-43 Offline deterministic replay is implemented for supported sealed native traces through `session replay-request --run`. Full current run composition, spill and retry replay, live-model comparison and large-trace qualification remain open.
-- HP-44 Erasure is per A4 project, not per data subject; no DSAR workflow; timestamp-authority
-  certificate revocation is not checked.
+- HP-44 C13 adds a signed data subject request workflow and eligible approved spill erasure.
+  Subject-selective erasure of primary ledger payloads and timestamp-authority certificate revocation remain open.
 
 ## What makes AMC the reference harness
 

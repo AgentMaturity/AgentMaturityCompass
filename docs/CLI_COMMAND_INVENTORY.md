@@ -650,10 +650,13 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc integrate` | Generate integration scaffold for a framework | `--output-dir <dir>`<br>`--project <path>` | - |
 | `amc integrate-list` | List available integration frameworks | - | - |
 | `amc integrations` | Integration hub operations | - | - |
+| `amc integrations add` | Add a connector to the signed integrations configuration | `--type <type>`<br>`--url <url>`<br>`--secret-ref <ref>`<br>`--port <number>`<br>`--link-base-url <url>`<br>`--project-key <key>`<br>`--issue-type-id <id>`<br>`--event <name>` | - |
 | `amc integrations catalog` | List available integrations | - | - |
 | `amc integrations dispatch` | Dispatch a deterministic integration event | `--event <name>`<br>`--agent <id>`<br>`--summary <text>` | - |
 | `amc integrations export-journal` | Export integration delivery journal (receipts + dead letters) | `--out <file>` | - |
 | `amc integrations init` | Create and sign integrations.yaml with vault-backed secret refs | - | - |
+| `amc integrations list` | List connectors and their event routes from the signed configuration | - | - |
+| `amc integrations remove` | Remove a connector and its routes from the signed configuration | - | - |
 | `amc integrations setup` | Generate integration config files | `--type <type>`<br>`--min-score <score>`<br>`--agent <agentId>`<br>`--output <dir>` | - |
 | `amc integrations sign` | Sign the edited integrations.yaml: channel urls, enabled flags, routing (owner mode; an invalid config is refused) | - | - |
 | `amc integrations source` | Source-driven work: observe GitHub events, admit explicit requests, propose work for human approval | - | - |
@@ -665,7 +668,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc integrations source status` | Show the source policy, sources, pending observations and proposals with their approval state | - | - |
 | `amc integrations source verify` | Verify the source policy signature and parse | - | - |
 | `amc integrations status` | Show integration channels and routing | - | - |
-| `amc integrations test` | Dispatch deterministic test event to an integration channel | `--channel <id>` | - |
+| `amc integrations test` | Dispatch deterministic test event to an integration channel | `--channel <id>`<br>`--dry-run` | - |
 | `amc integrations verify` | Verify integrations config signature | - | - |
 | `amc inventory` | AI asset inventory — discover and catalog AI agents, models, and tools | - | - |
 | `amc inventory list` | List AI assets (alias for 'inventory scan') | `--deep`<br>`--json` | - |
@@ -1126,6 +1129,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc session recover` | Recover a crashed session by appending synthetic closers under a fenced claim (append-only) | `--force`<br>`--close`<br>`--stale-after <ms>`<br>`--json` | - |
 | `amc session replay-request` | Rebuild each request this session sent from its signed rows and check it against the recorded digest | `--json`<br>`--out <path>`<br>`--run`<br>`--source-workspace <path>`<br>`--expect-monitor <sha256>`<br>`--trust-list <paths...>`<br>`--trust-root <fingerprints...>`<br>`--allow-self-reported`<br>`--live-model` | - |
 | `amc session rewind` | Put back the files a session's file tools changed after a turn, then continue from that turn as a new session | `--to-turn <n>`<br>`--dry-run`<br>`--only-clean`<br>`--json` | - |
+| `amc session search` | Search verified local session text and return references without excerpts | `--expect-monitor <fingerprint>`<br>`--json` | - |
 | `amc session show` | Show a session's projected conversation and its event spine | `--json`<br>`--spine`<br>`--limit <rows>`<br>`--cursor <cursor>` | - |
 | `amc session spill-read` | Read a bounded byte range of retained output against its signed origin | `--workspace <path>`<br>`--offset <bytes>`<br>`--limit <bytes>`<br>`--expect-monitor <sha256>`<br>`--json` | - |
 | `amc session verify` | Verify the ledger and report per-session lifecycle verdicts (open / released / interrupted / closed) | `--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored` | - |
@@ -1287,8 +1291,18 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc vault dlp` | DLP scanner for PII and secrets | - | - |
 | `amc vault dlp scan` | Scan text for PII and secrets | `--json`<br>`--redact` | - |
 | `amc vault dsar` | Persistent DSAR (Data Subject Access Request) workflow | - | - |
+| `amc vault dsar close` | Sign a report of the recorded actions and outstanding work | `--json` | - |
 | `amc vault dsar complete` | Mark a DSAR request complete and append an audit event | `--json` | - |
+| `amc vault dsar erase` | Attempt the approved removals and record anything that remains | `--json` | - |
+| `amc vault dsar export` | Save a signed, encrypted index of where the identifier occurs | `--identifiers <count>`<br>`--json` | - |
 | `amc vault dsar list` | List persistent DSAR requests | `--json` | - |
+| `amc vault dsar open` | Open a signed access, erasure or rectification-note request | `--identifiers <count>`<br>`--json` | - |
+| `amc vault dsar open-access-package` | Verify and decrypt the signed index of identifier occurrences to a new private file | `--public-key <file>`<br>`--out <file>`<br>`--json` | - |
+| `amc vault dsar rectification-note` | Record why a correction needs follow-up | `--json` | - |
+| `amc vault dsar report` | Read the signed request record and its current outcomes | `--json` | - |
+| `amc vault dsar request-erasure-approval` | Ask two separately signed-in reviewer accounts, neither of them the requester, to approve erasure | `--agent <id>`<br>`--session-token-file <path>`<br>`--json` | - |
+| `amc vault dsar review` | Confirm the hit list after human review | `--exclude <hit:reason...>`<br>`--json` | - |
+| `amc vault dsar search` | Find and sign a bounded list of evidence references | `--identifiers <count>`<br>`--json` | - |
 | `amc vault dsar status` | Show a persistent DSAR request | `--json` | - |
 | `amc vault dsar submit` | Submit a persistent DSAR request | `--subject <id>`<br>`--type <type>`<br>`--json` | - |
 | `amc vault dsar-status` | Show DSAR (Data Subject Access Request) status | `--json` | - |

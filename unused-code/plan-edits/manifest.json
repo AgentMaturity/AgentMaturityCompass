@@ -773,6 +773,13 @@
       "sha256": "4c703c6d49ee7f17a2ca0ba8e0a2ce31b24412cbac066f6afdb8f5b6cce682a5"
     },
     {
+      "path": "src/persistence/jsonl/jsonlEventLog.ts",
+      "issue": "HP-41",
+      "baseCommit": "1ff486d5b84af2836efe408d591d53c14d30ea4e",
+      "archivePath": "unused-code/plan-edits/HP-41/src/persistence/jsonl/jsonlEventLog.ts.landed",
+      "sha256": "beaa771d4341f941b43d3d8084c1eb2ce15426e4c49a6304c45826c82abde3f8"
+    },
+    {
       "path": "src/plugins/pluginPackage.ts",
       "issue": "P0-09",
       "baseCommit": "0b818f4f866dbd25226d5690cdf3f2e8f6837101",
@@ -981,6 +988,13 @@
       "baseCommit": "2914b043abc56ff84ea81796fcc4faa4e1ccf4b2",
       "archivePath": "unused-code/plan-edits/P2-08/src/transformation/transformTasks.ts.landed",
       "sha256": "fe4094ba31e9b451e459e0516b3a174bef21d016945aa0eac5342c6ae6cbe2c4"
+    },
+    {
+      "path": "src/trust/temporalDecay.ts",
+      "issue": "HP-55",
+      "baseCommit": "e49faf8c8475619746cc675e8b4f7a397d29402c",
+      "archivePath": "unused-code/plan-edits/HP-55/src/trust/temporalDecay.ts.landed",
+      "sha256": "1ecf429be74e1a3775ca5b8ad101c09e99e5b303fb5049279b9757f743a1b178"
     },
     {
       "path": "src/trust/trustConfig.ts",

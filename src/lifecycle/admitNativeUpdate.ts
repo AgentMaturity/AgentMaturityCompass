@@ -1,3 +1,4 @@
+import { publishNativeConnectorEvidence } from "../integrations/connectorPublication.js";
 import { admitSessionAtOpen } from "../runtime/changeEnvelope.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { AgentVersionManifest } from "./versionManifest.js";
@@ -32,9 +33,11 @@ export function admitNativeUpdate(input: { workspace: string; agentId: string; m
   const meta = { ...decision, auditType: UPDATE_POLICY_DECISION_AUDIT, agentId, manifest,
     harnessDigest: input.harnessDigest?.() ?? null,
     ...(input.inheritedFromSessionId === undefined ? {} : { inheritedFromSessionId: input.inheritedFromSessionId }) };
-  try { input.record({ eventType: "audit", payload: JSON.stringify(meta), meta }); }
+  let committed: ReturnType<SessionService["recordProjectedEvidence"]>;
+  try { committed = input.record({ eventType: "audit", payload: JSON.stringify(meta), meta }); }
   catch { throw new NativeUpdatePolicyRefused("AMC could not record the signed update decision."); }
   if (decision.decision === "refuse") {
+    publishNativeConnectorEvidence(workspace, agentId, "UPDATE_POLICY_REFUSED", committed, { status: "REFUSED" });
     throw new NativeUpdatePolicyRefused(decision.missing ?? "Review the update policy and the running version.");
   }
 }

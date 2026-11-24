@@ -6,6 +6,7 @@
  */
 import chalk from "chalk";
 import type { Command } from "commander";
+import { printConnectorDryRun, registerConnectorCommands } from "./integrations/connectorCli.js";
 import {
   integrationsDispatchCli,
   integrationsExportJournalCli,
@@ -133,7 +134,12 @@ export function registerIntegrationsCommands(integrations: Command): void {
     .command("test")
     .description("Dispatch deterministic test event to an integration channel")
     .option("--channel <id>", "specific channel ID")
-    .action(async (opts: { channel?: string }) => {
+    .option("--dry-run", "show a connector test request without sending it or reading credentials")
+    .action(async (opts: { channel?: string; dryRun?: boolean }) => {
+      if (opts.dryRun) {
+        printConnectorDryRun(process.cwd(), opts.channel);
+        return;
+      }
       const out = await integrationsTestCli({
         workspace: process.cwd(),
         channelId: opts.channel
@@ -170,5 +176,6 @@ export function registerIntegrationsCommands(integrations: Command): void {
       console.log(`receipts=${out.receiptCount} deadLetters=${out.deadLetterCount}`);
     });
 
+  registerConnectorCommands(integrations);
   registerSourceCommands(integrations);
 }
