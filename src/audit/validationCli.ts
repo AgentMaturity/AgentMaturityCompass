@@ -3,7 +3,7 @@ import { trustFromFlags, type TrustFlags } from "../cli-trust-flags.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { validationTypes, type ValidationType } from "../compliance/validationCatalogues.js";
 
-interface BuildOptions {
+interface BuildOptions extends TrustFlags {
   type: ValidationType;
   agent: string;
   since?: string;
@@ -41,7 +41,7 @@ async function build(options: BuildOptions) {
       throw new Error("Use --not-applicable, --reason and --session-token-file together to record a person's decision.");
     }
     const out = await buildValidationPackage({ workspace: process.cwd(), agentId: options.agent, type: options.type, now: Date.now(),
-      since: startTime(options.since), out: options.out,
+      since: startTime(options.since), out: options.out, trust: trustFromFlags(options, ["config-signature"]),
       notApplicable: notApplicable && reason && sessionTokenFile ? { controlId: notApplicable, reason, sessionTokenFile } : undefined });
     if (options.json) console.log(escapeTerminalControls(JSON.stringify(out)));
     else {
@@ -53,14 +53,23 @@ async function build(options: BuildOptions) {
   }
 }
 
-async function verify(file: string, options: TrustFlags & { binder?: string }) {
+async function verify(file: string, options: TrustFlags & { binder?: string; against?: string }) {
   try {
-    const { readValidationFile, verifyValidationPackage } = await import("./validationPackage.js");
+    const { compareValidationWorkspace, readValidationFile, verifyValidationPackage } = await import("./validationPackage.js");
     const trust = trustFromFlags(options, ["artifact-seal"]);
     const result = verifyValidationPackage(readValidationFile(file), trust, options.binder === undefined ? undefined : readValidationFile(options.binder));
     if (!result.ok) return failed(new Error(result.reason), options.json);
-    if (options.json) console.log(JSON.stringify(result));
-    else console.log(result.binderChecked ? "Package signature and binder digest verified." : "Package signature verified.");
+    const { body, ...receipt } = result;
+    const comparison = options.against === undefined ? undefined : await compareValidationWorkspace(body, options.against, trust);
+    if (comparison && !comparison.matches) process.exitCode = 1;
+    if (options.json) console.log(JSON.stringify({ ...receipt, ok: comparison?.matches ?? true, comparison }));
+    else {
+      console.log(receipt.binderChecked ? "Package signature, control states and binder verified." : "Package signature and control states verified.");
+      if (comparison?.matches) console.log("The workspace control evidence matches.");
+      for (const change of comparison?.differences ?? []) {
+        console.log(escapeTerminalControls(`${change.controlId} · package ${change.expected} · workspace ${change.actual} · ${change.fields.join(", ")}`));
+      }
+    }
   } catch (error) {
     failed(error, options.json);
   }
@@ -76,14 +85,22 @@ export function registerValidationCommands(binder: Command): Command {
     .option("--not-applicable <control>", "record a person's applicability decision for one control")
     .option("--reason <text>", "reason to record with the applicability decision")
     .option("--session-token-file <path>", "owner or auditor approval login token file")
+    .option("--pubkey <file>", "pin an independently obtained config-signing public key")
+    .option("--expect-monitor <sha256>", "pin an independently obtained ledger key fingerprint")
+    .option("--trust-list <file>", "use a signed trust list", collect)
+    .option("--trust-root <sha256>", "pin a trust list root", collect)
     .option("--json", "print the result as JSON")
     .action(build);
   validation.command("verify").description("Check an evidence package offline").argument("<package>")
     .option("--binder <file>", "also verify the printable binder")
+    .option("--against <workspace>", "rebuild the control evidence from this workspace without publishing a package")
     .option("--pubkey <file>", "pin an independently obtained auditor public key")
-    .option("--trust-list <file>", "use a signed trust list", (value: string, list: string[]) => [...list, value], [])
-    .option("--trust-root <sha256>", "pin a trust list root", (value: string, list: string[]) => [...list, value], [])
+    .option("--expect-monitor <sha256>", "pin an independently obtained ledger key for workspace comparison")
+    .option("--trust-list <file>", "use a signed trust list", collect)
+    .option("--trust-root <sha256>", "pin a trust list root", collect)
     .option("--json", "print the result as JSON")
     .action(verify);
   return binder;
 }
+
+const collect = (value: string, list: string[] = []) => [...list, value];

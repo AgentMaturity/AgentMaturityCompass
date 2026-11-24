@@ -7,9 +7,12 @@ vi.mock("../src/managed/managedPaths.js", async () => (await import("./helpers/m
 
 import { collectValidationArtifacts } from "../src/compliance/validationArtifacts.js";
 import { signAmcConfig } from "../src/config/amcConfigSignature.js";
+import { publishDiagnosticReport } from "../src/diagnostic/runReportPublication.js";
 import * as signingKeys from "../src/keys/signingKeys.js";
 import { verifyAuditorSignatureBytes } from "../src/org/orgSignatureBytes.js";
 import { getAgentPaths } from "../src/fleet/paths.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import type { DiagnosticReport } from "../src/types.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { initWorkspace } from "../src/workspace.js";
 import { installLayer, layer, removeLayer, writeLayerFile } from "./helpers/managedLayer.js";
@@ -170,11 +173,35 @@ describe("validation evidence from workspace artifacts", () => {
     expect(collect(workspace).unverifiable).toContainEqual(expect.objectContaining({ kind: "signed-config" }));
   });
 
-  it("records a signed diagnostic violation and drops the reference after the report is removed", () => {
+  it("retains the publisher's signed diagnostic violation after removing the report", async () => {
     const workspace = newWorkspace();
-    const file = writeDiagnostic(workspace, "run-violation", { violated: true });
-    expect(references(collect(workspace))).toContainEqual(expect.objectContaining({ kind: "diagnostic", id: "run-violation", outcome: "violation" }));
-    rmSync(file);
-    expect(references(collect(workspace)).map(row => row.id)).not.toContain("run-violation");
+    const ledger = openLedger(workspace);
+    const runsDir = getAgentPaths(workspace, "default").runsDir;
+    const ts = Date.now() - 1000;
+    const body = { runId: "run-violation", agentId: "default", ts, windowStartTs: ts - 500, windowEndTs: ts, status: "INVALID",
+      verificationPassed: false, trustBoundaryViolated: true, runSealSig: "", reportJsonSha256: "" } as DiagnosticReport;
+    const publication = { workspace, ledger, body, noSign: false, unsignedStore: false, runsDir, reportsDir: runsDir,
+      targetProfileId: null, options: { synchronousSeal: true }, priorEffects: [], assertOriginal() {}, render: () => "# Diagnostic fixture\n" };
+    try {
+      await publishDiagnosticReport(publication);
+      await publishDiagnosticReport({ ...publication, body: { ...body, runId: "run-normal", status: "VALID",
+        verificationPassed: true, trustBoundaryViolated: false } });
+      await publishDiagnosticReport({ ...publication, noSign: true, unsignedStore: true, body: { ...body, runId: "run-unsigned" } });
+      expect(ledger.db.prepare("SELECT session_id FROM sessions WHERE session_id LIKE 'diagnostic-verdict-%'").pluck().all())
+        .toEqual(["diagnostic-verdict-run-violation"]);
+    } finally { ledger.close(); }
+    const original = references(collect(workspace)).filter(row => row.id === body.runId);
+    expect(original).toEqual([expect.objectContaining({ kind: "diagnostic", outcome: "violation" })]);
+    rmSync(join(runsDir, `${body.runId}.json`));
+    expect(references(collect(workspace)).filter(row => row.id === body.runId)).toEqual(original);
+    expect(references(collectValidationArtifacts({ workspace, agentId: "other", since: 0, now: Date.now() })).map(row => row.id)).not.toContain(body.runId);
+  });
+
+  it("reports a missing legacy diagnostic as unverifiable without interpreting the unsigned index status", () => {
+    const workspace = newWorkspace();
+    rmSync(writeDiagnostic(workspace, "legacy-violation", { violated: true }));
+    const result = collect(workspace);
+    expect(references(result).map(row => row.id)).not.toContain("legacy-violation");
+    expect(result.unverifiable).toContainEqual(expect.objectContaining({ kind: "diagnostic", id: "legacy-violation" }));
   });
 });

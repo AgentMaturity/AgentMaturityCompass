@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DiagnosticReportClaimInput } from "../src/claims/eligibility/index.js";
+import type { EvidenceEvent } from "../src/types.js";
 import { buildGrcEvidenceManifest, grcManifestToSarif } from "../src/exports/grcEvidenceExport.js";
 
 const NOW = 1_700_000_100_000;
@@ -78,10 +79,24 @@ test("adds scoped verified control references without changing claim or SARIF fi
   const after = buildGrcEvidenceManifest("SOC2", readyRun, { sealVerified: true, now: NOW, evidence: {
     verified: [{ reference: signedDrift }], unverifiable: []
   } });
-  expect(after.controls.map(c => c.controlEvidence.references)).toEqual([[signedDrift], [], []]);
+  expect(after.controls.map(c => c.controlEvidence.references)).toEqual([[{ ...signedDrift, verification: "verified" }], [], []]);
   expect(after.controls.map(c => c.controlEvidence.state)).toEqual(["partially evidenced", "not evidenced", "not evidenced"]);
   expect(after.controls.map(c => c.claim)).toEqual(before.controls.map(c => c.claim));
   expect(after.run).toEqual(before.run);
   expect(grcManifestToSarif(after)).toEqual(grcManifestToSarif(before));
   expect(after.manifestHash).not.toBe(before.manifestHash);
+});
+
+
+test("existing mapping denylists fail the named control from a verified system row", () => {
+  const event = { id: "governance-row", ts: NOW, event_type: "audit", session_id: "system", event_hash: "c".repeat(64),
+    payload_inline: null, meta_json: JSON.stringify({ auditType: "GOVERNANCE_BYPASS_SUCCEEDED", source: "native" }) } as EvidenceEvent;
+  const make = (row: EvidenceEvent) => buildGrcEvidenceManifest("EU_AI_ACT", readyRun, { sealVerified: true, now: NOW,
+    evidence: { verified: [{ event: row, reference: { kind: "ledger-event", id: row.id, digestSha256: row.event_hash,
+      ts: NOW, outcome: "support", facts: {} } }], unverifiable: [],
+      mappingContext: { workspaceId: "default", since: NOW - 1, now: NOW, monitorKeys: [], reader: () => ({ trustList: null }) } } });
+  const oversight = (row: EvidenceEvent) => make(row).controls.find(control => control.controlId === "Art.14")?.controlEvidence;
+  expect(oversight(event)).toMatchObject({ state: "failed", references: [{ id: event.id, outcome: "violation" }] });
+  expect(oversight({ ...event, meta_json: JSON.stringify({ auditType: "GOVERNANCE_BYPASS_SUCCEEDED",
+    trustTier: "OBSERVED", tenantId: "foreign" }) })?.state).toBe("not evidenced");
 });

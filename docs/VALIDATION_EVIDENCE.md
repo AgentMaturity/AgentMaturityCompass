@@ -9,20 +9,25 @@ Run the build from the agent's workspace and select its agent ID.
 ```bash
 amc audit binder validation build --type iq-oq-pq --agent my-agent --since 2026-11-01 --out ./review.json
 amc audit binder validation verify ./review.json --pubkey ./reviewer-trusted-auditor.pem --binder ./review.html
+amc audit binder validation verify ./review.json --pubkey ./reviewer-trusted-auditor.pem --against ./workspace
 ```
 
 `--since` accepts a UTC date or an RFC 3339 timestamp ending in `Z` and includes evidence from that point onward. `--out` names a fresh JSON file inside the workspace. The build writes the signed package there and a print-ready HTML binder beside it. `--json` requests machine-readable command output.
 
-Open the HTML binder locally to review the controls, or use your browser's print dialog to save it as PDF. Keep the original package and HTML together when sharing them. Obtain the workspace auditor public key through a trusted channel before verifying the package offline. The signature authenticates the package bytes and the digest of the HTML. Supply `--binder` to check the exact HTML bytes as well.
+Open the HTML binder locally or print it to PDF. Keep the original JSON and HTML together when sharing them. The assessed workspace issues the package with its own auditor key. The package has no independent countersignature. Obtain the auditor public key through a trusted channel or use an independently trusted signed list.
 
-The evidence references identify records AMC checked when building the package. A subsequent build checks the records available at that time. Retention or changes to those records can affect its results.
+Offline verification proves that the admitted signer issued the signed content and that it is unchanged. It also checks whether the stated rules derive the reported control states from the included references. These checks cannot establish that the referenced evidence exists or is genuine. The binder embeds the digest of the canonical package content before the package and binder digests are attached. `--binder` checks that the supplied HTML is exactly the binder derived from the signed JSON, including its control states. The JSON signature covers both digests. Rebuild packages issued with the earlier v1 format to use these checks.
+
+`--against` reruns the evidence checks for the signed agent and time window, using the named workspace's available records. It carries forward the package's recorded applicability decision. Verification reports each changed control and exits 1 on a difference. This comparison does not publish files. Retention, key admission and current configuration can affect what it finds. A matching comparison does not establish independent provenance for machine-only keys.
+
+The JSON and binder show the fingerprints of the ledger-row, configuration and auditor keys, their admission basis, and the signed trust-list results. A basis can be an independent pin, a signed trust-list entry with its list ID, or the assessed machine's own key record. Evidence from a revoked or distrusted key is refused. For independent pins at build time, use `--expect-monitor <sha256>` for the ledger key or `--pubkey <file>` for the configuration key. Use `--trust-list <file>` and `--trust-root <sha256>` to supply a signed list and its independently obtained root.
 
 ## Select a layout
 
 | `--type` | Use it for | Records the organisation supplies |
 | --- | --- | --- |
-| `iq-oq-pq` | Installation, operation and performance evidence for computerised systems, organised in the GAMP 5 style. | Release verification tied to the installed bytes, any separate electronic-signature workflow and its tests, and the intended workload with acceptance criteria and a periodic review. |
-| `sr-11-7` | The historical model-risk documentation layout of SR 11-7. | Model register, intended use and limits, development choices, independent review, monitoring responsibilities and official change history. |
+| `iq-oq-pq` | The common installation, operational and performance qualification structure for computerised systems. | Release verification tied to the installed bytes, any separate electronic-signature workflow and its tests, and the intended workload with acceptance criteria and a periodic review. |
+| `sr-11-7` | Model-risk topics for SR 11-7 review. Check every topic reference against the source. | Model register, intended use and limits, development choices, independent review, monitoring responsibilities and official change history. |
 | `annex-iv` | Technical documentation evidence organised by the nine points of EU AI Act Annex IV. | The system description, development and data records, capability and oversight instructions, performance metric rationale, risk management, change records, standards and technical solutions, declaration of conformity and post-market monitoring plan. |
 
 Package rows paraphrase framework sections. A row marked **wording to be checked against the source** identifies a citation the reviewer should check before relying on the wording. For Annex IV, **to be supplied by the provider** is a placeholder for an organisation record. The provider supplies that content and assesses applicability.
@@ -39,6 +44,10 @@ Package rows paraphrase framework sections. A row marked **wording to be checked
 
 References name the source and its SHA-256 fingerprint. Depending on the source, they can also show session row bounds, suite and criterion verdicts, approval records, harness fingerprints, organisation floor identity, retention settings or signed diagnostics. The binder lists refused or unverifiable records alongside the unmet requirements. Finite runtime observations apply to the agent, configurations and cases exercised in those records.
 
+Session references require acceptance by the same full verifier as `amc agent-loop verify`. The OQ change-detection row is an in-memory self-check at build time. Related controls use the existing AMC mappings to evaluate bound ledger events, including denied audit types and applicable findings recorded in the workspace system session.
+
+The selected window allows up to 4,000 event rows, 16 MiB of event rows and 256 sessions per backend. A session with activity in the window brings its complete row history into those limits. At 50 rows per session, the row limit allows up to 80 sessions before other selected activity or the byte limit reduces capacity. If the window exceeds a limit, use a narrower `--since`. The full verifier still authenticates the global chain from its beginning, so verification time and memory also depend on retained history outside the selected window.
+
 ## Include suite results
 
 Run the suite for the same agent and keep the file written by `--out`.
@@ -47,7 +56,9 @@ Run the suite for the same agent and keep the file written by `--out`.
 amc eval suite run ./review-suite.yaml --agent my-agent --provider my-provider --out ./suite-results.json
 ```
 
-Find the `runId` in `suite-results.json` and copy the exact file into `.amc/validation/suite-results/<runId>.json` before building the package. The builder checks the file against the signed run receipt and verifies the recorded attempt sessions. It labels stand-in runs and unresolved attempts as context. A reviewer still supplies the workload protocol and confirms that it represents the deployment.
+The signed run receipt can preserve an aggregate failure by itself. To include measured criteria and positive workload evidence, find the `runId` in `suite-results.json` and place the exact file at `.amc/validation/suite-results/<runId>.json`. The builder checks its bytes against the signed receipt and verifies the recorded attempt sessions. It labels stand-in runs and unresolved attempts as context. A reviewer supplies the workload protocol and confirms that it represents the deployment.
+
+New diagnostic runs publish a signed failure receipt for the assessed agent. It preserves a recorded diagnostic failure if the display report is later removed. Older runs require their original sealed report to establish an agent-scoped diagnostic failure. The fallback report scan is bounded by file count and bytes. Reaching that bound leaves supplemental diagnostic report evidence unverified. The signed receipt query uses the selected window.
 
 ## Record a decision about applicability
 
@@ -64,4 +75,4 @@ The package records the reason, the person's identity and the time. The decision
 
 ## Use with a GRC export
 
-`amc export grc` includes `controls[].controlEvidence` for the selected diagnostic run's agent and time window. It contains the same reference fields, evidence state and remaining requirements as a package control. The original diagnostic claim, labels and SARIF findings keep their existing meaning. The manifest hash includes the added evidence fields.
+`amc export grc --with-validation-evidence` collects `controls[].controlEvidence` for the selected sealed diagnostic run's agent and time window. It uses the same reference fields, evidence states and remaining requirements as a package control. Without the flag, the command skips validation evidence collection. See the [GRC export guide](GRC_EXPORT.md).

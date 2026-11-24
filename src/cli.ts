@@ -10726,17 +10726,17 @@ exportGroup
   .requiredOption("--out <file>", "output manifest JSON path")
   .option("--sarif <file>", "also write a SARIF 2.1.0 file for security tooling")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
-  .option("--json", "print the manifest to stdout")
-  .action(async (opts: { framework: string; out: string; sarif?: string; agent?: string; json?: boolean }) => {
+  .option("--json", "print the manifest to stdout").option("--with-validation-evidence", "collect verified control evidence for the sealed run window")
+  .action(async (opts: { framework: string; out: string; sarif?: string; agent?: string; json?: boolean; withValidationEvidence?: boolean }) => {
     try {
       const { runGrcExportCli } = await import("./exports/grcCli.js");
-      runGrcExportCli({
+      await runGrcExportCli({
         workspace: process.cwd(),
         agentId: resolveAgentId(process.cwd(), opts.agent ?? activeAgent(program)),
         framework: opts.framework,
         out: opts.out,
         sarif: opts.sarif,
-        json: opts.json
+        json: opts.json, withValidationEvidence: opts.withValidationEvidence
       });
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
   });

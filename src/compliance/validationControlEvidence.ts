@@ -1,14 +1,16 @@
 import { z } from "zod";
-import { eventMeta, evidenceProducer } from "../claims/evidenceProvenance.js";
+import { canonicalize } from "../utils/json.js";
 import type { EvidenceEvent } from "../types.js";
-import { isBoundToControl, subjectRole } from "./evidenceBinding.js";
 import type { ComplianceMapping } from "./mappingSchema.js";
+import type { ValidationEvidenceAuthority } from "./validationEvidenceKeys.js";
+import { mappedValidationObservations, type ValidationMappingContext } from "./validationMappingEvidence.js";
 
 export interface ValidationInput {
   workspace: string;
   agentId: string;
   since: number;
   now: number;
+  validationAuthority?: ValidationEvidenceAuthority;
 }
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -21,6 +23,7 @@ const validationReference = z.strictObject({
   outcome: z.enum(["support", "violation", "context"]),
   facts: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
 });
+const verifiedReference = validationReference.extend({ verification: z.literal("verified") });
 
 const unverifiableReference = z.strictObject({
   kind, id: z.string().min(1), reason: z.string().min(1), digestSha256: digest.optional()
@@ -37,7 +40,7 @@ export const validationControlEvidence = z.strictObject({
   section: z.string().min(1),
   wordingToCheck: z.boolean(),
   state: z.enum(["evidenced", "partially evidenced", "not evidenced", "not applicable", "failed"]),
-  references: z.array(validationReference),
+  references: z.array(verifiedReference),
   unverifiable: z.array(unverifiableReference),
   unmet: z.array(z.string()),
   applicability: applicabilityDecision.nullable()
@@ -57,6 +60,7 @@ export interface ValidationObservation {
 export interface ValidationCollection {
   verified: ValidationObservation[];
   unverifiable: ValidationUnverifiable[];
+  mappingContext?: ValidationMappingContext;
 }
 
 export interface ValidationRequirement {
@@ -71,21 +75,21 @@ export interface ValidationControlSpec {
   section: string;
   requirements: readonly ValidationRequirement[];
   wordingToCheck?: boolean;
+  relatedMappings?: readonly ComplianceMapping[];
 }
 
-function eligible(row: ValidationObservation, mapping: ComplianceMapping, agentId: string): boolean {
-  if (row.reference.outcome === "context") return false;
-  const event = row.event;
-  if (!event) return row.reference.kind !== "ledger-event";
-  if (typeof eventMeta(event).tenantId === "string" && eventMeta(event).tenantId !== "") return false;
-  const role = subjectRole(event, agentId, mapping.binding?.scope ?? "agent");
-  if (role === "none" || (role === "violation-only" && row.reference.outcome !== "violation")) return false;
-  return evidenceProducer(event) === "amc-runtime" && mapping.evidenceRequirements.some(requirement =>
-    requirement.type === "requires_evidence_event" && requirement.eventTypes.includes(event.event_type)
-    && isBoundToControl(event, mapping, requirement));
+function acceptedKind(ref: ValidationReference, spec: ValidationControlSpec, kinds: Set<string>): boolean {
+  if (ref.outcome === "context") return false;
+  if (ref.kind === "suite-failure") return ref.outcome === "violation" && kinds.has("suite-criterion");
+  if (ref.kind === "ledger-event" && ref.outcome === "violation") {
+    return [spec.mapping, ...(spec.relatedMappings ?? [])].some(mapping =>
+      mapping.evidenceRequirements.some(requirement => requirement.type === "requires_no_audit"));
+  }
+  return kinds.has(ref.kind);
 }
 
-function evidenceState(references: readonly ValidationReference[], unmet: readonly string[], decision: ApplicabilityDecision | null) {
+function evidenceState(references: readonly ValidationReference[], unmet: readonly string[],
+  decision: ApplicabilityDecision | null): ValidationControlEvidence["state"] {
   if (references.some(ref => ref.outcome === "violation")) return "failed";
   if (decision !== null) return "not applicable";
   if (references.length === 0) return "not evidenced";
@@ -96,22 +100,40 @@ export function evaluateValidationControl(
   spec: ValidationControlSpec, agentId: string, evidence: ValidationCollection, decision?: ApplicabilityDecision
 ): ValidationControlEvidence {
   const kinds = new Set(spec.requirements.flatMap(requirement => requirement.kinds ?? []));
-  const eligibleRefs = evidence.verified
-    .filter(row => kinds.has(row.reference.kind) && eligible(row, spec.mapping, agentId))
-    .map(row => row.reference);
-  const references = [...new Map(eligibleRefs.map(ref => [JSON.stringify([ref.kind, ref.id, ref.digestSha256, ref.outcome]), ref])).values()];
+  const observations = evidence.verified.filter(row => !row.event && row.reference.kind !== "ledger-event").map(row => row.reference);
+  const mapped = mappedValidationObservations(evidence, spec, agentId);
+  const references = uniqueReferences([...observations, ...mapped].filter(ref => acceptedKind(ref, spec, kinds)))
+    .map(ref => ({ ...ref, verification: "verified" as const }));
+  const applicability = decision?.controlId === spec.mapping.id ? applicabilityDecision.parse(decision) : null;
+  return { ...describeControl(spec), ...deriveState(spec, references, applicability), references,
+    unverifiable: evidence.unverifiable.filter(item => kinds.has(item.kind)), applicability };
+}
+
+function uniqueReferences<T extends ValidationReference>(references: readonly T[]): T[] {
+  return [...new Map(references.map(ref => [JSON.stringify([ref.kind, ref.id, ref.digestSha256, ref.outcome]), ref])).values()];
+}
+
+function describeControl(spec: ValidationControlSpec) {
+  return { controlId: spec.mapping.id, title: `${spec.mapping.category}. ${spec.mapping.description}`,
+    section: spec.section, wordingToCheck: spec.wordingToCheck === true };
+}
+
+function deriveState(spec: ValidationControlSpec, references: readonly ValidationReference[], applicability: ApplicabilityDecision | null) {
   const unmet = spec.requirements.flatMap(requirement => {
     const distinct = new Set(references.filter(ref => ref.outcome === "support" && requirement.kinds?.includes(ref.kind)).map(ref => ref.id));
     if (distinct.size >= (requirement.minDistinct ?? 1)) return [];
     return [requirement.provider ? `${requirement.label} — to be supplied by the provider` : requirement.label];
   });
-  const applicability = decision?.controlId === spec.mapping.id ? applicabilityDecision.parse(decision) : null;
   const state = evidenceState(references, unmet, applicability);
-  return {
-    controlId: spec.mapping.id, title: `${spec.mapping.category}. ${spec.mapping.description}`, section: spec.section,
-    wordingToCheck: spec.wordingToCheck === true, state, references,
-    unverifiable: evidence.unverifiable.filter(item => kinds.has(item.kind)),
-    unmet: state === "not applicable" ? [] : unmet,
-    applicability
-  };
+  return { state, unmet: state === "not applicable" ? [] : unmet };
+}
+
+export function consistentValidationControl(spec: ValidationControlSpec, control: ValidationControlEvidence): boolean {
+  const { references, unverifiable, applicability, ...reported } = control;
+  const kinds = new Set(spec.requirements.flatMap(requirement => requirement.kinds ?? []));
+  return (applicability === null || applicability.controlId === spec.mapping.id) &&
+    references.length === uniqueReferences(references).length &&
+    references.every(ref => acceptedKind(ref, spec, kinds)) &&
+    unverifiable.every(ref => kinds.has(ref.kind)) &&
+    canonicalize(reported) === canonicalize({ ...describeControl(spec), ...deriveState(spec, references, applicability) });
 }

@@ -37,8 +37,11 @@ describe("validation evidence catalogues", () => {
     });
   });
 
-  test("requires a separate independent review in the historical SR 11-7 layout", () => {
+  test("requires a separate independent review in the SR 11-7 layout", () => {
     const rows = getValidationCatalogue("sr-11-7");
+    expect(rows.every(row => row.section.startsWith("SR 11-7 · ") && !row.section.includes("§"))).toBe(true);
+    expect(getValidationCatalogue("iq-oq-pq").find(row => row.mapping.id === "oq-tamper")?.requirements[0]?.label)
+      .toBe("Build-time self-check that an altered record is refused");
     expect(rows.map((row) => row.mapping.id)).toEqual([
       "sr-model-inventory", "sr-intended-use", "sr-development", "sr-independent-review", "sr-monitoring", "sr-change-history"
     ]);

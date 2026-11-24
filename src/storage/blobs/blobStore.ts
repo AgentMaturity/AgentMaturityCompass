@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync, readdirSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { z } from "zod";
@@ -17,8 +18,15 @@ import { publicKeyFromPrivate } from "../../crypto/keyHistoryEnvelope.js";
 import { assertVaultMaySign, assertSigningKeyUsable } from "../../keys/signingKeys.js";
 import { vaultStatus } from "../../vault/vault.js";
 import { inCheckPass } from "../../utils/checkPass.js";
+import { readContained } from "../../utils/containedFs.js";
 
 const blobIdRegex = /^blob_[a-z2-7]{26}$/;
+const containedReadLimit = new AsyncLocalStorage<number>();
+
+/** Use contained bounded blob reads throughout a verification, including async request re-derivation. */
+export function withContainedBlobReads<T>(maxBytes: number, verify: () => T): T {
+  return containedReadLimit.run(maxBytes, verify);
+}
 
 function toBase32(input: Buffer): string {
   const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
@@ -149,8 +157,8 @@ function readLegacyOrEncryptedBlob(workspace: string, payloadPath: string): {
   blobId: string | null;
   bytes: Buffer;
 } {
-  const absolute = normalizeStoredPath(workspace, payloadPath);
-  const bytes = readFileSync(absolute);
+  const limit = containedReadLimit.getStore();
+  const bytes = limit === undefined ? readFileSync(normalizeStoredPath(workspace, payloadPath)) : readContained(workspace, payloadPath, limit);
   const blobId = parseBlobIdFromPath(payloadPath);
   if (!blobId) {
     return { encrypted: false, blobId: null, bytes };

@@ -14,7 +14,9 @@ import { renderValidationBinder } from "../src/audit/validationBinder.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { initWorkspace } from "../src/workspace.js";
 import { canonicalize } from "../src/utils/json.js";
+import { getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { openLedger } from "../src/ledger/ledger.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { operatorTrustHome } from "./helpers/trustContext.js";
 
@@ -42,7 +44,7 @@ describe("validation control evidence", () => {
   test("requires verified references, lists gaps and makes violations take precedence", () => {
     const evidence: ValidationCollection = { verified: [{ reference: ref }], unverifiable: [] };
     expect(evaluateValidationControl(spec, input.agentId, evidence)).toMatchObject({
-      state: "partially evidenced", references: [ref], unmet: ["Written protocol — to be supplied by the provider"]
+      state: "partially evidenced", references: [{ ...ref, verification: "verified" }], unmet: ["Written protocol — to be supplied by the provider"]
     });
     expect(evaluateValidationControl({ ...spec, requirements: spec.requirements.slice(0, 1) }, input.agentId, evidence).state).toBe("evidenced");
     expect(evaluateValidationControl(spec, input.agentId, {
@@ -54,11 +56,16 @@ describe("validation control evidence", () => {
   });
 
   test("checks declared ledger bindings and subject even for otherwise verified rows", () => {
-    const event = { event_type: "audit", session_id: "s1", meta_json: JSON.stringify({
-      agentId: input.agentId, auditType: "RECORDED_ACTIVITY", source: "native"
+    const now = Date.now();
+    const event = { id: ref.id, event_hash: ref.digestSha256, ts: now, payload_inline: null, event_type: "audit", session_id: "s1", meta_json: JSON.stringify({
+      agentId: input.agentId, auditType: "RECORDED_ACTIVITY", source: "native", trustTier: "OBSERVED"
     }) } as EvidenceEvent;
     const ledger = { ...spec, requirements: [{ label: "Matching row", kinds: ["ledger-event"] }] };
-    const make = (row: EvidenceEvent) => ({ verified: [{ event: row, reference: { ...ref, kind: "ledger-event" } }], unverifiable: [] });
+    const make = (row: EvidenceEvent): ValidationCollection => ({
+      verified: [{ event: row, reference: { ...ref, ts: now, kind: "ledger-event" } }], unverifiable: [],
+      mappingContext: { workspaceId: "default", since: now - 1, now, monitorKeys: [],
+        reader: () => ({ trustList: null }) }
+    });
     expect(evaluateValidationControl(ledger, input.agentId, make(event)).state).toBe("evidenced");
     expect(evaluateValidationControl(ledger, "someone-else", make(event)).state).toBe("not evidenced");
     expect(evaluateValidationControl(ledger, input.agentId, make({ ...event, session_id: "system" })).state).toBe("not evidenced");
@@ -80,13 +87,61 @@ function preparedWorkspace(): string {
 }
 
 describe("portable package", () => {
+  test("records a signed workspace policy violation as failed in the package", async () => {
+    const workspace = preparedWorkspace();
+    const ledger = openLedger(workspace);
+    let rowId: string;
+    try {
+      ledger.startSession({ sessionId: "system", runtime: "amc", binaryPath: "diagnostic", binarySha256: ref.digestSha256 });
+      rowId = ledger.appendEvidence({ sessionId: "system", runtime: "amc", eventType: "audit",
+        payload: '{"auditType":"POLICY_VIOLATION"}', inline: true, meta: { trustTier: "OBSERVED" } });
+      ledger.sealSession("system");
+    } finally {
+      ledger.close();
+    }
+    const output = await buildValidationPackage({ workspace, agentId: "default", since: 0, now: Date.now(), type: "iq-oq-pq" });
+    expect(output.artifact.body.controls.find(control => control.controlId === "oq-guard")).toMatchObject({
+      state: "failed", references: [expect.objectContaining({ id: rowId, outcome: "violation", verification: "verified" })]
+    });
+    expect(verifyValidationPackage(readFileSync(output.packagePath), workspaceSelfTrust(workspace)).ok).toBe(true);
+  });
+
+  test("refuses re-signed inconsistent controls and re-signed unrelated HTML", async () => {
+    const workspace = preparedWorkspace();
+    const output = await buildValidationPackage({ workspace, agentId: "default", since: 0, now: Date.now(), type: "annex-iv" });
+    const trust = workspaceSelfTrust(workspace);
+    const key = getPrivateKeyPem(workspace, "artifact-seal");
+    type Body = typeof output.artifact.body;
+    const signed = (edit: (body: Body) => void, keepBinderHash = false) => {
+      const parsed = JSON.parse(readFileSync(output.packagePath, "utf8"));
+      edit(parsed.body);
+      const { binderSha256, packageDigestSha256, ...content } = parsed.body;
+      parsed.body.packageDigestSha256 = sha256Hex(canonicalize(content));
+      if (!keepBinderHash) parsed.body.binderSha256 = sha256Hex(renderValidationBinder(parsed.body));
+      parsed.digestSha256 = sha256Hex(canonicalize(parsed.body));
+      parsed.signature = signHexDigest(parsed.digestSha256, key);
+      return Buffer.from(canonicalize(parsed));
+    };
+    const binder = readFileSync(output.binderPath);
+    expect(binder.toString()).toContain(`Package content digest ${output.artifact.body.packageDigestSha256}`);
+    expect(verifyValidationPackage(signed(body => { body.controls[7]!.state = "evidenced"; }), trust).ok).toBe(false);
+    expect(verifyValidationPackage(signed(body => {
+      const risk = body.controls.find(control => control.controlId === "annex-iv-5")!;
+      const config = risk.references.find(reference => reference.kind === "signed-config")!;
+      Object.assign(config, { verification: "unverifiable" });
+    }), trust).ok).toBe(false);
+    const other = Buffer.from(binder.toString().replace('data-state="not evidenced"', 'data-state="evidenced"'));
+    expect(verifyValidationPackage(signed(body => { body.binderSha256 = sha256Hex(other); }, true), trust, other).ok).toBe(false);
+  });
+
   test("prints strings as text and gives each JSON state a matching binder row", () => {
     const attack = '</style><style>body{display:none}</style><img src=x onerror=alert(1)>';
     const control = evaluateValidationControl(spec, input.agentId, {
       verified: [{ reference: { ...ref, id: attack, facts: { name: attack } } }], unverifiable: []
     });
     const html = renderValidationBinder({ type: "annex-iv", agentId: attack,
-      generatedAt: input.now, since: input.since, notice: "Records for review.", controls: [control], context: [], unverifiable: [{ kind: "drift", id: attack, reason: "Digest changed" }] });
+      generatedAt: input.now, since: input.since, notice: "Records for review.", packageDigestSha256: ref.digestSha256,
+      evidenceKeys: [], controls: [control], context: [], unverifiable: [{ kind: "drift", id: attack, reason: "Digest changed" }] });
     expect(html).toContain("Evidence that could not be checked");
     expect(html).toContain("Not evidenced · Written protocol");
     expect(html).toContain('data-state="partially evidenced"');
@@ -155,7 +210,7 @@ describe("portable package", () => {
     const disallowed = /\b(certified|certification|compliant|compliance|validated|regulator.approved|tamper.proof)\b/i;
     expect(binder.toString()).not.toMatch(disallowed);
     expect(bytes.toString()).not.toMatch(disallowed);
-    expect(readFileSync("src/audit/validationBinder.ts", "utf8").replace("../compliance/", "../")).not.toMatch(disallowed);
+    expect(readFileSync("src/audit/validationBinder.ts", "utf8").replaceAll("../compliance/", "../")).not.toMatch(disallowed);
     writeFileSync(output.packagePath, changedBytes);
     expect(verifyValidationPackage(readFileSync(output.packagePath), trust).ok).toBe(false);
   });
@@ -201,9 +256,31 @@ describe("validation CLI", () => {
     const { roots: [trustRoot] } = JSON.parse(readFileSync(join(trustHome, "trust/trust-roots.json"), "utf8")) as { roots: [string] };
     const verify = [...prefix, "verify", packagePath, "--trust-list", join(trustHome, "trust/amc-trust-list.json"), "--trust-root", trustRoot];
     await command().parseAsync(verify, { from: "user" });
-    expect(log).toHaveBeenLastCalledWith("Package signature verified.");
+    expect(log).toHaveBeenLastCalledWith("Package signature and control states verified.");
     await command().parseAsync([...verify, "--binder", binderPath], { from: "user" });
-    expect(log).toHaveBeenLastCalledWith("Package signature and binder digest verified.");
+    expect(log).toHaveBeenLastCalledWith("Package signature, control states and binder verified.");
+  });
+
+  test("compares every changed control against a workspace without publishing another package", async () => {
+    const workspace = realpathSync(preparedWorkspace());
+    const result = await buildValidationPackage({ workspace, agentId: "default", since: 0, now: Date.now(), type: "iq-oq-pq" });
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const prefix = ["audit", "binder", "validation", "verify", result.packagePath, "--json",
+      "--pubkey", join(workspace, ".amc/keys/artifact-seal.pub"), "--against", workspace];
+    const code = process.exitCode;
+    try {
+      await command().parseAsync(prefix, { from: "user" });
+      expect(JSON.parse(log.mock.calls.at(-1)?.[0] as string)).toMatchObject({ ok: true, comparison: { matches: true, differences: [] } });
+      const yaml = join(workspace, ".amc/amc.config.yaml");
+      writeFileSync(yaml, Buffer.concat([readFileSync(yaml), Buffer.from("\n# changed\n")]));
+      await command().parseAsync(prefix, { from: "user" });
+      expect(JSON.parse(log.mock.calls.at(-1)?.[0] as string)).toMatchObject({ ok: false, comparison: {
+        matches: false, differences: expect.arrayContaining([expect.objectContaining({ controlId: "iq-configuration", actual: "not evidenced" })])
+      } });
+      expect(process.exitCode).toBe(1);
+    } finally {
+      process.exitCode = code;
+    }
   });
 
   test("returns JSON refusals for invalid dates and incomplete human decisions", async () => {

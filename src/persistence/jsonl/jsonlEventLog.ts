@@ -26,10 +26,11 @@
  *    a reordering read/write would silently break every `event_hash`.
  */
 import { closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, writeSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import type { EvidenceEvent } from "../../types.js";
-import { readContained } from "../../utils/containedFs.js";
+import { readContainedOrNull } from "../../utils/containedFs.js";
 import { ensureDir, pathExists, readUtf8 } from "../../utils/fs.js";
+import { containedJsonlReadsRequired, visitContainedJsonl } from "./containedJsonl.js";
 export { JsonlWriterLock } from "./jsonlWriterLock.js";
 
 export function jsonlRoot(workspace: string): string {
@@ -165,12 +166,23 @@ function splitLines(text: string): string[] {
 
 /** Every event in the log, in append order. Throws on a malformed line. */
 export function readEventRows(workspace: string, maxBytes?: number): EvidenceEvent[] {
+  if (maxBytes === undefined && containedJsonlReadsRequired()) {
+    const rows: EvidenceEvent[] = [];
+    visitEventRows(workspace, row => rows.push(row));
+    return rows;
+  }
   const path = jsonlEventsPath(workspace);
   if (maxBytes === undefined && !pathExists(path)) {
     return [];
   }
-  const text = maxBytes === undefined ? readUtf8(path) : readContained(workspace, ".amc/jsonl/events.jsonl", maxBytes).toString("utf8");
+  const text = maxBytes === undefined ? readUtf8(path) : readContainedOrNull(workspace, relative(workspace, path), maxBytes)?.toString("utf8") ?? "";
   return splitLines(text).map((line, index) => parseEventLine(line, index + 1));
+}
+
+export function visitEventRows(workspace: string, visit: (row: EvidenceEvent, bytes: number) => void): void {
+  visitContainedJsonl(workspace, jsonlEventsPath(workspace), (line, lineNumber) => {
+    visit(parseEventLine(line, lineNumber), Buffer.byteLength(line));
+  });
 }
 
 /**

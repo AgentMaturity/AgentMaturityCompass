@@ -1,5 +1,6 @@
 import { mappingEntry } from "./mappings/mappingEntry.js";
 import type { ValidationControlSpec, ValidationRequirement } from "./validationControlEvidence.js";
+import { validationMappings } from "./validationMappingEvidence.js";
 
 export const validationTypes = ["iq-oq-pq", "sr-11-7", "annex-iv"] as const;
 export type ValidationType = typeof validationTypes[number];
@@ -7,6 +8,14 @@ export type ValidationType = typeof validationTypes[number];
 const evidence = (label: string, ...kinds: string[]): ValidationRequirement => ({ label, kinds });
 const manual = (label: string): ValidationRequirement => ({ label });
 const provider = (label: string): ValidationRequirement => ({ label, provider: true });
+
+const relatedMappings: Record<string, readonly string[]> = {
+  "oq-guard": ["soc2_security", "soc2_privacy"], "oq-approval": ["euai_art14_human_oversight"],
+  "oq-signing": ["euai_art12_record_keeping"], "pq-monitoring": ["iso42001_clause_9_performance_evaluation"],
+  "sr-monitoring": ["nist_measure"], "annex-iv-3": ["euai_art14_human_oversight", "euai_art10_data_governance"],
+  "annex-iv-4": ["euai_art15_accuracy_robustness"], "annex-iv-5": ["euai_art9_risk_management"],
+  "annex-iv-9": ["euai_art72_post_market_monitoring"]
+};
 
 function controlFor(framework: string) {
   const mapping = mappingEntry(framework);
@@ -16,6 +25,7 @@ function controlFor(framework: string) {
       requirements: [{ type: "requires_evidence_event", eventTypes: ["artifact", "review", "test", "audit"], minObservedRatio: 1 }] }),
     section,
     requirements,
+    relatedMappings: validationMappings(...(relatedMappings[id] ?? [])),
     wordingToCheck: true
   });
 }
@@ -48,8 +58,8 @@ const installationOperationPerformance: readonly ValidationControlSpec[] = [
       manual("Electronic-signature workflow and test records for the intended use")
     ]),
   iq("oq-tamper", "OQ — Change detection", "21 CFR § 11.10(a), (e); EU GMP Annex 11 §§ 4, 9",
-    "Exercise detection of an altered record and keep the result of that check.", [
-      evidence("Recorded test exercising detection of an altered record", "tamper-test")
+    "Exercise detection of an altered in-memory record when building the package.", [
+      evidence("Build-time self-check that an altered record is refused", "tamper-test")
     ]),
   iq("pq-workload", "PQ — Intended workload", "21 CFR § 11.10(a); EU GMP Annex 11 § 4",
     "Measure the agent's performance over time on representative workloads.", [
@@ -64,33 +74,33 @@ const installationOperationPerformance: readonly ValidationControlSpec[] = [
 ];
 
 const sr = controlFor("SR_11_7");
-const historicalModelRisk: readonly ValidationControlSpec[] = [
-  sr("sr-model-inventory", "Model inventory", "Historical SR 11-7 § V",
+const modelRisk: readonly ValidationControlSpec[] = [
+  sr("sr-model-inventory", "Model inventory", "SR 11-7 · Model inventory",
     "Link the model and agent configuration to the organisation's model register.", [
       evidence("Signed configuration identifying the model route", "model-inventory"),
       manual("Model register entry with owner, status, materiality and inventory identifier")
     ]),
-  sr("sr-intended-use", "Intended use and limits", "Historical SR 11-7 § III",
+  sr("sr-intended-use", "Intended use and limits", "SR 11-7 · Intended use and limits",
     "Document the business purpose, users, operating conditions and limitations.", [
       manual("Intended use, acceptable inputs and outputs, restrictions and known limitations")
     ]),
-  sr("sr-development", "Development evidence", "Historical SR 11-7 § III",
+  sr("sr-development", "Development evidence", "SR 11-7 · Development evidence",
     "Keep the record of how the model was developed, configured and tested.", [
       evidence("Harness configuration recorded for the agent", "harness-history"),
       evidence("Measured suite and criterion outcomes", "suite-criterion"),
       manual("Development choices, alternatives, assumptions and data assessment")
     ]),
-  sr("sr-independent-review", "Independent review", "Historical SR 11-7 § IV",
+  sr("sr-independent-review", "Independent review", "SR 11-7 · Independent review",
     "Document an independent challenge of design, use and observed outcomes.", [
       manual("Independent reviewer, scope, challenge methods, results, and open findings")
     ]),
-  sr("sr-monitoring", "Ongoing monitoring", "Historical SR 11-7 § IV",
+  sr("sr-monitoring", "Ongoing monitoring", "SR 11-7 · Ongoing monitoring",
     "Track outcomes, drift and issues after deployment against review thresholds.", [
       { ...evidence("Measured workload outcomes over time", "workload-history"), minDistinct: 2 },
       evidence("Recorded drift observation", "drift"), evidence("Recorded incident", "incident"),
       manual("Monitoring frequency, thresholds, assigned owners and decisions")
     ]),
-  sr("sr-change-history", "Change history", "Historical SR 11-7 §§ III–V",
+  sr("sr-change-history", "Change history", "SR 11-7 · Change history",
     "Record model and configuration changes and link them to observed harness fingerprints.", [
       { ...evidence("Distinct historical harness fingerprints", "harness-history"), minDistinct: 2 },
       manual("Change log with reasons, decision makers and effective dates")
@@ -151,7 +161,7 @@ const technicalDocumentation: readonly ValidationControlSpec[] = [
 
 const catalogues: Record<ValidationType, readonly ValidationControlSpec[]> = {
   "iq-oq-pq": installationOperationPerformance,
-  "sr-11-7": historicalModelRisk,
+  "sr-11-7": modelRisk,
   "annex-iv": technicalDocumentation
 };
 

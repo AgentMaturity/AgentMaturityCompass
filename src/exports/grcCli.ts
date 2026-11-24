@@ -4,6 +4,7 @@ import { formatClaimLabel, renderClaimLabel } from "../claims/eligibility/index.
 import { printClaimResult, withClaimFields } from "../cli/claimOutput.js";
 import { readRunReportBytes, runReportFilesIn } from "../diagnostic/runReportResolution.js";
 import { collectValidationEvidence } from "../compliance/validationEvidenceInputs.js";
+import type { ValidationCollection } from "../compliance/validationControlEvidence.js";
 import { escapeTerminalControls, oneLineText } from "../utils/terminalEscape.js";
 import { sealedRunReportVerifies } from "../diagnostic/reportSeal.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
@@ -21,21 +22,14 @@ const ALLOWED: GrcFramework[] = ["SOC2", "NIST_AI_RMF", "ISO_42001", "EU_AI_ACT"
 function newestRun(workspace: string, agentId: string): DiagnosticReport {
   const id = resolveAgentId(workspace, agentId);
   let newest: DiagnosticReport | null = null;
-  let remaining = 10_000;
-  let remainingBytes = 64 * 1024 * 1024;
   for (const dir of new Set([getAgentPaths(workspace, id).runsDir, join(workspace, ".amc", "runs")])) {
-    const files = runReportFilesIn(workspace, dir);
-    remaining -= files.length;
-    if (remaining < 0) throw new Error("More than 10,000 diagnostic files were found in the workspace.");
-    for (const file of files) {
+    for (const file of runReportFilesIn(workspace, dir)) {
       let bytes: Buffer;
       try {
         bytes = readRunReportBytes(workspace, file);
       } catch {
         continue; // an unreadable file is not a run
       }
-      remainingBytes -= bytes.length;
-      if (remainingBytes < 0) throw new Error("The diagnostic files exceed the 64 MiB export read limit.");
       let report: DiagnosticReport | null;
       try {
         report = JSON.parse(bytes.toString("utf8")) as DiagnosticReport | null;
@@ -50,14 +44,17 @@ function newestRun(workspace: string, agentId: string): DiagnosticReport {
   return newest;
 }
 
-export function runGrcExportCli(params: {
+interface GrcExportOptions {
   workspace: string;
   agentId: string;
   framework: string;
   out: string;
   sarif?: string;
   json?: boolean;
-}): void {
+  withValidationEvidence?: boolean;
+}
+
+export function runGrcExportCli(params: GrcExportOptions): void | Promise<void> {
   const fw = params.framework.toUpperCase() as GrcFramework;
   if (!ALLOWED.includes(fw)) {
     throw new Error(`--framework must be one of: ${ALLOWED.join(", ")}`);
@@ -65,12 +62,18 @@ export function runGrcExportCli(params: {
   // The seal decides what the run may claim; selection never reads the run's own status.
   const report = newestRun(params.workspace, params.agentId);
   const sealVerified = sealedRunReportVerifies(params.workspace, report as unknown as Record<string, unknown>);
-  const manifest = buildGrcEvidenceManifest(fw, { ...report, agentId: report.agentId || params.agentId },
-    { sealVerified, now: Date.now(), evidence: sealVerified && report.agentId === params.agentId
+  if (params.withValidationEvidence && sealVerified && report.agentId === params.agentId
       && Number.isSafeInteger(report.windowStartTs) && Number.isSafeInteger(report.windowEndTs)
-      && report.windowStartTs >= 0 && report.windowEndTs >= report.windowStartTs
-      ? collectValidationEvidence({ workspace: params.workspace, agentId: params.agentId,
-        since: report.windowStartTs, now: report.windowEndTs }) : undefined });
+      && report.windowStartTs >= 0 && report.windowEndTs >= report.windowStartTs) {
+    return Promise.resolve().then(() => collectValidationEvidence({ workspace: params.workspace, agentId: params.agentId,
+      since: report.windowStartTs, now: report.windowEndTs })).then(evidence => writeExport(params, fw, report, sealVerified, evidence));
+  }
+  writeExport(params, fw, report, sealVerified);
+}
+
+function writeExport(params: GrcExportOptions, fw: GrcFramework, report: DiagnosticReport, sealVerified: boolean, evidence?: ValidationCollection) {
+  const manifest = buildGrcEvidenceManifest(fw, { ...report, agentId: report.agentId || params.agentId },
+    { sealVerified, now: Date.now(), evidence });
   writeFileAtomic(resolve(params.workspace, params.out), JSON.stringify(manifest, null, 2), 0o644);
   if (params.sarif) {
     writeFileAtomic(resolve(params.workspace, params.sarif), JSON.stringify(grcManifestToSarif(manifest), null, 2), 0o644);

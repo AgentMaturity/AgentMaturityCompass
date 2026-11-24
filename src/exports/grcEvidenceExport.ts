@@ -20,6 +20,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { evaluateValidationControl, type ValidationCollection, type ValidationControlEvidence } from "../compliance/validationControlEvidence.js";
 import { mappingEntry } from "../compliance/mappings/mappingEntry.js";
+import { validationMappings } from "../compliance/validationMappingEvidence.js";
 
 export type GrcFramework = "SOC2" | "NIST_AI_RMF" | "ISO_42001" | "EU_AI_ACT";
 
@@ -99,11 +100,20 @@ const CONTROL_OBSERVATIONS: Record<string, readonly string[]> = {
   "10.2": ["incident"], "Art.12": ["session-chain", "retention"], "Art.14": ["approval"],
   "Art.15": ["guard-denial", "tamper-test"]
 };
+const RELATED_MAPPING: Record<string, string> = {
+  "CC7.2": "soc2_availability", "CC7.3": "soc2_security", "CC8.1": "soc2_processing_integrity",
+  "GOVERN-1.1": "nist_govern", "MEASURE-2.1": "nist_measure", "MANAGE-2.2": "nist_manage",
+  "8.1": "iso42001_clause_8_operation", "9.1": "iso42001_clause_9_performance_evaluation",
+  "10.2": "iso42001_clause_10_improvement", "Art.12": "euai_art12_record_keeping",
+  "Art.14": "euai_art14_human_oversight", "Art.15": "euai_art15_accuracy_robustness"
+};
 
 function grcControlEvidence(framework: GrcFramework, spec: ControlSpec, agentId: string, evidence: ValidationCollection) {
   const mapping = mappingEntry(framework)({ id: spec.controlId, category: spec.surface, description: spec.title, packs: [],
     requirements: [{ type: "requires_evidence_event", eventTypes: ["audit", "test", "review", "artifact", "metric"], minObservedRatio: 0 }] });
-  return evaluateValidationControl({ mapping, section: spec.controlId, requirements: [
+  const relatedMappings = validationMappings(RELATED_MAPPING[spec.controlId]!, ...(spec.controlId === "CC7.3" ? ["soc2_privacy"] : []));
+  return evaluateValidationControl({ mapping, relatedMappings,
+    section: spec.controlId, requirements: [
     { label: "AMC observations linked to this control", kinds: ["ledger-event", ...(CONTROL_OBSERVATIONS[spec.controlId] ?? [])] },
     { label: "Organisation records and review for the full control" }
   ] }, agentId, evidence);

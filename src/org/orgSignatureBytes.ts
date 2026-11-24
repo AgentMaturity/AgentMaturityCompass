@@ -11,7 +11,7 @@ import { inCheckPass } from "../utils/checkPass.js";
 
 /** Explicit-kind same-read verifier for migrated consumers; never changes the trust.yaml/bootstrap facade. */
 export const verifyAuditorSignatureBytes = inCheckPass(function verifyAuditorSignatureBytes(workspace: string, kind: SignKind, bytes: Uint8Array, sidecar: Uint8Array,
-  options: { workspacePurposeOnly?: boolean } = {}): {
+  options: { workspacePurposeOnly?: boolean; workspacePurposeKeyPem?: string } = {}): {
   valid: boolean; reason: string | null;
 } {
   try {
@@ -21,7 +21,7 @@ export const verifyAuditorSignatureBytes = inCheckPass(function verifyAuditorSig
     const purpose = signingPurposeForKind(kind), keys: string[] = [];
     if (options.workspacePurposeOnly) {
       if (signed.envelope?.signer.type === "NOTARY") return { valid: false, reason: "signature uses a shared notary authority" };
-      keys.push(getSigningPublicKeyPem(workspace, purpose));
+      keys.push(options.workspacePurposeKeyPem ?? getSigningPublicKeyPem(workspace, purpose));
     } else if (signed.envelope?.signer.type === "NOTARY") {
       // A label does not turn an ordinary role/purpose signature into a notary signature.
       const history = readHistory(workspace, "auditor", getPublicKeyPem(workspace, "auditor"));

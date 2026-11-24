@@ -1,6 +1,11 @@
+import { eventMeta, evidenceProducer } from "../claims/evidenceProvenance.js";
+import { getSigningPublicKeyPem } from "../keys/signingKeys.js";
 import type { Ledger } from "../ledger/ledger.js";
+import { verifyRowIntegrity } from "../persistence/sessionStoreVerification.js";
+import { extractEnvelope } from "../session/sessionTypes.js";
 import type { RiskTier, RuntimeName } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
+import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import type { ParsedEvidenceEvent } from "./gates.js";
 
 export interface AuditFinding {
@@ -395,6 +400,26 @@ function dedupeFindings(findings: AuditFinding[]): AuditFinding[] {
   return out;
 }
 
+function policyFindingAgent(ledger: Ledger, finding: AuditFinding): string | undefined {
+  if (finding.auditType !== "POLICY_VIOLATION" || finding.sessionId === "system" || process.env.AMC_NO_SIGN === "1") return undefined;
+  const key = getSigningPublicKeyPem(ledger.workspace, "ledger-row");
+  const workspaceId = workspaceIdFromDirectory(ledger.workspace);
+  let agentId: string | undefined;
+  for (const id of finding.relatedEventIds) {
+    const row = ledger.getEventById(id);
+    if (!row || row.session_id !== finding.sessionId || evidenceProducer(row) !== "amc-runtime" || extractEnvelope(row.meta_json)?.synthetic === true) return undefined;
+    const meta = eventMeta(row);
+    if (typeof meta.agentId !== "string" || meta.agentId.length === 0 || meta.trustTier === "SELF_REPORTED" ||
+      (meta.tenantId != null && meta.tenantId !== "") || (meta.workspaceId != null && meta.workspaceId !== workspaceId) ||
+      (agentId !== undefined && agentId !== meta.agentId)) return undefined;
+    const errors: string[] = [];
+    verifyRowIntegrity([key], row, errors);
+    if (errors.length > 0) return undefined;
+    agentId = meta.agentId;
+  }
+  return agentId;
+}
+
 export function persistAuditFindings(ledger: Ledger, findings: AuditFinding[], runId: string): string[] {
   const deduped = dedupeFindings(findings);
   if (deduped.length === 0) {
@@ -412,6 +437,7 @@ export function persistAuditFindings(ledger: Ledger, findings: AuditFinding[], r
 
   try {
   for (const finding of deduped) {
+    const agentId = policyFindingAgent(ledger, finding);
     const id = ledger.appendEvidence({
       sessionId: auditSessionId,
       runtime: finding.runtime,
@@ -434,6 +460,7 @@ export function persistAuditFindings(ledger: Ledger, findings: AuditFinding[], r
         questionId: finding.questionId,
         runId,
         sourceSessionId: finding.sessionId,
+        ...(agentId === undefined ? {} : { agentId }),
         source: "derived"
       }
     });

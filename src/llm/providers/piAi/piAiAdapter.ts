@@ -10,6 +10,7 @@
 import { credentialRef } from "../../../credentials/credentialRef.js";
 import { openSessionEventStore } from "../../../persistence/openSessionEventStore.js";
 import { parseRequestHeaderMeta } from "../../../session/requestHeaderMeta.js";
+import type { EvidenceEvent } from "../../../types.js";
 import type { LlmRouteConfig } from "../../adapter/adapterRegistry.js";
 import type { LlmAdapter } from "../../adapter/adapterTypes.js";
 import { provenContract, type CapabilitySupport, type ProviderCapabilities, type ProviderCapability } from "../../adapter/providerCapabilities.js";
@@ -99,13 +100,15 @@ export async function piAiRouteFor(routeId: string, options: { readonly baseUrl?
  */
 export async function piAiDerivationEncoders(workspace: string, sessionId: string, deps?: PiAiLoaderDeps): Promise<RequestEncoderRegistry | null> {
   const store = openSessionEventStore(workspace, undefined, { readOnly: true });
-  let usesPiAi: boolean;
   try {
-    usesPiAi = store.readSessionEvents(sessionId).some((event) => event.event_type === "request/header"
-      && isPiAiRoute(parseRequestHeaderMeta(event.meta_json)?.encoderId ?? ""));
+    return piAiEncodersFromEvents(store.readSessionEvents(sessionId), deps);
   } finally {
     store.close();
   }
+}
+
+export async function piAiEncodersFromEvents(events: readonly EvidenceEvent[], deps?: PiAiLoaderDeps): Promise<RequestEncoderRegistry | null> {
+  const usesPiAi = events.some((event) => event.event_type === "request/header" && isPiAiRoute(parseRequestHeaderMeta(event.meta_json)?.encoderId ?? ""));
   if (!usesPiAi) return null;
   try { return registryWith(await loadPiAi(deps)); } catch { return null; }
 }

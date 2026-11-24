@@ -31,7 +31,9 @@ const suiteResults = z.object({
 });
 type SuiteResults = z.infer<typeof suiteResults>;
 const suiteReceipt = z.object({ runId, suiteId: identity, suiteSha256: suiteDigest, agentId: identity,
-  resultsSha256: suiteDigest, attempts: time, passes: time, errors: time });
+  resultsSha256: suiteDigest, attempts: time, passes: time, errors: time })
+  .refine(receipt => receipt.passes <= receipt.attempts - receipt.errors);
+type SuiteReceipt = z.infer<typeof suiteReceipt>;
 const caseStamp = z.object({ caseExecution: z.object({
   casebookId: z.string(), caseId: z.string(), caseSha256: suiteDigest, trialId: z.string()
 }) });
@@ -47,9 +49,7 @@ export interface SuiteSession {
   digestSha256: string;
 }
 
-function checkedResults(row: EvidenceEvent, input: ValidationInput): { suite: SuiteResults; digest: string } {
-  const receipt = suiteReceipt.parse(eventMeta(row));
-  if (row.session_id !== `eval-suite-${receipt.runId}` || receipt.agentId !== input.agentId) throw new Error("Suite receipt subject mismatch");
+function checkedResults(receipt: SuiteReceipt, row: EvidenceEvent, input: ValidationInput): { suite: SuiteResults; digest: string } {
   const bytes = readContained(input.workspace, `.amc/validation/suite-results/${receipt.runId}.json`, MAX_SUITE_BYTES);
   const digest = sha256Hex(bytes);
   if (receipt.resultsSha256 !== digest) throw new Error("Suite results changed");
@@ -59,7 +59,8 @@ function checkedResults(row: EvidenceEvent, input: ValidationInput): { suite: Su
     suite.suiteSha256 !== receipt.suiteSha256 || suite.startedAt > suite.endedAt || suite.endedAt > row.ts ||
     suite.summary.attempts !== receipt.attempts || suite.summary.passes !== receipt.passes || suite.summary.errors !== receipt.errors ||
     attempts.length !== receipt.attempts || attempts.filter(attempt => attempt.verdict === "pass").length !== receipt.passes ||
-    attempts.filter(attempt => attempt.verdict === "error").length !== receipt.errors) {
+    attempts.filter(attempt => attempt.verdict === "error").length !== receipt.errors ||
+    attempts.some(attempt => attempt.verdict === "pass" && attempt.graders.some(grader => grader.status !== "pass"))) {
     throw new Error("Suite receipt does not describe the result");
   }
   return { suite, digest };
@@ -87,12 +88,13 @@ function measured(suite: SuiteResults, sessions: ReadonlyMap<string, SuiteSessio
   }));
 }
 
-function recordCriteria(result: ValidationCollection, suite: SuiteResults, reference: ValidationReference, sessions: ReadonlyMap<string, SuiteSession>): void {
+function recordCriteria(result: ValidationCollection, suite: SuiteResults, reference: ValidationReference, sessions: ReadonlyMap<string, SuiteSession>, qualified: boolean): void {
   for (const task of suite.tasks) for (const attempt of task.attempts) {
     const linked = attemptSession(suite, task.taskId, attempt, sessions);
     for (const [index, criterion] of attempt.graders.entries()) {
       result.verified.push({ reference: {
         ...reference, kind: "suite-criterion", id: `${suite.runId}:${task.taskId}:${attempt.attempt}:${index + 1}`,
+        outcome: qualified ? criterion.status === "fail" ? "violation" : "support" : "context",
         facts: { ...reference.facts, taskId: task.taskId, attempt: attempt.attempt, reportedSessionId: attempt.sessionId,
           attemptVerdict: attempt.verdict, criterion: index + 1, grader: criterion.type, verdict: criterion.status,
           ...(linked ? { sessionId: attempt.sessionId, sessionDigestSha256: linked.digestSha256,
@@ -108,12 +110,23 @@ function unavailable(result: ValidationCollection, id: string, reason: string): 
   }
 }
 
+function recordSuiteFailure(result: ValidationCollection, receipt: SuiteReceipt, row: EvidenceEvent): void {
+  const { attempts, passes, errors, runId, suiteId, suiteSha256, resultsSha256 } = receipt;
+  const failedAttempts = attempts - passes - errors;
+  if (failedAttempts === 0) return;
+  const reference = { id: runId, digestSha256: row.event_hash, ts: row.ts, outcome: "violation" as const, facts: {
+    suiteId, suiteSha256, resultsSha256, attempts, passes, errors, failedAttempts, receiptRowId: row.id,
+    receiptSessionId: row.session_id, evidenceScope: "signed suite attempt counts"
+  } };
+  result.verified.push({ reference: { ...reference, kind: "suite-failure" } }, { reference: { ...reference, kind: "workload-history" } });
+}
+
 function collectSuiteResult(
-  result: ValidationCollection, input: ValidationInput, row: EvidenceEvent, sessions: ReadonlyMap<string, SuiteSession>,
+  result: ValidationCollection, input: ValidationInput, receipt: SuiteReceipt, row: EvidenceEvent, sessions: ReadonlyMap<string, SuiteSession>,
   remainingCriteria: number
 ): number {
   try {
-    const { suite, digest } = checkedResults(row, input);
+    const { suite, digest } = checkedResults(receipt, row, input);
     const criteria = suite.tasks.reduce((total, task) =>
       total + task.attempts.reduce((count, attempt) => count + attempt.graders.length, 0), 0);
     if (criteria > remainingCriteria) {
@@ -121,20 +134,18 @@ function collectSuiteResult(
       return 0;
     }
     const qualified = measured(suite, sessions);
-    const reference: ValidationReference = { kind: "suite", id: suite.runId, digestSha256: digest, ts: suite.endedAt,
-      outcome: qualified ? "support" : "context",
-      facts: { suiteId: suite.suiteId, suiteSha256: suite.suiteSha256, providerId: suite.provider.providerId,
+    const allPassed = receipt.attempts === receipt.passes;
+    const reference: ValidationReference = { kind: "suite", id: suite.runId, digestSha256: digest, ts: row.ts,
+      outcome: qualified ? allPassed ? "support" : "violation" : "context",
+      facts: { suiteId: suite.suiteId, suiteSha256: suite.suiteSha256, providerId: suite.provider.providerId, measuredEndedAt: suite.endedAt,
         attempts: suite.summary.attempts, passes: suite.summary.passes, errors: suite.summary.errors,
         receiptRowId: row.id, receiptDigestSha256: row.event_hash, receiptSessionId: row.session_id } };
     result.verified.push({ reference });
-    recordCriteria(result, suite, reference, sessions);
-    if (qualified) {
-      const failed = suite.tasks.some(task => task.attempts.some(attempt => attempt.verdict === "fail"));
-      result.verified.push({ reference: { ...reference, kind: "workload-history", outcome: failed ? "violation" : "support" } });
-    }
+    recordCriteria(result, suite, reference, sessions, qualified);
+    if (qualified && allPassed) result.verified.push({ reference: { ...reference, kind: "workload-history" } });
     return criteria;
   } catch {
-    unavailable(result, row.session_id.slice("eval-suite-".length),
+    unavailable(result, receipt.runId,
       "The contained suite result is missing, unreadable, or disagrees with its signed receipt.");
     return 0;
   }
@@ -143,14 +154,23 @@ function collectSuiteResult(
 export function collectSuiteResults(
   result: ValidationCollection, input: ValidationInput, rows: readonly EvidenceEvent[], sessions: ReadonlyMap<string, SuiteSession>
 ): void {
-  const newest = [...rows].reverse().sort((a, b) => b.ts - a.ts).slice(0, MAX_SUITE_FILES);
-  if (rows.length > newest.length) {
-    const skipped = rows.length - newest.length;
+  const receipts = [];
+  for (const row of [...rows].reverse().sort((a, b) => b.ts - a.ts)) {
+    const receipt = suiteReceipt.safeParse(eventMeta(row)).data;
+    if (!receipt || row.session_id !== `eval-suite-${receipt.runId}` || receipt.agentId !== input.agentId) {
+      unavailable(result, row.session_id, "The signed suite receipt fields or subject did not verify.");
+      continue;
+    }
+    recordSuiteFailure(result, receipt, row);
+    receipts.push({ receipt, row });
+  }
+  if (receipts.length > MAX_SUITE_FILES) {
+    const skipped = receipts.length - MAX_SUITE_FILES;
     unavailable(result, "suite-file-limit",
-      `The build examines at most ${MAX_SUITE_FILES} suite receipts. ${skipped} ${skipped === 1 ? "receipt" : "receipts"} left unchecked. Use --since to narrow the window.`);
+      `The build examines at most ${MAX_SUITE_FILES} suite result files. ${skipped} ${skipped === 1 ? "file" : "files"} left unchecked. Use --since to narrow the window.`);
   }
   let remainingCriteria = MAX_SUITE_CRITERIA;
-  for (const row of newest) {
-    remainingCriteria -= collectSuiteResult(result, input, row, sessions, remainingCriteria);
+  for (const { receipt, row } of receipts.slice(0, MAX_SUITE_FILES)) {
+    remainingCriteria -= collectSuiteResult(result, input, receipt, row, sessions, remainingCriteria);
   }
 }

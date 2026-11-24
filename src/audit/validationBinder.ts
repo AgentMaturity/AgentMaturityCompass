@@ -1,5 +1,7 @@
 import type { ValidationControlEvidence, ValidationReference, ValidationUnverifiable } from "../compliance/validationControlEvidence.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import type { validationEvidenceKeySchema } from "../compliance/validationEvidenceKeys.js";
+import type { z } from "zod";
 
 const escaped = (value: string) => escapeTerminalControls(value)
   .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
@@ -10,7 +12,7 @@ function list(items: readonly string[]): string {
 }
 
 function referenceText(ref: ValidationReference): string {
-  const facts = Object.entries(ref.facts).map(([key, value]) => `${key}=${value ?? "not evidenced"}`);
+  const facts = Object.keys(ref.facts).sort().map(key => `${key}=${ref.facts[key] ?? "not evidenced"}`);
   return [ref.kind, ref.id, ref.digestSha256, ref.ts === null ? "time not evidenced" : new Date(ref.ts).toISOString(),
     ref.outcome, ...facts].join(" · ");
 }
@@ -36,6 +38,8 @@ export function renderValidationBinder(input: {
   generatedAt: number;
   since: number;
   notice: string;
+  packageDigestSha256: string;
+  evidenceKeys: readonly z.infer<typeof validationEvidenceKeySchema>[];
   controls: readonly ValidationControlEvidence[];
   context: readonly ValidationReference[];
   unverifiable: readonly ValidationUnverifiable[];
@@ -51,6 +55,11 @@ section{border-top:1px solid #777;padding:.75rem 0}h1,h2{line-height:1.2}h2{font
 <h1>Evidence package</h1><p>${escaped(input.type)} · ${escaped(input.agentId)}</p>
 <p>Window ${new Date(input.since).toISOString()} to ${new Date(input.generatedAt).toISOString()}</p>
 <p>${escaped(input.notice)}</p>
+<p>Self-issued by the assessed workspace’s own auditor key.</p>
+<p>Package content digest ${escaped(input.packageDigestSha256)}</p>
+<section><h2>Evidence keys</h2>${list(input.evidenceKeys.map(key => [
+  key.purpose, key.fingerprint ?? "fingerprint unavailable", key.anchor, key.trustListCheck, key.trustListId, key.refusal
+].filter(Boolean).join(" · ")))}</section>
 ${input.controls.map(controlHtml).join("\n")}
 ${input.context.length ? `<section><h2>Recorded context</h2>${list(input.context.map(referenceText))}</section>` : ""}
 ${input.unverifiable.length ? `<section><h2>Evidence that could not be checked</h2>${list(input.unverifiable.map(unverifiableText))}</section>` : ""}
