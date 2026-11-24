@@ -1,12 +1,11 @@
 import type Database from "better-sqlite3";
 import { boundProviderKey } from "../keys/keyset.js";
 import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
-import { readEvidenceBlob } from "../ledger/boundedEvidenceBlob.js";
+import { readEvidenceBlob } from "./updateEvidenceFiles.js";
 import { inlinePlaintextOrNull } from "../ledger/encryption/ledgerCipher.js";
 import { openLedger, type Ledger } from "../ledger/ledger.js";
 import { readEventRows } from "../persistence/jsonl/jsonlEventLog.js";
 import { readSessionRecords } from "../persistence/jsonl/sessionRecords.js";
-import { readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
 import type { SessionStoreBackendId } from "../persistence/sessionEventStore.js";
 import { verifyMonitorTrustRoot, verifyRowIntegrity, type StoredSessionTrustRoot } from "../persistence/sessionStoreVerification.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
@@ -14,7 +13,7 @@ import { verifySeal, verifySessionRows } from "../transparency/sessionRootDescri
 import { monitorPinFromEnv } from "../trust/monitorPinEnv.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
-import { containedExists } from "../utils/containedFs.js";
+import { containedExists, readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 
 const LEDGER = ".amc/evidence.sqlite";
@@ -24,6 +23,14 @@ const MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
 const MAX_SESSION_BYTES = 64 * 1024 * 1024;
 const MAX_JSONL_BYTES = 128 * 1024 * 1024;
 const EMPTY_PAYLOAD_DIGEST = sha256Hex(Buffer.alloc(0));
+
+export function readUpdateSessionStoreMarker(workspace: string): SessionStoreBackendId | null {
+  const bytes = readContainedOrNull(workspace, ".amc/session-store.json", 4096);
+  if (bytes === null) return null;
+  const backend = (JSON.parse(bytes.toString("utf8")) as { backend?: unknown } | null)?.backend;
+  if (backend === "sqlite" || backend === "jsonl" || backend === "postgres") return backend;
+  throw new Error("Invalid session-store marker");
+}
 
 export type VerifiedUpdateSession = { record: SessionRecord; rows: EvidenceEvent[] };
 
@@ -151,7 +158,7 @@ function updateTrust(workspace: string, trust?: TrustContext) {
 /** One read snapshot. Verify the chosen session's own spine or contiguous ops segment and its seal. */
 export function openUpdateEvidence(workspace: string, trust?: TrustContext): UpdateEvidenceReader {
   const { trustRoot, keys } = updateTrust(workspace, trust);
-  const backend = readSessionStoreMarker(workspace, true) ?? "sqlite";
+  const backend = readUpdateSessionStoreMarker(workspace) ?? "sqlite";
   const ledger = openUpdateSqliteLedger(workspace);
   const db = ledger?.db ?? null;
   let jsonl: ReturnType<typeof jsonlSnapshot> | undefined;

@@ -91,7 +91,6 @@ export interface DeriveRequestInput {
   readonly events: readonly EvidenceEvent[];
   readonly headerEventId: string;
   readonly encoders?: RequestEncoderRegistry;
-  readonly maxPayloadBytes?: number;
 }
 
 function unreconstructable(
@@ -132,8 +131,7 @@ export function deriveRecordedRequest(input: DeriveRequestInput): RequestDerivat
     systemPromptEventId: meta.systemPromptEventId,
     toolSchemaEventId: meta.toolSchemaEventId,
     toolSchemaSha256: meta.toolSchemaSha256,
-    projectionCutoffEventId: meta.projectionCutoffEventId,
-    ...(input.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: input.maxPayloadBytes })
+    projectionCutoffEventId: meta.projectionCutoffEventId
   });
   if (resolution.failure !== null || resolution.request === null) {
     const failure = resolution.failure ?? { kind: "unreconstructable" as const, detail: "assembly produced no request" };
@@ -235,18 +233,13 @@ export function deriveSessionRequests(params: {
 }): readonly RequestDerivation[] {
   const store = openSessionEventStore(params.workspace, undefined, { readOnly: true });
   try {
-    const events = store.readSessionEvents(params.sessionId);
-    return events
-      .filter((event) => event.event_type === "request/header")
-      .map((event) =>
-        deriveRecordedRequest({
-          workspace: params.workspace,
-          events,
-          headerEventId: event.id,
-          ...(params.encoders !== undefined ? { encoders: params.encoders } : {})
-        })
-      );
+    return deriveRequestsFromEvents(params.workspace, store.readSessionEvents(params.sessionId), params.encoders);
   } finally {
     store.close();
   }
+}
+
+export function deriveRequestsFromEvents(workspace: string, events: readonly EvidenceEvent[], encoders?: RequestEncoderRegistry): readonly RequestDerivation[] {
+  return events.filter((event) => event.event_type === "request/header").map((event) =>
+    deriveRecordedRequest({ workspace, events, headerEventId: event.id, ...(encoders === undefined ? {} : { encoders }) }));
 }

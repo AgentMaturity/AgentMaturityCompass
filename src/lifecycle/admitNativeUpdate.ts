@@ -1,3 +1,4 @@
+import { admitSessionAtOpen } from "../runtime/changeEnvelope.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { AgentVersionManifest } from "./versionManifest.js";
 import { evaluateNativeUpdate, readNativeUpdatePolicy } from "./nativeUpdatePolicy.js";
@@ -36,4 +37,17 @@ export function admitNativeUpdate(input: { workspace: string; agentId: string; m
   if (decision.decision === "refuse") {
     throw new NativeUpdatePolicyRefused(decision.missing ?? "Review the update policy and the running version.");
   }
+}
+
+/** Apply the update policy before lifecycle admission, sharing one lazily resolved manifest and open time. */
+export function admitNativeSessionAtOpen(input: Parameters<typeof admitSessionAtOpen>[0] & {
+  recordUpdate: SessionService["recordProjectedEvidence"];
+  harnessDigest: () => string | null;
+}): ReturnType<typeof admitSessionAtOpen> {
+  const { workspace, agentId, recordUpdate, harnessDigest } = input;
+  const now = input.now ?? Date.now();
+  let live: AgentVersionManifest | undefined;
+  const manifest = () => (live ??= input.manifest());
+  admitNativeUpdate({ workspace, agentId, manifest, nowTs: now, record: recordUpdate, harnessDigest });
+  return admitSessionAtOpen({ workspace, agentId, manifest, now });
 }

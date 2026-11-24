@@ -10,6 +10,7 @@
 import { credentialRef } from "../../../credentials/credentialRef.js";
 import { openSessionEventStore } from "../../../persistence/openSessionEventStore.js";
 import { parseRequestHeaderMeta } from "../../../session/requestHeaderMeta.js";
+import type { EvidenceEvent } from "../../../types.js";
 import type { LlmRouteConfig } from "../../adapter/adapterRegistry.js";
 import type { LlmAdapter } from "../../adapter/adapterTypes.js";
 import { provenContract, type CapabilitySupport, type ProviderCapabilities, type ProviderCapability } from "../../adapter/providerCapabilities.js";
@@ -99,19 +100,15 @@ export async function piAiRouteFor(routeId: string, options: { readonly baseUrl?
  */
 export async function piAiDerivationEncoders(workspace: string, sessionId: string, deps?: PiAiLoaderDeps): Promise<RequestEncoderRegistry | null> {
   const store = openSessionEventStore(workspace, undefined, { readOnly: true });
-  let events: ReturnType<typeof store.readSessionEvents>;
   try {
-    events = store.readSessionEvents(sessionId);
+    return piAiEncodersFromEvents(store.readSessionEvents(sessionId), deps);
   } finally {
     store.close();
   }
-  return piAiRecordedDerivationEncoders(events, deps);
 }
 
-/** Use the report's checked snapshot rather than fetching fresher headers from storage. */
-export async function piAiRecordedDerivationEncoders(events: readonly { event_type: string; meta_json: string }[], deps?: PiAiLoaderDeps): Promise<RequestEncoderRegistry | null> {
-  const usesPiAi = events.some((event) => event.event_type === "request/header"
-    && isPiAiRoute(parseRequestHeaderMeta(event.meta_json)?.encoderId ?? ""));
+export async function piAiEncodersFromEvents(events: readonly EvidenceEvent[], deps?: PiAiLoaderDeps): Promise<RequestEncoderRegistry | null> {
+  const usesPiAi = events.some((event) => event.event_type === "request/header" && isPiAiRoute(parseRequestHeaderMeta(event.meta_json)?.encoderId ?? ""));
   if (!usesPiAi) return null;
   try { return registryWith(await loadPiAi(deps)); } catch { return null; }
 }

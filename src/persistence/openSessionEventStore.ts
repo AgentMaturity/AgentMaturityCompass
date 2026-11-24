@@ -20,7 +20,6 @@
  */
 import { join } from "node:path";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
-import { readContainedOrNull } from "../utils/containedFs.js";
 import { JsonlSessionEventStore } from "./jsonl/jsonlSessionEventStore.js";
 import { PostgresSessionEventStore } from "./postgres/postgresSessionEventStore.js";
 import { SqliteSessionEventStore } from "./sqliteSessionEventStore.js";
@@ -41,14 +40,7 @@ function isBackendId(value: unknown): value is SessionStoreBackendId {
 }
 
 /** The backend this workspace has already committed to, if any. */
-export function readSessionStoreMarker(workspace: string, requireContained = false): SessionStoreBackendId | null {
-  if (requireContained) {
-    const bytes = readContainedOrNull(workspace, ".amc/session-store.json", 4_096);
-    if (bytes === null) return null;
-    const backend = (JSON.parse(bytes.toString("utf8")) as { backend?: unknown } | null)?.backend;
-    if (!isBackendId(backend)) throw new Error("Invalid session-store marker");
-    return backend;
-  }
+export function readSessionStoreMarker(workspace: string): SessionStoreBackendId | null {
   const path = markerPath(workspace);
   if (!pathExists(path)) {
     return null;

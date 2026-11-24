@@ -1,17 +1,21 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { verifyEvidencePayload } from "../src/ledger/retentionVerification.js";
-import { buildRetentionProofIndex } from "../src/ops/retention/retentionArchive.js";
+import { listApprovalEvidenceFiles, readEvidenceBlob } from "../src/lifecycle/updateEvidenceFiles.js";
+import { openUpdateEvidence } from "../src/lifecycle/updateEvidenceReader.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
 import { encodeBlobV1, encryptBlobV1 } from "../src/storage/blobs/blobEncryptor.js";
+import { withContainedBlobReads } from "../src/storage/blobs/blobStore.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { initWorkspace } from "../src/workspace.js";
 
 const dirs: string[] = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const path of dirs.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 
@@ -28,13 +32,13 @@ function sample() {
 
 it("checks bounded legacy payload bytes and reports oversized payloads without changing the default reader", () => {
   const { workspace, event, bytes } = sample();
-  expect(readEventPayload(workspace, event, bytes.length)).toEqual({ status: "ok", bytes });
-  expect(readEventPayload(workspace, event, bytes.length - 1)).toMatchObject({ status: "missing" });
+  expect(withContainedBlobReads(bytes.length, () => readEventPayload(workspace, event))).toEqual({ status: "ok", bytes });
+  expect(withContainedBlobReads(bytes.length - 1, () => readEventPayload(workspace, event))).toMatchObject({ status: "missing" });
   expect(readEventPayload(workspace, event)).toEqual({ status: "ok", bytes });
   const errors: string[] = [];
-  verifyEvidencePayload(event, workspace, errors, undefined, undefined, undefined, false, bytes.length);
+  withContainedBlobReads(bytes.length, () => verifyEvidencePayload(event, workspace, errors));
   expect(errors).toEqual([]);
-  verifyEvidencePayload(event, workspace, errors, undefined, undefined, undefined, false, bytes.length - 1);
+  withContainedBlobReads(bytes.length - 1, () => verifyEvidencePayload(event, workspace, errors));
   expect(errors).toContain("Event receipt payload authentication failed");
 });
 
@@ -42,19 +46,23 @@ it("refuses linked or escaping payload paths even when the bytes match", () => {
   const { workspace, event, bytes } = sample();
   symlinkSync(join(workspace, "payload"), join(workspace, "link"));
   const linked = { ...event, payload_path: "link" };
-  expect(readEventPayload(workspace, linked, bytes.length)).toMatchObject({ status: "missing" });
-  expect(readEventPayload(workspace, { ...event, payload_path: "../payload" }, bytes.length)).toMatchObject({ status: "missing" });
+  expect(withContainedBlobReads(bytes.length, () => readEventPayload(workspace, linked))).toMatchObject({ status: "missing" });
+  const escaped = { ...event, payload_path: "../payload" };
+  expect(withContainedBlobReads(bytes.length, () => readEventPayload(workspace, escaped))).toMatchObject({ status: "missing" });
   const errors: string[] = [];
-  verifyEvidencePayload(linked, workspace, errors, undefined, undefined, undefined, false, bytes.length);
+  withContainedBlobReads(bytes.length, () => verifyEvidencePayload(linked, workspace, errors));
   expect(errors).toContain("Event receipt payload authentication failed");
 });
 
-it("refuses oversized retention proofs before reading their compressed contents", () => {
-  const { workspace } = sample();
-  const dir = join(workspace, ".amc", "archive", "ledger");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "segment.jsonl.gz"), "large retained proof");
-  expect(buildRetentionProofIndex(workspace, 4)).toMatchObject({ ok: false, errors: ["segment read failure: unreadable or changed state"] });
+it("refuses a scoped payload that would require reading a retention archive", () => {
+  const { workspace, event } = sample();
+  vi.stubEnv("AMC_HOME", join(workspace, "amc-home"));
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  const reader = openUpdateEvidence(workspace);
+  try {
+    expect(() => reader.readPayload({ ...event, archived: 1, archive_segment_id: "segment", archive_manifest_sha256: "a".repeat(64) }))
+      .toThrow("Event receipt needs a retention proof");
+  } finally { reader.close(); }
 });
 
 it("authenticates an existing encrypted payload and keeps the stored byte bound", () => {
@@ -65,9 +73,31 @@ it("authenticates an existing encrypted payload and keeps the stored byte bound"
   const stored = encodeBlobV1(encryptBlobV1({ blobId, keyVersion: 0, key, plaintext: bytes }));
   writeFileSync(join(dir, `${blobId}.blob`), stored);
   const encrypted = { ...event, payload_path: `.amc/blobs/${blobId}.blob` };
-  expect(readEventPayload(workspace, encrypted, stored.length)).toEqual({ status: "ok", bytes });
-  expect(readEventPayload(workspace, encrypted, stored.length - 1)).toMatchObject({ status: "missing" });
+  expect(withContainedBlobReads(stored.length, () => readEventPayload(workspace, encrypted))).toEqual({ status: "ok", bytes });
+  expect(withContainedBlobReads(stored.length - 1, () => readEventPayload(workspace, encrypted))).toMatchObject({ status: "missing" });
   const errors: string[] = [];
-  verifyEvidencePayload(encrypted, workspace, errors, undefined, undefined, undefined, false, stored.length);
+  withContainedBlobReads(stored.length, () => verifyEvidencePayload(encrypted, workspace, errors));
   expect(errors).toEqual([]);
+  expect(readEvidenceBlob(workspace, encrypted.payload_path, stored.length)).toMatchObject({ bytes, payloadSha256: event.payload_sha256 });
+  const keyPath = join(dir, "unvaulted.key"), originalKeyPath = join(dir, "held.key");
+  renameSync(keyPath, originalKeyPath);
+  writeFileSync(keyPath, Buffer.alloc(129));
+  expect(() => readEvidenceBlob(workspace, encrypted.payload_path, stored.length)).toThrow("Unvaulted blob key exceeds its read bound");
+  rmSync(keyPath);
+  writeFileSync(keyPath, "incorrect key");
+  expect(() => readEvidenceBlob(workspace, encrypted.payload_path, stored.length)).toThrow(/invalid unvaulted blob key material/);
+  rmSync(keyPath);
+  symlinkSync(originalKeyPath, keyPath);
+  expect(() => readEvidenceBlob(workspace, encrypted.payload_path, stored.length)).toThrow(/symlink/);
+});
+
+it("bounds approval inventory enumeration and refuses a linked directory", () => {
+  const { workspace } = sample();
+  const directory = join(workspace, "approvals");
+  mkdirSync(directory);
+  for (const name of ["first.json", "second.json"]) writeFileSync(join(directory, name), "{}");
+  expect(listApprovalEvidenceFiles(workspace, "approvals", 2).sort()).toEqual(["first.json", "second.json"]);
+  expect(() => listApprovalEvidenceFiles(workspace, "approvals", 1)).toThrow(/entry limit/);
+  symlinkSync(directory, join(workspace, "linked"), "dir");
+  expect(() => listApprovalEvidenceFiles(workspace, "linked", 2)).toThrow(/not a contained directory/);
 });

@@ -13,7 +13,6 @@ import { openLedger } from "../ledger/ledger.js";
 import { FILE_CHECKPOINT_AUDIT } from "../tools/builtin/fileCheckpoint.js";
 import { PLAN_READY_AUDIT } from "../tools/builtin/planExitTool.js";
 import type { EvidenceEvent } from "../types.js";
-import { sha256Hex } from "../utils/hash.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { readEventPayload } from "./eventPayload.js";
 import { metaOf, REWIND_FINISHED_AUDIT, REWIND_INTENDED_AUDIT } from "./sessionRewind.js";
@@ -36,23 +35,15 @@ function rewindRows(workspace: string): OpsRow[] {
   let ledger: ReturnType<typeof openLedger>;
   try { ledger = openLedger(workspace, { readonly: true }); } catch { return []; } // no operations ledger: no rewind was ever recorded
   try {
-    return rewindRowsFrom(workspace, ledger.getAllEvents());
+    return ledger.getAllEvents().filter((row) => row.event_type === "audit").flatMap((row) => {
+      const meta = metaOf(row);
+      if (meta.source !== "ops" || (meta.auditType !== REWIND_INTENDED_AUDIT && meta.auditType !== REWIND_FINISHED_AUDIT)) return [];
+      const read = readEventPayload(workspace, row);
+      let payload: Record<string, unknown> | null = null;
+      try { if (read.status === "ok") payload = JSON.parse(read.bytes.toString("utf8")) as Record<string, unknown>; } catch { payload = null; }
+      return [{ row, meta, payload }];
+    });
   } finally { ledger.close(); }
-}
-
-function rewindRowsFrom(workspace: string, rows: readonly EvidenceEvent[], maxPayloadBytes?: number): OpsRow[] {
-  return rows.filter((row) => row.event_type === "audit").flatMap((row) => {
-    const meta = metaOf(row);
-    if (meta.source !== "ops" || (meta.auditType !== REWIND_INTENDED_AUDIT && meta.auditType !== REWIND_FINISHED_AUDIT)) return [];
-    const read = readEventPayload(workspace, row, maxPayloadBytes);
-    let payload: Record<string, unknown> | null = null;
-    try {
-      if (read.status === "ok" && (maxPayloadBytes === undefined || sha256Hex(read.bytes) === row.payload_sha256)) {
-        payload = JSON.parse(read.bytes.toString("utf8")) as Record<string, unknown>;
-      }
-    } catch { payload = null; }
-    return [{ row, meta, payload }];
-  });
 }
 const UNREADABLE = "a rewind record of this session could not be read, so it was not checked";
 
@@ -129,16 +120,15 @@ export function unfinishedRewindOf(workspace: string, sessionId: string): string
 
 /** Errors in the rewind rows that concern this session, as the run verifier reports them. Empty when there are none. */
 export function rewindVerificationErrors(workspace: string, sessionId: string, sessionRows: readonly EvidenceEvent[]): string[] {
-  return rewindErrors(sessionId, sessionRows, rewindRows(workspace));
+  return readRewindVerifier(workspace)(sessionId, sessionRows);
 }
 
-/** For a verified period snapshot, read each rewind record once. */
-export function snapshotRewindVerifier(workspace: string, operations: readonly EvidenceEvent[], maxPayloadBytes?: number) {
-  const ops = rewindRowsFrom(workspace, operations, maxPayloadBytes);
-  return (sessionId: string, rows: readonly EvidenceEvent[]): string[] => rewindErrors(sessionId, rows, ops);
+export function readRewindVerifier(workspace: string): (sessionId: string, sessionRows: readonly EvidenceEvent[]) => string[] {
+  const ops = rewindRows(workspace);
+  return (sessionId, sessionRows) => verifyRewindRows(ops, sessionId, sessionRows);
 }
 
-function rewindErrors(sessionId: string, sessionRows: readonly EvidenceEvent[], ops: readonly OpsRow[]): string[] {
+function verifyRewindRows(ops: readonly OpsRow[], sessionId: string, sessionRows: readonly EvidenceEvent[]): string[] {
   const forkRows = sessionRows.filter((row) => row.event_type === "audit" && metaOf(row).auditType === FORK_AFTER_REWIND_AUDIT);
   const errors: string[] = [];
   if (ops.some((entry) => entry.meta.subjectId === sessionId && entry.payload === null)) errors.push(UNREADABLE);

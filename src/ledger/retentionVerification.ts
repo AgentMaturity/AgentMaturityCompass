@@ -11,12 +11,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { loadBlobMetadata } from "../storage/blobs/blobStore.js";
+import { loadBlobMetadata, loadBlobPlaintext } from "../storage/blobs/blobStore.js";
 import { loadCurrentBlobKey, readBlobKeyMaterial, VaultLockedError, verifyBlobCurrentKeySignature } from "../storage/blobs/blobKeys.js";
 import type { RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import type { EvidenceEvent } from "../types.js";
-import { readContained } from "../utils/containedFs.js";
-import { evidenceBlobProblem } from "./boundedEvidenceBlob.js";
 import { inlinePlaintextOrNull } from "./encryption/ledgerCipher.js";
 
 export function verifyEvidencePayload(
@@ -33,15 +31,10 @@ export function verifyEvidencePayload(
    * forwarder, which never holds the vault passphrase) and for the CLI verify commands, which report such a row as not
    * evaluated and never as a pass (B1); every other key or blob failure still fails (blobKeyOutOfReach).
    */
-  blobKeyOptional = false,
-  maxPayloadBytes?: number
+  blobKeyOptional = false
 ): void {
   verifyEventRetentionState(event, workspace, errors, retentionProofs);
   if (event.payload_inline !== null) {
-    if (maxPayloadBytes !== undefined && Math.max(Buffer.byteLength(event.payload_inline), Buffer.byteLength(event.canonical_payload_inline ?? "")) > maxPayloadBytes) {
-      errors.push(`Event ${event.id} inline payload exceeds the verification bound`);
-      return;
-    }
     // P2-09: never trust either inline column alone. Each is opened where encrypted; "not evaluated" is reported only
     // when the key is out of reach (provider unreachable or vault locked), never counted as verified. Any other failure
     // (missing or rolled-back key file, unknown key version, a ciphertext that does not open) is an error.
@@ -71,18 +64,29 @@ export function verifyEvidencePayload(
     ? event.canonical_payload_path ?? event.payload_path ?? null
     : event.payload_path ?? event.canonical_payload_path ?? null;
   if (event.payload_pruned === 1 && (!payloadPath || !pathExists(join(workspace, payloadPath)))) return;
+  if (!payloadPath) {
+    if (event.payload_sha256 !== sha256Hex(Buffer.alloc(0))) errors.push(`Event ${event.id} payload hash mismatch`);
+    return;
+  }
+  if (!pathExists(join(workspace, payloadPath))) {
+    errors.push(`Missing blob file for event ${event.id}`);
+    return;
+  }
+
   try {
-    const problem = evidenceBlobProblem(workspace, event, payloadPath, maxPayloadBytes);
-    if (problem !== null) errors.push(problem);
+    const loaded = loadBlobPlaintext(workspace, payloadPath);
+    const plaintextSha = sha256Hex(loaded.bytes);
+    if (plaintextSha !== event.payload_sha256 || loaded.payloadSha256 !== event.payload_sha256) {
+      errors.push(`Event ${event.id} payload hash mismatch`);
+    }
   } catch {
-    const normalizedPath = payloadPath?.replace(/\\/g, "/");
-    const expectedStoredDigest = normalizedPath === undefined ? undefined : externallyAuthenticatedPayloads?.get(normalizedPath);
-    if (payloadPath && normalizedPath && expectedStoredDigest) {
-      const actualStoredDigest = sha256Hex(maxPayloadBytes === undefined ? readFileSync(join(workspace, payloadPath))
-        : readContained(workspace, normalizedPath, maxPayloadBytes));
+    const normalizedPath = payloadPath.replace(/\\/g, "/");
+    const expectedStoredDigest = externallyAuthenticatedPayloads?.get(normalizedPath);
+    if (expectedStoredDigest) {
+      const actualStoredDigest = sha256Hex(readFileSync(join(workspace, payloadPath)));
       if (actualStoredDigest === expectedStoredDigest) return;
     }
-    if (blobKeyOptional && payloadPath && maxPayloadBytes === undefined && blobKeyOutOfReach(workspace, payloadPath, event.payload_sha256)) {
+    if (blobKeyOptional && blobKeyOutOfReach(workspace, payloadPath, event.payload_sha256)) {
       notEvaluated?.push(`Event ${event.id} payload not evaluated: the blob key is unavailable here`);
       return;
     }

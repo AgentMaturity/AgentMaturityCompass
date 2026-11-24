@@ -82,7 +82,6 @@ export interface RequestSourceInput {
   readonly toolSchemaSha256: string | null;
   /** Last event included in the projected history. */
   readonly projectionCutoffEventId: string;
-  readonly maxPayloadBytes?: number;
 }
 
 function failure(kind: RequestSourceFailureKind, detail: string, notes: readonly string[]): RequestSourceResolution {
@@ -234,7 +233,7 @@ export function resolveRequestSources(input: RequestSourceInput): RequestSourceR
   const sourceEventIds: string[] = [input.systemPromptEventId];
 
   const readInto = (event: EvidenceEvent): Buffer | RequestSourceResolution => {
-    const read = readEventPayload(input.workspace, event, input.maxPayloadBytes);
+    const read = readEventPayload(input.workspace, event);
     if (read.status === "pruned") {
       return failure("payload-pruned", `payload of event ${event.id} (${event.event_type}) was pruned by retention`, notes);
     }
@@ -285,14 +284,14 @@ export function resolveRequestSources(input: RequestSourceInput): RequestSourceR
   const prefix = input.events.slice(0, cutoffIndex + 1);
   let entries: readonly SurfaceEntry[];
   try {
-    validateSurfaceCompactions(input.workspace, prefix, input.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: input.maxPayloadBytes });
+    validateSurfaceCompactions(input.workspace, prefix);
     entries = foldSurfaceEntries(prefix);
   } catch (error) {
     return failure("unreconstructable", `invalid surface compaction: ${error instanceof Error ? error.message : "unsupported history"}`, notes);
   }
   const parts: { role: SurfaceEntry["role"]; part: EncodablePart }[] = [];
   try {
-    for (const id of validateNativeAudioProvenance(input.workspace, prefix, entries, input.maxPayloadBytes)) {
+    for (const id of validateNativeAudioProvenance(input.workspace, prefix, entries)) {
       if (!sourceEventIds.includes(id)) sourceEventIds.push(id);
     }
   } catch (error) {
@@ -327,7 +326,7 @@ export function resolveRequestSources(input: RequestSourceInput): RequestSourceR
     // the signed commitment row that preceded the object, and only then let them become a part.
     let content = bytes;
     if (row.event_type === "user/attachment") {
-      const spilled = resolveSpilledInputPayload({ workspace: input.workspace, event: row, payload: bytes, events: prefix, options: { maxPayloadBytes: input.maxPayloadBytes } });
+      const spilled = resolveSpilledInputPayload({ workspace: input.workspace, event: row, payload: bytes, events: prefix });
       if (spilled.status === "ok") {
         content = spilled.bytes;
         if (spilled.commitmentEventId !== null && !sourceEventIds.includes(spilled.commitmentEventId)) sourceEventIds.push(spilled.commitmentEventId);

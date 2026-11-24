@@ -10,7 +10,7 @@
  */
 import { randomBytes } from "node:crypto";
 import {
-  closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, opendirSync, openSync, readdirSync, renameSync, unlinkSync, writeSync,
+  closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync, writeSync,
   type Stats
 } from "node:fs";
 import { join } from "node:path";
@@ -83,11 +83,6 @@ export function containedExists(root: string, rel: string): boolean {
   return resolveContained(root, rel, false).stat !== null;
 }
 
-/** Rejects unsafe file kinds and returns the size without reading the file body. */
-export function containedSize(root: string, rel: string): number | null {
-  return resolveContained(root, rel, false).stat?.size ?? null;
-}
-
 /**
  * The contained file's bytes, or null when it does not exist. A concurrent atomic replace (fix3 P-2: Studio and the CLI
  * sharing AMC_HOME) shows the old inode unlinked (link count 0) or a new inode at the path; the read is retried on the
@@ -105,17 +100,24 @@ export function readContainedOrNull(root: string, rel: string, maxBytes: number)
 }
 
 function readContainedOnce(root: string, rel: string, maxBytes: number): Buffer | null {
+  return readContainedStream(root, rel, (fd, opened, path) => {
+    if (opened.size > maxBytes) throw new Error(`${path} exceeds ${maxBytes} bytes`);
+    return boundedRead(fd, maxBytes);
+  });
+}
+
+/** Visit a contained file on a verified descriptor, with its size at open. */
+export function readContainedStream<T>(root: string, rel: string, read: (fd: number, opened: Stats, path: string) => T): T | null {
   const { path, parts, stat } = resolveContained(root, rel, false);
   if (stat === null) return null;
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const opened = fstatSync(fd);
     checkedFile(path, opened);
-    if (opened.size > maxBytes) throw new Error(`${path} exceeds ${maxBytes} bytes`);
     const now = lstatOrNull(path);
     if (now === null || now.dev !== opened.dev || now.ino !== opened.ino) throw new ReplacedWhileRead(`${path} changed while it was opened`);
     directoryChain(root, parts.slice(0, -1), false);
-    return boundedRead(fd, maxBytes);
+    return read(fd, opened, path);
   } finally {
     closeSync(fd);
   }
@@ -172,21 +174,9 @@ export function ensureContainedDir(root: string, rel: string): string {
 }
 
 /** The names in a contained directory, or [] when it does not exist. */
-export function listContainedDir(root: string, rel: string, maxEntries?: number): string[] {
+export function listContainedDir(root: string, rel: string): string[] {
   const dir = directoryChain(root, segmentsOf(rel), false);
-  if (dir === null) return [];
-  if (maxEntries === undefined) return readdirSync(dir);
-  const handle = opendirSync(dir);
-  try {
-    const entries: string[] = [];
-    for (let entry = handle.readSync(); entry !== null; entry = handle.readSync()) {
-      if (entries.length === maxEntries) throw new Error("The contained directory exceeds its entry limit.");
-      entries.push(entry.name);
-    }
-    return entries;
-  } finally {
-    handle.closeSync();
-  }
+  return dir === null ? [] : readdirSync(dir);
 }
 
 /**

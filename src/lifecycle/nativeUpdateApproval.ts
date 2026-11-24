@@ -9,11 +9,12 @@ import { evaluateApprovalQuorum, isApprovalInitiator } from "../approvals/approv
 import { approvalDecisionSchema, approvalRequestSchema, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
 import { withConfigSignaturePairLock } from "../config/configSignaturePair.js";
 import { sessionPrincipal, type BoundApproval } from "../governor/boundRecords.js";
-import { listContainedDir, readContainedOrNull } from "../utils/containedFs.js";
+import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { appendNativeUpdateJournal, readNativeUpdateJournal, updateGrantStream } from "./nativeUpdateJournal.js";
 import { readNativeUpdatePolicy, type NativeUpdatePolicy } from "./nativeUpdatePolicy.js";
+import { listApprovalEvidenceFiles } from "./updateEvidenceFiles.js";
 import { agentVersionManifestSchema, manifestDigest, type AgentVersionManifest } from "./versionManifest.js";
 
 export const NATIVE_UPDATE_APPROVAL_SCHEMA = "amc.native-update-approval/v2";
@@ -34,7 +35,7 @@ const intentSchema = z.strictObject({
   schema: z.literal(NATIVE_UPDATE_APPROVAL_SCHEMA),
   agentId: z.string().min(1),
   versionDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-  manifest: agentVersionManifestSchema,
+  manifest: z.lazy(() => agentVersionManifestSchema),
   policy: policyBinding.nullable(),
   review: reviewSchema.nullable()
 });
@@ -118,7 +119,7 @@ function signedApprovalBytes(workspace: string, path: string): unknown {
 
 function signedDecisions(workspace: string, request: ApprovalRequestRecord, dir: string): ApprovalDecisionRecord[] {
   const root = relativeTo(workspace, dir);
-  const files = listContainedDir(workspace, root, 20_000);
+  const files = listApprovalEvidenceFiles(workspace, root, 20_000);
   const names = new Set(files.map(name => name.endsWith(".sig") ? name.slice(0, -4) : name).filter(name => DECISION_FILE.test(name)));
   const decisions: ApprovalDecisionRecord[] = [];
   for (const name of names) {

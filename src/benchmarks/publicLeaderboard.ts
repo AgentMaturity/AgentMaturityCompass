@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { agentRunFiles } from "../diagnostic/runReportResolution.js";
+import { agentRunFiles, readRunReportBytes } from "../diagnostic/runReportResolution.js";
 import {
   createHFAutoPublishPlan,
   type HFAutoPublishPlan,
@@ -49,12 +49,9 @@ type LatestRun = {
 };
 
 function readLatestRun(workspace: string, agentId: string): LatestRun | null {
-  const latestFile = agentRunFiles(workspace, agentId).at(-1);
-  if (!latestFile) {
-    return null;
-  }
   try {
-    return JSON.parse(readFileSync(latestFile, "utf8")) as LatestRun;
+    const latestFile = agentRunFiles(workspace, agentId).at(-1);
+    return latestFile ? JSON.parse(readRunReportBytes(workspace, latestFile).toString("utf8")) as LatestRun : null;
   } catch {
     return null;
   }

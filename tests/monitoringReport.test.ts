@@ -2,6 +2,7 @@ import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import * as agentRunReport from "../src/agent/runReport.js";
 import { createMonitoringReport, readMonitoringReport, renderMonitoringReportHtml, verifyMonitoringReport } from "../src/lifecycle/monitoringReport.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { runDriftCheck, runDriftCheckForAuthority } from "../src/drift/driftDetector.js";
@@ -61,7 +62,12 @@ it("counts sealed sessions and only in-scope verified denial rows", async () => 
   turn(session);
   session.close({ reason: "completed" });
   other.close({ reason: "completed" });
-  const artifact = await createMonitoringReport(params);
+  const batch = vi.spyOn(agentRunReport, "verifyAgentRuns");
+  const artifact = await createMonitoringReport(params).finally(() => {
+    const calls = [...batch.mock.calls];
+    batch.mockRestore();
+    expect(calls).toEqual([[params.workspace, expect.arrayContaining([session.sessionId, refused.sessionId]), undefined, expect.any(Function)]]);
+  });
   expect(artifact.report.sessions.verified).toBe(2);
   expect(artifact.report.sessions.ran).toBe(1);
   expect(artifact.report.denials).toEqual([{ guard: "agent-update-policy", actionClass: "session-start", count: 1 },

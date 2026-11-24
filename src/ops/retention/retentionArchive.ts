@@ -1,7 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import { readdirSync } from "node:fs";
-import { join, relative, sep } from "node:path";
-import { listContainedDir, readContainedOrNull } from "../../utils/containedFs.js";
+import { join } from "node:path";
 import type { EvidenceEvent } from "../../types.js";
 import { getSigningKey, getPublicKeyPem, signHexDigest, verifyHexDigestAny } from "../../crypto/keys.js";
 import { assertKeysetComplete, boundProviderKey, keysetDeclared } from "../../keys/keyset.js";
@@ -182,10 +181,10 @@ export function writeRetentionSegment(params: {
   };
 }
 
-function readRetentionSegmentLines(bytes: Buffer, decode?: (bytes: Buffer) => Buffer): string[] {
-  const text = (decode === undefined ? gunzipSync(bytes, {
+function readRetentionSegmentLines(bytes: Buffer): string[] {
+  const text = gunzipSync(bytes, {
     maxOutputLength: MAX_RETENTION_SEGMENT_DECOMPRESSED_BYTES
-  }) : decode(bytes)).toString("utf8");
+  }).toString("utf8");
   return text
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -240,12 +239,11 @@ export function verifyRetentionSegment(params: {
   return { ok: result.ok, errors: result.errors, manifest: result.manifest };
 }
 
-function verifiedSegment(params: { workspace: string; segmentPath: string; manifestPath: string; sigPath: string;
-  bounded?: ReturnType<typeof boundedRetentionReads> }) {
+function verifiedSegment(params: { workspace: string; segmentPath: string; manifestPath: string; sigPath: string }) {
   const errors: string[] = [];
   let files: RetentionFile[] = [];
   const failed = (manifest: RetentionSegmentManifest | null = null) => ({ ok: false, errors, manifest, lines: [] as string[], files, manifestSha256: "" });
-  try { files = [params.segmentPath, params.manifestPath, params.sigPath].map(params.bounded?.capture ?? captureRetentionFile); }
+  try { files = [params.segmentPath, params.manifestPath, params.sigPath].map(captureRetentionFile); }
   catch { errors.push("segment read failure: unreadable or changed state"); return failed(); }
   if (files[0]!.bytes === null) {
     errors.push(`segment missing: ${params.segmentPath}`);
@@ -291,7 +289,7 @@ function verifiedSegment(params: { workspace: string; segmentPath: string; manif
 
   let lines: string[] = [];
   try {
-    lines = readRetentionSegmentLines(files[0]!.bytes!, params.bounded?.decode);
+    lines = readRetentionSegmentLines(files[0]!.bytes!);
   } catch (error) {
     errors.push(`segment read failure for ${params.segmentPath}: ${String(error)}`);
     return failed(manifest);
@@ -349,39 +347,17 @@ function parseArchivedEvent(line: string, segmentId: string, errors: string[]): 
   }
 }
 
-/** The verification path accounts for all retained bytes, including inflated archives. */
-function boundedRetentionReads(workspace: string, maxBytes: number) {
-  let remaining = maxBytes;
-  return {
-    capture(path: string): RetentionFile {
-      const bytes = readContainedOrNull(workspace, relative(workspace, path).split(sep).join("/"), remaining);
-      remaining -= bytes?.length ?? 0;
-      return { path, bytes, identity: null };
-    },
-    decode(bytes: Buffer): Buffer {
-      const plain = gunzipSync(bytes, { maxOutputLength: Math.min(remaining, MAX_RETENTION_SEGMENT_DECOMPRESSED_BYTES) });
-      remaining -= plain.length;
-      return plain;
-    }
-  };
-}
-
-export function buildRetentionProofIndex(workspace: string, maxBytes?: number): RetentionProofIndex {
-  return captureRetentionProofs(workspace, maxBytes).index;
+export function buildRetentionProofIndex(workspace: string): RetentionProofIndex {
+  return captureRetentionProofs(workspace).index;
 }
 
 /** Same-read proof bytes retained for a destructive caller's final synchronous CAS. */
-export function captureRetentionProofs(workspace: string, maxBytes?: number): { index: RetentionProofIndex; files: readonly RetentionFile[] } {
+export function captureRetentionProofs(workspace: string): { index: RetentionProofIndex; files: readonly RetentionFile[] } {
   const errors: string[] = [];
   const files: RetentionFile[] = [];
   const archivedEvents = new Map<string, ArchivedEventProof>();
   const prunedBlobs = new Map<string, BlobPrunedRow>();
-  const bounded = maxBytes === undefined ? undefined : boundedRetentionReads(workspace, maxBytes);
-  const segments = bounded === undefined ? listRetentionSegments(workspace) : listContainedDir(workspace, ".amc/archive/ledger", 4096)
-    .filter(name => name.endsWith(".jsonl.gz")).sort((a, b) => a.localeCompare(b)).map(name => {
-      const segmentPath = join(archiveLedgerDir(workspace), name);
-      return { segmentPath, manifestPath: segmentManifestPath(segmentPath), sigPath: segmentManifestSigPath(segmentPath) };
-    });
+  const segments = listRetentionSegments(workspace);
   let previousLastEventHash: string | null = null;
 
   for (const item of segments) {
@@ -389,8 +365,7 @@ export function captureRetentionProofs(workspace: string, maxBytes?: number): { 
       workspace,
       segmentPath: item.segmentPath,
       manifestPath: item.manifestPath,
-      sigPath: item.sigPath,
-      ...(bounded === undefined ? {} : { bounded })
+      sigPath: item.sigPath
     });
     files.push(...verified.files);
     errors.push(...verified.errors);
@@ -428,9 +403,7 @@ export function captureRetentionProofs(workspace: string, maxBytes?: number): { 
 
   let pruned: ReturnType<typeof verifyPrunedRows>;
   try {
-    const pruneFiles = bounded === undefined ? prunedFiles(workspace)
-      : [prunedLogPath(workspace), `${prunedLogPath(workspace)}.sig`].map(bounded.capture);
-    files.push(...pruneFiles);
+    const pruneFiles = prunedFiles(workspace); files.push(...pruneFiles);
     pruned = verifyPrunedSnapshot(workspace, pruneFiles);
   } catch { pruned = { ok: false, errors: ["invalid blob pruned log or seal: unreadable state"], rows: [] }; }
   errors.push(...pruned.errors);

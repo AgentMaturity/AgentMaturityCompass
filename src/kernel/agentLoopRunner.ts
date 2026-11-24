@@ -78,7 +78,7 @@ import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
 import { planRequiresAgentLease, planRequiresPrincipal } from "../tools/guards/compiledPolicyGuard.js";
 import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { refuseRetired } from "../lifecycle/reassessment.js";
-import { admitSessionAtOpen } from "../runtime/changeEnvelope.js";
+import { admitNativeSessionAtOpen } from "../lifecycle/admitNativeUpdate.js";
 import { nativeSessionManifest } from "../lifecycle/versionManifest.js";
 import { runDueSchedules, type ScheduleRunResult } from "../autonomy/scheduleRunner.js";
 import { runGoalRounds, type GoalRoundsResult } from "../autonomy/goalRounds.js";
@@ -566,7 +566,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       tools: options.tools === undefined ? "none" : "workspace", surface: options.tools ?? EMPTY_TOOL_SEAM });
     const evidence = prepareCompositionEvidence(session, () => recordNativeComposition(session, promptAssembly, tools ?? EMPTY_TOOL_SEAM,
       options.route, options.compositionSources, options.fallbackRoutes, { settings: options, ...(options.harness === undefined ? {} : { caller: options.harness }) }));
-    admitSessionAtOpen({ workspace: options.workspace, agentId: options.agentId, manifest, harnessDigest: evidence.harnessDigest,
+    admitNativeSessionAtOpen({ workspace: options.workspace, agentId: options.agentId, manifest, harnessDigest: evidence.harnessDigest,
       recordUpdate: row => session.recordProjectedEvidence(row) });
     evidence.record();
     const failover = (options.fallbackRoutes?.length ?? 0) === 0 ? undefined : new RouteFailover(options.route, options.fallbackRoutes!, session.readEvents());

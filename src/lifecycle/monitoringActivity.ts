@@ -9,9 +9,10 @@ import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { openLedger } from "../ledger/ledger.js";
 import { hasTable } from "../ledger/ledgerSchema.js";
 import type { EvidenceEvent } from "../types.js";
-import { containedExists, listContainedDir, readContained } from "../utils/containedFs.js";
+import { containedExists, readContained } from "../utils/containedFs.js";
 import { inMonitoringPeriod, monitoringMeta, type MonitoringGap, type MonitoringScope } from "./monitoringEvidence.js";
 import { updateGrantStream } from "./nativeUpdateJournal.js";
+import { listApprovalEvidenceFiles } from "./updateEvidenceFiles.js";
 
 const MAX_APPROVAL_FILES = 20_000;
 const MAX_APPROVAL_BYTES = 128 * 1024;
@@ -24,7 +25,7 @@ function readApprovalFiles<Row>(input: { scope: MonitoringScope; dir: string; pa
   idOf: (row: Row) => string; agentOf: (row: Row) => string; gaps: MonitoringGap[] }): Row[] {
   const { scope, dir, gaps } = input;
   try {
-    const names = listContainedDir(scope.workspace, dir, MAX_APPROVAL_FILES).sort();
+    const names = listApprovalEvidenceFiles(scope.workspace, dir, MAX_APPROVAL_FILES).sort();
     const bodies = new Set(names.filter(name => name.endsWith(".json")));
     for (const name of names) {
       if (name.endsWith(".json.sig") && !bodies.has(name.slice(0, -4))) {

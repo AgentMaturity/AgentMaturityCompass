@@ -60,7 +60,7 @@ See: `.github/workflows/amc-score.yml`
 | Domain packs | 40 |
 | Framework adapters | 16 |
 | Scoring modules | 74+ |
-| CLI command paths | 1,321 |
+| CLI command paths | 1,324 |
 
 These numbers come from the actual repo, not marketing material.
 

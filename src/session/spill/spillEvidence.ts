@@ -48,7 +48,6 @@ export interface SpillRetrievalOptions {
   readonly expectedMonitorFingerprint?: string;
   /** Spill root override. Present for tests and for reading an exported bundle. */
   readonly root?: string;
-  readonly maxPayloadBytes?: number;
 }
 
 /**
@@ -115,7 +114,6 @@ interface SpillAuthContext {
   readonly monitorKeys: readonly string[];
   readonly trustError: string | null;
   readonly root: string;
-  readonly maxPayloadBytes?: number;
 }
 
 function spillAuthContext(workspace: string, options: SpillRetrievalOptions): SpillAuthContext {
@@ -134,8 +132,7 @@ function spillAuthContext(workspace: string, options: SpillRetrievalOptions): Sp
     operationalProblems: createOperationalEvidenceVerifier(workspace, { trust: options.trust }),
     monitorKeys,
     trustError: trustErrors[0] ?? null,
-    root: options.root ?? spillRoot(workspace),
-    maxPayloadBytes: options.maxPayloadBytes
+    root: options.root ?? spillRoot(workspace)
   };
 }
 
@@ -210,9 +207,7 @@ function inspectWithContext(
   const authenticated = authenticateWithContext(workspace, event, context);
   if (authenticated.status !== "ok" || authenticated.ref === null) return authenticated;
   const ref = authenticated.ref;
-  if (context.maxPayloadBytes !== undefined && ref.bytes > context.maxPayloadBytes) {
-    return { eventId: event.id, status: "unretrievable", detail: "retained input exceeds the read bound", bytes: null, ref };
-  }
+
   const read = readSpilled(workspace, ref, context.root);
   if (read.status === "ok") {
     return { eventId: event.id, status: "ok", detail: null, bytes: read.bytes, ref };

@@ -297,9 +297,11 @@ export type SignedControlAppendInput<T> = {
   afterTrustPinCommit?: () => void; afterCheckpointCommit?: () => void;
 };
 
-function preparedJournalDirectory(workspace: string, kind: SignedControlKind): string {
+function preparedJournalDirectory(workspace: string, kind: SignedControlKind) {
   try {
-    return prepareCheckpointWriteDirectory(workspace, kind);
+    let recordPublished: (() => void) | undefined;
+    const directory = prepareCheckpointWriteDirectory(workspace, kind, 4096, record => { recordPublished = record; });
+    return { directory, recordPublished };
   } catch (error) {
     throw recordCheckpointFailure(workspace, kind, "prepare checkpoint storage", error);
   }
@@ -311,7 +313,7 @@ export function publishSignedControlRecords<T>(input: SignedControlAppendInput<T
   const entryEnvelope = embeddedEnvelope(input.controlKind, entry.signature);
   const checkpointEnvelope = embeddedEnvelope(input.controlKind, checkpoint.signature);
   const entryPath = signedControlJournalEntryPath(input.journalDir, revision);
-  const checkpointDir = preparedJournalDirectory(input.workspace, input.controlKind);
+  const { directory: checkpointDir, recordPublished } = preparedJournalDirectory(input.workspace, input.controlKind);
   const checkpointPath = signedControlJournalEntryPath(checkpointDir, revision);
   const pendingPath = join(checkpointDir, "pending.json");
   const entryBytes = Buffer.from(`${canonicalize(entry)}\n`, "utf8"), entrySha256 = sha256Hex(entryBytes);
@@ -358,6 +360,7 @@ export function publishSignedControlRecords<T>(input: SignedControlAppendInput<T
     expectedSignerFingerprint: checkpointEnvelope.fingerprint,
     expectedSignerType: checkpointEnvelope.signer.type
   });
+  recordPublished?.();
   input.afterCheckpointCommit?.();
   removePendingCheckpoint(input.workspace, input.controlKind, pendingPath);
 

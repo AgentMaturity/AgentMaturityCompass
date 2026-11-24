@@ -34,8 +34,6 @@ import { workspaceOversightPublicKeys } from "../incidents/oversightRecord.js";
 import { assertPurposePublicationCurrent, capturePurposePublication } from "../keys/purposePublication.js";
 import { signWithPurposeKey } from "../keys/purposeProviders.js";
 import { recordEnvelopeReassessment, admitNativeSession, type ChangeEnvelopeLookup } from "../lifecycle/reassessment.js";
-import { admitNativeUpdate } from "../lifecycle/admitNativeUpdate.js";
-import type { SessionService } from "../session/sessionService.js";
 import type { LifecycleView } from "../lifecycle/governanceLifecycle.js";
 import {
   agentVersionManifestSchema, diffManifests, manifestDigest, unpinnedComponents, type AgentVersionManifest, type ChangeKind
@@ -276,14 +274,10 @@ function decideChangeEnvelope(workspace: string, agentId: string, live: AgentVer
  * envelopes. An envelope covers a change when the live manifest is its approved baseline or every change is inside it
  * with passing tests, and only when every kind that changed from the bound manifest is one the envelope pins.
  */
-export function admitSessionAtOpen(p: { workspace: string; agentId: string; manifest: () => AgentVersionManifest; now?: number;
-  recordUpdate?: SessionService["recordProjectedEvidence"]; harnessDigest?: () => string | null }): LifecycleView {
+export function admitSessionAtOpen(p: { workspace: string; agentId: string; manifest: () => AgentVersionManifest; now?: number }): LifecycleView {
   const nowTs = p.now ?? Date.now();
   let live: AgentVersionManifest | undefined;
   const manifest = (): AgentVersionManifest => (live ??= p.manifest());
-  admitNativeUpdate({ workspace: p.workspace, agentId: p.agentId, manifest, nowTs,
-    ...(p.recordUpdate === undefined ? {} : { record: p.recordUpdate }),
-    ...(p.harnessDigest === undefined ? {} : { harnessDigest: p.harnessDigest }) });
   let decision: EnvelopeDecision | undefined;
   const decide = (): EnvelopeDecision => (decision ??= decideChangeEnvelope(p.workspace, p.agentId, manifest(), nowTs));
   const hasEnvelopes = existsSync(envelopeDir(p.workspace));

@@ -20,8 +20,8 @@
  * pruned is the same row the verifier calls pruned.
  */
 import { join } from "node:path";
-import { readEvidenceBlob } from "../ledger/boundedEvidenceBlob.js";
 import type { EvidenceEvent } from "../types.js";
+import { loadBlobPlaintext } from "../storage/blobs/blobStore.js";
 import { decryptField, inlinePayloadAad } from "../ledger/encryption/ledgerCipher.js";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -37,14 +37,11 @@ export type EventPayloadRead =
   | { readonly status: "missing"; readonly detail: string };
 
 /** Read one row's payload, following the verifier's own precedence. */
-export function readEventPayload(workspace: string, event: EvidenceEvent, maxBytes?: number): EventPayloadRead {
+export function readEventPayload(workspace: string, event: EvidenceEvent): EventPayloadRead {
   if (event.payload_pruned === 1) {
     return { status: "pruned" };
   }
   if (event.payload_inline !== null && event.payload_inline !== undefined) {
-    if (maxBytes !== undefined && Buffer.byteLength(event.payload_inline) > maxBytes) {
-      return { status: "missing", detail: `inline payload of event ${event.id} exceeds the read bound` };
-    }
     // P2-09: an encrypted inline payload is opened here, the one shared read path, under the row's AAD.
     try {
       return { status: "ok", bytes: Buffer.from(decryptField(workspace, event.payload_inline, inlinePayloadAad(event.id)), "utf8") };
@@ -61,12 +58,11 @@ export function readEventPayload(workspace: string, event: EvidenceEvent, maxByt
     }
     return { status: "missing", detail: `event ${event.id} names no payload but commits to ${event.payload_sha256}` };
   }
-  if (maxBytes === undefined && !pathExists(join(workspace, payloadPath))) {
+  if (!pathExists(join(workspace, payloadPath))) {
     return { status: "missing", detail: `blob for event ${event.id} is gone (${payloadPath}) with no prune record` };
   }
   try {
-    const loaded = readEvidenceBlob(workspace, payloadPath, maxBytes);
-    return { status: "ok", bytes: loaded.bytes };
+    return { status: "ok", bytes: loadBlobPlaintext(workspace, payloadPath).bytes };
   } catch (error: unknown) {
     const reason = error instanceof Error ? error.message : String(error);
     return { status: "missing", detail: `blob for event ${event.id} could not be read: ${reason}` };

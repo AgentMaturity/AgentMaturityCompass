@@ -1,13 +1,12 @@
 import { z } from "zod";
 import { harnessRowsOf } from "../harness/harnessRows.js";
 import { readEventRows } from "../persistence/jsonl/jsonlEventLog.js";
-import { readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
 import { agentVersionManifestSchema, manifestDigest } from "./versionManifest.js";
 import type { EvidenceEvent } from "../types.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { containedExists } from "../utils/containedFs.js";
 import { oneLineText } from "../utils/terminalEscape.js";
-import { openUpdateSqliteLedger, readVerifiedUpdateSession } from "./updateEvidenceReader.js";
+import { openUpdateSqliteLedger, readUpdateSessionStoreMarker, readVerifiedUpdateSession } from "./updateEvidenceReader.js";
 
 export const UPDATE_POLICY_REFUSED = "update-policy-refused";
 export const UPDATE_POLICY_DECISION_AUDIT = "AGENT_UPDATE_POLICY_DECISION";
@@ -16,7 +15,7 @@ const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const decisionSchema = z.object({
   auditType: z.literal(UPDATE_POLICY_DECISION_AUDIT),
   agentId: z.string().min(1),
-  manifest: agentVersionManifestSchema.nullable(),
+  manifest: z.lazy(() => agentVersionManifestSchema).nullable(),
   versionDigest: digest.nullable(),
   lastApprovedVersionDigest: digest.nullable(),
   approvedAt: z.number().int().nonnegative().nullable(),
@@ -55,7 +54,7 @@ type Candidate = { session_id: string; id: string };
 
 /** Untrusted locators only. A candidate row is read again inside its verified session. */
 function discoveryCandidates(workspace: string, agentId: string, version: string | null): Candidate[] {
-  const backend = readSessionStoreMarker(workspace, true);
+  const backend = readUpdateSessionStoreMarker(workspace);
   if (backend === "postgres") throw new Error("Scoped PostgreSQL version observations are unavailable.");
   if (backend === "jsonl") {
     const rows = readEventRows(workspace, 128 * 1024 * 1024);
@@ -80,7 +79,7 @@ function discoveryCandidates(workspace: string, agentId: string, version: string
 }
 
 async function sessionHasDecision(workspace: string, sessionId: string): Promise<boolean> {
-  const backend = readSessionStoreMarker(workspace, true);
+  const backend = readUpdateSessionStoreMarker(workspace);
   if (backend === "postgres") return false;
   if (backend === "jsonl") {
     const { findNativeUpdateJournalHead, UPDATE_POLICY_STREAM } = await import("./nativeUpdateJournal.js");

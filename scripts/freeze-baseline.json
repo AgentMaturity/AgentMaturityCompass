@@ -4,8 +4,8 @@
   "measuredAt": "2026-11-24T11:29:58.561Z",
   "measuredOn": "e49faf8c8475619746cc675e8b4f7a397d29402c",
   "counts": {
-    "cliCommandPaths": 1326,
-    "cliInventoryPaths": 1326,
+    "cliCommandPaths": 1329,
+    "cliInventoryPaths": 1329,
     "stationPacks": 41,
     "stationPackQuestions": 723
   },
