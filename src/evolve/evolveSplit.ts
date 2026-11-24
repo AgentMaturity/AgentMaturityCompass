@@ -19,6 +19,8 @@ import type { EvalTask } from "../eval/suiteSchema.js";
 const SPLIT_SEED = "amc-evolve/v1";
 const FAMILY_TAG = "family:";
 const MIN_TEST_FAMILIES = 5;
+/** The case digest's version: 2 hashes an omitted `required` like `required: true` (version 1 did not). */
+export const CASE_DIGEST_VERSION = 2;
 
 type SplitName = "train" | "select" | "test";
 
@@ -45,7 +47,7 @@ export const promptDigest = (task: EvalTask): string => sha256Hex(fold(task.prom
  * fixture. A criterion with `required` omitted is required, so it hashes like `required: true`.
  */
 export function caseContentDigest(loaded: LoadedSuite, task: EvalTask): string {
-  return sha256Hex(canonicalize({ v: 1, prompt: fold(task.prompt), fixture: fileDigests(loaded, "fixtures", task.id), graderFixture: fileDigests(loaded, "graderFixtures", task.id),
+  return sha256Hex(canonicalize({ v: CASE_DIGEST_VERSION, prompt: fold(task.prompt), fixture: fileDigests(loaded, "fixtures", task.id), graderFixture: fileDigests(loaded, "graderFixtures", task.id),
     graders: task.graders, criteria: task.criteria.map((criterion) => ({ required: criterion.required !== false, checks: criterion.checks })) }));
 }
 

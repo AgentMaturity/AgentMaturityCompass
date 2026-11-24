@@ -9,12 +9,15 @@ import { claimTest } from "../../src/evolve/evolveSpent.js";
 import { drawSplits } from "../../src/evolve/evolveSplit.js";
 import { receiptPath, writeReceipt, type EvolveReceiptBody } from "../../src/evolve/evolveReceipt.js";
 import { savePresets } from "../../src/presets/agentPresets.js";
+import { verifyEvolveReceipt } from "../../src/evolve/evolveVerify.js";
+import { SqliteSessionEventStore } from "../../src/persistence/sqliteSessionEventStore.js";
+import { SessionService } from "../../src/session/sessionService.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { budgetsPath, defaultBudgets, signBudgetsConfig } from "../../src/budgets/budgets.js";
 import YAML from "yaml";
 import { removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 
-vi.setConfig({ testTimeout: 300_000 });
+vi.setConfig({ testTimeout: 300_000, hookTimeout: 120_000 });
 const DIR = resolve("examples/eval-suites/evolve-stub");
 const cwd = process.cwd();
 let ws: string;
@@ -82,8 +85,8 @@ describe("amc evolve", () => {
     writeReceipt(ws, { schema: "amc.evolve-receipt/v1", loopId: "made", createdAt: 1, amcVersion: "x", isolation: "same-user", unpinnedInputs: ["clock"], note: "n",
       verdict: "IMPROVED", reason: "sign test", numbers, baseline: { personaDigest: "b", preset: null },
       candidate: { id: "g1c1", personaDigest: sha256Hex(persona), persona, patchDigest: "p", editorSessionId: null },
-      corpus: { suiteId: "s", suitePin: "x", partitionDigest: "x", digests: { train: [], select: [], test: [] }, promptDigests: { train: [], select: [], test: [] } }, testClaim: null,
-      safety: { suitePin: "s", baselineRun: null, candidateRun: null, candidatePassed: true }, route: { providerId: "stub", model: "amc-stub-1", baseUrl: "x", credential: null, maxTokens: null },
+      corpus: { suiteId: "s", suitePin: "x", partitionDigest: "x", digests: { train: [], select: [], test: [] }, promptDigests: { train: [], select: [], test: [] }, testFamilies: [] }, testClaim: null,
+      safety: { suitePin: "s", baselineRun: null, candidateRun: null, candidatePassed: true }, route: { providerId: "stub", model: "amc-stub-1", baseUrl: "x", credential: null, maxTokens: 1024 },
       attemptSettings: { attempts: 1, maxSteps: 2, generations: 1, population: 1, agentId: "evolve-eval" }, testRuns: null, variants: [],
       journal: { sessionId: "evolve-made", lastStageEventHash: null } });
     await amc("evolve", "show", "made");
@@ -109,5 +112,40 @@ describe("amc evolve", () => {
     await amc("evolve", "show", "real", "--baseline-file", join(ws, "other.txt"));
     expect(process.exitCode).toBe(1);
     expect(err.join("\n")).toMatch(/not the baseline persona this receipt names/);
+    // A receipt re-signed with this workspace's key still has to match the journal's roles and the test results.
+    const good = verifyEvolveReceipt(ws, "real").receipt;
+    expect(verifyEvolveReceipt(ws, "real").problems).toEqual([]);
+    const { signature: _signature, ...body } = good;
+    const tampered = (change: Partial<EvolveReceiptBody>) => { writeReceipt(ws, { ...body, ...change }); return verifyEvolveReceipt(ws, "real").problems.join("; "); };
+    expect(tampered({ testRuns: { baseline: body.testRuns!.baseline, candidate: body.testRuns!.baseline } })).toMatch(/both test arms cite the same run/);
+    const winner = body.variants.findIndex((variant) => variant.id === body.candidate!.id);
+    const swapped = body.variants.map((variant, index) => index === winner ? { ...variant, runs: { ...variant.runs, select: body.testRuns!.candidate } } : variant);
+    expect(tampered({ variants: swapped })).toMatch(new RegExp(`is not the run the journal assigns to "${body.candidate!.id} on select"`));
+    expect(tampered({ verdict: "NOT_IMPROVED" })).toMatch(/do not follow from the test runs/);
+    writeReceipt(ws, body);
+  });
+
+  it("a crash between the close and the seal, or before the close: show names the state and the command, and run completes it from the journal", async () => {
+    claimTest(ws, { loopId: "earlier", winnerPersonaDigest: "w", baselinePersonaDigest: "b", route: {}, attemptSettings: {},
+      testDigests: drawSplits(loadEvalSuite(join(DIR, "suite.yaml"))).digests.test, testPromptDigests: [] });
+    const seal = vi.spyOn(SqliteSessionEventStore.prototype, "sealSession").mockImplementationOnce(() => { throw new Error("crash before the seal"); });
+    await run("--persona-file", join(DIR, "baseline-persona.txt"), "--loop-id", "sealgap");
+    expect(err.join("\n")).toMatch(/crash before the seal/);
+    seal.mockRestore();
+    process.exitCode = undefined; err = [];
+    await amc("evolve", "show", "sealgap");
+    expect(err.join("\n")).toMatch(/journal was closed but its seal was not written.*amc evolve run --loop-id sealgap/);
+    process.exitCode = undefined; out = [];
+    await amc("evolve", "run", "--suite", "gone.yaml", "--safety-suite", "gone.yaml", "--persona-file", "gone.txt", "--loop-id", "sealgap");
+    expect(out.join("\n")).toContain("verdict: TEST_SPENT");
+    expect(verifyEvolveReceipt(ws, "sealgap").problems).toEqual([]);
+    const close = vi.spyOn(SessionService.prototype, "close").mockImplementationOnce(() => { throw new Error("crash before the close"); });
+    await run("--persona-file", join(DIR, "baseline-persona.txt"), "--loop-id", "closegap");
+    expect(err.join("\n")).toMatch(/crash before the close/);
+    close.mockRestore();
+    process.exitCode = undefined; out = [];
+    await run("--persona-file", join(DIR, "baseline-persona.txt"), "--loop-id", "closegap");
+    expect(out.join("\n")).toContain("verdict: TEST_SPENT");
+    expect(verifyEvolveReceipt(ws, "closegap").problems).toEqual([]);
   });
 });

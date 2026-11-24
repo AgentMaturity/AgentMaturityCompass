@@ -50,13 +50,14 @@ export interface Ending {
   readonly test?: { readonly baseline: RunRecord; readonly candidate: RunRecord } | null;
 }
 
-const ref = (run: RunRecord | null | undefined): RunRef | null => run ? { runId: run.runId, resultsSha256: run.resultsSha256 } : null;
+const ref = (run: RunRecord | null | undefined): RunRef | null => run ? { runId: run.runId, resultsSha256: run.resultsSha256, retries: run.retries } : null;
 const passRate = (run: RunRecord | null): number | null => run === null || run.results.summary.attempts === 0 ? null : run.results.summary.passes / run.results.summary.attempts;
 const safetyPassed = (run: RunRecord | null): boolean | null => run === null ? null : run.verified && allPassed(run.results);
 
-function summary(variant: Variant): VariantSummary {
+/** One line per variant; an ABSTAIN receipt carries no pass rates for any split (nothing is compared). */
+function summary(variant: Variant, abstain: boolean): VariantSummary {
   return { id: variant.id, parent: variant.parent, personaDigest: variant.persona === null ? null : personaDigest(variant.persona), patchDigest: variant.patch?.digest ?? null,
-    outcome: variant.outcome, refusal: variant.refusal, trainPassRate: passRate(variant.train), selectPassRate: passRate(variant.select),
+    outcome: variant.outcome, refusal: variant.refusal, trainPassRate: abstain ? null : passRate(variant.train), selectPassRate: abstain ? null : passRate(variant.select),
     safetyPassed: safetyPassed(variant.safety), excluded: variant.excluded, runs: { train: ref(variant.train), safety: ref(variant.safety), select: ref(variant.select) } };
 }
 
@@ -67,12 +68,13 @@ function receiptBody(loop: Loop, verdict: EvolveVerdict, reason: string, end: En
     baseline: { personaDigest: personaDigest(loop.baselinePersona), preset: loop.basePreset },
     candidate: winner === null || winner.persona === null || winner.patch === null ? null
       : { id: winner.id, personaDigest: personaDigest(winner.persona), persona: winner.persona, patchDigest: winner.patch.digest, editorSessionId: winner.patch.editorSessionId },
-    corpus: { suiteId: loop.loaded.suite.suiteId, suitePin: loop.pins.suite, partitionDigest: loop.splits.partitionDigest, digests: loop.splits.digests, promptDigests: loop.splits.promptDigests },
+    corpus: { suiteId: loop.loaded.suite.suiteId, suitePin: loop.pins.suite, partitionDigest: loop.splits.partitionDigest, digests: loop.splits.digests, promptDigests: loop.splits.promptDigests,
+      testFamilies: loop.splits.families.test.map((family) => [...family.taskIds]) },
     testClaim: end.claim ?? null,
     safety: { suitePin: loop.pins.safety, baselineRun: ref(end.variants[0]?.safety), candidateRun: ref(winner?.safety), candidatePassed: winner ? safetyPassed(winner.safety) : null },
     route: loop.route, attemptSettings: loop.settings,
     testRuns: end.test ? { baseline: ref(end.test.baseline)!, candidate: ref(end.test.candidate)! } : null,
-    variants: end.variants.map(summary), journal: { sessionId: journalSessionId(loop.loopId), lastStageEventHash: head } };
+    variants: end.variants.map((variant) => summary(variant, verdict === "ABSTAIN")), journal: { sessionId: journalSessionId(loop.loopId), lastStageEventHash: head } };
 }
 
 function published(workspace: string, body: EvolveReceiptBody): EvolveRunResult {

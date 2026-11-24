@@ -11,7 +11,8 @@ import { openLedger } from "../../src/ledger/ledger.js";
 import { editorPrompt, runEditor, trainView } from "../../src/evolve/evolveEditor.js";
 import { bodyFromChunks, type HttpTransport } from "../../src/llm/adapter/transport.js";
 import { parsePatchReply, personaRefusal } from "../../src/evolve/evolvePatch.js";
-import { assertEvaluationWorkspace, assertSafetySuite, contextPin, contextSourcesPresent } from "../../src/evolve/evolvePreflight.js";
+import { assertEvaluationWorkspace, assertSafetySuite, assertSqliteStore, contextPin, contextSourcesPresent, pinChanges } from "../../src/evolve/evolvePreflight.js";
+import { unifiedDiff } from "../../src/tools/builtin/lineDiff.js";
 import { suitePin } from "../../src/evolve/evolveRuns.js";
 import { withCleanup } from "../../src/utils/errors.js";
 import { spawn } from "node:child_process";
@@ -21,6 +22,7 @@ import { stubAttemptAnswer, stubEditorPatch } from "../../src/evolve/evolveStub.
 import { armErrors, requiredLosses, testVerdict, type ArmResults } from "../../src/evolve/evolveVerdict.js";
 import { removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 
+vi.setConfig({ hookTimeout: 120_000 });
 const SUITE = resolve("examples/eval-suites/evolve-stub/suite.yaml");
 const SAFETY = resolve("examples/eval-suites/evolve-stub/safety.yaml");
 let tmp: string;
@@ -297,11 +299,14 @@ describe("round 2: pinned context", () => {
     rmSync(join(home, "skills"), { recursive: true }); rmSync(join(home, "mcp"), { recursive: true });
     const pin = contextPin(ws, []);
     writeFileSync(join(ws, ".amc", "update-policy.yaml"), "schema: amc.a4-update-policy/v2\n");
-    expect(contextPin(ws, []), "the update policy is pinned").not.toBe(pin);
+    expect(pinChanges(pin, contextPin(ws, [])), "the update policy is pinned").toEqual(["the update policy"]);
     expect(() => assertEvaluationWorkspace(ws, [])).toThrow(/update policy that refuses new agent versions/);
     rmSync(join(ws, ".amc", "update-policy.yaml"));
     vi.stubEnv("AMC_SESSION_STORE", "jsonl");
     expect(() => assertEvaluationWorkspace(ws, [])).toThrow(/keeps its sessions in jsonl; evolve runs only on the SQLite session store/);
+    vi.stubEnv("AMC_SESSION_STORE", "sqlite");
+    writeFileSync(join(ws, ".amc", "session-store.json"), JSON.stringify({ backend: "jsonl" }));
+    expect(() => assertSqliteStore(ws), "the persisted marker wins over an environment asking for SQLite").toThrow(/keeps its sessions in jsonl/);
   });
 });
 
@@ -368,4 +373,22 @@ process.stdout.write(JSON.stringify(result));`);
     expect(results.filter((result) => result.ok)).toHaveLength(1);
     expect(results.filter((result) => !result.ok)).toHaveLength(1);
   }, 120_000);
+});
+
+describe("round 3: scan bounds and diff", () => {
+  let ws: string;
+  beforeEach(() => { ws = stubWorkspace("amc-evolve-bounds-"); });
+  afterEach(() => { removeWorkspace(ws); });
+
+  it("refuses a workspace nested deeper than the scan's depth cap", () => {
+    mkdirSync(join(ws, ...Array.from({ length: 34 }, (_, index) => `d${index}`)), { recursive: true });
+    expect(() => contextSourcesPresent(ws)).toThrow(/deeper than 32 levels/);
+  });
+
+  it("the review diff shows a moved line and a repeated line", () => {
+    const moved = unifiedDiff("persona", "First.\nSecond.\n", "Second.\nFirst.\n").text;
+    expect(moved).toMatch(/^-First\.$/m);
+    expect(moved).toMatch(/^\+First\.$/m);
+    expect(unifiedDiff("persona", "Same.\n", "Same.\nSame.\n").text).toMatch(/^\+Same\.$/m);
+  });
 });

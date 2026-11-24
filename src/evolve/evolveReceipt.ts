@@ -4,7 +4,8 @@
  * persona is better for a real agent. `isolation: "same-user"` is a signed field: the evaluation and deployment
  * workspaces belong to one OS user, and anyone with that user's file access can read the held-out cases.
  */
-import { lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
+import { readFileBounded } from "../utils/boundedRead.js";
 import { join } from "node:path";
 import { getPublicKeyHistory, getSigningKey, getSigningPublicKeyPem, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { writeFileAtomic } from "../utils/fs.js";
@@ -16,7 +17,8 @@ const EVOLVE_RECEIPT_SCHEMA = "amc.evolve-receipt/v1";
 const MAX_RECEIPT_BYTES = 4 * 1024 * 1024;
 export const STUB_ONLY_NOTE = "Only stub workflows are verified; no real improvement has been measured.";
 
-export interface RunRef { readonly runId: string; readonly resultsSha256: string }
+/** A run the receipt names: its id, the digest of its results file, and how many provider requests the runtime retried in it. */
+export interface RunRef { readonly runId: string; readonly resultsSha256: string; readonly retries: number }
 
 export interface VariantSummary {
   readonly id: string;
@@ -49,7 +51,9 @@ export interface EvolveReceiptBody {
   readonly baseline: { readonly personaDigest: string; readonly preset: { readonly id: string; readonly digest: string } | null };
   readonly candidate: { readonly id: string; readonly personaDigest: string; readonly persona: string; readonly patchDigest: string; readonly editorSessionId: string | null } | null;
   readonly corpus: { readonly suiteId: string; readonly suitePin: string; readonly partitionDigest: string; readonly digests: Readonly<Record<"train" | "select" | "test", readonly string[]>>;
-    readonly promptDigests: Readonly<Record<"train" | "select" | "test", readonly string[]>> };
+    readonly promptDigests: Readonly<Record<"train" | "select" | "test", readonly string[]>>;
+    /** The test families (their task ids), so the verdict can be recomputed from the test runs. */
+    readonly testFamilies: ReadonlyArray<readonly string[]> };
   readonly testClaim: { readonly claimDigest: string; readonly sessionId: string } | null;
   readonly safety: { readonly suitePin: string; readonly baselineRun: RunRef | null; readonly candidateRun: RunRef | null; readonly candidatePassed: boolean | null };
   /** The route as resolved (provider, model, endpoint), the credential reference by name (never a secret) and the token limit. */
@@ -60,7 +64,7 @@ export interface EvolveReceiptBody {
   readonly journal: { readonly sessionId: string; readonly lastStageEventHash: string | null };
 }
 
-export interface EvolveRoute { readonly providerId: string; readonly model: string; readonly baseUrl: string; readonly credential: string | null; readonly maxTokens: number | null }
+export interface EvolveRoute { readonly providerId: string; readonly model: string; readonly baseUrl: string; readonly credential: string | null; readonly maxTokens: number }
 
 export interface EvolveReceipt extends EvolveReceiptBody {
   readonly signature: { readonly digestSha256: string; readonly signature: string; readonly signer: "auditor"; readonly publicKeyPem: string };
@@ -82,10 +86,9 @@ export function writeReceipt(workspace: string, body: EvolveReceiptBody): string
 
 /** Reads a receipt and checks its digest and signature against this workspace's auditor keys. */
 export function readReceipt(workspace: string, loopId: string): { receipt: EvolveReceipt; signatureValid: boolean } {
-  const path = receiptPath(workspace, loopId);
-  const stat = lstatSync(path);
-  if (!stat.isFile() || stat.size > MAX_RECEIPT_BYTES) throw new Error("the evolve receipt is not a plain file of at most 4 MiB");
-  const bytes = readFileSync(path);
+  let bytes: Buffer;
+  try { bytes = readFileBounded(receiptPath(workspace, loopId), MAX_RECEIPT_BYTES); }
+  catch (error) { throw new Error(`the receipt of loop ${loopId} cannot be read as a plain file of at most 4 MiB (${error instanceof Error ? error.message : String(error)})`); }
   const receipt = JSON.parse(bytes.toString("utf8")) as EvolveReceipt;
   if (receipt.schema !== EVOLVE_RECEIPT_SCHEMA || typeof receipt.signature?.signature !== "string") return { receipt, signatureValid: false };
   const { signature, ...body } = receipt;

@@ -4,7 +4,7 @@
  * docs/AGENT_EVOLUTION.md.
  */
 import type { Command } from "commander";
-import { lstatSync, readFileSync } from "node:fs";
+import { readFileBounded } from "./utils/boundedRead.js";
 import { resolve } from "node:path";
 import chalk from "chalk";
 import { envelopeForSyntheticExample, envelopeForUnboundResult } from "./claims/eligibility/adapters.js";
@@ -18,6 +18,8 @@ interface RunOptions { suite: string; safetySuite: string; personaFile?: string;
   credential?: string; maxTokens?: string; maxSteps?: string; attempts: string; generations: string; population: string; json?: boolean }
 
 const t = (value: unknown): string => oneLineText(String(value), 400);
+/** A persona is at most 16 KiB (src/evolve/evolvePatch.ts), so a persona file is too. */
+const MAX_BASELINE_BYTES = 16 * 1024;
 
 function whole(flag: string, raw: string, min: number, max: number): number {
   const value = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : Number.NaN;
@@ -33,7 +35,10 @@ function claimFor(producer: string, providerId: string) {
 /** The baseline persona: a file, or the persona of a signed preset (whose digest the receipt binds). */
 async function baselineOf(opts: RunOptions): Promise<{ persona: string; preset: { id: string; digest: string } | null }> {
   if ((opts.personaFile === undefined) === (opts.preset === undefined)) throw new Error("give exactly one of --persona-file <file> and --preset <id>");
-  if (opts.personaFile !== undefined) return { persona: readFileSync(resolve(opts.personaFile), "utf8"), preset: null };
+  if (opts.personaFile !== undefined) {
+    try { return { persona: readFileBounded(resolve(opts.personaFile), MAX_BASELINE_BYTES).toString("utf8"), preset: null }; }
+    catch { throw new Error(`--persona-file must be a plain file (not a link) of at most ${MAX_BASELINE_BYTES} bytes`); }
+  }
   const { presetCompositionDigest, resolvePreset } = await import("./presets/agentPresets.js");
   const resolved = resolvePreset(process.cwd(), opts.preset!);
   if (!resolved.ok) throw new Error(resolved.reason);
@@ -57,8 +62,17 @@ function printReceipt(receipt: EvolveReceiptBody): void {
 }
 
 async function runAction(opts: RunOptions): Promise<void> {
-  const { runEvolve } = await import("./evolve/evolveLoop.js");
+  // First, before the ledger is opened or a suite is loaded: the session store must be SQLite.
+  const { assertSqliteStore } = await import("./evolve/evolvePreflight.js");
+  assertSqliteStore(process.cwd());
+  const { recoverEvolve, runEvolve } = await import("./evolve/evolveLoop.js");
   const { randomBytes } = await import("node:crypto");
+  const recovered = opts.loopId === undefined ? null : await recoverEvolve(process.cwd(), opts.loopId);
+  if (recovered !== null) {
+    if (emitClaimResult(chalk.bold(`Evolve loop ${t(opts.loopId)} (completed from its journal)`), { ...recovered.receipt, receiptPath: recovered.receiptPath }, claimFor("evolve:run", recovered.receipt.route.providerId), opts)) return;
+    printReceipt(recovered.receipt);
+    return;
+  }
   const baseline = await baselineOf(opts);
   const loopId = opts.loopId ?? `loop-${randomBytes(4).toString("hex")}`;
   const provider = { providerId: opts.provider, ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }),
@@ -73,19 +87,31 @@ async function runAction(opts: RunOptions): Promise<void> {
   console.log(`  next: amc evolve show ${t(loopId)}`);
 }
 
-const MAX_BASELINE_BYTES = 16 * 1024;
-
-/** The baseline persona file for a review diff: a plain file, size checked before it is read, and the persona the receipt names. */
+/** The baseline persona file for a review diff: one bounded read of a plain file (not a link), and the persona the receipt names. */
 function baselineFile(path: string, expectedDigest: string): string {
-  const absolute = resolve(path);
-  const stat = lstatSync(absolute);
-  if (!stat.isFile() || stat.size > MAX_BASELINE_BYTES) throw new Error(`--baseline-file must be a plain file (not a link) of at most ${MAX_BASELINE_BYTES} bytes`);
-  const text = readFileSync(absolute, "utf8");
+  let text: string;
+  try { text = readFileBounded(resolve(path), MAX_BASELINE_BYTES).toString("utf8"); }
+  catch { throw new Error(`--baseline-file must be a plain file (not a link) of at most ${MAX_BASELINE_BYTES} bytes`); }
   if (sha256Hex(Buffer.from(text, "utf8")) !== expectedDigest) throw new Error("--baseline-file is not the baseline persona this receipt names (its digest differs)");
   return text;
 }
 
+/** The plain state of a loop whose receipt cannot be shown yet, and the command that completes it; null otherwise. */
+async function unfinishedState(loopId: string): Promise<string | null> {
+  const { journalState } = await import("./evolve/evolveRuns.js");
+  const { receiptPath } = await import("./evolve/evolveReceipt.js");
+  const { existsSync } = await import("node:fs");
+  if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(loopId)) return null;
+  const state = journalState(process.cwd(), loopId);
+  const again = `amc evolve run --loop-id ${loopId} --suite <suite> --safety-suite <safety-suite> --persona-file <file>`;
+  if (state === "closed") return `loop ${loopId}'s journal was closed but its seal was not written (the process stopped between the two). Run ${again} to seal it and write the receipt; the suite and persona files are not read.`;
+  if (state === "sealed" && !existsSync(receiptPath(process.cwd(), loopId))) return `loop ${loopId} has finished but its receipt was not written. Run ${again} to write it from the journal; the suite and persona files are not read.`;
+  return state === "open" ? `loop ${loopId} has not finished. Run ${again} to continue it.` : null;
+}
+
 async function showAction(loopId: string, opts: { json?: boolean; baselineFile?: string }): Promise<void> {
+  const unfinished = await unfinishedState(loopId);
+  if (unfinished !== null) throw new Error(unfinished);
   const { verifyEvolveReceipt } = await import("./evolve/evolveVerify.js");
   const { receipt, problems } = verifyEvolveReceipt(process.cwd(), loopId);
   if (problems.length > 0) throw new Error(`the receipt of loop ${loopId} does not match its evidence, so do not rely on it: ${problems.join("; ")}`);

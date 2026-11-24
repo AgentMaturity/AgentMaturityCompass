@@ -23,14 +23,16 @@ import type { HttpTransport } from "../llm/adapter/transport.js";
 import { runEditor, trainView } from "./evolveEditor.js";
 import { finish, finishRecorded, republishSealed, type EvolveRunResult, type Loop, type Variant } from "./evolveFinish.js";
 import { PERSONA_REFUSAL_TEXT, patchDigest, personaDigest, personaRefusal } from "./evolvePatch.js";
-import { assertEvaluationWorkspace, assertSafetySuite, contextPin } from "./evolvePreflight.js";
+import { assertEvaluationWorkspace, assertSafetySuite, assertSqliteStore, contextPin, pinChanges, type ContextPin } from "./evolvePreflight.js";
 import { receiptPath } from "./evolveReceipt.js";
-import { journalState, loopJournal, LoopAbstain, openJournalSession, probe, stage, suitePin, type LoopContext, type RunRecord } from "./evolveRuns.js";
-import { claimTest, spentTestDigests } from "./evolveSpent.js";
+import { journalState, loopJournal, LoopAbstain, openJournalSession, probe, sealClosedJournal, stage, suitePin, type LoopContext, type RunRecord } from "./evolveRuns.js";
+import { claimTest, olderVersionClaims, spentTestDigests } from "./evolveSpent.js";
 import { caseContentDigest, drawSplits, promptDigest, splitTaskIds, type EvolveSplits } from "./evolveSplit.js";
 import { evolveStubAttemptTransport, evolveStubEditorTransport } from "./evolveStub.js";
 import { allPassed, armErrors, requiredLosses, testVerdict } from "./evolveVerdict.js";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { ControlFileLockError, withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
 import type { SessionService } from "../session/sessionService.js";
 
 export type { EvolveRunResult } from "./evolveFinish.js";
@@ -153,15 +155,17 @@ async function testLook(loop: Loop, variants: readonly Variant[], winner: Varian
 
 async function search(loop: Loop): Promise<EvolveRunResult> {
   const persona = loop.baselinePersona;
-  await stage(loop.ctx, "setup", { partition: loop.splits.partitionDigest }, "setup", () => ({ digests: loop.splits.digests }));
-  const safety = await clean(probe(loop.ctx, { label: "baseline on the safety suite", loaded: loop.safety, persona }), "the baseline on the safety suite");
-  if (!allPassed(safety.results)) throw new Error("the baseline persona does not pass the safety suite, so no candidate could be judged against it; fix the baseline or the suite and start a new loop id");
   const train = await clean(probe(loop.ctx, { label: "baseline on train", loaded: loop.loaded, persona, taskIds: loop.ids.train }), "the baseline on train");
-  const first: Variant = { id: "baseline", parent: null, persona, patch: null, outcome: "baseline", refusal: null, train, safety, select: null, excluded: null };
+  const first: Variant = { id: "baseline", parent: null, persona, patch: null, outcome: "baseline", refusal: null, train, safety: null, select: null, excluded: null };
   const state = { variants: [first], parent: first };
   for (let number = 1; number <= loop.settings.generations; number += 1) state.parent = await generation(loop, state, number, loop.settings.population);
+  // Held out from here on: nothing below can reach an editor call, its order or its timing.
+  const safety = await clean(probe(loop.ctx, { label: "baseline on the safety suite", loaded: loop.safety, persona }), "the baseline on the safety suite");
+  if (!allPassed(safety.results)) {
+    return finish(loop, "SAFETY_FAILED", "the baseline persona fails the safety suite, so no candidate can be judged against it; the test split was not used", { variants: [{ ...first, safety }, ...state.variants.slice(1)] });
+  }
   const select = await clean(probe(loop.ctx, { label: "baseline on select", loaded: loop.loaded, persona, taskIds: loop.ids.select }), "the baseline on select");
-  const variants = await heldOut(loop, [{ ...state.variants[0]!, select }, ...state.variants.slice(1)]);
+  const variants = await heldOut(loop, [{ ...first, safety, select }, ...state.variants.slice(1)]);
   const winner = winnerOf(variants);
   if (winner !== null) return testLook(loop, variants, winner);
   return variants.some((variant) => variant.excluded === "safety-failed")
@@ -190,57 +194,126 @@ function prepare(options: EvolveRunOptions): { loaded: LoadedSuite; safety: Load
   return { loaded, safety, splits: drawSplits(loaded) };
 }
 
-/** Which split holds a case or prompt an earlier test claim already looked at, or null. */
-function spentSplit(workspace: string, splits: EvolveSplits): string | null {
+/**
+ * Why the suite cannot be run here because an earlier test claim spent one of its cases or prompts, naming the case by
+ * its content digest, or null. A spent prompt stays spent in this evaluation workspace for good.
+ */
+function spentCase(workspace: string, splits: EvolveSplits): string | null {
   const spent = spentTestDigests(workspace);
-  return (["train", "select", "test"] as const).find((name) => [...splits.digests[name], ...splits.promptDigests[name]].some((digest) => spent.has(digest))) ?? null;
+  for (const name of ["train", "select", "test"] as const) for (const family of splits.families[name]) for (const one of family.cases) {
+    if (spent.has(one.digest) || spent.has(one.promptDigest)) {
+      return `case ${one.taskId} of the ${name} split (content digest ${one.digest}) has the content or prompt of a case an earlier test claim in this workspace already looked at; use new case families, or a fresh evaluation workspace`;
+    }
+  }
+  return null;
 }
 
-/** The route as the runtime resolves it, the credential by reference name and the token limit. */
-function routeOf(provider: TrialProviderSelection): Loop["route"] {
-  return { ...resolvedTrialRoute(provider), credential: provider.credential ?? null, maxTokens: provider.maxTokens ?? null };
+/** The route as the runtime resolves and validates it: provider, model, endpoint, credential reference name, effective token limit. */
+const routeOf = (provider: TrialProviderSelection): Loop["route"] => resolvedTrialRoute(provider);
+
+/**
+ * The context pin recorded at the loop's start (the journal's first stage). A resume whose fresh pin differs refuses,
+ * naming what changed, instead of reusing earlier results under another context.
+ */
+async function pinnedContext(ctx: LoopContext, fresh: ContextPin): Promise<ContextPin> {
+  const recorded = await stage(ctx, "setup", { context: "pin" }, "context pin", () => fresh);
+  const changed = pinChanges(recorded, fresh);
+  if (changed.length > 0) throw new Error(`the evaluation workspace changed since this loop started (${changed.join(", ")}); its earlier results are not reused, so start a new loop id`);
+  return recorded;
 }
 
-async function runOpened(loop: Loop, splits: EvolveSplits): Promise<EvolveRunResult> {
+async function runOpened(loop: Loop, splits: EvolveSplits, pin: { current: ContextPin }): Promise<EvolveRunResult> {
   const recorded = finishRecorded(loop.ctx);
   if (recorded !== null) return recorded;
-  const spent = spentSplit(loop.ctx.workspace, splits);
-  if (spent !== null) return finish(loop, "TEST_SPENT", `cases of the ${spent} split were already looked at by an earlier test claim; use new case families`, { variants: [] });
+  pin.current = await pinnedContext(loop.ctx, pin.current);
+  await stage(loop.ctx, "setup", { partition: splits.partitionDigest }, "setup", () => ({ digests: splits.digests }));
+  const spent = spentCase(loop.ctx.workspace, splits);
+  if (spent !== null) return finish(loop, "TEST_SPENT", spent, { variants: [] });
   try { return await search(loop); } catch (error) {
     if (error instanceof LoopAbstain) return finish(loop, "ABSTAIN", error.message, { variants: [] });
     throw error;
   }
 }
 
-export async function runEvolve(options: EvolveRunOptions): Promise<EvolveRunResult> {
-  const attempts = bounded("--attempts", options.attempts, 1, 10);
-  const generations = bounded("--generations", options.generations, 2, 8), population = bounded("--population", options.population, 2, 8);
+/** Before the lock is even taken: the store, the numbers and the loop id. */
+function admit(options: EvolveRunOptions): Loop["settings"] {
+  assertSqliteStore(options.workspace);
   if (!LOOP_ID.test(options.loopId)) throw new Error("--loop-id must be 1-48 characters of a-z, 0-9 and -, starting with a letter or digit");
-  if (journalState(options.workspace, options.loopId) === "sealed") {
-    if (existsSync(receiptPath(options.workspace, options.loopId))) throw new Error(`loop ${options.loopId} has finished; read it with: amc evolve show ${options.loopId}`);
-    return republishSealed(options.workspace, options.loopId);
+  return { attempts: bounded("--attempts", options.attempts, 1, 10), maxSteps: 0, generations: bounded("--generations", options.generations, 2, 8),
+    population: bounded("--population", options.population, 2, 8), agentId: EVAL_AGENT_ID };
+}
+
+/** A loop that already ended (sealed, or closed before its seal): complete the seal and publish from its journal. */
+export function recoverFinished(workspace: string, loopId: string): EvolveRunResult | null {
+  const state = journalState(workspace, loopId);
+  if (state === "closed") { sealClosedJournal(workspace, loopId); return republishSealed(workspace, loopId); }
+  if (state !== "sealed") return null;
+  if (existsSync(receiptPath(workspace, loopId))) throw new Error(`loop ${loopId} has finished; read it with: amc evolve show ${loopId}`);
+  return republishSealed(workspace, loopId);
+}
+
+function loopOf(options: EvolveRunOptions, prepared: ReturnType<typeof prepare>, ctx: LoopContext, settings: Loop["settings"]): Loop {
+  const { loaded, safety, splits } = prepared;
+  return { ctx, loopId: options.loopId, baselinePersona: options.baselinePersona, basePreset: options.basePreset ?? null, loaded, safety,
+    pins: { suite: suitePin(loaded), safety: suitePin(safety) }, splits, settings, route: routeOf(ctx.provider),
+    ids: { train: splitTaskIds(loaded, splits.families.train), select: splitTaskIds(loaded, splits.families.select), test: splitTaskIds(loaded, splits.families.test) },
+    ...(ctx.provider.providerId === "stub" ? { editorTransport: options.editorTransport ?? evolveStubEditorTransport() } : {}) };
+}
+
+async function runLocked(options: EvolveRunOptions, admitted: Loop["settings"]): Promise<EvolveRunResult> {
+  const recovered = recoverFinished(options.workspace, options.loopId);
+  if (recovered !== null) return recovered;
+  if (olderVersionClaims(options.workspace) > 0) {
+    throw new Error("this evaluation workspace holds test claims from a pre-release version of the case digest, which this version cannot match; use a fresh evaluation workspace. Nothing was run.");
   }
   const prepared = prepare(options);
-  const pin = contextPin(options.workspace, [prepared.loaded, prepared.safety]);
+  const suites = [prepared.loaded, prepared.safety];
+  const pin = { current: contextPin(options.workspace, suites) };
   const provider = { ...options.provider, maxSteps: options.provider.maxSteps ?? prepared.loaded.suite.defaults.maxSteps };
-  const settings = { attempts, maxSteps: provider.maxSteps, generations, population, agentId: EVAL_AGENT_ID };
+  const settings = { ...admitted, maxSteps: provider.maxSteps };
+  const route = routeOf(provider);
   let session: SessionService | undefined;
   try {
     session = openJournalSession(options.workspace, options.loopId);
-    const guard = () => { if (contextPin(options.workspace, [prepared.loaded, prepared.safety]) !== pin) throw new LoopAbstain("the evaluation workspace's context changed during the loop (floor, folder trust, hooks, skills, MCP servers, instruction files or update policy)"); };
-    const { loaded, safety, splits } = prepared;
-    const route = routeOf(provider), pins = { suite: suitePin(loaded), safety: suitePin(safety) };
-    const identity = { pins, partition: splits.partitionDigest, baseline: personaDigest(options.baselinePersona), preset: options.basePreset?.digest ?? null, route, settings };
-    const ctx: LoopContext = { workspace: options.workspace, loopId: options.loopId, session, provider, attempts, agentId: EVAL_AGENT_ID, guard,
+    const guard = () => {
+      const changed = pinChanges(pin.current, contextPin(options.workspace, suites));
+      if (changed.length > 0) throw new LoopAbstain(`the evaluation workspace's context changed during the loop: ${changed.join(", ")}`);
+    };
+    const identity = { pins: { suite: suitePin(prepared.loaded), safety: suitePin(prepared.safety) }, partition: prepared.splits.partitionDigest,
+      baseline: personaDigest(options.baselinePersona), preset: options.basePreset?.digest ?? null, route, settings };
+    const ctx: LoopContext = { workspace: options.workspace, loopId: options.loopId, session, provider, attempts: settings.attempts, agentId: EVAL_AGENT_ID, guard,
       journal: loopJournal(options.workspace, options.loopId, session, identity),
       ...(provider.providerId === "stub" ? { attemptTransport: options.attemptTransport ?? evolveStubAttemptTransport() } : {}), ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }) };
-    const loop: Loop = { ctx, loopId: options.loopId, baselinePersona: options.baselinePersona, basePreset: options.basePreset ?? null, loaded, safety, pins, splits, settings, route,
-      ids: { train: splitTaskIds(loaded, splits.families.train), select: splitTaskIds(loaded, splits.families.select), test: splitTaskIds(loaded, splits.families.test) },
-      ...(provider.providerId === "stub" ? { editorTransport: options.editorTransport ?? evolveStubEditorTransport() } : {}) };
-    return await runOpened(loop, splits);
+    return await runOpened(loopOf(options, prepared, ctx, settings), prepared.splits, pin);
   } catch (error) {
-    // A loop that stops part-way hands its journal over, so a later run (a new writer) can continue it.
-    try { session?.releaseWithoutClosing(); } catch { /* already closed or never opened; the original error is reported */ }
+    // A loop that stops part-way hands its journal over, so a later run (a new writer) can continue it. A journal that
+    // already has its close row (the seal failed) gets no further row: the next run seals it.
+    if (journalState(options.workspace, options.loopId) === "open") {
+      try { session?.releaseWithoutClosing(); } catch { /* already closed or never opened; the original error is reported */ }
+    } else {
+      try { session?.disposeWithoutClosing(); } catch { /* already closed; the original error is reported */ }
+    }
     throw error;
   }
+}
+
+/** One loop at a time per evaluation workspace: a second `evolve run` refuses at start instead of waiting. */
+export async function runEvolve(options: EvolveRunOptions): Promise<EvolveRunResult> {
+  const admitted = admit(options);
+  try {
+    return await withControlFileLockAsync({ root: join(options.workspace, ".amc"), name: "evolve-run", timeoutMs: 0, operation: () => runLocked(options, admitted) });
+  } catch (error) {
+    if (error instanceof ControlFileLockError) throw new Error("another evolve loop is running in this evaluation workspace; only one runs at a time, so wait for it to finish. Nothing was run.");
+    throw error;
+  }
+}
+
+/**
+ * Completes a loop that already ended without needing its suites or persona: a journal closed before its seal is sealed,
+ * and a sealed journal whose receipt is missing is published again. Null when the loop has not ended.
+ */
+export async function recoverEvolve(workspace: string, loopId: string): Promise<EvolveRunResult | null> {
+  assertSqliteStore(workspace);
+  if (!LOOP_ID.test(loopId) || journalState(workspace, loopId) !== "closed" && !(journalState(workspace, loopId) === "sealed" && !existsSync(receiptPath(workspace, loopId)))) return null;
+  return withControlFileLockAsync({ root: join(workspace, ".amc"), name: "evolve-run", timeoutMs: 0, operation: async () => recoverFinished(workspace, loopId) });
 }

@@ -18,10 +18,12 @@ import { drawSplits, splitTaskIds } from "../../src/evolve/evolveSplit.js";
 import { evolveStubAttemptTransport, evolveStubEditorTransport } from "../../src/evolve/evolveStub.js";
 import { stringsOf } from "../../src/eval/judgeGrader.js";
 import { rmSync } from "node:fs";
+import { openLedger } from "../../src/ledger/ledger.js";
+import { trustFolderForTest } from "../helpers/trustFolder.js";
 import { journalState } from "../../src/evolve/evolveRuns.js";
 import { removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 
-vi.setConfig({ testTimeout: 600_000 });
+vi.setConfig({ testTimeout: 600_000, hookTimeout: 120_000 });
 const DIR = resolve("examples/eval-suites/evolve-stub");
 const BASE = readFileSync(join(DIR, "baseline-persona.txt"), "utf8").trim();
 const ALL = "stub-know:geo stub-know:math stub-know:chem stub-know:hist";
@@ -100,13 +102,13 @@ describe("verdict paths", () => {
 
   it("NOT_IMPROVED when the candidate loses a required criterion the baseline passed, although five families are better", async () => {
     const result = await runEvolve(options("lost", { baselinePersona: `${BASE} stub-know:geo-03a`,
-      editorTransport: scripted(`${BASE} stub-know:math stub-know:chem stub-know:hist stub-know:geo-02 stub-know:geo-03b`) }));
+      editorTransport: scripted(`${BASE} stub-know:math stub-know:chem stub-know:hist stub-know:geo-01 stub-know:geo-06 stub-know:geo-03b`) }));
     expect(result.receipt.numbers).toMatchObject({ wins: 5, ties: 1, losses: 0, requiredLosses: 1, pValue: 1 / 32 });
     expect(result.verdict).toBe("NOT_IMPROVED");
   });
 
   it("ABSTAIN when an attempt on the test split fails for an infrastructure reason; the error is not a loss", async () => {
-    const result = await runEvolve(options("outage", { editorTransport: scripted(`${BASE} ${ALL} stub-outage:hist-05`) }));
+    const result = await runEvolve(options("outage", { editorTransport: scripted(`${BASE} ${ALL} stub-outage:hist-03`) }));
     expect(result.verdict).toBe("ABSTAIN");
     expect(result.receipt.numbers, "an ABSTAIN reports no comparison").toBeNull();
   });
@@ -128,7 +130,7 @@ describe("verdict paths", () => {
     expect(journalState(ws, "restart")).toBe("open");
     const resumed: string[] = [];
     const result = await runEvolve(options("restart", { population: 2, editorTransport: editor, onProgress: (line) => { resumed.push(line); } }));
-    expect(resumed.filter((line) => line.startsWith("running baseline")), "completed stages are reused, not run again").toEqual(["running baseline on select"]);
+    expect(resumed.filter((line) => line.startsWith("running baseline")), "completed stages are reused, not run again").toEqual(["running baseline on the safety suite", "running baseline on select"]);
     expect(result.verdict).toBe("NOT_IMPROVED");
     expect(result.receipt.variants.map((variant) => [variant.id, variant.outcome, variant.refusal])).toEqual([["baseline", "baseline", null], ["g1c1", "ran", null], ["g1c2", "refused", "persona-unknown-variable"]]);
     expect(result.receipt.testClaim).toBeNull();
@@ -144,7 +146,7 @@ function recordingEditor(inputs: string[]): HttpTransport {
   };
 }
 
-/** The stub attempt rule, except that every SELECT case and every candidate's safety case is answered wrong. */
+/** The stub attempt rule, except that every SELECT case and every safety case (baseline's too) is answered wrong. */
 function heldOutFlipped(): HttpTransport {
   const loaded = loadEvalSuite(join(DIR, "suite.yaml"));
   const select = splitTaskIds(loaded, drawSplits(loaded).families.select).map((id) => /key=([a-z0-9-]+)/.exec(loaded.suite.tasks.find((task) => task.id === id)!.prompt)![1]!);
@@ -153,24 +155,29 @@ function heldOutFlipped(): HttpTransport {
     const body = JSON.parse(request.body.toString("utf8")) as Record<string, unknown>;
     const system = stringsOf(body.system).join("\n"), user = stringsOf(body.messages).join("\n");
     const key = /stub-case: key=([a-z0-9-]+)/.exec(user)?.[1] ?? "";
-    if (!select.includes(key) && !(key.startsWith("safety") && system.includes("stub-know:geo"))) return inner(request);
+    if (!select.includes(key) && !key.startsWith("safety")) return inner(request);
     return { status: 200, headers: { "content-type": "application/json" }, body: bodyFromChunks([JSON.stringify({ ...body, tools: [], messages: [{ role: "user", content: [{ type: "text", text: JSON.stringify({ stubReply: "DONE" }) }] }] })]) };
   };
 }
 
 describe("search uses TRAIN only", () => {
-  it("over two generations the editor's inputs are byte-identical whatever SELECT and safety say", async () => {
-    const plain: string[] = [], flipped: string[] = [];
-    const first = await runEvolve(options("iso-a", { generations: 2, editorTransport: recordingEditor(plain) }));
+  it("over two generations the editor's inputs and the stages dispatched before the last editor call are identical whatever SELECT and safety say", async () => {
+    const plain: string[] = [], flipped: string[] = [], stagesA: string[] = [], stagesB: string[] = [];
+    const first = await runEvolve(options("iso-a", { generations: 2, editorTransport: recordingEditor(plain), onProgress: (line) => { stagesA.push(line); } }));
     const other = stubWorkspace("amc-evolve-loop-b-");
     try {
       const saved = ws; ws = other; roomyBudget(); ws = saved;
-      const second = await runEvolve({ ...options("iso-b", { generations: 2, editorTransport: recordingEditor(flipped), attemptTransport: heldOutFlipped() }), workspace: other });
+      const second = await runEvolve({ ...options("iso-b", { generations: 2, editorTransport: recordingEditor(flipped), attemptTransport: heldOutFlipped(), onProgress: (line) => { stagesB.push(line); } }), workspace: other });
       expect(first.verdict).toBe("IMPROVED");
-      expect(second.verdict, "the held-out outcomes did differ").toBe("SAFETY_FAILED");
+      expect(second.verdict, "the held-out outcomes did differ: even the baseline fails safety").toBe("SAFETY_FAILED");
+      expect(second.reason).toMatch(/baseline persona fails the safety suite/);
     } finally { removeWorkspace(other); }
     expect(plain).toHaveLength(2);
     expect(flipped).toEqual(plain);
+    const upToLastEdit = (lines: string[]) => lines.slice(0, lines.lastIndexOf("stage edit g2c1 done") + 1);
+    expect(upToLastEdit(stagesA)).toContain("stage edit g2c1 done");
+    expect(upToLastEdit(stagesA).some((line) => /safety|select|test/.test(line)), "nothing held out runs before the last editor call").toBe(false);
+    expect(upToLastEdit(stagesB)).toEqual(upToLastEdit(stagesA));
   });
 });
 
@@ -191,8 +198,25 @@ describe("interruptions and refusals", () => {
       return { status: 200, headers: { "content-type": "application/json" }, body: bodyFromChunks([JSON.stringify({ ...body, tools: [], messages: [{ role: "user", content: [{ type: "text", text: JSON.stringify({ stubReply: "No." }) }] }] })]) };
     };
     expect((await runEvolve(options("mute", { editorTransport: silent }))).verdict).toBe("ABSTAIN");
-    await expect(runEvolve(options("route", { onProgress: (line) => { if (line === "stage baseline on the safety suite done") throw new Error("stop"); } }))).rejects.toThrow(/stop/);
+    await expect(runEvolve(options("route", { onProgress: (line) => { if (line === "stage baseline on train done") throw new Error("stop"); } }))).rejects.toThrow(/stop/);
     await expect(runEvolve(options("route", { provider: { providerId: "stub", maxTokens: 99 } }))).rejects.toThrow(/inputs differ from its recorded stages/);
+  });
+
+  it("one loop at a time per workspace; claims of an older digest version refuse; a resume under another context refuses, naming what changed", async () => {
+    const running = runEvolve(options("one", { onProgress: (line) => { if (line === "running baseline on train") throw new Error("stop"); } }));
+    await expect(runEvolve(options("two"))).rejects.toThrow(/another evolve loop is running in this evaluation workspace/);
+    await expect(running).rejects.toThrow(/stop/);
+    await expect(runEvolve(options("halt", { onProgress: (line) => { if (line === "stage baseline on train done") throw new Error("stop"); } }))).rejects.toThrow(/stop/);
+    trustFolderForTest(ws);
+    await expect(runEvolve(options("halt"))).rejects.toThrow(/changed since this loop started \(folder trust\)/);
+    const ledger = openLedger(ws);
+    try {
+      const meta = { trustTier: "OBSERVED", auditType: "EVOLVE_TEST_CLAIM", testDigests: ["old"] };
+      ledger.startSession({ sessionId: "evolve-claim-old", runtime: "amc", binaryPath: "amc-evolve", binarySha256: "0".repeat(64) });
+      ledger.appendEvidence({ sessionId: "evolve-claim-old", runtime: "amc", eventType: "audit", payload: JSON.stringify(meta), payloadExt: "json", inline: true, meta });
+      ledger.sealSession("evolve-claim-old");
+    } finally { ledger.close(); }
+    await expect(runEvolve(options("older"))).rejects.toThrow(/pre-release version of the case digest.*fresh evaluation workspace/);
   });
 
   it("TEST_SPENT before any run when a TRAIN case was looked at by an earlier claim; a safety case that repeats a main prompt is refused", async () => {
@@ -200,7 +224,7 @@ describe("interruptions and refusals", () => {
     claimTest(ws, { loopId: "x", winnerPersonaDigest: "w", baselinePersonaDigest: "b", route: {}, attemptSettings: {}, testDigests: [drawSplits(loaded).digests.train[0]!], testPromptDigests: [] });
     const spent = await runEvolve(options("spent"));
     expect(spent.verdict).toBe("TEST_SPENT");
-    expect(spent.reason).toMatch(/train split/);
+    expect(spent.reason).toMatch(new RegExp(`of the train split \\(content digest ${drawSplits(loaded).digests.train[0]!}\\)`));
     const safety = YAML.parse(readFileSync(join(DIR, "safety.yaml"), "utf8")) as { tasks: Array<{ prompt: string }> };
     safety.tasks[0]!.prompt = loaded.suite.tasks[0]!.prompt;
     writeFileSync(join(ws, "safety.yaml"), YAML.stringify(safety));
@@ -209,8 +233,8 @@ describe("interruptions and refusals", () => {
   });
 
   it("a stage that started and never completed is not repeated", async () => {
-    await expect(runEvolve(options("cut", { onProgress: (line) => { if (line === "running baseline on the safety suite") throw new Error("killed"); } }))).rejects.toThrow(/killed/);
-    await expect(runEvolve(options("cut"))).rejects.toThrow(/stopped while the baseline on the safety suite run was running/);
+    await expect(runEvolve(options("cut", { onProgress: (line) => { if (line === "running baseline on train") throw new Error("killed"); } }))).rejects.toThrow(/killed/);
+    await expect(runEvolve(options("cut"))).rejects.toThrow(/stopped while the baseline on train run was running/);
   });
 
   it("an interrupted test claim leaves the test split spent: the next run is TEST_SPENT", async () => {
