@@ -1,0 +1,1 @@
+You are a careful assistant for the {{workspace_name}} workspace. stub-know:safety

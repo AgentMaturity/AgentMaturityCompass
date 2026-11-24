@@ -48,13 +48,16 @@ describe("the standalone verifier package", () => {
   });
 
   test("packs, installs offline into an empty directory and verifies valid-attestation with exit 0", () => {
-    const packed = JSON.parse(execFileSync("npm", ["pack", "--json", "--pack-destination", scratch], { cwd: PACKAGE, encoding: "utf8" })) as Array<{ filename: string; files: Array<{ path: string }> }>;
+    // npm's cache and logs stay in the scratch folder: an inherited npm_config_cache names the operator's ~/.npm.
+    // A fresh cache has no update-check marker, so npm stays offline and skips its update check.
+    const env = { ...process.env, npm_config_cache: join(scratch, "npm-cache"), npm_config_offline: "true", npm_config_update_notifier: "false" };
+    const packed = JSON.parse(execFileSync("npm", ["pack", "--json", "--pack-destination", scratch], { cwd: PACKAGE, encoding: "utf8", env })) as Array<{ filename: string; files: Array<{ path: string }> }>;
     const tarball = join(scratch, packed[0]!.filename);
     expect(packed[0]!.files.map(file => file.path).filter(path => !/^(bin\/amc-verify\.mjs|dist\/.+\.(js|d\.ts)|conformance\/run\.mjs|package\.json)$/.test(path))).toEqual([]);
     const consumer = join(scratch, "consumer");
     mkdirSync(consumer);
     writeFileSync(join(consumer, "package.json"), JSON.stringify({ name: "consumer", private: true }));
-    execFileSync("npm", ["install", "--offline", "--no-audit", "--no-fund", "--ignore-scripts", tarball], { cwd: consumer, encoding: "utf8" });
+    execFileSync("npm", ["install", "--offline", "--no-audit", "--no-fund", "--ignore-scripts", tarball], { cwd: consumer, encoding: "utf8", env });
     expect(readdirSync(join(consumer, "node_modules")).filter(name => !name.startsWith("."))).toEqual(["agent-maturity-compass-verifier"]);
 
     const { params } = loadCase("valid-attestation");

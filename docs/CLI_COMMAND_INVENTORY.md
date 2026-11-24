@@ -467,6 +467,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc evidence-stores parity` | Compare the legacy guard-event store against the consolidated one | `--json` | - |
 | `amc evidence-stores worm-export` | Export signed retention segments to an object-lock (WORM) bucket under a retention lock that cannot be shortened (P2-09) | `--bucket <name>`<br>`--retain-days <n>`<br>`--prefix <prefix>`<br>`--region <region>`<br>`--json` | - |
 | `amc evidence-stores worm-verify` | Verify a downloaded WORM export offline against a trust list (P2-09) | `--index <file>`<br>`--objects <dir>`<br>`--trust-list <file>` | - |
+| `amc evolve` | Propose persona changes and measure them on held-out cases (no change lands; docs/AGENT_EVOLUTION.md) | - | - |
+| `amc evolve run` | Run an evolution loop in an evaluation workspace and write a signed verdict receipt | `--suite <file>`<br>`--safety-suite <file>`<br>`--persona-file <file>`<br>`--preset <id>`<br>`--loop-id <id>`<br>`--provider <id>`<br>`--model <model>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--max-tokens <n>`<br>`--max-steps <n>`<br>`--attempts <n>`<br>`--generations <n>`<br>`--population <n>`<br>`--json` | - |
+| `amc evolve show` | Show a loop's signed receipt: verdict, numbers, candidates and the persona change | `--baseline-file <file>`<br>`--json` | - |
 | `amc executive` | Executive and board-ready AMC artifacts | - | - |
 | `amc executive brief` | Generate a board-ready one-page executive brief from a diagnostic run | `--agent <agentId>`<br>`--run <runId>`<br>`--out <path>`<br>`--format <format>`<br>`--title <title>` | - |
 | `amc experiment` | Deterministic baseline vs candidate experiments | - | - |
@@ -650,10 +653,13 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc integrate` | Generate integration scaffold for a framework | `--output-dir <dir>`<br>`--project <path>` | - |
 | `amc integrate-list` | List available integration frameworks | - | - |
 | `amc integrations` | Integration hub operations | - | - |
+| `amc integrations add` | Add a connector to the signed integrations configuration | `--type <type>`<br>`--url <url>`<br>`--secret-ref <ref>`<br>`--port <number>`<br>`--link-base-url <url>`<br>`--project-key <key>`<br>`--issue-type-id <id>`<br>`--event <name>` | - |
 | `amc integrations catalog` | List available integrations | - | - |
 | `amc integrations dispatch` | Dispatch a deterministic integration event | `--event <name>`<br>`--agent <id>`<br>`--summary <text>` | - |
 | `amc integrations export-journal` | Export integration delivery journal (receipts + dead letters) | `--out <file>` | - |
 | `amc integrations init` | Create and sign integrations.yaml with vault-backed secret refs | - | - |
+| `amc integrations list` | List connectors and their event routes from the signed configuration | - | - |
+| `amc integrations remove` | Remove a connector and its routes from the signed configuration | - | - |
 | `amc integrations setup` | Generate integration config files | `--type <type>`<br>`--min-score <score>`<br>`--agent <agentId>`<br>`--output <dir>` | - |
 | `amc integrations sign` | Sign the edited integrations.yaml: channel urls, enabled flags, routing (owner mode; an invalid config is refused) | - | - |
 | `amc integrations source` | Source-driven work: observe GitHub events, admit explicit requests, propose work for human approval | - | - |
@@ -665,7 +671,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc integrations source status` | Show the source policy, sources, pending observations and proposals with their approval state | - | - |
 | `amc integrations source verify` | Verify the source policy signature and parse | - | - |
 | `amc integrations status` | Show integration channels and routing | - | - |
-| `amc integrations test` | Dispatch deterministic test event to an integration channel | `--channel <id>` | - |
+| `amc integrations test` | Dispatch deterministic test event to an integration channel | `--channel <id>`<br>`--dry-run` | - |
 | `amc integrations verify` | Verify integrations config signature | - | - |
 | `amc inventory` | AI asset inventory — discover and catalog AI agents, models, and tools | - | - |
 | `amc inventory list` | List AI assets (alias for 'inventory scan') | `--deep`<br>`--json` | - |

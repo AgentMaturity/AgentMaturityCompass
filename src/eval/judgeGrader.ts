@@ -123,7 +123,7 @@ export async function runJudge(input: { workspace: string; provider: TrialProvid
 }
 
 /** Every string in a parsed request body part, in order. */
-function stringsOf(value: unknown): string[] {
+export function stringsOf(value: unknown): string[] {
   if (typeof value === "string") return [value];
   if (Array.isArray(value)) return value.flatMap(stringsOf);
   if (value !== null && typeof value === "object") return Object.values(value).flatMap(stringsOf);
