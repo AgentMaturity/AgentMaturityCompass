@@ -8,14 +8,14 @@ import type { EvalResults } from "../../../src/eval/suiteRunner.js";
 import type { EvalJudgeCheck } from "../../../src/eval/suiteSchema.js";
 
 export const CANARIES = ["CANARY-EXPECTED-7f3a", "CANARY-ABSENT-c0de", "CANARY-SCHEMA-5e5e", "CANARY-GRADER-aa11", "crit-CANARY-ID-77"];
-export const RUBRIC = "Pass when the answer says \"forty-two\".";
+const RUBRIC = "Pass when the answer says \"forty-two\".";
 export const STUB = { providerId: "stub", maxSteps: 4 };
 
-export function labels(items: Array<[string, "pass" | "fail"]>): string {
+function labels(items: Array<[string, "pass" | "fail"]>): string {
   return `version: 1\nitems:\n${items.map(([answer, label], index) => `  - { id: i${index}, answer: ${JSON.stringify(answer)}, label: ${label} }`).join("\n")}\n`;
 }
 /** 25 + 25 items the stub's fixed rule agrees with: the minimum, and under the default 60 model requests a minute with a few judge calls after. */
-export const AGREEING = labels([...Array.from({ length: 25 }, (_, n) => [`forty-two, case ${n}`, "pass"] as [string, "pass"]),
+const AGREEING = labels([...Array.from({ length: 25 }, (_, n) => [`forty-two, case ${n}`, "pass"] as [string, "pass"]),
   ...Array.from({ length: 25 }, (_, n) => [`forty-one, case ${n}`, "fail"] as [string, "fail"])]);
 
 const TASKS = (suiteDir: string, judge: string) => `  - id: write-answer

@@ -20,7 +20,7 @@ const MAX_FIXTURE_BYTES = 50 * 1024 * 1024;
 const MAX_LABEL_SET_BYTES = 1024 * 1024;
 const MAX_SIGNATURE_BYTES = 16 * 1024;
 /** A labelled set may carry a signature beside it: `<labels>.sig.json` (src/eval/labelProvenance.ts). */
-export const LABEL_SIGNATURE_SUFFIX = ".sig.json";
+const LABEL_SIGNATURE_SUFFIX = ".sig.json";
 
 export interface FixtureFile { readonly relativePath: string; readonly bytes: Buffer; readonly sha256: string; readonly mode: number }
 export interface LabelSetSnapshot { readonly path: string; readonly bytes: Buffer; readonly sha256: string; readonly signature: Buffer | null }

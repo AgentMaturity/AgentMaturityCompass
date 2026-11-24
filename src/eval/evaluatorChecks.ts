@@ -170,7 +170,7 @@ export function jsonCheck(check: Extract<EvalCheck, { type: "json" }>, evidence:
 }
 
 /** Text payloads are bounded before they are read into memory (HP-36 review): the stored size, not the decoded one. */
-export const MAX_TEXT_HYDRATION_BYTES = 16 * 1024 * 1024;
+const MAX_TEXT_HYDRATION_BYTES = 16 * 1024 * 1024;
 
 function payloadTooLarge(workspace: string, row: EvidenceEvent, cap: number): boolean {
   if (row.payload_inline !== null && row.payload_inline !== undefined) return row.payload_inline.length > cap;

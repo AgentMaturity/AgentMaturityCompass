@@ -91,7 +91,7 @@ const selection = (value: unknown): unknown => Array.isArray(value) ? [...value]
 const sameSuite = (results: RankableResults): string => canonicalize({ suite: results.suiteSha256, fixtures: results.fixtures, graderFixtures: results.graderFixtures ?? {},
   selection: selection(results.taskSelection), attempts: results.attemptsPerTask });
 
-export interface NotComparable { readonly variant: string; readonly against: string; readonly differences: readonly string[] }
+interface NotComparable { readonly variant: string; readonly against: string; readonly differences: readonly string[] }
 export type RankOutcome = { readonly status: "ranked"; readonly ranking: readonly RankedVariant[] } | { readonly status: "not-comparable"; readonly differences: readonly NotComparable[] };
 
 /** Why each variant cannot be ranked against the first: a different suite run, or different grading conditions. */
