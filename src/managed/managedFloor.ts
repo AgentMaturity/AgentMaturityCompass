@@ -133,13 +133,14 @@ export function managedShellEgressForbidden(state: ManagedState): boolean {
 }
 
 /** Why the folder's command hooks or MCP servers must not start: the floor's `extensions` section says false, or it is refused. */
-export function managedExtensionRefusal(state: ManagedState, setting: "workspaceCommandHooks" | "workspaceMcpServers"): string | null {
+export function managedExtensionRefusal(state: ManagedState, setting: "workspaceCommandHooks" | "workspaceMcpServers" | "unreviewedSkills"): string | null {
   if (state.state === "none") return null;
   if (state.state === "refused") return refusedFloorWords(state.reason);
   if (state.policy.floor.extensions?.[setting] !== false) return null;
   return setting === "workspaceCommandHooks"
     ? `managed-floor: extensions.workspaceCommandHooks is false (${managedLabel(state.policy)}), so this folder's command hooks do not run.`
-    : `managed-floor: extensions.workspaceMcpServers is false (${managedLabel(state.policy)}), so no MCP server is started.`;
+    : setting === "workspaceMcpServers" ? `managed-floor: extensions.workspaceMcpServers is false (${managedLabel(state.policy)}), so no MCP server is started.`
+    : `managed-floor: extensions.unreviewedSkills is false (${managedLabel(state.policy)}), so only signed skills load.`;
 }
 
 /** A foreign child runs another program AMC cannot bind to the floor: refused while any floor is installed. */

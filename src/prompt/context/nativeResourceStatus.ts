@@ -2,7 +2,8 @@ import type { NativeExtensionManager } from "../../extensions/nativeExtensionRun
 import { NativeExtensionError } from "../../extensions/nativeExtensionManifest.js";
 import { readNativeExtension } from "../../extensions/nativeExtensionStore.js";
 import type { MountedNativeMcpServer, NativeMcpMountReceipt } from "../../mcp/nativeMcpClient.js";
-import { buildSkillCatalog, skillCatalogDigest } from "../../skills/skillCatalog.js";
+import { skillCatalogDigest } from "../../skills/skillCatalog.js";
+import { governedSkillCatalog } from "../../skills/skillTiers.js";
 import type { ToolRegistry } from "../../tools/toolRegistry.js";
 
 interface NativeExtensionResourceStatus {
@@ -84,7 +85,7 @@ export function projectNativeResourceStatus(sources: NativeResourceStatusSources
         execution: "not-evaluated" };
     }
   }) ?? null;
-  const catalog = sources.skillRoots === undefined ? null : buildSkillCatalog(sources.skillRoots);
+  const catalog = sources.skillRoots === undefined ? null : governedSkillCatalog(sources.skillRoots);
   return {
     extensions,
     mcp: sources.mcp?.map(source => source()) ?? null,

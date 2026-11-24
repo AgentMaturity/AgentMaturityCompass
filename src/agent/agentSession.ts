@@ -33,6 +33,8 @@ import { admitSessionAtOpen } from "../runtime/changeEnvelope.js";
 import { projectNativeResourceStatus, type NativeResourceStatus } from "../prompt/context/nativeResourceStatus.js";
 import type { CompositionSource } from "../prompt/context/compositionProvenance.js";
 import { applySkillToolRestriction, prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
+import { activeSkillGuard } from "../skills/skillSessionGuard.js";
+import type { GovernedSkill } from "../skills/skillTiers.js";
 import type { ContextPlugin } from "../prompt/context/contextTypes.js";
 import { SKILL_CONTEXT_ORDER } from "../skills/skillPrompt.js";
 import { denyPromptByCommandHooks } from "../extensions/nativeCommandHooks.js";
@@ -380,8 +382,11 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
 
     /** A refused skill command is a string; an admitted prompt is the inbox receipt. */
     const queueSkill = async (text: string, enqueue: (prompt: string) => InboxReceipt, submitted = text): Promise<InboxReceipt | string> => {
-      const prepared = prepareSkillTurn({ workspace, prompt: text });
+      // HP-29 review M1: checked against the session's skill baseline at use; a person's load is recorded with its tier.
+      const guard = toolset?.skillGuard ?? activeSkillGuard(workspace);
+      const prepared = prepareSkillTurn({ workspace, prompt: text, ...(guard === undefined ? {} : { guard }) });
       if (!prepared.ok) return prepared.reason;
+      if (prepared.loaded !== undefined) toolset?.recordSkillLoad?.(prepared.loaded as GovernedSkill);
       const refused = await promptRefusal(submitted, prepared.loaded?.name);
       if (refused !== undefined) return refused;
       // SH-EXT-05: the skill's disallowed-tools narrows this session's registry for the rest of the session.

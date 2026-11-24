@@ -1,4 +1,5 @@
 import YAML from "yaml";
+import { collapseStars, PATH_GLOB_LIMITS, pathGlobProblem } from "./skillPathGlob.js";
 
 /**
  * SKILL.md and command-file frontmatter (SH-EXT-05), parsed as YAML with the installed `yaml` package so block lists
@@ -21,6 +22,8 @@ export interface SkillFields {
   readonly allowedTools?: readonly string[];
   /** Narrows the turn's toolset. */
   readonly disallowedTools?: readonly string[];
+  /** HP-29: workspace-relative globs; the model is offered the skill only after the session read or edited a matching file. */
+  readonly paths?: readonly string[];
   /** Reported only. */
   readonly model?: string;
   readonly effort?: string;
@@ -28,6 +31,8 @@ export interface SkillFields {
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
 const TOOL = /^[A-Za-z0-9_.:-]{1,128}$/;
+/** A relative glob: no leading slash, no `..` segment, no control characters, at most 256 characters. */
+const PATH_GLOB = /^(?![\\/])(?!(?:.*[\\/])?\.\.(?:[\\/]|$))[^\u0000-\u001f]{1,256}$/;
 const TEXT_MAX = 1_024;
 
 class FieldError extends Error {}
@@ -62,6 +67,16 @@ function list(fields: Record<string, unknown>, key: string, pattern: RegExp, wha
     out.push(item);
   }
   return Object.freeze(out);
+}
+
+/** HP-29 `paths`: relative globs, at most 16, each within the matcher's limits (runs of `*` collapsed first). */
+function pathGlobs(fields: Record<string, unknown>): readonly string[] | undefined {
+  const globs = list(fields, "paths", PATH_GLOB, "relative path glob");
+  if (globs === undefined) return undefined;
+  if (globs.length > PATH_GLOB_LIMITS.globs) return fail(`paths lists more than ${PATH_GLOB_LIMITS.globs} globs`);
+  const collapsed = globs.map(collapseStars);
+  const problem = collapsed.map(pathGlobProblem).find(one => one !== null);
+  return problem === undefined || problem === null ? Object.freeze(collapsed) : fail(problem);
 }
 
 const TEXT_FIELDS = ["name", "description", "argument-hint", "when_to_use", "model", "effort"] as const;
@@ -128,6 +143,7 @@ export function parseSkillFrontmatter(front: string): { fields: SkillFields } | 
       ...(list(fields, "arguments", NAME, "argument name") === undefined ? {} : { argumentNames: list(fields, "arguments", NAME, "argument name")! }),
       ...(list(fields, "allowed-tools", TOOL, "tool name") === undefined ? {} : { allowedTools: list(fields, "allowed-tools", TOOL, "tool name")! }),
       ...(list(fields, "disallowed-tools", TOOL, "tool name") === undefined ? {} : { disallowedTools: list(fields, "disallowed-tools", TOOL, "tool name")! }),
+      ...(pathGlobs(fields) === undefined ? {} : { paths: pathGlobs(fields)! }),
       ...(text(fields, "model") === undefined ? {} : { model: text(fields, "model")! }),
       ...(text(fields, "effort") === undefined ? {} : { effort: text(fields, "effort")! })
     } };

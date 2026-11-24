@@ -1,6 +1,10 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { buildSkillCatalog, resolveSkillCommand, type Skill } from "./skillCatalog.js";
+import { resolveSkillCommand, type Skill } from "./skillCatalog.js";
+import { governedSkillCatalog, stillAsDecided, type GovernedSkill } from "./skillTiers.js";
+import { openSkillSessionGuard, type SkillSessionGuard } from "./skillSessionGuard.js";
+import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
+import { cleanLabel } from "../utils/untrustedFence.js";
 import { scanSkill, skillContextPlugin } from "./skillPrompt.js";
 import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan.js";
 import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../security/workspaceTrust.js";
@@ -72,6 +76,8 @@ export interface PrepareSkillTurnInit {
    * AMC's scan flagged loads only then; the SDK, ACP, Studio, wire and trial paths are refused.
    */
   readonly acceptedBy?: "cli";
+  /** HP-29: the session's skill guard; a skill absent at its start or changed since does not load (checked at use). */
+  readonly guard?: SkillSessionGuard;
 }
 
 export type PreparedSkillTurn =
@@ -129,7 +135,7 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
   let roots: string[];
   try { roots = workspaceSkillRoots(init.workspace, init.amcHome); }
   catch (error) { return { ok: false, reason: error instanceof Error ? error.message : "Skill root discovery is incomplete." }; }
-  const catalog = buildSkillCatalog(roots);
+  const catalog = governedSkillCatalog(roots);
   const resolved = resolveSkillCommand(catalog, init.prompt);
 
   if (resolved.kind === "message") {
@@ -137,6 +143,9 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
   }
 
   if (resolved.kind === "unknown-skill") {
+    // HP-29: a held skill is named to the person with AMC's reason only, never its description or body.
+    const held = catalog.held.find((one) => one.name === resolved.name);
+    if (held) return { ok: false, reason: `skill "${cleanLabel(held.name)}" is not loaded: ${held.reason}` };
     const broken = catalog.problems.find((one) => one.name === resolved.name);
     if (broken) {
       return {
@@ -155,6 +164,9 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
     };
   }
 
+  const changed = init.guard?.check(resolved.skill) ?? null;
+  if (changed !== null) return { ok: false, reason: changed };
+  if (!stillAsDecided(resolved.skill as GovernedSkill)) return { ok: false, reason: `skill "${cleanLabel(resolved.skill.name)}" changed while it was being loaded, so it was not loaded; try again` };
   const flagged = scanSkill(resolved.skill);
   if (flagged !== null && init.acceptedBy === undefined) {
     return { ok: false, reason: `skill "${resolved.skill.name}" is withheld: AMC's scan found ${describeUntrustedFindings(flagged.findings)}. Only a person at the terminal can load it, with amc agent-loop run or chat.` };
@@ -183,4 +195,17 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
     loaded: resolved.skill,
     disallowedTools: resolved.skill.disallowedTools ?? []
   };
+}
+
+/**
+ * HP-29 review M1: a `/name` resolved before the session's id is known (the CLI resolves `--continue` later) is checked
+ * again once it is: against the resumed session's first-start baseline. A new session needs no check (it starts now).
+ */
+export function admitLoadedSkill(workspace: string, sessionId: string | undefined, turn: PreparedSkillTurn): string | undefined {
+  if (!turn.ok || turn.loaded === undefined || sessionId === undefined) return undefined;
+  const guard = openSkillSessionGuard({ workspace, sessionId, persist: false, events: () => {
+    // A session that cannot be read supplies no baseline; the session's crash file, or a fresh baseline, then does.
+    try { return readNativeSessionEvents(workspace, sessionId); } catch { return []; }
+  } });
+  return guard.check(turn.loaded) ?? undefined;
 }

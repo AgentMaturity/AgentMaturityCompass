@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lookupModelPrice } from "../src/product/modelPricing.js";
-import { chatApprovalMode, chatDefaults } from "../src/setup/nativeInteractiveSession.js";
+import { chatApprovalMode, chatDefaults } from "../src/setup/nativeChatDefaults.js";
 import { actionPolicyState } from "../src/tools/guards/actionPolicyGuard.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
 import { initWorkspace } from "../src/workspace.js";

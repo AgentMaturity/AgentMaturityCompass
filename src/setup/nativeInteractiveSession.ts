@@ -19,7 +19,8 @@ import { createNativeInteractiveAskUser } from "./nativeInteractiveAskUser.js";
 import { renderSessionLists } from "../tools/builtin/todoTool.js";
 import { loadNativeExtensions, nativeExtensionRunArgv, type NativeExtensionManager } from "../extensions/nativeExtensionRuntime.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
-import { buildSkillCatalog } from "../skills/skillCatalog.js";
+import { governedSkillCatalog } from "../skills/skillTiers.js";
+import { openSkillSessionGuard } from "../skills/skillSessionGuard.js";
 import { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
 import { describeTurnCheck, needsCheckWarning } from "../agent/turnVerification.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
@@ -38,8 +39,7 @@ import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
-import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
-import { lookupModelPrice } from "../product/modelPricing.js";
+import { chatApprovalMode, chatDefaults } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
@@ -106,36 +106,6 @@ function sessionDetailLines(summary: NativeChatChildSummary): string[] {
     `Public task validation: ${summary.validation?.status ?? "unavailable"}. Passing the selected checks does not show the work is correct.`];
 }
 
-/**
- * Chat defaults: the workspace tools when this workspace is ready for them (signed allowlist, firewall, a verifying
- * Action Policy), else the echo demo (stub) or none; the model's own output limit from the catalog, at most
- * CHAT_MAX_TOKENS_CAP, else CHAT_MAX_TOKENS_FALLBACK; and whether the signed Action Policy runs effects on approval.
- */
-const CHAT_MAX_TOKENS_FALLBACK = 8192, CHAT_MAX_TOKENS_CAP = 16384;
-export function chatDefaults(workspace: string, provider: string, model: string | null):
-  { readonly tools: string; readonly maxTokens: string; readonly asksBeforeEffects: boolean } {
-  // Workspace tools by default only under a signed Action Policy: "not configured" passes readiness but governs nothing.
-  let ready = false;
-  try { ready = actionPolicyState(workspace) === "signed" && checkToolsetReadiness(workspace).ready; } catch { ready = false; }
-  const catalog = provider === "stub" || model === null ? null : lookupModelPrice(model)?.maxOutputTokens ?? null;
-  return {
-    tools: ready ? "workspace" : provider === "stub" ? "echo" : "none",
-    maxTokens: provider === "stub" ? "512" : String(Math.min(catalog ?? CHAT_MAX_TOKENS_FALLBACK, CHAT_MAX_TOKENS_CAP)),
-    asksBeforeEffects: executeOnApprovalClasses(workspace).size > 0
-  };
-}
-
-/**
- * Tools on by default always come with an approval gate (`default`), and so does `--tools workspace` where the signed
- * policy runs edits on a person's approval. A person's own --approval-mode or --approve-tools (or a preset's) is kept.
- */
-export function chatApprovalMode(options: Pick<NativeChatOptions, "tools" | "approvalMode" | "approveTools">,
-  defaults: { readonly tools: string; readonly asksBeforeEffects: boolean }): string | undefined {
-  if (options.approvalMode !== undefined || options.approveTools !== undefined) return options.approvalMode;
-  const tools = options.tools ?? defaults.tools;
-  return (options.tools === undefined && tools === "workspace") || (tools === "workspace" && defaults.asksBeforeEffects) ? "default" : undefined;
-}
-
 /** Interactive input only; every turn runs through the existing CLI boundary. */
 export async function runNativeInteractiveSession(options: NativeChatOptions, io: NativeChatIo): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
@@ -174,9 +144,12 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   if (entry === undefined) { io.error("The AMC CLI entrypoint is unavailable."); io.fail(); return; }
   const cwd = resolve(options.workspace);
   let selectedAgentId: string | null = null;
+  // HP-29: the skills as the chat started; one written or changed since is held (and marked for review) on every line.
+  const chatSkills = openSkillSessionGuard({ workspace: cwd, persist: false, ...(options.credentialsHome === undefined ? {} : { credentialsHome: options.credentialsHome }) });
   const skillNames = () => {
-    const catalog = buildSkillCatalog(workspaceSkillRoots(cwd, options.credentialsHome));
-    return new Set([...catalog.skills, ...catalog.problems].map(skill => skill.name));
+    chatSkills.checkAll(false);
+    const catalog = governedSkillCatalog(workspaceSkillRoots(cwd, options.credentialsHome));
+    return new Set([...catalog.skills, ...catalog.problems, ...catalog.held].map(skill => skill.name));
   };
   // Asked before the line editor exists: a readline left on stdin would also take the keys of a masked question (the
   // credential, the vault passphrase) into its line and history.
@@ -694,7 +667,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         if (text.startsWith("/")) {
           const expanded = extensions.expandCommand(text);
           if (expanded === null) {
-            const skill = prepareSkillTurn({ workspace: cwd, prompt: text, amcHome: options.credentialsHome, acceptedBy: "cli" });
+            const skill = prepareSkillTurn({ workspace: cwd, prompt: text, amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills });
             if (!skill.ok) { io.error(skill.reason); continue; }
             // Preserve the slash command: the child resolves and records its own
             // skill context alongside workspace instructions and extensions.

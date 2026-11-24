@@ -54,8 +54,8 @@ import { NativeMcpConfigError, reviewedNativeMcpApprovalOptions, type ReviewedNa
 import { DEFAULT_MAX_DELEGATION_DEPTH } from "./agent/delegationIdentity.js";
 import { parseDelegationScope } from "./agent/delegationScope.js";
 import { parseSubagentStopConditions } from "./agent/subagentStopConditions.js";
-import { applySkillToolRestriction, prepareSkillTurn, workspaceSkillRoots } from "./skills/skillTurn.js";
-import { buildSkillCatalog } from "./skills/skillCatalog.js";
+import { admitLoadedSkill, applySkillToolRestriction, prepareSkillTurn, workspaceSkillRoots } from "./skills/skillTurn.js";
+import { governedSkillCatalog, type GovernedSkill } from "./skills/skillTiers.js";
 import { loadNativeExtensions, type NativeExtensionManager, type NativeExtensionTurn } from "./extensions/nativeExtensionRuntime.js";
 import { denyPromptByCommandHooks } from "./extensions/nativeCommandHooks.js";
 import { mergeScopedMcpSelection } from "./mcp/mcpScopes.js";
@@ -299,9 +299,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       let extensionTurn: NativeExtensionTurn;
       let extensions: NativeExtensionManager;
       try {
-        const catalog = buildSkillCatalog(workspaceSkillRoots(process.cwd(), opts.credentialsHome));
+        const catalog = governedSkillCatalog(workspaceSkillRoots(process.cwd(), opts.credentialsHome));
         extensions = loadNativeExtensions({ workspace: process.cwd(), manifestPaths: opts.extension,
-          expectedDigests: opts.extensionPin, reservedCommands: [...catalog.skills, ...catalog.problems].map(skill => skill.name) });
+          expectedDigests: opts.extensionPin, reservedCommands: [...catalog.skills, ...catalog.problems, ...catalog.held].map(skill => skill.name) });
         extensionTurn = extensions.prepareTurn();
         rawPrompt = extensions.expandCommand(rawPrompt)?.prompt ?? rawPrompt;
       } catch (error) {
@@ -438,6 +438,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       const continuity = resolveContinuityRun(io, opts, { workspace: process.cwd(), agentId, wantsDelegation, toolMode });
       if (continuity === null) return;
       opts = { ...opts, session: continuity.session };
+      const skillUse = admitLoadedSkill(process.cwd(), opts.session, skillTurn); if (skillUse !== undefined) { io.error(chalk.red(skillUse)); io.fail(); return; } // HP-29 M1
       if (opts.takeoverExpiredWriter !== undefined && opts.session === undefined) { io.error("--takeover-expired-writer requires --session <id>."); io.fail(); return; }
       if (opts.session !== undefined && mcpServers.length) {
         // Mounting can execute a process or contact a server. Check the signed
@@ -528,6 +529,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         // SH-EXT-05: a loaded skill's disallowed-tools narrows this run; an unregistered name is refused, never ignored.
         const restricted = applySkillToolRestriction(toolset.registry, skillTurn, agentId);
         if (restricted !== undefined) { toolset.close(); io.error(chalk.red(restricted)); io.fail(); return; }
+        if (skillTurn.loaded !== undefined) toolset.recordSkillLoad?.(skillTurn.loaded as GovernedSkill); // HP-29 M5: a person's /name load
         bindToolSession = (session) => { boundSession = session; };
         if (wantsDelegation) {
           // Said up front, not discovered mid-run. The capability and the signed

@@ -26,7 +26,7 @@ import { amcVersion } from "../version.js";
 import { createAcpAgent, type AcpAgent, type AcpApprovalRaisedHook } from "./acpAgentServer.js";
 import { createAcpPermissionHandler } from "./acpPermission.js";
 import { readNativeApprovalActor } from "../setup/nativeApprovalIdentity.js";
-import { buildSkillCatalog } from "../skills/skillCatalog.js";
+import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import type { AcpForkSessionFactory, AcpForkSessionParams } from "./acpRuntimeContracts.js";
 import { forkSession } from "../session/sessionResume.js";
@@ -344,7 +344,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     ...(permission === undefined ? {} : { onApprovalRaised: event => permission.handle(event) }),
     // Skills only: `amc acp` loads no native extensions, so nothing else is runnable here. The same roots an ACP prompt
     // resolves (`prepareSkillTurn` in agentSession takes no home): a command offered here is one the session can run.
-    availableCommands: () => buildSkillCatalog(workspaceSkillRoots(init.workspace)).skills
+    availableCommands: () => governedSkillCatalog(workspaceSkillRoots(init.workspace)).skills
       .map(skill => ({ name: skill.name, description: skill.description, input: { hint: "text after the command name" } })),
     onUnusable: () => { void close().catch(reportShutdownFailure); },
     // stderr, never stdout. See the module note.

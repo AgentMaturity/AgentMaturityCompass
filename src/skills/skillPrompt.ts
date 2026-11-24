@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { sha256Hex } from "../utils/hash.js";
 import { describeUntrustedFindings, scanUntrustedText, type UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
 import { cleanLabel, fenceUntrusted } from "../utils/untrustedFence.js";
-import { buildSkillCatalog, type Skill } from "./skillCatalog.js";
+import type { Skill } from "./skillCatalog.js";
+import { governedSkillCatalog } from "./skillTiers.js";
 
 /**
  * Put a loaded skill in front of the model — untrusted, and attributed.
@@ -131,7 +132,7 @@ export function withheldSkillsContextPlugin(roots: () => readonly string[]): Con
 /** The skills skill.load withholds (model-invocable, text flagged), as withheld findings; none when the roots cannot be read. */
 export function withheldSkills(roots: () => readonly string[]): readonly UntrustedSourceFindings[] {
   let skills: readonly Skill[] = [];
-  try { skills = buildSkillCatalog(roots()).skills; } catch { skills = []; }
+  try { skills = governedSkillCatalog(roots()).skills; } catch { skills = []; }
   return skills.flatMap(skill => { const scan = skill.disableModelInvocation === true ? null : scanSkill(skill); return scan === null ? [] : [{ ...scan, withheld: true }]; });
 }
 

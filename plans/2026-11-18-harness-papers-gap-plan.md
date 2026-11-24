@@ -113,11 +113,20 @@ Keys are stable; lanes cite them.
   recorded as ignored; malformed JSON denies; one signed row per hook run, listed by `amc session show`.
 - HP-29 Skills: `~/.claude/skills` not read; no `paths` activation; no registry, trust tiers, scan,
   quarantine or provenance; no agent-authored skill inbox.
+  Lane `skills` (2026-11-24): home and project `.claude/skills` read below AMC's own roots; tiers signed (trust list,
+  `release` purpose), reviewed (person, exact tree digest), unreviewed; new roots and marked skills (agent-written,
+  changed in session, imported, plugin) load only signed or reviewed; scan findings quarantine; same-session changes
+  never load; `paths` activation; `amc skills list|inbox|review|sign`; floor `extensions.unreviewedSkills`.
 - HP-30 Plugins: `.claude-plugin` not read; no git or URL marketplace add.
+  Lane `skills` (2026-11-24): `amc skills add-plugin <local folder>` reads the manifest; skills held as
+  `<plugin>:<skill>` until reviewed; hooks, MCP servers, commands, agents listed only. Git/URL add not built
+  (follow-up: pin by commit, no install scripts, quarantine until reviewed).
 - HP-31 MCP: no sampling, no prompts.
 - HP-32 No agent-as-model endpoint (`/api/v1/chat/completions` is allow-listed with no handler); no
   TypeScript SDK; VS Code extension is a scaffold; the GitHub Action only scores.
 - HP-33 Importers bring transcripts only, not settings, skills or config.
+  Lane `skills` (2026-11-24): `amc import <folder> --skills-and-settings` reports by default; `--write` copies skills
+  as imported (unreviewed); settings never applied (allow rules reported, deny rules printed as candidates).
 - HP-34 Connectors: no Jira, ServiceNow or Teams; SIEM and GRC are file exports, no live push.
 
 ### Harness evolution (paper 1)

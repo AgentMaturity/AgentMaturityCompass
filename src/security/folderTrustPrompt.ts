@@ -15,7 +15,7 @@
  */
 import { readdirSync } from "node:fs";
 import { loadInstructionFiles } from "../prompt/context/instructionFiles.js";
-import { buildSkillCatalog } from "../skills/skillCatalog.js";
+import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js";
 import { scopedMcpDirs } from "../mcp/mcpScopes.js";
@@ -31,7 +31,7 @@ export function folderGatedContent(workspace: string): { readonly lines: readonl
   let complete = true;
   const list = (read: () => void): void => { try { read(); } catch { complete = false; } };
   list(() => { for (const file of loadInstructionFiles({ workspace, workspaceOnly: true }).included) found.push(`instruction file ${file.candidate.displayPath}`); });
-  list(() => { for (const skill of buildSkillCatalog(workspaceSkillRoots(workspace, undefined, { ignoreFolderTrust: true })).skills) found.push(`${skill.kind} ${skill.name}`); });
+  list(() => { for (const skill of governedSkillCatalog(workspaceSkillRoots(workspace, undefined, { ignoreFolderTrust: true })).skills.filter(one => one.governance.scope === "amc" || one.governance.scope === "claude-project")) found.push(`${skill.kind} ${skill.name}`); });
   list(() => { if (loadNativeCommandHooks(workspace).status !== "absent") found.push("hooks file .amc/hooks.json"); });
   list(() => {
     try { for (const name of readdirSync(scopedMcpDirs(workspace).project)) if (name.endsWith(".json")) found.push(`MCP server .amc/mcp/${name}`); }
