@@ -6,7 +6,7 @@ import { runHashHttpOptions } from "./runHashPublication.js";
 
 import { providerDriftBasicWatchResponse, providerDriftWatchResponse } from './routerResponseHelpers.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
+import { bodyJson, apiSuccess, apiError, apiRequestError, queryParam } from './apiHelpers.js';
 import type { ReplayBenchmarkCorpusInput } from '../benchmarks/replayBenchmarkCorpus.js';
 import type { RunLiveScoreBehaviorDriftInput } from '../watch/liveDriftAlerts.js';
 import type { BuildJudgeCalibrationReceiptInput } from '../eval/judgeCalibration.js';
@@ -192,7 +192,7 @@ export async function handleWatchRoute(
         markdown: md,
       });
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Explain failed');
+      apiRequestError(res, err, 'Explain failed', 500);
     }
     return true;
   }

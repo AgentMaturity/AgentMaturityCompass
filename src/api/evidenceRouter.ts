@@ -5,8 +5,8 @@ import { runHashHttpOptions } from "./runHashPublication.js";
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { bodyJson, apiSuccess, apiError, pathParam, queryParam } from './apiHelpers.js';
-import { join } from 'node:path';
+import { bodyJson, apiSuccess, apiError, apiRequestError, pathParam, queryParam } from './apiHelpers.js';
+import { basename, join } from 'node:path';
 import { readdirSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -63,12 +63,13 @@ export async function handleEvidenceRoute(
         // Load latest run by finding most recent file
         const { getAgentPaths } = await import('../fleet/paths.js');
         const paths = getAgentPaths(workspace, agentId);
-        if (!existsSync(paths.runsDir)) {
-          apiSuccess(res, { agentId, gaps: [], total: 0, note: 'No runs found' }); return true;
+        const { runReportFilesIn } = await import('../diagnostic/runReportResolution.js');
+        const runs = runReportFilesIn(workspace, paths.runsDir).sort().reverse();
+        if (!runs.length) {
+          const note = existsSync(paths.runsDir) ? {} : { note: 'No runs found' };
+          apiSuccess(res, { agentId, gaps: [], total: 0, ...note }); return true;
         }
-        const runs = readdirSync(paths.runsDir).filter(f => f.endsWith('.json')).sort().reverse();
-        if (!runs.length) { apiSuccess(res, { agentId, gaps: [], total: 0 }); return true; }
-        report = loadRunReport(workspace, runs[0]!.replace('.json', ''), agentId);
+        report = loadRunReport(workspace, basename(runs[0]!, '.json'), agentId);
       }
       // evidenceGaps lives on the fleet report, not DiagnosticReport — derive from unsupportedClaimCount
       const gaps: string[] = [];
@@ -80,7 +81,7 @@ export async function handleEvidenceRoute(
       }
       apiSuccess(res, { agentId, runId: report.runId, gaps, total: gaps.length });
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Could not load evidence gaps');
+      apiRequestError(res, err, 'Could not load evidence gaps', 500);
     }
     return true;
   }
@@ -148,7 +149,7 @@ export async function handleEvidenceRoute(
       const result = observeDecisionOutcomes({ workspace, agentId, report });
       apiSuccess(res, result);
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Could not observe decision outcomes');
+      apiRequestError(res, err, 'Could not observe decision outcomes', 500);
     }
     return true;
   }
@@ -466,7 +467,7 @@ export async function handleEvidenceRoute(
       const result = exportEvidenceBundle({ workspace, agentId, runId: body.runId, outFile });
       apiSuccess(res, { bundled: true, agentId, ...result });
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Bundle creation failed');
+      apiRequestError(res, err, 'Bundle creation failed', 500);
     }
     return true;
   }
