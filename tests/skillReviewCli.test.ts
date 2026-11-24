@@ -87,6 +87,62 @@ describe("amc skills", () => {
   });
 });
 
+describe("no write follows a planted link", () => {
+  it("sign: a SKILL.sig.json link is refused (the skill is held) and its target is untouched", async () => {
+    const pair = generateKeyPairSync("ed25519");
+    writeFileSync(join(base, "k.pem"), pair.privateKey.export({ format: "pem", type: "pkcs8" }).toString());
+    writeFileSync(join(base, "p.pem"), pair.publicKey.export({ format: "pem", type: "spki" }).toString());
+    const dir = skill(join(claude, "skills"), "deploy", "Ship it", "Run the deploy.");
+    writeFileSync(join(base, "victim.txt"), "keep me");
+    symlinkSync(join(base, "victim.txt"), join(dir, "SKILL.sig.json"));
+    expect(held()[0]).toMatchObject({ name: "deploy", state: "unreadable" });
+    await amc("skills", "sign", "deploy", "--key", join(base, "k.pem"), "--pubkey", join(base, "p.pem"));
+    expect(process.exitCode).toBe(1);
+    expect(readFileSync(join(base, "victim.txt"), "utf8")).toBe("keep me");
+  });
+
+  it("sign: refuses a target that exists and is not a regular file", async () => {
+    const pair = generateKeyPairSync("ed25519");
+    writeFileSync(join(base, "k.pem"), pair.privateKey.export({ format: "pem", type: "pkcs8" }).toString());
+    writeFileSync(join(base, "p.pem"), pair.publicKey.export({ format: "pem", type: "spki" }).toString());
+    skill(join(claude, "skills"), "deploy", "Ship it", "Run the deploy.");
+    // Planted after discovery: the writer itself must refuse a link at the target.
+    const { writeContained } = await import("../src/utils/containedFs.js");
+    const dir = join(claude, "skills", "deploy");
+    writeFileSync(join(base, "victim2.txt"), "keep me");
+    symlinkSync(join(base, "victim2.txt"), join(dir, "SKILL.sig.json"));
+    expect(() => writeContained(dir, "SKILL.sig.json", "x", 0o644)).toThrow(/symlink/);
+    expect(readFileSync(join(base, "victim2.txt"), "utf8")).toBe("keep me");
+  });
+
+  it("a link inside a skill folder holds the skill", () => {
+    const dir = skill(join(claude, "skills"), "deploy", "Ship it", "Run the deploy.");
+    symlinkSync("/etc/hosts", join(dir, "hosts"));
+    expect(held()[0]).toMatchObject({ state: "unreadable" });
+  });
+
+  it("import: a link planted where the skill would be copied is refused and nothing is written through it", async () => {
+    const source = join(base, "dot-claude");
+    skill(join(source, "skills"), "notes", "Notes", "Write notes.");
+    mkdirSync(join(amcHome, "skills"), { recursive: true });
+    mkdirSync(join(base, "victim-dir"));
+    symlinkSync(join(base, "victim-dir"), join(amcHome, "skills", "notes"));
+    expect(await amc("import", source, "--skills-and-settings", "--write")).toMatch(/Skill notes: exists/);
+    expect(existsSync(join(base, "victim-dir", "SKILL.md"))).toBe(false);
+  });
+
+  it("review store: a link planted at the store is refused, and its target is untouched", async () => {
+    skill(join(claude, "skills"), "deploy", "Ship it", "Run the deploy.");
+    const digest = held()[0]!.governance.treeSha256!;
+    mkdirSync(join(amcHome, "state"), { recursive: true });
+    writeFileSync(join(base, "victim3.txt"), "keep me");
+    symlinkSync(join(base, "victim3.txt"), join(amcHome, "state", "skill-trust.json"));
+    await amc("skills", "review", "deploy", "--accept", digest);
+    expect(process.exitCode).toBe(1);
+    expect(readFileSync(join(base, "victim3.txt"), "utf8")).toBe("keep me");
+  });
+});
+
 describe("plugins", () => {
   const plugin = (name: string, manifest: Record<string, unknown>): string => {
     const root = join(base, name);

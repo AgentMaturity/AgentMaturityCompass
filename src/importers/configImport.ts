@@ -1,10 +1,12 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, type Stats } from "node:fs";
 import { join, resolve } from "node:path";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { buildSkillCatalog } from "../skills/skillCatalog.js";
 import { skillTreeDigest } from "../skills/skillTree.js";
 import { markSkills } from "../skills/skillTrustStore.js";
-import { readContainedOrNull } from "../utils/containedFs.js";
+import { ensureContainedDir, readContainedOrNull, writeContained } from "../utils/containedFs.js";
+
+const lstatOrNull = (path: string): Stats | null => lstatSync(path, { throwIfNoEntry: false }) ?? null;
 
 /**
  * HP-33: `amc import <folder> --skills-and-settings` reads a Claude Code (`~/.claude`, a project's `.claude`) or Codex
@@ -23,8 +25,12 @@ export interface ConfigImportReport {
   readonly denyCandidates: readonly string[];
 }
 
-/** Copy one skill folder's regular files, refusing links, special files and anything past the bounds. */
-function copyTree(from: string, to: string): void {
+/**
+ * Copy one skill folder's regular files into `<AMC home>/skills/<name>`, refusing links, special files and anything past
+ * the bounds. Every write goes through writeContained under the AMC home (each folder on the way checked, an exclusive
+ * no-follow temporary, a rename over nothing), so a link planted in AMC's home cannot redirect it.
+ */
+function copyTree(from: string, home: string, toRel: string): void {
   let files = 0, bytes = 0;
   const walk = (rel: string, depth: number): void => {
     if (depth > 6) throw new Error("folder too deep");
@@ -32,29 +38,30 @@ function copyTree(from: string, to: string): void {
       const path = rel.length === 0 ? name : `${rel}/${name}`;
       const stat = lstatSync(join(from, path));
       if (stat.isSymbolicLink() || !(stat.isFile() || stat.isDirectory())) throw new Error(`${path} is a link or special file`);
-      if (stat.isDirectory()) { mkdirSync(join(to, path), { recursive: true }); walk(path, depth + 1); continue; }
+      if (stat.isDirectory()) { ensureContainedDir(home, `${toRel}/${path}`); walk(path, depth + 1); continue; }
       if (++files > LIMITS.files || (bytes += stat.size) > LIMITS.bytes) throw new Error("folder too large");
       const content = readContainedOrNull(from, path, LIMITS.bytes);
       if (content === null) throw new Error(`${path} vanished`);
-      writeFileSync(join(to, path), content, { mode: 0o644, flag: "wx" });
+      if (lstatOrNull(join(home, toRel, path)) !== null) throw new Error(`${path} already exists in the target`);
+      writeContained(home, `${toRel}/${path}`, content, 0o644);
     }
   };
-  mkdirSync(to, { recursive: true });
+  ensureContainedDir(home, toRel);
   walk("", 0);
 }
 
 function importSkills(source: string, write: boolean): ConfigImportReport["skills"] {
-  const target = join(resolveAmcHome(), "skills");
+  const home = resolveAmcHome(), target = join(home, "skills");
   const catalog = buildSkillCatalog([join(source, "skills")], undefined, { commands: false });
   const refused = catalog.problems.map(problem => ({ name: problem.name, from: problem.sourcePath, to: "", action: "refused" as const, reason: problem.reason }));
   return [...refused, ...catalog.skills.map(skill => {
     const to = join(target, skill.name), from = skill.directory ?? skill.sourcePath;
-    if (existsSync(to)) return { name: skill.name, from, to, action: "exists" as const, reason: "a skill of that name is already in AMC's home; nothing was replaced" };
+    if (lstatOrNull(to) !== null) return { name: skill.name, from, to, action: "exists" as const, reason: "a skill of that name is already in AMC's home; nothing was replaced" };
     if (!write) return { name: skill.name, from, to, action: "would-copy" as const };
     try {
       // Marked before the copy, so a copy cut short is never an unmarked skill.
       markSkills([to], { origin: "imported", from });
-      copyTree(from, to);
+      copyTree(from, home, `skills/${skill.name}`);
       return { name: skill.name, from, to, action: "copied" as const, treeSha256: skillTreeDigest({ directory: to, digest: skill.digest, sourcePath: join(to, "SKILL.md") }) };
     } catch (error) {
       return { name: skill.name, from, to, action: "refused" as const, reason: error instanceof Error ? error.message : String(error) };

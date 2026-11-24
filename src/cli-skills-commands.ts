@@ -1,5 +1,6 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { writeContained } from "./utils/containedFs.js";
+import { resolve } from "node:path";
 import type { Command } from "commander";
 import { resolveAmcHome } from "./credentials/credentialsPaths.js";
 import { describeUntrustedFindings } from "./shield/injection/untrustedTextScan.js";
@@ -88,7 +89,10 @@ function sign(name: string, opts: { key: string; pubkey: string }): void {
   if (refusal !== null) throw new Error(refusal.replace("review, accept or un-quarantine", "sign"));
   const { skill, entry } = find(name);
   if (skill.directory === undefined || entry.governance.treeSha256 === null) throw new Error("Only a skill folder with a tree digest can be signed.");
-  writeFileSync(join(skill.directory, SKILL_SIGNATURE_FILE), skillSignatureText(entry.governance.treeSha256, readFileSync(opts.key, "utf8"), readFileSync(opts.pubkey, "utf8")), { mode: 0o644 });
+  // The skill folder must be a real folder at its own path; the file is written through an exclusive, no-follow temporary
+  // and renamed over a regular file only (writeContained), so a planted link can never redirect the write.
+  if (lstatSync(skill.directory).isSymbolicLink() || realpathSync(skill.directory) !== resolve(skill.directory)) throw new Error("The skill folder is not a plain folder at its own path; nothing was written.");
+  writeContained(skill.directory, SKILL_SIGNATURE_FILE, skillSignatureText(entry.governance.treeSha256, readFileSync(opts.key, "utf8"), readFileSync(opts.pubkey, "utf8")), 0o644);
   console.log(`Wrote ${SKILL_SIGNATURE_FILE} for ${clean(name)}. It counts only on machines whose trust list admits the key for the release purpose.`);
 }
 
