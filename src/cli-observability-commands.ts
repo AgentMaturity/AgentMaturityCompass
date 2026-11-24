@@ -9,6 +9,7 @@ import { aggregateClaim, emitClaimResult, runIdClaim } from "./cli/claimOutput.j
 import { registerOtelPreviewCommand } from "./cli-observability-otel-commands.js";
 import { registerUsageCommand } from "./cli-usage-commands.js";
 import { registerEvalSuiteCommands } from "./cli-eval-suite-commands.js";
+import { registerEvolveCommands } from "./cli-evolve-commands.js";
 
 export function registerObservabilityCommands(program: Command, activeAgent: (p: Command) => string | undefined): void {
   const observe = program
@@ -17,6 +18,7 @@ export function registerObservabilityCommands(program: Command, activeAgent: (p:
   registerOtelPreviewCommand(observe);
   registerUsageCommand(program);
   registerEvalSuiteCommands(program);
+  registerEvolveCommands(program); // HP-37 (freeze exception SH-OBS)
   // A short-lived command exits before the shared exporter's size-triggered flush: send what it buffered, bounded, and
   // record what the budget left behind, since no later governed action will write that TELEMETRY_DROPPED row.
   program.hook("postAction", async () => {

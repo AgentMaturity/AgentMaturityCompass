@@ -2,6 +2,7 @@ import { openAgentSession, type AgentPromptResult } from "../agent/agentSession.
 import { stubProviderTransport, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import { credentialRefName } from "../credentials/credentialRef.js";
 import { AdapterRegistry } from "../llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../llm/adapter/llmRuntime.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
@@ -119,6 +120,22 @@ export interface TrialProviderSelection {
   readonly leaseToken?: string;
 }
 
+/** The output token limit a trial request carries when the selection names none. */
+const DEFAULT_TRIAL_MAX_TOKENS = 1024;
+
+/**
+ * What a selection resolves to, as the runtime uses it: provider, model, endpoint, the credential reference by name
+ * (never a value) and the effective token limit. The route is checked by the adapter registry first (an endpoint with
+ * embedded credentials, a query or a fragment throws), so nothing invalid is ever recorded.
+ */
+export function resolvedTrialRoute(selection: TrialProviderSelection): { providerId: string; model: string; baseUrl: string; credential: string | null; maxTokens: number } {
+  const route = nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
+    ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);
+  new AdapterRegistry().register(route);
+  return { providerId: route.providerId, model: route.models?.[0] ?? "", baseUrl: route.baseUrl,
+    credential: route.credentialRef === null ? null : credentialRefName(route.credentialRef), maxTokens: selection.maxTokens ?? DEFAULT_TRIAL_MAX_TOKENS };
+}
+
 /**
  * A native trial runner on one configured provider route, with the workspace's own credentials; and its executor identity.
  * `transport` replaces the stub route's in-process transport only (the eval judge's fixed stub rule, HP-36); a configured
@@ -138,7 +155,7 @@ export function providerTrialRunner(workspace: string, agentId: string, selectio
     executorIdentity: `native:${route.providerId}/${model}`,
     runTrial: nativeTrialRunner({ workspace, agentId, harnessVersion: amcVersion,
       makeLlm: (session) => new LlmRuntime({ session, credentials, registry, ...(transport === undefined ? {} : { transport }) }),
-      route: { providerId: route.providerId, model, params: paramsFor(route.providerId, selection.maxTokens ?? 1024) },
+      route: { providerId: route.providerId, model, params: paramsFor(route.providerId, selection.maxTokens ?? DEFAULT_TRIAL_MAX_TOKENS) },
       ...(selection.maxSteps === undefined ? {} : { maxSteps: selection.maxSteps }),
       ...(selection.leaseToken === undefined ? {} : { leaseToken: selection.leaseToken }), ...extra })
   };

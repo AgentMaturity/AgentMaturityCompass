@@ -75,7 +75,7 @@ const CATEGORIES = [
   {
     name: 'API Reference',
     icon: '13',
-    docs: ['PACKAGE_API_REFERENCE', 'API_REFERENCE', 'CLI_COMMAND_INVENTORY', 'REALTIME', 'REGISTRY', 'FLEET', 'LOOP', 'TICKETS', 'WORK_ORDERS', 'EXPERIMENTS', 'DETERMINISTIC_IMPROVEMENT_DEMO', 'FEDERATION', 'ENTERPRISE', 'MANAGED_POLICY', 'HARNESS_RECORD', 'ECOSYSTEM', 'ECOSYSTEM_VIEW', 'ECOSYSTEM_COMPARATIVE_VIEW', 'ECONOMIC_SIGNIFICANCE', 'db-schemas']
+    docs: ['PACKAGE_API_REFERENCE', 'API_REFERENCE', 'CLI_COMMAND_INVENTORY', 'REALTIME', 'REGISTRY', 'FLEET', 'LOOP', 'TICKETS', 'WORK_ORDERS', 'EXPERIMENTS', 'DETERMINISTIC_IMPROVEMENT_DEMO', 'FEDERATION', 'ENTERPRISE', 'MANAGED_POLICY', 'HARNESS_RECORD', 'AGENT_EVOLUTION', 'ECOSYSTEM', 'ECOSYSTEM_VIEW', 'ECOSYSTEM_COMPARATIVE_VIEW', 'ECONOMIC_SIGNIFICANCE', 'db-schemas']
   },
   {
     name: 'Multi-Agent & Advanced',
@@ -117,7 +117,7 @@ const ALL_DOCS = [
   'HARDWARE_TRUST','IDENTITY','IDENTITY_STABILITY','INCIDENT_RESPONSE_READINESS',
   'IMPLEMENTATION_REALITY_MAP',
   'INSTALL','INTEGRATIONS','ISO_42001_ALIGNMENT','LAUNCH','LEASES',
-  'LOOP','MANAGED_POLICY','HARNESS_RECORD','MCP_SERVER','MCP_INDUSTRY_PACKS','MECHANIC_MODE','MECHANIC_WORKBENCH','MEMORY_MATURITY','METRICS',
+  'LOOP','MANAGED_POLICY','HARNESS_RECORD','AGENT_EVOLUTION','MCP_SERVER','MCP_INDUSTRY_PACKS','MECHANIC_MODE','MECHANIC_WORKBENCH','MEMORY_MATURITY','METRICS',
   'MIGRATION_FROM_PROMPTFOO_DEEPEVAL','MIGRATION_RUNBOOK','MITRE_ATLAS_MAPPING',
   'MODEL_GOVERNANCE','MODES','MULTI_AGENT_TRUST','MULTI_MODEL_VALIDATION',
   'NORTHSTAR_PROMPTS','NOTARY','NO_CODE_GOVERNANCE','OPEN_RUBRIC_STANDARD',
@@ -242,7 +242,7 @@ const PUBLIC_DOC_IDS = new Set([
   'RELEASE_HIGHLIGHTS', 'USE_CASES', 'PERSONAS', 'WHY_AMC',
 
   // API, fleet, memory, research, and migration
-  'API_REFERENCE', 'REALTIME', 'REGISTRY', 'FLEET', 'ENTERPRISE', 'MANAGED_POLICY', 'HARNESS_RECORD', 'DETERMINISTIC_IMPROVEMENT_DEMO',
+  'API_REFERENCE', 'REALTIME', 'REGISTRY', 'FLEET', 'ENTERPRISE', 'MANAGED_POLICY', 'HARNESS_RECORD', 'AGENT_EVOLUTION', 'DETERMINISTIC_IMPROVEMENT_DEMO',
   'MULTI_AGENT_TRUST', 'MULTI_MODEL_VALIDATION', 'AGENT_VS_WORKFLOW', 'MEMORY_MATURITY', 'CANON',
   'MIGRATION_FROM_PROMPTFOO_DEEPEVAL'
 ]);
@@ -712,7 +712,7 @@ function showWelcome() {
         <div class="stat-card"><div class="num">${PUBLIC_DOCS.length}</div><div class="label">Guides</div></div>
         <div class="stat-card"><div class="num">${PUBLIC_CATEGORIES.length}</div><div class="label">Categories</div></div>
         <div class="stat-card"><div class="num">244</div><div class="label">Score questions</div></div>
-        <div class="stat-card"><div class="num">1,345</div><div class="label">CLI Paths</div></div>
+        <div class="stat-card"><div class="num">1,348</div><div class="label">CLI Paths</div></div>
         <div class="stat-card"><div class="num">41</div><div class="label">Industry Packs</div></div>
         <div class="stat-card"><div class="num">16</div><div class="label">Framework Adapters</div></div>
       </div>
