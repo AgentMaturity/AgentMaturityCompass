@@ -68,3 +68,20 @@ describe("GRC evidence export (schema v2)", () => {
     expect(sarif.runs[0]!.results).toEqual([]);
   });
 });
+
+test("adds scoped verified control references without changing claim or SARIF fields", () => {
+  const before = buildGrcEvidenceManifest("SOC2", readyRun, { sealVerified: true, now: NOW });
+  const signedDrift = {
+    kind: "drift", id: "session-a:4", digestSha256: "1".repeat(64), ts: NOW,
+    outcome: "support" as const, facts: { sessionId: "session-a", firstRow: 4, lastRow: 4 }
+  };
+  const after = buildGrcEvidenceManifest("SOC2", readyRun, { sealVerified: true, now: NOW, evidence: {
+    verified: [{ reference: signedDrift }], unverifiable: []
+  } });
+  expect(after.controls.map(c => c.controlEvidence.references)).toEqual([[signedDrift], [], []]);
+  expect(after.controls.map(c => c.controlEvidence.state)).toEqual(["partially evidenced", "not evidenced", "not evidenced"]);
+  expect(after.controls.map(c => c.claim)).toEqual(before.controls.map(c => c.claim));
+  expect(after.run).toEqual(before.run);
+  expect(grcManifestToSarif(after)).toEqual(grcManifestToSarif(before));
+  expect(after.manifestHash).not.toBe(before.manifestHash);
+});

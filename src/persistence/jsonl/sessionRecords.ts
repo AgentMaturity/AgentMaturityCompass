@@ -1,5 +1,6 @@
 /** Internal lifecycle parser shared by the JSONL store and actual key-owner cutover capture. */
 import type { SessionRecord } from "../../types.js";
+import { readContained } from "../../utils/containedFs.js";
 import { pathExists, readUtf8 } from "../../utils/fs.js";
 import { jsonlSessionsPath } from "./jsonlEventLog.js";
 
@@ -28,13 +29,14 @@ export type SessionLifecycleLine =
  * created. A seal for a session with no start is malformed, not ignorable — it
  * would otherwise be a way to manufacture a sealed session out of nothing.
  */
-export function readSessionRecords(workspace: string): Map<string, SessionRecord> {
+export function readSessionRecords(workspace: string, maxBytes?: number): Map<string, SessionRecord> {
   const path = jsonlSessionsPath(workspace);
   const records = new Map<string, SessionRecord>();
-  if (!pathExists(path)) {
+  if (maxBytes === undefined && !pathExists(path)) {
     return records;
   }
-  const lines = readUtf8(path).split("\n").filter((line) => line.trim().length > 0);
+  const text = maxBytes === undefined ? readUtf8(path) : readContained(workspace, ".amc/jsonl/sessions.jsonl", maxBytes).toString("utf8");
+  const lines = text.split("\n").filter((line) => line.trim().length > 0);
   lines.forEach((line, index) => {
     let parsed: SessionLifecycleLine;
     try {

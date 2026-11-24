@@ -285,6 +285,7 @@ import {
   auditVerifyPolicyCliAsync,
   auditVerifyWorkspaceCli
 } from "./audit/auditCli.js";
+import { registerValidationCommands } from "./audit/validationCli.js";
 import { auditVibeCode } from "./score/vibeCodeAudit.js";
 import { scoreRegulatoryReadiness } from "./score/regulatoryReadiness.js";
 import { parseWindowToMs } from "./utils/time.js";
@@ -16654,10 +16655,9 @@ audit
 
 const auditPolicy = audit.command("policy").description("Audit binder policy operations");
 const auditMap = audit.command("map").description("Audit compliance map operations");
-const auditBinder = audit.command("binder").description("Audit binder artifact operations");
+const auditBinder = registerValidationCommands(audit.command("binder").description("Audit binder artifact operations"));
 const auditRequest = audit.command("request").description("Audit evidence request operations");
 const auditScheduler = audit.command("scheduler").description("Audit binder cache scheduler");
-
 auditPolicy
   .command("print")
   .description("Print effective audit policy")
