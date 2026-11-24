@@ -1126,6 +1126,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc session recover` | Recover a crashed session by appending synthetic closers under a fenced claim (append-only) | `--force`<br>`--close`<br>`--stale-after <ms>`<br>`--json` | - |
 | `amc session replay-request` | Rebuild each request this session sent from its signed rows and check it against the recorded digest | `--json`<br>`--out <path>`<br>`--run`<br>`--source-workspace <path>`<br>`--expect-monitor <sha256>`<br>`--trust-list <paths...>`<br>`--trust-root <fingerprints...>`<br>`--allow-self-reported`<br>`--live-model` | - |
 | `amc session rewind` | Put back the files a session's file tools changed after a turn, then continue from that turn as a new session | `--to-turn <n>`<br>`--dry-run`<br>`--only-clean`<br>`--json` | - |
+| `amc session search` | Search verified local session text and return references without excerpts | `--expect-monitor <fingerprint>`<br>`--json` | - |
 | `amc session show` | Show a session's projected conversation and its event spine | `--json`<br>`--spine`<br>`--limit <rows>`<br>`--cursor <cursor>` | - |
 | `amc session spill-read` | Read a bounded byte range of retained output against its signed origin | `--workspace <path>`<br>`--offset <bytes>`<br>`--limit <bytes>`<br>`--expect-monitor <sha256>`<br>`--json` | - |
 | `amc session verify` | Verify the ledger and report per-session lifecycle verdicts (open / released / interrupted / closed) | `--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored` | - |
@@ -1287,8 +1288,18 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc vault dlp` | DLP scanner for PII and secrets | - | - |
 | `amc vault dlp scan` | Scan text for PII and secrets | `--json`<br>`--redact` | - |
 | `amc vault dsar` | Persistent DSAR (Data Subject Access Request) workflow | - | - |
+| `amc vault dsar close` | Sign a report of the recorded actions and outstanding work | `--json` | - |
 | `amc vault dsar complete` | Mark a DSAR request complete and append an audit event | `--json` | - |
+| `amc vault dsar erase` | Attempt the approved removals and record anything that remains | `--json` | - |
+| `amc vault dsar export` | Save a signed, encrypted index of where the identifier occurs | `--identifiers <count>`<br>`--json` | - |
 | `amc vault dsar list` | List persistent DSAR requests | `--json` | - |
+| `amc vault dsar open` | Open a signed access, erasure or rectification-note request | `--identifiers <count>`<br>`--json` | - |
+| `amc vault dsar open-access-package` | Verify and decrypt the signed index of identifier occurrences to a new private file | `--public-key <file>`<br>`--out <file>`<br>`--json` | - |
+| `amc vault dsar rectification-note` | Record why a correction needs follow-up | `--json` | - |
+| `amc vault dsar report` | Read the signed request record and its current outcomes | `--json` | - |
+| `amc vault dsar request-erasure-approval` | Ask two separately signed-in reviewer accounts, neither of them the requester, to approve erasure | `--agent <id>`<br>`--session-token-file <path>`<br>`--json` | - |
+| `amc vault dsar review` | Confirm the hit list after human review | `--exclude <hit:reason...>`<br>`--json` | - |
+| `amc vault dsar search` | Find and sign a bounded list of evidence references | `--identifiers <count>`<br>`--json` | - |
 | `amc vault dsar status` | Show a persistent DSAR request | `--json` | - |
 | `amc vault dsar submit` | Submit a persistent DSAR request | `--subject <id>`<br>`--type <type>`<br>`--json` | - |
 | `amc vault dsar-status` | Show DSAR (Data Subject Access Request) status | `--json` | - |

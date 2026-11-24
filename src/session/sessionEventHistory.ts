@@ -1,5 +1,10 @@
 import type { EvidenceEvent, SessionRecord } from "../types.js";
+import Database from "better-sqlite3";
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
 import type { SessionStoreBackendId } from "../persistence/sessionEventStore.js";
+import { readEventRows } from "../persistence/jsonl/jsonlEventLog.js";
+import { readSessionRecords } from "../persistence/jsonl/sessionRecords.js";
 import { verifyStoredSessionEventMetadata, verifyStoredSessionEvents, type StoredSessionTrustRoot } from "../persistence/sessionStoreVerification.js";
 import { admitSessionEnvelope, extractEnvelope } from "./sessionTypes.js";
 import { exactHistoryId, historyRefuse, openHistoryReader, SessionHistoryRefused, type SessionHistoryRefusal } from "./sessionHistoryReader.js";
@@ -7,6 +12,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { monitorPinFromEnv } from "../trust/monitorPinEnv.js";
 import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
+import { boundProviderKey } from "../keys/keyset.js";
 import { verifySessionRecords } from "../persistence/sessionRecordVerification.js";
 import type { TrustContext } from "../trust/trustContext.js";
 
@@ -96,10 +102,59 @@ export function loadSessionEventHistory(options: SessionEventHistoryOptions): Se
   return loadHistory(options, false).history;
 }
 
+interface SqliteReadLimit { readonly rows: number; readonly fileBytes: number }
+interface HistoryReadLimits {
+  readonly sqlite: SqliteReadLimit;
+  readonly jsonl: { readonly fileBytes: number; readonly rows: number; readonly sessions: number };
+}
+
+export class SessionHistoryLimit extends SessionHistoryRefused {
+  constructor() { super("UNREADABLE", "The history exceeds the search limit."); }
+}
+
+/** Limit the rows read from SQLite and the bytes read from JSONL before verifying search evidence. */
+export function loadBoundedSessionEventHistory(options: SessionEventHistoryOptions, readLimits: HistoryReadLimits): SessionEventHistory {
+  return loadHistory(options, false, { readLimits }).history;
+}
+
+function readLimitedSqliteRows(workspace: string, limits: SqliteReadLimit): readonly EvidenceEvent[] {
+  const path = join(workspace, ".amc", "evidence.sqlite");
+  const files = ["", "-wal", "-journal"].map(suffix => path + suffix);
+  const db = new Database(path, { readonly: true, fileMustExist: true, timeout: 100 });
+  try {
+    return db.transaction(() => {
+      db.prepare("SELECT 1 FROM evidence_events LIMIT 1").get(); // Start the read snapshot before checking its files.
+      for (const file of files) {
+        const stat = lstatSync(file, { throwIfNoEntry: false });
+        if (stat && (!stat.isFile() || stat.nlink !== 1)) historyRefuse("UNSAFE_PATH", "The history path is unsafe.");
+        if (stat && stat.size > limits.fileBytes) throw new SessionHistoryLimit();
+      }
+      const rows = db.prepare("SELECT * FROM evidence_events ORDER BY rowid LIMIT ?").all(limits.rows + 1) as EvidenceEvent[];
+      if (rows.length > limits.rows) throw new SessionHistoryLimit();
+      return rows;
+    })();
+  } finally { db.close(); }
+}
+
+function readHistoryRows(reader: ReturnType<typeof openHistoryReader>, limits?: HistoryReadLimits): {
+  rows: readonly EvidenceEvent[]; records?: ReadonlyMap<string, SessionRecord>;
+} {
+  if (limits === undefined) return { rows: reader.store.readAllEvents() };
+  // The current delegation verifier reopens the complete JSONL stream without a byte limit.
+  if (boundProviderKey(reader.workspace, "ledger-row") !== null) {
+    historyRefuse("UNSUPPORTED_FORMAT", "Bounded search cannot verify a provider-backed history.");
+  }
+  if (reader.backend === "sqlite") return { rows: readLimitedSqliteRows(reader.workspace, limits.sqlite) };
+  const rows = readEventRows(reader.workspace, limits.jsonl.fileBytes);
+  const records = readSessionRecords(reader.workspace, limits.jsonl.fileBytes);
+  if (rows.length > limits.jsonl.rows || records.size > limits.jsonl.sessions) throw new SessionHistoryLimit();
+  return { rows, records };
+}
+
 /** Internal reader for replay after the command has resolved the source's authority. */
 export function loadSessionEventHistoryWithTrust(options: SessionEventHistoryOptions, trust: TrustContext):
   { history: SessionEventHistory; verifiedStore: Pick<SessionEventHistory, "events" | "sessions"> } {
-  const { history, verifiedStore } = loadHistory(options, false, trust);
+  const { history, verifiedStore } = loadHistory(options, false, { trust });
   return { history, verifiedStore };
 }
 
@@ -135,7 +190,9 @@ export function loadListableSessionHistory(workspace: string): { readonly histor
   return { history, unreadable };
 }
 
-function loadHistory(options: SessionEventHistoryOptions, listing: boolean, trust?: TrustContext): {
+function loadHistory(options: SessionEventHistoryOptions, listing: boolean, { trust, readLimits }: {
+  trust?: TrustContext; readLimits?: HistoryReadLimits;
+} = {}): {
   readonly history: SessionEventHistory; readonly unreadable: readonly UnreadableSession[];
   readonly verifiedStore: Pick<SessionEventHistory, "events" | "sessions">;
 } {
@@ -155,16 +212,16 @@ function loadHistory(options: SessionEventHistoryOptions, listing: boolean, trus
       historyRefuse("INVALID_INPUT", "Expected fingerprints and heads must be complete lowercase SHA-256 values obtained independently.");
     }
   }
-  const reader = openHistoryReader(options.workspace, trust === undefined ? undefined : options.workspace);
+  const reader = openHistoryReader(options.workspace, trust === undefined && readLimits === undefined ? undefined : options.workspace);
   try {
-    const all = reader.store.readAllEvents();
+    const { rows: all, records: boundedRecords } = readHistoryRows(reader, readLimits);
     assertRows(all);
     const ids = [...new Set(all.map(row => row.session_id))];
     if (options.sessionId !== undefined && !ids.includes(options.sessionId)) historyRefuse("MISSING", "Requested session has no persisted events in the selected backend.");
     const unreadable: UnreadableSession[] = [];
     const records: SessionRecord[] = [];
     for (const id of ids) {
-      const record = reader.store.readSessionRecord(id);
+      const record = boundedRecords === undefined ? reader.store.readSessionRecord(id) : boundedRecords.get(id) ?? null;
       try { assertRecord(record, id, all); records.push(record); }
       catch (error) {
         if (!listing || !(error instanceof SessionHistoryRefused)) throw error;
