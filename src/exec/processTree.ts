@@ -67,6 +67,10 @@ export function treeAlive(child: ChildProcess): boolean | undefined {
   if (!usesProcessGroups) {
     return child.exitCode === null && child.signalCode === null;
   }
+  return probeGroup(pid);
+}
+
+function probeGroup(pid: number): boolean | undefined {
   try {
     process.kill(-pid, 0);
     return true;
@@ -79,6 +83,37 @@ export function treeAlive(child: ChildProcess): boolean | undefined {
   }
 }
 
+/** Only construct this from AMC's own detached spawn (setsid creates a fresh group). */
+export function ownProcessGroup(child: ChildProcess) {
+  const pid = child.pid;
+  const valid = pid !== undefined && Number.isSafeInteger(pid) && pid > 1 && pid !== process.pid && pid !== process.ppid;
+  let retired = false;
+  let requested = false;
+  const observe = (): boolean | undefined => {
+    if (retired) return false;
+    if (!valid) return undefined;
+    const present = probeGroup(pid);
+    if (present === false) retired = true;
+    return present;
+  };
+  return {
+    observe,
+    get stopRequested(): boolean { return requested; },
+    signal(signal: NodeJS.Signals): void {
+      if (!valid || observe() !== true) return;
+      try {
+        process.kill(-pid, signal);
+        if (signal === "SIGTERM" || signal === "SIGKILL") requested = true;
+      } catch (error) {
+        // A failed signal never establishes absence. Only a probe does.
+        if ((error as NodeJS.ErrnoException).code === "ESRCH") observe();
+      }
+    }
+  };
+}
+
+type OwnedGroup = ReturnType<typeof ownProcessGroup>;
+
 /**
  * SIGTERM, then SIGKILL after `graceMs`.
  *
@@ -89,22 +124,17 @@ export function treeAlive(child: ChildProcess): boolean | undefined {
  *
  * Returns a disposer that cancels the pending escalation.
  */
-export function scheduleTreeTermination(
-  signal: (signal: NodeJS.Signals) => void, treeStillPresent: () => boolean, graceMs: number
-): () => void {
+export function terminateTree(child: ChildProcess, graceMs: number, group?: OwnedGroup): () => void {
+  const signal = group?.signal ?? ((value: NodeJS.Signals) => signalTree(child, value));
   signal("SIGCONT");
   signal("SIGTERM");
   const timer = setTimeout(() => {
-    if (treeStillPresent()) signal("SIGKILL");
+    if (group || treeAlive(child) !== false) signal("SIGKILL");
   }, graceMs);
   // Deliberately NOT unref'd: a promised SIGKILL that never fires because the
   // parent exited first leaves exactly the orphan the escalation exists to
   // prevent.
   return () => clearTimeout(timer);
-}
-
-export function terminateTree(child: ChildProcess, graceMs: number): () => void {
-  return scheduleTreeTermination(signal => signalTree(child, signal), () => treeAlive(child) !== false, graceMs);
 }
 
 /**
@@ -132,10 +162,10 @@ export function forwardSignals(child: ChildProcess, forward = (signal: NodeJS.Si
  * expires, or a probe that could not settle the question, resolves false —
  * "not proven", which is not the same claim as "survivors exist".
  */
-export async function waitForTreeExit(child: ChildProcess, deadlineMs: number): Promise<boolean> {
+export async function waitForTreeExit(child: ChildProcess, deadlineMs: number, group?: OwnedGroup): Promise<boolean> {
   const until = Date.now() + deadlineMs;
   for (;;) {
-    if (treeAlive(child) === false) return true;
+    if ((group ? group.observe() : treeAlive(child)) === false) return true;
     if (Date.now() >= until) return false;
     await new Promise((resolve) => setTimeout(resolve, 15));
   }

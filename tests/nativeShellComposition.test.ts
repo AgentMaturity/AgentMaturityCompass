@@ -408,6 +408,36 @@ describe("HP-50 shell cleanup evidence", () => {
   });
 });
 
+describe("HP-50 shell cleanup notices", () => {
+  it("describes process group cleanup in the shell tool schema", () => {
+    pin("linux");
+    const { toolset } = compose(workspace());
+    const shell = toolset.seam.schemas()?.find(schema => schema.name === "bash");
+    expect(shell?.description).toContain("Background processes in the shell's process group are stopped when the call ends.");
+  });
+
+  it.each([
+    { count: 2, treeExitProven: true, notice: "Stopped 2 background processes. Use a terminal session for long-running work." },
+    { count: null, treeExitProven: true, notice: "Stopped some background processes. Use a terminal session for long-running work." },
+    { count: 2, treeExitProven: false, notice: null }
+  ])("reports confirmed cleanup only (proof: $treeExitProven, count: $count)", async ({ count, treeExitProven, notice }) => {
+    pin("linux");
+    const { toolset } = compose(workspace());
+    backend.run.mockResolvedValue({ confined: true, backend: "bwrap", failure: null, exitCode: 0,
+      timedOut: false, stdout: "ok", stderr: "", writableRoots: [], treeExitProven,
+      leftoverCleanup: { count, requested: true, groupGone: () => true } });
+    const result = await toolset.seam.execute(bashCall("echo cleanup"));
+    const output = String(result.content);
+    if (notice === null) {
+      expect(result.outcome).toBe("TOOL_OUTCOME_UNKNOWN");
+      expect(output).not.toContain("Stopped");
+    } else {
+      expect(result.outcome).toBe("OK");
+      expect(output).toBe(`ok\n${notice}`);
+    }
+  });
+});
+
 describe("every surface composes through the gate", () => {
   function session(dir: string, extra: Partial<AgentSessionInit> = {}) {
     let captured: AgentToolset | null = null;

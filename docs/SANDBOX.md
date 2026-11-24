@@ -79,37 +79,44 @@ records `boundary`, `hostWrites`, `reads`, `network` (`denied` or
 | Reads (`reads`) | Runtime roots and the workspace, read-only; `.amc`, workspace `readDeny` paths and the deny-list's paths inside the workspace masked (`workspace-ro-and-runtime`) | Everything your user can read, except the deny-list below (`open-except-denylist`) |
 | Network | Denied: separate network namespace and a seccomp socket filter; with a signed egress allowlist, only AMC's per-call proxy, through a relay inside the namespace (not yet run on Linux) | Denied, Unix sockets included; with a signed egress allowlist, only AMC's per-call proxy |
 | Processes | RLIMIT_NPROC of your process count at launch plus `maxProcesses` (default 256) | Same |
-| Process cleanup | Stops the launch process group at call exit, on timeout or on cancellation. Bubblewrap also uses a private PID namespace. | Stops the launch process group at call exit, on timeout or on cancellation. Processes outside the group are undetected. |
+| Process cleanup | Process-group kill at the deadline or on cancel. AMC also stops survivors in the launch group when the command exits. Bubblewrap uses a private PID namespace. | Process-group kill at the deadline or on cancel. AMC also stops survivors in the launch group when the command exits. Processes outside the group are undetected. |
 
 ### Processes left running after a shell call
 
-A native `bash` call runs in its own process group. When the shell exits, AMC
-checks that group for remaining processes, asks them to stop with `SIGTERM`,
-and sends `SIGKILL` if the group still has live members after the grace period.
-Timeout and cancellation also request cleanup. Turn end and orderly shutdown,
-including chat exit, recheck unresolved groups while the runner still has the
-call's cleanup state. Long-running work belongs in a governed terminal session.
-Those terminals have their own lifecycle and are stopped when the owning session
-closes.
+A native `bash` call runs in its own process group, with the launcher as the
+group leader. AMC handles cleanup directly from outside that group. At the
+deadline, on cancellation, or when processes remain after command exit, AMC
+sends `SIGTERM` to the group. It sends `SIGKILL` if the group remains after the
+grace period. The tool result reports when AMC stopped background processes.
+Use a governed terminal session for long-running work. Those terminals have
+their own lifecycle and stop when the owning session closes.
 
 `amc session show` displays signed `NATIVE_SHELL_PROCESS_CLEANUP` records when
 AMC finds remaining processes or cannot determine cleanup. Each record identifies
 the call and phase, gives the observed count when available, and states whether
-AMC requested a stop and whether it observed the process group exit. A clean
-group needs no cleanup record. This record contains no process IDs, command names,
-arguments or environment values.
+AMC requested a stop and whether it observed the process group exit. AMC
+confirms exit only when the operating system reports the group is absent.
+An already empty group at command exit needs no cleanup record. Turn end and
+orderly shutdown can recheck unresolved groups while AMC holds the call's
+cleanup state. Those checks observe group presence only. Once AMC observes
+a group is gone, it retires that group ID. The record contains no process IDs,
+command names, arguments or environment values.
 
-On macOS, Seatbelt confines the shell's access but provides no private process
-namespace. The group check on macOS covers the original group for both confined
-and explicitly unconfined calls. AMC cannot see processes that have left that
-group. On Linux, Bubblewrap uses a private PID namespace. The kernel ends the
+On macOS, Seatbelt confines the shell's access. Cleanup covers the original
+process group for both confined and explicitly unconfined calls. Processes in
+that group can ignore `SIGTERM`. They cannot ignore `SIGKILL`. AMC's group check
+does not detect processes that have left the group.
+
+On Linux, Bubblewrap uses a private PID namespace. The kernel ends the
 processes inside it when the namespace's initial process exits, including
-processes in different groups within the namespace. The cleanup record's count
-and observation refer to the launch process group that AMC can see from the host.
+processes in different groups within the namespace. AMC's cleanup record
+describes the launch process group visible from the host.
 
-After a crash, a later runner cannot reconstruct which processes survived. For an
-interrupted session, `amc session verify` reports the shell process state as
-unknown. It checks signed records and does not search the host for survivors.
+If AMC dies mid-call, AMC performs no further cleanup. On Linux, Bubblewrap's
+`--die-with-parent` behavior still applies. On macOS, processes may survive.
+A later runner cannot reconstruct the survivor state. For an interrupted
+session, `amc session verify` reports the shell process state as unknown.
+It checks signed records and does not search the host for survivors.
 
 ## Native Linux shell tools
 

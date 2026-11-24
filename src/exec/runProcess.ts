@@ -1,8 +1,7 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { OutputCollector } from "./outputCollector.js";
-import { forwardSignals, terminateTree, treeAlive, usesProcessGroups, waitForTreeExit } from "./processTree.js";
+import { forwardSignals, ownProcessGroup, terminateTree, treeAlive, usesProcessGroups, waitForTreeExit } from "./processTree.js";
 import type { ProcessOutcome, ProcessSpec, TerminateReason } from "./processTypes.js";
-import { SHELL_GROUP_SUPERVISOR, type ShellGroupExit } from "./shellGroupSupervisor.js";
 
 /**
  * One place a process is spawned (P4.2).
@@ -54,117 +53,35 @@ export function runProcess(spec: ProcessSpec): RunningProcess {
   const stdout = new OutputCollector(spec.maxCaptureBytes, spec.scrubValues, sink("stdout", spec.stdout === "tee"));
   const stderr = new OutputCollector(spec.maxCaptureBytes, spec.scrubValues, sink("stderr", spec.stderr === "tee"));
   // Validate capture limits before the child can perform any effect.
-  const supervise = usesProcessGroups && spec.reapOnExit === true;
-  const extraFds = spec.extraFds ?? [];
-  const child = spawn(supervise ? process.execPath : program,
-    supervise ? ["--input-type=module", "-e", SHELL_GROUP_SUPERVISOR] : [...spec.argv.slice(1)], {
+  const child = spawn(program, [...spec.argv.slice(1)], {
     cwd: spec.cwd,
-    env: supervise ? {} : { ...spec.env },
-    // Measured: this is the ONLY configuration in which killing the group
-    // actually reaps a tree. It costs the terminal's foreground group, which
-    // `forwardSignals` below buys back.
+    env: { ...spec.env },
+    // POSIX detachment gives the launcher its own group and session.
     detached: usesProcessGroups,
-    stdio: [spec.stdin, spec.stdout === "ignore" ? "ignore" : "pipe", spec.stderr === "ignore" ? "ignore" : "pipe",
-      ...extraFds, ...(supervise ? ["ipc" as const] : [])]
+    stdio: [spec.stdin, spec.stdout === "ignore" ? "ignore" : "pipe", spec.stderr === "ignore" ? "ignore" : "pipe", ...(spec.extraFds ?? [])]
   });
   child.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
   child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
 
-  let terminatedBy: TerminateReason | null = null;
-  let cancelEscalation: (() => void) | null = null;
-  let transportFailed = false;
-  let watchdog: ReturnType<typeof setTimeout> | undefined;
-  const boundSupervisorWait = (): void => {
-    // Signal the live child handle. libuv retires it when it reaps the child.
-    watchdog ??= setTimeout(() => {
-      transportFailed = true;
-      child.kill("SIGKILL");
-    }, spec.graceMs + 1_000);
-  };
-  const send = (message: string | object): void => {
-    if (child.connected) child.send(message, error => { if (error) transportFailed = true; });
-  };
-  const stopForwarding = forwardSignals(child, supervise ? send : undefined);
-
-  const terminate = (reason: TerminateReason): void => {
-    if (terminatedBy !== null) return;
-    terminatedBy = reason;
-    if (supervise) {
-      child.kill("SIGCONT");
-      send("stop");
-      boundSupervisorWait();
-      return;
-    }
-    if (treeAlive(child) === false) return;
-    cancelEscalation = terminateTree(child, spec.graceMs);
-  };
-
-  const timeoutTimer = spec.timeoutMs === undefined
-    ? null
-    : setTimeout(() => terminate("timeout"), spec.timeoutMs);
-  const onAbort = (): void => terminate("cancel");
-  if (supervise) send({ argv: spec.argv, env: spec.env, fds: extraFds.map((_, index) => index + 3), grace: spec.graceMs });
-  spec.signal?.addEventListener("abort", onAbort, { once: true });
-  if (spec.signal?.aborted === true) terminate("cancel");
-
+  const teardown = watchTeardown(child, spec);
   const done = new Promise<ProcessOutcome>((resolve, reject) => {
     let failed: Error | null = null;
-    let groupExit: ShellGroupExit | undefined;
-    let stopRequested = false;
-    let drain: ReturnType<typeof setTimeout> | undefined;
-    if (supervise) {
-      child.on("message", (message: ShellGroupExit | { readonly stopRequested: true }) => {
-        if ("stopRequested" in message) { stopRequested = true; return; }
-        groupExit = message;
-        if (timeoutTimer !== null) clearTimeout(timeoutTimer);
-        boundSupervisorWait();
-      });
-      child.once("exit", () => {
-        // A process outside the group may still hold a capture pipe.
-        drain = setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); }, TREE_EXIT_PROOF_MS);
-      });
-    }
-    child.on("error", (error: Error) => {
-      failed = error;
-    });
-    child.on("close", (code, signalName) => {
-      void (async (): Promise<void> => {
-        stdout.end();
-        stderr.end();
-        clearTimeout(drain);
-        clearTimeout(watchdog);
-        if (timeoutTimer !== null) clearTimeout(timeoutTimer);
-        spec.signal?.removeEventListener("abort", onAbort);
-        stopForwarding();
-        // The direct child settling does not mean the tree settled: a
-        // grandchild outlives its parent by default. Give the group a moment
-        // to be demonstrably empty before claiming anything about it.
-        const absent = await waitForTreeExit(child, TREE_EXIT_PROOF_MS);
-        cancelEscalation?.();
-        if (failed !== null || (groupExit && "error" in groupExit)) {
-          reject(failed ?? new Error("The shell launcher could not start."));
-          return;
-        }
-        const proven = absent && (!supervise || (!transportFailed && (groupExit !== undefined || stopRequested)));
-        const count = groupExit?.count ?? null;
-        resolve({
-          exitCode: supervise ? groupExit?.code ?? null : code,
-          signal: groupExit ? groupExit.signal : signalName,
-          terminatedBy,
-          treeExitProven: proven,
-          stdout: stdout.snapshot(),
-          stderr: stderr.snapshot(),
-          pid: child.pid ?? null,
-          durationMs: Date.now() - startedAt,
-          ...(supervise && (count !== 0 || !proven) ? { leftoverCleanup: {
-            count: count === 0 ? null : count, requested: stopRequested,
-            groupGone: () => treeAlive(child) === false
-          } } : {})
-        });
-      })();
+    child.on("error", (error: Error) => { failed = error; });
+    child.on("close", (exitCode, signal) => {
+      stdout.end();
+      stderr.end();
+      void teardown.finish().then(result => {
+        if (failed) { reject(failed); return; }
+        resolve({ exitCode, signal, ...result, stdout: stdout.snapshot(), stderr: stderr.snapshot(),
+          pid: child.pid ?? null, durationMs: Date.now() - startedAt });
+      }, reject);
     });
   });
 
+  return { pid: child.pid ?? null, terminate: teardown.terminate, ...childInput(child), done };
+}
+
+function childInput(child: ChildProcess): Pick<RunningProcess, "write" | "endStdin"> {
   const write = async (chunk: Buffer): Promise<boolean> => {
     const stdin = child.stdin;
     if (!stdin || stdin.destroyed || stdin.writableEnded || !stdin.writable) return false;
@@ -192,5 +109,55 @@ export function runProcess(spec: ProcessSpec): RunningProcess {
   // reads stdin waits forever for an EOF that is not coming.
   child.stdin?.on("error", () => undefined);
 
-  return { pid: child.pid ?? null, terminate, write, endStdin, done };
+  return { write, endStdin };
+}
+
+function watchTeardown(child: ChildProcess, spec: ProcessSpec) {
+  const group = usesProcessGroups && spec.reapOnExit === true ? ownProcessGroup(child) : undefined;
+  const stopForwarding = forwardSignals(child, group?.signal);
+  let terminatedBy: TerminateReason | null = null;
+  let cancelEscalation: (() => void) | undefined;
+  let escalationAt = 0;
+  let exitProof: Promise<boolean> | undefined;
+  let leftoversPossible = false;
+  let drain: ReturnType<typeof setTimeout> | undefined;
+  const stop = (): void => {
+    if (cancelEscalation) return;
+    escalationAt = Date.now() + spec.graceMs;
+    cancelEscalation = terminateTree(child, spec.graceMs, group);
+  };
+  const remaining = (): number => Math.max(0, escalationAt - Date.now()) + TREE_EXIT_PROOF_MS;
+  const terminate = (reason: TerminateReason): void => {
+    if (terminatedBy !== null) return;
+    terminatedBy = reason;
+    if ((group ? group.observe() : treeAlive(child)) !== false) stop();
+  };
+  const timeout = spec.timeoutMs === undefined ? undefined : setTimeout(() => terminate("timeout"), spec.timeoutMs);
+  const abort = (): void => terminate("cancel");
+  spec.signal?.addEventListener("abort", abort, { once: true });
+  if (spec.signal?.aborted) abort();
+
+  if (group) child.once("exit", () => {
+    stopForwarding();
+    clearTimeout(timeout);
+    const present = group.observe();
+    leftoversPossible = present !== false;
+    if (present === true) stop();
+    exitProof = present === false ? Promise.resolve(true) : waitForTreeExit(child, remaining(), group);
+    // A process outside the tracked group might retain capture descriptors.
+    drain = setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); }, remaining());
+  });
+
+  return { terminate, async finish() {
+    stopForwarding();
+    clearTimeout(timeout);
+    clearTimeout(drain);
+    spec.signal?.removeEventListener("abort", abort);
+    const treeExitProven = await (exitProof ?? waitForTreeExit(child, remaining(), group));
+    cancelEscalation?.();
+    const leftoverCleanup = group && leftoversPossible
+      ? { count: null, requested: group.stopRequested, groupGone: () => group.observe() === false }
+      : undefined;
+    return { terminatedBy, treeExitProven, ...(leftoverCleanup ? { leftoverCleanup } : {}) };
+  } };
 }

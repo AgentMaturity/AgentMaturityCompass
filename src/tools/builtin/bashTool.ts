@@ -67,7 +67,7 @@ export function bashTool(deps: BashToolDeps = {}): ToolDefinition {
     name: "bash",
     argumentDrift: {},
     actionClass: "WRITE_HIGH",
-    description: "Run a shell command in the workspace and return its output.",
+    description: "Run a shell command in the workspace and return its output. Background processes in the shell's process group are stopped when the call ends.",
     parameters: {
       type: "object",
       properties: {
@@ -109,6 +109,7 @@ async function runConfinedBash(run: NonNullable<BashToolDeps["runConfined"]>, ex
   if (outcome.timedOut) sections.push(`[amc: ${outcome.treeExitProven === true ? "killed" : "shell timed out"} after ${args.timeoutMs}ms]`);
   if (outcome.cancelled) sections.push("[amc: shell cancelled]");
   if (outcome.exitCode !== 0) sections.push(`[amc: exit ${outcome.exitCode ?? "unknown"}]`);
+  appendCleanupNotice(sections, outcome);
   // No trustworthy command exit exists on refusal, cancellation or
   // incomplete cleanup. Proven command exits retain their orthogonal
   // exit/timeout facts; ok:false keeps nonzero exits on the failure path.
@@ -153,6 +154,7 @@ async function runHostBash(deps: BashToolDeps, execution: ToolExecution,
   if (cancelled) sections.push("[amc: shell cancelled]");
   // The status reaches the model in the text too, not only in the error flag.
   if (outcome.exitCode !== 0) sections.push(`[amc: exit ${outcome.exitCode ?? "unknown"}]`);
+  appendCleanupNotice(sections, outcome);
   if (outcome.leftoverCleanup && !outcome.treeExitProven) {
     throw new Error(["Shell process-group cleanup could not be confirmed.", ...sections].join("\n"));
   }
@@ -166,4 +168,12 @@ async function runHostBash(deps: BashToolDeps, execution: ToolExecution,
     exitCode: outcome.exitCode,
     timedOut
   };
+}
+
+function appendCleanupNotice(sections: string[], outcome: Pick<SandboxOutcome, "leftoverCleanup" | "treeExitProven">): void {
+  const cleanup = outcome.leftoverCleanup;
+  if (!cleanup?.requested || outcome.treeExitProven !== true) return;
+  const processes = cleanup.count === null ? "some background processes"
+    : cleanup.count === 1 ? "1 background process" : `${cleanup.count} background processes`;
+  sections.push(`Stopped ${processes}. Use a terminal session for long-running work.`);
 }
