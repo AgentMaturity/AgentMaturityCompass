@@ -147,6 +147,23 @@ describe("paths globs are matched without a backtracking regex", () => {
   });
 });
 
+describe("tree digest bounds", () => {
+  it("has no digest for a folder too deep or with too many files, and binds a command file to its parsed bytes", () => {
+    const deep = skill(join(base, "r"), "deep", "description: D\n", "B.");
+    mkdirSync(join(deep, "a", "b", "c", "d", "e", "f", "g"), { recursive: true });
+    writeFileSync(join(deep, "a", "b", "c", "d", "e", "f", "g", "x"), "x");
+    const parsed = (dir: string) => ({ directory: dir, sourcePath: join(dir, "SKILL.md"), digest: "0".repeat(64) });
+    expect(skillTreeDigest(parsed(deep))).toBeNull();
+    const many = skill(join(base, "r"), "many", "description: M\n", "B.");
+    for (let i = 0; i < 260; i++) writeFileSync(join(many, `f${i}`), "x");
+    expect(skillTreeDigest(parsed(many))).toBeNull();
+    const file = join(base, "cmd.md");
+    writeFileSync(file, "hello");
+    expect(skillTreeDigest({ sourcePath: file, digest: "0".repeat(64) })).toBe(TREE_CHANGED);
+    expect(skillTreeDigest({ sourcePath: join(base, "missing.md"), digest: "0".repeat(64) })).toBeNull();
+  });
+});
+
 describe("tier bound to the bytes that load", () => {
   it("returns TREE_CHANGED when SKILL.md no longer hashes to the parsed digest, and the loaders refuse it", async () => {
     trustFolderForTest(workspace);
