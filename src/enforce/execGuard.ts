@@ -1,6 +1,8 @@
 import { emitGuardEvent } from './evidenceEmitter.js';
 import { sha256Hex } from '../utils/hash.js';
-import { parseShellCommandPlan, type ShellCommandPlan } from './shellCommandPlan.js';
+import { unreadablePlan, type ShellCommandPlan } from './shellCommandPlan.js';
+import { readShellCommand } from './shellCommandJudge.js';
+import { canonicalDenyTexts } from './shellDenyForms.js';
 /**
  * Shell execution guard — blocks dangerous commands.
  */
@@ -31,7 +33,8 @@ const BLOCKED_PATTERNS = [
 ];
 
 export function checkExec(command: string): ExecGuardResult {
-  const commandPlan = parseShellCommandPlan(command);
+  const reading = readShellCommand(command);
+  const commandPlan = reading.unread !== null && reading.plan.status === 'parsed' ? unreadablePlan(reading.unread) : reading.plan;
   const safeMeta = {
     commandSha256: sha256Hex(Buffer.from(command, 'utf8')),
     parseStatus: commandPlan.status,
@@ -40,34 +43,30 @@ export function checkExec(command: string): ExecGuardResult {
     reasonCodes: commandPlan.reasonCodes,
     rawCommandStored: false,
   };
-  if (commandPlan.status === 'invalid') {
-    const blockedPattern = commandPlan.reasonCodes[0] ?? 'COMMAND_SYNTAX_UNSUPPORTED';
+  function deny(blockedPattern: string, reason: string): ExecGuardResult {
     emitGuardEvent({
       agentId: 'system',
       moduleCode: 'E2',
       decision: 'deny',
-      reason: `Command plan rejected: ${blockedPattern}`,
+      reason,
       severity: 'critical',
       meta: { ...safeMeta, blockedPattern },
     });
     return { allowed: false, blockedPattern, commandPlan };
   }
+  if (commandPlan.status === 'invalid') {
+    const blockedPattern = commandPlan.reasonCodes[0] ?? 'COMMAND_SYNTAX_UNSUPPORTED';
+    return deny(blockedPattern, `Command plan rejected: ${blockedPattern}`);
+  }
 
   const candidates = [
     command,
     ...commandPlan.segments.map((segment) => [segment.binary, ...segment.argv].join(' ')),
+    ...reading.commands.flatMap(found => canonicalDenyTexts(found.words)),
   ].map((candidate) => candidate.toLowerCase().replace(/\s+/g, ' '));
   for (const pattern of BLOCKED_PATTERNS) {
     if (candidates.some((candidate) => candidate.includes(pattern.toLowerCase()))) {
-      emitGuardEvent({
-        agentId: 'system',
-        moduleCode: 'E2',
-        decision: 'deny',
-        reason: `Blocked pattern: ${pattern}`,
-        severity: 'critical',
-        meta: { ...safeMeta, blockedPattern: pattern },
-      });
-      return { allowed: false, blockedPattern: pattern, commandPlan };
+      return deny(pattern, `Blocked pattern: ${pattern}`);
     }
   }
   emitGuardEvent({
