@@ -89,16 +89,22 @@ export function treeAlive(child: ChildProcess): boolean | undefined {
  *
  * Returns a disposer that cancels the pending escalation.
  */
-export function terminateTree(child: ChildProcess, graceMs: number): () => void {
-  signalTree(child, "SIGCONT");
-  signalTree(child, "SIGTERM");
+export function scheduleTreeTermination(
+  signal: (signal: NodeJS.Signals) => void, treeStillPresent: () => boolean, graceMs: number
+): () => void {
+  signal("SIGCONT");
+  signal("SIGTERM");
   const timer = setTimeout(() => {
-    if (treeAlive(child) !== false) signalTree(child, "SIGKILL");
+    if (treeStillPresent()) signal("SIGKILL");
   }, graceMs);
   // Deliberately NOT unref'd: a promised SIGKILL that never fires because the
   // parent exited first leaves exactly the orphan the escalation exists to
   // prevent.
   return () => clearTimeout(timer);
+}
+
+export function terminateTree(child: ChildProcess, graceMs: number): () => void {
+  return scheduleTreeTermination(signal => signalTree(child, signal), () => treeAlive(child) !== false, graceMs);
 }
 
 /**
@@ -107,10 +113,10 @@ export function terminateTree(child: ChildProcess, graceMs: number): () => void 
  * Detaching for tree-kill takes the child out of the terminal's foreground
  * group; this puts back what that removed. Returns a disposer.
  */
-export function forwardSignals(child: ChildProcess): () => void {
+export function forwardSignals(child: ChildProcess, forward = (signal: NodeJS.Signals) => signalTree(child, signal)): () => void {
   const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
   const handlers = signals.map((signal) => {
-    const handler = (): void => signalTree(child, signal);
+    const handler = (): void => forward(signal);
     process.on(signal, handler);
     return { signal, handler };
   });

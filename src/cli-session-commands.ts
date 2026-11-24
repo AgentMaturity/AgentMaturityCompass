@@ -53,7 +53,9 @@ export function registerSessionCommands(program: Command): void {
       const claim = artifactClaim("ledger:sessions", { recordCount: openIds.length + releasedIds.length + interruptedIds.length + closedIds.length });
       // exitCode, not exit(): the claim-label hook runs after the action (src/cli/claimLabelHooks.ts).
       if (opts.json) {
-        console.log(JSON.stringify(withClaimFields(result, claim), null, 2));
+        console.log(JSON.stringify(withClaimFields({ ...result,
+          ...(interruptedIds.length ? { interruptedShellProcessState: "unknown" } : {})
+        }, claim), null, 2));
         process.exitCode = ledgerExitCode(result, trust);
         return;
       }
@@ -76,6 +78,7 @@ export function registerSessionCommands(program: Command): void {
         // so an operator can decide whether to `session recover` it.
         console.log(chalk.yellow(`    interrupted: ${id}`));
       }
+      if (interrupted.length) console.log("Shell process state after an interruption is unknown. Verification checks signed records.");
       process.exitCode = ledgerExitCode(result, trust);
     });
 
@@ -138,6 +141,12 @@ export function registerSessionCommands(program: Command): void {
             ? (meta.furtherRefusalsNotRecordedIndividually === true ? "Inbox target refusals reached the recording limit. Further refusals not recorded individually." : INBOX_TARGET_REFUSAL)
             : null;
           const suppressed = event.event_type === "session/close" ? suppressedInboxTargetRefusals(meta) : 0;
+          const shellCleanup = meta.auditType === "NATIVE_SHELL_PROCESS_CLEANUP" ? {
+            groupExitProven: meta.groupExitProven === true, stopRequested: meta.stopRequested === true,
+            count: typeof meta.count === "number" && Number.isSafeInteger(meta.count) && meta.count > 0 ? meta.count : null,
+            phase: meta.phase === "turn" || meta.phase === "session-close" ? meta.phase : "call",
+            outsideGroupUndetected: meta.boundary !== "linux-pid-namespace"
+          } : null;
           return {
             seq: envelope?.seq ?? null,
             turn: envelope?.turn ?? null,
@@ -146,6 +155,7 @@ export function registerSessionCommands(program: Command): void {
             eventId: event.id,
             ...(refusal === null ? {} : { refusal }),
             ...(suppressed === 0 ? {} : { inboxTargetRefusalsSuppressed: suppressed }),
+            ...(shellCleanup === null ? {} : { shellCleanup }),
             surface: envelope?.surface.op ?? "n/a"
           };
         });
@@ -182,6 +192,12 @@ export function registerSessionCommands(program: Command): void {
         for (const row of spine) {
           if (row.refusal) console.log(row.refusal);
           if (row.inboxTargetRefusalsSuppressed) console.log(`Further inbox target refusals not recorded individually: ${row.inboxTargetRefusalsSuppressed}.`);
+          if (row.shellCleanup) {
+            const { phase, count, stopRequested, groupExitProven, outsideGroupUndetected } = row.shellCleanup;
+            console.log(`Shell process cleanup (${phase}). ${count === null ? "Process count unknown." : `Found ${count} remaining process(es).`} ` +
+              `${stopRequested ? "Stop requested. " : ""}${groupExitProven ? "Process group exit observed." : "Process group exit unconfirmed."}` +
+              (outsideGroupUndetected ? " Processes outside the group could not be detected." : ""));
+          }
         }
         for (const stop of turnStops) console.log(chalk.yellow(`Turn ${stop.turn} stopped at a limit: ${escapeTerminalControls(stop.text)}`));
         for (const line of describeCompactionFollowUps(process.cwd(), events)) console.log(escapeTerminalControls(line));
