@@ -154,8 +154,16 @@ Keys are stable; lanes cite them.
   need a person's acceptance or a trust-list signature, 50+ items with a Wilson lower bound of 0.80. See docs/EVALUATOR.md.
 - HP-37 `runImprovementLoop` has no model-backed editor and no CLI or Studio caller;
   `amc experiment optimize` ranks estimates and never runs a candidate.
+  Lane `evolve` part A (2026-11-24): `amc evolve run | show`, a thin persona-only loop (src/evolve/) with a tool-less
+  editor that sees only a TRAIN projection, safety suite required, signed `amc.evolve-receipt/v1` with
+  `isolation: "same-user"`. `runImprovementLoop` and `experiment optimize` unchanged. Landing (`propose`) is part B.
+  Only stub workflows are verified. See docs/AGENT_EVOLUTION.md.
 - HP-38 The held-out cases also pick the winner; there is no untouched test split; no
   IMPROVED/REGRESSED verdict per variant.
+  Lane `evolve` part A: content-digest case identity with `family:` grouping; train/select/test drawn with
+  `buildHoldoutPartition`; SELECT exploratory; one frozen winner; an atomic TEST claim spends the test cases for good
+  (unsealed claims count); one-sided exact sign test; verdicts IMPROVED, NOT_IMPROVED, INCONCLUSIVE, ABSTAIN,
+  SAFETY_FAILED, TEST_SPENT.
 - HP-39 Nothing meta-level.
 
 ### Regulated depth

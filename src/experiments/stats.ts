@@ -192,3 +192,17 @@ export function deterministicSeed(parts: Array<string | number>): number {
   }
   return hash >>> 0;
 }
+
+/**
+ * Exact one-sided sign test: P(X >= wins) for X ~ Binomial(n, 0.5), where n counts the discordant pairs (ties dropped).
+ * Summed as exact integer binomial coefficients, so small samples carry no normal-approximation error.
+ */
+export function signTestPValue(n: number, wins: number): number {
+  if (!Number.isSafeInteger(n) || !Number.isSafeInteger(wins) || n < 0 || n > 1000 || wins < 0 || wins > n) throw new Error("the sign test needs integers 0 <= wins <= n <= 1000");
+  let coefficient = 1n, tail = 0n;
+  for (let k = 0; k <= n; k += 1) {
+    if (k >= wins) tail += coefficient;
+    coefficient = coefficient * BigInt(n - k) / BigInt(k + 1);
+  }
+  return Number(tail) / 2 ** n;
+}
