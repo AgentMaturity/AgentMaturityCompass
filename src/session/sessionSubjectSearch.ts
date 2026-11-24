@@ -1,0 +1,161 @@
+import { realpathSync } from "node:fs";
+import { performance } from "node:perf_hooks";
+import type { EvidenceEvent } from "../types.js";
+import { readContainedOrNull } from "../utils/containedFs.js";
+import { findPIISpans } from "../vault/dlp.js";
+import { agentMarker, interactiveOperator } from "../vault/operatorContext.js";
+import { readBoundedSubjectEvidence, SUBJECT_SEARCH_MILLISECONDS, SubjectHistoryRefused, type SubjectHistoryRefusal } from "./subjectSearchHistory.js";
+import { checkSubjectVaultPath, readSubjectRowContent, type SubjectContentOmission, type SubjectSearchField } from "./subjectSearchContent.js";
+
+export { readBoundedSubjectEvidence } from "./subjectSearchHistory.js";
+
+const MAX_HITS = 200;
+const MAX_BYTES = 4 * 1024 * 1024;
+const SAFE_ADDRESS = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const STANDARD_UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const DIGIT_DETECTORS = new Set(["phone", "ssn", "credit_card"]);
+const HIT_STRENGTH = { exact: 3, normalized: 2, detector: 1 } as const;
+
+type SubjectSearchOmission = SubjectHistoryRefusal | SubjectContentOmission
+  | "hit-limit" | "unsafe-address" | "reviewed-hit-unavailable";
+
+export interface SessionSubjectHit {
+  readonly sessionId: string;
+  readonly eventId: string;
+  readonly eventHash: string;
+  readonly field: SubjectSearchField;
+  readonly identifierIndex: number;
+  readonly matchKind: "exact" | "normalized" | "detector";
+  readonly wholeField: boolean;
+}
+
+interface SessionSubjectSearchResult {
+  readonly hits: readonly SessionSubjectHit[];
+  readonly complete: boolean;
+  readonly omissions: readonly SubjectSearchOmission[];
+  readonly rowsScanned: number;
+  readonly sessionsScanned: number;
+  readonly trustRoot: { readonly monitorFingerprint: string; readonly anchored: boolean } | null;
+}
+
+type Match = Pick<SessionSubjectHit, "matchKind" | "wholeField"> & { value: string };
+const normal = (text: string): string => text.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ");
+const digits = (text: string): string => text.replace(/[ +().-]/g, "");
+
+function subjectIdentifiers(workspace: string, inputs: readonly string[]): readonly string[] {
+  const refused = "A person must run this command at a terminal.";
+  if (agentMarker() || process.stdin.isTTY !== true) throw new Error(refused);
+  try { readContainedOrNull(realpathSync(workspace), ".amc/mode.json", 4096); }
+  catch { throw new Error(refused); }
+  if (!interactiveOperator({ workspace }).ok) throw new Error(refused);
+  if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 8
+      || inputs.some(input => typeof input !== "string" || Buffer.byteLength(input) > 256 || !normal(input).trim())) {
+    throw new Error("Enter one to eight search identifiers of at most 256 bytes each.");
+  }
+  return inputs.map(input => input.trim());
+}
+
+function textMatch(text: string, normalized: string, id: string, detectorValues: readonly string[]): Match | null {
+  const needle = normal(id).trim();
+  const wholeField = normalized.trim() === needle;
+  if (text.includes(id)) return { matchKind: "exact", wholeField, value: id };
+  if (normalized.includes(needle)) {
+    const escaped = id.replace(/[\^$.*+?(){}[\]|\\]/g, "\\$&");
+    const value = new RegExp(escaped, "iu").exec(text)?.[0] ?? needle;
+    return { matchKind: "normalized", wholeField, value };
+  }
+  const compact = digits(needle);
+  if (!/^\d{9,19}$/.test(compact)) return null;
+  const value = detectorValues.find(candidate => digits(normal(candidate)) === compact);
+  return value === undefined ? null : { matchKind: "detector", wholeField: text.trim() === value, value };
+}
+
+function hasUnsafeAddress(row: EvidenceEvent, identifiers: readonly string[]): boolean {
+  return [row.id, row.session_id].some(address => {
+    if (!SAFE_ADDRESS.test(address) || identifiers.some(id => normal(address).includes(normal(id).trim()))) return true;
+    return !STANDARD_UUID.test(address) && findPIISpans(address).length > 0;
+  });
+}
+
+function scanRow(workspace: string, row: EvidenceEvent, identifiers: readonly string[], limits: {
+  admit(text: string): boolean;
+  omit(code: SubjectSearchOmission): void;
+  done(): boolean;
+}): Array<SessionSubjectHit & { value: string }> {
+  const found = new Map<string, SessionSubjectHit & { value: string }>();
+  readSubjectRowContent(workspace, row, { done: limits.done, omit: limits.omit, candidate: (field, text) => {
+    if (!limits.admit(text)) return;
+    const normalized = normal(text);
+    const numeric = identifiers.some(id => /^\d{9,19}$/.test(digits(normal(id))));
+    const detectorValues = numeric ? findPIISpans(text).filter(span => DIGIT_DETECTORS.has(span.type))
+      .map(span => text.slice(span.start, span.end)) : [];
+    for (const [identifierIndex, identifier] of identifiers.entries()) {
+      const match = textMatch(text, normalized, identifier, detectorValues);
+      if (match === null) continue;
+      const slot = `${field}:${identifierIndex}`, previous = found.get(slot);
+      if (previous && HIT_STRENGTH[previous.matchKind] >= HIT_STRENGTH[match.matchKind]) continue;
+      found.set(slot, { sessionId: row.session_id, eventId: row.id, eventHash: row.event_hash, field,
+        identifierIndex, matchKind: match.matchKind, wholeField: field !== "metadata" && match.wholeField, value: match.value });
+    }
+  } });
+  if (found.size > 0 && hasUnsafeAddress(row, identifiers)) { limits.omit("unsafe-address"); return []; }
+  return [...found.values()];
+}
+
+function matchesFor(workspace: string, identifiers: readonly string[], fingerprint?: string) {
+  const deadline = performance.now() + SUBJECT_SEARCH_MILLISECONDS;
+  const omissions = new Set<SubjectSearchOmission>(), sessions = new Set<string>();
+  const matches: Array<SessionSubjectHit & { value: string }> = [];
+  let trustRoot: SessionSubjectSearchResult["trustRoot"] = null;
+  let rowsScanned = 0, bytes = 0;
+  const result = () => ({ matches, omissions: [...omissions], rowsScanned, sessionsScanned: sessions.size, trustRoot });
+  const done = () => {
+    if (performance.now() > deadline) omissions.add("time-limit");
+    return omissions.has("time-limit") || omissions.has("byte-limit") && bytes > MAX_BYTES;
+  };
+  try {
+    const history = readBoundedSubjectEvidence(workspace, fingerprint);
+    trustRoot = { monitorFingerprint: history.monitorFingerprint, anchored: history.anchored };
+    checkSubjectVaultPath(history.workspace);
+    for (const row of history.rows) {
+      if (done()) break;
+      const rowMatches = scanRow(history.workspace, row, identifiers, {
+        done, omit: code => { omissions.add(code); },
+        admit: text => { bytes += Buffer.byteLength(text); if (bytes > MAX_BYTES) omissions.add("byte-limit"); return !done(); }
+      });
+      if (done()) break;
+      rowsScanned++;
+      sessions.add(row.session_id);
+      if (matches.length + rowMatches.length > MAX_HITS) {
+        matches.push(...rowMatches.slice(0, MAX_HITS - matches.length));
+        omissions.add("hit-limit"); break;
+      }
+      matches.push(...rowMatches);
+    }
+    return result();
+  } catch (error) {
+    omissions.add(error instanceof SubjectHistoryRefused ? error.code : "history-unverified");
+    return result();
+  }
+}
+
+/** Person-run search. Only row addresses and fixed match descriptors leave this function. */
+export function searchSessionSubjects(workspace: string, identifiers: readonly string[], fingerprint?: string): SessionSubjectSearchResult {
+  const { matches, omissions, rowsScanned, sessionsScanned, trustRoot } = matchesFor(workspace, subjectIdentifiers(workspace, identifiers), fingerprint);
+  return { hits: matches.map(({ value: _value, ...hit }) => hit), complete: omissions.length === 0, omissions, rowsScanned, sessionsScanned, trustRoot };
+}
+
+function matchKey(hit: SessionSubjectHit): string {
+  return JSON.stringify([hit.sessionId, hit.eventId, hit.eventHash, hit.field, hit.identifierIndex, hit.matchKind, hit.wholeField]);
+}
+
+/** For an encrypted access export only. Recheck approved row hash, location and match without copying adjacent content. */
+export function readVerifiedSubjectMatches(workspace: string, approved: readonly SessionSubjectHit[], identifiers: readonly string[], fingerprint?: string) {
+  const input = subjectIdentifiers(workspace, identifiers);
+  if (!Array.isArray(approved) || approved.length > MAX_HITS) throw new Error("The reviewed hit list exceeds the export limit.");
+  const { matches, omissions } = matchesFor(workspace, input, fingerprint);
+  const reviewed = new Set(approved.map(matchKey));
+  const selected = matches.filter(match => reviewed.has(matchKey(match)));
+  if (selected.length !== reviewed.size) omissions.push("reviewed-hit-unavailable");
+  return { matches: selected, complete: omissions.length === 0, omissions };
+}
