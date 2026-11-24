@@ -131,6 +131,16 @@ describe("no write follows a planted link", () => {
     expect(existsSync(join(base, "victim-dir", "SKILL.md"))).toBe(false);
   });
 
+  it("import: a linked skills folder in AMC's home is refused, nothing written through it", async () => {
+    const source = join(base, "dot-claude");
+    skill(join(source, "skills"), "notes", "Notes", "Write notes.");
+    mkdirSync(amcHome, { recursive: true });
+    mkdirSync(join(base, "victim-dir"));
+    symlinkSync(join(base, "victim-dir"), join(amcHome, "skills"));
+    expect(await amc("import", source, "--skills-and-settings", "--write")).toMatch(/Skill notes: refused/);
+    expect(existsSync(join(base, "victim-dir", "notes"))).toBe(false);
+  });
+
   it("review store: a link planted at the store is refused, and its target is untouched", async () => {
     skill(join(claude, "skills"), "deploy", "Ship it", "Run the deploy.");
     const digest = held()[0]!.governance.treeSha256!;
