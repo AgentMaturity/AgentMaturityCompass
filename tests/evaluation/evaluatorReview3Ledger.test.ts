@@ -4,7 +4,7 @@
  * set; the attempt's file tools are confined by the operation that opens the path.
  */
 import { generateKeyPairSync } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -93,7 +93,7 @@ describe("calibration item receipts (finding 5)", () => {
     const rows = readBudgetEvents(ws).map((row) => row.session_id === victim && row.event_type === "turn/end"
       ? { ...row, meta_json: JSON.stringify({ ...JSON.parse(row.meta_json), reason: "max_steps", interrupted: true }) } : row);
     const answers = new Map(parseLabelSet(labelsOf(loaded).bytes).items.map((item) => [item.id, item.answer]));
-    const counted = sessionVerdicts({ workspace: ws, runId: record.runId, items: record.items, key: record.key, rows, sealed: sealedSessionIds(ws), answers } as never);
+    const counted = sessionVerdicts({ workspace: ws, runId: record.runId, items: record.items, key: record.key, rows, sealed: sealedSessionIds(ws), answers, rubric: judgeCheck(loaded).rubric } as never);
     expect(counted).toMatchObject({ problem: expect.stringContaining("did not complete") });
   });
 });
@@ -130,7 +130,9 @@ describe("the attempt boundary in the operation that opens the path (finding 4)"
       mkdirSync(join(root, "attempt")); writeFileSync(join(root, "attempt", "a.txt"), "in"); writeFileSync(join(root, "secret.txt"), "OUT");
       const registry = new ToolRegistry();
       for (const tool of [...fsTools({ ledger: new ReadBeforeEditLedger() }), ...searchTools()]) registry.define(tool);
-      const pipeline = new ToolPipeline({ registry, workspace: root, fileBoundary: join(root, "attempt") } as never);
+      // HP-36 fourth review: the boundary carries the folder's saved identity.
+      const made = statSync(join(root, "attempt"), { bigint: true });
+      const pipeline = new ToolPipeline({ registry, workspace: root, fileBoundary: { path: join(root, "attempt"), dev: String(made.dev), ino: String(made.ino) } });
       const run = (name: string, args: Record<string, unknown>) => pipeline.execute({ name, agentId: "eval", arguments: args, requestedMode: "EXECUTE" });
       expect((await run("fs.read", { path: "attempt/a.txt" })).ok).toBe(true);
       const read = await run("fs.read", { path: "secret.txt" });

@@ -40,10 +40,10 @@ describe("complete reads (finding 4)", () => {
 
 describe("calibration item sessions (lead decision on items)", () => {
   it("an item whose judge session is not sealed does not stand", () => {
-    const key = { providerId: "stub", model: "amc-stub-1", baseUrl: "stub://", contractSha256: "c", rubricSha256: "r", labelSetSha256: "l" };
+    const key = { providerId: "stub", model: "amc-stub-1", baseUrl: "stub://", contractSha256: "c", rubricSha256: "r", systemTextSha256: "t", labelSetSha256: "l" };
     const meta = { agentId: "eval-judge", caseExecution: { casebookId: calibrationCasebook("run"), trialId: "i0", caseSha256: "r", configDigest: "c" } };
     const rows = [{ id: "o", session_id: "s1", event_type: "session/open", meta_json: JSON.stringify(meta) }] as unknown as EvidenceEvent[];
-    const counted = sessionVerdicts({ workspace: dir, runId: "run", items: [{ id: "i0", sessionId: "s1", nonce: "n" }], key, rows, sealed: new Set(), answers: new Map([["i0", "a"]]) });
+    const counted = sessionVerdicts({ workspace: dir, runId: "run", items: [{ id: "i0", sessionId: "s1", nonce: "n" }], key, rows, sealed: new Set(), answers: new Map([["i0", "a"]]), rubric: "r" });
     expect(counted).toEqual({ problem: "the judge session of item i0 is missing from the ledger or not sealed" });
   });
 });

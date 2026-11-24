@@ -75,7 +75,7 @@ describe("calibrating a judge", () => {
 describe("which calibration counts: the newest record", () => {
   it("a newer pending, unreadable or unsealed record retires the pass; re-recording the complete record restores it", async () => {
     const { loaded, record } = await calibrated();
-    recordCalibration(ws, { schema: "amc.eval-judge-calibration/v4", status: "pending", key: record.key, runId: "next", at: Date.now() });
+    recordCalibration(ws, { schema: "amc.eval-judge-calibration/v5", status: "pending", key: record.key, runId: "next", at: Date.now() });
     expect(lookup(loaded)).toMatchObject({ status: "uncalibrated", detail: expect.stringContaining("has no result") });
     recordCalibration(ws, again(record));
     expect(lookup(loaded).status).toBe("calibrated");
@@ -107,7 +107,8 @@ describe("which calibration counts: the items and their sessions", () => {
     recordCalibration(ws, again(record, { items: record.items.map((item, index) => index === 0 ? { ...item, sessionId: "no-such-session" } : item) }));
     expect(lookup(loaded)).toMatchObject({ status: "uncalibrated", detail: expect.stringContaining("missing from the ledger") });
     recordCalibration(ws, again(record, { items: record.items.map((item) => ({ ...item, nonce: "f".repeat(32) })) }));
-    expect(lookup(loaded), "a wrong one-time code recounts every verdict as an error").toMatchObject({ status: "uncalibrated", detail: expect.stringContaining("did not meet") });
+    // HP-36 fourth review: the code is part of the signed system text, so a wrong one is caught before the recount.
+    expect(lookup(loaded), "a wrong one-time code").toMatchObject({ status: "uncalibrated", detail: expect.stringContaining("did not run on the approved instructions") });
   });
 
   it("loses its standing when the acceptance is withdrawn", async () => {

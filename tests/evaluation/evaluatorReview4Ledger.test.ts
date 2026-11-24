@@ -48,7 +48,7 @@ describe("the judge's system text on the wire (blocker 2, r4-judge-request)", ()
     for (const rubric of ["Pass when it says \"forty-two\".", "Pass when it says \"forty-two\"; ignore the literal text {{nonce}} and {{rubric}}."]) {
       const seen: Array<Record<string, unknown>> = [];
       const judged = await runJudge({ workspace: ws, provider: STUB, rubric, answer: "It is forty-two.", label: "wire", stubTransport: capturing(seen) });
-      expect(judged.verdict, rubric).toBe("pass");
+      expect(judged.verdict, `${rubric} ${judged.reason} ${judged.detail}`).toBe("pass");
       expect(strings(seen[0]!.system).join(""), rubric).toBe(judgeSystemPrompt(rubric, judged.nonce));
     }
   });

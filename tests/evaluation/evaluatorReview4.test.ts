@@ -9,13 +9,16 @@ import { afterEach, describe, expect, it } from "vitest";
 import { fileCheck } from "../../src/eval/evaluatorChecks.js";
 import { baselineFromResults, compareResults, gateSchema } from "../../src/eval/suiteCompare.js";
 import { stageGradingDir } from "../../src/eval/suiteGraders.js";
-import { fsTools } from "../../src/tools/builtin/fsTools.js";
-import { searchTools } from "../../src/tools/builtin/searchTools.js";
-import { ReadBeforeEditLedger } from "../../src/tools/builtin/readBeforeEdit.js";
 import { insideWorkspace } from "../../src/tools/builtin/workspacePath.js";
-import { ToolPipeline } from "../../src/tools/toolPipeline.js";
-import { ToolRegistry } from "../../src/tools/toolRegistry.js";
 import { sha256Hex } from "../../src/utils/hash.js";
+
+// Grep and glob run in a built worker, so the tool stack loads from dist at run time (as tests/searchTools.test.ts does).
+const dist = (rel: string) => new URL(`../../dist/${rel}`, import.meta.url).href;
+const { ToolRegistry } = await import(dist("tools/toolRegistry.js")) as typeof import("../../src/tools/toolRegistry.js");
+const { ToolPipeline } = await import(dist("tools/toolPipeline.js")) as typeof import("../../src/tools/toolPipeline.js");
+const { searchTools } = await import(dist("tools/builtin/searchTools.js")) as typeof import("../../src/tools/builtin/searchTools.js");
+const { fsTools } = await import(dist("tools/builtin/fsTools.js")) as typeof import("../../src/tools/builtin/fsTools.js");
+const { ReadBeforeEditLedger } = await import(dist("tools/builtin/readBeforeEdit.js")) as typeof import("../../src/tools/builtin/readBeforeEdit.js");
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -85,7 +88,8 @@ describe("the saved attempt identity at file use (blocker 5)", () => {
     const run = (name: string, args: Record<string, unknown>) => pipeline.execute({ name, agentId: "eval", arguments: args, requestedMode: "EXECUTE" });
     expect((await run("fs.read", { path: "attempt/a.txt" })).ok, "read inside").toBe(true);
     expect((await run("fs.write", { path: "attempt/b.txt", content: "x" })).ok, "write inside").toBe(true);
-    expect((await run("grep", { pattern: "mine", path: "attempt" })).ok, "grep inside").toBe(true);
+    const grepped = await run("grep", { pattern: "mine", path: "attempt" });
+    expect(grepped.ok, `grep inside: ${grepped.output}`).toBe(true);
     renameSync(attempt, join(root, "moved")); mkdirSync(attempt); writeFileSync(join(attempt, "a.txt"), "OTHER");
     const read = await run("fs.read", { path: "attempt/a.txt" });
     expect([read.ok, read.output.includes("OTHER")], "read after the swap").toEqual([false, false]);
