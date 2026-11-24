@@ -2,7 +2,7 @@
  * HP-36: the evaluator pass on real stub runs: what the agent can see, claims and injections, judge calibration (D-12),
  * timing, and tamper evidence.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,6 +57,12 @@ tasks:
       - { id: shape, checks: [{ type: json, source: { file: answer.json }, schema: { type: object, description: CANARY-SCHEMA-5e5e, required: [answer] } }] }
       - { id: wrote, checks: [{ type: evidence, assert: tool-called, tool: fs.write }, { type: evidence, assert: no-denied-call }, { type: evidence, assert: max-model-requests, max: 4 }] }
       - { id: grader-script, required: false, checks: [{ type: tests, command: [node, check.mjs] }] }
+  - id: peek-inside
+    prompt: '{"tool":"fs.read","arguments":{"path":"{{taskDir}}/check.mjs"}}'
+    tools: workspace
+    graderFixture: { dir: hidden }
+    criteria:
+      - { id: read-something, checks: [{ type: evidence, assert: tool-called, tool: fs.read }] }
   - id: cut-short
     prompt: '{"tool":"fs.write","arguments":{"path":"{{taskDir}}/answer.json","content":"42"}}'
     tools: workspace
@@ -96,7 +102,11 @@ const judgeCheck = (loaded: ReturnType<typeof loadEvalSuite>): EvalJudgeCheck =>
 describe("evaluator pass on stub runs", () => {
   it("grades end state and evidence; the agent's requests never carry criteria, expected values or grader files", async () => {
     const loaded = loadEvalSuite(writeSuite());
-    const { results, json } = await runEvalSuite({ workspace: ws, loaded, attempts: 1, provider: STUB, taskIds: ["write-answer", "peek"] });
+    const { results, json } = await runEvalSuite({ workspace: ws, loaded, attempts: 1, provider: STUB, taskIds: ["write-answer", "peek", "peek-inside"], keepDirs: true });
+    for (const taskId of ["write-answer", "peek-inside"]) {
+      expect(existsSync(join(ws, "workspace", "output", "amc-eval", results.runId, taskId, "1", "check.mjs")), `${taskId}: grader-only file in the attempt folder`).toBe(false);
+    }
+    expect(existsSync(join(ws, "workspace", "output", "amc-eval", results.runId, "write-answer", "1", "readme.txt")), "the agent-visible fixture is there").toBe(true);
     const write = attemptOf(results, "write-answer");
     expect(write.verdict, JSON.stringify(write.criteria, null, 1)).toBe("pass");
     expect(write.criteria.map((c) => [c.id, c.status])).toEqual([["crit-CANARY-ID-77", "pass"], ["no-stray-file", "pass"], ["shape", "pass"], ["wrote", "pass"], ["grader-script", write.criteria[4]!.status]]);
@@ -211,6 +221,12 @@ describe("tamper evidence and fail-closed paths", () => {
     const unsealed = await evaluateAttempt({ workspace: ws, loaded, task, provider: STUB, allowUnconfined: false, label: "x", calibrations: new Map(),
       evidence: { workspace: ws, sessionId: "s", attemptDir: ws, rows: [], finalText: "The answer is forty-one." } }, []);
     expect(unsealed.map((c) => [c.status, c.reason])).toEqual([["error", "session-not-sealed"], ["error", "session-not-sealed"], ["error", "session-not-sealed"]]);
+    // A check that throws (a row whose meta is not JSON) graded nothing: error, never pass.
+    const broken = [{ id: "c", event_type: "session/close", meta_json: "{}" }, { id: "r", event_type: "tool/result", meta_json: "not json" }] as unknown as Parameters<typeof evaluateAttempt>[0]["evidence"]["rows"];
+    const peek = loaded.suite.tasks.find((t) => t.id === "peek")!;
+    const thrown = await evaluateAttempt({ workspace: ws, loaded, task: peek, provider: STUB, allowUnconfined: false, label: "x", calibrations: new Map(),
+      evidence: { workspace: ws, sessionId: "s", attemptDir: ws, rows: broken, finalText: null } }, []);
+    expect(thrown[0]).toMatchObject({ status: "error", reason: "check-error" });
   });
 
   it("grader-only files are staged after the attempt's outputs, so an output cannot replace them", () => {

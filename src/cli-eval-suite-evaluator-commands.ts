@@ -95,7 +95,7 @@ async function rankAction(paths: readonly string[], opts: { json?: boolean }, cl
   if (emitClaimResult(chalk.bold(`Ranking of ${inputs.length} variant(s)`), result, claim("eval-suite:rank", inputs[0]!.results.provider.providerId), opts)) return;
   for (const variant of ranking) {
     console.log(`  ${String(variant.rank).padStart(2)}. ${text(variant.id)}: ${variant.attemptsPassed}/${variant.attempts} attempts passed, ${variant.requiredPassed}/${variant.requiredTotal} required criteria, ${variant.optionalPassed} optional; time ${variant.timeMs === null ? "unknown" : `${variant.timeMs} ms`}${variant.tie ? chalk.yellow(` (tie: ${variant.tie})`) : ""}`);
-    console.log(chalk.gray(`      harness ${variant.recordedHarness.length === 1 ? text(variant.recordedHarness[0]!.slice(0, 16)) : `${variant.recordedHarness.length} different harnesses across attempts`}`));
+    console.log(chalk.gray(`      harness digests (per task, prompt folder set aside): ${variant.recordedHarness.map((digest) => text(digest.slice(0, 12))).join(", ")}`));
   }
   console.log(chalk.gray(`  rule: ${RANKING_RULE}`));
   if (inputs.some((input) => input.legacy)) console.log(chalk.gray("  a results file from before the evaluator has no criteria or timing: its graders count as required criteria and its time is unknown."));
