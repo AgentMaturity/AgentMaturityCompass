@@ -50,6 +50,7 @@ Keys are stable; lanes cite them.
 - HP-12 GenAI spans are exported after the fact, not live.
 
 ### Tools (D3, R5)
+- C3 covers the ToolHub HTTP file executors. `fs.write` uses the native pinned-folder writer on macOS and Linux. Windows retains its in-process writer. `fs.read` checks the opened file's identity. See [ToolHub filesystem calls](../docs/TOOLHUB.md#filesystem-calls).
 - HP-13 Edit tool has no Unicode/whitespace canonicalization and no closest-match hint.
 - HP-14 No argument coercion for schema drift.
 - HP-15 No lint or LSP diagnostics after edits.

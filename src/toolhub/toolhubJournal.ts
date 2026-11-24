@@ -74,6 +74,15 @@ interface Dispatch extends Call {
 
 const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
+/** A failed read has no write effect. A failed write may already have landed unless its executor says otherwise. */
+export function toolhubFailureOutcome(toolName: string, error: unknown): ToolhubOutcome {
+  const beforeHttp = toolName === "http.fetch" && ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"].includes(String((error as NodeJS.ErrnoException | null)?.code));
+  const definite = toolName === "fs.read" || error instanceof DefiniteFailureError || beforeHttp;
+  const reasonCode = definite ? "definite_failure" : "body_threw_ambiguous";
+  return { state: definite ? "completed" : "outcome_unknown", effect: definite ? "not_applied" : null,
+    reasonCode, result: { error: errorText(error), ...(definite ? {} : { outcomeUnknown: true, reasonCode }) }, bodySucceeded: false };
+}
+
 export function classifyToolhubOutcome(actionClass: ActionClass, result: Record<string, unknown>): ToolhubOutcome {
   if (typeof result.signal === "string" || (typeof result.errorCode === "string" && !["ENOENT", "EACCES"].includes(result.errorCode))) {
     return { state: "outcome_unknown", effect: null, reasonCode: "process_terminated",
@@ -172,11 +181,7 @@ export class ToolhubJournal {
       try {
         outcome = classifyToolhubOutcome(input.actionClass, await input.run(args, { idempotencyKey: key, header: carrier?.carrier === "http-header" ? carrier.name : null }));
       } catch (error) {
-        const beforeHttp = input.toolName === "http.fetch" && ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"].includes(String((error as NodeJS.ErrnoException | null)?.code));
-        const definite = error instanceof DefiniteFailureError || beforeHttp;
-        const reasonCode = definite ? "definite_failure" : "body_threw_ambiguous";
-        outcome = { state: definite ? "completed" : "outcome_unknown", effect: definite ? "not_applied" : null,
-          reasonCode, result: { error: errorText(error), ...(definite ? {} : { outcomeUnknown: true, reasonCode }) }, bodySucceeded: false };
+        outcome = toolhubFailureOutcome(input.toolName, error);
       } finally { clearInterval(heartbeat); }
       let evidenceComplete = !heartbeatFailed;
       try {
