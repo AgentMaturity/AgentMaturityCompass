@@ -152,7 +152,7 @@ export function interpolatePromptText(
  */
 export function renderPrompt(assembly: PromptAssembly): string {
   return assembly.sections
-    .map((section: AssembledSection) => interpolatePromptText(section, assembly.variables, "section"))
+    .map((section: AssembledSection) => section.literal === true ? section.text : interpolatePromptText(section, assembly.variables, "section"))
     .filter((text) => text.length > 0)
     .join("\n\n");
 }

@@ -2,7 +2,7 @@ import type { ActionJournal } from "../actions/actionJournal.js";
 import type { AuthorizationContext, AuthorizationIntentResult } from "../actions/authorize.js";
 import type { ActionClass } from "../types.js";
 import type { ToolRegistry } from "./toolRegistry.js";
-import type { RecordedToolCall, ToolDenial, ToolExecution, ToolMode, ToolOutcome } from "./toolTypes.js";
+import type { RecordedToolCall, ToolDenial, ToolExecution, ToolMode, ToolOutcome, FileBoundary } from "./toolTypes.js";
 
 /** The pipeline's composition and call types (moved out of toolPipeline.ts unchanged, so that file keeps room under its cap). */
 
@@ -53,6 +53,8 @@ export interface ToolPipelineInit {
   readonly permissionHooksFor?: (toolName: string) => boolean;
   readonly registry: ToolRegistry;
   readonly workspace: string;
+  /** Passed to every call as `ToolExecution.fileBoundary` (HP-36 third review). */
+  readonly fileBoundary?: FileBoundary;
   /** Defaults to `native`. */
   readonly mode?: ToolDispatchMode;
   /** Omitted means no tool requires approval in this composition. */

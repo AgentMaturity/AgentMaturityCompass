@@ -60,7 +60,7 @@ import type { TurnGuards } from "./turnGuards.js";
  * dispatches it. Anything wider would be a permission the loop does not use.
  */
 export interface LoopLlm {
-  prepare(spec: LlmCallSpec): PreparedCall;
+  prepare(spec: LlmCallSpec): Pick<PreparedCall, "route" | "headerEventId" | "requestDigest" | "settled" | "stream">;
   /** Resolve a route without logging anything. Where the seam offers it, composition refuses an unknown route up front. */
   pin?(input: { readonly providerId: string; readonly model: string }): PinnedRoute;
 }

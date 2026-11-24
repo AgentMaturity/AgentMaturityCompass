@@ -10,7 +10,9 @@ import { EditPlanError, planLiteralEdits, type LiteralEdit } from "./fsEditPlan.
 import { scanRegularFile } from "./fsRegularFile.js";
 import { commitOne, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, writeTarget } from "./fsWritePrimitives.js";
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
-import { insideWorkspace } from "./workspacePath.js";
+import { readPinnedPresentation } from "../../toolhub/toolhubExecutors/pinnedRead.js";
+import { readPresentation } from "./fsReadPresentation.js";
+import { confinedRoot, insideWorkspace } from "./workspacePath.js";
 
 export { insideWorkspace } from "./workspacePath.js";
 
@@ -51,91 +53,6 @@ const PATH_ALIAS = { aliases: { file_path: "path" } } as const;
 const EDIT_DRIFT = { aliases: { file_path: "path", old_string: "find", new_string: "replace", replace_all: "replaceAll" }, exact: ["edits"] } as const;
 
 const DEFAULT_LINE_LIMIT = 2_000;
-/** Header-only signatures: the retained prefix is enough to name a common binary type (R15). */
-function binaryMediaType(prefix: Buffer): string {
-  if (prefix.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) return "image/png";
-  if (prefix.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "image/jpeg";
-  if (prefix.subarray(0, 4).toString("latin1") === "GIF8") return "image/gif";
-  if (prefix.subarray(0, 4).toString("latin1") === "RIFF" && prefix.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
-  if (prefix.subarray(0, 5).toString("latin1") === "%PDF-") return "application/pdf";
-  return "application/octet-stream";
-}
-
-/** Stream the full observation while retaining only a capped raw prefix or numbered line range. */
-function readPresentation(full: string, path: string, maxBytes: number, range: { offset: number; limit: number } | null) {
-  const chunks: Buffer[] = [];
-  let retained = 0;
-  let shownBytes = 0;
-  const append = (chunk: Buffer): void => {
-    shownBytes += chunk.length;
-    // Up to four lookahead bytes let the final cut keep a whole UTF-8 character.
-    const count = Math.min(chunk.length, maxBytes + 4 - retained);
-    if (count > 0) {
-      chunks.push(Buffer.from(chunk.subarray(0, count)));
-      retained += count;
-    }
-  };
-  const decoder = range === null ? null : new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-  let line = 1;
-  let lineStarted = false;
-  let selectedLines = 0;
-  let endsWithNewline = true;
-  const notText = () => new Error(`"${path}" is not UTF-8 text (binary or another encoding); read it without offset and limit`);
-  const observation = scanRegularFile(full, chunk => {
-    if (range === null) { append(chunk); return; }
-    try {
-      if (chunk.includes(0)) throw notText();
-      decoder!.decode(chunk, { stream: true });
-    } catch { throw notText(); }
-    let start = 0;
-    while (start < chunk.length) {
-      const newline = chunk.indexOf(10, start);
-      const end = newline === -1 ? chunk.length : newline;
-      if (line >= range.offset && line - range.offset < range.limit) {
-        if (!lineStarted) {
-          append(Buffer.from(`${selectedLines === 0 ? "" : "\n"}${String(line).padStart(6)}\t`, "utf8"));
-          selectedLines++;
-          lineStarted = true;
-        }
-        append(chunk.subarray(start, end));
-      }
-      endsWithNewline = newline !== -1;
-      if (newline === -1) break;
-      line++;
-      lineStarted = false;
-      start = newline + 1;
-    }
-  });
-  if (decoder !== null) {
-    try { decoder.decode(); } catch { throw notText(); }
-  }
-  const totalLines = line - (endsWithNewline ? 1 : 0);
-  if (range !== null && range.offset > totalLines) {
-    throw new Error(`offset ${range.offset} is past the end of the file (${totalLines} lines)`);
-  }
-  const shown = Buffer.concat(chunks, retained);
-  let end = Math.min(shown.length, maxBytes);
-  // A cut before a continuation byte falls inside its character: omit that character.
-  while (end > 0 && end < shown.length && (shown[end]! & 0xc0) === 0x80) end--;
-  const slice = shown.subarray(0, end);
-  const truncated = shownBytes > slice.length
-    ? `\n[amc: truncated at ${maxBytes} bytes; ${shownBytes - slice.length} more]`
-    : "";
-  const trailer = range === null ? "" : `\n[amc: lines ${range.offset}-${Math.min(totalLines, range.offset + range.limit - 1)} of ${totalLines}]`;
-  // A NUL in the first 8 KB marks binary content (grep's heuristic): describe it rather than decode bytes into the
-  // model's context and the ledger. NUL-free invalid UTF-8 (Latin-1, CP1252) is still shown, lossily and labelled.
-  if (range === null && slice.subarray(0, 8_000).includes(0)) {
-    const description = `[amc: "${path}" is binary (${binaryMediaType(slice)}, ${observation.bytes} bytes, sha256 ${observation.digest}); fs.read shows UTF-8 text only]`;
-    return { ...observation, retainedBytes: 0, seen: null, output: description };
-  }
-  const notice = range === null && utf8(slice) === null ? "\n[amc: not valid UTF-8; shown with replacement characters]" : "";
-  // HP-13: the lines this read showed, so a later edit's hint stays inside them (null: the whole file).
-  const shownLines = slice.toString("utf8").split("\n").length;
-  const seen: readonly [number, number] | null = range === null ? (truncated === "" ? null : [1, shownLines])
-    : [range.offset, Math.min(totalLines, range.offset + (truncated === "" ? range.limit : shownLines) - 1)];
-  return { ...observation, retainedBytes: slice.length, seen, output: `${slice.toString("utf8")}${truncated}${notice}${trailer}` };
-}
-
 function editsOf(args: z.infer<typeof editArgs>): LiteralEdit[] {
   if (args.edits !== undefined) return args.edits;
   return [{ find: args.find ?? "", replace: args.replace ?? "", ...(args.replaceAll === undefined ? {} : { replaceAll: args.replaceAll }) }];
@@ -185,11 +102,14 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
       },
       body: (execution) => {
         const args = readArgs.parse(execution.arguments);
-        const { full } = insideWorkspace(execution.workspace, args.path);
+        const { full } = insideWorkspace(execution.workspace, args.path, execution.fileBoundary);
         const range = args.offset === undefined && args.limit === undefined
           ? null
           : { offset: args.offset ?? 1, limit: args.limit ?? DEFAULT_LINE_LIMIT };
-        const shown = readPresentation(full, args.path, args.maxBytes, range);
+        // HP-36 fifth review: a confined read is presented inside the held attempt folder by the pinned reader's child,
+        // streaming as the native read does (bounded memory, the same output and digest).
+        const shown = execution.fileBoundary === undefined ? readPresentation((consume) => scanRegularFile(full, consume), args.path, args.maxBytes, range)
+          : readPinnedPresentation(confinedRoot(execution.fileBoundary), full, { path: args.path, maxBytes: args.maxBytes, range });
         // The streamed digest covers bytes outside the retained prefix/range too.
         ledger.recordReadDigest(execution.agentId, full, shown.digest, shown.seen);
         return { ok: true, output: shown.output, bytes: shown.retainedBytes };
@@ -213,9 +133,11 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
       body: (execution) => {
         const args = writeArgs.parse(execution.arguments);
         refuseRedactionPlaceholder(args.content, "fs.write");
-        const { full, rel } = writeTarget(execution.workspace, args.path);
-        const before = readBeforeWrite(full, args.path);
-        const verdict = ledger.mayWrite(execution.agentId, full, before === null ? undefined : sha256Hex(before));
+        const { full, rel } = writeTarget(execution.workspace, args.path, execution.fileBoundary);
+        const before = readBeforeWrite(full, args.path, execution.fileBoundary);
+        // HP-36 sixth review: a confined call decides on the snapshot its held read verified; nothing is read by path.
+        const live = execution.fileBoundary === undefined ? undefined : { current: before === null ? null : sha256Hex(before) };
+        const verdict = ledger.mayWrite(execution.agentId, full, before === null ? undefined : sha256Hex(before), live);
         if (!verdict.ok) throw refuseBeforeWrite(verdict.reason);
         const after = Buffer.from(args.content, "utf8");
         const diff = before === null ? null : shownDiff(rel, before, after);
@@ -275,11 +197,12 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         // SH-SANDBOX-06: an argument check, so it comes before any policy verdict names another reason.
         const edits = editsOf(args);
         for (const edit of edits) refuseRedactionPlaceholder(edit.replace, "fs.edit");
-        const { full, rel } = writeTarget(execution.workspace, args.path);
+        const { full, rel } = writeTarget(execution.workspace, args.path, execution.fileBoundary);
         // Read before the policy check, and write only if the file still holds
         // these bytes: the plan, the diff and the evidence all describe them.
-        const raw = readBeforeWrite(full, args.path);
-        const verdict = ledger.mayEdit(execution.agentId, full, raw === null ? undefined : sha256Hex(raw));
+        const raw = readBeforeWrite(full, args.path, execution.fileBoundary);
+        const verdict = ledger.mayEdit(execution.agentId, full, raw === null ? undefined : sha256Hex(raw),
+          execution.fileBoundary === undefined ? undefined : { current: raw === null ? null : sha256Hex(raw) });
         if (!verdict.ok) throw refuseBeforeWrite(verdict.reason);
         if (raw === null) throw refuseBeforeWrite(`"${args.path}" changed while this call ran — read it again, then retry`);
         const before = utf8(raw);

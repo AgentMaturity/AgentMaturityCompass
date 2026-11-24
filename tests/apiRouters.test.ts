@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { beforeEach, afterEach, describe, expect, test, vi } from "vitest";
+import { RunReportReadError } from "../src/diagnostic/runReportReadError.js";
 
 const m = vi.hoisted(() => ({
   countActiveScoreSessions: vi.fn(() => 2),
@@ -1230,6 +1231,36 @@ function judgeCalibrationRequestBody(): unknown {
 }
 
 describe("AMC API routers", () => {
+  test.each([
+    [handleScoreRoute, "/api/v1/score/run/run-1", "GET", undefined],
+    [handleEvidenceRoute, "/api/v1/evidence/gaps", "GET", undefined],
+    [handleCiRoute, "/api/v1/ci/predict", "POST", { agentId: "default", runId: "run-1" }],
+    [handleShieldRoute, "/api/v1/shield/score-explainability/run-1", "GET", undefined],
+    [handleWatchRoute, "/api/v1/watch/explain", "POST", { runId: "run-1" }],
+  ] as const)("keeps missing and unsafe stored-run responses for %s %s", async (handler, pathname, method, body) => {
+    const ws = workspace();
+    for (const status of [404, 409] as const) {
+      const errorMessage = status === 404 ? "run report not found" : "The stored run report could not be read safely.";
+      m.loadRunReport.mockImplementationOnce(() => { throw new RunReportReadError(status, errorMessage); });
+      const result = await callRoute(handler, { pathname, method, body, workspace: ws, url: `${pathname}?runId=run-1` });
+      expect(result.status).toBe(status);
+      expect(result.json).toEqual({ ok: false, error: errorMessage, requestId: expect.any(String) });
+    }
+  });
+
+  test.each([
+    [handleScoreRoute, "/api/v1/score/latest"],
+    [handleEvidenceRoute, "/api/v1/evidence/gaps"],
+  ] as const)("refuses an unreadable runs folder on %s %s", async (handler, pathname) => {
+    const ws = workspace();
+    const agentRoot = join(ws, ".amc", "agents", "default");
+    mkdirSync(agentRoot, { recursive: true });
+    writeFileSync(join(agentRoot, "runs"), "not a directory");
+    const result = await callRoute(handler, { pathname, method: "GET", workspace: ws });
+    expect(result.status).toBe(409);
+    expect(result.json).toEqual({ ok: false, error: "The stored runs folder could not be read safely.", requestId: expect.any(String) });
+  });
+
   test("score router covers interactive, reporting, industry, trust, and lane routes", async () => {
     const ws = workspace();
     writeRunFile(ws, "default", "run-a");

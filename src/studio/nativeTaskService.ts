@@ -40,7 +40,7 @@ import { readNativeTaskProjection, projectNativeTaskUpdate, type NativeTaskProje
 import { inspectJsonlSessionRecovery } from "../session/jsonlContinuation.js";
 import { deriveExecutionStatus } from "../execution/executionContract.js";
 import { sessionReceipts } from "../execution/executionStatus.js";
-import { assertNativeStorageAdmission, nativeTurnFailure, nativeTurnFailureWords, turnFailureWords } from "./nativeResidency.js";
+import { assertNativeStorageAdmission, nativeTurnFailure, nativeTurnFailureWords, nativeUpdateStartupRefusal, turnFailureWords } from "./nativeResidency.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskState, type NativeTaskView } from "./nativeTaskTypes.js";
 
@@ -398,8 +398,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         boundary: "Provider access is not pre-tested. Stub records a canned local demonstration, not a model answer. Limits apply per native turn; existing signed budgets govern aggregate spending. No custom origins, commands, MCP mounts or grants can be supplied by the browser." };
   }
   async function prepare(actor: NativeTaskActor, entry: Entry, mode: "new" | "resume" | { readonly forkFrom: string }, input?: PreparedNativeTaskInput): Promise<void> {
-    const resume = mode === "resume";
-    const d = entry.descriptor;
+    const resume = mode === "resume", d = entry.descriptor;
     assertToolPin(d);
     const config = await configuration(actor);
     if (d.tools === "workspace" && !config.scope.ready) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, config.scope.message);
@@ -431,6 +430,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     const abortSetup = () => { void entry.client?.close(); };
     entry.startupAbort.signal.addEventListener("abort", abortSetup, { once: true });
     try { entry.session = resume ? await entry.client.resumeSession(d.sessionId!) : typeof mode === "object" ? await entry.client.forkSession(mode.forkFrom) : await entry.client.newSession(); }
+    catch (error) { throw nativeUpdateStartupRefusal(error); }
     finally { entry.startupAbort.signal.removeEventListener("abort", abortSetup); }
     if (!resume || lease) persist(entry, { ...(resume ? {} : { sessionId: entry.session.sessionId }), ...(lease ? { leaseId: lease.payload.leaseId } : {}) });
     // P1-67: this runtime now holds the writer claim, so the previous one is gone; its lease must not stay live.

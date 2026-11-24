@@ -4,6 +4,8 @@
 
 ## Overview
 
+To review a past period for one agent, build a [Post-market monitoring report](POST_MARKET_MONITORING.md).
+
 AMC's continuous monitoring system provides production-grade observability for AI agents:
 
 - **Continuous scoring** — Automatic periodic scoring (default: every 5 minutes)

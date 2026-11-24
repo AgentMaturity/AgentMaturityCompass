@@ -62,6 +62,7 @@ export const EVIDENCE_EMITTERS: readonly EmitterEntry[] = [
  */
 export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: string }> = [
   { module: "src/vault/dsarWorkflowRecords.ts", why: "data subject request decisions and reports, operational bookkeeping and never maturity evidence" },
+  { module: "src/session/sessionReplayReceipt.ts", why: "offline replay comparison bookkeeping, never new agent performance evidence" },
   { module: "src/prompt/context/nativeCompositionContext.ts", why: "native composition and context source commitments; configuration bookkeeping, never maturity evidence" },
   { module: "src/setup/nativeInteractiveCommandAudit.ts", why: "operator chat command bookkeeping; handler settlement is not task success or maturity evidence" },
   { module: "src/a4/a4Store.ts", why: "A4 project transitions and gate decisions; governance bookkeeping, untagged, never maturity evidence" },
@@ -96,6 +97,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/enforce/inputGuardProfile.ts", why: "operator switched the untrusted-input guard (on, log-only, off): configuration bookkeeping, untagged, never maturity evidence" },
   { module: "src/diagnostic/audits.ts", why: "the diagnostic's own derived findings; excluded from scoring and read as penalties" },
   { module: "src/diagnostic/runner.ts", why: "the diagnostic's own findings about a run" },
+  { module: "src/diagnostic/runVerdictReceipt.ts", why: "signed diagnostic report bookkeeping excluded from later diagnostic evidence selection" },
   { module: "src/drift/driftDetector.ts", why: "drift regressions and freezes; they cap scores" },
   { module: "src/enforce/actionEvidenceLogic.ts", why: "policy evidence-logic changes; untagged, so they bind to no question" },
   { module: "src/enforce/scopeTemplates.ts", why: "policy scope template applied; untagged, so it binds to no question" },
@@ -111,6 +113,8 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/ingest/ingest.ts", why: "ingest bookkeeping; imported rows are self-reported" },
   { module: "src/integrations/integrationDispatcher.ts", why: "outbound integration dispatch bookkeeping" },
   { module: "src/integrations/noCodeWebhookAdapters.ts", why: "webhook ingestion; external reports are self-reported" },
+  { module: "src/lifecycle/nativeUpdateJournal.ts", why: "owner-controlled policy and version authorization records, AMC admission bookkeeping" },
+  { module: "src/lifecycle/updatePolicyEvidence.ts", why: "native version update decisions, AMC admission bookkeeping" },
   { module: "src/lifecycle/governanceLifecycle.ts", why: "agent lifecycle transitions, observed version manifests, reassessments and admission warnings (P2-23): AMC governance bookkeeping, never maturity evidence" },
   { module: "src/llm/adapter/llmRuntime.ts", why: "protected-data admission records (P2-02): aggregate classes and counts only, AMC enforcement bookkeeping, never maturity evidence" },
   { module: "src/mcp/nativeMcpClient.ts", why: "MCP stdio server restart attempts and their digest re-verification; AMC connection bookkeeping, never maturity evidence" },

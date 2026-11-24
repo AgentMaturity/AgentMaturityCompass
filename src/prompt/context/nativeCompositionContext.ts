@@ -1,5 +1,6 @@
 import type { NativeContextSession } from "../../agent/loopTypes.js";
 import { recordHarnessRecord, type CallerHarnessInputs } from "../../harness/harnessEvidence.js";
+import { harnessRowsOf } from "../../harness/harnessRows.js";
 import type { RunSettingInputs } from "../../harness/harnessSettings.js";
 import { managedFloorEvidence } from "../../managed/managedFloor.js";
 import { loadManagedState } from "../../managed/managedPolicy.js";
@@ -31,12 +32,26 @@ export function lastRecordedContextSnapshot(session: NativeContextSession): stri
   return undefined;
 }
 
+/** Update admission can request the signed harness row before any decision, including refusals. */
+export function prepareCompositionEvidence(session: NativeContextSession, write: () => void) {
+  let recorded = false;
+  const record = () => {
+    if (recorded) return;
+    write();
+    recorded = true;
+  };
+  return { record, harnessDigest: () => {
+    record();
+    return harnessRowsOf(session.readEvents()).at(-1)?.harnessDigest ?? null;
+  } };
+}
+
 /** Source commitments describe composition-time inputs; request/tools remains the exact per-request tool commitment. */
 export function recordNativeComposition(session: NativeContextSession, assembly: PromptAssembly | string, tools: AgentToolSeam, route: LoopRoute, extraSources: readonly CompositionSource[] = [],
   fallbacks?: readonly { readonly providerId: string; readonly model: string }[], run: { readonly settings?: RunSettingInputs; readonly caller?: CallerHarnessInputs } = {}): void {
   const sources: CompositionSource[] = typeof assembly === "string"
     ? [compositionSource("prompt", "inherited-system-prompt", assembly)]
-    : assembly.sections.map(section => compositionSource("prompt", section.name, interpolatePromptText(section, assembly.variables, "section")));
+    : assembly.sections.map(section => compositionSource("prompt", section.name, section.literal === true ? section.text : interpolatePromptText(section, assembly.variables, "section")));
   try {
     const schemas = tools.schemas();
     sources.push(...(schemas?.map(schema => compositionSource("tool", schema.name, schema)) ?? []),

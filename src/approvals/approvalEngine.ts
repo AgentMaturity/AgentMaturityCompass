@@ -1,3 +1,4 @@
+import { NATIVE_UPDATE_APPROVAL_SCHEMA } from "./approvalSchemas.js";
 import { readFileSync } from "node:fs";
 import { managedApprovalRequirement } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
@@ -285,7 +286,7 @@ function approvalCreationInput(input: ApprovalRequestInput, rule: ReturnType<typ
     requiredAssurancePacks: rule.requireAssurancePacks,
     boundHashes: hashes(),
     // Kept with the signed request so an approver sees the protected facts and a recheck can name what changed.
-    ...(input.intentPayload.schema === AUTHZ_INTENT_SCHEMA ? { authorizationIntent: input.intentPayload } : {}),
+    ...((input.intentPayload.schema === AUTHZ_INTENT_SCHEMA || input.intentPayload.schema === NATIVE_UPDATE_APPROVAL_SCHEMA) ? { authorizationIntent: input.intentPayload } : {}),
     ...(input.initiator === undefined ? {} : { initiator: input.initiator })
   };
 }

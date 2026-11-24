@@ -3,7 +3,7 @@
 `amc export grc` writes the agent's latest run as labelled evidence against one framework's controls, and can also write a SARIF file of developer findings about that run.
 
 ```
-amc export grc --framework SOC2 --out grc-soc2.json [--sarif grc.sarif] [--agent <agentId>] [--json]
+amc export grc --framework SOC2 --out grc-soc2.json [--sarif grc.sarif] [--agent <agentId>] [--with-validation-evidence] [--json]
 ```
 
 Frameworks: `SOC2`, `NIST_AI_RMF`, `ISO_42001`, `EU_AI_ACT`. Each maps three controls. The mapping is experimental and has not been reviewed by an expert; the framework text controls.
@@ -12,12 +12,9 @@ AMC output is evidence of conformity for review. It is not a compliance determin
 
 ## Why every control is "not evaluated" today
 
-A control result needs evidence bound to that control. AMC does not bind evidence to these controls yet, so every control result is `not_evaluated` with reason `UNBOUND_EVIDENCE` and applicability `unresolved`. The export never turns a maturity level, an evidence-coverage ratio or the run's own flags into PASS, PARTIAL or FAIL: those are facts about the run, not results for a control.
+Each original control claim is `not_evaluated` with reason `UNBOUND_EVIDENCE` and applicability `unresolved`. Maturity level, evidence coverage and run status are run-level facts.
 
-Planned work adds the rest:
-
-- P1-11 binds evidence to controls, so a control can pass or fail on its own evidence.
-- P1-28 adds `amc export oscal` ([exports/OSCAL.md](exports/OSCAL.md)): the control catalog, a compiled plan and its control results as OSCAL, with a loss report. This GRC export and its SARIF output do not change.
+Use `--with-validation-evidence` to populate the control evidence fields with verified observations and gaps for the sealed run's agent and recorded time window. The existing mapping rules evaluate bound events and forbidden audit types, including applicable workspace findings. The default export skips the session store. The diagnostic claim, claim labels and SARIF continue to describe the run. See the [validation evidence guide](VALIDATION_EVIDENCE.md).
 
 ## Which run is exported
 
@@ -39,6 +36,7 @@ With no runs, the command prints `No run reports found. Run \`amc\` first.` and 
 | `controls[].controlId`, `title`, `amcSurface` | The mapped control and the AMC surface it relates to. |
 | `controls[].claim` | The control's claim envelope. Today its result is always `not_evaluated`. |
 | `controls[].label` | The control's claim label, exactly as `renderClaimLabel` prints it. |
+| `controls[].controlEvidence` | Validation evidence state, verified references and outstanding requirements. By default it reports `not evidenced` with no references. |
 | `disclaimer` | States that this is evidence for review, that controls are not evaluated without bound evidence, and that the mapping is experimental. |
 | `manifestHash` | SHA-256 of the canonical manifest without this field. The same run and `generatedAt` give the same hash. |
 

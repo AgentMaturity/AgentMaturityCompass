@@ -1,12 +1,14 @@
 import { randomBytes } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync, readdirSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { z } from "zod";
 import { loadOpsPolicy } from "../../ops/policy.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
+import { readContained } from "../../utils/containedFs.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
-import { decodeBlobV1, decryptBlobV1, encodeBlobV1, encryptBlobV1 } from "./blobEncryptor.js";
+import { blobMagicV1, decodeBlobV1, decryptBlobV1, encodeBlobV1, encryptBlobV1 } from "./blobEncryptor.js";
 import { blobV1Dir, ensureBlobKey, readBlobKeyMaterial, blobsRoot } from "./blobKeys.js";
 import { blobIndexRowSchema, blobIndexSignatureSchema, type BlobIndexRow, type BlobIndexSignature } from "./blobSchema.js";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../../crypto/keys.js";
@@ -19,6 +21,13 @@ import { vaultStatus } from "../../vault/vault.js";
 import { inCheckPass } from "../../utils/checkPass.js";
 
 const blobIdRegex = /^blob_[a-z2-7]{26}$/;
+const blobEnvelopeOverhead = blobMagicV1().length + 4 + 12 + 32 + 32 + 4 + 16;
+const containedReadLimit = new AsyncLocalStorage<number>();
+
+/** Use contained bounded blob reads throughout a verification, including async request re-derivation. */
+export function withContainedBlobReads<T>(maxBytes: number, verify: () => T): T {
+  return containedReadLimit.run(maxBytes, verify);
+}
 
 function toBase32(input: Buffer): string {
   const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
@@ -144,21 +153,63 @@ function normalizeStoredPath(workspace: string, payloadPath: string): string {
   return pathExists(absolute) ? absolute : payloadPath;
 }
 
-function readLegacyOrEncryptedBlob(workspace: string, payloadPath: string): {
+function readStoredBlob(workspace: string, payloadPath: string): Buffer {
+  const limit = containedReadLimit.getStore();
+  return limit === undefined ? readFileSync(normalizeStoredPath(workspace, payloadPath)) : readContained(workspace, payloadPath, limit);
+}
+
+type BoundedBlobFailure =
+  "missing-payload" | "unsafe-payload" | "payload-too-large" | "payload-key-unavailable" | "payload-unreadable" | "tampered-payload";
+
+export class BoundedBlobReadError extends Error {
+  constructor(readonly reason: BoundedBlobFailure, cause?: unknown) {
+    super(reason, { cause });
+  }
+}
+
+/** Translate readContained's filesystem refusals without publishing its path-bearing error messages. */
+function boundedBlobFileFailure(error: unknown): BoundedBlobFailure {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  if (code === "ENOENT") return "missing-payload";
+  if (code === "ELOOP" || code === "ENOTDIR") return "unsafe-payload";
+  const text = error instanceof Error ? error.message : "";
+  if (/ exceeds \d+ bytes$/.test(text) || text === "Evidence input must be a bounded regular file") return "payload-too-large";
+  if (/ is (?:a symlink; refusing to follow it|not a (?:regular file|directory))$|; refusing a hard link$/.test(text)) return "unsafe-payload";
+  return "payload-unreadable";
+}
+
+/** Adapt replay's plaintext limit and signed locator to the shared stored-byte limit. */
+function readReplayBlob(workspace: string, payloadPath: string, blobId: string | null, maxBytes: number): Buffer {
+  const name = basename(payloadPath);
+  if (payloadPath !== join(".amc", "blobs", name) || (blobId === null && !/^[0-9a-f]{64}\.txt$/.test(name))) {
+    throw new BoundedBlobReadError("unsafe-payload");
+  }
+  const limit = maxBytes + (blobId === null ? 0 : blobEnvelopeOverhead);
+  if (!Number.isSafeInteger(limit) || maxBytes < 0) throw new BoundedBlobReadError("payload-unreadable");
+  try {
+    return withContainedBlobReads(Math.min(limit, containedReadLimit.getStore() ?? limit),
+      () => readStoredBlob(workspace, `.amc/blobs/${name}`));
+  } catch (error) {
+    throw new BoundedBlobReadError(boundedBlobFileFailure(error), error);
+  }
+}
+
+function readLegacyOrEncryptedBlob(workspace: string, payloadPath: string, maxBytes?: number): {
   encrypted: boolean;
   blobId: string | null;
   bytes: Buffer;
 } {
-  const absolute = normalizeStoredPath(workspace, payloadPath);
-  const bytes = readFileSync(absolute);
   const blobId = parseBlobIdFromPath(payloadPath);
+  const bytes = maxBytes === undefined ? readStoredBlob(workspace, payloadPath)
+    : readReplayBlob(workspace, payloadPath, blobId, maxBytes);
   if (!blobId) {
     return { encrypted: false, blobId: null, bytes };
   }
   try {
     decodeBlobV1(bytes, blobId);
     return { encrypted: true, blobId, bytes };
-  } catch {
+  } catch (error) {
+    if (maxBytes !== undefined) throw new BoundedBlobReadError("tampered-payload", error);
     return { encrypted: false, blobId: null, bytes };
   }
 }
@@ -240,12 +291,12 @@ export function storeEncryptedBlob(workspace: string, plaintext: Buffer): {
   });
 }
 
-export function loadBlobPlaintext(workspace: string, payloadPath: string): {
+export function loadBlobPlaintext(workspace: string, payloadPath: string, maxBytes?: number): {
   bytes: Buffer;
   payloadSha256: string;
   blobId: string | null;
 } {
-  const read = readLegacyOrEncryptedBlob(workspace, payloadPath);
+  const read = readLegacyOrEncryptedBlob(workspace, payloadPath, maxBytes);
   if (!read.encrypted || !read.blobId) {
     return {
       bytes: read.bytes,
@@ -254,12 +305,27 @@ export function loadBlobPlaintext(workspace: string, payloadPath: string): {
     };
   }
   const envelope = decodeBlobV1(read.bytes, read.blobId);
-  const key = readBlobKeyMaterial(workspace, envelope.keyVersion);
-  const plaintext = decryptBlobV1({
-    blobId: read.blobId,
-    key,
-    envelope
-  });
+  let key: Buffer;
+  try {
+    let keyFileBytes: Buffer | undefined;
+    if (maxBytes !== undefined) {
+      if (envelope.keyVersion === 0) keyFileBytes = readContained(workspace, ".amc/blobs/unvaulted.key", 128);
+      else if (process.env.AMC_NO_SIGN !== "1") keyFileBytes = readContained(workspace, ".amc/vault.amcvault", 16 * 1024 * 1024);
+    }
+    key = readBlobKeyMaterial(workspace, envelope.keyVersion, keyFileBytes);
+  } catch (error) {
+    if (maxBytes === undefined) throw error;
+    throw new BoundedBlobReadError("payload-key-unavailable", error);
+  }
+  let plaintext: Buffer;
+  try {
+    plaintext = decryptBlobV1({ blobId: read.blobId, key, envelope });
+  } catch (error) {
+    if (maxBytes === undefined) throw error;
+    // A failure with the public legacy fallback for a versioned key can also mean the real vault is locked.
+    const reason = envelope.keyVersion !== 0 && process.env.AMC_NO_SIGN === "1" ? "payload-key-unavailable" : "tampered-payload";
+    throw new BoundedBlobReadError(reason, error);
+  }
   return {
     bytes: plaintext,
     payloadSha256: envelope.payloadSha256,

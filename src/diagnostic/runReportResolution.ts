@@ -10,7 +10,8 @@
 import { lstatSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
-import { containedExists, listContainedDir, readContained } from "../utils/containedFs.js";
+import { containedExists, listContainedDir, readContained, readContainedOrNull } from "../utils/containedFs.js";
+import { RunReportReadError } from "./runReportReadError.js";
 import { resolveRunAlias } from "./runAliases.js";
 import { sealedRunReportVerifies } from "./reportSeal.js";
 import { runHashVerificationKeys } from "../ledger/runHashSignature.js";
@@ -28,20 +29,36 @@ export function readRunReportBytes(workspace: string, file: string): Buffer {
 }
 
 export function runReportFilesIn(workspace: string, dir: string): string[] {
-  return listContainedDir(workspace, workspaceRelative(workspace, dir)).filter(name => name.endsWith(".json")).map(name => join(dir, name));
+  try {
+    return listContainedDir(workspace, workspaceRelative(workspace, dir)).filter(name => name.endsWith(".json")).map(name => join(dir, name));
+  } catch {
+    throw new RunReportReadError(409, "The stored runs folder could not be read safely.");
+  }
 }
 
 export function loadRunReport(workspace: string, runId: string, agentId?: string): DiagnosticReport {
-  if (!RUN_ID.test(runId)) throw Object.assign(new Error(`RUN_ID_INVALID: ${JSON.stringify(runId.slice(0, 80))} is not a run id`), { code: "RUN_ID_INVALID" });
-  const agentPaths = getAgentPaths(workspace, agentId);
-  const scopedFile = join(agentPaths.runsDir, `${runId}.json`);
-  const legacyFile = join(workspace, ".amc", "runs", `${runId}.json`);
+  if (!RUN_ID.test(runId)) throw Object.assign(new RunReportReadError(400, "RUN_ID_INVALID: Supply a run id."), { code: "RUN_ID_INVALID" });
+  const fileName = `${runId}.json`;
+  const legacy = `.amc/runs/${fileName}`;
+  let bytes: Buffer | null;
   try {
-    return JSON.parse(readRunReportBytes(workspace, scopedFile).toString("utf8")) as DiagnosticReport;
-  } catch (error) {
-    if (scopedFile === legacyFile || (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    return JSON.parse(readRunReportBytes(workspace, legacyFile).toString("utf8")) as DiagnosticReport;
+    const scoped = workspaceRelative(workspace, join(getAgentPaths(workspace, agentId).runsDir, fileName));
+    bytes = readContainedOrNull(workspace, scoped, MAX_RUN_REPORT_BYTES);
+    if (bytes === null && scoped !== legacy) bytes = readContainedOrNull(workspace, legacy, MAX_RUN_REPORT_BYTES);
+  } catch {
+    throw new RunReportReadError(409, "The stored run report could not be read safely.");
   }
+  if (bytes === null) throw new RunReportReadError(404, "run report not found");
+  let report: unknown;
+  try {
+    report = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    throw new RunReportReadError(400, "invalid JSON body");
+  }
+  if (report === null || typeof report !== "object" || Array.isArray(report)) {
+    throw new RunReportReadError(409, "The stored run report has an invalid format.");
+  }
+  return report as DiagnosticReport;
 }
 
 export interface ResolvedRunReport {
@@ -122,37 +139,27 @@ function locateRunReport(workspace: string, runId: string, agentId?: string): Om
       resolvedBy: "exact",
       report
     };
-  } catch {
-    const alias = resolveRunAlias(workspace, requestedRunId, agentId);
-    if (alias) {
-      try {
-        const report = loadRunReport(workspace, alias.runId, agentId);
-        return {
-          requestedRunId,
-          resolvedRunId: report.runId,
-          resolvedBy: "alias",
-          alias: alias.alias,
-          report
-        };
-      } catch {
-        throw new Error(`Run alias "${alias.alias}" points to missing run "${alias.runId}".`);
-      }
-    }
-
-    const matches = listRunReportCandidates(workspace, agentId).filter((report) => report.runId.startsWith(requestedRunId));
-    if (matches.length === 1) {
-      return {
-        requestedRunId,
-        resolvedRunId: matches[0]!.runId,
-        resolvedBy: "prefix",
-        report: matches[0]!
-      };
-    }
-    if (matches.length > 1) {
-      throw new Error(`Run ID prefix "${requestedRunId}" is ambiguous; matched ${matches.length} runs.`);
-    }
-    throw new Error(`No runId found matching "${requestedRunId}".`);
+  } catch (error) {
+    if (!(error instanceof RunReportReadError && error.statusCode === 404) &&
+        (error as NodeJS.ErrnoException | null)?.code !== "RUN_ID_INVALID") throw error;
   }
+
+  const alias = resolveRunAlias(workspace, requestedRunId, agentId);
+  if (alias) {
+    try {
+      const report = loadRunReport(workspace, alias.runId, agentId);
+      return { requestedRunId, resolvedRunId: report.runId, resolvedBy: "alias", alias: alias.alias, report };
+    } catch (error) {
+      if (!(error instanceof RunReportReadError && error.statusCode === 404)) throw error;
+      throw new RunReportReadError(404, `Run alias ${JSON.stringify(alias.alias)} points to a missing run.`);
+    }
+  }
+
+  const matches = listRunReportCandidates(workspace, agentId).filter((report) => report.runId.startsWith(requestedRunId));
+  const report = matches[0];
+  if (matches.length === 1 && report) return { requestedRunId, resolvedRunId: report.runId, resolvedBy: "prefix", report };
+  if (matches.length > 1) throw new Error(`Run ID prefix ${JSON.stringify(requestedRunId)} is ambiguous; matched ${matches.length} runs.`);
+  throw new RunReportReadError(404, `No runId found matching ${JSON.stringify(requestedRunId)}.`);
 }
 
 /**

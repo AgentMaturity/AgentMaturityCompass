@@ -32,6 +32,12 @@ export type ToolMode = "SIMULATE" | "EXECUTE";
  * that could edit arguments would be deciding on one call and running another,
  * and the evidence would describe the first.
  */
+/**
+ * HP-36 fourth review: a folder file tools are confined to, with the device and inode saved when it was made (decimal
+ * strings). The identity is the authority at use: a folder replaced at that path is refused, never followed.
+ */
+export interface FileBoundary { readonly path: string; readonly dev: string; readonly ino: string }
+
 export interface ToolExecution {
   /** Correlation token minted by the registry when the call enters. */
   readonly token: string;
@@ -48,6 +54,11 @@ export interface ToolExecution {
   readonly name: string;
   readonly agentId: string;
   readonly workspace: string;
+  /**
+   * HP-36 third review: when set, the file tools resolve every path inside this folder (under the workspace) and refuse
+   * the rest, in the same resolution that produces the path they open. An eval attempt passes its attempt folder.
+   */
+  readonly fileBoundary?: FileBoundary;
   readonly actionClass: ActionClass;
   readonly requestedMode: ToolMode;
   readonly effectiveMode: ToolMode;

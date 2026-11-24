@@ -9,6 +9,10 @@ import chalk from "chalk";
 import { envelopeForSyntheticExample, envelopeForUnboundResult } from "./claims/eligibility/adapters.js";
 import { emitClaimResult } from "./cli/claimOutput.js";
 import { sha256Hex } from "./utils/hash.js";
+import type { LoadedSuite } from "./eval/suiteLoader.js";
+import type { EvalResults } from "./eval/suiteRunner.js";
+import { oneLineText } from "./utils/terminalEscape.js";
+import { describeCriteria, describeEvaluation, registerEvalSuiteEvaluatorCommands } from "./cli-eval-suite-evaluator-commands.js";
 
 interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
   agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean }
@@ -26,11 +30,52 @@ function suiteClaim(producer: string, providerId: unknown) {
     : envelopeForUnboundResult({ producer, method: "executed_test", now });
 }
 
-export function registerEvalSuiteCommands(program: Command): void {
-  // The real CLI creates `eval` first (src/cli.ts); a host that registers the late-stage commands on a bare program gets the group here.
-  const evalGroup = program.commands.find((command) => command.name() === "eval") ?? program.command("eval").description("Eval interop import and coverage status");
-  const suite = evalGroup.command("suite").description("Task suites run against the native agent: graders, pass@k, baselines and gates");
+/** One line of text from a file, a session row or a model, safe to print: line breaks and tabs shown as escapes too. */
+const t = (value: unknown): string => oneLineText(String(value), 400);
 
+/** The provider a comparison's claim follows: the weaker of the baseline's and the results' (any stub, or unknown, wins). */
+export function compareClaimProvider(baselineProvider: unknown, resultsProvider: unknown): unknown {
+  if (baselineProvider === "stub" || resultsProvider === "stub") return "stub";
+  return typeof baselineProvider === "string" && typeof resultsProvider === "string" ? resultsProvider : undefined;
+}
+
+function runSelection(opts: RunOptions, loaded: LoadedSuite, attempts: number, maxSteps: number | undefined) {
+  return { workspace: process.cwd(), loaded, attempts,
+    provider: { providerId: opts.provider ?? "stub", ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }),
+      ...(opts.credential === undefined ? {} : { credential: opts.credential }), maxSteps: maxSteps ?? loaded.suite.defaults.maxSteps },
+    ...(opts.agent === undefined ? {} : { agentId: opts.agent }), ...(opts.tasks === undefined ? {} : { taskIds: opts.tasks.split(",").map((id) => id.trim()).filter(Boolean) }),
+    allowUnconfinedGraders: opts.unsafeUnconfinedGraders === true, keepDirs: opts.keepDirs === true, onProgress: (line: string) => { if (!opts.json) console.error(chalk.gray(t(line))); } };
+}
+
+function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: string, out: string | undefined): void {
+  for (const task of results.tasks) {
+    const atK = Object.entries(task.score.passAtK).map(([k, v]) => `${k} ${v.toFixed(2)}`).join("  ");
+    console.log(`  ${t(task.taskId).padEnd(24)} ${String(task.score.passes).padStart(2)}/${task.score.attempts} pass${task.score.errors ? `, ${task.score.errors} error` : ""}  ${atK}`);
+    for (const attempt of task.attempts) for (const grader of attempt.graders) if (grader.status !== "pass") console.log(chalk.gray(`    #${attempt.attempt} ${grader.type} ${grader.status}: ${t(grader.detail.split("\n")[0] ?? "")}`));
+    for (const line of describeCriteria(task.attempts)) console.log(line);
+  }
+  for (const line of describeEvaluation(results, loaded)) console.log(line);
+  const cost = results.summary.cost;
+  console.log(`  pass rate ${results.summary.passRate === null ? "n/a" : (results.summary.passRate * 100).toFixed(1) + "%"} over ${results.summary.attempts - results.summary.errors} graded attempt(s)${results.summary.errors ? ` (${results.summary.errors} error(s) neither pass nor fail)` : ""}; task pass rate ${results.summary.taskPassRate === null ? "n/a" : (results.summary.taskPassRate * 100).toFixed(1) + "%"}`);
+  console.log(`  cost ${cost.complete && cost.attributedUsd !== null ? `$${cost.attributedUsd.toFixed(6)}` : `unavailable (${cost.unknownRequests} unknown requests)`}; latency p50 ${results.summary.latency.p50Ms ?? "n/a"} ms, p95 ${results.summary.latency.p95Ms ?? "n/a"} ms`);
+  console.log(chalk.gray(`  results sha256 ${resultsSha256} recorded as EVAL_SUITE_RUN${out ? `; written to ${t(resolve(out))}` : ""}`));
+  if (results.provider.providerId === "stub") console.log(chalk.gray("  stub provider: this run checks the grading path, not model quality."));
+}
+
+async function runAction(suitePath: string, opts: RunOptions): Promise<void> {
+  const { loadEvalSuite } = await import("./eval/suiteLoader.js");
+  const { runEvalSuite } = await import("./eval/suiteRunner.js");
+  const attempts = parseBounded("--attempts", opts.attempts ?? "1", 1, 10);
+  const maxSteps = opts.maxSteps === undefined ? undefined : parseBounded("--max-steps", opts.maxSteps, 1, 1024);
+  const loaded = loadEvalSuite(suitePath);
+  const { results, json, resultsSha256 } = await runEvalSuite(runSelection(opts, loaded, attempts, maxSteps));
+  if (opts.out !== undefined) writeFileSync(resolve(opts.out), json);
+  const title = chalk.bold(`Eval suite ${t(results.suiteId)} run ${results.runId} (${t(results.provider.providerId)}${results.provider.model ? `/${t(results.provider.model)}` : ""}, ${attempts} attempt(s) per task)`);
+  if (emitClaimResult(title, results, suiteClaim("eval-suite:run", results.provider.providerId), opts)) return;
+  printRun(results, loaded, resultsSha256, opts.out);
+}
+
+function registerRun(suite: Command): void {
   suite
     .command("run")
     .description("Run every task of a suite N times through the governed native agent and grade each attempt")
@@ -48,62 +93,74 @@ export function registerEvalSuiteCommands(program: Command): void {
     .option("--keep-dirs", "keep attempt directories under workspace/output/amc-eval/<runId>")
     .option("--json", "print the results JSON")
     .action(async (suitePath: string, opts: RunOptions) => {
-      const { loadEvalSuite } = await import("./eval/suiteLoader.js");
-      const { runEvalSuite } = await import("./eval/suiteRunner.js");
-      try {
-        const attempts = parseBounded("--attempts", opts.attempts ?? "1", 1, 10);
-        const maxSteps = opts.maxSteps === undefined ? undefined : parseBounded("--max-steps", opts.maxSteps, 1, 1024);
-        const loaded = loadEvalSuite(suitePath);
-        const { results, json, resultsSha256 } = await runEvalSuite({ workspace: process.cwd(), loaded, attempts,
-          provider: { providerId: opts.provider ?? "stub", ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }),
-            ...(opts.credential === undefined ? {} : { credential: opts.credential }), maxSteps: maxSteps ?? loaded.suite.defaults.maxSteps },
-          ...(opts.agent === undefined ? {} : { agentId: opts.agent }), ...(opts.tasks === undefined ? {} : { taskIds: opts.tasks.split(",").map((id) => id.trim()).filter(Boolean) }),
-          allowUnconfinedGraders: opts.unsafeUnconfinedGraders === true, keepDirs: opts.keepDirs === true, onProgress: (line) => { if (!opts.json) console.error(chalk.gray(line)); } });
-        if (opts.out !== undefined) writeFileSync(resolve(opts.out), json);
-        const title = chalk.bold(`Eval suite ${results.suiteId} run ${results.runId} (${results.provider.providerId}${results.provider.model ? `/${results.provider.model}` : ""}, ${attempts} attempt(s) per task)`);
-        if (emitClaimResult(title, results, suiteClaim("eval-suite:run", results.provider.providerId), opts)) return;
-        for (const task of results.tasks) {
-          const atK = Object.entries(task.score.passAtK).map(([k, v]) => `${k} ${v.toFixed(2)}`).join("  ");
-          console.log(`  ${task.taskId.padEnd(24)} ${String(task.score.passes).padStart(2)}/${task.score.attempts} pass${task.score.errors ? `, ${task.score.errors} error` : ""}  ${atK}`);
-          for (const attempt of task.attempts) for (const grader of attempt.graders) if (grader.status !== "pass") console.log(chalk.gray(`    #${attempt.attempt} ${grader.type} ${grader.status}: ${grader.detail.split("\n")[0]}`));
-        }
-        const cost = results.summary.cost;
-        console.log(`  pass rate ${results.summary.passRate === null ? "n/a" : (results.summary.passRate * 100).toFixed(1) + "%"} over ${results.summary.attempts - results.summary.errors} graded attempt(s)${results.summary.errors ? ` (${results.summary.errors} error(s) neither pass nor fail)` : ""}; task pass rate ${results.summary.taskPassRate === null ? "n/a" : (results.summary.taskPassRate * 100).toFixed(1) + "%"}`);
-        console.log(`  cost ${cost.complete && cost.attributedUsd !== null ? `$${cost.attributedUsd.toFixed(6)}` : `unavailable (${cost.unknownRequests} unknown requests)`}; latency p50 ${results.summary.latency.p50Ms ?? "n/a"} ms, p95 ${results.summary.latency.p95Ms ?? "n/a"} ms`);
-        console.log(chalk.gray(`  results sha256 ${resultsSha256} recorded as ${"EVAL_SUITE_RUN"}${opts.out ? `; written to ${resolve(opts.out)}` : ""}`));
-        if (results.provider.providerId === "stub") console.log(chalk.gray("  stub provider: this run checks the grading path, not model quality."));
-      } catch (error) {
-        console.error(chalk.red(`eval suite run failed: ${error instanceof Error ? error.message : String(error)}`));
+      try { await runAction(suitePath, opts); } catch (error) {
+        console.error(chalk.red(`eval suite run failed: ${t(error instanceof Error ? error.message : String(error))}`));
         process.exitCode = 1;
       }
     });
+}
 
+async function baselineAction(resultsPath: string, opts: { out: string }): Promise<void> {
+  const { baselineFromResults, recordBaseline, recordedDigests } = await import("./eval/suiteCompare.js");
+  if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode cannot build a baseline: the run digest it would check is not signed");
+  const resultsJson = readFileSync(resolve(resultsPath), "utf8");
+  const recorded = recordedDigests(process.cwd());
+  // An edited results file must not be laundered into a signed baseline that every later run is gated against.
+  if (!recorded.runs.has(sha256Hex(resultsJson))) throw new Error("results file digest is not a recorded EVAL_SUITE_RUN in this workspace's verified ledger (edited, or from another workspace); a baseline is only built from a recorded run");
+  // HP-36 third review: the same verifier rank uses (run and evaluator seals, every signed verdict) admits the source.
+  const { verifyEvaluatedResults } = await import("./eval/evaluatorRecord.js");
+  const check = verifyEvaluatedResults(process.cwd(), resultsJson);
+  if (!check.ok) throw new Error(`results file does not match its signed records (${check.problems.join(", ")}); a baseline is only built from a verified run`);
+  const baseline = baselineFromResults(resultsJson);
+  const json = JSON.stringify(baseline, null, 2);
+  const digest = sha256Hex(json);
+  // File first, then the record; recording is idempotent, so a retry after a failed write never hits a duplicate session id.
+  writeFileSync(resolve(opts.out), json);
+  if (!recorded.baselines.has(digest)) recordBaseline(process.cwd(), baseline, digest);
+  console.log(chalk.green(`Wrote ${t(resolve(opts.out))} (${Object.keys(baseline.tasks).length} task(s) from run ${t(baseline.fromRunId)}${recorded.baselines.has(digest) ? "; digest already recorded" : ""})`));
+}
+
+function registerBaseline(suite: Command): void {
   suite
     .command("baseline")
     .description("Reduce a recorded results file to a baseline and record its digest in the ledger")
     .argument("<results>", "results JSON from `eval suite run --out` (its digest must be a recorded EVAL_SUITE_RUN)")
     .requiredOption("--out <path>", "baseline JSON to write (amc.eval-baseline/v1)")
     .action(async (resultsPath: string, opts: { out: string }) => {
-      const { baselineFromResults, recordBaseline, recordedDigests } = await import("./eval/suiteCompare.js");
-      try {
-        if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode cannot build a baseline: the run digest it would check is not signed");
-        const resultsJson = readFileSync(resolve(resultsPath), "utf8");
-        const recorded = recordedDigests(process.cwd());
-        // An edited results file must not be laundered into a signed baseline that every later run is gated against.
-        if (!recorded.runs.has(sha256Hex(resultsJson))) throw new Error("results file digest is not a recorded EVAL_SUITE_RUN in this workspace's verified ledger (edited, or from another workspace); a baseline is only built from a recorded run");
-        const baseline = baselineFromResults(resultsJson);
-        const json = JSON.stringify(baseline, null, 2);
-        const digest = sha256Hex(json);
-        // File first, then the record; recording is idempotent, so a retry after a failed write never hits a duplicate session id.
-        writeFileSync(resolve(opts.out), json);
-        if (!recorded.baselines.has(digest)) recordBaseline(process.cwd(), baseline, digest);
-        console.log(chalk.green(`Wrote ${resolve(opts.out)} (${Object.keys(baseline.tasks).length} task(s) from run ${baseline.fromRunId}${recorded.baselines.has(digest) ? "; digest already recorded" : ""})`));
-      } catch (error) {
-        console.error(chalk.red(`eval suite baseline failed: ${error instanceof Error ? error.message : String(error)}`));
+      try { await baselineAction(resultsPath, opts); } catch (error) {
+        console.error(chalk.red(`eval suite baseline failed: ${t(error instanceof Error ? error.message : String(error))}`));
         process.exitCode = 1;
       }
     });
+}
 
+async function compareAction(baselinePath: string, resultsPath: string, opts: { gate?: string; json?: boolean }): Promise<void> {
+  const { compareResults, gateSchema, recordedDigests } = await import("./eval/suiteCompare.js");
+  if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode cannot gate: the digests it would check are not signed");
+  const baselineJson = readFileSync(resolve(baselinePath), "utf8");
+  const resultsJson = readFileSync(resolve(resultsPath), "utf8");
+  const gate = gateSchema.parse(opts.gate === undefined ? {} : JSON.parse(readFileSync(resolve(opts.gate), "utf8")));
+  const recorded = recordedDigests(process.cwd());
+  const { verifyEvaluatedResults } = await import("./eval/evaluatorRecord.js");
+  const check = verifyEvaluatedResults(process.cwd(), resultsJson);
+  const compared = compareResults({ baselineJson, resultsJson, gate, recorded });
+  // HP-36 third review: results the verifier rank uses does not admit never decide a gate.
+  const verdict = check.ok ? compared : { ...compared, status: "inconclusive" as const, reasons: [`results file does not match its signed records (${check.problems.join(", ")})`, ...compared.reasons] };
+  const resultsRecorded = recorded.runs.has(sha256Hex(resultsJson));
+  const currentProvider = resultsRecorded ? (JSON.parse(resultsJson) as { provider?: { providerId?: unknown } }).provider?.providerId : undefined;
+  // An unrecorded results file has no provenance at all (an unbound claim, as before); otherwise the weaker side decides.
+  const providerId = resultsRecorded ? compareClaimProvider((JSON.parse(baselineJson) as { providerId?: unknown }).providerId, currentProvider) : undefined;
+  const result = { ...verdict, gate, recorded: { results: resultsRecorded, baseline: recorded.baselines.has(sha256Hex(baselineJson)) } };
+  const colour = verdict.status === "pass" ? chalk.green : verdict.status === "fail" ? chalk.red : chalk.yellow;
+  if (!emitClaimResult(colour(`Eval gate ${verdict.status.toUpperCase()}`), result, suiteClaim("eval-suite:compare", providerId), opts)) {
+    console.log(`  pass rate baseline ${verdict.passRate.baseline === null ? "n/a" : (verdict.passRate.baseline * 100).toFixed(1) + "%"} -> current ${verdict.passRate.current === null ? "n/a" : (verdict.passRate.current * 100).toFixed(1) + "%"}; regressed ${verdict.regressedTasks.length}, improved ${verdict.improvedTasks.length}${verdict.costRatio === null ? "" : `; cost ratio ${verdict.costRatio.toFixed(3)}`}`);
+    if (verdict.gradingEquivalence === "unknown") console.log(chalk.gray("  grading conditions: unknown for at least one side (the reason below names which)"));
+    for (const reason of verdict.reasons) console.log(`  - ${t(reason)}`);
+  }
+  process.exitCode = verdict.status === "pass" ? 0 : verdict.status === "fail" ? 1 : 2;
+}
+
+function registerCompare(suite: Command): void {
   suite
     .command("compare")
     .description("Gate a results file against a baseline: pass (0), fail (1) or inconclusive (2)")
@@ -112,28 +169,19 @@ export function registerEvalSuiteCommands(program: Command): void {
     .option("--gate <path>", "gate JSON { minPassRate?, maxRegressedTasks, minAttemptsPerTask, requireSameSuite, maxCostIncreaseRatio? }")
     .option("--json", "Output as JSON")
     .action(async (baselinePath: string, resultsPath: string, opts: { gate?: string; json?: boolean }) => {
-      const { compareResults, gateSchema, recordedDigests } = await import("./eval/suiteCompare.js");
-      try {
-        if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode cannot gate: the digests it would check are not signed");
-        const baselineJson = readFileSync(resolve(baselinePath), "utf8");
-        const resultsJson = readFileSync(resolve(resultsPath), "utf8");
-        const gate = gateSchema.parse(opts.gate === undefined ? {} : JSON.parse(readFileSync(resolve(opts.gate), "utf8")));
-        const recorded = recordedDigests(process.cwd());
-        const verdict = compareResults({ baselineJson, resultsJson, gate, recorded });
-        const code = verdict.status === "pass" ? 0 : verdict.status === "fail" ? 1 : 2;
-        const resultsRecorded = recorded.runs.has(sha256Hex(resultsJson));
-        const providerId = resultsRecorded ? (JSON.parse(resultsJson) as { provider?: { providerId?: unknown } }).provider?.providerId : undefined;
-        const claim = suiteClaim("eval-suite:compare", providerId);
-        const result = { ...verdict, gate, recorded: { results: resultsRecorded, baseline: recorded.baselines.has(sha256Hex(baselineJson)) } };
-        const colour = verdict.status === "pass" ? chalk.green : verdict.status === "fail" ? chalk.red : chalk.yellow;
-        if (!emitClaimResult(colour(`Eval gate ${verdict.status.toUpperCase()}`), result, claim, opts)) {
-          console.log(`  pass rate baseline ${verdict.passRate.baseline === null ? "n/a" : (verdict.passRate.baseline * 100).toFixed(1) + "%"} -> current ${verdict.passRate.current === null ? "n/a" : (verdict.passRate.current * 100).toFixed(1) + "%"}; regressed ${verdict.regressedTasks.length}, improved ${verdict.improvedTasks.length}${verdict.costRatio === null ? "" : `; cost ratio ${verdict.costRatio.toFixed(3)}`}`);
-          for (const reason of verdict.reasons) console.log(`  - ${reason}`);
-        }
-        process.exitCode = code;
-      } catch (error) {
-        console.error(chalk.red(`eval suite compare failed: ${error instanceof Error ? error.message : String(error)}`));
+      try { await compareAction(baselinePath, resultsPath, opts); } catch (error) {
+        console.error(chalk.red(`eval suite compare failed: ${t(error instanceof Error ? error.message : String(error))}`));
         process.exitCode = 2;
       }
     });
+}
+
+export function registerEvalSuiteCommands(program: Command): void {
+  // The real CLI creates `eval` first (src/cli.ts); a host that registers the late-stage commands on a bare program gets the group here.
+  const evalGroup = program.commands.find((command) => command.name() === "eval") ?? program.command("eval").description("Eval interop import and coverage status");
+  const suite = evalGroup.command("suite").description("Task suites run against the native agent: graders, pass@k, baselines and gates");
+  registerRun(suite);
+  registerEvalSuiteEvaluatorCommands(suite, suiteClaim);
+  registerBaseline(suite);
+  registerCompare(suite);
 }

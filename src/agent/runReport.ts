@@ -23,13 +23,13 @@
  */
 import { harnessDigestsRecorded } from "../harness/harnessRows.js";
 import { openLedger } from "../ledger/ledger.js";
-import { LEDGER_UNANCHORED_MESSAGE, verifyLedgerIntegrity, verifyNativeSessionContinuation } from "../ledger/ledgerVerification.js";
+import { LEDGER_UNANCHORED_MESSAGE, verifyLedgerIntegrity, verifyNativeSessionContinuation, type VerifyResult } from "../ledger/ledgerVerification.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { IssuerAdmission } from "../trust/admission.js";
 import { isKeyRefused } from "../trust/signatureCheck.js";
 import { verifySessionChains } from "../ledger/sessionVerification.js";
 import { openSessionEventStore, readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
-import { deriveSessionRequests } from "../llm/request/deriveRequest.js";
+import { deriveRequestsFromEvents, deriveSessionRequests } from "../llm/request/deriveRequest.js";
 import type { RequestDerivationStatus } from "../llm/request/deriveRequest.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { readLoopRetryMeta } from "../session/loopEventMeta.js";
@@ -39,7 +39,10 @@ import type { AgentStatus } from "./loopTypes.js";
 import type { NativeValidationResult } from "./nativeValidation.js";
 import { projectNativeValidation } from "./nativeValidationProjection.js";
 import { describeTurnCheck, projectTurnChecks, turnVerificationErrors, type TurnCheckRow } from "./turnVerification.js";
-import { rewindVerificationErrors } from "../session/sessionRewindEvidence.js";
+import { readRewindVerifier, rewindVerificationErrors } from "../session/sessionRewindEvidence.js";
+import { readSessionReplayReceipt, renderSessionReplayReceipt, type SessionReplayReceipt } from "../session/sessionReplayReceipt.js";
+import { visitEventRows } from "../persistence/jsonl/jsonlEventLog.js";
+import { readSessionRecords } from "../persistence/jsonl/sessionRecords.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import { projectNativeRunUsage, renderNativeRunUsage, type NativeRunUsage } from "./nativeRunUsage.js";
 import { projectNativeRunDiagnostics, renderNativeRunDiagnostics, type NativeRunDiagnostic } from "./nativeFailureGuidance.js";
@@ -198,6 +201,8 @@ export interface AgentRunVerification {
   readonly managedFloors?: readonly string[];
   /** HP-35: the distinct harness digests the session recorded, from its verified rows; empty for a session from before HP-35. */
   readonly harnessDigests?: readonly string[];
+  /** HP-43: the replay result signed by the replay workspace. */
+  readonly replay?: SessionReplayReceipt;
   /**
    * Every check below, conjoined, over the complete ledger; with a trust context (P0-09) it also needs the monitor
    * key admitted (anchored). Always false for a verified prefix, which is `prefixVerified`, never `ok`.
@@ -262,83 +267,113 @@ export interface AgentRunVerifyOptions {
   readonly allowLiveLegacySessions?: boolean;
 }
 
-export async function verifyAgentRun(workspace: string, sessionId: string, trust?: TrustContext, options: AgentRunVerifyOptions = {}): Promise<AgentRunVerification> {
+type BatchAgentRunVerification = AgentRunVerification & { readonly payloadsNotEvaluated?: readonly string[] };
+
+export async function verifyAgentRun(workspace: string, sessionId: string, trust?: TrustContext,
+  options: AgentRunVerifyOptions = {}): Promise<AgentRunVerification> {
   // Only a positively SQLite workspace gets the live scope; an unknown or missing marker keeps the strict verifier.
   const live = options.allowLiveLegacySessions === true && readSessionStoreMarker(workspace) === "sqlite"
     ? verifyNativeSessionContinuation(workspace, sessionId, trust ? { trust } : {}) : null;
   const result = live ?? verifyLedgerIntegrity(workspace, trust ? { trust } : {});
+  return verifyAgentRunSession(workspace, sessionId, result, live !== null, trust);
+}
+
+type RunLedgerProof = Pick<VerifyResult, "chain" | "trustRoot" | "sessions" | "payloadsNotEvaluated">;
+type AgentRunInputs = { readonly rows: readonly EvidenceEvent[]; readonly errors: readonly string[] };
+
+function readAgentRunInputs(workspace: string, ids: ReadonlySet<string>, batch: boolean): (id: string) => AgentRunInputs {
+  const marker = readSessionStoreMarker(workspace);
+  const rows = new Map<string, EvidenceEvent[]>();
+  const errors: string[] = [];
+  let found: ReadonlySet<string>;
+  const add = (row: EvidenceEvent) => {
+    if (!ids.has(row.session_id)) return;
+    const existing = rows.get(row.session_id);
+    if (existing) existing.push(row); else rows.set(row.session_id, [row]);
+  };
+  if (marker === "jsonl" && batch) {
+    visitEventRows(workspace, add);
+    found = new Set(readSessionRecords(workspace).keys());
+  } else if (marker === "jsonl" || marker === "postgres") {
+    const store = openSessionEventStore(workspace, marker, { readOnly: true });
+    try {
+      found = new Set([...ids].filter(id => store.readSessionRecord(id) !== null));
+      for (const id of ids) store.readSessionEvents(id).forEach(add);
+    } finally { store.close(); }
+  } else {
+    const ledger = openLedger(workspace, { readonly: true });
+    try {
+      found = new Set(ledger.getAllSessions().map(record => record.session_id));
+      verifySessionChains(ledger, errors);
+      for (const row of ledger.db.prepare("SELECT * FROM evidence_events ORDER BY rowid").iterate()) add(row as EvidenceEvent);
+    } finally { ledger.close(); }
+  }
+  return id => ({ rows: rows.get(id) ?? [], errors: found.has(id) ? errors : [`Session ${id} not found`, ...errors] });
+}
+
+/** Run the same complete-ledger verifier for each target and share the common ledger proof. */
+export async function verifyAgentRuns(workspace: string, ids: readonly string[], trust?: TrustContext,
+  onVerifiedRows?: (sessionId: string, rows: readonly EvidenceEvent[]) => void): Promise<readonly BatchAgentRunVerification[]> {
+  if (ids.length === 0) return [];
+  const ledger = verifyLedgerIntegrity(workspace, trust ? { trust } : {});
+  const inputs = readAgentRunInputs(workspace, new Set(ids), true);
+  const rewind = readRewindVerifier(workspace);
+  const verifications: BatchAgentRunVerification[] = [];
+  for (const id of ids) {
+    const captured = inputs(id);
+    const proof = await verifyAgentRunSession(workspace, id, ledger, false, trust, { inputs: captured, rewind });
+    if (proof.ok && !proof.payloadsNotEvaluated?.length) onVerifiedRows?.(id, captured.rows);
+    verifications.push(proof);
+  }
+  return verifications;
+}
+
+async function runRequestDerivations(workspace: string, sessionId: string, captured?: readonly EvidenceEvent[]): Promise<readonly RequestDerivationRow[]> {
+  const piAi = await import("../llm/providers/piAi/piAiAdapter.js");
+  const encoders = (captured ? await piAi.piAiEncodersFromEvents(captured) : await piAi.piAiDerivationEncoders(workspace, sessionId)) ?? undefined;
+  const requests = captured ? deriveRequestsFromEvents(workspace, captured, encoders) : deriveSessionRequests({ workspace, sessionId, encoders });
+  return requests.map(({ headerEventId, status, detail }) => ({ headerEventId, status, detail }));
+}
+
+async function verifyAgentRunSession(workspace: string, sessionId: string, result: RunLedgerProof, live: boolean,
+  trust?: TrustContext, batch?: { inputs: AgentRunInputs; rewind: ReturnType<typeof readRewindVerifier> }): Promise<BatchAgentRunVerification> {
   // Another native session that is open or interrupted is unfinalized too: a cut session/close leaves that shape. A live
   // legacy session (a running Studio's gateway, sessionLiveness.ts) is named in both scopes and is never a chain error.
   const otherLive = [...result.sessions.open, ...result.sessions.interrupted].filter((id) => id !== sessionId);
   const unfinalizedSessions = [...new Set([...result.sessions.liveLegacy.map((open) => open.sessionId), ...otherLive])];
-  const sessionChainErrors: string[] = [];
-  if (!live) {
-    for (const id of otherLive) sessionChainErrors.push(`Session ${id} is not finalized; a complete-ledger verdict needs every other session closed and sealed`);
-  }
-  // A prefix verdict covers a finalized target only: its own session must be closed with a valid seal.
-  if (live && !live.sessions.closed.includes(sessionId)) {
+  const sessionChainErrors = live ? [] : otherLive.map(id =>
+    `Session ${id} is not finalized; a complete-ledger verdict needs every other session closed and sealed`);
+  // A prefix verdict covers only a target with a closed, valid seal.
+  if (live && !result.sessions.closed.includes(sessionId)) {
     sessionChainErrors.push(`Session ${sessionId} is not closed and sealed; a verified prefix needs a finalized target`);
   }
-  let unsignedRowIds: string[];
-  let sessionRows: readonly EvidenceEvent[] = [];
-  const marker = readSessionStoreMarker(workspace);
-  if (marker === "jsonl" || marker === "postgres") {
-    // The operations SQLite ledger is not the JSONL (or Postgres) session lifecycle.
-    // Read the selected backend without taking a writer lock or initializing
-    // anything. verifyLedgerIntegrity above still authenticates the complete
-    // JSONL global/session chains, lifecycle seals, payloads and monitor pin.
-    const store = openSessionEventStore(workspace, marker, { readOnly: true });
-    try {
-      if (store.readSessionRecord(sessionId) === null) {
-        sessionChainErrors.push(`Session ${sessionId} not found`);
-      }
-      sessionRows = store.readSessionEvents(sessionId);
-      unsignedRowIds = sessionRows.filter((event) => event.writer_sig === UNSIGNED).map((event) => event.id);
-    } finally {
-      store.close();
-    }
-  } else {
-    const ledger = openLedger(workspace, { readonly: true });
-    try {
-      // No requests is valid for a recorded empty session, but cannot prove
-      // that an unrecorded session ever existed.
-      if (!ledger.getAllSessions().some((session) => session.session_id === sessionId)) {
-        sessionChainErrors.push(`Session ${sessionId} not found`);
-      }
-      verifySessionChains(ledger, sessionChainErrors);
-      sessionRows = ledger.getAllEvents().filter((event) => event.session_id === sessionId);
-      unsignedRowIds = sessionRows.filter((event) => event.writer_sig === UNSIGNED).map((event) => event.id);
-    } finally {
-      ledger.close();
-    }
-  }
-  // HP-04: each recorded turn check status must match the turn's own rows.
+  const { rows: sessionRows, errors } = batch?.inputs ?? readAgentRunInputs(workspace, new Set([sessionId]), false)(sessionId);
+  sessionChainErrors.push(...errors);
+  const unsignedRowIds = sessionRows.filter(event => event.writer_sig === UNSIGNED).map(event => event.id);
+  const payloadsNotEvaluated = (result.payloadsNotEvaluated ?? []).filter(detail =>
+    sessionRows.some(event => detail.startsWith(`Event ${event.id} payload not evaluated:`)));
   sessionChainErrors.push(...turnVerificationErrors(sessionRows));
-  sessionChainErrors.push(...rewindVerificationErrors(workspace, sessionId, sessionRows)); // HP-06: rewinds and the forks that continue them
-  // P1-38: a pi-ai request re-derives only through the pinned library, loaded only when this session used it.
-  const piEncoders = await (await import("../llm/providers/piAi/piAiAdapter.js")).piAiDerivationEncoders(workspace, sessionId);
-  const requests = deriveSessionRequests({ workspace, sessionId, ...(piEncoders === null ? {} : { encoders: piEncoders }) }).map((derivation) => ({
-    headerEventId: derivation.headerEventId,
-    status: derivation.status,
-    detail: derivation.detail
-  }));
-  const integrityOk = result.chain.ok && sessionChainErrors.length === 0 && unsignedRowIds.length === 0
-    && requests.every((request) => request.status === "reconstructed");
+  sessionChainErrors.push(...(batch ? batch.rewind(sessionId, sessionRows) : rewindVerificationErrors(workspace, sessionId, sessionRows)));
+  const replay = readSessionReplayReceipt(sessionRows);
+  if (replay.problem !== null) sessionChainErrors.push(replay.problem);
+  const requests = await runRequestDerivations(workspace, sessionId, batch?.inputs.rows);
+  const evidenceOk = result.chain.ok && unsignedRowIds.length === 0 && requests.every(request => request.status === "reconstructed");
+  const integrityOk = evidenceOk && sessionChainErrors.length === 0;
   const targetFinalized = result.sessions.closed.includes(sessionId);
   const finalizationErrors = live && !targetFinalized ? 1 : 0; // the one pushed above for an unfinalized live target
-  const intactUnlessUnfinalized = result.chain.ok && sessionChainErrors.length === finalizationErrors && unsignedRowIds.length === 0
-    && requests.every((request) => request.status === "reconstructed");
+  const intactUnlessUnfinalized = evidenceOk && sessionChainErrors.length === finalizationErrors;
   const anchoredOk = trust === undefined || result.trustRoot.anchored;
   const scope = live && unfinalizedSessions.length > 0 ? "verified-prefix" : "complete-ledger";
   return {
     sessionId,
     ok: integrityOk && anchoredOk && scope === "complete-ledger",
-    prefixVerified: live !== null && integrityOk && anchoredOk && scope === "verified-prefix",
+    prefixVerified: live && integrityOk && anchoredOk && scope === "verified-prefix",
     integrityOk,
     ledgerOk: result.chain.ok,
     ledgerErrors: result.chain.errors,
     sessionChainErrors,
     unsignedRowIds,
+    ...(batch && payloadsNotEvaluated.length > 0 ? { payloadsNotEvaluated } : {}),
     requests,
     scope,
     unfinalizedSessions,
@@ -346,7 +381,8 @@ export async function verifyAgentRun(workspace: string, sessionId: string, trust
     ...(live ? { targetFinalized, intactUnlessUnfinalized } : {}),
     trustRoot: result.trustRoot,
     managedFloors: managedFloorsRecorded(sessionRows),
-    harnessDigests: harnessDigestsRecorded(sessionRows)
+    harnessDigests: harnessDigestsRecorded(sessionRows),
+    ...(replay.receipt !== null && integrityOk ? { replay: replay.receipt } : {})
   };
 }
 
@@ -429,7 +465,9 @@ export function renderVerifyReport(report: AgentRunVerification): string {
     // HP-22: the floor the session's receipts claimed, as recorded; not proof that it was enforced.
     `  managed floor       ${report.managedFloors?.length ? report.managedFloors.join("; ") : "no managed floor recorded"}`,
     // HP-35: more than one digest means the harness changed between two compositions of this session.
-    `  harness record      ${report.harnessDigests?.length ? report.harnessDigests.join("; ") : "no harness record (session from before harness records)"}`
+    `  harness record      ${report.replay !== undefined ? "recorded replay (see source and replay digests below)"
+      : report.harnessDigests?.length ? report.harnessDigests.join("; ") : "no harness record (session from before harness records)"}`,
+    ...(report.replay === undefined ? [] : renderSessionReplayReceipt(report.replay).map(line => `  ${line}`))
   ];
   const admission = report.trustRoot.monitorAdmission;
   if (admission && isKeyRefused(admission)) {

@@ -286,6 +286,7 @@ import {
   auditVerifyPolicyCliAsync,
   auditVerifyWorkspaceCli
 } from "./audit/auditCli.js";
+import { registerValidationCommands } from "./audit/validationCli.js";
 import { auditVibeCode } from "./score/vibeCodeAudit.js";
 import { scoreRegulatoryReadiness } from "./score/regulatoryReadiness.js";
 import { parseWindowToMs } from "./utils/time.js";
@@ -2099,9 +2100,9 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     console.error(chalk.red(workspaceInitHint(process.cwd(), "No AMC workspace here (no .amc directory).")));
     process.exit(1);
   }
-  if (path.length > 0) {
-    assertOwnerMode(process.cwd(), path);
-  }
+  if (path.length > 0) assertOwnerMode(process.cwd(), path);
+  // Replay checks overlap before either vault or the machine's trust state is opened.
+  if (path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run) return;
   // B1: AMC_VAULT_PASSPHRASE_FILE opens the vault as AMC_VAULT_PASSPHRASE does (that wins); up, bootstrap, host bootstrap, studio start and doctor read it themselves. `mcp serve` never holds the vault; `mcp add`/`mcp sign` sign like `tools sign`.
   if (!/^(up|mcp serve|connect hooks forward|bootstrap|host bootstrap|studio start|doctor)( |$)/.test(path)) unlockWithPassphraseFile(process.cwd());
   // B2: `amc up` reads it itself (--no-remember); the agent host's MCP server and hook forwarder never hold the vault.
@@ -10728,17 +10729,17 @@ exportGroup
   .requiredOption("--out <file>", "output manifest JSON path")
   .option("--sarif <file>", "also write a SARIF 2.1.0 file for security tooling")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
-  .option("--json", "print the manifest to stdout")
-  .action(async (opts: { framework: string; out: string; sarif?: string; agent?: string; json?: boolean }) => {
+  .option("--json", "print the manifest to stdout").option("--with-validation-evidence", "collect verified control evidence for the sealed run window")
+  .action(async (opts: { framework: string; out: string; sarif?: string; agent?: string; json?: boolean; withValidationEvidence?: boolean }) => {
     try {
       const { runGrcExportCli } = await import("./exports/grcCli.js");
-      runGrcExportCli({
+      await runGrcExportCli({
         workspace: process.cwd(),
         agentId: resolveAgentId(process.cwd(), opts.agent ?? activeAgent(program)),
         framework: opts.framework,
         out: opts.out,
         sarif: opts.sarif,
-        json: opts.json
+        json: opts.json, withValidationEvidence: opts.withValidationEvidence
       });
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
   });
@@ -16657,10 +16658,9 @@ audit
 
 const auditPolicy = audit.command("policy").description("Audit binder policy operations");
 const auditMap = audit.command("map").description("Audit compliance map operations");
-const auditBinder = audit.command("binder").description("Audit binder artifact operations");
+const auditBinder = registerValidationCommands(audit.command("binder").description("Audit binder artifact operations"));
 const auditRequest = audit.command("request").description("Audit evidence request operations");
 const auditScheduler = audit.command("scheduler").description("Audit binder cache scheduler");
-
 auditPolicy
   .command("print")
   .description("Print effective audit policy")
@@ -21389,7 +21389,7 @@ vault
 
 registerVaultZkCommands(vault);
 registerEvidenceStoreCommands(program);
-registerLifecycleGovernanceCommands(lifecycle, () => activeAgent(program));
+registerLifecycleGovernanceCommands(lifecycle, () => activeAgent(program), audit);
 
 // ── Watch Behavioral Profiler ─────────────────────────────────────────────────
 watch

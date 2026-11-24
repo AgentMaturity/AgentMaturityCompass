@@ -18,14 +18,14 @@ function purposeOf(ref: KeyRef): LocalPurpose {
   return ref.id;
 }
 
-function wrapSecret(workspace: string, ref: KeyRef, create: boolean): Buffer {
+function wrapSecret(workspace: string, ref: KeyRef, create: boolean, vaultBytes?: Uint8Array): Buffer {
   const name = `amc.key-provider.file.wrap:${ref.id}`;
   // Unwrapping only reads: an unlocked session or AMC_VAULT_PASSPHRASE, as blob keys are read (P2-09 ledger keys).
   // Wrapping may create the key, which needs an unlocked session: a fresh CLI process opens it from AMC_VAULT_PASSPHRASE,
   // as signing does; with no passphrase the vault stays locked and getVaultSecret refuses.
   const passphrase = process.env.AMC_VAULT_PASSPHRASE;
   if (create && passphrase && !vaultStatus(workspace).unlocked) unlockVault(workspace, passphrase);
-  let value = create ? getVaultSecret(workspace, name) : getVaultSecretReadOnly(workspace, name);
+  let value = create ? getVaultSecret(workspace, name) : getVaultSecretReadOnly(workspace, name, vaultBytes);
   if (value === null) {
     if (!create) throw new KeyProviderError("KEY_PROVIDER_KEY_REFUSED", "file", "the vault holds no wrap key of that name");
     // Creating a key is a key change: owner mode, checked here as well as by any caller.
@@ -60,13 +60,13 @@ export function fileKeyProvider(workspace: string): KeyProvider {
 }
 
 /** The file provider's unwrap, synchronously, for the ledger's synchronous write path (P2-09). */
-export function unwrapFileKeySync(workspace: string, ref: KeyRef, wrapped: Uint8Array): Buffer {
+export function unwrapFileKeySync(workspace: string, ref: KeyRef, wrapped: Uint8Array, vaultBytes?: Uint8Array): Buffer {
   const bytes = Buffer.from(wrapped);
   if (bytes.length < WRAP_MAGIC.length + 28 || !bytes.subarray(0, WRAP_MAGIC.length).equals(WRAP_MAGIC)) {
     throw new KeyProviderError("KEY_PROVIDER_KEY_REFUSED", "file", "not a file-provider wrapped key");
   }
   const at = WRAP_MAGIC.length;
-  const decipher = createDecipheriv("aes-256-gcm", wrapSecret(workspace, ref, false), bytes.subarray(at, at + 12));
+  const decipher = createDecipheriv("aes-256-gcm", wrapSecret(workspace, ref, false, vaultBytes), bytes.subarray(at, at + 12));
   decipher.setAAD(Buffer.from(ref.id, "utf8"));
   decipher.setAuthTag(bytes.subarray(at + 12, at + 28));
   try {

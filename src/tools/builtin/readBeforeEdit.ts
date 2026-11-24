@@ -62,6 +62,9 @@ function canonicalKey(path: string): string {
   }
 }
 
+/** HP-36 sixth review: the file's current digest as a held read verified it (null: absent), in place of a read by path. */
+export interface LiveDigest { readonly current: string | null }
+
 export class ReadBeforeEditLedger {
   private readonly reads = new Map<string, Map<string, ReadRecord>>();
 
@@ -99,7 +102,7 @@ export class ReadBeforeEditLedger {
    * Re-reads the file rather than trusting the recorded digest, because the
    * question is whether the file changed and only the file can answer that.
    */
-  mayEdit(agentId: string, path: string, snapshotDigest?: string): EditVerdict {
+  mayEdit(agentId: string, path: string, snapshotDigest?: string, live?: LiveDigest): EditVerdict {
     const key = canonicalKey(path);
     const record = this.reads.get(agentId)?.get(key);
     if (!record) {
@@ -112,7 +115,9 @@ export class ReadBeforeEditLedger {
     }
     let current: string;
     try {
-      current = scanRegularFile(key).digest;
+      // HP-36 sixth review: a confined call passes the digest its held read verified; nothing is read by path here.
+      if (live !== undefined && live.current === null) throw Object.assign(new Error("absent"), { code: "ENOENT" });
+      current = live !== undefined ? live.current! : scanRegularFile(key).digest;
     } catch (error) {
       const reason = (error as NodeJS.ErrnoException).code === "ENOENT"
         ? `"${path}" no longer exists — read it again, then retry`
@@ -134,13 +139,13 @@ export class ReadBeforeEditLedger {
    * content the agent has not seen is a blind destructive act, and the whole
    * point of the policy is that it cannot happen by accident.
    */
-  mayWrite(agentId: string, path: string, snapshotDigest?: string): EditVerdict {
+  mayWrite(agentId: string, path: string, snapshotDigest?: string, live?: LiveDigest): EditVerdict {
     try {
-      if (regularFileStat(path) === null) return { ok: true };
+      if (live !== undefined ? live.current === null : regularFileStat(path) === null) return { ok: true };
     } catch (error) {
       return { ok: false, reason: (error as Error).message };
     }
-    return this.mayEdit(agentId, path, snapshotDigest);
+    return this.mayEdit(agentId, path, snapshotDigest, live);
   }
 
   /**

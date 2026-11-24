@@ -103,7 +103,7 @@ describe("scoring and graders (pure)", () => {
   it("loader snapshots fixtures and refuses a fixture outside the suite directory", () => {
     const loaded = loadEvalSuite(SUITE);
     expect(loaded.suite.tasks).toHaveLength(3);
-    expect([...loaded.fixtures.get("answer-file")!].map((file) => file.relativePath)).toEqual(["check.mjs"]);
+    expect([loaded.fixtures.has("answer-file"), [...loaded.graderFixtures.get("answer-file")!].map((file) => file.relativePath)], "HP-36 review: the test is grader-only").toEqual([false, ["check.mjs"]]);
     const dir = join(ws, "suite");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "bad.yaml"), "version: 1\nsuiteId: bad\ntasks:\n  - id: a\n    prompt: p\n    fixture: { dir: fx/../../workspace }\n    graders: [{ type: exact, expected: x }]\n");
@@ -121,14 +121,14 @@ describe("scoring and graders (pure)", () => {
     expect(readFileSync(join(staged.dir, "check.mjs"), "utf8"), "the grader runs the pinned test, not the agent's copy").toBe("original");
     expect(readFileSync(join(staged.dir, "answer.txt"), "utf8")).toBe("42");
     expect(existsSync(join(staged.dir, "secret.txt"))).toBe(false);
-    expect(staged.missingOutputs).toEqual(["../escape.txt", "missing.txt"]);
+    expect([staged.missingOutputs, staged.refusedOutputs], "HP-36 review: an unsafe output is refused, not missing").toEqual([["missing.txt"], ["../escape.txt (path-not-allowed)"]]);
   });
 
   type Counts = Record<string, { attempts: number; passes: number; errors: number }>;
   const mk = (tasks: Counts, cost: number | null = null, suiteSha256 = "s1", fixtures: Record<string, Record<string, string>> = {}, runId = "r"): string => {
     const sum = (key: "attempts" | "passes" | "errors") => Object.values(tasks).reduce((s, t) => s + t[key], 0);
     const graded = sum("attempts") - sum("errors");
-    return JSON.stringify({ schema: "amc.eval-results/v1", runId, suiteId: "x", suiteSha256, fixtures,
+    return JSON.stringify({ schema: "amc.eval-results/v1", runId, suiteId: "x", suiteSha256, fixtures, grading: { schema: "amc.eval-grading/v2", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: {}, checks: {}, judges: [], applied: {}, taskSelection: null } /* complete, shared conditions (HP-36 third review: a partial manifest is unknown) */,
       tasks: Object.entries(tasks).map(([taskId, score]) => ({ taskId, score: { ...score, passRate: score.attempts - score.errors ? score.passes / (score.attempts - score.errors) : null } })),
       summary: { attempts: sum("attempts"), passes: sum("passes"), errors: sum("errors"), passRate: graded > 0 ? sum("passes") / graded : null, cost: { attributedUsd: cost, complete: cost !== null } } });
   };
@@ -237,7 +237,7 @@ describe("end to end through the CLI with the stub provider", () => {
     }
     expect(results.summary.cost.attributedUsd).toBeNull();
     expect(results.summary.cost.complete).toBe(false);
-    expect(results.fixtures["answer-file"]!["check.mjs"]).toMatch(/^[0-9a-f]{64}$/);
+    expect(results.graderFixtures["answer-file"]!["check.mjs"]).toMatch(/^[0-9a-f]{64}$/);
     // The repository task: the governed fs.write landed inside the attempt directory only, and the pinned test graded it
     // under the OS sandbox, or was refused when no backend exists here.
     const repo = byTask["answer-file"]!;

@@ -4,13 +4,17 @@
  * no enforced backend means the grader is REFUSED (status `error`), never run unconfined by default. A grader error is
  * neither a pass nor a fail.
  */
-import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { sha256Hex } from "../utils/hash.js";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { runInNewContext } from "node:vm";
+import { dirname, join, relative } from "node:path";
 import { SandboxRunner } from "../sandbox/sandboxRunner.js";
 import { isWithin } from "../utils/pathSafety.js";
 import type { SandboxOutcome, SandboxPolicy } from "../sandbox/sandboxTypes.js";
 import type { FixtureFile } from "./suiteLoader.js";
+import { readAttemptFile } from "./evaluatorChecks.js";
+import { relativeParts } from "./hostileRead.js";
 import type { EvalGrader } from "./suiteSchema.js";
 
 export interface GraderResult {
@@ -21,10 +25,26 @@ export interface GraderResult {
   readonly confined?: boolean;
   readonly backend?: string;
   readonly exitCode?: number | null;
+  /** HP-36 review: a fixed code when the detail alone would not say it (`grader-not-confined`, `output-refused`, `timeout`, `regex-timeout`). */
+  readonly reason?: string;
+  /** Command graders that ran: digest over the staged output names and contents. */
+  readonly outputsSha256?: string;
 }
 
 const MAX_DETAIL = 2_000;
+/** One staged output at most: the fixture budget, far above any answer file, never unbounded. */
+const MAX_STAGED_OUTPUT_BYTES = 50 * 1024 * 1024;
 const clip = (text: string): string => text.length > MAX_DETAIL ? `${text.slice(0, MAX_DETAIL)}…` : text;
+
+const REGEX_TIMEOUT_MS = 1_000;
+
+/**
+ * The agent writes the text a suite's pattern runs over, so a pattern that backtracks badly could stall grading: the
+ * match runs in a fresh context with a time limit (V8 interrupts a long regular expression there) and a timeout throws.
+ */
+function boundedRegexTest(pattern: string, flags: string, text: string): boolean {
+  return runInNewContext("new RegExp(pattern, flags).test(text)", { pattern, flags, text }, { timeout: REGEX_TIMEOUT_MS }) === true;
+}
 
 /** The deterministic text graders over the attempt's final assistant text. */
 export function gradeText(grader: EvalGrader, text: string | null): GraderResult {
@@ -46,7 +66,10 @@ export function gradeText(grader: EvalGrader, text: string | null): GraderResult
     }
     case "regex": {
       let pass: boolean;
-      try { pass = new RegExp(grader.pattern, grader.flags.replace("g", "")).test(text); } catch (error) { return { type: grader.type, status: "error", detail: `invalid pattern: ${error instanceof Error ? error.message : String(error)}` }; }
+      try { new RegExp(grader.pattern, grader.flags); } catch (error) { return { type: grader.type, status: "error", detail: `invalid pattern: ${error instanceof Error ? error.message : String(error)}` }; }
+      try { pass = boundedRegexTest(grader.pattern, grader.flags.replace("g", ""), text); } catch {
+        return { type: grader.type, status: "error", reason: "regex-timeout", detail: `/${grader.pattern}/${grader.flags} took over ${REGEX_TIMEOUT_MS} ms on this text and was stopped` };
+      }
       return { type: grader.type, status: pass ? "pass" : "fail", detail: pass ? "regex matched" : `/${grader.pattern}/${grader.flags} did not match` };
     }
     default:
@@ -56,7 +79,11 @@ export function gradeText(grader: EvalGrader, text: string | null): GraderResult
 
 interface CommandGradingInput {
   readonly fixture: readonly FixtureFile[];
+  /** Files only the grader sees (HP-36 `graderFixture`), written last so no attempt output can replace them. */
+  readonly graderFixture?: readonly FixtureFile[];
   readonly attemptDir: string;
+  /** The attempt folder's identity saved when it was made (HP-36 fourth review): outputs are read only from that folder. */
+  readonly attemptRoot?: { readonly dev: bigint; readonly ino: bigint };
   readonly outputs: readonly string[];
   /** Explicit CLI opt-in only; never a suite-file field. */
   readonly allowUnconfined: boolean;
@@ -69,28 +96,50 @@ function inside(root: string, candidate: string): boolean {
   return relative(root, candidate) !== "" && isWithin(root, candidate);
 }
 
-/** A pristine grading directory: fixture from the snapshot, then only the declared outputs from the attempt. */
-export function stageGradingDir(input: CommandGradingInput): { dir: string; copiedOutputs: string[]; missingOutputs: string[] } {
-  const dir = mkdtempSync(join(tmpdir(), "amc-eval-grade-"));
-  for (const file of input.fixture) {
+function writeSnapshot(dir: string, files: readonly FixtureFile[]): void {
+  for (const file of files) {
     const target = join(dir, ...file.relativePath.split("/"));
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, file.bytes, { mode: file.mode });
   }
-  const copiedOutputs: string[] = [];
-  const missingOutputs: string[] = [];
+}
+
+export interface StagedGrading { readonly dir: string; readonly copiedOutputs: string[]; readonly missingOutputs: string[]; readonly refusedOutputs: string[];
+  /** Digest over the staged output names and contents: the command check's evidence reference. */
+  readonly outputsSha256: string }
+
+function stageOutputs(dir: string, input: CommandGradingInput): Omit<StagedGrading, "dir"> {
+  const copiedOutputs: string[] = [], missingOutputs: string[] = [], refusedOutputs: string[] = [], digests: string[] = [];
   for (const output of input.outputs) {
-    const source = resolve(input.attemptDir, output);
-    const target = resolve(dir, output);
-    if (!inside(input.attemptDir, source) || !inside(dir, target)) { missingOutputs.push(output); continue; }
-    const stat = lstatSync(source, { throwIfNoEntry: false });
-    // A symlink the agent planted could point the grader at a file outside the attempt; only plain files cross.
-    if (!stat?.isFile()) { missingOutputs.push(output); continue; }
+    // One reading of the name for both sides (src/eval/hostileRead.ts relativeParts): what is read is what is staged.
+    const parts = relativeParts(output);
+    const target = parts === null ? null : join(dir, ...parts);
+    if (target === null || !inside(dir, target)) { refusedOutputs.push(`${output} (path-not-allowed)`); continue; }
+    // The attempt folder is the agent's: a link on the way, a pipe or a hard link could point the grader at a file outside
+    // it, so only a plain single-link file reached without links crosses (HP-36 review). Absent and refused differ.
+    const read = readAttemptFile(input.attemptDir, output, MAX_STAGED_OUTPUT_BYTES, input.attemptRoot);
+    if (read.kind === "absent") { missingOutputs.push(output); continue; }
+    if (read.kind === "error") { refusedOutputs.push(`${output} (${read.reason})`); continue; }
     mkdirSync(dirname(target), { recursive: true });
-    copyFileSync(source, target);
+    writeFileSync(target, read.bytes, { mode: read.mode });
     copiedOutputs.push(output);
+    digests.push(`${output}\0${read.sha256}`);
   }
-  return { dir, copiedOutputs, missingOutputs };
+  return { copiedOutputs, missingOutputs, refusedOutputs, outputsSha256: sha256Hex(digests.join("\n")) };
+}
+
+/** A pristine grading folder: fixture, then the declared outputs, then the grader-only files. Removed again if staging fails. */
+export function stageGradingDir(input: CommandGradingInput): StagedGrading {
+  const dir = mkdtempSync(join(tmpdir(), "amc-eval-grade-"));
+  try {
+    writeSnapshot(dir, input.fixture);
+    const outputs = stageOutputs(dir, input);
+    writeSnapshot(dir, input.graderFixture ?? []);
+    return { dir, ...outputs };
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 /**
@@ -108,21 +157,29 @@ async function runGrader(command: readonly string[], cwd: string, policy: Sandbo
   return { outcome, unconfinedByOptIn: outcome.backend === "none" && outcome.failure?.kind === "unavailable" };
 }
 
+function graderNotConfined(grader: Extract<EvalGrader, { type: "script" | "tests" }>, outcome: SandboxOutcome, allowUnconfined: boolean): GraderResult {
+  const failure = outcome.failure!;
+  const refused = failure.kind === "unavailable" && !allowUnconfined;
+  return { type: grader.type, status: "error", confined: false, backend: outcome.backend, exitCode: null, ...(refused ? { reason: "grader-not-confined" } : {}),
+    detail: refused ? `unconfined grader refused: ${failure.reason}. Pass --unsafe-unconfined-graders to run it with your full user rights.` : failure.reason };
+}
+
 export async function gradeCommand(grader: Extract<EvalGrader, { type: "script" | "tests" }>, input: CommandGradingInput): Promise<GraderResult> {
   const staged = stageGradingDir(input);
   try {
+    // A declared output that exists but may not be read is no "missing file" a command could treat as absent: error.
+    if (staged.refusedOutputs.length > 0) {
+      return { type: grader.type, status: "error", reason: "output-refused", detail: `declared output(s) refused, nothing was run: ${staged.refusedOutputs.join(", ")}` };
+    }
     const home = homedir();
     const { outcome, unconfinedByOptIn } = await runGrader(grader.command, staged.dir, {
       writableRoots: [staged.dir], timeoutMs: grader.timeoutMs, network: "deny", maxProcesses: 64,
       readDeny: [join(home, ".ssh"), join(home, ".aws"), join(home, ".config", "gcloud"), join(input.workspace, ".amc"), input.attemptDir]
     }, input);
     const note = `${staged.copiedOutputs.length} output(s) copied${staged.missingOutputs.length ? `, missing: ${staged.missingOutputs.join(", ")}` : ""}${unconfinedByOptIn ? "; ran UNCONFINED by --unsafe-unconfined-graders" : ""}`;
-    if (outcome.failure !== null && !unconfinedByOptIn) {
-      return { type: grader.type, status: "error", confined: false, backend: outcome.backend, exitCode: null,
-        detail: outcome.failure.kind === "unavailable" && !input.allowUnconfined ? `unconfined grader refused: ${outcome.failure.reason}. Pass --unsafe-unconfined-graders to run it with your full user rights.` : outcome.failure.reason };
-    }
-    const base = { type: grader.type, confined: outcome.confined, backend: outcome.backend, exitCode: outcome.exitCode } as const;
-    if (outcome.timedOut) return { ...base, status: "error", detail: `timed out after ${grader.timeoutMs} ms; ${note}` };
+    if (outcome.failure !== null && !unconfinedByOptIn) return graderNotConfined(grader, outcome, input.allowUnconfined);
+    const base = { type: grader.type, confined: outcome.confined, backend: outcome.backend, exitCode: outcome.exitCode, outputsSha256: staged.outputsSha256 } as const;
+    if (outcome.timedOut) return { ...base, status: "error", reason: "timeout", detail: `timed out after ${grader.timeoutMs} ms; ${note}` };
     if (outcome.exitCode === null) return { ...base, status: "error", detail: `no exit status; ${note}` };
     const expected = grader.type === "script" ? grader.passExitCode : 0;
     const tail = clip(`${outcome.stdout}\n${outcome.stderr}`.trim());

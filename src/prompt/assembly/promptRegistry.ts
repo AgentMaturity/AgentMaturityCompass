@@ -232,7 +232,8 @@ export class PromptAssemblyRegistry {
 
     const resolved: AssembledSection[] = sectionDefinitions.map((section) => ({
       name: section.name,
-      text: resolveText(section.text, context)
+      text: resolveText(section.text, context),
+      ...(section.literal === true ? { literal: true } : {})
     }));
     // The complete section replaces the section LIST, not the assembly: contexts
     // and variables still resolve, because a total prompt override is a statement

@@ -64,9 +64,9 @@ function visitRegularFile(path: string, end: number, consume: (chunk: Buffer) =>
 }
 
 /** Hash the whole file, optionally consuming each borrowed chunk before it is reused. */
-export function scanRegularFile(path: string, consume?: (chunk: Buffer) => void): { readonly digest: string; readonly bytes: number } {
+export function scanRegularFile(path: string, consume?: (chunk: Buffer) => void, identity?: string | null, end = Infinity): { readonly digest: string; readonly bytes: number } {
   const digest = createHash("sha256");
-  const bytes = visitRegularFile(path, Infinity, chunk => { digest.update(chunk); consume?.(chunk); });
+  const bytes = visitRegularFile(path, end, chunk => { digest.update(chunk); consume?.(chunk); }, identity);
   return { digest: digest.digest("hex"), bytes };
 }
 
