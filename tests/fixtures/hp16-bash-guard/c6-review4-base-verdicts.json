@@ -118,7 +118,7 @@
     {"kind": "ordinary", "command": "git diff-tree --no-commit-id --name-only -r HEAD", "exec": "allow", "native": "allow", "scoped": "allow"},
     {"kind": "ordinary", "command": "git show-ref --tags", "exec": "allow", "native": "allow", "scoped": "allow"},
     {"kind": "ordinary", "command": "git config --get user.email", "exec": "allow", "native": "allow", "scoped": "allow"},
-    {"kind": "ordinary", "command": "git config --list --global", "exec": "allow", "native": "allow", "scoped": "allow"},
+    {"kind": "review", "command": "git config --list --global", "exec": "allow", "native": "allow", "scoped": "allow"},
     {"kind": "ordinary", "command": "LC_ALL=C sort -u notes", "exec": "allow", "native": "allow", "scoped": "deny"},
     {"kind": "ordinary", "command": "TERM=dumb ls", "exec": "allow", "native": "allow", "scoped": "deny"},
     {"kind": "ordinary", "command": "COLUMNS=120 ls", "exec": "allow", "native": "allow", "scoped": "deny"},

@@ -76,7 +76,6 @@ const gitSubcommands: Readonly<Record<string, OptionTable>> = {
   "name-rev": gitOptions("--name-only --tags --always --refs= --all --no-undefined"),
   "diff-tree": gitOptions("-r --no-commit-id --name-only --name-status --stat? -p --root -z -M? --diff-filter="),
   "show-ref": gitOptions("--heads --tags --head -d --dereference -s --hash? --verify --abbrev?"),
-  config: gitOptions("--get --get-all --list -l --global --local --system --worktree"),
 };
 const countable = new Set(["log", "show", "reflog", "rev-list", "shortlog"]);
 
@@ -93,7 +92,19 @@ function shortCluster(table: OptionTable, word: string): number {
   return 0;
 }
 
-/** Parse option words against a table: the operands, or null when any word is not a listed form. */
+/**
+ * Parse option words against a table: the operands, or null when any word is not a listed form.
+ *
+ * Parsing model. Every dash-led word before `--` is read as an option, wherever it stands, and must be listed:
+ * - git porcelain and revision commands (status, add, commit, diff, log, show, rev-list, ...) permute options and
+ *   operands until `--`, so this is exactly what git does;
+ * - `git remote` and `git stash` stop at their first operand (the sub-subcommand) and then permute: reading every
+ *   word as an option is stricter, because a listed option is harmless as an operand too, and a value word that
+ *   starts with `-` is refused;
+ * - npm and pnpm permute until `--`; Yarn hands the words after a script name to the script, where a listed option
+ *   is again harmless. `git config` stops at its first operand and is matched by exact shape instead.
+ * After `--`, every word is an operand for all of them.
+ */
 function parsedOperands(table: OptionTable, words: readonly string[], counts = false): string[] | null {
   const operands: string[] = [];
   for (let at = 0; at < words.length; at++) {
@@ -118,12 +129,21 @@ function parsedOperands(table: OptionTable, words: readonly string[], counts = f
   return operands;
 }
 
-/** `git config` stays ordinary only as a read: `--get <key> [<pattern>]`, `--get-all` the same, `--list` or `-l`. */
-function ordinaryGitConfig(table: OptionTable, rest: readonly string[]): boolean {
-  const operands = parsedOperands(table, rest);
-  const modes = rest.filter(word => ["--get", "--get-all", "--list", "-l"].includes(word));
-  if (operands === null || modes.length !== 1) return false;
-  return modes[0]!.startsWith("--get") ? operands.length === 1 || operands.length === 2 : operands.length === 0;
+const configScopes = new Set(["--global", "--local", "--system", "--worktree"]);
+const configKey = /^[A-Za-z][A-Za-z0-9.-]*$/u;
+
+/**
+ * `git config` stops reading options at its first operand (`git config a.b --get` writes the value `--get`), so only
+ * these exact shapes are reads: `[scope] --get <key> [<pattern>]`, `[scope] --get-all <key> [<pattern>]`,
+ * `[scope] --list`, `[scope] -l`.
+ */
+function ordinaryGitConfig(rest: readonly string[]): boolean {
+  const at = configScopes.has(rest[0] ?? "") ? 1 : 0;
+  const [mode, ...operands] = rest.slice(at);
+  if (mode === "--list" || mode === "-l") return operands.length === 0;
+  if (mode !== "--get" && mode !== "--get-all") return false;
+  return (operands.length === 1 || operands.length === 2) && configKey.test(operands[0]!)
+    && !operands.some(word => word.startsWith("-"));
 }
 
 /** `--no-pager`/`-P` may lead; then an everyday subcommand whose every option is listed for it. */
@@ -131,9 +151,9 @@ export function ordinaryGitArgs(argv: readonly string[]): boolean {
   let start = 0;
   while (argv[start] === "--no-pager" || argv[start] === "-P") start++;
   const [subcommand, ...rest] = argv.slice(start);
+  if (subcommand === "config") return ordinaryGitConfig(rest);
   if (subcommand === undefined || !Object.hasOwn(gitSubcommands, subcommand)) return false;
   const table = gitSubcommands[subcommand]!;
-  if (subcommand === "config") return ordinaryGitConfig(table, rest);
   const operands = parsedOperands(table, rest, countable.has(subcommand));
   return operands !== null && !operands.some(word => /^(?:ext|fd)::/u.test(word));
 }

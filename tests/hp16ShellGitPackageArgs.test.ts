@@ -47,6 +47,8 @@ const reviewGit = [
   "commit -m -c", "log --author --exec=x", "log -n --output=x", "grep -e --open-files-in-pager=id x", "branch -u --upload-pack=x",
   "config --get-all a b c", "config --get user.name --list", "config -f x --get y", "config --blob x --get y",
   "config --get --file=x y", "config -l --show-origin", "config --list a", "checkout -b -c",
+  "config core.hooksPath --get", "config -- a.b --get", "config a.b c --get", "config --global --local --list",
+  "config --get -- a.b", "config --get 1abc", "config --get-all a.b -x", "config --list --global", "config --get a.b --global",
 ];
 
 describe("git arguments", () => {

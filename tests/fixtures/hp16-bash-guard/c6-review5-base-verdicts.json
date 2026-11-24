@@ -50,6 +50,11 @@
     {"kind": "review", "command": "pnpm run build -w --script-shell=./evil.sh", "exec": "allow", "native": "allow", "scoped": "allow"},
     {"kind": "review", "command": "pnpm run build --workspace=web", "exec": "allow", "native": "allow", "scoped": "allow"},
     {"kind": "review", "command": "yarn test -w web", "exec": "allow", "native": "allow", "scoped": "allow"},
-    {"kind": "review", "command": "yarn test --workspace web", "exec": "allow", "native": "allow", "scoped": "allow"}
+    {"kind": "review", "command": "yarn test --workspace web", "exec": "allow", "native": "allow", "scoped": "allow"},
+    {"kind": "review", "command": "git config core.hooksPath --get", "exec": "allow", "native": "allow", "scoped": "allow"},
+    {"kind": "review", "command": "git config -- core.hooksPath --get", "exec": "allow", "native": "allow", "scoped": "allow"},
+    {"kind": "review", "command": "git config core.pager id --get", "exec": "allow", "native": "allow", "scoped": "allow"},
+    {"kind": "review", "command": "git config --list --local", "exec": "allow", "native": "allow", "scoped": "allow"},
+    {"kind": "ordinary", "command": "git config --global --get-all user.email", "exec": "allow", "native": "allow", "scoped": "allow"}
   ]
 }

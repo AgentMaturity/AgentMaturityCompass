@@ -114,15 +114,15 @@ describe("shell policy comparison against the C6 base", () => {
     expect(gitPackage.cases.filter(row => row.kind === "ordinary")).toHaveLength(76);
     expect(gitPackage.cases.filter(row => row.kind === "review")).toHaveLength(118);
     expect(allowList.generatedFrom).toBe(c6.generatedFrom);
-    expect(allowList.cases.filter(row => row.kind === "ordinary" && row.command.startsWith("git "))).toHaveLength(118);
-    expect(allowList.cases.filter(row => row.kind === "ordinary")).toHaveLength(128);
-    expect(allowList.cases.filter(row => row.kind === "review")).toHaveLength(117);
+    expect(allowList.cases.filter(row => row.kind === "ordinary" && row.command.startsWith("git "))).toHaveLength(117);
+    expect(allowList.cases.filter(row => row.kind === "ordinary")).toHaveLength(127);
+    expect(allowList.cases.filter(row => row.kind === "review")).toHaveLength(118);
     const combined = [...fixture.cases, ...c6.cases, ...filters.cases, ...wrappers.cases, ...attacks.cases, ...gitPackage.cases,
       ...allowList.cases, ...values.cases];
     expect(values.generatedFrom).toBe(c6.generatedFrom);
-    expect(values.cases.filter(row => row.kind === "ordinary")).toHaveLength(17);
-    expect(values.cases.filter(row => row.kind === "review")).toHaveLength(32);
-    expect(new Set(combined.map(row => row.command)).size).toBe(2379);
+    expect(values.cases.filter(row => row.kind === "ordinary")).toHaveLength(18);
+    expect(values.cases.filter(row => row.kind === "review")).toHaveLength(36);
+    expect(new Set(combined.map(row => row.command)).size).toBe(2384);
   });
 
   it.each([["interpreter", c6], ["filter", filters], ["wrapped filter", wrappers], ["hostile filter", attacks],
