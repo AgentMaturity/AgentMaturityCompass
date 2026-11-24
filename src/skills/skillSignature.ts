@@ -16,7 +16,6 @@ import { SKILL_SIGNATURE_FILE } from "./skillTree.js";
  */
 const sigSchema = z.strictObject({ type: z.literal("amc.skill-signature"), version: z.literal(1),
   treeSha256: z.string().regex(/^[0-9a-f]{64}$/), signature: z.string().min(1).max(512), publicKeyPem: z.string().min(1).max(4096) });
-export type SkillSignatureFile = z.infer<typeof sigSchema>;
 export type SignatureVerdict = { readonly signed: true; readonly keyId: string } | { readonly signed: false; readonly reason: string };
 
 /** The machine's trust context, read only for a skill that carries a signature. */

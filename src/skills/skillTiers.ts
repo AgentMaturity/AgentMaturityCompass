@@ -31,10 +31,10 @@ import { pluginSkillLayers } from "./claudePlugins.js";
  * in that session and is marked for review. Held skills are returned apart, with no text, so nothing about them can
  * reach the model.
  */
-export type SkillTier = "builtin" | "signed" | "reviewed" | "unreviewed";
-export type SkillScope = "amc" | "claude-home" | "claude-project" | "plugin";
-export type HeldState = "unreviewed" | "quarantined" | "rejected" | "changed-this-session" | "floor" | "unreadable";
-export interface SkillGovernance {
+type SkillTier = "builtin" | "signed" | "reviewed" | "unreviewed";
+type SkillScope = "amc" | "claude-home" | "claude-project" | "plugin";
+type HeldState = "unreviewed" | "quarantined" | "rejected" | "changed-this-session" | "floor" | "unreadable";
+interface SkillGovernance {
   readonly tier: SkillTier;
   readonly scope: SkillScope;
   readonly treeSha256: string | null;
@@ -68,7 +68,7 @@ export interface GovernOptions extends SkillTrustOptions {
 
 interface Layer { readonly root: string; readonly scope: SkillScope; readonly namespace?: string }
 
-export function defaultClaudeHome(env: NodeJS.ProcessEnv = process.env): string {
+function defaultClaudeHome(env: NodeJS.ProcessEnv = process.env): string {
   const set = env.AMC_CLAUDE_HOME?.trim();
   return set !== undefined && set.length > 0 ? set : join(homedir(), ".claude");
 }

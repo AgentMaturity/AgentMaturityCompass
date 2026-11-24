@@ -12,7 +12,7 @@ import type { AddedPlugin } from "./skillTrustStore.js";
  * skill path must be relative and stay inside the plugin folder, and the catalog itself refuses a symbolic-link root.
  * Nothing in the folder is executed. Only a local folder can be added; fetching a plugin from git or a URL is not built.
  */
-export const PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
+const PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
 const PLUGIN_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export interface ClaudePluginManifest {

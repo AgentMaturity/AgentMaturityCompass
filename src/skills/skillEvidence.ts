@@ -8,7 +8,7 @@ import type { GovernedSkillCatalog } from "./skillTiers.js";
  * digests; each held one with its state), the `NATIVE_SKILL_LOAD` rows skill.load already writes (now with tier, scope
  * and tree digest), and how `amc session show` reads both back. Names and paths only: never a description or body.
  */
-export const SKILL_DISCOVERY_AUDIT = "NATIVE_SKILL_DISCOVERY";
+const SKILL_DISCOVERY_AUDIT = "NATIVE_SKILL_DISCOVERY";
 const SKILL_LOAD_AUDIT = "NATIVE_SKILL_LOAD";
 const MAX_ROWS = 128;
 
