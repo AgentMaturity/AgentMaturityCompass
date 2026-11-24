@@ -100,17 +100,24 @@ export function readContainedOrNull(root: string, rel: string, maxBytes: number)
 }
 
 function readContainedOnce(root: string, rel: string, maxBytes: number): Buffer | null {
+  return readContainedStream(root, rel, (fd, opened, path) => {
+    if (opened.size > maxBytes) throw new Error(`${path} exceeds ${maxBytes} bytes`);
+    return boundedRead(fd, maxBytes);
+  });
+}
+
+/** Visit a contained file on a verified descriptor, with its size at open. */
+export function readContainedStream<T>(root: string, rel: string, read: (fd: number, opened: Stats, path: string) => T): T | null {
   const { path, parts, stat } = resolveContained(root, rel, false);
   if (stat === null) return null;
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const opened = fstatSync(fd);
     checkedFile(path, opened);
-    if (opened.size > maxBytes) throw new Error(`${path} exceeds ${maxBytes} bytes`);
     const now = lstatOrNull(path);
     if (now === null || now.dev !== opened.dev || now.ino !== opened.ino) throw new ReplacedWhileRead(`${path} changed while it was opened`);
     directoryChain(root, parts.slice(0, -1), false);
-    return boundedRead(fd, maxBytes);
+    return read(fd, opened, path);
   } finally {
     closeSync(fd);
   }

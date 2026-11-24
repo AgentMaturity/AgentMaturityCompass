@@ -152,8 +152,8 @@ Keys are stable; lanes cite them.
 
 ### Regulated depth
 - HP-40 No 21 CFR Part 11 / EU Annex 11 electronic signature (meaning, re-authentication, manifest).
-- HP-41 No validation package from evidence (IQ/OQ/PQ, SR 11-7, EU AI Act Annex IV); GRC export binds
-  no evidence to controls; no PDF binder.
+- HP-41 Source adds signed evidence packages for IQ/OQ/PQ, historical SR 11-7 and EU AI Act Annex IV,
+  per-control GRC evidence and a printable HTML binder. Provider records and installed-release binding remain open.
 - HP-42 Production monitoring: no canary or shadow for agent versions, drift is on score runs not
   traffic, update policy is recorded but not enforced, no post-market monitoring report.
 - HP-43 Replay is playback only; no deterministic re-run from recorded model and tool I/O.

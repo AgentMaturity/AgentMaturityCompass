@@ -18,6 +18,9 @@ import { distrustUnsealedReport } from "../claims/eligibility/adapters/results.j
 import { evaluateDiagnosticEvidenceReadiness } from "../diagnostic/evidenceReadiness.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { evaluateValidationControl, type ValidationCollection, type ValidationControlEvidence } from "../compliance/validationControlEvidence.js";
+import { mappingEntry } from "../compliance/mappings/mappingEntry.js";
+import { validationMappings } from "../compliance/validationMappingEvidence.js";
 
 export type GrcFramework = "SOC2" | "NIST_AI_RMF" | "ISO_42001" | "EU_AI_ACT";
 
@@ -36,6 +39,7 @@ export interface GrcControlResultV2 {
   claim: ClaimEnvelope;
   /** renderClaimLabel(claim).line, verbatim */
   label: string;
+  controlEvidence: ValidationControlEvidence;
 }
 
 export interface GrcEvidenceManifestV2 {
@@ -86,13 +90,41 @@ const DISCLAIMER =
   "framework text controls.";
 
 const LOW_COVERAGE_BELOW = 0.75;
+const EMPTY_EVIDENCE: ValidationCollection = { verified: [], unverifiable: [] };
+
+// These observations support only part of the named control. Other requirements remain for organisational review.
+const CONTROL_OBSERVATIONS: Record<string, readonly string[]> = {
+  "CC7.2": ["drift"], "CC7.3": ["incident"], "CC8.1": ["harness-history"],
+  "GOVERN-1.1": ["signed-config", "floor"], "MEASURE-2.1": ["drift", "diagnostic", "suite-criterion"],
+  "MANAGE-2.2": ["incident"], "8.1": ["signed-config", "approval"], "9.1": ["drift", "diagnostic"],
+  "10.2": ["incident"], "Art.12": ["session-chain", "retention"], "Art.14": ["approval"],
+  "Art.15": ["guard-denial", "tamper-test"]
+};
+const RELATED_MAPPING: Record<string, string> = {
+  "CC7.2": "soc2_availability", "CC7.3": "soc2_security", "CC8.1": "soc2_processing_integrity",
+  "GOVERN-1.1": "nist_govern", "MEASURE-2.1": "nist_measure", "MANAGE-2.2": "nist_manage",
+  "8.1": "iso42001_clause_8_operation", "9.1": "iso42001_clause_9_performance_evaluation",
+  "10.2": "iso42001_clause_10_improvement", "Art.12": "euai_art12_record_keeping",
+  "Art.14": "euai_art14_human_oversight", "Art.15": "euai_art15_accuracy_robustness"
+};
+
+function grcControlEvidence(framework: GrcFramework, spec: ControlSpec, agentId: string, evidence: ValidationCollection) {
+  const mapping = mappingEntry(framework)({ id: spec.controlId, category: spec.surface, description: spec.title, packs: [],
+    requirements: [{ type: "requires_evidence_event", eventTypes: ["audit", "test", "review", "artifact", "metric"], minObservedRatio: 0 }] });
+  const relatedMappings = validationMappings(RELATED_MAPPING[spec.controlId]!, ...(spec.controlId === "CC7.3" ? ["soc2_privacy"] : []));
+  return evaluateValidationControl({ mapping, relatedMappings,
+    section: spec.controlId, requirements: [
+    { label: "AMC observations linked to this control", kinds: ["ledger-event", ...(CONTROL_OBSERVATIONS[spec.controlId] ?? [])] },
+    { label: "Organisation records and review for the full control" }
+  ] }, agentId, evidence);
+}
 
 function runClaim(report: DiagnosticReportClaimInput, sealVerified: boolean, now: number): ClaimEnvelope {
   const envelope = envelopeForDiagnosticReport(report, now);
   return sealVerified ? envelope : { ...envelope, claimKind: "self_reported" };
 }
 
-/** No evidence is bound to any control yet, so nothing here may propose a pass or a fail. */
+/** The original claim envelope reports the diagnostic run. Control evidence is added separately. */
 function controlClaim(spec: ControlSpec, framework: GrcFramework, run: ClaimEnvelope,
   report: DiagnosticReportClaimInput, now: number): ClaimEnvelope {
   return evaluateClaimEligibility({
@@ -120,7 +152,7 @@ function finiteOrNull(value: unknown): number | null {
 }
 
 export function buildGrcEvidenceManifest(framework: GrcFramework, input: DiagnosticReportClaimInput,
-  options: { sealVerified: boolean; now: number }): GrcEvidenceManifestV2 {
+  options: { sealVerified: boolean; now: number; evidence?: ValidationCollection }): GrcEvidenceManifestV2 {
   const { sealVerified, now } = options;
   // A run file whose seal does not verify vouches for nothing: one gate strips what it says about itself (S2).
   const report = sealVerified ? input : distrustUnsealedReport(input);
@@ -131,7 +163,7 @@ export function buildGrcEvidenceManifest(framework: GrcFramework, input: Diagnos
   const controls = FRAMEWORK_CONTROLS[framework].map((spec): GrcControlResultV2 => {
     const controlEnvelope = controlClaim(spec, framework, claim, report, now);
     return { controlId: spec.controlId, title: spec.title, amcSurface: spec.surface, claim: controlEnvelope,
-      label: renderClaimLabel(controlEnvelope).line };
+      label: renderClaimLabel(controlEnvelope).line, controlEvidence: grcControlEvidence(framework, spec, input.agentId, options.evidence ?? EMPTY_EVIDENCE) };
   });
   const body = {
     schemaVersion: "amc.grc-evidence.v2" as const,
