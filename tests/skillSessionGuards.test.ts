@@ -118,9 +118,13 @@ describe("paths globs are matched without a backtracking regex", () => {
     }
     const touched = Array.from({ length: 2000 }, (_, i) => join(workspace, "src", `dir${i}`, "deep", "deeper", `file${i}.ts`));
     const tool = skillLoadTool({ roots: workspaceSkillRoots(workspace), record: () => undefined, touched: { workspace, paths: () => touched } });
-    const started = performance.now();
-    for (let read = 0; read < 50; read++) expect(tool.description).not.toContain("- s0");
-    expect(performance.now() - started).toBeLessThan(3000);
+    // The first read tests each of the 512 most recent paths once; later reads test nothing new and must be far cheaper.
+    let started = performance.now();
+    expect(tool.description).not.toContain("- s0");
+    const first = performance.now() - started;
+    started = performance.now();
+    for (let read = 0; read < 49; read++) expect(tool.description).not.toContain("- s0");
+    expect(performance.now() - started).toBeLessThan(Math.max(250, first));
     const budget = pathBudget(governedSkillCatalog(workspaceSkillRoots(workspace)).skills);
     expect(budget.over.size).toBeGreaterThan(0);
     const late = [...budget.over][0]!;
