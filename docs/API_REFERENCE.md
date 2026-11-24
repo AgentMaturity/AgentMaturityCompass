@@ -10289,6 +10289,7 @@ Search verified local session text and return references without excerpts
 | Option | Description |
 |--------|-------------|
 | `--expect-monitor <fingerprint>` | - |
+| `--deadline-ms <milliseconds>` | - |
 | `--json` | - |
 
 #### `amc session show`
@@ -11452,6 +11453,7 @@ Save a signed, encrypted index of where the identifier occurs
 |--------|-------------|
 | `--identifiers <count>` | - |
 | `--json` | - |
+| `--deadline-ms <milliseconds>` | - |
 
 #### `amc vault dsar list`
 
@@ -11521,6 +11523,7 @@ Confirm the hit list after human review
 |--------|-------------|
 | `--exclude <hit:reason...>` | - |
 | `--json` | - |
+| `--acknowledge-omissions` | - |
 
 #### `amc vault dsar search`
 
@@ -11531,6 +11534,7 @@ Find and sign a bounded list of evidence references
 |--------|-------------|
 | `--identifiers <count>` | - |
 | `--json` | - |
+| `--deadline-ms <milliseconds>` | - |
 
 #### `amc vault dsar status`
 
