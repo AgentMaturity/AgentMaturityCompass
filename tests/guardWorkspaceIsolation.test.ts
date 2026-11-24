@@ -1,9 +1,15 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { checkExec } from "../src/enforce/execGuard.js";
 import { emitGuardDecisionReceipt, readGuardEvents, verifyGuardDecisionReceipt } from "../src/enforce/evidenceEmitter.js";
 import { compareGuardEventStores } from "../src/storage/consolidation/guardEventConsolidation.js";
+
+// The setup's AMC_HOME lies inside its guard workspace, so the control-checkpoint root it implies is refused there and
+// the implicit guard write is dropped. Name a checkpoint root outside that workspace.
+const checkpoints = mkdtempSync(join(tmpdir(), "amc-guard-isolation-checkpoints-"));
+afterAll(() => rmSync(checkpoints, { recursive: true, force: true }));
 
 describe("implicit guard persistence stays in the test-file workspace", () => {
   it("keeps real guard events, dual writes and signing keys in the disposable workspace", () => {
@@ -18,6 +24,7 @@ describe("implicit guard persistence stays in the test-file workspace", () => {
     vi.stubEnv("AMC_GUARD_EVENTS_DB_PATH", join(workspace, "unused.sqlite"));
     vi.unstubAllEnvs();
     expect(process.env.AMC_GUARD_EVENTS_DB_PATH).toBe(legacyDbPath);
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", checkpoints);
 
     const result = checkExec("echo isolated-guard-event");
     expect(result.allowed).toBe(true);
@@ -31,6 +38,7 @@ describe("implicit guard persistence stays in the test-file workspace", () => {
 
   it("signs an implicit-workspace receipt against the same disposable trust anchor", () => {
     const workspace = process.env.AMC_GUARD_RECEIPTS_WORKSPACE!;
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", checkpoints);
     const receipt = emitGuardDecisionReceipt({
       agentId: "isolated-receipt",
       moduleCode: "isolation-test",
