@@ -131,6 +131,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/residency/legalHoldRegistry.ts", why: "legal-hold register initialization, rebind and legacy-release acknowledgements (P2-01): owner governance bookkeeping, never maturity evidence" },
   { module: "src/runtime/changeEnvelope.ts", why: "change-envelope decisions, test results and reassessment requests (P2-26); AMC enforcement bookkeeping, untagged, never maturity evidence" },
   { module: "src/runtime/killSwitch.ts", why: "kill-switch activation, release and unverifiable-record alerts (P2-26); AMC enforcement bookkeeping, untagged, never maturity evidence" },
+  { module: "src/lifecycle/controlCheckpointStorage.ts", why: "control-checkpoint storage alerts: a failed checkpoint write, the retained account-home store notice and the overflow-directory warning; AMC storage bookkeeping, untagged, never maturity evidence" },
   { module: "src/sandbox/sandbox.ts", why: "sandbox enablement; untagged, read by the L5 sandbox cap" },
   { module: "src/session/sessionResume.ts", why: "AMC's own session-log boundary record (instrumentation, not maturity)" },
   { module: "src/session/spill/spillLifecycle.ts", why: "AMC's own spill erasure records (instrumentation, not maturity)" },
