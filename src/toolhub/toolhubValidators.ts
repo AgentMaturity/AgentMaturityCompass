@@ -358,11 +358,9 @@ function normalizePattern(pattern: string): string {
  * A name that passes but resolves, through a symlink anywhere on the way, to a protected or outside location or to one
  * the patterns refuse (a link to `.env`) is refused: the second check can only refuse more (HP-05 review H2).
  */
-export function pathAllowedByPatterns(workspace: string, candidatePath: string, allow: string[] = [], deny: string[] = []): {
-  ok: boolean;
-  reason?: string;
-  resolvedPath: string;
-} {
+export function pathAllowedByPatterns(workspace: string, candidatePath: string, allow: string[] = [], deny: string[] = []):
+  | { ok: true; resolvedPath: string; checkedPath: string; checkedRoot: string; reason?: never }
+  | { ok: false; resolvedPath: string; reason: string; checkedPath?: never } {
   const resolvedPath = resolve(candidatePath);
   const named = locationRefusal(workspace, resolvedPath, allow, deny);
   if (named !== null) return { ok: false, reason: named, resolvedPath };
@@ -375,7 +373,7 @@ export function pathAllowedByPatterns(workspace: string, candidatePath: string, 
   }
   const target = locationRefusal(realRoot, real, allow, deny);
   if (target !== null) return { ok: false, reason: `path '${relative(workspace, resolvedPath) || "."}' resolves to a location that is refused: ${target}`, resolvedPath };
-  return { ok: true, resolvedPath };
+  return { ok: true, resolvedPath, checkedPath: real, checkedRoot: realRoot };
 }
 
 function locationRefusal(workspace: string, resolvedPath: string, allow: string[], deny: string[]): string | null {

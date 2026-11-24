@@ -109,6 +109,16 @@ Both action/result events include receipts.
 - host allowlist for external HTTP fetches
 - optional per-tool execution ticket requirement
 
+### Filesystem calls
+
+On macOS and Linux, `fs.write` changes the file by name from inside its checked parent folder. A link that replaces the folder cannot redirect the write. ToolHub reads the file back at the checked path and compares its contents with the requested bytes before reporting success. If the check fails, the file may already have changed.
+
+Creating a file requires an existing parent folder. Replacing a file requires read and write access to the file and write access to its parent. The replacement keeps the file's permission bits. Other hard links and already-open descriptors still refer to the previous file.
+
+On Windows, `fs.write` uses its existing in-process writer. A folder replaced with a link after the path check can still redirect a Windows write.
+
+`fs.read` checks that the opened file is the same regular file ToolHub approved. It reads up to `maxBytes` from that open file. In `SIMULATE` mode, both tools return a description of the call.
+
 ## Agent Tokens and Scopes
 
 Use agent-scoped tokens for ToolHub API access:

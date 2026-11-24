@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, realpathSync, statSync, unlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, realpathSync, unlinkSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { redactSecrets } from "../../shield/redaction/redactSecrets.js";
 import { containsRedactionPlaceholder, REDACTION_PLACEHOLDER_PREFIX } from "../../shield/redaction/toolOutputRedaction.js";
@@ -7,7 +7,7 @@ import { sha256Hex } from "../../utils/hash.js";
 import type { ToolExecution } from "../toolTypes.js";
 import { DefiniteFailureError } from "../toolTypes.js";
 import { writeFileAtomicSync } from "./atomicWrite.js";
-import { readRegularFile, regularFileStat } from "./fsRegularFile.js";
+import { readRegularFile, regularFileStat, scanRegularFile } from "./fsRegularFile.js";
 import { unifiedDiff } from "./lineDiff.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
 import { runPinnedHelper, type PinnedJob, type PinnedOp, type PinnedOutcome, type PinnedRunOptions } from "./pinnedWriteHelper.js";
@@ -112,9 +112,13 @@ function stillAsPlanned(execution: ToolExecution, ledger: ReadBeforeEditLedger, 
  * appeared meanwhile) and otherwise replaces; `mode` is the permission bits a created file takes (a move keeps its
  * source's), a replaced file keeps its own. `makeFolders` makes missing folders on the way.
  */
-export type PlannedChange =
-  | { readonly kind: "write"; readonly full: string; readonly path: string; readonly before: Buffer | null; readonly after: Buffer; readonly mode?: number; readonly makeFolders: boolean }
+type FileChange<Before> =
+  | { readonly kind: "write"; readonly full: string; readonly path: string; readonly before: Before | null; readonly after: Buffer; readonly mode?: number; readonly makeFolders: boolean }
   | { readonly kind: "remove"; readonly full: string; readonly path: string; readonly before: Buffer };
+
+export type PlannedChange = FileChange<Buffer>;
+/** The HTTP writer needs only the previous digest; native tools already hold the bytes for their diffs. */
+type PinnedChange = FileChange<Buffer | string>;
 
 /** The changes before `landed` landed; the one at `landed` did not, or (`unknown`) may have. */
 export class CommitStopped extends Error {
@@ -137,7 +141,7 @@ export function commitOne(execution: ToolExecution, ledger: ReadBeforeEditLedger
   }
 }
 
-function failureText(change: PlannedChange, failure: Exclude<PinnedOutcome["failure"], null>): string {
+function failureText(change: PinnedChange, failure: Exclude<PinnedOutcome["failure"], null>): string {
   const path = change.path;
   if ("notStarted" in failure) {
     return `AMC could not start its file helper (${failure.notStarted}), so "${path}" was not changed. The usual cause: the Node program this AMC process was started with is gone, for example after Node was upgraded. Restart AMC, then try again`;
@@ -197,24 +201,30 @@ function commitInProcess(execution: ToolExecution, ledger: ReadBeforeEditLedger,
   }
 }
 
-/** The helper's job: each change as folder names and a plain name below the real workspace root, or a refusal. */
-function jobFor(workspace: string, changes: readonly PlannedChange[]): PinnedJob {
-  const root = realpathSync.native(workspace);
-  const id = statSync(root, { bigint: true });
+/** Capture the workspace directory the helper must enter, while the caller is checking the destination. */
+export function pinnedWorkspaceRoot(workspace: string): PinnedJob["root"] {
+  const path = realpathSync.native(workspace);
+  const id = lstatSync(path, { bigint: true });
+  if (!id.isDirectory()) throw refuseBeforeWrite("The workspace root is no longer a directory.");
+  return { path, dev: String(id.dev), ino: String(id.ino) };
+}
+
+/** The helper's job: each change as folder names and a plain name below the checked root, or a refusal. */
+function jobFor(root: PinnedJob["root"], changes: readonly PinnedChange[]): PinnedJob {
   const ops = changes.map((change): PinnedOp => {
-    const parts = relative(root, change.full).split(sep);
+    const parts = relative(root.path, change.full).split(sep);
     const name = parts.pop() ?? "";
-    if (join(root, ...parts, name) !== change.full || name === "" || parts[0] === "..") {
+    if (join(root.path, ...parts, name) !== change.full || name === "" || parts[0] === "..") {
       throw new CommitStopped(`"${change.path}" changed location while this call ran — read it again, then retry`, 0, false);
     }
-    const expect = change.before === null ? null : sha256Hex(change.before);
+    const expect = Buffer.isBuffer(change.before) ? sha256Hex(change.before) : change.before;
     return change.kind === "remove"
       ? { kind: "remove", folders: parts, name, folder: dirname(change.full), makeFolders: false, expect }
       : { kind: "write", folders: parts, name, folder: dirname(change.full), makeFolders: change.makeFolders, expect,
           data: change.after, ...(change.mode === undefined ? {} : { mode: change.mode }),
           ...(expect === null ? {} : { temp: `.amc-tmp-${randomUUID()}` }) };
   });
-  return { id: randomUUID(), root: { path: root, dev: String(id.dev), ino: String(id.ino) }, ops };
+  return { id: randomUUID(), root, ops };
 }
 
 /**
@@ -235,11 +245,11 @@ const CALL_BUDGET_MS = WRITE_TIMEOUT_MS + CLEANUP_TIMEOUT_MS;
  * After the helper said ok, look without writing: each written file, read link-free by its planned path, holds the
  * planned bytes, and each removed file is gone. Returns the index of the first change that does not, or -1.
  */
-function firstUnconfirmed(changes: readonly PlannedChange[]): number {
+function firstUnconfirmed(changes: readonly PinnedChange[]): number {
   return changes.findIndex((change) => {
     try {
       if (change.kind === "remove") return regularFileStat(change.full) !== null;
-      return sha256Hex(readRegularFile(change.full)) !== sha256Hex(change.after);
+      return scanRegularFile(change.full).digest !== sha256Hex(change.after);
     } catch { return true; }
   });
 }
@@ -263,7 +273,12 @@ export function commitPlanned(execution: ToolExecution, ledger: ReadBeforeEditLe
     try { stillAsPlanned(execution, ledger, change.full, change.path, change.before); }
     catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), 0, false); }
   }
-  const job = jobFor(execution.workspace, changes);
+  commitPinnedChanges(pinnedWorkspaceRoot(execution.workspace), changes, pinned);
+}
+
+/** Commit changes after the caller's policy checks. ToolHub streams the old file's digest instead of keeping its bytes. */
+export function commitPinnedChanges(root: PinnedJob["root"], changes: readonly PinnedChange[], pinned?: PinnedRunOptions): void {
+  const job = jobFor(root, changes);
   const deadline = Date.now() + CALL_BUDGET_MS;
   const outcome = runPinnedHelper(job, { ...pinned, timeoutMs: Math.min(pinned?.timeoutMs ?? WRITE_TIMEOUT_MS, WRITE_TIMEOUT_MS) });
   if (outcome.failure === null) {
