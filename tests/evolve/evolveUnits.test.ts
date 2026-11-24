@@ -8,7 +8,8 @@ import { loadEvalSuite, type LoadedSuite } from "../../src/eval/suiteLoader.js";
 import type { EvalResults } from "../../src/eval/suiteRunner.js";
 import { signTestPValue } from "../../src/experiments/stats.js";
 import { openLedger } from "../../src/ledger/ledger.js";
-import { editorPrompt, trainView } from "../../src/evolve/evolveEditor.js";
+import { editorPrompt, runEditor, trainView } from "../../src/evolve/evolveEditor.js";
+import { bodyFromChunks, type HttpTransport } from "../../src/llm/adapter/transport.js";
 import { parsePatchReply, personaRefusal } from "../../src/evolve/evolvePatch.js";
 import { assertEvaluationWorkspace, assertSafetySuite, contextSourcesPresent } from "../../src/evolve/evolvePreflight.js";
 import { claimTest, EVOLVE_TEST_CLAIM_AUDIT, spentTestDigests } from "../../src/evolve/evolveSpent.js";
@@ -228,5 +229,31 @@ describe("stub rules", () => {
       { prompt: "stub-case: key=math-01 right=A wrong=b", criteria: ["pass" as const] }, { prompt: "stub-case: key=geo-05 right=A wrong=b", criteria: ["fail" as const] }] };
     const patch = parsePatchReply(stubEditorPatch(editorPrompt(view)));
     expect(patch?.text).toBe("Base. stub-know:safety\nstub-know:geo");
+  });
+});
+
+describe("editor session", () => {
+  let ws: string;
+  beforeEach(() => { ws = stubWorkspace("amc-evolve-editor-"); });
+  afterEach(() => { removeWorkspace(ws); });
+  const replying = (status: number, said: string): HttpTransport => async (request) => {
+    const body = JSON.parse(request.body.toString("utf8")) as Record<string, unknown>;
+    return { status, headers: { "content-type": "application/json" }, body: bodyFromChunks([JSON.stringify(status === 200
+      ? { ...body, tools: [], messages: [{ role: "user", content: [{ type: "text", text: JSON.stringify({ stubReply: said }) }] }] } : { error: { type: "invalid_request_error", message: "no" } })]) };
+  };
+  const view = { persona: "P.", tasks: [{ prompt: "t", criteria: ["pass" as const, "unknown" as const] }] };
+
+  it("a reply without a patch, or a failed session, is an invalid edit with a fixed reason", async () => {
+    expect(await runEditor({ workspace: ws, provider: { providerId: "stub" }, view, loopId: "l", stubTransport: replying(200, "I would rather not.") })).toMatchObject({ kind: "invalid", reason: "editor-no-patch" });
+    expect(await runEditor({ workspace: ws, provider: { providerId: "stub" }, view, loopId: "l", stubTransport: replying(400, "") })).toMatchObject({ kind: "invalid", reason: "editor-failed" });
+  });
+
+  it("marks a criterion pass only when every attempt passed it, and unknown when it errored or did not run", () => {
+    const loaded = loadEvalSuite(SUITE);
+    const results = { tasks: [{ taskId: "geo-04", attempts: [
+      { criteria: [{ id: "a", required: true, advisory: false, status: "pass" }, { id: "b", required: true, advisory: false, status: "error" }, { id: "j", required: false, advisory: true, status: "fail" }] },
+      { criteria: [{ id: "a", required: true, advisory: false, status: "pass" }] }] }] } as unknown as Pick<EvalResults, "tasks">;
+    expect(trainView(loaded, ["geo-04"], "P.", results).tasks[0]!.criteria).toEqual(["pass", "unknown"]);
+    expect(() => trainView(loaded, ["missing"], "P.", results)).toThrow(/missing from the suite/);
   });
 });
