@@ -43,6 +43,8 @@ beforeEach(() => {
   cloneHome = realpathSync(mkdtempSync(join(tmpdir(), "amc-wt-clone-")));
   credentialsHome = realpathSync(mkdtempSync(join(tmpdir(), "amc-wt-creds-")));
   vi.stubEnv("AMC_HOME", ownerHome);
+  // Control checkpoints follow AMC_HOME; these tests switch homes mid-test, so the checkpoint store is pinned.
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", mkdtempSync(join(tmpdir(), "amc-wt-checkpoints-")));
   vi.stubEnv("AMC_TRUST_WORKSPACE", "");
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
   priorExitListeners = process.listeners("exit");

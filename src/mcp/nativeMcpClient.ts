@@ -19,6 +19,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { NativeMcpHttpTransport, NativeMcpHttpRefused, nativeMcpHttpEndpoint, type NativeMcpHttpServer } from "./nativeMcpHttpTransport.js";
 import { NATIVE_MCP_RECONNECT_LIMITS, nativeMcpWait } from "./nativeMcpReconnect.js";
 import { NativeMcpStdioTransport } from "./nativeMcpStdioTransport.js";
+import { refuseNativeMcpServerRequest, type NativeMcpSamplingHandler } from "./nativeMcpServerSampling.js";
 import { usesProcessGroups } from "../exec/processTree.js";
 import {
   MCP_CLIENT_INFO, MCP_LEGACY_PROTOCOL_VERSIONS, MCP_STATELESS_PROTOCOL_VERSION, NativeMcpProtocolRefused,
@@ -192,7 +193,7 @@ function withDiagnostics(error: Error, diagnostics: DiagnosticsTail): Error {
   return error;
 }
 
-function parameters(server: NativeMcpServer, workspace: string): { transport: Transport; client: Client; timeout: number; maxTotal: number; diagnostics: DiagnosticsTail } {
+function parameters(server: NativeMcpServer, workspace: string, sampling?: NativeMcpSamplingHandler): { transport: Transport; client: Client; timeout: number; maxTotal: number; diagnostics: DiagnosticsTail } {
   assertManagedMcpAllowed();
   if (!/^[a-zA-Z0-9_-]{1,32}$/.test(server.id)) throw new Error("MCP server id must be 1–32 letters, digits, underscores or hyphens");
   const timeout = server.timeoutMs ?? 30_000;
@@ -204,27 +205,30 @@ function parameters(server: NativeMcpServer, workspace: string): { transport: Tr
   let transport: Transport | undefined;
   const diagnostics = new DiagnosticsTail(() => serverSecrets(server, transport));
   transport = server.transport === "streamable-http" ? new NativeMcpHttpTransport({ ...server, workspace: resolve(workspace) }, timeout, maxTotal)
-    : stdioTransport(server, workspace, diagnostics);
+    : stdioTransport(server, workspace, diagnostics, sampling);
   const client = new Client({ ...MCP_CLIENT_INFO }, { capabilities: {} });
+  if (sampling && !(transport instanceof NativeMcpStdioTransport)) {
+    client.fallbackRequestHandler = async ({ method }) => refuseNativeMcpServerRequest(method, () => sampling.noteDisabled());
+  }
   client.setNotificationHandler(LoggingMessageNotificationSchema, ({ params }) => {
     diagnostics.push(`[${params.level}${params.logger ? ` ${params.logger}` : ""}] ${typeof params.data === "string" ? params.data : JSON.stringify(params.data)}\n`);
   });
   return { transport, client, timeout, maxTotal, diagnostics };
 }
-
 /** A fresh process for the reviewed stdio server; a restart launches exactly the same command. */
-function stdioTransport(server: NativeMcpStdioServer, workspace: string, diagnostics: DiagnosticsTail): Transport {
+function stdioTransport(server: NativeMcpStdioServer, workspace: string, diagnostics: DiagnosticsTail, sampling?: NativeMcpSamplingHandler): Transport {
   if (!server.command || server.command.includes("\0")) throw new Error("MCP server requires an explicit executable");
   const launch = { command: server.command, args: [...(server.args ?? [])], cwd: resolve(workspace),
     env: { ...getDefaultEnvironment(), ...server.env }, maxBufferSize: 4 * 1024 * 1024 };
   const onStderr = (chunk: Buffer) => diagnostics.push(chunk.toString("utf8"));
-  if (usesProcessGroups) return new NativeMcpStdioTransport({ ...launch, onStderr });
+  const secrets = sampling === undefined ? [] : serverSecrets(server);
+  const guarded: NativeMcpSamplingHandler | undefined = sampling && { ...sampling, handle: (params, signal) => sampling.handle(params, signal, text => scrubString(text, secrets)) };
+  if (usesProcessGroups) return new NativeMcpStdioTransport({ ...launch, onStderr, ...(guarded ? { sampling: guarded } : {}) });
   // Windows has no process groups; the SDK transport keeps its command resolution there.
   const stdio = new StdioClientTransport({ ...launch, stderr: "pipe" });
   stdio.stderr?.on("data", onStderr);
   return stdio;
 }
-
 const PROBE_TIMEOUT_MS = 5_000;
 /** The SDK types only the initialize-era methods; 2026-07-28 adds server/discover. */
 const rpc = (method: string, params: Record<string, unknown>) => ({ method, params }) as unknown as ClientRequest;
@@ -240,7 +244,7 @@ function requestParams(protocol: NativeMcpProtocolReceipt, params: Record<string
  * SDK Client always sends initialize from connect(), so AMC attaches the
  * transport with the base Protocol and sends initialize itself when needed.
  */
-interface Negotiated { readonly protocol: NativeMcpProtocolReceipt; readonly instructions?: unknown; readonly resources: boolean; readonly tools: boolean;
+interface Negotiated { readonly protocol: NativeMcpProtocolReceipt; readonly instructions?: unknown; readonly resources: boolean; readonly tools: boolean; readonly prompts: boolean;
   /** 2026-07-28 client capabilities declared on every request of this connection. */
   readonly capabilities?: Readonly<Record<string, unknown>> }
 async function negotiate(client: Client, transport: Transport, server: NativeMcpServer, timeout: number, signal?: AbortSignal, clientCapabilities?: Readonly<Record<string, unknown>>): Promise<Negotiated> {
@@ -253,6 +257,7 @@ async function negotiate(client: Client, transport: Transport, server: NativeMcp
     let instructions: unknown;
     let resources = false;
     let tools = true;
+    let prompts = false;
     try {
       const result = await client.request(rpc("server/discover", { _meta: statelessRequestMeta(clientCapabilities) }), ResultSchema,
         { timeout: http ? timeout : Math.min(timeout, PROBE_TIMEOUT_MS), ...(signal ? { signal } : {}) });
@@ -261,6 +266,7 @@ async function negotiate(client: Client, transport: Transport, server: NativeMcp
       const capabilities = result.capabilities ?? (result._meta as Record<string, unknown> | undefined)?.["io.modelcontextprotocol/serverCapabilities"];
       tools = !capabilities || typeof capabilities !== "object" || !!(capabilities as Record<string, unknown>).tools;
       resources = !!capabilities && typeof capabilities === "object" && !!(capabilities as Record<string, unknown>).resources;
+      prompts = !!capabilities && typeof capabilities === "object" && !!(capabilities as Record<string, unknown>).prompts;
     } catch (error) {
       // transports/stdio §Backward Compatibility: no answer in time means legacy. HTTP has no such rule.
       if (signal?.aborted || !(error instanceof McpError) || (http && error.code === ErrorCode.RequestTimeout)) throw error;
@@ -268,7 +274,7 @@ async function negotiate(client: Client, transport: Transport, server: NativeMcp
     }
     if (outcome.kind === "stateless") {
       http?.useStateless();
-      return { protocol: { negotiatedVersion: MCP_STATELESS_PROTOCOL_VERSION, mode: "stateless", serverInfo: outcome.serverInfo }, instructions, resources, tools,
+      return { protocol: { negotiatedVersion: MCP_STATELESS_PROTOCOL_VERSION, mode: "stateless", serverInfo: outcome.serverInfo }, instructions, resources, tools, prompts,
         ...(clientCapabilities ? { capabilities: clientCapabilities } : {}) };
     }
     if (outcome.kind === "refused") throw new NativeMcpProtocolRefused(outcome.reason);
@@ -276,13 +282,14 @@ async function negotiate(client: Client, transport: Transport, server: NativeMcp
     http?.useLegacy();
   } else await Protocol.prototype.connect.call(client, transport);
   const init = await client.request({ method: "initialize", params: { protocolVersion: pinned ?? LATEST_PROTOCOL_VERSION,
-    capabilities: {}, clientInfo: { ...MCP_CLIENT_INFO } } }, InitializeResultSchema, { timeout, ...(signal ? { signal } : {}) });
+    capabilities: transport instanceof NativeMcpStdioTransport && transport.samplingConfigured ? { sampling: {} } : {},
+    clientInfo: { ...MCP_CLIENT_INFO } } }, InitializeResultSchema, { timeout, ...(signal ? { signal } : {}) });
   if (!MCP_LEGACY_PROTOCOL_VERSIONS.includes(init.protocolVersion) || (pinned !== undefined && init.protocolVersion !== pinned)) {
     throw new NativeMcpProtocolRefused("MCP server negotiated a protocol version that is unsupported or differs from the pinned one.");
   }
   transport.setProtocolVersion?.(init.protocolVersion);
   await client.notification({ method: "notifications/initialized" });
-  return { protocol: { negotiatedVersion: init.protocolVersion, mode: "legacy", serverInfo: nativeMcpServerInfo(init.serverInfo) }, instructions: init.instructions, resources: init.capabilities.resources !== undefined, tools: init.capabilities.tools !== undefined || init.capabilities.resources === undefined };
+  return { protocol: { negotiatedVersion: init.protocolVersion, mode: "legacy", serverInfo: nativeMcpServerInfo(init.serverInfo) }, instructions: init.instructions, resources: init.capabilities.resources !== undefined, tools: init.capabilities.tools !== undefined || init.capabilities.resources === undefined, prompts: init.capabilities.prompts !== undefined };
 }
 
 async function readCatalog(client: Client, server: NativeMcpServer, timeout: number, protocol: NativeMcpProtocolReceipt, signal?: AbortSignal, transport?: Transport, negotiated?: Negotiated): Promise<NativeMcpCatalog> {
@@ -361,16 +368,21 @@ async function catalog(client: Client, server: NativeMcpServer, timeout: number,
   throw new Error("MCP catalog did not stabilize within the bounded recovery window");
 }
 
-/** Connects only to the explicit server to inspect its catalog, then disposes the transport. */
-export async function discoverNativeMcpCatalog(server: NativeMcpServer, workspace: string, signal?: AbortSignal): Promise<NativeMcpCatalog> {
+async function withNativeMcpDiscovery<T>(server: NativeMcpServer, workspace: string, signal: AbortSignal | undefined,
+  run: (connection: ReturnType<typeof parameters>, negotiated: Negotiated) => Promise<T>, keepOperationError = false): Promise<T> {
   if (signal?.aborted) throw new Error("MCP discovery cancelled before launch");
-  const { transport, client, timeout, diagnostics } = parameters(server, workspace);
+  const connection = parameters(server, workspace);
+  const { transport, client, timeout, diagnostics } = connection;
   const abort = () => { void client.close().finally(() => transport.close()).catch(() => {}); };
   signal?.addEventListener("abort", abort, { once: true });
+  let negotiated: Negotiated | undefined;
   try {
-    const negotiated = await negotiate(client, transport, server, timeout, signal);
-    return await catalog(client, server, timeout, negotiated.protocol, signal, transport, negotiated);
-  } catch (error) { throw withDiagnostics(connectionFailure(transport, error, "MCP catalog discovery failed; no tool grant was created"), diagnostics); }
+    negotiated = await negotiate(client, transport, server, timeout, signal);
+    return await run(connection, negotiated);
+  } catch (error) {
+    if (negotiated && keepOperationError) throw error;
+    throw withDiagnostics(connectionFailure(transport, error, "MCP catalog discovery failed; no tool grant was created"), diagnostics);
+  }
   finally {
     signal?.removeEventListener("abort", abort);
     // Preserve a classified authentication/session failure even if remote DELETE
@@ -379,6 +391,28 @@ export async function discoverNativeMcpCatalog(server: NativeMcpServer, workspac
     // oxlint-disable-next-line no-unsafe-finally -- Successful discovery must expose termination failure; classified HTTP failures are preserved.
     catch (error) { if (!(transport instanceof NativeMcpHttpTransport) || !transport.failureMessage) throw error; }
   }
+}
+
+/** Connects only to the explicit server to inspect its catalog, then disposes the transport. */
+export async function discoverNativeMcpCatalog(server: NativeMcpServer, workspace: string, signal?: AbortSignal): Promise<NativeMcpCatalog> {
+  return withNativeMcpDiscovery(server, workspace, signal, ({ client, transport, timeout }, negotiated) =>
+    catalog(client, server, timeout, negotiated.protocol, signal, transport, negotiated));
+}
+
+type PromptRequest = (method: "prompts/list" | "prompts/get", params: Record<string, unknown>) => Promise<Record<string, unknown>>;
+export async function withNativeMcpPromptConnection<T>(server: NativeMcpServer, workspace: string, signal: AbortSignal | undefined,
+  run: (request: PromptRequest, containsSensitiveMaterial: (text: string) => boolean) => Promise<T>): Promise<T> {
+  return withNativeMcpDiscovery(server, workspace, signal, ({ client, transport, timeout }, negotiated) => {
+    if (!negotiated.prompts) throw new NativeMcpProtocolRefused("This MCP server does not advertise prompts.");
+    return run(async (method, params) => {
+      try {
+        const result = await client.request(rpc(method, requestParams(negotiated.protocol, params)), ResultSchema, { timeout, ...(signal ? { signal } : {}) });
+        if (nativeMcpResultType(result) !== "complete") throw new NativeMcpProtocolRefused("The MCP prompt request was incomplete.");
+        return result;
+      } catch (error) { throw connectionFailure(transport, error, "MCP prompt request failed or exceeded the transport size limit."); }
+    }, text => serverSecrets(server, transport).some(secret => text.includes(secret))
+      || (transport instanceof NativeMcpHttpTransport && transport.containsSensitiveMaterial(text)));
+  }, true);
 }
 
 /** Server-provided literal guidance: attributed untrusted data, with complete raw identity pinned in the catalog. */
@@ -452,9 +486,7 @@ function serverInstructions(serverId: string, value: unknown, secrets: readonly 
 /**
  * Adds pinned tools to an existing governed toolset. Registry guards, approvals,
  * budgets and signed call recording remain on the toolset's execution path.
- * No automatic allowlist edits, fresh-session reconnect or tenant-global cache.
  * HTTP recovery stays inside the original session, pin and authorization snapshot.
- *
  * PXB-02: a call's own timeout or abort cancels only that request on a stdio
  * mount (the SDK sends notifications/cancelled); sibling grants stay usable.
  * Catalog drift, protocol refusal, transport failure and session changes still
@@ -470,6 +502,9 @@ export async function mountNativeMcpServer(options: {
   readonly grants: readonly NativeMcpGrant[];
   readonly signal?: AbortSignal;
 }): Promise<MountedNativeMcpServer> {
+  return mountNativeMcpServerForSession(options);
+}
+export async function mountNativeMcpServerForSession(options: Parameters<typeof mountNativeMcpServer>[0], sampling?: NativeMcpSamplingHandler): Promise<MountedNativeMcpServer> {
   if (options.signal?.aborted) throw new Error("MCP mount cancelled before launch");
   if (!/^[a-f0-9]{64}$/.test(options.expectedCatalogDigest)) throw new Error("Pin the reviewed MCP catalog digest before mounting tools");
   if (!options.grants.length || options.grants.length > 256) throw new Error("Choose an explicit bounded MCP tool grant");
@@ -481,7 +516,7 @@ export async function mountNativeMcpServer(options: {
   validateNativeMcpToolAliases(options.grants, [...canonicalNames, ...visible.flatMap(tool => [tool.name, ...(tool.modelAlias ? [tool.modelAlias] : [])])]);
   if (canonicalNames.some(name => visible.some(tool => tool.modelAlias === name))) throw new Error("MCP tool identity collides with a mounted alias");
   const workspace = resolve(options.workspace);
-  const connection = parameters(server, workspace);
+  const connection = parameters(server, workspace, sampling);
   const { client, timeout, maxTotal, diagnostics } = connection;
   let transport = connection.transport;
   const requestScoped = !(transport instanceof NativeMcpHttpTransport);
@@ -532,7 +567,7 @@ export async function mountNativeMcpServer(options: {
         const attempt = ++restarts;
         await nativeMcpWait(Math.min(NATIVE_MCP_RECONNECT_LIMITS.maxBackoffMs, NATIVE_MCP_RECONNECT_LIMITS.initialDelayMs * 2 ** (attempt - 1)), stopRestart.signal);
         assertManagedMcpAllowed();
-        transport = stdioTransport(server as NativeMcpStdioServer, workspace, diagnostics);
+        transport = stdioTransport(server as NativeMcpStdioServer, workspace, diagnostics, sampling);
         try {
           const again = await negotiate(client, transport, server, timeout, stopRestart.signal, capabilities);
           if (again.protocol.mode !== negotiated.protocol.mode || again.protocol.negotiatedVersion !== negotiated.protocol.negotiatedVersion) throw new Error("protocol changed");
@@ -544,6 +579,7 @@ export async function mountNativeMcpServer(options: {
           continue;
         }
         audit("restarted", attempt);
+        if (negotiated.protocol.mode === "legacy" && transport instanceof NativeMcpStdioTransport) transport.activateSampling();
         restarting = undefined;
         await subscriptions.reopenAll();
         return;
@@ -745,6 +781,7 @@ export async function mountNativeMcpServer(options: {
     const receipt: NativeMcpMountReceipt = { serverId: server.id, catalogDigest: initial.digest, protocol,
       auth: server.transport === "streamable-http" ? server.auth ?? null : null };
     mounted = true;
+    if (protocol.mode === "legacy" && transport instanceof NativeMcpStdioTransport) transport.activateSampling();
     return { catalog: initial, toolNames: names, receipt, close, diagnostics: () => diagnostics.read(), untrustedFindings,
       serverInstructions: initial.instructions,
       subscribeResources: async (subscription) => {
