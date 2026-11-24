@@ -35,14 +35,24 @@ function nativeVerdict(command: string, guard: typeof native): Verdict {
   return guard({ ...call, authorization }) === undefined ? "approval" : "deny";
 }
 
-function verdicts(command: string): Row {
+function verdicts(command: string, scope = scoped): Row {
   return { command, exec: checkExec(command).allowed ? "allow" : "deny", native: nativeVerdict(command, native),
-    scoped: nativeVerdict(command, scoped) };
+    scoped: nativeVerdict(command, scope) };
 }
 
 const fixturePath = new URL("./fixtures/hp16-bash-guard/c2-base-verdicts.json", import.meta.url);
 const fixture = JSON.parse(readFileSync(fixturePath, "utf8")) as { generatedFrom: string; cases: Row[] };
 const policies = ["exec", "native", "scoped"] as const;
+type CorpusRow = Row & { kind: "ordinary" | "review" };
+type Corpus = { generatedFrom: string; prefix: string[]; cases: CorpusRow[] };
+const c6Path = new URL("./fixtures/hp16-bash-guard/c6-base-verdicts.json", import.meta.url);
+const c6 = JSON.parse(readFileSync(c6Path, "utf8")) as Corpus & { updatedHistoricalRows: Row[] };
+const filterPath = new URL("./fixtures/hp16-bash-guard/c6-filter-base-verdicts.json", import.meta.url);
+const filters = JSON.parse(readFileSync(filterPath, "utf8")) as Corpus;
+const wrapperPath = new URL("./fixtures/hp16-bash-guard/c6-wrapper-base-verdicts.json", import.meta.url);
+const wrappers = JSON.parse(readFileSync(wrapperPath, "utf8")) as Corpus;
+const attackPath = new URL("./fixtures/hp16-bash-guard/c6-attack-base-verdicts.json", import.meta.url);
+const attacks = JSON.parse(readFileSync(attackPath, "utf8")) as Corpus;
 
 describe("shell policy comparison against the C2 base", () => {
   it("includes every recorded command once and distinguishes binding-dependent native approvals", () => {
@@ -54,14 +64,62 @@ describe("shell policy comparison against the C2 base", () => {
 
   it("preserves every denial and every requirement for a bound approval, for each policy", () => {
     const widened = [];
-    for (const base of fixture.cases) {
+    const startingVerdicts = new Map(c6.updatedHistoricalRows.map(row => [row.command, row]));
+    for (const historical of fixture.cases) {
+      const base = startingVerdicts.get(historical.command) ?? historical;
       const current = verdicts(base.command);
       for (const policy of policies) {
-        if (severity[current[policy]] < severity[base[policy]]) {
+        if (severity[current[policy]] < Math.max(severity[base[policy]], severity[historical[policy]])) {
           widened.push({ command: base.command, policy, before: base[policy], after: current[policy] });
         }
       }
     }
     expect(widened).toEqual([]);
   });
+});
+
+describe("shell policy comparison against the C6 base", () => {
+  it("pins the source revision, historical changes and unique new inputs", () => {
+    expect(c6.generatedFrom).toBe("fa8e5bc5e85555b82591e2f500f4393cab4547a9");
+    const original = new Set(fixture.cases.map(row => row.command));
+    const updates = c6.updatedHistoricalRows.map(row => row.command);
+    expect(updates).toHaveLength(127);
+    expect(new Set(updates).size).toBe(updates.length);
+    expect(updates.filter(command => !original.has(command))).toEqual([]);
+    expect(c6.cases.filter(row => row.kind === "ordinary")).toHaveLength(212);
+    expect(c6.cases.filter(row => row.kind === "review")).toHaveLength(407);
+    expect(new Set([...original, ...c6.cases.map(row => row.command)]).size).toBe(1066);
+  });
+
+  it("pins the filter extension to the pre-C6 build and keeps each added case unique", () => {
+    expect(filters.generatedFrom).toBe(c6.generatedFrom);
+    const ordinary = filters.cases.filter(row => row.kind === "ordinary");
+    expect(ordinary).toHaveLength(131);
+    expect(ordinary.every(row => policies.every(policy => row[policy] === "allow"))).toBe(true);
+    expect(filters.cases.filter(row => row.kind === "review")).toHaveLength(187);
+    expect(wrappers.generatedFrom).toBe(c6.generatedFrom);
+    expect(wrappers.cases).toHaveLength(253);
+    expect(wrappers.cases.every(row => row.kind === "review")).toBe(true);
+    expect(attacks.generatedFrom).toBe(c6.generatedFrom);
+    expect(attacks.cases.filter(row => row.kind === "ordinary")).toHaveLength(11);
+    expect(attacks.cases.filter(row => row.kind === "review")).toHaveLength(243);
+    const combined = [...fixture.cases, ...c6.cases, ...filters.cases, ...wrappers.cases, ...attacks.cases];
+    expect(new Set(combined.map(row => row.command)).size).toBe(1891);
+  });
+
+  it.each([["interpreter", c6], ["filter", filters], ["wrapped filter", wrappers], ["hostile filter", attacks]] as const)(
+    "keeps every ordinary verdict and requires review or denial for the %s controls", (_name, corpus) => {
+      const guard = nativeGuard({ ...bash, allow: { ...bash.allow, commands: corpus.prefix } });
+      const differences: { command: string; policy: string; before: Verdict; after: Verdict }[] = [];
+      for (const base of corpus.cases) {
+        const current = verdicts(base.command, guard);
+        for (const policy of policies) {
+          const valid = base.kind === "ordinary" ? current[policy] === base[policy]
+            : severity[current[policy]] >= severity[base[policy]]
+              && (policy === "native" ? current.native !== "allow" : current[policy] === "deny");
+          if (!valid) differences.push({ command: base.command, policy, before: base[policy], after: current[policy] });
+        }
+      }
+      expect(differences).toEqual([]);
+    });
 });

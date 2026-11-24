@@ -1,4 +1,5 @@
 import { parseShellCommandPlan, segmentJudgedWords, unexpandedDenySegments, unreadablePlan, unreadCommandReason, type ShellCommandPlan, type ShellCommandSegment } from "./shellCommandPlan.js";
+import { ordinaryProgramArgs, shellProgramFamily, shellProgramPolicy } from "./shellProgramPolicy.js";
 import { canonicalDenyTexts } from "./shellDenyForms.js";
 
 /**
@@ -40,26 +41,6 @@ const INTERPRETERS = new Set(["bash", "sh", "zsh", "dash", "ksh", "fish"]);
 /** The single-letter options accepted beside `c` for an interpreter (none of them reads a file or input). */
 const INTERPRETER_FLAGS = /^-[celxvnu]+$/;
 
-// Inline language code is an argument, not shell syntax. Never pass it to the shell reader. Short options
-// may be combined or carry their value in the same word.
-const CODE_OPTIONS = new Map<string, RegExp>([
-  ["python", /^-[^-]*c/], ["python3", /^-[^-]*c/],
-  ["node", /^(?:--(?:eval|print)(?:=|$)|-[^-]*[ep])/],
-  ["perl", /^-[^-]*[eE]/], ["ruby", /^-[^-]*e/], ["osascript", /^-[^-]*e/],
-  ["php", /^-[^-]*r/],
-]);
-
-function hasInlineCode(name: string, option: RegExp, words: readonly string[]): boolean {
-  const first = words[1] ?? "";
-  // Once a script has been selected, its own argv may contain -c or -e. A leading -- ends option
-  // parsing. Node also has subcommands, so only recognize a script path or filename there.
-  // PHP and mixed option layouts stay conservative: a preceding switch may consume the next word.
-  const script = first.length > 0 && !first.startsWith("-")
-    && (name !== "node" || /^(?:\.{1,2}\/|\/)|\.(?:[cm]?[jt]s)$/u.test(first));
-  if (name !== "php" && (first === "--" || script)) return false;
-  return words.slice(1).some(word => option.test(word));
-}
-
 /** Programs and keywords that change what later commands mean, or shell blocks AMC does not read. */
 const UNREAD_PROGRAMS = new Set(["alias", "unalias", "source", ".", "hash", "enable", "set", "shopt", "trap", "function",
   "for", "case", "select", "coproc"]);
@@ -97,6 +78,12 @@ const WRAPPERS: Readonly<Record<string, WrapperRule>> = {
   xargs: { flags: ["-0", "-r", "-t", "-x", "-p", "--null", "--no-run-if-empty"], valued: ["-n", "-L", "-P", "-s", "-d", "-E"] },
   find: {}, // its commands follow -exec, -execdir, -ok or -okdir: see findCommands
 };
+interface ReadContext {
+  readonly depth: number;
+  readonly underFind: boolean;
+  readonly piped: boolean;
+  readonly suppliedVariables?: boolean;
+}
 const FIND_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 
 type Expansion = { readonly unread: string; readonly commands?: readonly JudgedCommand[] } | { readonly commands: readonly JudgedCommand[] };
@@ -174,14 +161,14 @@ function suString(words: readonly string[]): string | { readonly unread: string 
   return text;
 }
 
-function expandText(self: JudgedCommand, name: string, text: string | { readonly unread: string }, depth: number): Expansion {
+function expandText(self: JudgedCommand, name: string, text: string | { readonly unread: string }, context: ReadContext): Expansion {
   let why: string;
   let known: readonly JudgedCommand[] = [];
   if (typeof text !== "string") why = text.unread;
   else if (text.includes("{}")) why = `the command it gives to "${name}" contains "{}", which find replaces with a file name`;
   else if (text.trim() === "") return { commands: [self] };
   else {
-    const inner = readAt(text, depth + 1);
+    const inner = readAt(text, { ...context, depth: context.depth + 1 });
     if (inner.unread === null) return { commands: [self, ...inner.commands] };
     why = `the command it gives to "${name}" cannot be read: ${inner.unread}`;
     known = inner.denyOnly ?? inner.commands;
@@ -192,99 +179,130 @@ function expandText(self: JudgedCommand, name: string, text: string | { readonly
 }
 
 /** One command and every command it runs, or why the line is unreadable. */
-function expand(command: JudgedCommand, depth: number, underFind: boolean): Expansion {
+function expand(command: JudgedCommand, inherited: ReadContext): Expansion {
   let lead = 0;
   while (lead < command.words.length && LEADING_KEYWORDS.has(command.words[lead]!)) lead += 1;
-  const self: JudgedCommand = { words: command.words.slice(lead), judged: command.judged.slice(lead) };
+  let self: JudgedCommand = { words: command.words.slice(lead), judged: command.judged.slice(lead) };
   if (self.words.length === 0) return { commands: [] };
   const start = self.words.findIndex(word => !ASSIGNMENT.test(word));
   if (start === -1) return { commands: [self] };
-  const words = self.words.slice(start), judged = self.judged.slice(start), name = program(words[0]!);
+  const context = start === 0 ? inherited : { ...inherited, suppliedVariables: true };
+  const words = self.words.slice(start), judged = self.judged.slice(start), name = shellProgramFamily(program(words[0]!), INTERPRETERS);
   if (UNREAD_PROGRAMS.has(name)) return { unread: `it runs "${name}", which AMC does not read` };
   // find replaces {} inside any word with a file name, so a program word holding {} runs whatever file it finds.
   if (words[0]!.includes("{}")) return { unread: 'its program name contains "{}", which find replaces with a file name' };
-  const codeOption = CODE_OPTIONS.get(name);
+  const policy = shellProgramPolicy(name, words[1]);
   const remote = name === "ssh" || name === "su";
-  if ((codeOption || remote) && underFind && words.some(word => word.includes("{}"))) {
+  if ((policy || remote) && context.underFind && words.some(word => word.includes("{}"))) {
     return { commands: [{ ...self, review: { kind: "unknown", why: `"find" supplies arguments to "${name}" from file names` } }] };
   }
-  if (codeOption && hasInlineCode(name, codeOption, words)) {
-    return { commands: [{ ...self, review: { kind: "code", why: `it gives "${name}" inline code AMC cannot read` } }] };
+  const shell = INTERPRETERS.has(name);
+  const buildVariables = context.suppliedVariables && (name === "make" || name === "gmake");
+  if (buildVariables || (policy && !ordinaryProgramArgs(policy, words, context.piped)) || (shell && context.piped)) {
+    self = { ...self, review: { kind: "code", why: `the arguments or input to "${name}" need review for this call` } };
   }
-  const nested = remote || INTERPRETERS.has(name) || name === "eval" || Object.hasOwn(WRAPPERS, name);
+  // BusyBox can run a shell or another applet. Keep its known words visible to every deny rule.
+  const applet = name === "busybox" && words[1] && !words[1].startsWith("-");
+  const nested = applet || remote || shell || name === "eval" || Object.hasOwn(WRAPPERS, name);
   if (!nested) return { commands: [self] };
-  if (depth >= MAX_DEPTH) {
+  if (context.depth >= MAX_DEPTH) {
     const why = `it nests commands inside commands more than ${MAX_DEPTH} deep`;
-    return remote ? { commands: [{ ...self, review: { kind: "unknown", why } }] } : { unread: why };
+    return remote ? { commands: [{ ...self, review: { kind: "unknown", why } }] } : { unread: why, commands: [self] };
   }
-  if (name === "ssh") return expandText(self, name, sshString(words), depth);
-  if (name === "su") return expandText(self, name, suString(words), depth);
-  if (name === "eval") return expandText(self, name, words.slice(1).join(" "), depth);
-  if (INTERPRETERS.has(name)) return expandText(self, name, interpreterString(name, words), depth);
-  return expandWrapper(self, words, judged, name, depth, underFind);
+  if (applet) return nestAll(self, [{ words: words.slice(1), judged: judged.slice(1) }], context);
+  if (name === "ssh") return expandText(self, name, sshString(words), context);
+  if (name === "su") return expandText(self, name, suString(words), context);
+  if (name === "eval") return expandText(self, name, words.slice(1).join(" "), context);
+  if (shell) return expandText(self, name, interpreterString(name, words), context);
+  return expandWrapper(self, words, judged, name, context);
 }
 
 function expandWrapper(self: JudgedCommand, words: readonly string[], judged: readonly string[], name: string,
-    depth: number, underFind: boolean): Expansion {
+    context: ReadContext): Expansion {
   const rule = WRAPPERS[name]!;
   if (name === "find") {
     const found = findCommands({ words, judged }, 1);
-    return "unread" in found ? found : nestAll(self, found, depth, true);
+    return "unread" in found ? found : nestAll(self, found, { ...context, underFind: true });
   }
   const at = wrappedStart(name, rule, words);
   if (at === null) return { commands: [self] };
   if (typeof at !== "number") return at;
   // xargs adds words read from its input to the command; if that command runs its own words as a command (env, sudo,
   // sh -c, ...), the input decides what runs.
-  const runs = program(words[at]!);
+  const runs = shellProgramFamily(program(words[at]!), INTERPRETERS);
+  const child = { words: words.slice(at), judged: judged.slice(at) };
   if (name === "xargs" && (INTERPRETERS.has(runs) || runs === "eval" || Object.hasOwn(WRAPPERS, runs))) {
-    return { unread: `it runs "xargs ${runs}", where words from the input could become the command` };
+    return { ...nestAll(self, [child], context), unread: `it runs "xargs ${runs}", where words from the input could become the command` };
   }
-  const unknown = name === "xargs" && (runs === "ssh" || runs === "su" || CODE_OPTIONS.has(runs));
+  if (context.underFind && words.slice(1, at).some(word => word.includes("{}"))) {
+    const review = { kind: "unknown" as const, why: `"find" supplies an argument to "${name}" before the command it starts` };
+    return nestAll({ ...self, review }, [child], context);
+  }
+  const unknown = name === "xargs" && (runs === "ssh" || runs === "su" || shellProgramPolicy(runs, words[at + 1]));
   const outer = unknown ? { ...self, review: { kind: "unknown" as const, why: `it runs "xargs ${runs}", where words from the input could become the command` } } : self;
-  return nestAll(outer, [{ words: words.slice(at), judged: judged.slice(at) }], depth, underFind);
+  const setsVariables = name === "env" && ASSIGNMENT.test(words[at - 1]!);
+  return nestAll(outer, [child], setsVariables ? { ...context, suppliedVariables: true } : context);
 }
 
-function nestAll(self: JudgedCommand, inner: readonly JudgedCommand[], depth: number, underFind: boolean): Expansion {
-  const children = expandAll(inner, depth + 1, underFind);
+function nestAll(self: JudgedCommand, inner: readonly JudgedCommand[], context: ReadContext): Expansion {
+  const next = { ...context, depth: context.depth + 1 };
+  const children = collect(inner.map(command => expand(command, next)));
   return { ...children, commands: [self, ...(children.commands ?? [])] };
 }
 
-function expandAll(input: readonly JudgedCommand[], depth: number, underFind: boolean): Expansion {
+function collect(expansions: readonly Expansion[]): Expansion {
   const commands: JudgedCommand[] = [];
   let unread: string | undefined;
-  for (const command of input) {
-    const expanded = expand(command, depth, underFind);
+  for (const expanded of expansions) {
     if ("unread" in expanded) unread ??= expanded.unread;
     commands.push(...(expanded.commands ?? []));
   }
   return unread === undefined ? { commands } : { unread, commands };
 }
 
-function expandSegments(segments: readonly ShellCommandSegment[], depth: number): Expansion {
-  return expandAll(segments.map(segment => ({ words: [segment.binary, ...segment.argv], judged: segmentJudgedWords(segment) })), depth, false);
+function expandSegments(segments: readonly ShellCommandSegment[], context: ReadContext): Expansion {
+  return collect(segments.map(segment => expand({ words: [segment.binary, ...segment.argv], judged: segmentJudgedWords(segment) },
+    { ...context, piped: context.piped || segment.connector === "pipe" })));
 }
 
-function readAt(command: string, depth: number): ShellCommandReading {
+function readAt(command: string, context: ReadContext): ShellCommandReading {
   const plan = parseShellCommandPlan(command);
   if (plan.status === "invalid") {
     // The shell decides what ~ and * expand to. Keep the refusal, but enforce known destructive options
     // even when their target needs expansion. Other unsupported syntax still stops both readings.
     const segments = plan.reasonCodes[0] === "COMMAND_SYNTAX_UNSUPPORTED" && /[~*]/.test(command)
       ? unexpandedDenySegments(command) : [];
-    const possible = expandSegments(segments, depth);
+    const possible = expandSegments(segments, context);
     const denyOnly = possible.commands?.filter(found => canonicalDenyTexts(found.judged).length > 0);
     return { plan, unread: unreadCommandReason(plan), commands: [], denyOnly };
   }
-  const expanded = expandSegments(plan.segments, depth);
+  const expanded = expandSegments(plan.segments, context);
   return "unread" in expanded ? { plan: unreadablePlan(expanded.unread), unread: expanded.unread, commands: [], denyOnly: expanded.commands }
     : { plan, unread: null, commands: expanded.commands };
 }
 
+/** Commands that set or export shell variables for the commands after them. */
+const VARIABLE_SETTERS = new Set(["export", "declare", "typeset", "readonly", "local"]);
+
+/** A variable set anywhere in the line (`export MAKEFLAGS=...; make`) can choose what a build runs. */
+function reviewBuildsAfterVariables(reading: ShellCommandReading): ShellCommandReading {
+  const sets = reading.commands.some(found => found.words.every(word => ASSIGNMENT.test(word))
+    || VARIABLE_SETTERS.has(program(found.words[0] ?? "")));
+  if (!sets) return reading;
+  const build = (found: JudgedCommand): boolean => {
+    const name = found.words.find(word => !ASSIGNMENT.test(word));
+    return name !== undefined && ["make", "gmake"].includes(shellProgramFamily(program(name), INTERPRETERS));
+  };
+  const why = 'a variable set in this line can change what "make" runs';
+  return { ...reading, commands: reading.commands.map(found => found.review === undefined && build(found)
+    ? { ...found, review: { kind: "code", why } } : found) };
+}
+
 /** Read a native bash line: its plan, why it is unreadable (or null), and every command to judge. */
 export function readShellCommand(command: string): ShellCommandReading {
-  const reading = readAt(command, 0);
-  if (reading.unread !== null) return reading;
+  const read = readAt(command, { depth: 0, underFind: false, piped: false });
+  if (read.unread !== null) return read;
+  const reading = reviewBuildsAfterVariables(read);
   const unknown = reading.commands.find(found => found.review?.kind === "unknown")?.review;
   if (unknown) return { ...reading, plan: unreadablePlan(unknown.why), unread: unknown.why };
   return { ...reading, unread: reading.commands.find(found => found.review)?.review?.why ?? null };
@@ -303,7 +321,7 @@ function commandTexts(command: JudgedCommand): string[] {
 }
 
 /** Whether a deny pattern hits one command. */
-export function denyPatternHitsCommand(pattern: RegExp, command: JudgedCommand): boolean {
+function denyPatternHitsCommand(pattern: RegExp, command: JudgedCommand): boolean {
   return commandTexts(command).some(text => pattern.test(text));
 }
 
