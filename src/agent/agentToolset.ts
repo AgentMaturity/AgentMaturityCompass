@@ -524,8 +524,9 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     try {
       ensureReceipt(registry.guardLabelsFor(execution));
       if (!hooksSkippedRecorded) { recordAudit({ schemaVersion: "2026-11-24", auditType: "MANAGED_FLOOR_HOOKS_SKIPPED", reason: hooksSkipped, sessionId: options.sessionId }); hooksSkippedRecorded = true; }
-      // HP-29: what skill discovery decided, once per composition, in the same first receipt pass.
-      if (!skillDiscoveryRecorded) { recordAudit(skillDiscoveryRow(skillCatalog, options.sessionId)); skillDiscoveryRecorded = true; }
+      // HP-29: what skill discovery decided (when there is any skill), once per composition, in the same first receipt pass.
+      if (!skillDiscoveryRecorded && (skillCatalog.skills.length > 0 || skillCatalog.held.length > 0)) recordAudit(skillDiscoveryRow(skillCatalog, options.sessionId));
+      skillDiscoveryRecorded = true;
     } catch (error) {
       return `effective-policy receipt could not be recorded: ${error instanceof Error ? error.message : String(error)}`;
     }
