@@ -51,11 +51,11 @@ const LEADING_KEYWORDS = new Set(["!", "if", "then", "elif", "else", "while", "u
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const variableName = (word: string): string => word.split("=", 1)[0]!;
 
-/** Variables that make many programs load code, a library, a config or a shell. Any other name is data. */
-const CODE_LOADING_VARIABLE = new RegExp("^(?:NODE_OPTIONS|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|PYTHONSTARTUP|PYTHONPATH|"
-  + "PYTHONINSPECT|GIT_SSH|GIT_SSH_COMMAND|GIT_EXTERNAL_DIFF|GIT_PAGER|PAGER|EDITOR|VISUAL|BASH_ENV|ENV|ZDOTDIR|"
-  + "PROMPT_COMMAND|PS4|IFS|PATH|SHELL|SHELLOPTS|BASHOPTS|MAKEFLAGS|MAKEFILES|GNUMAKEFLAGS|LESSOPEN|LESSCLOSE)$"
-  + "|^(?:DYLD_|LD_|GIT_|PYTHON|RUBY|PERL5|NODE_)|^npm_config_", "iu");
+/**
+ * Variables known to carry data only: locale, terminal, colour and run-mode switches. Any other variable supplied to a
+ * command can load code into it (NODE_OPTIONS, PATH, LD_PRELOAD, GIT_SSH_COMMAND, HOME and its dotfiles, ...).
+ */
+const DATA_VARIABLE = /^(?:LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|COLUMNS|LINES|CI|NO_COLOR|FORCE_COLOR|CLICOLOR|DEBUG|VERBOSE|NODE_ENV|RAILS_ENV|APP_ENV|PORT|HOST|TMPDIR)$/u;
 
 /**
  * Wrappers that start another command, and the options AMC can step over without guessing. `flags` take no value,
@@ -190,9 +190,9 @@ function supplying(context: ReadContext, assignments: readonly string[]): ReadCo
   return { ...context, suppliedVariables: [...(context.suppliedVariables ?? []), ...assignments.map(variableName)] };
 }
 
-/** Any variable can steer a language, launcher, build or shell; for other programs only the code-loading names. */
+/** Any variable can steer a language, launcher, build or shell; other programs accept only the data variables. */
 function variablesLoadCode(names: readonly string[], runsCode: boolean): boolean {
-  return names.length > 0 && (runsCode || names.some(name => CODE_LOADING_VARIABLE.test(name)));
+  return names.length > 0 && (runsCode || names.some(name => !DATA_VARIABLE.test(name)));
 }
 
 /** One command and every command it runs, or why the line is unreadable. */
@@ -300,26 +300,46 @@ function readAt(command: string, context: ReadContext): ShellCommandReading {
 
 /** Commands that set or export shell variables for the commands after them. */
 const VARIABLE_SETTERS = new Set(["export", "declare", "typeset", "readonly", "local"]);
+/** Builtins that can set or clear a variable by a name AMC does not see exactly (or run code that can). */
+const UNKNOWN_SETTERS = new Set(["mapfile", "readarray", "getopts", "unset", "let", "eval", "source", "."]);
+const VARIABLE_WORD = /^[A-Za-z_][A-Za-z0-9_]*(?:=|$)/u;
+type LineVariables = readonly string[] | "unknown" | null;
 
-/** The variable names a command sets for the rest of the line, or null when it sets none. */
-function setNames(found: JudgedCommand): readonly string[] | null {
-  if (found.words.every(word => ASSIGNMENT.test(word))) return found.words.map(variableName);
-  if (!VARIABLE_SETTERS.has(program(found.words[0] ?? ""))) return null;
-  return found.words.slice(1).filter(word => /^[A-Za-z_][A-Za-z0-9_]*(?:=|$)/u.test(word)).map(variableName);
+/** The variable names a command sets for the rest of the line, "unknown" when AMC cannot name them, or null. */
+function setNames(found: JudgedCommand): LineVariables {
+  const at = found.words.findIndex(word => !ASSIGNMENT.test(word));
+  if (at === -1) return found.words.map(variableName);
+  const name = program(found.words[at]!), args = found.words.slice(at + 1);
+  if (UNKNOWN_SETTERS.has(name) || (name === "wait" && args.some(word => /^-[a-z]*p/u.test(word)))) return "unknown";
+  if (VARIABLE_SETTERS.has(name)) {
+    // `-n` (a name reference) and other flags make the name that is set depend on a value.
+    return args.every(word => /^-[xrgaAilu]+$/u.test(word) || VARIABLE_WORD.test(word))
+      ? args.filter(word => !word.startsWith("-")).map(variableName) : "unknown";
+  }
+  if (name === "read") {
+    const names = args.filter(word => !word.startsWith("-"));
+    return args.every(word => /^-[rs]+$/u.test(word) || VARIABLE_WORD.test(word)) ? (names.length > 0 ? names : ["REPLY"]) : "unknown";
+  }
+  if (name !== "printf" || !args.some(word => word.startsWith("-v"))) return null;
+  return args[0] === "-v" && args[1] !== undefined && /^[A-Za-z_][A-Za-z0-9_]*$/u.test(args[1]) ? [args[1]] : "unknown";
 }
 
 /** A variable set anywhere in the line (`export NODE_OPTIONS=...; node x.js`) reaches the other commands in it. */
 function reviewAfterLineVariables(reading: ShellCommandReading): ShellCommandReading {
-  const names = reading.commands.flatMap(found => setNames(found) ?? []);
-  if (names.length === 0) return reading;
+  const sets = reading.commands.map(setNames);
+  if (sets.every(set => set === null)) return reading;
+  const unknown = sets.includes("unknown");
+  const names = sets.flatMap(set => Array.isArray(set) ? set : []);
   const loadsCode = (found: JudgedCommand): boolean => {
     const word = found.words.find(item => !ASSIGNMENT.test(item));
     const name = word === undefined ? "" : shellProgramFamily(program(word), INTERPRETERS);
-    return setNames(found) === null && variablesLoadCode(names, shellProgramPolicy(name) !== undefined || INTERPRETERS.has(name));
+    const runsCode = shellProgramPolicy(name) !== undefined || INTERPRETERS.has(name);
+    // An unseen name may be PATH, which changes how even a plain command is found: review every command.
+    return unknown || variablesLoadCode(names, runsCode);
   };
   const why = "a variable set in this line can change what this command runs";
-  return { ...reading, commands: reading.commands.map(found => found.review === undefined && loadsCode(found)
-    ? { ...found, review: { kind: "code", why } } : found) };
+  return { ...reading, commands: reading.commands.map((found, index) => found.review === undefined && sets[index] === null
+    && loadsCode(found) ? { ...found, review: { kind: "code", why } } : found) };
 }
 
 /** Read a native bash line: its plan, why it is unreadable (or null), and every command to judge. */

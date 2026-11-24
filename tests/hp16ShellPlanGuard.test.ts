@@ -144,8 +144,6 @@ describe("commands that run other commands are read too", () => {
   it.each([
     ["bash -c 'rm -rf x'", ["bash -c rm -rf x", "rm -rf x"]],
     ["sh -lc 'git status; npm test'", ["sh -lc git status; npm test", "git status", "npm test"]],
-    ["eval git status", ["eval git status", "git status"]],
-    ["eval 'bash -c \"rm -rf x\"'", ["eval bash -c \"rm -rf x\"", "bash -c rm -rf x", "rm -rf x"]],
     ["env -i -u HOME git push", ["env -i -u HOME git push", "git push"]],
     ["sudo -u root rm -rf x", ["sudo -u root rm -rf x", "rm -rf x"]],
     ["timeout -s KILL 5 git push", ["timeout -s KILL 5 git push", "git push"]],
@@ -169,8 +167,10 @@ describe("commands that run other commands are read too", () => {
     expect(inner(command)).toEqual(expected);
   });
 
-  // A supplied variable can steer git or a shell, and find can supply git's arguments: still read, now under review.
+  // A supplied variable or eval can steer git or a shell, and find can supply git's arguments: still read, now under review.
   it.each([
+    ["eval git status", ["eval git status", "git status"]],
+    ["eval 'bash -c \"rm -rf x\"'", ["eval bash -c \"rm -rf x\"", "bash -c rm -rf x", "rm -rf x"]],
     ["env FOO=1 git status", ["env FOO=1 git status", "git status"]],
     ["find . -name x -exec rm -rf '{}' ';' -execdir git push '{}' +", ["find . -name x -exec rm -rf {} ; -execdir git push {} +", "rm -rf {}", "git push {}"]],
     ["FOO=1 bash -c 'git push'", ["FOO=1 bash -c git push", "git push"]],

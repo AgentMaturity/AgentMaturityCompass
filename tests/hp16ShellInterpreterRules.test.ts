@@ -271,7 +271,7 @@ describe("workspace builds and inline filters", () => {
       expect(guard(command, definition(), true)).toBeUndefined();
     });
 
-  it.each([["export LABEL=fixture; sed -n p notes", ["sed -n p notes"]], ["export LABEL=fixture; ls notes", []],
+  it.each([["export LABEL=fixture; sed -n p notes", ["sed -n p notes"]], ["export LANG=C; ls notes", []], ["export LABEL=fixture; ls notes", ["ls notes"]],
     ["export PAGER=fixture; ls notes", ["ls notes"]], ["LABEL=fixture make test && make lint", ["LABEL=fixture make test"]]] as const)(
     "applies the line-wide variable rule in %s", (command, expected) => {
       const reviewed = readShellCommand(command).commands.filter(found => found.review).map(found => found.words.join(" "));
@@ -288,9 +288,30 @@ describe("workspace builds and inline filters", () => {
       expect(guard(command, definition(), false)).toContain("no approval was given");
     });
 
-  it.each(["LABEL=fixture ls notes", "env LABEL=fixture cat notes", "LANG=C sort notes", "export LABEL=fixture; ls"])(
+  it.each(["LANG=C sort notes", "env TZ=UTC LC_ALL=C cat notes", "NO_COLOR=1 ls", "export LANG=C; ls"])(
     "leaves a data variable on another program ordinary in %s", command => {
       expect(readShellCommand(command).unread).toBeNull();
+    });
+
+  it.each(["LABEL=fixture ls notes", "env LABEL=fixture cat notes", "HOME=/tmp ls", "DATABASE_URL=x ./script.sh"])(
+    "requires review for a variable outside the data list in %s", command => {
+      expect(readShellCommand(command).commands.some(found => found.review?.kind === "code")).toBe(true);
+    });
+
+  it.each(["printf -v LABEL x; git status", "read LABEL; git status", "mapfile rows; git status", "readarray rows; sed -n p notes",
+    "getopts ab opt; node app.js", "unset LABEL; make test", "let n=1; python3 scripts/build.py", "eval true; git status",
+    "declare -n ref=LABEL; git status", "export -n LABEL; git status", "printf -vLABEL x; git status", "wait -p id; git status",
+    "read -a rows; git status", "local -n ref; npm test"])(
+    "requires review for a policy program when the line sets variables in %s", command => {
+      const reviewed = readShellCommand(command).commands.filter(found => found.review);
+      expect(reviewed.length).toBeGreaterThan(0);
+    });
+
+  it.each([["mapfile rows; ls notes", ["ls notes"]], ["read -a rows; ls notes", ["ls notes"]], ["printf -v LANG C; ls", []],
+    ["printf -v LABEL x; ls", ["ls"]], ["printf x; git status", []]] as const)(
+    "applies unknown and visible setters in %s", (command, expected) => {
+      const reviewed = readShellCommand(command).commands.filter(found => found.review).map(found => found.words.join(" "));
+      expect(reviewed).toEqual(expected);
     });
 
   it("keeps xargs feeding git or a package manager unknown", () => {

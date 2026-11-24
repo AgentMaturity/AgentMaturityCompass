@@ -55,6 +55,8 @@ const attackPath = new URL("./fixtures/hp16-bash-guard/c6-attack-base-verdicts.j
 const attacks = JSON.parse(readFileSync(attackPath, "utf8")) as Corpus;
 const gitPackagePath = new URL("./fixtures/hp16-bash-guard/c6-review3-base-verdicts.json", import.meta.url);
 const gitPackage = JSON.parse(readFileSync(gitPackagePath, "utf8")) as Corpus;
+const allowListPath = new URL("./fixtures/hp16-bash-guard/c6-review4-base-verdicts.json", import.meta.url);
+const allowList = JSON.parse(readFileSync(allowListPath, "utf8")) as Corpus;
 
 describe("shell policy comparison against the C2 base", () => {
   it("includes every recorded command once and distinguishes binding-dependent native approvals", () => {
@@ -106,15 +108,20 @@ describe("shell policy comparison against the C6 base", () => {
     expect(attacks.cases.filter(row => row.kind === "ordinary")).toHaveLength(11);
     expect(attacks.cases.filter(row => row.kind === "review")).toHaveLength(243);
     expect(gitPackage.generatedFrom).toBe(c6.generatedFrom);
-    expect(gitPackage.cases.filter(row => row.kind === "ordinary" && row.command.startsWith("git "))).toHaveLength(71);
-    expect(gitPackage.cases.filter(row => row.kind === "ordinary")).toHaveLength(87);
-    expect(gitPackage.cases.filter(row => row.kind === "review")).toHaveLength(107);
-    const combined = [...fixture.cases, ...c6.cases, ...filters.cases, ...wrappers.cases, ...attacks.cases, ...gitPackage.cases];
-    expect(new Set(combined.map(row => row.command)).size).toBe(2085);
+    expect(gitPackage.cases.filter(row => row.kind === "ordinary" && row.command.startsWith("git "))).toHaveLength(65);
+    expect(gitPackage.cases.filter(row => row.kind === "ordinary")).toHaveLength(76);
+    expect(gitPackage.cases.filter(row => row.kind === "review")).toHaveLength(118);
+    expect(allowList.generatedFrom).toBe(c6.generatedFrom);
+    expect(allowList.cases.filter(row => row.kind === "ordinary" && row.command.startsWith("git "))).toHaveLength(118);
+    expect(allowList.cases.filter(row => row.kind === "ordinary")).toHaveLength(128);
+    expect(allowList.cases.filter(row => row.kind === "review")).toHaveLength(117);
+    const combined = [...fixture.cases, ...c6.cases, ...filters.cases, ...wrappers.cases, ...attacks.cases, ...gitPackage.cases,
+      ...allowList.cases];
+    expect(new Set(combined.map(row => row.command)).size).toBe(2330);
   });
 
   it.each([["interpreter", c6], ["filter", filters], ["wrapped filter", wrappers], ["hostile filter", attacks],
-    ["git, package and variable", gitPackage]] as const)(
+    ["git, package and variable", gitPackage], ["git, package and variable allow-list", allowList]] as const)(
     "keeps every ordinary verdict and requires review or denial for the %s controls", (_name, corpus) => {
       const guard = nativeGuard({ ...bash, allow: { ...bash.allow, commands: corpus.prefix } });
       const differences: { command: string; policy: string; before: Verdict; after: Verdict }[] = [];
