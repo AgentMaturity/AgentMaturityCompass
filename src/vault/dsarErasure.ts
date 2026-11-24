@@ -6,6 +6,7 @@ import { DeletionDenied } from "../residency/deletionGate.js";
 import { holdVerdict } from "../residency/legalHoldRegistry.js";
 import type { DeletionRequest } from "../residency/types.js";
 import { readBoundedSubjectEvidence, type SessionSubjectHit } from "../session/sessionSubjectSearch.js";
+import { readLinkedSpillErasureOutcomes } from "../session/privateSpillErasureJournal.js";
 import { createSpillReferenceAuthenticator } from "../session/spill/spillEvidence.js";
 import { eraseSessionSpills, inventorySessionSpillReferences } from "../session/spill/spillLifecycle.js";
 import { inspectSpillObject, readSpilled } from "../session/spill/spillStore.js";
@@ -17,16 +18,20 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { subjectErasureApprovalIntent } from "./dsarApprovalAuthority.js";
-import { readDsarWorkflowSteps, type DsarStep, type VerifiedDsarStep } from "./dsarWorkflowRecords.js";
+import { erasureEntrySettled, INTERRUPTED_ERASURE_MESSAGE, readDsarWorkflowSteps, type DsarStep, type VerifiedDsarStep } from "./dsarWorkflowRecords.js";
 import { interactiveOperator } from "./operatorContext.js";
 
 const DAY_MS = 86_400_000;
 const MAX_ERASURE_SPILL_BYTES = 16 * 1024 * 1024;
 const APPROVAL_TOOL = SUBJECT_ERASURE_APPROVAL_TOOL;
+const INTERRUPTED_ABSENCE = {
+  status: "interrupted-absence", reason: "spill-absence-after-interruption", recovered: true, message: INTERRUPTED_ERASURE_MESSAGE
+} as const;
 
 type Disposition =
   | { status: "removed"; reason: "local-spill-removed" }
   | { status: "missing"; reason: "spill-absence-unconfirmed" }
+  | typeof INTERRUPTED_ABSENCE
   | { status: "manual-action"; reason: "signed-row-retained" | "mixed-content" | "history-unavailable" | "row-changed" | "session-open" | "spill-not-verified" | "spill-shared" }
   | { status: "held"; reason: "legal-hold" }
   | { status: "hold-unknown"; reason: "hold-registry-unavailable" }
@@ -89,7 +94,7 @@ function assertErasureAuthorization(input: Input): void {
     if (records[0]?.body.action !== "open" || records[0].body.type !== "erasure" || start?.action !== "erase-started"
       || approval === undefined || review === null || start.approvalId !== approval.approvalId || start.reviewSha256 !== review.reviewSha256) return false;
     const prior = lastStep(records, "erasure");
-    const pending = review.hits.filter(hit => !prior?.entries.some(entry => entry.eventId === hit.eventId && entry.field === hit.field && entry.status === "removed"));
+    const pending = review.hits.filter(hit => !prior?.entries.some(entry => entry.eventId === hit.eventId && entry.field === hit.field && erasureEntrySettled(entry)));
     const pendingSha256 = sha256Hex(canonicalize(pending));
     return start.pendingSha256 === pendingSha256 && sha256Hex(canonicalize(input.hits)) === pendingSha256
       && exactConsumedApproval(input.workspace, input.requestId, approval, review.reviewSha256);
@@ -164,6 +169,10 @@ function eraseObject(input: Input, history: History, row: EvidenceEvent, resourc
         if (conflict) throw new ErasureRetentionConflict(conflict);
       } } });
     const entry = result.entries[0];
+    if (entry?.status === "missing" && result.recovered) {
+      for (const id of result.auditEventIds) auditEventIds.add(id);
+      return INTERRUPTED_ABSENCE;
+    }
     if (entry?.status === "removed") {
       for (const id of result.auditEventIds) auditEventIds.add(id);
       return { status: "removed", reason: "local-spill-removed" };
@@ -171,6 +180,7 @@ function eraseObject(input: Input, history: History, row: EvidenceEvent, resourc
     if (entry?.status === "missing") return { status: "missing", reason: "spill-absence-unconfirmed" };
     if (entry?.status === "held") return { status: "held", reason: "legal-hold" };
     if (entry?.status === "hold_unknown") return { status: "hold-unknown", reason: "hold-registry-unavailable" };
+    if (entry?.status === "failed") return { status: "failed", reason: "spill-operation-failed" };
     return { status: "manual-action", reason: "spill-not-verified" };
   } catch (error) {
     if (error instanceof ErasureRetentionConflict) return error.disposition;
@@ -221,11 +231,28 @@ export function executeSubjectErasure(input: Input): SubjectErasureResult {
   return { entries, auditEventIds: [...auditEventIds] };
 }
 
+/** Older signed workflow rows called recovered absence a removal. Interpret the linked receipts without rewriting the rows. */
+export function projectSubjectErasureOutcome(workspace: string, requestId: string, outcome: Step<"erasure"> | undefined): Step<"erasure"> | undefined {
+  if (outcome === undefined || !outcome.entries.some(entry => entry.status === "removed")) return outcome;
+  let linked: ReturnType<typeof readLinkedSpillErasureOutcomes>;
+  try { linked = outcome.auditEventIds.length === 0 ? new Map() : readLinkedSpillErasureOutcomes(workspace, requestId, outcome.auditEventIds); }
+  catch { linked = new Map(); } // An unreadable receipt cannot support a removal claim.
+  return { ...outcome, entries: outcome.entries.map(entry => {
+    if (entry.status !== "removed") return entry;
+    const disposition = linked.get(entry.eventId);
+    if (disposition === "removed") return entry;
+    const address = { eventId: entry.eventId, field: entry.field };
+    return disposition === "interrupted-absence" ? { ...address, ...INTERRUPTED_ABSENCE }
+      : { ...address, status: "manual-action", reason: "spill-not-verified" };
+  }) };
+}
+
 /** Confirm an authorized outcome and current object absence; ordinary missing or altered evidence stays a finding. */
 export function subjectErasureVerificationLines(workspace: string, sessionRows: readonly EvidenceEvent[], requestId: string): string[] {
   try {
     const records = readDsarWorkflowSteps(workspace, requestId);
-    const review = reviewedHits(records), approval = lastStep(records, "approval"), outcome = lastStep(records, "erasure");
+    const review = reviewedHits(records), approval = lastStep(records, "approval");
+    const outcome = projectSubjectErasureOutcome(workspace, requestId, lastStep(records, "erasure"));
     if (approval === undefined || review === null || outcome === undefined
         || !exactConsumedApproval(workspace, requestId, approval, review.reviewSha256)) return [];
     const removed = new Set(outcome.entries.filter(entry => entry.status === "removed" && entry.reason === "local-spill-removed"

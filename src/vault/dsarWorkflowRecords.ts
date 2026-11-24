@@ -22,13 +22,19 @@ const rectificationReason = z.enum(["subject-reported-inaccuracy", "source-corre
 const exclusion = z.strictObject({
   hit: z.number().int().min(0).max(255), reason: z.enum(["unrelated", "another-subject", "duplicate", "uncertain"])
 });
-const erasureEntry = z.strictObject({
+export const INTERRUPTED_ERASURE_MESSAGE = "absent after an interrupted attempt; AMC cannot confirm that this request removed it";
+const erasureEntry = z.union([z.strictObject({
   eventId: id, field,
   status: z.enum(["removed", "missing", "manual-action", "held", "hold-unknown", "retention-conflict", "failed"]),
   reason: z.enum(["local-spill-removed", "spill-absence-unconfirmed", "signed-row-retained", "mixed-content",
     "history-unavailable", "row-changed", "session-open", "spill-not-verified", "spill-shared", "retention-minimum",
     "retention-unknown", "legal-hold", "hold-registry-unavailable", "spill-operation-failed"])
-});
+}), z.strictObject({ eventId: id, field, status: z.literal("interrupted-absence"),
+  reason: z.literal("spill-absence-after-interruption"), recovered: z.literal(true), message: z.literal(INTERRUPTED_ERASURE_MESSAGE) })]);
+
+export function erasureEntrySettled({ status }: z.infer<typeof erasureEntry>): boolean {
+  return status === "removed" || status === "interrupted-absence";
+}
 const approvalId = z.string().regex(/^apprreq_[a-f0-9]{32}$/);
 const stepSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("open"), type: z.enum(["access", "erasure", "rectification-note"]),

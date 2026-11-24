@@ -4,10 +4,11 @@ import { basename, dirname, join, resolve } from "node:path";
 import chalk from "chalk";
 import inquirer from "inquirer";
 import { promptNewSecret } from "./cli/initPassphrase.js";
+import { getMode } from "./mode/mode.js";
 import { readContained } from "./utils/containedFs.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
-import { interactiveOperator } from "./vault/operatorContext.js";
+import { agentMarker, interactiveOperator } from "./vault/operatorContext.js";
 import type { DsarCliType } from "./vault/dsarCli.js";
 import { unlockVault, vaultExists, vaultStatus } from "./vault/vault.js";
 
@@ -181,6 +182,9 @@ function registerRequestReportCommands(dsar: Command): void {
 
 async function legacyAction<T>(opts: { json?: boolean }, action: () => T | Promise<T>, render: (result: T) => void): Promise<void> {
   try {
+    if (getMode(process.cwd()) === "agent" || agentMarker() !== null) {
+      throw new CommandRefusal("Legacy DSAR commands are available to people and owner scripts only.");
+    }
     const result = await action();
     if (opts.json) console.log(json(result));
     else render(result);

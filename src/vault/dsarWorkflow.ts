@@ -12,8 +12,8 @@ import { approvalRequestBindingDigest, loadApprovalConsumed } from "../approvals
 import { consumeApprovedExecution, createSubjectErasureApproval, SUBJECT_ERASURE_APPROVAL_TOOL, verifyApprovalForExecution } from "../approvals/approvalEngine.js";
 import { authorizeSubjectErasureApproval, subjectErasureApprovalIntent } from "./dsarApprovalAuthority.js";
 import { readBoundedSubjectEvidence, readVerifiedSubjectMatches, searchSessionSubjects, type SessionSubjectHit } from "../session/sessionSubjectSearch.js";
-import { executeSubjectErasure, subjectErasureVerificationLines } from "./dsarErasure.js";
-import { appendDsarWorkflowStep, readDsarWorkflowSteps, validDsarRequestId, type DsarStep, type VerifiedDsarStep } from "./dsarWorkflowRecords.js";
+import { executeSubjectErasure, projectSubjectErasureOutcome, subjectErasureVerificationLines } from "./dsarErasure.js";
+import { appendDsarWorkflowStep, erasureEntrySettled, readDsarWorkflowSteps, validDsarRequestId, type DsarStep, type VerifiedDsarStep } from "./dsarWorkflowRecords.js";
 
 type Step<A extends DsarStep["action"]> = Extract<DsarStep, { action: A }>;
 type RequestType = Step<"open">["type"];
@@ -73,14 +73,14 @@ function requirePhase(records: readonly VerifiedDsarStep[], phases: readonly Dsa
   if (!head || !phases.includes(head.body.action)) throw new Error(message);
 }
 
-function report(requestId: string, records: readonly VerifiedDsarStep[]) {
+function report(workspace: string, requestId: string, records: readonly VerifiedDsarStep[]) {
   const head = records.at(-1)!;
   const opened = last(records, "open")!;
   const search = last(records, "search");
   const review = last(records, "review");
   const approval = last(records, "approval");
   const access = last(records, "access");
-  const erasure = last(records, "erasure");
+  const erasure = projectSubjectErasureOutcome(workspace, requestId, last(records, "erasure"));
   const note = last(records, "rectification-note");
   const closed = last(records, "close");
   return {
@@ -95,7 +95,7 @@ function report(requestId: string, records: readonly VerifiedDsarStep[]) {
 
 function record(workspace: string, requestId: string, prior: readonly VerifiedDsarStep[], step: DsarStep) {
   appendDsarWorkflowStep(workspace, requestId, prior, step);
-  return report(requestId, load(workspace, requestId).records);
+  return report(workspace, requestId, load(workspace, requestId).records);
 }
 
 export function openSubjectRequest(workspace: string, type: RequestType, identifiers: readonly string[]) {
@@ -108,7 +108,7 @@ export function openSubjectRequest(workspace: string, type: RequestType, identif
 
 export function readSubjectRequest(workspace: string, requestId: string) {
   assertPerson(workspace);
-  const result = report(requestId, load(workspace, requestId).records);
+  const result = report(workspace, requestId, load(workspace, requestId).records);
   if (!result.erasure?.entries.some(entry => entry.status === "removed")) return { ...result, verifiedRemovals: [] };
   try {
     const rows = readBoundedSubjectEvidence(workspace).rows;
@@ -162,7 +162,7 @@ export function requestSubjectErasureApproval(workspace: string, requestId: stri
     if (existing?.requesterUserId !== undefined) {
       if (existing.requesterUserId !== authority.requesterUserId) throw new Error("Only the requester account can renew this erasure approval.");
       const status = checkGrant(workspace, requestId, authority.reviewSha256, { ...existing, requesterUserId: existing.requesterUserId }).status;
-      if (!["EXPIRED", "DENIED", "CANCELLED"].includes(status ?? "")) return report(requestId, records);
+      if (!["EXPIRED", "DENIED", "CANCELLED"].includes(status ?? "")) return report(workspace, requestId, records);
     }
     const created = createSubjectErasureApproval(authority, agentId);
     return record(workspace, requestId, records, { action: "approval", approvalId: created.approval.approvalRequestId,
@@ -202,9 +202,10 @@ export function eraseSubjectRequest(workspace: string, requestId: string) {
     if (opened.type !== "erasure" || !approval || !review || !search) throw new Error("Review the results and obtain erasure approval first.");
     requirePhase(records, ["approval", "erase-started", "erase-interrupted", "erasure"], "This request cannot run erasure.");
     const previous = last(records, "erasure");
-    const pending = selectedHits(search, review.exclusions).filter(hit => !previous?.entries.some(
-      entry => entry.eventId === hit.eventId && entry.field === hit.field && entry.status === "removed"));
-    if (previous && pending.length === 0) return report(requestId, records);
+    const settled = previous?.entries.filter(erasureEntrySettled) ?? [];
+    const pending = selectedHits(search, review.exclusions).filter(hit => !settled.some(
+      entry => entry.eventId === hit.eventId && entry.field === hit.field));
+    if (previous && pending.length === 0) return report(workspace, requestId, records);
     approvedStart(workspace, requestId, records, review, approval, pending);
     const current = load(workspace, requestId).records;
     let result: ReturnType<typeof executeSubjectErasure>;
@@ -213,9 +214,8 @@ export function eraseSubjectRequest(workspace: string, requestId: string) {
     } catch {
       return record(workspace, requestId, current, { action: "erase-interrupted" });
     }
-    const removed = previous?.entries.filter(entry => entry.status === "removed") ?? [];
     const auditEventIds = [...new Set([...(previous?.auditEventIds ?? []), ...result.auditEventIds])];
-    return record(workspace, requestId, current, { action: "erasure", entries: [...removed, ...result.entries], auditEventIds });
+    return record(workspace, requestId, current, { action: "erasure", entries: [...settled, ...result.entries], auditEventIds });
   });
 }
 
@@ -261,7 +261,7 @@ export function exportSubjectRequest(workspace: string, requestId: string, ident
     const search = last(records, "search"), review = last(records, "review"), access = last(records, "access");
     if (opened.type !== "access" || !search || !review) throw new Error("Review the access request before making a package.");
     requirePhase(records, ["review", "access", "close"], "This request cannot make an access package.");
-    if (access) return { report: report(requestId, records), package: savedPackage(workspace, requestId, access) };
+    if (access) return { report: report(workspace, requestId, records), package: savedPackage(workspace, requestId, access) };
     matchingIdentifiers(workspace, opened, identifiers);
     if (typeof passphrase !== "string" || passphrase.length < 12 || Buffer.byteLength(passphrase) > 1024) {
       throw new Error("Choose a separate recipient passphrase of at least 12 characters and at most 1024 bytes.");
@@ -292,7 +292,7 @@ export function recordSubjectRectificationNote(workspace: string, requestId: str
 export function closeSubjectRequest(workspace: string, requestId: string) {
   return withRequestLock(workspace, () => {
     const { records, head } = load(workspace, requestId);
-    if (head.action === "close") return report(requestId, records);
+    if (head.action === "close") return report(workspace, requestId, records);
     if (head.action !== "access" && head.action !== "erasure" && head.action !== "erase-interrupted" && head.action !== "rectification-note") {
       throw new Error("Record the request outcome before closing it.");
     }

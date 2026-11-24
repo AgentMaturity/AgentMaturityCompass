@@ -14,13 +14,15 @@ import * as holds from "../src/residency/legalHoldRegistry.js";
 import * as evidence from "../src/session/sessionSubjectSearch.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
 import { ensureBlobKey } from "../src/storage/blobs/blobKeys.js";
+import * as spillStore from "../src/session/spill/spillStore.js";
 import { readSpilled, restoreSpillObject, SessionSpillStore } from "../src/session/spill/spillStore.js";
 import type { SpillRefV2 } from "../src/session/spill/spillTypes.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
-import { executeSubjectErasure, subjectErasureVerificationLines, type SubjectErasureResult } from "../src/vault/dsarErasure.js";
+import { executeSubjectErasure, projectSubjectErasureOutcome, subjectErasureVerificationLines, type SubjectErasureResult } from "../src/vault/dsarErasure.js";
 import { subjectErasureApprovalIntent } from "../src/vault/dsarApprovalAuthority.js";
+import { closeSubjectRequest, readSubjectRequest } from "../src/vault/dsarWorkflow.js";
 import * as workflowRecords from "../src/vault/dsarWorkflowRecords.js";
 import * as operator from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -139,6 +141,42 @@ function apply(hits: Hits) {
   return executeSubjectErasure({ workspace, requestId: REQUEST, hits });
 }
 
+function spillReceiptRows() {
+  return ledgerRows().filter(row => row.session_id.startsWith("ops-session_spill_erasure_"));
+}
+
+function signedReceiptBody(row: EvidenceEvent): unknown {
+  const payload = readEventPayload(workspace, row);
+  if (payload.status !== "ok") throw new Error("Receipt fixture was not readable.");
+  const text = payload.bytes.toString("utf8");
+  expect(text).not.toContain(MARKER);
+  return JSON.parse(text) as unknown;
+}
+
+function interruptedRemoval(selected: ReturnType<typeof fixture>) {
+  const record = audits.appendOpsAuditEvent;
+  const failFinish = vi.spyOn(audits, "appendOpsAuditEvent").mockImplementation(input => {
+    if (input.auditType === "SESSION_SPILL_ERASURE_FINISHED") {
+      expect(existsSync(selected.path)).toBe(false);
+      throw new Error(MARKER);
+    }
+    return record(input);
+  });
+  try {
+    expect(apply(selected.hits).entries).toEqual(selected.hits.map(hit => ({
+      eventId: hit.eventId, field: hit.field, status: "failed", reason: "spill-operation-failed"
+    })));
+    expect(existsSync(selected.path)).toBe(false);
+    expect(spillReceiptRows().map(row => JSON.parse(row.meta_json).auditType)).toEqual(["SESSION_SPILL_ERASURE_INTENDED"]);
+  } finally { failFinish.mockRestore(); }
+}
+
+function persistErasureOutcome(outcome: SubjectErasureResult) {
+  vi.mocked(workflowRecords.readDsarWorkflowSteps).mockRestore();
+  workflowRecords.appendDsarWorkflowStep(workspace, REQUEST, [], { action: "open", type: "erasure", identifiers: [sha256Hex("fixture")] });
+  workflowRecords.appendDsarWorkflowStep(workspace, REQUEST, workflowRecords.readDsarWorkflowSteps(workspace, REQUEST), { action: "erasure", ...outcome });
+}
+
 function markerCopies(root: string, marker: string): string[] {
   const markerBytes = Buffer.from(marker);
   const encodings = [markerBytes, markerBytes.toString("base64"), markerBytes.toString("hex")];
@@ -153,6 +191,29 @@ function markerCopies(root: string, marker: string): string[] {
 }
 
 describe("subject erasure executor", () => {
+  it("refuses a matching consumed legacy grant without a bound requester", () => {
+    const selected = fixture(MARKER);
+    sealFixture();
+    authorize(selected.hits);
+    const selection = { workspace, agentId: "default", approvalRequestId: APPROVAL_ID };
+    const records = workflowRecords.readDsarWorkflowSteps(workspace, REQUEST);
+    const reviewed = records.find(record => record.body.action === "review")?.body;
+    if (reviewed?.action !== "review") throw new Error("Expected a signed review fixture.");
+    const { initiator: _initiator, ...request } = approvals.loadApprovalRequestRecord(selection);
+    const legacyIntent = { action: SUBJECT_ERASURE_APPROVAL_TOOL, requestId: REQUEST, reviewSha256: reviewed.reviewSha256 };
+    const legacyRequest = { ...request, boundHashes: { ...request.boundHashes, intentHash: sha256Hex(canonicalize(legacyIntent)) } };
+    const requestBindingDigest = approvals.approvalRequestBindingDigest(legacyRequest);
+    vi.mocked(approvals.loadApprovalRequestRecord).mockReturnValue(legacyRequest);
+    vi.mocked(approvals.listApprovalDecisions).mockReturnValue(approvals.listApprovalDecisions(selection).map(decision => ({ ...decision, requestDigestSha256: requestBindingDigest })));
+    vi.mocked(workflowRecords.readDsarWorkflowSteps).mockReturnValue(records.map(record => {
+      if (record.body.action !== "approval") return record;
+      const { requesterUserId: _requester, ...body } = record.body;
+      return { ...record, body: { ...body, requestBindingDigest } };
+    }));
+    expect(() => executeSubjectErasure({ workspace, requestId: REQUEST, hits: selected.hits })).toThrow("two separately signed-in reviewer accounts");
+    expect(readFileSync(selected.path)).toEqual(selected.encoded);
+  });
+
   it("removes only the selected exact local object and preserves the signed chain and other subject", () => {
     const selected = fixture(MARKER, { shared: true });
     const other = fixture("different-fixture-subject");
@@ -188,47 +249,91 @@ describe("subject erasure executor", () => {
     expect(readFileSync(selected.path)).toEqual(selected.encoded);
   });
 
-  it("recovers the same exact object from a signed intent when the finish write fails after deletion", () => {
+  it("records interrupted absence honestly when the finish write fails after deletion", () => {
     const selected = fixture(MARKER, { nameSeed: MARKER, shared: true });
     const unrelated = fixture(`${MARKER}-also`, { nameSeed: MARKER });
     sealFixture();
-    const record = audits.appendOpsAuditEvent;
-    const failFinish = vi.spyOn(audits, "appendOpsAuditEvent").mockImplementation(input => {
-      if (input.auditType === "SESSION_SPILL_ERASURE_FINISHED") {
-        expect(existsSync(selected.path)).toBe(false);
-        throw new Error(MARKER);
-      }
-      return record(input);
-    });
-    const interrupted = apply(selected.hits);
-    expect(interrupted.entries).toMatchObject([{ status: "failed" }, { status: "failed" }]);
-    expect(existsSync(selected.path)).toBe(false);
-    failFinish.mockRestore();
-    const receiptRows = () => ledgerRows().filter(row => row.session_id.startsWith("ops-session_spill_erasure_"));
-    const intents = receiptRows();
-    expect(intents.map(row => JSON.parse(row.meta_json).auditType)).toEqual(["SESSION_SPILL_ERASURE_INTENDED"]);
+    interruptedRemoval(selected);
     const recovered = apply(selected.hits);
-    expect(recovered.entries).toMatchObject([{ status: "removed" }, { status: "removed" }]);
-    const signedRows = receiptRows();
+    const absent = {
+      status: "interrupted-absence", reason: "spill-absence-after-interruption", recovered: true,
+      message: "absent after an interrupted attempt; AMC cannot confirm that this request removed it"
+    };
+    expect(recovered.entries).toEqual(selected.hits.map(hit => ({ eventId: hit.eventId, field: "spill", ...absent })));
+    const signedRows = spillReceiptRows();
     expect(recovered.auditEventIds).toEqual(signedRows.map(row => row.id));
     expect(signedRows).toHaveLength(2);
-    const signedBodies = signedRows.map(row => {
-      const payload = readEventPayload(workspace, row);
-      expect(payload.status).toBe("ok");
-      if (payload.status !== "ok") throw new Error("Receipt fixture was not readable.");
-      const text = payload.bytes.toString("utf8");
-      expect(text).not.toContain(MARKER);
-      return JSON.parse(text) as unknown;
-    });
-    expect(signedBodies).toMatchObject([
+    expect(signedRows.map(signedReceiptBody)).toMatchObject([
       { requestId: REQUEST, verifiedPresent: true, eventIds: selected.hits.map(hit => hit.eventId).sort(),
         sessionHashes: [sha256Hex("selected-session")] },
-      { requestId: REQUEST, intentionEventId: signedRows[0]!.id, recovered: true,
-        outcomes: [{ status: "removed", locator: null, detail: null }] }
+      { requestId: REQUEST, intentionEventId: signedRows[0]!.id, recovered: true, ok: false,
+        outcomes: [{ status: "missing", locator: null, detail: null }] }
     ]);
     expect(apply(selected.hits)).toEqual(recovered);
-    expect(receiptRows()).toEqual(signedRows);
+    expect(spillReceiptRows()).toEqual(signedRows);
+    persistErasureOutcome(recovered);
+    const report = readSubjectRequest(workspace, REQUEST);
+    expect(report.erasure?.entries).toEqual(recovered.entries);
+    expect(report.verifiedRemovals).toEqual([]);
+    expect(closeSubjectRequest(workspace, REQUEST).erasure?.entries).toEqual(recovered.entries);
     expect(readFileSync(unrelated.path)).toEqual(unrelated.encoded);
+  });
+
+  it("reports older signed recovered removals as interrupted absence without rewriting their records", () => {
+    const selected = fixture(MARKER);
+    sealFixture();
+    const hit = selected.hits[0]!, eventIds = [hit.eventId], sessionHashes = [sha256Hex(hit.sessionId)];
+    const selectionSha256 = sha256Hex(canonicalize({ ref: selected.ref, sessionHashes, references: [{ id: hit.eventId, eventHash: hit.eventHash }] }));
+    const common = { requestId: REQUEST, selectionSha256, scope: "local-referenced-spill-objects-only" };
+    const intent = audits.appendOpsAuditEvent({ workspace, subjectId: REQUEST, auditType: "SESSION_SPILL_ERASURE_INTENDED",
+      payload: { ...common, eventIds, sessionHashes, verifiedPresent: true } });
+    rmSync(selected.path);
+    const outcomes = [{ locator: null, eventIds, status: "removed", detail: null }];
+    const finish = audits.appendOpsAuditEvent({ workspace, subjectId: REQUEST, auditType: "SESSION_SPILL_ERASURE_FINISHED",
+      payload: { ...common, intentionEventId: intent.eventId, ok: true, recovered: true, outcomes, outcomeSha256: sha256Hex(canonicalize(outcomes)) } });
+    const historical = { entries: [{ eventId: hit.eventId, field: hit.field, status: "removed", reason: "local-spill-removed" }],
+      auditEventIds: [intent.eventId, finish.eventId] } as const;
+    persistErasureOutcome({ entries: [...historical.entries], auditEventIds: [...historical.auditEventIds] });
+    const report = readSubjectRequest(workspace, REQUEST);
+    expect(report.erasure?.entries).toEqual([{ eventId: hit.eventId, field: hit.field,
+      status: "interrupted-absence", reason: "spill-absence-after-interruption", recovered: true,
+      message: "absent after an interrupted attempt; AMC cannot confirm that this request removed it" }]);
+    expect(report.verifiedRemovals).toEqual([]);
+    expect(closeSubjectRequest(workspace, REQUEST).erasure?.entries).toEqual(report.erasure?.entries);
+    expect(workflowRecords.readDsarWorkflowSteps(workspace, REQUEST).map(step => step.body)).toContainEqual({ action: "erasure", ...historical });
+    expect(projectSubjectErasureOutcome(workspace, REQUEST, { action: "erasure", entries: [...historical.entries], auditEventIds: [] })?.entries)
+      .toEqual([{ eventId: hit.eventId, field: hit.field, status: "manual-action", reason: "spill-not-verified" }]);
+  });
+
+  it("closes a known removal error so a later out-of-band deletion remains unconfirmed", () => {
+    const selected = fixture(MARKER);
+    sealFixture();
+    vi.spyOn(spillStore, "removeSpillObject").mockImplementationOnce(() => {
+      throw Object.assign(new Error(MARKER), { code: "EBUSY" });
+    });
+    expect(apply(selected.hits).entries).toMatchObject([{ status: "failed", reason: "spill-operation-failed" }]);
+    expect(existsSync(selected.path)).toBe(true);
+    const receipts = spillReceiptRows();
+    expect(receipts.map(signedReceiptBody)).toMatchObject([{ verifiedPresent: true },
+      { intentionEventId: receipts[0]!.id, ok: false, recovered: false, outcomes: [{ status: "failed", locator: null, detail: null }] }]);
+    rmSync(selected.path);
+    expect(apply(selected.hits).entries).toMatchObject([{ status: "missing", reason: "spill-absence-unconfirmed" }]);
+    expect(spillReceiptRows()).toEqual(receipts);
+  });
+
+  it.each(["hold", "retention"])("refuses to recover interrupted absence while a new %s blocks deletion", policy => {
+    const selected = fixture(MARKER);
+    sealFixture();
+    interruptedRemoval(selected);
+    const before = spillReceiptRows();
+    if (policy === "hold") {
+      vi.spyOn(holds, "holdVerdict").mockReturnValue({ verdict: "held", holdIds: ["fixture-live-hold"] });
+      expect(apply(selected.hits).entries).toMatchObject([{ status: "held", reason: "legal-hold" }]);
+    } else {
+      vi.spyOn(retention, "regimeFloor").mockReturnValue({ days: 30, regimeIds: ["fixture-retention"] });
+      expect(apply(selected.hits).entries).toMatchObject([{ status: "retention-conflict", reason: "retention-minimum" }]);
+    }
+    expect(spillReceiptRows()).toEqual(before);
   });
 
   it("keeps a silent deletion without a verified lifecycle intent unconfirmed", () => {

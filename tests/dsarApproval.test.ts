@@ -7,6 +7,9 @@ import { createApprovalForIntent, createApprovalForIntentAsync, decideApprovalFo
 import { approvalRequestBindingDigest, listApprovalDecisions, loadApprovalRequestRecord, prepareApprovalRequestRecord } from "../src/approvals/approvalChainStore.js";
 import { decideApprovalInStudio } from "../src/approvals/approvalStudioService.js";
 import { addUser, createSession, initUsersConfig, revokeSessionByToken } from "../src/auth/authApi.js";
+import { sha256Hex } from "../src/utils/hash.js";
+import { canonicalize } from "../src/utils/json.js";
+import { authorizeSubjectErasureApproval, subjectErasureApprovalIntent, type SubjectErasureApprovalAuthority } from "../src/vault/dsarApprovalAuthority.js";
 import { openSubjectRequest, requestSubjectErasureApproval, reviewSubjectRequest, searchSubjectRequest } from "../src/vault/dsarWorkflow.js";
 
 const operator = vi.hoisted(() => ({ active: false }));
@@ -82,7 +85,8 @@ test("requires a live requester login and refuses the same stable account at rev
   expect(() => decideApprovalForIntent({ workspace, agentId: "default", approvalId: request.approvalRequestId,
     decision: "APPROVED", mode: "EXECUTE", reason: "Reviewed", username: user.username, userId: user.userId,
     userRoles: user.roles, reviewerAuthentication: "authenticated", expectedRequestDigestSha256: approvalRequestBindingDigest(request) }))
-    .toThrow("requester account cannot approve");
+    .toThrow(/(?:requester account|initiator) cannot approve/);
+  expect(listApprovalDecisions({ workspace, agentId: "default", approvalRequestId: request.approvalRequestId })).toEqual([]);
   revokeSessionByToken({ workspace, token });
   expect(() => requestSubjectErasureApproval(workspace, requestId, "default", tokenFile)).toThrow("workspace account");
 });
@@ -96,6 +100,46 @@ test("reserves the subject erasure tool at both engines and the shared request w
     rolesAllowed: ["APPROVER"], ttlMinutes: 15,
     boundHashes: { intentHash: bound, policyHash: bound, toolsHash: bound, budgetsHash: bound, leaseConstraintsHash: bound } }))
     .toThrow("reserved");
+});
+
+function boundErasureRecord(authority: SubjectErasureApprovalAuthority): Parameters<typeof prepareApprovalRequestRecord>[0] {
+  const { requestId, reviewSha256, requesterUserId } = authority;
+  const intent = subjectErasureApprovalIntent(requestId, reviewSha256, requesterUserId);
+  const digest = sha256Hex(canonicalize(intent));
+  return { ...approvalInput(SUBJECT_ERASURE_APPROVAL_TOOL), initiator: requesterUserId, intentId: `dsar:${requestId}`,
+    requiredApprovals: 2, requireDistinctUsers: true, rolesAllowed: ["APPROVER"], ttlMinutes: 15, authorizationIntent: intent,
+    boundHashes: { intentHash: digest, policyHash: digest, toolsHash: digest, budgetsHash: digest, leaseConstraintsHash: digest } };
+}
+
+test("binds the shared writer to the authorized request, review, requester and quorum before preparing any files", () => {
+  operator.active = true;
+  const requestId = reviewedRequest();
+  const { tokenFile } = requesterLogin();
+  const fresh = () => authorizeSubjectErasureApproval(workspace, requestId, tokenFile).authority;
+  const directories = vi.fn();
+  const attempt = (label: string, change: (input: ReturnType<typeof boundErasureRecord>) => ReturnType<typeof boundErasureRecord>) => {
+    const authority = fresh();
+    expect.soft(() => prepareApprovalRequestRecord(change(boundErasureRecord(authority)), directories, authority), label).toThrow("reserved");
+    expect.soft(directories, label).not.toHaveBeenCalled();
+    directories.mockClear();
+  };
+  attempt("different workspace", input => ({ ...input, workspace: join(root, "different-workspace") }));
+  attempt("different request", input => ({ ...input, intentId: "dsar:different-request" }));
+  attempt("different requester", input => ({ ...input, initiator: "different-account" }));
+  attempt("changed review in signed intent", input => ({ ...input, authorizationIntent: { ...input.authorizationIntent, reviewSha256: sha256Hex("changed-review") } }));
+  attempt("changed bound intent hash", input => ({ ...input, boundHashes: { ...input.boundHashes, intentHash: sha256Hex("changed-intent") } }));
+  attempt("sparse quorum", input => ({ ...input, requiredApprovals: 1 }));
+  attempt("repeated account quorum", input => ({ ...input, requireDistinctUsers: false }));
+});
+
+test("spends subject erasure authority once at the shared writer", () => {
+  operator.active = true;
+  const requestId = reviewedRequest();
+  const { tokenFile } = requesterLogin();
+  const { authority } = authorizeSubjectErasureApproval(workspace, requestId, tokenFile);
+  const input = boundErasureRecord(authority);
+  expect(prepareApprovalRequestRecord(input, undefined, authority).request.intentId).toBe(`dsar:${requestId}`);
+  expect(() => prepareApprovalRequestRecord(input, undefined, authority)).toThrow("reserved");
 });
 
 function ordinaryPending() {

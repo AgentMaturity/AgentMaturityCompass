@@ -33,11 +33,11 @@ After review, sign in with `amc approvals login --username <name> --token-file <
 
 Erasure needs two separately signed-in reviewer accounts, neither of them the requester. Give each reviewer the signed approval request and its digest. Each reviewer signs in with `amc approvals login` and runs `amc approvals approve <approval-id> --agent <agent-id> --mode execute --reason "Reviewed erasure references" --username <name> --user-id <user-id> --roles <roles> --session-token-file <token-file> --expect-request-digest <digest>`. Use the identity and roles from the login receipt. Keep subject identifiers out of approval reasons.
 
-AMC cannot prove that separate accounts belong to separate humans, and checking whether a person is present remains open (HP-49).
+One person would need three accounts to approve their own erasure, one as the requester and two as reviewers. AMC cannot prove that separate accounts belong to separate humans, and checking whether a person is present remains open (HP-49).
 
 Run `amc vault dsar erase <request-id> --json` after the approvals. Read the outcome before retrying or closing. AMC checks legal holds and retention minimums and can remove eligible retained output and rewind copies. It reports shared or unavailable objects and data it cannot remove safely. Canonical inline payloads, primary blobs and signed metadata require separate handling. These limitations also apply when compaction keeps a second copy in the signed history.
 
-If erasure stops while writing the outcome, retry the same request. AMC can record recovery when its signed intent shows that the object was present before the attempt and the object is now absent. If a recorded model request used the removed bytes, `amc agent-loop verify` reports `payload-missing` for that request.
+If erasure stops before recording an outcome, retry the same request. AMC rechecks legal holds and retention before recording recovery from an unfinished, signed intent. A recovered outcome means the object is absent after an interrupted attempt. AMC cannot confirm that this request removed it. If a recorded model request used bytes that are now absent, `amc agent-loop verify` reports `payload-missing` for that request.
 
 Run `amc vault dsar close <request-id> --json` to sign the record of work done and outstanding actions. Closing records the AMC workflow state.
 
@@ -45,6 +45,6 @@ Run `amc vault dsar close <request-id> --json` to sign the record of work done a
 
 Review workspace file contents and names, standalone checkpoints, memory stores, audit descriptions, receipts and other stores outside the search coverage. Inventory local exports and backups, and review any restore before it returns old data to use. Coordinate with anyone who received copies. Follow up on retention at model providers, MCP servers, terminal log collectors and other systems that received data.
 
-Existing `vault dsar submit`, `status`, `list`, `complete` and `vault dsar-status` commands track older requests and run without a terminal. Their files and JSON output can include plaintext identifiers. Use the signed workflow above for new requests.
+Existing `vault dsar submit`, `status`, `list`, `complete` and `vault dsar-status` commands track older requests. They run without a terminal for people and owner scripts, including CI. They now refuse callers with known agent markers or workspaces in agent mode because their output can include plaintext identifiers. Use the signed workflow above for new requests.
 
 Someone with direct access to write ledger rows can create conflicting request session IDs, including legacy `dsar-<id>-N` IDs, and prevent a request from opening.

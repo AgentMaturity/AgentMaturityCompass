@@ -18,7 +18,11 @@ vi.mock("../src/vault/operatorContext.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../src/vault/operatorContext.js")>(),
   interactiveOperator: () => harness.operator ? { ok: true } : { ok: false, reason: "agent-marker" }
 }));
-vi.mock("../src/vault/dsarErasure.js", () => ({ executeSubjectErasure: harness.erase, subjectErasureVerificationLines: vi.fn() }));
+vi.mock("../src/vault/dsarErasure.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/vault/dsarErasure.js")>(),
+  executeSubjectErasure: harness.erase,
+  subjectErasureVerificationLines: vi.fn()
+}));
 vi.mock("../src/session/sessionSubjectSearch.js", () => ({
   searchSessionSubjects: harness.search,
   readVerifiedSubjectMatches: harness.readMatches
@@ -38,7 +42,10 @@ vi.mock("../src/approvals/approvalChainStore.js", async (importOriginal) => ({
 import { ensureSigningKeys } from "../src/crypto/keys.js";
 import { createSession, initUsersConfig } from "../src/auth/authApi.js";
 import { openLedger } from "../src/ledger/ledger.js";
+import { sha256Hex } from "../src/utils/hash.js";
+import { canonicalize } from "../src/utils/json.js";
 import { decryptVaultPayload } from "../src/vault/vaultCrypto.js";
+import { appendDsarWorkflowStep, readDsarWorkflowSteps } from "../src/vault/dsarWorkflowRecords.js";
 import {
   closeSubjectRequest, eraseSubjectRequest, exportSubjectRequest, openSubjectAccessPackage, openSubjectRequest,
   readSubjectRequest, recordSubjectRectificationNote, requestSubjectErasureApproval, reviewSubjectRequest, searchSubjectRequest
@@ -150,6 +157,23 @@ test("requires distinct approvals bound to the review and resumes only the same 
   expect(harness.erase).toHaveBeenLastCalledWith({ workspace, requestId, hits: [firstHit] });
   expect(JSON.stringify(result)).not.toContain(marker);
   expect(readFileSync(join(workspace, ".amc", "evidence.sqlite")).includes(Buffer.from(marker))).toBe(false);
+});
+
+test("refuses to start or resume a signed legacy grant without an authenticated requester", () => {
+  const requestId = review("erasure");
+  const before = readDsarWorkflowSteps(workspace, requestId);
+  const reviewStep = before.at(-1)?.body;
+  if (reviewStep?.action !== "review") throw new Error("Expected a signed review fixture.");
+  appendDsarWorkflowStep(workspace, requestId, before, { action: "approval", approvalId, agentId: "agent", requestBindingDigest: "d".repeat(64) });
+  const withApproval = readDsarWorkflowSteps(workspace, requestId);
+  appendDsarWorkflowStep(workspace, requestId, withApproval, { action: "erase-started", approvalId, reviewSha256: reviewStep.reviewSha256,
+    pendingSha256: sha256Hex(canonicalize([firstHit])) });
+  const withStart = readDsarWorkflowSteps(workspace, requestId);
+  harness.readConsumption.mockReturnValue({ executionId: `dsar:${requestId}` });
+  expect(() => eraseSubjectRequest(workspace, requestId)).toThrow("no authenticated requester");
+  expect(harness.readConsumption).not.toHaveBeenCalled();
+  expect(harness.erase).not.toHaveBeenCalled();
+  expect(readDsarWorkflowSteps(workspace, requestId)).toEqual(withStart);
 });
 
 test("recomputes the signed step hash before folding a tampered request", () => {

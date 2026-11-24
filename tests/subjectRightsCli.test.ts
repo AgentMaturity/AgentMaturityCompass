@@ -6,6 +6,7 @@ import inquirer from "inquirer";
 import { afterEach, expect, test, vi } from "vitest";
 import { registerSessionCommands } from "../src/cli-session-commands.js";
 import { registerDsarCommands } from "../src/cli-subject-rights-commands.js";
+import { setMode } from "../src/mode/mode.js";
 import * as workflow from "../src/vault/dsarWorkflow.js";
 import { searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
 import { AGENT_ENV_MARKERS, askToUnlockForSigning } from "../src/vault/operatorContext.js";
@@ -155,62 +156,126 @@ test("decrypts only to a new private file and preserves an existing destination"
   expect(JSON.parse(readFileSync(result, "utf8"))).toEqual({ subject: "private-data-fixture" });
 });
 
-function nonInteractiveLegacy() {
+async function nonInteractiveLegacy() {
   const { workspace, output, error } = operator();
   vi.spyOn(process, "stdin", "get").mockReturnValue({ isTTY: false } as typeof process.stdin);
-  const { cli } = program();
-  registerDsarCommands(cli.command("vault"));
+  vi.stubEnv("HOME", workspace);
+  vi.stubEnv("AMC_HOME", join(workspace, "amc-home"));
+  vi.stubEnv("AMC_NO_AUTO_REBUILD", "1");
+  vi.stubEnv("NO_COLOR", "1");
+  vi.resetModules();
+  const fatal = await import("../src/runtime/fatalDiagnostic.js");
+  vi.spyOn(fatal, "installFatalHandlers").mockImplementation(() => {});
+  const preflight = vi.spyOn(await import("../src/vault/passphraseFile.js"), "unlockWithPassphraseFile");
+  // cli.ts starts parsing on import. Capture its real program and run each case with its hooks registered.
+  const registration: { cli?: Command } = {};
+  const parse = vi.spyOn(Command.prototype, "parseAsync").mockImplementationOnce(function (this: Command) {
+    registration.cli = this;
+    return Promise.resolve(this);
+  });
+  await import("../src/cli.js");
+  parse.mockRestore();
+  const registered = registration.cli;
+  if (registered === undefined) throw new Error("The CLI did not register its Commander program.");
   return {
+    workspace, preflight,
     storePath: join(workspace, ".amc", "vault", "dsar", "requests.json"),
     auditPath: join(workspace, ".amc", "vault", "dsar", "audit.jsonl"),
     run: async (...args: string[]) => {
       output.mockClear();
       error.mockClear();
-      await cli.parseAsync(["node", "amc", "vault", ...args]);
-      return { lines: output.mock.calls.map(fields => fields.join(" ")), errors: error.mock.calls.map(fields => fields.join(" ")) };
+      process.exitCode = 0;
+      await registered.parseAsync(["vault", ...args], { from: "user" });
+      return { lines: output.mock.calls.map(fields => fields.join(" ")), errors: error.mock.calls.map(fields => fields.join(" ")),
+        exit: process.exitCode };
     }
   };
 }
 
 test("legacy JSON commands preserve request shapes and identifiers without a terminal", async () => {
-  const { run, storePath, auditPath } = nonInteractiveLegacy();
+  const { run, storePath, auditPath, preflight } = await nonInteractiveLegacy();
   const subject = "legacy-characterisation-fixture";
+  // d49969d7f~1:src/cli.ts:21379-21381
   const submitted = JSON.parse((await run("dsar", "submit", "--subject", subject, "--json")).lines[0]!);
   const id = submitted.request.requestId;
   expect(submitted).toEqual({ request: {
     requestId: id, subject, type: "access", status: "pending", createdTs: expect.any(Number),
     updatedTs: expect.any(Number), completedTs: null
   }, storePath, auditPath });
+  // d49969d7f~1:src/cli.ts:21397-21399
   expect(JSON.parse((await run("dsar", "status", id, "--json")).lines[0]!)).toEqual(submitted);
+  // d49969d7f~1:src/cli.ts:21416-21418
   expect(JSON.parse((await run("dsar", "list", "--json")).lines[0]!)).toEqual({ requests: [submitted.request], storePath, auditPath });
+  // d49969d7f~1:src/cli.ts:21462-21472
   expect(JSON.parse((await run("dsar-status", "--json")).lines[0]!)).toEqual({
     total: 1, pending: 1, complete: 0, requests: [submitted.request], storePath, auditPath
   });
+  // d49969d7f~1:src/cli.ts:21439-21441
   expect(JSON.parse((await run("dsar", "complete", id, "--json")).lines[0]!)).toEqual({
     ...submitted, request: { ...submitted.request, status: "awaiting-fulfilment", updatedTs: expect.any(Number) }
   });
-});
+  expect(preflight).toHaveBeenCalledTimes(5);
+}, 120_000);
 
 test("legacy text follows the pre-C13 CLI formatting and errors without a terminal", async () => {
-  const { run, storePath, auditPath } = nonInteractiveLegacy();
+  const { run, storePath, auditPath } = await nonInteractiveLegacy();
   const subject = "legacy-text-fixture";
+  // d49969d7f~1:src/cli.ts:21419-21423
   expect((await run("dsar", "list")).lines).toEqual(["\nDSAR requests", "  No DSAR requests found.", `  Store: ${storePath}`]);
   const submitted = (await run("dsar", "submit", "--subject", subject)).lines;
   const id = submitted[1]?.slice("  Request ID: ".length);
+  // d49969d7f~1:src/cli.ts:21382-21387
   expect(submitted).toEqual(["\nDSAR request submitted", `  Request ID: ${id}`, "  Type: access",
     "  Status: pending", `  Store: ${storePath}`, `  Audit: ${auditPath}`]);
+  // d49969d7f~1:src/cli.ts:21400-21406
   expect((await run("dsar", "status", id!)).lines).toEqual(["\nDSAR request status", `  Request ID: ${id}`,
     `  Subject: ${subject}`, "  Type: access", "  Status: pending", expect.stringMatching(/^  Created: .*Z$/), expect.stringMatching(/^  Updated: .*Z$/)]);
+  // d49969d7f~1:src/cli.ts:21425-21429
   expect((await run("dsar", "list")).lines).toEqual(["\nDSAR requests", `  ${id} access      pending    ${subject}`, `  Store: ${storePath}`, `  Audit: ${auditPath}`]);
+  // d49969d7f~1:src/cli.ts:21474-21477
   expect((await run("dsar-status")).lines).toEqual(["\n🔒  DSAR Status", "Pending Requests: 1", "Complete Requests: 0", `Store: ${storePath}`]);
+  // d49969d7f~1:src/cli.ts:21446-21452
   expect((await run("dsar", "complete", id!)).lines).toEqual([`DSAR request awaiting fulfilment: ${id}`,
     "  AMC recorded the request but did not access, export or erase any data.",
     "  Complete the data work in your systems, then record it here.", `  Audit: ${auditPath}`]);
+  // d49969d7f~1:src/cli.ts:21407,21453,21388 forward the original DSAR errors.
   expect((await run("dsar", "status", "missing-request")).errors).toEqual(["DSAR request not found: missing-request"]);
   expect((await run("dsar", "complete", "missing-request")).errors).toEqual(["DSAR request not found: missing-request"]);
   expect((await run("dsar", "submit", "--subject", " ")).errors).toEqual(["DSAR subject is required."]);
   expect(process.exitCode).toBe(1);
-});
+}, 120_000);
+
+test.each(["agent marker", "agent mode"] as const)("the real legacy DSAR commands refuse an %s", async (caller) => {
+  const { run, workspace, storePath, auditPath } = await nonInteractiveLegacy();
+  const subject = "synthetic-legacy-subject";
+  const { request: { requestId } } = JSON.parse((await run("dsar", "submit", "--subject", subject, "--json")).lines[0]!);
+  const paths = [storePath, auditPath];
+  const prior = paths.map(path => readFileSync(path, "utf8"));
+  if (caller === "agent marker") vi.stubEnv("CODEX_SANDBOX", "fixture");
+  else setMode(workspace, "agent");
+  for (const args of [["dsar", "submit", "--subject", subject], ["dsar", "status", requestId],
+    ["dsar", "list"], ["dsar", "complete", requestId], ["dsar-status"]]) {
+    expect(await run(...args, "--json"), args[1] ?? args[0]).toEqual({
+      exit: 1, lines: [], errors: ["Legacy DSAR commands are available to people and owner scripts only."]
+    });
+  }
+  expect(paths.map(path => readFileSync(path, "utf8"))).toEqual(prior);
+}, 120_000);
+
+test.each([["erase", "eraseSubjectRequest"], ["report", "readSubjectRequest"]] as const)(
+  "%s displays interrupted absence with the recovered flag and explanation", async (command, call) => {
+    const { output } = operator();
+    const { cli } = program();
+    registerDsarCommands(cli.command("vault"));
+    const entry = { status: "interrupted-absence", reason: "spill-absence-after-interruption", recovered: true,
+      message: "absent after an interrupted attempt; AMC cannot confirm that this request removed it" };
+    vi.mocked(workflow[call]).mockReturnValue({ erasure: { entries: [entry] } } as never);
+    for (const format of [[], ["--json"]]) {
+      output.mockClear();
+      await cli.parseAsync(["node", "amc", "vault", "dsar", command, "fixture", ...format]);
+      expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toEqual({ erasure: { entries: [entry] } });
+    }
+  });
 
 test("an incorrect inline vault passphrase yields the signed command's plain refusal", async () => {
   const { cli } = program();

@@ -470,9 +470,6 @@ export function decideApprovalForIntent(params: {
   if (subjectErasure && (!request.initiator || request.authorizationIntent?.requesterUserId !== request.initiator)) {
     throw new Error("This erasure approval has no authenticated requester. Ask the requester to file it again.");
   }
-  if (subjectErasure && params.decision === "APPROVED" && params.userId === request.initiator) {
-    throw new Error("The requester account cannot approve its own erasure request.");
-  }
   // The signed request's own rule and the class's rule in the signed approval policy now must both allow one local person.
   if (params.reviewerAuthentication === "terminal" && params.decision === "APPROVED" && (!terminalApproverAllowed(request)
     || !terminalApproverAllowed(approvalRuleForAction(loadApprovalPolicy(params.workspace), request.actionClass)))) {
