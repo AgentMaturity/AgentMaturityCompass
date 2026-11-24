@@ -97,6 +97,8 @@ Keys are stable; lanes cite them.
 - HP-55 Session export returns 409 with verification guidance when the session store fails its checks and 404 when verified history has no such session.
   Oversight assessment uses the named agent's evidence-backed diagnostic scores, reports missing evidence explicitly, and returns 404 for an unknown agent in the API.
   The native agent records a refusal for an invalid inbox target before queuing or waking any work.
+  Memory assessment uses the named agent's verified diagnostic, preserves measured zero, and reports missing evidence with a null score.
+  Diagnostic and assurance report reads check the directory chain and accept only bounded regular files before using their contents.
 
 ### Orchestration and protocols (D6, R12, R13)
 - HP-25 Sub-agent definitions lack model, permission-mode and skills fields, scopes and fork modes.

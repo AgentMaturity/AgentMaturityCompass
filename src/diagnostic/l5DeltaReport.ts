@@ -15,8 +15,8 @@ import { join, dirname } from "node:path";
 import { questionBank } from "./questionBank.js";
 import { notEvaluatedLevel } from "./levelSemantics.js";
 import { classifyControls, type ControlEnforcementLevel } from "./controlClassification.js";
-import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
-import { latestRunFile } from "./runReportResolution.js";
+import { ensureDir, writeFileAtomic } from "../utils/fs.js";
+import { latestRunFile, readRunReportBytes } from "./runReportResolution.js";
 import type { DiagnosticReport, QuestionScore } from "../types.js";
 
 // ---------------------------------------------------------------------------
@@ -146,10 +146,9 @@ function getL5Requirements(questionId: string): { missing: string[]; evidence: s
 // ---------------------------------------------------------------------------
 
 function loadLatestReport(workspace: string, agentId: string): DiagnosticReport | null {
-  const latest = latestRunFile(workspace, agentId);
-  if (!latest) return null;
   try {
-    return JSON.parse(readUtf8(latest)) as DiagnosticReport;
+    const latest = latestRunFile(workspace, agentId);
+    return latest ? JSON.parse(readRunReportBytes(workspace, latest).toString("utf8")) as DiagnosticReport : null;
   } catch {
     return null;
   }

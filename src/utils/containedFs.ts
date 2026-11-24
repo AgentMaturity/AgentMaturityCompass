@@ -10,10 +10,11 @@
  */
 import { randomBytes } from "node:crypto";
 import {
-  closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, unlinkSync, writeSync,
+  closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync, writeSync,
   type Stats
 } from "node:fs";
 import { join } from "node:path";
+import { boundedRead } from "./boundedRead.js";
 import { noteCheckPassWrite, statIdentityInPass } from "./checkPass.js";
 
 const SEGMENT = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,255}$/;
@@ -109,8 +110,7 @@ function readContainedOnce(root: string, rel: string, maxBytes: number): Buffer 
     const now = lstatOrNull(path);
     if (now === null || now.dev !== opened.dev || now.ino !== opened.ino) throw new ReplacedWhileRead(`${path} changed while it was opened`);
     directoryChain(root, parts.slice(0, -1), false);
-    const bytes = Buffer.alloc(opened.size);
-    return bytes.subarray(0, readSync(fd, bytes, 0, bytes.length, 0));
+    return boundedRead(fd, maxBytes);
   } finally {
     closeSync(fd);
   }

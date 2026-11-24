@@ -13,6 +13,7 @@ import YAML from "yaml";
 import { guardCheck } from "./guardrails/guardEngine.js";
 import { openLedger, verifyLedgerIntegrity } from "./ledger/ledger.js";
 import { startMonitor, superviseProcess, wrapAny, wrapRuntime } from "./ledger/monitor.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { compareRuns, compareModels, explainDiagnosticReportStatus, generateReport, loadRunReport, resolveRunReport, runDiagnostic } from "./diagnostic/runner.js";
 import { aliasesForRun, listRunAliases, removeRunAlias, saveRunAlias } from "./diagnostic/runAliases.js";
 import { writeDiagnosticReportShareBundle } from "./diagnostic/reportShare.js";
@@ -22621,11 +22622,14 @@ score
 // Memory commands
 const memory = program.command("memory").description("Memory maturity assessment and management");
 memory.command("assess <agentId>").description("Full memory maturity assessment").option("--json", "JSON output").action(async (agentId: string, opts: { json?: boolean }) => {
-  const { assessMemoryMaturity } = await import("./score/memoryMaturity.js");
-  const result = assessMemoryMaturity({ agentId: 0 });
-  result.agentId = agentId;
-  const claim = unverifiedClaim("score:memoryMaturity", 0);
-  if (opts.json) { console.log(JSON.stringify(withClaimFields(result, claim), null, 2)); } else { console.log(chalk.bold(`Memory Maturity — ${agentId}`)); printClaimResult(claim, opts); console.log(`  Persistence: L${result.persistenceLevel}`); console.log(`  Continuity:  L${result.continuityLevel}`); console.log(`  Integrity:   L${result.integrityLevel}`); console.log(`  Overall:     ${result.overallScore}/100`); if (result.gaps.length) { console.log(chalk.yellow(`  Gaps: ${result.gaps.join("; ")}`)); } }
+  const { assessAgentMemory, formatAgentMemory } = await import("./score/agentMemory.js");
+  const result = assessAgentMemory(process.cwd(), agentId);
+  if (result.outcome !== "measured") process.exitCode = 1;
+  const claim = result.outcome === "measured"
+    ? unverifiedClaim("score:memoryMaturity", result.sampleSize, { evidenceRefs: [result.runId] })
+    : unverifiedClaim("score:memoryMaturity", 0);
+  if (opts.json) console.log(escapeTerminalControls(JSON.stringify(withClaimFields(result, claim), null, 2)));
+  else printTitledResult(formatAgentMemory(result), claim);
 });
 memory
   .command("writeback <episode>")
