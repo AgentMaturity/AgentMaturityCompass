@@ -118,7 +118,8 @@ function rankInputs(paths: readonly string[], verify: (json: string) => { ok: bo
   return paths.map((path) => {
     const json = readFileSync(resolve(path), "utf8");
     const check = verify(json);
-    if (!check.ok) throw new Error(`${text(path)} does not match its signed records (${check.problems.join(", ")}); an edited results file is never ranked`);
+    // HP-36 third review: the reason first, the path bounded on its own, so a long path never hides why.
+    if (!check.ok) throw new Error(`does not match its signed records (${check.problems.join(", ")}); an edited results file is never ranked: ${oneLineText(path, 120)}`);
     return { id: paths.filter((other) => basename(other) === basename(path)).length > 1 ? path : basename(path), results: JSON.parse(json) as EvalResults, legacy: check.legacy };
   });
 }
@@ -126,7 +127,7 @@ function rankInputs(paths: readonly string[], verify: (json: string) => { ok: bo
 function printRanking(ranking: readonly RankedVariant[], rule: string): void {
   for (const variant of ranking) {
     console.log(`  ${String(variant.rank).padStart(2)}. ${text(variant.id)}: ${variant.attemptsPassed}/${variant.attempts} attempts passed, ${variant.requiredPassed}/${variant.requiredTotal} required criteria, ${variant.optionalPassed} optional; time ${variant.timeMs === null ? "unknown" : `${variant.timeMs} ms`}${variant.tie ? chalk.yellow(` (tie: ${variant.tie})`) : ""}`);
-    console.log(chalk.gray(`      variant digests (persona template, per task): ${variant.recordedHarness.map((digest) => text(digest.slice(0, 12))).join(", ")}`));
+    console.log(chalk.gray(`      variant digests (persona template and settings, per task): ${variant.recordedHarness.map((digest) => text(digest.slice(0, 12))).join(", ")}`));
   }
   console.log(chalk.gray(`  rule: ${rule}`));
 }
@@ -176,7 +177,7 @@ export function registerEvalSuiteEvaluatorCommands(suite: Command, claim: SuiteC
     .option("--json", "Output as JSON")
     .action(async (paths: string[], opts: { json?: boolean }) => {
       try { await rankAction(paths, opts, claim); } catch (error) {
-        console.error(chalk.red(`eval suite rank failed: ${text(error instanceof Error ? error.message : String(error))}`));
+        console.error(chalk.red(`eval suite rank failed: ${oneLineText(error instanceof Error ? error.message : String(error), 600)}`));
         process.exitCode = 1;
       }
     });

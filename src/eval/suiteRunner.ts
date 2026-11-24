@@ -7,7 +7,7 @@
  * `EVAL_SUITE_RUN` audit row, so a later gate can refuse an edited file.
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { collectTrialReceipts } from "../experiments/trialReceipts.js";
@@ -25,7 +25,6 @@ import { evaluateAttempt, verdictFromCriteria, type CriterionVerdict } from "./e
 import { finalAssistantText } from "./evaluatorChecks.js";
 import { attemptHarness, recordEvaluation, type AttemptEvaluation, type EvaluatorSection } from "./evaluatorRecord.js";
 import { runTimingOf, type RunTiming } from "./runTiming.js";
-import type { CalibrationLookup } from "./suiteJudgeCalibration.js";
 import { gradeCommand, gradeText, type GraderResult } from "./suiteGraders.js";
 import { fixtureDigests, type LoadedSuite } from "./suiteLoader.js";
 import type { EvalTask } from "./suiteSchema.js";
@@ -146,19 +145,19 @@ const systemPromptTemplate = (task: EvalTask): string => task.systemPrompt ?? `Y
 
 interface AttemptRun { readonly record: EvalAttemptRecord; readonly evaluation: AttemptEvaluation; readonly cost: { status: string; attributedSubtotalUsd: number | null; unknownRequests: number } | null }
 
-interface AttemptPlan { readonly options: RunEvalSuiteOptions; readonly task: EvalTask; readonly attempt: number; readonly runId: string; readonly runRoot: string; readonly agentId: string;
-  readonly calibrations: Map<string, CalibrationLookup> }
+interface AttemptPlan { readonly options: RunEvalSuiteOptions; readonly task: EvalTask; readonly attempt: number; readonly runId: string; readonly runRoot: string; readonly agentId: string }
 
-/** Copies the agent-visible fixture into a fresh attempt directory (grader-only files never go there). */
-function prepareAttemptDir(plan: AttemptPlan): string {
+/** Copies the agent-visible fixture into a fresh attempt directory (grader-only files never go there); returns it with its identity. */
+function prepareAttemptDir(plan: AttemptPlan): { attemptDir: string; attemptRoot: { dev: bigint; ino: bigint } } {
   const attemptDir = join(plan.runRoot, plan.task.id, String(plan.attempt));
   mkdirSync(attemptDir, { recursive: true });
+  const made = statSync(attemptDir, { bigint: true });
   for (const file of plan.options.loaded.fixtures.get(plan.task.id) ?? []) {
     const target = join(attemptDir, ...file.relativePath.split("/"));
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, file.bytes, { mode: file.mode });
   }
-  return attemptDir;
+  return { attemptDir, attemptRoot: { dev: made.dev, ino: made.ino } };
 }
 
 /** The task's graders, exactly as before HP-36. */
@@ -185,7 +184,9 @@ async function runAgentTrial(plan: AttemptPlan, attemptDir: string, relDir: stri
     trialId: `${plan.runId}:${task.id}:${attempt}`, configDigest: sha256Hex(systemPrompt) } };
   let sessionId: string | null = null;
   const { runTrial } = providerTrialRunner(options.workspace, plan.agentId, options.provider,
-    { verbatimPrompt: true, tools: task.tools ?? suite.defaults.tools, extraGuard: { label: ATTEMPT_GUARD, guard: attemptGuard(options.workspace, attemptDir, label) }, onSession: (id) => { sessionId = id; } });
+    { verbatimPrompt: true, tools: task.tools ?? suite.defaults.tools, extraGuard: { label: ATTEMPT_GUARD, guard: attemptGuard(options.workspace, attemptDir, label) },
+      // HP-36 third review: the file tools themselves confine every path to the attempt folder when they resolve it to open.
+      fileBoundary: attemptDir, onSession: (id) => { sessionId = id; } });
   const began = Date.now();
   options.onProgress?.(`${label} running`);
   const result = await runBounded(runTrial, { view: { caseId: task.id, prompt: task.prompt.replaceAll("{{taskDir}}", relDir), context: null,
@@ -216,7 +217,7 @@ function simulatedReasonOf(rows: readonly EvidenceEvent[]): string | null {
 /** One attempt: the agent's sealed session, then the evaluator pass over its rows and end state. */
 async function runAttempt(plan: AttemptPlan): Promise<AttemptRun> {
   const { options, task, attempt } = plan;
-  const attemptDir = prepareAttemptDir(plan);
+  const { attemptDir, attemptRoot } = prepareAttemptDir(plan);
   const relDir = relative(options.workspace, attemptDir).split(sep).join("/");
   const label = `eval ${options.loaded.suite.suiteId}/${task.id}#${attempt}`;
   const template = systemPromptTemplate(task);
@@ -231,7 +232,7 @@ async function runAttempt(plan: AttemptPlan): Promise<AttemptRun> {
   // A trial that failed before its turn started (a session that never opened, a crashed harness) gave the agent nothing to fail.
   const turnStarted = rows.some((row) => row.event_type === "turn/start");
   const criteria = await evaluateAttempt({ workspace: options.workspace, loaded: options.loaded, task, provider: options.provider, allowUnconfined: options.allowUnconfinedGraders === true,
-    label: `${options.loaded.suite.suiteId}:${task.id}`, calibrations: plan.calibrations, evidence: { workspace: options.workspace, sessionId, attemptDir, rows, finalText: result.ok ? text : null,
+    label: `${options.loaded.suite.suiteId}:${task.id}`, evidence: { workspace: options.workspace, sessionId, attemptDir, attemptRoot, rows, finalText: result.ok ? text : null,
       finalTextRef: rowId === null ? null : `session:${sessionId ?? "?"}#${rowId}` },
     ...(options.stubJudgeTransport === undefined ? {} : { stubJudgeTransport: options.stubJudgeTransport }) }, graders);
   // The rule before HP-36 holds for every task: a run that did not end ok is `fail` (or `error` when its turn never
@@ -268,13 +269,12 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const tasks: Array<{ taskId: string; attempts: EvalAttemptRecord[]; score: TaskScore }> = [];
   const evaluations: AttemptEvaluation[] = [];
   const durations: number[] = [];
-  const calibrations = new Map<string, CalibrationLookup>();
   let costUsd = 0, costComplete = true, unknownCostRequests = 0;
 
   for (const task of selected) {
     const records: EvalAttemptRecord[] = [];
     for (let attempt = 1; attempt <= options.attempts; attempt += 1) {
-      const { record, evaluation, cost } = await runAttempt({ options, task, attempt, runId, runRoot, agentId, calibrations });
+      const { record, evaluation, cost } = await runAttempt({ options, task, attempt, runId, runRoot, agentId });
       durations.push(record.durationMs);
       if (cost === null || cost.status !== "complete" || cost.attributedSubtotalUsd === null) costComplete = false; else costUsd += cost.attributedSubtotalUsd;
       unknownCostRequests += cost?.unknownRequests ?? 0;
@@ -291,9 +291,8 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
     taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graderMode: options.allowUnconfinedGraders ? "unsafe-unconfined-allowed" : "confined-or-refused", tasks,
     summary: { ...summary, cost: { attributedUsd: costComplete && summary.attempts > 0 ? costUsd : null, complete: costComplete && summary.attempts > 0, unknownRequests: unknownCostRequests } },
     graderFixtures: fixtureDigests(options.loaded, "graderFixtures"), evaluator,
-    grading: gradingManifest({ workspace: options.workspace, loaded: options.loaded, tasks: selected, provider: options.provider, allowUnconfined: options.allowUnconfinedGraders === true,
-      taskSelection: options.taskIds === undefined ? null : [...options.taskIds], calibrations,
-      commandChecks: tasks.flatMap((task) => task.attempts.flatMap((attempt) => [...attempt.graders, ...attempt.criteria.flatMap((criterion) => criterion.checks)])) }) };
+    grading: gradingManifest({ loaded: options.loaded, tasks: selected, provider: options.provider, allowUnconfined: options.allowUnconfinedGraders === true,
+      taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graded: tasks }) };
   const json = JSON.stringify(results, null, 2);
   const resultsSha256 = sha256Hex(json);
   recordRun(options.workspace, results, resultsSha256);

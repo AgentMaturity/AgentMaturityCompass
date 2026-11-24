@@ -11,10 +11,25 @@
  *
  * Names follow the platform: on POSIX only `/` separates parts, so a backslash is part of a file name; empty and `.`
  * parts are dropped (`./a`, `a//b` mean what they always meant); `..` is refused. The pin holds the process working
- * directory for one short synchronous read; it refuses on Windows and in worker threads (an error, never a fallback).
+ * directory for one short synchronous read; where a folder cannot be held (Windows, worker threads) an attempt read is
+ * an error, `platform-unsupported`, never a fallback. A restore of the working folder that fails aborts the caller
+ * (ERR_AMC_PIN_RESTORE is rethrown, never one unreadable file).
+ *
+ * HP-36 third review: the suite's own files (the suite, its fixtures, labelled sets and signatures) are written by the
+ * suite author, not the agent, and loading must work wherever base worked. `readSuiteFile` uses the held chain where it
+ * is available and otherwise an unpinned no-follow read: every part checked with lstat, the file opened without
+ * following a link where the platform can, and the opened file matched to the checked one by device and inode.
  */
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
-import { withPinnedDirectory } from "../tools/builtin/pinnedDirectory.js";
+import { join } from "node:path";
+import { pinnedDirectoryRefusal, withPinnedDirectory } from "../tools/builtin/pinnedDirectory.js";
+
+export interface HostileReadOptions {
+  /** The root's device and inode as saved when it was made: the root entered must be that folder. */
+  readonly rootIdentity?: { readonly dev: bigint; readonly ino: bigint };
+  /** For race tests: runs right before each folder below the root is entered. */
+  readonly beforeStep?: (folder: string) => void;
+}
 
 export type HostileRead =
   | { readonly kind: "absent" }
@@ -29,16 +44,22 @@ export function relativeParts(rel: string): string[] | null {
   return parts.length === 0 || parts.includes("..") || rel.startsWith("/") ? null : parts;
 }
 
-/** Inside the pinned folder: open the plain name without following, check it, read it completely. */
-function readLeaf(name: string, maxBytes: number): HostileRead {
-  let fd: number;
-  try { fd = openSync(`./${name}`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch (error) {
+const NO_FOLLOW = (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+
+/** Open `path` (relative to the pinned folder, or absolute) without following a link; null result means absent. */
+function openNoFollow(path: string): number | HostileRead {
+  try { return openSync(path, constants.O_RDONLY | NO_FOLLOW); } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT") return { kind: "absent" };
     return code === "ELOOP" || code === "EMLINK" ? refused("link-not-followed", "the file is a symbolic link") : refused("unreadable", `the file could not be opened (${code ?? "error"})`);
   }
+}
+
+/** Check an opened descriptor and read it completely; `expected` is the identity checked before the open, if any. */
+function readOpened(fd: number, maxBytes: number, expected?: { dev: number; ino: number }): HostileRead {
   try {
     const opened = fstatSync(fd);
+    if (expected !== undefined && (opened.dev !== expected.dev || opened.ino !== expected.ino)) return refused("link-not-followed", "the file changed between the check and the open");
     if (!opened.isFile()) return refused("not-a-plain-file", "not a regular file");
     if (opened.nlink !== 1) return refused("hard-link", `a file with ${opened.nlink} links is refused`);
     if (opened.size > maxBytes) return refused("too-large", `${opened.size} bytes, over the ${maxBytes}-byte limit`);
@@ -55,33 +76,67 @@ function readLeaf(name: string, maxBytes: number): HostileRead {
   }
 }
 
+/** Inside the pinned folder: open the plain name without following, check it, read it completely. */
+function readLeaf(name: string, maxBytes: number): HostileRead {
+  const fd = openNoFollow(`./${name}`);
+  return typeof fd === "number" ? readOpened(fd, maxBytes) : fd;
+}
+
 function classify(error: unknown): HostileRead {
   const code = (error as NodeJS.ErrnoException).code;
+  if (code === "ERR_AMC_PIN_RESTORE") throw error; // the process is in the wrong folder: abort, never one failed file
   if (code === "ENOENT") return { kind: "absent" };
   if (code === "ERR_AMC_PIN_MOVED" || code === "ELOOP") return refused("link-not-followed", "a folder on the way is a link or was moved");
   if (code === "ENOTDIR") return refused("not-a-folder", "a part of the path on the way is not a folder");
-  if (code === "ERR_AMC_PIN_REFUSED") return refused("pin-refused", "a folder cannot be held on this platform, so nothing is read");
+  if (code === "ERR_AMC_PIN_REFUSED") return refused("platform-unsupported", "a folder cannot be held on this platform or thread, so nothing is read");
   return refused("unreadable", `the file could not be read (${code ?? "error"})`);
 }
 
-/** One file under `root` read as hostile input; never throws for what the folder holds. `beforeStep` is for race tests. */
-export function readHostileFile(root: string, rel: string, maxBytes: number, beforeStep?: (folder: string) => void): HostileRead {
+/** The folders on the way checked with lstat: absent means the file is absent; a link or a non-folder is refused. */
+function walkFolders(root: string, folders: readonly string[]): HostileRead | null {
+  let walked = root;
+  for (const folder of folders) {
+    walked = join(walked, folder);
+    const stat = lstatOrNull(walked);
+    if (stat === null) return { kind: "absent" };
+    if (stat.isSymbolicLink()) return refused("link-not-followed", "a folder on the way is a symbolic link");
+    if (!stat.isDirectory()) return refused("not-a-folder", "a part of the path on the way is not a folder");
+  }
+  return null;
+}
+
+/** One file under `root` read as hostile input; never throws for what the folder holds (a failed restore aborts). */
+export function readHostileFile(root: string, rel: string, maxBytes: number, opts: HostileReadOptions = {}): HostileRead {
   const parts = relativeParts(rel);
   if (parts === null) return refused("path-not-allowed", "the path is absolute, empty or climbs with '..'");
   const folders = parts.slice(0, -1);
   try {
-    // A folder on the way that is absent means the file is absent; one that exists but is not a real folder is refused.
-    let walked = root;
-    for (const folder of folders) {
-      walked = `${walked}/${folder}`;
-      const stat = lstatOrNull(walked);
-      if (stat === null) return { kind: "absent" };
-      if (stat.isSymbolicLink()) return refused("link-not-followed", "a folder on the way is a symbolic link");
-      if (!stat.isDirectory()) return refused("not-a-folder", "a part of the path on the way is not a folder");
-    }
-    // The authoritative walk: the held chain, then the open, in one operation.
-    return withPinnedDirectory(root, folders, false, () => readLeaf(parts[parts.length - 1]!, maxBytes),
-      beforeStep === undefined ? {} : { beforeStep: (_step, folder) => beforeStep(folder) });
+    const early = walkFolders(root, folders);
+    if (early !== null) return early;
+    // The authoritative walk: the held chain from the saved root identity, then the open, in one operation.
+    const beforeStep = opts.beforeStep;
+    return withPinnedDirectory(root, folders, false, () => readLeaf(parts[parts.length - 1]!, maxBytes), {
+      ...(opts.rootIdentity === undefined ? {} : { rootIdentity: opts.rootIdentity }),
+      ...(beforeStep === undefined ? {} : { beforeStep: (_step, folder) => beforeStep(folder) }) });
+  } catch (error) {
+    return classify(error);
+  }
+}
+
+/** A suite author's file: held chain where available, else an unpinned no-follow read matched by identity. */
+export function readSuiteFile(root: string, rel: string, maxBytes: number): HostileRead {
+  if (pinnedDirectoryRefusal() === null) return readHostileFile(root, rel, maxBytes);
+  const parts = relativeParts(rel);
+  if (parts === null) return refused("path-not-allowed", "the path is absolute, empty or climbs with '..'");
+  try {
+    const early = walkFolders(root, parts.slice(0, -1));
+    if (early !== null) return early;
+    const path = join(root, ...parts);
+    const checked = lstatOrNull(path);
+    if (checked === null) return { kind: "absent" };
+    if (checked.isSymbolicLink()) return refused("link-not-followed", "the file is a symbolic link");
+    const fd = openNoFollow(path);
+    return typeof fd === "number" ? readOpened(fd, maxBytes, { dev: checked.dev, ino: checked.ino }) : fd;
   } catch (error) {
     return classify(error);
   }

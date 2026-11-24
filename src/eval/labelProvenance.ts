@@ -19,6 +19,7 @@ import { loadTrustContext } from "../trust/index.js";
 import { checkSignature } from "../trust/signatureCheck.js";
 import { ensureContainedDir, readContainedOrNull, writeContained } from "../utils/containedFs.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
+import { sha256Hex } from "../utils/hash.js";
 import type { LabelSetSnapshot } from "./suiteLoader.js";
 
 const STORE_REL = "state/eval-labels.json";
@@ -28,7 +29,13 @@ const storeSchema = z.strictObject({ type: z.literal("amc.eval-labels"), version
 const signatureSchema = z.strictObject({ type: z.literal("amc.eval-label-signature"), version: z.literal(1), labelSetSha256: sha,
   signature: z.string().min(1).max(512), publicKeyPem: z.string().min(1).max(4096) });
 
-export type LabelProvenance = { readonly status: "accepted"; readonly at: string } | { readonly status: "signed"; readonly keyId: string } | { readonly status: "none"; readonly reason: string };
+/**
+ * Where a labelled set's authority comes from. `root` names the exact trust root that admitted it (HP-36 third review):
+ * `person:<sha256 of the acceptance record>` or `trust-list:<key id>:<sha256 of the public key>`. A calibration records
+ * it, and stands only while the same root still admits the set.
+ */
+export type LabelProvenance = { readonly status: "accepted"; readonly at: string; readonly root: string } | { readonly status: "signed"; readonly keyId: string; readonly root: string }
+  | { readonly status: "none"; readonly reason: string };
 interface StoreOptions { readonly amcHome?: string; readonly env?: NodeJS.ProcessEnv; readonly workspace?: string }
 type Store = z.infer<typeof storeSchema>;
 
@@ -93,17 +100,20 @@ function signedBy(labels: LabelSetSnapshot): Extract<LabelProvenance, { status: 
   if (check.admission.status !== "admitted" || check.admission.source !== "trust-list" || check.admission.keyId === null) {
     return { status: "none", reason: `the label signing key is not admitted by this machine's trust list (${check.admission.status})` };
   }
-  return { status: "signed", keyId: check.admission.keyId };
+  return { status: "signed", keyId: check.admission.keyId, root: `trust-list:${check.admission.keyId}:${sha256Hex(parsed.publicKeyPem.trim())}` };
 }
 
 /** Where this labelled set's authority comes from, or why it has none. */
 export function labelProvenance(labels: LabelSetSnapshot, opts: StoreOptions = {}): LabelProvenance {
   const location = storeRefusal(opts);
-  const store = location !== null ? "corrupt" as const : readStore(opts);
+  // HP-36 third review: both routes load their trust roots from the AMC home, so a home inside the workspace (where an
+  // agent could write a trust list or an acceptance) gives no provenance by either route.
+  if (location !== null) return { status: "none", reason: `${location}; no person's acceptance or trust-listed signature from there counts` };
+  const store = readStore(opts);
   const accepted = store === "corrupt" ? undefined : store.accepted[labels.sha256];
-  if (accepted !== undefined) return { status: "accepted", at: accepted.at };
+  if (accepted !== undefined) return { status: "accepted", at: accepted.at, root: `person:${sha256Hex(canonicalize(accepted))}` };
   const signed = signedBy(labels);
-  return signed.status === "signed" ? signed : { status: "none", reason: `${location !== null ? `${location}; ` : store === "corrupt" ? "the labelled-set store is unreadable; " : ""}no person accepted this labelled set and ${signed.reason}` };
+  return signed.status === "signed" ? signed : { status: "none", reason: `${store === "corrupt" ? "the labelled-set store is unreadable; " : ""}no person accepted this labelled set and ${signed.reason}` };
 }
 
 /** The `<labels>.sig.json` text for a labelled set digest, signed with an Ed25519 or P-256 private key. */

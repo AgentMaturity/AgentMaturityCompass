@@ -50,10 +50,11 @@ const judgeKeySchema = z.object({ providerId: z.string(), model: z.string(), bas
 export type JudgeKey = z.infer<typeof judgeKeySchema>;
 const itemSchema = z.object({ id: z.string(), label: z.enum(["pass", "fail"]), verdict: z.enum(["pass", "fail", "error"]), sessionId: z.string().min(1),
   nonce: z.string().regex(/^[0-9a-f]{32}$/) }).strict();
-const provenanceSchema = z.union([z.object({ status: z.literal("accepted"), at: z.string() }).strict(), z.object({ status: z.literal("signed"), keyId: z.string() }).strict()]);
+const provenanceSchema = z.union([z.object({ status: z.literal("accepted"), at: z.string(), root: z.string().min(1) }).strict(),
+  z.object({ status: z.literal("signed"), keyId: z.string(), root: z.string().min(1) }).strict()]);
 const statedSchema = z.object({ items: z.number().int(), agreements: z.number().int(), agreement: z.number(), agreement95: z.object({ lower: z.number(), upper: z.number() }).strict(),
   kappa: z.number(), calibrated: z.boolean() }).strict();
-const SCHEMA = "amc.eval-judge-calibration/v3";
+const SCHEMA = "amc.eval-judge-calibration/v4";
 const pendingSchema = z.object({ schema: z.literal(SCHEMA), status: z.literal("pending"), key: judgeKeySchema, runId: z.string().min(1), at: z.number().int() }).strict();
 /** `stated` and each item's `verdict` are what the calibration found when it ran, kept for readers; at use every verdict is recounted from its session. */
 const completeSchema = z.object({ schema: z.literal(SCHEMA), status: z.literal("complete"), key: judgeKeySchema, runId: z.string().min(1), items: z.array(itemSchema).max(2_000),
@@ -107,7 +108,7 @@ export async function calibrateJudge(input: { workspace: string; provider: Trial
   const items: CalibrationRecord["items"] = [];
   for (const item of set.items) {
     const judged = await runJudge({ workspace: input.workspace, provider: input.provider, rubric: input.check.rubric, answer: item.answer, label: `${input.label}:calibration`,
-      casebookId: calibrationCasebook(runId), trialId: item.id, ...(input.stubTransport === undefined ? {} : { stubTransport: input.stubTransport }) });
+      casebookId: calibrationCasebook(runId), trialId: item.id, item: { key, id: item.id, answer: item.answer }, ...(input.stubTransport === undefined ? {} : { stubTransport: input.stubTransport }) });
     if (judged.reason === "judge-failed" || judged.sessionId === null) {
       throw new Error(`the judge session for item ${item.id} did not complete (${judged.detail}); the pending record stays, so this judge is uncalibrated until a calibration completes. Calibrate again later, or raise the workspace budget for eval-judge`);
     }
@@ -156,7 +157,9 @@ function judgeNewest(newest: Newest | null, key: JudgeKey, labels: LabelSetSnaps
   if (record.status === "pending") return uncalibrated("a calibration of this judge started and has no result (it is running, or it stopped); calibrate again");
   if (!itemsMatchLabels(record, labels)) return uncalibrated("the newest calibration's items do not match the labelled set; calibrate again");
   if (provenance.status === "none") return uncalibrated(`the labelled set has no provenance now: ${provenance.reason}`);
-  const counted = sessionVerdicts({ ...sessions, runId: record.runId, items: record.items, key });
+  if (provenance.root !== record.provenance.root) return uncalibrated(`the trust root that admitted the labelled set for this calibration (${record.provenance.root.slice(0, 40)}) is not available now; calibrate again`);
+  const answers = new Map(parseLabelSet(labels.bytes).items.map((item) => [item.id, item.answer]));
+  const counted = sessionVerdicts({ ...sessions, runId: record.runId, items: record.items, key, answers });
   if ("problem" in counted) return uncalibrated(`the newest calibration's judge sessions do not stand: ${counted.problem}`);
   const stats = calibrationStats(record.items.map((item, index) => ({ label: item.label, verdict: counted.verdicts[index]! })));
   return stats.calibrated ? { status: "calibrated", recordSha256: newest.meta.recordSha256 as string, stats }

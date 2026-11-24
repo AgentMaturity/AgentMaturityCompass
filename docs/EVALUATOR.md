@@ -29,13 +29,18 @@ amc eval suite rank <results.json> [<results.json> ...] [--json]
   visible fixture is refused even when the names differ. Older suites that keep their test in `fixture` still run; `run`
   prints a note for each such task.
 - The evaluator reads the attempt folder as hostile input, with the containment check and the open in one operation: it
-  holds the folder chain (enters the attempt folder by identity and each folder below it by name, the way the native file
-  tools do, so a folder swapped for a link is refused), then opens the file by name in the folder it holds without
+  holds the folder chain (enters the attempt folder by the identity saved when the folder was made, and each folder below
+  it by name, the way the native file tools do, so a folder swapped for a link, or the attempt folder itself replaced, is
+  refused), then opens the file by name in the folder it holds without
   following links, checks it is a plain file with a single link, and reads it completely (a short read is an `error`).
   At most 1 MiB for checks, 50 MiB for an output copied to a command grader. A link, a named pipe or a hard link is an
   `error`, never a pass. Names are read as the platform spells them: on macOS and Linux only `/` separates parts (a
   backslash is part of a name), `./a` and `a//b` mean what they always meant, and `..` is refused. These reads need the
-  folder-holding support, which Windows does not have: there they are refused (`pin-refused`). A declared output that exists but is refused makes the command check an `error`
+  folder-holding support, which Windows and worker threads do not have: there such a check is an `error` with reason
+  `platform-unsupported` when it runs, while loading the suite works as before. If the working folder cannot be restored
+  after a read, the whole evaluation stops; it is never reported as one unreadable file. During the attempt the agent's
+  own file tools (`fs.read`, `fs.write`, `fs.edit`, `glob`, `grep`) are confined to the attempt folder by the same path
+  resolution that opens the file, not only by a check before the call. A declared output that exists but is refused makes the command check an `error`
   (`output-refused`) before anything runs; an output that is simply absent is reported as missing. Fixture and grader
   files are snapshotted the same way, so a hard-linked file in a suite folder (as some package managers create) is
   refused when the suite loads.
@@ -107,7 +112,9 @@ Each attempt records four times, all read from its signed session records:
 
 A missing record makes that time "unknown" (`null`), never zero and never an estimate. So does an attempt with no turn
 at all, and every figure is unknown when a turn started and never ended (an unfinished attempt never enters a time
-comparison). Approval wait is unknown when any two waits overlap, anywhere in the attempt. Also unknown: and so do records that do not add up, because the agent under test can influence them: a repeated tool call,
+comparison). Approval wait is unknown when any two waits overlap, anywhere in the attempt. Wall time is unknown when a
+turn starts before the previous one ended, and tool time when a tool result is recorded before its step's model
+response settled (a clock that went back). Also unknown: and so do records that do not add up, because the agent under test can influence them: a repeated tool call,
 result or approval id, a result with no call, an answer with no question, an unknown tool outcome, a wait outside its
 step's tool phase or overlapping another wait, a turn that ends before it starts, a request with more than one
 settlement, a record that cannot be read. An unknown time is never replaced by a smaller number.
@@ -116,16 +123,27 @@ settlement, a record that cannot be read. An unknown time is never replaced by a
 
 Every results file carries its grading conditions (`grading`): the evaluator fingerprint, the visible fixtures and the
 grader-only files (digest and file mode), each task's graders, criteria and declared outputs, each judge check's
-configuration and the calibration it relied on, the command grader mode, how command checks actually ran
-(`observedConfinement`, for example `seatbelt:refused`), and the task selection. A baseline keeps the same conditions
-and the source run's provider. Two runs are compared, by `rank` and by `compare`, only when these are known and the same:
+configuration, the command grader mode, the task selection, and what actually applied in each attempt (`applied`): per
+task and per check, the calibration record a judge used (or `uncalibrated`) and how a command was confined
+(`seatbelt:confined`, `seatbelt:refused`, `none:unconfined`). A check an attempt never ran (its session did not seal,
+an output was refused) is an outcome, not a condition. The manifest is `amc.eval-grading/v2`; every field is required.
+A baseline keeps the same conditions and the source run's provider. Two runs are compared, by `rank` and by `compare`,
+only when these are known and the same:
 
-- `rank` refuses and names each difference (exit 2), for example `not comparable: a.json against b.json: judges`.
+- Unknown means: no manifest, an older version, any field missing, or the attempts of a task did not all share the same
+  facts (a judge's calibration changed during the run, or a command was confined in one attempt and refused in
+  another). A run with unknown conditions is never ranked or gated, and the reason is named.
+- `rank` refuses and names each difference (exit 2), for example `not comparable: a.json against b.json: applied`.
 - `compare` is inconclusive and names the differing fields, whatever `requireSameSuite` says (that option relaxes only
-  the suite identity). A file from before grading conditions were recorded, on either side, is inconclusive.
-- A run in which a command check ran without a sandbox is never ranked and never decides a gate.
-- Both read only results and baselines recorded in their own sealed bookkeeping sessions; the compare claim follows the
-  weaker of the baseline's and the results' provenance.
+  the suite identity). Under unknown or different conditions it decides `inconclusive` before any regression
+  arithmetic: a collapse in pass rate is not turned into `fail`, nor a rise into `pass`.
+- A run in which any command ran without a sandbox, whatever its result (a timeout too), is never ranked and never
+  decides a gate: one rule for both commands, decided on what actually ran.
+- `baseline` and `compare` admit results with the same verifier `rank` uses: the run recorded in its own sealed
+  bookkeeping session, the evaluator session sealed, every signed verdict matching the file. The compare claim follows
+  the weaker of the baseline's and the results' provenance.
+- The signatures on these records authenticate the AMC workspace writer. Other code running as the same user with
+  write access to the ledger is inside that trust boundary; it is not something the evaluator can tell apart.
 
 ## Ranking variants
 
@@ -175,7 +193,10 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   `amc skills review`; the acceptance is stored in `<AMC home>/state/eval-labels.json`, and counts only when that home
   is outside the workspace), or
   `<labels>.sig.json` beside it signs the file's digest with a key this machine's trust list admits for the `release`
-  purpose. Calibration refuses a set without either, and a calibration stops counting if its acceptance is gone.
+  purpose. Both routes count only when the AMC home they are read from is outside the workspace. Calibration refuses a
+  set without either. The calibration records the trust root that admitted the set (the person's acceptance record, or
+  the trust-list key id and key fingerprint) and stops counting when that root no longer admits it: an acceptance
+  withdrawn, or the set signed by another key instead.
 - A calibration qualifies with at least 50 labelled items, at least 10 of each label, a lower bound of the 95 % Wilson
   interval of agreement of at least 0.80 (a judge error counts as a disagreement) and Cohen's kappa of at least 0.6.
   `calibrate` prints the agreement with its interval. These limits are fixed in AMC, not suite settings. Agreement alone
@@ -185,8 +206,12 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   "pending" entry for the judge; while the newest entry is pending (running, or it stopped), failed, unreadable or
   unsealed, the judge is uncalibrated, so a recalibration that stops never leaves an older pass standing. The decision is
   read again before every judge call. Each item names its own judge session and one-time code; whenever the calibration
-  is used, every item's verdict is recounted from that session, which must be sealed, belong to this calibration run,
-  and have used the same judge agent, contract, rubric, provider and model. Do not tune the rubric on the labelled set.
+  is used, every item's verdict is recounted from that session. The session must be sealed and stamped with this
+  calibration run, the item, a commitment to the labelled set and the item's exact answer, and the full judge key
+  (provider, model, endpoint, contract, rubric, labelled set); its only user message must be the item's fenced answer,
+  and its turn must have completed with a completed model response. Do not tune the rubric on the labelled set.
+- A judge session has a fixed context: the judge instructions and the fenced answer, with no runtime context (time,
+  workspace instructions, skills) beside them, so one calibration always stands for the same effective instructions.
 - Without a valid calibration the judge check is `not-run` with reason `judge-uncalibrated`, and `run` says so. An
   uncalibrated judge never decides a criterion and never passes anything.
 - A criterion checked only by judges is advisory: it is reported but never decides a verdict and never counts in a

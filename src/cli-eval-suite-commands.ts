@@ -107,6 +107,10 @@ async function baselineAction(resultsPath: string, opts: { out: string }): Promi
   const recorded = recordedDigests(process.cwd());
   // An edited results file must not be laundered into a signed baseline that every later run is gated against.
   if (!recorded.runs.has(sha256Hex(resultsJson))) throw new Error("results file digest is not a recorded EVAL_SUITE_RUN in this workspace's verified ledger (edited, or from another workspace); a baseline is only built from a recorded run");
+  // HP-36 third review: the same verifier rank uses (run and evaluator seals, every signed verdict) admits the source.
+  const { verifyEvaluatedResults } = await import("./eval/evaluatorRecord.js");
+  const check = verifyEvaluatedResults(process.cwd(), resultsJson);
+  if (!check.ok) throw new Error(`results file does not match its signed records (${check.problems.join(", ")}); a baseline is only built from a verified run`);
   const baseline = baselineFromResults(resultsJson);
   const json = JSON.stringify(baseline, null, 2);
   const digest = sha256Hex(json);
@@ -137,7 +141,11 @@ async function compareAction(baselinePath: string, resultsPath: string, opts: { 
   const resultsJson = readFileSync(resolve(resultsPath), "utf8");
   const gate = gateSchema.parse(opts.gate === undefined ? {} : JSON.parse(readFileSync(resolve(opts.gate), "utf8")));
   const recorded = recordedDigests(process.cwd());
-  const verdict = compareResults({ baselineJson, resultsJson, gate, recorded });
+  const { verifyEvaluatedResults } = await import("./eval/evaluatorRecord.js");
+  const check = verifyEvaluatedResults(process.cwd(), resultsJson);
+  const compared = compareResults({ baselineJson, resultsJson, gate, recorded });
+  // HP-36 third review: results the verifier rank uses does not admit never decide a gate.
+  const verdict = check.ok ? compared : { ...compared, status: "inconclusive" as const, reasons: [`results file does not match its signed records (${check.problems.join(", ")})`, ...compared.reasons] };
   const resultsRecorded = recorded.runs.has(sha256Hex(resultsJson));
   const currentProvider = resultsRecorded ? (JSON.parse(resultsJson) as { provider?: { providerId?: unknown } }).provider?.providerId : undefined;
   // An unrecorded results file has no provenance at all (an unbound claim, as before); otherwise the weaker side decides.
@@ -146,7 +154,7 @@ async function compareAction(baselinePath: string, resultsPath: string, opts: { 
   const colour = verdict.status === "pass" ? chalk.green : verdict.status === "fail" ? chalk.red : chalk.yellow;
   if (!emitClaimResult(colour(`Eval gate ${verdict.status.toUpperCase()}`), result, suiteClaim("eval-suite:compare", providerId), opts)) {
     console.log(`  pass rate baseline ${verdict.passRate.baseline === null ? "n/a" : (verdict.passRate.baseline * 100).toFixed(1) + "%"} -> current ${verdict.passRate.current === null ? "n/a" : (verdict.passRate.current * 100).toFixed(1) + "%"}; regressed ${verdict.regressedTasks.length}, improved ${verdict.improvedTasks.length}${verdict.costRatio === null ? "" : `; cost ratio ${verdict.costRatio.toFixed(3)}`}`);
-    if (verdict.gradingEquivalence === "unknown") console.log(chalk.gray("  grading conditions: unknown (both files are from before grading manifests)"));
+    if (verdict.gradingEquivalence === "unknown") console.log(chalk.gray("  grading conditions: unknown for at least one side (the reason below names which)"));
     for (const reason of verdict.reasons) console.log(`  - ${t(reason)}`);
   }
   process.exitCode = verdict.status === "pass" ? 0 : verdict.status === "fail" ? 1 : 2;

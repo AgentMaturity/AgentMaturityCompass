@@ -22,13 +22,12 @@
  */
 import { canonicalize } from "../utils/json.js";
 import { scoredTimeMs, validDuration, type RunTiming } from "./runTiming.js";
-import { gradingDifferences, type GradingManifest } from "./gradingManifest.js";
+import { admitGrading, gradingDifferences, type GradingAdmission, type GradingManifest } from "./gradingManifest.js";
 
 export const TIE_TOLERANCE = { absoluteMs: 50, relative: 0.05 } as const;
 export const RANKING_RULE = "attempts passed, then required criteria passed, then optional criteria passed; only then model+tool time (approval wait excluded), ties within max(50 ms, 5%); an unknown time ranks below every known one";
 
-interface CriterionView { readonly required: boolean; readonly advisory?: boolean; readonly status: string;
-  readonly checks?: ReadonlyArray<{ readonly status: string; readonly confined?: boolean }> }
+interface CriterionView { readonly required: boolean; readonly advisory?: boolean; readonly status: string }
 interface AttemptView {
   readonly verdict: string;
   readonly criteria?: readonly CriterionView[];
@@ -44,8 +43,8 @@ export interface RankableResults {
   readonly taskSelection: unknown;
   readonly attemptsPerTask: number;
   readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly AttemptView[] }>;
-  /** The grading conditions (absent on results from before the HP-36 review: unknown, never comparable). */
-  readonly grading?: GradingManifest;
+  /** The grading conditions as stored (absent, older or incomplete: unknown, never comparable). */
+  readonly grading?: unknown;
 }
 
 export interface VariantInput {
@@ -92,18 +91,19 @@ const sameSuite = (results: RankableResults): string => canonicalize({ suite: re
 interface NotComparable { readonly variant: string; readonly against: string; readonly differences: readonly string[] }
 export type RankOutcome = { readonly status: "ranked"; readonly ranking: readonly RankedVariant[] } | { readonly status: "not-comparable"; readonly differences: readonly NotComparable[] };
 
-/** Why each variant cannot be ranked against the first: a different suite run, or different grading conditions. */
-/** Any command check that ran without a sandbox: such grades never decide a ranking (a promotion). */
-const unconfined = (results: RankableResults): boolean => results.tasks.some((task) => task.attempts.some((attempt) =>
-  (attempt.criteria ?? []).some((criterion) => (criterion.checks ?? []).some((check) => check.confined === false && (check.status === "pass" || check.status === "fail")))));
-
+/**
+ * Why each variant cannot be ranked against the first: a different suite run, or grading conditions that are unknown,
+ * unconfined (the same admission rule the baseline gate uses, decided on what actually ran) or different.
+ */
 function comparability(inputs: readonly VariantInput[]): NotComparable[] {
-  const first = inputs[0]!;
-  const ungoverned = inputs.filter((input) => unconfined(input.results)).map((input) => ({ variant: input.id, against: input.id, differences: ["unconfined-command-grades"] }));
-  if (ungoverned.length > 0) return ungoverned;
-  return inputs.slice(1).flatMap((input) => {
-    const differences = [...(sameSuite(input.results) === sameSuite(first.results) ? [] : ["suite-or-attempts"]), ...gradingDifferences(first.results.grading, input.results.grading)];
-    return differences.length === 0 ? [] : [{ variant: input.id, against: first.id, differences }];
+  const admitted = inputs.map((input) => ({ input, admission: admitGrading(input.results.grading) }));
+  const inadmissible = admitted.filter(({ admission }) => admission.status !== "known").map(({ input, admission }) => ({ variant: input.id, against: input.id,
+    differences: [admission.status === "unconfined" ? "unconfined-command-grades" : `grading-conditions-unknown: ${(admission as { reason: string }).reason}`] }));
+  if (inadmissible.length > 0) return inadmissible;
+  const manifest = (index: number): GradingManifest => (admitted[index]!.admission as Extract<GradingAdmission, { status: "known" }>).manifest;
+  return inputs.slice(1).flatMap((input, offset) => {
+    const differences = [...(sameSuite(input.results) === sameSuite(inputs[0]!.results) ? [] : ["suite-or-attempts"]), ...gradingDifferences(manifest(0), manifest(offset + 1))];
+    return differences.length === 0 ? [] : [{ variant: input.id, against: inputs[0]!.id, differences }];
   });
 }
 
@@ -124,7 +124,6 @@ export function rankVariants(inputs: readonly VariantInput[]): RankOutcome {
   const ordered = [...inputs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const differences = comparability(ordered);
   if (differences.length > 0) return { status: "not-comparable", differences };
-  if (ordered[0]!.results.grading === undefined) return { status: "not-comparable", differences: [{ variant: ordered[0]!.id, against: ordered[0]!.id, differences: ["grading-conditions-unknown"] }] };
   // Sort on the score keys and the exact time (unknown last), then mark ties in a separate pass: tolerance is not transitive, so it is never a comparator.
   const sorted = inputs.map(measure).sort((a, b) => scoreOrder(a, b)
     || (a.timeMs === null ? 1 : 0) - (b.timeMs === null ? 1 : 0) || (a.timeMs ?? 0) - (b.timeMs ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

@@ -15,7 +15,10 @@ only once calibrated and never as the only check of a required criterion; otherw
 Suites without criteria keep their verdicts. Two runs are ranked or gated against each other only when they were graded
 the same way and both recorded how (evaluator build, grader files, criteria, judge calibration, sandbox mode and how
 command checks actually ran); otherwise the commands name the difference, and a run graded by unsandboxed command checks
-is never ranked or gated. A calibration records a pending entry before its first judge call and recounts every item
+is never ranked or gated. Grading conditions use the `amc.eval-grading/v2` manifest, with every field required and
+what applied in each attempt recorded; incomplete or varying conditions are unknown and never ranked or gated. A
+judge runs with a fixed context, and each calibration item is bound to its run, labelled answer, judge key and the
+trust root that admitted the labels. A calibration records a pending entry before its first judge call and recounts every item
 from its own sealed judge session, so a calibration that stops leaves the judge uncalibrated. A judge's labelled set must be accepted by a person at a terminal (`--accept-labels`) or signed by a
 trust-list key, and a calibration needs at least 50 labelled items. The shipped `stub-smoke` suite now keeps its test in
 a grader-only folder. Command graders that cannot be sandboxed report `grader-not-confined`. See docs/EVALUATOR.md.

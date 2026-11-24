@@ -50,11 +50,15 @@ function wallTime(rows: readonly Row[]): number | null {
   const starts = uniqueBy(ofType(rows, "turn/start"), (r) => String(r.meta.turn ?? ""));
   const ends = uniqueBy(ofType(rows, "turn/end"), (r) => String(r.meta.turn ?? ""));
   if (starts === null || ends === null || starts.size === 0 || starts.size !== ends.size) return null;
-  let total = 0;
-  for (const [turn, start] of starts) {
-    const span = ends.get(turn) === undefined ? null : finite(ends.get(turn)!.row.ts - start.row.ts);
+  // HP-36 third review: turns in order and each starting at or after the previous one ended; a clock that went back
+  // between turns makes the wall time unknown, never a sum of overlapping spans.
+  let total = 0, previousEnd = -Infinity;
+  for (const [turn, start] of [...starts].sort((a, b) => Number(a[0]) - Number(b[0]))) {
+    const end = ends.get(turn);
+    const span = end === undefined || start.row.ts < previousEnd ? null : finite(end.row.ts - start.row.ts);
     if (span === null) return null;
     total += span;
+    previousEnd = end!.row.ts;
   }
   return total;
 }
@@ -114,7 +118,10 @@ function toolTime(rows: readonly Row[], waits: readonly Wait[] | null): number |
     const settlements = rows.filter((r) => SETTLEMENTS.has(r.row.event_type) && stepKey(r.meta) === key);
     if (settlements.length === 0) return null;
     const ids = new Set(inStep.map((r) => str(r.meta.toolCallId)));
-    const span = stepToolTime(Math.max(...settlements.map((r) => r.row.ts)), Math.max(...inStep.map((r) => results.get(str(r.meta.toolCallId)!)!.row.ts)),
+    const settled = Math.max(...settlements.map((r) => r.row.ts));
+    // Every result of the step after the model settled it: a result recorded before its settlement is a clock fault.
+    if (inStep.some((r) => results.get(str(r.meta.toolCallId)!)!.row.ts < settled)) return null;
+    const span = stepToolTime(settled, Math.max(...inStep.map((r) => results.get(str(r.meta.toolCallId)!)!.row.ts)),
       waits.filter((wait) => ids.has(wait.toolCallId)));
     if (span === null) return null;
     total += span;

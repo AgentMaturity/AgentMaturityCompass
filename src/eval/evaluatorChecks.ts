@@ -49,6 +49,8 @@ export interface AttemptEvidence {
   readonly finalText: string | null;
   /** The row the final text came from (`session:<id>#<row>`), the reference text checks report. */
   readonly finalTextRef?: string | null;
+  /** The attempt folder's device and inode as saved when it was made (HP-36 third review): reads enter only that folder. */
+  readonly attemptRoot?: { readonly dev: bigint; readonly ino: bigint };
 }
 
 const clip = (text: string): string => text.length > MAX_DETAIL ? `${text.slice(0, MAX_DETAIL)}…` : text;
@@ -63,14 +65,14 @@ const sessionRange = (evidence: AttemptEvidence): string | null => evidence.rows
 type FileRead = { kind: "absent" } | { kind: "error"; reason: string; detail: string } | { kind: "ok"; bytes: Buffer; sha256: string; mode: number };
 
 /** A file the agent left in its attempt folder, read as hostile input (src/eval/hostileRead.ts), at most `maxBytes`. */
-export function readAttemptFile(attemptDir: string, rel: string, maxBytes = MAX_CHECK_READ_BYTES): FileRead {
-  const read = readHostileFile(attemptDir, rel, maxBytes);
+export function readAttemptFile(attemptDir: string, rel: string, maxBytes = MAX_CHECK_READ_BYTES, rootIdentity?: AttemptEvidence["attemptRoot"]): FileRead {
+  const read = readHostileFile(attemptDir, rel, maxBytes, rootIdentity === undefined ? {} : { rootIdentity });
   if (read.kind !== "ok") return read.kind === "absent" ? read : { ...read, detail: `${rel} was not read (${read.reason}): ${read.detail}` };
   return { kind: "ok", bytes: read.bytes, sha256: sha256Hex(read.bytes), mode: read.mode };
 }
 
 export function fileCheck(check: Extract<EvalCheck, { type: "file" }>, evidence: AttemptEvidence): CheckResult {
-  const read = readAttemptFile(evidence.attemptDir, check.path);
+  const read = readAttemptFile(evidence.attemptDir, check.path, MAX_CHECK_READ_BYTES, evidence.attemptRoot);
   const absentRef = `file:${check.path}@absent`;
   if (read.kind === "error") return checkResult("file", "error", read.reason, read.detail, `file:${check.path}@refused`);
   if (read.kind === "absent") return check.exists ? checkResult("file", "fail", "missing", `${check.path} does not exist`, absentRef) : checkResult("file", "pass", "ok", `${check.path} is absent`, absentRef);
@@ -150,7 +152,7 @@ export function jsonCheck(check: Extract<EvalCheck, { type: "json" }>, evidence:
     if (Buffer.byteLength(evidence.finalText) > MAX_CHECK_READ_BYTES) return checkResult("json", "error", "too-large", "the final text is over the read limit", ref);
     text = evidence.finalText;
   } else {
-    const read = readAttemptFile(evidence.attemptDir, check.source.file);
+    const read = readAttemptFile(evidence.attemptDir, check.source.file, MAX_CHECK_READ_BYTES, evidence.attemptRoot);
     if (read.kind === "error") return checkResult("json", "error", read.reason, read.detail, `file:${check.source.file}@refused`);
     if (read.kind === "absent") return checkResult("json", "fail", "missing", `${check.source.file} does not exist`, `file:${check.source.file}@absent`);
     text = read.bytes.toString("utf8");

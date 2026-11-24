@@ -13,7 +13,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import YAML from "yaml";
 import { sha256Hex } from "../utils/hash.js";
 import { isWithin } from "../utils/pathSafety.js";
-import { readHostileFile } from "./hostileRead.js";
+import { readSuiteFile } from "./hostileRead.js";
 import { suiteSchema, type EvalSuite } from "./suiteSchema.js";
 
 const MAX_FIXTURE_BYTES = 50 * 1024 * 1024;
@@ -50,7 +50,7 @@ function taskDir(suiteDir: string, taskId: string, rel: string, what: string): s
 
 function snapshotFile(root: string, rel: string, size: number, budget: { left: number }): FixtureFile {
   if (size > budget.left) throw new Error(`fixtures exceed ${MAX_FIXTURE_BYTES} bytes`);
-  const read = readHostileFile(root, rel, budget.left);
+  const read = readSuiteFile(root, rel, budget.left);
   if (read.kind !== "ok") throw new Error(`fixture ${rel} cannot be snapshotted (${read.kind === "error" ? read.reason : "it disappeared"}); fixtures hold plain single-link files only`);
   budget.left -= read.bytes.length;
   return { relativePath: rel, bytes: read.bytes, sha256: sha256Hex(read.bytes), mode: read.mode };
@@ -76,9 +76,9 @@ function loadLabelSet(suiteDir: string, taskId: string, rel: string): LabelSetSn
   const file = resolve(suiteDir, rel);
   if (!isWithin(suiteDir, file)) throw new Error(`task ${taskId}: labelled set ${rel} is outside the suite directory`);
   const relToSuite = relative(suiteDir, file);
-  const read = readHostileFile(suiteDir, relToSuite, MAX_LABEL_SET_BYTES);
+  const read = readSuiteFile(suiteDir, relToSuite, MAX_LABEL_SET_BYTES);
   if (read.kind !== "ok") throw new Error(`task ${taskId}: labelled set ${rel} is not a readable plain file (${read.kind === "error" ? read.reason : "absent"})`);
-  const sig = readHostileFile(suiteDir, `${relToSuite}${LABEL_SIGNATURE_SUFFIX}`, MAX_SIGNATURE_BYTES);
+  const sig = readSuiteFile(suiteDir, `${relToSuite}${LABEL_SIGNATURE_SUFFIX}`, MAX_SIGNATURE_BYTES);
   if (sig.kind === "error") throw new Error(`task ${taskId}: the signature beside ${rel} is not a readable plain file (${sig.reason})`);
   return { path: file, bytes: read.bytes, sha256: sha256Hex(read.bytes), signature: sig.kind === "ok" ? sig.bytes : null };
 }
@@ -110,7 +110,7 @@ function identitiesUnder(path: string): string[] {
 export function loadEvalSuite(path: string): LoadedSuite {
   const absolute = resolve(path);
   // The suite file itself is read like any other suite input: no link at the leaf, a regular single-link file, bounded.
-  const suiteRead = readHostileFile(dirname(absolute), basename(absolute), MAX_SUITE_BYTES);
+  const suiteRead = readSuiteFile(dirname(absolute), basename(absolute), MAX_SUITE_BYTES);
   if (suiteRead.kind !== "ok") throw new Error(`suite ${absolute} is not a readable plain file (${suiteRead.kind === "error" ? suiteRead.reason : "absent"})`);
   const raw = suiteRead.bytes;
   let parsed: unknown;

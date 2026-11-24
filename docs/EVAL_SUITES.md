@@ -45,7 +45,8 @@ Graders:
 Declared outputs are copied into the grading folder only when each is a plain file with a single link, reached
 through a held folder chain without symbolic links, read completely, at most 50 MiB. Names are read as the platform
 spells them: on macOS and Linux only `/` separates parts, `./report.txt` and `sub//note.txt` mean what they always
-meant, a backslash is part of a name, and `..` is refused. On Windows these reads are refused. A declared output that is simply absent is listed as missing and the command still runs. One that exists
+meant, a backslash is part of a name, and `..` is refused. Where a folder cannot be held (Windows, worker threads) such a
+read is an `error`, `platform-unsupported`; loading the suite works as before. A declared output that is simply absent is listed as missing and the command still runs. One that exists
 but is refused (a link, a named pipe, a hard link, an unsafe name) makes the check an `error` with reason
 `output-refused`, and nothing runs, so a refused file can never pass as an absent one.
 

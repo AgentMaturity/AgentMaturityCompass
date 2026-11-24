@@ -12,10 +12,9 @@
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import type { TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
 import { sha256Hex } from "../utils/hash.js";
-import { canonicalize } from "../utils/json.js";
 import { checkResult, evidenceCheck, fileCheck, jsonCheck, type AttemptEvidence, type CheckResult, type CheckStatus } from "./evaluatorChecks.js";
 import { runJudge } from "./judgeGrader.js";
-import { findCalibration, judgeKey, type CalibrationLookup } from "./suiteJudgeCalibration.js";
+import { findCalibration, judgeKey } from "./suiteJudgeCalibration.js";
 import { gradeCommand, gradeText, type GraderResult } from "./suiteGraders.js";
 import type { LoadedSuite } from "./suiteLoader.js";
 import type { EvalCheck, EvalJudgeCheck, EvalTask } from "./suiteSchema.js";
@@ -41,8 +40,6 @@ export interface EvaluationContext {
   readonly provider: TrialProviderSelection;
   readonly allowUnconfined: boolean;
   readonly label: string;
-  /** What each judge key's calibration was when the run used it (re-read before every judge call; a change marks it changed). */
-  readonly calibrations: Map<string, CalibrationLookup>;
   readonly stubJudgeTransport?: HttpTransport;
 }
 
@@ -65,13 +62,10 @@ async function judgeCheck(check: EvalJudgeCheck, ctx: EvaluationContext): Promis
   // The loader's digest is a claim like any stored one: recomputed from the snapshot bytes before it is trusted.
   const snapshot = { ...labels, sha256: sha256Hex(labels.bytes) };
   const key = judgeKey(ctx.provider, check, snapshot.sha256);
-  const cacheKey = canonicalize(key);
-  // HP-36 second review: re-read before every judge call, so a calibration superseded during the run (a newer failure or
-  // a pending reassessment) is never used. The map remembers what the run relied on; a change mid-run is recorded as such.
+  // HP-36 second review: re-read before every judge call, so a calibration superseded during the run is never used.
+  // HP-36 third review: each check result keeps the calibration it relied on, and the run's grading manifest compares
+  // those per attempt; a run whose attempts relied on different calibrations is unknown (src/eval/gradingManifest.ts).
   const found = findCalibration(ctx.workspace, key, snapshot);
-  const before = ctx.calibrations.get(cacheKey);
-  const changed = before !== undefined && (before.status !== found.status || (before.status === "calibrated" && found.status === "calibrated" && before.recordSha256 !== found.recordSha256));
-  ctx.calibrations.set(cacheKey, changed ? { status: "uncalibrated", detail: "the calibration changed during this run" } : found);
   if (found.status !== "calibrated") return { ...checkResult("llm_judge", "not-run", "judge-uncalibrated", found.detail, sessionRef(ctx.evidence)), calibrationSha256: null };
   if (ctx.evidence.finalText === null) return { ...checkResult("llm_judge", "error", "unreadable", "no final assistant text to judge", sessionRef(ctx.evidence)), calibrationSha256: found.recordSha256 };
   const judged = await runJudge({ workspace: ctx.workspace, provider: ctx.provider, rubric: check.rubric, answer: ctx.evidence.finalText, label: ctx.label,
@@ -92,6 +86,8 @@ async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promise<Check
       default: return fromGrader(gradeText(check, ctx.evidence.finalText), ctx.evidence);
     }
   } catch (error) {
+    // A working folder that could not be restored aborts the whole evaluation (HP-36 third review): never one check's error.
+    if ((error as NodeJS.ErrnoException).code === "ERR_AMC_PIN_RESTORE") throw error;
     // Fail closed: a check that threw graded nothing.
     return checkResult(check.type, "error", "check-error", `the check failed to run: ${error instanceof Error ? error.message : String(error)}`, sessionRef(ctx.evidence));
   }
