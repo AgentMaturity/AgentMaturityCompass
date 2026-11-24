@@ -582,6 +582,10 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc guardrails list` | List signed requested state and effective runtime guardrail bindings | `--json` | - |
 | `amc guardrails profile` | Apply bound controls from a signed additive profile, or switch the untrusted-input-guard preset (In Claude Code and Gemini CLI sessions that AMC's hooks govern, AMC asks for approval before (or blocks) consequential calls made after untrusted input. It does not stop prompt injection, and a call made through a tool AMC cannot see is outside this.) | `--mode <mode>` | - |
 | `amc guide` | Generate personalized improvement guide with exportable agent instructions | `--target <level>`<br>`--export`<br>`--agent-instructions`<br>`--guardrails`<br>`--apply [file]`<br>`--interactive`<br>`--watch`<br>`--watch-interval <seconds>`<br>`--diff`<br>`--frameworks`<br>`--ci`<br>`--dry-run`<br>`--quick`<br>`--auto-detect`<br>`--status`<br>`--go`<br>`--compliance [frameworks]`<br>`--agent <id>`<br>`--framework <name>`<br>`--json` | - |
+| `amc harness` | Show, compare or check the harness record: every part that shapes how an agent behaves, as digests | - | - |
+| `amc harness diff` | Name the parts that differ between two harness records (each a session id, a harness digest or a file) | `--file`<br>`--json` | - |
+| `amc harness show` | Show this workspace's harness record for an agent, as a session started now would see it | `--agent <id>`<br>`--credentials-home <dir>`<br>`--json` | - |
+| `amc harness verify` | Check a session's harness record against this workspace now and name what no longer matches | `--json` | - |
 | `amc help` | Show help for a command (for example: amc help run) | `--all` | - |
 | `amc history` | List diagnostic run history | `--limit <n>`<br>`--valid-only`<br>`--since <hours>` | - |
 | `amc host` | Multi-workspace host mode operations | - | - |

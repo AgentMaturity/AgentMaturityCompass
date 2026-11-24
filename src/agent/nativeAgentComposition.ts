@@ -21,6 +21,7 @@
  *
  * KERNEL-FREE, like everything else under src/agent/: no `@amc/*` import.
  */
+import type { CallerHarnessInputs } from "../harness/harnessEvidence.js";
 import type { LoopHooks, NativeContextSession, PreStepDecision, PreStepInput } from "./loopTypes.js";
 import { NO_HOOKS } from "./loopTypes.js";
 import { AgentDriver, type AgentDriverInit } from "./agentDriver.js";
@@ -116,6 +117,8 @@ export interface NativeAgentInit {
   readonly driver?: Pick<AgentDriverInit, "validation" | "verifyOnStop" | "config">;
   readonly resourceStatus?: () => NativeResourceStatus;
   readonly compositionSources?: readonly CompositionSource[];
+  /** HP-35: the caller's harness inputs (credentials home, run extras such as a sub-agent's definition). */
+  readonly harness?: CallerHarnessInputs;
 }
 
 export interface NativeAgent {
@@ -174,7 +177,9 @@ export function composeNativeAgent(init: NativeAgentInit): NativeAgent {
     const route = pinned === undefined ? init.route : { ...init.route, pinned };
     const systemPromptEventId = session.recordSystemPrompt(systemPrompt).eventId;
     init.admit?.({ systemPrompt, tools });
-    recordNativeComposition(session, promptAssembly, tools, init.route, init.compositionSources);
+    recordNativeComposition(session, promptAssembly, tools, init.route, init.compositionSources, undefined,
+      { settings: { ...(init.driver?.verifyOnStop === false ? { verifyOnStop: false as const } : {}), ...(init.driver?.validation === undefined ? {} : { validation: init.driver.validation }) },
+        ...(init.harness === undefined ? {} : { caller: init.harness }) });
     const driver = new AgentDriver({ session, llm, route, systemPromptEventId, tools, hooks,
       ...(init.driver?.validation === undefined ? {} : { validation: init.driver.validation }),
       ...(init.driver?.verifyOnStop === undefined ? {} : { verifyOnStop: init.driver.verifyOnStop }),

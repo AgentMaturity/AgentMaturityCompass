@@ -21,6 +21,7 @@
  * means the summary can never be mistaken for the verdict — `run` says what
  * happened, `verify` says whether the log can prove it.
  */
+import { harnessDigestsRecorded } from "../harness/harnessRows.js";
 import { openLedger } from "../ledger/ledger.js";
 import { LEDGER_UNANCHORED_MESSAGE, verifyLedgerIntegrity, verifyNativeSessionContinuation } from "../ledger/ledgerVerification.js";
 import type { TrustContext } from "../trust/trustContext.js";
@@ -195,6 +196,8 @@ export interface AgentRunVerification {
   readonly sessionId: string;
   /** HP-22: the distinct organisation floors this session's effective-policy receipts claimed; empty when none. Absent before HP-22. */
   readonly managedFloors?: readonly string[];
+  /** HP-35: the distinct harness digests the session recorded, from its verified rows; empty for a session from before HP-35. */
+  readonly harnessDigests?: readonly string[];
   /**
    * Every check below, conjoined, over the complete ledger; with a trust context (P0-09) it also needs the monitor
    * key admitted (anchored). Always false for a verified prefix, which is `prefixVerified`, never `ok`.
@@ -342,7 +345,8 @@ export async function verifyAgentRun(workspace: string, sessionId: string, trust
     // Only the live scope requires a finalized target (P0-14); the strict verifier keeps its own rules.
     ...(live ? { targetFinalized, intactUnlessUnfinalized } : {}),
     trustRoot: result.trustRoot,
-    managedFloors: managedFloorsRecorded(sessionRows)
+    managedFloors: managedFloorsRecorded(sessionRows),
+    harnessDigests: harnessDigestsRecorded(sessionRows)
   };
 }
 
@@ -423,7 +427,9 @@ export function renderVerifyReport(report: AgentRunVerification): string {
         : "UNANCHORED — internal consistency only, not authorship"
     }`,
     // HP-22: the floor the session's receipts claimed, as recorded; not proof that it was enforced.
-    `  managed floor       ${report.managedFloors?.length ? report.managedFloors.join("; ") : "no managed floor recorded"}`
+    `  managed floor       ${report.managedFloors?.length ? report.managedFloors.join("; ") : "no managed floor recorded"}`,
+    // HP-35: more than one digest means the harness changed between two compositions of this session.
+    `  harness record      ${report.harnessDigests?.length ? report.harnessDigests.join("; ") : "no harness record (session from before harness records)"}`
   ];
   const admission = report.trustRoot.monitorAdmission;
   if (admission && isKeyRefused(admission)) {

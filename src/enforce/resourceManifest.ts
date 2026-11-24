@@ -691,7 +691,7 @@ function digestPath(path: string, resource: Pick<CandidateResource, "schema">): 
   return sha256Hex(canonicalize(files));
 }
 
-function candidateResources(workspace: string, agentId: string): CandidateResource[] {
+export function candidateResources(workspace: string, agentId: string): CandidateResource[] {
   const paths = getAgentPaths(workspace, agentId);
   const root = paths.rootDir;
   return [

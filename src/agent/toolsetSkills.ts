@@ -23,6 +23,8 @@ export interface ToolsetSkills {
   /** After delegates and background work have stopped: the full close check, then the rows. */
   close(record: (row: Record<string, unknown>) => unknown): void;
   recordSkillLoad(skill: GovernedSkill): void;
+  /** HP-35: the skills this toolset offers (its catalog, narrowed by `allow`), for the harness record. */
+  offered(): readonly GovernedSkill[];
 }
 
 export interface ToolsetSkillsInit {
@@ -92,6 +94,7 @@ export function composeToolsetSkills(init: ToolsetSkillsInit): ToolsetSkills {
       if (opened.borrowed) opened.guard.checkAll(false); else opened.guard.close();
       flush(record);
     },
-    recordSkillLoad: skill => { queue.push(() => skillLoadRow(skill, init.sessionId())); }
+    recordSkillLoad: skill => { queue.push(() => skillLoadRow(skill, init.sessionId())); },
+    offered: () => init.allow === undefined ? catalog.skills : catalog.skills.filter(skill => init.allow!.includes(skill.name))
   };
 }

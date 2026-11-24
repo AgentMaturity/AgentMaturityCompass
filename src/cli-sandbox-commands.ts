@@ -3,6 +3,7 @@ import { folderContentVerdict, recordFolderConsent, repairWorkspaceTrustStore, r
 import { interactiveOperator, operatorRefusalText } from "./vault/operatorContext.js";
 import { registerManagedCommands } from "./cli-managed-commands.js";
 import { registerSkillsCommands } from "./cli-skills-commands.js";
+import { registerHarnessCommands } from "./cli-harness-commands.js";
 
 /**
  * `amc trust workspace` (SH-SANDBOX-07): the operator's consent record for a workspace's signed configuration.
@@ -15,6 +16,7 @@ export function registerSandboxCommands(program: Command): void {
   // HP-22: the organisation floor's commands sit beside the folder-trust ones (src/cli.ts is at its line budget).
   registerManagedCommands(program);
   registerSkillsCommands(program);
+  registerHarnessCommands(program); // HP-35
   const trust = program.commands.find(command => command.name() === "trust");
   if (trust === undefined) throw new Error("amc trust workspace needs the trust command group registered first");
   trust.command("workspace")

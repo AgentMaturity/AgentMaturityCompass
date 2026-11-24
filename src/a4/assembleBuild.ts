@@ -27,6 +27,7 @@ import { lifecyclePath, lifecycleStages } from "../lifecycle/lifecycle.js";
 import { evaluateEnforceResourceLifecycle, projectEnforceResourceLifecycleStatus, proposeEnforceResourceLifecycle } from "../enforce/resourceManifest.js";
 import { writeTypedMultiAgentGraph } from "../fleet/typedGraph.js";
 import { LeasePrincipalRefused, resolveLeasePrincipal } from "../leases/leasePrincipal.js";
+import { harnessRowsOf } from "../harness/harnessRows.js";
 import { openLedger } from "../ledger/ledger.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { readPresets, savePresets } from "../presets/agentPresets.js";
@@ -254,6 +255,38 @@ const metaOf = (row: EvidenceEvent): ReceiptMeta => {
   }
 };
 
+/** One session's rows from the workspace ledger, every row re-verified (readBudgetEvents); "none" with no ledger. */
+function verifiedSessionRows(workspace: string, sessionId: string): EvidenceEvent[] | "none" | "unverified" {
+  if (!existsSync(join(workspace, ".amc", "evidence.sqlite"))) return "none";
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    ledger.db.exec("BEGIN");
+    return readBudgetEvents(workspace, ledger).filter((row) => row.session_id === sessionId);
+  } catch {
+    return "unverified"; // reported as LEDGER_UNVERIFIED by each caller
+  } finally {
+    if (ledger.db.inTransaction) ledger.db.exec("COMMIT");
+    ledger.close();
+  }
+}
+
+/**
+ * HP-35: the harness the build session recorded, read from its verified rows, so a release names the harness it was
+ * built and reviewed with. Verified digests and problem codes are kept apart (review L3): a problem never sits in the
+ * digest list. `none` means the session has no harness row: it started before harness records, or its composition wrote
+ * none (the two cannot be told apart from the rows). Follow-up for lane evolve: refuse a release whose build session has
+ * no verified record.
+ */
+export function buildSessionHarness(workspace: string, sessionId: string):
+  { status: "recorded"; digests: string[]; problems: string[] } | { status: "none" | "unverified" } {
+  const rows = verifiedSessionRows(workspace, sessionId);
+  if (rows === "unverified") return { status: "unverified" };
+  const harness = rows === "none" ? [] : harnessRowsOf(rows);
+  if (harness.length === 0) return { status: "none" };
+  return { status: "recorded", digests: [...new Set(harness.flatMap(row => row.harnessDigest === null ? [] : [row.harnessDigest]))],
+    problems: [...new Set(harness.flatMap(row => row.problem === null ? [] : [row.problem]))] };
+}
+
 /**
  * The session's effective-policy receipts (src/policy/effectivePolicyReceipt.ts), listed from its signed, chained
  * `EFFECTIVE_POLICY` ledger rows (every row re-verified, readBudgetEvents), never from the editable receipt directory.
@@ -265,19 +298,10 @@ function effectivePolicyOf(workspace: string, sessionId: string): { status: "eva
   receipts: PolicyReceipt[]; downgrades: string[]; unverified: number } {
   const unverified = (reason: string, receipts: PolicyReceipt[] = [], downgrades: string[] = [], problems = 1) =>
     ({ status: "unverified" as const, reason, receipts, downgrades, unverified: problems });
-  if (!existsSync(join(workspace, ".amc", "evidence.sqlite"))) return { status: "not_evaluated", reason: "NO_EFFECTIVE_POLICY_RECEIPT", receipts: [], downgrades: [], unverified: 0 };
-  let rows: EvidenceEvent[];
-  const ledger = openLedger(workspace, { readonly: true });
-  try {
-    ledger.db.exec("BEGIN");
-    rows = readBudgetEvents(workspace, ledger);
-  } catch {
-    return unverified("LEDGER_UNVERIFIED");
-  } finally {
-    if (ledger.db.inTransaction) ledger.db.exec("COMMIT");
-    ledger.close();
-  }
-  const metas = rows.filter((row) => row.session_id === sessionId && row.event_type === "audit").map(metaOf).filter((meta) => meta.auditType === "EFFECTIVE_POLICY");
+  const rows = verifiedSessionRows(workspace, sessionId);
+  if (rows === "none") return { status: "not_evaluated", reason: "NO_EFFECTIVE_POLICY_RECEIPT", receipts: [], downgrades: [], unverified: 0 };
+  if (rows === "unverified") return unverified("LEDGER_UNVERIFIED");
+  const metas = rows.filter((row) => row.event_type === "audit").map(metaOf).filter((meta) => meta.auditType === "EFFECTIVE_POLICY");
   const receipts: PolicyReceipt[] = [];
   const problems: string[] = [];
   for (const meta of metas) {
@@ -486,6 +510,7 @@ export async function reviewAssemble(ctx: A4ProducerContext): Promise<A4Producer
       && pinned.every((id) => view.validation.checks.some((check) => check.id === id && check.status === "passed"));
     const coverage = actionEvidenceCoverage(workspace, sessionId);
     const effectivePolicy = effectivePolicyOf(workspace, sessionId);
+    const harness = buildSessionHarness(workspace, sessionId);
     const phases = executionPhases(workspace, view, integrity);
     const agentFacing = stub ? { claimKind: "synthetic_example" as const, method: "synthetic" } : { claimKind: "self_reported" as const, method: null };
     outputs.push({ output: "review", lane: "implementation", ...agentFacing, label: `assemble review: build session ${sessionId}${stub ? " (stub provider: synthetic)" : ""}`,
@@ -502,7 +527,7 @@ export async function reviewAssemble(ctx: A4ProducerContext): Promise<A4Producer
       effectivePolicy: { status: effectivePolicy.status, reason: effectivePolicy.reason, downgrades: effectivePolicy.downgrades,
         receipts: effectivePolicy.receipts.map(({ receiptId, sha256, policyDigest }) => ({ receiptId, sha256, policyDigest })) }, phases,
       coverage: coverage.status === "evaluated" ? { status: coverage.status, calls: coverage.calls, linked: coverage.linked, unknown: coverage.unknown }
-        : { status: coverage.status }, integrity });
+        : { status: coverage.status }, integrity, harness });
   }
   let evaluation: { decision: string; canApply: boolean; added: number; changed: number; removed: number } | { error: string };
   try {

@@ -132,6 +132,11 @@ Keys are stable; lanes cite them.
 ### Harness evolution (paper 1)
 - HP-35 The harness of one agent is split across the Enforce resource manifest, `AgentVersionManifest`
   and A4 digests; skills and hooks are not fields.
+  Lane `harness-manifest` (2026-11-24): one harness record (`amc.harness-record/v1`, canonical JSON, SHA-256) that
+  references the existing digests and adds hooks, skills, instruction files, policy files, MCP, sub-agents, floor rules,
+  folder trust and provider settings; a signed `HARNESS_RECORD` row at each composition when it changed; `amc harness
+  show | diff | verify`; `session show`, `agent-loop verify` and A4 Review name it. Composition digest (resume),
+  `AgentVersionManifest` (lifecycle) and A4 build digests unchanged. See docs/HARNESS_RECORD.md.
 - HP-36 Evaluator: LLM judge off in suites (D-12); no state verification beyond files; no LLM-time
   versus tool-time split; no time tiebreaker; not a separate adversarial agent.
 - HP-37 `runImprovementLoop` has no model-backed editor and no CLI or Studio caller;

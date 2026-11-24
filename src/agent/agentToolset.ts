@@ -49,6 +49,7 @@ import { applyPlanMode } from "./planMode.js";
 import { ControlCheckpointRootInWorkspaceError, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
 import { writeEffectivePolicyReceipt } from "../policy/effectivePolicyReceipt.js";
+import { composeToolsetHarness } from "../harness/toolsetHarness.js";
 import { ToolRegistry, ToolLoadoutError } from "../tools/toolRegistry.js";
 import { openLedger } from "../ledger/ledger.js";
 import { writerStore } from "../ledger/ledgerConnection.js";
@@ -305,6 +306,10 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const skills = composeToolsetSkills({ workspace, sessionId: () => options.sessionId, skillRoots: options.skillRoots ?? workspaceSkillRoots(workspace),
     delegated: options.delegation !== undefined, record: (execution, receipt) => recordNative(execution, receipt), touched: { workspace, paths: () => ledger.touchedPaths() },
     ...(options.skillAllow === undefined ? {} : { allow: options.skillAllow }), events: () => options.recorder?.readEvents?.() ?? [] });
+  // HP-35: the skill roots, offered skills and shell decision the harness record names, and its per-step re-check.
+  const harness = composeToolsetHarness({ workspace, sessionId: () => options.sessionId, skillRoots: options.skillRoots ?? workspaceSkillRoots(workspace),
+    offered: skills.offered, shell: { decision: readiness.shell.decision, optInSource: readiness.shell.optInSource },
+    session: () => (recorder?.readEvents === undefined ? null : { readEvents: () => recorder.readEvents!(), recordProjectedEvidence: row => recordAudit(row.meta) }) });
   const checkpoint = skills.wrapCheckpoint(fileCheckpoints(() => recorder?.retainFileCheckpoint === undefined ? null : recorder as FileCheckpointWriter));
   for (const tool of fsTools({ ledger, checkpoint })) registry.define(tool);
   registry.define(applyPatchTool({ ledger, checkpoint }));
@@ -640,10 +645,11 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const shutdown = (): Promise<boolean> => Promise.all([delegates.closeAll(), background.shutdown()])
     .then(done => { skills.close(row => recordAudit(row)); return done.every(Boolean); });
   return {
-    seam: { ...seam, extensionHooks, shutdown, hasOwnedWork, hasBackgroundWork: () => background.hasOwnedWork(),
+    seam: { ...seam, extensionHooks, shutdown, hasOwnedWork, harness, hasBackgroundWork: () => background.hasOwnedWork(),
       ...(options.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: options.expectedToolsDigest }), schemas: () => {
       recordUnconfinedEnabled();
       skills.afterStep(row => recordAudit(row)); // HP-29: rows wait until the writer is bound; this is the first model request
+      harness.recheck(); // HP-35 review M4: a new harness row when the workspace part moved since the last one
       const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
       admittedCatalog(agentId, snapshot, false);
       // The body guard runs after model/approval waits. It cannot stop a newer

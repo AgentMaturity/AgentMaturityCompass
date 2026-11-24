@@ -393,6 +393,9 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
             harnessVersion: init.harnessVersion, compositionDigest: init.compositionDigest, policyDigest: init.policyDigest },
           // The parent's rendered prompt and its control: a child is not a second root with its own context plugins.
           prompt: { text: init.systemPrompt, hooks },
+          // HP-35 review M4: the child's harness record names the definition that shaped it (its skills come from its toolset).
+          ...(ctx.agentDefinition === undefined ? {} : { harness: { extras: { subagent: { name: ctx.agentDefinition.name,
+            scope: ctx.agentDefinition.origin ?? "project", sha256: ctx.agentDefinition.sha256 } } } }),
           makeLlm: init.makeLlm,
           route: init.route,
           tools: () => {
