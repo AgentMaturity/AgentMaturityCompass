@@ -307,12 +307,12 @@ export function loadBlobPlaintext(workspace: string, payloadPath: string, maxByt
   const envelope = decodeBlobV1(read.bytes, read.blobId);
   let key: Buffer;
   try {
+    let keyFileBytes: Buffer | undefined;
     if (maxBytes !== undefined) {
-      // Check key-file containment before delegating to the shared reader.
-      if (envelope.keyVersion === 0) readContained(workspace, ".amc/blobs/unvaulted.key", 128);
-      else if (process.env.AMC_NO_SIGN !== "1") readContained(workspace, ".amc/vault.amcvault", 16 * 1024 * 1024);
+      if (envelope.keyVersion === 0) keyFileBytes = readContained(workspace, ".amc/blobs/unvaulted.key", 128);
+      else if (process.env.AMC_NO_SIGN !== "1") keyFileBytes = readContained(workspace, ".amc/vault.amcvault", 16 * 1024 * 1024);
     }
-    key = readBlobKeyMaterial(workspace, envelope.keyVersion);
+    key = readBlobKeyMaterial(workspace, envelope.keyVersion, keyFileBytes);
   } catch (error) {
     if (maxBytes === undefined) throw error;
     throw new BoundedBlobReadError("payload-key-unavailable", error);

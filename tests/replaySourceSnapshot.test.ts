@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -204,6 +204,17 @@ it("keeps the bound on replay markers and preserves large markers for normal his
   writeFileSync(marker, JSON.stringify({ v: 1, backend: "sqlite" }) + " ".repeat(4096));
   expect(loadSessionEventHistory({ workspace: input.workspace, sessionId: input.sessionId }).sealed).toBe(true);
   await expect(withReplaySource(input, vi.fn())).rejects.toMatchObject({ code: "UNSUPPORTED_FORMAT" });
+});
+
+it("refuses a hard-linked source marker before preparing recorded replay", async () => {
+  const { input } = fixture();
+  const marker = join(input.workspace, ".amc", "session-store.json");
+  linkSync(marker, join(root(), "marker-copy.json"));
+
+  expect(loadSessionEventHistory({ workspace: input.workspace, sessionId: input.sessionId }).sealed).toBe(true);
+  const prepare = vi.fn();
+  await expect(withReplaySource(input, prepare)).rejects.toMatchObject({ code: "UNSUPPORTED_FORMAT" });
+  expect(prepare).not.toHaveBeenCalled();
 });
 
 it("includes a sealed session still in committed WAL frames without touching either SQLite sidecar", async () => {

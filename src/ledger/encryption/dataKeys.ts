@@ -132,8 +132,10 @@ export function dataKeySync(workspace: string, version?: number, localReadOnly =
   const bytes = Buffer.from(wrapped.wrapped, "base64");
   let unwrapped: Uint8Array;
   try {
-    if (localReadOnly) readContained(workspace, ".amc/vault.amcvault", 16 * 1024 * 1024);
-    unwrapped = wrapped.providerId === "file" ? unwrapFileKeySync(workspace, refOf(wrapped), bytes) : unwrapKeySync(refOf(wrapped), bytes);
+    const vaultBytes = localReadOnly ? readContained(workspace, ".amc/vault.amcvault", 16 * 1024 * 1024) : undefined;
+    unwrapped = wrapped.providerId === "file"
+      ? unwrapFileKeySync(workspace, refOf(wrapped), bytes, vaultBytes)
+      : unwrapKeySync(refOf(wrapped), bytes);
   } catch (error) {
     if (error instanceof KeyProviderError) throw error;
     // The vault's own errors (locked, no passphrase) become the provider-unavailable code, with a fixed message.
