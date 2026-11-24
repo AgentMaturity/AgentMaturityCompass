@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,8 @@ import { harnessRowsOf } from "../src/harness/harnessRows.js";
 import { readWorkspaceHarness } from "../src/harness/harnessWorkspace.js";
 import type { ManagedState } from "../src/managed/managedPolicy.js";
 import { folderContentVerdict } from "../src/security/workspaceTrust.js";
+import { composeToolsetSkills } from "../src/agent/toolsetSkills.js";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { initWorkspace } from "../src/workspace.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
@@ -131,11 +133,41 @@ describe("harness record review fixes (HP-35)", () => {
   it("M7/L0: reading never records folder trust, even with AMC_TRUST_WORKSPACE=1; trust's reason is context, not identity", () => {
     const { dir } = folder(false);
     vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
+    for (const name of AGENT_ENV_MARKERS) vi.stubEnv(name, undefined); // as a person's shell: consent would be recorded if anything asked
     const read1 = readWorkspaceHarness(dir, "default");
     expect(read1.workspace.folderTrust).toEqual({ trusted: false });
     expect(read1.context.folderTrustReason).toBe("not-trusted");
     expect(folderContentVerdict(dir).loaded).toBe(false);
     expect(existsSync(join(dir, ".amc"))).toBe(true);
+  });
+
+  it("a same-size rewrite with its mtime put back still moves a file digest and a folder fingerprint (ctime in the stamp)", () => {
+    const { dir } = folder();
+    const path = join(dir, ".amc", "budgets.yaml");
+    const fixed = new Date("2026-01-01T00:00:00.000Z"); // whole milliseconds, so utimes puts mtime back exactly
+    writeFileSync(path, "a: 1\n");
+    utimesSync(path, fixed, fixed);
+    const before = read(dir).budgets;
+    const walkBefore = statWalk(dir, [join(dir, ".amc", "budgets.yaml")]);
+    writeFileSync(path, "a: 2\n");
+    utimesSync(path, fixed, fixed);
+    expect(statSync(path, { bigint: true }).mtimeNs).toBe(BigInt(fixed.getTime()) * 1_000_000n);
+    expect(read(dir).budgets).not.toEqual(before);
+    expect(statWalk(dir, [join(dir, ".amc", "budgets.yaml")])).not.toEqual(walkBefore);
+  });
+
+  it("M4: a toolset offers, and so the record lists, only the skills a sub-agent's definition allows", () => {
+    const { dir } = folder();
+    for (const name of ["alpha", "beta"]) {
+      mkdirSync(join(dir, ".amc", "skills", name), { recursive: true });
+      writeFileSync(join(dir, ".amc", "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: d\n---\nbody\n`);
+    }
+    const compose = (allow?: string[]) => composeToolsetSkills({ workspace: dir, sessionId: () => "s", skillRoots: [join(dir, ".amc", "skills")], delegated: false,
+      record: () => null, touched: { workspace: dir, paths: () => [] }, ...(allow === undefined ? {} : { allow }) });
+    expect(compose().offered().map(skill => skill.name)).toEqual(["alpha", "beta"]);
+    const narrowed = compose(["beta"]).offered();
+    expect(narrowed.map(skill => skill.name)).toEqual(["beta"]);
+    expect(read(dir, { skills: narrowed }).skills).toEqual([expect.objectContaining({ name: "beta" })]);
   });
 
   it("M2: folder walks are capped by count and bytes, and a digest is recomputed only when the folder moved", () => {

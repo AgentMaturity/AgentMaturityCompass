@@ -2,10 +2,12 @@
  * HP-35 review (H1, M2, L2): every file the harness record reads itself goes through the contained reader
  * (`readContainedOrNull`: plain path segments under the root, no link anywhere on the way, a regular file only, opened
  * non-blocking, size-capped), so a named pipe, a device, a link or an oversize file becomes a fixed problem code and
- * never blocks or crashes session open or `amc harness show`. Digests are cached per process by (path, size, mtime,
- * inode), so an unchanged file is not hashed again on every chat turn. Folder walks are capped by count and bytes.
+ * never blocks or crashes session open or `amc harness show`. Those files are at most 1 MiB and are hashed on every
+ * read, never from a cache (a same-size rewrite with its mtime put back must still move the digest). Folder walks are
+ * capped by count and bytes, and their cached digest is keyed by a bigint stat stamp that includes `ctimeNs`, which a
+ * process cannot set.
  */
-import { lstatSync, readdirSync, type Stats } from "node:fs";
+import { lstatSync, readdirSync, type BigIntStats, type Stats } from "node:fs";
 import { join, relative } from "node:path";
 import YAML from "yaml";
 import { readContainedOrNull } from "../utils/containedFs.js";
@@ -40,23 +42,10 @@ export function harnessFileBytes(root: string, rel: string, maxBytes = MAX_HARNE
   }
 }
 
-const cache = new Map<string, { stamp: string; value: string | null }>();
-
-/** One digest per (path, size, mtime, inode) per process; recomputed whenever any of them moves. */
-function cached(root: string, rel: string, compute: (bytes: Buffer) => string): string | null {
-  const key = `${root}\0${rel}\0${compute.name}`;
-  let stat: Stats | null;
-  try { stat = lstatSync(join(root, rel)); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new HarnessReadError("unreadable");
-  }
-  const stamp = `${stat.size}:${stat.mtimeMs}:${stat.ino}:${stat.mode}`;
-  const hit = cache.get(key);
-  if (hit?.stamp === stamp) return hit.value;
+/** Hashed on every call: a 1 MiB file is cheap, and a stamp an agent can reproduce must not decide evidence. */
+function digestOf(root: string, rel: string, compute: (bytes: Buffer) => string): string | null {
   const bytes = harnessFileBytes(root, rel);
-  const value = bytes === null ? null : compute(bytes);
-  cache.set(key, { stamp, value });
-  return value;
+  return bytes === null ? null : compute(bytes);
 }
 
 function bytesDigest(bytes: Buffer): string { return sha256Hex(bytes); }
@@ -69,10 +58,15 @@ function structuredDigest(bytes: Buffer): string {
 }
 
 /** SHA-256 of a free-text file's bytes; null when absent. */
-export function fileDigest(root: string, rel: string): string | null { return cached(root, rel, bytesDigest); }
+export function fileDigest(root: string, rel: string): string | null { return digestOf(root, rel, bytesDigest); }
 
 /** SHA-256 of a YAML or JSON file's parsed canonical form; null when absent. */
-export function structuredFileDigest(root: string, rel: string): string | null { return cached(root, rel, structuredDigest); }
+export function structuredFileDigest(root: string, rel: string): string | null { return digestOf(root, rel, structuredDigest); }
+
+/** ctimeNs moves on every write or metadata change and cannot be set by a process; mtime alone can be put back. */
+function stampOf(stat: BigIntStats): string {
+  return `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.ino}:${stat.mode}:${stat.dev}`;
+}
 
 export interface WalkCaps { readonly files: number; readonly bytes: number }
 export const RESOURCE_WALK_CAPS: WalkCaps = { files: 5000, bytes: 64 * 1024 * 1024 };
@@ -86,14 +80,14 @@ export function statWalk(root: string, paths: readonly string[], caps: WalkCaps 
   const entries: string[] = [];
   let files = 0, bytes = 0;
   const visit = (path: string): boolean => {
-    let stat: Stats;
-    try { stat = lstatSync(path); } catch { return true; } // absent: nothing to list
+    let stat: BigIntStats;
+    try { stat = lstatSync(path, { bigint: true }); } catch { return true; } // absent: nothing to list
     if (stat.isDirectory()) {
       for (const name of readdirSync(path).sort()) if (!visit(join(path, name))) return false;
       return true;
     }
-    files += 1; bytes += stat.size;
-    entries.push(`${relative(root, path)}:${stat.size}:${stat.mtimeMs}:${stat.ino}:${stat.mode}`);
+    files += 1; bytes += Number(stat.size);
+    entries.push(`${relative(root, path)}:${stampOf(stat)}`);
     return files <= caps.files && bytes <= caps.bytes;
   };
   for (const path of paths) if (!visit(path)) return { capped: { files, bytes } };

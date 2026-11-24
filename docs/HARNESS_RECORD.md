@@ -25,24 +25,29 @@ amc harness diff <a> <b>        # each of a and b is a session id, a harness dig
 amc harness verify <session>    # does this workspace still match what that session ran with?
 ```
 
-`amc harness show` lists the workspace part and its digest. The model, the prompt, the tools offered and the loop
-settings are fixed only when a session starts (they depend on how it is started), so the full harness digest is in the
-session's own record. The workspace part digest that `show` prints equals the workspace part of a session started
-without changes in between.
+`amc harness show` lists the workspace part and its digest. Give it the same `--agent` and `--credentials-home` as the
+session you compare with: a credentials home brings its own skills, sub-agent definitions and MCP servers. The model,
+the prompt, the tools offered and the run settings are fixed only when a session starts (they depend on how it is
+started), so the full harness digest is in the session's own record. The workspace part digest that `show` prints
+equals the workspace part of a session started with the same flags and without changes in between.
 
-`amc harness diff` lists the parts that changed, by name. Some parts are summaries of others (the tools offered to the
-model move when a skill or an MCP server changes, for example); such a part is listed as "also moved because of those
-changes" rather than as a separate change. Comparing a `show` file with a session compares the workspace part only.
+`amc harness diff` lists every part whose value differs, by name, and nothing else: it does not guess which change
+caused which. Some parts are summaries that move together with others. For example, starting a session with `--plan`
+after adding a skill is listed as "skills, tools offered to the model, plan mode", and `--approve-tools READ_ONLY` as
+"system prompt, composition, approval gate". Comparing a `show` file with a session compares the workspace part only.
+Each argument is read as a session id or a harness digest first; it is read as a file only when it looks like a path
+(`./h.json`, an absolute path, or a name with an extension) or with `--file`.
 
-`amc harness verify` reads the session's record, recomputes the workspace part now, and names what no longer matches.
-It exits 1 when something no longer matches.
+`amc harness verify` reads the session's record, recomputes the workspace part now with the same skill folders and
+credentials home the session used, and names what no longer matches. It exits 1 when something no longer matches.
 
 Before a session's record is used, `diff` and `verify` check the session's signed history (the same chain and signature
 checks `amc agent-loop verify` runs, without a trust anchor). A session that does not check out is reported, and its
 record is not used. Every digest these commands print is recomputed from the record, never taken from what the row
 says about itself.
 
-This is unrelated to `amc agent harness`, which runs a simulated improvement loop.
+These commands only read. They never record folder trust or anything else, even with `AMC_TRUST_WORKSPACE=1`. This is
+unrelated to `amc agent harness`, which runs a simulated improvement loop.
 
 ## What the record names
 
@@ -51,34 +56,42 @@ Workspace part (read from the workspace and this machine):
 | Part | What is recorded |
 |---|---|
 | AMC version | the version number |
-| Folder trust | whether this machine trusts the folder, and why |
+| Folder trust | whether this machine trusts the folder (why is kept beside the record, not in its digest) |
 | Instruction files | each loaded file (`AGENTS.md` and the like) and its imports: path in the folder and fingerprint |
-| Hooks | whether the folder's hooks run, their status, and the trust mark of the hooks file and its scripts |
-| Skills | each offered skill: name, tier (signed, reviewed, unreviewed), where it comes from, fingerprints |
+| Hooks | whether the folder's hooks run (folder trust and the organisation floor decide), their status, and the trust mark of the hooks file and its scripts |
+| Skills | each skill the session is offered (from its own skill folders and credentials home; a sub-agent's only its own): name, tier (signed, reviewed, unreviewed), where it comes from, fingerprints. Reviewing a skill changes its tier, so a review alone changes the harness |
 | Tools policy | fingerprint of the signed `.amc/tools.yaml` (this also covers the checks run when the agent stops) |
-| Action policy, approval policy, budgets | fingerprints of the three files |
+| Action policy, approval policy, budgets | fingerprints of the parsed files, so line endings, comments and key order do not count; a missing approval policy counts as the default one AMC writes |
 | Compiled policy | the active compiled policy and plan fingerprints, or none |
 | Organisation floor | its policy name and a fingerprint of its rules; a re-signed copy of the same rules is the same harness |
-| MCP servers | each configured server: scope, name, fingerprint of its file |
-| Sub-agent definitions | one fingerprint over all of them |
-| Agent files | the fingerprint the Enforce resource manifest keeps for the agent's files |
+| MCP servers | each configured server: scope, name, fingerprint of its parsed file; none when the organisation floor turns servers off |
+| Sub-agent definitions | one fingerprint over all of them, including the credentials home's |
+| Agent files | the fingerprint the Enforce resource manifest keeps for the agent's files; past 5,000 files or 64 MB it is recorded as "too many to fingerprint" with the counts |
 | Shell sandbox | whether the shell would run confined on this machine |
 
 Session part (fixed when a session starts): the model and fallback routes, the provider settings (effort, thinking,
 maximum tokens), the loop settings (step limits and compaction), the system prompt sections, the tools offered to the
-model, and the composition digest (approval mode and plugins).
+model, the composition digest, and these run settings, each by name: plan mode, approval mode, approval gate
+(`--approve-tools`), stop limits (`--stop`), turn guards, checks when the agent stops, validation checks, model request
+retries, delegation bounds, the shell decision (including an unconfined opt-in), tool dispatch mode, tools mode, a
+loaded skill's tool filter, and for a sub-agent the definition it runs (name, where it comes from, fingerprint).
 
-Where a part could not be read, the record says so with a short code instead of a value, and the session goes on.
+Where a part could not be read, the record says so with a short code in that part only (for example a named pipe or a
+link in place of a policy file, a file over 1 MB, or an instruction file path too long to record), and the session goes
+on. AMC reads each such file without following links and without waiting on it.
 
 ## In the session history
 
 Each time a session is composed (when it opens and on every resume, so every chat turn) AMC builds the record and,
 when its digest differs from the session's last one, writes it as a signed row beside the composition record, before
-the first model request. A harness that changed between two turns of one session leaves a second row.
+the first model request. Before each later model request it reads the workspace part again and writes a new row, with
+the same session part, when it moved. A problem is written once until a good record follows.
 
 - `amc session show <id>` names the session's harness digest(s); `--json` lists them under `harness`.
 - `amc agent-loop verify <id>` prints a `harness record` line.
-- A4 Review names the harness digest each build session ran with.
+- A4 Review names the harness digests each build session ran with, keeps problems apart, and says "none" for a session
+  with no record (one from before harness records, or one whose composition wrote none; the rows cannot tell these
+  apart).
 
 Sessions from before harness records have none and read as "no harness record". They still verify and resume.
 
@@ -92,11 +105,10 @@ names the record.
 
 ## Limits
 
-- Run limits given with `--stop` and the built-in loop guards are not separate parts: the guards change only with the
-  AMC version, and `--stop` limits are recorded where a limit is reached.
-- The skills part lists the skills of the default skill folders; a session started with `--credentials-home` may read
-  skills from another home.
 - MCP servers are the configured ones; which ones a session mounted shows in "tools offered to the model".
-- A change made while a single run is going is recorded at the next composition (the next resume or chat turn).
+- Run settings are read from the run's own options on every run composed like `amc agent-loop run`; tool dispatch
+  mode, tools mode and a skill's tool filter are filled in by `amc agent-loop run` only. Sessions started through ACP,
+  the SDK or Studio record the settings their composition knows (checks when the agent stops, validation) and leave the
+  others empty.
 
 See also: [Organisation floor](MANAGED_POLICY.md).
