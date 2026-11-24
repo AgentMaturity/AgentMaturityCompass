@@ -4,14 +4,14 @@
  * evidence yet: that is a result, never a crash and never a score. Needs dist/ (build first), git and jq.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import YAML from "yaml";
 import { afterAll, describe, expect, test } from "vitest";
 
-interface Step { name: string; run?: string; with?: { script?: string } }
+interface Step { name: string; run?: string; env?: Record<string, string>; with?: { script?: string } }
 type Inputs = Record<string, { default: string | number | boolean }>;
 const action = YAML.parse(readFileSync("amc-action/action.yml", "utf8")) as { inputs: Inputs; runs: { steps: Step[] } };
 const workflow = YAML.parse(readFileSync(".github/workflows/amc-score.yml", "utf8")) as {
@@ -29,28 +29,34 @@ const body = (steps: Step[], name: string, field: "run" | "script") => {
 };
 const keyValues = (text: string) => Object.fromEntries(text.split("\n").filter((line) => line.includes("="))
   .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
-const GITHUB_CONTEXT: Record<string, string> = { repository: "owner/repo", base_ref: "main" };
+const GITHUB_CONTEXT: Record<string, string> = { repository: "owner/repo", base_ref: "main", action_path: resolve("amc-action") };
 const NOT_EVALUATED = { statusDimensions: { result: "not_evaluated" }, layerScores: [{ layerName: "Skills", avgFinalLevel: 0 }] };
 const roots: string[] = [];
 afterAll(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
 
-/**
- * One job: a consumer checkout, the runner files, and `amc` on PATH running this checkout's built CLI, or printing
- * the JSON given to stub() with its exit status.
- */
-function job(overrides: Record<string, string> = {}, surface: keyof typeof SURFACES = "action") {
-  const { steps } = SURFACES[surface];
-  const defaults = Object.fromEntries(Object.entries(SURFACES[surface].inputs).map(([key, input]) => [key, String(input.default)]));
+function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-action-job-")));
   roots.push(root);
   const [repo, home, temp, bin] = ["repo", "home", "temp", "bin"].map((dir) => join(root, dir));
   for (const dir of [repo, home, temp, bin]) mkdirSync(dir);
   const [output, env, summary, stubJson, stubStatus] = ["output", "env", "summary", "stub.json", "stub.status"].map((file) => join(root, file));
-  writeFileSync(join(bin, "amc"), `#!/bin/sh\nif [ -f "${stubJson}" ]; then cat "${stubJson}"; exit "$(cat "${stubStatus}")"; fi\n`
-    + `exec "${process.execPath}" "${resolve("dist/cli.js")}" "$@"\n`, { mode: 0o755 });
+  const cli = join(bin, "cli.cjs");
+  writeFileSync(cli, `const fs = require("node:fs");
+const { spawnSync } = require("node:child_process");
+if (fs.existsSync(${JSON.stringify(stubJson)})) {
+  process.stdout.write(fs.readFileSync(${JSON.stringify(stubJson)}));
+  process.exitCode = Number(fs.readFileSync(${JSON.stringify(stubStatus)}, "utf8"));
+} else {
+  process.exitCode = spawnSync(process.execPath, [${JSON.stringify(resolve("dist/cli.js"))}, ...process.argv.slice(2)],
+    { stdio: "inherit" }).status ?? 1;
+}
+`);
+  writeFileSync(join(bin, "amc"), `#!/bin/sh\nexec "${process.execPath}" "${cli}" "$@"\n`, { mode: 0o755 });
   writeFileSync(env, "");
-  const inputs: Record<string, string> = { ...defaults, ...overrides };
-  const outputs: Record<string, Record<string, string>> = {};
+  return { root, repo, home, temp, bin, output, env, summary, stubJson, stubStatus, cli };
+}
+
+function githubExpressions(inputs: Record<string, string>, outputs: Record<string, Record<string, string>>) {
   const evaluate = (expression: string) => {
     for (const term of expression.split("||").map((part) => part.trim())) {
       const literal = /^'(.*)'$/.exec(term)?.[1];
@@ -63,7 +69,38 @@ function job(overrides: Record<string, string> = {}, surface: keyof typeof SURFA
     }
     return "";
   };
-  const substitute = (text: string) => text.replace(/\$\{\{\s*(.+?)\s*\}\}/g, (_, expression: string) => evaluate(expression));
+  return (text: string) => text.replace(/\$\{\{\s*(.+?)\s*\}\}/g, (_, expression: string) => evaluate(expression));
+}
+
+/** Emulate the github-script step without contacting GitHub. */
+async function postComment(source: string, env: NodeJS.ProcessEnv) {
+  let posted = "";
+  const github = { rest: { issues: {
+    listComments: async () => ({ data: [] }),
+    createComment: async ({ body: text }: { body: string }) => { posted = text; },
+    updateComment: async ({ body: text }: { body: string }) => { posted = text; }
+  } } };
+  const context = { repo: { owner: "o", repo: "r" }, issue: { number: 1 } };
+  const script = new (Object.getPrototypeOf(async () => {}).constructor)("require", "github", "context", "process", source);
+  await script(createRequire(import.meta.url), github, context, { env });
+  return posted;
+}
+
+function job(overrides: Record<string, string> = {}, surface: keyof typeof SURFACES = "action", environment: Record<string, string> = {}) {
+  const { root, repo, home, temp, bin, output, env, summary, stubJson, stubStatus, cli } = fixture();
+  const { steps } = SURFACES[surface];
+  const defaults = Object.fromEntries(Object.entries(SURFACES[surface].inputs).map(([key, input]) => [key, String(input.default)]));
+  const outputs: Record<string, Record<string, string>> = { "install-amc": { cli } };
+  const substitute = githubExpressions({ ...defaults, ...overrides }, outputs);
+  const stepEnv = (name: string) => ({
+    PATH: [bin, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter),
+    HOME: home, AMC_HOME: join(root, "amc-home"), RUNNER_TEMP: temp,
+    GITHUB_OUTPUT: output, GITHUB_ENV: env, GITHUB_STEP_SUMMARY: summary,
+    GITHUB_ACTION_PATH: GITHUB_CONTEXT.action_path, GITHUB_REPOSITORY: GITHUB_CONTEXT.repository,
+    ...keyValues(readFileSync(env, "utf8")), ...environment,
+    ...Object.fromEntries(Object.entries(steps.find((step) => step.name === name)?.env ?? {})
+      .map(([key, value]) => [key, substitute(value)]))
+  });
   return {
     repo,
     stub(result: object, status = 0) {
@@ -74,26 +111,14 @@ function job(overrides: Record<string, string> = {}, surface: keyof typeof SURFA
       writeFileSync(output, "");
       writeFileSync(summary, "");
       const result = spawnSync("/bin/bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", substitute(body(steps, name, "run"))], {
-        cwd: repo, encoding: "utf8", timeout: 120_000,
-        env: { PATH: [bin, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter), HOME: home, RUNNER_TEMP: temp,
-          GITHUB_OUTPUT: output, GITHUB_ENV: env, GITHUB_STEP_SUMMARY: summary, ...keyValues(readFileSync(env, "utf8")) }
+        cwd: repo, encoding: "utf8", timeout: 120_000, env: stepEnv(name)
       });
       if (id) outputs[id] = keyValues(readFileSync(output, "utf8"));
       return { status: result.status, stdout: result.stdout, stderr: result.stderr, outputs: keyValues(readFileSync(output, "utf8")),
         summary: readFileSync(summary, "utf8"), env: keyValues(readFileSync(env, "utf8")) };
     },
-    /** The PR comment script under a stub github-script context; returns the comment body it would post. */
-    async comment() {
-      let posted = "";
-      const github = { rest: { issues: {
-        listComments: async () => ({ data: [] }),
-        createComment: async ({ body: text }: { body: string }) => { posted = text; },
-        updateComment: async ({ body: text }: { body: string }) => { posted = text; }
-      } } };
-      const context = { repo: { owner: "o", repo: "r" }, issue: { number: 1 } };
-      const script = new (Object.getPrototypeOf(async () => {}).constructor)("require", "github", "context", substitute(body(steps, "Comment on PR", "script")));
-      await script(createRequire(import.meta.url), github, context);
-      return posted;
+    comment() {
+      return postComment(substitute(body(steps, "Comment on PR", "script")), stepEnv("Comment on PR"));
     }
   };
 }
@@ -164,7 +189,7 @@ describe("AMC action: no evidence yet is a result, never a crash or a score", { 
     const scored = run.step("Run AMC evaluation", "run-amc");
     expect(scored.status, scored.stderr).toBe(0);
     expect(scored.outputs.evidence).toBe("none");
-    expect(scored.summary).toContain("Missing context graph for agent 'pr-audit'");
+    expect(scored.summary).toContain("Missing context graph for agent &#39;pr&#45;audit&#39;");
     expect(JSON.parse(readFileSync(scored.outputs.result_path!, "utf8")).scoreStatus).toBe("AUTO_NO_EVIDENCE");
   });
 
@@ -210,6 +235,83 @@ describe("AMC action: no evidence yet is a result, never a crash or a score", { 
     const gate = run.step("Target-level gate", "gate");
     expect(gate.status).toBe(1);
     expect(gate.stdout).toContain("::error::AMC gate failed: evidence removed");
+  });
+
+  test("hostile score text stays text in the job summary and comment", async () => {
+    const run = job({ "agent-id": "$(touch injected)" });
+    run.stub({ ...NOT_EVALUATED, firstRunHint: "x\n| [click](https://example.test) <script>" });
+    const scored = run.step("Run AMC evaluation", "run-amc");
+    expect(scored.status, scored.stderr).toBe(0);
+    expect(existsSync(join(run.repo, "injected"))).toBe(false);
+    expect(scored.summary).toContain("&#36;&#40;touch injected&#41;");
+    expect(scored.summary).toContain("x\\u000a&#124; &#91;click&#93;");
+    expect(scored.summary).not.toContain("<script>");
+    expect(await run.comment()).toContain("&#60;script&#62;");
+  });
+
+  test("withholds a result containing the vault passphrase from artifact upload", () => {
+    const passphrase = 'test-only-passphrase "with a quote"';
+    const run = job({}, "action", { AMC_VAULT_PASSPHRASE: passphrase });
+    run.stub({ ...NOT_EVALUATED, firstRunHint: passphrase });
+    const scored = run.step("Run AMC evaluation", "run-amc");
+    expect(scored.status).toBe(1);
+    expect(scored.outputs.result_path).toBeUndefined();
+    expect(scored.stdout + scored.stderr + scored.summary).not.toContain(passphrase);
+  });
+
+  test("refuses multiline score values before writing them to GitHub outputs", () => {
+    const run = job();
+    run.stub({ score: "60\ninjected=true", preliminaryLevel: "L3" });
+    const scored = run.step("Run AMC evaluation", "run-amc");
+    expect(scored.status).toBe(1);
+    expect(scored.outputs.injected).toBeUndefined();
+    expect(scored.outputs.score).toBeUndefined();
+  });
+
+  test("renders a measured score and its badge, with dimension text escaped", async () => {
+    const run = job({ "target-level": "3" });
+    run.stub({ score: 83.5, level: "L4", dimensions: { "<review> | quality": { score: 83.5, level: "L4" } } });
+    const scored = run.step("Run AMC evaluation", "run-amc");
+    expect(scored.status, scored.stderr).toBe(0);
+    expect(scored.summary).toContain("&#60;review&#62; &#124; quality");
+    expect(run.step("Target-level gate", "gate").status).toBe(0);
+    expect(run.step("Generate badge", "badge").status).toBe(0);
+    const comment = await run.comment();
+    expect(comment).toContain("Meets required L3 threshold");
+    expect(comment).toContain("![AMC Badge](https://img.shields.io/badge/");
+    expect(comment).toContain("| &#60;review&#62; &#124; quality | 83&#46;5 | L4 |");
+  });
+
+  test("renders score comment fallbacks without a fabricated result or unsafe badge", () => {
+    const { scoreComment } = createRequire(import.meta.url)("../amc-action/score-summary.cjs") as {
+      scoreComment: (env: Record<string, string>) => string;
+    };
+    const { repo } = job();
+    const path = join(repo, "result.json");
+    writeFileSync(path, JSON.stringify({ layerScores: [{ layerName: "Skills", totalScore: 2 }] }));
+    const env = { RESULT_PATH: path, LEVEL: "L2", TARGET: "invalid", DROPPED: "true", BASE_SCORE: "60", BADGE: "javascript:example" };
+    expect(scoreComment({})).toContain("AMC: no result");
+    expect(scoreComment({ ...env, LEVEL: "unknown" })).toContain("AMC: no result");
+    const measured = scoreComment(env);
+    expect(measured).toContain("| Skills | 2 | L2 |");
+    expect(measured).toContain("Target level must be 0 to 5 · ⚠️ Score dropped from 60");
+    expect(measured).not.toContain("javascript:example");
+    expect(scoreComment({ ...env, TARGET: "3" })).toContain("Failed the gate for L3");
+    expect(scoreComment({ ...env, EVIDENCE: "none", EVIDENCE_REMOVED: "true" })).toContain("Evidence removed: the base branch scored 60");
+  });
+
+  test("the PR comment refuses symbolic links and oversized score files", () => {
+    const { scoreComment } = createRequire(import.meta.url)("../amc-action/score-summary.cjs") as {
+      scoreComment: (env: Record<string, string>) => string;
+    };
+    const { repo } = job();
+    const result = join(repo, "result.json");
+    writeFileSync(result, JSON.stringify(NOT_EVALUATED));
+    const link = join(repo, "link.json");
+    symlinkSync("result.json", link);
+    expect(() => scoreComment({ RESULT_PATH: link, EVIDENCE: "none" })).toThrow(/ELOOP/);
+    truncateSync(result, 32 * 1024 * 1024 + 1);
+    expect(() => scoreComment({ RESULT_PATH: result, EVIDENCE: "none" })).toThrow("Unexpected AMC result file.");
   });
 });
 

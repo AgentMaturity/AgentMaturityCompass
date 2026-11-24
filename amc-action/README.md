@@ -1,10 +1,62 @@
 # AMC Action — Agent Maturity Compass for GitHub
 
-> Run AMC eval on every PR. Post results as a comment. Fail on score drops. Upload artifacts.
+Run AMC eval suites with a signed evidence gate, or score a workspace's maturity.
 
 > **Preview boundary:** this composite action is repository source, not a verified GitHub Marketplace listing. Pin a reviewed commit when testing it; do not use `@main` as a production trust boundary.
 
-## Quick Start
+The composite Action in `amc-action/` is the entry point for suites and maturity scoring. The root Action keeps the original grade threshold and fix plan inputs for existing callers.
+
+## Run suites on pull requests
+
+Put a suite in your checkout, for example `evals/smoke.yaml`. Use an AMC Action commit you reviewed that includes suite support. `local` builds that exact checkout with its frozen pnpm lockfile.
+
+```yaml
+name: AMC suite gate
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  amc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: AgentMaturity/AgentMaturityCompass/amc-action@<reviewed-commit-sha>
+        with:
+          amc-version: local
+          node-version: '22'
+          suite-paths: |
+            evals/smoke.yaml
+          fail-on: required-criterion
+```
+
+Use `pull_request` for forks, a fresh workspace, and the default stand-in model (`provider: stub`). Leave provider and vault secrets unset. Call the Action by its reviewed commit instead of using the PR checkout as the Action itself. Keep write permissions and credentials out of the fork job. The stand-in model checks grading and evidence recording.
+
+| Suite input | Default | Use |
+|---|---|---|
+| `suite-paths` | Empty | One suite path per line, relative to `working-directory`. Set this to select suite mode. |
+| `working-directory` | `.` | The workspace within the checkout. Place the suites and their fixtures inside it. |
+| `agent-id` | `default` | AMC agent identity. |
+| `fail-on` | `required-criterion` | Fail if any configured grader or attempt fails or errors. Use `regression` to apply AMC's signed baseline comparison, or `verification` to gate on evidence alone. Every mode fails on a verification error. |
+| `baseline` | Empty | Signed baseline paths in suite order. Required for `regression`. |
+| `attempts` | Four for regression, one otherwise | Attempts per case, from 1 to 10. |
+| `amc-version` | `local` | Builds the reviewed source pin from its lockfile. A release pin must include the suite and verification commands. |
+| `node-version` | `22` | Node.js runtime used by the suite runner. |
+| `provider` | `stub` | Provider ID. A live provider requires `model`, explicit secret opt-in, and a key from the caller. |
+| `model` | Empty | Model name for a live provider. |
+| `allow-secrets` | `false` | Use only in a reviewed workflow with reviewed checkout contents. Pass the key as step-level `env.AMC_CI_PROVIDER_KEY` from a GitHub secret. For an existing vault, pass `env.AMC_VAULT_PASSPHRASE` the same way. |
+| `monitor-fingerprint` | Job-created key for a fresh workspace | For an existing workspace, provide its independently recorded monitor SHA-256 fingerprint through a trusted workflow input or repository variable. |
+| `trust-existing-workspace` | `false` | Opt in after reviewing an existing workspace's signed configuration and folder content. AMC applies its headless trust rules in the job's isolated home. |
+| `upload-artifacts` | `true` | Upload verified results for download from the workflow run. |
+
+For regression, prepare a baseline in the same signed workspace with `amc eval suite baseline`. Keep the baseline's source run in that workspace's ledger. Supply the workspace pin, opted-in vault passphrase, and `trust-existing-workspace: 'true'` after review. AMC checks both files against the ledger. A regression or an inconclusive comparison fails the job. See the [suite guide](../docs/EVAL_SUITES.md) for the sample counts and comparison rules.
+
+The summary lists every case and attempt, grader verdicts, evidence status, and recorded harness digests when available. The artifact includes the byte-exact results JSON, the signed ledger row binding its digest, and one sealed session JSON per verified attempt. The job withholds the artifact when evidence fails verification or a supplied secret appears in the artifact bytes. A criterion or baseline gate can fail and still publish verified evidence. A fresh job's monitor fingerprint anchors the run inside that job. For independent review of an existing workspace, use the monitor fingerprint recorded before the job.
+
+The suite artifact supports the default unencrypted SQLite ledger with an Ed25519 monitor key.
+
+## Score maturity on pull requests
 
 ```yaml
 # .github/workflows/amc.yml
@@ -21,7 +73,7 @@ jobs:
   amc:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
 
@@ -31,7 +83,9 @@ jobs:
           target-level: '3'
 ```
 
-## Inputs
+Set `comment: 'false'` and keep only `contents: read` when the job does not post a PR comment.
+
+### Scoring inputs
 
 | Input | Default | Description |
 |-------|---------|-------------|
@@ -83,7 +137,10 @@ only when neither branch has evidence. Capture evidence first (`amc wrap <runtim
   with:
     target-level: '2'
 
-- run: echo "Score is ${{ steps.amc.outputs.score }} (${{ steps.amc.outputs.level }})"
+- run: printf 'Score is %s (%s)\n' "$AMC_SCORE" "$AMC_LEVEL"
+  env:
+    AMC_SCORE: ${{ steps.amc.outputs.score }}
+    AMC_LEVEL: ${{ steps.amc.outputs.level }}
 ```
 
 ## Advanced: Score-Drop Protection

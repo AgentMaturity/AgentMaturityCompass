@@ -196,6 +196,7 @@ describe("truthful public distribution and brand contract", () => {
     const mcpOnboarding = read("src/mcp/mcpCli.ts");
     const generatedCi = read("src/guide/oneClickFix.ts");
     const githubAction = read("amc-action/action.yml");
+    const actionInstaller = read("amc-action/install-cli.sh");
     const reusableWorkflow = read(".github/workflows/amc-score.yml");
     const exampleWorkflow = read("examples/crewai-amc-github-actions/github-actions-snippet.example.yml");
     const issueTemplate = read(".github/ISSUE_TEMPLATE/bug_report.yml");
@@ -206,6 +207,7 @@ describe("truthful public distribution and brand contract", () => {
       ["src/mcp/mcpCli.ts", mcpOnboarding],
       ["src/guide/oneClickFix.ts", generatedCi],
       ["amc-action/action.yml", githubAction],
+      ["amc-action/install-cli.sh", actionInstaller],
       [".github/workflows/amc-score.yml", reusableWorkflow],
       ["examples/crewai-amc-github-actions/github-actions-snippet.example.yml", exampleWorkflow],
       [".github/ISSUE_TEMPLATE/bug_report.yml", issueTemplate],
@@ -217,18 +219,21 @@ describe("truthful public distribution and brand contract", () => {
     }
 
     expect(postinstall).toContain("amc --help");
-    expect(extensionSource).toContain("terminal.sendText(command)");
-    expect(extensionSource).toContain('await openAmcTerminal("amc quickscore --rapid")');
-    expect(extensionSource).toContain('await openAmcTerminal("amc lint")');
-    expect(extensionSource).toContain('await openAmcTerminal("amc dashboard open")');
-    expect(extensionSource).toContain('execFileAsync("amc", ["doctor", "--json"]');
+    expect(extensionSource).toContain('terminal.sendText(`${executable} ${command}`, false)');
+    expect(extensionSource).toContain('terminalDraft(cli, "quickscore --rapid")');
+    expect(extensionSource).toContain('runJson(cli, ["lint"]');
+    expect(extensionSource).toContain('terminalDraft(cli, "dashboard open")');
+    expect(extensionSource).toContain('runJson(cli, ["doctor"]');
+    expect(extensionSource).toContain('shell: false');
     expect(extensionSource).not.toMatch(/\bexecAsync\b|\bexec\(/);
     expect(extensionOutput).not.toMatch(/\bexecAsync\b|\bexec\(/);
     expect(mcpOnboarding).toContain("https://agentmaturity.co/install.sh");
     expect(generatedCi).toContain("curl -fsSL https://agentmaturity.co/install.sh | sh");
-    expect(githubAction).toContain("curl -fsSL https://agentmaturity.co/install.sh | sh");
-    expect(githubAction).toContain("amc quickscore --rapid --answers");
-    expect(githubAction).toContain("amc quickscore --auto");
+    expect(githubAction).toContain('bash "$GITHUB_ACTION_PATH/install-cli.sh"');
+    expect(actionInstaller).toContain('AMC release checksum mismatch');
+    expect(actionInstaller).not.toMatch(/curl[^\n]*\|\s*(?:ba)?sh/);
+    expect(githubAction).toContain('node "$AMC_CLI" quickscore --rapid --answers');
+    expect(githubAction).toContain('node "$AMC_CLI" quickscore --auto');
     expect(githubAction).not.toMatch(/fallback=\{score:0|quickscore[^\n]*\|\|\s*true/);
     expect(reusableWorkflow).not.toContain('echo \'{"score":0,"level":"L0"}\'');
     expect(exampleWorkflow).toContain("--answers ./amc-ci-answers.json --json");

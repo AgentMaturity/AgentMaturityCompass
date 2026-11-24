@@ -1,24 +1,17 @@
-# AMC VS Code Extension
+# AMC for Visual Studio Code
 
-Inline Agent Maturity Compass integration for Visual Studio Code.
+Use the Command Palette to inspect an AMC workspace. See the [editor guide](../docs/VSCODE_EXTENSION.md) for setup, command details, and manual checks.
 
-## Features
+The extension requires a trusted local workspace and an installed AMC CLI that supports the commands below. It uses the selected folder's `node_modules/.bin/amc` or the absolute executable path you set in your user settings under `amc.cliPath`. The Windows npm `.cmd` shim requires a shell, so on Windows set the path to a directly executable launcher.
 
-- **AMC: Quick Score** — Run rapid trust scoring from the command palette
-- **AMC: Lint** — Lint agent configuration files for best practices
-- **AMC: Doctor** — Health check with inline notifications
-- **AMC: Dashboard** — Open the AMC dashboard in your browser
-- **Status bar** — Quick access to scoring from the bottom bar
+| Command | Result |
+| --- | --- |
+| **AMC: Show Effective Harness** | The current harness and its workspace digest in the AMC output channel. |
+| **AMC: List and Open Sessions** | Native session IDs and lifecycle states. Opens the selected session as a plain-text JSON document. |
+| **AMC: Verify a Session** | Runs the session verifier. The status bar and AMC output show its result. |
+| **AMC: Run a Suite** | Runs a selected YAML suite with the stand-in model and shows each criterion in the AMC output channel. |
+| **AMC: Show Pending Approvals** | Lists pending requests for an agent. The decision buttons draft editable terminal commands. You complete and submit any decision. |
+| **AMC: Quick Score**, **AMC: Open Dashboard** | Draft the existing interactive Quick Score and Dashboard commands in the terminal. |
+| **AMC: Lint Agent Config**, **AMC: Doctor (Health Check)** | Show the configuration checks and health report in the AMC output channel. |
 
-## Requirements
-
-- [Agent Maturity Compass](https://github.com/AgentMaturity/AgentMaturityCompass) installed with its checksum-verified GitHub Release installer (npm is not public yet)
-- A workspace with `.amc/` directory (run `amc init` first)
-
-## Status
-
-🚧 **Scaffold** — This extension provides basic command palette integration. Future versions will add:
-- Inline diagnostics (red squiggles for config issues)
-- CodeLens showing trust scores on agent files
-- Sidebar panel with maturity dashboard
-- Real-time assurance results
+For development, install the repository's locked developer dependencies and the extension's locked development dependencies. From the repository root, run `npm --prefix vscode-extension run compile`. Open `vscode-extension/` in VS Code and use **Run Extension** to start an Extension Development Host.

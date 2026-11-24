@@ -124,7 +124,7 @@ Keys are stable; lanes cite them.
   (follow-up: pin by commit, no install scripts, quarantine until reviewed).
 - HP-31 MCP: no sampling, no prompts.
 - HP-32 No agent-as-model endpoint (`/api/v1/chat/completions` is allow-listed with no handler); no
-  TypeScript SDK; VS Code extension is a scaffold; the GitHub Action only scores.
+  TypeScript SDK. Part c adds workspace-trusted VS Code commands and an evidence-gated suite mode to `amc-action/`.
 - HP-33 Importers bring transcripts only, not settings, skills or config.
   Lane `skills` (2026-11-24): `amc import <folder> --skills-and-settings` reports by default; `--write` copies skills
   as imported (unreviewed); settings never applied (allow rules reported, deny rules printed as candidates).
@@ -270,7 +270,7 @@ Wave 5, platform
 20. `service` HP-32 HP-07: agent-as-model endpoint, TypeScript SDK, steering from chat, SDK, ACP and
     Studio.
 20b. `mcp-more` HP-31: MCP prompts and sampling.
-20c. `editor-ci` HP-32: VS Code extension from scaffold, Action that runs suites.
+20c. `editor-ci` HP-32 part c: VS Code harness, session, suite and approval views, plus signed suite gates in CI.
 21. `connectors` HP-34: Jira, ServiceNow, Teams, live SIEM push.
 
 Wave 6, experience (each walked in a browser, 1440 and 390 px)
