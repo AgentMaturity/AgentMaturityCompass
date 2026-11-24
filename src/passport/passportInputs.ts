@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { lstatSync, statSync } from "node:fs";
 import { join, resolve, relative, isAbsolute, sep } from "node:path";
 import { assuranceLatestCertificatePath } from "../assurance/assurancePolicyStore.js";
 import { binderCachePath } from "../audit/binderStore.js";
@@ -12,29 +12,32 @@ import { forecastScopeLatestPath } from "../forecast/forecastStore.js";
 import { assertKeysetComplete, keysetFileRel, keysetPaths } from "../keys/keyset.js";
 import { leaseRevocationPaths } from "../leases/leaseStore.js";
 import { mechanicTargetsPath } from "../mechanic/targetsStore.js";
-import { assertOrgPairsCurrent, captureOrgFiles } from "../org/preparedOrgPairs.js";
+import { assertOrgPairsCurrent, captureOrgFiles, MAX_PUBLICATION_SNAPSHOT_BYTES } from "../org/preparedOrgPairs.js";
 import { installedPluginsLockSchema } from "../plugins/pluginRegistrySchema.js";
 import { promptLatestPackPath, promptPolicyPath } from "../prompt/promptPolicyStore.js";
 import { captureTransparencyState, assertTransparencyStateCurrent } from "../transparency/workspacePublication.js";
 import { valueSnapshotLatestPath } from "../value/valueStore.js";
 import { physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { canonicalize } from "../utils/json.js";
+import { listContainedDir, readContainedOrNull } from "../utils/containedFs.js";
 import { collectPassportDataForPublication } from "./passportCollector.js";
 import { defaultPassportPolicy, type PassportPolicy } from "./passportPolicySchema.js";
 import { questionBank } from "../diagnostic/questionBank.js";
 import { passportLatestCachePath, passportPolicyPath } from "./passportStore.js";
 
-function benchCandidates(root: string): string[] {
-  try { return readdirSync(root, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? benchCandidates(join(root, entry.name))
-    : entry.isFile() && entry.name.endsWith(".amcbench") ? [join(root, entry.name)] : []).sort(); }
-  catch (cause) { if ((cause as NodeJS.ErrnoException).code === "ENOENT") return []; throw cause; }
+function benchCandidates(workspace: string, directory: string): string[] {
+  return listContainedDir(workspace, relative(workspace, directory).split(sep).join("/")).flatMap(name => {
+    const path = join(directory, name), stat = lstatSync(path, { throwIfNoEntry: false });
+    if (stat?.isDirectory()) return benchCandidates(workspace, path);
+    return stat?.isFile() && name.endsWith(".amcbench") ? [path] : [];
+  }).sort();
 }
 /** Finite workspace paths actually read by the maintained collection/authority recipes, not a recursive workspace scan. */
 function usedPaths(workspace: string, scopeType: "WORKSPACE" | "NODE" | "AGENT", scopeId: string, policy: PassportPolicy) {
   const diagnosticAgent = scopeType === "AGENT" ? scopeId : "default", scope = { type: scopeType, id: scopeId }, fallback = { type: "WORKSPACE" as const, id: "workspace" };
   const pairs = ["passport/policy.yaml", "bridge.yaml", "tools.yaml", "approval-policy.yaml", "plugins/registries.yaml", "plugins/overrides.yaml", "plugins/installed.lock.json", "trust.yaml", "amc.config.yaml"].flatMap(rel => [join(workspace, ".amc", rel), join(workspace, ".amc", `${rel}.sig`)]);
   const keyset = assertKeysetComplete(workspace), paths = [...pairs, ...Object.values(leaseRevocationPaths(workspace)),
-    ...agentRunFiles(workspace, diagnosticAgent), ...benchCandidates(benchExportsDir(workspace)),
+    ...agentRunFiles(workspace, diagnosticAgent), ...benchCandidates(workspace, benchExportsDir(workspace)),
     forecastScopeLatestPath(workspace, scope), valueSnapshotLatestPath(workspace, scope), valueSnapshotLatestPath(workspace, fallback),
     binderCachePath(workspace, scopeType, scopeId), binderCachePath(workspace, "WORKSPACE", "workspace"),
     ...["agent.config.yaml", "context-graph.json", "agents/default/agent.config.yaml", "agents/default/context-graph.json"].map(rel => join(workspace, ".amc", rel)),
@@ -43,14 +46,15 @@ function usedPaths(workspace: string, scopeType: "WORKSPACE" | "NODE" | "AGENT",
     keysetPaths(workspace).keyset, keysetPaths(workspace).pending, join(workspace, ".amc", "keys", "revocations.signed.json"), join(workspace, ".amc", "keys", "revocations.signed.json.pending"),
     join(workspace, ".amc", "vault.amcvault"), ...(keyset === null ? [] : Object.keys(keyset.files).map(rel => join(workspace, keysetFileRel(rel))))];
   if (policy.passportPolicy.contents.includeMechanicTargetsHashOnly) paths.push(mechanicTargetsPath(workspace));
+  const lockBytes = readContainedOrNull(workspace, ".amc/plugins/installed.lock.json", MAX_PUBLICATION_SNAPSHOT_BYTES);
   try {
-    const lock = installedPluginsLockSchema.parse(JSON.parse(readFileSync(join(workspace, ".amc", "plugins", "installed.lock.json"), "utf8")));
+    const lock = installedPluginsLockSchema.parse(JSON.parse(lockBytes?.toString("utf8") ?? "null"));
     for (const row of lock.installed) paths.push(join(workspace, ".amc", "plugins", "installed", row.id, row.version, "package.amcplug"));
   } catch { /* The collector's existing verifier determines the invalid/missing lock summary. Its raw lock is still pinned. */ }
   return [...new Set(paths)].sort();
 }
 export function capturePassportCollection(params: { workspace: string; scopeType: "WORKSPACE" | "NODE" | "AGENT"; scopeId: string; policy: PassportPolicy }, generatedTs: number) {
-  const input = structuredClone(params), selected = usedPaths(input.workspace, input.scopeType, input.scopeId, input.policy), raw = captureOrgFiles(selected);
+  const input = structuredClone(params), selected = usedPaths(input.workspace, input.scopeType, input.scopeId, input.policy), raw = captureOrgFiles(selected, input.workspace);
   const diagnosticAgent = input.scopeType === "AGENT" ? input.scopeId : "default", agentPaths = getAgentPaths(input.workspace, diagnosticAgent);
   const selectedAgentPaths = canonicalize(agentPaths), proofState = captureTransparencyState(input.workspace, true);
   const local = collectPassportDataForPublication(input, generatedTs), original = canonicalize(local);
@@ -91,7 +95,7 @@ export function capturePassportCollection(params: { workspace: string; scopeType
         && raw.members.filter(row => row.path === join(input.workspace, ".amc", "agent.config.yaml") || row.path === join(input.workspace, ".amc", "context-graph.json")).every(row => row.bytes === null))
         throw new Error("passport destination would change the original default-agent path selection");
     }
-    const inputs = captureOrgFiles(knownInputPaths), targets = captureOrgFiles(outputs);
+    const inputs = captureOrgFiles(knownInputPaths, input.workspace), targets = captureOrgFiles(outputs);
     for (const target of targets.members) for (const source of inputs.members) if (resolve(target.path) === resolve(source.path)
       || (target.identity !== null && target.identity === source.identity)) throw new Error("passport output aliases a known consumed input");
     const authorityIdentities = authorityPaths.flatMap(path => { try { const row = statSync(path); return [`${row.dev}:${row.ino}`]; }
@@ -119,7 +123,7 @@ function capturePhysicalInputs(paths: readonly string[]) {
 export function capturePassportBadgeBeforeDefault(workspace: string, agentId: string): () => void {
   const scopeId = agentId.trim() || "default", policy = defaultPassportPolicy(), policyPath = passportPolicyPath(workspace);
   const selectedPaths = () => usedPaths(workspace, "AGENT", scopeId, policy).filter(path => path !== policyPath && path !== `${policyPath}.sig`);
-  const selected = selectedPaths(), raw = captureOrgFiles(selected), originalAgentPaths = getAgentPaths(workspace, scopeId), agentPaths = canonicalize(originalAgentPaths);
+  const selected = selectedPaths(), raw = captureOrgFiles(selected, workspace), originalAgentPaths = getAgentPaths(workspace, scopeId), agentPaths = canonicalize(originalAgentPaths);
   const proof = captureTransparencyState(workspace, true), questionCount = questionBank.length;
   const physical = capturePhysicalInputs([...selected, promptPolicyPath(workspace), `${promptPolicyPath(workspace)}.sig`, ...proof.keys(), ...callerAuthorityPaths(workspace), ...inputNamespaceRoots(workspace, originalAgentPaths)]);
   const assertCurrent = () => {

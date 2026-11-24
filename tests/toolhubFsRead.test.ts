@@ -103,6 +103,12 @@ describe("ToolHub filesystem read", () => {
     expect(() => realRead(job)).toThrow(expect.objectContaining({ code: "ESTALE" }));
   });
 
+  it.skipIf(process.platform === "win32")("reports ESTALE for a checked leaf whose identity changed", async () => {
+    const { runPinnedRead: realRead } = await vi.importActual<typeof import("../src/toolhub/toolhubExecutors/pinnedRead.js")>("../src/toolhub/toolhubExecutors/pinnedRead.js");
+    const job = { root: root(), path, ...readBinding(root(), path), identity: "0:0", end: "5" };
+    expect(() => realRead(job)).toThrow(expect.objectContaining({ code: "ESTALE" }));
+  });
+
   it("refuses a different physical name reported after recording admission identities", () => {
     const original = pinned.readBinding;
     const physical = vi.spyOn(safety, "physicalPathWithMissingSuffix");

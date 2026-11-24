@@ -1,7 +1,6 @@
-import { latestRunFile } from "../diagnostic/runReportResolution.js";
+import { latestRunFile, readRunReportBytes } from "../diagnostic/runReportResolution.js";
 import { summarizeDiagnosticEvidenceReadiness } from "../diagnostic/evidenceReadiness.js";
 import { sealedRunReportVerifies } from "../diagnostic/reportSeal.js";
-import { readUtf8 } from "../utils/fs.js";
 
 interface AgentLatestRunSummary {
   runId: string;
@@ -24,7 +23,12 @@ export function agentLastStatus(workspace: string, agentId: string): AgentStatus
   if (!latest) {
     return { agentId, latestRun: null };
   }
-  const last = JSON.parse(readUtf8(latest)) as Record<string, unknown>;
+  let last: Record<string, unknown>;
+  try {
+    last = JSON.parse(readRunReportBytes(workspace, latest).toString("utf8")) as Record<string, unknown>;
+  } catch {
+    return { agentId, latestRun: null }; // The selected report may have been replaced.
+  }
   return {
     agentId,
     latestRun: {

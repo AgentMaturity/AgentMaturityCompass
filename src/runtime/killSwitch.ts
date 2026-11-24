@@ -268,9 +268,11 @@ function publish(workspace: string, name: string, body: object): void {
     localFailure = recordCheckpointFailure(workspace, "kill-switch", `workspace copy of ${name}`, cause);
   }
   try {
-    const mirror = mirrorDir(workspace, prepareCheckpointWriteDirectory);
+    const fallback: { recordPublished?: () => void } = {};
+    const mirror = mirrorDir(workspace, (ws, kind) => prepareCheckpointWriteDirectory(ws, kind, 4096, record => { fallback.recordPublished = record; }));
     if (mirror !== null) {
       writeFileAtomic(join(mirror, name), bytes, 0o644);
+      fallback.recordPublished?.();
       return;
     }
   } catch (cause) {

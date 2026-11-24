@@ -13,14 +13,20 @@ const safeCode = (value: unknown): string => typeof value === "string" && /^E[A-
 
 // Return raw bytes on stdout, with a separate, bounded completion record on stderr.
 if (process.argv[2] === ENTRY && process.argv[1] && realpathSync(process.argv[1]) === realpathSync(HERE)) {
+  const fail = (error: NodeJS.ErrnoException) => {
+    writeFileSync(2, safeCode(error?.code));
+    process.exitCode = 1;
+  };
   try {
     const job = JSON.parse(readFileSync(0, "utf8")) as PinnedRead & { id: string };
     const data = readInPinnedDirectory(job);
-    writeFileSync(1, data);
-    writeFileSync(2, `${job.id} ${data.length}`);
+    // The parent drains a pipe. Let Node handle backpressure before announcing completion.
+    process.stdout.once("error", fail);
+    process.stdout.write(data, error => {
+      if (!error) writeFileSync(2, `${job.id} ${data.length}`);
+    });
   } catch (error) {
-    writeFileSync(2, safeCode((error as NodeJS.ErrnoException)?.code));
-    process.exitCode = 1;
+    fail(error as NodeJS.ErrnoException);
   }
 }
 
