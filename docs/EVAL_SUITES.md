@@ -6,7 +6,13 @@
 amc eval suite run <suite.yaml> [--provider stub|<id>] [--model <m>] [--attempts <1-10>] [--max-steps <1-1024>] [--tasks a,b] [--out results.json] [--agent <id>] [--unsafe-unconfined-graders] [--keep-dirs] [--json]
 amc eval suite baseline <results.json> --out baseline.json
 amc eval suite compare <baseline.json> <results.json> [--gate gate.json] [--json]
+amc eval suite calibrate <suite.yaml> [--provider stub|<id>] [--model <m>] [--json]
+amc eval suite rank <results.json> [<results.json> ...] [--json]
 ```
+
+Every attempt is graded afterwards by the evaluator, which also takes named `criteria` with file, evidence, JSON and
+calibrated judge checks, records wall, model, tool and approval-wait time, and ranks variants: see
+[The evaluator](EVALUATOR.md).
 
 ## Suite file (`amc.eval-suite/v1`)
 
@@ -34,7 +40,7 @@ Graders:
 | --- | --- | --- |
 | `exact` (`normalize`: `trim`, `whitespace`, `none`), `contains`, `not_contains` (`caseSensitive`), `regex` (`pattern`, `flags`) | the attempt's last assistant text block, read from the verified rows with a digest check | `pass` / `fail`; `error` when the text cannot be read as committed (a pruned payload never passes `not_contains`) |
 | `script` (`command`, `passExitCode`, `timeoutMs`), `tests` (`command`, `timeoutMs`; exit 0 passes) | a fresh directory restored from the fixture snapshot taken at load time plus the task's declared `outputs` copied from the attempt (plain files only) | the command's exit status; `error` on timeout, or when no sandbox backend can enforce the grader policy and `--unsafe-unconfined-graders` was not passed |
-| `llm_judge` | refused by the schema | deferred (D-12): a judge must run as a signed, budgeted native session, which this build does not offer |
+| `llm_judge` | refused as a grader | only as a check inside a criterion, once calibrated, and never as the only check of a required criterion ([The evaluator](EVALUATOR.md)) |
 
 `{{taskDir}}` in a prompt is replaced with the attempt directory relative to the workspace, so a governed `fs.*` call can address it.
 
@@ -74,4 +80,4 @@ A task regressed when its baseline Wilson lower bound lies above its current upp
 
 - Attempts run one at a time (D-10). Each attempt scans the verified ledger for its rows; large workspaces pay for that.
 - The stub provider proves the grading path, not model quality. Live providers need the workspace's configured route and credentials; nothing here calls a paid API by itself.
-- No `llm_judge`, no Docker isolation for repository tasks (D-09), no suite import from promptfoo or OpenAI evals (D-11).
+- No uncalibrated `llm_judge`, no Docker isolation for repository tasks (D-09), no suite import from promptfoo or OpenAI evals (D-11).

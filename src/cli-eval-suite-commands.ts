@@ -9,6 +9,8 @@ import chalk from "chalk";
 import { envelopeForSyntheticExample, envelopeForUnboundResult } from "./claims/eligibility/adapters.js";
 import { emitClaimResult } from "./cli/claimOutput.js";
 import { sha256Hex } from "./utils/hash.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { describeCriteria, describeEvaluation, registerEvalSuiteEvaluatorCommands } from "./cli-eval-suite-evaluator-commands.js";
 
 interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
   agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean }
@@ -65,8 +67,10 @@ export function registerEvalSuiteCommands(program: Command): void {
         for (const task of results.tasks) {
           const atK = Object.entries(task.score.passAtK).map(([k, v]) => `${k} ${v.toFixed(2)}`).join("  ");
           console.log(`  ${task.taskId.padEnd(24)} ${String(task.score.passes).padStart(2)}/${task.score.attempts} pass${task.score.errors ? `, ${task.score.errors} error` : ""}  ${atK}`);
-          for (const attempt of task.attempts) for (const grader of attempt.graders) if (grader.status !== "pass") console.log(chalk.gray(`    #${attempt.attempt} ${grader.type} ${grader.status}: ${grader.detail.split("\n")[0]}`));
+          for (const attempt of task.attempts) for (const grader of attempt.graders) if (grader.status !== "pass") console.log(chalk.gray(`    #${attempt.attempt} ${grader.type} ${grader.status}: ${escapeTerminalControls(grader.detail.split("\n")[0] ?? "")}`));
+          for (const line of describeCriteria(task.attempts)) console.log(line);
         }
+        for (const line of describeEvaluation(results, loaded)) console.log(line);
         const cost = results.summary.cost;
         console.log(`  pass rate ${results.summary.passRate === null ? "n/a" : (results.summary.passRate * 100).toFixed(1) + "%"} over ${results.summary.attempts - results.summary.errors} graded attempt(s)${results.summary.errors ? ` (${results.summary.errors} error(s) neither pass nor fail)` : ""}; task pass rate ${results.summary.taskPassRate === null ? "n/a" : (results.summary.taskPassRate * 100).toFixed(1) + "%"}`);
         console.log(`  cost ${cost.complete && cost.attributedUsd !== null ? `$${cost.attributedUsd.toFixed(6)}` : `unavailable (${cost.unknownRequests} unknown requests)`}; latency p50 ${results.summary.latency.p50Ms ?? "n/a"} ms, p95 ${results.summary.latency.p95Ms ?? "n/a"} ms`);
@@ -77,6 +81,8 @@ export function registerEvalSuiteCommands(program: Command): void {
         process.exitCode = 1;
       }
     });
+
+  registerEvalSuiteEvaluatorCommands(suite, suiteClaim);
 
   suite
     .command("baseline")

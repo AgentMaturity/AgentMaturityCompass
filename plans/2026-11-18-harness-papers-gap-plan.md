@@ -139,6 +139,12 @@ Keys are stable; lanes cite them.
   `AgentVersionManifest` (lifecycle) and A4 build digests unchanged. See docs/HARNESS_RECORD.md.
 - HP-36 Evaluator: LLM judge off in suites (D-12); no state verification beyond files; no LLM-time
   versus tool-time split; no time tiebreaker; not a separate adversarial agent.
+  Lane `evaluator` (2026-11-24): a separate evaluator pass after the attempt session closes, recorded as its own sealed
+  session naming the harness digests it graded; named criteria with `file`, `evidence`, `json` checks and grader-only
+  files (`graderFixture`); per-criterion `pass | fail | error | not-run` with reason codes and evidence references;
+  wall, model, tool and approval-wait time from the rows (unknown when a row is missing); `rankVariants` and
+  `amc eval suite rank` (criteria first, model+tool time only as a tiebreaker); `amc eval suite calibrate`. The
+  evaluator is a separate pass, not a separate adversarial model agent. See docs/EVALUATOR.md.
 - HP-37 `runImprovementLoop` has no model-backed editor and no CLI or Studio caller;
   `amc experiment optimize` ranks estimates and never runs a candidate.
 - HP-38 The held-out cases also pick the winner; there is no untouched test split; no
@@ -185,6 +191,12 @@ first, then either keeps the decision or writes here why it changes.
   session (not a lock); the child is opened only by the composed `--fork-from` path, which cites the rewind.
 - The LLM judge in suites is deferred (D-12). HP-36 turns it on only with a calibration record and
   never as the only grader of a criterion.
+  Lane `evaluator` (2026-11-24) keeps D-12's stated reason ("a judge must run as a signed, budgeted native session") and
+  meets it: a judge runs as its own governed native session (agent `eval-judge`, no tools, one step). It is used only
+  with a signed calibration for exactly its provider, model, judge prompt, rubric and labelled set (at least 10 items, 3
+  of each label, agreement >= 0.85, kappa >= 0.6); a judge-only criterion is advisory and cannot be required; without a
+  calibration the check is `not-run: judge-uncalibrated`. The repo holds D-12's uses, not its own text (no decision
+  record defines it); the reason above is the one the code and docs give.
 - Sub-agent `model` must be `inherit`; "auto" and "on-failure" approval modes are refused; OpenAI
   reasoning output is refused; `scimAdapter` is unmounted. HP-10 and HP-25 read each reason first.
   Lane `hooks` (HP-25, 2026-11-24) keeps the reason (a child runs on its parent's pinned route; route policy,
