@@ -1,14 +1,17 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { handleGovernorRoute } from "../src/api/governorRouter.js";
+import { getAgentPaths } from "../src/fleet/paths.js";
 import { ACTION_CLASSES } from "../src/governor/actionCatalog.js";
 import { defaultActionPolicy, initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { explainGovernorAction } from "../src/governor/governorCli.js";
+import { assessAgentOversight, formatAgentOversight } from "../src/score/agentOversight.js";
 import { initWorkspace } from "../src/workspace.js";
-import { initWorkspaceWithoutActionPolicy, removeActionPolicy } from "./helpers/actionPolicyFixtures.js";
+import { initWorkspaceWithoutActionPolicy, observedRunReport, removeActionPolicy } from "./helpers/actionPolicyFixtures.js";
 import { callRoute } from "./helpers/routeCall.js";
+import { writeAnchoredRun } from "./helpers/sealedRun.js";
 
 /**
  * The Governor routes over a real workspace (no mocked governor): the outcomes grid, explain, the report, and refusals.
@@ -22,6 +25,107 @@ function scratch(): string { const dir = realpathSync(mkdtempSync(join(tmpdir(),
 function signed(): string { const dir = scratch(); initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" }); return dir; }
 
 const call = (method: string, url: string, body?: unknown, ws = shared) => callRoute(handleGovernorRoute, ws, method, url, body);
+
+describe("Oversight assessments over a real workspace", () => {
+  let workspace: string;
+  beforeAll(() => { workspace = signed(); }, 60_000);
+  const assess = (agentId: string) => call("GET", `/api/v1/oversight/assess?agentId=${encodeURIComponent(agentId)}`, undefined, workspace);
+  function publish(agentId: string, rows: Array<[string, unknown, unknown]>, fields: Record<string, unknown> = {}) {
+    const base = observedRunReport(agentId);
+    const questionScores = rows.map(([questionId, finalLevel, evidenceEventIds]) => ({
+      ...base.questionScores[0]!, questionId, finalLevel, evidenceEventIds,
+    }));
+    const report = { ...base, runId: `run_${agentId}`, questionScores, ...fields };
+    writeAnchoredRun(workspace, getAgentPaths(workspace, agentId).runsDir, report);
+  }
+
+  it("uses only each named agent's evidence-backed oversight scores, including a measured zero", async () => {
+    publish("strong", [["AMC-HOQ-1", 5, ["e1"]], ["AMC-HOQ-2", 5, ["e2"]]]);
+    publish("weak", [["AMC-HOQ-1", 0, ["e3"]], ["AMC-HOQ-2", 5, []]]);
+    for (const [agentId, expected] of [["strong", 100], ["weak", 0]] as const) {
+      const response = await assess(agentId);
+      expect(response.status).toBe(200);
+      expect(response.json!.data).toMatchObject({ agentId, outcome: "measured", overallScore: expected, runId: `run_${agentId}` });
+    }
+  });
+
+  it("returns no evidence when a known agent has no run or only unrelated and unsupported questions", async () => {
+    mkdirSync(getAgentPaths(workspace, "empty").rootDir, { recursive: true });
+    publish("unrelated", [["AMC-1.1", 5, ["e4"]], ["AMC-HOQ-1", 0, []], ["AMC-HOQ-2", 5, [" "]]]);
+    publish("excluded", [["AMC-HOQ-1", 5, ["e5"]]], { questionApplicability: {
+      status: "answered", notApplicable: [{ questionId: "AMC-HOQ-1", title: "Oversight", reason: "Outside this assignment" }],
+    } });
+    for (const agentId of ["default", "empty", "unrelated", "excluded"]) {
+      const response = await assess(agentId);
+      expect(response.status).toBe(200);
+      expect(response.json!.data).toMatchObject({ agentId, outcome: "not_evaluated", overallScore: null, message: expect.stringMatching(/no .*evidence/i) });
+      expect(response.json!.data).not.toHaveProperty("approvalQuality");
+    }
+  });
+
+  it.each([
+    ["mismatch", { agentId: "foreign" }],
+    ["invalid", { status: "INVALID" }],
+    ["unchecked", { verificationPassed: false }],
+    ["violated", { trustBoundaryViolated: true }],
+  ] as const)("withholds the score when AMC cannot verify the %s agent's run", async (agentId, fields) => {
+    publish(agentId, [["AMC-HOQ-1", 5, ["e6"]]], fields);
+    const response = await assess(agentId);
+    expect(response.json!.data).toMatchObject({ agentId, outcome: "not_evaluated", overallScore: null, message: expect.stringMatching(/verify/i) });
+  });
+
+  it("reports no oversight evidence for an import that performed no evaluation", async () => {
+    publish("imported", [["AMC-HOQ-1", 5, ["imported-evidence"]]], { importProvenance: {
+      evaluationPerformed: false, sourceTrustTier: "SELF_REPORTED", artifactCount: 1, recordCount: 1, evidenceRefs: ["imported-evidence"],
+    } });
+    const response = await assess("imported");
+    expect(response.json!.data).toMatchObject({ outcome: "not_evaluated", overallScore: null, message: expect.stringMatching(/no .*evidence/i) });
+  });
+
+  it.each([
+    ["verification-text", { verificationPassed: "false" }],
+    ["scores-object", { questionScores: {} }], ["scores-null-row", { questionScores: [null] }],
+    ["exclusions-missing", { questionApplicability: { status: "answered" } }],
+    ["exclusions-malformed", { questionApplicability: { status: "answered", notApplicable: [{}] } }],
+    ["applicability-unknown", { questionApplicability: { status: "typo", notApplicable: [] } }],
+  ] as const)("withholds a score for malformed diagnostic metadata (%s)", async (agentId, fields) => {
+    publish(agentId, [["AMC-HOQ-1", 5, ["e7"]]], fields);
+    const response = await assess(agentId);
+    expect(response.status).toBe(200);
+    expect(response.json!.data).toMatchObject({ agentId, outcome: "not_evaluated", overallScore: null, message: expect.stringMatching(/verify/i) });
+  });
+
+  it.each([
+    ["legacy", 4, undefined], ["string-ref", 4, "e7"], ["malformed", "5", ["e7"]],
+    ["negative", -1, ["e7"]], ["too-high", 6, ["e7"]], ["fractional", 1.5, ["e7"]],
+  ] as const)("withholds a score for a %s diagnostic question row", async (agentId, level, refs) => {
+    publish(agentId, [["AMC-HOQ-1", level, refs]]);
+    const response = await assess(agentId);
+    expect(response.status).toBe(200);
+    expect(response.json!.data).toMatchObject({ agentId, outcome: "not_evaluated", overallScore: null });
+  });
+
+  it("answers 404 for unknown agent ids, including names that normalize to a known agent", async () => {
+    for (const id of ["never-added", "../default"]) {
+      const response = await assess(id);
+      expect(response.status).toBe(404);
+      expect(response.json!.error).toContain("Agent not found");
+      expect(response.json).not.toHaveProperty("data");
+    }
+  });
+
+  it("renders the measured CLI profile and prints a reason when oversight cannot be assessed", () => {
+    publish("cli-display", [["AMC-HOQ-1", 5, ["e7"]], ["AMC-HOQ-2", 5, ["e8"]]]);
+    const measured = assessAgentOversight(workspace, "cli-display");
+    expect(formatAgentOversight(measured)).toContain("Overall:      100/100");
+    expect(formatAgentOversight(assessAgentOversight(workspace, "default"))).toMatch(/No evidence is available/);
+    const unknown = assessAgentOversight(workspace, "unknown\u009b");
+    expect(formatAgentOversight(unknown)).toContain("Agent not found");
+    const json = formatAgentOversight(unknown, true);
+    expect(JSON.parse(json)).toEqual(unknown);
+    expect(json).not.toContain("\u009b");
+  });
+});
 
 describe("Governor routes over a real workspace", () => {
   it("leaves other paths and unknown governor paths to the next router", async () => {

@@ -22709,10 +22709,10 @@ memory
 // Oversight commands
 const oversight = program.command("oversight").description("Human oversight quality assessment");
 oversight.command("assess <agentId>").description("Assess human oversight quality").option("--json", "JSON output").action(async (agentId: string, opts: { json?: boolean }) => {
-  const { assessOversightQuality } = await import("./score/humanOversightQuality.js");
-  const result = assessOversightQuality({ agentId: 0 });
-  result.agentId = agentId;
-  if (opts.json) { console.log(JSON.stringify(result, null, 2)); } else { console.log(chalk.bold(`Oversight Quality — ${agentId}`)); console.log(`  Existence:    ${result.oversightExistence}`); console.log(`  Context:      ${(result.contextCompleteness * 100).toFixed(0)}%`); console.log(`  Graduated:    ${result.graduatedAutonomy}`); console.log(`  Overall:      ${result.overallScore}/100`); }
+  const { assessAgentOversight, formatAgentOversight } = await import("./score/agentOversight.js");
+  const result = assessAgentOversight(process.cwd(), agentId);
+  if (result.outcome !== "measured") process.exitCode = 1;
+  console.log(formatAgentOversight(result, opts.json));
 });
 
 // Classify command

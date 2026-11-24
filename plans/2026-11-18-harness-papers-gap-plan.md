@@ -94,9 +94,9 @@ Keys are stable; lanes cite them.
   lane: record the signature, send blocks back unchanged within a tool-use turn (found in `routes`).
 - HP-54 An aborted partial assistant reply is replayed as history on a same-route retry. The fix
   changes re-derived request bytes, so it needs a versioned projection rule (found in `routes`).
-- HP-55 Defects found by the coverage lane, 2026-11-23: evidence export answers a bare 500 on a
-  broken session store; `oversight/assess` gives every agent the same all-zero profile;
-  `AgentLoopSeamService.send` throws on an invalid target. Repair lane.
+- HP-55 Session export returns 409 with verification guidance when the session store fails its checks and 404 when verified history has no such session.
+  Oversight assessment uses the named agent's evidence-backed diagnostic scores, reports missing evidence explicitly, and returns 404 for an unknown agent in the API.
+  The native agent records a refusal for an invalid inbox target before queuing or waking any work.
 
 ### Orchestration and protocols (D6, R12, R13)
 - HP-25 Sub-agent definitions lack model, permission-mode and skills fields, scopes and fork modes.
