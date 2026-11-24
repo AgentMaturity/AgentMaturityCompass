@@ -106,7 +106,7 @@ export function searchTools(): readonly ToolDefinition[] {
         const args = globArgs.parse(execution.arguments);
         if (args.path === undefined && execution.fileBoundary !== undefined) throw new Error("a confined call names a path inside its folder");
         if (args.path !== undefined) args.path = insideWorkspace(execution.workspace, args.path, execution.fileBoundary).rel;
-        return searchInWorker({ kind: "glob", workspace: execution.workspace, args }, execution.signal);
+        return searchInWorker({ kind: "glob", workspace: execution.workspace, args, ...(execution.fileBoundary === undefined ? {} : { boundary: execution.fileBoundary }) }, execution.signal);
       }
     }),
 
@@ -141,7 +141,7 @@ export function searchTools(): readonly ToolDefinition[] {
         const args = grepArgs.parse(execution.arguments);
         if (args.path === undefined && execution.fileBoundary !== undefined) throw new Error("a confined call names a path inside its folder");
         if (args.path !== undefined) args.path = insideWorkspace(execution.workspace, args.path, execution.fileBoundary).rel;
-        return searchInWorker({ kind: "grep", workspace: execution.workspace, args }, execution.signal);
+        return searchInWorker({ kind: "grep", workspace: execution.workspace, args, ...(execution.fileBoundary === undefined ? {} : { boundary: execution.fileBoundary }) }, execution.signal);
       }
     })
   ];

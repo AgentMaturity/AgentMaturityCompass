@@ -67,6 +67,11 @@ export type PromptVariableProvider = (context: AssembleContext) => string | unde
 export interface PromptSection {
   /** Unique within the registry — a duplicate registration throws. */
   readonly name: string;
+  /**
+   * HP-36 fourth review: the text is sent exactly as given, never scanned for `{{variable}}`s (the eval judge's
+   * instructions, which carry a suite author's rubric verbatim). Absent means "interpolate normally".
+   */
+  readonly literal?: boolean;
   /** Ascending concatenation order. See the module header for the bands. */
   readonly order: number;
   /**
@@ -127,6 +132,8 @@ export interface PromptContext {
 export interface AssembledSection {
   readonly name: string;
   readonly text: string;
+  /** See {@link PromptSection.literal}. */
+  readonly literal?: boolean;
 }
 
 /**

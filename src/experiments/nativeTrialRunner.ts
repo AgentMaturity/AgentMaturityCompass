@@ -9,7 +9,7 @@ import { amcVersion } from "../version.js";
 import { EMPTY_TOOL_SEAM } from "../agent/toolSeam.js";
 import { RUN_CODE_TOOL } from "../tools/toolPipeline.js";
 import type { LoopLlm, LoopRoute } from "../agent/stepRunner.js";
-import type { ToolGuard } from "../tools/toolTypes.js";
+import type { ToolGuard, FileBoundary } from "../tools/toolTypes.js";
 import type { SessionService } from "../session/sessionService.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -36,7 +36,7 @@ export interface NativeTrialRunnerOptions {
   /** Told the session id as soon as the session opens, so a caller can find its signed rows. */
   readonly onSession?: (sessionId: string) => void;
   /** HP-36 third review: the folder the file tools confine every path to, in the resolution that opens it (an eval attempt). */
-  readonly fileBoundary?: string;
+  readonly fileBoundary?: FileBoundary;
   /** HP-36 third review: no runtime context (time, instruction files, skills) beside the system prompt (the eval judge). */
   readonly fixedContext?: boolean;
 }
@@ -74,8 +74,7 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
       policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools })),
       tools,
       ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(options.fixedContext === true ? { fixedContext: true } : {}),
-      ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }),
-      ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
+      ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }), ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
       rowStamp: stamp,
       // The case's allowed action classes bound the toolset: other tools are hidden, and a guessed call is denied.
       bindTools: ({ toolset }) => {

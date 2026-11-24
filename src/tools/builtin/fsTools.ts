@@ -10,7 +10,7 @@ import { EditPlanError, planLiteralEdits, type LiteralEdit } from "./fsEditPlan.
 import { scanRegularFile } from "./fsRegularFile.js";
 import { commitOne, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, writeTarget } from "./fsWritePrimitives.js";
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
-import { insideWorkspace } from "./workspacePath.js";
+import { boundaryRoot, insideWorkspace } from "./workspacePath.js";
 
 export { insideWorkspace } from "./workspacePath.js";
 
@@ -190,6 +190,8 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
           ? null
           : { offset: args.offset ?? 1, limit: args.limit ?? DEFAULT_LINE_LIMIT };
         const shown = readPresentation(full, args.path, args.maxBytes, range);
+        // HP-36 fourth review: a confined read stands only if its folder is still the saved one after the open.
+        if (execution.fileBoundary !== undefined) boundaryRoot(execution.fileBoundary);
         // The streamed digest covers bytes outside the retained prefix/range too.
         ledger.recordReadDigest(execution.agentId, full, shown.digest, shown.seen);
         return { ok: true, output: shown.output, bytes: shown.retainedBytes };

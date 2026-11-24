@@ -11,7 +11,7 @@ import { readRegularFile, regularFileStat } from "./fsRegularFile.js";
 import { unifiedDiff } from "./lineDiff.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
 import { runPinnedHelper, type PinnedJob, type PinnedOp, type PinnedOutcome, type PinnedRunOptions } from "./pinnedWriteHelper.js";
-import { insideWorkspace } from "./workspacePath.js";
+import { boundaryRoot, insideWorkspace } from "./workspacePath.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
 
 /**
@@ -35,7 +35,7 @@ function readIfExists(full: string): Buffer | null {
  * The workspace target of a write, resolved before anything is written: a path outside the workspace or inside a
  * protected directory is a definite failure, not an ambiguous one.
  */
-export function writeTarget(workspace: string, path: string, boundary?: string): { readonly full: string; readonly rel: string } {
+export function writeTarget(workspace: string, path: string, boundary?: ToolExecution["fileBoundary"]): { readonly full: string; readonly rel: string } {
   try {
     return insideWorkspace(workspace, path, boundary);
   } catch (error) {
@@ -98,7 +98,7 @@ export function refuseRedactionPlaceholder(content: string, tool: string): void 
 
 /** The commit-time check every change makes in this process: same location, same bytes the plan described. */
 function stillAsPlanned(execution: ToolExecution, ledger: ReadBeforeEditLedger, full: string, path: string, before: Buffer | null): void {
-  if (insideWorkspace(execution.workspace, path).full !== full) {
+  if (insideWorkspace(execution.workspace, path, execution.fileBoundary).full !== full) {
     throw new Error(`"${path}" changed location while this call ran — read it again, then retry`);
   }
   const verdict = before === null
@@ -183,6 +183,8 @@ function makeFoldersChecked(workspace: string, full: string, path: string): void
  * another process that swaps a folder for a link between the last check and the system call can still redirect it.
  */
 function commitInProcess(execution: ToolExecution, ledger: ReadBeforeEditLedger, changes: readonly PlannedChange[]): void {
+  // HP-36 fourth review: a confined call needs the held folder, which this path cannot give: refused, never the workspace root.
+  if (execution.fileBoundary !== undefined) throw new CommitStopped("a confined write needs a held folder, which this platform cannot give; nothing was written", 0, false, true);
   for (const [landed, change] of changes.entries()) {
     try {
       if (change.kind === "remove") {
@@ -197,10 +199,16 @@ function commitInProcess(execution: ToolExecution, ledger: ReadBeforeEditLedger,
   }
 }
 
-/** The helper's job: each change as folder names and a plain name below the real workspace root, or a refusal. */
-function jobFor(workspace: string, changes: readonly PlannedChange[]): PinnedJob {
-  const root = realpathSync.native(workspace);
+/**
+ * The helper's job: each change as folder names and a plain name below the real workspace root, or a refusal. A
+ * confined call (HP-36 fourth review) pins its saved folder instead, by the identity saved when it was made.
+ */
+function jobFor(workspace: string, changes: readonly PlannedChange[], boundary?: ToolExecution["fileBoundary"]): PinnedJob {
+  let root: string;
+  try { root = boundary === undefined ? realpathSync.native(workspace) : boundaryRoot(boundary); }
+  catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), 0, false); }
   const id = statSync(root, { bigint: true });
+  if (boundary !== undefined && (String(id.dev) !== boundary.dev || String(id.ino) !== boundary.ino)) throw new CommitStopped("the folder this call is confined to was replaced; nothing was written", 0, false);
   const ops = changes.map((change): PinnedOp => {
     const parts = relative(root, change.full).split(sep);
     const name = parts.pop() ?? "";
@@ -263,7 +271,7 @@ export function commitPlanned(execution: ToolExecution, ledger: ReadBeforeEditLe
     try { stillAsPlanned(execution, ledger, change.full, change.path, change.before); }
     catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), 0, false); }
   }
-  const job = jobFor(execution.workspace, changes);
+  const job = jobFor(execution.workspace, changes, execution.fileBoundary);
   const deadline = Date.now() + CALL_BUDGET_MS;
   const outcome = runPinnedHelper(job, { ...pinned, timeoutMs: Math.min(pinned?.timeoutMs ?? WRITE_TIMEOUT_MS, WRITE_TIMEOUT_MS) });
   if (outcome.failure === null) {

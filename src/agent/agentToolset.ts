@@ -27,7 +27,7 @@ import { composeToolsetSkills } from "./toolsetSkills.js";
 import type { SkillSessionGuard } from "../skills/skillSessionGuard.js";
 import type { GovernedSkill } from "../skills/skillTiers.js";
 import type { NativeReceiptRecorder } from "../tools/builtin/nativeToolBreadth/nativeReceipt.js";
-import type { ToolExecution } from "../tools/toolTypes.js";
+import type { ToolExecution, FileBoundary } from "../tools/toolTypes.js";
 import {
   budgetGuard,
   governedToolArguments,
@@ -92,7 +92,7 @@ export interface AgentToolsetOptions {
   readonly extensionHooks?: NativeHookRuntime;
   readonly workspace: string;
   /** HP-36 third review: passed to the pipeline as the file tools' boundary (an eval attempt's folder). */
-  readonly fileBoundary?: string;
+  readonly fileBoundary?: FileBoundary;
   readonly agentId: string;
   /** Immutable reviewed tool scope, enforced on the execution guard's exact signed snapshot. */
   readonly expectedToolsDigest?: string;

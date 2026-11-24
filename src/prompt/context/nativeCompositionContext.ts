@@ -36,7 +36,7 @@ export function recordNativeComposition(session: NativeContextSession, assembly:
   fallbacks?: readonly { readonly providerId: string; readonly model: string }[], run: { readonly settings?: RunSettingInputs; readonly caller?: CallerHarnessInputs } = {}): void {
   const sources: CompositionSource[] = typeof assembly === "string"
     ? [compositionSource("prompt", "inherited-system-prompt", assembly)]
-    : assembly.sections.map(section => compositionSource("prompt", section.name, interpolatePromptText(section, assembly.variables, "section")));
+    : assembly.sections.map(section => compositionSource("prompt", section.name, section.literal === true ? section.text : interpolatePromptText(section, assembly.variables, "section")));
   try {
     const schemas = tools.schemas();
     sources.push(...(schemas?.map(schema => compositionSource("tool", schema.name, schema)) ?? []),

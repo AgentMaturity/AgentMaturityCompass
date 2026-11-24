@@ -345,7 +345,7 @@ export class ToolPipeline {
     return this.recordUnresolved(input, actionClass, denialOutcome({ stage, reason, guardLabel: null }));
   }
 
-  private boundary(): { readonly fileBoundary?: string } {
+  private boundary(): Pick<ToolExecution, "fileBoundary"> {
     return this.init.fileBoundary === undefined ? {} : { fileBoundary: this.init.fileBoundary };
   }
 
