@@ -49,6 +49,13 @@ const UNREAD_PROGRAMS = new Set(["alias", "unalias", "source", ".", "hash", "ena
 const LEADING_KEYWORDS = new Set(["!", "if", "then", "elif", "else", "while", "until", "do", "fi", "done"]);
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const variableName = (word: string): string => word.split("=", 1)[0]!;
+
+/** Variables that make many programs load code, a library, a config or a shell. Any other name is data. */
+const CODE_LOADING_VARIABLE = new RegExp("^(?:NODE_OPTIONS|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|PYTHONSTARTUP|PYTHONPATH|"
+  + "PYTHONINSPECT|GIT_SSH|GIT_SSH_COMMAND|GIT_EXTERNAL_DIFF|GIT_PAGER|PAGER|EDITOR|VISUAL|BASH_ENV|ENV|ZDOTDIR|"
+  + "PROMPT_COMMAND|PS4|IFS|PATH|SHELL|SHELLOPTS|BASHOPTS|MAKEFLAGS|MAKEFILES|GNUMAKEFLAGS|LESSOPEN|LESSCLOSE)$"
+  + "|^(?:DYLD_|LD_|GIT_|PYTHON|RUBY|PERL5|NODE_)|^npm_config_", "iu");
 
 /**
  * Wrappers that start another command, and the options AMC can step over without guessing. `flags` take no value,
@@ -82,7 +89,8 @@ interface ReadContext {
   readonly depth: number;
   readonly underFind: boolean;
   readonly piped: boolean;
-  readonly suppliedVariables?: boolean;
+  /** Names of variables set for this command by an assignment before it or by `env`. */
+  readonly suppliedVariables?: readonly string[];
 }
 const FIND_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 
@@ -178,6 +186,15 @@ function expandText(self: JudgedCommand, name: string, text: string | { readonly
     : { unread: why, commands: [self, ...known] };
 }
 
+function supplying(context: ReadContext, assignments: readonly string[]): ReadContext {
+  return { ...context, suppliedVariables: [...(context.suppliedVariables ?? []), ...assignments.map(variableName)] };
+}
+
+/** Any variable can steer a language, launcher, build or shell; for other programs only the code-loading names. */
+function variablesLoadCode(names: readonly string[], runsCode: boolean): boolean {
+  return names.length > 0 && (runsCode || names.some(name => CODE_LOADING_VARIABLE.test(name)));
+}
+
 /** One command and every command it runs, or why the line is unreadable. */
 function expand(command: JudgedCommand, inherited: ReadContext): Expansion {
   let lead = 0;
@@ -186,19 +203,19 @@ function expand(command: JudgedCommand, inherited: ReadContext): Expansion {
   if (self.words.length === 0) return { commands: [] };
   const start = self.words.findIndex(word => !ASSIGNMENT.test(word));
   if (start === -1) return { commands: [self] };
-  const context = start === 0 ? inherited : { ...inherited, suppliedVariables: true };
+  const context = start === 0 ? inherited : supplying(inherited, self.words.slice(0, start));
   const words = self.words.slice(start), judged = self.judged.slice(start), name = shellProgramFamily(program(words[0]!), INTERPRETERS);
   if (UNREAD_PROGRAMS.has(name)) return { unread: `it runs "${name}", which AMC does not read` };
   // find replaces {} inside any word with a file name, so a program word holding {} runs whatever file it finds.
   if (words[0]!.includes("{}")) return { unread: 'its program name contains "{}", which find replaces with a file name' };
-  const policy = shellProgramPolicy(name, words[1]);
+  const policy = shellProgramPolicy(name);
   const remote = name === "ssh" || name === "su";
   if ((policy || remote) && context.underFind && words.some(word => word.includes("{}"))) {
     return { commands: [{ ...self, review: { kind: "unknown", why: `"find" supplies arguments to "${name}" from file names` } }] };
   }
   const shell = INTERPRETERS.has(name);
-  const buildVariables = context.suppliedVariables && (name === "make" || name === "gmake");
-  if (buildVariables || (policy && !ordinaryProgramArgs(policy, words, context.piped)) || (shell && context.piped)) {
+  const variables = variablesLoadCode(context.suppliedVariables ?? [], policy !== undefined || shell);
+  if (variables || (policy && !ordinaryProgramArgs(policy, words, context.piped)) || (shell && context.piped)) {
     self = { ...self, review: { kind: "code", why: `the arguments or input to "${name}" need review for this call` } };
   }
   // BusyBox can run a shell or another applet. Keep its known words visible to every deny rule.
@@ -238,10 +255,10 @@ function expandWrapper(self: JudgedCommand, words: readonly string[], judged: re
     const review = { kind: "unknown" as const, why: `"find" supplies an argument to "${name}" before the command it starts` };
     return nestAll({ ...self, review }, [child], context);
   }
-  const unknown = name === "xargs" && (runs === "ssh" || runs === "su" || shellProgramPolicy(runs, words[at + 1]));
+  const unknown = name === "xargs" && (runs === "ssh" || runs === "su" || shellProgramPolicy(runs));
   const outer = unknown ? { ...self, review: { kind: "unknown" as const, why: `it runs "xargs ${runs}", where words from the input could become the command` } } : self;
-  const setsVariables = name === "env" && ASSIGNMENT.test(words[at - 1]!);
-  return nestAll(outer, [child], setsVariables ? { ...context, suppliedVariables: true } : context);
+  const assignments = name === "env" ? words.slice(1, at).filter(word => ASSIGNMENT.test(word)) : [];
+  return nestAll(outer, [child], assignments.length > 0 ? supplying(context, assignments) : context);
 }
 
 function nestAll(self: JudgedCommand, inner: readonly JudgedCommand[], context: ReadContext): Expansion {
@@ -284,17 +301,24 @@ function readAt(command: string, context: ReadContext): ShellCommandReading {
 /** Commands that set or export shell variables for the commands after them. */
 const VARIABLE_SETTERS = new Set(["export", "declare", "typeset", "readonly", "local"]);
 
-/** A variable set anywhere in the line (`export MAKEFLAGS=...; make`) can choose what a build runs. */
-function reviewBuildsAfterVariables(reading: ShellCommandReading): ShellCommandReading {
-  const sets = reading.commands.some(found => found.words.every(word => ASSIGNMENT.test(word))
-    || VARIABLE_SETTERS.has(program(found.words[0] ?? "")));
-  if (!sets) return reading;
-  const build = (found: JudgedCommand): boolean => {
-    const name = found.words.find(word => !ASSIGNMENT.test(word));
-    return name !== undefined && ["make", "gmake"].includes(shellProgramFamily(program(name), INTERPRETERS));
+/** The variable names a command sets for the rest of the line, or null when it sets none. */
+function setNames(found: JudgedCommand): readonly string[] | null {
+  if (found.words.every(word => ASSIGNMENT.test(word))) return found.words.map(variableName);
+  if (!VARIABLE_SETTERS.has(program(found.words[0] ?? ""))) return null;
+  return found.words.slice(1).filter(word => /^[A-Za-z_][A-Za-z0-9_]*(?:=|$)/u.test(word)).map(variableName);
+}
+
+/** A variable set anywhere in the line (`export NODE_OPTIONS=...; node x.js`) reaches the other commands in it. */
+function reviewAfterLineVariables(reading: ShellCommandReading): ShellCommandReading {
+  const names = reading.commands.flatMap(found => setNames(found) ?? []);
+  if (names.length === 0) return reading;
+  const loadsCode = (found: JudgedCommand): boolean => {
+    const word = found.words.find(item => !ASSIGNMENT.test(item));
+    const name = word === undefined ? "" : shellProgramFamily(program(word), INTERPRETERS);
+    return setNames(found) === null && variablesLoadCode(names, shellProgramPolicy(name) !== undefined || INTERPRETERS.has(name));
   };
-  const why = 'a variable set in this line can change what "make" runs';
-  return { ...reading, commands: reading.commands.map(found => found.review === undefined && build(found)
+  const why = "a variable set in this line can change what this command runs";
+  return { ...reading, commands: reading.commands.map(found => found.review === undefined && loadsCode(found)
     ? { ...found, review: { kind: "code", why } } : found) };
 }
 
@@ -302,7 +326,7 @@ function reviewBuildsAfterVariables(reading: ShellCommandReading): ShellCommandR
 export function readShellCommand(command: string): ShellCommandReading {
   const read = readAt(command, { depth: 0, underFind: false, piped: false });
   if (read.unread !== null) return read;
-  const reading = reviewBuildsAfterVariables(read);
+  const reading = reviewAfterLineVariables(read);
   const unknown = reading.commands.find(found => found.review?.kind === "unknown")?.review;
   if (unknown) return { ...reading, plan: unreadablePlan(unknown.why), unread: unknown.why };
   return { ...reading, unread: reading.commands.find(found => found.review)?.review?.why ?? null };

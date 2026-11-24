@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import { ordinaryAwkArgs, ordinaryMakeArgs } from "./shellBuildFilterArgs.js";
+import { ordinaryGitArgs, packageArgs } from "./shellGitPackageArgs.js";
 import { ordinarySedArgs } from "./shellSedPolicy.js";
 
 /** A language, launcher, or tool whose arguments can select a program. Only listed shapes use prefix grants. */
@@ -9,7 +10,6 @@ interface ProgramPolicy {
   readonly endOptions?: true;
   readonly acceptsArgs?: (argv: readonly string[]) => boolean;
   readonly stdinIsData?: true;
-  readonly ordinaryVerbs?: readonly string[];
 }
 
 const helpVersion = ["--help", "--version"];
@@ -36,11 +36,11 @@ const policies: Readonly<Record<string, ProgramPolicy>> = {
   deno: { info: [...helpVersion, "-h", "-V"], script: "javascript" },
   bun: { info: [...helpVersion, "-h", "-v"], script: "javascript" },
   npx: { info: helpVersion }, bunx: { info: [] }, uvx: { info: ["--help", "-h"] },
-  npm: { info: [...helpVersion, "-v"], ordinaryVerbs: [...packageScripts, "t", "tst"] },
-  pnpm: { info: [...helpVersion, "-v"], ordinaryVerbs: packageScripts },
-  yarn: { info: [...helpVersion, "-v"], ordinaryVerbs: packageScripts },
-  pipx: { info: helpVersion, ordinaryVerbs: ["list", "environment", "completions"] },
-  git: { info: helpVersion },
+  npm: { info: [...helpVersion, "-v"], acceptsArgs: packageArgs([...packageScripts, "t", "tst"]), stdinIsData: true },
+  pnpm: { info: [...helpVersion, "-v"], acceptsArgs: packageArgs(packageScripts), stdinIsData: true },
+  yarn: { info: [...helpVersion, "-v"], acceptsArgs: packageArgs(packageScripts), stdinIsData: true },
+  pipx: { info: helpVersion, acceptsArgs: packageArgs(["list", "environment", "completions"]), stdinIsData: true },
+  git: { info: helpVersion, acceptsArgs: ordinaryGitArgs, stdinIsData: true },
   awk, gawk: awk, mawk: awk, nawk: awk, sed, gsed: sed, make, gmake: make,
   busybox: { info: ["--help"], acceptsArgs: ([applet]) => busyboxApplets.has(applet ?? ""), stdinIsData: true },
 };
@@ -52,14 +52,8 @@ export function shellProgramFamily(name: string, shells: ReadonlySet<string>): s
 }
 
 /** Resolve by basename in the caller. The literal program word still participates in the signed argv match. */
-export function shellProgramPolicy(family: string, verb: string | undefined): ProgramPolicy | undefined {
-  if (!Object.hasOwn(policies, family)) return undefined;
-  const policy = policies[family]!;
-  // Git's per-call config is a global option. A literal subcommand already selected is ordinary Git policy.
-  if (verb && (family === "git" ? /^[a-z][a-z0-9-]*$/u.test(verb) : policy.ordinaryVerbs?.includes(verb))) {
-    return undefined;
-  }
-  return policy;
+export function shellProgramPolicy(family: string): ProgramPolicy | undefined {
+  return Object.hasOwn(policies, family) ? policies[family] : undefined;
 }
 
 /** Recognize a filename syntactically; the existing policy governs what files the process can actually open. */

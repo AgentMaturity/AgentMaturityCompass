@@ -70,7 +70,7 @@ const awkCases: Case[] = [
 
 describe.each([["make", makeCases], ["awk", awkCases]] as const)("%s ordinary arguments", (program, cases) => {
   it.each(cases)("%s", (_label, argv, expected) => {
-    const policy = shellProgramPolicy(program, argv[0]);
+    const policy = shellProgramPolicy(program);
     expect(policy).toBeDefined();
     expect(ordinaryProgramArgs(policy!, [program, ...argv])).toBe(expected);
   });

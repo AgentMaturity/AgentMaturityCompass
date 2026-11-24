@@ -271,12 +271,33 @@ describe("workspace builds and inline filters", () => {
       expect(guard(command, definition(), true)).toBeUndefined();
     });
 
-  it.each([["export LABEL=fixture; sed -n p notes", []],
-    ["LABEL=fixture make test && make lint", ["LABEL=fixture make test"]]] as const)(
-    "limits the line-wide variable rule to builds after a setting command in %s", (command, expected) => {
+  it.each([["export LABEL=fixture; sed -n p notes", ["sed -n p notes"]], ["export LABEL=fixture; ls notes", []],
+    ["export PAGER=fixture; ls notes", ["ls notes"]], ["LABEL=fixture make test && make lint", ["LABEL=fixture make test"]]] as const)(
+    "applies the line-wide variable rule in %s", (command, expected) => {
       const reviewed = readShellCommand(command).commands.filter(found => found.review).map(found => found.words.join(" "));
       expect(reviewed).toEqual(expected);
     });
+
+  it.each(["NODE_OPTIONS=--require=./hook.js node app.js", "LABEL=fixture git status", "CI=1 npm test",
+    "env LABEL=fixture python3 scripts/build.py", "sudo LABEL=fixture git status", "nice env LABEL=fixture sh -c 'ls'",
+    "LD_PRELOAD=./x.so ls", "env PATH=bin ls", "env DYLD_INSERT_LIBRARIES=x ls", "GIT_SSH_COMMAND=id ls",
+    "npm_config_script_shell=./x cat notes", "NPM_CONFIG_PREFIX=x cat notes", "export NODE_OPTIONS=--require=./x.js; node app.js",
+    "export PAGER=id; cat notes", "PATH=bin; ls", "env -i PYTHONSTARTUP=x ls"])(
+    "requires review when a supplied variable can load code in %s", command => {
+      expect(readShellCommand(command).commands.some(found => found.review?.kind === "code")).toBe(true);
+      expect(guard(command, definition(), false)).toContain("no approval was given");
+    });
+
+  it.each(["LABEL=fixture ls notes", "env LABEL=fixture cat notes", "LANG=C sort notes", "export LABEL=fixture; ls"])(
+    "leaves a data variable on another program ordinary in %s", command => {
+      expect(readShellCommand(command).unread).toBeNull();
+    });
+
+  it("keeps xargs feeding git or a package manager unknown", () => {
+    for (const command of ["xargs git add", "xargs npm test"]) {
+      expect(readShellCommand(command).commands[0]?.review?.kind).toBe("unknown");
+    }
+  });
 
   it("requires separate coverage for the dispatcher and its known applet", () => {
     const line = "busybox sed -n p";

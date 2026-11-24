@@ -53,6 +53,8 @@ const wrapperPath = new URL("./fixtures/hp16-bash-guard/c6-wrapper-base-verdicts
 const wrappers = JSON.parse(readFileSync(wrapperPath, "utf8")) as Corpus;
 const attackPath = new URL("./fixtures/hp16-bash-guard/c6-attack-base-verdicts.json", import.meta.url);
 const attacks = JSON.parse(readFileSync(attackPath, "utf8")) as Corpus;
+const gitPackagePath = new URL("./fixtures/hp16-bash-guard/c6-review3-base-verdicts.json", import.meta.url);
+const gitPackage = JSON.parse(readFileSync(gitPackagePath, "utf8")) as Corpus;
 
 describe("shell policy comparison against the C2 base", () => {
   it("includes every recorded command once and distinguishes binding-dependent native approvals", () => {
@@ -103,11 +105,16 @@ describe("shell policy comparison against the C6 base", () => {
     expect(attacks.generatedFrom).toBe(c6.generatedFrom);
     expect(attacks.cases.filter(row => row.kind === "ordinary")).toHaveLength(11);
     expect(attacks.cases.filter(row => row.kind === "review")).toHaveLength(243);
-    const combined = [...fixture.cases, ...c6.cases, ...filters.cases, ...wrappers.cases, ...attacks.cases];
-    expect(new Set(combined.map(row => row.command)).size).toBe(1891);
+    expect(gitPackage.generatedFrom).toBe(c6.generatedFrom);
+    expect(gitPackage.cases.filter(row => row.kind === "ordinary" && row.command.startsWith("git "))).toHaveLength(71);
+    expect(gitPackage.cases.filter(row => row.kind === "ordinary")).toHaveLength(87);
+    expect(gitPackage.cases.filter(row => row.kind === "review")).toHaveLength(107);
+    const combined = [...fixture.cases, ...c6.cases, ...filters.cases, ...wrappers.cases, ...attacks.cases, ...gitPackage.cases];
+    expect(new Set(combined.map(row => row.command)).size).toBe(2085);
   });
 
-  it.each([["interpreter", c6], ["filter", filters], ["wrapped filter", wrappers], ["hostile filter", attacks]] as const)(
+  it.each([["interpreter", c6], ["filter", filters], ["wrapped filter", wrappers], ["hostile filter", attacks],
+    ["git, package and variable", gitPackage]] as const)(
     "keeps every ordinary verdict and requires review or denial for the %s controls", (_name, corpus) => {
       const guard = nativeGuard({ ...bash, allow: { ...bash.allow, commands: corpus.prefix } });
       const differences: { command: string; policy: string; before: Verdict; after: Verdict }[] = [];
