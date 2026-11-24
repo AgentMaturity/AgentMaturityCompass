@@ -7,11 +7,13 @@ import { defaultWebhookHttpClient } from "../src/integrations/webhookDelivery.js
 import { openIntegrationQueueDb } from "../src/integrations/integrationQueueDb.js";
 import { initWorkspace } from "../src/workspace.js";
 import { initIntegrationsConfig, integrationsConfigPath, signIntegrationsConfigAsync } from "../src/integrations/integrationStore.js";
-import { dispatchApprovalIntegrationEvent, dispatchIntegrationEvent, drainDueIntegrationDeliveries } from "../src/integrations/integrationDispatcher.js";
+import { dispatchApprovalIntegrationEvent, dispatchIntegrationEvent, dispatchIntegrationEventWithAuthority, drainDueIntegrationDeliveries, enqueueConnectorIntegrationEvent } from "../src/integrations/integrationDispatcher.js";
 import { getIntegrationDeliveryStatusByQueueId, requeueIntegrationDeadLetters } from "../src/integrations/integrationDeliveryQueue.js";
 import { verifyHexDigestAny } from "../src/crypto/keys.js";
 import { getPurposeKeyHistory } from "../src/keys/signingKeys.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { integrationsDispatchCli, integrationsStatusCli, integrationsTestCli } from "../src/integrations/integrationsCli.js";
+import { setMode } from "../src/mode/mode.js";
 import { setVaultSecret } from "../src/vault/vault.js";
 
 const wire = vi.hoisted(() => vi.fn());
@@ -29,11 +31,13 @@ async function workspace(withSecret = true) {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "example-isolated-connector-test-passphrase");
   initWorkspace({ workspacePath: folder, trustBoundaryMode: "isolated" });
   initIntegrationsConfig(folder);
-  if (withSecret) setVaultSecret(folder, "integrations/c17", "ZGVtb0BleGFtcGxlLmNvbTp0b2tlbg==");
+  if (withSecret) setVaultSecret(folder, "integrations/jira/credential", JSON.stringify({
+    origin: "https://jira.example.com", value: "ZGVtb0BleGFtcGxlLmNvbTp0b2tlbg=="
+  }));
   const path = integrationsConfigPath(folder);
   const config = YAML.parse(readFileSync(path, "utf8"));
   config.integrations.channels.push({
-    id: "jira", type: "jira", enabled: true, url: "https://jira.example.com", secretRef: "vault:integrations/c17",
+    id: "jira", type: "jira", enabled: true, url: "https://jira.example.com", secretRef: "vault:integrations/jira/credential",
     linkBaseUrl: "https://amc.example.com", projectKey: "AMC", issueTypeId: "10001",
     delivery: { ordered: true, recordDeadLetters: true, maxRounds: 2, retry: { maxAttempts: 1, initialBackoffMs: 1, maxBackoffMs: 1 } }
   });
@@ -159,4 +163,89 @@ test("legacy webhook and Slack paths still use the shared client", async () => {
   expect(result.dispatched.map(row => row.channelId)).toEqual(["ops-webhook", "ops-slack"]);
   expect(post.mock.calls.map(([request]) => request.headers["x-amc-channel-id"])).toEqual(["ops-webhook", "ops-slack"]);
   expect(wire).not.toHaveBeenCalled();
+});
+
+test.each(["unreadable JSON", '{"key":"OTHER-123"}'])("accepts a Jira create with 2xx and unusable response %s exactly once", async body => {
+  const folder = await workspace();
+  wire.mockResolvedValue({ status: 201, body });
+  const staged = await dispatchApprovalIntegrationEvent(approval(folder));
+  const queueId = staged.queued[0]!.queueId;
+  const result = await drainDueIntegrationDeliveries({ workspace: folder });
+  expect(result.processed).toMatchObject([{ state: "DELIVERED", lastHttpStatus: 201 }]);
+  const request = wire.mock.calls[0]?.[0].request;
+  const deliveryId = `int_${queueId}`;
+  expect(request.headers["x-amc-webhook-delivery-id"]).toBe(deliveryId);
+  expect(JSON.parse(request.body)).toMatchObject({ fields: { labels: [deliveryId] } });
+  expect(wire).toHaveBeenCalledTimes(1);
+
+  const follow = await dispatchApprovalIntegrationEvent(approval(folder, "APPROVAL_DECISION_RECORDED"));
+  const outcome = await drainDueIntegrationDeliveries({ workspace: folder });
+  expect(outcome.processed).toMatchObject([{ queueId: follow.queued[0]!.queueId, state: "DEAD_LETTER",
+    attemptRound: 1, lastError: "DELIVERY_CONNECTOR_RESOURCE_REQUIRED" }]);
+  await drainDueIntegrationDeliveries({ workspace: folder, nowTs: Date.now() + 600_000 });
+  expect(wire).toHaveBeenCalledTimes(1);
+  const db = openIntegrationQueueDb(folder);
+  try {
+    const records = (db.prepare("SELECT record_json FROM integration_connector_attempts ORDER BY rowid").all() as
+      Array<{ record_json: string }>).map(row => JSON.parse(row.record_json));
+    expect(records).toMatchObject([
+      { queueId, status: 201, resourceId: null, error: null, outcome: "delivered-without-resource" },
+      { queueId: follow.queued[0]!.queueId, status: null, resourceId: null,
+        error: "DELIVERY_CONNECTOR_RESOURCE_REQUIRED", outcome: "skipped" }
+    ]);
+  } finally { db.close(); }
+});
+
+test("agent mode refuses manual connector dispatch and test but still delivers configured webhooks", async () => {
+  const folder = await workspace();
+  wire.mockResolvedValue({ status: 201, body: '{"key":"AMC-123"}' });
+  setMode(folder, "agent");
+  await expect(integrationsDispatchCli(approval(folder))).rejects.toThrow(/owner mode/i);
+  await expect(dispatchIntegrationEventWithAuthority(approval(folder), () => {})).rejects.toMatchObject({
+    cause: expect.objectContaining({ message: expect.stringMatching(/owner mode/i) })
+  });
+  await expect(integrationsTestCli({ workspace: folder, channelId: "jira" })).rejects.toThrow(/owner mode/i);
+  const post = vi.spyOn(defaultWebhookHttpClient, "post").mockResolvedValue({ status: 200, body: "" });
+  const result = await integrationsTestCli({ workspace: folder, channelId: "ops-webhook" });
+  expect(result.dispatched).toMatchObject([{ channelId: "ops-webhook" }]);
+  expect(post).toHaveBeenCalledTimes(1);
+
+  setMode(folder, "owner");
+  const path = integrationsConfigPath(folder);
+  const config = YAML.parse(readFileSync(path, "utf8"));
+  config.integrations.routing.APPROVAL_REQUEST_CREATED.push("ops-webhook");
+  writeFileSync(path, YAML.stringify(config));
+  await signIntegrationsConfigAsync(folder);
+  setMode(folder, "agent");
+  const mixed = await integrationsDispatchCli(approval(folder));
+  expect(mixed.dispatched).toMatchObject([{ channelId: "ops-webhook" }]);
+  expect(mixed.skipped).toEqual(["jira:owner-mode-required"]);
+  expect(post).toHaveBeenCalledTimes(2);
+
+  const queued = await enqueueConnectorIntegrationEvent(approval(folder));
+  expect(queued.queued).toMatchObject([{ channelId: "jira" }]);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(wire).not.toHaveBeenCalled();
+});
+
+test("vendor failures cannot persist a planted vault credential in attempts, dead letters or status", async () => {
+  const folder = await workspace();
+  const encoded = Buffer.from("demo@example.com:fixture-plant-token").toString("base64");
+  setVaultSecret(folder, "integrations/jira/credential", JSON.stringify({ origin: "https://jira.example.com", value: encoded }));
+  wire.mockRejectedValue(new Error(`remote echoed fixture-plant-token and ${encoded}`));
+  const initial = await dispatchApprovalIntegrationEvent(approval(folder));
+  const now = Date.now() + 1000;
+  await drainDueIntegrationDeliveries({ workspace: folder, nowTs: now });
+  await drainDueIntegrationDeliveries({ workspace: folder, nowTs: now + 60_000 });
+  const status = integrationsStatusCli(folder);
+  expect(status.queueDeadLetters).toMatchObject([{ queueId: initial.queued[0]!.queueId, lastError: "TRANSPORT_ERROR" }]);
+  expect(status.unresolvedDeadLetters).toMatchObject([{ channelId: "jira", error: "TRANSPORT_ERROR" }]);
+  const db = openIntegrationQueueDb(folder);
+  try {
+    const records = db.prepare("SELECT record_json, signature FROM integration_connector_attempts").all();
+    expect(records).toHaveLength(2);
+    const persisted = JSON.stringify({ status, records });
+    expect(persisted).not.toContain("fixture-plant-token");
+    expect(persisted).not.toContain(encoded);
+  } finally { db.close(); }
 });

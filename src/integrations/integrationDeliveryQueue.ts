@@ -25,7 +25,7 @@ export { enqueueIntegrationDeliveries, enqueueIntegrationDeliveriesAsync } from 
 import { loadIntegrationsConfig } from "./integrationStore.js";
 import { buildLegacyDeliveryRequest } from "./integrationQueueRequest.js";
 import type { ConnectorChannel } from "./integrationSchema.js";
-import { isConnectorChannel } from "./connectorAdapters.js";
+import { CONNECTOR_RESOURCE_REQUIRED, isConnectorChannel } from "./connectorAdapters.js";
 import { prepareConnectorQueueRequest } from "./connectorDelivery.js";
 
 export type IntegrationChannelType = "webhook" | "slack_webhook" | ConnectorChannel["type"];
@@ -707,7 +707,7 @@ async function processChannelQueueAttempt(params: ChannelQueueInput, beforeCommi
         };
         guard();
         const connectorReceipt = vendor ? await withWorkspaceScope(workspace, () => deliverConnectorWithRetry({
-          request: { url: vendor.url, eventType: row.event_name, payload: vendor.payload, secret: vendor.secret },
+          request: { url: vendor.url, eventType: row.event_name, payload: vendor.payload, secret: vendor.secret, headers: vendor.headers },
           policy, deliveryId: `int_${row.queue_id}`, dependencies: { client: vendor.client }
         })) : undefined;
         const receipt = connectorReceipt ? redactWebhookDeliveryReceipt(connectorReceipt) : await withWorkspaceScope(workspace, () => deliverWebhookWithRetry({
@@ -783,7 +783,7 @@ async function processChannelQueueAttempt(params: ChannelQueueInput, beforeCommi
         const failure = summarizeDeliveryFailure(receipt);
         const updatedTs = readNow();
         const receiptJson = JSON.stringify(redactWebhookDeliveryReceipt(receipt));
-        if (attemptRound >= row.max_rounds) {
+        if (attemptRound >= row.max_rounds || (vendor && failure.message === CONNECTOR_RESOURCE_REQUIRED)) {
           commit(() => markDeadLetter.run(
             attemptRound,
             failure.message,

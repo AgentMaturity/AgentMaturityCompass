@@ -24,14 +24,14 @@ const prompt = "PLANTED_PROMPT_MARKER";
 const common = {
   id: "notify",
   enabled: true,
-  secretRef: "vault:connectors/notify",
+  secretRef: "vault:integrations/notify/credential",
   linkBaseUrl: "https://amc.example/w/regulatory"
 };
 const channels: Record<ConnectorChannel["type"], ConnectorChannel> = {
   jira: { ...common, type: "jira", url: "https://jira.example", projectKey: "AMC", issueTypeId: "10001" },
   servicenow: { ...common, type: "servicenow", url: "https://now.example" },
   teams: { ...common, type: "teams", url: "https://teams.example" },
-  splunk_hec: { ...common, type: "splunk_hec", url: "https://splunk.example:8088" },
+  splunk_hec: { ...common, type: "splunk_hec", url: "https://splunk.example:8088", port: 8088 },
   https_json: { ...common, type: "https_json", url: "https://sink.example/amc/events" }
 };
 
@@ -92,6 +92,18 @@ describe("connector request shapes", () => {
     expect(isConnectorFollowup("APPROVAL_DENIED")).toBe(true);
     expect(isConnectorFollowup("INTEGRATION_TEST")).toBe(false);
     expect(isConnectorResourceId(channels.https_json, "AMC-12")).toBe(false);
+  });
+
+  it.each(["APPROVAL_CANCELLED", "APPROVAL_EXPIRED", "APPROVAL_CONSUMED"])("uses the existing ticket for %s", name => {
+    const event = metadata(name, approval);
+    expect(buildConnectorRequest(channels.jira, event, "AMC-12").url).toContain("/rest/api/3/issue/AMC-12/comment");
+    expect(buildConnectorRequest(channels.servicenow, event, "a".repeat(32)).method).toBe("PATCH");
+  });
+
+  it("returns the stable ServiceNow ticket identifier in the request body", () => {
+    const deliveryId = `int_iq_${"a".repeat(32)}`;
+    const request = buildConnectorRequest(channels.servicenow, metadata("INCIDENT_CREATED", incident), undefined, deliveryId);
+    expect(JSON.parse(request.body)).toMatchObject({ correlation_id: deliveryId, description: expect.stringContaining(deliveryId) });
   });
 
   it("validates event fields by name and never consumes a generic details object", () => {

@@ -6,6 +6,7 @@ import { UNSIGNED_EVIDENCE_STORE } from "../ledger/ledgerConnection.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { signHexDigest, verifyHexDigestAny, getPublicKeyHistory } from "../crypto/keys.js";
+import { withIncidentConnectorPublication } from "../integrations/connectorPublication.js";
 import type { CausalEdge, Incident, IncidentClockEvent, IncidentTransition, IncidentState } from "./incidentTypes.js";
 
 /** Typed DB row for incident records — matches the incidents table schema */
@@ -493,7 +494,7 @@ export interface IncidentStoreInstance {
 }
 
 export function createIncidentStore(db: Database.Database): IncidentStoreInstance {
-  return {
+  return withIncidentConnectorPublication(db, {
     initTables: () => initIncidentTables(db),
     insertIncident: (incident: Incident) => insertIncident(db, incident),
     insertIncidentTransition: (transition: IncidentTransition) => insertIncidentTransition(db, transition),
@@ -507,7 +508,7 @@ export function createIncidentStore(db: Database.Database): IncidentStoreInstanc
     getLastIncidentHash: (agentId: string) => getLastIncidentHash(db, agentId),
     insertIncidentClockEvent: (event: IncidentClockEvent) => insertIncidentClockEvent(db, event),
     getIncidentClockEvents: (incidentId: string) => getIncidentClockEvents(db, incidentId)
-  };
+  }, computeIncidentHash, verifyIncidentSignature);
 }
 
 /** At most this many unsigned incidents are read, newest first: a planted store cannot make an incident list slow or huge. */

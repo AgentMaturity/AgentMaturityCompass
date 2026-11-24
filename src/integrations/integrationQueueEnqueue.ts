@@ -6,7 +6,7 @@ import { lstatSync } from "node:fs";
 import { relative } from "node:path";
 import { readContained } from "../utils/containedFs.js";
 import { verifyRawConfigSignature } from "../config/configSignaturePair.js";
-import { integrationsConfigPath, integrationsConfigSigPath } from "./integrationStore.js";
+import { assertConnectorConfigGeneration, integrationsConfigPath, integrationsConfigSigPath } from "./integrationStore.js";
 import { integrationsConfigSchema } from "./integrationSchema.js";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -230,6 +230,7 @@ export function captureIntegrationConfiguration(workspace: string) {
   const signature = z.object({ digestSha256: z.string().length(64), signature: z.string().min(1),
     signedTs: z.number().int(), signer: z.literal("auditor") }).parse(JSON.parse(signatureBytes.toString("utf8")));
   const digest = sha256Hex(bytes), config = integrationsConfigSchema.parse(YAML.parse(bytes.toString("utf8")));
+  const connectorGeneration = config.integrations.connectorGeneration;
   const assertCurrent = inCheckPass(() => {
     if (mode(path) !== bodyMode || mode(sidecar) !== signatureMode || !bytes.equals(readBody()) || !signatureBytes.equals(readSignature()) || signature.digestSha256 !== digest
       || !verifyHexDigestAny(digest, signature.signature, getPublicKeyHistory(workspace, "auditor")))
@@ -238,6 +239,7 @@ export function captureIntegrationConfiguration(workspace: string) {
   const assertConnectorCurrent = inCheckPass(() => {
     assertCurrent();
     if (!verifyRawConfigSignature(workspace, digest, signature.signature)) throw new Error("DELIVERY_CONFIGURATION_ERROR");
+    assertConnectorConfigGeneration(workspace, connectorGeneration, digest);
   });
   assertCurrent(); return { config, assertCurrent, assertConnectorCurrent };
 }

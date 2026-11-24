@@ -21,9 +21,10 @@ function workspace(): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-connector-cli-")));
   roots.push(root);
   vi.stubEnv("AMC_HOME", join(root, "home"));
-  initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
-  initIntegrationsConfig(root);
-  return root;
+  const workspace = join(root, "workspace");
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  initIntegrationsConfig(workspace);
+  return workspace;
 }
 
 async function cli(root: string, ...args: string[]): Promise<string> {
@@ -42,7 +43,7 @@ async function cli(root: string, ...args: string[]): Promise<string> {
 }
 
 const add = ["add", "operations", "--type", "teams", "--url", "https://teams.example.com",
-  "--secret-ref", "vault:integrations/operations", "--link-base-url", "https://amc.example.com",
+  "--secret-ref", "vault:integrations/operations/credential", "--link-base-url", "https://amc.example.com",
   "--event", "APPROVAL_REQUEST_CREATED", "--event", "APPROVAL_DECISION_RECORDED"];
 
 describe("amc integrations connector commands", () => {
@@ -81,7 +82,7 @@ describe("amc integrations connector commands", () => {
   test("defaults to the supported event routes and previews the exact credential-free HTTPS endpoint", async () => {
     const root = workspace();
     const options = ["add", "sink", "--type", "https_json", "--url", "https://siem.example.com/events",
-      "--secret-ref", "vault:integrations/sink", "--link-base-url", "https://amc.example.com"];
+      "--secret-ref", "vault:integrations/sink/credential", "--link-base-url", "https://amc.example.com"];
     await expect(cli(root, ...options, "--event", "CUSTOM")).rejects.toThrow("Unknown connector event.");
     await expect(cli(root, ...options, "--url", "https://siem.example.com/events?token=never-print-this"))
       .rejects.toThrow(/^Invalid connector settings\./);
@@ -96,6 +97,18 @@ describe("amc integrations connector commands", () => {
     expect(JSON.parse(dry.body)).toMatchObject({ eventName: "INTEGRATION_TEST", link: "https://amc.example.com/" });
     await cli(root, "remove", "sink");
     expect(loadIntegrationsConfig(root).integrations.routing.GUARD_DENIED).toBeUndefined();
+  });
+
+  test("explains the vault namespace and requires a signed explicit nonstandard port", async () => {
+    const root = workspace();
+    await expect(cli(root, ...add, "--secret-ref", "vault:notary/auth")).rejects.toThrow(/vault:integrations\/<channel-id>\/<name>/);
+    await expect(cli(root, ...add, "--url", "https://127.0.0.1")).rejects.toThrow(/Invalid connector settings/);
+    await expect(cli(root, ...add, "--url", "https://teams.example.com:8443")).rejects.toThrow(/Invalid connector settings/);
+    await cli(root, ...add, "--url", "https://teams.example.com:8443", "--port", "8443");
+    expect(loadIntegrationsConfig(root).integrations.channels.find(channel => channel.id === "operations"))
+      .toMatchObject({ type: "teams", port: 8443 });
+    setMode(root, "agent");
+    await expect(cli(root, "test", "--channel", "operations", "--dry-run")).rejects.toThrow(/owner mode/);
   });
 
   test("requires a signed configuration and keeps the last configured channel", async () => {

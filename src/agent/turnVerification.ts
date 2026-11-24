@@ -17,6 +17,7 @@
  *   command and exit code are in signed meta. A check the model ran by itself is not counted.
  * - background work (a job, terminal or child agent) still running at the end of the turn means no pass.
  */
+import { publishNativeConnectorEvidence } from "../integrations/connectorPublication.js";
 import type { SessionEventRef } from "../session/sessionApiTypes.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { EvidenceEvent } from "../types.js";
@@ -155,9 +156,13 @@ export function computeTurnVerification(allRows: readonly EvidenceEvent[], turn:
 
 /** Written once per turn, immediately before `turn/end`, so the turn's seal covers it. */
 export function recordTurnVerification(session: SessionService, turn: number, context: TurnCheckContext): SessionEventRef {
-  const verification = computeTurnVerification(session.readEvents(), turn, context);
-  return session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { kind: TURN_VERIFICATION_KIND, version: 1, turn, ...verification,
+  const rows = session.readEvents();
+  const verification = computeTurnVerification(rows, turn, context);
+  const committed = session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { kind: TURN_VERIFICATION_KIND, version: 1, turn, ...verification,
     verifyOnStop: context.setting, backgroundWork: context.backgroundWork } });
+  const agentId = rows[0]?.event_type === "session/open" ? metaOf(rows[0]).agentId : null;
+  return publishNativeConnectorEvidence(session.workspace, typeof agentId === "string" ? agentId : "system",
+    verification.status === "changed-and-checked-fail" ? "VERIFICATION_FAILED" : null, committed, { status: "FAILED" });
 }
 
 /** One row's fields, or null when malformed. Also admits the rows a child run's JSON summary carries to chat. */

@@ -19,7 +19,8 @@ const attemptSchema = z.object({
   completedTs: z.number().int().nonnegative(),
   status: z.number().int().min(100).max(599).nullable(),
   error: z.string().regex(/^(TRANSPORT|DELIVERY)_[A-Z_]+$/).nullable(),
-  resourceId: z.string().max(64).nullable()
+  resourceId: z.string().max(64).nullable(),
+  outcome: z.enum(["delivered-without-resource", "skipped"]).optional()
 }).strict();
 type ConnectorAttempt = z.infer<typeof attemptSchema>;
 type SignedAttempt = { record_json: string; signature: string };

@@ -1,0 +1,126 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import type Database from "better-sqlite3";
+import { verifyHexDigestAny } from "../crypto/keys.js";
+import type { IncidentStoreInstance } from "../incidents/incidentStore.js";
+import type { Incident, IncidentTransition } from "../incidents/incidentTypes.js";
+import { getPurposeKeyHistory } from "../keys/signingKeys.js";
+import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
+
+type NativeEvent = "GUARD_DENIED" | "VERIFICATION_FAILED" | "UPDATE_POLICY_REFUSED";
+type IncidentEvent = "INCIDENT_CREATED" | "INCIDENT_CLOSED";
+type SourceEvent = NativeEvent | IncidentEvent;
+
+function configured(workspace: string): boolean {
+  return existsSync(join(workspace, ".amc", "integrations.yaml"));
+}
+
+/** Record in its own signed session. The original native turn or incident remains untouched. */
+async function recordEnqueueFailure(workspace: string, eventName: SourceEvent): Promise<void> {
+  try {
+    const { openLedger } = await import("../ledger/ledger.js");
+    if (process.env.AMC_NO_SIGN === "1") throw new Error("Signed connector evidence is unavailable.");
+    const ledger = openLedger(workspace);
+    try {
+      const sessionId = `connector-publication-${randomUUID()}`;
+      ledger.startSession({ sessionId, runtime: "amc", binaryPath: "amc-integrations", binarySha256: sha256Hex("amc-integrations") });
+      ledger.appendEvidence({ sessionId, runtime: "amc", eventType: "audit", inline: true, payload: "",
+        meta: { kind: "integration-enqueue-failed", eventName, trustTier: "OBSERVED" } });
+      ledger.sealSession(sessionId);
+    } finally {
+      ledger.close();
+    }
+  } catch {
+    process.emitWarning("The connector enqueue failure could not be written to signed evidence.", "AmcConnectorEvidenceWarning");
+  }
+  process.emitWarning(`Could not queue the connector notification for ${eventName}.`, "AmcConnectorPublicationWarning");
+}
+
+function publish(workspace: string, agentId: string, eventName: SourceEvent, details: Record<string, unknown>): void {
+  if (process.env.AMC_NO_SIGN === "1" || !configured(workspace)) return;
+  void import("./integrationDispatcher.js")
+    .then(({ enqueueConnectorIntegrationEvent }) => enqueueConnectorIntegrationEvent({ workspace, agentId, eventName,
+      summary: "AMC signed a source event.", details }))
+    .catch(() => recordEnqueueFailure(workspace, eventName));
+}
+
+/** The original writer's return value and error behavior are preserved. */
+export function publishNativeConnectorEvidence<T>(
+  workspace: string, agentId: string, eventName: NativeEvent | null, committed: T,
+  details: { status: "DENIED" | "FAILED" | "REFUSED"; actionClass?: string | null }
+): T {
+  if (eventName === null || typeof committed !== "object" || committed === null) return committed;
+  const ref = committed as { eventId?: unknown; id?: unknown; eventHash?: unknown; writerSig?: unknown };
+  const eventId = ref.eventId ?? ref.id;
+  if (ref.writerSig === "unsigned" || typeof eventId !== "string" || typeof ref.eventHash !== "string") return committed;
+  publish(workspace, agentId, eventName, { eventId, eventHash: ref.eventHash, ...details });
+  return committed;
+}
+
+/** The actual signed SQLite writer. An unsigned, in-memory or snapshot store never queues an incident. */
+function incidentWorkspace(db: Database.Database): string | null {
+  if (process.env.AMC_NO_SIGN === "1" || db.inTransaction || !isAbsolute(db.name)
+      || basename(db.name) !== "evidence.sqlite" || basename(dirname(db.name)) !== ".amc") return null;
+  const workspace = dirname(dirname(db.name));
+  const physicalWorkspace = realpathSync(workspace);
+  return realpathSync(db.name) === join(physicalWorkspace, ".amc", "evidence.sqlite") ? physicalWorkspace : null;
+}
+
+function afterIncidentWrite(db: Database.Database, eventName: IncidentEvent,
+  build: (workspace: string) => { agentId: string; details: Record<string, unknown> } | null): void {
+  let workspace: string | null = null;
+  try {
+    workspace = incidentWorkspace(db);
+    if (workspace === null || !configured(workspace)) return;
+    const metadata = build(workspace);
+    if (metadata !== null) publish(workspace, metadata.agentId, eventName, metadata.details);
+  } catch {
+    if (workspace !== null) void recordEnqueueFailure(workspace, eventName);
+    else process.emitWarning("Could not identify the signed incident store for its connector notification.", "AmcConnectorPublicationWarning");
+  }
+}
+
+type IncidentHasher = (incident: Incident) => string;
+type IncidentVerifier = (workspace: string, incident: Incident, keys: string[]) => boolean;
+
+function authenticIncident(workspace: string, incident: Incident, hash: IncidentHasher, verify: IncidentVerifier, keys: string[]): boolean {
+  return incident.incident_hash === hash(incident)
+    && (verify(workspace, incident, keys) || verifyHexDigestAny(incident.incident_hash, incident.signature, keys));
+}
+
+function closeDigest(transition: IncidentTransition): string {
+  return sha256Hex(canonicalize({ transition_id: transition.transitionId, incident_id: transition.incidentId,
+    from_state: transition.fromState, to_state: transition.toState, reason: transition.reason, ts: transition.ts }));
+}
+
+/** All signed SQLite incident writes use this store. Only successful open and close writes notify. */
+export function withIncidentConnectorPublication(db: Database.Database, store: IncidentStoreInstance,
+  hash: IncidentHasher, verify: IncidentVerifier): IncidentStoreInstance {
+  return { ...store,
+    insertIncident(incident) {
+      store.insertIncident(incident);
+      if (incident.state !== "OPEN") return;
+      afterIncidentWrite(db, "INCIDENT_CREATED", workspace => {
+        const keys = getPurposeKeyHistory(workspace, "ledger-row");
+        if (!authenticIncident(workspace, incident, hash, verify, keys)) throw new Error("Incident signature refused.");
+        return { agentId: incident.agentId, details: { incidentId: incident.incidentId, incidentHash: incident.incident_hash,
+          status: incident.state, severity: incident.severity } };
+      });
+    },
+    insertIncidentTransition(transition) {
+      store.insertIncidentTransition(transition);
+      if (transition.toState !== "RESOLVED" || transition.fromState === "RESOLVED" || transition.fromState === "POSTMORTEM") return;
+      afterIncidentWrite(db, "INCIDENT_CLOSED", workspace => {
+        const incident = store.getIncident(transition.incidentId);
+        const eventHash = closeDigest(transition);
+        const keys = getPurposeKeyHistory(workspace, "ledger-row");
+        if (incident === null || !authenticIncident(workspace, incident, hash, verify, keys)
+          || !verifyHexDigestAny(eventHash, transition.signature, keys)) throw new Error("Incident transition signature refused.");
+        return { agentId: incident.agentId, details: { eventId: transition.transitionId, eventHash, incidentId: transition.incidentId,
+          status: transition.toState, severity: incident.severity } };
+      });
+    }
+  };
+}

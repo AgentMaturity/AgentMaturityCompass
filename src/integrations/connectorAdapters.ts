@@ -4,14 +4,17 @@ import type { ConnectorChannel, IntegrationsConfig } from "./integrationSchema.j
 
 export const connectorEventNames = [
   "APPROVAL_REQUEST_CREATED", "APPROVAL_DECISION_RECORDED", "APPROVAL_QUORUM_MET", "APPROVAL_DENIED",
+  "APPROVAL_CANCELLED", "APPROVAL_EXPIRED", "APPROVAL_CONSUMED",
   "INCIDENT_CREATED", "INCIDENT_CLOSED", "GUARD_DENIED", "PASSPORT_VERIFICATION_FAILED", "VERIFICATION_FAILED",
   "UPDATE_POLICY_REFUSED", "INTEGRATION_TEST"
 ] as const;
 
+export const CONNECTOR_RESOURCE_REQUIRED = "DELIVERY_CONNECTOR_RESOURCE_REQUIRED";
+
 const eventNameSchema = z.enum(connectorEventNames);
 const timestamp = z.number().int().min(0).max(8_640_000_000_000_000);
 const agentId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
-const eventId = z.string().regex(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i);
+const eventId = z.string().regex(/^(?:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}|i?tr_[a-f0-9]{32})$/i);
 const subjectId = z.string().regex(/^(?:apprreq|incident)_[a-f0-9]{32}$/);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const actionClass = z.enum([
@@ -49,7 +52,8 @@ export function isConnectorChannel(channel: IntegrationsConfig["integrations"]["
 
 export function isConnectorFollowup(eventName: string): boolean {
   return eventName === "APPROVAL_DECISION_RECORDED" || eventName === "APPROVAL_QUORUM_MET"
-    || eventName === "APPROVAL_DENIED" || eventName === "INCIDENT_CLOSED";
+    || eventName === "APPROVAL_DENIED" || eventName === "APPROVAL_CANCELLED" || eventName === "APPROVAL_EXPIRED"
+    || eventName === "APPROVAL_CONSUMED" || eventName === "INCIDENT_CLOSED";
 }
 
 export function isConnectorResourceId(channel: ConnectorChannel, value: unknown): value is string {
@@ -99,6 +103,9 @@ const titles: Record<ConnectorMetadata["eventName"], string> = {
   APPROVAL_DECISION_RECORDED: "AMC approval decision recorded",
   APPROVAL_QUORUM_MET: "AMC approval quorum met",
   APPROVAL_DENIED: "AMC approval denied",
+  APPROVAL_CANCELLED: "AMC approval cancelled",
+  APPROVAL_EXPIRED: "AMC approval expired",
+  APPROVAL_CONSUMED: "AMC approval consumed",
   INCIDENT_CREATED: "AMC incident opened",
   INCIDENT_CLOSED: "AMC incident closed",
   GUARD_DENIED: "AMC guard denied an action",
@@ -126,32 +133,32 @@ function facts(event: ConnectorMetadata): Array<{ title: string; value: string }
   return pairs.flatMap(([title, value]) => value === null ? [] : [{ title, value }]);
 }
 
-function jiraRequest(channel: Extract<ConnectorChannel, { type: "jira" }>, event: ConnectorMetadata, text: string, resourceId?: string) {
+function jiraRequest(channel: Extract<ConnectorChannel, { type: "jira" }>, event: ConnectorMetadata, text: string, resourceId?: string, deliveryId?: string) {
   // Jira Cloud REST v3 Issues, “Create issue”, and Issue comments, “Add comment”.
   const description = { type: "doc", version: 1, content: text.split("\n").map(line => ({
     type: "paragraph", content: [{ type: "text", text: line }]
   })) };
   if (isConnectorFollowup(event.eventName)) {
-    if (!isConnectorResourceId(channel, resourceId)) throw new Error("DELIVERY_CONNECTOR_RESOURCE_REQUIRED");
+    if (!isConnectorResourceId(channel, resourceId)) throw new Error(CONNECTOR_RESOURCE_REQUIRED);
     return { path: `/rest/api/3/issue/${resourceId}/comment`, body: { body: description } };
   }
   return {
     path: "/rest/api/3/issue",
     body: { fields: { project: { key: channel.projectKey }, issuetype: { id: channel.issueTypeId },
-      summary: titles[event.eventName], description } }
+      summary: titles[event.eventName], description, ...(deliveryId ? { labels: [deliveryId] } : {}) } }
   };
 }
 
-function serviceNowRequest(channel: Extract<ConnectorChannel, { type: "servicenow" }>, event: ConnectorMetadata, text: string, resourceId?: string) {
+function serviceNowRequest(channel: Extract<ConnectorChannel, { type: "servicenow" }>, event: ConnectorMetadata, text: string, resourceId?: string, deliveryId?: string) {
   // ServiceNow Table API, “Table - POST /now/table/{tableName}” and “Table - PATCH /now/table/{tableName}/{sys_id}”.
   if (isConnectorFollowup(event.eventName)) {
-    if (!isConnectorResourceId(channel, resourceId)) throw new Error("DELIVERY_CONNECTOR_RESOURCE_REQUIRED");
+    if (!isConnectorResourceId(channel, resourceId)) throw new Error(CONNECTOR_RESOURCE_REQUIRED);
     return { path: `/api/now/table/incident/${resourceId}`, method: "PATCH" as const, body: { work_notes: text } };
   }
   return { path: "/api/now/table/incident", method: "POST" as const, body: {
     short_description: titles[event.eventName],
     description: text,
-    ...(event.subjectId ? { correlation_id: event.subjectId } : {})
+    ...(deliveryId || event.subjectId ? { correlation_id: deliveryId ?? event.subjectId } : {})
   } };
 }
 
@@ -169,7 +176,7 @@ function teamsCard(event: ConnectorMetadata, link: string) {
   } }] };
 }
 
-export function buildConnectorRequest(channel: ConnectorChannel, event: ConnectorMetadata, resourceId?: string): {
+export function buildConnectorRequest(channel: ConnectorChannel, event: ConnectorMetadata, resourceId?: string, deliveryId?: string): {
   url: string;
   method: "POST" | "PATCH";
   body: string;
@@ -180,13 +187,13 @@ export function buildConnectorRequest(channel: ConnectorChannel, event: Connecto
   let url = new URL(channel.url).toString(), method: "POST" | "PATCH" = "POST", body: object;
   switch (channel.type) {
     case "jira": {
-      const request = jiraRequest(channel, event, ticketText(event, link), resourceId);
+      const request = jiraRequest(channel, event, ticketText(event, link, deliveryId), resourceId, deliveryId);
       url = new URL(request.path, url).toString();
       body = request.body;
       break;
     }
     case "servicenow": {
-      const request = serviceNowRequest(channel, event, ticketText(event, link), resourceId);
+      const request = serviceNowRequest(channel, event, ticketText(event, link, deliveryId), resourceId, deliveryId);
       url = new URL(request.path, url).toString();
       method = request.method;
       body = request.body;
@@ -212,6 +219,7 @@ export function buildConnectorRequest(channel: ConnectorChannel, event: Connecto
   };
 }
 
-function ticketText(event: ConnectorMetadata, link: string): string {
-  return [titles[event.eventName], ...facts(event).map(({ title, value }) => `${title}: ${value}`), `Open AMC: ${link}`].join("\n");
+function ticketText(event: ConnectorMetadata, link: string, deliveryId?: string): string {
+  return [titles[event.eventName], ...facts(event).map(({ title, value }) => `${title}: ${value}`),
+    ...(deliveryId ? [`Delivery ID: ${deliveryId}`] : []), `Open AMC: ${link}`].join("\n");
 }

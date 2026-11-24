@@ -132,7 +132,7 @@ Keys are stable; lanes cite them.
 - HP-33 Importers bring transcripts only, not settings, skills or config.
   Lane `skills` (2026-11-24): `amc import <folder> --skills-and-settings` reports by default; `--write` copies skills
   as imported (unreviewed); settings never applied (allow rules reported, deny rules printed as candidates).
-- HP-34 Connectors: Jira Cloud, ServiceNow, Teams Workflows, Splunk HEC and HTTPS JSON outbound adapters share the signed retry queue. Existing approval notification, explicit incident alert and Studio passport verification routes feed the adapters. Automatic incident lifecycle, native guard and verification failures, update-policy refusals, and direct native approval producers still need publication hooks. GRC remains a file export.
+- HP-34 Connectors: Jira Cloud, ServiceNow, Teams Workflows, Splunk HEC and HTTPS JSON share the signed retry queue. Connector credentials are scoped to a channel and origin, and outdated signed connector configurations are refused. The queue receives notifications from the existing approval lifecycle, incident open and close, native guard denials, native verification failures, native update-policy refusals, and Studio passport verification. Direct native approval creation remains outside the existing notification flow. GRC remains a file export.
 
 ### Harness evolution (paper 1)
 - HP-35 The harness of one agent is split across the Enforce resource manifest, `AgentVersionManifest`

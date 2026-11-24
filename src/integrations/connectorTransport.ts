@@ -1,13 +1,16 @@
 import { request as httpsRequest } from "node:https";
-import { isIP } from "node:net";
+import * as tls from "node:tls";
+import { z } from "zod";
 import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { canonicalHost, decideEgress, isNonPublicAddress, pinnedLookup, resolveAndCheck } from "../enforce/egressAllowlist.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
-import type { ConnectorChannel } from "./integrationSchema.js";
+import { isConnectorDestination, isConnectorSecretRef, type ConnectorChannel } from "./integrationSchema.js";
 import { normalizeWebhookDeliveryError, type WebhookHttpResponse } from "./webhookDelivery.js";
 
 type Request = { url: string; method: "POST" | "PATCH"; body: string; headers: Record<string, string> };
-type WireRequest = Omit<Request, "url"> & { url: URL; addresses: readonly string[]; timeoutMs: number };
+type WireRequest = Omit<Request, "url"> & {
+  url: URL; addresses: readonly string[]; timeoutMs: number; ca?: string; ticketCreate: boolean;
+};
 type Dependencies = {
   resolve?: Parameters<typeof resolveAndCheck>[2];
   send?: (request: WireRequest) => Promise<WebhookHttpResponse>;
@@ -27,6 +30,7 @@ const CREDENTIAL_REFUSED = "DELIVERY_CONNECTOR_CREDENTIAL_REFUSED";
 const EGRESS_REFUSED = "DELIVERY_CONNECTOR_EGRESS_REFUSED";
 const RESPONSE_REFUSED = "DELIVERY_CONNECTOR_RESPONSE_REFUSED";
 const RESPONSE_TOO_LARGE = "TRANSPORT_RESPONSE_TOO_LARGE";
+const credentialRecord = z.strictObject({ origin: z.string().max(2048), value: z.string().min(1).max(4096) });
 
 function httpsDestination(value: string, allowQuery: boolean): URL {
   if (value.length > 4096 || !/^https:\/\/[^/?#]+/i.test(value) || /[\s\\#]/.test(value)) throw new Error(DESTINATION_REFUSED);
@@ -37,14 +41,32 @@ function httpsDestination(value: string, allowQuery: boolean): URL {
   return url;
 }
 
-/** Teams includes the workflow credential in the vault URL. Other channel destinations are signed config. */
-export function resolveConnectorDestination(channel: ConnectorChannel, secret: string): string {
+function signedDestination(channel: ConnectorChannel): URL {
   const signed = httpsDestination(channel.url, false);
-  if (channel.type !== "teams") return channel.url;
-  if (!secret) throw new Error(CREDENTIAL_REFUSED);
+  if (!isConnectorDestination(signed, channel.port)) throw new Error(DESTINATION_REFUSED);
+  return signed;
+}
+
+function boundCredential(channel: ConnectorChannel, origin: string, stored: string): string {
+  if (!isConnectorSecretRef(channel.id, channel.secretRef) || stored.length > 32 * 1024) throw new Error(CREDENTIAL_REFUSED);
+  let record: unknown;
+  try { record = JSON.parse(stored); } catch { throw new Error(CREDENTIAL_REFUSED); }
+  const parsed = credentialRecord.safeParse(record);
+  if (!parsed.success || parsed.data.origin !== origin) throw new Error(CREDENTIAL_REFUSED);
+  return parsed.data.value;
+}
+
+function credentialDestination(channel: ConnectorChannel, signed: URL, secret: string): URL {
+  if (channel.type !== "teams") return signed;
   const callback = httpsDestination(secret, true);
   if (callback.origin !== signed.origin) throw new Error(DESTINATION_REFUSED);
-  return callback.href;
+  return callback;
+}
+
+/** Teams carries the workflow credential in a vault URL. Its origin is still bound before use. */
+export function resolveConnectorDestination(channel: ConnectorChannel, secret: string): string {
+  const signed = signedDestination(channel);
+  return credentialDestination(channel, signed, boundCredential(channel, signed.origin, secret)).href;
 }
 
 function authorization(type: ConnectorChannel["type"], secret: string): string | undefined {
@@ -93,8 +115,7 @@ function admittedHosts(workspace: string, destination: URL): readonly string[] {
     checkScopedEgress(workspace, "callback", destination.href, { dataClasses: null, purpose: null });
     const compiled = loadActiveCompiledPolicy(workspace);
     const host = canonicalHost(destination.hostname);
-    if (compiled !== null) return compiled.runtimePolicy.egress.allowHosts;
-    return isIP(host) !== 0 && isNonPublicAddress(host) ? [] : [host];
+    return compiled?.runtimePolicy.egress.allowHosts ?? [host];
   } catch { throw new Error(EGRESS_REFUSED); }
 }
 
@@ -112,15 +133,30 @@ async function readReply(response: NodeJS.ReadableStream & { statusCode?: number
 
 function pinnedSend(input: WireRequest): Promise<WebhookHttpResponse> {
   return new Promise((resolve, reject) => {
+    let acknowledged: number | undefined;
+    const failed = (error: unknown) => {
+      if (acknowledged !== undefined) resolve({ status: acknowledged, body: "" });
+      else reject(error);
+    };
     // Fresh socket and one approved DNS result set. node:https never follows a redirect.
     const request = httpsRequest(input.url, {
       method: input.method, agent: false, rejectUnauthorized: true, lookup: pinnedLookup(input.addresses),
+      ca: connectorCas(input.ca),
       signal: AbortSignal.timeout(input.timeoutMs),
       headers: { ...input.headers, "content-length": String(Buffer.byteLength(input.body)) }
-    }, response => { void readReply(response).then(resolve, reject); });
-    request.once("error", reject);
+    }, response => {
+      const status = response.statusCode ?? 0;
+      if (input.ticketCreate && isAcceptedResponse(status)) acknowledged = status;
+      void readReply(response).then(resolve, failed);
+    });
+    request.once("error", failed);
     request.end(input.body);
   });
+}
+
+function connectorCas(organizationCa?: string): string[] {
+  const system = tls.getCACertificates?.("system") ?? [];
+  return [...(system.length > 0 ? system : tls.rootCertificates), ...(organizationCa ? [organizationCa] : [])];
 }
 
 function transportError(error: unknown): Error {
@@ -130,10 +166,18 @@ function transportError(error: unknown): Error {
   return new Error(publicCodes.includes(normalized) ? normalized : "TRANSPORT_ERROR");
 }
 
-function checkReply(type: ConnectorChannel["type"], response: WebhookHttpResponse): WebhookHttpResponse {
+function isAcceptedResponse(status: number): boolean {
+  return status >= 200 && status < 300;
+}
+
+function checkReply(type: ConnectorChannel["type"], response: WebhookHttpResponse, ticketCreate: boolean): WebhookHttpResponse {
   if (!Number.isInteger(response.status) || response.status < 100 || response.status > 599) throw new Error(RESPONSE_REFUSED);
-  if (Buffer.byteLength(response.body) > MAX_REPLY_BYTES) throw new Error(RESPONSE_TOO_LARGE);
-  if (response.status < 200 || response.status >= 300) return { status: response.status, body: "" };
+  const accepted = isAcceptedResponse(response.status);
+  if (Buffer.byteLength(response.body) > MAX_REPLY_BYTES) {
+    if (ticketCreate && accepted) return { status: response.status, body: "" };
+    throw new Error(RESPONSE_TOO_LARGE);
+  }
+  if (!accepted) return { status: response.status, body: "" };
   if (type === "jira" || type === "servicenow") return response;
   if (type === "splunk_hec") {
     let result: { code?: number } | null;
@@ -144,9 +188,11 @@ function checkReply(type: ConnectorChannel["type"], response: WebhookHttpRespons
 }
 
 export async function sendConnectorRequest(input: ConnectorDelivery, dependencies: Dependencies = {}): Promise<WebhookHttpResponse> {
-  const { workspace, channel, request, secret, timeoutMs, beforeSend } = input;
+  const { workspace, channel, request, timeoutMs, beforeSend } = input;
   const type = channel.type, { method, body } = request;
-  const signed = new URL(resolveConnectorDestination(channel, secret));
+  const configured = signedDestination(channel);
+  const secret = boundCredential(channel, configured.origin, input.secret);
+  const signed = credentialDestination(channel, configured, secret);
   const url = httpsDestination(request.url, type === "teams");
   if (url.origin !== signed.origin || ((type === "teams" || type === "https_json") && url.href !== signed.href)
     || (method !== "POST" && method !== "PATCH")) throw new Error(DESTINATION_REFUSED);
@@ -154,12 +200,14 @@ export async function sendConnectorRequest(input: ConnectorDelivery, dependencie
   refuseCredentialCopies(type, secret, url, body);
   const hosts = admittedHosts(workspace, url);
   const check = await resolveAndCheck(url.hostname, { allowHosts: hosts }, dependencies.resolve);
-  if (!check.decision.allowed) throw new Error(EGRESS_REFUSED);
+  if (!check.decision.allowed || check.addresses.some(isNonPublicAddress)) throw new Error(EGRESS_REFUSED);
   // DNS is an async boundary. Recheck policy and caller authority before opening the pinned socket.
   if (!decideEgress(url.hostname, check.addresses, { allowHosts: admittedHosts(workspace, url) }).allowed) throw new Error(EGRESS_REFUSED);
   beforeSend?.();
+  const ticketCreate = method === "POST" && ((type === "jira" && url.pathname === "/rest/api/3/issue")
+    || (type === "servicenow" && url.pathname === "/api/now/table/incident"));
   let response: WebhookHttpResponse;
-  try { response = await (dependencies.send ?? pinnedSend)({ url, addresses: check.addresses, method, body, headers, timeoutMs }); }
+  try { response = await (dependencies.send ?? pinnedSend)({ url, addresses: check.addresses, method, body, headers, timeoutMs, ca: channel.ca, ticketCreate }); }
   catch (error) { throw transportError(error); }
-  return checkReply(type, response);
+  return checkReply(type, response, ticketCreate);
 }

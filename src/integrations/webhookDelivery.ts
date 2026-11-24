@@ -1,3 +1,4 @@
+import { CONNECTOR_RESOURCE_REQUIRED } from "./connectorAdapters.js";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -364,7 +365,8 @@ async function deliverWithRetry(params: WebhookRetryInput, checkCallback: boolea
     } catch (error) {
       if (error instanceof EgressBlocked) throw error;
       const message = error instanceof Error ? error.message : String(error);
-      const backoffMs = attempt < policy.maxAttempts
+      const skip = !checkCallback && message === CONNECTOR_RESOURCE_REQUIRED;
+      const backoffMs = !skip && attempt < policy.maxAttempts
         ? computeBackoffDelayMs({
           attempt,
           initialBackoffMs: policy.initialBackoffMs,
@@ -383,6 +385,7 @@ async function deliverWithRetry(params: WebhookRetryInput, checkCallback: boolea
         signature,
         backoffMs
       });
+      if (skip) break;
       if (backoffMs !== null) {
         await sleep(backoffMs);
       }

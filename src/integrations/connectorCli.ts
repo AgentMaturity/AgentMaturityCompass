@@ -1,8 +1,9 @@
 import type { Command } from "commander";
+import { assertOwnerMode } from "../mode/mode.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { confirmRememberedUnlock } from "../vault/operatorContext.js";
 import { buildConnectorRequest, connectorEventNames, connectorMetadata, isConnectorChannel } from "./connectorAdapters.js";
-import { connectorChannelSchema } from "./integrationSchema.js";
+import { CONNECTOR_SECRET_REF_GUIDANCE, connectorChannelSchema } from "./integrationSchema.js";
 import { loadVerifiedIntegrationsConfig, updateIntegrationsConfigAsync } from "./integrationStore.js";
 
 interface AddOptions {
@@ -12,13 +13,17 @@ interface AddOptions {
   linkBaseUrl: string;
   projectKey?: string;
   issueTypeId?: string;
+  port?: number;
   event: string[];
 }
 
 async function addConnector(workspace: string, id: string, options: AddOptions): Promise<void> {
   const { event, ...settings } = options;
   const channel = connectorChannelSchema.safeParse({ id, ...settings, enabled: true });
-  if (!channel.success) throw new Error("Invalid connector settings. Check the channel ID, type, HTTPS URLs, vault reference and provider options.");
+  if (!channel.success) {
+    if (channel.error.issues.some(issue => issue.path[0] === "secretRef")) throw new Error(CONNECTOR_SECRET_REF_GUIDANCE);
+    throw new Error("Invalid connector settings. Check the channel ID, type, HTTPS URLs, port and provider options.");
+  }
   const allowed = connectorEventNames.filter(name => name !== "INTEGRATION_TEST");
   const events = new Set(event.length > 0 ? event : allowed);
   if ([...events].some(name => !allowed.some(value => value === name))) {
@@ -53,9 +58,10 @@ export function printConnectorDryRun(workspace: string, channelId: string | unde
   if (channelId === undefined) throw new Error("Choose a connector with `--channel <id>`. Use `amc integrations list` to see the choices.");
   const channel = loadVerifiedIntegrationsConfig(workspace).integrations.channels.find(row => row.id === channelId);
   if (!channel || !isConnectorChannel(channel) || !channel.enabled) throw new Error("Choose an enabled connector. Use `amc integrations list` to see the choices.");
+  assertOwnerMode(workspace, "integrations sign");
   const sample = connectorMetadata({ eventName: "INTEGRATION_TEST", ts: 0, agentId: "system" });
   if (sample === null) throw new Error("AMC could not prepare a connector test event.");
-  const request = buildConnectorRequest(channel, sample);
+  const request = buildConnectorRequest(channel, sample, undefined, `int_iq_${"0".repeat(32)}`);
   print({ ...request, url: channel.type === "teams" ? `${new URL(request.url).origin}/[vault-webhook]` : request.url });
 }
 
@@ -66,7 +72,8 @@ export function registerConnectorCommands(integrations: Command): void {
     .argument("<id>", "connector ID")
     .requiredOption("--type <type>", "jira, servicenow, teams, splunk_hec, or https_json")
     .requiredOption("--url <url>", "HTTPS destination origin, or an HTTPS JSON sink URL")
-    .requiredOption("--secret-ref <ref>", "existing vault reference")
+    .requiredOption("--secret-ref <ref>", "vault:integrations/<channel-id>/<name>")
+    .option("--port <number>", "authorize the explicit HTTPS destination port when it is not 443", Number)
     .requiredOption("--link-base-url <url>", "HTTPS address users open to review AMC events")
     .option("--project-key <key>", "Jira project key")
     .option("--issue-type-id <id>", "Jira issue type ID")
