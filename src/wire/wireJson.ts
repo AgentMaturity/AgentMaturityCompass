@@ -83,7 +83,7 @@ export const MAX_WIRE_DEPTH = 64;
 /** Keys with no legitimate use in a request, refused rather than sanitised. */
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-interface ScanFault {
+export interface ScanFault {
   readonly code: WireJsonCode;
   readonly detail: string;
 }
@@ -138,7 +138,7 @@ function refuse(code: WireJsonCode, detail: string, ordinal: number): ParsedWire
  * ambiguous is reported by whichever rule notices first, which is enough: both
  * answers are a refusal.
  */
-function scanWireText(text: string): ScanFault | null {
+export function scanWireText(text: string): ScanFault | null {
   const scopes: Array<Set<string> | null> = [];
   let pendingKey: string | null = null;
   let at = 0;

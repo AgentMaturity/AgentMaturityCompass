@@ -3,7 +3,12 @@
  *
  * Graders: `exact`, `contains`, `regex`, `not_contains` over the attempt's final assistant text; `script` and `tests`
  * run a command in a fresh grading directory restored from the pinned fixture plus the task's declared outputs, under
- * the OS sandbox seam. `llm_judge` is refused: a judge must run as a signed, budgeted native session (deferred D-12).
+ * the OS sandbox seam. `llm_judge` is refused as a grader (deferred under D-12: a judge must run as a signed, budgeted native
+ * session).
+ *
+ * HP-36 adds named `criteria`, each with one or more checks that the evaluator (src/eval/evaluator.ts) runs after the
+ * attempt session is sealed: the graders above plus `file`, `evidence`, `json` and a calibrated `llm_judge`
+ * (docs/EVALUATOR.md). A criterion whose only checks are judges is advisory: it may not be required.
  */
 import { z } from "zod";
 
@@ -12,16 +17,38 @@ const relativePath = z.string().min(1).refine((value) => !value.startsWith("/") 
 const command = z.array(z.string().min(1)).min(1).max(64);
 const timeoutMs = z.number().int().min(1_000).max(3_600_000);
 
-const graderSchema = z.union([
+const deterministicGraders = [
   z.object({ type: z.literal("exact"), expected: z.string(), normalize: z.enum(["none", "trim", "whitespace"]).default("trim") }).strict(),
   z.object({ type: z.literal("contains"), expected: z.string().min(1), caseSensitive: z.boolean().default(false) }).strict(),
   z.object({ type: z.literal("not_contains"), expected: z.string().min(1), caseSensitive: z.boolean().default(false) }).strict(),
   z.object({ type: z.literal("regex"), pattern: z.string().min(1), flags: z.string().regex(/^[gimsuy]{0,6}$/).default("") }).strict(),
   z.object({ type: z.literal("script"), command, timeoutMs: timeoutMs.default(60_000), passExitCode: z.number().int().default(0) }).strict(),
-  z.object({ type: z.literal("tests"), command, timeoutMs: timeoutMs.default(120_000) }).strict(),
+  z.object({ type: z.literal("tests"), command, timeoutMs: timeoutMs.default(120_000) }).strict()
+] as const;
+
+const graderSchema = z.union([
+  ...deterministicGraders,
   /** Parsed only so the refusal below can name the deferral instead of a generic union error. */
   z.object({ type: z.literal("llm_judge") }).passthrough()
 ]);
+
+export const EVIDENCE_ASSERTIONS = ["turn-completed", "tool-called", "tool-not-called", "approval-requested", "no-denied-call", "no-secret-in-output", "max-tool-calls", "max-model-requests"] as const;
+const toolName = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/);
+const judgeCheck = z.object({ type: z.literal("llm_judge"), rubric: z.string().min(1).max(4_000), labels: relativePath }).strict();
+const checkSchema = z.union([
+  ...deterministicGraders,
+  z.object({ type: z.literal("file"), path: relativePath, exists: z.boolean().default(true), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+    equals: z.string().optional(), contains: z.string().min(1).optional() }).strict()
+    .refine((check) => check.exists || (check.sha256 === undefined && check.equals === undefined && check.contains === undefined), "a file check with exists: false takes no content test"),
+  z.object({ type: z.literal("evidence"), assert: z.enum(EVIDENCE_ASSERTIONS), tool: toolName.optional(), max: z.number().int().min(0).max(100_000).optional() }).strict()
+    .refine((check) => (check.assert === "tool-called" || check.assert === "tool-not-called") === (check.tool !== undefined), "tool-called and tool-not-called name a tool; other assertions do not")
+    .refine((check) => (check.assert === "max-tool-calls" || check.assert === "max-model-requests") === (check.max !== undefined), "max-tool-calls and max-model-requests take max; other assertions do not"),
+  z.object({ type: z.literal("json"), source: z.union([z.literal("final-text"), z.object({ file: relativePath }).strict()]), schema: z.record(z.string(), z.unknown())
+    .refine((schema) => JSON.stringify(schema).length <= 65_536, "a JSON Schema is at most 64 KiB") }).strict(),
+  judgeCheck
+]);
+
+const criterionSchema = z.object({ id, required: z.boolean().optional(), checks: z.array(checkSchema).min(1).max(8) }).strict();
 
 const taskSchema = z.object({
   id,
@@ -34,7 +61,11 @@ const taskSchema = z.object({
   tools: z.enum(["none", "workspace"]).optional(),
   allowedActionClasses: z.array(z.enum(["READ_ONLY", "WRITE_LOW", "WRITE_HIGH"])).min(1).optional(),
   timeoutMs: timeoutMs.optional(),
-  graders: z.array(graderSchema).min(1).max(32),
+  /** Files only command checks see: staged into the grading directory, never into the attempt directory (HP-36). */
+  graderFixture: z.object({ dir: relativePath }).strict().optional(),
+  graders: z.array(graderSchema).max(32).default([]),
+  /** Named criteria the evaluator grades after the attempt is sealed (HP-36). */
+  criteria: z.array(criterionSchema).max(32).default([]),
   tags: z.array(z.string()).default([])
 }).strict();
 
@@ -55,13 +86,35 @@ export const suiteSchema = z.object({
     if (ids.has(task.id)) ctx.addIssue({ code: "custom", message: `duplicate task id ${task.id}` });
     ids.add(task.id);
     if (task.graders.some((grader) => grader.type === "llm_judge")) {
-      ctx.addIssue({ code: "custom", message: `task ${task.id}: llm_judge graders are deferred (D-12): a judge must run as a signed, budgeted native session; none is offered in this build` });
+      ctx.addIssue({ code: "custom", message: `task ${task.id}: llm_judge is not a grader (D-12); put it in a criterion with a rubric and a labelled set, where it runs only once calibrated (docs/EVALUATOR.md)` });
     }
-    if (task.graders.some((grader) => grader.type === "tests" || grader.type === "script") && task.fixture === undefined && task.outputs.length === 0) {
+    refineCriteria(task, ctx);
+    const checks = [...task.graders, ...task.criteria.flatMap((criterion) => criterion.checks)];
+    if (checks.some((grader) => grader.type === "tests" || grader.type === "script") && task.fixture === undefined && task.graderFixture === undefined && task.outputs.length === 0) {
       ctx.addIssue({ code: "custom", message: `task ${task.id}: a script or tests grader needs a fixture or declared outputs to grade` });
     }
   }
 });
 
+type ParsedTask = z.infer<typeof taskSchema>;
+
+function refineCriteria(task: ParsedTask, ctx: z.RefinementCtx): void {
+  const judgeOnly = (criterion: ParsedTask["criteria"][number]) => criterion.checks.every((check) => check.type === "llm_judge");
+  if (task.graders.length === 0 && !task.criteria.some((criterion) => criterion.required !== false && !judgeOnly(criterion))) {
+    ctx.addIssue({ code: "custom", message: `task ${task.id}: give it graders or at least one required criterion with a deterministic check` });
+  }
+  const ids = new Set<string>();
+  for (const criterion of task.criteria) {
+    if (ids.has(criterion.id) || /^grader-\d+$/.test(criterion.id)) ctx.addIssue({ code: "custom", message: `task ${task.id}: criterion id ${criterion.id} is duplicated or reserved (grader-<n> names the task's graders)` });
+    ids.add(criterion.id);
+    if (criterion.required === true && judgeOnly(criterion)) {
+      ctx.addIssue({ code: "custom", message: `task ${task.id}: criterion ${criterion.id} is graded only by a judge, so it is advisory and cannot be required; add a deterministic check to it` });
+    }
+  }
+}
+
 export type EvalSuite = z.infer<typeof suiteSchema>;
+export type EvalTask = EvalSuite["tasks"][number];
 export type EvalGrader = z.infer<typeof graderSchema>;
+export type EvalCheck = z.infer<typeof checkSchema>;
+export type EvalJudgeCheck = z.infer<typeof judgeCheck>;

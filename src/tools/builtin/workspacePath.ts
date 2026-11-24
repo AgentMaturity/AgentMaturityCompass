@@ -1,6 +1,31 @@
-import { realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { aliasedSegmentReason, fileIdentity, protectedDirectoryIdentities } from "../../toolhub/protectedPaths.js";
+import { isWithin } from "../../utils/pathSafety.js";
+import type { FileBoundary } from "../toolTypes.js";
+import { pinnedDirectoryRefusal } from "./pinnedDirectory.js";
+
+/**
+ * HP-36 fifth review: the confined folder as a held root for the pinned reader and writer: its real path with the
+ * device and inode saved when it was made (checked now too, so a folder already replaced is refused at once).
+ */
+export function confinedRoot(boundary: FileBoundary): { readonly path: string; readonly dev: string; readonly ino: string } {
+  return { path: boundaryRoot(boundary), dev: boundary.dev, ino: boundary.ino };
+}
+
+/**
+ * HP-36 fourth review: the real path of a confined call's folder, only while it is still the folder whose device and
+ * inode were saved when it was made; a folder replaced at that path (or gone) is refused, never followed.
+ */
+export function boundaryRoot(boundary: FileBoundary): string {
+  if (pinnedDirectoryRefusal() !== null) throw Object.assign(new Error("platform-unsupported: a confined call needs a held folder, which this platform cannot give"), { code: "ERR_AMC_PLATFORM_UNSUPPORTED" });
+  let here;
+  try { here = statSync(boundary.path, { bigint: true }); } catch { here = null; } // gone is refused below, like replaced
+  if (here === null || !here.isDirectory() || String(here.dev) !== boundary.dev || String(here.ino) !== boundary.ino) {
+    throw new Error("the folder this call is confined to was replaced or removed; nothing outside it is touched");
+  }
+  return realpathSync.native(boundary.path);
+}
 
 /**
  * Where a tool may touch the filesystem at all (P4.3), shared by every filesystem tool body.
@@ -49,13 +74,18 @@ function realPathOfNearestExisting(target: string): string {
  * reads the target. Containment has to be decided on the path the filesystem will actually open. Both sides are
  * realpath'd, because the workspace root is itself often a link (`/var` to `/private/var` on macOS).
  */
-export function insideWorkspace(workspace: string, path: string): { readonly full: string; readonly rel: string } {
+export function insideWorkspace(workspace: string, path: string, boundary?: string | FileBoundary): { readonly full: string; readonly rel: string } {
   const root = realPathOfNearestExisting(resolve(workspace));
   const requested = isAbsolute(path) ? resolve(path) : resolve(root, path);
   const real = realPathOfNearestExisting(requested);
   const rel = relative(root, real);
   if (rel.startsWith("..") || isAbsolute(rel)) {
     throw new Error(`path escapes the workspace: ${path}`);
+  }
+  // HP-36 third review: a boundary (an eval attempt's folder) is decided on the same real path that is opened.
+  if (boundary !== undefined) {
+    const bound = typeof boundary === "string" ? realPathOfNearestExisting(resolve(boundary)) : boundaryRoot(boundary);
+    if (real !== bound && !isWithin(bound, real)) throw new Error(`path is outside the folder this call is confined to: ${path}`);
   }
   const protectedIds = protectedDirectoryIdentities(root);
   let current = root;

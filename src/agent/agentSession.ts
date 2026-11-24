@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { FileBoundary } from "../tools/toolTypes.js";
 import type { UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
 import { resolve } from "node:path";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
@@ -74,6 +75,10 @@ import { consentedToolsDigest, requireWorkspaceTrust, suppliedTrustConsent, type
 
 export interface AgentSessionInit {
   readonly workspace: string;
+  /** HP-36 third review: the file tools confine every path to this folder when they resolve it to open (an eval attempt). */
+  readonly fileBoundary?: FileBoundary;
+  /** HP-36 third/fourth review: the system prompt is the whole context, sent literally: no identity, no runtime context, no variables (the eval judge). */
+  readonly fixedContext?: boolean;
   /** Minted when absent, so a caller that has no id of its own need not invent one. */
   readonly sessionId?: string;
   readonly acceptedWork?: SessionOpenParams["acceptedWork"];
@@ -247,6 +252,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       workspace,
       agentId: init.agentId,
       sessionId,
+      ...(init.fileBoundary === undefined ? {} : { fileBoundary: init.fileBoundary }),
       ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }),
       ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
       ...(init.unconfinedShell === undefined ? {} : { unconfinedShell: init.unconfinedShell }),
@@ -328,7 +334,8 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       // and governance reach this session too. The caller's system prompt is the deployment's persona.
       const profile = agentPromptProfile({ workspace, agentId: init.agentId, persona: init.systemPrompt, approvalGated: init.approvalGated === true,
         ...(init.missionContext === true ? { missionContext: true } : {}),
-        extraContextPlugins: [{ name: "context:operator-skill", order: SKILL_CONTEXT_ORDER,
+        ...(init.fixedContext === true ? { contextPlugins: [], literalSystemText: true } : {}),
+        extraContextPlugins: init.fixedContext === true ? [] : [{ name: "context:operator-skill", order: SKILL_CONTEXT_ORDER,
           collect: async (context) => activeSkill === undefined ? "" : activeSkill.collect(context),
           findings: () => [...(activeSkill?.findings?.() ?? []), ...(init.untrustedFindings?.() ?? [])] }] });
       composing = true;

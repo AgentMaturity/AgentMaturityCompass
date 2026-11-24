@@ -26,6 +26,8 @@
 import { basename } from "node:path";
 import {
   HARNESS_IDENTITY_ORDER,
+  PERSONA_ORDER,
+  PERSONA_SECTION,
   type PromptSection,
   type PromptVariableProvider
 } from "./assembly/promptTypes.js";
@@ -88,6 +90,11 @@ export interface AgentPromptProfileOptions {
   readonly agentId: string;
   /** The deployment's persona. Empty or omitted leaves the order-0 slot open. */
   readonly persona?: string;
+  /**
+   * HP-36 fourth review: the persona is the WHOLE system text, sent byte for byte: no harness identity, no governance,
+   * no context, no variable expansion (the eval judge, whose calibration approved exactly that text).
+   */
+  readonly literalSystemText?: boolean;
   /** Replaces the default harness identity without giving up its order. */
   readonly harnessIdentity?: string;
   /**
@@ -215,6 +222,10 @@ function defaultContextPlugins(options: AgentPromptProfileOptions): readonly Con
  * step of a real turn.
  */
 export function agentPromptProfile(options: AgentPromptProfileOptions): AgentPromptProfile {
+  if (options.literalSystemText === true) {
+    return { registry: { includeHarnessIdentity: false }, variables: {}, contextPlugins: [],
+      sections: [{ name: PERSONA_SECTION, order: PERSONA_ORDER, text: options.persona ?? "", literal: true }] };
+  }
   const contextPlugins = [
     ...(options.contextPlugins ?? defaultContextPlugins(options)),
     ...(options.missionContext === true ? [createMissionContextPlugin({ workspace: options.workspace, agentId: options.agentId })] : []),

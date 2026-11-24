@@ -27,7 +27,7 @@ import { composeToolsetSkills } from "./toolsetSkills.js";
 import type { SkillSessionGuard } from "../skills/skillSessionGuard.js";
 import type { GovernedSkill } from "../skills/skillTiers.js";
 import type { NativeReceiptRecorder } from "../tools/builtin/nativeToolBreadth/nativeReceipt.js";
-import type { ToolExecution } from "../tools/toolTypes.js";
+import type { ToolExecution, FileBoundary } from "../tools/toolTypes.js";
 import {
   budgetGuard,
   governedToolArguments,
@@ -91,6 +91,8 @@ export interface AgentToolsetOptions {
   /** Composed with the workspace's trusted `.amc/hooks.json` command hooks (SH-EXT-01) inside this function. */
   readonly extensionHooks?: NativeHookRuntime;
   readonly workspace: string;
+  /** HP-36 third review: passed to the pipeline as the file tools' boundary (an eval attempt's folder). */
+  readonly fileBoundary?: FileBoundary;
   readonly agentId: string;
   /** Immutable reviewed tool scope, enforced on the execution guard's exact signed snapshot. */
   readonly expectedToolsDigest?: string;
@@ -566,6 +568,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       permissionHooksFor: (toolName: string) => extensionHooks.handles?.("PermissionRequest", toolName) === true }),
     registry,
     workspace,
+    ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }),
     ...(options.mode ? { mode: options.mode } : {}),
     journal: () => (journal ??= openActionJournal(workspace)),
     // SH-SANDBOX-06: every tool's output (and a thrown body's message) has its secrets replaced before the outcome exists.

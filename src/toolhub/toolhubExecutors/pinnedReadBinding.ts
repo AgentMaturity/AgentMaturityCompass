@@ -41,8 +41,11 @@ export interface PinnedRead {
   root: Root; path: string; folders: readonly (string | null)[]; identity: string | null; end: string;
 }
 
+/** What the child does with the checked leaf, inside the held folder: by default, read its requested prefix. */
+export type LeafVisit = (leaf: string, identity: string | null) => Buffer;
+
 /** For a dedicated child. Its cwd is the root or the preceding verified directory at every step. */
-export function readInPinnedDirectory(job: PinnedRead): Buffer {
+export function readInPinnedDirectory(job: PinnedRead, visit?: LeafVisit): Buffer {
   const names = parts(job.root, job.path), leaf = names.pop() ?? ".";
   if (names.length !== job.folders.length || job.identity === undefined) throw changed();
   let index = 0, held: number | undefined;
@@ -54,7 +57,7 @@ export function readInPinnedDirectory(job: PinnedRead): Buffer {
   try {
     return withPinnedDirectory(job.root.path, names, false, () => {
       confirmEntered();
-      return readRegularFile(`./${leaf}`, Number(job.end), job.identity);
+      return visit === undefined ? readRegularFile(`./${leaf}`, Number(job.end), job.identity) : visit(`./${leaf}`, job.identity);
     }, { rootIdentity: { dev: BigInt(job.root.dev), ino: BigInt(job.root.ino) }, restore: false,
       beforeStep: (_step, folder) => {
         confirmEntered();

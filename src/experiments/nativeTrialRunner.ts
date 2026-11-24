@@ -4,11 +4,12 @@ import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { AdapterRegistry } from "../llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../llm/adapter/llmRuntime.js";
+import type { HttpTransport } from "../llm/adapter/transport.js";
 import { amcVersion } from "../version.js";
 import { EMPTY_TOOL_SEAM } from "../agent/toolSeam.js";
 import { RUN_CODE_TOOL } from "../tools/toolPipeline.js";
 import type { LoopLlm, LoopRoute } from "../agent/stepRunner.js";
-import type { ToolGuard } from "../tools/toolTypes.js";
+import type { ToolGuard, FileBoundary } from "../tools/toolTypes.js";
 import type { SessionService } from "../session/sessionService.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -34,6 +35,10 @@ export interface NativeTrialRunnerOptions {
   readonly extraGuard?: { readonly label: string; readonly guard: ToolGuard };
   /** Told the session id as soon as the session opens, so a caller can find its signed rows. */
   readonly onSession?: (sessionId: string) => void;
+  /** HP-36 third review: the folder the file tools confine every path to, in the resolution that opens it (an eval attempt). */
+  readonly fileBoundary?: FileBoundary;
+  /** HP-36 third review: no runtime context (time, instruction files, skills) beside the system prompt (the eval judge). */
+  readonly fixedContext?: boolean;
 }
 
 /** The task the agent is given: the case prompt, then its declared context and allowed action classes. */
@@ -68,8 +73,8 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
         model: options.route.model, tools, maxSteps: options.maxSteps ?? null })),
       policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools })),
       tools,
-      ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }),
-      ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
+      ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(options.fixedContext === true ? { fixedContext: true } : {}),
+      ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }), ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
       rowStamp: stamp,
       // The case's allowed action classes bound the toolset: other tools are hidden, and a guessed call is denied.
       bindTools: ({ toolset }) => {
@@ -114,15 +119,20 @@ export interface TrialProviderSelection {
   readonly leaseToken?: string;
 }
 
-/** A native trial runner on one configured provider route, with the workspace's own credentials; and its executor identity. */
+/**
+ * A native trial runner on one configured provider route, with the workspace's own credentials; and its executor identity.
+ * `transport` replaces the stub route's in-process transport only (the eval judge's fixed stub rule, HP-36); a configured
+ * provider always dials through the runtime's own transport.
+ */
 export function providerTrialRunner(workspace: string, agentId: string, selection: TrialProviderSelection,
-  extra: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools"> = {}): { runTrial: TrialRunner; executorIdentity: string } {
+  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
+  const { stubTransport, ...extra } = options;
   const route = nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
     ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);
   const registry = new AdapterRegistry();
   registry.register(route);
   const credentials = new LocalCredentialsService({ projectDir: workspace, watch: false });
-  const transport = route.providerId === STUB_PROVIDER_ID ? stubProviderTransport({}) : undefined;
+  const transport = route.providerId === STUB_PROVIDER_ID ? stubTransport ?? stubProviderTransport({}) : undefined;
   const model = route.models?.[0] ?? "";
   return {
     executorIdentity: `native:${route.providerId}/${model}`,

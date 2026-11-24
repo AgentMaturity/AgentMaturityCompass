@@ -6,7 +6,13 @@
 amc eval suite run <suite.yaml> [--provider stub|<id>] [--model <m>] [--attempts <1-10>] [--max-steps <1-1024>] [--tasks a,b] [--out results.json] [--agent <id>] [--unsafe-unconfined-graders] [--keep-dirs] [--json]
 amc eval suite baseline <results.json> --out baseline.json
 amc eval suite compare <baseline.json> <results.json> [--gate gate.json] [--json]
+amc eval suite calibrate <suite.yaml> [--provider stub|<id>] [--model <m>] [--json]
+amc eval suite rank <results.json> [<results.json> ...] [--json]
 ```
+
+Every attempt is graded afterwards by the evaluator, which also takes named `criteria` with file, evidence, JSON and
+calibrated judge checks, records wall, model, tool and approval-wait time, and ranks variants: see
+[The evaluator](EVALUATOR.md).
 
 ## Suite file (`amc.eval-suite/v1`)
 
@@ -22,7 +28,7 @@ tasks:
   - id: answer-file
     prompt: '{"tool":"fs.write","arguments":{"path":"{{taskDir}}/answer.txt","content":"42\n"}}'
     tools: workspace
-    fixture: { dir: fixtures/answer-file }   # relative to the suite file, never outside it
+    graderFixture: { dir: grader/answer-file }   # grader-only files, relative to the suite file; never in the attempt
     outputs: [answer.txt]                     # the only attempt files the graders may see
     graders:
       - { type: tests, command: ["node", "check.mjs"] }
@@ -33,8 +39,16 @@ Graders:
 | Type | Input | Verdict |
 | --- | --- | --- |
 | `exact` (`normalize`: `trim`, `whitespace`, `none`), `contains`, `not_contains` (`caseSensitive`), `regex` (`pattern`, `flags`) | the attempt's last assistant text block, read from the verified rows with a digest check | `pass` / `fail`; `error` when the text cannot be read as committed (a pruned payload never passes `not_contains`) |
-| `script` (`command`, `passExitCode`, `timeoutMs`), `tests` (`command`, `timeoutMs`; exit 0 passes) | a fresh directory restored from the fixture snapshot taken at load time plus the task's declared `outputs` copied from the attempt (plain files only) | the command's exit status; `error` on timeout, or when no sandbox backend can enforce the grader policy and `--unsafe-unconfined-graders` was not passed |
-| `llm_judge` | refused by the schema | deferred (D-12): a judge must run as a signed, budgeted native session, which this build does not offer |
+| `script` (`command`, `passExitCode`, `timeoutMs`), `tests` (`command`, `timeoutMs`; exit 0 passes) | a fresh directory restored from the fixture snapshot taken at load time, then the task's declared `outputs` copied from the attempt (plain files only), then the `graderFixture` snapshot | the command's exit status; `error` on timeout, or when no sandbox backend can enforce the grader policy and `--unsafe-unconfined-graders` was not passed |
+| `llm_judge` | refused as a grader | only as a check inside a criterion, once calibrated, and never as the only check of a required criterion ([The evaluator](EVALUATOR.md)) |
+
+Declared outputs are copied into the grading folder only when each is a plain file with a single link, reached
+through a held folder chain without symbolic links, read completely, at most 50 MiB. Names are read as the platform
+spells them: on macOS and Linux only `/` separates parts, `./report.txt` and `sub//note.txt` mean what they always
+meant, a backslash is part of a name, and `..` is refused. Where a folder cannot be held (Windows, worker threads) such a
+read is an `error`, `platform-unsupported`; loading the suite works as before. A declared output that is simply absent is listed as missing and the command still runs. One that exists
+but is refused (a link, a named pipe, a hard link, an unsafe name) makes the check an `error` with reason
+`output-refused`, and nothing runs, so a refused file can never pass as an absent one.
 
 `{{taskDir}}` in a prompt is replaced with the attempt directory relative to the workspace, so a governed `fs.*` call can address it.
 
@@ -58,6 +72,7 @@ Use the results file from `run --out` for baseline and comparison. The `--json` 
 
 - the results file, the baseline file, or the results file the baseline was built from is not recorded in the verified ledger (an edited file);
 - the suite digest or any fixture file's digest changed (`requireSameSuite`, default true): runs graded by different tests are not the same suite;
+- the grading conditions are unknown on either side or differ, whatever `requireSameSuite` says: the evaluator build, the grader-only files, a task's graders or criteria, a judge's calibration, the command grader mode or how command checks actually ran ([The evaluator](EVALUATOR.md)); a file from before grading conditions were recorded is inconclusive, and a run whose command checks ran without a sandbox never decides a gate;
 - a baseline task is absent from the results (a `--tasks` subset cannot gate the whole suite), or a task has no baseline;
 - a task has fewer than `minAttemptsPerTask` attempts on either side, or had grader errors in the current run;
 - a task's graded attempts cannot separate even a total regression (all passing before against none now) at 95 %: with equal counts on both sides that needs at least 4 graded attempts each, so a baseline and a run both made with `--attempts 1`, 2 or 3 are always inconclusive (a baseline with more attempts lowers the floor for the run: 10 against 3 can decide);
@@ -74,4 +89,4 @@ A task regressed when its baseline Wilson lower bound lies above its current upp
 
 - Attempts run one at a time (D-10). Each attempt scans the verified ledger for its rows; large workspaces pay for that.
 - The stub provider proves the grading path, not model quality. Live providers need the workspace's configured route and credentials; nothing here calls a paid API by itself.
-- No `llm_judge`, no Docker isolation for repository tasks (D-09), no suite import from promptfoo or OpenAI evals (D-11).
+- No uncalibrated `llm_judge`, no Docker isolation for repository tasks (D-09), no suite import from promptfoo or OpenAI evals (D-11).

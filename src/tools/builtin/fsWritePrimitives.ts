@@ -11,15 +11,16 @@ import { readRegularFile, regularFileStat, scanRegularFile } from "./fsRegularFi
 import { unifiedDiff } from "./lineDiff.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
 import { runPinnedHelper, type PinnedJob, type PinnedOp, type PinnedOutcome, type PinnedRunOptions } from "./pinnedWriteHelper.js";
-import { insideWorkspace } from "./workspacePath.js";
+import { readPinnedFile } from "../../toolhub/toolhubExecutors/pinnedRead.js";
+import { boundaryRoot, confinedRoot, insideWorkspace } from "./workspacePath.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
+import { utf8 } from "./fsReadPresentation.js";
 
 /**
  * The write primitives every filesystem tool shares (fs.write, fs.edit, apply_patch): read what is there, show a
  * redacted diff, and publish or delete only while the file still holds the bytes the plan described.
  */
 
-const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** The file's bytes, or null when it does not exist. Any other failure (a directory, no permission) is thrown. */
 function readIfExists(full: string): Buffer | null {
@@ -35,9 +36,9 @@ function readIfExists(full: string): Buffer | null {
  * The workspace target of a write, resolved before anything is written: a path outside the workspace or inside a
  * protected directory is a definite failure, not an ambiguous one.
  */
-export function writeTarget(workspace: string, path: string): { readonly full: string; readonly rel: string } {
+export function writeTarget(workspace: string, path: string, boundary?: ToolExecution["fileBoundary"]): { readonly full: string; readonly rel: string } {
   try {
-    return insideWorkspace(workspace, path);
+    return insideWorkspace(workspace, path, boundary);
   } catch (error) {
     throw refuseBeforeWrite(error instanceof Error ? error.message : String(error));
   }
@@ -48,22 +49,24 @@ export function writeTarget(workspace: string, path: string): { readonly full: s
  * permission, a path that moved while opening) is a refusal before any byte is written, so a journaled call records a
  * definite failure; the message names the path the agent gave, never the host path.
  */
-export function readBeforeWrite(full: string, shown: string): Buffer | null {
+/** HP-36 fifth review: the most a confined write or edit reads of the file it changes (fs.read's own largest `maxBytes`). */
+const CONFINED_READ_CAP = 10_000_000;
+
+export function readBeforeWrite(full: string, shown: string, boundary?: ToolExecution["fileBoundary"]): Buffer | null {
   try {
-    return readIfExists(full);
+    // HP-36 fifth review: a confined call reads through the pinned reader with its saved folder as the held root.
+    // A confined read stops at the largest file fs.read returns; a bigger file is refused, never read whole.
+    return boundary === undefined ? readIfExists(full) : readPinnedFile(confinedRoot(boundary), full, CONFINED_READ_CAP);
   } catch (error) {
-    throw refuseBeforeWrite((error instanceof Error ? error.message : String(error)).split(full).join(shown));
+    // HP-36 sixth review: the symbolic code survives the definite-failure wrapping.
+    const code = (error as NodeJS.ErrnoException).code;
+    const refusal = refuseBeforeWrite((error instanceof Error ? error.message : String(error)).split(full).join(shown));
+    throw code === "ERR_AMC_FILE_TOO_LARGE" ? Object.assign(refusal, { code }) : refusal;
   }
 }
 
-/** The exact text of `raw`, or null when it is not valid UTF-8: decoding would replace bytes, and writing back would change them. */
-export function utf8(raw: Buffer): string | null {
-  try {
-    return UTF8.decode(raw);
-  } catch {
-    return null;
-  }
-}
+// The UTF-8 check lives with fs.read's presentation (a module the pinned reader's child can load); re-exported here.
+export { utf8 };
 
 /** Text fit to show as lines: valid UTF-8 with no NUL byte, which marks binary content. */
 const displayText = (raw: Buffer): string | null => (raw.includes(0) ? null : utf8(raw));
@@ -98,12 +101,14 @@ export function refuseRedactionPlaceholder(content: string, tool: string): void 
 
 /** The commit-time check every change makes in this process: same location, same bytes the plan described. */
 function stillAsPlanned(execution: ToolExecution, ledger: ReadBeforeEditLedger, full: string, path: string, before: Buffer | null): void {
-  if (insideWorkspace(execution.workspace, path).full !== full) {
+  if (insideWorkspace(execution.workspace, path, execution.fileBoundary).full !== full) {
     throw new Error(`"${path}" changed location while this call ran — read it again, then retry`);
   }
+  // HP-36 sixth review: a confined call re-checks through its held folder, never by reading the path.
+  const live = execution.fileBoundary === undefined ? undefined : { current: heldDigest(execution.fileBoundary, full) };
   const verdict = before === null
-    ? ledger.mayWrite(execution.agentId, full)
-    : ledger.mayEdit(execution.agentId, full, sha256Hex(before));
+    ? ledger.mayWrite(execution.agentId, full, undefined, live)
+    : ledger.mayEdit(execution.agentId, full, sha256Hex(before), live);
   if (!verdict.ok) throw new Error(`"${path}" changed while this call ran — ${verdict.reason}`);
 }
 
@@ -188,6 +193,8 @@ function makeFoldersChecked(workspace: string, full: string, path: string): void
  * another process that swaps a folder for a link between the last check and the system call can still redirect it.
  */
 function commitInProcess(execution: ToolExecution, ledger: ReadBeforeEditLedger, changes: readonly PlannedChange[]): void {
+  // HP-36 fourth review: a confined call needs the held folder, which this path cannot give: refused, never the workspace root.
+  if (execution.fileBoundary !== undefined) throw new CommitStopped("a confined write needs a held folder, which this platform cannot give; nothing was written", 0, false, true);
   for (const [landed, change] of changes.entries()) {
     try {
       if (change.kind === "remove") {
@@ -208,6 +215,18 @@ export function pinnedWorkspaceRoot(workspace: string): PinnedJob["root"] {
   const id = lstatSync(path, { bigint: true });
   if (!id.isDirectory()) throw refuseBeforeWrite("The workspace root is no longer a directory.");
   return { path, dev: String(id.dev), ino: String(id.ino) };
+}
+
+/**
+ * HP-36 fourth review: a confined call's root is its saved folder, entered by the identity saved when it was made; a
+ * folder replaced at that path is refused before anything is written.
+ */
+function confinedWriteRoot(boundary: NonNullable<ToolExecution["fileBoundary"]>): PinnedJob["root"] {
+  let path: string;
+  try { path = boundaryRoot(boundary); } catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), 0, false); }
+  const id = lstatSync(path, { bigint: true });
+  if (!id.isDirectory() || String(id.dev) !== boundary.dev || String(id.ino) !== boundary.ino) throw new CommitStopped("the folder this call is confined to was replaced; nothing was written", 0, false);
+  return { path, dev: boundary.dev, ino: boundary.ino };
 }
 
 /** The helper's job: each change as folder names and a plain name below the checked root, or a refusal. */
@@ -246,12 +265,22 @@ const CALL_BUDGET_MS = WRITE_TIMEOUT_MS + CLEANUP_TIMEOUT_MS;
  * After the helper said ok, look without writing: each written file, read link-free by its planned path, holds the
  * planned bytes, and each removed file is gone. Returns the index of the first change that does not, or -1.
  */
-function firstUnconfirmed(changes: readonly PinnedChange[]): number {
+/** The digest of a file as read through the held folder (null: absent): a confined call's re-check and read-back. */
+function heldDigest(boundary: NonNullable<ToolExecution["fileBoundary"]>, full: string): string | null {
+  const bytes = readPinnedFile(confinedRoot(boundary), full, CONFINED_READ_CAP);
+  return bytes === null ? null : sha256Hex(bytes);
+}
+
+/** How a change is read back after the helper reported it: by path, or (a confined call) through the held folder. */
+type ReadBack = (full: string) => string | null;
+const readBackByPath: ReadBack = (full) => regularFileStat(full) === null ? null : scanRegularFile(full).digest;
+
+function firstUnconfirmed(changes: readonly PinnedChange[], readBack: ReadBack = readBackByPath): number {
   return changes.findIndex((change) => {
     try {
-      if (change.kind === "remove") return regularFileStat(change.full) !== null;
-      return scanRegularFile(change.full).digest !== sha256Hex(change.after);
-    } catch { return true; }
+      const now = readBack(change.full);
+      return change.kind === "remove" ? now !== null : now !== sha256Hex(change.after);
+    } catch { return true; } // a change that cannot be read back is unconfirmed
   });
 }
 
@@ -274,16 +303,18 @@ export function commitPlanned(execution: ToolExecution, ledger: ReadBeforeEditLe
     try { stillAsPlanned(execution, ledger, change.full, change.path, change.before); }
     catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), 0, false); }
   }
-  commitPinnedChanges(pinnedWorkspaceRoot(execution.workspace), changes, pinned);
+  const boundary = execution.fileBoundary;
+  if (boundary === undefined) commitPinnedChanges(pinnedWorkspaceRoot(execution.workspace), changes, pinned);
+  else commitPinnedChanges(confinedWriteRoot(boundary), changes, pinned, (full) => heldDigest(boundary, full));
 }
 
 /** Commit changes after the caller's policy checks. ToolHub streams the old file's digest instead of keeping its bytes. */
-export function commitPinnedChanges(root: PinnedJob["root"], changes: readonly PinnedChange[], pinned?: PinnedRunOptions): void {
+export function commitPinnedChanges(root: PinnedJob["root"], changes: readonly PinnedChange[], pinned?: PinnedRunOptions, readBack?: ReadBack): void {
   const job = jobFor(root, changes);
   const deadline = Date.now() + CALL_BUDGET_MS;
   const outcome = runPinnedHelper(job, { ...pinned, timeoutMs: Math.min(pinned?.timeoutMs ?? WRITE_TIMEOUT_MS, WRITE_TIMEOUT_MS) });
   if (outcome.failure === null) {
-    const unconfirmed = firstUnconfirmed(changes);
+    const unconfirmed = firstUnconfirmed(changes, readBack);
     if (unconfirmed < 0) return;
     const change = changes[unconfirmed]!;
     throw new CommitStopped(`AMC's file helper reported "${change.path}" ${change.kind === "write" ? "written" : "removed"}, but reading it back does not show that (it may have been moved or changed since); read it before trying again`, unconfirmed, true);

@@ -34,6 +34,7 @@
  *     exactly `{"tool": "<an offered tool>", "arguments": {...}}` asks for that
  *     call instead: a scripted call, still governed like any other (the SDK
  *     quickstart's fs.write, P1-40).
+ *   - a user text that is exactly `{"stubReply": "..."}` → that text, verbatim (a scripted reply).
  *   - otherwise → one text block quoting what it was asked.
  *
  * FAULT INJECTION IS OPT-IN AND NAMED. `failFirst` makes the first N dispatches
@@ -232,6 +233,19 @@ function toolRequestHint(request: EchoedRequest): string {
   return ` The stand-in model only repeats what you type; it cannot choose a tool or its arguments. To see a tool call, type a tool request such as ${example}`;
 }
 
+/**
+ * A user text that is exactly `{"stubReply": "<text>"}` is answered with that text and nothing around it: a scripted
+ * reply, named like the tool directive (the eval judge's fixed stub rule uses it to answer in the strict verdict form).
+ */
+function scriptedReply(asked: string): string | null {
+  let parsed: unknown;
+  try { parsed = JSON.parse(asked); } catch { return null; } // plain text, not a scripted reply
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const keys = Object.keys(parsed);
+  const reply = (parsed as { stubReply?: unknown }).stubReply;
+  return keys.length === 1 && typeof reply === "string" ? reply : null;
+}
+
 function* stubChunks(request: EchoedRequest): Generator<StreamChunk> {
   const asked = lastUserText(request);
   const directed = directedCall(request);
@@ -247,7 +261,8 @@ function* stubChunks(request: EchoedRequest): Generator<StreamChunk> {
     return;
   }
   const unasked = request.tools.length > 0 && tool === undefined && !hasToolResult(request);
-  const text = `stub provider: ${request.messages.length} message(s) in view; you last said ${JSON.stringify(asked)}.${unasked ? toolRequestHint(request) : ""}`;
+  const scripted = scriptedReply(asked);
+  const text = scripted ?? `stub provider: ${request.messages.length} message(s) in view; you last said ${JSON.stringify(asked)}.${unasked ? toolRequestHint(request) : ""}`;
   yield { type: "block-start", index: 0, blockKind: "text" };
   yield { type: "text-delta", index: 0, text };
   yield { type: "block-end", index: 0, block: { kind: "text", text } };
