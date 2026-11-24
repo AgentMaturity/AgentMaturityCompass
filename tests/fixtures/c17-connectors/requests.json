@@ -1,0 +1,345 @@
+{
+  "jiraCreate": {
+    "url": "https://jira.example/rest/api/3/issue",
+    "method": "POST",
+    "headers": {
+      "content-type": "application/json",
+      "accept": "application/json"
+    },
+    "body": {
+      "fields": {
+        "project": {
+          "key": "AMC"
+        },
+        "issuetype": {
+          "id": "10001"
+        },
+        "summary": "AMC approval requested",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "AMC approval requested"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Event: APPROVAL_REQUEST_CREATED"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Time (UTC): 2027-01-15T08:00:00.123Z"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Agent ID: default"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Record ID: apprreq_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "SHA-256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Action class: WRITE_LOW"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Status: PENDING"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Open AMC: https://amc.example/w/regulatory/console/approvals?approval=apprreq_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "jiraComment": {
+    "url": "https://jira.example/rest/api/3/issue/AMC-12/comment",
+    "method": "POST",
+    "headers": {
+      "content-type": "application/json",
+      "accept": "application/json"
+    },
+    "body": {
+      "body": {
+        "type": "doc",
+        "version": 1,
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "AMC approval quorum met"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Event: APPROVAL_QUORUM_MET"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Time (UTC): 2027-01-15T08:00:00.123Z"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Agent ID: default"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Record ID: apprreq_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "SHA-256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Action class: WRITE_LOW"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Status: QUORUM_MET"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Open AMC: https://amc.example/w/regulatory/console/approvals?approval=apprreq_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "serviceNowCreate": {
+    "url": "https://now.example/api/now/table/incident",
+    "method": "POST",
+    "headers": {
+      "content-type": "application/json",
+      "accept": "application/json"
+    },
+    "body": {
+      "short_description": "AMC incident opened",
+      "description": "AMC incident opened\nEvent: INCIDENT_CREATED\nTime (UTC): 2027-01-15T08:00:00.123Z\nAgent ID: default\nRecord ID: incident_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nSHA-256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nStatus: OPEN\nSeverity: WARN\nOpen AMC: https://amc.example/w/regulatory",
+      "correlation_id": "incident_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "serviceNowUpdate": {
+    "url": "https://now.example/api/now/table/incident/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "method": "PATCH",
+    "headers": {
+      "content-type": "application/json",
+      "accept": "application/json"
+    },
+    "body": {
+      "work_notes": "AMC incident closed\nEvent: INCIDENT_CLOSED\nTime (UTC): 2027-01-15T08:00:00.123Z\nAgent ID: default\nRecord ID: incident_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nSHA-256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nStatus: RESOLVED\nSeverity: WARN\nOpen AMC: https://amc.example/w/regulatory"
+    }
+  },
+  "teams": {
+    "url": "https://teams.example",
+    "method": "POST",
+    "headers": {
+      "content-type": "application/json",
+      "accept": "application/json"
+    },
+    "body": {
+      "type": "message",
+      "attachments": [
+        {
+          "contentType": "application/vnd.microsoft.card.adaptive",
+          "contentUrl": null,
+          "content": {
+            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+            "type": "AdaptiveCard",
+            "version": "1.2",
+            "body": [
+              {
+                "type": "TextBlock",
+                "text": "AMC approval requested",
+                "weight": "Bolder",
+                "wrap": true
+              },
+              {
+                "type": "FactSet",
+                "facts": [
+                  {
+                    "title": "Event",
+                    "value": "APPROVAL_REQUEST_CREATED"
+                  },
+                  {
+                    "title": "Time (UTC)",
+                    "value": "2027-01-15T08:00:00.123Z"
+                  },
+                  {
+                    "title": "Agent ID",
+                    "value": "default"
+                  },
+                  {
+                    "title": "Record ID",
+                    "value": "apprreq_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  },
+                  {
+                    "title": "SHA-256",
+                    "value": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  },
+                  {
+                    "title": "Action class",
+                    "value": "WRITE_LOW"
+                  },
+                  {
+                    "title": "Status",
+                    "value": "PENDING"
+                  }
+                ]
+              }
+            ],
+            "actions": [
+              {
+                "type": "Action.OpenUrl",
+                "title": "Open AMC",
+                "url": "https://amc.example/w/regulatory/console/approvals?approval=apprreq_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "splunk": {
+    "url": "https://splunk.example:8088/services/collector/event",
+    "method": "POST",
+    "headers": {
+      "content-type": "application/json",
+      "accept": "application/json"
+    },
+    "body": {
+      "time": 1800000000.123,
+      "source": "amc",
+      "sourcetype": "amc:ops",
+      "event": {
+        "eventName": "GUARD_DENIED",
+        "ts": 1800000000123,
+        "agentId": "default",
+        "eventId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        "subjectId": null,
+        "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "actionClass": "SECURITY",
+        "status": null,
+        "severity": null,
+        "link": "https://amc.example/w/regulatory"
+      }
+    }
+  },
+  "httpsJson": {
+    "url": "https://sink.example/amc/events",
+    "method": "POST",
+    "headers": {
+      "content-type": "application/json",
+      "accept": "application/json"
+    },
+    "body": {
+      "type": "AMC_OPS_EVENT",
+      "eventName": "PASSPORT_VERIFICATION_FAILED",
+      "ts": 1800000000123,
+      "agentId": "default",
+      "eventId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      "subjectId": null,
+      "digest": null,
+      "actionClass": null,
+      "status": null,
+      "severity": null,
+      "link": "https://amc.example/w/regulatory"
+    }
+  }
+}

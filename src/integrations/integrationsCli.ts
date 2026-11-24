@@ -1,4 +1,4 @@
-import { dispatchIntegrationEvent, dispatchIntegrationEventsBatch, dispatchIntegrationTest } from "./integrationDispatcher.js";
+import { dispatchManualIntegrationEvent, dispatchIntegrationEventsBatch, dispatchIntegrationTest } from "./integrationDispatcher.js";
 import {
   exportIntegrationDeliveryJournal,
   integrationDeliveryJournalPath,
@@ -109,8 +109,8 @@ export async function integrationsDispatchCli(params: {
   agentId: string;
   summary?: string;
   details?: Record<string, unknown>;
-}): Promise<ReturnType<typeof dispatchIntegrationEvent>> {
-  return dispatchIntegrationEvent({
+}): Promise<ReturnType<typeof dispatchManualIntegrationEvent>> {
+  return dispatchManualIntegrationEvent({
     workspace: params.workspace,
     eventName: params.eventName,
     agentId: params.agentId,
