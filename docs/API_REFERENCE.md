@@ -1929,6 +1929,7 @@ Connect to an explicitly configured stdio or Streamable HTTP MCP server, report 
 | `--credentials-home <dir>` | - |
 | `--credentials-file <path>` | - |
 | `--json` | - |
+| `--prompts` | - |
 | `--authorize` | - |
 | `--diagnostics` | - |
 
@@ -2024,6 +2025,9 @@ Run one agent turn and report what the signed log recorded
 | `--stop <condition>` | - |
 | `--interactive-steer` | - |
 | `--lease-file <path>` | - |
+| `--mcp-prompt <mcp:server/name>` | - |
+| `--mcp-prompt-config <path>` | - |
+| `--mcp-prompt-arg <name=value>` | - |
 | `--approval-exception <file>` | - |
 | `--json` | - |
 | `--list-skills [name]` | - |
