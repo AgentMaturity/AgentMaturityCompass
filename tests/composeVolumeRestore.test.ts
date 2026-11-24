@@ -1,9 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ensureSigningKeys } from "../src/crypto/keys.js";
+import { controlCheckpointDir, workspacePathSha256 } from "../src/lifecycle/signedControlJournalRecords.js";
+import { activateKillSwitch, killSwitchStatus } from "../src/runtime/killSwitch.js";
 import { runtimeFirewallStatus, writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { read } from "./helpers/deployPackFixtures.js";
 
@@ -22,7 +24,7 @@ function documented(redirect: string, root: string): string {
 }
 
 describe("Compose volume backup and restore as COMPOSE.md writes them (skeptic 2026-11-08)", () => {
-  it("replaces the state and checkpoint volumes exactly, keeping only the kill-switch mirror", () => {
+  it.each(["legacy", "sharded"])("restores the %s checkpoint layout and keeps a post-backup signed kill in force", async layout => {
     const root = mkdtempSync(join(tmpdir(), "amc-compose-restore-"));
     const checkpoints = join(root, "workspace", "control-checkpoints");
     const state = join(root, "home", "amc", ".config", "amc", "state");
@@ -30,6 +32,7 @@ describe("Compose volume backup and restore as COMPOSE.md writes them (skeptic 2
     process.env.AMC_CONTROL_CHECKPOINT_DIR = checkpoints;
     try {
       const workspace = mkdtempSync(join(root, "data-"));
+      if (layout === "legacy") mkdirSync(join(checkpoints, workspacePathSha256(workspace)), { recursive: true });
       mkdirSync(state, { recursive: true });
       writeFileSync(join(state, "high-water.json"), "{}\n");
       ensureSigningKeys(workspace);
@@ -40,9 +43,10 @@ describe("Compose volume backup and restore as COMPOSE.md writes them (skeptic 2
 
       writeRuntimeFirewallPolicy({ workspace, mode: "block" }); // revision 2, after the backup
       writeFileSync(join(state, "written-after-backup.json"), "{}\n");
-      const [workspaceHash] = readdirSync(checkpoints);
-      mkdirSync(join(checkpoints, workspaceHash!, "kill-switch"));
-      writeFileSync(join(checkpoints, workspaceHash!, "kill-switch", "kill-after-backup.json"), "{}\n");
+      const record = await activateKillSwitch({ workspace, issuedBy: "owner", scope: { kind: "workspace", id: "workspace" },
+        mode: "stop_all", reason: "restore drill", incidentId: null });
+      const mirrorFile = join(controlCheckpointDir(workspace, "kill-switch"), record.killId + ".json");
+      expect(existsSync(mirrorFile)).toBe(true);
 
       // Rollback step 3: the restored .amc replaces the live one, then the documented volume restore.
       renameSync(join(workspace, ".amc"), join(workspace, ".amc.rolled-back"));
@@ -56,7 +60,8 @@ describe("Compose volume backup and restore as COMPOSE.md writes them (skeptic 2
       expect(existsSync(join(state, "high-water.json"))).toBe(true);
       expect(existsSync(join(state, "written-after-backup.json"))).toBe(false);
       // Kill records only add stops: a kill issued after the backup stays until an owner releases it.
-      expect(existsSync(join(checkpoints, workspaceHash!, "kill-switch", "kill-after-backup.json"))).toBe(true);
+      expect(existsSync(mirrorFile)).toBe(true);
+      expect(killSwitchStatus(workspace)).toMatchObject({ active: true, kills: [{ killId: record.killId }], unverifiable: [] });
     } finally {
       if (previous === undefined) delete process.env.AMC_CONTROL_CHECKPOINT_DIR; else process.env.AMC_CONTROL_CHECKPOINT_DIR = previous;
       rmSync(root, { recursive: true, force: true });

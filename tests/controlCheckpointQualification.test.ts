@@ -51,7 +51,8 @@ function refused(actual: ReturnType<typeof check>, workspace: string) {
 
 function accepted(actual: ReturnType<typeof check>, workspace: string, physicalRoot: string, kind: SignedControlKind = "runtime-firewall-policy") {
   expect(actual.error).toBeUndefined();
-  expect(actual.value).toBe(join(physicalRoot, sha256Hex(realpathSync(workspace)), kind));
+  const digest = sha256Hex(realpathSync(workspace));
+  expect(actual.value).toBe(join(physicalRoot, "shards", ...digest.match(/.{1,3}/g)!, kind));
 }
 
 beforeAll(() => {
@@ -69,7 +70,7 @@ afterAll(() => {
 
 describe("P0-27 actual checkpoint root layouts", () => {
   test("accepts a sibling HOME default without creating checkpoint directories", () => {
-    const f = fixture(); accepted(check("sibling-home", f, f.home, undefined), f.workspace, join(realpathSync(f.home), ".amc/control-checkpoints"));
+    const f = fixture(); accepted(check("sibling-home", f, f.home, undefined), f.workspace, join(realpathSync(f.home), "control-checkpoints"));
   });
   test("refuses HOME equal to the workspace", () => {
     const f = fixture(); refused(check("equal-home", f, f.workspace, undefined), f.workspace);

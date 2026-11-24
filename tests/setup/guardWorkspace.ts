@@ -1,48 +1,54 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, vi } from "vitest";
 
-// Setup runs before each test file's imports. Real guard emission stays enabled,
-// but its implicit persistence must never reach the developer's cwd or an
-// inherited operator database. Assign directly so vi.unstubAllEnvs() restores
-// these sandbox values, rather than removing a setup-owned stub mid-suite.
+// Setup runs before each file imports product code. Assign directly so vi.unstubAllEnvs()
+// restores these defaults, including after a test deliberately selects a different AMC_HOME.
 const workspace = mkdtempSync(join(tmpdir(), "amc-vitest-guard-"));
-const previousDbPath = process.env.AMC_GUARD_EVENTS_DB_PATH;
-const previousReceiptWorkspace = process.env.AMC_GUARD_RECEIPTS_WORKSPACE;
-const previousAmcHome = process.env.AMC_HOME;
-const previousRememberFile = process.env.AMC_VAULT_REMEMBER_FILE;
-process.env.AMC_GUARD_EVENTS_DB_PATH = join(workspace, ".amc", "guard_events.sqlite");
-process.env.AMC_GUARD_RECEIPTS_WORKSPACE = workspace;
-// P1-08: anti-rollback marks live in <AMC home>/state, so the suite never writes the developer's real AMC home.
-// A test that needs its own home still stubs AMC_HOME; this only replaces an unset one.
-if (!previousAmcHome) process.env.AMC_HOME = join(workspace, "amc-home");
-// HP-29: skill discovery reads Claude Code's home skills; never the developer's real ~/.claude.
-if (!process.env.AMC_CLAUDE_HOME) process.env.AMC_CLAUDE_HOME = join(workspace, "claude-home");
-// B2: the CLI looks up a remembered vault passphrase; keep that lookup off the developer's Keychain and files.
-if (!previousRememberFile) process.env.AMC_VAULT_REMEMBER_FILE = join(workspace, "vault-credentials.json");
+const home = join(workspace, "home"), amcHome = join(workspace, "amc-home");
+for (const directory of [home, amcHome]) mkdirSync(directory, { mode: 0o700 });
+const require = createRequire(import.meta.url);
+const guardModule = require.resolve("./operatorHomeWriteGuard.cjs"), preload = join(workspace, "protect-operator.cjs");
+const config = {
+  protectedRoots: [process.env.HOME, process.env.USERPROFILE, process.env.AMC_HOME, process.env.AMC_CONTROL_CHECKPOINT_DIR],
+  allowedRoots: [realpathSync(tmpdir()), ...(process.env.AMC_TEST_SCRATCH_DIR ? [realpathSync(process.env.AMC_TEST_SCRATCH_DIR)] : [])],
+  receipt: join(workspace, "operator-home-write.log"),
+};
+// The preload carries no credentials. Its path and receipt are unique to this file's private workspace.
+writeFileSync(preload, `module.exports = require(${JSON.stringify(guardModule)}).install(${JSON.stringify(config)}, __filename);\n`, { mode: 0o600 });
+const guardEnv: NodeJS.ProcessEnv = {
+  HOME: home, USERPROFILE: home, AMC_HOME: amcHome, AMC_CLAUDE_HOME: join(home, ".claude"),
+  AMC_CONTROL_CHECKPOINT_DIR: undefined,
+  AMC_GUARD_EVENTS_DB_PATH: join(workspace, ".amc", "guard_events.sqlite"),
+  AMC_GUARD_RECEIPTS_WORKSPACE: workspace,
+  AMC_VAULT_REMEMBER_FILE: join(workspace, "vault-credentials.json"),
+  NODE_OPTIONS: [process.env.NODE_OPTIONS, "--require " + JSON.stringify(preload)].filter(Boolean).join(" "),
+};
+const previous = Object.fromEntries(Object.keys(guardEnv).map(key => [key, process.env[key]]));
+function applyEnvironment(values: NodeJS.ProcessEnv): void {
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+applyEnvironment(guardEnv);
+const guard = require(preload) as { assertNoHomeWrite(): void; restore(): void };
 
-// Closing real guard stores and removing owned fixtures can exceed the default
-// hook budget under parallel coverage. Preserve the complete cleanup and restore.
+// Closing real guard stores and removing owned fixtures can exceed the default hook budget under coverage.
 afterAll(async () => {
   try {
-    // Do not preload product modules: individual test files must remain free to
-    // mock them. Only a file that actually persisted guard data needs cleanup.
+    await new Promise<void>(done => setImmediate(done)); // Drain queued audit writers before restoring the caller's home.
     if (existsSync(join(workspace, ".amc"))) {
       const { closeGuardDb } = await vi.importActual<typeof import("../../src/enforce/evidenceEmitter.js")>("../../src/enforce/evidenceEmitter.js");
       const { closeSqlitePool } = await vi.importActual<typeof import("../../src/storage/sqlitePool.js")>("../../src/storage/sqlitePool.js");
       closeGuardDb();
       closeSqlitePool(`ledger:${resolve(workspace)}:${join(workspace, ".amc", "evidence.sqlite")}`);
     }
-    rmSync(workspace, { recursive: true, force: true });
+    guard.assertNoHomeWrite();
   } finally {
-    if (previousDbPath === undefined) delete process.env.AMC_GUARD_EVENTS_DB_PATH;
-    else process.env.AMC_GUARD_EVENTS_DB_PATH = previousDbPath;
-    if (previousReceiptWorkspace === undefined) delete process.env.AMC_GUARD_RECEIPTS_WORKSPACE;
-    else process.env.AMC_GUARD_RECEIPTS_WORKSPACE = previousReceiptWorkspace;
-    if (previousAmcHome === undefined) delete process.env.AMC_HOME;
-    else process.env.AMC_HOME = previousAmcHome;
-    if (previousRememberFile === undefined) delete process.env.AMC_VAULT_REMEMBER_FILE;
-    else process.env.AMC_VAULT_REMEMBER_FILE = previousRememberFile;
+    try { rmSync(workspace, { recursive: true, force: true }); }
+    finally { guard.restore(); applyEnvironment(previous); }
   }
 }, 120_000);

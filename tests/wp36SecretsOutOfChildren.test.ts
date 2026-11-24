@@ -3,7 +3,7 @@
 // Studio liveness is the only stubbed seam for the adapter run; docker is a fake binary on PATH that records what it got.
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ToolRegistry } from "../src/tools/toolRegistry.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
@@ -168,6 +168,23 @@ describe("DXC-38: the SDK child gets an explicit environment by default", () => 
     vi.stubEnv("WP36_PARENT_ONLY", "inherited");
     const env = await childEnv({ inheritEnv: true });
     expect(env.WP36_PARENT_ONLY).toBe("inherited");
+  });
+
+  test.each([false, true])("relative inherited checkpoint locations survive the SDK child cwd (inheritEnv=%s)", async inheritEnv => {
+    const home = process.env.HOME!;
+    const expected = { HOME: home, USERPROFILE: home, AMC_HOME: join(home, "amc"), AMC_CONTROL_CHECKPOINT_DIR: join(home, "store") };
+    for (const [key, path] of Object.entries(expected)) vi.stubEnv(key, relative(process.cwd(), path));
+    const env = await childEnv({ inheritEnv });
+    for (const [key, path] of Object.entries(expected)) expect(env[key], key).toBe(path);
+    expect(process.env.AMC_HOME).toBe(relative(process.cwd(), expected.AMC_HOME));
+  });
+
+  test("explicit SDK child environment paths retain child-relative and unset semantics", async () => {
+    vi.stubEnv("AMC_HOME", "../inherited-amc");
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", "../inherited-store");
+    const env = await childEnv({ env: { AMC_HOME: "child-owned", AMC_CONTROL_CHECKPOINT_DIR: undefined } });
+    expect(env.AMC_HOME).toBe("child-owned");
+    expect(env.AMC_CONTROL_CHECKPOINT_DIR).toBeUndefined();
   });
 });
 

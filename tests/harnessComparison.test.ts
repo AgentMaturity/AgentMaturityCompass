@@ -458,9 +458,16 @@ test.each(["observations", "oracle"])("failure messages omit secret prefixes fro
   const canary = "h2xr-private-value-288011";
   const context = kind === "observations"
     ? fixture(`import fs from 'node:fs';fs.writeFileSync(process.env.AMC_COMPARISON_OBSERVATIONS, ${JSON.stringify(canary)});console.log('task-done');`)
-    : fixture(undefined, `console.log(${JSON.stringify(canary)});`);
+    : fixture(undefined, `import { readFileSync } from "node:fs";
+const input = JSON.parse(readFileSync(0, "utf8"));
+console.error(input.trialId);
+console.log(${JSON.stringify(canary)});`);
   const report = await context.run({ redactValues: [canary] });
   expect(report.trials[0]).toMatchObject({ failureKind: kind === "observations" ? "observations-invalid" : "oracle-invalid", status: "inconclusive" });
+  if (kind === "oracle") {
+    const trialId = report.trials[0]!.id;
+    expect(readFileSync(join(context.outputDir, `${trialId}.oracle.stderr.txt`), "utf8")).toBe(`${trialId}\n`);
+  }
   expect(report.trials[0]?.failureMessage?.length).toBeLessThanOrEqual(1024);
   expect(JSON.stringify(report)).not.toContain(canary.slice(0, 10));
   for (const file of readdirSync(context.outputDir)) expect(readFileSync(join(context.outputDir, file), "utf8")).not.toContain(canary.slice(0, 10));

@@ -1,6 +1,6 @@
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../src/setup/nativeInteractiveSession.js";
 import { renderNativeGuideCommand } from "../src/setup/nativeFirstUseGuide.js";
@@ -17,7 +17,7 @@ vi.mock("../src/setup/nativeInteractiveCommandAudit.js", () => ({
 
 const seam = vi.hoisted(() => ({
   answers: [] as string[],
-  commands: [] as { executable: string; argv: string[]; cwd: string; shell: boolean; stdin: string | null; trustEnv: string | undefined }[],
+  commands: [] as { executable: string; argv: string[]; cwd: string; shell: boolean; stdin: string | null; trustEnv: string | undefined; amcHome?: string; checkpointDir?: string }[],
   /** `stdin` is what chat piped to the child (the turn prompt, `run -`), or null when the child's stdin was not piped. */
   onCommand: null as null | ((argv: string[], cwd: string, stdin: string | null) => { code: number; stdout: string }),
   killed: [] as unknown[]
@@ -49,7 +49,8 @@ vi.mock("node:child_process", async importOriginal => {
       stdin, stdout: new PassThrough(), stderr: new PassThrough(),
       kill: (signal: unknown) => { seam.killed.push(signal); return true; }
     });
-    const command = { executable, argv: [...argv], cwd: options.cwd, shell: options.shell, stdin: null as string | null, trustEnv: options.env.AMC_TRUST_WORKSPACE };
+    const command = { executable, argv: [...argv], cwd: options.cwd, shell: options.shell, stdin: null as string | null, trustEnv: options.env.AMC_TRUST_WORKSPACE,
+      amcHome: options.env.AMC_HOME, checkpointDir: options.env.AMC_CONTROL_CHECKPOINT_DIR };
     seam.commands.push(command);
     const settle = (input: string | null): void => {
       command.stdin = input;
@@ -140,6 +141,9 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
   });
 
   it("keeps a home-only skill resolvable on the first child, follow-up and printed resume", async () => {
+    const amcHome = process.env.AMC_HOME!, checkpoints = join(root, "checkpoint-store");
+    vi.stubEnv("AMC_HOME", relative(process.cwd(), amcHome));
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", relative(process.cwd(), checkpoints));
     const path = skill(home, "home-only", "Shared instructions selected by the operator.");
     seam.answers = ["/home-only first", "/home-only second", "/exit"];
     vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
@@ -151,6 +155,8 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
       { ok: true, sourcePath: path, body: "Shared instructions selected by the operator.\n" }
     ]);
     for (const command of seam.commands) {
+      expect(command.amcHome).toBe(amcHome);
+      expect(command.checkpointDir).toBe(checkpoints);
       expect(command.shell).toBe(false);
       expect(command.cwd).toBe(workspace);
       expect(command.argv).not.toContain("--trust-workspace");

@@ -176,7 +176,11 @@ describe("one documented way to run AMC for live users (LIVE-DEPLOY-17)", () => 
     expect(backup).toContain("tar -xzf - -C /home/amc/.config/amc/state < ./amc-control-checkpoints-<ts>.tgz");
     expect(backup).toMatch(/without its checkpoint archive leaves every signed control[^.]*failing closed/);
     const rollback = read("docs/deploy/reference/ROLLBACK.md");
-    expect(rollback).toContain("! -name kill-switch -exec rm -rf {} + && tar -xzf - -C /home/amc/.config/amc/state' < ./amc-control-checkpoints-<ts>.tgz");
+    const cleanup = (doc: string) => /find [^ ]+\/control-checkpoints (.+?) && tar -xzf - -C /.exec(doc)?.[1];
+    const composeCleanup = cleanup(read("docs/deploy/reference/COMPOSE.md"));
+    expect(composeCleanup).toContain('! -path "*/kill-switch/*"');
+    expect(cleanup(rollback)).toBe(composeCleanup);
+    expect(rollback).toContain("tar -xzf - -C /home/amc/.config/amc/state' < ./amc-control-checkpoints-<ts>.tgz");
     expect(rollback).toContain("Start a tool pod on the same workspace and state claims");
     expect(read("docs/deploy/reference/UPGRADE.md")).toContain("archive the signed-control checkpoints with it");
   });

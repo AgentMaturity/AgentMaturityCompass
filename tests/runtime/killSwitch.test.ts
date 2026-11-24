@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { controlCheckpointDir } from "../../src/lifecycle/signedControlJournal.js";
 import { activeFreezeStatus } from "../../src/drift/freezeEngine.js";
 import { createIncidentStore } from "../../src/incidents/incidentStore.js";
 import { openLedger } from "../../src/ledger/ledger.js";
@@ -27,7 +28,8 @@ beforeEach(() => {
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", checkpoints);
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
 });
-afterEach(() => {
+afterEach(async () => {
+  await new Promise<void>(done => setImmediate(done)); // Let the scheduled integrity alert reach this fixture's ledger.
   vi.unstubAllEnvs();
   rmSync(workspace, { recursive: true, force: true });
   rmSync(checkpoints, { recursive: true, force: true });
@@ -131,6 +133,33 @@ describe("fail closed", () => {
     const record = await kill({ mode: "stop_all" });
     expect(workspaceFiles()).toContain(`${record.killId}.json`);
     expect(killSwitchStatus(workspace).kills.map((k) => k.killId)).toEqual([record.killId]);
+  });
+
+  test("a failed external mirror leaves the kill active and reports the lost copy", async () => {
+    const mirror = controlCheckpointDir(workspace, "kill-switch");
+    mkdirSync(join(mirror, ".."), { recursive: true });
+    writeFileSync(mirror, "fixture obstruction");
+    const record = await kill();
+    expect(workspaceFiles()).toContain(record.killId + ".json");
+    const ledger = openLedger(workspace);
+    try {
+      const row = ledger.getAllEvents().find(event => event.payload_inline?.includes("CONTROL_CHECKPOINT_WRITE_FAILED"));
+      expect(JSON.parse(row?.payload_inline ?? "{}")).toMatchObject({ controlKind: "kill-switch", code: "ENOTDIR" });
+    } finally { ledger.close(); }
+  });
+
+  test("a mirror-only kill still blocks effects when AMC_HOME changes the implicit checkpoint root", async () => {
+    const osHome = join(checkpoints, "operator");
+    const oldRoot = join(osHome, ".amc", "control-checkpoints");
+    vi.stubEnv("HOME", osHome);
+    vi.stubEnv("AMC_HOME", join(checkpoints, "custom-amc"));
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", oldRoot);
+    const record = await kill({ mode: "stop_all" });
+    rmSync(join(workspace, ".amc", "runtime", "kill-switch"), { recursive: true });
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", undefined);
+    expect(killSwitchDenial(workspace, model())).toEqual(expect.stringMatching(/checkpoint history.*AMC_CONTROL_CHECKPOINT_DIR/i));
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", oldRoot);
+    expect(killSwitchDenial(workspace, model())).toContain(record.killId);
   });
 
   test("deleting the workspace copy lifts nothing: the mirror outside the workspace still holds the kill", async () => {
