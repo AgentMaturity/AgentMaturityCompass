@@ -1,5 +1,5 @@
 /** HP-36: `amc eval suite run | calibrate | rank` on the shipped evaluator demo with the stub provider. */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,7 +7,9 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerEvalSuiteCommands } from "../../src/cli-eval-suite-commands.js";
 import { installClaimLabelHooks } from "../../src/cli/claimLabelHooks.js";
+import { appendSealedEvalAudit } from "../../src/eval/evalAudit.js";
 import { acceptLabelsAsPerson } from "../../src/eval/labelProvenance.js";
+import { sha256Hex } from "../../src/utils/hash.js";
 import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
 import type { EvalResults } from "../../src/eval/suiteRunner.js";
 import { removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
@@ -102,5 +104,40 @@ describe("eval suite evaluator commands: calibration and refusals", () => {
     process.exitCode = undefined;
     const broken = await run("compare", join(ws, "no\nsuch\tbaseline.json"), out);
     expect(broken.join("\n"), "a line break or tab in a path is shown as an escape, not printed").toContain("no\\nsuch\\tbaseline.json");
+  });
+});
+
+describe("eval suite evaluator commands: third review", () => {
+  it("a long path never hides why rank refused; a one-sided unknown is not said to be both files", async () => {
+    const { run } = cli();
+    const deep = join(ws, "d".repeat(120), "e".repeat(120));
+    mkdirSync(deep, { recursive: true });
+    const out = join(deep, "r.json");
+    await run("run", DEMO, "--tasks", "say-answer", "--out", out);
+    const base = join(ws, "b.json");
+    await run("baseline", out, "--out", base);
+    const stripped = join(ws, "stripped.json");
+    const parsed = JSON.parse(readFileSync(out, "utf8")) as Record<string, unknown>;
+    delete parsed.grading;
+    writeFileSync(stripped, JSON.stringify(parsed, null, 2));
+    const compared = (await run("compare", base, stripped)).join("\n");
+    expect(compared).not.toContain("both files are from before grading manifests");
+    process.exitCode = undefined;
+    writeFileSync(out, readFileSync(out, "utf8").replace("\"verdict\": \"pass\"", "\"verdict\": \"fail\""));
+    expect((await run("rank", out)).join("\n")).toContain("does not match its signed records (results-not-recorded");
+  });
+
+  it("baseline admits only results the evaluator's sealed records vouch for, as rank does", async () => {
+    const { run } = cli();
+    const out = join(ws, "r.json");
+    await run("run", DEMO, "--tasks", "say-answer", "--out", out);
+    const forged = JSON.parse(readFileSync(out, "utf8")) as { runId: string; evaluator: { sessionId: string } };
+    forged.runId = "forged"; forged.evaluator.sessionId = "eval-evaluator-forged";
+    const json = JSON.stringify(forged, null, 2);
+    writeFileSync(join(ws, "forged.json"), json);
+    appendSealedEvalAudit(ws, "eval-suite-forged", "x", { trustTier: "OBSERVED", auditType: "EVAL_SUITE_RUN", runId: "forged", resultsSha256: sha256Hex(json) });
+    const refused = (await run("baseline", join(ws, "forged.json"), "--out", join(ws, "fb.json"))).join("\n");
+    expect(process.exitCode).toBe(1);
+    expect(refused).toContain("evaluator-session-not-sealed");
   });
 });
