@@ -24,9 +24,9 @@ const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const ids = z.array(term).max(1024).refine(values => new Set(values).size === values.length);
 export const deletionTargetSchema = z.strictObject({ kind: z.enum(DELETION_TARGET_KINDS), sessionIds: ids.optional(),
   sessionHashes: z.array(digest).optional(), before: z.iso.datetime({ offset: true }).optional() });
-export const legalHoldScopeSchema = z.strictObject({ tenantId: term, workspaceIds: ids, sessionIds: ids,
+const legalHoldScopeSchema = z.strictObject({ tenantId: term, workspaceIds: ids, sessionIds: ids,
   dataKinds: z.array(z.enum(DELETION_TARGET_KINDS)).max(DELETION_TARGET_KINDS.length).refine(values => new Set(values).size === values.length) });
-export const legalHoldSchema = z.strictObject({ schemaVersion: z.literal("amc.legal-hold/v1"), holdId: term, scope: legalHoldScopeSchema,
+const legalHoldSchema = z.strictObject({ schemaVersion: z.literal("amc.legal-hold/v1"), holdId: term, scope: legalHoldScopeSchema,
   reason: text, issuedBy: text, issuedTs: timestamp, expiresTs: timestamp.nullable(), active: z.boolean(),
   releasedTs: timestamp.nullable(), legacyRecordSha256: digest.nullable() }).superRefine((hold, context) => {
   if (hold.expiresTs !== null && hold.expiresTs <= hold.issuedTs) context.addIssue({ code: "custom", message: "expiry precedes issue" });

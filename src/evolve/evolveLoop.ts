@@ -244,7 +244,7 @@ function admit(options: EvolveRunOptions): Loop["settings"] {
 }
 
 /** A loop that already ended (sealed, or closed before its seal): complete the seal and publish from its journal. */
-export function recoverFinished(workspace: string, loopId: string): EvolveRunResult | null {
+function recoverFinished(workspace: string, loopId: string): EvolveRunResult | null {
   const state = journalState(workspace, loopId);
   if (state === "closed") { sealClosedJournal(workspace, loopId); return republishSealed(workspace, loopId); }
   if (state !== "sealed") return null;

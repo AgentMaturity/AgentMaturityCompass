@@ -194,7 +194,7 @@ export const journalHead = (session: SessionService): string | null => session.r
 export const FINAL_STAGE = { final: "receipt" } as const;
 
 /** One completed run of the journal, with the role its started row assigned (label, persona digest, task selection). */
-export interface JournalRun { readonly label: string; readonly persona: string; readonly tasks: readonly string[] | null; readonly resultsSha256: string; readonly retries: number }
+interface JournalRun { readonly label: string; readonly persona: string; readonly tasks: readonly string[] | null; readonly resultsSha256: string; readonly retries: number }
 
 export interface JournalView {
   readonly sessionId: string;
