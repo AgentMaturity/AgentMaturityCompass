@@ -20,7 +20,7 @@ import { z } from "zod";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
-export const HARNESS_RECORD_SCHEMA = "amc.harness-record/v1";
+const HARNESS_RECORD_SCHEMA = "amc.harness-record/v1";
 
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
 const id = z.string().min(1).max(512);

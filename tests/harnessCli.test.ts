@@ -5,6 +5,7 @@ import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSessionHarness } from "../src/a4/assembleBuild.js";
 import { registerHarnessCommands } from "../src/cli-harness-commands.js";
+import { registerSessionCommands } from "../src/cli-session-commands.js";
 import { composeNativeAgent } from "../src/agent/nativeAgentComposition.js";
 import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL, stubProviderRoute, stubProviderTransport } from "../src/agent/stubProvider.js";
 import { EMPTY_TOOL_SEAM } from "../src/agent/toolSeam.js";
@@ -153,5 +154,24 @@ describe("amc harness show | diff | verify (HP-35)", () => {
     const byDigest = await resolveHarnessRef(dir, found.digest);
     expect(byDigest.record).toEqual(found.record);
     expect(byDigest.digest).toBe(found.digest);
+  });
+
+  it("session show names the harness record in text and JSON", async () => {
+    const dir = workspace();
+    const id = session(dir);
+    const digest = (await resolveHarnessRef(dir, id)).digest;
+    vi.spyOn(process, "cwd").mockReturnValue(dir);
+    const out: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((text: string) => { out.push(String(text)); });
+    const run = async (...args: string[]) => {
+      const program = new Command().exitOverride();
+      registerSessionCommands(program);
+      await program.parseAsync(["node", "amc", "session", "show", id, ...args]);
+    };
+    await run();
+    expect(out.join("\n")).toContain(`Harness record: ${digest.slice(0, 16)}`);
+    out.length = 0;
+    await run("--json");
+    expect(JSON.parse(out.join("\n")).harness).toEqual([expect.objectContaining({ harnessDigest: digest, problem: null })]);
   });
 });

@@ -15,7 +15,7 @@ import { harnessRowsOf } from "./harnessRows.js";
 import { readWorkspaceHarness, type WorkspaceHarnessContext } from "./harnessWorkspace.js";
 
 /** Plain names for the components, in the order `show` lists them. */
-export const COMPONENT_LABELS: Readonly<Record<string, string>> = {
+const COMPONENT_LABELS: Readonly<Record<string, string>> = {
   agentId: "agent", amcVersion: "AMC version", folderTrust: "folder trust", instructionFiles: "instruction files", hooks: "hooks",
   skills: "skills", toolsConfig: "tools policy", actionPolicy: "action policy", approvalPolicy: "approval policy", budgets: "budgets",
   compiledPolicy: "compiled policy", managedFloor: "organisation floor", mcpServers: "MCP servers", subagents: "sub-agent definitions",

@@ -24,7 +24,7 @@ function sessionIdentity(events: readonly EvidenceEvent[]): { agentId: string | 
 }
 
 /** The run half from what the composition already digested: its provenance sources, the route and the open row. */
-export function runHarness(input: { route: LoopRoute; fallbacks?: readonly { readonly providerId: string; readonly model: string }[];
+function runHarness(input: { route: LoopRoute; fallbacks?: readonly { readonly providerId: string; readonly model: string }[];
   sources: readonly CompositionSource[]; compositionDigest: string | null; policyDigest: string | null }): RunHarness {
   return {
     model: { providerId: input.route.providerId, model: input.route.model },
