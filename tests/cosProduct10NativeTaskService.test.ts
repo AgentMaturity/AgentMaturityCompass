@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { lockVault } from "../src/vault/vault.js";
+import { physicalPathWithMissingSuffix } from "../src/utils/pathSafety.js";
 import { AMCNativeClient, type AMCNativeSession, type AMCNativeTurn } from "../src/sdk/nativeAgentClient.js";
 import { createNativeTaskService } from "../src/studio/nativeTaskService.js";
 import { NativeTaskDescriptors, nativeTaskId } from "../src/studio/nativeTaskDescriptors.js";
@@ -41,10 +42,10 @@ function client() {
   return value;
 }
 const clients: ReturnType<typeof client>[] = [];
-function service(): NativeTaskService {
+function service(overrides: NodeJS.ProcessEnv = {}): NativeTaskService {
   const result = createNativeTaskService({ workspace: root, credentialsHome: home, credentialsFile: join(home, "credentials.yaml"),
     environment: { HOME: home, PATH: process.env.PATH, AMC_VAULT_PASSPHRASE: "p10-synthetic-only",
-      GEMINI_API_KEY: "p10-fake-never-sent", OPENAI_API_KEY: "p10-unrelated-never-sent" } });
+      GEMINI_API_KEY: "p10-fake-never-sent", OPENAI_API_KEY: "p10-unrelated-never-sent", ...overrides } });
   services.push(result); return result;
 }
 function input(parts: NativeTaskInputPart[] = [{ type: "audio", mimeType: "audio/wav", data: wavBytes().toString("base64") },
@@ -78,6 +79,45 @@ afterEach(async () => {
 });
 
 describe("P10 native task media lifecycle", () => {
+
+  test.each(["legacy", "parent AMC_HOME", "service AMC_HOME", "same authority", "explicit checkpoint"])(
+    "pins the operator checkpoint root across the Studio child credential override: %s", async source => {
+      const operator = process.env.HOME!;
+      const dedicated = join(operator, "dedicated"), amcHome = join(operator, "amc-owner"), serviceHome = join(operator, "service-home");
+      vi.stubEnv("AMC_HOME", source === "legacy" ? undefined : amcHome);
+      vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", undefined);
+      const override = source === "explicit checkpoint" ? { AMC_CONTROL_CHECKPOINT_DIR: dedicated, AMC_HOME: home }
+        : source === "service AMC_HOME" ? { AMC_HOME: serviceHome } : source === "same authority" ? { AMC_HOME: home } : {};
+      const expected = source === "explicit checkpoint" ? dedicated
+        : join(source === "legacy" ? join(operator, ".amc") : source === "service AMC_HOME" ? serviceHome : source === "same authority" ? home : amcHome, "control-checkpoints");
+      await service(override).start(actor, input());
+      const env = vi.mocked(AMCNativeClient.start).mock.calls[0]![0].env;
+      expect(physicalPathWithMissingSuffix(env?.AMC_CONTROL_CHECKPOINT_DIR ?? join(env!.AMC_HOME!, "control-checkpoints"))).toBe(physicalPathWithMissingSuffix(expected));
+      if (source === "same authority") expect(env?.AMC_CONTROL_CHECKPOINT_DIR).toBeUndefined();
+      expect(env?.AMC_HOME).toBe(home);
+      expect(env?.OPENAI_API_KEY).toBeUndefined();
+    },
+  );
+
+  test("pins a relative Studio checkpoint override before changing the child cwd", async () => {
+    const home = process.env.HOME!, dedicated = join(home, "service-checkpoints"), relativeHome = relative(process.cwd(), home);
+    await service({ HOME: relativeHome, USERPROFILE: relativeHome, AMC_CONTROL_CHECKPOINT_DIR: relative(process.cwd(), dedicated) }).start(actor, input());
+    const env = vi.mocked(AMCNativeClient.start).mock.calls[0]![0].env;
+    expect(isAbsolute(env!.AMC_CONTROL_CHECKPOINT_DIR!)).toBe(true);
+    expect(physicalPathWithMissingSuffix(env!.AMC_CONTROL_CHECKPOINT_DIR!)).toBe(physicalPathWithMissingSuffix(dedicated));
+    expect(env?.HOME).toBe(home);
+    expect(env?.USERPROFILE).toBe(home);
+  });
+
+  test("a workspace containing the parent's HOME still refuses the task before any child starts", async () => {
+    vi.stubEnv("HOME", root);
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", undefined);
+    await expect(service().start(actor, input())).rejects.toMatchObject({
+      code: "NATIVE_RESIDENCY_REFUSED", detail: { detail: "control_checkpoint_root_in_workspace" },
+    });
+    expect(AMCNativeClient.start).not.toHaveBeenCalled();
+  });
+
   test("admission snapshots before await, dispatches audio once, and stores only the signed identity hash", async () => {
     const s = service(), parts: NativeTaskInputPart[] = [{ type: "audio", mimeType: "audio/wav", data: wavBytes().toString("base64") },
       { type: "text", text: "private original prompt  " }, { type: "image", mimeType: "image/png", data: IMAGE_PNG_BASE64 }];

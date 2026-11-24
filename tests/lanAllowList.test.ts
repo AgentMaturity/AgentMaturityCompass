@@ -1,20 +1,22 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer, request as httpRequest } from "node:http";
-import { connect } from "node:net";
+import { request as httpRequest } from "node:http";
+import { Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { afterEach, describe, expect, test } from "vitest";
-import { enableLanMode } from "../src/pairing/lanMode.js";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { enableLanMode, loadLanMode, verifyLanModeSignature } from "../src/pairing/lanMode.js";
 import { ipAllowedByCidrs } from "../src/gateway/server.js";
 import { PROXY_TRUST_REFUSAL, PUBLIC_BIND_REFUSAL } from "../src/studio/listenPolicy.js";
-import { runStudioForeground } from "../src/studio/studioSupervisor.js";
+import * as studio from "../src/studio/studioSupervisor.js";
+import * as lifecycle from "../src/studio/studioLifecycle.js";
 import { initWorkspace } from "../src/workspace.js";
 
 // LIVE-RUNTIME-03: the signed LAN bind, port and allow list apply when the variables are unset, loopback is always
 // admitted, and a public bind open to every address is refused before anything listens or opens a ledger session.
 const roots: string[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
 });
 
@@ -23,14 +25,6 @@ function workspace(): string {
   roots.push(dir);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
   return dir;
-}
-
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolvePromise) => probe.listen(0, "127.0.0.1", () => resolvePromise()));
-  const address = probe.address();
-  await new Promise<void>((resolvePromise) => probe.close(() => resolvePromise()));
-  return typeof address === "object" && address ? address.port : 0;
 }
 
 function status(port: number, headers: Record<string, string> = {}): Promise<number> {
@@ -55,29 +49,33 @@ function openSessions(dir: string): number {
 
 const others = { gatewayPort: 0, proxyPort: 0, dashboardPort: 0, metricsPort: 0 };
 
-type Runtime = Awaited<ReturnType<typeof runStudioForeground>>;
-
-// The signed port has to be chosen before Studio binds it, so a parallel test can take it in between. Sign a
-// fresh port and start again when that happens; any other start error is the test's to report.
-async function startOnSignedPort(dir: string, env: Record<string, string>): Promise<{ runtime: Runtime; lanPort: number }> {
-  for (let attempt = 1; ; attempt += 1) {
-    const lanPort = await freePort();
-    enableLanMode({ workspace: dir, bind: "127.0.0.1", port: lanPort, allowedCIDRs: ["10.9.0.0/16"] });
-    try {
-      return { runtime: await runStudioForeground({ workspace: dir, env, trustedProxyHops: 1, ...others }), lanPort };
-    } catch (error) {
-      if (attempt >= 5 || !/is already in use/.test(String(error))) throw error;
-    }
-  }
+function startOnSignedPort(dir: string, env: Record<string, string>) {
+  enableLanMode({ workspace: dir, bind: "127.0.0.1", port: 0, allowedCIDRs: ["10.9.0.0/16"] });
+  return studio.runStudioForeground({ workspace: dir, env, trustedProxyHops: 1, ...others });
 }
 
 describe("signed LAN allow list", () => {
+  test("hands the signed ephemeral port to Studio without opening a probe socket", async () => {
+    const dir = workspace();
+    const stop = new Error("stop at Studio startup");
+    const start = vi.spyOn(studio, "runStudioForeground").mockRejectedValue(stop);
+    const listen = vi.spyOn(Server.prototype, "listen").mockImplementation(() => { throw new Error("port probe before Studio"); });
+    await expect(startOnSignedPort(dir, {})).rejects.toBe(stop);
+    expect(listen).not.toHaveBeenCalled();
+    expect(verifyLanModeSignature(dir).valid).toBe(true);
+    expect(loadLanMode(dir).port).toBe(0);
+    expect(start.mock.calls[0]?.[0].apiPort).toBeUndefined();
+  });
+
   test("applies with the variables unset, binds the signed port, and always admits loopback", async () => {
     const dir = workspace();
     // The loopback test client plays the reverse proxy, so it is named as one (SR-1).
-    const { runtime, lanPort } = await startOnSignedPort(dir, { AMC_TRUSTED_PROXY_CIDRS: "127.0.0.1/32" });
+    const listen = vi.spyOn(lifecycle, "listenOnPolicyPort");
+    const runtime = await startOnSignedPort(dir, { AMC_TRUSTED_PROXY_CIDRS: "127.0.0.1/32" });
     try {
-      expect(runtime.state.apiPort, "the signed port is bound").toBe(lanPort);
+      expect(listen).toHaveBeenCalledWith(expect.objectContaining({ label: "Studio API", port: 0, source: "the signed LAN config" }));
+      const lanPort = runtime.state.apiPort;
+      expect(lanPort, "the OS assigned the requested ephemeral port").toBeGreaterThan(0);
       expect(await status(lanPort), "loopback is admitted although the signed list omits it").toBe(200);
       expect(await status(lanPort, { "x-forwarded-for": "10.9.1.2" })).toBe(200);
       expect(await status(lanPort, { "x-forwarded-for": "192.0.2.9" })).toBe(403);
@@ -88,7 +86,7 @@ describe("signed LAN allow list", () => {
 
   test("a set AMC_ALLOWED_CIDRS replaces the signed list", async () => {
     const dir = workspace();
-    const { runtime } = await startOnSignedPort(dir, { AMC_ALLOWED_CIDRS: "192.0.2.0/24", AMC_TRUSTED_PROXY_CIDRS: "127.0.0.1/32" });
+    const runtime = await startOnSignedPort(dir, { AMC_ALLOWED_CIDRS: "192.0.2.0/24", AMC_TRUSTED_PROXY_CIDRS: "127.0.0.1/32" });
     try {
       expect(await status(runtime.state.apiPort, { "x-forwarded-for": "10.9.1.2" })).toBe(403);
       expect(await status(runtime.state.apiPort, { "x-forwarded-for": "192.0.2.9" })).toBe(200);
@@ -103,18 +101,18 @@ describe("proxy hops with no named proxy", () => {
   // every forwarded client would be judged by the proxy's own address.
   test("are refused before the gateway starts, leaving no open session", async () => {
     const dir = workspace();
-    await expect(runStudioForeground({ workspace: dir, env: { AMC_ALLOWED_CIDRS: "10.0.0.0/8" }, trustedProxyHops: 1, apiPort: 0, ...others }))
+    await expect(studio.runStudioForeground({ workspace: dir, env: { AMC_ALLOWED_CIDRS: "10.0.0.0/8" }, trustedProxyHops: 1, apiPort: 0, ...others }))
       .rejects.toThrow(PROXY_TRUST_REFUSAL);
     expect(openSessions(dir)).toBe(0);
     const hostDir = mkdtempSync(join(tmpdir(), "amc-lan-allow-host-"));
     roots.push(hostDir);
-    await expect(runStudioForeground({ workspace: dir, hostDir, env: {}, trustedProxyHops: 1, apiPort: 0 })).rejects.toThrow(PROXY_TRUST_REFUSAL);
+    await expect(studio.runStudioForeground({ workspace: dir, hostDir, env: {}, trustedProxyHops: 1, apiPort: 0 })).rejects.toThrow(PROXY_TRUST_REFUSAL);
   }, 120_000);
 
   test("host mode hands the named proxies to the router, which judges the forwarded client", async () => {
     const hostDir = mkdtempSync(join(tmpdir(), "amc-lan-allow-host-"));
     roots.push(hostDir);
-    const runtime = await runStudioForeground({ workspace: workspace(), hostDir, trustedProxyHops: 1, apiPort: 0,
+    const runtime = await studio.runStudioForeground({ workspace: workspace(), hostDir, trustedProxyHops: 1, apiPort: 0,
       env: { AMC_TRUSTED_PROXY_CIDRS: "127.0.0.1/32", AMC_ALLOWED_CIDRS: "10.9.0.0/16" } });
     try {
       expect(await status(runtime.state.apiPort, { "x-forwarded-for": "10.9.1.2" })).toBe(200);
@@ -128,18 +126,13 @@ describe("proxy hops with no named proxy", () => {
 describe("public bind open to every address", () => {
   test("is refused before the gateway starts, whatever AMC_LAN_MODE says, and leaves no open session or socket", async () => {
     const dir = workspace();
-    const gatewayPort = await freePort();
+    const listen = vi.spyOn(Server.prototype, "listen").mockImplementation(() => { throw new Error("unexpected listener before public-bind refusal"); });
     const env = { AMC_BIND: "0.0.0.0", AMC_ALLOWED_CIDRS: "0.0.0.0/0", AMC_LAN_MODE: "true" };
     // allowPublicBind mirrors the CLI, which passes AMC_ALLOW_PUBLIC_BIND || AMC_LAN_MODE.
-    await expect(runStudioForeground({ workspace: dir, env, allowPublicBind: true, apiPort: 0, ...others, gatewayPort }))
+    await expect(studio.runStudioForeground({ workspace: dir, env, allowPublicBind: true, apiPort: 0, ...others }))
       .rejects.toThrow(PUBLIC_BIND_REFUSAL);
     expect(openSessions(dir)).toBe(0);
-    const refused = await new Promise<boolean>((resolvePromise) => {
-      const socket = connect(gatewayPort, "127.0.0.1");
-      socket.once("connect", () => { socket.destroy(); resolvePromise(false); });
-      socket.once("error", () => resolvePromise(true));
-    });
-    expect(refused, "nothing listens on the gateway port").toBe(true);
+    expect(listen, "no service attempted to open a listening socket").not.toHaveBeenCalled();
     // The acknowledged start (AMC_ALLOW_PUBLIC_BIND=1) is asserted in tests/listenPolicy.test.ts: listening on 0.0.0.0
     // here would raise the application firewall prompt on a developer machine.
   }, 120_000);

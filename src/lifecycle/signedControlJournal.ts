@@ -1,5 +1,6 @@
-import { readFileSync, unlinkSync } from "node:fs";
-import { pathExists, writeFileAtomic } from "../utils/fs.js";
+import { readFileSync } from "node:fs";
+import { removePendingCheckpoint, writeControlCheckpoint } from "./controlCheckpointStorage.js";
+import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import {
@@ -54,7 +55,7 @@ function readSignedControlJournalCore<T>(input: {
   let latestCheckpoint: CheckpointRecord | null = null;
   let latestCheckpointPath: string | null = null;
   for (const revision of checkpointRevisions) {
-    const path = signedControlCheckpointPath(input.workspace, input.controlKind, revision);
+    const path = signedControlJournalEntryPath(checkpointDir, revision);
     const verified = parseAndVerifyCheckpoint({
       workspace: input.workspace,
       controlKind: input.controlKind,
@@ -170,7 +171,7 @@ function recoverPendingPublication<T>(input: {
     if (committed.revision !== pending.revision || committed.checkpointSha256 !== sha256Hex(pendingBytes)) {
       throw new SignedControlJournalError(`Signed ${input.controlKind} pending publication does not match its committed checkpoint.`);
     }
-    unlinkSync(pendingPath);
+    removePendingCheckpoint(input.workspace, input.controlKind, pendingPath);
     return;
   }
 
@@ -215,7 +216,7 @@ function recoverPendingPublication<T>(input: {
     if (localRevisions.some((revision) => revision > previous.revision)) {
       throw new SignedControlJournalError(`Signed ${input.controlKind} pending publication is missing its planned journal entry.`);
     }
-    unlinkSync(pendingPath);
+    removePendingCheckpoint(input.workspace, input.controlKind, pendingPath);
     return;
   }
 
@@ -252,11 +253,11 @@ function recoverPendingPublication<T>(input: {
         throw new SignedControlJournalError(`Signed ${input.controlKind} pending genesis does not match its trust pin.`);
       }
     } else {
-      writeFileAtomic(signedControlTrustPinPath(input.workspace, input.controlKind), `${canonicalize(pin)}\n`, 0o600);
+      writeControlCheckpoint(input.workspace, input.controlKind, signedControlTrustPinPath(input.workspace, input.controlKind), `${canonicalize(pin)}\n`);
     }
   }
 
-  writeFileAtomic(checkpointPath, pendingBytes, 0o600);
+  writeControlCheckpoint(input.workspace, input.controlKind, checkpointPath, pendingBytes);
   parseAndVerifyCheckpoint({
     workspace: input.workspace,
     controlKind: input.controlKind,
@@ -266,7 +267,7 @@ function recoverPendingPublication<T>(input: {
     expectedSignerFingerprint,
     expectedSignerType
   });
-  unlinkSync(pendingPath);
+  removePendingCheckpoint(input.workspace, input.controlKind, pendingPath);
 }
 
 export function readSignedControlJournal<T>(input: {

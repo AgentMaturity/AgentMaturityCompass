@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
-import type { ChildProcess } from "node:child_process";
+import type { ChildProcess, SpawnOptions } from "node:child_process";
+import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNativeInteractiveApprovals } from "../src/setup/nativeInteractiveApprovals.js";
 
@@ -7,7 +8,7 @@ import { createNativeInteractiveApprovals } from "../src/setup/nativeInteractive
 // not create or verify a real approval, sign a decision or authenticate a user.
 const seam = vi.hoisted(() => ({
   recorded: false, recordOnClose: true, termMode: "zero" as "zero" | "ignore",
-  signals: [] as unknown[], commands: [] as string[][],
+  signals: [] as unknown[], commands: [] as string[][], envs: [] as NodeJS.ProcessEnv[],
   spawned: null as null | (() => void), complete: null as null | ((code: number | null) => void)
 }));
 const requestId = `apprreq_${"a".repeat(32)}`;
@@ -26,8 +27,9 @@ vi.mock("node:child_process", async importOriginal => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   const { EventEmitter: Events } = await import("node:events");
   const { PassThrough } = await import("node:stream");
-  return { ...actual, spawn: (_executable: string, argv: string[]) => {
+  return { ...actual, spawn: (_executable: string, argv: string[], options: SpawnOptions) => {
     seam.commands.push([...argv]);
+    seam.envs.push({ ...options.env });
     let closed = false;
     const child = Object.assign(new Events(), { stdout: new PassThrough(), stderr: new PassThrough(),
       exitCode: null as number | null, signalCode: null,
@@ -53,11 +55,11 @@ describe("native interactive approval command deadline", () => {
   let active: ReturnType<typeof createNativeInteractiveApprovals> | null;
   beforeEach(() => {
     vi.useFakeTimers(); seam.recorded = false; seam.recordOnClose = true; seam.termMode = "zero";
-    seam.signals = []; seam.commands = []; seam.spawned = null; seam.complete = null; active = null;
+    seam.signals = []; seam.commands = []; seam.envs = []; seam.spawned = null; seam.complete = null; active = null;
   });
   afterEach(async () => {
     if (active) { seam.complete?.(1); await active.close(); }
-    vi.useRealTimers(); vi.restoreAllMocks();
+    vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs();
   });
   async function start() {
     const caller = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: vi.fn(() => true) });
@@ -79,6 +81,16 @@ describe("native interactive approval command deadline", () => {
     expect(result.caller.kill).not.toHaveBeenCalled();
     expect(seam.signals).toEqual([]);
     expect(seam.commands).toHaveLength(1);
+  });
+  it("anchors relative home paths before the authenticated approval subprocess changes directory", async () => {
+    const home = process.env.HOME!;
+    const amcHome = join(home, "operator-amc");
+    const checkpoints = join(amcHome, "checkpoints");
+    vi.stubEnv("AMC_HOME", relative(process.cwd(), amcHome));
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", relative(process.cwd(), checkpoints));
+    await start();
+    expect(seam.envs).toEqual([expect.objectContaining({ AMC_HOME: amcHome, AMC_CONTROL_CHECKPOINT_DIR: checkpoints })]);
+    expect(process.env.AMC_HOME).toBe(relative(process.cwd(), amcHome));
   });
   it("does not call delivery clean after the deadline even when SIGTERM produces zero and a decision exists", async () => {
     const result = await start();

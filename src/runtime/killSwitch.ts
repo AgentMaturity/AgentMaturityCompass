@@ -23,7 +23,7 @@
  * row) is not enrolled by a kill. The suspension runs after the kill is published, and its failure never undoes the kill.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { verifyHexDigestAny } from "../crypto/keys.js";
 import { workspaceOversightPublicKeys } from "../incidents/oversightRecord.js";
@@ -32,6 +32,7 @@ import { signWithPurposeKey } from "../keys/purposeProviders.js";
 import { openLedger } from "../ledger/ledger.js";
 import { writerStore } from "../ledger/ledgerConnection.js";
 import { resolveGatewayConfigEnv, type GatewayConfig } from "../gateway/config.js";
+import { prepareCheckpointWriteDirectory, recordCheckpointFailure, SignedControlJournalError } from "../lifecycle/controlCheckpointStorage.js";
 import { controlCheckpointDir } from "../lifecycle/signedControlJournalRecords.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import type { ActionClass } from "../types.js";
@@ -68,8 +69,11 @@ const ID = /^[A-Za-z0-9._:-]{1,128}$/;
 
 const workspaceDir = (workspace: string) => join(workspace, ".amc", "runtime", "kill-switch");
 /** The mirror outside the workspace; null when the checkpoint root is inside it (then only the workspace copy exists). */
-function mirrorDir(workspace: string): string | null {
-  try { return controlCheckpointDir(workspace, "kill-switch"); } catch { return null; }
+function mirrorDir(workspace: string, resolveDirectory = controlCheckpointDir): string | null {
+  try { return resolveDirectory(workspace, "kill-switch"); } catch (error) {
+    if (error instanceof SignedControlJournalError) return null;
+    throw error;
+  }
 }
 
 /** The signature a no-sign kill carries: an active kill for its scope, never a verified record. */
@@ -257,18 +261,25 @@ export function killSwitchFrozenClasses(workspace: string, agentId: string, allC
 
 function publish(workspace: string, name: string, body: object): void {
   const bytes = `${JSON.stringify(body, null, 2)}\n`;
-  const targets = [workspaceDir(workspace), mirrorDir(workspace)].filter((dir): dir is string => dir !== null);
-  const failures: string[] = [];
-  for (const dir of targets) {
-    try {
-      mkdirSync(dir, { recursive: true });
-      writeFileAtomic(join(dir, name), bytes, 0o644);
-    } catch (error) {
-      failures.push(`${dir}: ${String(error)}`);
-    }
+  let localFailure: Error | undefined;
+  try {
+    writeFileAtomic(join(workspaceDir(workspace), name), bytes, 0o644);
+  } catch (cause) {
+    localFailure = recordCheckpointFailure(workspace, "kill-switch", `workspace copy of ${name}`, cause);
   }
-  // One durable copy is enough to deny; none at all is an error the caller must see.
-  if (failures.length === targets.length) throw new Error(`kill switch record not written: ${failures.join("; ")}`);
+  try {
+    const mirror = mirrorDir(workspace, prepareCheckpointWriteDirectory);
+    if (mirror !== null) {
+      writeFileAtomic(join(mirror, name), bytes, 0o644);
+      return;
+    }
+  } catch (cause) {
+    const mirrorFailure = recordCheckpointFailure(workspace, "kill-switch", name, cause);
+    // A surviving kill must still open its incident and suspend the named agent.
+    if (localFailure) throw new AggregateError([localFailure, mirrorFailure], "kill switch record not written", { cause });
+    return;
+  }
+  if (localFailure) throw localFailure;
 }
 
 async function signDigest(workspace: string, digest: string): Promise<string> {

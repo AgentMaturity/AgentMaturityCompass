@@ -1,4 +1,5 @@
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
+import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
 import { assertNativeTaskData, assertNativeTaskInputCapability, dispatchNativeTaskInput, nativeTaskInputCapabilities,
   nativeTaskForkSchema, nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, type PreparedNativeTaskInput, NATIVE_TASK_MAX_PARTS_BYTES } from "./nativeTaskInput.js";
@@ -6,6 +7,7 @@ import { encodeNativeOrderedInput } from "../attachments/nativeOrderedInput.js";
 import { encodeNativeAudioInput } from "../attachments/nativeAudioInput.js";
 import { sessionSpillCap } from "../session/sessionPayloadCap.js";
 import { resolve } from "node:path";
+import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { fileURLToPath } from "node:url";
 import { AMCNativeClient, AMCNativeRefusedError, type AMCNativeSession, type AMCNativeTurn } from "../sdk/nativeAgentClient.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
@@ -351,11 +353,10 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       TRUST_WORKSPACE_ENV];
     if (credentialed(provider)) permitted.push(REFS[provider]);
     for (const name of permitted) if (environment[name] !== undefined) env[name] = environment[name];
-    // The operator's external rollback checkpoints must remain the same across
-    // parent/child inspection. A different HOME is not authority to start a new
-    // checkpoint history. This value cannot come from browser task arguments.
     env.AMC_HOME = paths.homeDir; env.AMC_CREDENTIALS_FILE = paths.file; env.AMC_VAULT_REMEMBER = "0";
-    return env;
+    const checkpoints = controlCheckpointRoot(environment.AMC_HOME?.trim() || environment.AMC_CONTROL_CHECKPOINT_DIR?.trim() ? environment : process.env, workspace);
+    if (!env.AMC_CONTROL_CHECKPOINT_DIR?.trim() && controlCheckpointRoot(env) !== checkpoints) env.AMC_CONTROL_CHECKPOINT_DIR = checkpoints;
+    return runtimeChildEnv(env, true);
   }
   async function configuration(actor: NativeTaskActor): Promise<NativeTaskConfiguration> {
     assertActor(actor);

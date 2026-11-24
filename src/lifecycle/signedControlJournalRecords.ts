@@ -1,5 +1,4 @@
-import { homedir } from "node:os";
-import { readFileSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { ensureSigningKeys } from "../crypto/keys.js";
@@ -8,7 +7,11 @@ import { signatureEnvelopeSchema, verifySignatureEnvelope, type VerifiableSignat
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { isWithin } from "../utils/pathSafety.js";
+import {
+  checkpointDirectory, prepareCheckpointWriteDirectory, recordCheckpointFailure,
+  SignedControlJournalError, removePendingCheckpoint, resolvedWorkspacePath, writeControlCheckpoint
+} from "./controlCheckpointStorage.js";
+export { resolvedWorkspacePath, SignedControlJournalError } from "./controlCheckpointStorage.js";
 
 export const SIGNED_CONTROL_JOURNAL_SCHEMA_VERSION = "2026-07-10" as const;
 
@@ -72,24 +75,6 @@ export interface SignedControlJournalSnapshot<T> {
   reason: string;
 }
 
-export class SignedControlJournalError extends Error {
-  readonly code = "INTEGRITY" as const;
-
-  constructor(message: string) {
-    super(message);
-    this.name = "SignedControlJournalError";
-  }
-}
-
-export function resolvedWorkspacePath(workspace: string): string {
-  const absolute = resolve(workspace);
-  try {
-    return realpathSync(absolute);
-  } catch {
-    return absolute;
-  }
-}
-
 export function physicalPath(path: string): string {
   let cursor = resolve(path);
   const missingSegments: string[] = [];
@@ -110,21 +95,9 @@ export function workspacePathSha256(workspace: string): string {
   return sha256Hex(resolvedWorkspacePath(workspace));
 }
 
-function controlCheckpointRoot(): string {
-  const configured = process.env.AMC_CONTROL_CHECKPOINT_DIR?.trim();
-  return physicalPath(configured || join(homedir(), ".amc", "control-checkpoints"));
-}
-
 export function controlCheckpointDir(workspace: string, controlKind: SignedControlKind): string {
-  const root = controlCheckpointRoot();
   const governed = resolvedWorkspacePath(workspace);
-  // Segment-aware: a prefix test accepted `<workspace>/..cache` as outside (P0-27 F3).
-  if (isWithin(governed, root)) {
-    throw new SignedControlJournalError(
-      `Control checkpoint root ${root} must be outside the governed workspace ${governed}. Set AMC_CONTROL_CHECKPOINT_DIR to a directory outside the workspace.`
-    );
-  }
-  return join(root, workspacePathSha256(workspace), controlKind);
+  return checkpointDirectory(governed, controlKind);
 }
 
 export function signedControlJournalEntryPath(journalDir: string, revision: number): string {
@@ -324,19 +297,27 @@ export type SignedControlAppendInput<T> = {
   afterTrustPinCommit?: () => void; afterCheckpointCommit?: () => void;
 };
 
+function preparedJournalDirectory(workspace: string, kind: SignedControlKind): string {
+  try {
+    return prepareCheckpointWriteDirectory(workspace, kind);
+  } catch (error) {
+    throw recordCheckpointFailure(workspace, kind, "prepare checkpoint storage", error);
+  }
+}
+
 export function publishSignedControlRecords<T>(input: SignedControlAppendInput<T>, entry: JournalEntryRecord,
   checkpoint: CheckpointRecord, trustPin: TrustPinRecord | null): SignedControlJournalSnapshot<T> {
   const revision = entry.revision, createdAt = entry.createdAt;
   const entryEnvelope = embeddedEnvelope(input.controlKind, entry.signature);
   const checkpointEnvelope = embeddedEnvelope(input.controlKind, checkpoint.signature);
   const entryPath = signedControlJournalEntryPath(input.journalDir, revision);
-  const checkpointPath = signedControlCheckpointPath(input.workspace, input.controlKind, revision);
-  const pendingPath = signedControlPendingPath(input.workspace, input.controlKind);
+  const checkpointDir = preparedJournalDirectory(input.workspace, input.controlKind);
+  const checkpointPath = signedControlJournalEntryPath(checkpointDir, revision);
+  const pendingPath = join(checkpointDir, "pending.json");
   const entryBytes = Buffer.from(`${canonicalize(entry)}\n`, "utf8"), entrySha256 = sha256Hex(entryBytes);
   const checkpointBytes = Buffer.from(`${canonicalize(checkpoint)}\n`, "utf8"), checkpointSha256 = sha256Hex(checkpointBytes);
   ensureDir(input.journalDir);
-  ensureDir(controlCheckpointDir(input.workspace, input.controlKind));
-  writeFileAtomic(pendingPath, checkpointBytes, 0o600);
+  writeControlCheckpoint(input.workspace, input.controlKind, pendingPath, checkpointBytes);
   input.afterPendingCommit?.();
   writeFileAtomic(entryPath, entryBytes, 0o600);
   parseAndVerifyEntry({
@@ -363,11 +344,11 @@ export function publishSignedControlRecords<T>(input: SignedControlAppendInput<T
       genesisCheckpointSha256: checkpointSha256,
       createdAt
     });
-    writeFileAtomic(signedControlTrustPinPath(input.workspace, input.controlKind), `${canonicalize(pin)}\n`, 0o600);
+    writeControlCheckpoint(input.workspace, input.controlKind, join(checkpointDir, "trust-pin.json"), `${canonicalize(pin)}\n`);
     input.afterTrustPinCommit?.();
   }
 
-  writeFileAtomic(checkpointPath, checkpointBytes, 0o600);
+  writeControlCheckpoint(input.workspace, input.controlKind, checkpointPath, checkpointBytes);
   parseAndVerifyCheckpoint({
     workspace: input.workspace,
     controlKind: input.controlKind,
@@ -378,7 +359,7 @@ export function publishSignedControlRecords<T>(input: SignedControlAppendInput<T
     expectedSignerType: checkpointEnvelope.signer.type
   });
   input.afterCheckpointCommit?.();
-  unlinkSync(pendingPath);
+  removePendingCheckpoint(input.workspace, input.controlKind, pendingPath);
 
   return {
     integrity: "trusted",

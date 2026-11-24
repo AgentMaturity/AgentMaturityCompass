@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { runtimeChildEnv } from "../utils/providerKeys.js";
 import type { SmokeStep } from "./smokeSchema.js";
 
 export async function runStep(
@@ -176,7 +177,7 @@ export async function startStudioChildProcess(params: {
       cwd: params.repoRoot,
       stdio: ["ignore", "pipe", "pipe"],
       env: {
-        ...process.env,
+        ...runtimeChildEnv(process.env, true),
         AMC_WORKSPACE_DIR: params.workspace,
         AMC_BIND: params.host,
         AMC_STUDIO_PORT: String(params.apiPort),
