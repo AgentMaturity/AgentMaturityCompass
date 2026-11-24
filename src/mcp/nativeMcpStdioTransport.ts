@@ -1,8 +1,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { ReadBuffer, serializeMessage } from "@modelcontextprotocol/sdk/shared/stdio.js";
+import { serializeMessage } from "@modelcontextprotocol/sdk/shared/stdio.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import { ErrorCode, JSONRPCMessageSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { terminateTree, waitForTreeExit } from "../exec/processTree.js";
+import { assertNoDuplicateJsonKeys } from "../utils/json.js";
+import { NATIVE_MCP_SAMPLING_WIRE_BYTES, nativeMcpSamplingId, NativeMcpServerSampling, type NativeMcpSamplingHandler } from "./nativeMcpServerSampling.js";
 
 /** Orderly-exit wait after stdin closes, then the SIGTERM-to-SIGKILL grace for the whole group. */
 const CLOSE_GRACE_MS = 2_000;
@@ -14,6 +16,7 @@ export interface NativeMcpStdioLaunch {
   readonly env: Readonly<Record<string, string>>;
   readonly maxBufferSize: number;
   readonly onStderr: (chunk: Buffer) => void;
+  readonly sampling?: NativeMcpSamplingHandler;
 }
 
 /**
@@ -26,12 +29,17 @@ export class NativeMcpStdioTransport implements Transport {
   onerror?: Transport["onerror"];
   onmessage?: Transport["onmessage"];
   private child?: ChildProcess;
-  private readonly buffer: ReadBuffer;
+  private readonly sampling: NativeMcpServerSampling;
+  private readonly parts: Buffer[] = [];
+  private bufferedBytes = 0;
   private closing?: Promise<void>;
 
   constructor(private readonly launch: NativeMcpStdioLaunch) {
-    this.buffer = new ReadBuffer({ maxBufferSize: launch.maxBufferSize });
+    this.sampling = new NativeMcpServerSampling(launch.sampling, message => this.sendSampling(message));
   }
+
+  get samplingConfigured(): boolean { return this.sampling.configured; }
+  activateSampling(): void { this.sampling.activate(); }
 
   start(): Promise<void> {
     if (this.child) return Promise.reject(new Error("MCP stdio transport already started"));
@@ -41,32 +49,94 @@ export class NativeMcpStdioTransport implements Transport {
       this.child = child;
       child.once("error", error => { reject(error); this.onerror?.(error); });
       child.once("spawn", () => resolve());
-      child.once("close", () => this.onclose?.());
+      child.once("exit", () => this.sampling.close());
+      child.once("close", () => { this.sampling.close(); this.onclose?.(); });
       child.stdin?.on("error", error => this.onerror?.(error));
       child.stdout?.on("error", error => this.onerror?.(error));
       child.stderr?.on("data", (chunk: Buffer) => this.launch.onStderr(chunk));
-      child.stdout?.on("data", (chunk: Buffer) => {
-        try { this.buffer.append(chunk); }
-        catch (error) { this.onerror?.(error as Error); void this.close().catch(() => {}); return; }
-        for (;;) {
-          let message: JSONRPCMessage | null;
-          try { message = this.buffer.readMessage(); }
-          catch (error) { this.onerror?.(error as Error); continue; }
-          if (message === null) break;
-          this.onmessage?.(message);
-        }
-      });
+      child.stdout?.on("data", (chunk: Buffer) => this.receiveChunk(chunk));
+    });
+  }
+
+  private receiveChunk(chunk: Buffer): void {
+    if (this.closing) return;
+    if (this.bufferedBytes + chunk.length > this.launch.maxBufferSize) {
+      this.fail(new Error(`MCP stdio buffer exceeds ${this.launch.maxBufferSize} bytes`));
+      return;
+    }
+    for (let start = 0; start < chunk.length && !this.closing;) {
+      const end = chunk.indexOf(0x0a, start);
+      const part = chunk.subarray(start, end < 0 ? chunk.length : end);
+      if (end < 0) { this.parts.push(part); this.bufferedBytes += part.length; return; }
+      const frame = this.parts.length ? Buffer.concat([...this.parts, part], this.bufferedBytes + part.length) : part;
+      this.clearFrame();
+      this.receiveFrame(frame);
+      start = end + 1;
+    }
+  }
+
+  private receiveFrame(frame: Buffer): void {
+    const text = frame.toString("utf8");
+    let raw: unknown;
+    try { raw = JSON.parse(text); }
+    catch { this.onerror?.(new Error("MCP stdio returned invalid JSON")); return; }
+    let sampling = false;
+    let id: ReturnType<typeof nativeMcpSamplingId>;
+    if (raw && typeof raw === "object" && "method" in raw && "id" in raw) {
+      sampling = raw.method === "sampling/createMessage";
+      if (sampling) id = nativeMcpSamplingId(raw.id);
+      if (sampling && frame.length > NATIVE_MCP_SAMPLING_WIRE_BYTES) {
+        this.sampling.reject(id, ErrorCode.InvalidParams, "MCP sampling request exceeds its wire size limit");
+        return;
+      }
+      try {
+        if (!frame.equals(Buffer.from(text, "utf8"))) throw new Error("Invalid UTF-8");
+        assertNoDuplicateJsonKeys(text);
+        JSON.parse(text, (key, value: unknown) => {
+          if (key === "__proto__") throw new Error("Prototype field is not allowed");
+          return value;
+        });
+      } catch {
+        this.sampling.reject(undefined, ErrorCode.InvalidRequest, "MCP stdio request contains invalid or ambiguous JSON");
+        return;
+      }
+    }
+    const message = JSONRPCMessageSchema.safeParse(raw);
+    if (!message.success) {
+      if (sampling) this.sampling.reject(id, ErrorCode.InvalidRequest, id === undefined ? "Invalid MCP sampling request ID" : "Invalid MCP sampling request");
+      else this.onerror?.(new Error("MCP stdio returned an invalid JSON-RPC message"));
+      return;
+    }
+    if (!this.sampling.receive(message.data)) this.onmessage?.(message.data);
+  }
+
+  private clearFrame(): void { this.parts.length = 0; this.bufferedBytes = 0; }
+
+  private fail(error: Error): void {
+    this.onerror?.(error);
+    void this.close().catch(closeError => this.onerror?.(closeError as Error));
+  }
+
+  private sendSampling(message: JSONRPCMessage): void {
+    if (this.child?.stdin?.writableNeedDrain) {
+      this.fail(new Error("MCP stdio server is not reading sampling replies"));
+      return;
+    }
+    void this.send(message).catch(() => {
+      if (!this.closing && this.child?.exitCode === null) this.fail(new Error("Could not send MCP sampling reply"));
     });
   }
 
   send(message: JSONRPCMessage): Promise<void> {
     const stdin = this.child?.stdin;
     if (!stdin || this.closing) return Promise.reject(new Error("Not connected"));
-    return new Promise(resolve => { if (stdin.write(serializeMessage(message))) resolve(); else stdin.once("drain", resolve); });
+    return new Promise((resolve, reject) => stdin.write(serializeMessage(message), error => error ? reject(error) : resolve()));
   }
 
   close(): Promise<void> {
+    this.sampling.close();
     this.closing ??= (async () => {
+      this.clearFrame();
       const child = this.child;
       if (!child) return;
       try { child.stdin?.end(); } catch { /* Already closed. */ }
@@ -80,7 +150,7 @@ export class NativeMcpStdioTransport implements Transport {
       const cancel = terminateTree(child, CLOSE_GRACE_MS);
       try {
         if (!await waitForTreeExit(child, 2 * CLOSE_GRACE_MS)) throw new Error("MCP stdio server process tree did not exit after SIGTERM and SIGKILL");
-      } finally { cancel(); this.buffer.clear(); }
+      } finally { cancel(); }
     })();
     return this.closing;
   }

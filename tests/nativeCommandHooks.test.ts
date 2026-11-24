@@ -29,6 +29,10 @@ import { LlmRuntime } from "../src/llm/adapter/llmRuntime.js";
 import { FixedCredentials, LOOP_MODEL, LOOP_PROVIDER, scriptedAdapter, silentTransport, textStep } from "./helpers/agentLoopHarness.js";
 import { imageInput } from "./fixtures/nativeAcpImageRuntime.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
+import { withNativeMcpPromptCli } from "./helpers/nativeMcpPromptCli.js";
+import { projectHookRuns } from "../src/extensions/nativeCommandHookEvidence.js";
+import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
+import { verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 
 /**
  * SH-EXT-01: operator command hooks (.amc/hooks.json). The fixtures run bound scripts using the test's Node executable.
@@ -83,6 +87,26 @@ const runtime = (root: string) => {
 };
 const execution = (name: string, args: Record<string, unknown> = { path: "x" }) => ({ token: "t", callId: "call-1", rootCallId: "call-1", name, agentId: "default",
   workspace: "/w", actionClass: "WRITE_LOW" as const, requestedMode: "EXECUTE" as const, effectiveMode: "EXECUTE" as const, arguments: args, parentToken: null });
+
+function mcpPromptCli(root: string, operatorText: string, serverText: string) {
+  initWorkspace({ workspacePath: root, agentId: "default", trustBoundaryMode: "isolated" });
+  const peer = join(root, "prompt-peer.cjs");
+  writeFileSync(peer, `
+    const replies = {
+      "prompts/list": { prompts: [{ name: "greeting", arguments: [{ name: "name", required: true }] }] },
+      "prompts/get": { messages: [{ role: "user", content: { type: "text", text: ${JSON.stringify(serverText)} } }] }
+    };
+    require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+      const { id, method, params } = JSON.parse(line);
+      if (id === undefined) return;
+      const result = method === "initialize"
+        ? { protocolVersion: params.protocolVersion, capabilities: { prompts: {} }, serverInfo: { name: "fixture", version: "1" } }
+        : replies[method];
+      console.log(JSON.stringify({ jsonrpc: "2.0", id, ...(!result ? { error: { code: -32601, message: "Method not found" } } : { result }) }));
+    });
+  `);
+  return withNativeMcpPromptCli({ workspace: root, server: { id: "fixture", command: process.execPath, args: [peer], timeoutMs: 5000 } }, operatorText);
+}
 
 describe("hooks.json parsing and matchers", () => {
   it("parses Claude's file shape into argv handlers and refuses regular expressions", () => {
@@ -491,6 +515,44 @@ describe("real surfaces", () => {
       expect(command.failures).toHaveLength(1);
       expect(command.errors.join("\n")).toContain("no deploys: /deploy prod");
     } finally { process.chdir(cwd); }
+  }, 60_000);
+  it.each(["operator prefix", ""])("screens the complete MCP opening message with operator text %j", async operatorText => {
+    const root = workspace();
+    const marker = "MCP_HOOK_FIXTURE_MARKER", observed = join(root, "hook-input.jsonl");
+    // Place the marker beyond the ordinary 32 KiB hook cap, within the MCP prompt cap.
+    const serverText = `${"ordinary sentence.\n".repeat(2000)}${marker}`;
+    const fixture = mcpPromptCli(root, operatorText, serverText);
+    const script = `${READ_STDIN}require('node:fs').appendFileSync(${JSON.stringify(observed)},JSON.stringify(i.prompt)+'\\n');
+      if(i.prompt?.includes(${JSON.stringify(marker)})){process.stderr.write('MCP marker blocked');process.exit(2)}})`;
+    install(root, { UserPromptSubmit: [{ hooks: [{ type: "command", command: node(root, script) }] }] });
+
+    const result = await fixture.prompt();
+    expect(result.fail).toHaveBeenCalledOnce();
+    expect(result.errors.join("\n")).toContain("MCP marker blocked");
+    const inputs: string[] = readFileSync(observed, "utf8").trim().split("\n").map(line => JSON.parse(line));
+    expect(inputs.slice(0, -1)).toEqual(operatorText ? [operatorText] : []);
+    const opening = inputs.at(-1)!;
+    expect(opening.startsWith(`${operatorText ? `${operatorText}\n\n` : ""}[amc: MCP prompt mcp:fixture/greeting `)).toBe(true);
+    expect(opening).toContain(`\n${serverText}\n[amc: end of MCP prompt mcp:fixture/greeting `);
+    const id = result.errors[0]!.match(/MCP prompt refused in session ([\w-]+)/)![1]!;
+    const rows = readNativeSessionEvents(root, id);
+    expect(projectHookRuns(rows)).toEqual([expect.objectContaining({ event: "UserPromptSubmit", decision: "deny", exitCode: 2 })]);
+    const promptEvidence = rows.map(row => JSON.parse(row.meta_json)).filter(meta => meta.auditType === "NATIVE_MCP_PROMPT");
+    expect(promptEvidence).toEqual([expect.objectContaining({ status: "refused", reason: "hook", scan: "clean" })]);
+    expect(verifyLedgerIntegrity(root).chain).toEqual({ ok: true, errors: [] });
+    expect(rows.filter(row => row.event_type === "request/header")).toEqual([]);
+  }, 60_000);
+  it("refuses an MCP opening above the full hook limit even when the hook accepts an ordinary digest", async () => {
+    const root = workspace();
+    const fixture = mcpPromptCli(root, "x".repeat(128 * 1024), "A greeting from the test server.");
+    install(root, { UserPromptSubmit: [{ hooks: [{ type: "command", command: node(root, "process.exit(0)"), acceptTruncatedInput: true }] }] });
+    const result = await fixture.prompt();
+    expect(result.fail).toHaveBeenCalledOnce();
+    expect(result.errors.join("\n")).toContain("the MCP opening message exceeds 131072 bytes");
+    const id = result.errors[0]!.match(/MCP prompt refused in session ([\w-]+)/)![1]!;
+    const rows = readNativeSessionEvents(root, id);
+    expect(projectHookRuns(rows)).toEqual([expect.objectContaining({ event: "UserPromptSubmit", decision: "deny", code: "INPUT_TOO_LARGE" })]);
+    expect(rows.filter(row => row.event_type === "request/header")).toEqual([]);
   }, 60_000);
   it("refuses a foreign delegate while a hooks.json is present, because the foreign child never runs it (skeptic)", () => {
     const root = workspace();

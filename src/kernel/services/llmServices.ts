@@ -102,12 +102,12 @@ export class LlmSeamService extends AmcSeam {
    * The registry is shared deliberately: a child must not be able to reach a
    * provider its parent could not. Only the session differs.
    */
-  runtimeForSession(session: LlmServiceConfig["session"]): LlmRuntime {
+  runtimeForSession(session: LlmServiceConfig["session"], isolatedCredentials?: CredentialsService): LlmRuntime {
     return new LlmRuntime({
       session,
-      credentials: this.config.credentials,
+      credentials: isolatedCredentials ?? this.config.credentials,
       registry: this.registry,
-      ...(this.config.onLiveText === undefined ? {} : { onLiveText: this.config.onLiveText }),
+      ...(isolatedCredentials !== undefined || this.config.onLiveText === undefined ? {} : { onLiveText: this.config.onLiveText }),
       ...(this.config.transport !== undefined ? { transport: this.config.transport } : {}),
       ...(this.config.encoders !== undefined ? { encoders: this.config.encoders } : {}),
       ...(this.config.now !== undefined ? { now: this.config.now } : {})

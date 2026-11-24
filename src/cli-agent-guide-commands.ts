@@ -7,6 +7,7 @@ import type { Command } from "commander";
 import { inspectNativeFirstUse, NATIVE_FIRST_USE_PROVIDER_LIST, renderNativeFirstUseGuide, type NativeFirstUseOptions } from "./setup/nativeFirstUseGuide.js";
 import { NativeMcpConfigError } from "./setup/nativeMcpConfig.js";
 import type { AgentLoopCliIo } from "./cli-agent-options.js";
+import { reportMcpPromptRefused, showNativeMcpPrompts } from "./cli/nativeMcpPromptOptions.js";
 
 export function selectedAgentOption(command: Command): string | undefined {
   return command.opts<{ agent?: string }>().agent ?? command.optsWithGlobals<{ agent?: string }>().agent;
@@ -37,13 +38,15 @@ export function registerAgentGuideCommands(group: Command, io: AgentLoopCliIo): 
     .option("--credentials-home <dir>", "credential home used to resolve explicit server credential references")
     .option("--credentials-file <path>", "explicit credential file used to resolve server credential references")
     .option("--json", "Output the discovered catalog and exact generated allowlist names")
+    .option("--prompts", "list prompt names and arguments for this server; no prompt is used or tool granted")
     .option("--authorize", "interactively authorize an OAuth (auth.kind oauth2) HTTP server: prints the authorization URL, stores the grant, then reads the catalog")
     .option("--diagnostics", "on failure, print the server's scrubbed, bounded stderr and logging tail to stderr (operator use only)")
-    .action(async (opts: { config: string; credentialsHome?: string; credentialsFile?: string; json?: boolean; authorize?: boolean; diagnostics?: boolean }) => {
+    .action(async (opts: { config: string; credentialsHome?: string; credentialsFile?: string; json?: boolean; authorize?: boolean; diagnostics?: boolean; prompts?: boolean }) => {
       const controller = new AbortController();
       const cancel = () => controller.abort();
       process.on("SIGINT", cancel);
       try {
+        if (opts.prompts) { await showNativeMcpPrompts(io, opts, process.cwd(), controller.signal); return; }
         const { authorizeNativeMcpCatalog, loadNativeMcpConfiguration, resolveNativeMcpServer } = await import("./setup/nativeMcpConfig.js");
         const { discoverNativeMcpCatalog, nativeMcpToolName } = await import("./mcp/nativeMcpClient.js");
         const loaded = loadNativeMcpConfiguration(opts.config);
@@ -69,6 +72,7 @@ export function registerAgentGuideCommands(group: Command, io: AgentLoopCliIo): 
         const { jsonForTerminal } = await import("./mcp/mcpAddReview.js");
         io.log(jsonForTerminal(receipt));
       } catch (error) {
+        if (reportMcpPromptRefused(io, error)) return;
         // These classes carry fixed local diagnostics only, never server or network text.
         const fixed = error instanceof NativeMcpConfigError || (error instanceof Error && ["NativeMcpHttpRefused", "NativeMcpProtocolRefused"].includes(error.name));
         io.error(fixed ? (error as Error).message : "MCP discovery failed or was cancelled. Check the explicit config and credential references; no catalog or grant is accepted.");

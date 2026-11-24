@@ -205,6 +205,20 @@ function denyAs(workspace: string, approvalRequestId: string, who: string): void
 }
 
 describe("P3.3 — the approval seam normalizes answerers and fails closed", () => {
+  test("a human-only ask cannot use an automatic answerer or a zero-person quorum", async () => {
+    const fixture = newFixture();
+    const controller = new AbortController();
+    const seam = new ApprovalSeam({ session: fixture.session, workspace: fixture.workspace, agentId: "default",
+      answerers: [answerer("automatic", async () => "allow")],
+      onRaised: () => controller.abort() });
+    const ask = { ...ASK, toolName: "mcp_sampling", actionClass: "READ_ONLY" as const, humanRequired: true as const, signal: controller.signal };
+    const result = await seam.request(ask);
+    expect(result.proceed).toBe(false);
+    expect(result.answeredBy).toBe("approvals-engine");
+    expect(listApprovalRequests({ workspace: fixture.workspace, agentId: "default" })[0]?.requiredApprovals).toBe(1);
+    fixture.finish();
+  });
+
   test("a rogue answerer's out-of-union value becomes unavailable and does NOT proceed", async () => {
     const fixture = newFixture();
     const seam = new ApprovalSeam({

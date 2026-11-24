@@ -57,7 +57,7 @@ const managedFloorSchema = z.strictObject({
     })).max(64)
   }).optional(),
   shell: z.strictObject({ allowUnconfined: z.boolean() }).optional(),
-  extensions: z.strictObject({ workspaceCommandHooks: z.boolean().optional(), workspaceMcpServers: z.boolean().optional(), unreviewedSkills: z.boolean().optional() }).optional(),
+  extensions: z.strictObject({ workspaceCommandHooks: z.boolean().optional(), workspaceMcpServers: z.boolean().optional(), unreviewedSkills: z.boolean().optional(), mcpSampling: z.boolean().optional() }).optional(),
   signing: z.strictObject({ required: z.boolean() }).optional(),
   folderTrust: z.strictObject({ requirePersonConsent: z.boolean() }).optional()
 });
