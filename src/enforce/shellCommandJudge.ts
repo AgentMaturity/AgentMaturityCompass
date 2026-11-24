@@ -303,7 +303,7 @@ function commandTexts(command: JudgedCommand): string[] {
 }
 
 /** Whether a deny pattern hits one command. */
-export function denyPatternHitsCommand(pattern: RegExp, command: JudgedCommand): boolean {
+function denyPatternHitsCommand(pattern: RegExp, command: JudgedCommand): boolean {
   return commandTexts(command).some(text => pattern.test(text));
 }
 
