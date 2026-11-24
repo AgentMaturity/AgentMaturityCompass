@@ -60,7 +60,13 @@ export function operatorRefusalText(refusal: OperatorRefusal): string {
   }
 }
 
+const DSAR_SIGNING_PATHS = [
+  "vault dsar open", "vault dsar search", "vault dsar review", "vault dsar request-erasure-approval",
+  "vault dsar export", "vault dsar erase", "vault dsar rectification-note", "vault dsar close"
+];
+
 const GOVERNANCE_PREFIXES = [
+  ...DSAR_SIGNING_PATHS,
   "user", "trust", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
   "connect hooks remove", "lease issue", "gateway", "ticket issue", "workorder", "notary sign", "mcp add", "mcp sign"
 ];

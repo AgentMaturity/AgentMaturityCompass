@@ -17,6 +17,7 @@ import {
   NATIVE_UPDATE_APPROVAL_INTENT, NATIVE_UPDATE_APPROVAL_SCHEMA, NATIVE_UPDATE_APPROVAL_TOOL
 } from "./approvalSchemas.js";
 import { inCheckPass, readFileInPass } from "../utils/checkPass.js";
+import { admitSubjectErasureApprovalRecord, type SubjectErasureApprovalAuthority } from "../vault/dsarApprovalAuthority.js";
 export { approvalRequestSchema, approvalDecisionSchema, approvalConsumedSchema, approvalRequestBindingDigest } from "./approvalSchemas.js";
 import type { ApprovalRequestRecord, ApprovalDecisionRecord, ApprovalConsumedRecord, ApprovalRequestStatus, ApprovalDecisionKind } from "./approvalSchemas.js";
 export type { ApprovalRequestRecord, ApprovalDecisionRecord, ApprovalConsumedRecord, ApprovalRequestStatus, ApprovalDecisionKind } from "./approvalSchemas.js";
@@ -168,8 +169,8 @@ export function createApprovalRequestRecord(input: {
   };
   authorizationIntent?: Record<string, unknown>;
   initiator?: string;
-}): { request: ApprovalRequestRecord; path: string; sigPath: string } {
-  const { request, path } = prepareApprovalRequestRecord(input);
+}, authority?: SubjectErasureApprovalAuthority): { request: ApprovalRequestRecord; path: string; sigPath: string } {
+  const { request, path } = prepareApprovalRequestRecord(input, undefined, authority);
   writeFileAtomic(path, JSON.stringify(request, null, 2), 0o644);
   const sigPath = signArtifact(input.workspace, path);
   return {
@@ -182,7 +183,9 @@ export function createApprovalRequestRecord(input: {
 export type ApprovalRequestRecordInput = Parameters<typeof createApprovalRequestRecord>[0];
 
 /** Shared native directory prefix and actual UUID/two-clock payload recipe; no signing or member write. */
-export function prepareApprovalRequestRecord(input: ApprovalRequestRecordInput, directories?: (phase: "attempted" | "returned") => void) {
+export function prepareApprovalRequestRecord(input: ApprovalRequestRecordInput, directories?: (phase: "attempted" | "returned") => void,
+  authority?: SubjectErasureApprovalAuthority) {
+  admitSubjectErasureApprovalRecord(input, authority);
   const agentId = resolveAgentId(input.workspace, input.agentId);
   directories?.("attempted");
   ensureDirs(input.workspace, agentId);
