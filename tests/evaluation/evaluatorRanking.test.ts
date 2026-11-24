@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { GradingManifest } from "../../src/eval/gradingManifest.js";
 import { rankVariants, type RankableResults, type RankedVariant, type RankOutcome } from "../../src/eval/variantRanking.js";
 
-const GRADING: GradingManifest = { schema: "amc.eval-grading/v1", evaluatorDigest: "e", graderMode: "confined-or-refused", observedConfinement: [], fixtures: {}, graderFixtures: {}, checks: { t: "c" }, judges: [], taskSelection: null };
+const GRADING: GradingManifest = { schema: "amc.eval-grading/v2", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: {}, checks: { t: "c" }, judges: [], applied: {}, taskSelection: null };
 type Attempt = { verdict: string; required: string[]; optional?: string[]; model: number | null; tool?: number };
 const results = (attempts: Attempt[], extra: Partial<RankableResults> = {}): RankableResults => ({
   suiteSha256: "s1", fixtures: {}, taskSelection: null, attemptsPerTask: attempts.length, grading: GRADING,
@@ -41,12 +41,13 @@ describe("rankVariants", () => {
   it("refuses, with a typed result naming the difference, variants graded under different conditions", () => {
     const other = (patch: Partial<GradingManifest>) => results([pass(1)], { grading: { ...GRADING, ...patch } });
     for (const [field, patch] of [["graderMode", { graderMode: "unsafe-unconfined-allowed" }], ["graderFixtures", { graderFixtures: { t: { "check.mjs": "x:644" } } }],
-      ["evaluatorDigest", { evaluatorDigest: "other" }], ["judges", { judges: [{ task: "t", criterion: "c", keySha256: "k", calibrationSha256: null }] }], ["checks", { checks: { t: "other" } }]] as const) {
+      ["evaluatorDigest", { evaluatorDigest: "other" }], ["judges", { judges: [{ task: "t", criterion: "c", check: 0, keySha256: "k" }] }], ["checks", { checks: { t: "other" } }],
+      ["applied", { applied: { t: { "c#0": "uncalibrated" } } }]] as const) {
       const outcome = rankVariants([{ id: "a", results: results([pass(1)]) }, { id: "b", results: other(patch as Partial<GradingManifest>) }]);
       expect(outcome, field).toEqual({ status: "not-comparable", differences: [{ variant: "b", against: "a", differences: [field] }] });
     }
     const legacy = rankVariants([{ id: "old", results: { ...results([pass(1)]), grading: undefined } }]);
-    expect(legacy).toMatchObject({ status: "not-comparable", differences: [{ differences: ["grading-conditions-unknown"] }] });
+    expect(legacy).toMatchObject({ status: "not-comparable", differences: [{ differences: [expect.stringContaining("grading-conditions-unknown")] }] });
     expect(rankVariants([{ id: "a", results: results([pass(1)]) }, { id: "b", results: results([pass(1)], { suiteSha256: "other" }) }])).toMatchObject({ status: "not-comparable" });
     expect(() => rankVariants([{ id: "a", results: results([pass(1)]) }, { id: "a", results: results([pass(1)]) }])).toThrow(/distinct/);
     expect(() => rankVariants([])).toThrow(/at least one/);

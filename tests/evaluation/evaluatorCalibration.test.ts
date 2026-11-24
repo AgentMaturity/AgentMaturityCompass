@@ -75,7 +75,7 @@ describe("calibrating a judge", () => {
 describe("which calibration counts: the newest record", () => {
   it("a newer pending, unreadable or unsealed record retires the pass; re-recording the complete record restores it", async () => {
     const { loaded, record } = await calibrated();
-    recordCalibration(ws, { schema: "amc.eval-judge-calibration/v3", status: "pending", key: record.key, runId: "next", at: Date.now() });
+    recordCalibration(ws, { schema: "amc.eval-judge-calibration/v4", status: "pending", key: record.key, runId: "next", at: Date.now() });
     expect(lookup(loaded)).toMatchObject({ status: "uncalibrated", detail: expect.stringContaining("has no result") });
     recordCalibration(ws, again(record));
     expect(lookup(loaded).status).toBe("calibrated");

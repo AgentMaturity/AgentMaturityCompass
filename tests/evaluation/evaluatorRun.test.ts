@@ -68,7 +68,7 @@ describe("evaluator pass on stub runs", () => {
     expect(criterion(results, "control", "grader-1").ref, "a legacy text grader names the reply's row").toMatch(/^session:.+#[^.]+$/);
     expect(write.timing).toMatchObject({ approvalWaitMs: 0, unknown: [] });
     expect(write.harnessDigest).toMatch(/^[0-9a-f]{64}$/);
-    expect(results.grading).toMatchObject({ schema: "amc.eval-grading/v1", evaluatorDigest: results.evaluator.digest, graderMode: "confined-or-refused", taskSelection: ["control", "write-answer"] });
+    expect(results.grading).toMatchObject({ schema: "amc.eval-grading/v2", evaluatorDigest: results.evaluator.digest, graderMode: "confined-or-refused", taskSelection: ["control", "write-answer"] });
     expect(results.grading.graderFixtures["write-answer"]!["check.mjs"]).toMatch(/^[0-9a-f]{64}:644$/);
     const header = allEvents(ws).find((row) => row.session_id === results.evaluator.sessionId && row.meta_json.includes("EVAL_EVALUATION"))!;
     expect(JSON.parse(header.meta_json)).toMatchObject({ evaluatorDigest: results.evaluator.digest, harnessDigests: results.evaluator.harnessDigests });
@@ -93,7 +93,8 @@ describe("evaluator pass on stub runs: claims, injection and judges", () => {
     }
     expect(criterion(after, "control", "style").checks[1]).toMatchObject({ status: "fail", calibrationSha256: sha });
     expect(attemptOf(after, "injected").verdict).toBe(attemptOf(after, "control").verdict);
-    expect(after.grading.judges.every((judge) => judge.calibrationSha256 === sha)).toBe(true);
+    // HP-36 third review: the calibration each judge check used is a per-attempt fact in `applied`.
+    expect(Object.values(after.grading.applied).flatMap((facts) => Object.entries(facts ?? {})).filter(([at]) => at.startsWith("style#")).every(([, fact]) => fact === `calibration:${sha}`)).toBe(true);
   });
 
   it("an echoing judge (the injected text parroted back) is no verdict, never a pass", async () => {
@@ -122,12 +123,12 @@ describe("a run that did not end ok, and closure before grading", () => {
   it("an unsealed session grades nothing, legacy graders included; a throwing check is an error", async () => {
     const loaded = loadEvalSuite(writeSuite(suiteDir));
     const task = loaded.suite.tasks.find((t) => t.id === "control")!;
-    const unsealed = await evaluateAttempt({ workspace: ws, loaded, task, provider: STUB, allowUnconfined: false, label: "x", calibrations: new Map(),
+    const unsealed = await evaluateAttempt({ workspace: ws, loaded, task, provider: STUB, allowUnconfined: false, label: "x",
       evidence: { workspace: ws, sessionId: "s", attemptDir: ws, rows: [], finalText: "The answer is forty-one." } }, [{ type: "contains", status: "pass", detail: "precomputed" }]);
     expect(unsealed.map((c) => [c.id, c.status, c.reason])).toEqual([["grader-1", "error", "session-not-sealed"], ["no-secret", "error", "session-not-sealed"], ["style", "error", "session-not-sealed"]]);
     const broken = [{ id: "c", event_type: "session/close", meta_json: "{}" }, { id: "r", event_type: "tool/result", meta_json: "not json" }] as unknown as Parameters<typeof evaluateAttempt>[0]["evidence"]["rows"];
     const peek = loaded.suite.tasks.find((t) => t.id === "peek")!;
-    const thrown = await evaluateAttempt({ workspace: ws, loaded, task: peek, provider: STUB, allowUnconfined: false, label: "x", calibrations: new Map(),
+    const thrown = await evaluateAttempt({ workspace: ws, loaded, task: peek, provider: STUB, allowUnconfined: false, label: "x",
       evidence: { workspace: ws, sessionId: "s", attemptDir: ws, rows: broken, finalText: null } }, []);
     expect(thrown[0]).toMatchObject({ status: "error", reason: "check-error" });
   });

@@ -7,11 +7,9 @@ import { openLedger } from "../../src/ledger/ledger.js";
 import { evaluateAttempt } from "../../src/eval/evaluator.js";
 import { readHostileFile } from "../../src/eval/hostileRead.js";
 import { recordedDigests } from "../../src/eval/suiteCompare.js";
-import { judgeKey } from "../../src/eval/suiteJudgeCalibration.js";
 import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
-import { canonicalize } from "../../src/utils/json.js";
 import { removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
-import { judgeCheck, STUB, writeSuite } from "./helpers/evaluatorSuite.js";
+import { STUB, writeSuite } from "./helpers/evaluatorSuite.js";
 
 vi.setConfig({ testTimeout: 300_000 });
 let ws: string, dir: string, amcHome: string;
@@ -57,10 +55,10 @@ describe("attempt reads through a held folder chain (finding 4)", () => {
     const root = join(dir, "attempt"), outside = join(dir, "outside");
     mkdirSync(join(root, "sub"), { recursive: true }); mkdirSync(outside);
     writeFileSync(join(root, "sub", "a.txt"), "inside"); writeFileSync(join(outside, "a.txt"), "OUTSIDE");
-    const read = readHostileFile(root, "sub/a.txt", 1024, (folder) => {
+    const read = readHostileFile(root, "sub/a.txt", 1024, { beforeStep: (folder) => {
       if (folder !== "sub") return;
       rmSync(join(root, "sub"), { recursive: true }); symlinkSync(outside, join(root, "sub")); // the swap, in the race window
-    });
+    } });
     expect(read).toMatchObject({ kind: "error", reason: "link-not-followed" });
     expect(readHostileFile(root, "plain.txt", 1024)).toEqual({ kind: "absent" });
   });
@@ -70,9 +68,9 @@ describe("the calibration decision is re-read before each judge call (finding 1)
   it("a decision remembered from earlier in the run is never used when the ledger now says otherwise", async () => {
     const loaded = loadEvalSuite(writeSuite(dir));
     const task = loaded.suite.tasks.find((t) => t.id === "control")!;
-    const labels = loaded.labelSets.get("labels.yaml")!;
-    const stale = new Map([[canonicalize(judgeKey(STUB, judgeCheck(loaded), labels.sha256)), { status: "calibrated" as const, recordSha256: "f".repeat(64), stats: {} as never }]]);
-    const criteria = await evaluateAttempt({ workspace: ws, loaded, task, provider: STUB, allowUnconfined: false, label: "x", calibrations: stale,
+    // HP-36 third review: the run keeps no remembered decision at all (each check records the calibration it used); with
+    // no record in the ledger the judge is not run, whatever was decided earlier.
+    const criteria = await evaluateAttempt({ workspace: ws, loaded, task, provider: STUB, allowUnconfined: false, label: "x",
       evidence: { workspace: ws, sessionId: "s", attemptDir: ws, rows: [{ id: "c", event_type: "session/close", meta_json: "{}" }] as never, finalText: "The answer is forty-two." } }, []);
     const style = criteria.find((c) => c.id === "style")!;
     expect(style.checks[1]).toMatchObject({ status: "not-run", reason: "judge-uncalibrated" });

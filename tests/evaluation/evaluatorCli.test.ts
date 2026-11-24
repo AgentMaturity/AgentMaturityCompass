@@ -85,7 +85,8 @@ describe("eval suite evaluator commands: calibration and refusals", () => {
     expect(runAfter.join("\n")).toContain("style pass: ok (advisory, not counted)");
     const notComparable = await run("rank", before, after);
     expect(process.exitCode).toBe(2);
-    expect(notComparable.join("\n")).toContain("not comparable: before.json against after.json: judges");
+    // HP-36 third review: the calibration a judge used is now a per-attempt fact (`applied`), no longer part of `judges`.
+    expect(notComparable.join("\n")).toContain("not comparable: before.json against after.json: applied");
   });
 
   it("refuses to rank an edited results file and reports a suite with no judge", async () => {

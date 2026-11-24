@@ -40,10 +40,10 @@ describe("complete reads (finding 4)", () => {
 
 describe("calibration item sessions (lead decision on items)", () => {
   it("an item whose judge session is not sealed does not stand", () => {
-    const key = { providerId: "stub", model: "amc-stub-1", contractSha256: "c", rubricSha256: "r" };
+    const key = { providerId: "stub", model: "amc-stub-1", baseUrl: "stub://", contractSha256: "c", rubricSha256: "r", labelSetSha256: "l" };
     const meta = { agentId: "eval-judge", caseExecution: { casebookId: calibrationCasebook("run"), trialId: "i0", caseSha256: "r", configDigest: "c" } };
     const rows = [{ id: "o", session_id: "s1", event_type: "session/open", meta_json: JSON.stringify(meta) }] as unknown as EvidenceEvent[];
-    const counted = sessionVerdicts({ workspace: dir, runId: "run", items: [{ id: "i0", sessionId: "s1", nonce: "n" }], key, rows, sealed: new Set() });
+    const counted = sessionVerdicts({ workspace: dir, runId: "run", items: [{ id: "i0", sessionId: "s1", nonce: "n" }], key, rows, sealed: new Set(), answers: new Map([["i0", "a"]]) });
     expect(counted).toEqual({ problem: "the judge session of item i0 is missing from the ledger or not sealed" });
   });
 });
@@ -51,10 +51,10 @@ describe("calibration item sessions (lead decision on items)", () => {
 describe("observed confinement (finding 10)", () => {
   it("records each command check as it actually ran: confined, unconfined, refused or not run", () => {
     const loaded = loadEvalSuite(writeSuite(dir));
-    const manifest = gradingManifest({ workspace: dir, loaded, tasks: [], provider: { providerId: "stub" }, allowUnconfined: true, taskSelection: null, calibrations: new Map(),
-      commandChecks: [{ type: "tests", status: "pass", confined: true, backend: "seatbelt" }, { type: "script", status: "pass", confined: false, backend: "none" },
-        { type: "tests", status: "error", reason: "grader-not-confined", confined: false, backend: "seatbelt" }, { type: "script", status: "error" }, { type: "regex", status: "pass" }] });
-    expect(manifest.observedConfinement).toEqual(["none:not-run", "none:unconfined", "seatbelt:confined", "seatbelt:refused"]);
+    // HP-36 third review: recorded per task and per check (`applied`), no longer as one sorted set.
+    const manifest = gradingManifest({ loaded, tasks: [], provider: { providerId: "stub" }, allowUnconfined: true, taskSelection: null, graded: [{ taskId: "t", attempts: [{ criteria: [{ id: "c", checks: [{ type: "tests", status: "pass", confined: true, backend: "seatbelt" }, { type: "script", status: "pass", confined: false, backend: "none" },
+        { type: "tests", status: "error", reason: "grader-not-confined", confined: false, backend: "seatbelt" }, { type: "script", status: "error" }, { type: "regex", status: "pass" }] }] }] }] });
+    expect(manifest.applied).toEqual({ t: { "c#0": "seatbelt:confined", "c#1": "none:unconfined", "c#2": "seatbelt:refused" } });
   });
 });
 
@@ -72,7 +72,7 @@ describe("run records (findings 10 and 11)", () => {
       const digest = (r: typeof four) => r.results.tasks[0]!.attempts[0]!.variantDigest;
       expect(digest(four)).toMatch(/^[0-9a-f]{64}$/);
       expect(digest(five)).not.toBe(digest(four));
-      const observed = four.results.grading?.observedConfinement ?? [];
+      const observed = Object.values((four.results.grading?.applied ?? {}) as Record<string, Record<string, string> | null>).flatMap((facts) => Object.values(facts ?? {}));
       expect(observed.length, "the tests check in write-answer ran or was refused").toBeGreaterThan(0);
       expect(observed.every((mode) => /^[\w-]+:(confined|refused|unconfined)$/.test(mode)), observed.join(",")).toBe(true);
     } finally { process.chdir(cwd); removeWorkspace(ws); rmSync(home, { recursive: true, force: true }); }

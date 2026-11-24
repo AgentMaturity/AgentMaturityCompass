@@ -25,7 +25,7 @@ const resultsJson = (grading: Record<string, unknown> | undefined): string => JS
 
 describe("the baseline gate", () => {
   it("is inconclusive, naming the fields, when the grading conditions differ; old files are marked unknown", () => {
-    const grading = { schema: "amc.eval-grading/v1", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: { t: { "check.mjs": "a:644" } }, checks: {}, judges: [], taskSelection: null };
+    const grading = { schema: "amc.eval-grading/v2", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: { t: { "check.mjs": "a:644" } }, checks: {}, judges: [], applied: {}, taskSelection: null };
     const baselineSource = resultsJson(grading);
     const baseline = JSON.stringify(baselineFromResults(baselineSource));
     const changed = resultsJson({ ...grading, graderFixtures: { t: { "check.mjs": "b:644" } } });

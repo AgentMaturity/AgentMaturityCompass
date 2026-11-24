@@ -55,7 +55,7 @@ describe("staging keeps the platform's spelling (finding 9)", () => {
   });
 });
 
-const GRADING: GradingManifest = { schema: "amc.eval-grading/v1", evaluatorDigest: "e", graderMode: "confined-or-refused", observedConfinement: [], fixtures: {}, graderFixtures: {}, checks: {}, judges: [], taskSelection: null };
+const GRADING: GradingManifest = { schema: "amc.eval-grading/v2", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: {}, checks: {}, judges: [], applied: {}, taskSelection: null };
 const results = (criteria: Array<{ id: string; required: boolean; status: string; checks?: unknown[] }>, verdict = "pass", grading: GradingManifest | undefined = GRADING): RankableResults => ({
   suiteSha256: "s", fixtures: {}, taskSelection: null, attemptsPerTask: 1, ...(grading === undefined ? {} : { grading }),
   tasks: [{ taskId: "t", attempts: [{ verdict, criteria: criteria as never, timing: { wallMs: 1, modelMs: 1, toolMs: 1, approvalWaitMs: 0, unknown: [] } }] }] });
@@ -69,7 +69,9 @@ describe("ranking (findings 10, 11 and the surviving legacy-grader mutant)", () 
 
   it("never ranks variants whose command checks ran unconfined", () => {
     const unconfined = [{ id: "c", required: true, status: "pass", checks: [{ type: "tests", status: "pass", confined: false, backend: "none" }] }];
-    const outcome = rankVariants([{ id: "a", results: results(unconfined) }, { id: "b", results: results(unconfined) }]);
+    // HP-36 third review: decided on the manifest's per-attempt facts, the one rule rank and the gate share.
+    const ran = { ...GRADING, applied: { t: { "c#0": "none:unconfined" } } };
+    const outcome = rankVariants([{ id: "a", results: results(unconfined, "pass", ran) }, { id: "b", results: results(unconfined, "pass", ran) }]);
     expect(outcome.status).toBe("not-comparable");
     expect(outcome.status === "not-comparable" && outcome.differences.every((item) => item.differences.includes("unconfined-command-grades"))).toBe(true);
   });
@@ -90,9 +92,9 @@ describe("the baseline gate (finding 2)", () => {
     const old = resultsJson(undefined), other = resultsJson(undefined).replace("\"runId\": \"r\"", "\"runId\": \"q\"");
     expect(gate(old, other).status, "two results with unknown conditions").toBe("inconclusive");
     expect(gate(resultsJson(GRADING), resultsJson(GRADING)).status).toBe("pass");
-    const unconfined = { ...GRADING, observedConfinement: ["none:unconfined"] };
-    expect(gate(resultsJson(unconfined), resultsJson(unconfined)).reasons.join("\n"), "unconfined grades never decide a gate").toContain("unconfined grades never decide a gate");
-    expect(gate(resultsJson(GRADING), resultsJson({ ...GRADING, observedConfinement: ["seatbelt:refused"] })).reasons.join("\n")).toContain("observedConfinement");
+    const unconfined = { ...GRADING, applied: { t: { "c#0": "none:unconfined" } } };
+    expect(gate(resultsJson(unconfined), resultsJson(unconfined)).reasons.join("\n"), "unconfined grades never decide a gate").toContain("unconfined grades never rank or decide a gate");
+    expect(gate(resultsJson(GRADING), resultsJson({ ...GRADING, applied: { t: { "c#0": "seatbelt:refused" } } })).reasons.join("\n")).toContain("applied");
   });
 
   it("the compare claim follows the weakest provenance of baseline and results", () => {
