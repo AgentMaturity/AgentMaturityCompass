@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { aliasedSegmentReason, fileIdentity, foldName, isProtectedDirectoryName, protectedDirectoryIdentities } from "../../toolhub/protectedPaths.js";
 
@@ -45,7 +45,39 @@ export interface WalkResult {
   readonly files: string[];
   /** True when the walk stopped at `maxFiles` with more left. */
   readonly truncated: boolean;
+  /** HP-36 sixth review: folders a confined walk could not enter or verify (never silently skipped there). */
+  readonly refused?: { readonly count: number; readonly code: string };
 }
+
+/**
+ * HP-36 sixth review: the file system operations the walk makes, so a confined search (src/tools/builtin/heldSearch.ts)
+ * runs this same walk, with the same ignore rules and pruning, inside a held folder. `list` returns null for a folder
+ * the ordinary walk skips silently, or a refusal code that a confined walk reports.
+ */
+export interface WalkOps {
+  readonly isRealDirectory: (path: string) => boolean;
+  readonly list: (dir: string) => Dirent[] | null | { readonly refused: string };
+  readonly fileFits: (full: string, maxFileBytes: number) => boolean;
+  readonly read: (workspace: string, path: string, maxBytes: number, maxFileBytes?: number) => WorkspaceFile | null;
+}
+
+const NATIVE_OPS: WalkOps = {
+  isRealDirectory: (path) => realpathSync.native(path) === path && statSync(path).isDirectory(),
+  list: (dir) => {
+    try {
+      if (realpathSync(dir) !== dir) return null;
+      const entries = readdirSync(dir, { withFileTypes: true });
+      return realpathSync(dir) !== dir ? null : entries;
+    } catch {
+      return null; // the ordinary walk skips a folder it cannot list, as before
+    }
+  },
+  fileFits: (full, maxFileBytes) => {
+    try { return realpathSync(full) === full && lstatSync(full).isFile() && statSync(full).size <= maxFileBytes; }
+    catch { return false; } // a file that vanished or cannot be checked is not listed
+  },
+  read: (workspace, path, maxBytes, maxFileBytes) => readWorkspaceFile(workspace, path, maxBytes, maxFileBytes)
+};
 
 export interface WorkspaceFile {
   readonly bytes: Buffer;
@@ -135,12 +167,12 @@ function ignoreToRegExp(pattern: string): RegExp | null {
   try { return new RegExp(`^${source}$`); } catch { return null; }
 }
 
-function ignoreRules(root: string, directory: string): IgnoreRule[] {
+function ignoreRules(root: string, directory: string, ops: WalkOps = NATIVE_OPS): IgnoreRule[] {
   const base = forMatching(relative(root, directory));
   const rules: IgnoreRule[] = [];
   // .ignore overrides .gitignore. POSIX named classes are refused explicitly.
   for (const name of [".gitignore", ".ignore"]) {
-    const result = readWorkspaceFile(root, relative(root, join(directory, name)), 64_000);
+    const result = ops.read(root, relative(root, join(directory, name)), 64_000);
     if (result === null) continue;
     if (!result.complete) throw new Error(`ignore file ${forMatching(relative(root, join(directory, name)))} exceeded 64000 bytes or changed during reading`);
     for (let pattern of result.bytes.toString("utf8").split(/\r?\n/)) {
@@ -180,8 +212,12 @@ export interface SearchIo {
   readonly modified: (workspace: string, paths: readonly string[]) => Map<string, number>;
 }
 
+/** HP-36 sixth review: the line a scan adds when a confined walk could not enter or verify some folders. */
+export const refusedNotice = (refused: WalkResult["refused"]): string[] => refused === undefined ? []
+  : [`[amc: incomplete: ${refused.count} folder(s) could not be entered or verified (${refused.code}); results incomplete]`];
+
 /** Walk workspace-relative paths, pruning ignored directories before they consume the file cap. */
-export function walkWorkspace(workspace: string, limits: WalkLimits): WalkResult {
+export function walkWorkspace(workspace: string, limits: WalkLimits, ops: WalkOps = NATIVE_OPS): WalkResult {
   const root = realpathSync.native(workspace);
   const protectedIds = protectedDirectoryIdentities(root);
   const files: string[] = [];
@@ -190,34 +226,30 @@ export function walkWorkspace(workspace: string, limits: WalkLimits): WalkResult
   if (startPath === ".." || startPath.startsWith(`..${sep}`) || isAbsolute(startPath)) {
     throw new Error(`search path escapes the workspace: ${limits.path}`);
   }
-  if (realpathSync.native(start) !== start || !statSync(start).isDirectory()) {
+  if (!ops.isRealDirectory(start)) {
     throw new Error(`search path must be a workspace directory: ${limits.path}`);
   }
   // A scoped walk inherits ignore rules from each ancestor without visiting unrelated files.
   const inherited: IgnoreRule[] = [];
   let ancestor = root;
   for (const segment of startPath === "" ? [] : startPath.split(sep)) {
-    if (!limits.includeIgnored) inherited.push(...ignoreRules(root, ancestor));
+    if (!limits.includeIgnored) inherited.push(...ignoreRules(root, ancestor, ops));
     ancestor = join(ancestor, segment);
     if (skipDirectory(segment, ancestor, protectedIds) || ignored(forMatching(relative(root, ancestor)), true, inherited)) {
       return { files, truncated: false };
     }
   }
   const queue: { dir: string; rules: readonly IgnoreRule[] }[] = [{ dir: start, rules: inherited }];
+  let refused: WalkResult["refused"];
 
   while (queue.length > 0) {
     const next = queue.shift();
     if (next === undefined) break;
     const { dir } = next;
-    let entries;
-    try {
-      if (realpathSync(dir) !== dir) continue;
-      entries = readdirSync(dir, { withFileTypes: true });
-      if (realpathSync(dir) !== dir) continue;
-    } catch {
-      continue;
-    }
-    const rules = limits.includeIgnored ? [] : [...next.rules, ...ignoreRules(root, dir)];
+    const entries = ops.list(dir);
+    if (entries === null) continue;
+    if (!Array.isArray(entries)) { refused = { count: (refused?.count ?? 0) + 1, code: refused?.code ?? entries.refused }; continue; }
+    const rules = limits.includeIgnored ? [] : [...next.rules, ...ignoreRules(root, dir, ops)];
     for (const entry of entries) {
       const full = join(dir, entry.name);
       const path = relative(root, full);
@@ -227,16 +259,12 @@ export function walkWorkspace(workspace: string, limits: WalkLimits): WalkResult
         continue;
       }
       if (!entry.isFile()) continue;
-      if (files.length >= limits.maxFiles) return { files, truncated: true };
-      try {
-        if (realpathSync(full) !== full || !lstatSync(full).isFile() || statSync(full).size > limits.maxFileBytes) continue;
-      } catch {
-        continue;
-      }
+      if (files.length >= limits.maxFiles) return { files, truncated: true, ...(refused === undefined ? {} : { refused }) };
+      if (!ops.fileFits(full, limits.maxFileBytes)) continue;
       files.push(path);
     }
   }
-  return { files, truncated: false };
+  return { files, truncated: false, ...(refused === undefined ? {} : { refused }) };
 }
 
 /**

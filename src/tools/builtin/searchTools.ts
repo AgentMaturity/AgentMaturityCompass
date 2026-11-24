@@ -1,5 +1,4 @@
 import { realpathSync } from "node:fs";
-import { relative, sep } from "node:path";
 import { Worker } from "node:worker_threads";
 import { z } from "zod";
 import { defineTool } from "../toolRegistry.js";
@@ -60,7 +59,7 @@ const grepArgs = z.object({
 function confinedSearch(workspace: string, boundary: NonNullable<ToolExecution["fileBoundary"]>, kind: "grep" | "glob", args: { readonly timeoutMs: number; readonly maxBytes?: number }): SearchResult {
   const root = confinedRoot(boundary);
   const maxAnswer = args.maxBytes ?? 1024 * 1024; // glob has no byte cap of its own: its answer is a capped list of paths
-  const job: HeldSearchJob = { kind, args: args as unknown as Record<string, unknown>, root, prefix: relative(realpathSync.native(workspace), root.path).split(sep).join("/") };
+  const job: HeldSearchJob = { kind, args: args as unknown as Record<string, unknown>, root, workspace: realpathSync.native(workspace) };
   // A failure is a refusal, never a widened search.
   try { return JSON.parse(runPinnedSearch(root, job, maxAnswer, args.timeoutMs + 2_000).toString("utf8")) as SearchResult; }
   catch (error) { return { ok: false, output: `[amc: the confined search did not complete (${error instanceof Error ? error.message : String(error)}); no results]` }; }

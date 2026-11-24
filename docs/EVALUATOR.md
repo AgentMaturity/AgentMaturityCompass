@@ -44,8 +44,14 @@ amc eval suite rank <results.json> [<results.json> ...] [--json]
   resolution that opens the file, not only by a check before the call, and the folder's saved device and inode are
   the authority where the file is used: reads (and the read half of an edit) go through the same pinned reader ToolHub
   uses, with the saved folder as the held root; writes pin that folder by its identity; `glob` and `grep` walk inside
-  the held folder in a child process, listing each folder from inside it and never following a link; and command
-  staging enters only that folder. A folder put at the attempt's path in between is never read or walked. Where the held folder cannot be had (a write on Windows), the call is refused, never widened to the workspace. A declared output that exists but is refused makes the command check an `error`
+  the held folder in a child process with the native walk (the same ignore files, default pruning and `includeIgnored`),
+  listing each folder from inside it and never following a link; and command staging enters only that folder. A folder
+  put at the attempt's path in between is never read or walked. A start folder that cannot be verified fails the search;
+  a folder below it that cannot be entered makes the result say `incomplete` with a count and reason code. A write or
+  edit checks permission, re-checks at commit and reads back through the held folder, reading nothing of the file by
+  path. A read confined to an attempt admits files up to 64 MiB (the read's digest covers the whole file); a larger file
+  is refused with `ERR_AMC_FILE_TOO_LARGE`, and a write or edit refuses to read a file over 10,000,000 bytes, with the
+  same code. Where the held folder cannot be had (a write on Windows), the call is refused, never widened to the workspace. A declared output that exists but is refused makes the command check an `error`
   (`output-refused`) before anything runs; an output that is simply absent is reported as missing. Fixture and grader
   files are snapshotted the same way, so a hard-linked file in a suite folder (as some package managers create) is
   refused when the suite loads.

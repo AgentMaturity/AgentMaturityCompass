@@ -1,6 +1,6 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { MAX_FILES_WALKED, scanGrep, type GrepArgs, type ScanResult } from "./grepScan.js";
-import { forMatching, globToRegExp, WORKSPACE_IO, type SearchIo } from "./workspaceWalk.js";
+import { forMatching, globToRegExp, refusedNotice, WORKSPACE_IO, type SearchIo } from "./workspaceWalk.js";
 
 interface GrepWorkerInput {
   readonly kind: "grep";
@@ -43,7 +43,8 @@ export function scanGlob({ workspace, args }: GlobWorkerInput, io: SearchIo = WO
   const lines = [...shown];
   if (matches.length > shown.length) lines.push(`[amc: ${matches.length - shown.length} more matches not shown; narrow the pattern]`);
   if (walked.truncated) lines.push(`[amc: the walk stopped at ${MAX_FILES_WALKED} files; results are incomplete]`);
-  if (shown.length === 0 && !walked.truncated) lines.push(`[amc: no files match ${args.pattern}]`);
+  lines.push(...refusedNotice(walked.refused));
+  if (shown.length === 0 && !walked.truncated && walked.refused === undefined) lines.push(`[amc: no files match ${args.pattern}]`);
   return { ok: true, output: lines.join("\n") };
 }
 

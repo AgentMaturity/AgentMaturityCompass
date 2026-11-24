@@ -40,12 +40,15 @@ describe("confined reads are bounded at the source", () => {
     writeSync(fd, "first line\nsecond line\n");
     writeSync(fd, "tail\n", 200 * 1024 * 1024);
     closeSync(fd);
+    // HP-36 sixth review: a confined read admits at most 64 MiB (the whole-file digest needs every byte), so this file
+    // is refused with its code; below the limit, a prefix read matches the native read (a 20 MiB file here).
     const started = Date.now();
     const read = await confined("fs.read", { path: "attempt/big.txt", maxBytes: 4096 });
-    const elapsed = Date.now() - started;
-    const reference = await native("fs.read", { path: "attempt/big.txt", maxBytes: 4096 });
-    expect(read.output).toBe(reference.output);
-    expect(elapsed, "the confined read streamed, as the native one does").toBeLessThan(20_000);
+    expect(Date.now() - started, "refused without reading the file").toBeLessThan(20_000);
+    expect([read.ok, read.output]).toEqual([false, expect.stringContaining("ERR_AMC_FILE_TOO_LARGE")]);
+    const mid = join(attempt, "mid.txt"), fdMid = openSync(mid, "w");
+    writeSync(fdMid, "first line\n"); writeSync(fdMid, "tail\n", 20 * 1024 * 1024); closeSync(fdMid);
+    expect((await confined("fs.read", { path: "attempt/mid.txt", maxBytes: 4096 })).output).toBe((await native("fs.read", { path: "attempt/mid.txt", maxBytes: 4096 })).output);
     const edit = await confined("fs.edit", { path: "attempt/big.txt", find: "first", replace: "1st" });
     expect([edit.ok, edit.output], "refused before reading the whole file").toEqual([false, expect.stringContaining("larger than")]);
   });

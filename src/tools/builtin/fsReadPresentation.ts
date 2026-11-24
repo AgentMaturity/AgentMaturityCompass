@@ -22,6 +22,17 @@ function binaryMediaType(prefix: Buffer): string {
 }
 
 export type ReadRange = { readonly offset: number; readonly limit: number };
+
+/** HP-36 sixth review: the presentation's own refusals, typed, so the pinned child can pass the code and the parent says the same words. */
+export type PresentationCode = "ERR_AMC_READ_NOT_TEXT" | "ERR_AMC_READ_PAST_END" | "ERR_AMC_FILE_TOO_LARGE";
+export const CONFINED_READ_LIMIT = 64 * 1024 * 1024;
+
+export function presentationError(code: PresentationCode, path: string, range: ReadRange | null, totalLines = 0): Error {
+  const message = code === "ERR_AMC_READ_NOT_TEXT" ? `"${path}" is not UTF-8 text (binary or another encoding); read it without offset and limit`
+    : code === "ERR_AMC_READ_PAST_END" ? `offset ${range?.offset ?? 0} is past the end of the file (${totalLines} lines)`
+      : `"${path}" is larger than ${CONFINED_READ_LIMIT} bytes; a read confined to an eval attempt refuses it (ERR_AMC_FILE_TOO_LARGE)`;
+  return Object.assign(new Error(message), { code, totalLines });
+}
 export type ReadPresentation = { readonly digest: string; readonly bytes: number; readonly retainedBytes: number; readonly seen: readonly [number, number] | null; readonly output: string };
 
 /**
@@ -48,7 +59,7 @@ export function readPresentation(observe: (consume: (chunk: Buffer) => void) => 
   let lineStarted = false;
   let selectedLines = 0;
   let endsWithNewline = true;
-  const notText = () => new Error(`"${path}" is not UTF-8 text (binary or another encoding); read it without offset and limit`);
+  const notText = () => presentationError("ERR_AMC_READ_NOT_TEXT", path, range);
   const observation = observe(chunk => {
     if (range === null) { append(chunk); return; }
     try {
@@ -79,7 +90,7 @@ export function readPresentation(observe: (consume: (chunk: Buffer) => void) => 
   }
   const totalLines = line - (endsWithNewline ? 1 : 0);
   if (range !== null && range.offset > totalLines) {
-    throw new Error(`offset ${range.offset} is past the end of the file (${totalLines} lines)`);
+    throw presentationError("ERR_AMC_READ_PAST_END", path, range, totalLines);
   }
   const shown = Buffer.concat(chunks, retained);
   let end = Math.min(shown.length, maxBytes);

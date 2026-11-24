@@ -1,9 +1,10 @@
 import { constants as bufferConstants } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { presentationError, type PresentationCode } from "../../tools/builtin/fsReadPresentation.js";
 import { readBinding, readInPinnedDirectory, type PinnedRead } from "./pinnedReadBinding.js";
 
 const HERE = fileURLToPath(import.meta.url);
@@ -27,10 +28,24 @@ async function answer(job: PinnedJobMode): Promise<Buffer> {
   }
   if (job.present === undefined) return readInPinnedDirectory(job);
   const present = job.present;
-  const { readPresentation } = await import("../../tools/builtin/fsReadPresentation.js");
+  const { CONFINED_READ_LIMIT, presentationError, readPresentation } = await import("../../tools/builtin/fsReadPresentation.js");
   const { scanRegularFile } = await import("../../tools/builtin/fsRegularFile.js");
-  return readInPinnedDirectory(job, (leaf, identity) =>
-    Buffer.from(JSON.stringify(readPresentation((consume) => scanRegularFile(leaf, consume, identity), present.path, present.maxBytes, present.range))));
+  return readInPinnedDirectory(job, (leaf, identity) => {
+    // HP-36 sixth review: an admission limit (no more than CONFINED_READ_LIMIT bytes are ever read for a confined
+    // read), and the presentation's own refusals passed back typed, never as arbitrary child error text.
+    try {
+      if (lstatSync(leaf).size > CONFINED_READ_LIMIT) throw presentationError("ERR_AMC_FILE_TOO_LARGE", present.path, present.range);
+      return Buffer.from(JSON.stringify(readPresentation((consume) => {
+        const seen = scanRegularFile(leaf, consume, identity, CONFINED_READ_LIMIT + 1);
+        if (seen.bytes > CONFINED_READ_LIMIT) throw presentationError("ERR_AMC_FILE_TOO_LARGE", present.path, present.range);
+        return seen;
+      }, present.path, present.maxBytes, present.range)));
+    } catch (error) {
+      const { code, totalLines } = error as { code?: unknown; totalLines?: unknown };
+      if (code !== "ERR_AMC_READ_NOT_TEXT" && code !== "ERR_AMC_READ_PAST_END" && code !== "ERR_AMC_FILE_TOO_LARGE") throw error;
+      return Buffer.from(JSON.stringify({ refusal: { code, totalLines: typeof totalLines === "number" ? totalLines : 0 } }));
+    }
+  });
 }
 
 // Return raw bytes on stdout, with a separate, bounded completion record on stderr.
@@ -79,7 +94,10 @@ const answerBytes = (textBytes: number): string => String(6 * textBytes + 64 * 1
 export function readPinnedPresentation(root: PinnedRead["root"], path: string, present: PinnedPresent): { digest: string; bytes: number; retainedBytes: number; seen: readonly [number, number] | null; output: string } {
   const binding = readBinding(root, path);
   if (binding.identity === null) throw Object.assign(new Error(`"${present.path}" does not exist`), { code: "ENOENT" });
-  return JSON.parse(runPinnedRead({ root, path, folders: binding.folders, identity: binding.identity, end: answerBytes(present.maxBytes), present }).toString("utf8"));
+  const answered = JSON.parse(runPinnedRead({ root, path, folders: binding.folders, identity: binding.identity, end: answerBytes(present.maxBytes), present }).toString("utf8")) as
+    ReturnType<typeof readPinnedPresentation> & { refusal?: { code: PresentationCode; totalLines: number } };
+  if (answered.refusal !== undefined) throw presentationError(answered.refusal.code, present.path, present.range, answered.refusal.totalLines);
+  return answered;
 }
 
 /**
@@ -90,7 +108,7 @@ export function readPinnedFile(root: PinnedRead["root"], path: string, maxBytes:
   const binding = readBinding(root, path);
   if (binding.identity === null) return null;
   const bytes = runPinnedRead({ root, path, folders: binding.folders, identity: binding.identity, end: String(maxBytes + 1) });
-  if (bytes.length > maxBytes) throw Object.assign(new Error(`the file is larger than ${maxBytes} bytes; a confined write or edit does not read it`), { code: "ERR_AMC_FILE_TOO_LARGE" });
+  if (bytes.length > maxBytes) throw Object.assign(new Error(`the file is larger than ${maxBytes} bytes; a confined write or edit does not read it (ERR_AMC_FILE_TOO_LARGE)`), { code: "ERR_AMC_FILE_TOO_LARGE" });
   return bytes;
 }
 

@@ -135,7 +135,9 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         refuseRedactionPlaceholder(args.content, "fs.write");
         const { full, rel } = writeTarget(execution.workspace, args.path, execution.fileBoundary);
         const before = readBeforeWrite(full, args.path, execution.fileBoundary);
-        const verdict = ledger.mayWrite(execution.agentId, full, before === null ? undefined : sha256Hex(before));
+        // HP-36 sixth review: a confined call decides on the snapshot its held read verified; nothing is read by path.
+        const live = execution.fileBoundary === undefined ? undefined : { current: before === null ? null : sha256Hex(before) };
+        const verdict = ledger.mayWrite(execution.agentId, full, before === null ? undefined : sha256Hex(before), live);
         if (!verdict.ok) throw refuseBeforeWrite(verdict.reason);
         const after = Buffer.from(args.content, "utf8");
         const diff = before === null ? null : shownDiff(rel, before, after);
@@ -199,7 +201,8 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         // Read before the policy check, and write only if the file still holds
         // these bytes: the plan, the diff and the evidence all describe them.
         const raw = readBeforeWrite(full, args.path, execution.fileBoundary);
-        const verdict = ledger.mayEdit(execution.agentId, full, raw === null ? undefined : sha256Hex(raw));
+        const verdict = ledger.mayEdit(execution.agentId, full, raw === null ? undefined : sha256Hex(raw),
+          execution.fileBoundary === undefined ? undefined : { current: raw === null ? null : sha256Hex(raw) });
         if (!verdict.ok) throw refuseBeforeWrite(verdict.reason);
         if (raw === null) throw refuseBeforeWrite(`"${args.path}" changed while this call ran — read it again, then retry`);
         const before = utf8(raw);
