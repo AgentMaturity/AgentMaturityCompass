@@ -1,3 +1,5 @@
+import { connectorMetadata, isConnectorChannel } from "./connectorAdapters.js";
+import { stageConnectorEvent } from "./connectorDelivery.js";
 import { withIntegrationJournalProtocol, type IntegrationJournalIo } from "./integrationJournalProtocol.js";
 import { captureIntegrationBatchRun, captureIntegrationJournalPublication as captureJournalPublication,
   type IntegrationBatchRun, type IntegrationBatchInput } from "./integrationBatchRunner.js";
@@ -264,9 +266,27 @@ function buildQueueDeliveries(params: {
       channel
     });
     policiesByChannelId.set(channel.id, deliveryPolicy);
+    const metadata = isConnectorChannel(channel) ? connectorMetadata(params.payload) : undefined;
+    if (metadata === null) {
+      params.skipped.push(`${channel.id}:unsupported-event`);
+      continue;
+    }
     const orderedSequence = deliveryPolicy.ordered
       ? (params.publishSequence ? params.publishSequence(channel.id) : nextIntegrationChannelSequence(params.workspace, channel.id))
       : null;
+
+    if (isConnectorChannel(channel) && metadata) {
+      deliveries.push({
+        channelId: channel.id,
+        channelType: channel.type,
+        eventName: metadata.eventName,
+        agentId: metadata.agentId ?? "system",
+        payloadBody: stageConnectorEvent(channel, metadata),
+        orderedSequence,
+        maxRounds: deliveryPolicy.maxRounds
+      });
+      continue;
+    }
 
     if (channel.type === "webhook") {
       const secret = params.secretValues ? params.secretValues.get(channel.secretRef) : resolveSecretRef(params.workspace, channel.secretRef);
@@ -341,7 +361,8 @@ async function processChannelQueue(params: {
           channelId: input.channelId,
           eventName: input.eventName,
           agentId: input.agentId,
-          payloadBody: input.payloadBody,
+          payloadBody: input.channelType === "webhook" || input.channelType === "slack_webhook"
+            ? input.payloadBody : canonicalize({ bodySha256: input.payloadSha256 }),
           payloadSha256: input.payloadSha256,
           orderedSequence: input.orderedSequence,
           attempts: input.receipt.attempts.length,
@@ -360,8 +381,8 @@ async function processChannelQueue(params: {
 function captureDispatchInputs(workspace: string, channels: ReturnType<typeof loadIntegrationsConfig>["integrations"]["channels"],
   beforeCommit: () => void, assertConfigurationCurrent: () => void) {
   beforeCommit();
-  const refs = [...new Set(channels.filter(channel => channel.enabled).map(channel =>
-    channel.type === "webhook" ? channel.secretRef : channel.webhookUrlRef))];
+  const refs = [...new Set(channels.flatMap(channel => channel.enabled && !isConnectorChannel(channel)
+    ? [channel.type === "webhook" ? channel.secretRef : channel.webhookUrlRef] : []))];
   const values = refs.map(ref => resolveSecretRef(workspace, ref));
   return () => {
     beforeCommit();
@@ -471,7 +492,12 @@ export async function dispatchIntegrationEventWithAuthority(params: IntegrationE
   return dispatchIntegrationEventAttempt(params, beforeCommit);
 }
 
-async function dispatchIntegrationEventAttempt(params: IntegrationEventInput, beforeCommit?: () => void, batch?: IntegrationBatchRun): Promise<IntegrationDispatchOutcome> {
+/** Approval publication waits for durable enqueue only for the vendor channels. */
+export function dispatchApprovalIntegrationEvent(params: IntegrationEventInput, beforeCommit?: () => void): Promise<IntegrationDispatchOutcome> {
+  return dispatchIntegrationEventAttempt(params, beforeCommit, undefined, true);
+}
+
+async function dispatchIntegrationEventAttempt(params: IntegrationEventInput, beforeCommit?: () => void, batch?: IntegrationBatchRun, deferConnectors = false): Promise<IntegrationDispatchOutcome> {
   params = { ...params, details: JSON.parse(canonicalize(params.details ?? {})) as Record<string, unknown> };
   const reservedSequences: Array<{ channelId: string; sequence: number }> = [];
   let queued: Awaited<ReturnType<typeof enqueueIntegrationDeliveriesAsync>> = [];
@@ -539,6 +565,7 @@ async function dispatchIntegrationEventAttempt(params: IntegrationEventInput, be
   const processingRows = selectedRows ? [...selectedRows, ...insertedRows] : undefined;
   const channelOrder: string[] = [];
   for (const delivery of queued) {
+    if (deferConnectors && delivery.channelType !== "webhook" && delivery.channelType !== "slack_webhook") continue;
     if (!channelOrder.includes(delivery.channelId)) {
       channelOrder.push(delivery.channelId);
     }

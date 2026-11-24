@@ -1,0 +1,162 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
+import YAML from "yaml";
+import { defaultWebhookHttpClient } from "../src/integrations/webhookDelivery.js";
+import { openIntegrationQueueDb } from "../src/integrations/integrationQueueDb.js";
+import { initWorkspace } from "../src/workspace.js";
+import { initIntegrationsConfig, integrationsConfigPath, signIntegrationsConfigAsync } from "../src/integrations/integrationStore.js";
+import { dispatchApprovalIntegrationEvent, dispatchIntegrationEvent, drainDueIntegrationDeliveries } from "../src/integrations/integrationDispatcher.js";
+import { getIntegrationDeliveryStatusByQueueId, requeueIntegrationDeadLetters } from "../src/integrations/integrationDeliveryQueue.js";
+import { verifyHexDigestAny } from "../src/crypto/keys.js";
+import { getPurposeKeyHistory } from "../src/keys/signingKeys.js";
+import { sha256Hex } from "../src/utils/hash.js";
+import { setVaultSecret } from "../src/vault/vault.js";
+
+const wire = vi.hoisted(() => vi.fn());
+vi.mock("../src/integrations/connectorTransport.js", () => ({
+  resolveConnectorDestination: () => "https://jira.example.com/rest/api/3/issue",
+  sendConnectorRequest: wire
+}));
+let root: string | undefined;
+
+async function workspace(withSecret = true) {
+  root = mkdtempSync(join(tmpdir(), "amc-c17-queue-"));
+  const folder = join(root, "workspace");
+  vi.stubEnv("AMC_HOME", join(root, "amc-home"));
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "example-isolated-connector-test-passphrase");
+  initWorkspace({ workspacePath: folder, trustBoundaryMode: "isolated" });
+  initIntegrationsConfig(folder);
+  if (withSecret) setVaultSecret(folder, "integrations/c17", "ZGVtb0BleGFtcGxlLmNvbTp0b2tlbg==");
+  const path = integrationsConfigPath(folder);
+  const config = YAML.parse(readFileSync(path, "utf8"));
+  config.integrations.channels.push({
+    id: "jira", type: "jira", enabled: true, url: "https://jira.example.com", secretRef: "vault:integrations/c17",
+    linkBaseUrl: "https://amc.example.com", projectKey: "AMC", issueTypeId: "10001",
+    delivery: { ordered: true, recordDeadLetters: true, maxRounds: 2, retry: { maxAttempts: 1, initialBackoffMs: 1, maxBackoffMs: 1 } }
+  });
+  config.integrations.routing.APPROVAL_REQUEST_CREATED = ["jira"];
+  config.integrations.routing.APPROVAL_DECISION_RECORDED = ["jira"];
+  writeFileSync(path, YAML.stringify(config));
+  await signIntegrationsConfigAsync(folder);
+  return folder;
+}
+
+function approval(workspace: string, eventName = "APPROVAL_REQUEST_CREATED") {
+  return { workspace, eventName, agentId: "approval", summary: "PLANTED_PROMPT_MARKER",
+    details: { approvalRequestId: "apprreq_12345678901234567890123456789012", requestDigestSha256: "a".repeat(64), status: "PENDING", prompt: "PLANTED_PROMPT_MARKER" } };
+}
+
+afterEach(() => {
+  if (root) rmSync(root, { recursive: true, force: true });
+  root = undefined;
+  wire.mockReset();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+test("approval publication can return a signed queue entry before the HTTP transport runs", async () => {
+  const folder = await workspace();
+  wire.mockResolvedValue({ status: 201, body: '{"key":"AMC-123"}' });
+  const first = await dispatchApprovalIntegrationEvent(approval(folder));
+  expect(first.queued).toHaveLength(1);
+  expect(wire).not.toHaveBeenCalled();
+  const result = await drainDueIntegrationDeliveries({ workspace: folder });
+  expect(result.processed).toMatchObject([{ state: "DELIVERED", lastHttpStatus: 201 }]);
+  expect(wire.mock.calls[0][0].request.body).not.toContain("PLANTED_PROMPT_MARKER");
+  const followup = await dispatchApprovalIntegrationEvent(approval(folder, "APPROVAL_DECISION_RECORDED"));
+  expect(followup.queued).toHaveLength(1);
+  wire.mockResolvedValue({ status: 201, body: "" });
+  await drainDueIntegrationDeliveries({ workspace: folder });
+  expect(wire.mock.calls[1][0].request.url).toBe("https://jira.example.com/rest/api/3/issue/AMC-123/comment");
+  const db = openIntegrationQueueDb(folder);
+  try {
+    db.exec(`UPDATE integration_connector_attempts SET record_json = json_set(record_json, '$.resourceId', 'AMC-999') WHERE has_resource = 1`);
+  } finally {
+    db.close();
+  }
+  await dispatchApprovalIntegrationEvent(approval(folder, "APPROVAL_DECISION_RECORDED"));
+  const denied = await drainDueIntegrationDeliveries({ workspace: folder });
+  expect(denied.processed).toMatchObject([{ state: "PENDING", lastError: "DELIVERY_ATTEMPT_INVALID" }]);
+  expect(wire).toHaveBeenCalledTimes(2);
+});
+
+test("failed connector attempts back off, end in dead letters and omit vendor text", async () => {
+  const folder = await workspace();
+  wire.mockResolvedValue({ status: 503, body: "PLANTED_VENDOR_SECRET" });
+  const first = await dispatchApprovalIntegrationEvent(approval(folder));
+  const queued = first.queued[0]!;
+  const at = Date.now() + 1000;
+  const failed = await drainDueIntegrationDeliveries({ workspace: folder, nowTs: at });
+  expect(failed.processed).toMatchObject([{ state: "PENDING", attemptRound: 1, lastHttpStatus: 503 }]);
+  const beforeDue = await drainDueIntegrationDeliveries({ workspace: folder, nowTs: at + 1 });
+  expect(beforeDue.processed).toEqual([]);
+  const restoreBeforeQueueCommit = openIntegrationQueueDb(folder);
+  try {
+    restoreBeforeQueueCommit.prepare("UPDATE integration_delivery_queue SET attempt_round = 0, next_attempt_ts = ? WHERE queue_id = ?")
+      .run(at, queued.queueId);
+  } finally {
+    restoreBeforeQueueCommit.close();
+  }
+  const recovered = await drainDueIntegrationDeliveries({ workspace: folder, nowTs: at });
+  expect(recovered.processed).toMatchObject([{ state: "PENDING", attemptRound: 1, lastHttpStatus: 503 }]);
+  expect(wire).toHaveBeenCalledTimes(1);
+
+  const terminal = await drainDueIntegrationDeliveries({ workspace: folder, nowTs: at + 60_000 });
+  expect(terminal.processed).toMatchObject([{ state: "DEAD_LETTER", attemptRound: 2, lastHttpStatus: 503 }]);
+  const status = getIntegrationDeliveryStatusByQueueId(folder, queued.queueId);
+  expect(JSON.stringify(status)).not.toContain("PLANTED_VENDOR_SECRET");
+  const db = openIntegrationQueueDb(folder);
+  try {
+    const rows = db.prepare("SELECT record_json, signature FROM integration_connector_attempts ORDER BY round").all() as
+      Array<{ record_json: string; signature: string }>;
+    expect(rows).toHaveLength(2);
+    expect(JSON.stringify(rows)).not.toContain("PLANTED_VENDOR_SECRET");
+    const keys = getPurposeKeyHistory(folder, "artifact-seal");
+    for (const row of rows) expect(verifyHexDigestAny(sha256Hex(row.record_json), row.signature, keys)).toBe(true);
+    expect(JSON.parse(rows[0]!.record_json)).toMatchObject({ requestSha256: sha256Hex(wire.mock.calls[0][0].request.body), status: 503 });
+  } finally {
+    db.close();
+  }
+  const next = at + 61_000;
+  expect(requeueIntegrationDeadLetters({ workspace: folder, nowTs: next }).queueIds).toEqual([queued.queueId]);
+  wire.mockResolvedValue({ status: 201, body: '{"key":"AMC-456"}' });
+  expect((await drainDueIntegrationDeliveries({ workspace: folder, nowTs: next })).processed)
+    .toMatchObject([{ state: "DELIVERED", attemptRound: 1 }]);
+  expect(wire).toHaveBeenCalledTimes(3);
+});
+
+test("a missing vault credential records a refused attempt without contacting the host", async () => {
+  const folder = await workspace(false);
+  await dispatchApprovalIntegrationEvent(approval(folder));
+  const result = await drainDueIntegrationDeliveries({ workspace: folder });
+  expect(result.processed).toMatchObject([{ state: "PENDING", lastError: "DELIVERY_CREDENTIAL_MISSING" }]);
+  expect(wire).not.toHaveBeenCalled();
+  const db = openIntegrationQueueDb(folder);
+  try {
+    const row = db.prepare("SELECT record_json FROM integration_connector_attempts").get() as { record_json: string };
+    expect(JSON.parse(row.record_json)).toMatchObject({ status: null, error: "DELIVERY_CREDENTIAL_MISSING" });
+  } finally {
+    db.close();
+  }
+});
+
+test("legacy webhook and Slack paths still use the shared client", async () => {
+  const folder = await workspace();
+  const path = integrationsConfigPath(folder);
+  const config = YAML.parse(readFileSync(path, "utf8"));
+  const slack = config.integrations.channels.find((channel: { id: string }) => channel.id === "ops-slack");
+  slack.enabled = true;
+  slack.delivery = { ordered: false };
+  config.integrations.routing.INCIDENT_CREATED = ["ops-webhook", "ops-slack"];
+  writeFileSync(path, YAML.stringify(config));
+  await signIntegrationsConfigAsync(folder);
+  setVaultSecret(folder, "integrations/ops-slack-webhook", "https://hooks.example.com/test");
+  const post = vi.spyOn(defaultWebhookHttpClient, "post").mockResolvedValue({ status: 200, body: "" });
+  const result = await dispatchIntegrationEvent({ workspace: folder, eventName: "INCIDENT_CREATED", agentId: "system", summary: "fixture event" });
+  expect(result.dispatched.map(row => row.channelId)).toEqual(["ops-webhook", "ops-slack"]);
+  expect(post.mock.calls.map(([request]) => request.headers["x-amc-channel-id"])).toEqual(["ops-webhook", "ops-slack"]);
+  expect(wire).not.toHaveBeenCalled();
+});

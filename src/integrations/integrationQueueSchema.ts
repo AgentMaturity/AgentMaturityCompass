@@ -51,6 +51,7 @@ export function ensureSchema(db: Database.Database): boolean {
       extra_headers_json TEXT NOT NULL,
       state TEXT NOT NULL,
       attempt_round INTEGER NOT NULL DEFAULT 0,
+      connector_generation INTEGER NOT NULL DEFAULT 0,
       max_rounds INTEGER NOT NULL DEFAULT 3,
       next_attempt_ts INTEGER NOT NULL,
       last_error TEXT,
@@ -66,6 +67,20 @@ export function ensureSchema(db: Database.Database): boolean {
       finalized_ts INTEGER,
       CHECK(state IN ('PENDING','DELIVERED','DEAD_LETTER'))
     );
+    CREATE TABLE IF NOT EXISTS integration_connector_attempts (
+      queue_id TEXT NOT NULL,
+      generation INTEGER NOT NULL,
+      round INTEGER NOT NULL,
+      attempt INTEGER NOT NULL,
+      target_key TEXT NOT NULL,
+      subject_id TEXT,
+      has_resource INTEGER NOT NULL,
+      record_json TEXT NOT NULL,
+      signature TEXT NOT NULL,
+      PRIMARY KEY (queue_id, generation, round, attempt)
+    );
+    CREATE INDEX IF NOT EXISTS idx_integration_connector_resource
+      ON integration_connector_attempts (target_key, subject_id) WHERE has_resource = 1;
     CREATE INDEX IF NOT EXISTS idx_integration_queue_channel_pending_order
       ON integration_delivery_queue(channel_id, state, seq);
     CREATE INDEX IF NOT EXISTS idx_integration_queue_state_ts
@@ -75,6 +90,9 @@ export function ensureSchema(db: Database.Database): boolean {
     name: string;
   }>;
   const columnNames = new Set(columns.map((column) => column.name));
+  if (!columnNames.has("connector_generation")) {
+    db.exec("ALTER TABLE integration_delivery_queue ADD COLUMN connector_generation INTEGER NOT NULL DEFAULT 0");
+  }
   if (!columnNames.has("binding_digest")) {
     db.exec("ALTER TABLE integration_delivery_queue ADD COLUMN binding_digest TEXT");
   }

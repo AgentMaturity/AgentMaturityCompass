@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 
 export const webhookRetryPolicySchema = z.object({
   maxAttempts: z.number().int().min(1).max(20).optional(),
@@ -33,9 +34,37 @@ export const slackWebhookIntegrationChannelSchema = z.object({
   delivery: integrationDeliveryPolicySchema.optional()
 });
 
+const publicHttpsEndpoint = z.string().max(2048).refine(value => {
+  if (!value.startsWith("https://") || /[\s\\?#%]/.test(value) || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return !url.username && !url.password && redactSecrets(value, () => "").findings.length === 0;
+}, "Use an HTTPS URL without credentials, a query, or a fragment.");
+const publicHttpsOrigin = publicHttpsEndpoint.refine(value => URL.canParse(value) && new URL(value).pathname === "/",
+  "Use the HTTPS origin without a path.");
+const connectorFields = {
+  id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/),
+  url: publicHttpsOrigin,
+  linkBaseUrl: publicHttpsEndpoint,
+  secretRef: z.string().regex(/^vault:[A-Za-z0-9][A-Za-z0-9/_.-]{0,249}$/),
+  enabled: z.boolean(),
+  delivery: integrationDeliveryPolicySchema.optional()
+};
+
+export const connectorChannelSchema = z.discriminatedUnion("type", [
+  z.object({ ...connectorFields, type: z.literal("jira"), projectKey: z.string().regex(/^[A-Z][A-Z0-9_]{1,9}$/),
+    issueTypeId: z.string().regex(/^[0-9]{1,12}$/) }).strict(),
+  z.object({ ...connectorFields, type: z.literal("servicenow") }).strict(),
+  z.object({ ...connectorFields, type: z.literal("teams") }).strict(),
+  z.object({ ...connectorFields, type: z.literal("splunk_hec") }).strict(),
+  z.object({ ...connectorFields, type: z.literal("https_json"), url: publicHttpsEndpoint }).strict()
+]);
+
+export type ConnectorChannel = z.infer<typeof connectorChannelSchema>;
+
 export const integrationChannelSchema = z.union([
   webhookIntegrationChannelSchema,
-  slackWebhookIntegrationChannelSchema
+  slackWebhookIntegrationChannelSchema,
+  connectorChannelSchema
 ]);
 
 export const integrationsConfigSchema = z.object({

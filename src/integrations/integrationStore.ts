@@ -1,17 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { readContained } from "../utils/containedFs.js";
 import YAML from "yaml";
-import { z } from "zod";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { capturePublicConfigAuthority, captureRawConfigPairForAsync, verifyRawConfigSignature } from "../config/configSignaturePair.js";
 import { assertOwnerMode } from "../mode/mode.js";
-import { captureOrgPairs } from "../org/preparedOrgPairs.js";
+import { captureOrgFiles, captureOrgPairs, orgPairBytes } from "../org/preparedOrgPairs.js";
+import { orgSignatureSchema } from "../org/orgSchema.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { getVaultSecret, setVaultSecret, unlockVault, vaultStatus } from "../vault/vault.js";
 import { integrationsConfigSchema, type IntegrationsConfig } from "./integrationSchema.js";
 import { VAULT_LOCKED_MESSAGE } from "../vault/vaultLockedError.js";
+
+const integrationsSignatureSchema = orgSignatureSchema.omit({ envelope: true });
 
 export function integrationsConfigPath(workspace: string): string {
   return join(workspace, ".amc", "integrations.yaml");
@@ -185,6 +188,13 @@ export async function initIntegrationsConfigAsync(workspace: string, beforePubli
   }
 }
 
+async function publishIntegrationsConfigPair(pair: ReturnType<typeof captureRawConfigPairForAsync>) {
+  const prepared = await pair.prepare();
+  const result = prepared.publish();
+  prepared.assertCurrent();
+  return { ...result, digest: pair.digestSha256 };
+}
+
 /**
  * Signs the operator-edited integrations.yaml (owner mode), so a channel's url, its enabled flag and the routing can
  * change after `init`. The captured bytes are strict-parsed and those same bytes are signed; an invalid config is
@@ -196,10 +206,38 @@ export async function signIntegrationsConfigAsync(workspace: string): Promise<{ 
   if (!pathExists(path)) throw new Error("integrations config missing: run `amc integrations init` first");
   const pair = captureRawConfigPairForAsync(workspace, path);
   integrationsConfigSchema.parse(YAML.parse(pair.bytes.toString("utf8")) as unknown);
-  const prepared = await pair.prepare();
-  const result = prepared.publish();
-  prepared.assertCurrent();
-  return { ...result, digest: pair.digestSha256 };
+  return publishIntegrationsConfigPair(pair);
+}
+
+function readIntegrationsSnapshot(workspace: string) {
+  const path = integrationsConfigPath(workspace), sigPath = integrationsConfigSigPath(workspace);
+  const previous = captureOrgFiles([path, sigPath], workspace);
+  const body = orgPairBytes(previous, path), sidecar = orgPairBytes(previous, sigPath);
+  if (body === null || sidecar === null) throw new Error("Signed integrations configuration is missing. Run `amc integrations init` first.");
+  const digest = sha256Hex(body);
+  let parsedSignature: unknown;
+  try { parsedSignature = JSON.parse(sidecar.toString("utf8")); }
+  catch { throw new Error("The integrations configuration signature could not be read."); }
+  const signature = integrationsSignatureSchema.safeParse(parsedSignature);
+  if (!signature.success || digest !== signature.data.digestSha256 || !verifyRawConfigSignature(workspace, digest, signature.data.signature)) {
+    throw new Error("The integrations configuration signature did not verify.");
+  }
+  try { return { path, previous, config: integrationsConfigSchema.parse(YAML.parse(body.toString("utf8")) as unknown) }; }
+  catch { throw new Error("The signed integrations configuration could not be read. Check its settings and run `amc integrations sign`."); }
+}
+
+export function loadVerifiedIntegrationsConfig(workspace: string): IntegrationsConfig {
+  return readIntegrationsSnapshot(workspace).config;
+}
+
+/** Sign the new configuration from the same verified pair the edit read. */
+export async function updateIntegrationsConfigAsync(workspace: string, update: (config: IntegrationsConfig) => IntegrationsConfig) {
+  const beforePublish = () => assertOwnerMode(workspace, "integrations sign");
+  beforePublish();
+  const { path, previous, config } = readIntegrationsSnapshot(workspace);
+  const next = integrationsConfigSchema.parse(update(config));
+  const pair = captureRawConfigPairForAsync(workspace, path, Buffer.from(YAML.stringify(next)), { previous, beforePublish });
+  return publishIntegrationsConfigPair(pair);
 }
 
 export function loadIntegrationsConfig(workspace: string): IntegrationsConfig {
@@ -217,42 +255,17 @@ export function verifyIntegrationsConfigSignature(workspace: string): {
   path: string;
   sigPath: string;
 } {
-  const path = integrationsConfigPath(workspace);
-  const sigPath = integrationsConfigSigPath(workspace);
-  if (!pathExists(path)) {
-    return { valid: false, signatureExists: false, reason: "integrations config missing", path, sigPath };
-  }
-  if (!pathExists(sigPath)) {
-    return { valid: false, signatureExists: false, reason: "integrations config signature missing", path, sigPath };
-  }
+  const path = integrationsConfigPath(workspace), sigPath = integrationsConfigSigPath(workspace);
+  const refuse = (reason: string, signatureExists = true) => ({ valid: false, signatureExists, reason, path, sigPath });
+  if (!pathExists(path)) return refuse("integrations config missing", false);
+  if (!pathExists(sigPath)) return refuse("integrations config signature missing", false);
   try {
-    const sig = z
-      .object({
-        digestSha256: z.string().length(64),
-        signature: z.string().min(1),
-        signedTs: z.number().int(),
-        signer: z.literal("auditor")
-      })
-      .parse(JSON.parse(readUtf8(sigPath)) as unknown);
-    const digest = sha256Hex(readFileSync(path));
-    if (digest !== sig.digestSha256) {
-      return { valid: false, signatureExists: true, reason: "digest mismatch", path, sigPath };
-    }
-    const valid = verifyRawConfigSignature(workspace, digest, sig.signature);
-    return {
-      valid,
-      signatureExists: true,
-      reason: valid ? null : "signature verification failed",
-      path,
-      sigPath
-    };
-  } catch (error) {
-    return {
-      valid: false,
-      signatureExists: true,
-      reason: String(error),
-      path,
-      sigPath
-    };
+    const sig = integrationsSignatureSchema.parse(JSON.parse(readContained(workspace, relative(workspace, sigPath), 64 * 1024).toString("utf8")) as unknown);
+    const digest = sha256Hex(readContained(workspace, relative(workspace, path), 4 * 1024 * 1024));
+    if (digest !== sig.digestSha256) return refuse("digest mismatch");
+    if (!verifyRawConfigSignature(workspace, digest, sig.signature)) return refuse("signature verification failed");
+    return { valid: true, signatureExists: true, reason: null, path, sigPath };
+  } catch {
+    return refuse("integrations config or signature could not be verified");
   }
 }

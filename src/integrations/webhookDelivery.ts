@@ -262,12 +262,23 @@ export const defaultWebhookHttpClient: WebhookHttpClient = {
   }
 };
 
-export async function deliverWebhookWithRetry(params: {
+type WebhookRetryInput = {
   request: WebhookDeliveryRequest;
   policy?: WebhookDeliveryPolicy;
   dependencies?: WebhookDeliveryDependencies;
   deliveryId?: string;
-}): Promise<WebhookDeliveryReceipt> {
+};
+
+export function deliverWebhookWithRetry(params: WebhookRetryInput): Promise<WebhookDeliveryReceipt> {
+  return deliverWithRetry(params, true);
+}
+
+/** The connector client applies residency and pinned egress admission at its send boundary. */
+export function deliverConnectorWithRetry(params: WebhookRetryInput & { dependencies: WebhookDeliveryDependencies & { client: WebhookHttpClient } }): Promise<WebhookDeliveryReceipt> {
+  return deliverWithRetry(params, false);
+}
+
+async function deliverWithRetry(params: WebhookRetryInput, checkCallback: boolean): Promise<WebhookDeliveryReceipt> {
   const rawWorkspace = getWorkspaceScope();
   const workspace = rawWorkspace?.trim() ? resolve(rawWorkspace) : rawWorkspace;
   const { url, eventType, secret, payload, headers: requestHeaders } = params.request;
@@ -309,7 +320,7 @@ export async function deliverWebhookWithRetry(params: {
         timeoutMs: policy.timeoutMs
       };
       const send = () => {
-        checkScopedEgress(workspace, "callback", url, { dataClasses: null, purpose: null });
+        if (checkCallback) checkScopedEgress(workspace, "callback", url, { dataClasses: null, purpose: null });
         return post(request);
       };
       const response = await (workspace !== undefined && workspace.trim()

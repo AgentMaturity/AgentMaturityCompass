@@ -2,7 +2,10 @@ import type Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import YAML from "yaml";
 import { z } from "zod";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync } from "node:fs";
+import { relative } from "node:path";
+import { readContained } from "../utils/containedFs.js";
+import { verifyRawConfigSignature } from "../config/configSignaturePair.js";
 import { integrationsConfigPath, integrationsConfigSigPath } from "./integrationStore.js";
 import { integrationsConfigSchema } from "./integrationSchema.js";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
@@ -221,16 +224,22 @@ export function captureIntegrationConfiguration(workspace: string) {
   const mode = (file: string) => { const stat = lstatSync(file);
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error("integration config target is not a regular file");
     return stat.mode & 0o7777; };
-  const bodyMode = mode(path), signatureMode = mode(sidecar), bytes = readFileSync(path), signatureBytes = readFileSync(sidecar);
+  const readBody = () => readContained(workspace, relative(workspace, path), 4 * 1024 * 1024);
+  const readSignature = () => readContained(workspace, relative(workspace, sidecar), 64 * 1024);
+  const bodyMode = mode(path), signatureMode = mode(sidecar), bytes = readBody(), signatureBytes = readSignature();
   const signature = z.object({ digestSha256: z.string().length(64), signature: z.string().min(1),
     signedTs: z.number().int(), signer: z.literal("auditor") }).parse(JSON.parse(signatureBytes.toString("utf8")));
   const digest = sha256Hex(bytes), config = integrationsConfigSchema.parse(YAML.parse(bytes.toString("utf8")));
   const assertCurrent = inCheckPass(() => {
-    if (mode(path) !== bodyMode || mode(sidecar) !== signatureMode || !bytes.equals(readFileSync(path)) || !signatureBytes.equals(readFileSync(sidecar)) || signature.digestSha256 !== digest
+    if (mode(path) !== bodyMode || mode(sidecar) !== signatureMode || !bytes.equals(readBody()) || !signatureBytes.equals(readSignature()) || signature.digestSha256 !== digest
       || !verifyHexDigestAny(digest, signature.signature, getPublicKeyHistory(workspace, "auditor")))
       throw new Error("integration configuration changed or no longer verifies");
   });
-  assertCurrent(); return { config, assertCurrent };
+  const assertConnectorCurrent = inCheckPass(() => {
+    assertCurrent();
+    if (!verifyRawConfigSignature(workspace, digest, signature.signature)) throw new Error("DELIVERY_CONFIGURATION_ERROR");
+  });
+  assertCurrent(); return { config, assertCurrent, assertConnectorCurrent };
 }
 
 /** Freeze logical rows and original purpose authority synchronously, before an outer channel schedule can await. */

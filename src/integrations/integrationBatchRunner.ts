@@ -1,3 +1,4 @@
+import { isConnectorChannel } from "./connectorAdapters.js";
 import { canonicalize } from "../utils/json.js";
 import { getVaultSecretReadOnly } from "../vault/vault.js";
 import { captureIntegrationJournalPublication } from "./integrationJournalProtocol.js";
@@ -19,12 +20,12 @@ export function captureIntegrationBatchRun(params: IntegrationBatchInput, before
   const captured = captureIntegrationConfiguration(workspace), config = captured.config;
   const ids = new Set(events.flatMap(event => event.forceChannelId ? [event.forceChannelId] : config.integrations.routing[event.eventName] ?? []));
   const channels = config.integrations.channels.filter(channel => ids.has(channel.id));
-  const refs = [...new Set(channels.filter(channel => channel.enabled).map(channel =>
-    channel.type === "webhook" ? channel.secretRef : channel.webhookUrlRef))];
+  const refs = [...new Set(channels.flatMap(channel => channel.enabled && !isConnectorChannel(channel)
+    ? [channel.type === "webhook" ? channel.secretRef : channel.webhookUrlRef] : []))];
   const values = refs.map(ref => resolveSecretRef(workspace, ref));
   const secretValues: ReadonlyMap<string, string | null> = new Map<string, string | null>(refs.map((ref, index) => [ref, values[index] ?? null]));
   // A batch with no actual enqueue intent never acquires an unrelated signing requirement.
-  const needsQueue = values.some(value => Boolean(value));
+  const needsQueue = values.some(value => Boolean(value)) || channels.some(channel => channel.enabled && isConnectorChannel(channel));
   const signer = needsQueue ? captureIntegrationQueueAuthority(workspace) : () => {};
   const reader = needsQueue ? captureIntegrationQueueReader(workspace) : () => {};
   const assertAuthority = () => {

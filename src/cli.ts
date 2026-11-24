@@ -2099,8 +2099,8 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     process.exit(1);
   }
   if (path.length > 0) assertOwnerMode(process.cwd(), path);
-  // Replay checks overlap before either vault or the machine's trust state is opened.
-  if (path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run) return;
+  if ((path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run)
+    || (path === "integrations test" && actionCommand.opts<{ dryRun?: boolean }>().dryRun)) return;
   // B1: AMC_VAULT_PASSPHRASE_FILE opens the vault as AMC_VAULT_PASSPHRASE does (that wins); up, bootstrap, host bootstrap, studio start and doctor read it themselves. `mcp serve` never holds the vault; `mcp add`/`mcp sign` sign like `tools sign`.
   if (!/^(up|mcp serve|connect hooks forward|bootstrap|host bootstrap|studio start|doctor)( |$)/.test(path)) unlockWithPassphraseFile(process.cwd());
   // B2: `amc up` reads it itself (--no-remember); the agent host's MCP server and hook forwarder never hold the vault.
