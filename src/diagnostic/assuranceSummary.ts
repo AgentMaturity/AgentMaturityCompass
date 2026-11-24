@@ -1,8 +1,7 @@
-import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentPaths } from "../fleet/paths.js";
-import { pathExists, readUtf8 } from "../utils/fs.js";
 import { sealedRunReportVerifies } from "./reportSeal.js";
+import { readRunReportBytes, runReportFilesIn } from "./runReportResolution.js";
 import { ProvenanceChecker } from "../assurance/reportProvenance.js";
 
 /**
@@ -21,9 +20,8 @@ export interface AssuranceSummary {
   packObserved: Set<string>;
   auditCounts: Map<string, number>;
   /**
-   * Report files inside the window whose hash did not recompute or whose seal
-   * did not verify. They contributed nothing above; they are named here so the
-   * diagnostic can say so instead of silently scoring around them.
+   * Reports refused by the file reader, directories it could not list, and
+   * in-window reports whose seal or provenance did not verify.
    */
   unverifiableReports: string[];
 }
@@ -57,19 +55,22 @@ export function loadAssuranceSummary(
   };
   const agentPaths = getAgentPaths(workspace, agentId);
   const dir = join(agentPaths.reportsDir, "assurance");
-  if (!pathExists(dir)) {
-    return summary;
+  let files: string[];
+  try {
+    files = runReportFilesIn(workspace, dir);
+  } catch {
+    return { ...summary, unverifiableReports: [dir] };
   }
 
   // A seal proves who wrote the report; provenance proves its graded rows exist in that writer's sealed session (SH-TRUST-02).
   const provenance = new ProvenanceChecker(workspace);
   try {
-  for (const file of readdirSync(dir).filter((name) => name.endsWith(".json")).sort((a, b) => a.localeCompare(b)).map((name) => join(dir, name))) {
+  for (const file of files.sort((a, b) => a.localeCompare(b))) {
     let parsed: ParsedReport;
     try {
-      parsed = JSON.parse(readUtf8(file)) as ParsedReport;
-    } catch {
-      /* malformed payload JSON — score as no-evidence */
+      parsed = JSON.parse(readRunReportBytes(workspace, file).toString("utf8")) as ParsedReport;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) summary.unverifiableReports.push(file);
       continue;
     }
     const ts = parsed.ts ?? 0;

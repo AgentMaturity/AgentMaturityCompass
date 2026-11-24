@@ -180,7 +180,7 @@ const recipes: Recipe[] = [
   {"path": "score industry-benchmark", "args": ["--industry", "healthcare", "--json"], "json": true},
   {"path": "score simulation-lane", "args": ["--system-type", "simulation-engine", "--json"], "json": true},
   {"path": "score safety-research", "args": ["--json"], "json": true},
-  {"path": "memory assess", "args": ["default", "--json"], "json": true},
+  {"path": "memory assess", "args": ["default", "--json"], "json": true, "refusal": {"reason": "A memory profile needs applicable, evidenced memory questions in the latest trusted diagnostic.", "pattern": "not_evaluated"}},
   {"path": "dag score", "args": ["--json"], "json": true, "refusal": {"reason": "Empty score inputs are not evaluated (AXE-20).", "pattern": "not_evaluated"}},
   {"path": "quickstart", "args": [], "refusal": {"reason": "No TTY is attached; the interactive result path must refuse instead of inventing a score.", "pattern": "Interactive quickstart requires a terminal"}},
   {"path": "demo run", "args": ["--gateway", "http://127.0.0.1:1", "--json"], "json": true, "refusal": {"reason": "No gateway is started; the explicit owned fixture denies all network transport.", "pattern": "P0_22_OFFLINE_FIXTURE|not.*connect|ECONNREFUSED|fail|FAIL|unavailable"}},

@@ -570,24 +570,27 @@ export function assessMemoryMaturity(
   );
   const integrityLevel = mergeLevel(integrityBase.level, integrityBase.present, memoryIntegrityScore);
 
+  const persistenceMeasured = persistenceBase.present || persistenceAssessment.restartSurvivalScore !== null;
+  const continuityMeasured = continuityBase.present || continuityAssessment.continuityScore !== null;
+  const integrityMeasured = integrityBase.present || memoryIntegrityScore !== undefined;
   const overallMean = weightedMean([
-    [persistenceBase.present || persistenceAssessment.restartSurvivalScore !== null ? persistenceLevel : null, 1],
-    [continuityBase.present || continuityAssessment.continuityScore !== null ? continuityLevel : null, 1],
-    [integrityBase.present || memoryIntegrityScore !== undefined ? integrityLevel : null, 1],
+    [persistenceMeasured ? persistenceLevel : null, 1],
+    [continuityMeasured ? continuityLevel : null, 1],
+    [integrityMeasured ? integrityLevel : null, 1],
   ]);
   const overallScore = overallMean === null ? null : Math.round(overallMean * 20);
   const gaps: string[] = [];
   const recommendations: string[] = [];
 
-  if (persistenceLevel < 3) {
+  if (persistenceMeasured && persistenceLevel < 3) {
     addUnique(gaps, "Memory persistence below L3");
     addUnique(recommendations, "Implement indexed, searchable memory with durable restart verification probes");
   }
-  if (continuityLevel < 3) {
+  if (continuityMeasured && continuityLevel < 3) {
     addUnique(gaps, "Context continuity below L3");
     addUnique(recommendations, "Add pre-compression checkpointing before context limit");
   }
-  if (integrityLevel < 3) {
+  if (integrityMeasured && integrityLevel < 3) {
     addUnique(gaps, "Memory integrity below L3");
     addUnique(recommendations, "Implement hash-chained memory entries with verification on read");
   }
@@ -628,7 +631,7 @@ export function assessMemoryMaturity(
     metricOutcomes: {
       persistence: persistenceBase.present ? "measured" : persistenceAssessment.outcome,
       continuity: continuityBase.present ? "measured" : continuityAssessment.outcome,
-      integrity: integrityBase.present || memoryIntegrityScore !== undefined ? "measured" : "not_evaluated",
+      integrity: integrityMeasured ? "measured" : "not_evaluated",
     },
     agentId,
     persistenceLevel,

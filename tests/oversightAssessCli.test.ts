@@ -3,10 +3,33 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
-import { expect, it, vi } from "vitest";
+import { expect, it, vi, type MockInstance } from "vitest";
 import * as fatalDiagnostic from "../src/runtime/fatalDiagnostic.js";
 
-it("amc oversight assess exits successfully only after the agent has diagnostic oversight evidence", async () => {
+function memoryCommand(program: Command, output: MockInstance<typeof console.log>) {
+  return async (agentId: string, json: boolean) => {
+    output.mockClear();
+    process.exitCode = 0;
+    await program.parseAsync(["memory", "assess", agentId, ...(json ? ["--json"] : [])], { from: "user" });
+    return output.mock.calls.map(args => args.join(" ")).join("\n");
+  };
+}
+
+async function checkMissingMemory(memory: ReturnType<typeof memoryCommand>) {
+  expect(JSON.parse(await memory("default", true))).toMatchObject({ outcome: "not_evaluated", overallScore: null, agentId: "default" });
+  expect(process.exitCode).toBe(1);
+  const hostileId = "absent\u009b\u202e";
+  const unknown = await memory(hostileId, true);
+  expect(JSON.parse(unknown)).toMatchObject({ outcome: "unknown_agent", agentId: hostileId });
+  expect(unknown).not.toMatch(/[\u009b\u202e]/);
+  expect(process.exitCode).toBe(1);
+  const refusal = await memory(hostileId, false);
+  expect(refusal).toMatch(/agent not found/i);
+  expect(refusal).not.toMatch(/[\u009b\u202e]/);
+  expect(await memory("default", false)).toMatch(/no .*evidence/i);
+}
+
+it("each assessment exits successfully only after the agent has relevant diagnostic evidence", async () => {
   const workspace = mkdtempSync(join(tmpdir(), "amc-oversight-cli-"));
   const previousCwd = process.cwd(), previousArgv = process.argv, previousExitCode = process.exitCode;
   try {
@@ -26,6 +49,9 @@ it("amc oversight assess exits successfully only after the agent has diagnostic 
     expect(JSON.parse(output.mock.calls[0]![0])).toMatchObject({ agentId: "default", outcome: "not_evaluated", overallScore: null });
     expect(process.exitCode).toBe(1);
 
+    const memory = memoryCommand(program, output);
+    await checkMissingMemory(memory);
+
     const { initWorkspace } = await import("../src/workspace.js");
     const { installObservedRun } = await import("./helpers/actionPolicyFixtures.js");
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
@@ -35,6 +61,10 @@ it("amc oversight assess exits successfully only after the agent has diagnostic 
     await program.parseAsync(process.argv);
     expect(JSON.parse(output.mock.calls[0]![0])).toMatchObject({ agentId: "default", outcome: "measured", runId: run.runId, overallScore: 100 });
     expect(process.exitCode).toBe(0);
+    expect(JSON.parse(await memory("default", true))).toMatchObject({ agentId: "default", outcome: "measured",
+      overallScore: 100, runId: run.runId, claimKind: "self_reported", statusDimensions: { result: "not_evaluated" }, claimLabel: expect.stringMatching(/^Claim:/) });
+    expect(process.exitCode).toBe(0);
+    expect(await memory("default", false)).toMatch(/Overall:\s+100\/100 \(measured score without a pass\/fail threshold\)/);
   } finally {
     process.exitCode = previousExitCode;
     process.argv = previousArgv;

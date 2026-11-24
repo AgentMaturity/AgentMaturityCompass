@@ -121,10 +121,10 @@ export async function handleMemoryRoute(
   const assessParams = pathParam(pathname, '/api/v1/memory/assess/:agentId');
   if (assessParams && method === 'GET') {
     try {
-      const { assessMemoryMaturity } = await import('../score/memoryMaturity.js');
-      const result = assessMemoryMaturity({ agentId: 0 });
-      result.agentId = assessParams.agentId!;
-      apiSuccess(res, result);
+      const { assessAgentMemory } = await import('../score/agentMemory.js');
+      const result = assessAgentMemory(workspace, assessParams.agentId!);
+      if (result.outcome === 'unknown_agent') apiError(res, 404, result.message);
+      else apiSuccess(res, result);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Memory assessment failed');
     }

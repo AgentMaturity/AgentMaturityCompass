@@ -37,13 +37,12 @@ vi.mock("../src/diagnostic/reportSeal.js", async (importActual) => {
     return actual.sealedRunReportVerifies(...args);
   } };
 });
-vi.mock("node:fs", async (importActual) => {
-  const actual = await importActual<typeof import("node:fs")>();
-  const readFileSync = ((...args: Parameters<typeof actual.readFileSync>) => {
-    counts.reads.push(String(args[0]));
-    return actual.readFileSync(...args);
-  }) as typeof actual.readFileSync;
-  return { ...actual, default: { ...actual, readFileSync }, readFileSync };
+vi.mock("../src/utils/containedFs.js", async (importActual) => {
+  const actual = await importActual<typeof import("../src/utils/containedFs.js")>();
+  return { ...actual, readContained: (...args: Parameters<typeof actual.readContained>) => {
+    counts.reads.push(join(args[0], args[1]));
+    return actual.readContained(...args);
+  } };
 });
 
 const roots: string[] = [];
