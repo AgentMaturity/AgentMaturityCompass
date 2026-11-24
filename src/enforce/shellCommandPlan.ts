@@ -120,6 +120,15 @@ function expansionUnsupported(char: string): boolean {
  * It never expands variables, substitutions, redirections, or shell groups.
  */
 export function parseShellCommandPlan(command: string): ShellCommandPlan {
+  return tokenize(command, false);
+}
+
+/** Words for deny checks on literal home/glob spellings. These are never an executable or approvable plan. */
+export function unexpandedDenySegments(command: string): readonly ShellCommandSegment[] {
+  return tokenize(command, true).segments;
+}
+
+function tokenize(command: string, keepTargetSpelling: boolean): ShellCommandPlan {
   if (Buffer.byteLength(command, "utf8") > MAX_COMMAND_BYTES) {
     return invalidPlan("COMMAND_TOO_LONG");
   }
@@ -130,127 +139,118 @@ export function parseShellCommandPlan(command: string): ShellCommandPlan {
   if (control !== undefined) return invalidPlan("COMMAND_SYNTAX_UNSUPPORTED", unreadCharacter(control));
   if (!command.trim()) return invalidPlan("COMMAND_EMPTY");
 
-  const segments: ShellCommandSegment[] = [];
-  let connector: ShellCommandConnector = null;
-  let tokens: string[] = [];
-  let judged: string[] = [];
-  let token = "";
-  let raw = "";
-  let quotedSpecial = false;
-  let tokenStarted = false;
-  let quote: "'" | "\"" | null = null;
-  const unsupported = (char: string): ShellCommandPlan => invalidPlan("COMMAND_SYNTAX_UNSUPPORTED", unreadCharacter(char));
+  return new ShellTokenizer().read(command, keepTargetSpelling);
+}
 
-  // A word whose quoted part holds a space or an operator is judged as written (`'rm -rf build'` is a message, not a
-  // command); any other word is judged without its quotes (`r"m"` is `rm`).
-  const finishToken = (): ShellCommandPlanReasonCode | null => {
-    if (!tokenStarted) return null;
-    tokens.push(token);
-    judged.push(quotedSpecial ? raw : token);
-    token = "";
-    raw = "";
-    quotedSpecial = false;
-    tokenStarted = false;
-    return tokens.length > MAX_TOKENS_PER_SEGMENT ? "COMMAND_TOKEN_LIMIT_EXCEEDED" : null;
-  };
+function unsupported(char: string): ShellCommandPlan {
+  return invalidPlan("COMMAND_SYNTAX_UNSUPPORTED", unreadCharacter(char));
+}
 
-  const finishSegment = (): ShellCommandPlanReasonCode | null => {
-    const tokenError = finishToken();
+/** Scanner state for one invocation. The original words and the deny rule's quoted spellings stay paired. */
+class ShellTokenizer {
+  private readonly segments: ShellCommandSegment[] = [];
+  private connector: ShellCommandConnector = null;
+  private tokens: string[] = [];
+  private judged: string[] = [];
+  private token = "";
+  private raw = "";
+  private quotedSpecial = false;
+  private tokenStarted = false;
+  private quote: "'" | '"' | null = null;
+
+  // A quoted space or operator keeps its spelling for deny matching. Other words use their dequoted value.
+  private finishToken(): ShellCommandPlanReasonCode | null {
+    if (!this.tokenStarted) return null;
+    this.tokens.push(this.token);
+    this.judged.push(this.quotedSpecial ? this.raw : this.token);
+    this.token = "";
+    this.raw = "";
+    this.quotedSpecial = false;
+    this.tokenStarted = false;
+    return this.tokens.length > MAX_TOKENS_PER_SEGMENT ? "COMMAND_TOKEN_LIMIT_EXCEEDED" : null;
+  }
+
+  private finishSegment(next: ShellCommandConnector): ShellCommandPlanReasonCode | null {
+    const tokenError = this.finishToken();
     if (tokenError) return tokenError;
-    if (tokens.length === 0) return "COMMAND_EMPTY_SEGMENT";
-    const [binary, ...argv] = tokens;
+    const [binary, ...argv] = this.tokens;
     if (!binary) return "COMMAND_EMPTY_SEGMENT";
-    const segment: ShellCommandSegment = { index: segments.length, connector, binary, argv };
-    judgedWords.set(segment, judged);
-    segments.push(segment);
-    tokens = [];
-    judged = [];
-    if (segments.length > MAX_SEGMENTS) return "COMMAND_SEGMENT_LIMIT_EXCEEDED";
+    const segment = { index: this.segments.length, connector: this.connector, binary, argv };
+    judgedWords.set(segment, this.judged);
+    this.segments.push(segment);
+    this.tokens = [];
+    this.judged = [];
+    this.connector = next;
+    return this.segments.length > MAX_SEGMENTS ? "COMMAND_SEGMENT_LIMIT_EXCEEDED" : null;
+  }
+
+  private readQuoted(char: string): ShellCommandPlan | null {
+    this.raw += char;
+    if (char === this.quote) {
+      this.quote = null;
+    } else {
+      if (this.quote === '"' && expansionUnsupported(char)) return unsupported(char);
+      this.token += char;
+      if (QUOTED_SPECIAL.test(char)) this.quotedSpecial = true;
+    }
     return null;
-  };
+  }
 
-  for (let index = 0; index < command.length; index += 1) {
-    const char = command[index] ?? "";
-
-    if (quote === "'") {
-      raw += char;
-      if (char === "'") quote = null;
-      else {
-        token += char;
-        if (QUOTED_SPECIAL.test(char)) quotedSpecial = true;
+  read(command: string, keepTargetSpelling: boolean): ShellCommandPlan {
+    for (let index = 0; index < command.length; index += 1) {
+      const char = command[index]!;
+      // Backslashes outside single quotes can change the shell's reading, including inside double quotes.
+      if (char === "\\" && this.quote !== "'") {
+        return command[index + 1] === undefined ? invalidPlan("COMMAND_UNTERMINATED_ESCAPE", unreadCharacter(char)) : unsupported(char);
       }
-      tokenStarted = true;
-      continue;
-    }
-
-    // HP-16: a backslash outside single quotes is refused everywhere: unquoted, inside double quotes and before a new
-    // line. Each of those is read by the shell in a way a reader can get wrong (a continuation inside a comment, a
-    // backslash the shell keeps inside double quotes), so AMC does not read any of them.
-    if (char === "\\") {
-      return command[index + 1] === undefined ? invalidPlan("COMMAND_UNTERMINATED_ESCAPE", unreadCharacter(char)) : unsupported(char);
-    }
-
-    if (quote === "\"") {
-      raw += char;
-      if (char === "\"") {
-        quote = null;
-        tokenStarted = true;
+      if (this.quote !== null) {
+        const error = this.readQuoted(char);
+        if (error) return error;
         continue;
       }
-      if (expansionUnsupported(char)) return unsupported(char);
-      token += char;
-      if (QUOTED_SPECIAL.test(char)) quotedSpecial = true;
-      tokenStarted = true;
-      continue;
-    }
+      if (char === "'" || char === '"') {
+        this.quote = char;
+        this.raw += char;
+        this.tokenStarted = true;
+        continue;
+      }
+      // A # starts a comment only at a word boundary.
+      if (char === "#" && !this.tokenStarted) return unsupported(char);
+      const denyTarget = keepTargetSpelling && (char === "~" || char === "*");
+      if ((!denyTarget && syntaxUnsupported(char)) || (char === "&" && command[index + 1] !== "&")) return unsupported(char);
 
-    if (char === "'" || char === "\"") {
-      quote = char;
-      raw += char;
-      tokenStarted = true;
-      continue;
+      const next = connectorAt(command, index);
+      if (next) {
+        const error = this.finishSegment(next.connector);
+        if (error) return invalidPlan(error);
+        index += next.width - 1;
+      } else if (char === " " || char === "\t") {
+        const error = this.finishToken();
+        if (error) return invalidPlan(error);
+      } else {
+        // Only a plain space and a tab split shell words. Other whitespace could give a different plan.
+        if (/\s/u.test(char)) return unsupported(char);
+        this.token += char;
+        this.raw += char;
+        this.tokenStarted = true;
+      }
     }
-    // An unquoted # that starts a word starts a comment to the shell, which hides the rest of the line from it but not
-    // from a reader: refused, never parsed (HP-16). A # inside a word is an ordinary character to both.
-    if (char === "#" && !tokenStarted) return unsupported(char);
-    if (syntaxUnsupported(char) || (char === "&" && command[index + 1] !== "&")) return unsupported(char);
-
-    const nextConnector = connectorAt(command, index);
-    if (nextConnector) {
-      const segmentError = finishSegment();
-      if (segmentError) return invalidPlan(segmentError);
-      connector = nextConnector.connector;
-      index += nextConnector.width - 1;
-      continue;
-    }
-
-    if (char === " " || char === "\t") {
-      const tokenError = finishToken();
-      if (tokenError) return invalidPlan(tokenError);
-      continue;
-    }
-    // The shell splits words only at spaces and tabs; a vertical tab, form feed or Unicode space outside quotes is part
-    // of a word to it, so this reader refuses rather than guess (HP-16).
-    if (/\s/u.test(char)) return unsupported(char);
-    token += char;
-    raw += char;
-    tokenStarted = true;
+    return this.finish();
   }
 
-  if (quote) return invalidPlan("COMMAND_UNTERMINATED_QUOTE");
-  if (tokens.length === 0 && !tokenStarted && segments.length > 0) {
-    return invalidPlan("COMMAND_TRAILING_SEPARATOR");
+  private finish(): ShellCommandPlan {
+    if (this.quote !== null) return invalidPlan("COMMAND_UNTERMINATED_QUOTE");
+    if (!this.tokens.length && !this.tokenStarted && this.segments.length) return invalidPlan("COMMAND_TRAILING_SEPARATOR");
+    const error = this.finishSegment(null);
+    if (error) return invalidPlan(error);
+    return {
+      schemaVersion: SHELL_COMMAND_PLAN_SCHEMA_VERSION,
+      status: "parsed",
+      compound: this.segments.length > 1,
+      segments: this.segments,
+      reasonCodes: [],
+    };
   }
-  const segmentError = finishSegment();
-  if (segmentError) return invalidPlan(segmentError);
-
-  return {
-    schemaVersion: SHELL_COMMAND_PLAN_SCHEMA_VERSION,
-    status: "parsed",
-    compound: segments.length > 1,
-    segments,
-    reasonCodes: [],
-  };
 }
 
 const UNREAD_REASONS: Record<ShellCommandPlanReasonCode, string> = {
