@@ -85,6 +85,7 @@ async function signedReplay() {
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-replay-receipt-")));
   dirs.push(workspace);
   vi.stubEnv("AMC_HOME", join(workspace, "home"));
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", mkdtempSync(join(tmpdir(), "amc-control-checkpoints-"))); // outside the workspace: the checkpoint root may not live in it
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
   const service = new SessionService(workspace);
   service.open({ agentId: "default", harnessVersion: "test", compositionDigest: digest, policyDigest: digest });
@@ -120,6 +121,7 @@ test("verification rejects a reproduced receipt signed without matching child re
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-replay-receipt-empty-")));
   dirs.push(workspace);
   vi.stubEnv("AMC_HOME", join(workspace, "home"));
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", mkdtempSync(join(tmpdir(), "amc-control-checkpoints-"))); // outside the workspace: the checkpoint root may not live in it
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
   const service = new SessionService(workspace);
   service.open({ agentId: "recorded-replay", harnessVersion: "1", compositionDigest: digest, policyDigest: digest });
