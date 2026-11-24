@@ -4,13 +4,13 @@ import type { EvidenceEvent } from "../types.js";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { findPIISpans } from "../vault/dlp.js";
 import { agentMarker, interactiveOperator } from "../vault/operatorContext.js";
-import { readBoundedSubjectEvidence, SUBJECT_SEARCH_MILLISECONDS, SubjectHistoryRefused, type SubjectHistoryRefusal } from "./subjectSearchHistory.js";
-import { checkSubjectVaultPath, readSubjectRowContent, type SubjectContentOmission, type SubjectSearchField } from "./subjectSearchContent.js";
+import { subjectSearchDeadline, visitSubjectEvidence, SubjectHistoryRefused, type SubjectHistoryProgress, type SubjectHistoryRefusal } from "./subjectSearchHistory.js";
+import { readSubjectRowContent, type SubjectContentOmission, type SubjectSearchField } from "./subjectSearchContent.js";
 
 export { readBoundedSubjectEvidence } from "./subjectSearchHistory.js";
 
 const MAX_HITS = 200;
-const MAX_BYTES = 4 * 1024 * 1024;
+const MAX_BYTES = 64 * 1024 * 1024;
 const SAFE_ADDRESS = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const STANDARD_UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const DIGIT_DETECTORS = new Set(["phone", "ssn", "credit_card"]);
@@ -29,7 +29,7 @@ export interface SessionSubjectHit {
   readonly wholeField: boolean;
 }
 
-interface SessionSubjectSearchResult {
+interface SessionSubjectSearchResult extends Readonly<SubjectHistoryProgress> {
   readonly hits: readonly SessionSubjectHit[];
   readonly complete: boolean;
   readonly omissions: readonly SubjectSearchOmission[];
@@ -102,47 +102,44 @@ function scanRow(workspace: string, row: EvidenceEvent, identifiers: readonly st
   return [...found.values()];
 }
 
-function matchesFor(workspace: string, identifiers: readonly string[], fingerprint?: string) {
-  const deadline = performance.now() + SUBJECT_SEARCH_MILLISECONDS;
+function matchesFor(workspace: string, identifiers: readonly string[], fingerprint?: string, deadlineMs?: number) {
+  const deadline = subjectSearchDeadline(deadlineMs);
   const omissions = new Set<SubjectSearchOmission>(), sessions = new Set<string>();
   const matches: Array<SessionSubjectHit & { value: string }> = [];
+  const progress: SubjectHistoryProgress = { rowsChecked: 0, sessionsChecked: 0, peakEventRows: null };
   let trustRoot: SessionSubjectSearchResult["trustRoot"] = null;
   let rowsScanned = 0, bytes = 0;
-  const result = () => ({ matches, omissions: [...omissions], rowsScanned, sessionsScanned: sessions.size, trustRoot });
   const done = () => {
-    if (performance.now() > deadline) omissions.add("time-limit");
+    if (performance.now() >= deadline) omissions.add("time-limit");
     return omissions.has("time-limit") || omissions.has("byte-limit") && bytes > MAX_BYTES;
   };
   try {
-    const history = readBoundedSubjectEvidence(workspace, fingerprint);
-    trustRoot = { monitorFingerprint: history.monitorFingerprint, anchored: history.anchored };
-    checkSubjectVaultPath(history.workspace);
-    for (const row of history.rows) {
-      if (done()) break;
-      const rowMatches = scanRow(history.workspace, row, identifiers, {
+    trustRoot = visitSubjectEvidence(workspace, deadline, fingerprint, progress, (canonicalWorkspace, row) => {
+      if (omissions.has("hit-limit") || done()) return;
+      const rowMatches = scanRow(canonicalWorkspace, row, identifiers, {
         done, omit: code => { omissions.add(code); },
         admit: text => { bytes += Buffer.byteLength(text); if (bytes > MAX_BYTES) omissions.add("byte-limit"); return !done(); }
       });
-      if (done()) break;
+      if (done()) return;
       rowsScanned++;
       sessions.add(row.session_id);
       if (matches.length + rowMatches.length > MAX_HITS) {
         matches.push(...rowMatches.slice(0, MAX_HITS - matches.length));
-        omissions.add("hit-limit"); break;
+        omissions.add("hit-limit"); return;
       }
       matches.push(...rowMatches);
-    }
-    return result();
+    });
   } catch (error) {
     omissions.add(error instanceof SubjectHistoryRefused ? error.code : "history-unverified");
-    return result();
   }
+  return { matches: trustRoot === null ? [] : matches, omissions: [...omissions], rowsScanned,
+    sessionsScanned: sessions.size, ...progress, trustRoot };
 }
 
 /** Person-run search. Only row addresses and fixed match descriptors leave this function. */
-export function searchSessionSubjects(workspace: string, identifiers: readonly string[], fingerprint?: string): SessionSubjectSearchResult {
-  const { matches, omissions, rowsScanned, sessionsScanned, trustRoot } = matchesFor(workspace, subjectIdentifiers(workspace, identifiers), fingerprint);
-  return { hits: matches.map(({ value: _value, ...hit }) => hit), complete: omissions.length === 0, omissions, rowsScanned, sessionsScanned, trustRoot };
+export function searchSessionSubjects(workspace: string, identifiers: readonly string[], fingerprint?: string, deadlineMs?: number): SessionSubjectSearchResult {
+  const { matches, ...coverage } = matchesFor(workspace, subjectIdentifiers(workspace, identifiers), fingerprint, deadlineMs);
+  return { hits: matches.map(({ value: _value, ...hit }) => hit), complete: coverage.omissions.length === 0, ...coverage };
 }
 
 function matchKey(hit: SessionSubjectHit): string {
@@ -150,10 +147,10 @@ function matchKey(hit: SessionSubjectHit): string {
 }
 
 /** For an encrypted access export only. Recheck approved row hash, location and match without copying adjacent content. */
-export function readVerifiedSubjectMatches(workspace: string, approved: readonly SessionSubjectHit[], identifiers: readonly string[], fingerprint?: string) {
+export function readVerifiedSubjectMatches(workspace: string, approved: readonly SessionSubjectHit[], identifiers: readonly string[], fingerprint?: string, deadlineMs?: number) {
   const input = subjectIdentifiers(workspace, identifiers);
   if (!Array.isArray(approved) || approved.length > MAX_HITS) throw new Error("The reviewed hit list exceeds the export limit.");
-  const { matches, omissions } = matchesFor(workspace, input, fingerprint);
+  const { matches, omissions } = matchesFor(workspace, input, fingerprint, deadlineMs);
   const reviewed = new Set(approved.map(matchKey));
   const selected = matches.filter(match => reviewed.has(matchKey(match)));
   if (selected.length !== reviewed.size) omissions.push("reviewed-hit-unavailable");

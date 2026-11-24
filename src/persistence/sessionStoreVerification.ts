@@ -6,7 +6,7 @@
  * as the seam's oracle because every one of its checks is typed on the concrete
  * `Ledger` and reaches `ledger.db`/`ledger.getAllEvents()` — which is exactly
  * why a JSONL workspace gets no coverage from it today. This module is the
- * missing half: the same rules, expressed over a row array, so a store of ANY
+ * missing half: the same rules, expressed over an ordered traversal, so a store of ANY
  * backend can be held to them.
  *
  * The checks are deliberately written against the same shared helpers the
@@ -188,33 +188,6 @@ export function verifyRowIntegrity(monitorKeys: readonly string[], event: Eviden
   }
 }
 
-function verifyGlobalChainAndSignatures(
-  rows: readonly EvidenceEvent[],
-  workspace: string,
-  errors: string[],
-  checkPayloads: boolean,
-  monitorKeys: readonly string[]
-): void {
-  const seenIds = new Set<string>();
-  let previous = GLOBAL_GENESIS;
-  for (const event of rows) {
-    if (seenIds.has(event.id)) {
-      errors.push(`Event ${event.id} duplicate event id`);
-    }
-    seenIds.add(event.id);
-
-    if (checkPayloads) verifyPayload(event, workspace, errors);
-
-    if (event.prev_event_hash !== previous) {
-      errors.push(`Event ${event.id} previous hash mismatch`);
-    }
-
-    verifyRowIntegrity(monitorKeys, event, errors);
-
-    previous = event.event_hash;
-  }
-}
-
 function currentLocalAuthority(workspace: string, expected: string | null, errors: string[], trust?: TrustContext) {
   let keys: string[] = [], monitorFingerprint: string | null = null;
   const expectedFingerprint = expected?.toLowerCase() ?? null;
@@ -234,43 +207,131 @@ function currentLocalAuthority(workspace: string, expected: string | null, error
   return { keys, root: { anchored: keys.length > 0, monitorFingerprint, expectedFingerprint } };
 }
 
-/**
- * The per-session chain, over rows rather than a Ledger.
- *
- * Same rules as `verifySessionChains`: within a session `seq` is 0-based and
- * strictly monotone and `prevSessionEventHash` links to the prior session
- * event's `event_hash`. This is the one check a re-signed forgery cannot pass,
- * so a backend that lost it would look fine to every other check here.
- */
-function verifySessionEnvelopeChains(rows: readonly EvidenceEvent[], errors: string[]): void {
-  const expectedSeq = new Map<string, number>();
-  const expectedPrevHash = new Map<string, string>();
-  for (const event of rows) {
-    const admission = admitSessionEnvelope(event.meta_json, event.event_type);
-    if (!admission.ok) {
-      errors.push(`Event ${event.id} ${admission.message}`);
-      continue;
-    }
-    const envelope = admission.envelope;
-    if (envelope === null) {
-      continue;
-    }
-    const seq = expectedSeq.get(event.session_id) ?? 0;
-    const prevHash = expectedPrevHash.get(event.session_id) ?? SESSION_GENESIS;
-    if (envelope.sessionId !== event.session_id) {
-      errors.push(`Event ${event.id} session envelope sessionId mismatch`);
-    }
-    if (envelope.seq !== seq) {
-      errors.push(`Event ${event.id} session sequence mismatch (expected ${seq}, found ${envelope.seq})`);
-    }
-    if (envelope.prevSessionEventHash !== prevHash) {
-      errors.push(`Event ${event.id} session chain mismatch`);
-    }
-    // Advance from the expected head, not the event's own claim, so one break
-    // does not cascade into an error per remaining row.
-    expectedSeq.set(event.session_id, seq + 1);
-    expectedPrevHash.set(event.session_id, event.event_hash);
+type StreamOptions = Omit<StoredSessionVerifyOptions, "sessionRecords"> & { readonly requireSessionRecords?: boolean };
+type EventAddress = Pick<EvidenceEvent, "id" | "session_id">;
+type EventTail = EventAddress & Pick<EvidenceEvent, "event_hash">;
+type RevisitEvents = (visit: (row: EventAddress) => void) => void;
+type SeenEventId = (id: string) => boolean;
+type SessionTail = { row: EventTail; count: number; expectedSeq: number; envelopeHash: string; hasRecord: boolean };
+
+/** Within each session, only admitted envelopes advance the expected sequence and hash. */
+function verifySessionEnvelope(event: EvidenceEvent, tail: SessionTail, errors: string[]): void {
+  const admission = admitSessionEnvelope(event.meta_json, event.event_type);
+  if (!admission.ok) { errors.push(`Event ${event.id} ${admission.message}`); return; }
+  const { envelope } = admission;
+  if (envelope === null) return;
+  if (envelope.sessionId !== event.session_id) errors.push(`Event ${event.id} session envelope sessionId mismatch`);
+  if (envelope.seq !== tail.expectedSeq) {
+    errors.push(`Event ${event.id} session sequence mismatch (expected ${tail.expectedSeq}, found ${envelope.seq})`);
   }
+  if (envelope.prevSessionEventHash !== tail.envelopeHash) errors.push(`Event ${event.id} session chain mismatch`);
+  // An out-of-order sequence does not cascade into every later row.
+  tail.expectedSeq++;
+  tail.envelopeHash = event.event_hash;
+}
+
+function verifyRecordTails(tails: readonly EventTail[], records: readonly SessionRecord[], keys: string[], errors: string[]): void {
+  // The shared lifecycle verifier reads only id, session_id and event_hash from these rows.
+  verifySessionRecords(tails as readonly EvidenceEvent[], records, keys, errors);
+}
+
+function missingLifecycleFindings(tails: ReadonlyMap<string, SessionTail>, revisit?: RevisitEvents): string[] {
+  let missing = 0;
+  for (const tail of tails.values()) if (!tail.hasRecord) missing += tail.count;
+  if (missing === 0) return [];
+  const errors: string[] = [];
+  revisit?.(row => {
+    const tail = tails.get(row.session_id);
+    if (tail && !tail.hasRecord) verifyRecordTails([{ ...row, event_hash: tail.row.event_hash }], [], [], errors);
+  });
+  if (errors.length !== missing) errors.push("Session lifecycle references could not be fully checked against the verified snapshot");
+  return errors;
+}
+
+class StoredSessionVerifier {
+  private globalHead = GLOBAL_GENESIS;
+  private phase: "events" | "records" | "finished" = "events";
+  private readonly tails = new Map<string, SessionTail>();
+  private readonly envelopeErrors: string[] = [];
+  private readonly sealErrors: string[] = [];
+
+  constructor(private readonly workspace: string, private readonly options: StreamOptions, private readonly seenEventId: SeenEventId,
+    private readonly authority: ReturnType<typeof verificationAuthority>, private readonly errors: string[], private readonly full: boolean) {}
+
+  get active(): boolean { return this.authority.active; }
+
+  private clean(): boolean { return this.errors.length + this.envelopeErrors.length + this.sealErrors.length === 0; }
+
+  visitEvent(event: EvidenceEvent): boolean {
+    if (!this.active) return false;
+    if (this.phase !== "events") throw new Error("Session events must precede lifecycle verification");
+    if (this.seenEventId(event.id)) this.errors.push(`Event ${event.id} duplicate event id`);
+    if (this.full) verifyPayload(event, this.workspace, this.errors);
+    if (event.prev_event_hash !== this.globalHead) this.errors.push(`Event ${event.id} previous hash mismatch`);
+    verifyRowIntegrity(this.authority.keys, event, this.errors);
+    this.globalHead = event.event_hash;
+    const row = { id: event.id, session_id: event.session_id, event_hash: event.event_hash };
+    const tail = this.tails.get(event.session_id) ?? { row, count: 0, expectedSeq: 0, envelopeHash: SESSION_GENESIS, hasRecord: false };
+    tail.row = row;
+    tail.count++;
+    this.tails.set(event.session_id, tail);
+    verifySessionEnvelope(event, tail, this.envelopeErrors);
+    return this.clean();
+  }
+
+  sessionIds(): Set<string> { return new Set(this.tails.keys()); }
+
+  visitSessionRecord(record: SessionRecord): boolean {
+    if (!this.active) return false;
+    if (this.phase === "finished") throw new Error("Session snapshot verification has already finished");
+    this.phase = "records";
+    const tail = this.tails.get(record.session_id);
+    if (tail) tail.hasRecord = true;
+    verifyRecordTails(tail ? [tail.row] : [], [record], this.authority.keys, this.sealErrors);
+    return this.clean();
+  }
+
+  finish(revisit?: RevisitEvents, fullErrors: readonly string[] = []): StoredSessionVerifyResult {
+    if (this.phase === "finished") throw new Error("Session snapshot verification has already finished");
+    this.phase = "finished";
+    const lifecycleErrors = this.options.requireSessionRecords ? missingLifecycleFindings(this.tails, revisit) : [];
+    // Preserve the array verifier's finding order even though each event is visited only once on a clean snapshot.
+    const errors = [...this.errors, ...this.envelopeErrors, ...fullErrors, ...lifecycleErrors, ...this.sealErrors];
+    return { ok: this.active && errors.length === 0, errors, trustRoot: this.authority.trustRoot,
+      ...(this.options.localAuthorityOnly && this.active ? { localRowKeys: this.authority.keys } : {}) };
+  }
+}
+
+function verificationAuthority(workspace: string, options: StreamOptions, errors: string[], arrayRows?: readonly EvidenceEvent[]) {
+  const expected = options.expectedMonitorFingerprint === undefined ? monitorPinFromEnv() ?? null : options.expectedMonitorFingerprint;
+  if (options.localAuthorityOnly) {
+    const local = currentLocalAuthority(workspace, expected, errors, options.trust);
+    return { keys: local.keys, trustRoot: local.root, active: local.keys.length > 0 };
+  }
+  const trustRoot = verifyMonitorTrustRoot(workspace, expected, errors, options.trust);
+  if (arrayRows !== undefined) {
+    errors.push(...operationalSessionProblems(workspace, arrayRows, options.trust));
+  } else {
+    try {
+      if (boundProviderKey(workspace, "ledger-row") !== null) throw new Error("Provider-backed session rows cannot be opened by the bounded local verifier");
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : "Local session authority could not be checked");
+      return { keys: [], trustRoot, active: false };
+    }
+  }
+  return { keys: legacyLedgerRowKeys(workspace), trustRoot, active: true };
+}
+
+/** Feed events from genesis in one fenced snapshot, then its lifecycle records and finish before releasing evidence. */
+export function beginStoredSessionMetadataVerification(workspace: string, options: StreamOptions, seenEventId: SeenEventId) {
+  const errors: string[] = [];
+  const verifier = new StoredSessionVerifier(workspace, options, seenEventId, verificationAuthority(workspace, options, errors), errors, false);
+  return {
+    visitEvent: (row: EvidenceEvent) => verifier.visitEvent(row),
+    sessionIds: () => verifier.sessionIds(),
+    visitSessionRecord: (record: SessionRecord) => verifier.visitSessionRecord(record),
+    finish: (revisit?: RevisitEvents) => verifier.finish(revisit)
+  };
 }
 
 /**
@@ -303,21 +364,26 @@ export function verifyStoredSessionEventMetadata(
 
 /** Both verdicts: trust root, operational rows, chain and signatures, envelopes, records; `full` adds payloads and compactions. */
 function verifyStoredSession(workspace: string, rows: readonly EvidenceEvent[], options: StoredSessionVerifyOptions, full: boolean): StoredSessionVerifyResult {
+  const { sessionRecords, ...settings } = options;
   const errors: string[] = [];
-  const expected = options.expectedMonitorFingerprint === undefined ? monitorPinFromEnv() ?? null : options.expectedMonitorFingerprint;
-  const local = options.localAuthorityOnly ? currentLocalAuthority(workspace, expected, errors, options.trust) : null;
-  const trustRoot = local?.root ?? verifyMonitorTrustRoot(workspace, expected, errors, options.trust);
-  if (local && local.keys.length === 0) return { ok: false, errors, trustRoot };
-  if (!local) errors.push(...operationalSessionProblems(workspace, rows, options.trust));
-  const keys = local?.keys ?? legacyLedgerRowKeys(workspace);
-  verifyGlobalChainAndSignatures(rows, workspace, errors, full, keys);
-  verifySessionEnvelopeChains(rows, errors);
-  if (full) {
-    try { validateSurfaceCompactions(workspace, rows, { trust: options.trust }); }
-    catch (error) { errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`); }
-    for (const problem of overflowRetryProblems(rows)) errors.push(`Session overflow retry invalid: ${problem}`);
-    for (const problem of routeFailoverProblems(rows)) errors.push(`Session route switch invalid: ${problem}`);
-  }
-  if (options.sessionRecords !== undefined) verifySessionRecords(rows, options.sessionRecords, keys, errors);
-  return { ok: errors.length === 0, errors, trustRoot, ...(local ? { localRowKeys: local.keys } : {}) };
+  const seen = new Set<string>();
+  const verifier = new StoredSessionVerifier(workspace, { ...settings, requireSessionRecords: sessionRecords !== undefined }, id => {
+    const duplicate = seen.has(id);
+    seen.add(id);
+    return duplicate;
+  }, verificationAuthority(workspace, options, errors, rows), errors, full);
+  if (!verifier.active) return verifier.finish();
+  for (const row of rows) verifier.visitEvent(row);
+  const fullErrors = full ? verifyFullHistory(workspace, rows, options.trust) : [];
+  for (const record of sessionRecords ?? []) verifier.visitSessionRecord(record);
+  return verifier.finish(visit => rows.forEach(visit), fullErrors);
+}
+
+function verifyFullHistory(workspace: string, rows: readonly EvidenceEvent[], trust?: TrustContext): string[] {
+  const errors: string[] = [];
+  try { validateSurfaceCompactions(workspace, rows, { trust }); }
+  catch (error) { errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`); }
+  for (const problem of overflowRetryProblems(rows)) errors.push(`Session overflow retry invalid: ${problem}`);
+  for (const problem of routeFailoverProblems(rows)) errors.push(`Session route switch invalid: ${problem}`);
+  return errors;
 }

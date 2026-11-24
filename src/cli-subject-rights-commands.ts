@@ -5,6 +5,7 @@ import chalk from "chalk";
 import inquirer from "inquirer";
 import { promptNewSecret } from "./cli/initPassphrase.js";
 import { getMode } from "./mode/mode.js";
+import { MAX_SUBJECT_SEARCH_MILLISECONDS } from "./session/subjectSearchHistory.js";
 import { readContained } from "./utils/containedFs.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
@@ -17,9 +18,20 @@ const ACTION_FAILED = "The command could not be completed. Check the request, wo
 const PACKAGE_DESCRIPTION = "This package is a signed index of where the identifier occurs. Use it to assemble the response. For session content, use amc session export.";
 const ARGUMENT_WARNING = "A search argument is visible to other processes and can be saved in shell history. Use amc session search - to enter it privately.";
 const EXCLUSION_REASONS = ["unrelated", "another-subject", "duplicate", "uncertain"] as const;
+const DEADLINE_OPTION = "--deadline-ms <milliseconds>";
+const DEADLINE_HELP = "Set the search time limit (default 3000 milliseconds, maximum 120000)";
 type Exclusion = { hit: number; reason: typeof EXCLUSION_REASONS[number] };
 
 class CommandRefusal extends Error {}
+
+function parseSearchDeadline(raw?: string): number | undefined {
+  if (raw === undefined) return undefined;
+  const milliseconds = Number(raw);
+  if (!/^\d{1,6}$/.test(raw) || milliseconds < 1 || milliseconds > MAX_SUBJECT_SEARCH_MILLISECONDS) {
+    throw new CommandRefusal("Choose a search time limit from 1 to 120,000 milliseconds.");
+  }
+  return milliseconds;
+}
 
 function json(out: unknown): string {
   return escapeTerminalControls(JSON.stringify(out, null, 2));
@@ -105,20 +117,23 @@ export function registerSessionSearchCommand(session: Command): void {
     .addHelpText("after", "\nUse '-' to enter the query privately.")
     .configureOutput({ outputError: (_message, write) => write("Use amc session search <query> or enter the query privately with '-'.\n") })
     .option("--expect-monitor <fingerprint>", "Expected monitor fingerprint from outside this workspace")
+    .option(DEADLINE_OPTION, DEADLINE_HELP)
     .option("--json", "Output as JSON")
-    .action((query: string, opts: { json?: boolean; expectMonitor?: string }) => {
+    .action((query: string, opts: { json?: boolean; expectMonitor?: string; deadlineMs?: string }) => {
       if (query !== "-") console.error(ARGUMENT_WARNING);
       return operatorAction(opts, async workspace => {
         const { searchSessionSubjects } = await import("./session/sessionSubjectSearch.js");
+        const deadlineMs = parseSearchDeadline(opts.deadlineMs);
         const value = query === "-" ? await promptSecret("Search text:") : query;
-        const result = await searchSessionSubjects(workspace, [value], opts.expectMonitor);
+        const result = await searchSessionSubjects(workspace, [value], opts.expectMonitor, deadlineMs);
         if (!result.complete) process.exitCode = 1;
         return result;
       }, result => escapeTerminalControls([
         `Scanned ${result.rowsScanned} rows in ${result.sessionsScanned} sessions. Found ${result.hits.length} references.`,
-        result.trustRoot?.anchored ? "Monitor fingerprint matched." : "Monitor identity is unpinned.",
+        `Checked ${result.rowsChecked} signed rows and ${result.sessionsChecked} session records.`,
+        result.trustRoot === null ? "Monitor identity could not be checked." : result.trustRoot.anchored ? "Monitor fingerprint matched." : "Monitor identity is unpinned.",
         ...result.hits.map(hit => `${hit.sessionId}  ${hit.eventId}  ${hit.field}  ${hit.matchKind}`),
-        ...(result.complete ? [] : ["Search coverage is incomplete. Use --json to see the coverage details."])
+        ...(result.complete ? [] : ["Search coverage is incomplete. Use --json to see the coverage details. If the search ran out of time, retry with --deadline-ms."])
       ].join("\n")));
     });
 }
@@ -134,8 +149,13 @@ function registerSignedDsarCommands(dsar: Command): void {
     }));
   dsar.command("search <requestId>").description("Find and sign a bounded list of evidence references")
     .option("--identifiers <count>", "Number of identifiers to enter privately", "1").option("--json", "Output as JSON")
-    .action((id: string, opts: { json?: boolean; identifiers: string }) => signedAction(opts, async workspace =>
-      (await import("./vault/dsarWorkflow.js")).searchSubjectRequest(workspace, id, await identifiers(opts.identifiers))));
+    .option(DEADLINE_OPTION, DEADLINE_HELP)
+    .action((id: string, opts: { json?: boolean; identifiers: string; deadlineMs?: string }) => signedAction(opts, async workspace => {
+      const deadlineMs = parseSearchDeadline(opts.deadlineMs);
+      const result = (await import("./vault/dsarWorkflow.js")).searchSubjectRequest(workspace, id, await identifiers(opts.identifiers), deadlineMs);
+      if (result.search?.complete === false) process.exitCode = 1;
+      return result;
+    }));
   dsar.command("review <requestId>").description("Confirm the hit list after human review")
     .option("--exclude <hit:reason...>", "Exclude numbered hits using a fixed reason code").option("--json", "Output as JSON")
     .action((id: string, opts: { json?: boolean; exclude?: string[] }) => signedAction(opts, async workspace =>
@@ -148,12 +168,14 @@ function registerSignedDsarCommands(dsar: Command): void {
       (await import("./vault/dsarWorkflow.js")).requestSubjectErasureApproval(workspace, id, opts.agent, opts.sessionTokenFile)));
   dsar.command("export <requestId>").description("Save a signed, encrypted index of where the identifier occurs")
     .option("--identifiers <count>", "Number of identifiers to enter privately", "1").option("--json", "Output as JSON")
-    .action((id: string, opts: { json?: boolean; identifiers: string }) => signedAction(opts, async workspace => {
+    .option(DEADLINE_OPTION, DEADLINE_HELP)
+    .action((id: string, opts: { json?: boolean; identifiers: string; deadlineMs?: string }) => signedAction(opts, async workspace => {
       const { exportSubjectRequest, readSubjectRequest } = await import("./vault/dsarWorkflow.js");
+      const deadlineMs = parseSearchDeadline(opts.deadlineMs);
       const alreadySaved = Boolean(readSubjectRequest(workspace, id)?.access);
       const values = alreadySaved ? [] : await identifiers(opts.identifiers);
       const passphrase = alreadySaved ? "" : await promptNewSecret("Export passphrase", 16, promptSecret);
-      return { ...exportSubjectRequest(workspace, id, values, passphrase), packageDescription: PACKAGE_DESCRIPTION };
+      return { ...exportSubjectRequest(workspace, id, values, passphrase, deadlineMs), packageDescription: PACKAGE_DESCRIPTION };
     }));
   dsar.command("erase <requestId>").description("Attempt the approved removals and record anything that remains")
     .option("--json", "Output as JSON")

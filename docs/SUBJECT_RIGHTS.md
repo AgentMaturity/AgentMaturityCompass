@@ -8,18 +8,20 @@ Run `amc session search - --json` and enter the text at the private prompt. You 
 
 Search returns session and evidence references without excerpts. It checks signed records and matches text it can read. It does not send text to a model. Use `--expect-monitor <fingerprint>` or `AMC_EXPECTED_MONITOR_FINGERPRINT` with a fingerprint saved outside the workspace to confirm the signing identity.
 
-Check the coverage fields before relying on the results. Search currently checks up to 2,048 events and 1,000 sessions. Each JSONL file has an 8 MiB read limit. Provider-backed histories are refused until their verifier can bound its own reads. An incomplete search exits with code 1. An empty result describes only the stores and fields the search checked.
+Search checks up to 65,536 events, 8,192 sessions, and 64 MiB of text. It returns up to 200 references. Each searchable field has a 256 KiB limit, and each identifier can be up to 256 bytes. Search admits history files up to 256 MiB and event rows up to 1 MiB. The JSONL session records file has an 8 MiB limit. Provider-backed histories are refused until their verifier can bound its own reads.
+
+The default time limit is 3 seconds. For a larger workspace, run `amc session search - --deadline-ms 30000 --json` to allow 30 seconds. The maximum is 120 seconds. The JSON counts say how many signed rows and session records AMC checked and how many rows and sessions it searched for the text. An incomplete search exits with code 1. If AMC cannot finish authenticating the signed history or detects a change to the store, it returns no references. An empty result describes only the stores and fields the search checked.
 
 ## Open and review a signed request
 
 1. Run `amc vault dsar open access --json`, substituting `erasure` or `rectification-note` as needed. Use `--identifiers <count>` to enter several identifiers at the private prompts. The request stores keyed digests, so AMC asks for the same identifiers again when it needs them.
-2. Run `amc vault dsar search <request-id> --json` and enter the same identifiers. Review each reference and the coverage report. A text match needs a person to confirm who it concerns.
-3. Run `amc vault dsar review <request-id> --json`. Use `--exclude 0:another-subject 2:uncertain` to leave hits out. Hit numbers start at zero. Other exclusion reasons are `unrelated` and `duplicate`.
+2. Run `amc vault dsar search <request-id> --json` and enter the same identifiers. Use `--deadline-ms` if you need more time. Check the signed coverage counts and each reference. A text match needs a person to confirm who it concerns.
+3. Once the search shows complete coverage, run `amc vault dsar review <request-id> --json`. An incomplete search cannot advance to review. Use `--exclude 0:another-subject 2:uncertain` to leave hits out. Hit numbers start at zero. Other exclusion reasons are `unrelated` and `duplicate`.
 4. Run `amc vault dsar report <request-id> --json` to see signed actions and outstanding work.
 
 ### Access and corrections
 
-Run `amc vault dsar export <request-id> --json` for a reviewed access request. Enter the same identifiers and a separate export passphrase. AMC saves the encrypted package in `.amc/vault/dsar/access/`.
+Run `amc vault dsar export <request-id> --json` for a reviewed access request. Enter the same identifiers and a separate export passphrase. Use `--deadline-ms` if the export needs more time to recheck the references. AMC saves the encrypted package in `.amc/vault/dsar/access/`.
 
 The package is a signed index of where the identifier occurs. It contains evidence references and the matching value. Use it to assemble the response. Use `amc session export` for session content, and review omissions and any records containing data about several people before sending a response.
 
@@ -36,6 +38,8 @@ Erasure needs two separately signed-in reviewer accounts, neither of them the re
 One person would need three accounts to approve their own erasure, one as the requester and two as reviewers. AMC cannot prove that separate accounts belong to separate humans, and checking whether a person is present remains open (HP-49).
 
 Run `amc vault dsar erase <request-id> --json` after the approvals. Read the outcome before retrying or closing. AMC checks legal holds and retention minimums and can remove eligible retained output and rewind copies. It reports shared or unavailable objects and data it cannot remove safely. Canonical inline payloads, primary blobs and signed metadata require separate handling. These limitations also apply when compaction keeps a second copy in the signed history.
+
+Erasure still uses a separate whole-history check for shared references. Its automatic removal path is limited to 2,048 events and 1,000 sessions. A larger history can be searched and reviewed, and AMC will report when it cannot complete that removal check.
 
 If erasure stops before recording an outcome, retry the same request. AMC rechecks legal holds and retention before recording recovery from an unfinished, signed intent. A recovered outcome means the object is absent after an interrupted attempt. AMC cannot confirm that this request removed it. If a recorded model request used bytes that are now absent, `amc agent-loop verify` reports `payload-missing` for that request.
 

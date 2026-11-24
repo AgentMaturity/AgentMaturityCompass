@@ -8,9 +8,9 @@ import { getPublicKeyPem } from "../src/crypto/keys.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import * as jsonlEvents from "../src/persistence/jsonl/jsonlEventLog.js";
-import * as jsonlRecords from "../src/persistence/jsonl/sessionRecords.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { readBoundedSubjectEvidence, readVerifiedSubjectMatches, searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
+import * as subjectContent from "../src/session/subjectSearchContent.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -51,6 +51,12 @@ function record(backend: "sqlite" | "jsonl", anchor = sessionId, message = marke
   } finally { session.disposeWithoutClosing(); }
 }
 
+test.each(["sqlite", "jsonl"] as const)("keeps an empty %s store unverified", backend => {
+  openSessionEventStore(workspace, backend).close();
+  expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ complete: false, hits: [], rowsChecked: 0,
+    omissions: ["history-unverified"], trustRoot: null });
+});
+
 test.each(["sqlite", "jsonl"] as const)("searches verified %s and returns no content or identifier", backend => {
   const eventId = record(backend, sessionId, `This mentions ${marker} and nobody needs the rest`);
   const file = join(workspace, backend === "sqlite" ? ".amc/evidence.sqlite" : ".amc/jsonl/events.jsonl");
@@ -71,6 +77,18 @@ test.each(["sqlite", "jsonl"] as const)("searches verified %s and returns no con
   expect(searchSessionSubjects(workspace, [marker], "0".repeat(64))).toMatchObject({complete: false, hits: [], omissions: ["history-unverified"]});
   const pin = sha256Hex(getPublicKeyPem(workspace, "monitor"));
   expect(searchSessionSubjects(workspace, [marker], pin).trustRoot).toEqual({ monitorFingerprint: pin, anchored: true });
+});
+
+test("refuses malformed monitor pins and treats an empty environment pin as unset", () => {
+  record("sqlite");
+  const pin = sha256Hex(getPublicKeyPem(workspace, "monitor"));
+  const refused = { complete: false, hits: [], omissions: ["history-unverified"], trustRoot: null };
+  expect(searchSessionSubjects(workspace, [marker], "")).toMatchObject(refused);
+  expect(searchSessionSubjects(workspace, [marker], pin.toUpperCase())).toMatchObject(refused);
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", pin.toUpperCase());
+  expect(searchSessionSubjects(workspace, [marker])).toMatchObject(refused);
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", "");
+  expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ complete: true, trustRoot: { anchored: false } });
 });
 
 test("verifies inline bytes and searches signed metadata but excludes unsigned receipt fields", () => {
@@ -126,16 +144,32 @@ test("refuses a 10,000-session workspace before authenticating or returning any 
   expect(readFileSync(wal)).toEqual(beforeWal);
 });
 
-test("bounds the actual JSONL events and lifecycle reads used for authentication", () => {
+test("authenticates and searches JSONL through bounded event visits", () => {
   record("jsonl");
-  const events = vi.spyOn(jsonlEvents, "readEventRows"), records = vi.spyOn(jsonlRecords, "readSessionRecords");
+  // The retained erasure path still uses the original bounded history reader.
+  expect(readBoundedSubjectEvidence(workspace).sealedSessionIds.has(sessionId)).toBe(true);
+  const wholeLog = vi.spyOn(jsonlEvents, "readEventRows");
+  const events = vi.spyOn(jsonlEvents, "visitEventRows");
   try {
     const result = searchSessionSubjects(workspace, [marker]);
     expect(result.complete).toBe(true);
-    const canonical = realpathSync(workspace), maxBytes = 8 * 1024 * 1024;
-    expect(events.mock.calls).toEqual([[canonical, maxBytes]]);
-    expect(records.mock.calls).toEqual([[canonical, maxBytes]]);
-  } finally { events.mockRestore(); records.mockRestore(); }
+    expect(events).toHaveBeenCalledWith(realpathSync(workspace), expect.any(Function));
+    expect(wholeLog).not.toHaveBeenCalled();
+    expect(result.peakEventRows).toBeLessThan(128);
+  } finally { events.mockRestore(); wholeLog.mockRestore(); }
+});
+
+test("withholds a provisional match when a later signed row fails authentication", () => {
+  const eventId = record("jsonl");
+  const file = join(workspace, ".amc/jsonl/events.jsonl");
+  const lines = readFileSync(file, "utf8").trimEnd().split("\n");
+  lines[lines.length - 1] = JSON.stringify({ ...JSON.parse(lines.at(-1)!), writer_sig: "invalid-signature" });
+  writeFileSync(file, `${lines.join("\n")}\n`);
+  const read = vi.spyOn(subjectContent, "readSubjectRowContent");
+  try {
+    expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ complete: false, hits: [], omissions: ["history-unverified"] });
+    expect(read.mock.calls.some(([, row]) => row.id === eventId)).toBe(true);
+  } finally { read.mockRestore(); }
 });
 
 test("matches person-supplied digits against the existing phone detector and excludes neighboring text from access", () => {
@@ -188,7 +222,23 @@ test("signals the time limit without exposing partially checked matches", () => 
   const clock = vi.spyOn(performance, "now").mockReturnValueOnce(0).mockReturnValue(4000);
   try {
     expect(searchSessionSubjects(workspace, [marker])).toMatchObject({
-      complete: false, hits: [], rowsScanned: 0, omissions: ["time-limit"]
+      complete: false, hits: [], rowsScanned: 0, rowsChecked: 0, omissions: ["time-limit"]
     });
+    clock.mockReset().mockReturnValueOnce(0).mockReturnValue(4000);
+    expect(searchSessionSubjects(workspace, [marker], undefined, 9000)).toMatchObject({ complete: true, hits: [{ sessionId }] });
   } finally { clock.mockRestore(); }
+});
+
+test("reports visited progress when the deadline interrupts a row", () => {
+  record("sqlite");
+  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  const read = subjectContent.readSubjectRowContent;
+  const content = vi.spyOn(subjectContent, "readSubjectRowContent").mockImplementationOnce((...input) => {
+    read(...input);
+    clock.mockReturnValue(3001);
+  });
+  try {
+    expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ complete: false, hits: [], omissions: ["time-limit"],
+      rowsChecked: 1, rowsScanned: 0, sessionsChecked: 0, sessionsScanned: 0 });
+  } finally { content.mockRestore(); clock.mockRestore(); }
 });

@@ -19,7 +19,9 @@ vi.mock("../src/vault/operatorContext.js", async importOriginal => ({
 }));
 vi.mock("../src/session/sessionSubjectSearch.js", async importOriginal => ({
   ...await importOriginal<typeof import("../src/session/sessionSubjectSearch.js")>(),
-  searchSessionSubjects: () => ({ complete: true, hits: [], omissions: [] })
+  searchSessionSubjects: () => ({ complete: true, hits: [], omissions: [], rowsChecked: 1, rowsScanned: 1,
+    sessionsChecked: 1, sessionsScanned: 1, peakEventRows: 1, trustRoot: { monitorFingerprint: "0".repeat(64), anchored: false }
+  } satisfies ReturnType<typeof import("../src/session/sessionSubjectSearch.js").searchSessionSubjects>)
 }));
 let workspace: string;
 let root: string;

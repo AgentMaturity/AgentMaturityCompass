@@ -119,14 +119,15 @@ export function readSubjectRequest(workspace: string, requestId: string) {
   }
 }
 
-export function searchSubjectRequest(workspace: string, requestId: string, identifiers: readonly string[]) {
+export function searchSubjectRequest(workspace: string, requestId: string, identifiers: readonly string[], deadlineMs?: number) {
   return withRequestLock(workspace, () => {
     const { records, opened } = load(workspace, requestId);
     requirePhase(records, ["open", "search"], "Search can run before the review is signed.");
     matchingIdentifiers(workspace, opened, identifiers);
-    const result = searchSessionSubjects(workspace, identifiers);
+    const result = searchSessionSubjects(workspace, identifiers, undefined, deadlineMs);
     return record(workspace, requestId, records, { action: "search", hits: [...result.hits],
-      complete: result.complete, omissions: [...result.omissions] });
+      complete: result.complete, omissions: [...result.omissions], coverage: { rowsScanned: result.rowsScanned,
+        sessionsScanned: result.sessionsScanned, rowsChecked: result.rowsChecked, sessionsChecked: result.sessionsChecked } });
   });
 }
 
@@ -142,6 +143,7 @@ export function reviewSubjectRequest(workspace: string, requestId: string, exclu
   return withRequestLock(workspace, () => {
     const { records, head } = load(workspace, requestId);
     if (head.action !== "search") throw new Error("Run and inspect the search before recording a review.");
+    if (!head.complete) throw new Error("Search coverage is incomplete. Run the search again before recording a review.");
     const hits = selectedHits(head, exclusions);
     const reviewSha256 = sha256Hex(canonicalize({ hits, exclusions, search: records.at(-1)!.eventHash }));
     return record(workspace, requestId, records, { action: "review", exclusions: [...exclusions], reviewSha256 });
@@ -255,7 +257,7 @@ function savedPackage(workspace: string, requestId: string, access: Step<"access
   return JSON.parse(bytes.toString("utf8")) as SubjectAccessPackage;
 }
 
-export function exportSubjectRequest(workspace: string, requestId: string, identifiers: readonly string[], passphrase: string) {
+export function exportSubjectRequest(workspace: string, requestId: string, identifiers: readonly string[], passphrase: string, deadlineMs?: number) {
   return withRequestLock(workspace, () => {
     const { records, opened } = load(workspace, requestId);
     const search = last(records, "search"), review = last(records, "review"), access = last(records, "access");
@@ -266,7 +268,7 @@ export function exportSubjectRequest(workspace: string, requestId: string, ident
     if (typeof passphrase !== "string" || passphrase.length < 12 || Buffer.byteLength(passphrase) > 1024) {
       throw new Error("Choose a separate recipient passphrase of at least 12 characters and at most 1024 bytes.");
     }
-    const projection = readVerifiedSubjectMatches(workspace, selectedHits(search, review.exclusions), identifiers);
+    const projection = readVerifiedSubjectMatches(workspace, selectedHits(search, review.exclusions), identifiers, undefined, deadlineMs);
     const plaintext = Buffer.from(JSON.stringify({ requestId, reviewSha256: review.reviewSha256, ...projection }), "utf8");
     if (plaintext.byteLength > MAX_PACKAGE_BYTES / 2) throw new Error("The access package exceeds its size limit.");
     const signed = { schema: "amc.dsar-access/v1" as const, requestId, reviewSha256: review.reviewSha256,

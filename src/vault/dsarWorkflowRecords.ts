@@ -36,10 +36,13 @@ export function erasureEntrySettled({ status }: z.infer<typeof erasureEntry>): b
   return status === "removed" || status === "interrupted-absence";
 }
 const approvalId = z.string().regex(/^apprreq_[a-f0-9]{32}$/);
+const count = z.number().int().nonnegative();
+const searchCoverage = z.strictObject({ rowsScanned: count, sessionsScanned: count, rowsChecked: count, sessionsChecked: count });
 const stepSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("open"), type: z.enum(["access", "erasure", "rectification-note"]),
     identifiers: z.array(hex).min(1).max(8) }),
-  z.strictObject({ action: z.literal("search"), hits: z.array(hitSchema).max(200), complete: z.boolean(), omissions: z.array(omission).max(10) }),
+  z.strictObject({ action: z.literal("search"), hits: z.array(hitSchema).max(200), complete: z.boolean(),
+    omissions: z.array(omission).max(10), coverage: searchCoverage.optional() }),
   z.strictObject({ action: z.literal("review"), exclusions: z.array(exclusion).max(256), reviewSha256: hex }),
   z.strictObject({ action: z.literal("approval"), approvalId, agentId: id, requestBindingDigest: hex, requesterUserId: id.optional() }),
   z.strictObject({ action: z.literal("access"), packageSha256: hex, fragments: z.number().int().min(0).max(256),

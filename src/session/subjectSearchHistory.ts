@@ -4,18 +4,94 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import type { EvidenceEvent } from "../types.js";
-import { loadBoundedSessionEventHistory, SessionHistoryLimit } from "./sessionEventHistory.js";
+import { beginStoredSessionMetadataVerification } from "../persistence/sessionStoreVerification.js";
+import { loadBoundedSessionEventHistory, sessionHistoryMonitorPin, SessionHistoryLimit, withSessionHistorySnapshot, type SessionHistorySnapshot } from "./sessionEventHistory.js";
+import { checkSubjectVaultPath } from "./subjectSearchContent.js";
 
 const MAX_EVENTS = 2048;
 const MAX_SESSIONS = 1000;
 const MAX_SQLITE_BYTES = 32 * 1024 * 1024;
 const MAX_JSONL_BYTES = 8 * 1024 * 1024;
-export const SUBJECT_SEARCH_MILLISECONDS = 3000;
+const SUBJECT_SEARCH_MILLISECONDS = 3000;
+export const MAX_SUBJECT_SEARCH_MILLISECONDS = 120_000;
+
+const STREAM_EVENTS = 65_536;
+const STREAM_SESSIONS = 8_192;
+const STREAM_ROW_BYTES = 1024 * 1024;
+const STREAM_FILE_BYTES = 256 * 1024 * 1024;
 
 export type SubjectHistoryRefusal = "history-limit" | "history-unverified" | "time-limit";
 
 export class SubjectHistoryRefused extends Error {
   constructor(readonly code: SubjectHistoryRefusal) { super("Signed session history could not be searched within its safety limits."); }
+}
+
+export interface SubjectHistoryProgress {
+  rowsChecked: number;
+  sessionsChecked: number;
+  peakEventRows: number | null;
+}
+
+export function subjectSearchDeadline(milliseconds: number = SUBJECT_SEARCH_MILLISECONDS): number {
+  if (!Number.isSafeInteger(milliseconds) || milliseconds < 1 || milliseconds > MAX_SUBJECT_SEARCH_MILLISECONDS) {
+    throw new Error("Choose a search time limit from 1 to 120,000 milliseconds.");
+  }
+  return performance.now() + milliseconds;
+}
+
+function checkDeadline(deadline: number): void {
+  if (performance.now() >= deadline) throw new SubjectHistoryRefused("time-limit");
+}
+
+function verifySnapshot(snapshot: SessionHistorySnapshot, expectedMonitorFingerprint: string | undefined,
+  progress: SubjectHistoryProgress, visit: (workspace: string, row: EvidenceEvent) => void) {
+  checkSubjectVaultPath(snapshot.workspace);
+  // An exact membership index in a private SQLite temporary database keeps IDs out of the JavaScript heap.
+  const index = new Database("");
+  try {
+    index.exec("PRAGMA cache_size = -1024; PRAGMA journal_mode = OFF; CREATE TABLE seen (id BLOB PRIMARY KEY) WITHOUT ROWID; BEGIN");
+    const insert = index.prepare("INSERT OR IGNORE INTO seen (id) VALUES (?)");
+    const verifier = beginStoredSessionMetadataVerification(snapshot.workspace,
+      { requireSessionRecords: true, expectedMonitorFingerprint },
+      id => insert.run(Buffer.from(id, "utf16le")).changes === 0);
+    const refuse = () => { throw new SubjectHistoryRefused("history-unverified"); };
+    const measured = snapshot.visitEvents(row => {
+      if (progress.rowsChecked >= STREAM_EVENTS || row.id.length > 1024) throw new SubjectHistoryRefused("history-limit");
+      progress.rowsChecked++;
+      if (!verifier.visitEvent(row)) refuse();
+      visit(snapshot.workspace, row);
+    });
+    progress.peakEventRows = measured.peakEventRows;
+    if (progress.rowsChecked === 0) refuse();
+    snapshot.visitSessionRecords(verifier.sessionIds(), record => {
+      progress.sessionsChecked++;
+      if (!verifier.visitSessionRecord(record)) refuse();
+    });
+    // Search reports a fixed refusal, so it does not need a second pass for individual missing-record findings.
+    const verdict = verifier.finish();
+    const { monitorFingerprint, anchored } = verdict.trustRoot;
+    if (!verdict.ok || monitorFingerprint === null) throw new SubjectHistoryRefused("history-unverified");
+    return { monitorFingerprint, anchored };
+  } finally { index.close(); }
+}
+
+/** Authenticate one fenced store. A caller may buffer matches in its callback and publish them only after return. */
+export function visitSubjectEvidence(workspace: string, deadline: number, expectedMonitorFingerprint: string | undefined,
+  progress: SubjectHistoryProgress, visit: (workspace: string, row: EvidenceEvent) => void) {
+  const check = () => checkDeadline(deadline);
+  try {
+    check();
+    const pin = sessionHistoryMonitorPin(expectedMonitorFingerprint);
+    const trustRoot = withSessionHistorySnapshot(workspace, {
+      maxRowBytes: STREAM_ROW_BYTES, maxSessions: STREAM_SESSIONS, maxFileBytes: STREAM_FILE_BYTES, check
+    }, snapshot => verifySnapshot(snapshot, pin, progress, visit));
+    check();
+    return trustRoot;
+  } catch (error) {
+    if (error instanceof SubjectHistoryRefused) throw error;
+    if (error instanceof SessionHistoryLimit) throw new SubjectHistoryRefused("history-limit");
+    throw new SubjectHistoryRefused("history-unverified");
+  }
 }
 
 interface BoundedSubjectEvidence {

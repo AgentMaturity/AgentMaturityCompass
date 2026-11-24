@@ -67,7 +67,8 @@ beforeEach(() => {
   workspace = join(root, "workspace");
   vi.stubEnv("AMC_HOME", join(root, "amc-home"));
   ensureSigningKeys(workspace);
-  harness.search.mockReturnValue({ complete: true, hits: [firstHit, secondHit], omissions: [] });
+  harness.search.mockReturnValue({ complete: true, hits: [firstHit, secondHit], omissions: [], rowsScanned: 2,
+    rowsChecked: 2, sessionsScanned: 1, sessionsChecked: 1 });
   harness.readMatches.mockReturnValue({ complete: true, matches: [{ ...firstHit, value: marker }], omissions: [] });
   harness.createApproval.mockReturnValue({ approval: { approvalRequestId: approvalId }, request: { agentId: "agent" } });
   harness.verifyApproval.mockReturnValue({ ok: true, approval: { requiredApprovals: 2, requireDistinctUsers: true } });
@@ -91,6 +92,19 @@ function review(type: "access" | "erasure" | "rectification-note"): string {
   return requestId;
 }
 
+test("records the exact progress of a partial search and refuses to sign a review", () => {
+  const { requestId } = openSubjectRequest(workspace, "access", [marker]);
+  harness.search.mockReturnValueOnce({ complete: false, hits: [], omissions: ["time-limit"], rowsScanned: 3,
+    rowsChecked: 4, sessionsScanned: 2, sessionsChecked: 1 });
+  expect(searchSubjectRequest(workspace, requestId, [marker], 9000).search).toMatchObject({ complete: false,
+    coverage: { rowsScanned: 3, rowsChecked: 4, sessionsScanned: 2, sessionsChecked: 1 } });
+  expect(() => reviewSubjectRequest(workspace, requestId, [])).toThrow("incomplete");
+  expect(readDsarWorkflowSteps(workspace, requestId).at(-1)?.body.action).toBe("search");
+  harness.search.mockReturnValueOnce({ complete: false, hits: [], omissions: ["history-limit"], rowsScanned: 2,
+    rowsChecked: 2, sessionsScanned: 1, sessionsChecked: 0 });
+  expect(searchSubjectRequest(workspace, requestId, [marker]).search?.complete).toBe(false);
+});
+
 test("opens, searches and signs a review and encrypted access export without disclosing the identifier", () => {
   const requestId = review("access");
   const output = exportSubjectRequest(workspace, requestId, [marker], applicationPassphrase);
@@ -100,7 +114,7 @@ test("opens, searches and signs a review and encrypted access export without dis
   expect(decrypted).not.toContain(secondHit.eventId);
   expect(openSubjectAccessPackage(workspace, output.package, applicationPassphrase)).toEqual(JSON.parse(decrypted));
   expect(() => openSubjectAccessPackage(workspace, { ...output.package, reviewSha256: "d".repeat(64) }, applicationPassphrase)).toThrow("verified");
-  expect(harness.readMatches).toHaveBeenCalledWith(workspace, [firstHit], [marker]);
+  expect(harness.readMatches).toHaveBeenCalledWith(workspace, [firstHit], [marker], undefined, undefined);
   expect(() => decryptVaultPayload(output.package.envelope, "wrong passphrase")).toThrow();
   expect(JSON.stringify(output)).not.toContain(marker);
   const closed = closeSubjectRequest(workspace, requestId);

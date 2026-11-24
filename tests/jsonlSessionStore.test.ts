@@ -9,11 +9,12 @@ import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { jsonlEventsPath, jsonlSessionsPath } from "../src/persistence/jsonl/jsonlEventLog.js";
 import { recoverSession } from "../src/session/sessionRecovery.js";
-import { verifyStoredSessionEvents } from "../src/persistence/sessionStoreVerification.js";
+import { verifyStoredSessionEvents, type StoredSessionVerifyOptions } from "../src/persistence/sessionStoreVerification.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { SESSION_ENVELOPE_META_KEY } from "../src/session/sessionTypes.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import type { EvidenceEvent, SessionRecord } from "../src/types.js";
+import { expectStoredMetadataParity } from "./helpers/sessionVerificationParity.js";
 
 /**
  * The JSONL backend under attack, plus the spine running on it end to end.
@@ -113,6 +114,11 @@ function monitorFingerprint(): string {
   return sha256Hex(Buffer.from(getPublicKeyPem(workspace, "monitor"), "utf8"));
 }
 
+function verifyFixture(workspace: string, rows: readonly EvidenceEvent[], options: StoredSessionVerifyOptions) {
+  expectStoredMetadataParity(workspace, rows.map(row => [row]), options);
+  return verifyStoredSessionEvents(workspace, rows, options);
+}
+
 /** Re-hash and re-sign a row after editing it — the attacker who has the key's reach. */
 function reseal(row: Record<string, unknown>): void {
   const canonical = canonicalMetadataForHash({
@@ -136,7 +142,7 @@ describe("the spine runs on the JSONL backend", () => {
     const rows = readRows();
     expect(rows.length).toBeGreaterThan(8);
     expect(rows.every((row) => row.writer_sig !== "unsigned")).toBe(true);
-    const result = verifyStoredSessionEvents(workspace, rows, {
+    const result = verifyFixture(workspace, rows, {
       sessionRecords: readRecords(sessionId),
       expectedMonitorFingerprint: monitorFingerprint()
     });
@@ -203,7 +209,7 @@ describe("the JSONL log under tamper", () => {
     target!["meta_json"] = JSON.stringify(meta);
     writeLines(lines);
 
-    const result = verifyStoredSessionEvents(workspace, readRows(), {
+    const result = verifyFixture(workspace, readRows(), {
       sessionRecords: readRecords(sessionId)
     });
     expect(result.ok).toBe(false);
@@ -216,7 +222,7 @@ describe("the JSONL log under tamper", () => {
     lines.splice(2, 1);
     writeLines(lines);
 
-    const result = verifyStoredSessionEvents(workspace, readRows(), {
+    const result = verifyFixture(workspace, readRows(), {
       sessionRecords: readRecords(sessionId)
     });
     expect(result.ok).toBe(false);
@@ -239,7 +245,7 @@ describe("the JSONL log under tamper", () => {
     reseal(forged);
     writeLines([...lines, forged]);
 
-    const result = verifyStoredSessionEvents(workspace, readRows(), {
+    const result = verifyFixture(workspace, readRows(), {
       sessionRecords: readRecords(sessionId)
     });
     expect(result.ok).toBe(false);
@@ -253,7 +259,7 @@ describe("the JSONL log under tamper", () => {
     expect(contentRow).toBeDefined();
     writeFileSync(join(workspace, contentRow!.payload_path as string), "tampered bytes");
 
-    const result = verifyStoredSessionEvents(workspace, readRows(), {
+    const result = verifyFixture(workspace, readRows(), {
       sessionRecords: readRecords(sessionId)
     });
     expect(result.ok).toBe(false);
@@ -288,7 +294,7 @@ describe("the JSONL log under tamper", () => {
     reseal(last!);
     writeLines(lines);
 
-    const result = verifyStoredSessionEvents(workspace, readRows(), {
+    const result = verifyFixture(workspace, readRows(), {
       sessionRecords: readRecords("resign-session")
     });
     expect(result.ok).toBe(false);
@@ -311,7 +317,7 @@ describe("the JSONL log under tamper", () => {
     reseal(second!);
     writeLines(lines);
 
-    const result = verifyStoredSessionEvents(workspace, readRows(), {
+    const result = verifyFixture(workspace, readRows(), {
       sessionRecords: readRecords(sessionId)
     });
     expect(result.errors.some((error) => error.includes("duplicate event id"))).toBe(true);
@@ -326,7 +332,7 @@ describe("the JSONL log under tamper", () => {
 
   it("fails closed when the monitor key does not match the expected fingerprint", () => {
     const sessionId = runSession("jsonl");
-    const result = verifyStoredSessionEvents(workspace, readRows(), {
+    const result = verifyFixture(workspace, readRows(), {
       sessionRecords: readRecords(sessionId),
       expectedMonitorFingerprint: "f".repeat(64)
     });
@@ -415,7 +421,7 @@ describe("JSONL verification rules, one broken property at a time", () => {
     target!["writer_sig"] = Buffer.alloc(64, 7).toString("base64");
     writeLines(lines);
 
-    const result = verifyStoredSessionEvents(workspace, readRows(), {
+    const result = verifyFixture(workspace, readRows(), {
       sessionRecords: readRecords(sessionId)
     });
     expect(result.errors.some((error) => error.includes("writer signature invalid"))).toBe(true);
@@ -430,7 +436,7 @@ describe("JSONL verification rules, one broken property at a time", () => {
     // sealed session out of nothing.
     expect(() => readRecords(sessionId)).toThrow(/seal for unstarted session/);
 
-    const result = verifyStoredSessionEvents(workspace, readRows(), { sessionRecords: [] });
+    const result = verifyFixture(workspace, readRows(), { sessionRecords: [] });
     expect(result.errors.some((error) => error.includes("references missing session"))).toBe(true);
   });
 
@@ -442,7 +448,7 @@ describe("JSONL verification rules, one broken property at a time", () => {
     seal!["session_final_event_hash"] = "0".repeat(64);
     writeSessionLines(lines);
 
-    const result = verifyStoredSessionEvents(workspace, readRows(), {
+    const result = verifyFixture(workspace, readRows(), {
       sessionRecords: readRecords(sessionId)
     });
     expect(result.errors.some((error) => error.includes("seal names"))).toBe(true);
@@ -456,7 +462,7 @@ describe("JSONL verification rules, one broken property at a time", () => {
     seal!["session_seal_sig"] = Buffer.alloc(64, 3).toString("base64");
     writeSessionLines(lines);
 
-    const result = verifyStoredSessionEvents(workspace, readRows(), {
+    const result = verifyFixture(workspace, readRows(), {
       sessionRecords: readRecords(sessionId)
     });
     expect(result.errors.some((error) => error.includes("seal signature invalid"))).toBe(true);
@@ -473,7 +479,7 @@ describe("JSONL verification rules, one broken property at a time", () => {
     target!["archived"] = 1;
     writeLines(lines);
 
-    const result = verifyStoredSessionEvents(workspace, readRows(), {
+    const result = verifyFixture(workspace, readRows(), {
       sessionRecords: readRecords(sessionId)
     });
     expect(result.errors.some((error) => error.includes("retention state this verifier does not adjudicate"))).toBe(
@@ -517,7 +523,7 @@ describe("crash recovery on the JSONL backend", () => {
     })).toThrow(/writer is live/);
     expect(readRows()).toEqual(before);
 
-    const result = verifyStoredSessionEvents(workspace, readRows(), {
+    const result = verifyFixture(workspace, readRows(), {
       sessionRecords: readRecords("crashed-session"),
       expectedMonitorFingerprint: monitorFingerprint()
     });
