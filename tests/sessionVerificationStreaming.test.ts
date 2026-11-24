@@ -2,10 +2,12 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, test, vi } from "vitest";
 import { getPrivateKeyPem, getPublicKeyPem, signHexDigest } from "../src/crypto/keys.js";
+import { signingKeyId } from "../src/keys/algorithmPolicy.js";
 import { canonicalMetadataForHash } from "../src/ledger/eventHash.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
+import type { StoredSessionVerifyOptions } from "../src/persistence/sessionStoreVerification.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { SESSION_ENVELOPE_META_KEY } from "../src/session/sessionTypes.js";
 import type { EvidenceEvent, SessionRecord } from "../src/types.js";
@@ -13,6 +15,7 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { expectStoredMetadataParity } from "./helpers/sessionVerificationParity.js";
+import { pinnedTrust } from "./helpers/trustContext.js";
 
 const earlierSession = "earlier-session";
 const spanningSession = "spanning-session";
@@ -69,6 +72,7 @@ describe.each(backends)("%s streamed session metadata verification", backend => 
   let rows: EvidenceEvent[];
   let records: SessionRecord[];
   let key: string;
+  let publicKey: string;
   let pin: string;
   let edge: number;
 
@@ -84,7 +88,8 @@ describe.each(backends)("%s streamed session metadata verification", backend => 
     recordSession(workspace, backend, spanningSession);
     ({ rows, records } = readFixture(workspace, backend));
     key = getPrivateKeyPem(workspace, "ledger-row");
-    pin = sha256Hex(getPublicKeyPem(workspace, "monitor"));
+    publicKey = getPublicKeyPem(workspace, "monitor");
+    pin = sha256Hex(publicKey);
     edge = rows.findIndex(row => row.session_id === spanningSession);
     if (edge < 1 || rows.length - edge < 5) throw new Error("The fixture must span three verification windows.");
   });
@@ -95,13 +100,34 @@ describe.each(backends)("%s streamed session metadata verification", backend => 
     rmSync(root, { recursive: true, force: true });
   });
 
-  function verify(events = rows, lifecycle = records, expectedPin = pin) {
-    return expectStoredMetadataParity(workspace, [events.slice(0, edge), events.slice(edge, edge + 2), events.slice(edge + 2)],
-      { sessionRecords: lifecycle, expectedMonitorFingerprint: expectedPin });
+  function expectFindings(errors: readonly string[], events = rows, options: StoredSessionVerifyOptions = {}, anchored = true) {
+    const { expectedMonitorFingerprint = pin, sessionRecords = records } = options;
+    const windows = [events.slice(0, edge), events.slice(edge, edge + 2), events.slice(edge + 2)];
+    expectStoredMetadataParity(workspace, windows, { ...options, sessionRecords, expectedMonitorFingerprint }, {
+      ok: errors.length === 0, errors, trustRoot: { anchored, monitorFingerprint: pin, expectedFingerprint: expectedMonitorFingerprint }
+    });
+  }
+
+  function withSealedTail(tail: EvidenceEvent): SessionRecord[] {
+    return records.map(record => record.session_id === tail.session_id ? { ...record, session_final_event_hash: tail.event_hash,
+      session_seal_sig: signHexDigest(tail.event_hash, key) } : record);
   }
 
   test("intact chain keeps a complete earlier session and a session spanning windows", () => {
-    expect(verify()).toEqual({ ok: true, errors: [], trustRoot: { anchored: true, monitorFingerprint: pin, expectedFingerprint: pin } });
+    expectFindings([]);
+  });
+
+  test("intrinsic integrity without an independent pin stays unanchored", () => {
+    expectFindings([], rows, { expectedMonitorFingerprint: null }, false);
+  });
+
+  test("a matching pin does not override explicit issuer distrust", () => {
+    const issuerId = signingKeyId(publicKey);
+    if (issuerId === null) throw new Error("Missing fixture issuer identity.");
+    const trust = pinnedTrust([{ publicKeyPem: publicKey, purposes: ["ledger-row"] }], { distrust: [{
+      keyId: issuerId, distrustedFrom: null, reason: "key-compromise", note: "Fixture distrust", source: "fixture operator"
+    }] });
+    expectFindings(["trust root: ledger issuer distrusted"], rows, { trust }, false);
   });
 
   test("reports hash and signature corruption at the first row of the next window", () => {
@@ -109,19 +135,32 @@ describe.each(backends)("%s streamed session metadata verification", backend => 
     const target = rows[edge]!;
     const changed = { ...editMeta(target, { injected: true }), writer_sig: signHexDigest(target.event_hash, otherSigner) };
     const events = rows.map((row, index) => index === edge ? changed : row);
-    expect(verify(events)).toMatchObject({ ok: false, errors: [
+    expectFindings([
       `Event ${target.id} event_hash mismatch`, `Event ${target.id} writer signature invalid`
-    ] });
+    ], events);
   });
 
   test("detects a re-signed duplicate id across distant windows without another integrity failure", () => {
     const duplicateId = rows[0]!.id;
     const tail = reseal({ ...rows.at(-1)!, id: duplicateId }, key);
-    const lifecycle = records.map(record => record.session_id === tail.session_id ? { ...record, session_final_event_hash: tail.event_hash,
-      session_seal_sig: signHexDigest(tail.event_hash, key) } : record);
-    expect(verify([...rows.slice(0, -1), tail], lifecycle)).toMatchObject({ ok: false, errors: [
-      `Event ${duplicateId} duplicate event id`
-    ] });
+    expectFindings([`Event ${duplicateId} duplicate event id`], [...rows.slice(0, -1), tail], { sessionRecords: withSealedTail(tail) });
+  });
+
+  test.each([
+    { name: "malformed metadata", change: (row: EvidenceEvent) => ({ ...row, meta_json: "{" }), finding: "A persisted event has malformed metadata." },
+    { name: "unsupported envelope version", change: (row: EvidenceEvent) => editEnvelope(row, { v: 2 }),
+      finding: "Unsupported session envelope version; signed rows are never migrated in place." },
+    { name: "malformed envelope shape", change: (row: EvidenceEvent) => editEnvelope(row, { seq: "invalid" }), finding: "Malformed native session envelope." },
+    { name: "missing native envelope", change: (row: EvidenceEvent) => ({ ...row, meta_json: "{}" }),
+      finding: "Native event has no supported session envelope; history cannot silently skip it." }
+  ])("reports re-signed $name without hash, signature or seal findings", ({ change, finding }) => {
+    const tail = reseal(change(rows.at(-1)!), key);
+    expectFindings([`Event ${tail.id} ${finding}`], [...rows.slice(0, -1), tail], { sessionRecords: withSealedTail(tail) });
+  });
+
+  test("accepts a signed legacy audit row without a native envelope", () => {
+    const tail = reseal({ ...rows.at(-1)!, event_type: "audit", meta_json: "{}" }, key);
+    expectFindings([], [...rows.slice(0, -1), tail], { sessionRecords: withSealedTail(tail) });
   });
 
   test("checks an earlier session's tail after all event windows and refuses forged lifecycle data", () => {
@@ -130,9 +169,14 @@ describe.each(backends)("%s streamed session metadata verification", backend => 
     const otherHash = sha256Hex("not this session tail");
     const lifecycle = records.map(record => record.session_id === earlierSession ? { ...record, session_final_event_hash: otherHash,
       session_seal_sig: signHexDigest(otherHash, key) } : record);
-    expect(verify(rows, lifecycle)).toMatchObject({ ok: false, errors: [
+    expectFindings([
       `Session ${earlierSession} seal names ${otherHash.slice(0, 16)}… but its last event is ${earlierTail.event_hash.slice(0, 16)}…`
-    ] });
+    ], rows, { sessionRecords: lifecycle });
+  });
+
+  test("reports an invalid seal on a lifecycle record without event rows", () => {
+    const recordOnly: SessionRecord = { ...records[0]!, session_id: "record-only", session_seal_sig: Buffer.alloc(64, 7).toString("base64") };
+    expectFindings(["Session record-only seal signature invalid"], rows, { sessionRecords: [...records, recordOnly] });
   });
 
   test("preserves finding order across trust, global chain, native envelope, missing lifecycle and seals", () => {
@@ -143,13 +187,13 @@ describe.each(backends)("%s streamed session metadata verification", backend => 
     const lifecycle = records.filter(record => record.session_id !== spanningSession)
       .map(record => record.session_id === earlierSession ? { ...record, session_seal_sig: null } : record);
     const wrongPin = sha256Hex("not the operator pin");
-    expect(verify(events, lifecycle, wrongPin)).toMatchObject({ ok: false, errors: [
+    expectFindings([
       `trust root: monitor key fingerprint ${pin.slice(0, 16)}… does not match the expected ${wrongPin.slice(0, 16)}… — the evidence may have been re-signed with a substituted key`,
       `Event ${target.id} previous hash mismatch`, `Event ${target.id} event_hash mismatch`, `Event ${target.id} writer signature invalid`,
       `Event ${target.id} session envelope sessionId mismatch`, `Event ${target.id} session sequence mismatch (expected 0, found 5)`,
       `Event ${target.id} session chain mismatch`,
       ...rows.filter(row => row.session_id === spanningSession).map(row => `Event ${row.id} references missing session ${spanningSession}`),
       `Session ${earlierSession} seal signature invalid`
-    ], trustRoot: { anchored: false, monitorFingerprint: pin, expectedFingerprint: wrongPin } });
+    ], events, { sessionRecords: lifecycle, expectedMonitorFingerprint: wrongPin }, false);
   });
 });

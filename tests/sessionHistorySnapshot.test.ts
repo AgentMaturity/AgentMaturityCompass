@@ -1,10 +1,13 @@
-import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { openLedger } from "../src/ledger/ledger.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionHistoryLimit, withSessionHistorySnapshot } from "../src/session/sessionEventHistory.js";
+import { searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 
@@ -41,7 +44,7 @@ test.each(["sqlite", "jsonl"] as const)("visits %s event and lifecycle rows from
   const result = withSessionHistorySnapshot(workspace, LIMITS, snapshot => {
     const events: string[] = [], records: string[] = [];
     const stats = snapshot.visitEvents(row => { events.push(row.id); });
-    snapshot.visitSessionRecords(new Set([SESSION_ID]), record => { records.push(record.session_id); });
+    snapshot.visitSessionRecords(record => { records.push(record.session_id); });
     return { events, records, stats };
   });
   expect(result).toEqual({ events: [eventId], records: [SESSION_ID], stats: { peakEventRows: 1 } });
@@ -87,13 +90,72 @@ test.each(["sqlite", "jsonl"] as const)("checks the %s lifecycle count before de
   expect(visit).not.toHaveBeenCalled();
 });
 
-test("keeps full JSONL lifecycle validation even for sessions outside the requested records", () => {
+test("keeps full JSONL lifecycle validation even for sessions with no events", () => {
   append("jsonl");
   const badSeal = { op: "seal", session_id: "unreferenced-fixture", ended_ts: 1,
     session_final_event_hash: sha256Hex("fixture"), session_seal_sig: "fixture" };
   appendFileSync(join(workspace, ".amc/jsonl/sessions.jsonl"), JSON.stringify(badSeal) + "\n");
   expect(() => withSessionHistorySnapshot(workspace, LIMITS, snapshot => {
     snapshot.visitEvents(() => {});
-    snapshot.visitSessionRecords(new Set([SESSION_ID]), () => {});
+    snapshot.visitSessionRecords(() => {});
   })).toThrow("seal for unstarted session");
+});
+
+function forgeRecordOnlySeal(backend: "sqlite" | "jsonl", sessionId: string): void {
+  const signature = Buffer.alloc(64).toString("base64");
+  if (backend === "sqlite") {
+    const ledger = openLedger(workspace);
+    try {
+      // Corrupt only the seal in this disposable fixture. The event chain is untouched.
+      ledger.db.exec("DROP TRIGGER protect_sessions_sealed_immutable");
+      expect(ledger.db.prepare("UPDATE sessions SET session_seal_sig = ? WHERE session_id = ?")
+        .run(signature, sessionId).changes).toBe(1);
+    } finally { ledger.close(); }
+    return;
+  }
+  const path = join(workspace, ".amc/jsonl/sessions.jsonl");
+  const records = readFileSync(path, "utf8").split("\n").filter(Boolean)
+    .map(line => JSON.parse(line) as { op: string; session_id: string; session_seal_sig?: string });
+  const seal = records.find(record => record.op === "seal" && record.session_id === sessionId);
+  expect(seal).toBeDefined();
+  const changed = records.map(record => JSON.stringify(record === seal ? { ...record, session_seal_sig: signature } : record));
+  writeFileSync(path, changed.join("\n") + "\n");
+}
+
+function appendRecordOnly(backend: "sqlite" | "jsonl"): string {
+  const sessionId = "record-only-fixture";
+  const store = openSessionEventStore(workspace, backend);
+  try {
+    store.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: sha256Hex("fixture") });
+    store.sealSession(sessionId);
+    return sessionId;
+  } finally { store.close(); }
+}
+
+function runAsPerson(): void {
+  for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, undefined);
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
+  vi.stubGlobal("process", Object.create(process, { stdin: { value: { isTTY: true } } }));
+}
+
+test.each(["sqlite", "jsonl"] as const)("refuses %s search for a forged seal on a session with no events", backend => {
+  runAsPerson();
+  try {
+    const eventId = append(backend, SESSION_ID, "subject regression marker");
+    const recordOnly = appendRecordOnly(backend);
+    const search = () => searchSessionSubjects(workspace, ["subject regression marker"], undefined, 30_000);
+    expect(search()).toMatchObject({ complete: true, hits: [{ eventId }] });
+    forgeRecordOnlySeal(backend, recordOnly);
+    expect(search()).toMatchObject({ complete: false, hits: [], omissions: ["history-unverified"] });
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test.each(["sqlite", "jsonl"] as const)("checks the lifecycle before refusing a %s store with no events", backend => {
+  runAsPerson();
+  try {
+    appendRecordOnly(backend);
+    expect(searchSessionSubjects(workspace, ["subject regression marker"], undefined, 30_000)).toMatchObject({
+      complete: false, hits: [], rowsChecked: 0, sessionsChecked: 1, omissions: ["history-unverified"]
+    });
+  } finally { vi.unstubAllGlobals(); }
 });

@@ -12,8 +12,10 @@ import { approvalRequestBindingDigest, loadApprovalConsumed } from "../approvals
 import { consumeApprovedExecution, createSubjectErasureApproval, SUBJECT_ERASURE_APPROVAL_TOOL, verifyApprovalForExecution } from "../approvals/approvalEngine.js";
 import { authorizeSubjectErasureApproval, subjectErasureApprovalIntent } from "./dsarApprovalAuthority.js";
 import { readBoundedSubjectEvidence, readVerifiedSubjectMatches, searchSessionSubjects, type SessionSubjectHit } from "../session/sessionSubjectSearch.js";
+import { MANUAL_CONTENT_MESSAGE, NARROW_SUBJECT_SEARCH, subjectOmissionName, type ContentOmission } from "../session/subjectSearchOmissions.js";
 import { executeSubjectErasure, projectSubjectErasureOutcome, subjectErasureVerificationLines } from "./dsarErasure.js";
-import { appendDsarWorkflowStep, erasureEntrySettled, readDsarWorkflowSteps, validDsarRequestId, type DsarStep, type VerifiedDsarStep } from "./dsarWorkflowRecords.js";
+import { appendDsarWorkflowStep, boundReviewOmissions, erasureEntrySettled, fitDsarSearchStep, readDsarWorkflowSteps,
+  searchCoverageFailed, validDsarRequestId, type DsarStep, type VerifiedDsarStep } from "./dsarWorkflowRecords.js";
 
 type Step<A extends DsarStep["action"]> = Extract<DsarStep, { action: A }>;
 type RequestType = Step<"open">["type"];
@@ -25,6 +27,10 @@ const ERASURE_APPROVAL_REQUIREMENT = "Erasure requires two separately signed-in 
 const OUTSIDE = ["provider-and-mcp-retention", "distributed-exports", "backups-and-mirrors", "external-logs", "workspace-files"] as const;
 const MANUAL = ["compaction-and-memory", "signed-inline-payload-and-metadata", "receipts-and-audit-metadata",
   "unverified-or-unsupported-stores", "search-limit-omissions"] as const;
+
+function manualContent(omissions: ContentOmission[] | undefined) {
+  return omissions?.length ? { message: MANUAL_CONTENT_MESSAGE, omissions } : null;
+}
 
 function assertPerson(workspace: string): void {
   if (!interactiveOperator({ workspace }).ok) throw new Error("A person at their own terminal must run this request step.");
@@ -87,6 +93,9 @@ function report(workspace: string, requestId: string, records: readonly Verified
     requestId, type: opened.type,
     state: head.body.action === "erasure" ? "erasure-recorded" : head.body.action === "close" ? "closed" : head.body.action,
     signedEventId: head.eventId, search: search ?? null, review: review ?? null, approval: approval ?? null,
+    manualContent: manualContent(review?.contentOmissions ?? search?.contentOmissions),
+    recheckManualContent: manualContent(access?.contentOmissions),
+    ...(search?.contentOmissions?.some(entry => entry.code === "hit-limit") ? { searchHint: NARROW_SUBJECT_SEARCH } : {}),
     ...(opened.type === "erasure" ? { erasureApprovalRequirement: ERASURE_APPROVAL_REQUIREMENT } : {}),
     access: access ?? null, erasure: erasure ?? null, rectificationNote: note ?? null,
     manualAction: closed?.manualAction ?? MANUAL, outside: closed?.outside ?? OUTSIDE, outcome: closed?.outcome ?? null
@@ -125,9 +134,10 @@ export function searchSubjectRequest(workspace: string, requestId: string, ident
     requirePhase(records, ["open", "search"], "Search can run before the review is signed.");
     matchingIdentifiers(workspace, opened, identifiers);
     const result = searchSessionSubjects(workspace, identifiers, undefined, deadlineMs);
-    return record(workspace, requestId, records, { action: "search", hits: [...result.hits],
-      complete: result.complete, omissions: [...result.omissions], coverage: { rowsScanned: result.rowsScanned,
-        sessionsScanned: result.sessionsScanned, rowsChecked: result.rowsChecked, sessionsChecked: result.sessionsChecked } });
+    return record(workspace, requestId, records, fitDsarSearchStep({ action: "search", hits: [...result.hits],
+      complete: result.complete, omissions: [...result.omissions], coverageFailures: [...result.coverageFailures],
+      contentOmissions: [...result.contentOmissions], coverage: { rowsScanned: result.rowsScanned,
+        sessionsScanned: result.sessionsScanned, rowsChecked: result.rowsChecked, sessionsChecked: result.sessionsChecked } }));
   });
 }
 
@@ -139,20 +149,41 @@ function selectedHits(search: Step<"search">, exclusions: readonly Exclusion[]) 
   return search.hits.filter((_, index) => !indexes.has(index));
 }
 
-export function reviewSubjectRequest(workspace: string, requestId: string, exclusions: readonly Exclusion[]) {
+export class SubjectReviewRefusal extends Error {}
+
+function reviewCoverage(search: Step<"search">, acknowledged: boolean) {
+  const omissions = search.contentOmissions;
+  if (searchCoverageFailed(search)) {
+    if (search.coverageFailures?.includes("omission-address-limit")) {
+      throw new SubjectReviewRefusal(`Search coverage is incomplete because the references exceed the signed record limit. ${NARROW_SUBJECT_SEARCH}`);
+    }
+    throw new SubjectReviewRefusal("Search coverage is incomplete. Run the search again before recording a review.");
+  }
+  if (!omissions?.length) return {};
+  if (acknowledged !== true) {
+    const classes = omissions.map(entry => subjectOmissionName(entry.code)).join(", ");
+    const narrow = omissions.some(entry => entry.code === "hit-limit") ? ` ${NARROW_SUBJECT_SEARCH}` : "";
+    throw new SubjectReviewRefusal(`Search left out ${classes}. Use --acknowledge-omissions after checking the list.${narrow}`);
+  }
+  return { contentOmissions: omissions, omissionDigest: sha256Hex(canonicalize(omissions)) };
+}
+
+export function reviewSubjectRequest(workspace: string, requestId: string, exclusions: readonly Exclusion[], acknowledgeOmissions = false) {
   return withRequestLock(workspace, () => {
     const { records, head } = load(workspace, requestId);
     if (head.action !== "search") throw new Error("Run and inspect the search before recording a review.");
-    if (!head.complete) throw new Error("Search coverage is incomplete. Run the search again before recording a review.");
+    const acknowledged = reviewCoverage(head, acknowledgeOmissions);
     const hits = selectedHits(head, exclusions);
     const reviewSha256 = sha256Hex(canonicalize({ hits, exclusions, search: records.at(-1)!.eventHash }));
-    return record(workspace, requestId, records, { action: "review", exclusions: [...exclusions], reviewSha256 });
+    return record(workspace, requestId, records, { action: "review", exclusions: [...exclusions], reviewSha256, ...acknowledged });
   });
 }
 
-function checkGrant(workspace: string, requestId: string, reviewSha256: string, approval: Step<"approval"> & { requesterUserId: string }) {
+function checkGrant(workspace: string, requestId: string, reviewSha256: string, approval: Step<"approval"> & { requesterUserId: string },
+  omissionDigest?: string) {
   return verifyApprovalForExecution({ workspace, approvalId: approval.approvalId, expectedAgentId: approval.agentId,
-    expectedIntentId: `dsar:${requestId}`, expectedIntentHash: sha256Hex(canonicalize(subjectErasureApprovalIntent(requestId, reviewSha256, approval.requesterUserId))),
+    expectedIntentId: `dsar:${requestId}`,
+    expectedIntentHash: sha256Hex(canonicalize(subjectErasureApprovalIntent(requestId, reviewSha256, approval.requesterUserId, omissionDigest))),
     expectedToolName: SUBJECT_ERASURE_APPROVAL_TOOL, expectedActionClass: "WRITE_HIGH" });
 }
 
@@ -163,7 +194,7 @@ export function requestSubjectErasureApproval(workspace: string, requestId: stri
     const existing = last(records, "approval");
     if (existing?.requesterUserId !== undefined) {
       if (existing.requesterUserId !== authority.requesterUserId) throw new Error("Only the requester account can renew this erasure approval.");
-      const status = checkGrant(workspace, requestId, authority.reviewSha256, { ...existing, requesterUserId: existing.requesterUserId }).status;
+      const status = checkGrant(workspace, requestId, authority.reviewSha256, { ...existing, requesterUserId: existing.requesterUserId }, authority.omissionDigest).status;
       if (!["EXPIRED", "DENIED", "CANCELLED"].includes(status ?? "")) return report(workspace, requestId, records);
     }
     const created = createSubjectErasureApproval(authority, agentId);
@@ -173,7 +204,7 @@ export function requestSubjectErasureApproval(workspace: string, requestId: stri
 }
 
 function approvedStart(workspace: string, requestId: string, records: readonly VerifiedDsarStep[], review: Step<"review">,
-  approval: Step<"approval">, pending: readonly SessionSubjectHit[]) {
+  approval: Step<"approval">, pending: readonly SessionSubjectHit[], omissionDigest?: string) {
   const { requesterUserId } = approval;
   if (!requesterUserId) throw new Error("The erasure approval has no authenticated requester. File a new approval before erasing.");
   const executionId = `dsar:${requestId}`;
@@ -184,7 +215,7 @@ function approvedStart(workspace: string, requestId: string, records: readonly V
       throw new Error("The approval was used for a different erasure.");
     }
   } else {
-    const checked = checkGrant(workspace, requestId, review.reviewSha256, { ...approval, requesterUserId });
+    const checked = checkGrant(workspace, requestId, review.reviewSha256, { ...approval, requesterUserId }, omissionDigest);
     if (!checked.ok || !checked.approval?.requireDistinctUsers || checked.approval.requiredApprovals < 2 ||
       checked.approval.initiator !== requesterUserId || approvalRequestBindingDigest(checked.approval) !== approval.requestBindingDigest) {
       throw new Error(`AMC could not verify the erasure approval. ${ERASURE_APPROVAL_REQUIREMENT}`);
@@ -208,7 +239,7 @@ export function eraseSubjectRequest(workspace: string, requestId: string) {
     const pending = selectedHits(search, review.exclusions).filter(hit => !settled.some(
       entry => entry.eventId === hit.eventId && entry.field === hit.field));
     if (previous && pending.length === 0) return report(workspace, requestId, records);
-    approvedStart(workspace, requestId, records, review, approval, pending);
+    approvedStart(workspace, requestId, records, review, approval, pending, boundReviewOmissions(search, review)?.omissionDigest);
     const current = load(workspace, requestId).records;
     let result: ReturnType<typeof executeSubjectErasure>;
     try {
@@ -264,12 +295,16 @@ export function exportSubjectRequest(workspace: string, requestId: string, ident
     if (opened.type !== "access" || !search || !review) throw new Error("Review the access request before making a package.");
     requirePhase(records, ["review", "access", "close"], "This request cannot make an access package.");
     if (access) return { report: report(workspace, requestId, records), package: savedPackage(workspace, requestId, access) };
+    const omitted = boundReviewOmissions(search, review);
     matchingIdentifiers(workspace, opened, identifiers);
     if (typeof passphrase !== "string" || passphrase.length < 12 || Buffer.byteLength(passphrase) > 1024) {
       throw new Error("Choose a separate recipient passphrase of at least 12 characters and at most 1024 bytes.");
     }
     const projection = readVerifiedSubjectMatches(workspace, selectedHits(search, review.exclusions), identifiers, undefined, deadlineMs);
-    const plaintext = Buffer.from(JSON.stringify({ requestId, reviewSha256: review.reviewSha256, ...projection }), "utf8");
+    const complete = search.complete && projection.complete;
+    const omissions = [...new Set([...search.omissions, ...projection.omissions])];
+    const plaintext = Buffer.from(JSON.stringify({ requestId, reviewSha256: review.reviewSha256, ...projection, complete, omissions,
+      manualContent: manualContent(omitted?.contentOmissions), recheckManualContent: manualContent(projection.contentOmissions) }), "utf8");
     if (plaintext.byteLength > MAX_PACKAGE_BYTES / 2) throw new Error("The access package exceeds its size limit.");
     const signed = { schema: "amc.dsar-access/v1" as const, requestId, reviewSha256: review.reviewSha256,
       envelope: encryptVaultPayload(plaintext, passphrase) };
@@ -277,8 +312,8 @@ export function exportSubjectRequest(workspace: string, requestId: string, ident
     const bytes = Buffer.from(canonicalize(pack), "utf8");
     writeContained(workspace, packagePath(requestId), bytes, 0o600);
     return { report: record(workspace, requestId, records, { action: "access", packageSha256: sha256Hex(bytes),
-      fragments: projection.matches.length, complete: search.complete && projection.complete,
-      omissions: [...new Set([...search.omissions, ...projection.omissions])] }), package: pack };
+      fragments: projection.matches.length, complete, omissions, coverageFailures: projection.coverageFailures,
+      contentOmissions: projection.contentOmissions }), package: pack };
   });
 }
 

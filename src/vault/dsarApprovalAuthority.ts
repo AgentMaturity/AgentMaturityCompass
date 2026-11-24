@@ -2,7 +2,7 @@ import { verifyTrackedSessionToken } from "../auth/authApi.js";
 import { readPrivateTokenFile } from "../setup/nativeApprovalIdentity.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { readDsarWorkflowSteps } from "./dsarWorkflowRecords.js";
+import { boundReviewOmissions, readDsarWorkflowSteps } from "./dsarWorkflowRecords.js";
 import { interactiveOperator } from "./operatorContext.js";
 
 export const SUBJECT_ERASURE_APPROVAL_TOOL = "amc.vault.dsar.erase";
@@ -12,8 +12,9 @@ export function refuseReservedApprovalTool(toolName: string): void {
   if (toolName === SUBJECT_ERASURE_APPROVAL_TOOL) throw new Error(RESERVED_TOOL);
 }
 
-export function subjectErasureApprovalIntent(requestId: string, reviewSha256: string, requesterUserId: string) {
-  return { action: SUBJECT_ERASURE_APPROVAL_TOOL, requestId, reviewSha256, requesterUserId };
+export function subjectErasureApprovalIntent(requestId: string, reviewSha256: string, requesterUserId: string, omissionDigest?: string) {
+  return { action: SUBJECT_ERASURE_APPROVAL_TOOL, requestId, reviewSha256, requesterUserId,
+    ...(omissionDigest === undefined ? {} : { omissionDigest }) };
 }
 
 export interface SubjectErasureApprovalAuthority {
@@ -21,6 +22,7 @@ export interface SubjectErasureApprovalAuthority {
   readonly requestId: string;
   readonly reviewSha256: string;
   readonly requesterUserId: string;
+  readonly omissionDigest?: string;
 }
 const issued = new WeakSet<SubjectErasureApprovalAuthority>();
 
@@ -40,16 +42,19 @@ export function authorizeSubjectErasureApproval(workspace: string, requestId: st
   if (process.env.AMC_NO_SIGN === "1" || !interactiveOperator({ workspace }).ok) throw new Error("A person at their own terminal must request signed approvals.");
   const records = readDsarWorkflowSteps(workspace, requestId);
   const open = records[0]?.body;
-  const review = [...records].reverse().find(row => row.body.action === "review")?.body;
+  const reverse = [...records].reverse();
+  const review = reverse.find(row => row.body.action === "review")?.body;
+  const search = reverse.find(row => row.body.action === "search")?.body;
   const head = records.at(-1)?.body;
-  if (open?.action !== "open" || open.type !== "erasure" || review?.action !== "review") {
+  if (open?.action !== "open" || open.type !== "erasure" || review?.action !== "review" || search?.action !== "search") {
     throw new Error("Review an erasure request before asking for approval.");
   }
   if (head?.action !== "review" && head?.action !== "approval" && head?.action !== "erase-started") {
     throw new Error("This request cannot accept a new approval.");
   }
   const requesterUserId = signedInRequester(workspace, sessionTokenFile);
-  const authority = Object.freeze({ workspace, requestId, reviewSha256: review.reviewSha256, requesterUserId });
+  const omissionDigest = boundReviewOmissions(search, review)?.omissionDigest;
+  const authority = Object.freeze({ workspace, requestId, reviewSha256: review.reviewSha256, requesterUserId, omissionDigest });
   issued.add(authority);
   return { authority, records };
 }
@@ -64,7 +69,7 @@ export function admitSubjectErasureApprovalRecord(input: { workspace: string; to
   boundHashes: { intentHash: string }; authorizationIntent?: Record<string, unknown> }, authority?: SubjectErasureApprovalAuthority): void {
   if (input.toolName !== SUBJECT_ERASURE_APPROVAL_TOOL) return;
   if (!authority || !issued.delete(authority)) throw new Error(RESERVED_TOOL);
-  const intent = canonicalize(subjectErasureApprovalIntent(authority.requestId, authority.reviewSha256, authority.requesterUserId));
+  const intent = canonicalize(subjectErasureApprovalIntent(authority.requestId, authority.reviewSha256, authority.requesterUserId, authority.omissionDigest));
   if (input.workspace !== authority.workspace || input.intentId !== `dsar:${authority.requestId}` || input.initiator !== authority.requesterUserId
     || input.actionClass !== "WRITE_HIGH" || input.requestedMode !== "EXECUTE" || input.effectiveMode !== "EXECUTE" ||
     input.requiredApprovals < 2 || !input.requireDistinctUsers || input.boundHashes.intentHash !== sha256Hex(intent) ||

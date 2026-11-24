@@ -1,3 +1,4 @@
+// Both entry points share checks. Parity alone cannot detect a check removed from their shared implementation.
 import { expect } from "vitest";
 import { openLedger } from "../../src/ledger/ledger.js";
 import {
@@ -8,7 +9,8 @@ import type { EvidenceEvent } from "../../src/types.js";
 
 /** Give both entry points the same full fixture and compare every finding in its original order. */
 export function expectStoredMetadataParity(
-  workspace: string, windows: readonly (readonly EvidenceEvent[])[], options: StoredSessionVerifyOptions = {}
+  workspace: string, windows: readonly (readonly EvidenceEvent[])[], options: StoredSessionVerifyOptions = {},
+  expected?: StoredSessionVerifyResult
 ): StoredSessionVerifyResult {
   const { sessionRecords, ...streamOptions } = options;
   const seen = new Set<string>();
@@ -20,7 +22,13 @@ export function expectStoredMetadataParity(
   for (const window of windows) for (const row of window) stream.visitEvent(row);
   for (const record of sessionRecords ?? []) stream.visitSessionRecord(record);
   const streamed = stream.finish(visit => { for (const window of windows) for (const row of window) visit(row); });
-  expect(streamed).toEqual(verifyStoredSessionEventMetadata(workspace, windows.flat(), options));
+  const array = verifyStoredSessionEventMetadata(workspace, windows.flat(), options);
+  if (expected !== undefined) {
+    expect.soft(array, "array verdict").toEqual(expected);
+    expect.soft(streamed, "streamed verdict").toEqual(expected);
+  } else {
+    expect(streamed).toEqual(array);
+  }
   return streamed;
 }
 

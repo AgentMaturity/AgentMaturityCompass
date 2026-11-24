@@ -62,11 +62,11 @@ function verifySnapshot(snapshot: SessionHistorySnapshot, expectedMonitorFingerp
       visit(snapshot.workspace, row);
     });
     progress.peakEventRows = measured.peakEventRows;
-    if (progress.rowsChecked === 0) refuse();
-    snapshot.visitSessionRecords(verifier.sessionIds(), record => {
+    snapshot.visitSessionRecords(record => {
       progress.sessionsChecked++;
       if (!verifier.visitSessionRecord(record)) refuse();
     });
+    if (progress.rowsChecked === 0) refuse();
     // Search reports a fixed refusal, so it does not need a second pass for individual missing-record findings.
     const verdict = verifier.finish();
     const { monitorFingerprint, anchored } = verdict.trustRoot;

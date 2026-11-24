@@ -12,14 +12,16 @@ import { canonicalize } from "../src/utils/json.js";
 import { authorizeSubjectErasureApproval, subjectErasureApprovalIntent, type SubjectErasureApprovalAuthority } from "../src/vault/dsarApprovalAuthority.js";
 import { openSubjectRequest, requestSubjectErasureApproval, reviewSubjectRequest, searchSubjectRequest } from "../src/vault/dsarWorkflow.js";
 
-const operator = vi.hoisted(() => ({ active: false }));
+const operator = vi.hoisted(() => ({ active: false, omit: false }));
 vi.mock("../src/vault/operatorContext.js", async importOriginal => ({
   ...await importOriginal<typeof import("../src/vault/operatorContext.js")>(),
   interactiveOperator: () => operator.active ? { ok: true } : { ok: false, reason: "agent-marker" }
 }));
 vi.mock("../src/session/sessionSubjectSearch.js", async importOriginal => ({
   ...await importOriginal<typeof import("../src/session/sessionSubjectSearch.js")>(),
-  searchSessionSubjects: () => ({ complete: true, hits: [], omissions: [], rowsChecked: 1, rowsScanned: 1,
+  searchSessionSubjects: () => ({ complete: !operator.omit, hits: [], omissions: operator.omit ? ["archived-or-pruned"] : [],
+    coverageFailures: [], contentOmissions: operator.omit ? [{ code: "archived-or-pruned", count: 1,
+      rows: [{ sessionId: "archived-session", eventId: "archived-event" }] }] : [], rowsChecked: 1, rowsScanned: 1,
     sessionsChecked: 1, sessionsScanned: 1, peakEventRows: 1, trustRoot: { monitorFingerprint: "0".repeat(64), anchored: false }
   } satisfies ReturnType<typeof import("../src/session/sessionSubjectSearch.js").searchSessionSubjects>)
 }));
@@ -28,6 +30,7 @@ let root: string;
 
 beforeEach(() => {
   operator.active = false;
+  operator.omit = false;
   root = mkdtempSync(join(tmpdir(), "amc-dsar-approval-"));
   workspace = join(root, "workspace");
   vi.stubEnv("AMC_HOME", join(root, "home"));
@@ -106,12 +109,33 @@ test("reserves the subject erasure tool at both engines and the shared request w
 
 function boundErasureRecord(authority: SubjectErasureApprovalAuthority): Parameters<typeof prepareApprovalRequestRecord>[0] {
   const { requestId, reviewSha256, requesterUserId } = authority;
-  const intent = subjectErasureApprovalIntent(requestId, reviewSha256, requesterUserId);
+  const intent = subjectErasureApprovalIntent(requestId, reviewSha256, requesterUserId, authority.omissionDigest);
   const digest = sha256Hex(canonicalize(intent));
   return { ...approvalInput(SUBJECT_ERASURE_APPROVAL_TOOL), initiator: requesterUserId, intentId: `dsar:${requestId}`,
     requiredApprovals: 2, requireDistinctUsers: true, rolesAllowed: ["APPROVER"], ttlMinutes: 15, authorizationIntent: intent,
     boundHashes: { intentHash: digest, policyHash: digest, toolsHash: digest, budgetsHash: digest, leaseConstraintsHash: digest } };
 }
+
+test("binds the exact acknowledged omissions to the approval shown to reviewers", () => {
+  operator.active = true;
+  operator.omit = true;
+  const identifiers = ["synthetic-private-identifier"];
+  const { requestId } = openSubjectRequest(workspace, "erasure", identifiers);
+  searchSubjectRequest(workspace, requestId, identifiers);
+  const review = reviewSubjectRequest(workspace, requestId, [], true).review!;
+  const { tokenFile } = requesterLogin();
+  const { authority } = authorizeSubjectErasureApproval(workspace, requestId, tokenFile);
+  const base = boundErasureRecord(authority);
+  const changed = { ...base.authorizationIntent, omissionDigest: "0".repeat(64) };
+  expect(() => prepareApprovalRequestRecord({ ...base, authorizationIntent: changed,
+    boundHashes: { ...base.boundHashes, intentHash: sha256Hex(canonicalize(changed)) } }, undefined, authority)).toThrow("reserved");
+  const created = requestSubjectErasureApproval(workspace, requestId, "default", tokenFile);
+  const request = loadApprovalRequestRecord({ workspace, agentId: "default", approvalRequestId: created.approval!.approvalId, requireValidSignature: true });
+  expect(request.authorizationIntent).toMatchObject({ omissionDigest: review.omissionDigest });
+  expect(request.authorizationIntent).not.toHaveProperty("contentOmissions");
+  expect(created.manualContent?.omissions).toEqual(review.contentOmissions);
+  expect(request.boundHashes.intentHash).toBe(sha256Hex(canonicalize(request.authorizationIntent)));
+});
 
 test("binds the shared writer to the authorized request, review, requester and quorum before preparing any files", () => {
   operator.active = true;

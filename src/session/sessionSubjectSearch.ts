@@ -4,8 +4,10 @@ import type { EvidenceEvent } from "../types.js";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { findPIISpans } from "../vault/dlp.js";
 import { agentMarker, interactiveOperator } from "../vault/operatorContext.js";
-import { subjectSearchDeadline, visitSubjectEvidence, SubjectHistoryRefused, type SubjectHistoryProgress, type SubjectHistoryRefusal } from "./subjectSearchHistory.js";
-import { readSubjectRowContent, type SubjectContentOmission, type SubjectSearchField } from "./subjectSearchContent.js";
+import { subjectSearchDeadline, visitSubjectEvidence, SubjectHistoryRefused, type SubjectHistoryProgress } from "./subjectSearchHistory.js";
+import { readSubjectRowContent, type SubjectSearchField } from "./subjectSearchContent.js";
+import { CONTENT_OMISSION_CODES, MAX_OMISSION_ADDRESS_BYTES, type ContentOmission, type ContentOmissionCode,
+  type SearchCoverageFailure } from "./subjectSearchOmissions.js";
 
 export { readBoundedSubjectEvidence } from "./subjectSearchHistory.js";
 
@@ -16,8 +18,7 @@ const STANDARD_UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const DIGIT_DETECTORS = new Set(["phone", "ssn", "credit_card"]);
 const HIT_STRENGTH = { exact: 3, normalized: 2, detector: 1 } as const;
 
-type SubjectSearchOmission = SubjectHistoryRefusal | SubjectContentOmission
-  | "hit-limit" | "unsafe-address" | "reviewed-hit-unavailable";
+type SubjectSearchOmission = SearchCoverageFailure | ContentOmissionCode;
 
 export interface SessionSubjectHit {
   readonly sessionId: string;
@@ -33,6 +34,8 @@ interface SessionSubjectSearchResult extends Readonly<SubjectHistoryProgress> {
   readonly hits: readonly SessionSubjectHit[];
   readonly complete: boolean;
   readonly omissions: readonly SubjectSearchOmission[];
+  readonly coverageFailures: readonly SearchCoverageFailure[];
+  readonly contentOmissions: readonly ContentOmission[];
   readonly rowsScanned: number;
   readonly sessionsScanned: number;
   readonly trustRoot: { readonly monitorFingerprint: string; readonly anchored: boolean } | null;
@@ -102,37 +105,61 @@ function scanRow(workspace: string, row: EvidenceEvent, identifiers: readonly st
   return [...found.values()];
 }
 
+function isContentOmission(code: SubjectSearchOmission): code is ContentOmissionCode {
+  return CONTENT_OMISSION_CODES.some(candidate => candidate === code);
+}
+
+function trackOmissions(identifiers: readonly string[], failures: Set<SearchCoverageFailure>) {
+  const classes = new Map<ContentOmissionCode, ContentOmission>();
+  let addressBytes = 0;
+  return { classes, add(row: EvidenceEvent, code: ContentOmissionCode, count: number) {
+    const entry = classes.get(code) ?? { code, count: 0, rows: [] };
+    classes.set(code, entry);
+    entry.count += count;
+    if (code === "unsafe-address" || hasUnsafeAddress(row, identifiers)) return;
+    const address = { sessionId: row.session_id, eventId: row.id };
+    const bytes = Buffer.byteLength(JSON.stringify(address)) + 1;
+    if (addressBytes + bytes > MAX_OMISSION_ADDRESS_BYTES) { failures.add("omission-address-limit"); return; }
+    entry.rows.push(address);
+    addressBytes += bytes;
+  } };
+}
+
 function matchesFor(workspace: string, identifiers: readonly string[], fingerprint?: string, deadlineMs?: number) {
   const deadline = subjectSearchDeadline(deadlineMs);
-  const omissions = new Set<SubjectSearchOmission>(), sessions = new Set<string>();
+  const failures = new Set<SearchCoverageFailure>(), sessions = new Set<string>();
+  const pending = trackOmissions(identifiers, failures);
   const matches: Array<SessionSubjectHit & { value: string }> = [];
   const progress: SubjectHistoryProgress = { rowsChecked: 0, sessionsChecked: 0, peakEventRows: null };
   let trustRoot: SessionSubjectSearchResult["trustRoot"] = null;
   let rowsScanned = 0, bytes = 0;
   const done = () => {
-    if (performance.now() >= deadline) omissions.add("time-limit");
-    return omissions.has("time-limit") || omissions.has("byte-limit") && bytes > MAX_BYTES;
+    if (performance.now() >= deadline) failures.add("time-limit");
+    return failures.has("time-limit") || failures.has("text-budget");
   };
   try {
     trustRoot = visitSubjectEvidence(workspace, deadline, fingerprint, progress, (canonicalWorkspace, row) => {
-      if (omissions.has("hit-limit") || done()) return;
+      if (done()) return;
+      const rowOmissions = new Set<ContentOmissionCode>();
       const rowMatches = scanRow(canonicalWorkspace, row, identifiers, {
-        done, omit: code => { omissions.add(code); },
-        admit: text => { bytes += Buffer.byteLength(text); if (bytes > MAX_BYTES) omissions.add("byte-limit"); return !done(); }
+        done, omit: code => { if (isContentOmission(code)) rowOmissions.add(code); else failures.add(code); },
+        admit: text => { bytes += Buffer.byteLength(text); if (bytes > MAX_BYTES) failures.add("text-budget"); return !done(); }
       });
+      for (const code of rowOmissions) pending.add(row, code, 1);
       if (done()) return;
       rowsScanned++;
       sessions.add(row.session_id);
-      if (matches.length + rowMatches.length > MAX_HITS) {
-        matches.push(...rowMatches.slice(0, MAX_HITS - matches.length));
-        omissions.add("hit-limit"); return;
-      }
-      matches.push(...rowMatches);
+      const slots = MAX_HITS - matches.length;
+      if (rowMatches.length > slots) pending.add(row, "hit-limit", rowMatches.length - slots);
+      matches.push(...rowMatches.slice(0, slots));
     });
   } catch (error) {
-    omissions.add(error instanceof SubjectHistoryRefused ? error.code : "history-unverified");
+    failures.add(error instanceof SubjectHistoryRefused ? error.code : "history-unverified");
   }
-  return { matches: trustRoot === null ? [] : matches, omissions: [...omissions], rowsScanned,
+  const contentOmissions = trustRoot === null ? [] : [...pending.classes.values()];
+  const coverageFailures = [...failures];
+  const omissions: SubjectSearchOmission[] = [...coverageFailures, ...contentOmissions.map(entry => entry.code)];
+  return { matches: trustRoot === null ? [] : matches, omissions, coverageFailures, contentOmissions, rowsScanned,
     sessionsScanned: sessions.size, ...progress, trustRoot };
 }
 
@@ -150,9 +177,9 @@ function matchKey(hit: SessionSubjectHit): string {
 export function readVerifiedSubjectMatches(workspace: string, approved: readonly SessionSubjectHit[], identifiers: readonly string[], fingerprint?: string, deadlineMs?: number) {
   const input = subjectIdentifiers(workspace, identifiers);
   if (!Array.isArray(approved) || approved.length > MAX_HITS) throw new Error("The reviewed hit list exceeds the export limit.");
-  const { matches, omissions } = matchesFor(workspace, input, fingerprint, deadlineMs);
+  const { matches, omissions, coverageFailures, contentOmissions } = matchesFor(workspace, input, fingerprint, deadlineMs);
   const reviewed = new Set(approved.map(matchKey));
   const selected = matches.filter(match => reviewed.has(matchKey(match)));
-  if (selected.length !== reviewed.size) omissions.push("reviewed-hit-unavailable");
-  return { matches: selected, complete: omissions.length === 0, omissions };
+  if (selected.length !== reviewed.size) { omissions.push("reviewed-hit-unavailable"); coverageFailures.push("reviewed-hit-unavailable"); }
+  return { matches: selected, complete: omissions.length === 0, omissions, coverageFailures, contentOmissions };
 }

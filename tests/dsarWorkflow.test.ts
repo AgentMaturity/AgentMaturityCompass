@@ -57,6 +57,12 @@ const firstHit = { sessionId: "session-1", eventId: "event-1", eventHash: "a".re
   identifierIndex: 0, matchKind: "exact", wholeField: true } as const;
 const secondHit = { ...firstHit, eventId: "event-2", eventHash: "b".repeat(64), field: "metadata" } as const;
 const approvalId = "apprreq_" + "c".repeat(32);
+const manualOmissions = [
+  { code: "archived-or-pruned", count: 1, rows: [{ sessionId: "session-1", eventId: "archived" }] },
+  { code: "byte-limit", count: 1, rows: [{ sessionId: "session-1", eventId: "large" }] },
+  { code: "unsafe-address", count: 1, rows: [] },
+  { code: "hit-limit", count: 2, rows: [{ sessionId: "session-1", eventId: "excess" }] }
+] as const;
 let workspace: string;
 let root: string;
 
@@ -68,8 +74,9 @@ beforeEach(() => {
   vi.stubEnv("AMC_HOME", join(root, "amc-home"));
   ensureSigningKeys(workspace);
   harness.search.mockReturnValue({ complete: true, hits: [firstHit, secondHit], omissions: [], rowsScanned: 2,
-    rowsChecked: 2, sessionsScanned: 1, sessionsChecked: 1 });
-  harness.readMatches.mockReturnValue({ complete: true, matches: [{ ...firstHit, value: marker }], omissions: [] });
+    rowsChecked: 2, sessionsScanned: 1, sessionsChecked: 1, coverageFailures: [], contentOmissions: [] });
+  harness.readMatches.mockReturnValue({ complete: true, matches: [{ ...firstHit, value: marker }], omissions: [],
+    coverageFailures: [], contentOmissions: [] });
   harness.createApproval.mockReturnValue({ approval: { approvalRequestId: approvalId }, request: { agentId: "agent" } });
   harness.verifyApproval.mockReturnValue({ ok: true, approval: { requiredApprovals: 2, requireDistinctUsers: true } });
   harness.consumeApproval.mockReturnValue({ consumed: true });
@@ -95,13 +102,13 @@ function review(type: "access" | "erasure" | "rectification-note"): string {
 test("records the exact progress of a partial search and refuses to sign a review", () => {
   const { requestId } = openSubjectRequest(workspace, "access", [marker]);
   harness.search.mockReturnValueOnce({ complete: false, hits: [], omissions: ["time-limit"], rowsScanned: 3,
-    rowsChecked: 4, sessionsScanned: 2, sessionsChecked: 1 });
+    rowsChecked: 4, sessionsScanned: 2, sessionsChecked: 1, coverageFailures: ["time-limit"], contentOmissions: [] });
   expect(searchSubjectRequest(workspace, requestId, [marker], 9000).search).toMatchObject({ complete: false,
     coverage: { rowsScanned: 3, rowsChecked: 4, sessionsScanned: 2, sessionsChecked: 1 } });
   expect(() => reviewSubjectRequest(workspace, requestId, [])).toThrow("incomplete");
   expect(readDsarWorkflowSteps(workspace, requestId).at(-1)?.body.action).toBe("search");
   harness.search.mockReturnValueOnce({ complete: false, hits: [], omissions: ["history-limit"], rowsScanned: 2,
-    rowsChecked: 2, sessionsScanned: 1, sessionsChecked: 0 });
+    rowsChecked: 2, sessionsScanned: 1, sessionsChecked: 0, coverageFailures: ["history-limit"], contentOmissions: [] });
   expect(searchSubjectRequest(workspace, requestId, [marker]).search?.complete).toBe(false);
 });
 
@@ -143,6 +150,58 @@ test("refuses changed identifiers, wrong review order and every agent lifecycle 
   expect(harness.createApproval).not.toHaveBeenCalled();
   expect(harness.erase).not.toHaveBeenCalled();
 });
+
+test("requires explicit acknowledgement and carries every manual omission into the signed review and access index", () => {
+  const { requestId } = openSubjectRequest(workspace, "access", [marker]);
+  harness.search.mockReturnValueOnce({ complete: false, hits: [firstHit], omissions: manualOmissions.map(row => row.code),
+    coverageFailures: [], contentOmissions: manualOmissions, rowsScanned: 5, rowsChecked: 5, sessionsScanned: 1, sessionsChecked: 1 });
+  expect(searchSubjectRequest(workspace, requestId, [marker]).search).toMatchObject({ coverageFailures: [], contentOmissions: manualOmissions });
+  expect(() => reviewSubjectRequest(workspace, requestId, [])).toThrow(/archived or pruned.*oversized.*unsafe.*200 hits.*--acknowledge-omissions.*one identifier/i);
+  const review = reviewSubjectRequest(workspace, requestId, [], true);
+  expect(review.review).toMatchObject({ contentOmissions: manualOmissions, omissionDigest: sha256Hex(canonicalize(manualOmissions)) });
+  const manualContent = { message: "not searched by AMC; check by hand", omissions: manualOmissions };
+  expect(readSubjectRequest(workspace, requestId)).toMatchObject({ manualContent });
+  const exported = exportSubjectRequest(workspace, requestId, [marker], applicationPassphrase);
+  expect(openSubjectAccessPackage(workspace, exported.package, applicationPassphrase)).toMatchObject({ complete: false, manualContent });
+});
+
+test.each(["time-limit", "history-limit", "history-unverified"])("refuses %s coverage even with explicit acknowledgement", failure => {
+  const { requestId } = openSubjectRequest(workspace, "access", [marker]);
+  harness.search.mockReturnValueOnce({ complete: false, hits: [], omissions: [failure], coverageFailures: [failure],
+    contentOmissions: [], rowsScanned: 1, rowsChecked: 2, sessionsScanned: 1, sessionsChecked: 0 });
+  searchSubjectRequest(workspace, requestId, [marker]);
+  expect(() => reviewSubjectRequest(workspace, requestId, [], true)).toThrow(/coverage.*search again/i);
+  expect(readSubjectRequest(workspace, requestId).state).toBe("search");
+});
+
+test("refuses review and a fresh access recheck for a legacy incomplete search without classified coverage", () => {
+  const { requestId } = openSubjectRequest(workspace, "access", [marker]);
+  const steps = readDsarWorkflowSteps(workspace, requestId);
+  appendDsarWorkflowStep(workspace, requestId, steps, { action: "search", hits: [firstHit], complete: false, omissions: ["hit-limit"] });
+  expect(() => reviewSubjectRequest(workspace, requestId, [], true)).toThrow("Search coverage is incomplete");
+  appendDsarWorkflowStep(workspace, requestId, readDsarWorkflowSteps(workspace, requestId),
+    { action: "review", exclusions: [], reviewSha256: "a".repeat(64) });
+  expect(() => exportSubjectRequest(workspace, requestId, [marker], applicationPassphrase)).toThrow("Search coverage must be complete");
+  expect(harness.readMatches).not.toHaveBeenCalled();
+});
+
+test.each([{ count: 161, prefix: "event" }, { count: 500, prefix: "event".repeat(24) }])(
+  "preserves omission addresses up to the signed record limit ($count rows)", ({ count, prefix }) => {
+    const { requestId } = openSubjectRequest(workspace, "access", [marker]);
+    const rows = Array.from({ length: count }, (_, index) => ({ sessionId: prefix, eventId: `${prefix}-${index}` }));
+    const contentOmissions = [{ code: "hit-limit", count, rows }];
+    const hits = Array.from({ length: 200 }, (_, index) => ({ ...firstHit, eventId: `hit-${index}` }));
+    harness.search.mockReturnValueOnce({ complete: false, hits, omissions: ["hit-limit"], coverageFailures: [],
+      contentOmissions, rowsScanned: count + 200, rowsChecked: count + 200, sessionsScanned: 1, sessionsChecked: 1 });
+    const search = searchSubjectRequest(workspace, requestId, [marker]).search;
+    if (count === 161) {
+      expect(search).toMatchObject({ coverageFailures: [], contentOmissions });
+      expect(reviewSubjectRequest(workspace, requestId, [], true).review?.contentOmissions).toEqual(contentOmissions);
+    } else {
+      expect(search).toMatchObject({ coverageFailures: ["omission-address-limit"], contentOmissions: [{ code: "hit-limit", count, rows: [] }] });
+      expect(() => reviewSubjectRequest(workspace, requestId, [], true)).toThrow("signed record limit");
+    }
+  });
 
 test("requires distinct approvals bound to the review and resumes only the same execution", () => {
   const requestId = review("erasure");

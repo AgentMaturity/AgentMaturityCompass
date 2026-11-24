@@ -6,6 +6,7 @@ import inquirer from "inquirer";
 import { promptNewSecret } from "./cli/initPassphrase.js";
 import { getMode } from "./mode/mode.js";
 import { MAX_SUBJECT_SEARCH_MILLISECONDS } from "./session/subjectSearchHistory.js";
+import { MANUAL_CONTENT_MESSAGE, NARROW_SUBJECT_SEARCH, subjectOmissionName } from "./session/subjectSearchOmissions.js";
 import { readContained } from "./utils/containedFs.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
@@ -127,18 +128,21 @@ export function registerSessionSearchCommand(session: Command): void {
         const value = query === "-" ? await promptSecret("Search text:") : query;
         const result = await searchSessionSubjects(workspace, [value], opts.expectMonitor, deadlineMs);
         if (!result.complete) process.exitCode = 1;
-        return result;
+        const searchHint = result.contentOmissions.some(entry => entry.code === "hit-limit") ? NARROW_SUBJECT_SEARCH : undefined;
+        return { ...result, searchHint };
       }, result => escapeTerminalControls([
         `Scanned ${result.rowsScanned} rows in ${result.sessionsScanned} sessions. Found ${result.hits.length} references.`,
         `Checked ${result.rowsChecked} signed rows and ${result.sessionsChecked} session records.`,
         result.trustRoot === null ? "Monitor identity could not be checked." : result.trustRoot.anchored ? "Monitor fingerprint matched." : "Monitor identity is unpinned.",
         ...result.hits.map(hit => `${hit.sessionId}  ${hit.eventId}  ${hit.field}  ${hit.matchKind}`),
-        ...(result.complete ? [] : ["Search coverage is incomplete. Use --json to see the coverage details. If the search ran out of time, retry with --deadline-ms."])
+        ...(result.coverageFailures.length ? ["Search coverage is incomplete. Use --json to see the details. If the search ran out of time, retry with --deadline-ms."] : []),
+        ...result.contentOmissions.map(entry => `${subjectOmissionName(entry.code)} (${entry.count}) ${MANUAL_CONTENT_MESSAGE}.`),
+        ...(result.searchHint === undefined ? [] : [result.searchHint])
       ].join("\n")));
     });
 }
 
-function registerSignedDsarCommands(dsar: Command): void {
+function registerSignedSearchCommands(dsar: Command): void {
   dsar.command("open <type>").description("Open a signed access, erasure or rectification-note request")
     .option("--identifiers <count>", "Number of identifiers to enter privately", "1").option("--json", "Output as JSON")
     .action((type: string, opts: { json?: boolean; identifiers: string }) => signedAction(opts, async workspace => {
@@ -158,8 +162,21 @@ function registerSignedDsarCommands(dsar: Command): void {
     }));
   dsar.command("review <requestId>").description("Confirm the hit list after human review")
     .option("--exclude <hit:reason...>", "Exclude numbered hits using a fixed reason code").option("--json", "Output as JSON")
-    .action((id: string, opts: { json?: boolean; exclude?: string[] }) => signedAction(opts, async workspace =>
-      (await import("./vault/dsarWorkflow.js")).reviewSubjectRequest(workspace, id, exclusions(opts.exclude ?? []))));
+    .option("--acknowledge-omissions", "Record that some content needs a manual check")
+    .action((id: string, opts: { json?: boolean; exclude?: string[]; acknowledgeOmissions?: boolean }) => signedAction(opts, async workspace => {
+      const { reviewSubjectRequest, SubjectReviewRefusal } = await import("./vault/dsarWorkflow.js");
+      const excluded = exclusions(opts.exclude ?? []);
+      try {
+        return opts.acknowledgeOmissions === true ? reviewSubjectRequest(workspace, id, excluded, true) : reviewSubjectRequest(workspace, id, excluded);
+      } catch (error) {
+        if (error instanceof SubjectReviewRefusal) throw new CommandRefusal(error.message);
+        throw error;
+      }
+    }));
+}
+
+function registerSignedDsarCommands(dsar: Command): void {
+  registerSignedSearchCommands(dsar);
   dsar.command("request-erasure-approval <requestId>")
     .description("Ask two separately signed-in reviewer accounts, neither of them the requester, to approve erasure")
     .requiredOption("--agent <id>", "Agent whose signed approval policy applies")

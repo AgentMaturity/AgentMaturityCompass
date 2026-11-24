@@ -150,7 +150,7 @@ export interface SessionHistorySnapshot {
   readonly workspace: string;
   readonly backend: "sqlite" | "jsonl";
   visitEvents(visit: (row: EvidenceEvent, bytes: number) => void): { peakEventRows: number };
-  visitSessionRecords(ids: ReadonlySet<string>, visit: (record: SessionRecord) => void): void;
+  visitSessionRecords(visit: (record: SessionRecord) => void): void;
 }
 
 type SnapshotRows = Pick<SessionHistorySnapshot, "visitEvents" | "visitSessionRecords">;
@@ -173,8 +173,8 @@ function sqliteSnapshotRows(db: Database.Database, limits: SnapshotLimits): Snap
   const eventColumns = EVENT_COLUMNS.filter(name => hasColumn.get(name));
   const eventSizes = db.prepare(`SELECT rowid AS address, ${rowBytesSql(eventColumns)} AS bytes FROM evidence_events ORDER BY rowid`).safeIntegers();
   const event = db.prepare(`SELECT ${eventColumns.join(", ")} FROM evidence_events WHERE rowid = ?`);
-  const recordSize = db.prepare(`SELECT ${rowBytesSql(LIFECYCLE_COLUMNS)} AS bytes FROM sessions WHERE session_id = ?`);
-  const record = db.prepare(`SELECT ${LIFECYCLE_COLUMNS.join(", ")} FROM sessions WHERE session_id = ?`);
+  const recordSizes = db.prepare(`SELECT rowid AS address, ${rowBytesSql(LIFECYCLE_COLUMNS)} AS bytes FROM sessions ORDER BY rowid`).safeIntegers();
+  const record = db.prepare(`SELECT ${LIFECYCLE_COLUMNS.join(", ")} FROM sessions WHERE rowid = ?`);
   return {
     visitEvents: visit => {
       let live = 0, peakEventRows = 0;
@@ -187,13 +187,11 @@ function sqliteSnapshotRows(db: Database.Database, limits: SnapshotLimits): Snap
       }
       return { peakEventRows };
     },
-    visitSessionRecords: (ids, visit) => {
-      for (const id of ids) {
+    visitSessionRecords: visit => {
+      for (const { address, bytes } of recordSizes.iterate() as Iterable<{ address: bigint; bytes: bigint }>) {
         limits.check?.();
-        const size = recordSize.get(id) as { bytes: number } | undefined;
-        if (size === undefined) continue;
-        if (size.bytes > Math.min(LIFECYCLE_ROW_BYTES, limits.maxRowBytes)) throw new SessionHistoryLimit();
-        visit(record.get(id) as SessionRecord);
+        if (bytes > Math.min(LIFECYCLE_ROW_BYTES, limits.maxRowBytes)) throw new SessionHistoryLimit();
+        visit(record.get(address) as SessionRecord);
       }
     }
   };
@@ -255,13 +253,13 @@ function jsonlSnapshotRows(reader: ReturnType<typeof openHistoryReader>, limits:
       });
       return { peakEventRows };
     },
-    visitSessionRecords: (ids, visit) => {
+    visitSessionRecords: visit => {
       reader.assertUnchanged();
       const records = readSessionRecords(workspace, lifecycleBytes);
-      for (const id of ids) {
+      if (records.size > limits.maxSessions) throw new SessionHistoryLimit();
+      for (const record of records.values()) {
         limits.check?.();
-        const record = records.get(id);
-        if (record) visit(record);
+        visit(record);
       }
     }
   };
@@ -298,10 +296,11 @@ function visitSnapshot<T>(workspace: string, backend: SessionHistorySnapshot["ba
   const snapshot: SessionHistorySnapshot = {
     workspace, backend,
     visitEvents: visitRow,
-    visitSessionRecords: (ids, visit) => {
+    visitSessionRecords: visit => {
       requireActive();
-      if (ids.size > limits.maxSessions) throw new SessionHistoryLimit();
-      rows.visitSessionRecords(ids, record => {
+      rows.visitSessionRecords(record => {
+        if (typeof record.session_id !== "string" || !record.session_id) historyRefuse("TAMPERED", "A session lifecycle record is malformed.");
+        if (Buffer.byteLength(record.session_id) > SESSION_IDENTITY_BYTES) throw new SessionHistoryLimit();
         assertHistoryRecord(record, record.session_id, facts.get(record.session_id));
         visit(record);
       });

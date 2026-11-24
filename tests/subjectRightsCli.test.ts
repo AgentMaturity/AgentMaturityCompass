@@ -79,7 +79,8 @@ test("a private search writes omissions to JSON without printing the query and e
   const query = "private-search-incomplete";
   const { workspace, output, error, prompt } = operator([query]);
   vi.mocked(searchSessionSubjects).mockReturnValue({ rowsScanned: 50, sessionsScanned: 20, rowsChecked: 51, sessionsChecked: 0,
-    peakEventRows: null, complete: false, omissions: ["history-limit"], hits: [], trustRoot: null });
+    peakEventRows: null, complete: false, omissions: ["history-limit"], coverageFailures: ["history-limit"],
+    contentOmissions: [], hits: [], trustRoot: null });
   await cli.parseAsync(["node", "amc", "session", "search", "-", "--json"]);
   expect(searchSessionSubjects).toHaveBeenCalledWith(workspace, [query], undefined, undefined);
   expect(prompt).toHaveBeenCalledWith({ input: process.stdin, output: process.stderr });
@@ -95,7 +96,8 @@ test("passes a raised deadline through both search commands and exits incomplete
   registerSessionCommands(cli);
   registerDsarCommands(cli.command("vault"));
   vi.mocked(searchSessionSubjects).mockReturnValue({ complete: false, omissions: ["time-limit"], hits: [], rowsScanned: 3,
-    sessionsScanned: 1, rowsChecked: 4, sessionsChecked: 0, peakEventRows: 1, trustRoot: null });
+    sessionsScanned: 1, rowsChecked: 4, sessionsChecked: 0, peakEventRows: 1, trustRoot: null,
+    coverageFailures: ["time-limit"], contentOmissions: [] });
   await cli.parseAsync(["node", "amc", "session", "search", "-", "--json", "--deadline-ms", "12000"]);
   expect(searchSessionSubjects).toHaveBeenCalledExactlyOnceWith(workspace, ["deadline-fixture"], undefined, 12000);
   expect(process.exitCode).toBe(1);
@@ -124,7 +126,7 @@ test("human search output escapes row references and explains the trust pin", as
   const fingerprint = "a".repeat(64);
   vi.mocked(searchSessionSubjects).mockReturnValue({
     rowsScanned: 1, sessionsScanned: 1, rowsChecked: 1, sessionsChecked: 1, peakEventRows: 1,
-    complete: true, omissions: [], trustRoot: { monitorFingerprint: fingerprint, anchored: true },
+    complete: true, omissions: [], coverageFailures: [], contentOmissions: [], trustRoot: { monitorFingerprint: fingerprint, anchored: true },
     hits: [{ sessionId: "fixture\u202E-session", eventId: "fixture-event", eventHash: "b".repeat(64),
       field: "blob", matchKind: "exact", identifierIndex: 0, wholeField: true }]
   });
@@ -148,6 +150,7 @@ test.each([
   { args: ["open", "access"], call: "openSubjectRequest", input: ["access", ["identifier-fixture"]] },
   { args: ["search", "fixture"], call: "searchSubjectRequest", input: ["fixture", ["identifier-fixture"], undefined] },
   { args: ["review", "fixture", "--exclude", "0:duplicate"], call: "reviewSubjectRequest", input: ["fixture", [{ hit: 0, reason: "duplicate" }]] },
+  { args: ["review", "fixture", "--acknowledge-omissions"], call: "reviewSubjectRequest", input: ["fixture", [], true] },
   { args: ["request-erasure-approval", "fixture", "--agent", "default", "--session-token-file", "requester.token"],
     call: "requestSubjectErasureApproval", input: ["fixture", "default", "requester.token"] },
   { args: ["export", "fixture"], call: "exportSubjectRequest", input: ["fixture", ["identifier-fixture"], "synthetic-recipient-passphrase", undefined] },
