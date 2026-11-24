@@ -5,7 +5,7 @@
  * value that could carry a secret.
  */
 import { existsSync, statSync } from "node:fs";
-import { extname, isAbsolute } from "node:path";
+import { extname, isAbsolute, resolve } from "node:path";
 import { verifyAgentRun } from "../agent/runReport.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import { boundedFile } from "../standard/externalEvidenceFiles.js";
@@ -108,8 +108,9 @@ const pathForm = (ref: string): boolean => ref.startsWith("./") || ref.startsWit
 /** A session id or a harness digest some session in this workspace recorded first; a file only in a path form or with `file`. */
 export async function resolveHarnessRef(workspace: string, ref: string, opts: { file?: boolean } = {}): Promise<ResolvedRecord> {
   if (opts.file === true || (!/^[0-9a-f]{64}$/.test(ref) && pathForm(ref))) {
-    if (!existsSync(ref) || !statSync(ref).isFile()) throw new HarnessCliError(`${ref} is not a file.`);
-    return fileRecord(ref);
+    const path = resolve(workspace, ref);
+    if (!existsSync(path) || !statSync(path).isFile()) throw new HarnessCliError(`${ref} is not a file.`);
+    return fileRecord(path);
   }
   if (/^[0-9a-f]{64}$/.test(ref)) {
     const sessionId = sessionWithHarness(workspace, ref);

@@ -182,10 +182,10 @@ describe("amc harness show | diff | verify (HP-35)", () => {
     writeFileSync(secretFile, "API_KEY=sk-planted-file-secret\n");
     const text = await cli(dir, "diff", secretFile, id);
     expect(text).toContain("is not a JSON file this command can read");
-    expect(text).not.toContain("sk-planted");
+    expect(text).not.toContain("API_KEY");
     writeFileSync(join(dir, id), "not a record");
     vi.spyOn(process, "cwd").mockReturnValue(dir);
     expect((await resolveHarnessRef(dir, id)).label).toBe(`session ${id}`);
-    await expect(resolveHarnessRef(dir, join(dir, id), { file: true })).rejects.toThrow(/is not a JSON file|is not a harness record/);
+    await expect(resolveHarnessRef(dir, id, { file: true })).rejects.toThrow(/is not a JSON file|is not a harness record/);
   });
 });
