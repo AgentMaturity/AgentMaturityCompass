@@ -8,7 +8,8 @@ import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import {
-  checkpointDirectory, SignedControlJournalError, removePendingCheckpoint, resolvedWorkspacePath, writeControlCheckpoint
+  checkpointDirectory, prepareCheckpointWriteDirectory, recordCheckpointFailure,
+  SignedControlJournalError, removePendingCheckpoint, resolvedWorkspacePath, writeControlCheckpoint
 } from "./controlCheckpointStorage.js";
 export { resolvedWorkspacePath, SignedControlJournalError } from "./controlCheckpointStorage.js";
 
@@ -296,13 +297,21 @@ export type SignedControlAppendInput<T> = {
   afterTrustPinCommit?: () => void; afterCheckpointCommit?: () => void;
 };
 
+function preparedJournalDirectory(workspace: string, kind: SignedControlKind): string {
+  try {
+    return prepareCheckpointWriteDirectory(workspace, kind);
+  } catch (error) {
+    throw recordCheckpointFailure(workspace, kind, "prepare checkpoint storage", error);
+  }
+}
+
 export function publishSignedControlRecords<T>(input: SignedControlAppendInput<T>, entry: JournalEntryRecord,
   checkpoint: CheckpointRecord, trustPin: TrustPinRecord | null): SignedControlJournalSnapshot<T> {
   const revision = entry.revision, createdAt = entry.createdAt;
   const entryEnvelope = embeddedEnvelope(input.controlKind, entry.signature);
   const checkpointEnvelope = embeddedEnvelope(input.controlKind, checkpoint.signature);
   const entryPath = signedControlJournalEntryPath(input.journalDir, revision);
-  const checkpointDir = controlCheckpointDir(input.workspace, input.controlKind);
+  const checkpointDir = preparedJournalDirectory(input.workspace, input.controlKind);
   const checkpointPath = signedControlJournalEntryPath(checkpointDir, revision);
   const pendingPath = join(checkpointDir, "pending.json");
   const entryBytes = Buffer.from(`${canonicalize(entry)}\n`, "utf8"), entrySha256 = sha256Hex(entryBytes);

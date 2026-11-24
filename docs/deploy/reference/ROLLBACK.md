@@ -1,6 +1,6 @@
 # Roll back the reference deployment
 
-Before starting an older image, verify on an offline copy that it reads the checkpoint layouts in use and recognizes the expected active kill records. An image that reads only the legacy flat directory cannot enforce a stop that survives solely in a sharded mirror. Keep the workload stopped until a compatible image or a verified offline migration makes those records visible.
+Before starting an older image, verify on an offline copy that it reads the checkpoint layouts in use and recognizes the expected active kill records. An image that reads only the legacy flat directory cannot enforce a stop that survives solely in a sharded mirror. Keep the workload stopped until a compatible image or a verified offline migration makes those records visible. If the overflow sibling `control-checkpoints.shards` exists, archive it and apply the same stale-journal cleanup to it while retaining its kill-switch files. See [checkpoint storage and upgrades](../../runbooks/GUARDRAIL_CONTROL_STATE.md#checkpoint-storage-and-upgrades).
 
 1. Without a schema change: `helm rollback amc-rd <revision> --wait`. Run the governed turn again; the chain before the rollback must remain a prefix of the chain after it, so receipts issued earlier still bind events that exist unchanged. (check RB-1)
 2. Across a migration: an older AMC refuses a ledger a newer AMC migrated (`ledger schema version <n> is newer than this AMC; restore the pre-upgrade backup or upgrade AMC`, the P2-09 downgrade guard). The pod does not become Ready. (check RB-2)

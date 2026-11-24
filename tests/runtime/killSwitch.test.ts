@@ -1,10 +1,11 @@
 /** P2-26 slice B: the signed kill switch denies protected effects, fails closed, and lifts only on a signed OWNER release. */
 import { generateKeyPairSync, sign } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { controlCheckpointDir } from "../../src/lifecycle/signedControlJournal.js";
+import { workspacePathSha256 } from "../../src/lifecycle/signedControlJournalRecords.js";
 import { activeFreezeStatus } from "../../src/drift/freezeEngine.js";
 import { createIncidentStore } from "../../src/incidents/incidentStore.js";
 import { openLedger } from "../../src/ledger/ledger.js";
@@ -21,6 +22,14 @@ const model = (providerId: string | null = "openai") => ({ kind: "model" as cons
 const kill = (over: Partial<Parameters<typeof activateKillSwitch>[0]> = {}) => activateKillSwitch({ workspace, issuedBy: "owner-1",
   scope: { kind: "workspace", id: "workspace" }, mode: "stop_new_effects", reason: "drill", incidentId: "inc-1", ...over });
 const workspaceFiles = () => readdirSync(join(workspace, ".amc", "runtime", "kill-switch"));
+
+function checkpointWriteFailures(): unknown[] {
+  const ledger = openLedger(workspace);
+  try {
+    return ledger.getAllEvents().filter(row => row.payload_inline?.includes("CONTROL_CHECKPOINT_WRITE_FAILED"))
+      .map(row => JSON.parse(row.payload_inline!));
+  } finally { ledger.close(); }
+}
 
 beforeEach(() => {
   workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-p226-kill-")));
@@ -119,6 +128,52 @@ describe("the pipeline's authorization stage", () => {
 });
 
 describe("fail closed", () => {
+  test("uses only the workspace copy when the configured checkpoint root is inside the workspace", async () => {
+    const inside = join(workspace, "checkpoint-inside");
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", inside);
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      const record = await kill();
+      expect(killSwitchDenial(workspace, tool("WRITE_HIGH"))).toContain(record.killId);
+      await releaseKillSwitch({ workspace, releasedBy: "owner-1", killId: record.killId, incidentId: "inc-1" });
+      expect(killSwitchStatus(workspace).active).toBe(false);
+      expect(existsSync(inside)).toBe(false);
+      expect(checkpointWriteFailures()).toEqual([]);
+      expect(stderr).not.toHaveBeenCalledWith(expect.stringContaining("CONTROL_CHECKPOINT_WRITE_FAILED"));
+    } finally { stderr.mockRestore(); }
+  });
+
+  test("reports a failed workspace copy and retains the signed mirror and activation incident", async () => {
+    const local = join(workspace, ".amc", "runtime", "kill-switch");
+    mkdirSync(dirname(local), { recursive: true });
+    writeFileSync(local, "fixture obstruction");
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      const record = await kill();
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining(`workspace copy of ${record.killId}.json`));
+      expect(checkpointWriteFailures()).toEqual([expect.objectContaining({
+        controlKind: "kill-switch", operation: `workspace copy of ${record.killId}.json`, code: expect.stringMatching(/^(EEXIST|ENOTDIR)$/)
+      })]);
+      rmSync(local);
+      expect(killSwitchDenial(workspace, tool("WRITE_HIGH"))).toContain(record.killId);
+      const ledger = openLedger(workspace);
+      try {
+        expect(createIncidentStore(ledger.db).getOpenIncidents("workspace").map(incident => incident.triggerId)).toEqual([`kill_switch:${record.killId}`]);
+      } finally { ledger.close(); }
+    } finally { stderr.mockRestore(); }
+  });
+
+  test("a failed workspace copy refuses activation when the checkpoint root permits no mirror", async () => {
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(workspace, "checkpoint-inside"));
+    const local = join(workspace, ".amc", "runtime", "kill-switch");
+    mkdirSync(dirname(local), { recursive: true });
+    writeFileSync(local, "fixture obstruction");
+    await expect(kill()).rejects.toThrow(/workspace copy/);
+    expect(checkpointWriteFailures()).toEqual([expect.objectContaining({
+      controlKind: "kill-switch", operation: expect.stringContaining("workspace copy")
+    })]);
+  });
+
   test("an unverifiable record counts as an active stop_all", () => {
     mkdirSync(join(workspace, ".amc", "runtime", "kill-switch"), { recursive: true });
     writeFileSync(join(workspace, ".amc", "runtime", "kill-switch", "junk.json"), "{not json");
@@ -148,16 +203,25 @@ describe("fail closed", () => {
     } finally { ledger.close(); }
   });
 
-  test("a mirror-only kill still blocks effects when AMC_HOME changes the implicit checkpoint root", async () => {
+  test("a legacy flat mirror-only kill still blocks effects with its original identity after AMC_HOME changes", async () => {
     const osHome = join(checkpoints, "operator");
     const oldRoot = join(osHome, ".amc", "control-checkpoints");
     vi.stubEnv("HOME", osHome);
     vi.stubEnv("AMC_HOME", join(checkpoints, "custom-amc"));
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", oldRoot);
     const record = await kill({ mode: "stop_all" });
+    const published = controlCheckpointDir(workspace, "kill-switch");
+    const flat = join(oldRoot, workspacePathSha256(workspace), "kill-switch");
+    if (published !== flat) {
+      mkdirSync(dirname(flat), { recursive: true });
+      renameSync(published, flat);
+      // The round-two writer produced a sharded fixture. Leave only the older release's flat workspace address.
+      rmSync(join(oldRoot, "shards"), { force: true, recursive: true });
+    }
     rmSync(join(workspace, ".amc", "runtime", "kill-switch"), { recursive: true });
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", undefined);
-    expect(killSwitchDenial(workspace, model())).toEqual(expect.stringMatching(/checkpoint history.*AMC_CONTROL_CHECKPOINT_DIR/i));
+    expect(killSwitchDenial(workspace, model())).toEqual(expect.stringContaining(record.killId));
+    expect(killSwitchStatus(workspace)).toMatchObject({ active: true, kills: [record], unverifiable: [] });
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", oldRoot);
     expect(killSwitchDenial(workspace, model())).toContain(record.killId);
   });

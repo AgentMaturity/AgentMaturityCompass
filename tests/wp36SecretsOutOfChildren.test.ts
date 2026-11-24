@@ -1,7 +1,7 @@
 // WP36 (AXR-04, AXR-05, DXB-14, DXC-38): AMC-held secrets never reach a launched process's argv, a model-run shell,
 // the SDK child or stored evidence, and a sandboxed run reports the container's real exit status.
 // Studio liveness is the only stubbed seam for the adapter run; docker is a fake binary on PATH that records what it got.
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -15,6 +15,8 @@ import { runAdapterCommand } from "../src/adapters/adapterRunner.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
 import { ensureBlobKey } from "../src/storage/blobs/blobKeys.js";
+import { workspacePathSha256 } from "../src/lifecycle/signedControlJournalRecords.js";
+import { activateKillSwitch } from "../src/runtime/killSwitch.js";
 
 vi.mock("../src/studio/studioSupervisor.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../src/studio/studioSupervisor.js")>(),
@@ -52,6 +54,56 @@ describe("DXB-14: the unconfined shell gets an allow-listed environment", () => 
     }
     expect(outcome.output).toMatch(/^PATH=/m);
     expect(outcome.output).toContain("ls-ok");
+  });
+
+  test.each([false, true])("the model shell gets the parent's absolute checkpoint root (explicit override %s)", async explicit => {
+    const workspace = tempDir("amc-wp36-model-workspace-");
+    const home = realpathSync(tempDir("amc-wp36-model-home-"));
+    const amcHome = realpathSync(tempDir("amc-wp36-model-amc-home-"));
+    const checkpointRoot = join(amcHome, explicit ? "operator-checkpoints" : "control-checkpoints");
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("AMC_HOME", relative(process.cwd(), amcHome));
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", explicit ? relative(process.cwd(), checkpointRoot) : undefined);
+    for (const [name, value] of Object.entries(SECRETS)) vi.stubEnv(name, value);
+
+    const registry = new ToolRegistry();
+    registry.define(bashTool());
+    const pipeline = new ToolPipeline({ registry, workspace });
+    const result = await pipeline.execute({ name: "bash", agentId: "alice", arguments: { command: "env" }, requestedMode: "EXECUTE" });
+    expect(result.exitCode, JSON.stringify(result.denied)).toBe(0);
+    const amcVariables = result.output.split("\n").filter(line => line.startsWith("AMC_"));
+    expect(amcVariables).toEqual([`AMC_CONTROL_CHECKPOINT_DIR=${checkpointRoot}`]);
+    expect(result.output).not.toContain("GH_TOKEN");
+  });
+
+  test.each(["account", "amc"])("a model shell child reads the parent's %s mirror-only kill after the upgrade", async homeKind => {
+    const workspace = realpathSync(tempDir("amc-wp36-kill-workspace-"));
+    const home = realpathSync(tempDir("amc-wp36-kill-home-"));
+    const amcHome = tempDir("amc-wp36-kill-amc-home-");
+    const checkpointRoot = homeKind === "account" ? join(home, ".amc", "control-checkpoints") : join(realpathSync(amcHome), "control-checkpoints");
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("AMC_HOME", amcHome);
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", checkpointRoot);
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    mkdirSync(join(checkpointRoot, workspacePathSha256(workspace)), { recursive: true });
+    const record = await activateKillSwitch({ workspace, issuedBy: "fixture-owner", scope: { kind: "provider", id: "fixture-provider" },
+      mode: "stop_all", reason: "fixture retained from an older release", incidentId: null });
+    rmSync(join(workspace, ".amc", "runtime", "kill-switch"), { recursive: true });
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", undefined);
+    mkdirSync(join(workspace, "subdirectory"));
+
+    const script = `import { killSwitchDenial } from ${JSON.stringify(new URL("../src/runtime/killSwitch.ts", import.meta.url).href)};
+      const denial = killSwitchDenial(process.argv[1], { kind: "model", agentId: "alice", providerId: "fixture-provider" });
+      process.stdout.write(JSON.stringify({ root: process.env.AMC_CONTROL_CHECKPOINT_DIR, denial }) + "\\n");`;
+    const command = [process.execPath, "--import", import.meta.resolve("tsx"), "--input-type=module", "--eval", script, "--", workspace]
+      .map(part => `'${part.replaceAll("'", "'\\''")}'`).join(" ");
+    const registry = new ToolRegistry();
+    registry.define(bashTool());
+    const result = await new ToolPipeline({ registry, workspace })
+      .execute({ name: "bash", agentId: "alice", arguments: { command, workdir: "subdirectory" }, requestedMode: "EXECUTE" });
+    expect(result.exitCode, JSON.stringify({ denied: result.denied, output: result.output })).toBe(0);
+    // The tool puts its process's stderr after stdout. Node can emit its SQLite warning there.
+    expect(JSON.parse(result.output.split("\n", 1)[0]!)).toEqual({ root: checkpointRoot, denial: expect.stringContaining(record.killId) });
   });
 
   test("launched agents (wrap, adapters, probes) lose AMC's own secrets as well as the provider keys", () => {

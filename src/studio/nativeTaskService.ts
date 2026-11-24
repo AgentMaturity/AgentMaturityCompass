@@ -353,7 +353,6 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       TRUST_WORKSPACE_ENV];
     if (credentialed(provider)) permitted.push(REFS[provider]);
     for (const name of permitted) if (environment[name] !== undefined) env[name] = environment[name];
-    // Separate credential storage from the parent journal. A credentials-only HOME cannot select a new checkpoint history.
     env.AMC_HOME = paths.homeDir; env.AMC_CREDENTIALS_FILE = paths.file; env.AMC_VAULT_REMEMBER = "0";
     const checkpoints = controlCheckpointRoot(environment.AMC_HOME?.trim() || environment.AMC_CONTROL_CHECKPOINT_DIR?.trim() ? environment : process.env, workspace);
     if (!env.AMC_CONTROL_CHECKPOINT_DIR?.trim() && controlCheckpointRoot(env) !== checkpoints) env.AMC_CONTROL_CHECKPOINT_DIR = checkpoints;

@@ -234,15 +234,22 @@ export function recoverGuardrailControlState(workspace: string): GuardrailContro
 
 function invalidInspection(workspace: string, error: unknown): GuardrailControlSnapshot {
   const path = guardrailControlStatePath(workspace);
+  const signaturePath = artifactSigPath(path);
+  let initialized = pathExists(path) || pathExists(signaturePath) || pathExists(guardrailControlHeadsDir(workspace));
+  if (!initialized) {
+    try {
+      initialized = pathExists(controlCheckpointDir(workspace, "guardrail-control"));
+    } catch {
+      // An unreadable store might have earlier checkpoints. Keep the original integrity error in the snapshot.
+      initialized = true;
+    }
+  }
   return {
     integrity: "invalid",
-    initialized: pathExists(path)
-      || pathExists(artifactSigPath(path))
-      || pathExists(guardrailControlHeadsDir(workspace))
-      || pathExists(controlCheckpointDir(workspace, "guardrail-control")),
+    initialized,
     state: null,
     path,
-    signaturePath: artifactSigPath(path),
+    signaturePath,
     headRevision: null,
     headPath: null,
     checkpointPath: null,

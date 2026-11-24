@@ -1,0 +1,5 @@
+---
+"agent-maturity-compass": patch
+---
+
+Keep using the account-home checkpoints of existing workspaces when upgrading an installation with `AMC_HOME` set. New workspaces write flat checkpoints for compatibility with older readers. If the flat directory is full, AMC records a warning and can store the new workspace in a sharded sibling. Back up that sibling with the checkpoint root and verify that the rollback version can read its active kills and signed journals before starting it. The Guardrail Control State runbook describes offline recovery when two copies of one workspace exist.

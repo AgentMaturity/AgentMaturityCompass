@@ -30,6 +30,8 @@ Sizing: the two `deploy/compose` Studio services are limited to `AMC_STUDIO_CPUS
 
 ## Backup
 
+If `/workspace/control-checkpoints.shards` exists, include `workspace/control-checkpoints.shards` in the volume archive below. On restore, apply the same stale-journal cleanup to that sibling and preserve its kill-switch records before extracting the archive. See [checkpoint storage and upgrades](../../runbooks/GUARDRAIL_CONTROL_STATE.md#checkpoint-storage-and-upgrades).
+
 A backup is two files taken at one moment with Studio stopped: the signed bundle of the workspace, and an archive of the state and checkpoint volumes, which the bundle does not contain. The signed-control journals (firewall, guardrails, legal holds, compiled controls) live in the workspace and their checkpoints in the checkpoint volume. A control published between the two copies would leave that control failing closed after a restore, so neither copy is taken while Studio runs; Studio is down for the length of the two commands. A running Studio also changes files while `tar` reads them (GNU tar then exits 1).
 
 `amc backup create` writes a signed bundle encrypted with `AMC_BACKUP_PASSPHRASE_FILE` (the `amc_backup_passphrase` secret). It runs in a one-off container of the Studio service, in the workspace, with the vault passphrase exported from its file inside `sh -c` (images built from this release also read the mounted secret themselves, [VAULT.md](../../VAULT.md); the export keeps the commands working with older images), and writes to `/tmp`, the service's tmpfs, which goes away with the container: a bundle never lands inside the next bundle and never stays on the volume it protects. `docker compose cp` cannot read a tmpfs, so the command streams the bundle to your machine.
