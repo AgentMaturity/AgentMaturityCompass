@@ -56,6 +56,8 @@ describe("suite schema (criteria)", () => {
     expect(write(`  - id: a\n    prompt: p\n    graderFixture: { dir: shared }\n${grader}  - id: b\n    prompt: p\n    fixture: { dir: shared }\n${grader}`)).toThrow(/overlaps the fixture folder/);
     expect(write(`  - id: a\n    prompt: p\n    fixture: { dir: . }\n${grader}`), "a fixture holding the suite file").toThrow(/the suite file overlaps/);
     expect(write(`  - id: a\n    prompt: p\n    fixture: { dir: alias }\n${grader}`)).toThrow(/link/);
+    mkdirSync(join(dir, "real", "inner"), { recursive: true });
+    expect(write(`  - id: a\n    prompt: p\n    fixture: { dir: alias/inner }\n${grader}`), "a link in a parent folder").toThrow(/reached through a link/);
   });
 });
 
