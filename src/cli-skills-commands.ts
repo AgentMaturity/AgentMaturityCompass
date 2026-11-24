@@ -8,6 +8,7 @@ import { scanSkill } from "./skills/skillPrompt.js";
 import { skillSignatureText } from "./skills/skillSignature.js";
 import { governedSkillCatalog, type GovernedSkill, type GovernedSkillCatalog, type HeldSkill } from "./skills/skillTiers.js";
 import { SKILL_SIGNATURE_FILE } from "./skills/skillTree.js";
+import { pathBudget } from "./skills/skillPathGlob.js";
 import { agentDecisionRefusal, recordAddedPlugin, recordSkillReview } from "./skills/skillTrustStore.js";
 import { workspaceSkillRoots } from "./skills/skillTurn.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
@@ -25,11 +26,12 @@ function fail(error: unknown): void {
   process.exitCode = 1;
 }
 
-function line(entry: GovernedSkill | HeldSkill): string {
+function line(entry: GovernedSkill | HeldSkill, overBudget: ReadonlySet<string> = new Set()): string {
   const g = entry.governance;
+  const budget = overBudget.has(entry.name) ? "; its paths globs are past the catalog's size budget, so the model is never offered it by paths" : "";
   const state = "state" in entry ? `not loaded (${entry.state}): ${entry.reason}` : `loads (${g.tier})`;
   const shadows = g.shadows.length === 0 ? "" : `; shadows ${g.shadows.map(clean).join(", ")}`;
-  return `${clean(entry.name)}: ${state} [${g.scope}${g.origin === null ? "" : `, ${g.origin}`}; ${clean(entry.sourcePath)}${shadows}]`;
+  return `${clean(entry.name)}: ${state} [${g.scope}${g.origin === null ? "" : `, ${g.origin}`}; ${clean(entry.sourcePath)}${shadows}${budget}]`;
 }
 
 const summary = (entry: GovernedSkill | HeldSkill): Record<string, unknown> => ({ name: entry.name, sourcePath: entry.sourcePath,
@@ -41,7 +43,8 @@ function list(opts: { json?: boolean; inbox?: boolean }): void {
   const entries: (GovernedSkill | HeldSkill)[] = opts.inbox ? waiting : [...catalog.skills, ...catalog.held];
   if (opts.json) { console.log(JSON.stringify({ skills: entries.map(summary) }, null, 2)); return; }
   if (entries.length === 0) { console.log(opts.inbox ? "Nothing waits for a review." : "No skills found."); return; }
-  for (const entry of entries) console.log(line(entry));
+  const { over } = pathBudget(catalog.skills);
+  for (const entry of entries) console.log(line(entry, over));
   if (opts.inbox) console.log("Review one with: amc skills review <name>");
 }
 

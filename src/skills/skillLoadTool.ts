@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isAbsolute, relative, sep } from "node:path";
 import { fenceUntrusted } from "../utils/untrustedFence.js";
-import { compilePathGlob, matchPathGlob, type PathMatcher } from "./skillPathGlob.js";
+import { compilePathGlob, matchPathGlob, pathBudget, PATH_ACTIVATION_LIMITS } from "./skillPathGlob.js";
 import { realSkillPath } from "./skillTrustStore.js";
 import { defineTool } from "../tools/toolRegistry.js";
 import type { ToolDefinition } from "../tools/toolTypes.js";
@@ -43,22 +43,35 @@ const within = (catalog: SkillCatalog, allow: ReadonlySet<string> | undefined): 
  * offered to the model; a person's `/name` is not affected.
  */
 export interface TouchedFiles { readonly workspace: string; readonly paths: () => readonly string[] }
-function activated(catalog: SkillCatalog, touched: TouchedFiles | undefined): SkillCatalog {
-  if (!catalog.skills.some(skill => skill.paths !== undefined)) return catalog;
-  const root = realSkillPath(touched?.workspace ?? "/");
-  const rels = touched === undefined ? [] : touched.paths().map(path => relative(root, path)).filter(rel => rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel))
-    .map(rel => rel.split(sep).join("/"));
-  const matches = (skill: Skill): boolean => matchersOf(skill).some(matcher => rels.some(rel => matchPathGlob(matcher, rel)));
-  return { ...catalog, skills: catalog.skills.filter(skill => skill.paths === undefined || matches(skill)) };
-}
-/** Compiled once per skill object (the description reads the same catalog on every request). */
-const compiled = new WeakMap<Skill, readonly PathMatcher[]>();
-function matchersOf(skill: Skill): readonly PathMatcher[] {
-  const known = compiled.get(skill);
-  if (known !== undefined) return known;
-  const matchers = (skill.paths ?? []).map(compilePathGlob);
-  compiled.set(skill, matchers);
-  return matchers;
+
+/**
+ * Incremental activation: each touched path is tested once, against the globs of the skills not yet activated, and an
+ * activated skill stays activated for the toolset's life. Only the most recent 512 touched paths are considered, and
+ * only skills within the catalog's glob budget (pathBudget) can be activated.
+ */
+function pathActivation(initial: SkillCatalog, touched: TouchedFiles | undefined): (catalog: SkillCatalog) => SkillCatalog {
+  const { within } = pathBudget(initial.skills);
+  const waiting = new Map(initial.skills.filter(skill => within.has(skill.name)).map(skill => [skill.name, (skill.paths ?? []).map(compilePathGlob)] as const));
+  const activatedNames = new Set<string>(), tested = new Set<string>();
+  const root = touched === undefined ? "" : realSkillPath(touched.workspace);
+  const update = (): void => {
+    if (touched === undefined || waiting.size === 0) return;
+    for (const path of touched.paths().slice(-PATH_ACTIVATION_LIMITS.touched)) {
+      if (tested.has(path)) continue;
+      tested.add(path);
+      const rel = relative(root, path);
+      if (rel.length === 0 || rel.startsWith("..") || isAbsolute(rel)) continue;
+      const posix = rel.split(sep).join("/");
+      for (const [name, matchers] of waiting) {
+        if (matchers.some(matcher => matchPathGlob(matcher, posix))) { activatedNames.add(name); waiting.delete(name); }
+      }
+    }
+  };
+  return (catalog) => {
+    if (!catalog.skills.some(skill => skill.paths !== undefined)) return catalog;
+    update();
+    return { ...catalog, skills: catalog.skills.filter(skill => skill.paths === undefined || activatedNames.has(skill.name)) };
+  };
 }
 const invocable = (catalog: SkillCatalog): readonly Skill[] => catalog.skills.filter((skill) => skill.disableModelInvocation !== true);
 // HP-20: a skill whose text AMC's scan flagged is withheld from the model until a person loads it with /name.
@@ -87,6 +100,7 @@ export function skillLoadTool(options: { readonly roots: readonly string[]; read
   readonly initial?: GovernedSkillCatalog; readonly touched?: TouchedFiles }): ToolDefinition {
   const initial = options.initial ?? governedSkillCatalog(options.roots);
   const baseline = skillBaseline(initial);
+  const activated = pathActivation(initial, options.touched);
   const tool = defineTool({
     name: "skill.load",
     actionClass: "READ_ONLY",
@@ -99,7 +113,7 @@ export function skillLoadTool(options: { readonly roots: readonly string[]; read
     },
     body: receiptedBody("NATIVE_SKILL_LOAD", options.record, async (execution, allow) => {
       const { name } = argsSchema.parse(execution.arguments);
-      const catalog = activated(within(governedSkillCatalog(options.roots, { baseline }), options.allow), options.touched);
+      const catalog = activated(within(governedSkillCatalog(options.roots, { baseline }), options.allow));
       const skill = offered(catalog).find((one) => one.name === name);
       if (!skill) {
         const held = invocable(catalog).find((one) => one.name === name);
@@ -123,5 +137,5 @@ export function skillLoadTool(options: { readonly roots: readonly string[]; read
     })
   });
   // Read per request (the tool list is built for every model request): a `paths` skill appears once a matching file is touched.
-  return Object.defineProperty(tool, "description", { enumerable: true, get: () => describeSkillCatalog(activated(within(initial, options.allow), options.touched)) });
+  return Object.defineProperty(tool, "description", { enumerable: true, get: () => describeSkillCatalog(activated(within(initial, options.allow))) });
 }

@@ -34,25 +34,45 @@ export function compilePathGlob(glob: string): PathMatcher {
   return tokens;
 }
 
-/** Does the whole path match? `reach[j]`: the first i tokens can match the first j characters. */
+/** Does the whole path match? `reach[j]`: the tokens so far can match the first j characters. Two buffers, swapped. */
 export function matchPathGlob(matcher: PathMatcher, path: string): boolean {
-  if (path.length > PATH_GLOB_LIMITS.pathChars) return false;
-  let reach = new Array<boolean>(path.length + 1).fill(false);
-  reach[0] = true;
+  const n = path.length;
+  if (n > PATH_GLOB_LIMITS.pathChars) return false;
+  let reach = new Uint8Array(n + 1), next = new Uint8Array(n + 1);
+  reach[0] = 1;
+  const SLASH = 47;
   for (const token of matcher) {
-    const next = new Array<boolean>(path.length + 1).fill(false);
-    let seen = false; // some reach[k] with k < j: where a `**/` run could have started
-    for (let j = 0; j <= path.length; j++) {
-      const before = j > 0 && next[j - 1] === true;
-      const ch = j > 0 ? path[j - 1] : "";
-      if (token.kind === "char") next[j] = j > 0 && reach[j - 1] === true && ch === token.char;
-      else if (token.kind === "one") next[j] = j > 0 && reach[j - 1] === true && ch !== "/";
-      else if (token.kind === "star") next[j] = reach[j] === true || (before && ch !== "/");
-      else if (token.kind === "globstar") next[j] = reach[j] === true || before;
-      else next[j] = reach[j] === true || (seen && ch === "/"); // `**/`: zero segments, or a run ending just after a `/`
-      seen ||= reach[j] === true;
+    const code = token.kind === "char" ? token.char.charCodeAt(0) : -1;
+    let seen = 0; // some reach[k] with k < j: where a `**/` run could have started
+    for (let j = 0; j <= n; j++) {
+      const ch = j > 0 ? path.charCodeAt(j - 1) : -1;
+      const prev = j > 0 ? reach[j - 1]! : 0, before = j > 0 ? next[j - 1]! : 0;
+      let value: number;
+      if (token.kind === "char") value = prev & (ch === code ? 1 : 0);
+      else if (token.kind === "one") value = prev & (ch !== SLASH && j > 0 ? 1 : 0);
+      else if (token.kind === "star") value = reach[j]! | (before & (ch !== SLASH ? 1 : 0));
+      else if (token.kind === "globstar") value = reach[j]! | before;
+      else value = reach[j]! | (seen & (ch === SLASH ? 1 : 0)); // `**/`: zero segments, or a run ending just after a `/`
+      next[j] = value;
+      seen |= reach[j]!;
     }
-    reach = next;
+    [reach, next] = [next, reach];
   }
-  return reach[path.length] === true;
+  return reach[n] === 1;
+}
+
+/** Budgets across one catalog: the most recent touched paths considered, and the glob characters of all skills together. */
+export const PATH_ACTIVATION_LIMITS = Object.freeze({ touched: 512, catalogGlobChars: 16_384 });
+
+/**
+ * The skills (by name, in name order) whose globs fit the catalog budget; the rest are never path-activated and say so.
+ */
+export function pathBudget(skills: readonly { readonly name: string; readonly paths?: readonly string[] }[]): { readonly within: ReadonlySet<string>; readonly over: ReadonlySet<string> } {
+  const within = new Set<string>(), over = new Set<string>();
+  let used = 0;
+  for (const skill of [...skills].filter(one => one.paths !== undefined).sort((a, b) => a.name.localeCompare(b.name))) {
+    used += skill.paths!.reduce((sum, glob) => sum + glob.length, 0);
+    (used <= PATH_ACTIVATION_LIMITS.catalogGlobChars ? within : over).add(skill.name);
+  }
+  return { within, over };
 }

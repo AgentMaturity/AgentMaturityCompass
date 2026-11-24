@@ -15,7 +15,7 @@ import { markSkillWrites, skillOfWrite, describeSkillRows, skillDiscoveryRow } f
 import { skillLoadTool } from "../src/skills/skillLoadTool.js";
 import { governedSkillCatalog, skillMarkRoots, stillAsDecided } from "../src/skills/skillTiers.js";
 import { skillTreeDigest, TREE_CHANGED } from "../src/skills/skillTree.js";
-import { compilePathGlob, matchPathGlob } from "../src/skills/skillPathGlob.js";
+import { compilePathGlob, matchPathGlob, pathBudget } from "../src/skills/skillPathGlob.js";
 import { readSkillTrust } from "../src/skills/skillTrustStore.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../src/skills/skillTurn.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -108,6 +108,27 @@ describe("paths globs are matched without a backtracking regex", () => {
     expect(matchPathGlob(compilePathGlob("src/*.ts"), "src/x/a.ts")).toBe(false);
     expect(matchPathGlob(compilePathGlob("docs/?.md"), "docs/a.md")).toBe(true);
     expect(matchPathGlob(compilePathGlob("a.b"), "aXb")).toBe(false);
+  });
+
+  it("bounds total work: a large catalog and many touched paths, read many times, stay fast; skills past the glob budget never activate", async () => {
+    trustFolderForTest(workspace);
+    for (let i = 0; i < 120; i++) {
+      const globs = Array.from({ length: 16 }, (_, k) => `"d${i}x${k}/**/*.*z?q*"`).join(", ");
+      skill(join(workspace, ".amc", "skills"), `s${String(i).padStart(3, "0")}`, `description: S${i}\npaths: [${globs}]\n`, "Body.");
+    }
+    const touched = Array.from({ length: 2000 }, (_, i) => join(workspace, "src", `dir${i}`, "deep", "deeper", `file${i}.ts`));
+    const tool = skillLoadTool({ roots: workspaceSkillRoots(workspace), record: () => undefined, touched: { workspace, paths: () => touched } });
+    const started = performance.now();
+    for (let read = 0; read < 50; read++) expect(tool.description).not.toContain("- s0");
+    expect(performance.now() - started).toBeLessThan(3000);
+    const budget = pathBudget(governedSkillCatalog(workspaceSkillRoots(workspace)).skills);
+    expect(budget.over.size).toBeGreaterThan(0);
+    const late = [...budget.over][0]!;
+    touched.push(join(workspace, `d${Number(late.slice(1))}x0`, "a.bzzq"));
+    expect(tool.description).not.toContain(`- ${late}:`);
+    const early = [...budget.within][0]!;
+    touched.push(join(workspace, `d${Number(early.slice(1))}x0`, "a.bzzq"));
+    expect(tool.description).toContain(`- ${early}:`);
   });
 
   it("refuses more than 8 wildcards or 16 globs, and collapses runs of *", () => {
