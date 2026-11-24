@@ -14,13 +14,13 @@ import { runPinnedHelper, type PinnedJob, type PinnedOp, type PinnedOutcome, typ
 import { readPinnedFile } from "../../toolhub/toolhubExecutors/pinnedRead.js";
 import { boundaryRoot, confinedRoot, insideWorkspace } from "./workspacePath.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
+import { utf8 } from "./fsReadPresentation.js";
 
 /**
  * The write primitives every filesystem tool shares (fs.write, fs.edit, apply_patch): read what is there, show a
  * redacted diff, and publish or delete only while the file still holds the bytes the plan described.
  */
 
-const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** The file's bytes, or null when it does not exist. Any other failure (a directory, no permission) is thrown. */
 function readIfExists(full: string): Buffer | null {
@@ -49,23 +49,21 @@ export function writeTarget(workspace: string, path: string, boundary?: ToolExec
  * permission, a path that moved while opening) is a refusal before any byte is written, so a journaled call records a
  * definite failure; the message names the path the agent gave, never the host path.
  */
+/** HP-36 fifth review: the most a confined write or edit reads of the file it changes (fs.read's own largest `maxBytes`). */
+const CONFINED_READ_CAP = 10_000_000;
+
 export function readBeforeWrite(full: string, shown: string, boundary?: ToolExecution["fileBoundary"]): Buffer | null {
   try {
     // HP-36 fifth review: a confined call reads through the pinned reader with its saved folder as the held root.
-    return boundary === undefined ? readIfExists(full) : readPinnedFile(confinedRoot(boundary), full);
+    // A confined read stops at the largest file fs.read returns; a bigger file is refused, never read whole.
+    return boundary === undefined ? readIfExists(full) : readPinnedFile(confinedRoot(boundary), full, CONFINED_READ_CAP);
   } catch (error) {
     throw refuseBeforeWrite((error instanceof Error ? error.message : String(error)).split(full).join(shown));
   }
 }
 
-/** The exact text of `raw`, or null when it is not valid UTF-8: decoding would replace bytes, and writing back would change them. */
-export function utf8(raw: Buffer): string | null {
-  try {
-    return UTF8.decode(raw);
-  } catch {
-    return null;
-  }
-}
+// The UTF-8 check lives with fs.read's presentation (a module the pinned reader's child can load); re-exported here.
+export { utf8 };
 
 /** Text fit to show as lines: valid UTF-8 with no NUL byte, which marks binary content. */
 const displayText = (raw: Buffer): string | null => (raw.includes(0) ? null : utf8(raw));

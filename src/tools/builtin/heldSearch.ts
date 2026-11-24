@@ -1,34 +1,29 @@
 /**
  * HP-36 fifth review: `glob` and `grep` for a confined call (an eval attempt) walk INSIDE the held attempt folder.
  *
- * A dedicated child process (a worker thread cannot change its working folder) runs the ordinary scans with a held
+ * The ToolHub pinned reader's child process (a worker thread cannot change its working folder) runs the ordinary scans with a held
  * file system view: every directory is listed from inside a chain entered by `withPinnedDirectory` (the saved root by
  * device and inode, each folder by name, a moved folder refused), entries that are links are never followed, and every
  * file is read by the ToolHub pinned reader (`readInPinnedDirectory`: folder identities checked at each step, the leaf
  * opened without following). Nothing is looked up by an absolute path under the attempt folder's name, so a folder put
  * at that name in between is never walked or read. Paths shown stay workspace-relative (`prefix` + the held path).
  */
-import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync, type Dirent } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { lstatSync, readdirSync, type Dirent } from "node:fs";
+import { join } from "node:path";
 import { readBinding, readInPinnedDirectory } from "../../toolhub/toolhubExecutors/pinnedReadBinding.js";
 import type { GrepArgs, ScanResult } from "./grepScan.js";
 import { withPinnedDirectory } from "./pinnedDirectory.js";
 import type { SearchIo } from "./workspaceWalk.js";
 
-const HERE = fileURLToPath(import.meta.url);
-const ENTRY = "--amc-held-search";
 const SKIP = new Set([".git", ".amc"]); // ponytail: no ignore files inside an attempt folder; add them if attempts grow repositories
 
-export interface HeldRoot { readonly path: string; readonly dev: string; readonly ino: string }
+interface HeldRoot { readonly path: string; readonly dev: string; readonly ino: string }
 export interface HeldSearchJob { readonly kind: "grep" | "glob"; readonly args: Record<string, unknown>; readonly root: HeldRoot; readonly prefix: string }
 
 const split = (rel: string): string[] => rel.split("/").filter((part) => part !== "" && part !== ".");
 
 /** The file system view the scans use inside the held folder. */
-export function heldIo(root: HeldRoot, prefix: string): SearchIo {
+function heldIo(root: HeldRoot, prefix: string): SearchIo {
   const rootIdentity = { dev: BigInt(root.dev), ino: BigInt(root.ino) };
   const inside = (chain: readonly string[], act: () => unknown) => withPinnedDirectory(root.path, chain, false, act, { rootIdentity, restore: false });
   const held = (display: string): string[] => {
@@ -71,29 +66,12 @@ export function heldIo(root: HeldRoot, prefix: string): SearchIo {
   };
 }
 
-// The child: scan in the held folder, print the result as JSON with this job's id.
-if (process.argv[2] === ENTRY && process.argv[1] && realpathSync(process.argv[1]) === realpathSync(HERE)) {
-  const job = JSON.parse(readFileSync(0, "utf8")) as HeldSearchJob & { id: string };
+/** In the pinned child: one confined glob or grep inside the held folder (src/toolhub/toolhubExecutors/pinnedRead.ts). */
+export async function scanHeld(job: HeldSearchJob): Promise<ScanResult> {
   const { scanGrep } = await import("./grepScan.js");
   const { scanGlob } = await import("./grepWorker.js");
   const io = heldIo(job.root, job.prefix);
-  let result: ScanResult;
   try {
-    result = job.kind === "grep" ? scanGrep(".", job.args as unknown as GrepArgs, io) : scanGlob({ kind: "glob", workspace: ".", args: job.args as never }, io);
-  } catch (error) { result = { ok: false, output: `[amc: search failed: ${error instanceof Error ? error.message : String(error)}]` }; }
-  writeFileSync(1, JSON.stringify({ id: job.id, result }));
-}
-
-/** Runs one confined search in its own child; a failure is a refusal, never a widened search. */
-export function runHeldSearch(job: HeldSearchJob, timeoutMs: number): ScanResult {
-  const id = randomUUID();
-  const args = HERE.endsWith(".ts") ? ["--import", pathToFileURL(join(dirname(HERE), "../../../node_modules/tsx/dist/loader.mjs")).href, HERE, ENTRY] : [HERE, ENTRY];
-  const child = spawnSync(process.execPath, args, { cwd: job.root.path, env: {}, input: JSON.stringify({ ...job, id }), timeout: timeoutMs + 2_000,
-    killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024, windowsHide: true });
-  let detail = child.error?.message ?? `exit ${String(child.status)}`;
-  try {
-    const parsed = JSON.parse(child.stdout.toString("utf8")) as { id: string; result: ScanResult };
-    if (child.status === 0 && parsed.id === id) return parsed.result;
-  } catch (error) { detail = `${detail}; unreadable answer (${error instanceof Error ? error.message : String(error)})`; }
-  return { ok: false, output: `[amc: the confined search did not complete (${detail}); no results]` };
+    return job.kind === "grep" ? scanGrep(".", job.args as unknown as GrepArgs, io) : scanGlob({ kind: "glob", workspace: ".", args: job.args as never }, io);
+  } catch (error) { return { ok: false, output: `[amc: search failed: ${error instanceof Error ? error.message : String(error)}]` }; }
 }

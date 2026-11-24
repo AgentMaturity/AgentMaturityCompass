@@ -6,7 +6,8 @@ import { defineTool } from "../toolRegistry.js";
 import type { ToolDefinition, ToolExecution } from "../toolTypes.js";
 import type { SearchWorkerInput, SearchResult } from "./grepWorker.js";
 import { insideWorkspace } from "./fsTools.js";
-import { runHeldSearch } from "./heldSearch.js";
+import { runPinnedSearch } from "../../toolhub/toolhubExecutors/pinnedRead.js";
+import type { HeldSearchJob } from "./heldSearch.js";
 import { confinedRoot } from "./workspacePath.js";
 
 /**
@@ -56,9 +57,13 @@ const grepArgs = z.object({
 
 /** The deadline covers worker startup, the walk, reads and every regex test. */
 /** A confined search: the attempt folder held by its saved identity, paths still shown workspace-relative. */
-function confinedSearch(workspace: string, boundary: NonNullable<ToolExecution["fileBoundary"]>, kind: "grep" | "glob", args: { readonly timeoutMs: number }): SearchResult {
+function confinedSearch(workspace: string, boundary: NonNullable<ToolExecution["fileBoundary"]>, kind: "grep" | "glob", args: { readonly timeoutMs: number; readonly maxBytes?: number }): SearchResult {
   const root = confinedRoot(boundary);
-  return runHeldSearch({ kind, args: args as unknown as Record<string, unknown>, root, prefix: relative(realpathSync.native(workspace), root.path).split(sep).join("/") }, args.timeoutMs);
+  const maxAnswer = args.maxBytes ?? 1024 * 1024; // glob has no byte cap of its own: its answer is a capped list of paths
+  const job: HeldSearchJob = { kind, args: args as unknown as Record<string, unknown>, root, prefix: relative(realpathSync.native(workspace), root.path).split(sep).join("/") };
+  // A failure is a refusal, never a widened search.
+  try { return JSON.parse(runPinnedSearch(root, job, maxAnswer, args.timeoutMs + 2_000).toString("utf8")) as SearchResult; }
+  catch (error) { return { ok: false, output: `[amc: the confined search did not complete (${error instanceof Error ? error.message : String(error)}); no results]` }; }
 }
 
 function searchInWorker(input: SearchWorkerInput, signal?: AbortSignal): Promise<SearchResult> {
