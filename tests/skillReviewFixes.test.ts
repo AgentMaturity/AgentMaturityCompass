@@ -81,6 +81,23 @@ describe("M1: checked at use against the session start", () => {
   });
 });
 
+describe("a delegated child is bound to its parent's guard", () => {
+  it("refuses every load in a child whose parent closed between composition and opening, even for a skill written in between", async () => {
+    trustFolderForTest(workspace);
+    skill(join(workspace, ".amc", "skills"), "old");
+    const { composeToolsetSkills } = await import("../src/agent/toolsetSkills.js");
+    const parent = openSkillSessionGuard({ workspace, sessionId: "s-parent" });
+    const child = composeToolsetSkills({ workspace, sessionId: () => "s-child", skillRoots: workspaceSkillRoots(workspace), delegated: true,
+      record: () => undefined, touched: { workspace, paths: () => [] } });
+    parent.close();
+    skill(join(workspace, ".amc", "skills"), "fresh");
+    // A fresh guard opened now would take "fresh" into its start and let it load.
+    openSkillSessionGuard({ workspace, sessionId: "s-other" });
+    const fresh = governedSkillCatalog(workspaceSkillRoots(workspace)).skills.find(one => one.name === "fresh")!;
+    expect(child.guard.check(fresh)).toMatch(/no open parent session/);
+  });
+});
+
 describe("M3: every skill root under the workspace, the home roots and a credentials home", () => {
   it("marks a skill the shell wrote in an untrusted nested folder, a case variant and a credentials-home root at close", () => {
     const creds = join(base, "creds");

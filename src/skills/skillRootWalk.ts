@@ -18,7 +18,7 @@ const WALK = Object.freeze({ depth: 8, dirs: 4000, skills: 2048 });
 const SKIP = new Set(["node_modules", ".git", "dist", "build", "out", "target", "coverage", ".next", ".venv", "venv", "__pycache__", "vendor", ".cache"]);
 const PARENTS = new Set([".amc", ".agents", ".claude"]);
 
-export interface WatchedSkill { readonly name: string; readonly root: string; readonly sourcePath: string; readonly digest: string }
+interface WatchedSkill { readonly name: string; readonly root: string; readonly sourcePath: string; readonly digest: string }
 export interface SkillSnapshot { readonly skills: ReadonlyMap<string, WatchedSkill>; readonly roots: readonly string[]; readonly capped: boolean }
 interface Root { readonly path: string; readonly commands: boolean }
 

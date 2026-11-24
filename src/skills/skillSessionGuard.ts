@@ -67,6 +67,8 @@ export class SkillSessionGuard {
   private readonly marked = new Set<string>();
   private readonly pending: Row[] = [];
   private broken: string | null = null;
+  /** True once `close` ran: a delegated child composed under this guard then refuses every load. */
+  closed = false;
   private roots: readonly string[];
 
   constructor(private readonly opts: SkillGuardOptions, private readonly baseline: Entries, start: SkillSnapshot, readonly resumed: boolean, rows: readonly Row[] = []) {
@@ -88,6 +90,9 @@ export class SkillSessionGuard {
     return { schemaVersion: "2026-11-24", auditType: "NATIVE_SKILL_BASELINE", sessionId: this.opts.sessionId ?? null, resumed: this.resumed, entries: this.baseline };
   }
 
+  /** Refuse every load from now on (a delegated child whose parent's guard is gone). */
+  refuseAll(reason: string): void { this.broken = reason; }
+
   /** Null when this skill may load now; otherwise AMC's reason, and the skill is marked. */
   check(skill: Skill): string | null {
     if (this.broken !== null) return `no skill loads for the rest of this session: ${this.broken}`;
@@ -107,6 +112,7 @@ export class SkillSessionGuard {
 
   /** The close check (after delegates and background work stopped), then the crash file goes. */
   close(): void {
+    this.closed = true;
     this.checkAll(true);
     if (active.get(workspaceScope(this.opts.workspace)) === this) active.delete(workspaceScope(this.opts.workspace));
     if (this.opts.persist !== false && this.opts.sessionId !== undefined && this.broken === null) removeContained(homeOf(this.opts), fileOf(this.opts));
@@ -173,5 +179,12 @@ export function openSkillSessionGuard(opts: SkillGuardOptions): SkillSessionGuar
   }
   if (earlier !== null) guard.checkAll(false);
   if (opts.persist !== false && !active.has(workspaceScope(opts.workspace))) active.set(workspaceScope(opts.workspace), guard);
+  return guard;
+}
+
+/** A guard that refuses every load and watches nothing (a delegated child with no open parent guard). */
+export function refusingSkillGuard(workspace: string, reason: string): SkillSessionGuard {
+  const guard = new SkillSessionGuard({ workspace, persist: false, rootsOnly: true }, {}, { skills: new Map(), roots: [], capped: false }, false);
+  guard.refuseAll(reason);
   return guard;
 }

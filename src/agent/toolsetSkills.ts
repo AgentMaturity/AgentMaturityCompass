@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { markSkillWrites, skillDiscoveryRow, skillLoadRow } from "../skills/skillEvidence.js";
 import { skillLoadTool, type TouchedFiles } from "../skills/skillLoadTool.js";
-import { activeSkillGuard, openSkillSessionGuard, type SkillSessionGuard } from "../skills/skillSessionGuard.js";
+import { activeSkillGuard, openSkillSessionGuard, refusingSkillGuard, type SkillSessionGuard } from "../skills/skillSessionGuard.js";
 import { snapshotSkills } from "../skills/skillRootWalk.js";
 import { governedSkillCatalog, type GovernedSkill } from "../skills/skillTiers.js";
 import type { FileCheckpoint } from "../tools/builtin/fileCheckpoint.js";
@@ -45,15 +45,20 @@ export function composeToolsetSkills(init: ToolsetSkillsInit): ToolsetSkills {
   const catalog = governedSkillCatalog(init.skillRoots);
   let opened: { guard: SkillSessionGuard; borrowed: boolean } | null = null;
   const extraRoots = [...init.skillRoots, join(resolveAmcHome(), "skills")];
+  // A delegated child is bound to its parent's guard, captured once here; it never takes its own start. If no parent guard
+  // was open at composition, or it has closed by the time the child opens, every skill load in the child is refused.
+  const parent = init.delegated ? activeSkillGuard(init.workspace) ?? null : undefined;
   // The start is taken now, when the toolset is composed; the guard (crash file, resumed start) opens with the session.
-  const start = init.delegated && activeSkillGuard(init.workspace) !== undefined ? undefined : snapshotSkills(init.workspace, { extraRoots });
+  const start = init.delegated ? undefined : snapshotSkills(init.workspace, { extraRoots });
   // Rows are built when written: the session id is known only once the writer is bound.
   type Pending = Record<string, unknown> | (() => Record<string, unknown>);
   const queue: Pending[] = [];
   const open = (): { guard: SkillSessionGuard; borrowed: boolean } => {
     if (opened !== null) return opened;
-    // A delegated child uses its parent's guard (same process, same workspace), so the parent's session start counts.
-    const parent = init.delegated ? activeSkillGuard(init.workspace) : undefined;
+    if (parent === null || parent?.closed === true) {
+      opened = { guard: refusingSkillGuard(init.workspace, "this delegated session has no open parent session to take its skill start from"), borrowed: true };
+      return opened;
+    }
     const events = init.events;
     const guard = parent ?? openSkillSessionGuard({ workspace: init.workspace, sessionId: init.sessionId(),
       extraRoots, ...(start === undefined ? {} : { start }), ...(events === undefined ? {} : { events: () => {

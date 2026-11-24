@@ -9,7 +9,7 @@ import { readSkillFiles } from "./skillTree.js";
  */
 const TEXT_MAX = 256 * 1024;
 
-export interface SkillFileScan {
+interface SkillFileScan {
   readonly path: string;
   readonly bytes: number;
   readonly kind: "text" | "binary" | "oversize";
