@@ -111,13 +111,15 @@ Both action/result events include receipts.
 
 ### Filesystem calls
 
-On macOS and Linux, `fs.write` changes the file by name from inside its checked parent folder. A link that replaces the folder cannot redirect the write. ToolHub reads the file back at the checked path and compares its contents with the requested bytes before reporting success. If the check fails, the file may already have changed.
+On macOS and Linux, `fs.write` changes the file by name from inside its checked parent folder. A link that replaces the folder cannot redirect the write. ToolHub then reopens the checked path and compares the saved bytes with the requested bytes. If a folder changes during this check, the write may have landed even though ToolHub can no longer confirm it. When the check fails, ToolHub reports an unknown outcome and withholds success. For a journaled write, that outcome can block later approved writes by the same agent until it is resolved.
 
-Creating a file requires an existing parent folder. Replacing a file requires read and write access to the file and write access to its parent. The replacement keeps the file's permission bits. Other hard links and already-open descriptors still refer to the previous file.
+Creating a file requires an existing parent folder. On macOS and Linux, replacing a file requires read and write access to the original and write access to its parent. ToolHub copies only the permission bits. Ownership, access control lists (ACLs), and extended attributes follow the filesystem's rules for a new file. Other hard links and already-open descriptors still refer to the original file and its contents.
 
 On Windows, `fs.write` uses its existing in-process writer. A folder replaced with a link after the path check can still redirect a Windows write.
 
-`fs.read` checks that the opened file is the same regular file ToolHub approved. It reads up to `maxBytes` from that open file. In `SIMULATE` mode, both tools return a description of the call.
+On macOS and Linux, `fs.read` opens each folder below the workspace from the folder it already holds and verifies its identity before moving deeper. This needs read and search permission on those folders. On Windows, ToolHub checks paths and the opened file in process. A parent-folder swap between those checks can still redirect the open.
+
+On all platforms, `fs.read` reads up to `maxBytes` from the verified file descriptor. It accepts regular files with multiple hard links, including dependency files linked from a pnpm store. A hard link at an allowed workspace path is readable as a workspace file even when another name for the same file is outside the workspace. In `SIMULATE` mode, both tools return a description of the call.
 
 ## Agent Tokens and Scopes
 

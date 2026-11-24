@@ -12,9 +12,9 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { verifyReceipt } from "../src/receipts/receipt.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import * as fsExecutors from "../src/toolhub/toolhubExecutors/fs.js";
-import * as protectedPaths from "../src/toolhub/protectedPaths.js";
 import * as validators from "../src/toolhub/toolhubValidators.js";
 import { ToolHubService } from "../src/toolhub/toolhubServer.js";
+import * as writes from "../src/tools/builtin/fsWritePrimitives.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -145,17 +145,26 @@ it.each(["different root", "outside root"])("refuses an inconsistent physical bi
   expect(executor).not.toHaveBeenCalled();
 });
 
-it("audits a refusal if ToolHub cannot capture the read identity", async () => {
+it.each([
+  { label: "absent", code: undefined },
+  { label: "valid", code: "EACCES" },
+  { label: "invalid", code: "EACCES\nprivate" }
+])("audits an identity lookup refusal with only its safe code ($label)", async ({ code }) => {
   const path = "workspace/reference.txt";
   const request = intent("fs.read", { path });
-  const original = protectedPaths.fileIdentity;
-  vi.spyOn(protectedPaths, "fileIdentity").mockImplementation(name => {
-    if (name === join(workspace, path)) throw new Error("fixture identity unavailable");
-    return original(name);
+  vi.spyOn(writes, "pinnedWorkspaceRoot").mockImplementationOnce(() => {
+    throw Object.assign(new Error(`could not inspect ${join(root, "private")}`), { code });
   });
   const result = await service.executeIntent({ intentId: request.intentId });
   expect(result).toMatchObject({ allowed: false, result: { auditType: "TOOLHUB_BYPASS_ATTEMPTED" } });
-  expect(result.reasons).toContain("Could not verify the ToolHub file identity.");
+  const message = code === "EACCES" ? "Could not verify the ToolHub file identity (EACCES)." : "Could not verify the ToolHub file identity.";
+  expect(result.reasons).toContain(message);
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    const audit = ledger.getEventsBetween(0, Date.now()).filter(row => row.event_type === "audit").map(row => JSON.parse(row.meta_json))
+      .find(row => row.intentId === request.intentId && row.auditType === "TOOLHUB_BYPASS_ATTEMPTED");
+    expect(audit?.message).toBe(message);
+  } finally { ledger.close(); }
 });
 
 it("preserves the signed path rules, result receipts and output for simulated file calls", async () => {

@@ -123,7 +123,8 @@ type PinnedChange = FileChange<Buffer | string>;
 /** The changes before `landed` landed; the one at `landed` did not, or (`unknown`) may have. */
 export class CommitStopped extends Error {
   /** `inProcess`: from the Windows-only in-process path, whose failures keep their earlier (unknown) classification. */
-  constructor(message: string, readonly landed: number, readonly unknown: boolean, readonly inProcess = false) {
+  constructor(message: string, readonly landed: number, readonly unknown: boolean, readonly inProcess = false,
+    readonly refusal?: Exclude<PinnedOutcome["failure"], null>) {
     super(message);
     this.name = "CommitStopped";
   }
@@ -289,7 +290,8 @@ export function commitPinnedChanges(root: PinnedJob["root"], changes: readonly P
   }
   const at = changes[outcome.landed] ?? changes[changes.length - 1]!;
   const unknown = "unknown" in outcome.failure;
-  throw new CommitStopped(failureText(at, outcome.failure) + (unknown ? discardTemp(job, outcome.landed, pinned, deadline) : ""), outcome.landed, unknown);
+  throw new CommitStopped(failureText(at, outcome.failure) + (unknown ? discardTemp(job, outcome.landed, pinned, deadline) : ""),
+    outcome.landed, unknown, false, outcome.failure);
 }
 
 /**

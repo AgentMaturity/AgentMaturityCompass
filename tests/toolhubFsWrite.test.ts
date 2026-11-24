@@ -71,13 +71,25 @@ describe.skipIf(process.platform === "win32")("ToolHub pinned write", () => {
   it("rejects a directory before sending a write to the helper", () => {
     mkdirSync(path);
     expect(() => write("new")).toThrow(DefiniteFailureError);
-    expect(() => write("new")).toThrow(/not a regular file/);
+    expect(() => write("new")).toThrow(expect.objectContaining({ code: "EISDIR", reasonCode: "not-regular", message: expect.stringContaining("not a regular file") }));
     expect(runPinnedHelper).not.toHaveBeenCalled();
+  });
+
+  it.each(["EACCES", "ENOENT"])("preserves the helper's %s without losing its typed refusal", code => {
+    vi.mocked(runPinnedHelper).mockReturnValueOnce({ landed: 0, failure: { code: "system", errno: code } });
+    expect(() => write("new")).toThrow(expect.objectContaining({ name: "DefiniteFailureError", code, reasonCode: "system" }));
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("keeps an unstarted helper as a definite write refusal", () => {
+    vi.mocked(runPinnedHelper).mockReturnValueOnce({ landed: 0, failure: { notStarted: "ENOENT" } });
+    expect(() => write("new")).toThrow(DefiniteFailureError);
+    expect(existsSync(path)).toBe(false);
   });
 
   it.skipIf(process.getuid?.() === 0)("keeps a non-writable file intact in a writable directory", () => {
     writeFileSync(path, "first", { mode: 0o444 });
-    expect(() => write("new")).toThrow();
+    expect(() => write("new")).toThrow(expect.objectContaining({ code: "EACCES", reasonCode: "system" }));
     expect(readFileSync(path, "utf8")).toBe("first");
   });
 
@@ -120,7 +132,9 @@ it("refuses a file outside the signed path patterns and a write without a captur
 
 it("classifies a preflight failure without an errno as definite", () => {
   vi.spyOn(realpathSync, "native").mockImplementationOnce(() => { throw "lookup unavailable"; });
-  expect(() => write("bytes")).toThrow(new DefiniteFailureError("lookup unavailable"));
+  expect(() => write("bytes")).toThrow(expect.objectContaining({
+    name: "DefiniteFailureError", message: "lookup unavailable", code: undefined, reasonCode: "preflight"
+  }));
   expect(runPinnedHelper).not.toHaveBeenCalled();
   expect(existsSync(path)).toBe(false);
 });
@@ -129,7 +143,7 @@ it("simulates without starting a helper or making missing directories", () => {
   path = join(workspace, "missing", "note");
   expect(write("é", path, true)).toEqual({ output: `SIMULATE fs.write ${path} (2 bytes)`, bytes: 0 });
   expect(runPinnedHelper).not.toHaveBeenCalled();
-  expect(() => write("é")).toThrow(expect.objectContaining({ code: "ENOENT" }));
+  expect(() => write("é")).toThrow(expect.objectContaining({ code: "ENOENT", reasonCode: "preflight" }));
   expect(existsSync(join(workspace, "missing"))).toBe(false);
 });
 

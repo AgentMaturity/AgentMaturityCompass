@@ -4,11 +4,12 @@ import { readRegularFile, regularFileStat, scanRegularFile } from "../../tools/b
 import { commitPinnedChanges, CommitStopped, pinnedWorkspaceRoot, refuseBeforeWrite } from "../../tools/builtin/fsWritePrimitives.js";
 import { isWithin, physicalPathWithMissingSuffix } from "../../utils/pathSafety.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
-import { fileIdentity } from "../protectedPaths.js";
+import { readBinding } from "./pinnedReadBinding.js";
+import { runPinnedRead } from "./pinnedRead.js";
 import { pathAllowedByPatterns } from "../toolhubValidators.js";
 import type { ToolDefinition } from "../toolsSchema.js";
 
-export type CheckedFile = { root: ReturnType<typeof pinnedWorkspaceRoot>; path: string; identity: string | null };
+export type CheckedFile = { root: ReturnType<typeof pinnedWorkspaceRoot>; path: string; identity: string | null; folders?: readonly (string | null)[] };
 
 /** Bind the exact file argument used by the executor to the signed policy and the workspace directory identity. */
 export function checkFsTarget(workspace: string, path: string, tool: ToolDefinition):
@@ -18,16 +19,23 @@ export function checkFsTarget(workspace: string, path: string, tool: ToolDefinit
     const file = pathAllowedByPatterns(workspace, path, tool.allow?.paths, tool.deny?.paths);
     if (!file.ok) return file;
     if (file.checkedRoot !== root.path || !isWithin(root.path, file.checkedPath)) return { ok: false, reason: "File is outside the ToolHub workspace." };
-    const identity = tool.name === "fs.read" ? fileIdentity(file.checkedPath) : null;
-    return { ok: true, file: { root, path: file.checkedPath, identity } };
-  } catch {
-    return { ok: false, reason: "Could not verify the ToolHub file identity." };
+    const binding = tool.name === "fs.read" ? readBinding(root, file.checkedPath) : { identity: null };
+    if (tool.name === "fs.read" && physicalPathWithMissingSuffix(path) !== file.checkedPath) {
+      return { ok: false, reason: "File changed location during ToolHub path validation." };
+    }
+    return { ok: true, file: { root, path: file.checkedPath, ...binding } };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    const cause = typeof code === "string" && /^[A-Z][A-Z0-9_]{0,47}$/.test(code) ? ` (${code})` : "";
+    return { ok: false, reason: `Could not verify the ToolHub file identity${cause}.` };
   }
 }
 
 export function executeFsRead(params: {
   path: string;
   checkedPath: string;
+  root: CheckedFile["root"] | undefined;
+  folders: CheckedFile["folders"];
   identity: string | null;
   maxBytes: number;
   simulate: boolean;
@@ -39,7 +47,10 @@ export function executeFsRead(params: {
     };
   }
   if (realpathSync.native(params.path) !== params.checkedPath) throw new Error("File changed location after ToolHub path validation.");
-  const slice = readRegularFile(params.checkedPath, params.maxBytes, params.identity);
+  if (!params.root || !params.folders) throw new Error("Missing checked ToolHub read directories.");
+  const slice = process.platform === "win32" ? readRegularFile(params.checkedPath, params.maxBytes, params.identity) :
+    runPinnedRead({ root: params.root, path: params.checkedPath, folders: params.folders, identity: params.identity, end: String(params.maxBytes) });
+  if (realpathSync.native(params.path) !== params.checkedPath) throw new Error("File changed location during ToolHub read.");
   return {
     output: slice.toString("utf8"),
     bytes: slice.length
@@ -51,11 +62,13 @@ function writeSnapshot(path: string, checkedPath: string): string | null {
     if (physicalPathWithMissingSuffix(path) !== checkedPath || realpathSync.native(dirname(checkedPath)) !== dirname(checkedPath)) {
       throw new Error("File changed location after ToolHub path validation.");
     }
-    if (process.platform === "win32" || regularFileStat(checkedPath) === null) return null;
+    if (process.platform === "win32" || regularFileStat(checkedPath, "EISDIR") === null) return null;
     return scanRegularFile(checkedPath).digest;
   } catch (error) {
     // Nothing has been written. Keep the filesystem code for callers and the definite failure for the journal.
-    throw Object.assign(refuseBeforeWrite(error instanceof Error ? error.message : String(error)), { code: (error as NodeJS.ErrnoException)?.code });
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    const reasonCode = code === "EISDIR" || code === "ERR_AMC_NON_REGULAR_FILE" ? "not-regular" : "preflight";
+    throw Object.assign(refuseBeforeWrite(error instanceof Error ? error.message : String(error)), { code, reasonCode });
   }
 }
 
@@ -82,7 +95,13 @@ export function executeFsWrite(params: {
       commitPinnedChanges(root, [{ kind: "write", path: oneLineText(path), full: checkedPath,
         before, after: Buffer.from(params.content, "utf8"), makeFolders: false }]);
     } catch (error) {
-      if (error instanceof CommitStopped && !error.unknown) throw refuseBeforeWrite(error.message);
+      if (error instanceof CommitStopped && !error.unknown) {
+        const failure = error.refusal;
+        if (failure && "code" in failure) {
+          throw Object.assign(refuseBeforeWrite(error.message), { code: failure.errno, reasonCode: failure.code });
+        }
+        throw refuseBeforeWrite(error.message);
+      }
       throw error;
     }
     if (realpathSync.native(path) !== checkedPath) throw new Error("The named file changed location after the ToolHub write. Read it before retrying.");

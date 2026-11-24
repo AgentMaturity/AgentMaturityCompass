@@ -409,7 +409,7 @@ export function hostAllowedForTool(tool: ToolDefinition, hostname: string): bool
   return true;
 }
 
-export function binaryAllowedForTool(tool: ToolDefinition, binary: string): boolean {
+function binaryAllowedForTool(tool: ToolDefinition, binary: string): boolean {
   const allow = tool.allow?.binariesAllowlist ?? [];
   if (allow.length === 0) {
     return true;

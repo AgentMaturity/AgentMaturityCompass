@@ -4,12 +4,12 @@ import { resolve } from "node:path";
 
 const READ_CHUNK_BYTES = 64 * 1024;
 
-function nonRegular(path: string): Error {
-  return Object.assign(new Error(`"${path}" is not a regular file; refusing filesystem access`), { code: "ERR_AMC_NON_REGULAR_FILE" });
+function nonRegular(path: string, code = "ERR_AMC_NON_REGULAR_FILE"): Error {
+  return Object.assign(new Error(`"${path}" is not a regular file; refusing filesystem access`), { code });
 }
 
 /** Inspect existence without reading contents; only ENOENT means absent. */
-export function regularFileStat(path: string): Stats | null {
+export function regularFileStat(path: string, directoryCode?: string): Stats | null {
   let status: Stats;
   try {
     status = lstatSync(path);
@@ -17,7 +17,7 @@ export function regularFileStat(path: string): Stats | null {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
-  if (!status.isFile()) throw nonRegular(path);
+  if (!status.isFile()) throw nonRegular(path, status.isDirectory() ? directoryCode : undefined);
   return status;
 }
 
@@ -25,7 +25,7 @@ export function regularFileStat(path: string): Stats | null {
 function visitRegularFile(path: string, end: number, consume: (chunk: Buffer) => void, identity?: string | null): number {
   const expected = resolve(path);
   const before = lstatSync(path, { bigint: true });
-  if (!before.isFile()) throw nonRegular(path);
+  if (!before.isFile()) throw nonRegular(path, identity !== undefined && before.isDirectory() ? "EISDIR" : undefined);
   const changedPath = () => new Error(`"${path}" changed location while being opened — read it again, then retry`);
   // Tool callers pass the canonical workspace path. Recheck before opening so
   // replacing an ancestor with a symlink cannot redirect it outside that bound.
@@ -35,7 +35,7 @@ function visitRegularFile(path: string, end: number, consume: (chunk: Buffer) =>
   const descriptor = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   try {
     const status = fstatSync(descriptor, { bigint: true });
-    if (!status.isFile()) throw nonRegular(path);
+    if (!status.isFile()) throw nonRegular(path, identity !== undefined && status.isDirectory() ? "EISDIR" : undefined);
     if (status.dev !== before.dev || status.ino !== before.ino || realpathSync(path) !== expected ||
       (identity !== undefined && identity !== `${status.dev}:${status.ino}`)) {
       throw changedPath();

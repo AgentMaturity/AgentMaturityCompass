@@ -889,7 +889,7 @@ export class ToolHubService {
       if (!simulate && !checked) throw new Error("Missing checked ToolHub file path.");
       const file = { path, checkedPath: checked?.path ?? path, simulate };
       return toolName === "fs.read"
-        ? executeFsRead({ ...file, identity: checked?.identity ?? null, maxBytes: Number(args.maxBytes ?? 200000) })
+        ? executeFsRead({ ...file, identity: checked?.identity ?? null, root: checked?.root, folders: checked?.folders, maxBytes: Number(args.maxBytes ?? 200000) })
         : executeFsWrite({ ...file, root: checked?.root, content: String(args.content ?? "") });
     }
 
