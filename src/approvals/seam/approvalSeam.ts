@@ -216,7 +216,7 @@ export class ApprovalSeam {
       };
     }
 
-    for (const answerer of this.answerers) {
+    for (const answerer of ask.humanRequired === true ? [] : this.answerers) {
       const contained = await askAnswerer(answerer, question, this.answererClock, this.answererTimeoutMs);
       if (contained.answer === null) continue;
       // A CLAIMED question stops here, including when the claim was a

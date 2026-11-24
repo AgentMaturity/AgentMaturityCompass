@@ -120,7 +120,7 @@ Keys are stable; lanes cite them.
   Lane `skills` (2026-11-24): `amc skills add-plugin <local folder>` reads the manifest; skills held as
   `<plugin>:<skill>` until reviewed; hooks, MCP servers, commands, agents listed only. Git/URL add not built
   (follow-up: pin by commit, no install scripts, quarantine until reviewed).
-- HP-31 MCP: no sampling, no prompts.
+- HP-31 MCP: bounded prompt listing and explicit operator use, plus signed opt-in sampling through the approved session model on POSIX initialize-era stdio. The organisation floor can disable sampling. Signed prompt and sampling decisions are visible in `amc session show`.
 - HP-32 No agent-as-model endpoint (`/api/v1/chat/completions` is allow-listed with no handler); no
   TypeScript SDK; VS Code extension is a scaffold; the GitHub Action only scores.
 - HP-33 Importers bring transcripts only, not settings, skills or config.

@@ -168,6 +168,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       const what = call !== null && callMatchesRequest(workspace, request, call) ? describeReportedCall(workspace, call) : null;
       const shown = what !== null && what.complete;
       options.log(describeAsk(item, call, what, harnessCheckTitleOf(event, what)).join("\n"));
+      if (request.toolName === "mcp_sampling" && !shown) { options.error("The sampling text could not be shown in full. Sampling was refused."); cancelTurn(); return; }
       if (terminalMayDecide(workspace, item, shown)) { await decideHere(event, item, controller.signal); return; }
       options.log(shown
         ? "This approval needs a signed-in reviewer: type approve, deny or cancel, then give a sign-in file from `amc approvals login`."

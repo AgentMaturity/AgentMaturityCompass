@@ -5,8 +5,10 @@ import { gateToolCallsOnApproval, type ToolApprovalGateOptions } from "../agent/
 import { ApprovalSeam } from "../approvals/seam/approvalSeam.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { RecoveryClaimant } from "../session/sessionRecovery.js";
-import { mountNativeMcpServer, type MountedNativeMcpServer } from "../mcp/nativeMcpClient.js";
+import { mountNativeMcpServerForSession, type MountedNativeMcpServer } from "../mcp/nativeMcpClient.js";
 import { NativeMcpConfigError, reviewNativeMcpConfigurations, reviewedNativeMcpApprovalOptions, resolveNativeMcpServer, type LoadedNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
+import { disabledNativeMcpSampling } from "../mcp/nativeMcpSampling.js";
+import { NativeMcpSamplingRefused } from "../mcp/nativeMcpServerSampling.js";
 import { bindNativeMcpResourceStatus, projectNativeResourceStatus, type NativeMcpResourceSource } from "../prompt/context/nativeResourceStatus.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
@@ -60,15 +62,18 @@ export async function prepareAcpNativeSession(options: {
   const mounts: MountedNativeMcpServer[] = [];
   try {
     if (reviewed.length) {
-      const toolset = binding.value?.toolset;
-      if (!toolset || !options.approval || options.session.tools !== "workspace") throw new Error("Native MCP requires explicit workspace tools and signed approvals.");
+      const context = binding.value;
+      const toolset = context?.toolset;
+      if (!context || !toolset || !options.approval || options.session.tools !== "workspace") throw new Error("Native MCP requires explicit workspace tools and signed approvals.");
+      const disabled = disabledNativeMcpSampling(context.session);
       for (const { config, review } of reviewed) {
         const server = await resolveNativeMcpServer(config.config, { workspace: options.session.workspace,
           ...(options.credentialsHome === undefined ? {} : { credentialsHome: options.credentialsHome }),
           ...(options.credentialsFile === undefined ? {} : { credentialsFile: options.credentialsFile }) });
         if (options.signal.aborted) throw new Error("Native MCP preparation was cancelled.");
-        const mount = await mountNativeMcpServer({ server, workspace: options.session.workspace, agentId: options.session.agentId,
-          toolset, ...review, signal: serverLifetime.signal });
+        const mount = await mountNativeMcpServerForSession({ server, workspace: options.session.workspace, agentId: options.session.agentId,
+          toolset, ...review, signal: serverLifetime.signal }, { enabled: false, noteDisabled: () => disabled(server.id),
+            async handle() { throw new NativeMcpSamplingRefused("Sampling is disabled for ACP sessions.", -32601); } });
         mounts.push(mount);
         mcpStatus.push(bindNativeMcpResourceStatus(mount, toolset.registry, options.session.agentId));
       }

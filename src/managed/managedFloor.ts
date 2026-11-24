@@ -132,11 +132,12 @@ export function managedShellEgressForbidden(state: ManagedState): boolean {
   return state.state === "refused" || (state.state === "active" && state.policy.floor.tools?.shellEgress === false);
 }
 
-/** Why the folder's command hooks or MCP servers must not start: the floor's `extensions` section says false, or it is refused. */
-export function managedExtensionRefusal(state: ManagedState, setting: "workspaceCommandHooks" | "workspaceMcpServers" | "unreviewedSkills"): string | null {
+/** Why an extension is unavailable: the floor's `extensions` section says false, or it is refused. */
+export function managedExtensionRefusal(state: ManagedState, setting: "workspaceCommandHooks" | "workspaceMcpServers" | "unreviewedSkills" | "mcpSampling"): string | null {
   if (state.state === "none") return null;
   if (state.state === "refused") return refusedFloorWords(state.reason);
   if (state.policy.floor.extensions?.[setting] !== false) return null;
+  if (setting === "mcpSampling") return `managed-floor: extensions.mcpSampling is false (${managedLabel(state.policy)}), so MCP servers cannot request model calls.`;
   return setting === "workspaceCommandHooks"
     ? `managed-floor: extensions.workspaceCommandHooks is false (${managedLabel(state.policy)}), so this folder's command hooks do not run.`
     : setting === "workspaceMcpServers" ? `managed-floor: extensions.workspaceMcpServers is false (${managedLabel(state.policy)}), so no MCP server is started.`

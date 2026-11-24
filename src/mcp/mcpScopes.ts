@@ -55,6 +55,7 @@ export interface ScopedMcpConfig {
   readonly config: NativeMcpConfiguration;
 }
 export interface ScopedMcpProblem { readonly scope: McpScope; readonly path: string; readonly reason: string }
+interface McpScopeReadOptions { readonly noFollow?: boolean }
 
 /** Owner-only regular file in a directory nobody else can write; the check is on the opened descriptor. */
 export function assertPrivateFile(path: string, uid: number | undefined = typeof process.getuid === "function" ? process.getuid() : undefined): void {
@@ -74,23 +75,23 @@ export function assertPrivateFile(path: string, uid: number | undefined = typeof
  * The project signature is verified over the bytes `loaded` was parsed and pinned from, never a second read of the
  * path: a file swapped between the two reads would otherwise get a valid verdict for bytes other than the ones that mount.
  */
-export function scopedProjectSignatureValid(workspace: string, loaded: LoadedNativeMcpConfiguration): boolean {
+export function scopedProjectSignatureValid(workspace: string, loaded: LoadedNativeMcpConfiguration, options?: McpScopeReadOptions): boolean {
   const sidecar = `${loaded.path}.sig`;
   const bytes = nativeMcpConfigurationBytes(loaded);
   if (bytes === undefined || sha256Hex(bytes) !== loaded.sha256 || !existsSync(sidecar)) return false;
   // The bounded, non-blocking reader: a FIFO or an oversize .sig cannot hang admission on run, chat or ACP.
-  try { return verifyAuditorSignatureBytes(workspace, "BUNDLE", bytes, readNativeMcpConfigurationBytes(sidecar)).valid; }
+  try { return verifyAuditorSignatureBytes(workspace, "BUNDLE", bytes, readNativeMcpConfigurationBytes(sidecar, options?.noFollow)).valid; }
   catch { return false; }
 }
 
-function describe(workspace: string, scope: McpScope, path: string, uid?: number): ScopedMcpConfig {
+function describe(workspace: string, scope: McpScope, path: string, uid?: number, options?: McpScopeReadOptions): ScopedMcpConfig {
   if (scope === "user") assertPrivateFile(path, uid);
-  const loaded = loadNativeMcpConfiguration(path);
+  const loaded = loadNativeMcpConfiguration(path, undefined, options);
   const id = basename(path, ".json");
   if (loaded.config.server.id !== id) refuse(`${path} declares server id ${JSON.stringify(loaded.config.server.id)}; a scoped file must be named exactly <id>.json`);
   return { id, scope, path, sha256: loaded.sha256, transport: loaded.config.server.transport ?? "stdio",
     reviewed: typeof loaded.config.expectedCatalogDigest === "string" && (loaded.config.grants?.length ?? 0) > 0,
-    signatureValid: scope === "project" ? scopedProjectSignatureValid(workspace, loaded) : null, config: loaded.config };
+    signatureValid: scope === "project" ? scopedProjectSignatureValid(workspace, loaded, options) : null, config: loaded.config };
 }
 
 /** Every `<id>.json` in both scopes; a file that cannot be admitted is a problem, never a silent omission. */
@@ -120,7 +121,8 @@ function parseSelection(item: string): { readonly id: string; readonly scope: Mc
 }
 
 /** Resolve `--mcp` ids to admitted files and their exact-bytes pins. */
-export function resolveScopedMcpSelection(workspace: string, selection: readonly string[], dirs: McpScopeDirs, uid?: number): { readonly paths: string[]; readonly pins: string[]; readonly entries: ScopedMcpConfig[] } {
+export function resolveScopedMcpSelection(workspace: string, selection: readonly string[], dirs: McpScopeDirs, uid?: number,
+  options?: McpScopeReadOptions): { readonly paths: string[]; readonly pins: string[]; readonly entries: ScopedMcpConfig[] } {
   const paths: string[] = [], pins: string[] = [], entries: ScopedMcpConfig[] = [];
   for (const item of selection) {
     const { id, scope } = parseSelection(item);
@@ -131,7 +133,7 @@ export function resolveScopedMcpSelection(workspace: string, selection: readonly
     if (!present.includes(chosen)) return refuse(`--mcp ${item}: no ${dirs[chosen]}/${id}.json.`, "mcp-scope-missing");
     // HP-19: a project server is the folder's own file; it is used only from a folder this machine trusts.
     if (chosen === "project" && !admitFolderContent(workspace).loaded) return refuse(`--mcp ${id}: ${FOLDER_NOT_TRUSTED_WORDS}`, "mcp-scope-untrusted-folder");
-    const entry = describe(workspace, chosen, join(dirs[chosen], `${id}.json`), uid);
+    const entry = describe(workspace, chosen, join(dirs[chosen], `${id}.json`), uid, options);
     if (entry.scope === "project" && entry.signatureValid !== true) return refuse(`${entry.path} needs a valid BUNDLE signature in ${entry.path}.sig; review it, then run amc mcp sign ${id} --scope project --expect-digest ${entry.sha256}.`, "mcp-scope-unsigned");
     paths.push(entry.path); pins.push(entry.sha256); entries.push(entry);
   }

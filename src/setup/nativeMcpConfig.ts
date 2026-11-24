@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
-import { resolve } from "node:path";
+import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 import { credentialRef } from "../credentials/credentialRef.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { freezeToolArguments } from "../tools/toolArguments.js";
@@ -14,6 +14,11 @@ import type { ToolApprovalGateOptions } from "../agent/approvalGate.js";
 import { NativeMcpHttpRefused, nativeMcpHttpEndpoint, nativeMcpNotificationLifetime, validateNativeMcpHeaderNames } from "../mcp/nativeMcpHttpTransport.js";
 import { isNativeMcpProtocolVersion } from "../mcp/protocol/version.js";
 import { isEgressRefusal } from "../residency/checkEgress.js";
+import { managedExtensionRefusal } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
+import { folderContentVerdict } from "../security/workspaceTrust.js";
+import { assertNoDuplicateJsonKeys } from "../utils/json.js";
+import { isWithin } from "../utils/pathSafety.js";
 import { NativeMcpOAuthRefused, nativeMcpOAuthUrl, nativeMcpScopes } from "../mcp/oauth/discovery.js";
 import { NativeMcpOAuthTokenStore } from "../mcp/oauth/tokenStore.js";
 import {
@@ -33,6 +38,7 @@ interface StdioConfiguration {
   readonly maxTotalMs?: number;
   /** Exact protocol version; without it AMC probes server/discover and falls back to initialize. */
   readonly protocolVersion?: string;
+  readonly sampling?: boolean;
 }
 interface HttpConfiguration {
   readonly transport: "streamable-http";
@@ -45,12 +51,13 @@ interface HttpConfiguration {
   readonly maxTotalMs?: number;
   readonly notificationLifetimeMs?: number;
   readonly protocolVersion?: string;
+  readonly sampling?: boolean;
   /** OAuth 2.1 per the MCP 2026-07-28 authorization spec; exclusive with headerRefs. */
   readonly auth?: NativeMcpOAuthConfig;
 }
 
 export interface NativeMcpConfiguration {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 1 | 2;
   readonly server: StdioConfiguration | HttpConfiguration;
   readonly expectedCatalogDigest?: string;
   readonly grants?: readonly NativeMcpGrant[];
@@ -82,8 +89,8 @@ export function nativeMcpConfigurationBytes(loaded: LoadedNativeMcpConfiguration
 const CONFIGURATION_BYTES = 256 * 1024;
 
 /** A growing file stays bounded; a FIFO cannot block operator-config admission. Exported for the scoped `.sig` read. */
-export function readNativeMcpConfigurationBytes(path: string): Buffer {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+export function readNativeMcpConfigurationBytes(path: string, noFollow = false): Buffer {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | (noFollow ? constants.O_NOFOLLOW : 0));
   try {
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size > CONFIGURATION_BYTES) return refuse("MCP config must be a JSON file no larger than 256 KiB.");
@@ -100,11 +107,11 @@ export function readNativeMcpConfigurationBytes(path: string): Buffer {
 }
 
 /** The explicit file is operator input; parser diagnostics never echo its bytes. */
-export function loadNativeMcpConfiguration(path: string, expectedSha256?: string): LoadedNativeMcpConfiguration {
+export function loadNativeMcpConfiguration(path: string, expectedSha256?: string, options?: { readonly noFollow?: boolean }): LoadedNativeMcpConfiguration {
   const absolute = resolve(path);
   let bytes: Buffer;
   try {
-    bytes = readNativeMcpConfigurationBytes(absolute);
+    bytes = readNativeMcpConfigurationBytes(absolute, options?.noFollow);
   } catch (error) {
     if (error instanceof NativeMcpConfigError) throw error;
     return refuse("Could not read the explicit MCP config file.");
@@ -114,12 +121,14 @@ export function loadNativeMcpConfiguration(path: string, expectedSha256?: string
     return refuse("MCP configuration changed from its pinned digest. Review it explicitly before starting another run.", "mcp-config-tampered");
   }
   let value: unknown;
-  try { value = JSON.parse(bytes.toString("utf8")); }
+  const text = bytes.toString("utf8");
+  try { value = JSON.parse(text); }
   catch { return refuse("MCP config is not valid JSON. File content is withheld."); }
-  if (!object(value) || value.schemaVersion !== 1 || !onlyKeys(value, ["schemaVersion", "server", "expectedCatalogDigest", "grants"]) || !object(value.server)) {
-    return refuse("MCP config requires schemaVersion 1 and one explicit server; unsupported fields are refused.");
+  if (!object(value) || (value.schemaVersion !== 1 && value.schemaVersion !== 2) || !onlyKeys(value, ["schemaVersion", "server", "expectedCatalogDigest", "grants"]) || !object(value.server)) {
+    return refuse("MCP config requires schemaVersion 1 or 2 and one explicit server; unsupported fields are refused.");
   }
   const server = value.server;
+  validateSamplingConfiguration(value.schemaVersion, server.sampling, text);
   if (Object.hasOwn(server, "expectedCatalogDigest") || Object.hasOwn(server, "grants")) {
     return refuse("MCP expectedCatalogDigest and grants belong at the top level of the file, next to \"server\", not inside it.");
   }
@@ -136,7 +145,7 @@ export function loadNativeMcpConfiguration(path: string, expectedSha256?: string
   }
   const http = server.transport === "streamable-http";
   if (http) {
-    if (!onlyKeys(server, ["transport", "id", "url", "origin", "headerRefs", "timeoutMs", "maxTotalMs", "notificationLifetimeMs", "protocolVersion", "auth"]) || typeof server.url !== "string" || typeof server.origin !== "string") {
+    if (!onlyKeys(server, ["transport", "id", "url", "origin", "headerRefs", "timeoutMs", "maxTotalMs", "notificationLifetimeMs", "protocolVersion", "auth", "sampling"]) || typeof server.url !== "string" || typeof server.origin !== "string") {
       return refuse("MCP HTTP requires explicit url and origin. Use headerRefs; literal headers and stdio fields are refused.");
     }
     try { nativeMcpHttpEndpoint(server.url, server.origin); }
@@ -148,7 +157,7 @@ export function loadNativeMcpConfiguration(path: string, expectedSha256?: string
     }
     if (server.auth !== undefined) validateOAuthConfiguration(server.auth, server.headerRefs);
   } else {
-    if ((server.transport !== undefined && server.transport !== "stdio") || !onlyKeys(server, ["transport", "id", "command", "args", "envRefs", "timeoutMs", "maxTotalMs", "protocolVersion"])
+    if ((server.transport !== undefined && server.transport !== "stdio") || !onlyKeys(server, ["transport", "id", "command", "args", "envRefs", "timeoutMs", "maxTotalMs", "protocolVersion", "sampling"])
       || typeof server.command !== "string" || !server.command.trim() || /[\x00-\x1f\x7f]/.test(server.command)) {
       return refuse("MCP server requires an id and executable. Use envRefs for credential references; literal env and unsupported server fields are refused.");
     }
@@ -191,6 +200,44 @@ export function loadNativeMcpConfiguration(path: string, expectedSha256?: string
     config: freezeToolArguments(value) as unknown as NativeMcpConfiguration });
   configurationBytes.set(loaded, bytes);
   return loaded;
+}
+
+function validateSamplingConfiguration(version: 1 | 2, sampling: unknown, text: string): void {
+  if (sampling !== undefined && version !== 2) refuse("MCP server sampling requires schemaVersion 2.");
+  if (sampling !== undefined && typeof sampling !== "boolean") refuse("MCP server sampling must be a boolean.");
+  if (version === 2) {
+    try { assertNoDuplicateJsonKeys(text); }
+    catch { refuse("MCP configuration contains duplicate keys. File content is withheld."); }
+  }
+}
+
+export function projectRootForMcpConfig(path: string): string | null {
+  let directory = dirname(path);
+  let parent = dirname(directory);
+  while (directory !== parent) {
+    if (basename(directory).toLowerCase() === "mcp" && basename(parent).toLowerCase() === ".amc") return dirname(parent);
+    directory = parent;
+    parent = dirname(directory);
+  }
+  return null;
+}
+
+/** Opt-in is separate from tool grants. Only the exact loaded bytes can be signed into sampling authority. */
+export function nativeMcpSamplingAllowed(loaded: LoadedNativeMcpConfiguration, workspace: string): boolean {
+  if (loaded.config.server.sampling !== true) return false;
+  const floor = loadManagedState();
+  if (managedExtensionRefusal(floor, "workspaceMcpServers") !== null || managedExtensionRefusal(floor, "mcpSampling") !== null) return false;
+  try {
+    const path = realpathSync.native(loaded.path), root = realpathSync.native(workspace);
+    const folders = [projectRootForMcpConfig(loaded.path), projectRootForMcpConfig(path)];
+    if (isWithin(resolve(workspace), loaded.path) || isWithin(root, path)) folders.push(root);
+    if ([...new Set(folders)].some(folder => folder !== null && !folderContentVerdict(folder).loaded)) return false;
+    const bytes = configurationBytes.get(loaded);
+    if (!bytes || createHash("sha256").update(bytes).digest("hex") !== loaded.sha256) return false;
+    if (!readNativeMcpConfigurationBytes(loaded.path, true).equals(bytes)) return false;
+    const signature = readNativeMcpConfigurationBytes(`${path}.sig`, true);
+    return verifyAuditorSignatureBytes(workspace, "BUNDLE", bytes, signature).valid;
+  } catch { return false; }
 }
 
 /** basic/authorization: auth is pinned by the config digest; it never coexists with literal header credentials. */
