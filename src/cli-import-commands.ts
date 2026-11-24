@@ -46,6 +46,19 @@ function renderNormalization(plan: import("./importers/neutralImporter.js").Neut
   if (next === "inspect") console.log(`  Next: inspect with amc imports show ${plan.importId}`);
 }
 
+/** HP-33: skills and settings from a Claude Code or Codex folder; a report unless --write. */
+async function importConfig(path: string, opts: { json?: boolean; write?: boolean }): Promise<void> {
+  const { importSkillsAndSettings } = await import("./importers/configImport.js");
+  const report = importSkillsAndSettings(resolve(process.cwd(), path), { write: opts.write === true });
+  if (opts.json) { console.log(JSON.stringify(report, null, 2)); return; }
+  console.log(chalk.bold(`Skills and settings from ${escapeTerminalControls(report.source)}`) + (report.mode === "report" ? " (report only; nothing written)" : ""));
+  for (const skill of report.skills) console.log(`  Skill ${escapeTerminalControls(skill.name)}: ${skill.action}${skill.reason === undefined ? "" : ` (${escapeTerminalControls(skill.reason)})`}`);
+  for (const finding of report.settings) console.log(`  ${finding.file}: ${finding.finding}`);
+  for (const rule of report.denyCandidates) console.log(`  Deny rule you may add to AMC's policy yourself (stricter, not applied): ${escapeTerminalControls(rule)}`);
+  console.log(report.mode === "report" ? chalk.gray("  Run again with --write to copy the skills; each then waits in amc skills inbox for your review.")
+    : chalk.gray("  Copied skills are unreviewed: see amc skills inbox."));
+}
+
 export function registerNeutralImportCommands(program: Command, activeAgent: (p: Command) => string | undefined): void {
   program
     .command("import <path>")
@@ -58,8 +71,12 @@ export function registerNeutralImportCommands(program: Command, activeAgent: (p:
     .option("--expected-digest <sha256>", "apply only the semantic source digest reviewed in a preview")
     .option("--no-retain-original", "keep only the SHA-256 of each source file instead of its encrypted original bytes")
     .option("--keep-text", "for agent sessions: keep prompt, reply and tool text (cut at 4,000 characters) and the original file; by default only SHA-256 digests are kept", false)
-    .action(async (path: string, opts: { agent?: string; dryRun?: boolean; validate?: boolean; json?: boolean; expectedDigest?: string; retainOriginal?: boolean; keepText?: boolean }) => {
+    .option("--skills-and-settings", "read a Claude Code or Codex folder (~/.claude, .claude, ~/.codex) for skills and settings; reports only unless --write")
+    .option("--write", "with --skills-and-settings: copy the skills into AMC's home as unreviewed (settings are never applied)", false)
+    .action(async (path: string, opts: { agent?: string; dryRun?: boolean; validate?: boolean; json?: boolean; expectedDigest?: string; retainOriginal?: boolean; keepText?: boolean; skillsAndSettings?: boolean; write?: boolean }) => {
       try {
+        if (opts.skillsAndSettings === true) { await importConfig(path, opts); return; }
+        if (opts.write === true) throw new Error("--write goes with --skills-and-settings.");
         const agentId = opts.agent ?? activeAgent(program) ?? "default";
         const mode = opts.validate ? "validate" : opts.dryRun ? "dry-run" : "import";
         const { runNeutralImport } = await import("./importers/neutralImporter.js");

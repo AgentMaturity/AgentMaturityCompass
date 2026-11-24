@@ -103,7 +103,7 @@ export function markSkills(paths: readonly string[], mark: Omit<SkillMark, "at">
 /** Add (or replace by name) a local plugin folder. A person's step, refused for an agent's process like a review. */
 export function recordAddedPlugin(plugin: Omit<AddedPlugin, "addedAt">, workspace: string, opts: SkillTrustOptions = {}): AddedPlugin {
   const refusal = agentDecisionRefusal(workspace, opts.env ?? process.env);
-  if (refusal !== null) throw new Error(refusal.replace("review, accept or un-quarantine a skill", "add a plugin").replace("amc skills review", "amc skills plugin-add"));
+  if (refusal !== null) throw new Error(refusal.replace("review, accept or un-quarantine a skill", "add a plugin").replace("amc skills review", "amc skills add-plugin"));
   const record: AddedPlugin = { ...plugin, root: realSkillPath(plugin.root), addedAt: new Date().toISOString() };
   writeSkillTrust(opts, store => ({ ...store, plugins: [...store.plugins.filter(one => one.name !== record.name), record] }));
   return record;
