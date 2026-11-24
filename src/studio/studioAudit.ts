@@ -1,5 +1,6 @@
 import { appendHumanActionEvent, prepareHumanActionEvent } from "../auth/humanLog.js";
 import { openLedger } from "../ledger/ledger.js";
+import { publishStudioPassportFailure } from "../integrations/connectorPublication.js";
 import { dispatchIntegrationEvent } from "../integrations/integrationDispatcher.js";
 import { sha256Hex } from "../utils/hash.js";
 
@@ -67,6 +68,7 @@ function primaryAudit(params: StudioAuditInput): { eventId: string; receiptId: s
       }
     });
     ledger.sealSession(sessionId);
+    if (params.auditType === "PASSPORT_VERIFICATION_FAILED") publishStudioPassportFailure(ledger, sessionId, out);
     // Fire-and-forget integration routing for deterministic ops hooks.
     if (params.auditType !== "INTEGRATION_DISPATCHED") {
       void dispatchIntegrationEvent({

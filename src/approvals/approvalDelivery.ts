@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { dispatchIntegrationEvent, dispatchIntegrationEventWithAuthority } from "../integrations/integrationDispatcher.js";
+import { dispatchApprovalIntegrationEvent } from "../integrations/integrationDispatcher.js";
 import { verifyIntegrationsConfigSignature } from "../integrations/integrationStore.js";
 import { openLedger } from "../ledger/ledger.js";
 import { canonicalize } from "../utils/json.js";
@@ -355,7 +355,7 @@ export async function deliverApprovalLifecycle(params: {
       summary: summaryForLifecycle(envelope.lifecycle),
       details: envelope
     };
-    const dispatched = await (caller === undefined ? dispatchIntegrationEvent(event) : dispatchIntegrationEventWithAuthority(event, current));
+    const dispatched = await dispatchApprovalIntegrationEvent(event, caller === undefined ? undefined : current);
     current();
     const channels = dispatched.dispatched.map((row) => ({
       channelId: row.channelId,

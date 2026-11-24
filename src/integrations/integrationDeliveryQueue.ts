@@ -8,6 +8,7 @@ import { writeIntegrationQueueExport } from "./integrationJournalProtocol.js";
 import { sha256Hex } from "../utils/hash.js";
 import {
   computeBackoffDelayMs,
+  deliverConnectorWithRetry,
   deliverWebhookWithRetry,
   defaultWebhookHttpClient,
   normalizeWebhookDeliveryError,
@@ -19,15 +20,15 @@ import { openIntegrationQueueDb } from "./integrationQueueDb.js";
 import { canonicalize } from "../utils/json.js";
 import { getVaultSecretReadOnly } from "../vault/vault.js";
 import { getPurposeKeyHistory } from "../keys/signingKeys.js";
-import { IntegrationAuthorityRefused, IntegrationDispatchPartialError, captureIntegrationQueueReader, queueBindingDigest } from "./integrationQueueEnqueue.js";
+import { IntegrationAuthorityRefused, IntegrationDispatchPartialError, captureIntegrationConfiguration, captureIntegrationQueueReader, queueBindingDigest } from "./integrationQueueEnqueue.js";
 export { enqueueIntegrationDeliveries, enqueueIntegrationDeliveriesAsync } from "./integrationQueueEnqueue.js";
-import {
-  loadIntegrationsConfig,
-  resolveSecretRef,
-  verifyIntegrationsConfigSignature
-} from "./integrationStore.js";
+import { loadIntegrationsConfig } from "./integrationStore.js";
+import { buildLegacyDeliveryRequest } from "./integrationQueueRequest.js";
+import type { ConnectorChannel } from "./integrationSchema.js";
+import { CONNECTOR_RESOURCE_REQUIRED, isConnectorChannel } from "./connectorAdapters.js";
+import { prepareConnectorQueueRequest } from "./connectorDelivery.js";
 
-export type IntegrationChannelType = "webhook" | "slack_webhook";
+export type IntegrationChannelType = "webhook" | "slack_webhook" | ConnectorChannel["type"];
 export type IntegrationQueueState = "PENDING" | "DELIVERED" | "DEAD_LETTER";
 
 export interface IntegrationQueueItemInput {
@@ -114,6 +115,7 @@ export interface IntegrationQueueRow {
   extra_headers_json: string;
   state: IntegrationQueueState;
   attempt_round: number;
+  connector_generation?: number;
   max_rounds: number;
   next_attempt_ts: number;
   last_error: string | null;
@@ -164,24 +166,6 @@ export function pruneDeliveredIntegrationQueue(workspace: string, beforeTs: numb
     return Number(result.changes ?? 0);
   } finally {
     db.close();
-  }
-}
-
-function parseHeaders(raw: string): Record<string, string> {
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return {};
-    }
-    const out: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof value === "string") {
-        out[key] = value;
-      }
-    }
-    return out;
-  } catch {
-    return {};
   }
 }
 
@@ -295,55 +279,6 @@ function verifyQueueBinding(workspace: string, row: IntegrationQueueRow): boolea
     row.binding_signature,
     getPurposeKeyHistory(workspace, "artifact-seal")
   );
-}
-
-function buildDeliveryRequest(params: {
-  workspace: string;
-  row: IntegrationQueueRow;
-}): {
-  url: string;
-  secret: string;
-  headers: Record<string, string>;
-} {
-  const signature = verifyIntegrationsConfigSignature(params.workspace);
-  if (!signature.valid) {
-    throw new Error("integrations config invalid");
-  }
-  const channel = loadIntegrationsConfig(params.workspace).integrations.channels.find(
-    (candidate) => candidate.id === params.row.channel_id
-  );
-  if (!channel || !channel.enabled || channel.type !== params.row.channel_type) {
-    throw new Error("integration channel configuration missing or disabled");
-  }
-  const headers: Record<string, string> = {
-    ...parseHeaders(params.row.extra_headers_json),
-    "x-amc-channel-id": params.row.channel_id
-  };
-  if (typeof params.row.ordered_sequence === "number") {
-    headers["x-amc-ordered-sequence"] = String(params.row.ordered_sequence);
-  }
-
-  if (channel.type === "webhook") {
-    const secret = resolveSecretRef(params.workspace, channel.secretRef);
-    if (!secret || secret.trim().length === 0) {
-      throw new Error("missing webhook secret");
-    }
-    return {
-      url: channel.url,
-      secret: secret.trim(),
-      headers
-    };
-  }
-
-  const url = resolveSecretRef(params.workspace, channel.webhookUrlRef);
-  if (!url || url.trim().length === 0) {
-    throw new Error("missing Slack webhook destination");
-  }
-  return {
-    url: url.trim(),
-    secret: sha256Hex(`${params.row.channel_id}:${params.row.event_name}`),
-    headers
-  };
 }
 
 export function getIntegrationDeliveryStatusByQueueId(
@@ -573,6 +508,7 @@ export function requeueIntegrationDeadLetters(params: {
       `UPDATE integration_delivery_queue
        SET state = 'PENDING',
            attempt_round = 0,
+           connector_generation = connector_generation + CASE WHEN channel_type IN ('webhook', 'slack_webhook') THEN 0 ELSE 1 END,
            next_attempt_ts = ?,
            last_error = NULL,
            last_http_status = NULL,
@@ -609,6 +545,7 @@ type ChannelQueueInput = {
   onDelivered?: (input: {
     queueId: string;
     channelId: string;
+    channelType: IntegrationChannelType;
     eventName: string;
     agentId: string;
     payloadBody: string;
@@ -745,17 +682,21 @@ async function processChannelQueueAttempt(params: ChannelQueueInput, beforeCommi
         if (!verifyQueueBinding(workspace, row)) {
           throw new Error("DELIVERY_QUEUE_BINDING_INVALID");
         }
-        const deliveryRequest = buildDeliveryRequest({
-          workspace,
-          row
-        });
+        const connector = row.channel_type !== "webhook" && row.channel_type !== "slack_webhook";
+        const bound = connector ? captureIntegrationConfiguration(workspace) : undefined;
+        const channel = bound?.config.integrations.channels.find(item => item.id === row.channel_id);
+        const vendor = bound && channel && isConnectorChannel(channel) && channel.enabled && channel.type === row.channel_type
+          ? prepareConnectorQueueRequest({ workspace, database: db, row, channel, now: readNow,
+              assertCurrent: () => { guard(); bound.assertConnectorCurrent(); } }) : undefined;
+        if (connector && !vendor) throw new Error("DELIVERY_CONFIGURATION_ERROR");
+        const deliveryRequest = vendor ? { url: vendor.url, secret: vendor.secret, headers: {} } : buildLegacyDeliveryRequest({ workspace, row });
         const requestSnapshot = canonicalize(deliveryRequest);
         const checkRequest = () => {
-          if (!beforeCommit) return;
+          if (!beforeCommit || vendor) return;
           // Read-only final secret lookup never implicitly unlocks or changes the selected destination.
           const config = loadIntegrationsConfig(workspace), channel = config.integrations.channels.find(item => item.id === row.channel_id);
           let currentRequest: typeof deliveryRequest | null = null;
-          if (channel?.enabled && channel.type === row.channel_type) {
+          if (channel?.enabled && channel.type === row.channel_type && !isConnectorChannel(channel)) {
             const ref = channel.type === "webhook" ? channel.secretRef : channel.webhookUrlRef;
             const value = ref.startsWith("vault:") ? getVaultSecretReadOnly(workspace, ref.slice(6)) : null;
             if (value) currentRequest = { url: channel.type === "webhook" ? channel.url : value.trim(),
@@ -765,7 +706,11 @@ async function processChannelQueueAttempt(params: ChannelQueueInput, beforeCommi
             throw new Error("selected integration destination or secret changed");
         };
         guard();
-        const receipt = await withWorkspaceScope(workspace, () => deliverWebhookWithRetry({
+        const connectorReceipt = vendor ? await withWorkspaceScope(workspace, () => deliverConnectorWithRetry({
+          request: { url: vendor.url, eventType: row.event_name, payload: vendor.payload, secret: vendor.secret, headers: vendor.headers },
+          policy, deliveryId: `int_${row.queue_id}`, dependencies: { client: vendor.client }
+        })) : undefined;
+        const receipt = connectorReceipt ? redactWebhookDeliveryReceipt(connectorReceipt) : await withWorkspaceScope(workspace, () => deliverWebhookWithRetry({
           request: {
             url: deliveryRequest.url,
             eventType: row.event_name,
@@ -801,8 +746,8 @@ async function processChannelQueueAttempt(params: ChannelQueueInput, beforeCommi
         const lastHttpStatus = receipt.attempts[receipt.attempts.length - 1]?.httpStatus ?? null;
 
         if (receipt.delivered) {
-          const deliveryInput = { queueId: row.queue_id, channelId: row.channel_id, eventName: row.event_name,
-            agentId: row.agent_id, payloadBody: row.payload_body, payloadSha256: row.payload_sha256,
+          const deliveryInput = { queueId: row.queue_id, channelId: row.channel_id, channelType: row.channel_type, eventName: row.event_name,
+            agentId: row.agent_id, payloadBody: vendor ? "" : row.payload_body, payloadSha256: receipt.payloadSha256,
             orderedSequence: typeof row.ordered_sequence === "number" ? row.ordered_sequence : null,
             httpStatus: lastHttpStatus ?? 200,
             receipt: beforeCommit ? JSON.parse(canonicalize(receipt)) as WebhookDeliveryReceipt : receipt };
@@ -838,7 +783,7 @@ async function processChannelQueueAttempt(params: ChannelQueueInput, beforeCommi
         const failure = summarizeDeliveryFailure(receipt);
         const updatedTs = readNow();
         const receiptJson = JSON.stringify(redactWebhookDeliveryReceipt(receipt));
-        if (attemptRound >= row.max_rounds) {
+        if (attemptRound >= row.max_rounds || (vendor && failure.message === CONNECTOR_RESOURCE_REQUIRED)) {
           commit(() => markDeadLetter.run(
             attemptRound,
             failure.message,
