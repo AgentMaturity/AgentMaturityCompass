@@ -90,7 +90,7 @@ function sessionWithHarness(workspace: string, digest: string): string | null {
   const ledger = openLedger(workspace, { readonly: true });
   try {
     const rows = ledger.getAllEvents().filter(row => row.event_type === "audit" && row.meta_json.includes(digest));
-    return rows.reverse().find(row => harnessRowsOf([row]).some(one => one.harnessDigest === digest))?.session_id ?? null;
+    return rows.reverse().find(row => harnessRowsOf([row]).some(one => one.problem === null && one.record !== null && harnessDigest(one.record) === digest))?.session_id ?? null;
   } finally {
     ledger.close();
   }
@@ -103,8 +103,11 @@ export async function resolveHarnessRef(workspace: string, ref: string): Promise
     const sessionId = sessionWithHarness(workspace, ref);
     if (sessionId === null) throw new HarnessCliError(`No session in this workspace recorded harness ${ref}.`);
     const found = await sessionRecord(workspace, sessionId);
-    const rows = harnessRowsOf(readNativeSessionEvents(workspace, sessionId)).filter(row => row.harnessDigest === ref && row.record !== null);
-    return { ...found, label: `harness ${ref.slice(0, 16)} (session ${sessionId})`, record: rows.at(-1)?.record ?? found.record, digest: ref };
+    // Recomputed, never the row's stored claim; no fallback to another record of the session.
+    const match = harnessRowsOf(readNativeSessionEvents(workspace, sessionId))
+      .find(row => row.problem === null && row.record !== null && harnessDigest(row.record) === ref)?.record;
+    if (match === undefined) throw new HarnessCliError(`No verified record in session ${sessionId} recomputes to harness ${ref}.`);
+    return { ...found, label: `harness ${ref.slice(0, 16)} (session ${sessionId})`, record: match, digest: harnessDigest(match) };
   }
   return sessionRecord(workspace, ref);
 }

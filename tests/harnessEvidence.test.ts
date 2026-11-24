@@ -92,8 +92,8 @@ describe("harness record evidence (HP-35)", () => {
     state.failRead = true;
     writeFileSync(join(session.workspace, "AGENTS.md"), "changed\n");
     expect(() => again(session)).not.toThrow();
-    expect(rows(session).at(-1)).toMatchObject({ harnessDigest: null, record: null, problem: "record-not-built: TypeError" });
-    expect(harnessDigestsRecorded(session.readEvents()).at(-1)).toBe("unreadable (record-not-built: TypeError)");
+    expect(rows(session).at(-1)).toMatchObject({ harnessDigest: null, record: null, problem: "record-not-built:typeerror" });
+    expect(harnessDigestsRecorded(session.readEvents()).at(-1)).toBe("unreadable (record-not-built:typeerror)");
   });
 
   it("is covered by the session chain: editing the row fails verification, and an edited record no longer matches its digest", async () => {
@@ -117,5 +117,16 @@ describe("harness record evidence (HP-35)", () => {
     expect(describeHarnessRows([{ event_type: "session/open", meta_json: "{}" }])).toEqual(["Harness record: none (this session started before harness records, or never composed)."]);
     expect(harnessDigestsRecorded([])).toEqual([]);
     expect(harnessRowsOf([{ event_type: "audit", meta_json: "{\"auditType\":\"HARNESS_RECORD\"" }])[0]!.problem).toBe("row-unreadable");
+  });
+
+  it("takes a row's problem only as a fixed code, and never returns a stored digest it did not recompute", () => {
+    const row = (meta: object) => harnessRowsOf([{ event_type: "audit", meta_json: JSON.stringify({ auditType: "HARNESS_RECORD", ...meta }) }])[0]!;
+    expect(row({ problem: "\u001b[2Jfree text" }).problem).toBe("row-unreadable");
+    expect(row({ problem: "record-not-built:typeerror" }).problem).toBe("record-not-built:typeerror");
+    const { session } = fixture();
+    const meta = session.readEvents().map(event => JSON.parse(event.meta_json)).find(one => one.auditType === "HARNESS_RECORD");
+    const forged = row({ ...meta, record: { ...meta.record, workspace: { ...meta.record.workspace, sandbox: "unconfined" } } });
+    expect(forged).toMatchObject({ problem: "digest-mismatch", harnessDigest: null, record: null });
+    expect(describeHarnessRows([{ event_type: "audit", meta_json: JSON.stringify({ auditType: "HARNESS_RECORD", problem: "x y" }) }])[0]).toContain("(row-unreadable)");
   });
 });

@@ -52,7 +52,7 @@ export function recordHarnessRecord(session: NativeContextSession, input: { rout
     row = { harnessDigest: digest, workspaceDigest: workspaceHarnessDigest(record), record, context };
   } catch (error) {
     // Recorded, never a refusal: a record that cannot be built must not stop a session that ran before HP-35.
-    row = { harnessDigest: null, problem: `record-not-built: ${error instanceof Error ? error.name : "error"}` };
+    row = { harnessDigest: null, problem: `record-not-built:${(error instanceof Error ? error.name : "error").toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 40)}` };
   }
   session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { schemaVersion: "2026-11-24", auditType: HARNESS_AUDIT, sessionId: session.sessionId, ...row } });
 }

@@ -135,4 +135,23 @@ describe("amc harness show | diff | verify (HP-35)", () => {
     } finally { ledger.close(); }
     expect(buildSessionHarness(dir, id)).toEqual({ status: "unverified" });
   });
+
+  it("prints names and paths from files and rows with terminal controls escaped", async () => {
+    const dir = workspace();
+    const file = join(dir, "evil\u001b[31m.json");
+    writeFileSync(file, await cli(dir, "show", "--json"));
+    const text = await cli(dir, "diff", file, file);
+    expect(text).toContain("evil\\u001b[31m.json");
+    expect(text).not.toContain("\u001b");
+    expect(await cli(dir, "diff", file, join(dir, "missing\u001b]0;x\u0007"))).not.toMatch(/[\u001b\u0007]/);
+  });
+
+  it("selects a session record by the digest recomputed from it, and names that digest", async () => {
+    const dir = workspace();
+    const id = session(dir);
+    const found = await resolveHarnessRef(dir, id);
+    const byDigest = await resolveHarnessRef(dir, found.digest);
+    expect(byDigest.record).toEqual(found.record);
+    expect(byDigest.digest).toBe(found.digest);
+  });
 });

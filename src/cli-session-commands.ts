@@ -167,7 +167,7 @@ export function registerSessionCommands(program: Command): void {
         for (const line of describeToolCallReadings(events)) console.log(escapeTerminalControls(line)); // HP-13, HP-14
         for (const line of describeHookRuns(events)) console.log(escapeTerminalControls(line)); // HP-28
         for (const line of describeSkillRows(events)) console.log(escapeTerminalControls(line)); // HP-29
-        for (const line of describeHarnessRows(events)) console.log(line); // HP-35: digests and AMC's words only
+        for (const line of describeHarnessRows(events)) console.log(escapeTerminalControls(line)); // HP-35
         const { describeSessionRewinds } = await import("./session/sessionRewindEvidence.js");
         for (const line of describeSessionRewinds(process.cwd(), id, events)) console.log(line); // HP-06
         console.log("");

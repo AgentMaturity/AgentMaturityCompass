@@ -7,6 +7,7 @@ import type { EvidenceEvent } from "../types.js";
 import { harnessDigest, harnessRecordSchema, workspaceHarnessDigest, type HarnessRecord } from "./harnessRecord.js";
 
 export const HARNESS_AUDIT = "HARNESS_RECORD";
+const PROBLEM_CODE = /^[a-z0-9:-]{1,64}$/;
 
 export interface HarnessRow {
   readonly eventId: string;
@@ -36,15 +37,19 @@ export function harnessRowsOf(events: readonly Row[]): HarnessRow[] {
     const parsed = harnessRecordSchema.safeParse(meta.record);
     const record = parsed.success ? parsed.data : null;
     const claimed = typeof meta.harnessDigest === "string" ? meta.harnessDigest : null;
-    const problem = typeof meta.problem === "string" ? meta.problem : record === null ? "record-invalid"
-      : harnessDigest(record) !== claimed ? "digest-mismatch" : null;
-    return [{ eventId: row.id ?? "", harnessDigest: claimed, workspaceDigest: record === null ? null : workspaceHarnessDigest(record), record, problem }];
+    // The row's own words are taken only as a fixed code; anything else (free text from an edited row) is "row-unreadable".
+    const stated = meta.problem === undefined ? null : typeof meta.problem === "string" && PROBLEM_CODE.test(meta.problem) ? meta.problem : "row-unreadable";
+    const recomputed = record === null ? null : harnessDigest(record);
+    const problem = stated ?? (record === null ? "record-invalid" : recomputed !== claimed ? "digest-mismatch" : null);
+    // A stored digest is a claim: only the digest recomputed from a record that matches it is returned.
+    return [{ eventId: row.id ?? "", harnessDigest: problem === null ? recomputed : null, workspaceDigest: problem === null ? workspaceHarnessDigest(record!) : null,
+      record: problem === null ? record : null, problem }];
   });
 }
 
 /** The distinct harness digests a session recorded, for `amc agent-loop verify`; empty for a session from before HP-35. */
 export function harnessDigestsRecorded(events: readonly Row[]): string[] {
-  return [...new Set(harnessRowsOf(events).map(row => row.problem === null && row.harnessDigest !== null ? row.harnessDigest : `unreadable (${row.problem ?? "no digest"})`))];
+  return [...new Set(harnessRowsOf(events).map(row => row.harnessDigest !== null ? row.harnessDigest : `unreadable (${row.problem ?? "no digest"})`))];
 }
 
 /** Plain lines for `amc session show`. */

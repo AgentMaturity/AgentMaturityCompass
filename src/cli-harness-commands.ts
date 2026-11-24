@@ -1,11 +1,15 @@
 import type { Command } from "commander";
 import { resolveAgentId } from "./fleet/paths.js";
 import { diffHarnessRecords } from "./harness/harnessRecord.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { HarnessCliError, renderDiff, renderShownHarness, renderVerification, resolveHarnessRef, showHarness, verifyHarness } from "./harness/harnessCli.js";
+
+/** Every printed line: names, ids and paths come from files and session rows, so controls are shown as escapes. */
+const print = (lines: readonly string[]): void => console.log(lines.map(escapeTerminalControls).join("\n"));
 
 function fail(error: unknown): void {
   if (!(error instanceof HarnessCliError)) throw error;
-  console.error(error.message);
+  console.error(escapeTerminalControls(error.message));
   process.exitCode = 1;
 }
 
@@ -21,7 +25,7 @@ export function registerHarnessCommands(program: Command): void {
     .option("--json", "print JSON (a file `amc harness diff` reads)")
     .action((opts: { agent?: string; json?: boolean }) => {
       const shown = showHarness(process.cwd(), resolveAgentId(process.cwd(), opts.agent));
-      console.log(opts.json ? JSON.stringify(shown, null, 2) : renderShownHarness(shown).join("\n"));
+      if (opts.json) console.log(JSON.stringify(shown, null, 2)); else print(renderShownHarness(shown));
     });
   harness.command("diff <a> <b>")
     .description("Name the parts that differ between two harness records (each a session id, a harness digest or a file)")
@@ -30,8 +34,8 @@ export function registerHarnessCommands(program: Command): void {
       try {
         const [left, right] = [await resolveHarnessRef(process.cwd(), a), await resolveHarnessRef(process.cwd(), b)];
         const diff = diffHarnessRecords(left.record, right.record);
-        console.log(opts.json ? JSON.stringify({ a: { label: left.label, digest: left.digest }, b: { label: right.label, digest: right.digest }, ...diff }, null, 2)
-          : renderDiff(left, right, diff).join("\n"));
+        if (opts.json) console.log(JSON.stringify({ a: { label: left.label, digest: left.digest }, b: { label: right.label, digest: right.digest }, ...diff }, null, 2));
+        else print(renderDiff(left, right, diff));
       } catch (error) { fail(error); }
     });
   harness.command("verify <session>")
@@ -40,7 +44,7 @@ export function registerHarnessCommands(program: Command): void {
     .action(async (session: string, opts: { json?: boolean }) => {
       try {
         const result = await verifyHarness(process.cwd(), session);
-        console.log(opts.json ? JSON.stringify(result, null, 2) : renderVerification(result).join("\n"));
+        if (opts.json) console.log(JSON.stringify(result, null, 2)); else print(renderVerification(result));
         if (!result.matches) process.exitCode = 1;
       } catch (error) { fail(error); }
     });
