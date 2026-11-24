@@ -1,4 +1,7 @@
 import type { EvidenceEvent, SessionRecord } from "../types.js";
+import Database from "better-sqlite3";
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
 import type { SessionStoreBackendId } from "../persistence/sessionEventStore.js";
 import { verifyStoredSessionEventMetadata, verifyStoredSessionEvents, type StoredSessionTrustRoot } from "../persistence/sessionStoreVerification.js";
 import { admitSessionEnvelope, extractEnvelope } from "./sessionTypes.js";
@@ -95,6 +98,36 @@ export function loadSessionEventHistory(options: SessionEventHistoryOptions): Se
   return loadHistory(options, false).history;
 }
 
+interface SqliteReadLimit { readonly rows: number; readonly fileBytes: number }
+
+export class SqliteHistoryLimit extends SessionHistoryRefused {
+  constructor() { super("UNREADABLE", "The history exceeds the search limit."); }
+}
+
+/** Apply an in-snapshot cap before materializing SQLite evidence. Existing callers retain their ordinary reader. */
+export function loadSessionEventHistoryWithSqliteLimit(options: SessionEventHistoryOptions, limits: SqliteReadLimit): SessionEventHistory {
+  return loadHistory(options, false, limits).history;
+}
+
+function readLimitedSqliteRows(workspace: string, limits: SqliteReadLimit): readonly EvidenceEvent[] {
+  const path = join(workspace, ".amc", "evidence.sqlite");
+  const files = ["", "-wal", "-journal"].map(suffix => path + suffix);
+  const db = new Database(path, { readonly: true, fileMustExist: true, timeout: 100 });
+  try {
+    return db.transaction(() => {
+      db.prepare("SELECT 1 FROM evidence_events LIMIT 1").get(); // Start the read snapshot before checking its files.
+      for (const file of files) {
+        const stat = lstatSync(file, { throwIfNoEntry: false });
+        if (stat && (!stat.isFile() || stat.nlink !== 1)) historyRefuse("UNSAFE_PATH", "The history path is unsafe.");
+        if (stat && stat.size > limits.fileBytes) throw new SqliteHistoryLimit();
+      }
+      const rows = db.prepare("SELECT * FROM evidence_events ORDER BY rowid LIMIT ?").all(limits.rows + 1) as EvidenceEvent[];
+      if (rows.length > limits.rows) throw new SqliteHistoryLimit();
+      return rows;
+    })();
+  } finally { db.close(); }
+}
+
 /** A session a listing names but cannot read: its lifecycle record is missing, malformed or disagrees with its rows. */
 export interface UnreadableSession {
   readonly sessionId: string;
@@ -126,7 +159,9 @@ export function loadListableSessionHistory(workspace: string): { readonly histor
   return loadHistory({ workspace }, true);
 }
 
-function loadHistory(options: SessionEventHistoryOptions, listing: boolean): { readonly history: SessionEventHistory; readonly unreadable: readonly UnreadableSession[] } {
+function loadHistory(options: SessionEventHistoryOptions, listing: boolean, sqliteLimit?: SqliteReadLimit): {
+  readonly history: SessionEventHistory; readonly unreadable: readonly UnreadableSession[];
+} {
   if (!options || typeof options !== "object") historyRefuse("INVALID_INPUT", "Provide workspace and an optional exact session identity.");
   if (options.sessionId !== undefined) exactHistoryId(options.sessionId, "sessionId");
   if (options.agentId !== undefined) {
@@ -145,7 +180,8 @@ function loadHistory(options: SessionEventHistoryOptions, listing: boolean): { r
   }
   const reader = openHistoryReader(options.workspace);
   try {
-    const all = reader.store.readAllEvents();
+    const all = reader.backend === "sqlite" && sqliteLimit !== undefined
+      ? readLimitedSqliteRows(reader.workspace, sqliteLimit) : reader.store.readAllEvents();
     assertRows(all);
     const ids = [...new Set(all.map(row => row.session_id))];
     if (options.sessionId !== undefined && !ids.includes(options.sessionId)) historyRefuse("MISSING", "Requested session has no persisted events in the selected backend.");

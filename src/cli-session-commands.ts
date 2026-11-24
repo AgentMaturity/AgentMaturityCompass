@@ -18,6 +18,7 @@ import { registerSessionContinuityCommands } from "./cli-session-continuity-comm
 import { registerSessionSpillReadCommand } from "./cli-session-spill-read-command.js";
 import { registerSessionExportCommands } from "./cli-session-export-commands.js";
 import { registerSessionRewindCommand } from "./cli-session-rewind-command.js";
+import { registerSessionSearchCommand } from "./cli-subject-rights-commands.js";
 import { finishVerify, ledgerExitCode, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
 import { admitKey, buildVerifierReport, withPins } from "./trust/index.js";
 import { fileSha256 } from "./trust/signatureCheck.js";
@@ -32,6 +33,7 @@ export function registerSessionCommands(program: Command): void {
   registerSessionSpillReadCommand(session);
   registerSessionExportCommands(session);
   registerSessionRewindCommand(session);
+  registerSessionSearchCommand(session);
 
   withTrustFlags(session
     .command("verify")

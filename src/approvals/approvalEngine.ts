@@ -385,6 +385,8 @@ const TERMINAL_APPROVER_REFUSAL =
   "different people, or for a signed-in reviewer role. Each reviewer signs in with `amc approvals login` and approves " +
   "with --session-token-file. No decision was recorded.";
 
+export const SUBJECT_ERASURE_APPROVAL_TOOL = "amc.vault.dsar.erase";
+
 export function decideApprovalForIntent(params: {
   workspace: string;
   agentId?: string;
@@ -441,6 +443,11 @@ export function decideApprovalForIntent(params: {
     approvalRequestId: params.approvalId,
     requireValidSignature: true
   });
+  const subjectErasure = request.toolName === SUBJECT_ERASURE_APPROVAL_TOOL;
+  if (subjectErasure && (!interactiveOperator({ workspace: params.workspace }).ok ||
+    params.reviewerAuthentication !== "authenticated" || params.expectedRequestDigestSha256 === undefined)) {
+    throw new Error("An erasure decision requires a signed-in person at their own terminal and the reviewed request digest.");
+  }
   // The signed request's own rule and the class's rule in the signed approval policy now must both allow one local person.
   if (params.reviewerAuthentication === "terminal" && params.decision === "APPROVED" && (!terminalApproverAllowed(request)
     || !terminalApproverAllowed(approvalRuleForAction(loadApprovalPolicy(params.workspace), request.actionClass)))) {
@@ -499,7 +506,7 @@ export function decideApprovalForIntent(params: {
     // A terminal decision claims no role a sign-in would have to show: it is the workspace's own operator, OWNER.
     roles: params.reviewerAuthentication === "terminal" ? ["OWNER"] : params.userRoles ?? ["OWNER"],
     decision: modeDecision,
-    reason: params.reason,
+    reason: subjectErasure ? (params.decision === "DENIED" ? "Erasure review denied." : "Erasure review approved.") : params.reason,
     authentication: params.reviewerAuthentication === "authenticated" || params.reviewerAuthentication === "terminal" ? params.reviewerAuthentication : "self-asserted",
     ...(params.expectedRequestDigestSha256 === undefined ? {} : { expectedRequestDigestSha256: params.expectedRequestDigestSha256 })
   }).decision;

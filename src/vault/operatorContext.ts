@@ -60,7 +60,13 @@ export function operatorRefusalText(refusal: OperatorRefusal): string {
   }
 }
 
+const DSAR_SIGNING_PATHS = [
+  "vault dsar open", "vault dsar search", "vault dsar review", "vault dsar request-erasure-approval",
+  "vault dsar export", "vault dsar erase", "vault dsar rectification-note", "vault dsar close"
+];
+
 const GOVERNANCE_PREFIXES = [
+  ...DSAR_SIGNING_PATHS,
   "user", "trust", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
   "connect hooks remove", "lease issue", "gateway", "ticket issue", "workorder", "notary sign", "mcp add", "mcp sign"
 ];
@@ -116,6 +122,9 @@ function signsWithVault(path: string): boolean {
  * the environment. Agents (marker or agent mode) and shells without a terminal keep the refusal.
  */
 export async function askToUnlockForSigning(workspace: string, path: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const inlinePassphrase = env.AMC_VAULT_PASSPHRASE;
+  if (inlinePassphrase && DSAR_SIGNING_PATHS.includes(path) && interactiveOperator({ workspace, env }).ok
+    && vaultExists(workspace) && !vaultStatus(workspace).unlocked) unlockVault(workspace, inlinePassphrase);
   if (!signsWithVault(path) || (env.AMC_VAULT_PASSPHRASE ?? "").length > 0 || (env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim().length > 0) return;
   if (!vaultExists(workspace) || vaultStatus(workspace).unlocked || !interactiveOperator({ workspace, env }).ok) return;
   const ask = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });

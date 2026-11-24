@@ -60,7 +60,7 @@ Keys are stable; lanes cite them.
 - HP-17 No remoting seam for native tools (container, SSH, micro-VM). Windows sandbox is a disabled prototype.
 
 ### Memory and context (D4, R6, R7)
-- HP-18 No persistent agent memory with a review step; no session search.
+- HP-18 C13 adds bounded, person-run native session search. Persistent agent memory with a review step remains open.
 - HP-19 `GEMINI.md` and `.cursorrules` not read; no folder-trust gate; context files not scanned.
 
 ### Safety (D5, R10, R11)
@@ -157,8 +157,8 @@ Keys are stable; lanes cite them.
 - HP-42 Production monitoring: no canary or shadow for agent versions, drift is on score runs not
   traffic, update policy is recorded but not enforced, no post-market monitoring report.
 - HP-43 Replay is playback only; no deterministic re-run from recorded model and tool I/O.
-- HP-44 Erasure is per A4 project, not per data subject; no DSAR workflow; timestamp-authority
-  certificate revocation is not checked.
+- HP-44 C13 adds a signed data subject request workflow and eligible approved spill erasure.
+  Subject-selective erasure of primary ledger payloads and timestamp-authority certificate revocation remain open.
 
 ## What makes AMC the reference harness
 

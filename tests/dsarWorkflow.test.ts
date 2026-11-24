@@ -1,0 +1,166 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+const harness = vi.hoisted(() => ({
+  operator: true,
+  search: vi.fn(),
+  readMatches: vi.fn(),
+  createApproval: vi.fn(),
+  verifyApproval: vi.fn(),
+  consumeApproval: vi.fn(),
+  readConsumption: vi.fn(),
+  erase: vi.fn()
+}));
+
+vi.mock("../src/vault/operatorContext.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/vault/operatorContext.js")>(),
+  interactiveOperator: () => harness.operator ? { ok: true } : { ok: false, reason: "agent-marker" }
+}));
+vi.mock("../src/vault/dsarErasure.js", () => ({ executeSubjectErasure: harness.erase, subjectErasureVerificationLines: vi.fn() }));
+vi.mock("../src/session/sessionSubjectSearch.js", () => ({
+  searchSessionSubjects: harness.search,
+  readVerifiedSubjectMatches: harness.readMatches
+}));
+vi.mock("../src/approvals/approvalEngine.js", () => ({
+  SUBJECT_ERASURE_APPROVAL_TOOL: "amc.vault.dsar.erase",
+  cliInitiator: () => "request-operator",
+  createApprovalForIntent: harness.createApproval,
+  verifyApprovalForExecution: harness.verifyApproval,
+  consumeApprovedExecution: harness.consumeApproval
+}));
+vi.mock("../src/approvals/approvalChainStore.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/approvals/approvalChainStore.js")>(),
+  approvalRequestBindingDigest: () => "d".repeat(64),
+  loadApprovalConsumed: harness.readConsumption
+}));
+
+import { ensureSigningKeys } from "../src/crypto/keys.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { decryptVaultPayload } from "../src/vault/vaultCrypto.js";
+import {
+  closeSubjectRequest, eraseSubjectRequest, exportSubjectRequest, openSubjectAccessPackage, openSubjectRequest,
+  readSubjectRequest, recordSubjectRectificationNote, requestSubjectErasureApproval, reviewSubjectRequest, searchSubjectRequest
+} from "../src/vault/dsarWorkflow.js";
+
+const marker = "UnpublishedSubjectMarker@example.invalid";
+const applicationPassphrase = "a separate recipient passphrase";
+const firstHit = { sessionId: "session-1", eventId: "event-1", eventHash: "a".repeat(64), field: "spill",
+  identifierIndex: 0, matchKind: "exact", wholeField: true } as const;
+const secondHit = { ...firstHit, eventId: "event-2", eventHash: "b".repeat(64), field: "metadata" } as const;
+const approvalId = "apprreq_" + "c".repeat(32);
+let workspace: string;
+let root: string;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  harness.operator = true;
+  root = mkdtempSync(join(tmpdir(), "amc-dsar-workflow-"));
+  workspace = join(root, "workspace");
+  vi.stubEnv("AMC_HOME", join(root, "amc-home"));
+  ensureSigningKeys(workspace);
+  harness.search.mockReturnValue({ complete: true, hits: [firstHit, secondHit], omissions: [] });
+  harness.readMatches.mockReturnValue({ complete: true, matches: [{ ...firstHit, value: marker }], omissions: [] });
+  harness.createApproval.mockReturnValue({ approval: { approvalRequestId: approvalId }, request: { agentId: "agent" } });
+  harness.verifyApproval.mockReturnValue({ ok: true, approval: { requiredApprovals: 2, requireDistinctUsers: true } });
+  harness.consumeApproval.mockReturnValue({ consumed: true });
+  harness.readConsumption.mockReturnValue(null);
+  harness.erase.mockReturnValue({
+    entries: [{ eventId: firstHit.eventId, field: firstHit.field, status: "removed", reason: "local-spill-removed" }],
+    auditEventIds: []
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(root, { recursive: true, force: true });
+});
+
+function review(type: "access" | "erasure" | "rectification-note"): string {
+  const { requestId } = openSubjectRequest(workspace, type, [marker]);
+  searchSubjectRequest(workspace, requestId, [marker]);
+  reviewSubjectRequest(workspace, requestId, [{ hit: 1, reason: "another-subject" }]);
+  return requestId;
+}
+
+test("opens, searches and signs a review and encrypted access export without disclosing the identifier", () => {
+  const requestId = review("access");
+  const output = exportSubjectRequest(workspace, requestId, [marker], applicationPassphrase);
+  const decrypted = decryptVaultPayload(output.package.envelope, applicationPassphrase).toString("utf8");
+  expect(output.package.signatureB64).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
+  expect(decrypted).toContain(marker);
+  expect(decrypted).not.toContain(secondHit.eventId);
+  expect(openSubjectAccessPackage(workspace, output.package, applicationPassphrase)).toEqual(JSON.parse(decrypted));
+  expect(() => openSubjectAccessPackage(workspace, { ...output.package, reviewSha256: "d".repeat(64) }, applicationPassphrase)).toThrow("verified");
+  expect(harness.readMatches).toHaveBeenCalledWith(workspace, [firstHit], [marker]);
+  expect(() => decryptVaultPayload(output.package.envelope, "wrong passphrase")).toThrow();
+  expect(JSON.stringify(output)).not.toContain(marker);
+  const closed = closeSubjectRequest(workspace, requestId);
+  expect(closed.state).toBe("closed");
+  expect(closed.outcome).toBe("access");
+  expect(closed.outside).toContain("provider-and-mcp-retention");
+  expect(exportSubjectRequest(workspace, requestId, [], "").package).toEqual(output.package);
+  expect(readFileSync(join(workspace, ".amc", "evidence.sqlite")).includes(Buffer.from(marker))).toBe(false);
+});
+
+test("refuses changed identifiers, wrong review order and every agent lifecycle entry", () => {
+  const { requestId } = openSubjectRequest(workspace, "erasure", [marker]);
+  expect(() => searchSubjectRequest(workspace, requestId, ["wrong@example.invalid"])).toThrow("identifiers");
+  expect(() => reviewSubjectRequest(workspace, requestId, [])).toThrow("search");
+  expect(harness.search).not.toHaveBeenCalled();
+  searchSubjectRequest(workspace, requestId, [marker]);
+  reviewSubjectRequest(workspace, requestId, []);
+  harness.operator = false;
+  expect(() => openSubjectRequest(workspace, "erasure", [marker])).toThrow("person");
+  expect(() => searchSubjectRequest(workspace, requestId, [marker])).toThrow("person");
+  expect(() => reviewSubjectRequest(workspace, requestId, [])).toThrow("person");
+  expect(() => requestSubjectErasureApproval(workspace, requestId, "agent")).toThrow("person");
+  expect(() => eraseSubjectRequest(workspace, requestId)).toThrow("person");
+  expect(() => closeSubjectRequest(workspace, requestId)).toThrow("person");
+  expect(() => readSubjectRequest(workspace, requestId)).toThrow("person");
+  expect(harness.createApproval).not.toHaveBeenCalled();
+  expect(harness.erase).not.toHaveBeenCalled();
+});
+
+test("requires distinct approvals bound to the review and resumes only the same execution", () => {
+  const requestId = review("erasure");
+  expect(() => eraseSubjectRequest(workspace, requestId)).toThrow("approval");
+  expect(requestSubjectErasureApproval(workspace, requestId, "agent").approval?.requestBindingDigest).toBe("d".repeat(64));
+  expect(harness.createApproval).toHaveBeenCalledWith(expect.objectContaining({
+    intentPayload: expect.objectContaining({ requestId, reviewSha256: expect.stringMatching(/^[a-f0-9]{64}$/) }),
+    quorumFloor: { requiredApprovals: 2, requireDistinctUsers: true }
+  }));
+  harness.verifyApproval.mockReturnValueOnce({ ok: false, error: "approval intent hash mismatch" });
+  expect(() => eraseSubjectRequest(workspace, requestId)).toThrow("approval");
+  harness.verifyApproval.mockReturnValueOnce({ ok: true, approval: { requiredApprovals: 1, requireDistinctUsers: true } });
+  expect(() => eraseSubjectRequest(workspace, requestId)).toThrow("two distinct approvals");
+  expect(harness.erase).not.toHaveBeenCalled();
+  harness.erase.mockImplementationOnce(() => { throw new Error(marker); });
+  expect(eraseSubjectRequest(workspace, requestId).state).toBe("erase-interrupted");
+  harness.readConsumption.mockReturnValue({ executionId: "dsar:different-request" });
+  expect(() => eraseSubjectRequest(workspace, requestId)).toThrow("different erasure");
+  harness.readConsumption.mockReturnValue({ executionId: `dsar:${requestId}` });
+  const result = eraseSubjectRequest(workspace, requestId);
+  expect(result.state).toBe("erasure-recorded");
+  expect(harness.consumeApproval).toHaveBeenCalledTimes(1);
+  expect(harness.erase).toHaveBeenLastCalledWith({ workspace, requestId, hits: [firstHit] });
+  expect(JSON.stringify(result)).not.toContain(marker);
+  expect(readFileSync(join(workspace, ".amc", "evidence.sqlite")).includes(Buffer.from(marker))).toBe(false);
+});
+
+test("recomputes the signed step hash before folding a tampered request", () => {
+  const requestId = review("rectification-note");
+  expect(recordSubjectRectificationNote(workspace, requestId, "subject-reported-inaccuracy").rectificationNote)
+    .toEqual({ action: "rectification-note", reason: "subject-reported-inaccuracy" });
+  const ledger = openLedger(workspace);
+  try {
+    const last = ledger.db.prepare("SELECT id FROM evidence_events ORDER BY rowid DESC LIMIT 1").get() as { id: string };
+    const triggers = ledger.db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'evidence_events'").all() as { name: string }[];
+    for (const { name } of triggers) ledger.db.exec(`DROP TRIGGER "${name.replaceAll('"', '""')}"`);
+    ledger.db.prepare("UPDATE evidence_events SET meta_json = json_set(meta_json, '$.dsarStep.reason', 'manual-follow-up') WHERE id = ?").run(last.id);
+  } finally {
+    ledger.close();
+  }
+  expect(() => readSubjectRequest(workspace, requestId)).toThrow("verification");
+});

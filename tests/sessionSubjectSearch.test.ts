@@ -1,0 +1,180 @@
+import Database from "better-sqlite3";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { performance } from "node:perf_hooks";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { getPublicKeyPem } from "../src/crypto/keys.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
+import { SessionService } from "../src/session/sessionService.js";
+import { readBoundedSubjectEvidence, readVerifiedSubjectMatches, searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
+import { sha256Hex } from "../src/utils/hash.js";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
+import { lockVault } from "../src/vault/vault.js";
+import { initWorkspace } from "../src/workspace.js";
+import { setMode } from "../src/mode/mode.js";
+import { CHECKPOINT_SALT_BYTES } from "../src/tools/builtin/fileCheckpoint.js";
+
+let workspace: string;
+const marker = "subject-fixture-unique";
+const sessionId = "search-fixture";
+
+beforeEach(() => {
+  for (const name of [...AGENT_ENV_MARKERS, "AMC_SESSION_STORE", "AMC_EXPECTED_MONITOR_FINGERPRINT", "AMC_NO_SIGN"]) vi.stubEnv(name, undefined);
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-subject-search-fixture");
+  vi.stubGlobal("process", Object.create(process, { stdin: { value: { isTTY: true } } }));
+  workspace = mkdtempSync(join(tmpdir(), "amc-subject-search-"));
+  initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated", witnessing: false });
+});
+
+afterEach(() => {
+  lockVault(workspace);
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  rmSync(workspace, { recursive: true, force: true });
+});
+
+function record(backend: "sqlite" | "jsonl", anchor = sessionId, message = marker) {
+  const session = new SessionService(workspace, openSessionEventStore(workspace, backend));
+  try {
+    session.open({ sessionId: anchor, agentId: "default", harnessVersion: "synthetic-search-fixture",
+      compositionDigest: sha256Hex("fixture composition"), policyDigest: sha256Hex("fixture policy") });
+    session.startTurn({ trigger: "user" });
+    const row = session.recordUserMessage(message);
+    session.endTurn({ reason: "complete" });
+    session.sealTurn();
+    session.close({ reason: "completed" });
+    return row.eventId;
+  } finally { session.disposeWithoutClosing(); }
+}
+
+test.each(["sqlite", "jsonl"] as const)("searches verified %s and returns no content or identifier", backend => {
+  const eventId = record(backend, sessionId, `This mentions ${marker} and nobody needs the rest`);
+  const file = join(workspace, backend === "sqlite" ? ".amc/evidence.sqlite" : ".amc/jsonl/events.jsonl");
+  const before = readFileSync(file);
+  const companion = backend === "sqlite" ? file + "-wal" : join(workspace, ".amc/jsonl/sessions.jsonl");
+  const companionBefore = readFileSync(companion);
+  const result = searchSessionSubjects(workspace, [marker.toUpperCase()]);
+  expect(result.complete).toBe(true);
+  expect(result.hits).toEqual([{ sessionId, eventId, eventHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+    field: "blob", identifierIndex: 0, matchKind: "normalized", wholeField: false }]);
+  expect(JSON.stringify(result)).not.toContain(marker);
+  expect(JSON.stringify(result)).not.toContain("nobody needs the rest");
+  expect(readFileSync(file)).toEqual(before);
+  expect(readFileSync(companion)).toEqual(companionBefore);
+  const access = readVerifiedSubjectMatches(workspace, result.hits, [marker.toUpperCase()]);
+  expect(access.matches).toEqual([{ ...result.hits[0], value: marker }]);
+  expect(readVerifiedSubjectMatches(workspace, [{ ...result.hits[0]!, eventHash: "0".repeat(64) }], [marker.toUpperCase()]).matches).toEqual([]);
+  expect(searchSessionSubjects(workspace, [marker], "0".repeat(64))).toMatchObject({complete: false, hits: [], omissions: ["history-unverified"]});
+  const pin = sha256Hex(getPublicKeyPem(workspace, "monitor"));
+  expect(searchSessionSubjects(workspace, [marker], pin).trustRoot).toEqual({ monitorFingerprint: pin, anchored: true });
+});
+
+test("verifies inline bytes and searches signed metadata but excludes unsigned receipt fields", () => {
+  const ledger = openLedger(workspace);
+  try {
+    ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: sha256Hex("fixture") });
+    ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "audit", inline: true,
+      payload: marker, meta: { note: marker, receipt_sha256: "excluded-fixture-word" } });
+  } finally { ledger.close(); }
+  const result = searchSessionSubjects(workspace, [marker, "excluded-fixture-word"]);
+  expect(result.hits.map(({field, matchKind, wholeField}) => ({field, matchKind, wholeField}))).toEqual([
+    { field: "metadata", matchKind: "exact", wholeField: false }, { field: "inline", matchKind: "exact", wholeField: true }]);
+});
+
+test("withholds unsafe result addresses and refuses processes carrying an agent marker", () => {
+  record("sqlite", marker, marker);
+  const result = searchSessionSubjects(workspace, [marker]);
+  expect(result.hits).toEqual([]);
+  expect(result.omissions).toContain("unsafe-address");
+  vi.stubEnv("AMC_LEASE", "synthetic-agent-marker");
+  expect(() => searchSessionSubjects(workspace, [marker])).toThrow("A person must run this command at a terminal.");
+  vi.stubEnv("AMC_LEASE", undefined);
+  setMode(workspace, "agent");
+  expect(() => searchSessionSubjects(workspace, [marker])).toThrow("A person must run this command at a terminal.");
+});
+
+test("withholds a matching disk blob whose bytes or location do not verify", () => {
+  const eventId = record("sqlite");
+  const row = readBoundedSubjectEvidence(workspace).rows.find(candidate => candidate.id === eventId)!;
+  const path = join(workspace, row.payload_path!);
+  const original = readFileSync(path);
+  writeFileSync(path, `tampered ${marker}`);
+  expect(searchSessionSubjects(workspace, [marker])).toMatchObject({complete: false, hits: [], omissions: ["payload-unavailable"]});
+  unlinkSync(path);
+  const copy = join(workspace, "same-authentic-blob");
+  writeFileSync(copy, original, { mode: 0o600 });
+  symlinkSync(copy, path);
+  expect(searchSessionSubjects(workspace, [marker])).toMatchObject({complete: false, hits: [], omissions: ["payload-unavailable"]});
+});
+
+test("refuses a 10,000-session workspace before authenticating or returning any rows and leaves evidence unchanged", () => {
+  record("sqlite");
+  const file = join(workspace, ".amc", "evidence.sqlite");
+  const db = new Database(file);
+  try {
+    db.exec(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < 9999)
+      INSERT INTO sessions (session_id, started_ts, runtime, binary_path, binary_sha256)
+      SELECT 'large-fixture-' || n, 1, 'unknown', 'fixture', 'fixture' FROM seq`);
+  } finally { db.close(); }
+  const wal = `${file}-wal`, before = readFileSync(file), beforeWal = readFileSync(wal);
+  expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ complete: false, hits: [], rowsScanned: 0, omissions: ["history-limit"] });
+  expect(readFileSync(file)).toEqual(before);
+  expect(readFileSync(wal)).toEqual(beforeWal);
+});
+
+test("matches person-supplied digits against the existing phone detector and excludes neighboring text from access", () => {
+  const eventId = record("sqlite", sessionId, "The test contact is 212 555 0147, with other private content");
+  const result = searchSessionSubjects(workspace, ["2125550147"]);
+  expect(result.hits).toEqual([{ sessionId, eventId, eventHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+    field: "blob", identifierIndex: 0, matchKind: "detector", wholeField: false }]);
+  const access = readVerifiedSubjectMatches(workspace, result.hits, ["2125550147"]);
+  expect(access.matches[0]?.value).toBe("212 555 0147");
+  expect(JSON.stringify(access)).not.toContain("other private content");
+});
+
+test("searches authenticated retained tool output and salted file pre-images", () => {
+  const session = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"),
+    { maxInlineBytes: 128, previewHeadBytes: 32, previewTailBytes: 16 });
+  try {
+    session.open({ sessionId, agentId: "default", harnessVersion: "synthetic-search-fixture",
+      compositionDigest: sha256Hex("fixture composition"), policyDigest: sha256Hex("fixture policy") });
+    session.startTurn({ trigger: "user" }); session.startStep();
+    session.recordToolCall({ toolCallId: "fixture-call", toolName: "fixture", args: "{}", dispatch: "native", parentToken: null });
+    session.retainFileCheckpoint(Buffer.concat([Buffer.alloc(CHECKPOINT_SALT_BYTES, 0xff), Buffer.from(marker)]), "fixture-call", 128);
+    const output = "unrelated ".repeat(24) + marker + " unrelated".repeat(24);
+    session.recordToolResult({ toolCallId: "fixture-call", outcome: "OK", exitCode: 0, timedOut: false, denied: false, content: output });
+    session.endStep({ stopReason: "end_turn", usage: null }); session.endTurn({ reason: "complete" }); session.sealTurn();
+    session.close({ reason: "completed" });
+  } finally { session.disposeWithoutClosing(); }
+  const result = searchSessionSubjects(workspace, [marker]);
+  expect(result.complete).toBe(true);
+  expect(result.hits.map(hit => [hit.field, hit.wholeField])).toEqual([["pre-image", true], ["spill", false], ["spill", false]]);
+});
+
+test("stops at 200 hits and signals incomplete search", () => {
+  const terms = Array.from({ length: 8 }, (_unused, index) => "result-limit-" + index);
+  const ledger = openLedger(workspace);
+  try {
+    ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: sha256Hex("fixture") });
+    for (let index = 0; index < 13; index++) {
+      ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "audit", inline: true,
+        payload: terms.join(" "), meta: { note: terms.join(" ") } });
+    }
+  } finally { ledger.close(); }
+  const result = searchSessionSubjects(workspace, terms);
+  expect(result.hits).toHaveLength(200);
+  expect(result.omissions).toEqual(["hit-limit"]);
+  expect(result.complete).toBe(false);
+});
+
+test("signals the time limit without exposing partially checked matches", () => {
+  record("sqlite");
+  const clock = vi.spyOn(performance, "now").mockReturnValueOnce(0).mockReturnValue(4000);
+  try {
+    expect(searchSessionSubjects(workspace, [marker])).toMatchObject({
+      complete: false, hits: [], rowsScanned: 0, omissions: ["time-limit"]
+    });
+  } finally { clock.mockRestore(); }
+});

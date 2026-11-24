@@ -1,0 +1,229 @@
+import { approvalRequestBindingDigest, listApprovalDecisions, loadApprovalConsumed, loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
+import { SUBJECT_ERASURE_APPROVAL_TOOL } from "../approvals/approvalEngine.js";
+import { evaluateApprovalQuorum } from "../approvals/approvalQuorum.js";
+import { regimeFloor } from "../ops/retention/regimeRetention.js";
+import { DeletionDenied, withDeletionGate } from "../residency/deletionGate.js";
+import { holdVerdict } from "../residency/legalHoldRegistry.js";
+import type { DeletionRequest } from "../residency/types.js";
+import { readBoundedSubjectEvidence, type SessionSubjectHit } from "../session/sessionSubjectSearch.js";
+import { createSpillReferenceAuthenticator } from "../session/spill/spillEvidence.js";
+import { inventorySessionSpillReferences } from "../session/spill/spillLifecycle.js";
+import { inspectSpillObject, readSpilled, removeSpillObject } from "../session/spill/spillStore.js";
+import { SPILL_INBOX_SUBJECT } from "../session/spill/spillInput.js";
+import type { SpillRef } from "../session/spill/spillTypes.js";
+import { FILE_CHECKPOINT_AUDIT } from "../tools/builtin/fileCheckpoint.js";
+import type { EvidenceEvent } from "../types.js";
+import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { readDsarWorkflowSteps, type DsarStep, type VerifiedDsarStep } from "./dsarWorkflowRecords.js";
+import { interactiveOperator } from "./operatorContext.js";
+
+const DAY_MS = 86_400_000;
+const MAX_ERASURE_SPILL_BYTES = 16 * 1024 * 1024;
+const APPROVAL_TOOL = SUBJECT_ERASURE_APPROVAL_TOOL;
+
+type Disposition =
+  | { status: "removed"; reason: "local-spill-removed" }
+  | { status: "missing"; reason: "spill-absence-unconfirmed" }
+  | { status: "manual-action"; reason: "signed-row-retained" | "mixed-content" | "history-unavailable" | "row-changed" | "session-open" | "spill-not-verified" | "spill-shared" }
+  | { status: "held"; reason: "legal-hold" }
+  | { status: "hold-unknown"; reason: "hold-registry-unavailable" }
+  | { status: "retention-conflict"; reason: "retention-minimum" | "retention-unknown" }
+  | { status: "failed"; reason: "spill-operation-failed" };
+
+export type SubjectErasureResult = { entries: Array<Pick<SessionSubjectHit, "eventId" | "field"> & Disposition>; auditEventIds: string[] };
+
+interface Input {
+  workspace: string;
+  requestId: string;
+  hits: readonly SessionSubjectHit[];
+  expectedMonitorFingerprint?: string;
+}
+
+type History = ReturnType<typeof readBoundedSubjectEvidence>;
+type RefEntry = ReturnType<typeof inventorySessionSpillReferences>["entries"][number];
+type Step<Action extends DsarStep["action"]> = Extract<DsarStep, { action: Action }>;
+
+function lastStep<Action extends DsarStep["action"]>(records: readonly VerifiedDsarStep[], action: Action): Step<Action> | undefined {
+  return [...records].reverse().find(record => record.body.action === action)?.body as Step<Action> | undefined;
+}
+
+function reviewedHits(records: readonly VerifiedDsarStep[]): { hits: SessionSubjectHit[]; reviewSha256: string } | null {
+  const search = [...records].reverse().find(record => record.body.action === "search");
+  const review = lastStep(records, "review");
+  if (search?.body.action !== "search" || review === undefined) return null;
+  const excluded = new Set(review.exclusions.map(entry => entry.hit));
+  const hits = search.body.hits.filter((_, index) => !excluded.has(index));
+  const reviewSha256 = sha256Hex(canonicalize({ hits, exclusions: review.exclusions, search: search.eventHash }));
+  return reviewSha256 === review.reviewSha256 ? { hits, reviewSha256 } : null;
+}
+
+function exactConsumedApproval(workspace: string, requestId: string, approval: Step<"approval">, reviewSha256: string): boolean {
+  const selection = { workspace, agentId: approval.agentId, approvalRequestId: approval.approvalId };
+  const consumed = loadApprovalConsumed(selection);
+  const intentId = `dsar:${requestId}`;
+  if (consumed?.executionId !== intentId) return false;
+  const request = loadApprovalRequestRecord(selection);
+  const intentHash = sha256Hex(canonicalize({ action: APPROVAL_TOOL, requestId, reviewSha256 }));
+  if (request.approvalRequestId !== approval.approvalId || request.agentId !== approval.agentId || request.intentId !== intentId
+      || request.toolName !== APPROVAL_TOOL || request.actionClass !== "WRITE_HIGH" || request.status !== "CONSUMED"
+      || request.boundHashes.intentHash !== intentHash || !request.requireDistinctUsers || request.requiredApprovals < 2) return false;
+  const digest = approvalRequestBindingDigest(request);
+  if (digest !== approval.requestBindingDigest) return false;
+  const decisions = listApprovalDecisions(selection).filter(decision => decision.authentication === "authenticated"
+    && decision.requestDigestSha256 === digest && decision.decisionTs <= consumed.consumedTs);
+  return evaluateApprovalQuorum({ request: { ...request, status: "PENDING" }, decisions, now: consumed.consumedTs }).status === "QUORUM_MET";
+}
+
+function assertErasureAuthorization(input: Input): void {
+  if (!interactiveOperator({ workspace: input.workspace }).ok || process.env.AMC_NO_SIGN === "1") {
+    throw new Error("A person at a terminal must run subject erasure with signed records.");
+  }
+  const authorized = () => {
+    const records = readDsarWorkflowSteps(input.workspace, input.requestId);
+    const start = records.at(-1)?.body, approval = lastStep(records, "approval"), review = reviewedHits(records);
+    if (records[0]?.body.action !== "open" || records[0].body.type !== "erasure" || start?.action !== "erase-started"
+      || approval === undefined || review === null || start.approvalId !== approval.approvalId || start.reviewSha256 !== review.reviewSha256) return false;
+    const prior = lastStep(records, "erasure");
+    const pending = review.hits.filter(hit => !prior?.entries.some(entry => entry.eventId === hit.eventId && entry.field === hit.field && entry.status === "removed"));
+    const pendingSha256 = sha256Hex(canonicalize(pending));
+    return start.pendingSha256 === pendingSha256 && sha256Hex(canonicalize(input.hits)) === pendingSha256
+      && exactConsumedApproval(input.workspace, input.requestId, approval, review.reviewSha256);
+  };
+  let admitted = false;
+  try { admitted = authorized(); } catch { /* Unverified records never authorize deletion. */ }
+  if (!admitted) throw new Error("Subject erasure requires two distinct approvals for these reviewed results.");
+}
+
+function deletionTarget(sessionId: string, kind: DeletionRequest["target"]["kind"]): DeletionRequest["target"] {
+  return { kind, sessionHashes: [sha256Hex(sessionId)] };
+}
+
+function readHold(workspace: string, sessionId: string, isSpill: boolean): Disposition | null {
+  const kinds = isSpill ? ["evidence-payloads", "spills"] as const : ["evidence-payloads"] as const;
+  const verdicts = kinds.map(kind => holdVerdict({ workspace, target: deletionTarget(sessionId, kind) }).verdict);
+  if (verdicts.includes("held")) return { status: "held", reason: "legal-hold" };
+  return verdicts.includes("unknown") ? { status: "hold-unknown", reason: "hold-registry-unavailable" } : null;
+}
+
+function retentionConflict(workspace: string, row: EvidenceEvent): Disposition | null {
+  try {
+    // Regime log floors also govern expiry of evidence payloads (regimeRetention's prunePayloadsAfterDays mapping).
+    const minimumDays = Math.max(regimeFloor(workspace, "payloads")?.days ?? 0, regimeFloor(workspace, "logs")?.days ?? 0);
+    return minimumDays > 0 && Date.now() - row.ts < minimumDays * DAY_MS
+      ? { status: "retention-conflict", reason: "retention-minimum" } : null;
+  } catch {
+    return { status: "retention-conflict", reason: "retention-unknown" };
+  }
+}
+
+function metadata(row: EvidenceEvent): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(row.meta_json);
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  } catch { return null; }
+}
+
+function hasIndirectReference(row: EvidenceEvent, ref: RefEntry, history: History): boolean {
+  const meta = metadata(row);
+  if (meta === null || meta.subject === SPILL_INBOX_SUBJECT) return true;
+  const aliases = history.rows.filter(candidate => candidate.session_id === row.session_id
+    && !ref.eventIds.includes(candidate.id) && metadata(candidate)?.locator === ref.locator);
+  if (aliases.length === 0) return false;
+  // The single original checkpoint twin names these same bytes for the same call. Further twins can share that
+  // retained copy. Without review of every alias, leave it in place.
+  if (meta.subject !== "file/checkpoint" || aliases.length !== 1) return true;
+  const twin = metadata(aliases[0]!);
+  return twin?.auditType !== FILE_CHECKPOINT_AUDIT || twin.callId !== meta.callId;
+}
+
+function inspectObject(workspace: string, ref: SpillRef): Disposition | null {
+  if (ref.bytes > MAX_ERASURE_SPILL_BYTES) return { status: "manual-action", reason: "spill-not-verified" };
+  const status = ref.v === 2 ? inspectSpillObject(workspace, ref).status : readSpilled(workspace, ref).status;
+  if (status === "ok") return null;
+  return status === "missing" ? { status, reason: "spill-absence-unconfirmed" } : { status: "manual-action", reason: "spill-not-verified" };
+}
+
+function eraseObject(workspace: string, row: EvidenceEvent, ref: SpillRef): Disposition {
+  const held = readHold(workspace, row.session_id, true);
+  if (held) return held;
+  const conflict = retentionConflict(workspace, row);
+  if (conflict) return conflict;
+  try {
+    return withDeletionGate({ workspace, executor: "dsar.remove-spill", target: deletionTarget(row.session_id, "evidence-payloads") }, () => {
+      const refused = readHold(workspace, row.session_id, true) ?? retentionConflict(workspace, row) ?? inspectObject(workspace, ref);
+      if (refused) return refused;
+      return removeSpillObject(workspace, ref) === "removed"
+        ? { status: "removed", reason: "local-spill-removed" } : { status: "missing", reason: "spill-absence-unconfirmed" };
+    });
+  } catch (error) {
+    if (error instanceof DeletionDenied) return error.verdict.verdict === "held"
+      ? { status: "held", reason: "legal-hold" } : { status: "hold-unknown", reason: "hold-registry-unavailable" };
+    return { status: "failed", reason: "spill-operation-failed" };
+  }
+}
+
+function assessHit(hit: SessionSubjectHit, history: History, rows: ReadonlyMap<string, EvidenceEvent>,
+  refs: ReadonlyMap<string, RefEntry>, reviewed: ReadonlySet<string>, outcomes: Map<string, Disposition>): Disposition {
+  const row = rows.get(hit.eventId);
+  if (row === undefined || row.session_id !== hit.sessionId || row.event_hash !== hit.eventHash) return { status: "manual-action", reason: "row-changed" };
+  const isSpill = hit.field === "spill" || hit.field === "pre-image";
+  const held = readHold(history.workspace, row.session_id, isSpill);
+  if (held) return held;
+  const conflict = retentionConflict(history.workspace, row);
+  if (conflict) return conflict;
+  if (!isSpill) return { status: "manual-action", reason: "signed-row-retained" };
+  if (!hit.wholeField) return { status: "manual-action", reason: "mixed-content" };
+  if (!history.sealedSessionIds.has(row.session_id)) return { status: "manual-action", reason: "session-open" };
+  const resource = refs.get(row.id);
+  if (!resource?.locator) return { status: "manual-action", reason: "spill-not-verified" };
+  if (!resource.eventIds.every(id => reviewed.has(id) && !hasIndirectReference(rows.get(id)!, resource, history))) {
+    return { status: "manual-action", reason: "spill-shared" };
+  }
+  const prior = outcomes.get(resource.locator);
+  if (prior !== undefined) return prior;
+  // A newer signed reference can extend the effective retention for the same bytes.
+  const newest = resource.eventIds.map(id => rows.get(id)!).reduce((latest, item) => item.ts > latest.ts ? item : latest, row);
+  const outcome = eraseObject(history.workspace, newest, resource.ref);
+  outcomes.set(resource.locator, outcome);
+  return outcome;
+}
+
+/** Called only after the workflow commits its two-person approval and the signed erasure intention. */
+export function executeSubjectErasure(input: Input): SubjectErasureResult {
+  assertErasureAuthorization(input);
+  const entry = (hit: SessionSubjectHit, outcome: Disposition) => ({ eventId: hit.eventId, field: hit.field, ...outcome });
+  let history: History;
+  try { history = readBoundedSubjectEvidence(input.workspace, input.expectedMonitorFingerprint); }
+  catch { return { entries: input.hits.map(hit => entry(hit, { status: "manual-action", reason: "history-unavailable" })), auditEventIds: [] }; }
+  const rows = new Map(history.rows.map(row => [row.id, row]));
+  const inventory = inventorySessionSpillReferences({ workspace: history.workspace, events: history.rows,
+    options: { expectedMonitorFingerprint: history.monitorFingerprint } });
+  const refs = new Map(inventory.entries.flatMap(ref => ref.eventIds.map(id => [id, ref] as const)));
+  const reviewed = new Set(input.hits.filter(hit => (hit.field === "spill" || hit.field === "pre-image") && hit.wholeField
+    && rows.get(hit.eventId)?.event_hash === hit.eventHash && rows.get(hit.eventId)?.session_id === hit.sessionId).map(hit => hit.eventId));
+  const outcomes = new Map<string, Disposition>();
+  return { entries: input.hits.map(hit => entry(hit, assessHit(hit, history, rows, refs, reviewed, outcomes))), auditEventIds: [] };
+}
+
+/** Confirm an authorized outcome and current object absence; ordinary missing or altered evidence stays a finding. */
+export function subjectErasureVerificationLines(workspace: string, sessionRows: readonly EvidenceEvent[], requestId: string): string[] {
+  try {
+    const records = readDsarWorkflowSteps(workspace, requestId);
+    const review = reviewedHits(records), approval = lastStep(records, "approval"), outcome = lastStep(records, "erasure");
+    if (approval === undefined || review === null || outcome === undefined
+        || !exactConsumedApproval(workspace, requestId, approval, review.reviewSha256)) return [];
+    const removed = new Set(outcome.entries.filter(entry => entry.status === "removed" && entry.reason === "local-spill-removed"
+      && (entry.field === "spill" || entry.field === "pre-image")).map(entry => `${entry.eventId}:${entry.field}`));
+    const accepted = new Map(review.hits.filter(hit => removed.has(`${hit.eventId}:${hit.field}`)).map(hit => [hit.eventId, hit]));
+    const authenticate = createSpillReferenceAuthenticator(workspace);
+    return sessionRows.flatMap(row => {
+      const hit = accepted.get(row.id);
+      if (hit === undefined || hit.sessionId !== row.session_id || hit.eventHash !== row.event_hash) return [];
+      const evidence = authenticate(row);
+      if (evidence.status !== "ok" || evidence.ref === null || inspectObject(workspace, evidence.ref)?.status !== "missing") return [];
+      return [`Event ${escapeTerminalControls(row.id)}: payload erased under request ${escapeTerminalControls(requestId)}`];
+    });
+  } catch { return []; } // No expected-absence line is emitted without a verified signed outcome.
+}
