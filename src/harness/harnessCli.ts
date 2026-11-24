@@ -106,7 +106,7 @@ export async function resolveHarnessRef(workspace: string, ref: string): Promise
     // Recomputed, never the row's stored claim; no fallback to another record of the session.
     const match = harnessRowsOf(readNativeSessionEvents(workspace, sessionId))
       .find(row => row.problem === null && row.record !== null && harnessDigest(row.record) === ref)?.record;
-    if (match === undefined) throw new HarnessCliError(`No verified record in session ${sessionId} recomputes to harness ${ref}.`);
+    if (match === undefined || match === null) throw new HarnessCliError(`No verified record in session ${sessionId} recomputes to harness ${ref}.`);
     return { ...found, label: `harness ${ref.slice(0, 16)} (session ${sessionId})`, record: match, digest: harnessDigest(match) };
   }
   return sessionRecord(workspace, ref);
