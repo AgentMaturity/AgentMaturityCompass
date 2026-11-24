@@ -1,4 +1,4 @@
-import { forMatching, globToRegExp, readWorkspaceFile, walkWorkspace } from "./workspaceWalk.js";
+import { forMatching, globToRegExp, WORKSPACE_IO, type SearchIo } from "./workspaceWalk.js";
 
 /**
  * The grep scan (SH-TOOLS-04), run inside the search worker: ripgrep's everyday options over the JavaScript engine,
@@ -87,11 +87,11 @@ function renderFile(path: string, lines: readonly string[], hits: readonly numbe
   return { rows, grouped };
 }
 
-export function scanGrep(workspace: string, args: GrepArgs): ScanResult {
+export function scanGrep(workspace: string, args: GrepArgs, io: SearchIo = WORKSPACE_IO): ScanResult {
   const pattern = compile(args);
   if (typeof pattern === "string") return { ok: false, output: pattern };
   const include = args.include === undefined ? null : globToRegExp(args.include);
-  const walked = walkWorkspace(workspace, { maxFiles: MAX_FILES_WALKED, maxFileBytes: MAX_FILE_BYTES, includeIgnored: args.includeIgnored, path: args.path });
+  const walked = io.walk(workspace, { maxFiles: MAX_FILES_WALKED, maxFileBytes: MAX_FILE_BYTES, includeIgnored: args.includeIgnored, path: args.path });
   const out: string[] = [];
   let emittedBytes = 0;
   let scannedBytes = 0;
@@ -117,7 +117,7 @@ export function scanGrep(workspace: string, args: GrepArgs): ScanResult {
     if (include && !include.test(forMatching(relativePath))) continue;
     const remaining = args.maxScannedBytes - scannedBytes;
     if (remaining === 0) { hitScanCap = true; break; }
-    const file = readWorkspaceFile(workspace, relativePath, remaining, MAX_FILE_BYTES);
+    const file = io.read(workspace, relativePath, remaining, MAX_FILE_BYTES);
     if (file === null) continue;
     scannedBytes += file.bytes.length;
     if (file.size > MAX_FILE_BYTES) continue;

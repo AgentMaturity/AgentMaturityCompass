@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { readInPinnedDirectory, type PinnedRead } from "./pinnedReadBinding.js";
+import { readBinding, readInPinnedDirectory, type PinnedRead } from "./pinnedReadBinding.js";
 
 const HERE = fileURLToPath(import.meta.url);
 const ENTRY = "--amc-toolhub-pinned-read";
@@ -28,6 +28,17 @@ if (process.argv[2] === ENTRY && process.argv[1] && realpathSync(process.argv[1]
   } catch (error) {
     fail(error as NodeJS.ErrnoException);
   }
+}
+
+/**
+ * HP-36 fifth review: the whole file at `path` under a held `root`, read by the same pinned child ToolHub uses (the
+ * root entered by identity, each folder by name with its identity checked, the leaf opened without following).
+ * Null when the file is absent at binding time. Shared by the native file tools for a confined (eval attempt) call.
+ */
+export function readPinnedFile(root: PinnedRead["root"], path: string): Buffer | null {
+  const binding = readBinding(root, path);
+  if (binding.identity === null) return null;
+  return runPinnedRead({ root, path, folders: binding.folders, identity: binding.identity, end: "Infinity" });
 }
 
 export function runPinnedRead(job: PinnedRead): Buffer {

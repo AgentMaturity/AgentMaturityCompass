@@ -10,7 +10,8 @@ import { EditPlanError, planLiteralEdits, type LiteralEdit } from "./fsEditPlan.
 import { scanRegularFile } from "./fsRegularFile.js";
 import { commitOne, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, writeTarget } from "./fsWritePrimitives.js";
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
-import { boundaryRoot, insideWorkspace } from "./workspacePath.js";
+import { readPinnedFile } from "../../toolhub/toolhubExecutors/pinnedRead.js";
+import { confinedRoot, insideWorkspace } from "./workspacePath.js";
 
 export { insideWorkspace } from "./workspacePath.js";
 
@@ -62,7 +63,20 @@ function binaryMediaType(prefix: Buffer): string {
 }
 
 /** Stream the full observation while retaining only a capped raw prefix or numbered line range. */
-function readPresentation(full: string, path: string, maxBytes: number, range: { offset: number; limit: number } | null) {
+/**
+ * The file's bytes through `consume`: from disk, or for a confined call (HP-36 fifth review) through the pinned reader
+ * with the saved attempt folder as the held root, so the open happens inside that folder whatever is at its path.
+ */
+function observe(full: string, path: string, boundary: ToolExecution["fileBoundary"], consume: (chunk: Buffer) => void): { readonly digest: string; readonly bytes: number } {
+  if (boundary === undefined) return scanRegularFile(full, consume);
+  // ponytail: the confined read holds the whole file in memory (attempt files are small); stream it if that changes.
+  const bytes = readPinnedFile(confinedRoot(boundary), full);
+  if (bytes === null) throw Object.assign(new Error(`"${path}" does not exist`), { code: "ENOENT" });
+  for (let at = 0; at < bytes.length; at += 64 * 1024) consume(bytes.subarray(at, at + 64 * 1024));
+  return { digest: sha256Hex(bytes), bytes: bytes.length };
+}
+
+function readPresentation(full: string, path: string, maxBytes: number, range: { offset: number; limit: number } | null, boundary?: ToolExecution["fileBoundary"]) {
   const chunks: Buffer[] = [];
   let retained = 0;
   let shownBytes = 0;
@@ -81,7 +95,7 @@ function readPresentation(full: string, path: string, maxBytes: number, range: {
   let selectedLines = 0;
   let endsWithNewline = true;
   const notText = () => new Error(`"${path}" is not UTF-8 text (binary or another encoding); read it without offset and limit`);
-  const observation = scanRegularFile(full, chunk => {
+  const observation = observe(full, path, boundary, chunk => {
     if (range === null) { append(chunk); return; }
     try {
       if (chunk.includes(0)) throw notText();
@@ -189,9 +203,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         const range = args.offset === undefined && args.limit === undefined
           ? null
           : { offset: args.offset ?? 1, limit: args.limit ?? DEFAULT_LINE_LIMIT };
-        const shown = readPresentation(full, args.path, args.maxBytes, range);
-        // HP-36 fourth review: a confined read stands only if its folder is still the saved one after the open.
-        if (execution.fileBoundary !== undefined) boundaryRoot(execution.fileBoundary);
+        const shown = readPresentation(full, args.path, args.maxBytes, range, execution.fileBoundary);
         // The streamed digest covers bytes outside the retained prefix/range too.
         ledger.recordReadDigest(execution.agentId, full, shown.digest, shown.seen);
         return { ok: true, output: shown.output, bytes: shown.retainedBytes };
@@ -216,7 +228,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         const args = writeArgs.parse(execution.arguments);
         refuseRedactionPlaceholder(args.content, "fs.write");
         const { full, rel } = writeTarget(execution.workspace, args.path, execution.fileBoundary);
-        const before = readBeforeWrite(full, args.path);
+        const before = readBeforeWrite(full, args.path, execution.fileBoundary);
         const verdict = ledger.mayWrite(execution.agentId, full, before === null ? undefined : sha256Hex(before));
         if (!verdict.ok) throw refuseBeforeWrite(verdict.reason);
         const after = Buffer.from(args.content, "utf8");
@@ -280,7 +292,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         const { full, rel } = writeTarget(execution.workspace, args.path, execution.fileBoundary);
         // Read before the policy check, and write only if the file still holds
         // these bytes: the plan, the diff and the evidence all describe them.
-        const raw = readBeforeWrite(full, args.path);
+        const raw = readBeforeWrite(full, args.path, execution.fileBoundary);
         const verdict = ledger.mayEdit(execution.agentId, full, raw === null ? undefined : sha256Hex(raw));
         if (!verdict.ok) throw refuseBeforeWrite(verdict.reason);
         if (raw === null) throw refuseBeforeWrite(`"${args.path}" changed while this call ran — read it again, then retry`);

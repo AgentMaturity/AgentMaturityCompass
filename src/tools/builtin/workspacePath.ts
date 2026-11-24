@@ -3,12 +3,22 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { aliasedSegmentReason, fileIdentity, protectedDirectoryIdentities } from "../../toolhub/protectedPaths.js";
 import { isWithin } from "../../utils/pathSafety.js";
 import type { FileBoundary } from "../toolTypes.js";
+import { pinnedDirectoryRefusal } from "./pinnedDirectory.js";
+
+/**
+ * HP-36 fifth review: the confined folder as a held root for the pinned reader and writer: its real path with the
+ * device and inode saved when it was made (checked now too, so a folder already replaced is refused at once).
+ */
+export function confinedRoot(boundary: FileBoundary): { readonly path: string; readonly dev: string; readonly ino: string } {
+  return { path: boundaryRoot(boundary), dev: boundary.dev, ino: boundary.ino };
+}
 
 /**
  * HP-36 fourth review: the real path of a confined call's folder, only while it is still the folder whose device and
  * inode were saved when it was made; a folder replaced at that path (or gone) is refused, never followed.
  */
 export function boundaryRoot(boundary: FileBoundary): string {
+  if (pinnedDirectoryRefusal() !== null) throw Object.assign(new Error("platform-unsupported: a confined call needs a held folder, which this platform cannot give"), { code: "ERR_AMC_PLATFORM_UNSUPPORTED" });
   let here;
   try { here = statSync(boundary.path, { bigint: true }); } catch { here = null; } // gone is refused below, like replaced
   if (here === null || !here.isDirectory() || String(here.dev) !== boundary.dev || String(here.ino) !== boundary.ino) {

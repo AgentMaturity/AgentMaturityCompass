@@ -42,9 +42,10 @@ amc eval suite rank <results.json> [<results.json> ...] [--json]
   after a read, the whole evaluation stops; it is never reported as one unreadable file. During the attempt the agent's
   own file tools (`fs.read`, `fs.write`, `fs.edit`, `glob`, `grep`) are confined to the attempt folder by the same path
   resolution that opens the file, not only by a check before the call, and the folder's saved device and inode are
-  the authority where the file is used: a read is kept only if the folder is still that folder after the open, writes
-  pin that folder by its identity, a search checks it before and after its walk, and command staging enters only that
-  folder. Where the held folder cannot be had (a write on Windows), the call is refused, never widened to the workspace. A declared output that exists but is refused makes the command check an `error`
+  the authority where the file is used: reads (and the read half of an edit) go through the same pinned reader ToolHub
+  uses, with the saved folder as the held root; writes pin that folder by its identity; `glob` and `grep` walk inside
+  the held folder in a child process, listing each folder from inside it and never following a link; and command
+  staging enters only that folder. A folder put at the attempt's path in between is never read or walked. Where the held folder cannot be had (a write on Windows), the call is refused, never widened to the workspace. A declared output that exists but is refused makes the command check an `error`
   (`output-refused`) before anything runs; an output that is simply absent is reported as missing. Fixture and grader
   files are snapshotted the same way, so a hard-linked file in a suite folder (as some package managers create) is
   refused when the suite loads.

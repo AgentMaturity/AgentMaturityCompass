@@ -11,7 +11,8 @@ import { readRegularFile, regularFileStat, scanRegularFile } from "./fsRegularFi
 import { unifiedDiff } from "./lineDiff.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
 import { runPinnedHelper, type PinnedJob, type PinnedOp, type PinnedOutcome, type PinnedRunOptions } from "./pinnedWriteHelper.js";
-import { boundaryRoot, insideWorkspace } from "./workspacePath.js";
+import { readPinnedFile } from "../../toolhub/toolhubExecutors/pinnedRead.js";
+import { boundaryRoot, confinedRoot, insideWorkspace } from "./workspacePath.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
 
 /**
@@ -48,9 +49,10 @@ export function writeTarget(workspace: string, path: string, boundary?: ToolExec
  * permission, a path that moved while opening) is a refusal before any byte is written, so a journaled call records a
  * definite failure; the message names the path the agent gave, never the host path.
  */
-export function readBeforeWrite(full: string, shown: string): Buffer | null {
+export function readBeforeWrite(full: string, shown: string, boundary?: ToolExecution["fileBoundary"]): Buffer | null {
   try {
-    return readIfExists(full);
+    // HP-36 fifth review: a confined call reads through the pinned reader with its saved folder as the held root.
+    return boundary === undefined ? readIfExists(full) : readPinnedFile(confinedRoot(boundary), full);
   } catch (error) {
     throw refuseBeforeWrite((error instanceof Error ? error.message : String(error)).split(full).join(shown));
   }
@@ -216,7 +218,7 @@ export function pinnedWorkspaceRoot(workspace: string): PinnedJob["root"] {
  * HP-36 fourth review: a confined call's root is its saved folder, entered by the identity saved when it was made; a
  * folder replaced at that path is refused before anything is written.
  */
-function confinedRoot(boundary: NonNullable<ToolExecution["fileBoundary"]>): PinnedJob["root"] {
+function confinedWriteRoot(boundary: NonNullable<ToolExecution["fileBoundary"]>): PinnedJob["root"] {
   let path: string;
   try { path = boundaryRoot(boundary); } catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), 0, false); }
   const id = lstatSync(path, { bigint: true });
@@ -288,7 +290,7 @@ export function commitPlanned(execution: ToolExecution, ledger: ReadBeforeEditLe
     try { stillAsPlanned(execution, ledger, change.full, change.path, change.before); }
     catch (error) { throw new CommitStopped(error instanceof Error ? error.message : String(error), 0, false); }
   }
-  commitPinnedChanges(execution.fileBoundary === undefined ? pinnedWorkspaceRoot(execution.workspace) : confinedRoot(execution.fileBoundary), changes, pinned);
+  commitPinnedChanges(execution.fileBoundary === undefined ? pinnedWorkspaceRoot(execution.workspace) : confinedWriteRoot(execution.fileBoundary), changes, pinned);
 }
 
 /** Commit changes after the caller's policy checks. ToolHub streams the old file's digest instead of keeping its bytes. */

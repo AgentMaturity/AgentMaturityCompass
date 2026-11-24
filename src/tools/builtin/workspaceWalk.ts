@@ -170,6 +170,16 @@ function ignored(path: string, isDirectory: boolean, rules: readonly IgnoreRule[
   return result;
 }
 
+/**
+ * HP-36 fifth review: how a scan sees the file system. The default looks paths up under the workspace; a confined
+ * search (src/tools/builtin/heldSearch.ts) supplies one that works inside a held folder.
+ */
+export interface SearchIo {
+  readonly walk: (workspace: string, limits: WalkLimits) => WalkResult;
+  readonly read: (workspace: string, path: string, maxBytes: number, maxFileBytes?: number) => WorkspaceFile | null;
+  readonly modified: (workspace: string, paths: readonly string[]) => Map<string, number>;
+}
+
 /** Walk workspace-relative paths, pruning ignored directories before they consume the file cap. */
 export function walkWorkspace(workspace: string, limits: WalkLimits): WalkResult {
   const root = realpathSync.native(workspace);
@@ -328,3 +338,6 @@ export function modifiedAt(workspace: string, paths: readonly string[]): Map<str
   }
   return times;
 }
+
+/** The ordinary file system view: paths looked up under the workspace. */
+export const WORKSPACE_IO: SearchIo = { walk: walkWorkspace, read: readWorkspaceFile, modified: modifiedAt };
