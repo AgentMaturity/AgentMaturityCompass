@@ -188,4 +188,25 @@ describe("amc harness show | diff | verify (HP-35)", () => {
     expect((await resolveHarnessRef(dir, id)).label).toBe(`session ${id}`);
     await expect(resolveHarnessRef(dir, id, { file: true })).rejects.toThrow(/is not a JSON file|is not a harness record/);
   });
+
+  it("show takes --credentials-home, diff takes --file, verify prints JSON, and an unexpected error is one plain line", async () => {
+    const dir = workspace();
+    const creds = realpathSync(mkdtempSync(join(tmpdir(), "amc-harness-cli-creds-")));
+    dirs.push(creds);
+    mkdirSync(join(creds, "skills", "credskill"), { recursive: true });
+    writeFileSync(join(creds, "skills", "credskill", "SKILL.md"), "---\nname: credskill\ndescription: d\n---\nbody\n");
+    expect(JSON.parse(await cli(dir, "show", "--credentials-home", creds, "--json")).record.workspace.skills).toEqual([expect.objectContaining({ name: "credskill" })]);
+    writeFileSync(join(dir, "a"), await cli(dir, "show", "--json"));
+    expect(await cli(dir, "diff", "a", "a", "--file")).toContain("Same harness");
+    const id = session(dir);
+    expect(JSON.parse(await cli(dir, "verify", id, "--json"))).toMatchObject({ sessionId: id, matches: true });
+    vi.spyOn(process, "cwd").mockReturnValue(join(dir, "missing-folder"));
+    const out: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((text: string) => { out.push(text); });
+    const program = new Command().exitOverride();
+    registerHarnessCommands(program);
+    await program.parseAsync(["node", "amc", "harness", "verify", "x"]);
+    expect(out.join("\n")).toMatch(/^(No session x|The harness record could not be read)/);
+    expect(process.exitCode).toBe(1);
+  });
 });

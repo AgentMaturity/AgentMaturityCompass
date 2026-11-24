@@ -6104,6 +6104,7 @@ Name the parts that differ between two harness records (each a session id, a har
 
 | Option | Description |
 |--------|-------------|
+| `--file` | - |
 | `--json` | - |
 
 #### `amc harness show`
@@ -6114,6 +6115,7 @@ Show this workspace's harness record for an agent, as a session started now woul
 | Option | Description |
 |--------|-------------|
 | `--agent <id>` | - |
+| `--credentials-home <dir>` | - |
 | `--json` | - |
 
 #### `amc harness verify`

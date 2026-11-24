@@ -7,6 +7,7 @@ import YAML from "yaml";
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { loadNativeCommandHooks, trustNativeCommandHooks } from "../src/extensions/nativeCommandHookConfig.js";
 import { recheckHarnessRecord, recordHarnessRecord } from "../src/harness/harnessEvidence.js";
+import { composeToolsetHarness } from "../src/harness/toolsetHarness.js";
 import { cachedByWalk, statWalk } from "../src/harness/harnessRead.js";
 import { harnessRowsOf } from "../src/harness/harnessRows.js";
 import { readWorkspaceHarness } from "../src/harness/harnessWorkspace.js";
@@ -218,5 +219,21 @@ describe("harness evidence review fixes (HP-35)", () => {
     const [first, second] = harnessRowsOf(session.rows);
     expect(second!.record!.run).toEqual(first!.record!.run);
     expect(second!.harnessDigest).not.toBe(first!.harnessDigest);
+  });
+
+  it("M4: the toolset re-check does nothing before the first record or without a writer, then follows the bound caller inputs", () => {
+    const { dir } = folder();
+    const session = fakeSession(dir, OPEN);
+    let writer: typeof session | null = null;
+    const toolset = composeToolsetHarness({ workspace: dir, sessionId: () => "s1", skillRoots: [], offered: () => [],
+      shell: { decision: "confined", optInSource: null }, session: () => writer });
+    toolset.recheck();
+    expect(session.rows).toHaveLength(1);
+    recordHarnessRecord(session, { route: route({}), sources: [], toolset });
+    toolset.recheck(); // bound, but no writer handed over yet
+    writer = session;
+    writeFileSync(join(dir, "AGENTS.md"), "another rule\n");
+    toolset.recheck();
+    expect(harnessRowsOf(session.rows)).toHaveLength(2);
   });
 });
