@@ -277,7 +277,7 @@ export class AMCNativeClient {
     // The cold verifier must use the very same pinned executable, even if the caller edits its options array.
     this.command = Object.freeze([...command]) as readonly [string, ...string[]];
     const lease = options.leaseToken; if (lease !== undefined && (typeof lease !== "string" || !/^[A-Za-z0-9_.-]{1,8192}$/.test(lease))) throw new AMCNativeInputError("leaseToken must be a lease token");
-    this.env = { ...(options.inheritEnv === true ? process.env : runtimeChildEnv(process.env)), ...options.env, [NATIVE_TASK_LEASE_FD_ENV]: lease === undefined ? undefined : String(NATIVE_TASK_LEASE_FD) };
+    this.env = { ...runtimeChildEnv(process.env, options.inheritEnv === true), ...options.env, [NATIVE_TASK_LEASE_FD_ENV]: lease === undefined ? undefined : String(NATIVE_TASK_LEASE_FD) };
     this.agentId = options.agentId ?? "default";
     const args = [...this.command.slice(1), "acp", "--provider", options.provider];
     for (const [flag, value] of [["--model", options.model], ["--credential", options.credential],

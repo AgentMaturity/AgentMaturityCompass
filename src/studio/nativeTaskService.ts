@@ -1,4 +1,5 @@
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
+import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
 import { assertNativeTaskData, assertNativeTaskInputCapability, dispatchNativeTaskInput, nativeTaskInputCapabilities,
   nativeTaskForkSchema, nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, type PreparedNativeTaskInput, NATIVE_TASK_MAX_PARTS_BYTES } from "./nativeTaskInput.js";
@@ -6,6 +7,7 @@ import { encodeNativeOrderedInput } from "../attachments/nativeOrderedInput.js";
 import { encodeNativeAudioInput } from "../attachments/nativeAudioInput.js";
 import { sessionSpillCap } from "../session/sessionPayloadCap.js";
 import { resolve } from "node:path";
+import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { fileURLToPath } from "node:url";
 import { AMCNativeClient, AMCNativeRefusedError, type AMCNativeSession, type AMCNativeTurn } from "../sdk/nativeAgentClient.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
@@ -38,7 +40,7 @@ import { readNativeTaskProjection, projectNativeTaskUpdate, type NativeTaskProje
 import { inspectJsonlSessionRecovery } from "../session/jsonlContinuation.js";
 import { deriveExecutionStatus } from "../execution/executionContract.js";
 import { sessionReceipts } from "../execution/executionStatus.js";
-import { assertNativeStorageAdmission, nativeTurnFailure, nativeTurnFailureWords, turnFailureWords } from "./nativeResidency.js";
+import { assertNativeStorageAdmission, nativeTurnFailure, nativeTurnFailureWords, nativeUpdateStartupRefusal, turnFailureWords } from "./nativeResidency.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskState, type NativeTaskView } from "./nativeTaskTypes.js";
 
@@ -351,11 +353,10 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       TRUST_WORKSPACE_ENV];
     if (credentialed(provider)) permitted.push(REFS[provider]);
     for (const name of permitted) if (environment[name] !== undefined) env[name] = environment[name];
-    // The operator's external rollback checkpoints must remain the same across
-    // parent/child inspection. A different HOME is not authority to start a new
-    // checkpoint history. This value cannot come from browser task arguments.
     env.AMC_HOME = paths.homeDir; env.AMC_CREDENTIALS_FILE = paths.file; env.AMC_VAULT_REMEMBER = "0";
-    return env;
+    const checkpoints = controlCheckpointRoot(environment.AMC_HOME?.trim() || environment.AMC_CONTROL_CHECKPOINT_DIR?.trim() ? environment : process.env, workspace);
+    if (!env.AMC_CONTROL_CHECKPOINT_DIR?.trim() && controlCheckpointRoot(env) !== checkpoints) env.AMC_CONTROL_CHECKPOINT_DIR = checkpoints;
+    return runtimeChildEnv(env, true);
   }
   async function configuration(actor: NativeTaskActor): Promise<NativeTaskConfiguration> {
     assertActor(actor);
@@ -397,8 +398,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         boundary: "Provider access is not pre-tested. Stub records a canned local demonstration, not a model answer. Limits apply per native turn; existing signed budgets govern aggregate spending. No custom origins, commands, MCP mounts or grants can be supplied by the browser." };
   }
   async function prepare(actor: NativeTaskActor, entry: Entry, mode: "new" | "resume" | { readonly forkFrom: string }, input?: PreparedNativeTaskInput): Promise<void> {
-    const resume = mode === "resume";
-    const d = entry.descriptor;
+    const resume = mode === "resume", d = entry.descriptor;
     assertToolPin(d);
     const config = await configuration(actor);
     if (d.tools === "workspace" && !config.scope.ready) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, config.scope.message);
@@ -430,6 +430,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     const abortSetup = () => { void entry.client?.close(); };
     entry.startupAbort.signal.addEventListener("abort", abortSetup, { once: true });
     try { entry.session = resume ? await entry.client.resumeSession(d.sessionId!) : typeof mode === "object" ? await entry.client.forkSession(mode.forkFrom) : await entry.client.newSession(); }
+    catch (error) { throw nativeUpdateStartupRefusal(error); }
     finally { entry.startupAbort.signal.removeEventListener("abort", abortSetup); }
     if (!resume || lease) persist(entry, { ...(resume ? {} : { sessionId: entry.session.sessionId }), ...(lease ? { leaseId: lease.payload.leaseId } : {}) });
     // P1-67: this runtime now holds the writer claim, so the previous one is gone; its lease must not stay live.

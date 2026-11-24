@@ -120,8 +120,16 @@ export function unfinishedRewindOf(workspace: string, sessionId: string): string
 
 /** Errors in the rewind rows that concern this session, as the run verifier reports them. Empty when there are none. */
 export function rewindVerificationErrors(workspace: string, sessionId: string, sessionRows: readonly EvidenceEvent[]): string[] {
-  const forkRows = sessionRows.filter((row) => row.event_type === "audit" && metaOf(row).auditType === FORK_AFTER_REWIND_AUDIT);
+  return readRewindVerifier(workspace)(sessionId, sessionRows);
+}
+
+export function readRewindVerifier(workspace: string): (sessionId: string, sessionRows: readonly EvidenceEvent[]) => string[] {
   const ops = rewindRows(workspace);
+  return (sessionId, sessionRows) => verifyRewindRows(ops, sessionId, sessionRows);
+}
+
+function verifyRewindRows(ops: readonly OpsRow[], sessionId: string, sessionRows: readonly EvidenceEvent[]): string[] {
+  const forkRows = sessionRows.filter((row) => row.event_type === "audit" && metaOf(row).auditType === FORK_AFTER_REWIND_AUDIT);
   const errors: string[] = [];
   if (ops.some((entry) => entry.meta.subjectId === sessionId && entry.payload === null)) errors.push(UNREADABLE);
   for (const finished of ops.filter((entry) => entry.meta.auditType === REWIND_FINISHED_AUDIT && entry.meta.subjectId === sessionId && entry.payload !== null)) {

@@ -12,6 +12,8 @@ import {
   applyGuardrailControlProfile,
   guardrailControlHeadsDir,
   guardrailControlStatePath,
+  inspectGuardrailControlState,
+  inspectGuardrailControlStateReadOnly,
   readGuardrailControlState,
   setGuardrailRequested,
   type GuardrailControlState
@@ -108,6 +110,25 @@ afterAll(() => {
 });
 
 describe("signed guardrail control state", () => {
+  test("returns an invalid initialized snapshot when resolving external checkpoints throws", () => {
+    const ws = workspace();
+    const original = process.env.AMC_CONTROL_CHECKPOINT_DIR;
+    const obstructed = join(checkpointRoot, "not-a-directory");
+    writeFileSync(obstructed, "fixture obstruction");
+    process.env.AMC_CONTROL_CHECKPOINT_DIR = obstructed;
+    try {
+      for (const inspect of [inspectGuardrailControlState, inspectGuardrailControlStateReadOnly]) {
+        expect(inspect(ws)).toMatchObject({
+          integrity: "invalid", initialized: true, state: null, headRevision: null,
+          reason: expect.stringContaining("Checkpoint storage requires a directory")
+        });
+      }
+    } finally {
+      if (original === undefined) delete process.env.AMC_CONTROL_CHECKPOINT_DIR;
+      else process.env.AMC_CONTROL_CHECKPOINT_DIR = original;
+    }
+  });
+
   test("persists requested state with a verified artifact signature", () => {
     const ws = workspace();
     const written = setGuardrailRequested({

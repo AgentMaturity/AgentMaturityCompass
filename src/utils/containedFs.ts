@@ -10,10 +10,11 @@
  */
 import { randomBytes } from "node:crypto";
 import {
-  closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, unlinkSync, writeSync,
+  closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync, writeSync,
   type Stats
 } from "node:fs";
 import { join } from "node:path";
+import { boundedRead } from "./boundedRead.js";
 import { noteCheckPassWrite, statIdentityInPass } from "./checkPass.js";
 
 const SEGMENT = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,255}$/;
@@ -99,18 +100,24 @@ export function readContainedOrNull(root: string, rel: string, maxBytes: number)
 }
 
 function readContainedOnce(root: string, rel: string, maxBytes: number): Buffer | null {
+  return readContainedStream(root, rel, (fd, opened, path) => {
+    if (opened.size > maxBytes) throw new Error(`${path} exceeds ${maxBytes} bytes`);
+    return boundedRead(fd, maxBytes);
+  });
+}
+
+/** Visit a contained file on a verified descriptor, with its size at open. */
+export function readContainedStream<T>(root: string, rel: string, read: (fd: number, opened: Stats, path: string) => T): T | null {
   const { path, parts, stat } = resolveContained(root, rel, false);
   if (stat === null) return null;
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const opened = fstatSync(fd);
     checkedFile(path, opened);
-    if (opened.size > maxBytes) throw new Error(`${path} exceeds ${maxBytes} bytes`);
     const now = lstatOrNull(path);
     if (now === null || now.dev !== opened.dev || now.ino !== opened.ino) throw new ReplacedWhileRead(`${path} changed while it was opened`);
     directoryChain(root, parts.slice(0, -1), false);
-    const bytes = Buffer.alloc(opened.size);
-    return bytes.subarray(0, readSync(fd, bytes, 0, bytes.length, 0));
+    return read(fd, opened, path);
   } finally {
     closeSync(fd);
   }

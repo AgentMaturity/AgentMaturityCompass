@@ -26,7 +26,7 @@
  */
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { canonicalMetadataForHash } from "../ledger/eventHash.js";
-import { getPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
+import { getPublicKeyPem, getSigningPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
 import { admitSessionEnvelope, SESSION_GENESIS } from "../session/sessionTypes.js";
 import { loadBlobPlaintext } from "../storage/blobs/blobStore.js";
 import { pathExists } from "../utils/fs.js";
@@ -36,7 +36,7 @@ import { validateSurfaceCompactions } from "../session/surfaceCompaction.js";
 import { overflowRetryProblems } from "../session/overflowRetryRule.js";
 import { routeFailoverProblems } from "../session/routeFailoverRule.js";
 import { legacyLedgerRowKeys, operationalSessionProblems } from "../keys/operationalLedgerReader.js";
-import { boundProviderKey } from "../keys/keyset.js";
+import { boundProviderKey, keysetAnchoring } from "../keys/keyset.js";
 import { verifySessionRecords } from "./sessionRecordVerification.js";
 import { admitKey } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
@@ -59,6 +59,8 @@ export interface StoredSessionVerifyOptions {
   readonly expectedMonitorFingerprint?: string;
   /** Session lifecycle rows, when the caller can supply them. */
   readonly sessionRecords?: readonly SessionRecord[];
+  /** Bounded local evidence snapshots cannot admit foreign history or reread delegated streams. */
+  readonly localAuthorityOnly?: true;
 }
 
 export interface StoredSessionTrustRoot {
@@ -71,6 +73,7 @@ export interface StoredSessionVerifyResult {
   readonly ok: boolean;
   readonly errors: readonly string[];
   readonly trustRoot: StoredSessionTrustRoot;
+  readonly localRowKeys?: readonly string[];
 }
 
 /**
@@ -189,9 +192,9 @@ function verifyGlobalChainAndSignatures(
   rows: readonly EvidenceEvent[],
   workspace: string,
   errors: string[],
-  checkPayloads = true
+  checkPayloads: boolean,
+  monitorKeys: readonly string[]
 ): void {
-  const monitorKeys = legacyLedgerRowKeys(workspace);
   const seenIds = new Set<string>();
   let previous = GLOBAL_GENESIS;
   for (const event of rows) {
@@ -210,6 +213,25 @@ function verifyGlobalChainAndSignatures(
 
     previous = event.event_hash;
   }
+}
+
+function currentLocalAuthority(workspace: string, expected: string | null, errors: string[], trust?: TrustContext) {
+  let keys: string[] = [], monitorFingerprint: string | null = null;
+  const expectedFingerprint = expected?.toLowerCase() ?? null;
+  try {
+    if (boundProviderKey(workspace, "ledger-row") !== null) throw new Error("Provider-backed session rows cannot be opened by the bounded local verifier");
+    if (!expectedFingerprint && keysetAnchoring(workspace).state !== "committed") throw new Error("Pin the current workspace ledger key before reading its evidence");
+    const key = getSigningPublicKeyPem(workspace, "ledger-row");
+    monitorFingerprint = sha256Hex(key);
+    if (expectedFingerprint !== null && monitorFingerprint !== expectedFingerprint) throw new Error("The ledger key does not match the independent pin");
+    if (trust && admitKey({ publicKeyPem: key, purpose: "ledger-row", signature: "bounded snapshot", context: trust }).status !== "admitted") {
+      throw new Error("The workspace ledger key was not admitted");
+    }
+    keys = [key];
+  } catch (error) {
+    errors.push(error instanceof Error ? error.message : "Local session authority could not be checked");
+  }
+  return { keys, root: { anchored: keys.length > 0, monitorFingerprint, expectedFingerprint } };
 }
 
 /**
@@ -282,9 +304,13 @@ export function verifyStoredSessionEventMetadata(
 /** Both verdicts: trust root, operational rows, chain and signatures, envelopes, records; `full` adds payloads and compactions. */
 function verifyStoredSession(workspace: string, rows: readonly EvidenceEvent[], options: StoredSessionVerifyOptions, full: boolean): StoredSessionVerifyResult {
   const errors: string[] = [];
-  const trustRoot = verifyMonitorTrustRoot(workspace, options.expectedMonitorFingerprint ?? monitorPinFromEnv() ?? null, errors, options.trust);
-  errors.push(...operationalSessionProblems(workspace, rows, options.trust));
-  verifyGlobalChainAndSignatures(rows, workspace, errors, full);
+  const expected = options.expectedMonitorFingerprint ?? monitorPinFromEnv() ?? null;
+  const local = options.localAuthorityOnly ? currentLocalAuthority(workspace, expected, errors, options.trust) : null;
+  const trustRoot = local?.root ?? verifyMonitorTrustRoot(workspace, expected, errors, options.trust);
+  if (local && local.keys.length === 0) return { ok: false, errors, trustRoot };
+  if (!local) errors.push(...operationalSessionProblems(workspace, rows, options.trust));
+  const keys = local?.keys ?? legacyLedgerRowKeys(workspace);
+  verifyGlobalChainAndSignatures(rows, workspace, errors, full, keys);
   verifySessionEnvelopeChains(rows, errors);
   if (full) {
     try { validateSurfaceCompactions(workspace, rows, { trust: options.trust }); }
@@ -292,6 +318,6 @@ function verifyStoredSession(workspace: string, rows: readonly EvidenceEvent[], 
     for (const problem of overflowRetryProblems(rows)) errors.push(`Session overflow retry invalid: ${problem}`);
     for (const problem of routeFailoverProblems(rows)) errors.push(`Session route switch invalid: ${problem}`);
   }
-  if (options.sessionRecords !== undefined) verifySessionRecords(rows, options.sessionRecords, legacyLedgerRowKeys(workspace), errors);
-  return { ok: errors.length === 0, errors, trustRoot };
+  if (options.sessionRecords !== undefined) verifySessionRecords(rows, options.sessionRecords, keys, errors);
+  return { ok: errors.length === 0, errors, trustRoot, ...(local ? { localRowKeys: local.keys } : {}) };
 }

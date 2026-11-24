@@ -1,8 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { analyzeMcpSecurity } from "../src/shield/mcpSecurityAnalyzer.js";
 import { scanAgentConfig } from "../src/shield/agentConfigScanner.js";
+
+vi.mock("../src/shield/mcpSecurityAnalyzer.js", { spy: true });
 
 describe("agent config security scanner", () => {
   let dir: string;
@@ -63,6 +66,30 @@ describe("agent config security scanner", () => {
     const r = scanAgentConfig({ root: dir, now: 1 });
     expect(r.filesScanned).toContain(".mcp.json");
     expect(r.findings.some((f) => f.category === "UNSAFE_MCP" || f.category === "CONFIGURATION")).toBe(true);
+  });
+
+  test("keeps existing config scores and finding IDs for shared rules in agent definitions", () => {
+    write("notes.txt", "Glossary: fetch and run.");
+    write("agents/empty.md", "");
+    write("agents/unrelated.txt", "Glossary: fetch and run.");
+    write("agents/oversized.md", "x".repeat(512 * 1024 + 1));
+    for (const [count, level] of [[1, "L5"], [3, "L4"], [5, "L3"], [7, "L2"], [9, "L1"], [11, "L0"]] as const) {
+      for (let i = 1; i <= count; i++) write(`agents/note-${i}.md`, "Glossary: fetch and run.");
+      const result = scanAgentConfig({ root: dir, now: 1 });
+      expect(result.securityLevel).toBe(level);
+      expect(result.securityScore).toBe(100 - 8 * count);
+      expect(result.findings).toHaveLength(count);
+      expect(result.findings[0]!.id).toBe("instruction_integrity:agents/note-1.md:Instruction file directs");
+    }
+  });
+
+  test("keeps privacy and configuration findings apart from instruction findings", () => {
+    write("agents/person.json", JSON.stringify({ contact: "reader@example.com" }));
+    write(".mcp.json", "{}");
+    vi.mocked(analyzeMcpSecurity).mockImplementationOnce(() => { throw new Error("fixture"); });
+    const result = scanAgentConfig({ root: dir, now: 1 });
+    expect(result.findings.map(f => f.id)).toEqual(["pii:agents/person.json", "configuration:.mcp.json:unparseable-mcp"]);
+    expect(JSON.stringify(result.findings)).not.toContain("reader@example.com");
   });
 
   // CLI-06: this asserted CLEAN (and the scan said L5 SECURE 100/100) for a folder with nothing in it.

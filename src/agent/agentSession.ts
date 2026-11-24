@@ -30,7 +30,7 @@ import { runLease } from "../leases/runLease.js";
 import { refuseRetired } from "../lifecycle/reassessment.js";
 import { nativeSessionManifest } from "../lifecycle/versionManifest.js";
 import type { RecoveryClaimant } from "../session/sessionRecovery.js";
-import { admitSessionAtOpen } from "../runtime/changeEnvelope.js";
+import { admitNativeSessionAtOpen } from "../lifecycle/admitNativeUpdate.js";
 import { projectNativeResourceStatus, type NativeResourceStatus } from "../prompt/context/nativeResourceStatus.js";
 import type { CompositionSource } from "../prompt/context/compositionProvenance.js";
 import { applySkillToolRestriction, prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
@@ -357,7 +357,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         hasOwnedWork: () => toolset?.hasOwnedWork() ?? false,
         // P2-23 reassessment triggers and P2-26 change envelopes run on the composed tool surface, before the first turn;
         // an out-of-envelope change throws here and the session is settled as a failed composition.
-        admit: ({ systemPrompt, tools }) => admitSessionAtOpen({ workspace, agentId: init.agentId, manifest: () => nativeSessionManifest({ workspace, agentId: init.agentId,
+        admit: ({ systemPrompt, tools, harnessDigest }) => admitNativeSessionAtOpen({ workspace, agentId: init.agentId, harnessDigest, recordUpdate: row => session.recordProjectedEvidence(row), manifest: () => nativeSessionManifest({ workspace, agentId: init.agentId,
           providerId: init.route.providerId, model: init.route.model, systemPrompt, harnessVersion: init.harnessVersion,
           compositionDigest: init.compositionDigest, tools: init.tools ?? "workspace", surface: tools,
           ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }) }) }),

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { createInterface } from "node:readline";
 import { readApprovalAnswer } from "./nativeApprovalAnswer.js";
 import { resolve } from "node:path";
@@ -227,7 +228,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     try {
       // Consent is recorded at chat admission. Later turns must never approve a changed workspace themselves.
       // The piped child follows this terminal's colour decision (chalk honours NO_COLOR, --no-color, TERM=dumb).
-      const env: NodeJS.ProcessEnv = { ...process.env, ...(vaultPassphrase === null ? {} : { AMC_VAULT_PASSPHRASE: vaultPassphrase }),
+      const env: NodeJS.ProcessEnv = { ...runtimeChildEnv(process.env, true), ...(vaultPassphrase === null ? {} : { AMC_VAULT_PASSPHRASE: vaultPassphrase }),
         ...(chalk.level > 0 ? { FORCE_COLOR: String(chalk.level) } : {}), ...(stream ? { [LIVE_FRAME_ENV]: "1" } : {}) };
       if (args[0] === "agent-loop" && args[1] === "run") delete env[TRUST_WORKSPACE_ENV];
       running = spawn(process.execPath, [...process.execArgv, resolve(entry), ...(selectedAgentId === null ? [] : ["--agent", selectedAgentId]), ...args], {

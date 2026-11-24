@@ -30,6 +30,8 @@ Sizing: the two `deploy/compose` Studio services are limited to `AMC_STUDIO_CPUS
 
 ## Backup
 
+If `/workspace/control-checkpoints.shards` exists, include `workspace/control-checkpoints.shards` in the volume archive below. On restore, apply the same stale-journal cleanup to that sibling and preserve its kill-switch records before extracting the archive. See [checkpoint storage and upgrades](../../runbooks/GUARDRAIL_CONTROL_STATE.md#checkpoint-storage-and-upgrades).
+
 A backup is two files taken at one moment with Studio stopped: the signed bundle of the workspace, and an archive of the state and checkpoint volumes, which the bundle does not contain. The signed-control journals (firewall, guardrails, legal holds, compiled controls) live in the workspace and their checkpoints in the checkpoint volume. A control published between the two copies would leave that control failing closed after a restore, so neither copy is taken while Studio runs; Studio is down for the length of the two commands. A running Studio also changes files while `tar` reads them (GNU tar then exits 1).
 
 `amc backup create` writes a signed bundle encrypted with `AMC_BACKUP_PASSPHRASE_FILE` (the `amc_backup_passphrase` secret). It runs in a one-off container of the Studio service, in the workspace, with the vault passphrase exported from its file inside `sh -c` (images built from this release also read the mounted secret themselves, [VAULT.md](../../VAULT.md); the export keeps the commands working with older images), and writes to `/tmp`, the service's tmpfs, which goes away with the container: a bundle never lands inside the next bundle and never stays on the volume it protects. `docker compose cp` cannot read a tmpfs, so the command streams the bundle to your machine.
@@ -95,6 +97,8 @@ These steps are documented and were not run: no 1.1.1 Compose stack was availabl
 
 ## Rollback
 
+Before starting an older image, verify on an offline copy that it reads the checkpoint layouts in use and recognizes the expected active kill records. An image that reads only the legacy flat directory cannot enforce a stop that survives solely in a sharded mirror. Keep the workload stopped until a compatible image or a verified offline migration makes those records visible.
+
 1. Set `AMC_STUDIO_IMAGE=<previous image>` in `.env` and run `docker compose -f docker-compose.tls.yml up -d --no-build`. The volumes stay; never `down -v`.
 2. Across a ledger migration the older image refuses the newer ledger (`ledger schema version <n> is newer than this AMC; restore the pre-upgrade backup or upgrade AMC`, the P2-09 downgrade guard, as in [ROLLBACK.md](ROLLBACK.md) step 2) and never becomes healthy. That is the designed outcome, not a fault.
 3. To go back anyway, restore the pre-upgrade backup with the older image:
@@ -109,11 +113,11 @@ These steps are documented and were not run: no 1.1.1 Compose stack was availabl
         On the source stack, which mounts no backup secret, send the passphrase line first: `{ cat ./backup-passphrase.txt; cat ./amc-<ts>.amcbackup; } | docker compose -f docker/docker-compose.yml run ...` with `read -r AMC_BACKUP_PASSPHRASE; export AMC_BACKUP_PASSPHRASE;` at the start of the `sh -c` script (documented; not run).
 
     3. Swap the workspace's `.amc` for the restored one, as [ROLLBACK.md](ROLLBACK.md) step 3 does: `docker compose -f docker-compose.tls.yml run --rm --no-deps --entrypoint sh amc-studio -c 'cd /data/amc && mv .amc .amc.rolled-back && mv .restore/.amc .amc'`.
-    4. Replace the two volumes with their archive. Empty them first: `tar` alone keeps every file written after the backup, and a checkpoint newer than the restored journal keeps that control failing closed (`journal was truncated behind checkpoint revision <n>`). The kill-switch mirror (`control-checkpoints/<workspace hash>/kill-switch`) is the one part kept: its records only add stops, so a kill issued after the backup stays in force until an owner releases it.
+    4. Restore both volumes from the same archive. First remove the live state and stale journal checkpoints. A newer checkpoint would keep the restored journal closed. Preserve every `kill-switch` directory and its contents, including kills and signed releases written after the backup. These directories can be under a legacy workspace hash or under `shards/` at a greater depth.
 
         ```bash
         docker compose -f docker-compose.tls.yml run --rm --no-deps -T --entrypoint sh amc-studio \
-          -c 'find /home/amc/.config/amc/state -mindepth 1 -delete && mkdir -p /workspace/control-checkpoints && find /workspace/control-checkpoints -mindepth 2 -maxdepth 2 ! -name kill-switch -exec rm -rf {} + && tar -xzf - -C /' < ./amc-volumes-<ts>.tgz
+          -c 'find /home/amc/.config/amc/state -mindepth 1 -delete && mkdir -p /workspace/control-checkpoints && find /workspace/control-checkpoints -depth -mindepth 1 ! -name kill-switch ! -path "*/kill-switch/*" \( ! -type d -o -empty \) -delete && tar -xzf - -C /' < ./amc-volumes-<ts>.tgz
         ```
 
     5. Keep Studio stopped for the complete-ledger check. Set the shell variable `pin` from the monitor fingerprint recorded before the upgrade. Run the previous image as a one-off container on the restored workspace.
@@ -159,14 +163,14 @@ On 2026-11-08, in a colima VM (linux/arm64, Docker 29.5.2, 4 vCPUs, 6 GB) on a s
 - Rollback restore in the earlier form (the volume archive extracted over the live volumes; no control had changed since the backup, so the run could not show the defect the current step 4 removes), same version, on that stack: Studio stopped, `amc backup restore` from stdin into `/data/amc/.restore` (exit 0; the only warning was the missing seal of the session open at backup time), the `.amc` swap, the volume archive restored, Studio healthy again after about 20 s, and a governed turn `verified-prefix`.
 - Healthcheck: 3 min 20 s after that stack first started (Studio recreated at the pin and after the restore), `docker inspect` read `healthy` with a failing streak of 0; of the last five probes one failed, during the post-restore start period, and none exceeded its timeout.
 
-Later on 2026-11-08, in the same VM and with the same image, on the HTTP stack, the current Backup and Rollback steps were run as written:
+Later on 2026-11-08, in the same VM and with the same image, on the HTTP stack, the Backup and Rollback steps documented on that date were run as written with flat checkpoints:
 
 - Backup: a firewall control was published (revision 1); Studio was stopped; the bundle came from a one-off container (225,578 bytes) and the volume archive followed (37 entries, `tar` exit 0 with Studio stopped); Studio was started again; `amc backup verify --pubkey artifact-seal.pub` passed on the host.
 - After the backup, a second firewall change (revision 2), a placeholder file in the kill-switch mirror and a file in the state volume were written: the case in which extracting the archive over the live volumes leaves the firewall failing closed.
 - Rollback step 3: bundle restored into `/data/amc/.restore` (exit 0), the `.amc` swap, and step 4's restore with the volumes emptied first (exit 0); Studio healthy after about 10 s and `/readyz` 200. `amc firewall status --json`, run as step 5 writes it, read `integrity: trusted`, revision 1, mode `observe`. The revision-2 checkpoint was gone, the kill-switch placeholder was kept, and the state file written after the backup was removed.
 - The rehearsal refused that existing project (exit 1, no receipt; the project kept running with its volumes), then passed on a new project, A = B: three phases, each governed turn `verified-prefix` and anchored to the pin, which Compose now passes only when it is set; `--cleanup` removed only the run's three volumes.
 
-On 2026-11-09, in the same colima VM (Docker 29.5.2, `docker compose` v5.1.4 run inside the VM), on the TLS stack, the current Install, Backup, Upgrade and Rollback steps were run as written with two images: N-1, the 2026-11-08 build (`amc-studio:live-deploy`, `sha256:6ea064c8...`), and N, a build of the follow-up branch that also fixed the stack (`docker build --target studio`, 119 s with cached layers, `sha256:e807d72d...`):
+On 2026-11-09, in the same colima VM (Docker 29.5.2, `docker compose` v5.1.4 run inside the VM), on the TLS stack, the Install, Backup, Upgrade and Rollback steps documented on that date were run as written with flat checkpoints and two images: N-1, the 2026-11-08 build (`amc-studio:live-deploy`, `sha256:6ea064c8...`), and N, a build of the follow-up branch that also fixed the stack (`docker build --target studio`, 119 s with cached layers, `sha256:e807d72d...`):
 
 - The first `up -d` left Caddy stopped: `failed to set up container networking: Address already in use`. Studio joins `amc_edge` before Caddy and had been given Caddy's fixed address `172.16.250.2`, so the stack as shipped served no HTTPS. `docker-compose.tls.yml` now gives Studio an address from `ip_range: 172.16.250.8/29`; everything below ran with that fix, on a fresh set of volumes.
 - Install (N-1): Studio healthy 12 s after `up`; the CA exported; `/readyz` through Caddy answered READY; the monitor pin set and the stack recreated; `artifact-seal.pub` recorded; `amc firewall enable --mode observe` published revision 1 (`integrity: trusted`).

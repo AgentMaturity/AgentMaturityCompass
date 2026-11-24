@@ -9,7 +9,9 @@ import {
   statusDimensionsSchema,
   type DiagnosticReportClaimInput
 } from "../src/claims/eligibility/index.js";
+import * as evidenceInputs from "../src/compliance/validationEvidenceInputs.js";
 import { getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
+import * as runReportResolution from "../src/diagnostic/runReportResolution.js";
 import { buildGrcEvidenceManifest } from "../src/exports/grcEvidenceExport.js";
 import { runGrcExportCli } from "../src/exports/grcCli.js";
 import { getAgentPaths } from "../src/fleet/paths.js";
@@ -161,6 +163,29 @@ describe("amc export grc selects and verifies the run", () => {
     const text = lines.join("\n");
     expect(text).not.toMatch(/\bPASS\b/);
     expect(text).toMatch(/CC7\.3 not evaluated — Evaluation of security events/);
+  });
+
+  test("a sealed report with a window reads validation evidence only when requested", async () => {
+    const ws = workspace();
+    writeRun(ws, getAgentPaths(ws, "default").runsDir, { ...run({}), windowStartTs: 0 } as RunFixture, true);
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const collect = vi.spyOn(evidenceInputs, "collectValidationEvidence").mockImplementation(() => { throw new Error("collection sentinel"); });
+    const params = { workspace: ws, agentId: "default", framework: "SOC2", out: "grc.json" };
+    await expect(Promise.resolve().then(() => runGrcExportCli(params))).resolves.toBeUndefined();
+    expect(collect).not.toHaveBeenCalled();
+    await expect(runGrcExportCli({ ...params, withValidationEvidence: true }))
+      .rejects.toThrow("collection sentinel");
+  });
+
+  test("default export still selects a run in a directory over the prior cumulative caps", () => {
+    const ws = workspace();
+    const dir = getAgentPaths(ws, "default").runsDir;
+    const file = writeRun(ws, dir, run({}), true);
+    const bytes = Buffer.concat([readFileSync(file), Buffer.alloc(8192, " ")]);
+    vi.spyOn(runReportResolution, "runReportFilesIn").mockImplementation((_workspace, directory) =>
+      directory === dir ? Array(10_001).fill(file) as string[] : []);
+    vi.spyOn(runReportResolution, "readRunReportBytes").mockReturnValue(bytes);
+    expect(exportJson(ws, "default").runId).toBe("run-1");
   });
 
   test("--json prints the v2 manifest, --sarif writes run findings, and an unknown framework is refused", () => {

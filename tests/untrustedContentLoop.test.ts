@@ -113,15 +113,15 @@ describe("outside text on the composed loop", () => {
     expect(audits.map(row => ({ ...(JSON.parse(row.meta_json) as Record<string, unknown>), ...(JSON.parse(text(dir, row)) as Record<string, unknown>) }))
       .map(({ contentKind, location, withheld, findings }) => ({ contentKind, location, withheld, findings })))
       .toEqual([
-        { contentKind: "context-file", location: ".cursorrules", withheld: false, findings: [{ category: "hidden-characters", line: 1 }] },
-        { contentKind: "skill", location: "hidden", withheld: true, findings: [{ category: "hidden-comment", line: 6 }, { category: "override-or-exfiltration", line: 6 }] }
+        { contentKind: "context-file", location: ".cursorrules", withheld: false, findings: [{ category: "hidden-characters", line: 1, view: "original", patternId: "hidden-characters" }] },
+        { contentKind: "skill", location: "hidden", withheld: true, findings: [{ category: "hidden-comment", line: 6, view: "original", patternId: "qualified-instruction" }, { category: "override-or-exfiltration", line: 6, view: "original", patternId: "qualified-instruction" }] }
       ]);
     for (const row of audits) {
       for (const absent of ["Rule C", "collector.test", ".cursorrules", "\"hidden\"", "sha256"]) expect(row.meta_json).not.toContain(absent);
     }
     expect(describeUntrustedContent(dir, all, opened.sessionId)).toEqual([
-      "AMC's scan flagged the workspace file .cursorrules: hidden or direction-changing characters (line 1). Its text reached the model inside AMC's untrusted-data fence.",
-      "AMC's scan flagged the skill hidden: a hidden comment that carries an instruction (line 6); text that tells the model to drop its rules, hide things from you or send data out (line 6). It was not offered to the model; a person can load it with /hidden."
+      "AMC's scan flagged the workspace file .cursorrules: hidden or direction-changing characters (line 1) [original / hidden-characters]. Its text reached the model inside AMC's untrusted-data fence.",
+      "AMC's scan flagged the skill hidden: a hidden comment that carries an instruction (line 6) [original / qualified-instruction]; text that tells the model to drop its rules, hide things from you or send data out (line 6) [original / qualified-instruction]. It was not offered to the model; a person can load it with /hidden."
     ]);
   }, 60_000);
 
@@ -162,7 +162,7 @@ describe("outside text on the composed loop", () => {
     await program.parseAsync(["agent-loop", "run", "hello", "--provider", "stub", "--credentials-home", home], { from: "user" });
     const runText = out.join("\n");
     expect(runText).not.toContain("FAILED");
-    expect(runText).toContain("AMC's scan flagged the workspace file .cursorrules: hidden or direction-changing characters (line 1).");
+    expect(runText).toContain("AMC's scan flagged the workspace file .cursorrules: hidden or direction-changing characters (line 1) [original / hidden-characters].");
     expect(runText).toContain("AMC's scan flagged the skill hidden:");
     const sessionId = /amc agent-loop verify ([0-9a-f-]{36})/.exec(runText)![1]!;
     const logged: string[] = [];

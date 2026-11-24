@@ -7,6 +7,7 @@
  */
 
 import { z } from "zod";
+import { oneLineText } from "../utils/terminalEscape.js";
 
 // ---------------------------------------------------------------------------
 // Schema & types
@@ -273,7 +274,7 @@ export function renderTemporalDecayMarkdown(report: TemporalDecayReport): string
     lines.push(`|----|----------|---------|------------|--------------|-----------|`);
     for (const e of report.evidenceItems.slice(0, 50)) {
       lines.push(
-        `| ${e.id} | ${e.category} | ${e.ageInDays.toFixed(1)} | ${e.weight.toFixed(3)} | ${e.decayFactor.toFixed(3)} | ${e.effectiveWeight.toFixed(3)} |`,
+        `| ${oneLineText(e.id, e.id.length)} | ${e.category} | ${e.ageInDays.toFixed(1)} | ${e.weight.toFixed(3)} | ${e.decayFactor.toFixed(3)} | ${e.effectiveWeight.toFixed(3)} |`,
       );
     }
     if (report.evidenceItems.length > 50) {

@@ -1,5 +1,6 @@
 import type { NativeContextSession } from "../../agent/loopTypes.js";
 import { recordHarnessRecord, type CallerHarnessInputs } from "../../harness/harnessEvidence.js";
+import { harnessRowsOf } from "../../harness/harnessRows.js";
 import type { RunSettingInputs } from "../../harness/harnessSettings.js";
 import { managedFloorEvidence } from "../../managed/managedFloor.js";
 import { loadManagedState } from "../../managed/managedPolicy.js";
@@ -29,6 +30,20 @@ export function lastRecordedContextSnapshot(session: NativeContextSession): stri
     if (isContextSnapshot(text)) return text;
   }
   return undefined;
+}
+
+/** Update admission can request the signed harness row before any decision, including refusals. */
+export function prepareCompositionEvidence(session: NativeContextSession, write: () => void) {
+  let recorded = false;
+  const record = () => {
+    if (recorded) return;
+    write();
+    recorded = true;
+  };
+  return { record, harnessDigest: () => {
+    record();
+    return harnessRowsOf(session.readEvents()).at(-1)?.harnessDigest ?? null;
+  } };
 }
 
 /** Source commitments describe composition-time inputs; request/tools remains the exact per-request tool commitment. */

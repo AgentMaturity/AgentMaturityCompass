@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import { z } from "zod";
 import { runProcess } from "../../exec/runProcess.js";
+import { controlCheckpointRoot } from "../../lifecycle/controlCheckpointStorage.js";
 import { commandEnv } from "../../utils/providerKeys.js";
 import { defineTool } from "../toolRegistry.js";
 import { DefiniteFailureError, type ToolDefinition, type ToolExecution } from "../toolTypes.js";
@@ -112,7 +113,7 @@ export function bashTool(deps: BashToolDeps = {}): ToolDefinition {
         // An allow-list, as the confined shells use: a shell that can echo
         // $ANTHROPIC_API_KEY or $AMC_VAULT_PASSPHRASE into model context is a
         // credential disclosure with extra steps (WP36, DXB-14).
-        env: commandEnv(process.env),
+        env: { ...commandEnv(process.env), AMC_CONTROL_CHECKPOINT_DIR: controlCheckpointRoot(process.env, execution.workspace) },
         stdin: "ignore",
         stdout: "capture",
         stderr: "capture",

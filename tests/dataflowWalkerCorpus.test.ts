@@ -9,7 +9,7 @@ import { processorRegistryPath } from "../src/dataflow/processorRegistry.js";
 import { createWorkspaceRedactor } from "../src/dataflow/redactingSession.js";
 import { RedactionRefused } from "../src/dataflow/tokenizer.js";
 import { redactBody, redactHeaders, redactRequestTarget } from "../src/gateway/redaction.js";
-import { initWorkspace } from "../src/workspace.js";
+import { ensureVaultAndPublicKeys, vaultExists } from "../src/vault/vault.js";
 
 /**
  * P2-02: the parse-first walker's regression corpus (tests/fixtures/dataflow/protected-walk-regressions.json). Every
@@ -81,7 +81,6 @@ const dirs: string[] = [];
 function workspace(opted: boolean): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-walk-corpus-")));
   dirs.push(dir);
-  initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
   // Opt-in is the registry file's presence; no row here reads its content.
   if (opted) { mkdirSync(join(dir, ".amc", "dataflow"), { recursive: true }); writeFileSync(processorRegistryPath(dir), "opt-in marker\n"); }
   return dir;
@@ -111,6 +110,8 @@ function run(row: CorpusRow): Outcome {
   switch (row.surface) {
     case "walk": return walkRow(row);
     case "session": {
+      // Only session redaction needs real token keys. The walker and bridge fixtures need no workspace bootstrap.
+      if (!vaultExists(ws)) ensureVaultAndPublicKeys(ws);
       const redaction = createWorkspaceRedactor(ws).redact(inputText(row), row.input.declared);
       return { output: redaction.text, classes: sorted(redaction.findings.map(finding => finding.dataClass)), opaque: [] };
     }

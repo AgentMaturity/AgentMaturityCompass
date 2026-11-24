@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -15,6 +15,8 @@ import { agentToolset } from "../src/agent/agentToolset.js";
 import { runComposedTurn, type ComposedToolSession } from "../src/kernel/agentLoopRunner.js";
 import { rootIdentity } from "../src/agent/delegationIdentity.js";
 import { loadHandoffPacket } from "../src/fleet/handoffPacket.js";
+import { manifestDigest } from "../src/lifecycle/versionManifest.js";
+import { manifest } from "./lifecycle/lifecycleFixture.js";
 import { intersectDelegationScopes } from "../src/agent/delegationScope.js";
 import type { SubagentRunContext, SubagentRunner } from "../src/agent/subagentSpawn.js";
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
@@ -66,6 +68,25 @@ function deferred() {
 }
 
 describe("native child cancellation and inherited governance", () => {
+  test("a child passes the same update admission with its parent's version before dispatch", async () => {
+    const workspace = setup();
+    const parent = manifest({ agentId: "default" });
+    const transport = vi.fn(silentTransport);
+    const runner = createDriverRunner(init(workspace, { parentUpdate: { sessionId: "native-root", manifest: () => parent },
+      makeLlm: session => llmFor(session, [textStep("must not run")], transport) }));
+    writeFileSync(join(workspace, ".amc/update-policy.yaml"), "schema: amc.a4-update-policy/v2\n");
+
+    await expect(runner(context())).rejects.toThrow(/update policy refused/i);
+    expect(transport).not.toHaveBeenCalled();
+    const audits = rows(workspace, "native-child").filter(row => row.event_type === "audit").map(row => JSON.parse(row.meta_json));
+    const harness = audits.find(meta => meta.auditType === "HARNESS_RECORD");
+    expect(harness?.harnessDigest).toMatch(/^(?:sha256:)?[a-f0-9]{64}$/);
+    expect(audits).toContainEqual(expect.objectContaining({
+      auditType: "AGENT_UPDATE_POLICY_DECISION", decision: "refuse", versionDigest: manifestDigest(parent),
+      inheritedFromSessionId: "native-root", harnessDigest: harness.harnessDigest
+    }));
+  });
+
   test("a delegated child refuses a signed policy changed after its parent pinned it", async () => {
     const workspace = setup();
     const { digestSha256 } = loadVerifiedToolsConfigSnapshot(workspace);

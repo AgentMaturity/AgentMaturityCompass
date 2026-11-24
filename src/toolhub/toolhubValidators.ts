@@ -25,7 +25,7 @@ import { pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { defaultToolsConfig, nativeBash, toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "./toolsSchema.js";
-import { commandRulesCoverCommand, commandRuleWords, denyPatternHitsCommand, readShellCommand, type CommandRule } from "../enforce/shellCommandJudge.js";
+import { commandRulesCoverCommand, commandRuleWords, findDeniedCommand, readShellCommand, type CommandRule } from "../enforce/shellCommandJudge.js";
 import { captureConfigSignatureAuthority } from "../keys/configSignatureAuthority.js";
 
 interface SignedDigest {
@@ -358,11 +358,9 @@ function normalizePattern(pattern: string): string {
  * A name that passes but resolves, through a symlink anywhere on the way, to a protected or outside location or to one
  * the patterns refuse (a link to `.env`) is refused: the second check can only refuse more (HP-05 review H2).
  */
-export function pathAllowedByPatterns(workspace: string, candidatePath: string, allow: string[] = [], deny: string[] = []): {
-  ok: boolean;
-  reason?: string;
-  resolvedPath: string;
-} {
+export function pathAllowedByPatterns(workspace: string, candidatePath: string, allow: string[] = [], deny: string[] = []):
+  | { ok: true; resolvedPath: string; checkedPath: string; checkedRoot: string; reason?: never }
+  | { ok: false; resolvedPath: string; reason: string; checkedPath?: never } {
   const resolvedPath = resolve(candidatePath);
   const named = locationRefusal(workspace, resolvedPath, allow, deny);
   if (named !== null) return { ok: false, reason: named, resolvedPath };
@@ -375,7 +373,7 @@ export function pathAllowedByPatterns(workspace: string, candidatePath: string, 
   }
   const target = locationRefusal(realRoot, real, allow, deny);
   if (target !== null) return { ok: false, reason: `path '${relative(workspace, resolvedPath) || "."}' resolves to a location that is refused: ${target}`, resolvedPath };
-  return { ok: true, resolvedPath };
+  return { ok: true, resolvedPath, checkedPath: real, checkedRoot: realRoot };
 }
 
 function locationRefusal(workspace: string, resolvedPath: string, allow: string[], deny: string[]): string | null {
@@ -411,7 +409,7 @@ export function hostAllowedForTool(tool: ToolDefinition, hostname: string): bool
   return true;
 }
 
-export function binaryAllowedForTool(tool: ToolDefinition, binary: string): boolean {
+function binaryAllowedForTool(tool: ToolDefinition, binary: string): boolean {
   const allow = tool.allow?.binariesAllowlist ?? [];
   if (allow.length === 0) {
     return true;
@@ -441,19 +439,20 @@ function argvAllowed(tool: ToolDefinition, argv: string[]): { ok: boolean; reaso
  * runs through an interpreter's -c, eval or a wrapper), on top of the raw-text check above, which stays, so this can
  * only refuse more. A deny pattern reads each word without its quotes unless the quoted part held a space or an
  * operator, the program by its base name and without leading assignments. `allow.commands` / `exactCommands`, when
- * listed, must cover every command found; a line AMC cannot read cannot be shown to be covered.
+ * listed, must cover every command found. Known inline-code argv can match an exact rule and still need approval.
+ * Unknown argv cannot satisfy a command list.
  */
 function nativeShellPlanVerdict(tool: ToolDefinition, command: string): { ok: boolean; reason?: string } {
   const reading = readShellCommand(command);
   for (const source of tool.deny?.argvRegexDenylist ?? []) {
     let pattern: RegExp;
     try { pattern = new RegExp(source, "i"); } catch { continue; } // refused above, by argvAllowed
-    const hit = reading.commands.find(found => denyPatternHitsCommand(pattern, found));
+    const hit = findDeniedCommand(pattern, reading);
     if (hit) return { ok: false, reason: `a command in this line is blocked by deny pattern: ${source}; ${agentText(hit.judged)}` };
   }
   const rules = shellCommandRules(tool);
   if (rules === null) return { ok: true };
-  if (reading.unread !== null) {
+  if (reading.plan.status === "invalid") {
     return { ok: false, reason: `AMC could not read this shell command (${reading.unread}), so it cannot check it against the allowed commands in the signed tools config` };
   }
   const outside = reading.commands.find(found => !commandRulesCoverCommand(rules, found));

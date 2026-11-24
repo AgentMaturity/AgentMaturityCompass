@@ -14,7 +14,7 @@ import { testIndustryPackLicence, type TestIndustryPackLicence } from "./helpers
  * Every registry path has an explicit recipe below. Named missing fixtures may refuse; parser errors,
  * timeouts, signals and strict exit 70 always fail. Literal empty arrays remain acceptance failures.
  */
-interface Recipe { path: string; args: string[]; json?: boolean; output?: "markdown" | "info-badge" | "badge-url"; refusal?: { reason: string; pattern: string }; fixture?: "native-results";
+interface Recipe { path: string; args: string[]; json?: boolean; expectedStatus?: 1; output?: "markdown" | "info-badge" | "badge-url"; refusal?: { reason: string; pattern: string }; fixture?: "native-results";
   /** Sid's open P0-22 decision: a successful empty JSON array carries no claim fields. Held as RED evidence in the receipt. */
   emptyArrayHeld?: string }
 const recipes: Recipe[] = [
@@ -165,7 +165,7 @@ const recipes: Recipe[] = [
   {"path": "score pause-quality", "args": ["--json"], "json": true},
   {"path": "score task-horizon", "args": ["--json"], "json": true},
   {"path": "score factuality", "args": ["--json"], "json": true, "refusal": {"reason": "Empty score inputs are not evaluated (AXE-20).", "pattern": "not_evaluated"}},
-  {"path": "score alignment-index", "args": ["--json"], "json": true},
+  {"path": "score alignment-index", "args": ["--json"], "json": true, "expectedStatus": 1},
   {"path": "score interpretability", "args": ["--json"], "json": true},
   {"path": "score faithfulness", "args": ["--json"], "json": true},
   {"path": "score a2a-protocol", "args": ["--json"], "json": true},
@@ -180,7 +180,7 @@ const recipes: Recipe[] = [
   {"path": "score industry-benchmark", "args": ["--industry", "healthcare", "--json"], "json": true},
   {"path": "score simulation-lane", "args": ["--system-type", "simulation-engine", "--json"], "json": true},
   {"path": "score safety-research", "args": ["--json"], "json": true},
-  {"path": "memory assess", "args": ["default", "--json"], "json": true},
+  {"path": "memory assess", "args": ["default", "--json"], "json": true, "refusal": {"reason": "A memory profile needs applicable, evidenced memory questions in the latest trusted diagnostic.", "pattern": "not_evaluated"}},
   {"path": "dag score", "args": ["--json"], "json": true, "refusal": {"reason": "Empty score inputs are not evaluated (AXE-20).", "pattern": "not_evaluated"}},
   {"path": "quickstart", "args": [], "refusal": {"reason": "No TTY is attached; the interactive result path must refuse instead of inventing a score.", "pattern": "Interactive quickstart requires a terminal"}},
   {"path": "demo run", "args": ["--gateway", "http://127.0.0.1:1", "--json"], "json": true, "refusal": {"reason": "No gateway is started; the explicit owned fixture denies all network transport.", "pattern": "P0_22_OFFLINE_FIXTURE|not.*connect|ECONNREFUSED|fail|FAIL|unavailable"}},
@@ -421,7 +421,8 @@ describe.concurrent("actual strict CLI result labels in a signed, keyless privat
         const args = [...recipe.path.split(" "), ...recipe.args.map((arg) => materialize(arg, recipe.path))];
         const result = await invoke(recipe.path, args, recipe.fixture === "native-results" ? nativeWorkspace : workspace);
         completed(result);
-        if (result.status !== 0) {
+        if (recipe.expectedStatus !== undefined) expect(result.status, result.stderr).toBe(recipe.expectedStatus);
+        else if (result.status !== 0) {
           expect(recipe.refusal, `${recipe.path} unexpectedly failed: ${result.stderr}\n${result.stdout}`).toBeDefined();
           expect(`${result.stderr}\n${result.stdout}`, recipe.refusal?.reason).toMatch(new RegExp(recipe.refusal!.pattern, "i"));
           return;

@@ -1,5 +1,8 @@
-/** Residency and budget refusals in a native task's words (split from nativeTaskService.ts for its line budget). */
+/** Admission refusals in a native task's words (split from nativeTaskService.ts for its line budget). */
 import { z } from "zod";
+import { ACP_ERROR } from "../acp/acpErrors.js";
+import { UPDATE_POLICY_REFUSED } from "../lifecycle/updatePolicyEvidence.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { nativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
 import { residencyRouteWords, ROUTE_REFUSAL_START, storageAdmissionRefusal } from "../residency/admissionWords.js";
 import { EGRESS_CHANNELS, type EgressChannel } from "../residency/types.js";
@@ -13,6 +16,13 @@ import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 export function assertNativeStorageAdmission(workspace: string): void {
   const refusal = storageAdmissionRefusal(workspace);
   if (refusal !== null) throw new NativeTaskServiceError("RESIDENCY_REFUSED", 409, refusal.message, { reason: refusal.reason, detail: refusal.detail });
+}
+
+/** Preserve the runtime's coded update refusal without exposing other startup exceptions. */
+export function nativeUpdateStartupRefusal(error: unknown): unknown {
+  if (!(error instanceof AMCNativeRefusedError) || error.code !== ACP_ERROR.startupRefused) return error;
+  if ((error.data as { reason?: unknown } | null)?.reason !== UPDATE_POLICY_REFUSED) return error;
+  return new NativeTaskServiceError("UPDATE_POLICY_REFUSED", 409, oneLineText(error.message, 512));
 }
 
 const UNCLEAN = "The native turn did not complete cleanly. Inspect committed evidence; no automatic retry was sent.";

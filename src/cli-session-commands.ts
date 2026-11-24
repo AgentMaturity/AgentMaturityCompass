@@ -95,6 +95,9 @@ export function registerSessionCommands(program: Command): void {
       const { describeHookRuns, projectHookRuns } = await import("./extensions/nativeCommandHookEvidence.js");
       const { describeSkillRows } = await import("./skills/skillEvidence.js");
       const { describeHarnessRows, harnessRowsOf } = await import("./harness/harnessRows.js");
+      const { INBOX_TARGET_REFUSAL } = await import("./agent/inbox.js");
+      const { INBOX_TARGET_REFUSED_AUDIT, suppressedInboxTargetRefusals } = await import("./session/loopEventMeta.js");
+      const { metaOf } = await import("./session/sessionRewind.js");
       const { projectSurface } = await import("./session/surfaceProjection.js");
       const { extractEnvelope } = await import("./session/sessionTypes.js");
       try {
@@ -116,6 +119,8 @@ export function registerSessionCommands(program: Command): void {
           process.exitCode = 1;
           return;
         }
+        const { describeUpdatePolicyRows, updatePolicyRowsOf } = await import("./lifecycle/updatePolicyEvidence.js");
+        const updateDecisions = updatePolicyRowsOf(events);
         const history = projectSurface(events);
         const usage = projectNativeRunUsage(events, id);
         const diagnostics = projectNativeRunDiagnostics(events, id);
@@ -123,12 +128,19 @@ export function registerSessionCommands(program: Command): void {
         const turnChecks = projectTurnChecks(events);
         const spine = events.map((event) => {
           const envelope = extractEnvelope(event.meta_json);
+          const meta = event.event_type === "audit" || event.event_type === "session/close" ? metaOf(event) : {};
+          const refusal = event.event_type === "audit" && meta.auditType === INBOX_TARGET_REFUSED_AUDIT
+            ? (meta.furtherRefusalsNotRecordedIndividually === true ? "Inbox target refusals reached the recording limit. Further refusals not recorded individually." : INBOX_TARGET_REFUSAL)
+            : null;
+          const suppressed = event.event_type === "session/close" ? suppressedInboxTargetRefusals(meta) : 0;
           return {
             seq: envelope?.seq ?? null,
             turn: envelope?.turn ?? null,
             step: envelope?.step ?? null,
             eventType: event.event_type,
             eventId: event.id,
+            ...(refusal === null ? {} : { refusal }),
+            ...(suppressed === 0 ? {} : { inboxTargetRefusalsSuppressed: suppressed }),
             surface: envelope?.surface.op ?? "n/a"
           };
         });
@@ -138,10 +150,12 @@ export function registerSessionCommands(program: Command): void {
           const { sessionTokenCounts } = await import("./session/sessionTokenCounts.js");
           const { describeRouteFailovers } = await import("./session/routeFailoverRule.js");
           const { describeUntrustedContent } = await import("./prompt/context/untrustedContentEvidence.js");
-          console.log(JSON.stringify({ sessionId: id, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks,
+          const json = JSON.stringify({ sessionId: id, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks,
             routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(process.cwd(), events, id),
             toolCallReadings: describeToolCallReadings(events), hookRuns: projectHookRuns(events), skills: describeSkillRows(events),
-            harness: harnessRowsOf(events).map(({ eventId, harnessDigest, workspaceDigest, problem }) => ({ eventId, harnessDigest, workspaceDigest, problem })) }, null, 2));
+            ...(updateDecisions.length === 0 ? {} : { updateDecisions: updateDecisions.map(row => ({ ...row, verification: "not-checked" })) }),
+            harness: harnessRowsOf(events).map(({ eventId, harnessDigest, workspaceDigest, problem }) => ({ eventId, harnessDigest, workspaceDigest, problem })) }, null, 2);
+          console.log(updateDecisions.length === 0 ? json : escapeTerminalControls(json));
           return;
         }
         console.log(chalk.bold(`Session ${id}`) + chalk.gray(` · ${events.length} events`));
@@ -157,6 +171,10 @@ export function registerSessionCommands(program: Command): void {
         console.log(renderNativeRunUsage(usage));
         for (const line of renderSessionContextAccounting(context)) console.log(line);
         console.log(renderNativeRunDiagnostics(diagnostics));
+        for (const row of spine) {
+          if (row.refusal) console.log(row.refusal);
+          if (row.inboxTargetRefusalsSuppressed) console.log(`Further inbox target refusals not recorded individually: ${row.inboxTargetRefusalsSuppressed}.`);
+        }
         for (const stop of turnStops) console.log(chalk.yellow(`Turn ${stop.turn} stopped at a limit: ${escapeTerminalControls(stop.text)}`));
         for (const line of describeCompactionFollowUps(process.cwd(), events)) console.log(escapeTerminalControls(line));
         for (const row of turnChecks) console.log(describeTurnCheck(row)); // HP-04: every turn's recorded check status
@@ -168,6 +186,7 @@ export function registerSessionCommands(program: Command): void {
         for (const line of describeHookRuns(events)) console.log(escapeTerminalControls(line)); // HP-28
         for (const line of describeSkillRows(events)) console.log(escapeTerminalControls(line)); // HP-29
         for (const line of describeHarnessRows(events)) console.log(escapeTerminalControls(line)); // HP-35
+        for (const line of describeUpdatePolicyRows(updateDecisions)) console.log(escapeTerminalControls(`${line} (signature not checked)`));
         const { describeSessionRewinds } = await import("./session/sessionRewindEvidence.js");
         for (const line of describeSessionRewinds(process.cwd(), id, events)) console.log(line); // HP-06
         console.log("");

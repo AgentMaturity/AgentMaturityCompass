@@ -160,18 +160,22 @@ export function listAuditSessions(workspace: string, agentId = "default", page: 
 export function sessionAuditExport(workspace: string, sessionId: string, format: "json" | "html"):
   { readonly status: 200; readonly fileName: string; readonly contentType: string; readonly body: string } | { readonly status: 400 | 404 | 409; readonly error: string } {
   if (!SESSION_ID.test(sessionId)) return { status: 400, error: "not a session id" };
-  const { history, unreadable } = loadListableSessionHistory(workspace);
-  const broken = unreadable.find((entry) => entry.sessionId === sessionId);
-  if (broken !== undefined) return { status: 409, error: broken.reason };
-  if (!history.sessions.some((record) => record.session_id === sessionId)) return { status: 404, error: "no such session in this workspace" };
+  let unreadableCount = 0;
   let doc: ReturnType<typeof buildSessionExport>;
-  try { doc = buildSessionExport({ workspace, sessionId, includeContent: false }); }
-  catch (error) {
+  try {
+    const { history, unreadable } = loadListableSessionHistory(workspace);
+    const broken = unreadable.find((entry) => entry.sessionId === sessionId);
+    if (broken !== undefined) return { status: 409, error: broken.reason };
+    if (!history.sessions.some((record) => record.session_id === sessionId)) return { status: 404, error: "no such session in this workspace" };
+    unreadableCount = unreadable.length;
+    doc = buildSessionExport({ workspace, sessionId, includeContent: false });
+  } catch (error) {
+    if (!(error instanceof SessionHistoryRefused)) throw error;
     // The export reads the whole history strictly: another session's broken record refuses it (amc verify names which).
-    if (error instanceof SessionHistoryRefused && unreadable.length > 0) {
-      return { status: 409, error: `This session cannot be exported while ${unreadable.length} other session(s) in this workspace have an incomplete record that cannot be read. Run amc verify in this workspace for the detail.` };
+    if (unreadableCount > 0) {
+      return { status: 409, error: `This session cannot be exported while ${unreadableCount} other session(s) in this workspace have an incomplete record that cannot be read. Run amc verify in this workspace for the detail.` };
     }
-    throw error;
+    return { status: 409, error: `No session is exported: this workspace's evidence did not pass its checks (${error.code}). Run amc verify in this workspace for the detail.` };
   }
   const fileName = `amc-session-${sessionId.slice(0, 8)}.${format}`;
   return format === "json"

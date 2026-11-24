@@ -7,10 +7,10 @@
  * `sealedRunReportVerifies` instead. Keeping them in their own module keeps
  * that boundary visible.
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { lstatSync } from "node:fs";
+import { basename, join, relative, sep } from "node:path";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
-import { pathExists, readUtf8 } from "../utils/fs.js";
+import { containedExists, listContainedDir, readContained } from "../utils/containedFs.js";
 import { resolveRunAlias } from "./runAliases.js";
 import { sealedRunReportVerifies } from "./reportSeal.js";
 import { runHashVerificationKeys } from "../ledger/runHashSignature.js";
@@ -19,16 +19,29 @@ import type { DiagnosticReport } from "../types.js";
 
 /** A run id names a file (`<runsDir>/<runId>.json`), so nothing that could leave the runs directory is one. */
 const RUN_ID = /^[A-Za-z0-9_-]+$/;
+const MAX_RUN_REPORT_BYTES = 16 * 1024 * 1024;
+const workspaceRelative = (workspace: string, file: string): string => relative(workspace, file).split(sep).join("/");
+
+/** A bounded regular report beneath the workspace, including its agent and runs directories. */
+export function readRunReportBytes(workspace: string, file: string): Buffer {
+  return readContained(workspace, workspaceRelative(workspace, file), MAX_RUN_REPORT_BYTES);
+}
+
+export function runReportFilesIn(workspace: string, dir: string): string[] {
+  return listContainedDir(workspace, workspaceRelative(workspace, dir)).filter(name => name.endsWith(".json")).map(name => join(dir, name));
+}
 
 export function loadRunReport(workspace: string, runId: string, agentId?: string): DiagnosticReport {
   if (!RUN_ID.test(runId)) throw Object.assign(new Error(`RUN_ID_INVALID: ${JSON.stringify(runId.slice(0, 80))} is not a run id`), { code: "RUN_ID_INVALID" });
   const agentPaths = getAgentPaths(workspace, agentId);
   const scopedFile = join(agentPaths.runsDir, `${runId}.json`);
-  if (pathExists(scopedFile)) {
-    return JSON.parse(readUtf8(scopedFile)) as DiagnosticReport;
-  }
   const legacyFile = join(workspace, ".amc", "runs", `${runId}.json`);
-  return JSON.parse(readUtf8(legacyFile)) as DiagnosticReport;
+  try {
+    return JSON.parse(readRunReportBytes(workspace, scopedFile).toString("utf8")) as DiagnosticReport;
+  } catch (error) {
+    if (scopedFile === legacyFile || (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return JSON.parse(readRunReportBytes(workspace, legacyFile).toString("utf8")) as DiagnosticReport;
+  }
 }
 
 export interface ResolvedRunReport {
@@ -53,19 +66,13 @@ function listRunReportCandidates(workspace: string, agentId?: string): Diagnosti
   const reports: DiagnosticReport[] = [];
 
   for (const dir of dirs) {
-    if (!pathExists(dir)) {
-      continue;
-    }
-    for (const file of readdirSync(dir)) {
-      if (!file.endsWith(".json")) {
-        continue;
-      }
+    for (const file of runReportFilesIn(workspace, dir)) {
       // Deliberately UNVERIFIED: this resolves which report a command like
       // `amc report latest` displays — it selects, it does not score. Refusing
       // unsigned files here would brick lookup on noSign workspaces; scoring
       // consumers go through sealedRunReportVerifies instead (G9-02).
       try {
-        const report = JSON.parse(readUtf8(join(dir, file))) as DiagnosticReport;
+        const report = JSON.parse(readRunReportBytes(workspace, file).toString("utf8")) as DiagnosticReport;
         if (report.agentId && report.agentId !== resolvedAgentId) {
           continue;
         }
@@ -153,10 +160,7 @@ function locateRunReport(workspace: string, runId: string, agentId?: string): Om
  * root-scoped default agent, `.amc/agents/<id>/runs` otherwise. Every "latest run" reader goes through here.
  */
 export function agentRunFiles(workspace: string, agentId: string): string[] {
-  const runsDir = getAgentPaths(workspace, agentId).runsDir;
-  if (!pathExists(runsDir)) return [];
-  return readdirSync(runsDir).filter((name) => name.endsWith(".json")).sort((a, b) => a.localeCompare(b))
-    .map((name) => join(runsDir, name));
+  return runReportFilesIn(workspace, getAgentPaths(workspace, agentId).runsDir).sort((a, b) => a.localeCompare(b));
 }
 
 /**
@@ -164,12 +168,17 @@ export function agentRunFiles(workspace: string, agentId: string): string[] {
  * A file that does not parse sorts first; equal times fall back to name order. Display only: the ts is unverified.
  */
 export function latestRunFile(workspace: string, agentId: string): string | undefined {
-  const timeOf = (file: string): number => {
-    try { const ts = (JSON.parse(readUtf8(file)) as { ts?: unknown }).ts; return typeof ts === "number" ? ts : -Infinity; } catch { return -Infinity; }
-  };
   let latest: { file: string; ts: number } | undefined;
-  for (const file of agentRunFiles(workspace, agentId)) {
-    const ts = timeOf(file);
+  let files: string[];
+  try { files = agentRunFiles(workspace, agentId); } catch { return undefined; } // Unlistable directories provide no display candidate.
+  for (const file of files) {
+    let bytes: Buffer;
+    try { bytes = readRunReportBytes(workspace, file); } catch { continue; } // An unreadable file cannot supply a report.
+    let ts = -Infinity;
+    try {
+      const parsed = JSON.parse(bytes.toString("utf8")) as { ts?: unknown };
+      if (typeof parsed.ts === "number") ts = parsed.ts;
+    } catch { /* As before, an unparseable regular file sorts first. */ }
     if (latest === undefined || ts >= latest.ts) latest = { file, ts };
   }
   return latest?.file;
@@ -183,10 +192,10 @@ export function latestRunId(workspace: string, agentId: string): string | null {
 
 /** The newest run file's summary, for the "Latest run" lines and `--run latest`. */
 export function latestRunSummary(workspace: string, agentId: string): { runId: string; integrityIndex: number; trustLabel: string } | null {
-  const latest = latestRunFile(workspace, agentId);
-  if (!latest) return null;
   try {
-    const parsed = JSON.parse(readUtf8(latest)) as { runId?: string; integrityIndex?: number; trustLabel?: string };
+    const latest = latestRunFile(workspace, agentId);
+    if (!latest) return null;
+    const parsed = JSON.parse(readRunReportBytes(workspace, latest).toString("utf8")) as { runId?: string; integrityIndex?: number; trustLabel?: string };
     if (!parsed.runId) return null;
     return { runId: parsed.runId, integrityIndex: Number(parsed.integrityIndex ?? 0), trustLabel: String(parsed.trustLabel ?? "UNKNOWN") };
   } catch {
@@ -228,9 +237,10 @@ export const MAX_CACHED_VERDICTS = 4096;
 const RACY_MS = 2_000;
 let scans = 0;
 
-function statIdentity(file: string): { key: string; changedMs: number } | null {
+function statIdentity(workspace: string, file: string): { key: string; changedMs: number } | null {
   try {
-    const st = statSync(file, { bigint: true });
+    if (!containedExists(workspace, workspaceRelative(workspace, file))) return null;
+    const st = lstatSync(file, { bigint: true });
     return { key: `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`, changedMs: Number(st.ctimeMs > st.mtimeMs ? st.ctimeMs : st.mtimeMs) };
   } catch {
     return null;
@@ -250,7 +260,7 @@ function remember(file: string, verdict: RunFileVerdict): void {
 
 function runFileVerdict(workspace: string, file: string, keys: readonly string[] | null, scan: number, trustStat: boolean): ScannedFile | null {
   const keyText = keys === null ? null : JSON.stringify(keys), known = keyText === null ? undefined : verdicts.get(file);
-  const stat = statIdentity(file);
+  const stat = statIdentity(workspace, file);
   const usable = known !== undefined && known.keys === keyText;
   if (trustStat && usable && stat !== null && known.stat === stat.key && known.stat !== "") {
     const verdict = { ...known, scan };
@@ -259,7 +269,7 @@ function runFileVerdict(workspace: string, file: string, keys: readonly string[]
   }
   let bytes: Buffer;
   try {
-    bytes = readFileSync(file);
+    bytes = readRunReportBytes(workspace, file);
   } catch {
     return null;
   }
@@ -295,7 +305,10 @@ function runFileVerdicts(workspace: string, agentId: string, trustStat: boolean)
     keys = null;
   }
   const scan = ++scans, sealed: ScannedFile[] = [], refused: RefusedRun[] = [];
-  for (const file of agentRunFiles(workspace, agentId)) {
+  let files: string[];
+  try { files = agentRunFiles(workspace, agentId); }
+  catch { return { sealed, refused: [{ file: getAgentPaths(workspace, agentId).runsDir, ts: null, tampered: true }] }; }
+  for (const file of files) {
     const scanned = runFileVerdict(workspace, file, keys, scan, trustStat);
     if (scanned === null) refused.push({ file, ts: null, tampered: true });
     else if (scanned.verdict.verified) sealed.push(scanned);
@@ -309,11 +322,11 @@ function runFileVerdicts(workspace: string, agentId: string, trustStat: boolean)
  * A fresh report for each caller, parsed from bytes whose digest is the verified one; null when the file changed after
  * its stat vouched for it, and the caller then scans again reading every file.
  */
-function sealedRun(scanned: ScannedFile): DiagnosticReport | null {
+function sealedRun(workspace: string, scanned: ScannedFile): DiagnosticReport | null {
   let bytes = scanned.bytes;
   if (bytes === null) {
     try {
-      bytes = readFileSync(scanned.file);
+      bytes = readRunReportBytes(workspace, scanned.file);
     } catch {
       return null;
     }
@@ -326,14 +339,14 @@ function sealedRun(scanned: ScannedFile): DiagnosticReport | null {
 function withSealedRuns<T>(workspace: string, agentId: string,
   pick: (sealed: ScannedFile[], refused: RefusedRun[], read: (row: ScannedFile) => DiagnosticReport) => T): T {
   class Changed extends Error {}
-  const read = (row: ScannedFile) => sealedRun(row) ?? (() => { throw new Changed(); })();
+  const read = (row: ScannedFile) => sealedRun(workspace, row) ?? (() => { throw new Changed(); })();
   try {
     const { sealed, refused } = runFileVerdicts(workspace, agentId, true);
     return pick(sealed, refused, read);
   } catch (error) {
     if (!(error instanceof Changed)) throw error;
     const { sealed, refused } = runFileVerdicts(workspace, agentId, false);
-    return pick(sealed, refused, (row) => sealedRun(row)!);
+    return pick(sealed, refused, (row) => sealedRun(workspace, row)!);
   }
 }
 

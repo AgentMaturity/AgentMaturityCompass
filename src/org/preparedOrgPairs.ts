@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, type Stats } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -15,6 +15,8 @@ import { assertSigningKeyUsable, getSigningKey } from "../keys/signingKeys.js";
 import { vaultStatus } from "../vault/vault.js";
 import { publicKeyFromPrivate } from "../crypto/keyHistoryEnvelope.js";
 import { inCheckPass } from "../utils/checkPass.js";
+import { boundedRead } from "../utils/boundedRead.js";
+import { isWithin, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 
 /** Fixed BUNDLE operation gate. Capture before the caller's FIRST await, not after a prerequisite. */
 export function captureOrgPairsAuthority(workspace: string, beforePublish?: () => void): () => void {
@@ -46,7 +48,7 @@ export function captureOrgPairsAuthority(workspace: string, beforePublish?: () =
   assertCurrent(); return assertCurrent;
 }
 
-interface Member { readonly path: string; readonly bytes: Buffer | null; readonly mode: number | null; readonly identity: string | null }
+interface Member { readonly path: string; readonly bytes: Buffer | null; readonly mode: number | null; readonly identity: string | null; readonly workspaceRoot?: string }
 export interface OrgPairsSnapshot { readonly members: readonly Member[] }
 export interface OrgPairsOptions { beforePublish?: () => void; assertInputsCurrent?: () => void }
 export interface OrgPairWrite { path: string; bytes: Uint8Array }
@@ -57,25 +59,43 @@ export function observedFileMode(mode: number, platform: NodeJS.Platform = proce
   const bits = mode & 0o777;
   return platform === "win32" && bits === 0o666 ? 0o644 : bits;
 }
-function read(path: string): Member {
-  try {
-    const first = lstatSync(path);
-    if (!first.isFile()) throw new Error("signed pair member must be a regular file");
-    const bytes = readFileSync(path), last = lstatSync(path);
-    if (first.dev !== last.dev || first.ino !== last.ino || first.size !== last.size || first.mtimeMs !== last.mtimeMs)
-      throw new Error("signed pair member changed while being read");
-    return { path, bytes, mode: observedFileMode(last.mode), identity: `${last.dev}:${last.ino}` };
-  } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return { path, bytes: null, mode: null, identity: null }; throw error; }
+// Allow the largest compressed artifacts accepted by the bench, plugin, and backup readers.
+export const MAX_PUBLICATION_SNAPSHOT_BYTES = 128 * 1024 * 1024;
+function unchangedFile(first: Stats, next: Stats): boolean {
+  return next.isFile() && first.dev === next.dev && first.ino === next.ino && first.size === next.size
+    && first.mtimeMs === next.mtimeMs && first.ctimeMs === next.ctimeMs && first.mode === next.mode;
 }
-export function captureOrgFiles(paths: readonly string[]): OrgPairsSnapshot {
-  return { members: [...new Set(paths)].map(read) };
+function checkSnapshotRoot(path: string, workspaceRoot: string | undefined): void {
+  if (workspaceRoot !== undefined && !isWithin(workspaceRoot, physicalPathWithMissingSuffix(path)))
+    throw new Error("Publication input is outside the workspace.");
+}
+function read(path: string, workspaceRoot?: string): Member {
+  const location = { path, ...(workspaceRoot === undefined ? {} : { workspaceRoot }) };
+  checkSnapshotRoot(path, workspaceRoot);
+  let first: Stats;
+  try { first = lstatSync(path); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ...location, bytes: null, mode: null, identity: null }; throw error; }
+  if (!first.isFile()) throw new Error("signed pair member must be a regular file");
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!unchangedFile(first, fstatSync(fd))) throw new Error("signed pair member changed before it was read");
+    checkSnapshotRoot(path, workspaceRoot);
+    const bytes = boundedRead(fd, MAX_PUBLICATION_SNAPSHOT_BYTES);
+    if (!unchangedFile(first, lstatSync(path)) || !unchangedFile(first, fstatSync(fd))) throw new Error("signed pair member changed while being read");
+    checkSnapshotRoot(path, workspaceRoot);
+    return { ...location, bytes, mode: observedFileMode(first.mode), identity: `${first.dev}:${first.ino}` };
+  } finally { closeSync(fd); }
+}
+export function captureOrgFiles(paths: readonly string[], workspace?: string): OrgPairsSnapshot {
+  const workspaceRoot = workspace === undefined ? undefined : physicalPathWithMissingSuffix(workspace);
+  return { members: [...new Set(paths)].map(path => read(path, workspaceRoot)) };
 }
 export function captureOrgPairs(paths: readonly string[]): OrgPairsSnapshot {
   return captureOrgFiles(paths.flatMap(path => [path, `${path}.sig`]));
 }
 export function assertOrgPairsCurrent(before: OrgPairsSnapshot): void {
   for (const old of before.members) {
-    const next = read(old.path);
+    const next = read(old.path, old.workspaceRoot);
     if (old.mode !== next.mode || old.identity !== next.identity || (old.bytes === null ? next.bytes !== null : next.bytes === null || !old.bytes.equals(next.bytes)))
       throw new Error("signed pair inputs or destinations changed while signing; retry");
   }

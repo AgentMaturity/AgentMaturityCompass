@@ -3,15 +3,14 @@
  * ledger `runs` table anchors it with the same hash, seal and status. `latestTrustedRun` serves gates and signers that
  * act on one run; `scanTrustedRuns` serves history readers (bench, forecast, org, indices, drift monitors).
  */
-import { readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { openLedger } from "../ledger/ledger.js";
 import type { DiagnosticReport, RunRecord } from "../types.js";
-import { pathExists, readUtf8 } from "../utils/fs.js";
+import { listContainedDir } from "../utils/containedFs.js";
 import { fleetAgentsDir, fleetRoot } from "../fleet/paths.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { agentRunFiles, latestVerifiedRun, refusedRunsBlocking, scanVerifiedRuns, type RefusedRun } from "../diagnostic/runReportResolution.js";
+import { agentRunFiles, latestVerifiedRun, readRunReportBytes, refusedRunsBlocking, scanVerifiedRuns, type RefusedRun } from "../diagnostic/runReportResolution.js";
 
 /**
  * The run a gate or signer may act on (governor, ToolHub, the native Action Policy guard, transformation planning,
@@ -56,8 +55,13 @@ export interface TrustedRunScan {
  */
 export function scanTrustedRuns(workspace: string, agentId: string): TrustedRunScan {
   const scan = scanVerifiedRuns(workspace, agentId);
+  let names: Set<string>;
+  try {
+    names = new Set(agentRunFiles(workspace, agentId).map((file) => basename(file, ".json")));
+  } catch {
+    return { runs: [], blocking: scan.refused, untrusted: ["the run directory could not be read to check run history"], foreign: [] };
+  }
   const rows = readLedgerRuns(workspace);
-  const names = new Set(agentRunFiles(workspace, agentId).map((file) => basename(file, ".json")));
   const counts = new Map<string, number>();
   for (const run of scan.runs) counts.set(run.runId, (counts.get(run.runId) ?? 0) + 1);
   const runs: DiagnosticReport[] = [], untrusted: string[] = [], foreign: string[] = [];
@@ -146,14 +150,16 @@ function newerLedgerRunRefusal(workspace: string, agentId: string, selected: Run
 
 /** The agentId of the run file whose content hashes to the ledger row's hash, searched across every agent's runs dir. */
 function ledgerRunOwner(workspace: string, row: RunRecord): string | null {
+  if (basename(row.run_id) !== row.run_id) return null;
   const agentsDir = fleetAgentsDir(workspace);
-  const dirs = [join(fleetRoot(workspace), "runs"),
-    ...(pathExists(agentsDir) ? readdirSync(agentsDir).map((id) => join(agentsDir, id, "runs")) : [])];
+  let agentIds: string[];
+  try { agentIds = listContainedDir(workspace, ".amc/agents"); }
+  catch { return null; } // No attribution through an unreadable or linked agent directory.
+  const dirs = [join(fleetRoot(workspace), "runs"), ...agentIds.map((id) => join(agentsDir, id, "runs"))];
   for (const dir of dirs) {
     const file = join(dir, `${row.run_id}.json`);
-    if (!pathExists(file)) continue;
     try {
-      const parsed = JSON.parse(readUtf8(file)) as Record<string, unknown>;
+      const parsed = JSON.parse(readRunReportBytes(workspace, file).toString("utf8")) as Record<string, unknown>;
       if (typeof parsed.agentId === "string"
         && sha256Hex(canonicalize({ ...parsed, reportJsonSha256: "", runSealSig: "" })) === row.report_json_sha256) return parsed.agentId;
     } catch {

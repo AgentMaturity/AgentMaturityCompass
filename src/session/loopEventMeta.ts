@@ -53,6 +53,13 @@ import type { EvidenceEventType } from "../types.js";
 /** One of the two ordered pending-message lists an agent owns. */
 export type InboxTarget = "next-turn" | "next-step";
 
+export const INBOX_TARGET_REFUSED_AUDIT = "INBOX_TARGET_REFUSED";
+
+export function suppressedInboxTargetRefusals(meta: Readonly<Record<string, unknown>>): number {
+  const count = meta.inboxTargetRefusalsSuppressed;
+  return typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : 0;
+}
+
 /** How a queued message arrived. Recorded so a fold can tell the three apart. */
 export type InboxOrigin =
   /** `followup` — its own turn, wakes an idle driver. */

@@ -69,6 +69,75 @@ The triggers run after the tools are composed and before the first turn. For a g
 when it changed (`LIFECYCLE_MANIFEST_OBSERVED`). An approval binds the observed manifest by default, or a
 manifest file (`--manifest <file>`, API `manifest`).
 
+## Workspace update policy
+
+A native session checks the signed workspace update policy before its first turn. Sub-agent sessions use the parent session's version and pass the same admission check. AMC compares the manifest digest from the resolved run with an exact approval or suite result. Skill, hook and MCP configuration are tracked by the broader harness record. If such a change alters a manifest part such as the offered tool schemas, that part changes the version digest. The update decision links the session's harness digest when available. Use `amc harness diff <approved-session> <candidate-session>` to see changes in those components. Existing lifecycle and runtime controls still apply.
+
+An owner can write a policy in the workspace, then sign and install it with a token from `amc approvals login`. For example, save this file as `update-policy.yaml`.
+
+```yaml
+schema: amc.a4-update-policy/v2
+channel: stable
+versionPin: null
+approvalRequired: true
+windows: null
+autoRollbackOn: []
+enforcement: block
+```
+
+```bash
+amc lifecycle update-policy --file update-policy.yaml --session-token-file owner.token
+amc lifecycle update-status --agent a1 --json
+```
+
+Choose one enforcement outcome.
+
+| Outcome | What AMC does at session start |
+| --- | --- |
+| `block` | Refuses until this exact version has a current signed grant. |
+| `require-suite` | Refuses until the named suite has a verified passing result for this exact version. Available when the suite runs with the deployed agent's composition. |
+| `notify` | Starts the session and records a signed notice if AMC finds no current approval for this version. |
+
+With `require-suite`, add `suite` with these fields.
+
+- `id` names the suite.
+- `sha256` is the `suiteSha256` from the results JSON. It pins the suite YAML.
+- `result` is the workspace-relative results JSON path.
+- `resultSha256` is the digest of the exact results bytes printed by the suite run. It also pins the recorded fixture digests.
+
+Collect the result while a signed `notify` policy is in effect.
+
+```bash
+amc eval suite run suite.yaml --agent a1 --provider "$provider" --model "$model" --out results.json
+```
+
+Set `provider` and `model` to the deployed route, select the deployed tool mode in the suite, and give each task the deployed `systemPrompt` when qualifying a single version. The eval default prompt includes the attempt's temporary path. All attempts must pass, and each sealed attempt must record exactly the version the deployed native session will use. An eval-only composition, including a different route, system prompt or set of offered tools, cannot qualify the deployed version. If the eval runner cannot reproduce the deployment's composition, its results cannot authorize it. Check the trial version digests before installing `require-suite`.
+
+To request human approval, start the version you want to run. A sealed start attempt can supply the signed version observation, including an attempt the policy refused. Name the exact digest or session ID when raising the request. If a resumed session recorded more than one version, use the digest.
+
+```bash
+amc lifecycle update-status --agent a1 --request <version-digest-or-session-id> --session-token-file owner.token --json
+amc approvals show --agent a1 <approval-id>
+```
+
+The signed request shows the candidate digest, its observation session and time, and the changed parts since the last approved version, if one exists. When both harness records verify, it also shows the harness diff. The `SECURITY` approval rule names the required reviewers. Each uses their own token with `amc approvals approve --mode execute` and the request's `--expect-request-digest` before the request expires. Once quorum grants the version, the grant survives request expiry. It stays current until a different version is granted, the installed policy changes, or an owner revokes it with `amc lifecycle update-status --agent a1 --revoke --session-token-file owner.token`. Start the same version again after quorum grants it. See [Approvals](APPROVALS.md) for the reviewer options.
+
+AMC reads `.amc/update-policy.yaml` and `.amc/update-policy.yaml.sig` and checks them against the latest signed install record. When an owner installs, changes or removes a policy, AMC also records the revision in `state/high-water.json` under AMC home. Set `AMC_HOME` outside the workspace when overriding the default. If the local record shows an installed policy, AMC refuses admission when files are missing or the ledger has no signed install at least as recent as the local record. Mismatched policy bytes and earlier signed pairs also cause refusal.
+
+Restore the latest signed ledger and matching policy files from a trusted backup. For an intentional removal, run `amc lifecycle update-policy --remove --session-token-file owner.token`. An owner can sign the removal after ledger loss if the workspace signing keys and owner authentication records survive. If the entire `.amc` directory was lost, restore that authority from a trusted backup first.
+
+The machine-local record is tied to the workspace path. After a move to a new path or machine, the surviving signed ledger governs until an owner records a policy change at the new location. For policies installed before this check was added, an owner can reinstall the YAML to start recording revisions locally.
+
+A v1 `A4_PACKAGE` policy has no enforcement on its own. An owner can adopt it through `update-policy --file` with its matching `<file>.sig`. AMC converts it to v2, re-signs it as a workspace policy and records the install. In v2, `enforcement` selects the outcome. Channel, pin, windows and rollback fields are recorded descriptions.
+
+To upgrade an existing signed v2 pair, install its YAML explicitly with `update-policy --file` to record its policy revision. Request fresh grants under that revision for versions previously approved through a lifecycle transition or an earlier update request.
+
+A process running as the same user outside the sandbox can rewrite both `.amc` and AMC home. A proposed organisation-floor field such as `floor.updates.requirePolicy: true` would require a verified active policy before admitting any session. Local owners would remain subject to that requirement.
+
+`amc lifecycle update-status` reports the latest verified observation, its session and time. Observe another start attempt to assess a changed configuration. `amc session show` displays decision rows with their signatures marked unchecked. `amc agent-loop verify` shows decisions after verification. To review a period across sessions, see the [Post-market monitoring report](POST_MARKET_MONITORING.md).
+
+Scoped update decision verification is available for SQLite and JSONL workspaces. PostgreSQL version observations are unavailable through this reader.
+
 ## Reassessment triggers
 
 Triggers run at native session open, before the first turn. The scheduled trigger also runs at the authorization

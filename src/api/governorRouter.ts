@@ -140,10 +140,10 @@ export async function handleGovernorRoute(
         apiError(res, 400, 'Required query param: agentId');
         return true;
       }
-      const { assessOversightQuality } = await import('../score/humanOversightQuality.js');
-      const result = assessOversightQuality({ agentId: 0 });
-      result.agentId = agentId;
-      apiSuccess(res, result);
+      const { assessAgentOversight } = await import('../score/agentOversight.js');
+      const result = assessAgentOversight(workspace, agentId);
+      if (result.outcome === 'unknown_agent') apiError(res, 404, result.message);
+      else apiSuccess(res, result);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Oversight assessment failed');
     }

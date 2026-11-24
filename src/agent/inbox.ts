@@ -50,6 +50,7 @@ export interface InsertOptions {
 }
 
 const TARGETS: readonly InboxTarget[] = ["next-turn", "next-step"];
+export const INBOX_TARGET_REFUSAL = "Message refused. Choose next-step or next-turn as the inbox target.";
 
 export class LoopInbox {
   private readonly session: SessionService;
@@ -78,8 +79,16 @@ export class LoopInbox {
     return this.nextTurn.length > 0 || this.nextStep.length > 0;
   }
 
-  /** Queue one message at the end of a lane. */
+  /**
+   * Queue one message as a signed row. Above the per-event cap, the signed spill commitment is durable before the
+   * object is written. The inbox row then holds the descriptor from src/session/spill/spillInput.ts.
+   * Input above the blob cap is refused before recording or acknowledging a queued message.
+   */
   insert(target: InboxTarget, text: string, origin: InboxOrigin, options: InsertOptions): InboxReceipt {
+    if (!TARGETS.includes(target)) {
+      this.session.recordInboxTargetRefusal();
+      throw new RangeError(INBOX_TARGET_REFUSAL);
+    }
     if (options.clientRequestId !== undefined && !validClientRequestId(options.clientRequestId)) throw new Error("clientRequestId must be 1 through 128 visible ASCII characters.");
     if (options.audioParts !== undefined && (text !== "" || options.images !== undefined || options.parts !== undefined)) throw new Error("Audio input cannot be combined with legacy text/image input options.");
     const audioParts = options.audioParts === undefined ? undefined : snapshotNativeAudioParts(options.audioParts);
@@ -88,10 +97,6 @@ export class LoopInbox {
     const images = snapshotNativeImages(options.images);
     const list = this.state[target];
     const payloadText = audioParts !== undefined ? encodeNativeAudioInput(audioParts) : parts !== undefined ? encodeNativeOrderedInput(parts) : images.length === 0 ? text : encodeNativeImageInput(text, images);
-    // The queued message becomes one signed row — or, above the per-event cap, a signed `loop/inbox` spill
-    // commitment durable BEFORE the object plus a row whose payload is the descriptor (src/session/spill/
-    // spillInput.ts). Above the blob cap it is refused here, before anything is recorded, with the fix named —
-    // not as a bare ledger error after the caller believes it was queued.
     const what = "The queued input (text plus encoded media)", encoded = Buffer.from(payloadText, "utf8");
     const format = audioParts !== undefined ? NATIVE_AUDIO_INPUT_FORMAT : parts !== undefined ? NATIVE_ORDERED_INPUT_FORMAT : images.length ? NATIVE_IMAGE_INPUT_FORMAT : undefined;
     const fingerprint = options.clientRequestId === undefined ? "" : requestFingerprint(target, origin, options.wake, options.demotedFrom, format, encoded);
