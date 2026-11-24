@@ -35,7 +35,7 @@ const CATEGORIES = [
   {
     name: 'Adapters & Integration',
     icon: '05',
-    docs: ['ADAPTERS', 'SIGN_IN_WITH_CLAUDE_OR_CHATGPT', 'COMPATIBILITY_MATRIX', 'ADAPTER_COMPATIBILITY', 'CUSTOM_ADAPTER', 'agent-framework-compatibility', 'adapters/LANDING_LANGCHAIN', 'adapters/LANDING_OPENAI', 'adapters/LANDING_CREWAI', 'adapters/LANDING_CLAUDE_CODE', 'adapters/LANDING_GENERIC_CLI', 'adapters/langchain-python', 'adapters/langchain-node', 'adapters/langgraph-python', 'adapters/crewai', 'adapters/autogen', 'adapters/openai-agents-sdk', 'adapters/llamaindex', 'adapters/semantic-kernel', 'adapters/claude-code', 'adapters/claude-code-hooks', 'adapters/gemini', 'adapters/openclaw', 'adapters/openhands', 'adapters/python-amc-sdk', 'adapters/generic-cli', 'BRIDGE', 'BRIDGE_PROMPT_ENFORCEMENT', 'CONNECT', 'INTEGRATIONS', 'integrations/ci-cd', 'MCP_SERVER', 'MCP_INDUSTRY_PACKS', 'PAIRING', 'PAIRING_LAN_PWA', 'PROVIDERS', 'SDK', 'SDK_VERSIONING']
+    docs: ['ADAPTERS', 'SIGN_IN_WITH_CLAUDE_OR_CHATGPT', 'COMPATIBILITY_MATRIX', 'ADAPTER_COMPATIBILITY', 'CUSTOM_ADAPTER', 'agent-framework-compatibility', 'adapters/LANDING_LANGCHAIN', 'adapters/LANDING_OPENAI', 'adapters/LANDING_CREWAI', 'adapters/LANDING_CLAUDE_CODE', 'adapters/LANDING_GENERIC_CLI', 'adapters/langchain-python', 'adapters/langchain-node', 'adapters/langgraph-python', 'adapters/crewai', 'adapters/autogen', 'adapters/openai-agents-sdk', 'adapters/llamaindex', 'adapters/semantic-kernel', 'adapters/claude-code', 'adapters/claude-code-hooks', 'adapters/gemini', 'adapters/openclaw', 'adapters/openhands', 'adapters/python-amc-sdk', 'adapters/generic-cli', 'BRIDGE', 'BRIDGE_PROMPT_ENFORCEMENT', 'CONNECT', 'INTEGRATIONS', 'CONNECTORS', 'integrations/ci-cd', 'MCP_SERVER', 'MCP_INDUSTRY_PACKS', 'PAIRING', 'PAIRING_LAN_PWA', 'PROVIDERS', 'SDK', 'SDK_VERSIONING']
   },
   {
     name: 'Scoring & Dimensions',
@@ -107,7 +107,7 @@ const ALL_DOCS = [
   'ATTESTATION_EVIDENCE_PATHS','AUDIT_BINDER','BACKUPS','EVIDENCE_STORAGE','BENCHMARKING','BENCHMARKS',
   'BENCH_REGISTRY','BOARD_RISK_L3_MEMO','BOM','BRIDGE','BRIDGE_PROMPT_ENFORCEMENT','BUDGETS','BUNDLES',
   'CANON','CASEBOOKS','CERTIFICATION','CHAIN_ARCHITECTURE','CI','CLAIM_KINDS','CLAIM_PROVENANCE',
-  'CLI_COMMAND_INVENTORY','CLOUD_REFERENCE_ARCHITECTURES','COMPLIANCE','COMPLIANCE_FRAMEWORKS','COMPLIANCE_MAPS','CONNECT','CONSOLE','CONTEXT_GRAPH','CONTROL_PROJECTION','CONTROL_SIMULATION','CUSTOM_ADAPTER',
+  'CLI_COMMAND_INVENTORY','CLOUD_REFERENCE_ARCHITECTURES','COMPLIANCE','COMPLIANCE_FRAMEWORKS','COMPLIANCE_MAPS','CONNECT','CONNECTORS','CONSOLE','CONTEXT_GRAPH','CONTROL_PROJECTION','CONTROL_SIMULATION','CUSTOM_ADAPTER',
   'CONTINUOUS_MONITORING','CONTINUOUS_RECURRENCE','DASHBOARD','DEPLOYMENT','DEPLOYMENT_CHECKLIST','DIAGNOSTIC_BANK',
   'DOCS_DRIFT_CLEANUP_PLAN','DOCTOR','DOMAIN_PACKS','DOMAIN_PROOF_LANE','DRIFT_ALERTS','DUAL_CONTROL_APPROVALS','ECONOMIC_SIGNIFICANCE',
   'ECOSYSTEM','ECOSYSTEM_COMPARATIVE_VIEW','ECOSYSTEM_VIEW','ENCRYPTION_AT_REST',
@@ -201,7 +201,7 @@ const PUBLIC_DOC_IDS = new Set([
   'adapters/generic-cli', 'adapters/langchain-node', 'adapters/langchain-python',
   'adapters/langgraph-python', 'adapters/llamaindex', 'adapters/openai-agents-sdk',
   'adapters/openclaw', 'adapters/openhands', 'adapters/python-amc-sdk', 'adapters/semantic-kernel',
-  'PROVIDERS', 'SDK', 'SDK_VERSIONING', 'MCP_SERVER', 'MCP_INDUSTRY_PACKS', 'integrations/ci-cd',
+  'PROVIDERS', 'SDK', 'SDK_VERSIONING', 'MCP_SERVER', 'MCP_INDUSTRY_PACKS', 'CONNECTORS', 'integrations/ci-cd',
 
   // Score and metric validity
   'AMC_QUESTIONS_IN_DEPTH', 'QUESTION_BANK', 'SCORING_METHODOLOGY', 'EVALUATOR_REGISTRY', 'ARCHETYPES',
@@ -712,7 +712,7 @@ function showWelcome() {
         <div class="stat-card"><div class="num">${PUBLIC_DOCS.length}</div><div class="label">Guides</div></div>
         <div class="stat-card"><div class="num">${PUBLIC_CATEGORIES.length}</div><div class="label">Categories</div></div>
         <div class="stat-card"><div class="num">244</div><div class="label">Score questions</div></div>
-        <div class="stat-card"><div class="num">1,345</div><div class="label">CLI Paths</div></div>
+        <div class="stat-card"><div class="num">1,348</div><div class="label">CLI Paths</div></div>
         <div class="stat-card"><div class="num">41</div><div class="label">Industry Packs</div></div>
         <div class="stat-card"><div class="num">16</div><div class="label">Framework Adapters</div></div>
       </div>

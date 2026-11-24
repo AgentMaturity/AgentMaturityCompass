@@ -6,6 +6,15 @@ export const diagnosticVerdictBinary = "amc-diagnostic-verdict";
 export const diagnosticVerdictPrefix = "diagnostic-verdict-";
 const auditType = "DIAGNOSTIC_RUN_FAILED";
 
+/**
+ * An audit row a diagnostic run wrote about itself (its findings, its failure receipt): AMC's own bookkeeping, not
+ * evidence of what an agent did. The diagnostic and the compliance engine both leave these out of an agent's evidence.
+ */
+export function isDiagnosticGeneratedAudit(eventType: string, meta: Record<string, unknown>): boolean {
+  if (eventType !== "audit") return false;
+  return typeof meta.runId === "string" && (meta.source === "derived" || meta.source === "correlation");
+}
+
 export const diagnosticFailureReceipt = z.object({
   auditType: z.literal(auditType),
   agentId: z.string().min(1).max(256),

@@ -1,17 +1,71 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { readContained } from "../utils/containedFs.js";
 import YAML from "yaml";
-import { z } from "zod";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
-import { capturePublicConfigAuthority, captureRawConfigPairForAsync, verifyRawConfigSignature } from "../config/configSignaturePair.js";
+import { capturePublicConfigAuthority, captureRawConfigPair, captureRawConfigPairForAsync, verifyRawConfigSignature } from "../config/configSignaturePair.js";
+import { AntiRollbackError, highWaterPath, readHighWater, recordHighWater, workspaceScope, type HighWaterEntry } from "../keys/highWater.js";
 import { assertOwnerMode } from "../mode/mode.js";
-import { captureOrgPairs } from "../org/preparedOrgPairs.js";
+import { captureOrgFiles, captureOrgPairs, orgPairBytes } from "../org/preparedOrgPairs.js";
+import { orgSignatureSchema } from "../org/orgSchema.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { isWithin, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { getVaultSecret, setVaultSecret, unlockVault, vaultStatus } from "../vault/vault.js";
 import { integrationsConfigSchema, type IntegrationsConfig } from "./integrationSchema.js";
 import { VAULT_LOCKED_MESSAGE } from "../vault/vaultLockedError.js";
+
+const integrationsSignatureSchema = orgSignatureSchema.omit({ envelope: true });
+
+const connectorGenerationKey = (workspace: string): string => `integrations-config:${workspaceScope(workspace)}`;
+
+function requireMachineConnectorState(workspace: string): void {
+  const state = highWaterPath();
+  if (isWithin(workspace, state) || isWithin(physicalPathWithMissingSuffix(workspace), physicalPathWithMissingSuffix(state))) {
+    throw new Error("Set AMC_HOME outside the workspace before signing connector configuration.");
+  }
+}
+
+/** Verification and the high-water check apply only to vendor connectors. */
+export function assertConnectorConfigGeneration(workspace: string, generation: number | undefined, digest: string): void {
+  if (generation === undefined) throw new Error("DELIVERY_CONFIGURATION_GENERATION_REQUIRED");
+  try {
+    requireMachineConnectorState(workspace);
+    if (!recordHighWater(connectorGenerationKey(workspace), generation, digest)) {
+      throw new Error("Connector generation could not be recorded.");
+    }
+  } catch (error) {
+    throw new Error(error instanceof AntiRollbackError ? "DELIVERY_CONFIGURATION_ROLLBACK" : "DELIVERY_CONFIGURATION_STATE_UNAVAILABLE");
+  }
+}
+
+function stageConnectorGeneration(workspace: string, body: Buffer, config: IntegrationsConfig) {
+  const key = connectorGenerationKey(workspace);
+  const settings = config.integrations;
+  let expected: Pick<HighWaterEntry, "sequence" | "sha256"> | null = readHighWater(key);
+  if (expected === null && settings.connectorGeneration === undefined
+    && !settings.channels.some(channel => channel.type !== "webhook" && channel.type !== "slack_webhook")) return undefined;
+  requireMachineConnectorState(workspace);
+  const sequence = (expected?.sequence ?? 0) + 1;
+  if (!Number.isSafeInteger(sequence)) throw new Error("The connector configuration generation is exhausted.");
+  const document = YAML.parseDocument(body.toString("utf8"));
+  document.setIn(["integrations", "connectorGeneration"], sequence);
+  const bytes = Buffer.from(document.toString()), digest = sha256Hex(bytes);
+  const assertCurrent = () => {
+    requireMachineConnectorState(workspace);
+    const current = readHighWater(key);
+    if (current?.sequence !== expected?.sequence || current?.sha256 !== expected?.sha256) {
+      throw new Error("Connector configuration generation changed while signing. Try again.");
+    }
+  };
+  return { bytes, assertCurrent, record(path: string) {
+    if (path !== integrationsConfigPath(workspace)) return;
+    assertCurrent(); // The pair publisher holds its shared lock and has yet to publish the new signature.
+    if (!recordHighWater(key, sequence, digest)) throw new Error("AMC home is not writable. The connector configuration was not signed.");
+    expected = { sequence, sha256: digest };
+  } };
+}
 
 export function integrationsConfigPath(workspace: string): string {
   return join(workspace, ".amc", "integrations.yaml");
@@ -127,7 +181,14 @@ export function initIntegrationsConfig(workspace: string): {
     setVaultSecret(workspace, "integrations/ops-webhook", randomUUID().replace(/-/g, ""));
   }
   const path = integrationsConfigPath(workspace);
-  writeFileAtomic(path, YAML.stringify(defaultIntegrationsConfig()), 0o644);
+  const config = defaultIntegrationsConfig();
+  const body = Buffer.from(YAML.stringify(config));
+  const generation = stageConnectorGeneration(workspace, body, config);
+  if (generation !== undefined) {
+    return captureRawConfigPair(workspace, path, generation.bytes, { beforePublish: generation.assertCurrent })
+      .prepareSync().publish(generation.record);
+  }
+  writeFileAtomic(path, body, 0o644);
   const sigPath = signConfig(workspace, path);
   return {
     path,
@@ -154,7 +215,8 @@ export async function initIntegrationsConfigAsync(workspace: string, beforePubli
   };
   maySign();
   const path = integrationsConfigPath(workspace), previous = captureOrgPairs([path]);
-  const body = Buffer.from(YAML.stringify(defaultIntegrationsConfig())), secretKey = "integrations/ops-webhook";
+  const config = defaultIntegrationsConfig(), body = Buffer.from(YAML.stringify(config)), secretKey = "integrations/ops-webhook";
+  const generation = stageConnectorGeneration(workspace, body, config);
   let secretWriteAttempted = false, secretWriteReturned = false;
   try {
     publicCurrent();
@@ -171,18 +233,26 @@ export async function initIntegrationsConfigAsync(workspace: string, beforePubli
     const originalSecret = selectedSecret;
     const assertInputsCurrent = () => {
       maySign();
+      generation?.assertCurrent();
       if (!vaultStatus(workspace).unlocked || getVaultSecret(workspace, secretKey) !== originalSecret)
         throw new Error("integration secret authority changed while config signing was prepared");
       publicCurrent();
     };
-    const pair = captureRawConfigPairForAsync(workspace, path, body, { previous, beforePublish: assertInputsCurrent });
+    const pair = captureRawConfigPairForAsync(workspace, path, generation?.bytes ?? body, { previous, beforePublish: assertInputsCurrent });
     const prepared = await pair.prepare();
-    const result = prepared.publish(); prepared.assertCurrent();
+    const result = prepared.publish(generation?.record); prepared.assertCurrent();
     return result;
   } catch (cause) {
     if (!secretWriteAttempted) throw cause;
     throw new IntegrationsInitializationError(secretWriteAttempted, secretWriteReturned, cause);
   }
+}
+
+async function publishIntegrationsConfigPair(pair: ReturnType<typeof captureRawConfigPairForAsync>, generation: ReturnType<typeof stageConnectorGeneration>) {
+  const prepared = await pair.prepare();
+  const result = prepared.publish(generation?.record);
+  prepared.assertCurrent();
+  return { ...result, digest: pair.digestSha256 };
 }
 
 /**
@@ -193,13 +263,51 @@ export async function initIntegrationsConfigAsync(workspace: string, beforePubli
 export async function signIntegrationsConfigAsync(workspace: string): Promise<{ path: string; sigPath: string; digest: string }> {
   assertOwnerMode(workspace, "integrations sign");
   const path = integrationsConfigPath(workspace);
-  if (!pathExists(path)) throw new Error("integrations config missing: run `amc integrations init` first");
-  const pair = captureRawConfigPairForAsync(workspace, path);
-  integrationsConfigSchema.parse(YAML.parse(pair.bytes.toString("utf8")) as unknown);
-  const prepared = await pair.prepare();
-  const result = prepared.publish();
-  prepared.assertCurrent();
-  return { ...result, digest: pair.digestSha256 };
+  const previous = captureOrgFiles([path, integrationsConfigSigPath(workspace)], workspace), body = orgPairBytes(previous, path);
+  if (body === null) throw new Error("integrations config missing: run `amc integrations init` first");
+  const config = integrationsConfigSchema.parse(YAML.parse(body.toString("utf8")) as unknown);
+  const generation = stageConnectorGeneration(workspace, body, config);
+  const pair = captureRawConfigPairForAsync(workspace, path, generation?.bytes, { previous, beforePublish: generation?.assertCurrent });
+  return publishIntegrationsConfigPair(pair, generation);
+}
+
+function readIntegrationsSnapshot(workspace: string) {
+  const path = integrationsConfigPath(workspace), sigPath = integrationsConfigSigPath(workspace);
+  const previous = captureOrgFiles([path, sigPath], workspace);
+  const body = orgPairBytes(previous, path), sidecar = orgPairBytes(previous, sigPath);
+  if (body === null || sidecar === null) throw new Error("Signed integrations configuration is missing. Run `amc integrations init` first.");
+  const digest = sha256Hex(body);
+  let parsedSignature: unknown;
+  try { parsedSignature = JSON.parse(sidecar.toString("utf8")); }
+  catch { throw new Error("The integrations configuration signature could not be read."); }
+  const signature = integrationsSignatureSchema.safeParse(parsedSignature);
+  if (!signature.success || digest !== signature.data.digestSha256 || !verifyRawConfigSignature(workspace, digest, signature.data.signature)) {
+    throw new Error("The integrations configuration signature did not verify.");
+  }
+  try { return { path, previous, digest, config: integrationsConfigSchema.parse(YAML.parse(body.toString("utf8")) as unknown) }; }
+  catch { throw new Error("The signed integrations configuration could not be read. Check its settings and run `amc integrations sign`."); }
+}
+
+export function loadVerifiedIntegrationsConfig(workspace: string): IntegrationsConfig {
+  return readIntegrationsSnapshot(workspace).config;
+}
+
+/** Sign the new configuration from the same verified pair the edit read. */
+export async function updateIntegrationsConfigAsync(workspace: string, update: (config: IntegrationsConfig) => IntegrationsConfig) {
+  const beforePublish = () => assertOwnerMode(workspace, "integrations sign");
+  beforePublish();
+  const { path, previous, digest, config } = readIntegrationsSnapshot(workspace);
+  const currentGeneration = config.integrations.connectorGeneration;
+  if (currentGeneration !== undefined || readHighWater(connectorGenerationKey(workspace)) !== null) {
+    // An add or remove should not silently reauthorize the other channels in a restored configuration.
+    assertConnectorConfigGeneration(workspace, currentGeneration, digest);
+  }
+  const next = integrationsConfigSchema.parse(update(config));
+  const body = Buffer.from(YAML.stringify(next)), generation = stageConnectorGeneration(workspace, body, next);
+  const pair = captureRawConfigPairForAsync(workspace, path, generation?.bytes ?? body, { previous, beforePublish: () => {
+    beforePublish(); generation?.assertCurrent();
+  } });
+  return publishIntegrationsConfigPair(pair, generation);
 }
 
 export function loadIntegrationsConfig(workspace: string): IntegrationsConfig {
@@ -217,42 +325,17 @@ export function verifyIntegrationsConfigSignature(workspace: string): {
   path: string;
   sigPath: string;
 } {
-  const path = integrationsConfigPath(workspace);
-  const sigPath = integrationsConfigSigPath(workspace);
-  if (!pathExists(path)) {
-    return { valid: false, signatureExists: false, reason: "integrations config missing", path, sigPath };
-  }
-  if (!pathExists(sigPath)) {
-    return { valid: false, signatureExists: false, reason: "integrations config signature missing", path, sigPath };
-  }
+  const path = integrationsConfigPath(workspace), sigPath = integrationsConfigSigPath(workspace);
+  const refuse = (reason: string, signatureExists = true) => ({ valid: false, signatureExists, reason, path, sigPath });
+  if (!pathExists(path)) return refuse("integrations config missing", false);
+  if (!pathExists(sigPath)) return refuse("integrations config signature missing", false);
   try {
-    const sig = z
-      .object({
-        digestSha256: z.string().length(64),
-        signature: z.string().min(1),
-        signedTs: z.number().int(),
-        signer: z.literal("auditor")
-      })
-      .parse(JSON.parse(readUtf8(sigPath)) as unknown);
-    const digest = sha256Hex(readFileSync(path));
-    if (digest !== sig.digestSha256) {
-      return { valid: false, signatureExists: true, reason: "digest mismatch", path, sigPath };
-    }
-    const valid = verifyRawConfigSignature(workspace, digest, sig.signature);
-    return {
-      valid,
-      signatureExists: true,
-      reason: valid ? null : "signature verification failed",
-      path,
-      sigPath
-    };
-  } catch (error) {
-    return {
-      valid: false,
-      signatureExists: true,
-      reason: String(error),
-      path,
-      sigPath
-    };
+    const sig = integrationsSignatureSchema.parse(JSON.parse(readContained(workspace, relative(workspace, sigPath), 64 * 1024).toString("utf8")) as unknown);
+    const digest = sha256Hex(readContained(workspace, relative(workspace, path), 4 * 1024 * 1024));
+    if (digest !== sig.digestSha256) return refuse("digest mismatch");
+    if (!verifyRawConfigSignature(workspace, digest, sig.signature)) return refuse("signature verification failed");
+    return { valid: true, signatureExists: true, reason: null, path, sigPath };
+  } catch {
+    return refuse("integrations config or signature could not be verified");
   }
 }

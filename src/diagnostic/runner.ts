@@ -1,5 +1,6 @@
 import { captureRunHashAuthority, type RunHashPublicationOptions } from "../ledger/runHashSignature.js";
 import { publishDiagnosticReport } from "./runReportPublication.js";
+import { isDiagnosticGeneratedAudit } from "./runVerdictReceipt.js";
 import { formatDualityCompliance } from "./dualityCompliance.js";
 import { captureInstantDiagnosticSnapshot, type InstantDiagnosticSnapshot } from "./instantDiagnosticSnapshot.js";
 import { randomUUID } from "node:crypto";
@@ -415,25 +416,17 @@ function computeEvidenceTrustCoverage(events: ParsedEvidenceEvent[]): {
   };
 }
 
-function isDiagnosticGeneratedAudit(event: ParsedEvidenceEvent): boolean {
-  if (event.event_type !== "audit") {
-    return false;
-  }
-  const source = typeof event.meta.source === "string" ? event.meta.source : "";
-  return typeof event.meta.runId === "string" && (source === "derived" || source === "correlation");
-}
-
 function filterEventsForAgent(events: ParsedEvidenceEvent[], agentId: string): ParsedEvidenceEvent[] {
   if (agentId === "default") {
-    const tagged = events.filter((event) => event.meta.agentId === "default" && !isDiagnosticGeneratedAudit(event));
+    const tagged = events.filter((event) => event.meta.agentId === "default" && !isDiagnosticGeneratedAudit(event.event_type, event.meta));
     if (tagged.length === 0) {
-      return events.filter((event) => !isDiagnosticGeneratedAudit(event));
+      return events.filter((event) => !isDiagnosticGeneratedAudit(event.event_type, event.meta));
     }
     return tagged;
   }
   return events.filter(
     (event) =>
-      !isDiagnosticGeneratedAudit(event) &&
+      !isDiagnosticGeneratedAudit(event.event_type, event.meta) &&
       (event.meta.agentId === agentId || event.session_id === "system" || (event.event_type === "audit" && event.meta.agentId === undefined))
   );
 }

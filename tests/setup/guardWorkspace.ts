@@ -8,6 +8,9 @@ import { afterAll, vi } from "vitest";
 // restores these defaults, including after a test deliberately selects a different AMC_HOME.
 const workspace = mkdtempSync(join(tmpdir(), "amc-vitest-guard-"));
 const home = join(workspace, "home"), amcHome = join(workspace, "amc-home");
+// AMC_HOME lies inside the guard workspace, and the control-checkpoint root defaults under AMC_HOME. A checkpoint root
+// inside the workspace is refused (P0-57), which made implicit guard writes drop silently. Keep the root outside.
+const checkpoints = mkdtempSync(join(tmpdir(), "amc-vitest-checkpoints-"));
 for (const directory of [home, amcHome]) mkdirSync(directory, { mode: 0o700 });
 const require = createRequire(import.meta.url);
 const guardModule = require.resolve("./operatorHomeWriteGuard.cjs"), preload = join(workspace, "protect-operator.cjs");
@@ -20,7 +23,7 @@ const config = {
 writeFileSync(preload, `module.exports = require(${JSON.stringify(guardModule)}).install(${JSON.stringify(config)}, __filename);\n`, { mode: 0o600 });
 const guardEnv: NodeJS.ProcessEnv = {
   HOME: home, USERPROFILE: home, AMC_HOME: amcHome, AMC_CLAUDE_HOME: join(home, ".claude"),
-  AMC_CONTROL_CHECKPOINT_DIR: undefined,
+  AMC_CONTROL_CHECKPOINT_DIR: checkpoints,
   AMC_GUARD_EVENTS_DB_PATH: join(workspace, ".amc", "guard_events.sqlite"),
   AMC_GUARD_RECEIPTS_WORKSPACE: workspace,
   AMC_VAULT_REMEMBER_FILE: join(workspace, "vault-credentials.json"),
@@ -48,7 +51,7 @@ afterAll(async () => {
     }
     guard.assertNoHomeWrite();
   } finally {
-    try { rmSync(workspace, { recursive: true, force: true }); }
+    try { for (const directory of [workspace, checkpoints]) rmSync(directory, { recursive: true, force: true }); }
     finally { guard.restore(); applyEnvironment(previous); }
   }
 }, 120_000);

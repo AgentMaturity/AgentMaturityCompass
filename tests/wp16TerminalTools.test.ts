@@ -7,7 +7,7 @@ import { ToolPipeline } from "../src/tools/toolPipeline.js";
 import { ToolRegistry } from "../src/tools/toolRegistry.js";
 
 let supported = true;
-vi.mock("node:fs", async importOriginal => ({ ...await importOriginal<typeof import("node:fs")>(), realpathSync: (path: string) => path }));
+vi.mock("node:fs", async importOriginal => ({ ...await importOriginal<typeof import("node:fs")>(), realpathSync: Object.assign((path: string) => path, { native: (path: string) => path }) }));
 vi.mock("../src/terminal/nativePtySandbox.js", () => ({ nativePtySupport: () => ({
   platform: "mock-only", arch: "mock-only", implementation: "linux-bwrap-python-pty", prerequisitesAvailable: supported,
   executionVerified: false, reason: "No qualified native PTY prerequisite; no fallback."
