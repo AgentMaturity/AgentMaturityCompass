@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { containedExists } from "../utils/containedFs.js";
+import { getMode } from "../mode/mode.js";
+import { agentMarker } from "../vault/operatorContext.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import type { ActionClass, ExecutionMode } from "../types.js";
@@ -109,7 +112,7 @@ function verifyArtifact(workspace: string, path: string, bytes?: Buffer): { vali
   }
 }
 /** The signature check over bytes just read; within one check pass the same bytes are verified once. */
-const verifyArtifactBytes = inCheckPass((workspace: string, body: Buffer, sidecar: Buffer): { valid: boolean; reason?: string } => {
+export const verifyArtifactBytes = inCheckPass((workspace: string, body: Buffer, sidecar: Buffer): { valid: boolean; reason?: string } => {
   const sig = signatureSchema.parse(JSON.parse(sidecar.toString("utf8")) as unknown);
   const digest = sha256Hex(body);
   if (digest !== sig.digestSha256) {
@@ -273,6 +276,24 @@ export function updateApprovalRequestStatus(params: {
   return next;
 }
 
+export const NATIVE_UPDATE_POLICY_PATH = ".amc/update-policy.yaml";
+export const NATIVE_UPDATE_POLICY_SIGNATURE_PATH = `${NATIVE_UPDATE_POLICY_PATH}.sig`;
+
+function workspaceHasNativeUpdatePolicy(workspace: string): boolean {
+  try {
+    return containedExists(workspace, NATIVE_UPDATE_POLICY_PATH) || containedExists(workspace, NATIVE_UPDATE_POLICY_SIGNATURE_PATH);
+  } catch {
+    return true; // An unreadable configured path must not switch off the person check.
+  }
+}
+
+export const NATIVE_UPDATE_APPROVAL_INTENT = "lifecycle-transition:version-";
+export const NATIVE_UPDATE_APPROVAL_TOOL = "amc.governor.lifecycle-transition";
+
+export function assertVersionApprovalPerson(workspace: string, activity: string): void {
+  if (agentMarker() !== null || getMode(workspace) === "agent") throw new Error(`${activity} needs a person in owner mode.`);
+}
+
 export function recordApprovalDecision(params: {
   workspace: string;
   agentId?: string;
@@ -293,6 +314,9 @@ export function recordApprovalDecision(params: {
     requireValidSignature: true
   });
   const agentId = request.agentId;
+  const approvingVersion = request.toolName === NATIVE_UPDATE_APPROVAL_TOOL && params.decision !== "DENY";
+  if (approvingVersion && (request.intentId.startsWith(NATIVE_UPDATE_APPROVAL_INTENT) || workspaceHasNativeUpdatePolicy(params.workspace)))
+    assertVersionApprovalPerson(params.workspace, "Approving an agent version");
   if (params.expectedRequestDigestSha256 !== undefined &&
     (request.status !== "PENDING" || params.expectedRequestDigestSha256 !== approvalRequestBindingDigest(request))) {
     throw new Error("approval request changed after review; no bound decision recorded");
@@ -315,11 +339,7 @@ export function recordApprovalDecision(params: {
   const path = decisionPath(params.workspace, agentId, decision.approvalDecisionId);
   writeFileAtomic(path, JSON.stringify(decision, null, 2), 0o644);
   const sigPath = signArtifact(params.workspace, path);
-  return {
-    decision,
-    path,
-    sigPath
-  };
+  return { decision, path, sigPath };
 }
 
 /**

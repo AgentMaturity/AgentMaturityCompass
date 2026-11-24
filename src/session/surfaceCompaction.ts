@@ -35,8 +35,8 @@ function hasOriginCompaction(row: EvidenceEvent): boolean {
     || (raw.amcSession as { surface?: { op?: string } })?.surface?.op === "compact"; }
   catch { return false; }
 }
-function authenticatedBytes(workspace: string, row: EvidenceEvent, allowPruned = false): Buffer | null {
-  const payload = readEventPayload(workspace, row);
+function authenticatedBytes(workspace: string, row: EvidenceEvent, allowPruned = false, maxPayloadBytes?: number): Buffer | null {
+  const payload = readEventPayload(workspace, row, maxPayloadBytes);
   if (payload.status === "pruned" && allowPruned) return null;
   if (payload.status !== "ok") throw new Error(`compaction source ${row.id} has ${payload.status} payload; measured savings are unavailable`);
   if (sha256Hex(payload.bytes) !== row.payload_sha256) throw new Error(`compaction source ${row.id} payload digest mismatch`);
@@ -65,7 +65,7 @@ function authenticateSession(workspace: string, events: readonly EvidenceEvent[]
 }
 
 /** Reused by request reconstruction and both ledger backends. No workspace writes. */
-export function validateSurfaceCompactions(workspace: string, events: readonly EvidenceEvent[], options: OperationalEvidenceOptions = {}): void {
+export function validateSurfaceCompactions(workspace: string, events: readonly EvidenceEvent[], options: OperationalEvidenceOptions & { maxPayloadBytes?: number } = {}): void {
   const sessions = new Set(events.filter(hasOriginCompaction).map(row => row.session_id));
   if (!sessions.size) return;
   const delegated = operationalEvidenceProblems(workspace, events, options);
@@ -81,7 +81,7 @@ export function validateSurfaceCompactions(workspace: string, events: readonly E
       assertAutomaticProvenance(receipt, rows, row.session_id);
       const legacyCounts = meta(row);
       if (legacyCounts.replacedBytes !== receipt.replacedBytes || legacyCounts.replacementBytes !== receipt.replacementBytes) throw new Error("compaction compatibility counts disagree with measured receipt");
-      const replacement = authenticatedBytes(workspace, row, true);
+      const replacement = authenticatedBytes(workspace, row, true, options.maxPayloadBytes);
       if (replacement !== null && replacement.byteLength !== receipt.replacementBytes) throw new Error("compaction replacement byte count mismatch");
       if (receipt.v === 2 && receipt.summarizer !== undefined && replacement !== null && !isFencedModelSummary(replacement.toString("utf8"))) {
         throw new Error("automatic summary is not inside AMC's model-written fence");
@@ -89,7 +89,7 @@ export function validateSurfaceCompactions(workspace: string, events: readonly E
       for (const source of receipt.sources) {
         const original = rows.get(source.sourceEventId);
         if (!original || original.session_id !== row.session_id) throw new Error("compaction references a future or foreign source event");
-        const bytes = authenticatedBytes(workspace, original, true);
+        const bytes = authenticatedBytes(workspace, original, true, options.maxPayloadBytes);
         if (bytes !== null && bytes.byteLength !== source.bytes) throw new Error("compaction replaced byte count mismatch");
       }
       if (receipt.mode === "replace" && envelope.surface.replacement?.part.kind === "tool_result") {

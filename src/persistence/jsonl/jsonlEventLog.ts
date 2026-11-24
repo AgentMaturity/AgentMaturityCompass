@@ -29,6 +29,7 @@ import { closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync, readFi
 import { join } from "node:path";
 import type { EvidenceEvent } from "../../types.js";
 import { ensureDir, pathExists, readUtf8 } from "../../utils/fs.js";
+import { readContained } from "../../utils/containedFs.js";
 export { JsonlWriterLock } from "./jsonlWriterLock.js";
 
 export function jsonlRoot(workspace: string): string {
@@ -163,7 +164,9 @@ function splitLines(text: string): string[] {
 }
 
 /** Every event in the log, in append order. Throws on a malformed line. */
-export function readEventRows(workspace: string): EvidenceEvent[] {
+export function readEventRows(workspace: string, maxBytes?: number): EvidenceEvent[] {
+  if (maxBytes !== undefined) return splitLines(readContained(workspace, ".amc/jsonl/events.jsonl", maxBytes).toString("utf8"))
+    .map((line, index) => parseEventLine(line, index + 1));
   const path = jsonlEventsPath(workspace);
   if (!pathExists(path)) {
     return [];

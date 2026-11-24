@@ -9,6 +9,7 @@ import { mountNativeMcpServer, type MountedNativeMcpServer } from "../mcp/native
 import { NativeMcpConfigError, reviewNativeMcpConfigurations, reviewedNativeMcpApprovalOptions, resolveNativeMcpServer, type LoadedNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { bindNativeMcpResourceStatus, projectNativeResourceStatus, type NativeMcpResourceSource } from "../prompt/context/nativeResourceStatus.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
+import { NativeUpdatePolicyRefused } from "../lifecycle/admitNativeUpdate.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
 
 /** Reuse the native pipeline/approval engine and bind extensions to its actual session writer. */
@@ -53,7 +54,12 @@ export async function prepareAcpNativeSession(options: {
       return gateToolCallsOnApproval(inner, approval, { ...options.approval, ...reviewedNativeMcpApprovalOptions(reviewed) });
     }
   };
-  const session = options.claimant ? resumeAgentSession({ ...init, claimant: options.claimant }) : openAgentSession(init);
+  let session: AgentSession;
+  try { session = options.claimant ? resumeAgentSession({ ...init, claimant: options.claimant }) : openAgentSession(init); }
+  catch (error) {
+    if (error instanceof NativeUpdatePolicyRefused) throw new AcpFailure(ACP_ERROR.startupRefused, error.message, { reason: error.code });
+    throw error;
+  }
   const serverLifetime = new AbortController();
   const abortPreparation = () => serverLifetime.abort();
   options.signal.addEventListener("abort", abortPreparation, { once: true });

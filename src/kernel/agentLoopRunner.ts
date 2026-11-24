@@ -559,7 +559,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
         ? options.tools
         : gateToolCallsOnApproval(options.tools ?? EMPTY_TOOL_SEAM, approval, gate);
     // P2-23 reassessment triggers and P2-26 change envelopes run on the rendered prompt and composed tools, before the first request.
-    admitSessionAtOpen({ workspace: options.workspace, agentId: options.agentId, manifest: () => nativeSessionManifest({ workspace: options.workspace,
+    admitSessionAtOpen({ workspace: options.workspace, agentId: options.agentId, recordUpdate: row => session.recordProjectedEvidence(row), manifest: () => nativeSessionManifest({ workspace: options.workspace,
       agentId: options.agentId, providerId: options.route.providerId, model: options.route.model, systemPrompt: systemPromptText,
       harnessVersion: identity.harnessVersion, compositionDigest: identity.compositionDigest, fallbacks: options.fallbackRoutes,
       tools: options.tools === undefined ? "none" : "workspace", surface: options.tools ?? EMPTY_TOOL_SEAM }) });

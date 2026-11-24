@@ -118,6 +118,8 @@ export function registerSessionCommands(program: Command): void {
           process.exitCode = 1;
           return;
         }
+        const { describeUpdatePolicyRows, updatePolicyRowsOf } = await import("./lifecycle/updatePolicyEvidence.js");
+        const updateDecisions = updatePolicyRowsOf(events);
         const history = projectSurface(events);
         const usage = projectNativeRunUsage(events, id);
         const diagnostics = projectNativeRunDiagnostics(events, id);
@@ -141,10 +143,12 @@ export function registerSessionCommands(program: Command): void {
           const { sessionTokenCounts } = await import("./session/sessionTokenCounts.js");
           const { describeRouteFailovers } = await import("./session/routeFailoverRule.js");
           const { describeUntrustedContent } = await import("./prompt/context/untrustedContentEvidence.js");
-          console.log(JSON.stringify({ sessionId: id, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks,
+          const json = JSON.stringify({ sessionId: id, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks,
             routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(process.cwd(), events, id),
             toolCallReadings: describeToolCallReadings(events), hookRuns: projectHookRuns(events), skills: describeSkillRows(events),
-            harness: harnessRowsOf(events).map(({ eventId, harnessDigest, workspaceDigest, problem }) => ({ eventId, harnessDigest, workspaceDigest, problem })) }, null, 2));
+            ...(updateDecisions.length === 0 ? {} : { updateDecisions }),
+            harness: harnessRowsOf(events).map(({ eventId, harnessDigest, workspaceDigest, problem }) => ({ eventId, harnessDigest, workspaceDigest, problem })) }, null, 2);
+          console.log(updateDecisions.length === 0 ? json : escapeTerminalControls(json));
           return;
         }
         console.log(chalk.bold(`Session ${id}`) + chalk.gray(` · ${events.length} events`));
@@ -172,6 +176,7 @@ export function registerSessionCommands(program: Command): void {
         for (const line of describeHookRuns(events)) console.log(escapeTerminalControls(line)); // HP-28
         for (const line of describeSkillRows(events)) console.log(escapeTerminalControls(line)); // HP-29
         for (const line of describeHarnessRows(events)) console.log(escapeTerminalControls(line)); // HP-35
+        for (const line of describeUpdatePolicyRows(updateDecisions)) console.log(escapeTerminalControls(line));
         const { describeSessionRewinds } = await import("./session/sessionRewindEvidence.js");
         for (const line of describeSessionRewinds(process.cwd(), id, events)) console.log(line); // HP-06
         console.log("");

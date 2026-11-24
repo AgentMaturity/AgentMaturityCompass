@@ -28,10 +28,8 @@ import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { canonicalMetadataForHash } from "../ledger/eventHash.js";
 import { getPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
 import { admitSessionEnvelope, SESSION_GENESIS } from "../session/sessionTypes.js";
-import { loadBlobPlaintext } from "../storage/blobs/blobStore.js";
-import { pathExists } from "../utils/fs.js";
+import { evidenceBlobProblem } from "../ledger/boundedEvidenceBlob.js";
 import { sha256Hex } from "../utils/hash.js";
-import { join } from "node:path";
 import { validateSurfaceCompactions } from "../session/surfaceCompaction.js";
 import { overflowRetryProblems } from "../session/overflowRetryRule.js";
 import { routeFailoverProblems } from "../session/routeFailoverRule.js";
@@ -59,6 +57,7 @@ export interface StoredSessionVerifyOptions {
   readonly expectedMonitorFingerprint?: string;
   /** Session lifecycle rows, when the caller can supply them. */
   readonly sessionRecords?: readonly SessionRecord[];
+  readonly maxPayloadBytes?: number;
 }
 
 export interface StoredSessionTrustRoot {
@@ -125,7 +124,7 @@ export function verifyMonitorTrustRoot(
   return { anchored: !admissionRejected && (pinMatches || independentlyAdmitted), monitorFingerprint, expectedFingerprint };
 }
 
-function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[]): void {
+function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[], maxPayloadBytes?: number): void {
   // Retention states are not produced by any session-store write path. Rather
   // than treating an archived or pruned row as ordinary (and so passing it on a
   // payload check it was never subject to), say plainly that this verifier does
@@ -135,27 +134,19 @@ function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[]
     return;
   }
   if (event.payload_inline !== null) {
+    if (maxPayloadBytes !== undefined && Buffer.byteLength(event.payload_inline) > maxPayloadBytes) {
+      errors.push(`Event ${event.id} inline payload exceeds the verification bound`);
+      return;
+    }
     if (sha256Hex(Buffer.from(event.payload_inline, "utf8")) !== event.payload_sha256) {
       errors.push(`Event ${event.id} payload hash mismatch`);
     }
     return;
   }
   const payloadPath = event.payload_path ?? event.canonical_payload_path ?? null;
-  if (!payloadPath) {
-    if (event.payload_sha256 !== sha256Hex(Buffer.alloc(0))) {
-      errors.push(`Event ${event.id} payload hash mismatch`);
-    }
-    return;
-  }
-  if (!pathExists(join(workspace, payloadPath))) {
-    errors.push(`Missing blob file for event ${event.id}`);
-    return;
-  }
   try {
-    const loaded = loadBlobPlaintext(workspace, payloadPath);
-    if (sha256Hex(loaded.bytes) !== event.payload_sha256 || loaded.payloadSha256 !== event.payload_sha256) {
-      errors.push(`Event ${event.id} payload hash mismatch`);
-    }
+    const problem = evidenceBlobProblem(workspace, event, payloadPath, maxPayloadBytes);
+    if (problem !== null) errors.push(problem);
   } catch {
     errors.push(`Event ${event.id} payload authentication failed`);
   }
@@ -189,7 +180,8 @@ function verifyGlobalChainAndSignatures(
   rows: readonly EvidenceEvent[],
   workspace: string,
   errors: string[],
-  checkPayloads = true
+  checkPayloads = true,
+  maxPayloadBytes?: number
 ): void {
   const monitorKeys = legacyLedgerRowKeys(workspace);
   const seenIds = new Set<string>();
@@ -200,7 +192,7 @@ function verifyGlobalChainAndSignatures(
     }
     seenIds.add(event.id);
 
-    if (checkPayloads) verifyPayload(event, workspace, errors);
+    if (checkPayloads) verifyPayload(event, workspace, errors, maxPayloadBytes);
 
     if (event.prev_event_hash !== previous) {
       errors.push(`Event ${event.id} previous hash mismatch`);
@@ -284,10 +276,10 @@ function verifyStoredSession(workspace: string, rows: readonly EvidenceEvent[], 
   const errors: string[] = [];
   const trustRoot = verifyMonitorTrustRoot(workspace, options.expectedMonitorFingerprint ?? monitorPinFromEnv() ?? null, errors, options.trust);
   errors.push(...operationalSessionProblems(workspace, rows, options.trust));
-  verifyGlobalChainAndSignatures(rows, workspace, errors, full);
+  verifyGlobalChainAndSignatures(rows, workspace, errors, full, options.maxPayloadBytes);
   verifySessionEnvelopeChains(rows, errors);
   if (full) {
-    try { validateSurfaceCompactions(workspace, rows, { trust: options.trust }); }
+    try { validateSurfaceCompactions(workspace, rows, { trust: options.trust, ...(options.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: options.maxPayloadBytes }) }); }
     catch (error) { errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`); }
     for (const problem of overflowRetryProblems(rows)) errors.push(`Session overflow retry invalid: ${problem}`);
     for (const problem of routeFailoverProblems(rows)) errors.push(`Session route switch invalid: ${problem}`);

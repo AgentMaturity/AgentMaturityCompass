@@ -10,7 +10,7 @@
  */
 import { randomBytes } from "node:crypto";
 import {
-  closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync, writeSync,
+  closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, opendirSync, openSync, readdirSync, renameSync, unlinkSync, writeSync,
   type Stats
 } from "node:fs";
 import { join } from "node:path";
@@ -81,6 +81,11 @@ function resolveContained(root: string, rel: string, create: boolean): { path: s
 /** Whether a contained regular file exists; a symlink, special file or hard link in its place throws. */
 export function containedExists(root: string, rel: string): boolean {
   return resolveContained(root, rel, false).stat !== null;
+}
+
+/** Rejects unsafe file kinds and returns the size without reading the file body. */
+export function containedSize(root: string, rel: string): number | null {
+  return resolveContained(root, rel, false).stat?.size ?? null;
 }
 
 /**
@@ -167,9 +172,21 @@ export function ensureContainedDir(root: string, rel: string): string {
 }
 
 /** The names in a contained directory, or [] when it does not exist. */
-export function listContainedDir(root: string, rel: string): string[] {
+export function listContainedDir(root: string, rel: string, maxEntries?: number): string[] {
   const dir = directoryChain(root, segmentsOf(rel), false);
-  return dir === null ? [] : readdirSync(dir);
+  if (dir === null) return [];
+  if (maxEntries === undefined) return readdirSync(dir);
+  const handle = opendirSync(dir);
+  try {
+    const entries: string[] = [];
+    for (let entry = handle.readSync(); entry !== null; entry = handle.readSync()) {
+      if (entries.length === maxEntries) throw new Error("The contained directory exceeds its entry limit.");
+      entries.push(entry.name);
+    }
+    return entries;
+  } finally {
+    handle.closeSync();
+  }
 }
 
 /**

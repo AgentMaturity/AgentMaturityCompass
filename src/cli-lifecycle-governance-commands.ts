@@ -6,6 +6,8 @@
  */
 import { readFileSync } from "node:fs";
 import type { Command } from "commander";
+import { registerMonitoringCommands } from "./cli-monitoring-commands.js";
+import { registerUpdatePolicyCommands } from "./cli-update-policy-commands.js";
 import type { GovernanceState } from "./lifecycle/governanceLifecycle.js";
 import type { AgentVersionManifest } from "./lifecycle/versionManifest.js";
 
@@ -40,7 +42,7 @@ async function transition(workspace: string, agentId: string, opts: TransitionOp
 
 const print = (out: unknown): void => console.log(JSON.stringify(out, null, 2));
 
-export function registerLifecycleGovernanceCommands(lifecycle: Command, defaultAgent: () => string | undefined): void {
+export function registerLifecycleGovernanceCommands(lifecycle: Command, defaultAgent: () => string | undefined, audit: Command): void {
   lifecycle
     .command("transition")
     .description("Move a governed agent between proposed, approved, active, suspended and retired (signed, approval-bound; JSON)")
@@ -78,4 +80,6 @@ export function registerLifecycleGovernanceCommands(lifecycle: Command, defaultA
         process.exit(1);
       }
     });
+  registerUpdatePolicyCommands(lifecycle, defaultAgent);
+  registerMonitoringCommands(audit);
 }

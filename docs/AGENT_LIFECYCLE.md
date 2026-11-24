@@ -69,6 +69,56 @@ The triggers run after the tools are composed and before the first turn. For a g
 when it changed (`LIFECYCLE_MANIFEST_OBSERVED`). An approval binds the observed manifest by default, or a
 manifest file (`--manifest <file>`, API `manifest`).
 
+## Workspace update policy
+
+A native session checks the signed workspace update policy before its first turn. AMC compares the manifest digest from the resolved run with an exact approval or suite result. The manifest digest is separate from the broader harness record. A skill review or a refresh of the organisation floor with the same rules does not itself change the version. Existing lifecycle and runtime controls still apply.
+
+An owner can write a policy in the workspace, then sign and install it with a token from `amc approvals login`. For example, save this file as `update-policy.yaml`.
+
+```yaml
+schema: amc.a4-update-policy/v2
+channel: stable
+versionPin: null
+approvalRequired: true
+windows: null
+autoRollbackOn: []
+enforcement: block
+```
+
+```bash
+amc lifecycle update-policy --file update-policy.yaml --session-token-file owner.token
+amc lifecycle update-status --agent a1 --json
+```
+
+Choose one enforcement outcome.
+
+| Outcome | What AMC does at session start |
+| --- | --- |
+| `block` | Refuses until a person approves this exact version and the approval is current. |
+| `require-suite` | Refuses until the named suite has a verified passing result for this exact version. |
+| `notify` | Starts the session and records a signed notice if AMC finds no current approval for this version. |
+
+With `require-suite`, add `suite` with these fields.
+
+- `id` names the suite.
+- `sha256` is the `suiteSha256` from the results JSON. It pins the suite YAML.
+- `result` is the workspace-relative results JSON path.
+- `resultSha256` is the digest of the exact results bytes printed by the suite run. It also pins the recorded fixture digests.
+
+Collect the result while a signed `notify` policy is in effect. For example, use `amc eval suite run suite.yaml --agent a1 --out results.json`. Give each task the same explicit `systemPrompt` when qualifying a single version. The eval default prompt includes the attempt's temporary path. All attempts must pass, and each sealed attempt must record the same version the native session will use. Differences in the trial's route, system prompt, or offered tools can give it a different version. Results from before the version decision was recorded cannot supply that binding. Review the result before installing `require-suite`.
+
+To request human approval, try starting the exact version you want to run. The attempt records a signed version decision. An owner can then raise the approval request for that observed version.
+
+```bash
+amc lifecycle update-status --agent a1 --request --session-token-file owner.token --json
+```
+
+Ask the reviewers named by the `SECURITY` approval rule to sign in and decide using the request ID and binding digest. Each reviewer uses their own token with `amc approvals approve --mode execute` and `--expect-request-digest`. A different digest or an expired approval cannot release the version. Start the same version again after the quorum approves it. See [Approvals](APPROVALS.md) for the approval command and reviewer options.
+
+AMC reads `.amc/update-policy.yaml` and `.amc/update-policy.yaml.sig`. Without either file, session admission follows its existing rules. If a policy or its signature is present and AMC cannot verify the pair, the session is refused. An existing signed v1 A4 package policy can be used at those workspace paths with its matching signature. The legacy `approvalRequired` field selects `block` or `notify`. In v2, `enforcement` selects the outcome. Channel, pin, windows, and rollback fields remain recorded descriptions.
+
+`amc lifecycle update-status` reports the latest verified observation and its time. Observe another start attempt to assess a changed configuration. `amc session show` and `amc agent-loop verify` display the recorded decisions. To review a period across sessions, see the [Post-market monitoring report](POST_MARKET_MONITORING.md).
+
 ## Reassessment triggers
 
 Triggers run at native session open, before the first turn. The scheduled trigger also runs at the authorization

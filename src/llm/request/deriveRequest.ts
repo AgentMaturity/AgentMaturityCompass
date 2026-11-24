@@ -91,6 +91,7 @@ export interface DeriveRequestInput {
   readonly events: readonly EvidenceEvent[];
   readonly headerEventId: string;
   readonly encoders?: RequestEncoderRegistry;
+  readonly maxPayloadBytes?: number;
 }
 
 function unreconstructable(
@@ -131,7 +132,8 @@ export function deriveRecordedRequest(input: DeriveRequestInput): RequestDerivat
     systemPromptEventId: meta.systemPromptEventId,
     toolSchemaEventId: meta.toolSchemaEventId,
     toolSchemaSha256: meta.toolSchemaSha256,
-    projectionCutoffEventId: meta.projectionCutoffEventId
+    projectionCutoffEventId: meta.projectionCutoffEventId,
+    ...(input.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: input.maxPayloadBytes })
   });
   if (resolution.failure !== null || resolution.request === null) {
     const failure = resolution.failure ?? { kind: "unreconstructable" as const, detail: "assembly produced no request" };
