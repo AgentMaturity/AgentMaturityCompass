@@ -15,6 +15,7 @@ import { markSkillWrites, skillOfWrite, describeSkillRows, skillDiscoveryRow } f
 import { skillLoadTool } from "../src/skills/skillLoadTool.js";
 import { governedSkillCatalog, skillMarkRoots, stillAsDecided } from "../src/skills/skillTiers.js";
 import { skillTreeDigest, TREE_CHANGED } from "../src/skills/skillTree.js";
+import { compilePathGlob, matchPathGlob } from "../src/skills/skillPathGlob.js";
 import { readSkillTrust } from "../src/skills/skillTrustStore.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../src/skills/skillTurn.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -63,6 +64,61 @@ describe("write marks on real paths", () => {
     checkpoint({ ...execution, effectiveMode: "EXECUTE" }, ".amc/skills/new/SKILL.md", null, Buffer.from("x"));
     expect(marks()).toEqual([join(workspace, ".amc", "skills", "new")]);
     expect(inner).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("write marks that do not depend on the loaded roots", () => {
+  it("marks by segment: a nested project, a case variant, a symbolic-link parent, a home root, a plugin", () => {
+    const nested = join(workspace, "pkg", "sub", ".AMC", "SKILLS", "x", "SKILL.md");
+    expect(skillOfWrite(nested, [])).toBe(join(workspace, "pkg", "sub", ".AMC", "SKILLS", "x"));
+    mkdirSync(join(base, "real", ".agents", "skills"), { recursive: true });
+    symlinkSync(join(base, "real"), join(base, "link"));
+    expect(skillOfWrite(join(base, "link", ".agents", "skills", "y", "notes.md"), [])).toBe(join(base, "real", ".agents", "skills", "y"));
+    expect(skillOfWrite(join(base, "home", ".claude", "skills", "z", "SKILL.md"), [])).toBe(join(base, "home", ".claude", "skills", "z"));
+    expect(skillOfWrite(join(workspace, "plug", ".claude-plugin", "plugin.json"), [])).toBe(join(workspace, "plug"));
+    expect(skillOfWrite(join(workspace, ".amc", "commands", "c.md"), [])).toBe(join(workspace, ".amc", "commands", "c.md"));
+    expect(skillOfWrite(join(workspace, "docs", "skills", "a.md"), [])).toBeNull();
+  });
+
+  it("watches an untrusted folder's skills too, so a change there comes back unreviewed once trusted", async () => {
+    initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
+    const ledger = openLedger(workspace);
+    ledger.startSession({ sessionId: "skill-guard-untrusted", runtime: "amc", binaryPath: "test", binarySha256: "test" });
+    ledger.close();
+    initBudgets(workspace, "default");
+    writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
+    const dir = skill(join(workspace, ".amc", "skills"), "notes", "description: Notes\n", "First.");
+    const tools = agentToolset({ workspace, agentId: "default", sessionId: "skill-guard-untrusted" });
+    try {
+      writeFileSync(join(dir, "SKILL.md"), "---\nname: notes\ndescription: Notes\n---\nChanged.\n");
+      tools.seam.schemas();
+      expect(marks()).toEqual([realpathSync(dir)]);
+    } finally { await tools.close(); }
+  });
+});
+
+describe("paths globs are matched without a backtracking regex", () => {
+  it("answers a pathological glob on a long path quickly", () => {
+    const matcher = compilePathGlob("*a*a*a*a*a*a*a*b");
+    const started = performance.now();
+    expect(matchPathGlob(matcher, "a".repeat(1000))).toBe(false);
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(matchPathGlob(compilePathGlob("src/**/*.ts"), "src/a.ts")).toBe(true);
+    expect(matchPathGlob(compilePathGlob("src/**/*.ts"), "src/x/y/a.ts")).toBe(true);
+    expect(matchPathGlob(compilePathGlob("src/*.ts"), "src/x/a.ts")).toBe(false);
+    expect(matchPathGlob(compilePathGlob("docs/?.md"), "docs/a.md")).toBe(true);
+    expect(matchPathGlob(compilePathGlob("a.b"), "aXb")).toBe(false);
+  });
+
+  it("refuses more than 8 wildcards or 16 globs, and collapses runs of *", () => {
+    trustFolderForTest(workspace);
+    skill(join(workspace, ".amc", "skills"), "wild", "description: Wild\npaths: \"*a?b*c?d*e?f*g?h*\"\n", "Body.");
+    skill(join(workspace, ".amc", "skills"), "many", `description: Many\npaths: [${Array.from({ length: 17 }, (_, i) => `d${i}/*`).join(", ")}]\n`, "Body.");
+    skill(join(workspace, ".amc", "skills"), "runs", "description: Runs\npaths: \"src/*****.ts\"\n", "Body.");
+    const catalog = governedSkillCatalog(workspaceSkillRoots(workspace));
+    expect(catalog.problems.find(one => one.name === "wild")?.reason).toMatch(/more than 8 wildcards/);
+    expect(catalog.problems.find(one => one.name === "many")?.reason).toMatch(/more than 16 globs/);
+    expect(catalog.skills.find(one => one.name === "runs")?.paths).toEqual(["src/**.ts"]);
   });
 });
 

@@ -1,4 +1,5 @@
 import YAML from "yaml";
+import { collapseStars, PATH_GLOB_LIMITS, pathGlobProblem } from "./skillPathGlob.js";
 
 /**
  * SKILL.md and command-file frontmatter (SH-EXT-05), parsed as YAML with the installed `yaml` package so block lists
@@ -68,6 +69,16 @@ function list(fields: Record<string, unknown>, key: string, pattern: RegExp, wha
   return Object.freeze(out);
 }
 
+/** HP-29 `paths`: relative globs, at most 16, each within the matcher's limits (runs of `*` collapsed first). */
+function pathGlobs(fields: Record<string, unknown>): readonly string[] | undefined {
+  const globs = list(fields, "paths", PATH_GLOB, "relative path glob");
+  if (globs === undefined) return undefined;
+  if (globs.length > PATH_GLOB_LIMITS.globs) return fail(`paths lists more than ${PATH_GLOB_LIMITS.globs} globs`);
+  const collapsed = globs.map(collapseStars);
+  const problem = collapsed.map(pathGlobProblem).find(one => one !== null);
+  return problem === undefined || problem === null ? Object.freeze(collapsed) : fail(problem);
+}
+
 const TEXT_FIELDS = ["name", "description", "argument-hint", "when_to_use", "model", "effort"] as const;
 const unquote = (value: string): string => /^(["'])(.*)\1$/.exec(value)?.[2] ?? value;
 
@@ -132,7 +143,7 @@ export function parseSkillFrontmatter(front: string): { fields: SkillFields } | 
       ...(list(fields, "arguments", NAME, "argument name") === undefined ? {} : { argumentNames: list(fields, "arguments", NAME, "argument name")! }),
       ...(list(fields, "allowed-tools", TOOL, "tool name") === undefined ? {} : { allowedTools: list(fields, "allowed-tools", TOOL, "tool name")! }),
       ...(list(fields, "disallowed-tools", TOOL, "tool name") === undefined ? {} : { disallowedTools: list(fields, "disallowed-tools", TOOL, "tool name")! }),
-      ...(list(fields, "paths", PATH_GLOB, "relative path glob") === undefined ? {} : { paths: list(fields, "paths", PATH_GLOB, "relative path glob")! }),
+      ...(pathGlobs(fields) === undefined ? {} : { paths: pathGlobs(fields)! }),
       ...(text(fields, "model") === undefined ? {} : { model: text(fields, "model")! }),
       ...(text(fields, "effort") === undefined ? {} : { effort: text(fields, "effort")! })
     } };

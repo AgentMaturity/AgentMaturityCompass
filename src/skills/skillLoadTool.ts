@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isAbsolute, relative, sep } from "node:path";
 import { fenceUntrusted } from "../utils/untrustedFence.js";
-import { globToRegExp } from "../tools/builtin/workspaceWalk.js";
+import { compilePathGlob, matchPathGlob, type PathMatcher } from "./skillPathGlob.js";
 import { realSkillPath } from "./skillTrustStore.js";
 import { defineTool } from "../tools/toolRegistry.js";
 import type { ToolDefinition } from "../tools/toolTypes.js";
@@ -48,8 +48,17 @@ function activated(catalog: SkillCatalog, touched: TouchedFiles | undefined): Sk
   const root = realSkillPath(touched?.workspace ?? "/");
   const rels = touched === undefined ? [] : touched.paths().map(path => relative(root, path)).filter(rel => rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel))
     .map(rel => rel.split(sep).join("/"));
-  const matches = (globs: readonly string[]): boolean => globs.some(glob => { const re = globToRegExp(glob); return rels.some(rel => re.test(rel)); });
-  return { ...catalog, skills: catalog.skills.filter(skill => skill.paths === undefined || matches(skill.paths)) };
+  const matches = (skill: Skill): boolean => matchersOf(skill).some(matcher => rels.some(rel => matchPathGlob(matcher, rel)));
+  return { ...catalog, skills: catalog.skills.filter(skill => skill.paths === undefined || matches(skill)) };
+}
+/** Compiled once per skill object (the description reads the same catalog on every request). */
+const compiled = new WeakMap<Skill, readonly PathMatcher[]>();
+function matchersOf(skill: Skill): readonly PathMatcher[] {
+  const known = compiled.get(skill);
+  if (known !== undefined) return known;
+  const matchers = (skill.paths ?? []).map(compilePathGlob);
+  compiled.set(skill, matchers);
+  return matchers;
 }
 const invocable = (catalog: SkillCatalog): readonly Skill[] => catalog.skills.filter((skill) => skill.disableModelInvocation !== true);
 // HP-20: a skill whose text AMC's scan flagged is withheld from the model until a person loads it with /name.

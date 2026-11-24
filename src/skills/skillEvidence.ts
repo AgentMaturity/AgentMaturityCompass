@@ -72,6 +72,24 @@ export function skillOfWrite(target: string, roots: readonly { readonly root: st
     if (unit === "file") return real;
     return real.slice(0, prefix.length) + real.slice(prefix.length).split(sep)[0]!;
   }
+  return bySegments(real);
+}
+
+const SKILL_PARENTS = new Set([".amc", ".agents", ".claude"]);
+/**
+ * The fallback, independent of which roots this session loads (an untrusted folder, a nested project, a session started
+ * elsewhere): any `.amc`, `.agents` or `.claude` segment followed by `skills` (the next segment is the skill) or
+ * `commands` (the file), or a `.claude-plugin` segment (its parent is the plugin), compared without case.
+ */
+function bySegments(real: string): string | null {
+  const parts = real.split(sep);
+  for (let at = 0; at < parts.length - 1; at++) {
+    const here = parts[at]!.toLowerCase(), next = parts[at + 1]!.toLowerCase();
+    if (here === ".claude-plugin") return parts.slice(0, at).join(sep) || sep;
+    if (!SKILL_PARENTS.has(here)) continue;
+    if (next === "skills" && at + 2 < parts.length) return parts.slice(0, at + 3).join(sep);
+    if (next === "commands" && at + 2 < parts.length) return real;
+  }
   return null;
 }
 

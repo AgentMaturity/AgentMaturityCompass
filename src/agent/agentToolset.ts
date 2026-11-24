@@ -25,6 +25,8 @@ import { planExitTool } from "../tools/builtin/planExitTool.js";
 import { skillLoadTool } from "../skills/skillLoadTool.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { governedSkillCatalog, skillBaseline, skillMarkRoots } from "../skills/skillTiers.js";
+import { join } from "node:path";
+import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { markSkillWrites, skillDiscoveryRow } from "../skills/skillEvidence.js";
 import type { NativeReceiptRecorder } from "../tools/builtin/nativeToolBreadth/nativeReceipt.js";
 import type { ToolExecution } from "../tools/toolTypes.js";
@@ -298,7 +300,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const ledger = new ReadBeforeEditLedger();
   const recorder = options.recorder;
   // HP-29: a native file write under a skill root marks that skill for a person's review first.
-  const checkpoint = markSkillWrites(fileCheckpoints(() => recorder?.retainFileCheckpoint === undefined ? null : recorder as FileCheckpointWriter), () => skillMarkRoots(skillRoots));
+  const checkpoint = markSkillWrites(fileCheckpoints(() => recorder?.retainFileCheckpoint === undefined ? null : recorder as FileCheckpointWriter), () => skillMarkRoots(skillWatchRoots));
   for (const tool of fsTools({ ledger, checkpoint })) registry.define(tool);
   registry.define(applyPatchTool({ ledger, checkpoint }));
   registry.define(lsTool());
@@ -469,12 +471,14 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.define(todoTool({ sessionId: currentSessionId, record: recordNative }));
   registry.define(planTool({ sessionId: currentSessionId, record: recordNative }));
   const skillRoots = options.skillRoots ?? workspaceSkillRoots(workspace);
+  const skillWatchRoots = [join(resolveAmcHome(), "skills"), ...workspaceSkillRoots(workspace, undefined, { ignoreFolderTrust: true })];
   const skillCatalog = governedSkillCatalog(skillRoots);
   // HP-29: the skills as this session started. After every step and at close, a skill written or changed since (by any
   // tool, the shell included) is marked for review; skill.load also refuses it for the rest of the session.
   // ponytail: one catalog read per step; a file watcher if large skill sets make that slow.
-  const sessionSkills = skillBaseline(skillCatalog);
-  const checkSkillChanges = (): void => { governedSkillCatalog(skillRoots, { baseline: sessionSkills }); };
+  // Watched whether or not the folder is trusted, with the AMC home: marking must never depend on what this session loads.
+  const sessionSkills = skillBaseline(governedSkillCatalog(skillWatchRoots));
+  const checkSkillChanges = (): void => { governedSkillCatalog(skillWatchRoots, { baseline: sessionSkills }); };
   registry.define(skillLoadTool({ roots: skillRoots, initial: skillCatalog, record: recordNative, touched: { workspace, paths: () => ledger.touchedPaths() }, ...(options.skillAllow === undefined ? {} : { allow: new Set(options.skillAllow) }) }));
   registry.define(goalTool(options.getGoal));
   for (const tool of background.tools) registry.define(tool);
