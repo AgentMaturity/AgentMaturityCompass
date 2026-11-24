@@ -128,6 +128,8 @@ Restore the latest signed ledger and matching policy files from a trusted backup
 
 The machine-local record is tied to the workspace path. After a move to a new path or machine, the surviving signed ledger governs until an owner records a policy change at the new location. For policies installed before this check was added, an owner can reinstall the YAML to start recording revisions locally.
 
+AMC also records each agent's latest native version grant or revocation in AMC home. If the surviving ledger cannot verify that revision or a later one, admission refuses. Restore the signed ledger, have a person approve the exact version again through the review flow, or have an owner record a revocation. On a path or machine without a local approval record, the surviving signed ledger governs.
+
 A v1 `A4_PACKAGE` policy has no enforcement on its own. An owner can adopt it through `update-policy --file` with its matching `<file>.sig`. AMC converts it to v2, re-signs it as a workspace policy and records the install. In v2, `enforcement` selects the outcome. Channel, pin, windows and rollback fields are recorded descriptions.
 
 To upgrade an existing signed v2 pair, install its YAML explicitly with `update-policy --file` to record its policy revision. Request fresh grants under that revision for versions previously approved through a lifecycle transition or an earlier update request.

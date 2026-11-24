@@ -1,3 +1,4 @@
+import Database from "better-sqlite3";
 import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +13,8 @@ import { approvalRequestBindingDigest, createApprovalRequestRecord, recordApprov
 import { createIncidentStore } from "../src/incidents/incidentStore.js";
 import { manifestDigest, type AgentVersionManifest } from "../src/lifecycle/versionManifest.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { recordHighWater, workspaceScope } from "../src/keys/highWater.js";
+import { sha256Hex } from "../src/utils/hash.js";
 import { initWorkspace } from "../src/workspace.js";
 
 const dirs: string[] = [];
@@ -64,14 +67,61 @@ it("counts sealed sessions and only in-scope verified denial rows", async () => 
   other.close({ reason: "completed" });
   const batch = vi.spyOn(agentRunReport, "verifyAgentRuns");
   const artifact = await createMonitoringReport(params).finally(() => {
-    const calls = [...batch.mock.calls];
-    batch.mockRestore();
-    expect(calls).toEqual([[params.workspace, expect.arrayContaining([session.sessionId, refused.sessionId]), undefined, expect.any(Function)]]);
+    try { expect(batch).not.toHaveBeenCalled(); }
+    finally { batch.mockRestore(); }
   });
   expect(artifact.report.sessions.verified).toBe(2);
   expect(artifact.report.sessions.ran).toBe(1);
   expect(artifact.report.denials).toEqual([{ guard: "agent-update-policy", actionClass: "session-start", count: 1 },
     { guard: "signed allow-list", actionClass: "WRITE_HIGH", count: 1 }]);
+});
+
+it("uses the session index to identify native sessions in the report window", async () => {
+  const params = fixture();
+  const session = open(params.workspace);
+  session.close({ reason: "completed" });
+  const prepare = vi.spyOn(Database.prototype, "prepare");
+  let inventory: string | undefined;
+  try {
+    await createMonitoringReport(params);
+    inventory = prepare.mock.calls.map(([sql]) => sql).find(sql => sql.includes("AS opening") && sql.includes("AS period"));
+  } finally { prepare.mockRestore(); }
+  expect(inventory).toBeDefined();
+  const ledger = openLedger(params.workspace);
+  try {
+    const plan = ledger.db.prepare(`EXPLAIN QUERY PLAN ${inventory!}`).all(params.since, params.until, 50_001) as { detail: string }[];
+    expect(plan.map(row => row.detail).join("\n")).toMatch(/SEARCH opening (?:EXISTS )?USING INDEX idx_events_session_ts \(session_id=\?\)/);
+  } finally { ledger.close(); }
+});
+
+it("refuses more than 50,000 native sessions before signing a partial report", async () => {
+  const params = fixture();
+  const ids = Array.from({ length: 50_001 }, (_, id) => ({ id: `limit-test-${id}` }));
+  const original = Database.prototype.prepare;
+  const prepare = vi.spyOn(Database.prototype, "prepare").mockImplementation(function (this: Database.Database, sql) {
+    const statement = original.call(this, sql);
+    if (sql.includes("AS opening") && sql.includes("AS period")) vi.spyOn(statement, "all").mockReturnValue(ids);
+    return statement;
+  });
+  try {
+    await expect(createMonitoringReport(params)).rejects.toThrow(/50,000 native sessions.*narrower time window/i);
+  } finally { prepare.mockRestore(); }
+});
+
+it("uses the complete ledger proof for an affected fork and checks only that fork", async () => {
+  const params = fixture();
+  const ordinary = open(params.workspace), fork = open(params.workspace);
+  fork.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: "NATIVE_FORK_AFTER_REWIND",
+    rewindEventId: "unavailable-rewind", parentSessionId: ordinary.sessionId } });
+  fork.close({ reason: "completed" });
+  ordinary.close({ reason: "completed" });
+  const batch = vi.spyOn(agentRunReport, "verifyAgentRuns");
+  try {
+    const artifact = await createMonitoringReport(params);
+    expect(batch.mock.calls.map(([, ids]) => ids)).toEqual([[fork.sessionId]]);
+    expect(artifact.report.sessions.records.map(row => row.sessionId)).toEqual([ordinary.sessionId]);
+    expect(artifact.report.gaps.unverified).toContainEqual(expect.objectContaining({ evidenceKind: "session", id: fork.sessionId }));
+  } finally { batch.mockRestore(); }
 });
 
 it("names an unverified session and excludes evidence after a signed row is edited", async () => {
@@ -283,4 +333,16 @@ it("excludes an otherwise signed incident when its predecessor does not verify",
   const artifact = await createMonitoringReport(params);
   expect(artifact.report.incidents).toEqual([]);
   expect(artifact.report.gaps.unverified).toContainEqual(expect.objectContaining({ evidenceKind: "incident", id }));
+});
+
+it("lists a missing marked version approval without inventing approval counts", async () => {
+  const params = fixture();
+  const missingTail = expect.objectContaining({ evidenceKind: "approval", id: null,
+    reason: expect.stringMatching(/version approval.*(?:missing|verify)/i) });
+  expect((await createMonitoringReport(params)).report.gaps.unverified).not.toContainEqual(missingTail);
+  const key = `native-update-grant:${sha256Hex(params.agentId)}@${workspaceScope(params.workspace)}`;
+  expect(recordHighWater(key, 1, "a".repeat(64))).toBe(true);
+  const { report } = await createMonitoringReport(params);
+  expect(report.gaps.unverified).toContainEqual(missingTail);
+  expect(report.approvals).toEqual({ requested: 0, granted: 0, refused: 0, expired: 0, records: [] });
 });

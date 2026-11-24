@@ -44,7 +44,7 @@ export function readNativeUpdateJournal(workspace: string, stream: Stream) {
 }
 
 /** Caller owns the workspace config-pair lock and has verified the previous journal entry. */
-export function appendNativeUpdateJournal(workspace: string, stream: Stream, sequence: number, payload: Record<string, unknown>): void {
+export function appendNativeUpdateJournal(workspace: string, stream: Stream, sequence: number, payload: Record<string, unknown>, beforeCommit?: () => void): void {
   if (process.env.AMC_NO_SIGN === "1") throw new Error("Native update authority requires signed evidence.");
   if (!Number.isSafeInteger(sequence) || sequence < 1) throw new Error("The native update journal sequence is invalid.");
   const sessionId = `${stream.prefix}${String(sequence).padStart(16, "0")}`;
@@ -57,6 +57,7 @@ export function appendNativeUpdateJournal(workspace: string, stream: Stream, seq
       ledger.appendEvidenceDetailed({ sessionId, runtime: "unknown", eventType: "audit", ts: body.ts,
         meta: { ...body, trustTier: "OBSERVED" } });
       ledger.sealSession(sessionId);
+      beforeCommit?.();
     });
   } finally {
     ledger.close();

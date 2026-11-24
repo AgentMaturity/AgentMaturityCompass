@@ -6,14 +6,17 @@ import { turnVerificationErrors } from "../agent/turnVerification.js";
 import { UNSIGNED_EVIDENCE_STORE } from "../ledger/ledgerConnection.js";
 import { piAiEncodersFromEvents } from "../llm/providers/piAi/piAiAdapter.js";
 import { deriveRequestsFromEvents } from "../llm/request/deriveRequest.js";
+import { overflowRetryProblems } from "../session/overflowRetryRule.js";
+import { routeFailoverProblems } from "../session/routeFailoverRule.js";
 import { REWIND_FINISHED_AUDIT, REWIND_INTENDED_AUDIT } from "../session/sessionRewind.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { FORK_AFTER_REWIND_AUDIT } from "../session/sessionRewindEvidence.js";
+import { extractEnvelope } from "../session/sessionTypes.js";
 import { withContainedBlobReads } from "../storage/blobs/blobStore.js";
 import type { EvidenceEvent } from "../types.js";
 import { containedExists, readContainedStream } from "../utils/containedFs.js";
 import { checkLocalBlobKeyPath } from "./updateEvidenceFiles.js";
-import { openUpdateEvidence } from "./updateEvidenceReader.js";
+import { MonitoringPeriodLimitError, openUpdateEvidence } from "./updateEvidenceReader.js";
 
 export interface MonitoringScope { workspace: string; agentId: string; since: number; until: number }
 export interface MonitoringGap { evidenceKind: "approval" | "audit" | "drift" | "incident" | "ledger" | "session"; id: string | null; reason: string }
@@ -44,7 +47,7 @@ function unverifiedUnsigned(scope: MonitoringScope): MonitoringGap[] {
     const database = new Database(join(scope.workspace, UNSIGNED_EVIDENCE_STORE), { readonly: true, fileMustExist: true });
     try {
       const rows = database.prepare(`SELECT DISTINCT b.session_id AS id FROM evidence_events b INDEXED BY idx_events_ts
-        WHERE b.ts >= ? AND b.ts < ? AND EXISTS (SELECT 1 FROM evidence_events a WHERE a.session_id = b.session_id
+        WHERE b.ts >= ? AND b.ts < ? AND EXISTS (SELECT 1 FROM evidence_events a INDEXED BY idx_events_session_ts WHERE a.session_id = b.session_id
           AND a.event_type = 'session/open' AND CASE WHEN length(a.meta_json) <= 16384 AND json_valid(a.meta_json)
             THEN json_extract(a.meta_json, '$.agentId') END = ?) LIMIT ?`).all(scope.since, scope.until, scope.agentId, MAX_SESSIONS + 1) as { id: string }[];
       if (rows.length > MAX_SESSIONS) throw new Error("Unsigned session limit exceeded");
@@ -66,7 +69,7 @@ function isKill(meta: Record<string, unknown>): boolean {
 function operationHints(scope: MonitoringScope, db: Reader["db"]): AuditHint[] {
   const rows = db?.prepare(`SELECT id, session_id, CASE WHEN length(meta_json) <= 16384 THEN meta_json ELSE '{}' END AS meta_json
     FROM evidence_events AS evt INDEXED BY idx_events_type_ts
-    WHERE event_type = 'audit' AND ts >= ? AND ts < ? AND NOT EXISTS (SELECT 1 FROM evidence_events AS opening
+    WHERE event_type = 'audit' AND ts >= ? AND ts < ? AND NOT EXISTS (SELECT 1 FROM evidence_events AS opening INDEXED BY idx_events_session_ts
       WHERE opening.session_id = evt.session_id AND opening.event_type = 'session/open') LIMIT ?`)
     .all(scope.since, scope.until, MAX_ROWS + 1) as AuditHint[] | undefined;
   if ((rows?.length ?? 0) > MAX_ROWS) throw new Error("Operation period bound exceeded");
@@ -103,26 +106,23 @@ function tryOperation(reader: Reader, id: string) {
   catch { return null; } // The inventory records the session as unverified.
 }
 
-function nativeCandidates(scope: MonitoringScope, reader: Reader, gaps: MonitoringGap[]): Map<string, NativeEvidence> {
-  const candidates = new Map<string, NativeEvidence>();
-  let ids: string[];
-  try { ids = reader.nativeSessionIdsInPeriod(scope.since, scope.until); }
-  catch {
+function nativeInventory(scope: MonitoringScope, reader: Reader, gaps: MonitoringGap[]): string[] {
+  try { return reader.nativeSessionIdsInPeriod(scope.since, scope.until); }
+  catch (error) {
+    if (error instanceof MonitoringPeriodLimitError) throw error;
     gaps.push({ evidenceKind: "ledger", id: null, reason: "native evidence period could not be read within report limits" });
-    return candidates;
+    return [];
   }
-  let count = 0;
+}
+
+function nativeCandidates(scope: MonitoringScope, reader: Reader, ids: readonly string[], gaps: MonitoringGap[]): Map<string, NativeEvidence> {
+  const candidates = new Map<string, NativeEvidence>();
   for (const id of ids) {
     try {
       const session = reader.verifySession(id);
       if (reportId(id) === null || session === null) throw new Error("Missing session");
       const { rows } = session, open = rows[0]!;
       if (monitoringMeta(open).agentId !== scope.agentId) continue;
-      if (count + rows.length > MAX_ROWS) {
-        gaps.push({ evidenceKind: "ledger", id: null, reason: "native evidence period exceeds the report row limit" });
-        break;
-      }
-      count += rows.length;
       candidates.set(id, { id, open, rows });
     } catch { gaps.push({ evidenceKind: "session", id: reportId(id), reason: "session integrity or seal did not verify" }); }
   }
@@ -154,39 +154,53 @@ function rewindSubjects(reader: Reader): ReadonlySet<string> {
   return new Set(rows?.map(({ id }) => id));
 }
 
-async function verifyWithoutWorkspaceProof(workspace: string, candidate: NativeEvidence, subjects: ReadonlySet<string>): Promise<boolean> {
-  const { id, rows } = candidate;
-  if (subjects.has(id) || rows.some(row => row.event_type === "audit" && monitoringMeta(row).auditType === FORK_AFTER_REWIND_AUDIT)) return false;
-  if (turnVerificationErrors(rows).length) return false;
+function needsWorkspaceProof({ id, rows }: NativeEvidence, subjects: ReadonlySet<string>): boolean {
+  return subjects.has(id) || rows.some(row => (row.event_type === "audit" && monitoringMeta(row).auditType === FORK_AFTER_REWIND_AUDIT)
+    || row.event_type === "loop/compact" || extractEnvelope(row.meta_json)?.surface.op === "compact");
+}
+
+async function verifyWithoutWorkspaceProof(workspace: string, rows: readonly EvidenceEvent[]): Promise<boolean> {
+  if (turnVerificationErrors(rows).length || overflowRetryProblems(rows).length || routeFailoverProblems(rows).length) return false;
   return withBoundedVerificationReads(workspace, async () => {
     const encoders = (await piAiEncodersFromEvents(rows)) ?? undefined;
     return deriveRequestsFromEvents(workspace, rows, encoders).every(request => request.status === "reconstructed");
   });
 }
 
-async function verifyNativeCandidates(scope: MonitoringScope, reader: Reader, candidates: Map<string, NativeEvidence>, gaps: MonitoringGap[]) {
-  const accepted = new Set<string>(), changed = new Set<string>();
-  if (!candidates.size) return [];
+async function verifyWorkspaceCandidates(scope: MonitoringScope, reader: Reader, candidates: Map<string, NativeEvidence>, gaps: MonitoringGap[]) {
+  const accepted = new Set<string>();
+  if (!candidates.size) return accepted;
   try {
     checkBatchScope(scope.workspace, reader);
     await withBoundedVerificationReads(scope.workspace, () => verifyAgentRuns(scope.workspace, [...candidates.keys()], undefined, (id, rows) => {
       if (isDeepStrictEqual(candidates.get(id)?.rows, rows)) accepted.add(id);
-      else changed.add(id);
     }));
   } catch {
     gaps.push({ evidenceKind: "ledger", id: null, reason: "the workspace-wide verification could not be completed" });
   }
-  let rewinds: ReadonlySet<string> | undefined;
+  return accepted;
+}
+
+async function verifyNativeCandidates(scope: MonitoringScope, reader: Reader, candidates: Map<string, NativeEvidence>, gaps: MonitoringGap[]) {
+  if (!candidates.size) return [];
+  let subjects: ReadonlySet<string>;
+  try { subjects = rewindSubjects(reader); }
+  catch {
+    gaps.push({ evidenceKind: "ledger", id: null, reason: "rewind evidence could not be read within report limits" });
+    return [];
+  }
+  const needsProof = new Map([...candidates].filter(([, candidate]) => needsWorkspaceProof(candidate, subjects)));
+  const accepted = await verifyWorkspaceCandidates(scope, reader, needsProof, gaps);
   const verified: NativeEvidence[] = [];
   for (const candidate of candidates.values()) {
     try {
-      if (accepted.has(candidate.id) || (!changed.has(candidate.id)
-        && await verifyWithoutWorkspaceProof(scope.workspace, candidate, rewinds ??= rewindSubjects(reader)))) {
+      const ok = needsProof.has(candidate.id) ? accepted.has(candidate.id) : await verifyWithoutWorkspaceProof(scope.workspace, candidate.rows);
+      if (ok) {
         verified.push(candidate);
         continue;
       }
     } catch { /* Report the incomplete proof below. */ }
-    gaps.push({ evidenceKind: "session", id: candidate.id, reason: "session changed or native requests or related rewind evidence did not verify" });
+    gaps.push({ evidenceKind: "session", id: candidate.id, reason: "session changed or native requests or related rewind or compaction evidence did not verify" });
   }
   return verified;
 }
@@ -212,9 +226,10 @@ export async function readMonitoringEvidence(scope: MonitoringScope, gaps: Monit
     return { verified: [] as NativeEvidence[], operations: [], trustRoot: null, driftPayloads: new Map<string, Buffer>() };
   }
   try {
+    const ids = nativeInventory(scope, reader, gaps);
     const operations = periodOperations(scope, reader, gaps);
     const driftPayloads = readDriftPayloads(reader, operations);
-    const verified = await verifyNativeCandidates(scope, reader, nativeCandidates(scope, reader, gaps), gaps);
+    const verified = await verifyNativeCandidates(scope, reader, nativeCandidates(scope, reader, ids, gaps), gaps);
     return { verified, operations, trustRoot: reader.trustRoot, driftPayloads };
   } finally { reader.close(); }
 }

@@ -6,29 +6,20 @@ import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny }
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { containedExists, removeContained } from "../utils/containedFs.js";
-import { getMode } from "../mode/mode.js";
-import { NATIVE_UPDATE_APPROVAL_SCHEMA, recordNativeUpdateGrant } from "../lifecycle/nativeUpdateApproval.js";
-import { readNativeUpdatePolicy } from "../lifecycle/nativeUpdatePolicy.js";
-import { agentMarker } from "../vault/operatorContext.js";
+import { assertVersionApprovalPerson, recordNativeUpdateGrant } from "./nativeUpdateGrant.js";
+import { NATIVE_UPDATE_POLICY_PATH, NATIVE_UPDATE_POLICY_SIGNATURE_PATH, readNativeUpdatePolicy } from "./nativeUpdatePolicyRecord.js";
 import { sha256Hex } from "../utils/hash.js";
-import { canonicalize } from "../utils/json.js";
 import type { ActionClass, ExecutionMode } from "../types.js";
 import type { UserRole } from "../auth/roles.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
-import { signatureSchema, approvalRequestSchema, approvalDecisionSchema, approvalConsumedSchema } from "./approvalSchemas.js";
+import {
+  signatureSchema, approvalRequestSchema, approvalDecisionSchema, approvalConsumedSchema, approvalRequestBindingDigest,
+  NATIVE_UPDATE_APPROVAL_INTENT, NATIVE_UPDATE_APPROVAL_SCHEMA, NATIVE_UPDATE_APPROVAL_TOOL
+} from "./approvalSchemas.js";
 import { inCheckPass, readFileInPass } from "../utils/checkPass.js";
-export { approvalRequestSchema, approvalDecisionSchema, approvalConsumedSchema } from "./approvalSchemas.js";
+export { approvalRequestSchema, approvalDecisionSchema, approvalConsumedSchema, approvalRequestBindingDigest } from "./approvalSchemas.js";
 import type { ApprovalRequestRecord, ApprovalDecisionRecord, ApprovalConsumedRecord, ApprovalRequestStatus, ApprovalDecisionKind } from "./approvalSchemas.js";
 export type { ApprovalRequestRecord, ApprovalDecisionRecord, ApprovalConsumedRecord, ApprovalRequestStatus, ApprovalDecisionKind } from "./approvalSchemas.js";
-
-/**
- * Status evolves; every other request field is part of the reviewed authority, except `initiator` (P1-78): it is kept out
- * so every record digests the same under every AMC version, including verifiers that predate it (a4Verify recomputes this
- * offline). The request file's signature still covers it.
- */
-export function approvalRequestBindingDigest(request: ApprovalRequestRecord): string {
-  return sha256Hex(canonicalize({ ...request, status: "PENDING", initiator: undefined }));
-}
 
 export interface ApprovalChainIntegrity {
   valid: boolean;
@@ -279,9 +270,6 @@ export function updateApprovalRequestStatus(params: {
   return next;
 }
 
-export const NATIVE_UPDATE_POLICY_PATH = ".amc/update-policy.yaml";
-export const NATIVE_UPDATE_POLICY_SIGNATURE_PATH = `${NATIVE_UPDATE_POLICY_PATH}.sig`;
-
 function workspaceHasNativeUpdatePolicy(workspace: string): boolean {
   try {
     return containedExists(workspace, NATIVE_UPDATE_POLICY_PATH) || containedExists(workspace, NATIVE_UPDATE_POLICY_SIGNATURE_PATH)
@@ -291,19 +279,15 @@ function workspaceHasNativeUpdatePolicy(workspace: string): boolean {
   }
 }
 
-export const NATIVE_UPDATE_APPROVAL_INTENT = "lifecycle-transition:version-";
-export const NATIVE_UPDATE_APPROVAL_TOOL = "amc.governor.lifecycle-transition";
-
-export function assertVersionApprovalPerson(workspace: string, activity: string): void {
-  if (agentMarker() !== null || getMode(workspace) === "agent") throw new Error(`${activity} needs a person in owner mode.`);
-}
-
 function publishVersionDecision(workspace: string, path: string, decision: ApprovalDecisionRecord): string {
   return withConfigSignaturePairLock(workspace, () => {
     writeFileAtomic(path, JSON.stringify(decision, null, 2), 0o644);
     try {
       const signature = signArtifact(workspace, path);
-      recordNativeUpdateGrant(workspace, decision.agentId, decision.approvalRequestId, decision.approvalDecisionId);
+      recordNativeUpdateGrant(workspace, decision, {
+        paths: approvalConsumptionPaths({ workspace, agentId: decision.agentId, approvalRequestId: decision.approvalRequestId }),
+        verify: verifyArtifactBytes
+      });
       return signature;
     } catch (error) {
       // A vote whose grant could not be committed must not leave quorum met and block the reviewer's retry.

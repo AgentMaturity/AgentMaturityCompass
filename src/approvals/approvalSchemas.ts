@@ -1,8 +1,14 @@
 import { z } from "zod";
 import { USER_ROLES } from "../auth/roles.js";
 import { signatureEnvelopeSchema } from "../crypto/signing/signatureEnvelope.js";
+import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
 
 // Leaf module: contracts (a4Gate) import these schemas without loading the chain store and its signing imports.
+
+export const NATIVE_UPDATE_APPROVAL_SCHEMA = "amc.native-update-approval/v2";
+export const NATIVE_UPDATE_APPROVAL_INTENT = "lifecycle-transition:version-";
+export const NATIVE_UPDATE_APPROVAL_TOOL = "amc.governor.lifecycle-transition";
 
 const riskTierSchema = z.enum(["low", "medium", "high", "critical"]);
 const modeSchema = z.enum(["SIMULATE", "EXECUTE"]);
@@ -101,3 +107,12 @@ export type ApprovalDecisionRecord = z.infer<typeof approvalDecisionSchema>;
 export type ApprovalConsumedRecord = z.infer<typeof approvalConsumedSchema>;
 export type ApprovalRequestStatus = z.infer<typeof approvalRequestStatusSchema>;
 export type ApprovalDecisionKind = z.infer<typeof approvalDecisionKindSchema>;
+
+/**
+ * Status evolves; every other request field is part of the reviewed authority, except `initiator` (P1-78): it is kept out
+ * so every record digests the same under every AMC version, including verifiers that predate it (a4Verify recomputes this
+ * offline). The request file's signature still covers it.
+ */
+export function approvalRequestBindingDigest(request: ApprovalRequestRecord): string {
+  return sha256Hex(canonicalize({ ...request, status: "PENDING", initiator: undefined }));
+}

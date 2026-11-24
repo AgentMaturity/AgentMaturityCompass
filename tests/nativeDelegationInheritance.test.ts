@@ -16,6 +16,11 @@ import { runComposedTurn, type ComposedToolSession } from "../src/kernel/agentLo
 import { rootIdentity } from "../src/agent/delegationIdentity.js";
 import { loadHandoffPacket } from "../src/fleet/handoffPacket.js";
 import { manifestDigest } from "../src/lifecycle/versionManifest.js";
+import { installNativeUpdatePolicy } from "../src/lifecycle/nativeUpdatePolicy.js";
+import { verifiedUpdatePolicyRows } from "../src/lifecycle/updatePolicyEvidence.js";
+import { harnessRowsOf } from "../src/harness/harnessRows.js";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
+import { loginAs } from "./governor/governanceFixture.js";
 import { manifest } from "./lifecycle/lifecycleFixture.js";
 import { intersectDelegationScopes } from "../src/agent/delegationScope.js";
 import type { SubagentRunContext, SubagentRunner } from "../src/agent/subagentSpawn.js";
@@ -29,9 +34,9 @@ import { FixedCredentials, LOOP_MODEL, LOOP_PROVIDER, scriptedAdapter, silentTra
 // Regression fixtures authored now; all execution deferred to the combined phase.
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); vi.unstubAllEnvs(); });
-function setup(): string {
+function setup(parent = tmpdir()): string {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "native-delegation-synthetic-passphrase");
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-native-delegation-"))); dirs.push(dir);
+  const dir = realpathSync(mkdtempSync(join(parent, "amc-native-delegation-"))); dirs.push(dir);
   initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
   initBudgets(dir, "default"); writeRuntimeFirewallPolicy({ workspace: dir, mode: "observe" });
   const config = loadToolsConfig(dir);
@@ -263,6 +268,58 @@ describe("native child cancellation and inherited governance", () => {
         const child = meta.childSessionId;
         expect(loadHandoffPacket(workspace, meta.packetId).stopConditions).toEqual(["max-turns:1", "timeout-ms:30000"]);
         expect(events.filter(row => row.session_id === child && row.event_type === "session/close")).toHaveLength(1);
+      }
+    } finally { tools.close(); }
+  });
+
+  test.each(["before open", "after open"] as const)("kernel child update admission with a policy installed %s", async timing => {
+    const root = mkdtempSync(join(tmpdir(), "amc-kernel-update-owner-")); dirs.push(root);
+    const workspace = setup(root), sessionId = "native-root";
+    for (const key of AGENT_ENV_MARKERS) vi.stubEnv(key, undefined);
+    const { tokenFile } = loginAs(workspace, "kernel-update-owner", ["OWNER"]);
+    const install = () => installNativeUpdatePolicy({ workspace, sessionTokenFile: tokenFile,
+      bytes: Buffer.from(JSON.stringify({ schema: "amc.a4-update-policy/v2", enforcement: "notify", approvalRequired: false,
+        channel: null, versionPin: null, windows: null, autoRollbackOn: [] })) });
+    if (timing === "before open") await install();
+    let installOnRequest = timing === "after open";
+    const transport: HttpTransport = async envelope => {
+      if (installOnRequest) { installOnRequest = false; await install(); }
+      return silentTransport(envelope);
+    };
+    let writer: ComposedToolSession | undefined;
+    const tools = agentToolset({ workspace, agentId: "default", sessionId,
+      recorder: { recordProjectedEvidence: row => writer!.recordProjectedEvidence(row) } });
+    const planned = [toolStep("root_delegate", "delegate", '{"runAs":"child","goal":"Answer briefly."}'),
+      ...(timing === "before open" ? [textStep("child answer")] : []), textStep("root answer")];
+    const adapter = { ...scriptedAdapter(planned), capabilities: ANTHROPIC_CAPABILITIES };
+    try {
+      const result = await runComposedTurn({ workspace, agentId: "default", sessionId, prompt: "Delegate a small subtask.",
+        systemPrompt: "Use only approved tools.", tools: tools.seam, bindToolSession: selected => { writer = selected; },
+        route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: { max_tokens: 256 } },
+        routes: [{ providerId: LOOP_PROVIDER, baseUrl: "https://fixture.invalid", credentialRef: null, models: [LOOP_MODEL], adapter }],
+        transport, config: { maxStepsPerTurn: 2, maxParallelToolCalls: 1 },
+        credentials: { homeDir: join(root, "credentials"), env: {}, watch: false, projectDir: null },
+        harness: { amcHome: process.env.AMC_HOME! },
+        delegation: { maxDepth: 1, scope: ["READ_ONLY"], grant: capability => { tools.registry.define(delegateTool(capability)); } }
+      });
+      expect(result.status).toBe("idle");
+      const events = rows(workspace);
+      const start = events.find(row => row.event_type === "agent_delegation_started");
+      const child = JSON.parse(start!.meta_json).childSessionId as string;
+      const childEvents = events.filter(row => row.session_id === child);
+      const childDecisions = await verifiedUpdatePolicyRows(workspace, { sessionId: child });
+      const rootDecisions = await verifiedUpdatePolicyRows(workspace, { sessionId });
+      expect(childDecisions).toEqual([expect.objectContaining({ inheritedFromSessionId: sessionId,
+        harnessDigest: harnessRowsOf(childEvents)[0]?.harnessDigest })]);
+      const childRequests = childEvents.filter(row => row.event_type === "request/header");
+      if (timing === "after open") {
+        expect(rootDecisions).toEqual([]);
+        expect(childDecisions[0]).toMatchObject({ decision: "refuse", versionDigest: null, missing: "The current agent version could not be verified." });
+        expect(childRequests).toEqual([]);
+      } else {
+        expect(rootDecisions).toEqual([expect.objectContaining({ decision: "notify", versionDigest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) })]);
+        expect(childDecisions[0]).toMatchObject({ decision: "notify", versionDigest: rootDecisions[0]!.versionDigest });
+        expect(childRequests).toHaveLength(1);
       }
     } finally { tools.close(); }
   });
