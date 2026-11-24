@@ -98,6 +98,7 @@ export function registerSessionCommands(program: Command): void {
       const { describeHarnessRows, harnessRowsOf } = await import("./harness/harnessRows.js");
       const { INBOX_TARGET_REFUSAL } = await import("./agent/inbox.js");
       const { INBOX_TARGET_REFUSED_AUDIT, suppressedInboxTargetRefusals } = await import("./session/loopEventMeta.js");
+      const { describeNativeMcpEvidence, projectNativeMcpEvidence } = await import("./mcp/nativeMcpAudit.js");
       const { metaOf } = await import("./session/sessionRewind.js");
       const { projectSurface } = await import("./session/surfaceProjection.js");
       const { extractEnvelope } = await import("./session/sessionTypes.js");
@@ -123,6 +124,7 @@ export function registerSessionCommands(program: Command): void {
         const { describeUpdatePolicyRows, updatePolicyRowsOf } = await import("./lifecycle/updatePolicyEvidence.js");
         const updateDecisions = updatePolicyRowsOf(events);
         const history = projectSurface(events);
+        const mcpEvidence = projectNativeMcpEvidence(events);
         const usage = projectNativeRunUsage(events, id);
         const diagnostics = projectNativeRunDiagnostics(events, id);
         const turnStops = projectTurnStops(events, id);
@@ -155,7 +157,7 @@ export function registerSessionCommands(program: Command): void {
           const { describeUntrustedContent } = await import("./prompt/context/untrustedContentEvidence.js");
           const json = JSON.stringify({ sessionId: id, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks,
             routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(process.cwd(), events, id),
-            toolCallReadings: describeToolCallReadings(events), hookRuns: projectHookRuns(events), skills: describeSkillRows(events),
+            ...(mcpEvidence.length === 0 ? {} : { mcpEvidence }), toolCallReadings: describeToolCallReadings(events), hookRuns: projectHookRuns(events), skills: describeSkillRows(events),
             ...(updateDecisions.length === 0 ? {} : { updateDecisions: updateDecisions.map(row => ({ ...row, verification: "not-checked" })) }),
             harness: harnessRowsOf(events).map(({ eventId, harnessDigest, workspaceDigest, problem }) => ({ eventId, harnessDigest, workspaceDigest, problem })),
             ...(replay.receipt === null ? {} : { replay: replay.receipt, replayVerifiedHere: false }), ...(replay.problem === null ? {} : { replayProblem: replay.problem }) }, null, 2);
@@ -188,6 +190,7 @@ export function registerSessionCommands(program: Command): void {
         for (const line of describeRouteFailovers(events)) console.log(escapeTerminalControls(line)); // HP-09
         for (const line of describeToolCallReadings(events)) console.log(escapeTerminalControls(line)); // HP-13, HP-14
         for (const line of describeHookRuns(events)) console.log(escapeTerminalControls(line)); // HP-28
+        for (const line of describeNativeMcpEvidence(mcpEvidence)) console.log(escapeTerminalControls(line));
         for (const line of describeSkillRows(events)) console.log(escapeTerminalControls(line)); // HP-29
         if (replay.receipt === null) for (const line of describeHarnessRows(events)) console.log(escapeTerminalControls(line)); // HP-35
         for (const line of describeUpdatePolicyRows(updateDecisions)) console.log(escapeTerminalControls(`${line} (signature not checked)`));
