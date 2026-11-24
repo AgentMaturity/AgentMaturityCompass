@@ -72,7 +72,7 @@ export function loopJournal(workspace: string, loopId: string, session: SessionS
 }
 
 /** The stage is unknown: it started and never completed, so its effects are unknown and it is not repeated. */
-export function refuseInterrupted(what: string): never {
+function refuseInterrupted(what: string): never {
   throw new Error(`this loop stopped while ${what} was running, so what it did is unknown and it is not repeated; start a new loop id`);
 }
 

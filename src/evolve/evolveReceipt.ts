@@ -12,7 +12,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import type { EvolveVerdict, TestNumbers } from "./evolveVerdict.js";
 
-export const EVOLVE_RECEIPT_SCHEMA = "amc.evolve-receipt/v1";
+const EVOLVE_RECEIPT_SCHEMA = "amc.evolve-receipt/v1";
 const MAX_RECEIPT_BYTES = 4 * 1024 * 1024;
 export const STUB_ONLY_NOTE = "Only stub workflows are verified; no real improvement has been measured.";
 

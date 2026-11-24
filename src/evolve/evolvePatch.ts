@@ -16,9 +16,9 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
 const MAX_PERSONA_BYTES = 16 * 1024;
-export const EDITABLE_PARTS = ["run.systemPrompt"] as const;
+const EDITABLE_PARTS = ["run.systemPrompt"] as const;
 
-export const evolvePatchSchema = z.strictObject({
+const evolvePatchSchema = z.strictObject({
   schema: z.literal("amc.evolve-patch/v1"),
   part: z.enum(EDITABLE_PARTS),
   op: z.literal("replace"),
@@ -33,7 +33,7 @@ export const personaDigest = (persona: string): string => sha256Hex(Buffer.from(
 export const patchDigest = (patch: EvolvePatch): string => sha256Hex(canonicalize(patch));
 
 /** Composes the persona with the production prompt composer, exactly as a native run would; refuses what production refuses. */
-export function composePersona(workspace: string, agentId: string, persona: string): string {
+function composePersona(workspace: string, agentId: string, persona: string): string {
   return renderPrompt(buildAgentPromptRegistry(agentPromptProfile({ workspace, agentId, persona, contextPlugins: [] })).assemble());
 }
 

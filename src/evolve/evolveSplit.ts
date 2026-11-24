@@ -18,9 +18,9 @@ import type { EvalTask } from "../eval/suiteSchema.js";
 
 const SPLIT_SEED = "amc-evolve/v1";
 const FAMILY_TAG = "family:";
-export const MIN_TEST_FAMILIES = 5;
+const MIN_TEST_FAMILIES = 5;
 
-export type SplitName = "train" | "select" | "test";
+type SplitName = "train" | "select" | "test";
 
 export interface EvolveFamily { readonly key: string; readonly taskIds: readonly string[]; readonly digests: readonly string[] }
 export interface EvolveSplits {

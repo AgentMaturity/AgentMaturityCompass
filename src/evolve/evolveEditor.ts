@@ -20,7 +20,7 @@ import { canonicalize } from "../utils/json.js";
 import { fenceUntrusted } from "../utils/untrustedFence.js";
 import { parsePatchReply, type EvolvePatch } from "./evolvePatch.js";
 
-export const EDITOR_AGENT_ID = "evolve-editor";
+const EDITOR_AGENT_ID = "evolve-editor";
 const EDITOR_TIMEOUT_MS = 120_000;
 const MAX_TASK_CHARS = 4_000;
 

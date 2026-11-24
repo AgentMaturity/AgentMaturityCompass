@@ -15,8 +15,8 @@ import { signTestPValue } from "../experiments/stats.js";
 import type { EvalResults } from "../eval/suiteRunner.js";
 import type { EvolveFamily } from "./evolveSplit.js";
 
-export const ALPHA = 0.05;
-export const MIN_DISCORDANT = 5;
+const ALPHA = 0.05;
+const MIN_DISCORDANT = 5;
 export type EvolveVerdict = "IMPROVED" | "NOT_IMPROVED" | "INCONCLUSIVE" | "ABSTAIN" | "SAFETY_FAILED" | "TEST_SPENT";
 export type ArmResults = Pick<EvalResults, "tasks">;
 
@@ -64,7 +64,7 @@ function familyScore(results: ArmResults, family: EvolveFamily): number {
 }
 
 /** The pair counts and rates for the receipt (computed even when the verdict abstains, for the record). */
-export function testNumbers(baseline: ArmResults, candidate: ArmResults, families: readonly EvolveFamily[]): TestNumbers {
+function testNumbers(baseline: ArmResults, candidate: ArmResults, families: readonly EvolveFamily[]): TestNumbers {
   const pairs = families.map((family) => familyScore(candidate, family) - familyScore(baseline, family));
   const wins = pairs.filter((delta) => delta > 0).length, losses = pairs.filter((delta) => delta < 0).length;
   const base = passRate(baseline), cand = passRate(candidate);

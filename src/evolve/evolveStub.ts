@@ -15,17 +15,10 @@
  * gets back, so the transport hands it a body whose last user text is the rule's answer. The request itself still went
  * through the governed path and was recorded.
  */
+import { stringsOf } from "../eval/judgeGrader.js";
 import { bodyFromChunks, type HttpTransport } from "../llm/adapter/transport.js";
 
 const CASE_RULE = /stub-case: key=([a-z0-9-]{1,40}) right=([^\n]{1,200}?) wrong=([^\n]{1,200})/;
-
-/** Every string in a parsed request body part, in order. */
-function stringsOf(value: unknown): string[] {
-  if (typeof value === "string") return [value];
-  if (Array.isArray(value)) return value.flatMap(stringsOf);
-  if (value !== null && typeof value === "object") return Object.values(value).flatMap(stringsOf);
-  return [];
-}
 
 /** Whether the text holds a `stub-<kind>:<prefix>` marker naming this key or its topic. */
 function marked(text: string, kind: "know" | "outage", key: string): boolean {
