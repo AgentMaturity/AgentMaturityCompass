@@ -33,6 +33,7 @@ function init(): string {
   const workspace = mkdtempSync(join(tmpdir(), "amc-c9-window-"));
   roots.push(workspace);
   vi.stubEnv("AMC_HOME", join(workspace, "fixture-home"));
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", mkdtempSync(join(tmpdir(), "amc-control-checkpoints-"))); // outside the workspace: the checkpoint root may not live in it
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-window-test-fixture");
   initWorkspace({ workspacePath: workspace, agentId, trustBoundaryMode: "isolated", witnessing: false });
   return workspace;
