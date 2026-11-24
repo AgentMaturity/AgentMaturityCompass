@@ -92,6 +92,7 @@ export interface SandboxOutcome {
   /** The writable roots that were in force, as the backend saw them. */
   readonly writableRoots: readonly string[];
   readonly treeExitProven?: boolean;
+  readonly leftoverCleanup?: import("../exec/processTypes.js").ShellProcessCleanup;
   readonly cancelled?: boolean;
   readonly droppedBytes?: number;
   readonly enforcement?: {

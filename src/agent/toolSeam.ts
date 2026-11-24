@@ -82,6 +82,7 @@ export interface ToolCallOutcome {
 export interface AgentToolSeam {
   /** Native resource cleanup before the owning writer closes or is handed off. */
   shutdown?(): Promise<boolean>;
+  recheckShellCleanup?(turn: number): Promise<void>;
   hasOwnedWork?(): boolean;
   /** A background job or an open terminal this toolset started is still alive (HP-04: no check can show a pass then). */
   hasBackgroundWork?(): boolean;

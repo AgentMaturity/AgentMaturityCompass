@@ -72,6 +72,7 @@ export function composeNativeBackground(options: {
     tools,
     captureShell(execution: ToolExecution, facts: SandboxOutcome): void { const entry = running.get(execution.callId); if (entry) entry.facts = facts; },
     outputShell(execution: ToolExecution, text: string): void { running.get(execution.callId)?.output(text); },
+    ownsShell(execution: ToolExecution): boolean { return running.has(execution.callId); },
     hasOwnedWork(): boolean { return running.size > 0 || terminals.hasOwnedWork() || registry.hasOwnedWork(); },
     shutdown(): Promise<boolean> {
       if (shutdown) return shutdown;
