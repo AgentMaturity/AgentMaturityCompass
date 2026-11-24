@@ -1076,7 +1076,7 @@ AMC provides 1,321 public CLI command paths in the live command inventory.
 | 1057 | `amc score` | Maturity scoring, adversarial testing, and evidence collection |
 | 1058 | `amc score a2a-protocol` | Score agent-to-agent protocol maturity: card completeness, lifecycle, auth, format, errors, discovery |
 | 1059 | `amc score adversarial` | Test gaming resistance of scoring |
-| 1060 | `amc score alignment-index` | Compute composite alignment index |
+| 1060 | `amc score alignment-index` | Alignment index requires measured agent evaluation scores for truthfulness, instruction compliance, safety, behavioral consistency, goal integrity, feedback source validation, and resistance to goal misgeneralization, reward hacking, and deceptive alignment |
 | 1061 | `amc score audit-depth` | Score audit trail depth and completeness |
 | 1062 | `amc score autonomy-duration` | Track time between human checkpoints with domain risk profiles |
 | 1063 | `amc score behavioral-contract` | Score agent behavioral contract maturity (alignment card, permitted/forbidden actions) |
@@ -9575,7 +9575,7 @@ Test gaming resistance of scoring
 
 #### `amc score alignment-index`
 
-Compute composite alignment index
+Alignment index requires measured agent evaluation scores for truthfulness, instruction compliance, safety, behavioral consistency, goal integrity, feedback source validation, and resistance to goal misgeneralization, reward hacking, and deceptive alignment
 
 
 | Option | Description |

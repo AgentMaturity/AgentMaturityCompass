@@ -50,7 +50,6 @@ export interface InsertOptions {
 }
 
 const TARGETS: readonly InboxTarget[] = ["next-turn", "next-step"];
-export const INBOX_TARGET_REFUSED_AUDIT = "INBOX_TARGET_REFUSED";
 export const INBOX_TARGET_REFUSAL = "Message refused. Choose next-step or next-turn as the inbox target.";
 
 export class LoopInbox {
@@ -87,7 +86,7 @@ export class LoopInbox {
    */
   insert(target: InboxTarget, text: string, origin: InboxOrigin, options: InsertOptions): InboxReceipt {
     if (!TARGETS.includes(target)) {
-      this.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: INBOX_TARGET_REFUSED_AUDIT } });
+      this.session.recordInboxTargetRefusal();
       throw new RangeError(INBOX_TARGET_REFUSAL);
     }
     if (options.clientRequestId !== undefined && !validClientRequestId(options.clientRequestId)) throw new Error("clientRequestId must be 1 through 128 visible ASCII characters.");

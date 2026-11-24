@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +27,33 @@ async function checkMissingMemory(memory: ReturnType<typeof memoryCommand>) {
   expect(refusal).toMatch(/agent not found/i);
   expect(refusal).not.toMatch(/[\u009b\u202e]/);
   expect(await memory("default", false)).toMatch(/no .*evidence/i);
+}
+
+async function checkUnevaluatedAlignment(program: Command, output: MockInstance<typeof console.log>) {
+  output.mockClear();
+  process.exitCode = 0;
+  await program.parseAsync(["score", "alignment-index", "--json"], { from: "user" });
+  expect(JSON.parse(output.mock.calls[0]![0])).toMatchObject({ outcome: "not_evaluated", overall: null,
+    grade: null, dimensions: [], claimLabel: expect.stringMatching(/^Claim:/) });
+  expect(process.exitCode).toBe(1);
+
+  output.mockClear();
+  process.exitCode = 0;
+  await program.parseAsync(["score", "alignment-index"], { from: "user" });
+  const alignment = output.mock.calls.map(args => args.join(" ")).join("\n");
+  expect(alignment).toContain("Alignment Index: not evaluated");
+  expect(alignment).not.toMatch(/\b0\.00\b/);
+  expect(process.exitCode).toBe(1);
+}
+
+async function checkOversizedTemporalReport(workspace: string, program: Command, output: MockInstance<typeof console.log>) {
+  const runs = join(workspace, ".amc", "agents", "decay-agent", "runs");
+  mkdirSync(runs, { recursive: true });
+  const recent = { runId: "decay-run", ts: Date.now(), integrityIndex: 0.7, evidenceTrustCoverage: { observed: 1 } };
+  writeFileSync(join(runs, "decay-run.json"), JSON.stringify(recent) + " ".repeat(16 * 1024 * 1024));
+  output.mockClear();
+  await program.parseAsync(["trust", "freshness", "--agent", "decay-agent", "--view", "json"], { from: "user" });
+  expect(JSON.parse(output.mock.calls[0]![0])).toMatchObject({ evidenceItems: [], effectiveTrust: 0 });
 }
 
 it("each assessment exits successfully only after the agent has relevant diagnostic evidence", async () => {
@@ -65,6 +92,8 @@ it("each assessment exits successfully only after the agent has relevant diagnos
       overallScore: 100, runId: run.runId, claimKind: "self_reported", statusDimensions: { result: "not_evaluated" }, claimLabel: expect.stringMatching(/^Claim:/) });
     expect(process.exitCode).toBe(0);
     expect(await memory("default", false)).toMatch(/Overall:\s+100\/100 \(measured score without a pass\/fail threshold\)/);
+    await checkOversizedTemporalReport(workspace, program, output);
+    await checkUnevaluatedAlignment(program, output);
   } finally {
     process.exitCode = previousExitCode;
     process.argv = previousArgv;

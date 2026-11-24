@@ -3,7 +3,10 @@ import { startOwnerProcess } from "./helpers/sessionOwnerProcess.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { Command } from "commander";
+import { LoopInbox, INBOX_TARGET_REFUSAL } from "../src/agent/inbox.js";
+import { registerSessionCommands } from "../src/cli-session-commands.js";
 import { initWorkspace } from "../src/workspace.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
@@ -114,6 +117,52 @@ describe("AMC-1511 — resume across processes", () => {
     const verdict = verifyLedgerIntegrity(dir);
     expect(verdict.errors).toEqual([]);
     expect(verdict.sessions.closed).toContain(sessionId);
+  });
+
+  test("caps signed inbox target refusals across handovers and reports their count at close", async () => {
+    const dir = workspace();
+    const a = new SessionService(dir);
+    a.open(OPEN);
+    const sessionId = a.sessionId;
+    const rejectInvalid = (writer: SessionService, count: number) => {
+      const notify = vi.fn();
+      const inbox = new LoopInbox(writer, notify);
+      for (let i = 0; i < count; i++) {
+        expect(() => inbox.insert("private-target" as never, "private-prompt", "followup", { wake: true, demotedFrom: null }))
+          .toThrow(new RangeError(INBOX_TARGET_REFUSAL));
+      }
+      expect(inbox.hasPending).toBe(false);
+      expect(notify).not.toHaveBeenCalled();
+    };
+    rejectInvalid(a, 6);
+    a.releaseWithoutClosing();
+    const b = resumeSession({ workspace: dir, sessionId, claimant: B, ...OPEN }).service;
+    rejectInvalid(b, 6);
+    b.releaseWithoutClosing();
+    const c = resumeSession({ workspace: dir, sessionId, claimant: { ...A, pid: 3003 }, ...OPEN }).service;
+    rejectInvalid(c, 3);
+    c.close({ reason: "completed" });
+
+    const rows = rowsOf(dir, sessionId);
+    const refusals = rows.filter(row => row.event_type === "audit" && JSON.parse(row.meta_json).auditType === "INBOX_TARGET_REFUSED");
+    expect(refusals).toHaveLength(11);
+    expect(refusals.map(row => JSON.parse(row.meta_json)).filter(meta => meta.furtherRefusalsNotRecordedIndividually)).toHaveLength(1);
+    expect(JSON.parse(rows.at(-1)!.meta_json)).toMatchObject({ inboxTargetRefusalsSuppressed: 5 });
+    expect(JSON.stringify(rows)).not.toContain("private-");
+    expect(verifyLedgerIntegrity(dir).errors).toEqual([]);
+
+    const program = new Command();
+    registerSessionCommands(program);
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(dir);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await program.parseAsync(["session", "show", sessionId], { from: "user" });
+      expect(log.mock.calls.map(([line]) => line)).toContain("Inbox target refusals reached the recording limit. Further refusals not recorded individually.");
+      expect(log.mock.calls.map(([line]) => line)).toContain("Further inbox target refusals not recorded individually: 5.");
+      log.mockClear();
+      await program.parseAsync(["session", "show", sessionId, "--json"], { from: "user" });
+      expect(JSON.parse(String(log.mock.calls[0]![0])).spine.at(-1)).toMatchObject({ eventType: "session/close", inboxTargetRefusalsSuppressed: 5 });
+    } finally { cwd.mockRestore(); log.mockRestore(); }
   });
 
   test("tampered history is refused before anything is appended", () => {

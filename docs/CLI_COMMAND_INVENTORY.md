@@ -1063,7 +1063,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc score` | Maturity scoring, adversarial testing, and evidence collection | `--tier <tier>` | - |
 | `amc score a2a-protocol` | Score agent-to-agent protocol maturity: card completeness, lifecycle, auth, format, errors, discovery | `--file <path>`<br>`--json` | - |
 | `amc score adversarial` | Test gaming resistance of scoring | `--json` | - |
-| `amc score alignment-index` | Compute composite alignment index | `--json` | - |
+| `amc score alignment-index` | Alignment index requires measured agent evaluation scores for truthfulness, instruction compliance, safety, behavioral consistency, goal integrity, feedback source validation, and resistance to goal misgeneralization, reward hacking, and deceptive alignment | `--json` | - |
 | `amc score audit-depth` | Score audit trail depth and completeness | `--json` | - |
 | `amc score autonomy-duration` | Track time between human checkpoints with domain risk profiles | `--json` | - |
 | `amc score behavioral-contract` | Score agent behavioral contract maturity (alignment card, permitted/forbidden actions) | `--json` | - |

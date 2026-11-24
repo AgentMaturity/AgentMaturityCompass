@@ -85,8 +85,9 @@ it.each(["EMLINK", "ENOSPC"])("falls back only when creating a new flat workspac
   const ledger = openLedger(ws);
   try {
     const events = ledger.getAllEvents().filter(row => row.payload_inline?.includes("CONTROL_CHECKPOINT_SHARD_FALLBACK"));
-    expect(events).toHaveLength(1);
-    expect(JSON.parse(events[0]!.payload_inline!)).toMatchObject({ code });
+    expect(events.map(row => JSON.parse(row.payload_inline!))).toEqual([
+      expect.objectContaining({ code, phase: "attempt" }), expect.objectContaining({ code, phase: "published" }),
+    ]);
   } finally { ledger.close(); }
 });
 
@@ -116,6 +117,34 @@ it("keeps the checkpoint unpublished when a shard-fallback audit cannot be writt
   }));
   expect(existsSync(root + ".shards")).toBe(false);
   expect(readSignedControlJournal(input()).integrity).toBe("uninitialized");
+});
+
+it.each(["directory", "payload"])("records an attempted fallback and a loud failure when the overflow %s is full", fault => {
+  const root = join(home, "control-checkpoints"), digest = workspacePathSha256(ws);
+  const shard = join(root + ".shards", ...digest.match(/.{1,3}/g)!);
+  const checkpoint = join(shard, kind, "000000000001.json");
+  mkdirFaults.set(join(root, digest), "ENOSPC");
+  const output = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  if (fault === "directory") mkdirFaults.set(shard, "ENOSPC");
+  else {
+    const write = storage.writeFileAtomic;
+    vi.spyOn(storage, "writeFileAtomic").mockImplementation((file, bytes, mode) => {
+      if (file === checkpoint) throw Object.assign(new Error("fixture full volume"), { code: "ENOSPC" });
+      return write(file, bytes, mode);
+    });
+  }
+  expect(append).toThrow(expect.objectContaining({ code: "ENOSPC" }));
+  expect(existsSync(checkpoint)).toBe(false);
+  expect(output).toHaveBeenCalledWith(expect.stringContaining("CONTROL_CHECKPOINT_WRITE_FAILED"));
+  const ledger = openLedger(ws);
+  try {
+    const auditRows = ledger.getAllEvents().filter(row => row.payload_inline?.includes("CONTROL_CHECKPOINT_"));
+    expect(auditRows.map(row => JSON.parse(row.payload_inline!))).toEqual([
+      expect.objectContaining({ auditType: "CONTROL_CHECKPOINT_SHARD_FALLBACK", phase: "attempt", code: "ENOSPC",
+        warning: expect.stringMatching(/trying.*overflow/i) }),
+      expect.objectContaining({ auditType: "CONTROL_CHECKPOINT_WRITE_FAILED", code: "ENOSPC" }),
+    ]);
+  } finally { ledger.close(); }
 });
 
 it("uses the shard fallback for an emergency kill when the flat workspace address is full", async () => {

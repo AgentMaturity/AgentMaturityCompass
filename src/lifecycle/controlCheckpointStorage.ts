@@ -134,15 +134,17 @@ export function checkpointDirectory(governed: string, kind: SignedControlKind): 
   return checkpointLocation(governed, kind, 4096).directory;
 }
 
-function noteShardFallback(workspace: string, root: string, digest: string, code: string): void {
+function noteShardFallback(workspace: string, root: string, digest: string, kind: SignedControlKind, code: string, phase: "attempt" | "published"): void {
   const auditType = "CONTROL_CHECKPOINT_SHARD_FALLBACK";
-  const warning = "Older AMC versions cannot read this workspace's checkpoints in the shard store.";
-  const detail = { workspacePathSha256: digest, rootSha256: sha256Hex(root), code, warning };
+  const warning = phase === "attempt" ? "Trying the overflow directory after the flat checkpoint directory could not be created."
+    : "Checkpoint written in the overflow directory. Older AMC versions cannot read this workspace's checkpoints there.";
+  const detail = { workspacePathSha256: digest, rootSha256: sha256Hex(root), controlKind: kind, code, phase, warning };
   process.stderr.write(`${auditType}: ${warning} ${JSON.stringify(detail)}\n`);
   try {
     appendOpsAuditEvent({ workspace, auditType, severity: "HIGH", payload: detail });
   } catch (error) {
-    throw new Error(`${auditType} could not be recorded; checkpoint unpublished.`, { cause: error });
+    if (phase === "attempt") throw new Error(`${auditType} could not be recorded; checkpoint unpublished.`, { cause: error });
+    process.stderr.write(`${auditType}_AUDIT_FAILED: Checkpoint written, but the workspace ledger could not record the outcome. ${JSON.stringify(detail)}\n`);
   }
 }
 
@@ -155,7 +157,8 @@ function assertSameVolume(root: string, overflowRoot: string, code: string, caus
 }
 
 /** Reserve the flat address before any payload write. Retry in sibling shards only at the flat root's entry limit. */
-export function prepareCheckpointWriteDirectory(workspace: string, kind: SignedControlKind, fanout: 4096 | 16 = 4096): string {
+export function prepareCheckpointWriteDirectory(workspace: string, kind: SignedControlKind, fanout: 4096 | 16 = 4096,
+  onFallback?: (recordPublished: () => void) => void): string {
   const governed = resolvedWorkspacePath(workspace);
   const location = checkpointLocation(governed, kind, fanout);
   if (location.address) return location.directory;
@@ -173,8 +176,9 @@ export function prepareCheckpointWriteDirectory(workspace: string, kind: SignedC
     assertSameVolume(location.root, overflowRoot, code, error);
     const overflow = join(overflowRoot, ...location.parts);
     assertOutsideWorkspace(location.physicalWorkspace, overflow, dirname(location.root));
-    noteShardFallback(governed, location.root, location.digest, code);
+    noteShardFallback(governed, location.root, location.digest, kind, code, "attempt");
     mkdirSync(overflow, { recursive: true, mode: 0o700 });
+    onFallback?.(() => noteShardFallback(governed, location.root, location.digest, kind, code, "published"));
   }
   return checkpointLocation(governed, kind, fanout).directory;
 }
