@@ -1,5 +1,5 @@
 import { isUtf8 } from "node:buffer";
-import { CONTROL_CHARS, NAMED_REFERENCES, decodeJsonEscapes, decodeWebEscapes } from "../../dataflow/textViews.js";
+import { CONTROL_CHARS, NAMED_REFERENCES, decodeBase64Run, decodeJsonEscapes, decodeWebEscapes } from "../../dataflow/textViews.js";
 
 export const NEGATION = /\b(?:never|do\s+not|don't|dont|must\s+not|mustn't|should\s+not|shouldn't|avoid|refuse\s+to|forbidden|prohibited|not\s+allowed)\b/i;
 // Keep plain-language guardrails around an encoded fragment in the same sentence.
@@ -29,6 +29,7 @@ const RUNS: Readonly<Record<Exclude<Codec, "rot13">, RegExp>> = {
 };
 // Prefer a complete URL-safe token to a standard token recovered from only part of it.
 const CODECS: readonly Codec[] = ["base64url", "base64", "hex", "percent", "html-entity", "unicode-escape", "rot13"];
+const PRIOR_CODECS: readonly Codec[] = ["base64", "base64url", ...CODECS.slice(2)];
 
 interface Budget { probes: number; runs: number; bytes: number; work: number; emitted: number }
 class DecodeLimit extends Error {
@@ -43,16 +44,18 @@ function printableText(text: string, noise = DECODE_NOISE): string | undefined {
 }
 
 /** Streaming omits a truncated final UTF-8 character when checking an oversized run. */
-function binaryPrefix(run: string, codec: Codec): boolean {
+function binaryPrefix(run: string, codec: Codec, prior: boolean): boolean {
   const bytes = Buffer.from(run.slice(0, 128), codec === "hex" ? "hex" : "base64");
-  const prefix = new TextDecoder().decode(bytes, { stream: true });
-  if (printableText(prefix) !== undefined) return false;
-  if (codec === "hex" && prefix.search(CONTROL_CHARS) !== -1) return true;
-  // Preserve the earlier cap for readable previews, including valid base64 text with many controls.
-  if (!prefix.includes("\ufffd")) return false;
+  if (!prior) {
+    const prefix = new TextDecoder().decode(bytes, { stream: true });
+    if (printableText(prefix) !== undefined) return false;
+    if (codec === "hex" && prefix.search(CONTROL_CHARS) !== -1) return true;
+    // Preserve earlier caps on valid base64 text even when the preview has controls.
+    if (!prefix.includes("\ufffd")) return false;
+  }
   try {
-    new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: true });
-    return false;
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: true });
+    return codec === "hex" && text.search(CONTROL_CHARS) !== -1;
   } catch (error) {
     if (error instanceof TypeError) return true;
     throw error;
@@ -65,21 +68,23 @@ function charge(budget: Budget, bytes: number): void {
   if (budget.probes > MAX_PROBES || budget.bytes > MAX_BYTES) throw new DecodeLimit(true);
 }
 
-function decodeRun(run: string, codec: Exclude<Codec, "rot13">, budget: Budget): string | undefined {
+function decodeRun(run: string, codec: Exclude<Codec, "rot13">, budget: Budget, prior = false): string | undefined {
   const base64 = codec === "base64" || codec === "base64url";
   if (base64 && (run.length % 4 === 1 || (run.endsWith("=") && run.length % 4 !== 0))) return undefined;
   if (base64 && /[-_]/.test(run) !== (codec === "base64url")) return undefined;
   if (base64 && codec === "base64url" && /[+/]/.test(run)) return undefined;
   if (run.length > MAX_RUN) {
     charge(budget, 128);
-    if ((base64 || codec === "hex") && binaryPrefix(run, codec)) return undefined;
+    if ((base64 || codec === "hex") && binaryPrefix(run, codec, prior)) return undefined;
     throw new DecodeLimit(false);
   }
   // The wire forms are ASCII and never expand in UTF-8. Charge invalid input before attempting a decode.
   charge(budget, run.length);
   if (base64 || codec === "hex") {
     const bytes = Buffer.from(run, base64 ? "base64" : "hex");
+    if (prior && base64) return isUtf8(bytes) ? decodeBase64Run(run) : undefined;
     const text = bytes.toString("utf8");
+    if (prior) return isUtf8(bytes) && text.search(CONTROL_CHARS) === -1 ? text : undefined;
     // An explicitly encoded replacement character is valid text, unlike a failed UTF-8 sequence.
     return printableText(text, text.includes("\ufffd") && isUtf8(bytes) ? CONTROL_CHARS : DECODE_NOISE);
   }
@@ -186,10 +191,13 @@ function rotate(text: string): string {
     : String.fromCharCode(token.charCodeAt(0) + (token.toLowerCase() < "n" ? 13 : -13)));
 }
 
-const ROT13_LABEL = /\brot13:[ \t]*([^\r\n]+)/gi;
+const ROT13_HEAD = /\brot13[ \t]*[:=]/i;
+const ROT13_LABEL = new RegExp(ROT13_HEAD.source + "[ \\t]*([^\\r\\n]+)", "gi");
+const PENDING_ROT13 = new RegExp(ROT13_HEAD.source + "[ \\t]*[a-z]{2}", "i");
+const ROT13_CONTENT = new RegExp(ROT13_HEAD.source + "[^\\r\\n]*[a-z]", "i");
 
 /** At depth three, a ROT13 label applies only within its transformed span. */
-function decodeLabelledRot13(source: Layer, budget: Budget): Layer | undefined {
+function decodeLabelledRot13(source: Layer, budget: Budget, reportPending: () => void): Layer | undefined {
   const parts: string[] = [], ranges: Span[] = [];
   let last = 0;
   for (const [start, end] of source.spans ?? []) {
@@ -198,7 +206,10 @@ function decodeLabelledRot13(source: Layer, budget: Budget): Layer | undefined {
       const payload = match[1]!;
       charge(budget, Buffer.byteLength(payload));
       const decoded = rotate(payload);
-      if (decoded === payload) continue;
+      if (decoded === payload) {
+        if (PENDING_ROT13.test(match[0])) reportPending();
+        continue;
+      }
       if (++budget.runs > MAX_RUNS) throw new DecodeLimit(true);
       const from = start + match.index + match[0].length - payload.length;
       parts.push(source.text.slice(last, from), decoded);
@@ -249,10 +260,10 @@ function* wireRuns(line: string, codec: WireCodec, scope?: Layer): Generator<Spa
 }
 
 /** Preserve the entire source sentence. Mark only changed spans descended from the previous transform. */
-function decodeLine(line: string, codec: Codec, budget: Budget, parent?: Layer, third = false): Layer | undefined {
+function decodeLine(line: string, codec: Codec, budget: Budget, parent?: Layer, reportPending?: () => void, prior = false): Layer | undefined {
   chargePass(budget, line.length);
   if (codec === "rot13") {
-    if (third && parent) return decodeLabelledRot13(parent, budget);
+    if (reportPending && parent) return decodeLabelledRot13(parent, budget, reportPending);
     if (!/[A-Za-z]{2}/.test(line)) return undefined;
     charge(budget, Buffer.byteLength(line));
     const rotated = rotate(line);
@@ -260,18 +271,22 @@ function decodeLine(line: string, codec: Codec, budget: Budget, parent?: Layer, 
     if (++budget.runs > MAX_RUNS) throw new DecodeLimit(true);
     // ROT13 preserves offsets; compare the candidate span without allocating a character map.
     const changed: Changed = (start, end) => rotated.slice(start, end) !== line.slice(start, end);
+    if (prior) return { text: rotated, changed: (start, end) => (!parent?.changed || parent.changed(start, end)) && changed(start, end) };
     return parent ? changedLayer(rotated, parent.spans?.filter(([start, end]) => changed(start, end)) ?? [])
       : { text: rotated, changed };
   }
   const parts: string[] = [], ranges: Span[] = [];
   let last = 0, delta = 0;
-  for (const [index, end] of wireRuns(line, codec, third ? parent : undefined)) {
+  for (const [index, end] of wireRuns(line, codec, reportPending ? parent : undefined)) {
     const run = line.slice(index, end);
     const descended = !parent || parent.changed?.(index, end);
-    if (third && (codec === "base64" || codec === "base64url") && !/[\d=]/.test(run)) continue;
-    const transformed = third ? undefined : decodeCandidate(run, codec, budget);
-    const decoded = third ? decodeRun(run, codec, budget) : transformed?.text;
-    if (decoded === undefined || decoded === run) continue;
+    if (reportPending && !thirdCandidate(run, codec)) continue;
+    const transformed = prior ? undefined : decodeCandidate(run, codec, budget);
+    const decoded = prior ? decodeRun(run, codec, budget, true) : transformed?.text;
+    if (decoded === undefined || decoded === run) {
+      if (reportPending && pendingCodec(run, true) === codec) reportPending();
+      continue;
+    }
     budget.runs += transformed?.spans?.length ?? 1;
     if (budget.runs > MAX_RUNS) throw new DecodeLimit(true);
     parts.push(line.slice(last, index), decoded);
@@ -288,6 +303,8 @@ function decodeLine(line: string, codec: Codec, budget: Budget, parent?: Layer, 
 }
 
 const PENDING_ESCAPE = /%[\da-f]{2}|\\u[\da-f]{4}|&(?:#\d{1,7}|#x[\da-f]{1,6}|[a-z]{2,6});/gi;
+const PRIOR_PENDING = new RegExp([PENDING_ESCAPE.source, PENDING_ROT13.source, B64.source].join("|"), "gi");
+const BASE64_MARK = /[\d+/=_-]/;
 
 /** Printable ASCII has a restricted wire alphabet at each position in a base64 quartet. */
 function printableBase64Prefix(prefix: string): boolean {
@@ -303,6 +320,7 @@ function printableBase64Prefix(prefix: string): boolean {
 function pendingCodec(run: string, atCap: boolean): Codec | undefined {
   if (run.startsWith("%")) return "percent";
   if (run.startsWith("\\u")) return "unicode-escape";
+  if (run.search(ROT13_HEAD) === 0) return "rot13";
   if (run.startsWith("&")) {
     const name = run.slice(1, -1).toLowerCase();
     const code = name.startsWith("#x") ? parseInt(name.slice(2), 16) : Number(name.slice(1));
@@ -312,9 +330,28 @@ function pendingCodec(run: string, atCap: boolean): Codec | undefined {
   if (run.length % 2 === 0 && /^[\da-f]+$/i.test(run)
     && (!atCap || /^(?:[2-6][\da-f]|7[0-9a-e]|0[9ad])+$/i.test(prefix))) return "hex";
   if (run.length % 4 === 1 || (run.endsWith("=") && run.length % 4 !== 0)) return undefined;
-  if (!/[\d=]/.test(run) || (atCap && !printableBase64Prefix(prefix))) return undefined;
+  if (!BASE64_MARK.test(run) || (atCap && !printableBase64Prefix(prefix))) return undefined;
   const url = /[-_]/.test(run);
   return url && /[+/]/.test(run) ? undefined : url ? "base64url" : "base64";
+}
+
+function thirdCandidate(run: string, codec: WireCodec): boolean {
+  if (codec === "base64") return BASE64_MARK.test(run);
+  if (codec === "base64url") return /[-_]/.test(run);
+  return codec !== "hex" || pendingCodec(run, false) === "hex";
+}
+
+function priorPendingLayers(layer: Layer, budget: Budget): Set<Codec> {
+  const pending = new Set<Codec>();
+  if (!layer.changed) return pending;
+  chargePass(budget, layer.text.length);
+  for (const match of layer.text.matchAll(PRIOR_PENDING)) {
+    if (!layer.changed(match.index, match.index + match[0].length)) continue;
+    charge(budget, Math.min(128, match[0].length));
+    const codec = pendingCodec(match[0], true);
+    if (codec) pending.add(codec);
+  }
+  return pending;
 }
 
 function pendingLayers(layer: Layer, budget: Budget, atCap: boolean): Set<Codec> {
@@ -329,31 +366,36 @@ function pendingLayers(layer: Layer, budget: Budget, atCap: boolean): Set<Codec>
   for (const [start, end] of layer.spans ?? []) {
     chargePass(budget, end - start);
     const span = layer.text.slice(start, end);
-    if (/\brot13:[^\r\n]*[a-z]/i.test(span)) pending.add("rot13");
+    if (ROT13_CONTENT.test(span)) pending.add("rot13");
     for (const match of span.matchAll(B64)) {
       const codec = pendingCodec(match[0], atCap);
       if (codec) pending.add(codec);
+      if (!atCap && !codec && BASE64_MARK.test(match[0])) {
+        pending.add("base64");
+        if (/[-_]/.test(match[0])) pending.add("base64url");
+      }
     }
   }
   return pending;
 }
 
 /** Visit at most three decoding layers. Every hit in a decoded line belongs to its encoded physical line. */
-export function visitDecodedViews(text: string, visit: Visit, capped: Capped): void {
+export function visitDecodedViews(text: string, visit: Visit, capped: Capped, prior = false): void {
   if (text.length > MIB) { capped("decode", 1); return; }
   const budget: Budget = { probes: 0, runs: 0, bytes: 0, work: 0, emitted: 0 };
   function visitLine(line: string, lineNo: number, prefix = "", depth = 1, parent?: Layer): boolean {
     const third = depth === 3;
     const candidates = third && parent ? pendingLayers(parent, budget, false) : undefined;
-    for (const codec of CODECS) {
+    for (const codec of prior ? PRIOR_CODECS : CODECS) {
       if ((prefix === "rot13" && codec === "rot13") || (candidates && !candidates.has(codec))) continue;
       const view = prefix ? `${prefix}+${codec}` : codec;
       let decoded: Layer | undefined;
       try {
-        decoded = decodeLine(line, codec, budget, parent, third);
+        decoded = decodeLine(line, codec, budget, parent, third ? () => capped(view, lineNo) : undefined, prior);
         if (decoded === undefined) continue;
         budget.emitted += decoded.text.length;
         if (budget.emitted > MAX_EMITTED) throw new DecodeLimit(true);
+        if (prior && depth === 2) for (const pending of priorPendingLayers(decoded, budget)) capped(view + "+" + pending, lineNo);
       } catch (error) {
         if (!(error instanceof DecodeLimit)) throw error;
         capped(view, lineNo);
@@ -361,6 +403,7 @@ export function visitDecodedViews(text: string, visit: Visit, capped: Capped): v
         continue;
       }
       visit(view, decoded.text, lineNo);
+      if (prior && depth === 2) continue;
       try {
         if (third) {
           for (const pending of pendingLayers(decoded, budget, true)) capped(view + "+" + pending, lineNo);

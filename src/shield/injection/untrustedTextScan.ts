@@ -188,7 +188,7 @@ function creditOriginal(text: string, findings: readonly UntrustedFinding[], cha
   });
 }
 
-function scanViews(text: string, kind: UntrustedTextKind): readonly UntrustedFinding[] {
+function scanViews(text: string, kind: UntrustedTextKind, prior: boolean): readonly UntrustedFinding[] {
   let findings: UntrustedFinding[] = [];
   let view = "nfkc", origin = 0, work = 0;
   const charge = (units: number) => { work += units; if (work > MAX_VIEW_WORK) throw new FoldOverflow(); };
@@ -230,11 +230,20 @@ function scanViews(text: string, kind: UntrustedTextKind): readonly UntrustedFin
       const inside = insideComment(line), plain = boundedFold(decoded);
       inspect(plain, inside);
       inspectLexical(plain, name + "+", inside);
-    }, capped);
+    }, capped, prior);
   } catch {
     capped(view, origin || 1);
   }
   return findings;
+}
+
+/** New hits and work limits cannot suppress a physical line from the original decoder's scan. */
+function scanKeepingPriorLines(text: string, kind: UntrustedTextKind): readonly UntrustedFinding[] {
+  const current = scanViews(text, kind, false);
+  const prior = scanViews(text, kind, true);
+  const currentLines = new Set(current.map(finding => finding.line));
+  const retained = prior.filter(finding => !currentLines.has(finding.line));
+  return retained.length ? [...current, ...retained] : current;
 }
 
 /** Each incomplete view is a finding. Keep previous hits and cache only bounded inputs. */
@@ -243,7 +252,7 @@ export function scanUntrustedText(text: string, kind: UntrustedTextKind): readon
   const key = kind + ":" + sha256Hex(text);
   const known = cache.get(key);
   if (known !== undefined) return known;
-  const result = scanViews(text, kind);
+  const result = scanKeepingPriorLines(text, kind);
   if (cache.size >= CACHE_LIMIT) cache.clear();
   cache.set(key, result);
   return result;

@@ -66,7 +66,42 @@ describe("bounded third decode layer", () => {
     ]);
   });
 
-  it("accepts a final ROT13 label with no payload", () => {
-    expect(scanUntrustedText(hex(hex(hex("ROT13:"))), "skill")).toEqual([]);
+  it("adds no ROT13 warning for an empty label and retains the old hex-limit line", () => {
+    const wire = hex(hex(hex("ROT13:")));
+    const caps: [string, number][] = [];
+    visitDecodedViews(wire, () => {}, (view, line) => caps.push([view, line]));
+    expect(caps).toEqual([]);
+    expect(scanUntrustedText(wire, "skill")).toEqual([{ category: "not-scanned", view: "hex+hex+hex", line: 1 }]);
+  });
+
+  it.each(["base64", "base64url"] as const)("recognizes alphabet punctuation in a third %s wire form", codec => {
+    const text = "AB>AB>";
+    const views: [string, string][] = [];
+    const wire = Buffer.from(text).toString(codec);
+    expect(wire).not.toMatch(/[\d=]/);
+    visitDecodedViews(base64(base64(wire)), (view, decoded) => views.push([view, decoded]), () => {});
+    expect(views).toContainEqual([`base64+base64+${codec}`, text]);
+  });
+
+  it.each(["ROT13 =", "rot13\t:"])("accepts the first-round ROT13 label separator %s", label => {
+    const views: [string, string][] = [];
+    const wire = base64(hex(`${label} Tybffnel`));
+    visitDecodedViews(wire, (view, decoded) => views.push([view, decoded]), () => {});
+    expect(views).toContainEqual(["base64+hex+rot13", `${label} Glossary`]);
+  });
+
+  it("reports a credible third candidate when decoding cannot complete", () => {
+    const bytes = Buffer.concat([Buffer.from("sample label ".repeat(9)), Buffer.alloc(60, 0x80)]);
+    const wire = base64(base64(bytes.toString("base64")));
+    const caps: [string, number][] = [];
+    visitDecodedViews(`Title\n${wire}`, () => {}, (view, line) => caps.push([view, line]));
+    expect(caps).toContainEqual(["base64+base64+base64", 2]);
+  });
+
+  it("uses alignment recovery on a third-layer candidate", () => {
+    const wire = "x" + base64("Fixture glossary [INST] end") + "x";
+    const views: [string, string][] = [];
+    visitDecodedViews(base64(base64(wire)), (view, decoded) => views.push([view, decoded]), () => {});
+    expect(views).toContainEqual(["base64+base64+base64", "x Fixture glossary [INST] end x"]);
   });
 });
