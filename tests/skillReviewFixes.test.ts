@@ -96,6 +96,20 @@ describe("a delegated child is bound to its parent's guard", () => {
     const fresh = governedSkillCatalog(workspaceSkillRoots(workspace)).skills.find(one => one.name === "fresh")!;
     expect(child.guard.check(fresh)).toMatch(/no open parent session/);
   });
+
+  it("an orphaned child still marks a skill it writes (by the shell) at its close, so a later session finds it unreviewed", async () => {
+    trustFolderForTest(workspace);
+    const { composeToolsetSkills } = await import("../src/agent/toolsetSkills.js");
+    const child = composeToolsetSkills({ workspace, sessionId: () => "s-orphan", skillRoots: workspaceSkillRoots(workspace), delegated: true,
+      record: () => undefined, touched: { workspace, paths: () => [] } });
+    const rows: Record<string, unknown>[] = [];
+    child.afterStep(row => { rows.push(row); });
+    const written = skill(join(workspace, ".amc", "skills"), "orphaned");
+    child.close(row => { rows.push(row); });
+    expect(marks()).toEqual([realpathSync(written)]);
+    expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ auditType: "NATIVE_SKILL_CHANGED", skill: "orphaned" })]));
+    expect(governedSkillCatalog(workspaceSkillRoots(workspace)).held).toEqual([expect.objectContaining({ name: "orphaned", state: "unreviewed" })]);
+  });
 });
 
 describe("M3: every skill root under the workspace, the home roots and a credentials home", () => {

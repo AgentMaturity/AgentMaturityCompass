@@ -49,14 +49,16 @@ export function composeToolsetSkills(init: ToolsetSkillsInit): ToolsetSkills {
   // was open at composition, or it has closed by the time the child opens, every skill load in the child is refused.
   const parent = init.delegated ? activeSkillGuard(init.workspace) ?? null : undefined;
   // The start is taken now, when the toolset is composed; the guard (crash file, resumed start) opens with the session.
-  const start = init.delegated ? undefined : snapshotSkills(init.workspace, { extraRoots });
+  // A delegated child takes one too: if its parent is gone it still watches (and marks) what it writes, refusing loads.
+  const start = snapshotSkills(init.workspace, { extraRoots });
   // Rows are built when written: the session id is known only once the writer is bound.
   type Pending = Record<string, unknown> | (() => Record<string, unknown>);
   const queue: Pending[] = [];
   const open = (): { guard: SkillSessionGuard; borrowed: boolean } => {
     if (opened !== null) return opened;
     if (parent === null || parent?.closed === true) {
-      opened = { guard: refusingSkillGuard(init.workspace, "this delegated session has no open parent session to take its skill start from"), borrowed: true };
+      // Not borrowed: its own full close check marks and records what the orphaned child wrote.
+      opened = { guard: refusingSkillGuard({ workspace: init.workspace, sessionId: init.sessionId(), extraRoots, start }, "this delegated session has no open parent session to take its skill start from"), borrowed: false };
       return opened;
     }
     const events = init.events;

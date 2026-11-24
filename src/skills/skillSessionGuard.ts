@@ -182,9 +182,12 @@ export function openSkillSessionGuard(opts: SkillGuardOptions): SkillSessionGuar
   return guard;
 }
 
-/** A guard that refuses every load and watches nothing (a delegated child with no open parent guard). */
-export function refusingSkillGuard(workspace: string, reason: string): SkillSessionGuard {
-  const guard = new SkillSessionGuard({ workspace, persist: false, rootsOnly: true }, {}, { skills: new Map(), roots: [], capped: false }, false);
+/**
+ * A guard that refuses every load (a delegated child with no open parent guard). It still has the normal roots and the
+ * start taken when the child was composed, so its step and close checks mark and record what the child wrote.
+ */
+export function refusingSkillGuard(opts: SkillGuardOptions & { readonly start: SkillSnapshot }, reason: string): SkillSessionGuard {
+  const guard = new SkillSessionGuard({ ...opts, persist: false }, entriesOf(opts.start), opts.start, false);
   guard.refuseAll(reason);
   return guard;
 }
