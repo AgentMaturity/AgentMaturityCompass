@@ -35,8 +35,8 @@ describe("timing from rows", () => {
 
   it("a missing row is unknown", () => {
     const timing = runTimingOf([row("turn/start", 0, { turn: 1 }), row("request/header", 1, step(1), "h9"), row("tool/call", 2, { ...step(1), toolCallId: "c9" })]);
-    expect(timing).toMatchObject({ wallMs: null, modelMs: null, toolMs: null, approvalWaitMs: 0 });
-    expect(timing.unknown).toEqual(["wall-unknown", "model-unknown", "tool-unknown"]);
+    // HP-36 second review: a turn without its end makes every figure unknown (this asserted a known zero wait before).
+    expect(timing).toEqual({ wallMs: null, modelMs: null, toolMs: null, approvalWaitMs: null, unknown: ["incomplete-turn"] });
     expect(phase([row("approval/request", 20, { ...step(1), approvalId: "x", toolCallId: "c1" })])).toMatchObject({ approvalWaitMs: null, toolMs: null });
     expect(phase(ask("y", 20, 60, "nope")), "a wait that names no recorded call").toMatchObject({ approvalWaitMs: 40, toolMs: null });
   });

@@ -1,7 +1,7 @@
 /** HP-36 test fixture: a suite with canaries, grader-only files and a judge criterion, and its labelled set. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { recordLabelAcceptance } from "../../../src/eval/labelProvenance.js";
+import { acceptLabelsAsPerson } from "../../../src/eval/labelProvenance.js";
 import { parseLabelSet } from "../../../src/eval/suiteJudgeCalibration.js";
 import type { LoadedSuite } from "../../../src/eval/suiteLoader.js";
 import type { EvalResults } from "../../../src/eval/suiteRunner.js";
@@ -77,11 +77,11 @@ export function writeSuite(suiteDir: string, labelSet = AGREEING): string {
 }
 
 /** A person's acceptance of the suite's labelled set, as `--accept-labels` records it (env without agent markers). */
-export function acceptLabels(loaded: LoadedSuite, workspace: string): void {
+export function acceptLabels(loaded: LoadedSuite, workspace: string): Promise<void> {
   const set = loaded.labelSets.get("labels.yaml")!;
   const amcHome = process.env.AMC_HOME;
   if (amcHome === undefined) throw new Error("tests stub AMC_HOME before accepting labels, so nothing reaches the real home");
-  recordLabelAcceptance(set, parseLabelSet(set.bytes).items.length, workspace, { env: {}, amcHome });
+  return acceptLabelsAsPerson(set, parseLabelSet(set.bytes).items.length, workspace, async () => null, { env: {}, amcHome });
 }
 
 export const attemptOf = (results: EvalResults, taskId: string) => results.tasks.find((task) => task.taskId === taskId)!.attempts[0]!;

@@ -37,9 +37,9 @@ describe("the baseline gate", () => {
     expect(same.gradingEquivalence).toBe("same");
     const oldSource = resultsJson(undefined), oldBaseline = JSON.stringify(baselineFromResults(oldSource));
     const old = compareResults({ baselineJson: oldBaseline, resultsJson: oldSource, gate: gateSchema.parse({}), recorded: { runs: new Set([sha256Hex(oldSource)]), baselines: new Set([sha256Hex(oldBaseline)]) } });
-    expect(old.gradingEquivalence).toBe("unknown");
+    expect([old.gradingEquivalence, old.status], "two old files: unknown and inconclusive, never a pass").toEqual(["unknown", "inconclusive"]);
     const mixed = compareResults({ baselineJson: oldBaseline, resultsJson: baselineSource, gate: gateSchema.parse({}), recorded: { runs: new Set([sha256Hex(oldSource), sha256Hex(baselineSource)]), baselines: new Set([sha256Hex(oldBaseline)]) } });
-    expect(mixed.reasons.join("\n")).toContain("grading-conditions-unknown");
+    expect(mixed.reasons.join("\n")).toContain("grading conditions are unknown");
   });
 });
 

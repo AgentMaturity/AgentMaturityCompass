@@ -26,7 +26,7 @@ beforeEach(() => {
 afterEach(() => { process.chdir(cwd); vi.unstubAllEnvs(); removeWorkspace(ws); rmSync(suiteDir, { recursive: true, force: true }); rmSync(amcHome, { recursive: true, force: true }); });
 
 async function calibrate(loaded: LoadedSuite): Promise<string> {
-  acceptLabels(loaded, ws);
+  await acceptLabels(loaded, ws);
   return recordCalibration(ws, await calibrateJudge({ workspace: ws, provider: STUB, check: judgeCheck(loaded), labels: loaded.labelSets.get("labels.yaml")!, label: "t" }));
 }
 

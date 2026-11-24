@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { GradingManifest } from "../../src/eval/gradingManifest.js";
 import { rankVariants, type RankableResults, type RankedVariant, type RankOutcome } from "../../src/eval/variantRanking.js";
 
-const GRADING: GradingManifest = { schema: "amc.eval-grading/v1", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: {}, checks: { t: "c" }, judges: [], taskSelection: null };
+const GRADING: GradingManifest = { schema: "amc.eval-grading/v1", evaluatorDigest: "e", graderMode: "confined-or-refused", observedConfinement: [], fixtures: {}, graderFixtures: {}, checks: { t: "c" }, judges: [], taskSelection: null };
 type Attempt = { verdict: string; required: string[]; optional?: string[]; model: number | null; tool?: number };
 const results = (attempts: Attempt[], extra: Partial<RankableResults> = {}): RankableResults => ({
   suiteSha256: "s1", fixtures: {}, taskSelection: null, attemptsPerTask: attempts.length, grading: GRADING,
@@ -68,28 +68,41 @@ function randomVariant(next: () => number, id: string): { id: string; results: R
   const attempts = Array.from({ length: 3 }, () => {
     const required = Array.from({ length: 2 }, () => (next() < 0.3 ? "fail" : next() < 0.1 ? "error" : "pass"));
     const time = next() < 0.15 ? null : next() < 0.05 ? -1 : Math.floor(next() * 3_000);
-    return { verdict: required.every((status) => status === "pass") ? "pass" : "fail", required, optional: [next() < 0.5 ? "pass" : "fail"], model: time };
+    // Some attempts abort (the run did not end ok) even though their criteria passed: their verdict is fail.
+    const aborted = next() < 0.1;
+    return { verdict: !aborted && required.every((status) => status === "pass") ? "pass" : "fail", required, optional: [next() < 0.5 ? "pass" : "fail"], model: time };
   });
   return { id, results: results(attempts) };
 }
 
+/** Every rotation of the input and its reverse: a fixed set of orders, so a failure replays exactly. */
+function orders<T>(items: readonly T[]): T[][] {
+  const out: T[][] = [];
+  for (let shift = 0; shift < items.length; shift += 1) {
+    const rotated = [...items.slice(shift), ...items.slice(0, shift)];
+    out.push(rotated, [...rotated].reverse());
+  }
+  return out;
+}
+
+const allPassed = (v: RankedVariant) => v.attemptsPassed === v.attempts;
 const failedRequired = (v: RankedVariant) => v.requiredPassed < v.requiredTotal;
 
-describe("rankVariants properties (2,000 random sets)", () => {
-  it("no variant with a failed required criterion above one without; unknown time never wins; any input order gives the same result", () => {
+function checkPair(above: RankedVariant, below: RankedVariant, round: number): void {
+  expect(above.attemptsPassed >= below.attemptsPassed, `round ${round}: ${above.id} with fewer passed attempts above ${below.id}`).toBe(true);
+  expect(failedRequired(above) && allPassed(below), `round ${round}: ${above.id} with a failed required criterion above fully passing ${below.id}`).toBe(false);
+  const sameScore = above.attemptsPassed === below.attemptsPassed && above.requiredPassed === below.requiredPassed && above.optionalPassed === below.optionalPassed;
+  if (sameScore) expect(above.timeMs === null && below.timeMs !== null, `round ${round}: unknown time above known`).toBe(false);
+}
+
+describe("rankVariants properties (2,000 random sets, every rotation and reversal)", () => {
+  it("score before time; a fully passing variant never below one with a failed required criterion; unknown time never wins; order never matters", () => {
     const next = prng(36);
     for (let round = 0; round < 2_000; round += 1) {
       const variants = Array.from({ length: 2 + Math.floor(next() * 4) }, (_, index) => randomVariant(next, `v${index}`));
       const ranking = ranked(rankVariants(variants));
-      const shuffled = [...variants].sort(() => next() - 0.5);
-      expect(ranked(rankVariants(shuffled)), `round ${round}: order`).toEqual(ranking);
-      for (let i = 0; i < ranking.length; i += 1) for (let j = i + 1; j < ranking.length; j += 1) {
-        const above = ranking[i]!, below = ranking[j]!;
-        if (above.rank === below.rank) continue;
-        expect(failedRequired(above) && !failedRequired(below), `round ${round}: ${above.id} with a failed required criterion above ${below.id}`).toBe(false);
-        const sameScore = above.attemptsPassed === below.attemptsPassed && above.requiredPassed === below.requiredPassed && above.optionalPassed === below.optionalPassed;
-        if (sameScore) expect(above.timeMs === null && below.timeMs !== null, `round ${round}: unknown time above known`).toBe(false);
-      }
+      for (const order of orders(variants)) expect(ranked(rankVariants(order)), `round ${round}: order`).toEqual(ranking);
+      for (let i = 0; i < ranking.length; i += 1) for (let j = i + 1; j < ranking.length; j += 1) if (ranking[i]!.rank !== ranking[j]!.rank) checkPair(ranking[i]!, ranking[j]!, round);
     }
   });
 });

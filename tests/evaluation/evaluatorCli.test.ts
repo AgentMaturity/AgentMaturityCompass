@@ -7,7 +7,7 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerEvalSuiteCommands } from "../../src/cli-eval-suite-commands.js";
 import { installClaimLabelHooks } from "../../src/cli/claimLabelHooks.js";
-import { recordLabelAcceptance } from "../../src/eval/labelProvenance.js";
+import { acceptLabelsAsPerson } from "../../src/eval/labelProvenance.js";
 import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
 import type { EvalResults } from "../../src/eval/suiteRunner.js";
 import { removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
@@ -36,9 +36,9 @@ function cli(): { run: (...args: string[]) => Promise<string[]> } {
 }
 
 /** What `--accept-labels` records for a person at a terminal (the terminal check itself is tested in the skills review tests). */
-function personAccepts(): void {
+function personAccepts(): Promise<void> {
   const labels = [...loadEvalSuite(DEMO).labelSets.values()][0]!;
-  recordLabelAcceptance(labels, 50, ws, { env: {}, amcHome });
+  return acceptLabelsAsPerson(labels, 50, ws, async () => null, { env: {}, amcHome });
 }
 
 describe("eval suite evaluator commands", () => {
@@ -73,9 +73,9 @@ describe("eval suite evaluator commands: calibration and refusals", () => {
     expect(refused.join("\n")).toContain("has no provenance");
     process.exitCode = undefined;
     const noTerminal = await run("calibrate", DEMO, "--accept-labels", [...loadEvalSuite(DEMO).labelSets.values()][0]!.sha256);
-    expect(noTerminal.join("\n")).toContain("needs a person at an interactive terminal");
+    expect(noTerminal.join("\n"), "no person's decision from an agent's process or without a terminal").toMatch(/AI agent|needs a person at an interactive terminal/);
     process.exitCode = undefined;
-    personAccepts();
+    await personAccepts();
     const calibrated = await run("calibrate", DEMO);
     expect(process.exitCode, calibrated.join("\n")).toBeUndefined();
     expect(calibrated.join("\n")).toMatch(/say-answer\/style: calibrated, agreement 48\/50 = 0\.960 \(95% interval 0\.86\d to 0\.98\d\), kappa 0\.92/);
@@ -99,5 +99,8 @@ describe("eval suite evaluator commands: calibration and refusals", () => {
     writeFileSync(bad, "version: 1\nsuiteId: s\ntasks:\n  - { id: t, prompt: p, criteria: [{ id: c, checks: [{ type: contains, expected: x }] }] }\n");
     expect((await run("calibrate", bad)).join("\n")).toContain("the suite has no llm_judge checks to calibrate");
     expect(process.exitCode).toBe(1);
+    process.exitCode = undefined;
+    const broken = await run("compare", join(ws, "no\nsuch\tbaseline.json"), out);
+    expect(broken.join("\n"), "a line break or tab in a path is shown as an escape, not printed").toContain("no\\nsuch\\tbaseline.json");
   });
 });
