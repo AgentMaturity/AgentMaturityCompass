@@ -320,7 +320,7 @@ const m = vi.hoisted(() => ({
   runGovernorCheck: vi.fn(() => ({ allowed: true })),
   explainGovernorAction: vi.fn(() => ({ rationale: "ok" })),
   buildGovernorReport: vi.fn(() => ({ markdown: "# gov report", autonomyAllowanceIndex: 0.75 })),
-  assessOversightQuality: vi.fn(() => ({ agentId: 0, score: 0.8 })),
+  assessAgentOversight: vi.fn((_workspace: string, agentId: string) => ({ agentId, outcome: "measured", overallScore: 80 })),
   getMode: vi.fn(() => "owner"),
   setMode: vi.fn(),
 
@@ -770,7 +770,7 @@ vi.mock("../src/governor/governorCli.js", () => ({
   explainGovernorAction: m.explainGovernorAction,
   buildGovernorReport: m.buildGovernorReport
 }));
-vi.mock("../src/score/humanOversightQuality.js", () => ({ assessOversightQuality: m.assessOversightQuality }));
+vi.mock("../src/score/agentOversight.js", () => ({ assessAgentOversight: m.assessAgentOversight }));
 vi.mock("../src/mode/mode.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/mode/mode.js")>()), getMode: m.getMode, setMode: m.setMode
 }));

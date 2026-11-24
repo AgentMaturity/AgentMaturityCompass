@@ -95,6 +95,8 @@ export function registerSessionCommands(program: Command): void {
       const { describeHookRuns, projectHookRuns } = await import("./extensions/nativeCommandHookEvidence.js");
       const { describeSkillRows } = await import("./skills/skillEvidence.js");
       const { describeHarnessRows, harnessRowsOf } = await import("./harness/harnessRows.js");
+      const { INBOX_TARGET_REFUSED_AUDIT, INBOX_TARGET_REFUSAL } = await import("./agent/inbox.js");
+      const { metaOf } = await import("./session/sessionRewind.js");
       const { projectSurface } = await import("./session/surfaceProjection.js");
       const { extractEnvelope } = await import("./session/sessionTypes.js");
       try {
@@ -129,6 +131,7 @@ export function registerSessionCommands(program: Command): void {
             step: envelope?.step ?? null,
             eventType: event.event_type,
             eventId: event.id,
+            ...(event.event_type === "audit" && metaOf(event).auditType === INBOX_TARGET_REFUSED_AUDIT ? { refusal: INBOX_TARGET_REFUSAL } : {}),
             surface: envelope?.surface.op ?? "n/a"
           };
         });
@@ -157,6 +160,7 @@ export function registerSessionCommands(program: Command): void {
         console.log(renderNativeRunUsage(usage));
         for (const line of renderSessionContextAccounting(context)) console.log(line);
         console.log(renderNativeRunDiagnostics(diagnostics));
+        for (const row of spine) if (row.refusal) console.log(row.refusal);
         for (const stop of turnStops) console.log(chalk.yellow(`Turn ${stop.turn} stopped at a limit: ${escapeTerminalControls(stop.text)}`));
         for (const line of describeCompactionFollowUps(process.cwd(), events)) console.log(escapeTerminalControls(line));
         for (const row of turnChecks) console.log(describeTurnCheck(row)); // HP-04: every turn's recorded check status

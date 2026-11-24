@@ -298,7 +298,7 @@ export class AgentDriver {
     this.assertUsable();
     const wakingAfterAbort =
       wakeup && this.phase.kind === "running" && this.phase.abort.signal.aborted;
-    const resolved: InboxTarget = wakingAfterAbort ? "next-turn" : target;
+    const resolved: InboxTarget = wakingAfterAbort && target === "next-step" ? "next-turn" : target;
     const receipt = this.inbox.insert(resolved, text, originFor(target, wakeup), {
       wake: wakeup,
       demotedFrom: wakingAfterAbort ? target : null,

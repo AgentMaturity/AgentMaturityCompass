@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Context } from "@amc/cordis";
+import { Command } from "commander";
+import { registerSessionCommands } from "../src/cli-session-commands.js";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { SessionService } from "../src/session/sessionService.js";
@@ -25,6 +27,8 @@ import {
 } from "../src/agent/stubProvider.js";
 import { echoToolSeam } from "../src/agent/echoTool.js";
 import { DEFAULT_AGENT_LOOP_CONFIG } from "../src/agent/loopTypes.js";
+import { answerSteerFrame, STEER_FRAME } from "../src/agent/steerIpc.js";
+import { sha256Hex } from "../src/utils/hash.js";
 import type { EvidenceEvent } from "../src/types.js";
 
 /**
@@ -318,6 +322,89 @@ describe("the agent loop on the composed tree", () => {
     const result = await loop.shutdown();
     expect(result.cancelledMessageIds).toEqual([queued.messageId]);
     await fiber.dispose();
+  });
+
+  it("refuses an invalid inbox target, records why and keeps the host usable", async () => {
+    const ctx = new Context();
+    const fiber = ctx.plugin(agentLoopServices, { session, llm: runtimeOver(stubProviderTransport()), route, systemPromptEventId });
+    await fiber.await();
+    const loop = serviceOn(ctx);
+    const reason = "Message refused. Choose next-step or next-turn as the inbox target.";
+    try {
+      expect(() => loop.send("private prompt", "unknown" as never, true)).toThrow(new RangeError(reason));
+      expect(() => loop.agent.sendParts([], "__proto__" as never, false)).toThrow(new RangeError(reason));
+      expect(() => loop.agent.sendAudioParts([], null as never, true)).toThrow(new RangeError(reason));
+      // A JavaScript host can misroute an otherwise well-formed frame.
+      const handle = { steer: (text: string) => loop.send(text, "private-target" as never, true),
+        queue: (text: string) => loop.followup(text), withdraw: (id: string) => loop.agent.withdraw(id) };
+      const steer = { type: STEER_FRAME, v: 1, lane: "next-step", text: "private prompt", clientRequestId: "r1" };
+      expect(answerSteerFrame(handle, steer)).toMatchObject({ ok: false, refused: reason, clientRequestId: "r1" });
+      expect(loop.status).toBe("idle");
+      expect(loop.agent.inbox.hasPending).toBe(false);
+      expect(events().filter(row => row.event_type === "loop/inbox" || row.event_type === "turn/start")).toEqual([]);
+      const refusals = events().filter(row => row.event_type === "audit" && JSON.parse(row.meta_json).auditType === "INBOX_TARGET_REFUSED");
+      expect(refusals).toHaveLength(4);
+      expect(JSON.stringify(refusals)).not.toContain("private");
+      for (const row of refusals) {
+        expect(row.writer_sig).toMatch(/^[A-Za-z0-9+/]{86}==$/);
+        expect(row.payload_sha256).toBe(sha256Hex(""));
+      }
+      expect(answerSteerFrame(handle, { ...steer, lane: "next-turn", text: "continue" })).toMatchObject({ ok: true });
+      await loop.whenIdle();
+      expect(events().filter(row => row.event_type === "turn/end")).toHaveLength(1);
+    } finally {
+      await fiber.dispose();
+    }
+    const program = new Command();
+    registerSessionCommands(program);
+    vi.spyOn(process, "cwd").mockReturnValue(dir);
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    await program.parseAsync(["session", "show", session.sessionId], { from: "user" });
+    expect(output.mock.calls.filter(([line]) => line === reason)).toHaveLength(4);
+    output.mockClear();
+    await program.parseAsync(["session", "show", session.sessionId, "--json"], { from: "user" });
+    const spine = JSON.parse(String(output.mock.calls[0]![0])).spine as { refusal?: string }[];
+    expect(spine.filter(row => row.refusal === reason)).toHaveLength(4);
+  });
+
+  it("refuses an invalid inbox target during cancellation before it can wake another turn", async () => {
+    const ctx = new Context();
+    const fiber = ctx.plugin(agentLoopServices, { session, llm: runtimeOver(stubProviderTransport()), route, systemPromptEventId });
+    await fiber.await();
+    const loop = serviceOn(ctx);
+    try {
+      loop.followup("cancel this turn");
+      loop.cancel({ kind: "user" });
+      expect(() => loop.send("must never run", null as never, true)).toThrow(RangeError);
+      await loop.whenIdle();
+      expect(loop.agent.inbox.hasPending).toBe(false);
+      expect(events().filter(row => row.event_type === "turn/start")).toHaveLength(1);
+    } finally {
+      await fiber.dispose();
+    }
+  });
+
+  it("moves a valid waking steer to the next turn during cancellation exactly once", async () => {
+    const ctx = new Context();
+    const fiber = ctx.plugin(agentLoopServices, { session, llm: runtimeOver(stubProviderTransport()), route, systemPromptEventId });
+    await fiber.await();
+    const loop = serviceOn(ctx);
+    try {
+      loop.followup("cancel this turn");
+      loop.cancel({ kind: "user" });
+      const send = () => loop.agent.send("continue", "next-step", true, undefined, "steer-retry");
+      const receipt = send();
+      expect(receipt).toMatchObject({ target: "next-turn", demotedFrom: "next-step" });
+      expect(send()).toEqual(receipt);
+      await loop.whenIdle();
+      const rows = events();
+      expect(rows.filter(row => row.event_type === "turn/end").map(row => readTurnEndMeta(row.meta_json)?.reason)).toEqual(["cancelled", "complete"]);
+      const inserts = rows.filter(row => row.event_type === "loop/inbox").map(row => JSON.parse(row.meta_json))
+        .filter(meta => meta.op === "insert" && meta.clientRequestId === "steer-retry");
+      expect(inserts).toEqual([expect.objectContaining({ target: "next-turn", demotedFrom: "next-step", messageIds: [receipt.messageId] })]);
+    } finally {
+      await fiber.dispose();
+    }
   });
 
   it("reports a disposal that timed out, and an incomplete shutdown with no named error, through the disposal error channel", async () => {

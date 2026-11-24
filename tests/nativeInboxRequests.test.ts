@@ -43,6 +43,29 @@ describe("WP20 durable inbox request identities and targeted withdrawal", () => 
     expect(rows()).toHaveLength(1);
   });
 
+  it("leaves a refused target's request ID available for a corrected send", () => {
+    const inbox = new LoopInbox(writer, () => {});
+    expect(() => inbox.insert("unknown" as never, "retry", "followup", options("retry"))).toThrow(RangeError);
+    expect(inbox.requestReceipt("retry")).toBeUndefined();
+    const admitted = inbox.insert("next-turn", "retry", "followup", options("retry"));
+    inbox.claim("next-turn");
+    expect(new LoopInbox(writer, () => {}).requestReceipt("retry")).toEqual(admitted);
+  });
+
+  it.each([
+    [{ target: "unknown" }, /unreadable loop\/inbox row/],
+    [{ start: 2 }, /splices outside the replayed queue/],
+  ] as const)("refuses to replay an invalid persisted inbox position %j", (fields, reason) => {
+    const inbox = new LoopInbox(writer, () => {});
+    inbox.insert("next-turn", "pending", "followup", options());
+    const history = writer.readEvents().map(row => row.event_type === "loop/inbox"
+      ? { ...row, meta_json: JSON.stringify({ ...JSON.parse(row.meta_json), ...fields }) } : row);
+    const stored = vi.spyOn(writer, "readEvents").mockReturnValueOnce(history);
+    try {
+      expect(() => new LoopInbox(writer, () => {})).toThrow(reason);
+    } finally { stored.mockRestore(); }
+  });
+
   it.each(["", "x".repeat(129), "line\nbreak", "non-ascii-\u00e9"])("refuses malformed request id %j", id => {
     const inbox = new LoopInbox(writer, () => {});
     expect(() => inbox.insert("next-turn", "text", "followup", options(id))).toThrow(/clientRequestId/);

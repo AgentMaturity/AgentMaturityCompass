@@ -14,6 +14,7 @@ import { buildSessionExport, verifySessionExport } from "../src/observability/se
 import { renderSessionExportHtml } from "../src/observability/sessionExportHtml.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { SessionHistoryRefused } from "../src/session/sessionEventHistory.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -350,6 +351,28 @@ describe("session audit for the console", () => {
     const listed = await callRoute(handleEvidenceRoute, workspace, "GET", "/api/v1/evidence/sessions");
     expect(listed.status).toBe(409);
     expect(listed.json?.error).toBe("No session is listed: this workspace's evidence did not pass its checks (UNSUPPORTED_FORMAT). Run amc verify in this workspace for the detail.");
+  });
+
+  it("refuses both export formats when the session store marker is broken", async () => {
+    const id = chat();
+    writeFileSync(join(workspace, ".amc", "session-store.json"), "{ not json");
+    for (const format of ["html", "json"] as const) {
+      const response = await callRoute(handleEvidenceRoute, workspace, "GET", `/api/v1/evidence/sessions/${id}/export?format=${format}`);
+      expect([response.status, response.json?.error]).toEqual([409,
+        "No session is exported: this workspace's evidence did not pass its checks (UNSUPPORTED_FORMAT). Run amc verify in this workspace for the detail."]);
+      expect(response.headers["Content-Disposition"]).toBeUndefined();
+    }
+  });
+
+  it("refuses export without exposing paths or stack details if the store changes during its final check", async () => {
+    const id = chat();
+    const finalRead = vi.spyOn(await import("../src/observability/sessionExport.js"), "buildSessionExport").mockImplementationOnce(() => {
+      throw new SessionHistoryRefused("CHANGED", `Read failed at ${workspace}/.amc/session-store.json\n    at privateReader`);
+    });
+    try {
+      expect(sessionAuditExport(workspace, id, "json")).toEqual({ status: 409,
+        error: "No session is exported: this workspace's evidence did not pass its checks (CHANGED). Run amc verify in this workspace for the detail." });
+    } finally { finalRead.mockRestore(); }
   });
 
   it("HP-51: Records for one agent list only that agent's sessions", () => {
