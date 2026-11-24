@@ -185,7 +185,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
       },
       body: (execution) => {
         const args = readArgs.parse(execution.arguments);
-        const { full } = insideWorkspace(execution.workspace, args.path);
+        const { full } = insideWorkspace(execution.workspace, args.path, execution.fileBoundary);
         const range = args.offset === undefined && args.limit === undefined
           ? null
           : { offset: args.offset ?? 1, limit: args.limit ?? DEFAULT_LINE_LIMIT };
@@ -213,7 +213,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
       body: (execution) => {
         const args = writeArgs.parse(execution.arguments);
         refuseRedactionPlaceholder(args.content, "fs.write");
-        const { full, rel } = writeTarget(execution.workspace, args.path);
+        const { full, rel } = writeTarget(execution.workspace, args.path, execution.fileBoundary);
         const before = readBeforeWrite(full, args.path);
         const verdict = ledger.mayWrite(execution.agentId, full, before === null ? undefined : sha256Hex(before));
         if (!verdict.ok) throw refuseBeforeWrite(verdict.reason);
@@ -275,7 +275,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         // SH-SANDBOX-06: an argument check, so it comes before any policy verdict names another reason.
         const edits = editsOf(args);
         for (const edit of edits) refuseRedactionPlaceholder(edit.replace, "fs.edit");
-        const { full, rel } = writeTarget(execution.workspace, args.path);
+        const { full, rel } = writeTarget(execution.workspace, args.path, execution.fileBoundary);
         // Read before the policy check, and write only if the file still holds
         // these bytes: the plan, the diff and the evidence all describe them.
         const raw = readBeforeWrite(full, args.path);

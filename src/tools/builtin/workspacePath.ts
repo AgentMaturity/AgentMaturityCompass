@@ -49,13 +49,18 @@ function realPathOfNearestExisting(target: string): string {
  * reads the target. Containment has to be decided on the path the filesystem will actually open. Both sides are
  * realpath'd, because the workspace root is itself often a link (`/var` to `/private/var` on macOS).
  */
-export function insideWorkspace(workspace: string, path: string): { readonly full: string; readonly rel: string } {
+export function insideWorkspace(workspace: string, path: string, boundary?: string): { readonly full: string; readonly rel: string } {
   const root = realPathOfNearestExisting(resolve(workspace));
   const requested = isAbsolute(path) ? resolve(path) : resolve(root, path);
   const real = realPathOfNearestExisting(requested);
   const rel = relative(root, real);
   if (rel.startsWith("..") || isAbsolute(rel)) {
     throw new Error(`path escapes the workspace: ${path}`);
+  }
+  // HP-36 third review: a boundary (an eval attempt's folder) is decided on the same real path that is opened.
+  if (boundary !== undefined) {
+    const inside = relative(realPathOfNearestExisting(resolve(boundary)), real);
+    if (inside.startsWith("..") || isAbsolute(inside)) throw new Error(`path is outside the folder this call is confined to: ${path}`);
   }
   const protectedIds = protectedDirectoryIdentities(root);
   let current = root;

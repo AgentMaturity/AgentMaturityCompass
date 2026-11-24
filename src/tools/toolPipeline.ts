@@ -163,7 +163,7 @@ export class ToolPipeline {
     if (!definition || this.init.registry.invocationDenial(input.name, input.agentId, (input.parentToken ?? null) !== null) !== undefined
       || argumentSchemaError(definition.parameters, arguments_) !== null) return null;
     return this.earlyGuardDenial({ token: `tok_${randomUUID()}`, callId, rootCallId: callId, name: definition.name, agentId: input.agentId,
-      workspace: this.init.workspace, actionClass: definition.actionClass, requestedMode: input.requestedMode, effectiveMode: this.entryMode(definition.name, definition.actionClass, input, true),
+      workspace: this.init.workspace, ...this.boundary(), actionClass: definition.actionClass, requestedMode: input.requestedMode, effectiveMode: this.entryMode(definition.name, definition.actionClass, input, true),
       arguments: arguments_, parentToken: input.parentToken ?? null, ...(input.signal === undefined ? {} : { signal: input.signal }) }, gated);
   }
 
@@ -232,6 +232,7 @@ export class ToolPipeline {
         name: definition.name,
         agentId: input.agentId,
         workspace: this.init.workspace,
+        ...this.boundary(),
         actionClass: definition.actionClass,
         requestedMode: input.requestedMode,
         effectiveMode: this.entryMode(definition.name, definition.actionClass, input, approved),
@@ -342,6 +343,10 @@ export class ToolPipeline {
   private refuseUnresolved(input: ToolCallInput, actionClass: RecordedToolCall["actionClass"], reason: string,
     stage: "visibility" | "authorization" = "visibility"): ToolOutcome {
     return this.recordUnresolved(input, actionClass, denialOutcome({ stage, reason, guardLabel: null }));
+  }
+
+  private boundary(): { readonly fileBoundary?: string } {
+    return this.init.fileBoundary === undefined ? {} : { fileBoundary: this.init.fileBoundary };
   }
 
   private recordUnresolved(input: ToolCallInput, actionClass: RecordedToolCall["actionClass"], outcome: ToolOutcome): ToolOutcome {

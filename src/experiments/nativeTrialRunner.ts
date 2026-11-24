@@ -35,6 +35,10 @@ export interface NativeTrialRunnerOptions {
   readonly extraGuard?: { readonly label: string; readonly guard: ToolGuard };
   /** Told the session id as soon as the session opens, so a caller can find its signed rows. */
   readonly onSession?: (sessionId: string) => void;
+  /** HP-36 third review: the folder the file tools confine every path to, in the resolution that opens it (an eval attempt). */
+  readonly fileBoundary?: string;
+  /** HP-36 third review: no runtime context (time, instruction files, skills) beside the system prompt (the eval judge). */
+  readonly fixedContext?: boolean;
 }
 
 /** The task the agent is given: the case prompt, then its declared context and allowed action classes. */
@@ -69,6 +73,7 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
         model: options.route.model, tools, maxSteps: options.maxSteps ?? null })),
       policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools })),
       tools,
+      ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(options.fixedContext === true ? { fixedContext: true } : {}),
       ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }),
       ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
       rowStamp: stamp,
@@ -121,7 +126,7 @@ export interface TrialProviderSelection {
  * provider always dials through the runtime's own transport.
  */
 export function providerTrialRunner(workspace: string, agentId: string, selection: TrialProviderSelection,
-  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
+  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
   const { stubTransport, ...extra } = options;
   const route = nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
     ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);

@@ -35,9 +35,9 @@ function readIfExists(full: string): Buffer | null {
  * The workspace target of a write, resolved before anything is written: a path outside the workspace or inside a
  * protected directory is a definite failure, not an ambiguous one.
  */
-export function writeTarget(workspace: string, path: string): { readonly full: string; readonly rel: string } {
+export function writeTarget(workspace: string, path: string, boundary?: string): { readonly full: string; readonly rel: string } {
   try {
-    return insideWorkspace(workspace, path);
+    return insideWorkspace(workspace, path, boundary);
   } catch (error) {
     throw refuseBeforeWrite(error instanceof Error ? error.message : String(error));
   }

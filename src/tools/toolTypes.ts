@@ -48,6 +48,11 @@ export interface ToolExecution {
   readonly name: string;
   readonly agentId: string;
   readonly workspace: string;
+  /**
+   * HP-36 third review: when set, the file tools resolve every path inside this folder (under the workspace) and refuse
+   * the rest, in the same resolution that produces the path they open. An eval attempt passes its attempt folder.
+   */
+  readonly fileBoundary?: string;
   readonly actionClass: ActionClass;
   readonly requestedMode: ToolMode;
   readonly effectiveMode: ToolMode;

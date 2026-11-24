@@ -53,6 +53,8 @@ export interface ToolPipelineInit {
   readonly permissionHooksFor?: (toolName: string) => boolean;
   readonly registry: ToolRegistry;
   readonly workspace: string;
+  /** Passed to every call as `ToolExecution.fileBoundary` (HP-36 third review). */
+  readonly fileBoundary?: string;
   /** Defaults to `native`. */
   readonly mode?: ToolDispatchMode;
   /** Omitted means no tool requires approval in this composition. */
