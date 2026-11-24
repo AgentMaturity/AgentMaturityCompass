@@ -2,6 +2,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Command } from "commander";
 import type { AgentLoopCliIo } from "../cli-agent-options.js";
+import { denyPromptByCommandHooks } from "../extensions/nativeCommandHooks.js";
 import type { ComposedToolSession } from "../kernel/agentLoopRunner.js";
 import { jsonForTerminal, shownServerText } from "../mcp/mcpAddReview.js";
 import { McpScopeError, resolveScopedMcpSelection, scopedMcpDirs, scopedProjectSignatureValid } from "../mcp/mcpScopes.js";
@@ -49,7 +50,7 @@ function explicitPromptConfig(path: string, workspace: string) {
   return loaded;
 }
 
-type UsePrompt = (session: ComposedToolSession, signal: AbortSignal) => Promise<string>;
+type UsePrompt = (session: ComposedToolSession, signal: AbortSignal, opening: string, skill?: string) => Promise<string>;
 
 export function prepareMcpPromptForRun(io: AgentLoopCliIo, options: PromptRunSelection, workspace: string): UsePrompt | null | undefined {
   const { mcpPrompt, mcpPromptConfig, mcpPromptArg } = options;
@@ -67,7 +68,14 @@ export function prepareMcpPromptForRun(io: AgentLoopCliIo, options: PromptRunSel
       ? resolveScopedMcpSelection(workspace, [selection.serverId], scopedMcpDirs(workspace, options.credentialsHome), undefined, { noFollow: true }).entries[0]!
       : explicitPromptConfig(mcpPromptConfig, workspace);
     if (config.server.id !== selection.serverId) throw new NativeMcpConfigError("The MCP prompt name must start with the selected config's server ID.");
-    return (session, signal) => useNativeMcpPrompt({ selection, configDigest: sha256, workspace, signal, session,
+    return (session, signal, opening, skill) => useNativeMcpPrompt({ selection, configDigest: sha256, workspace, signal, session,
+      prepareOpeningPrompt: async fencedText => {
+        const prompt = [opening, fencedText].filter(Boolean).join("\n\n");
+        const denied = await denyPromptByCommandHooks({ workspace, prompt, signal, sessionId: session.sessionId, completeMcpPrompt: true,
+          ...(skill === undefined ? {} : { skill }), record: meta => session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }) });
+        if (denied !== undefined) throw new NativeMcpPromptRefused("hook", `prompt refused by hook: ${denied}`);
+        return prompt;
+      },
       resolveServer: () => resolveNativeMcpServer(config, { ...options, workspace }) });
   } catch (error) {
     const message = error instanceof NativeMcpConfigError || error instanceof McpScopeError || error instanceof NativeMcpPromptRefused
@@ -79,7 +87,7 @@ export function prepareMcpPromptForRun(io: AgentLoopCliIo, options: PromptRunSel
 export function reportMcpPromptRefused(io: AgentLoopCliIo, error: unknown): boolean {
   if (!(error instanceof NativeMcpPromptRefused)) return false;
   const context = error.sessionId === undefined ? "MCP prompt refused" : `MCP prompt refused in session ${shownServerText(error.sessionId)}`;
-  io.error(`${context}. ${error.message}`); io.fail(); return true;
+  io.error(`${context}. ${shownServerText(error.message, 768)}`); io.fail(); return true;
 }
 
 export async function showNativeMcpPrompts(io: AgentLoopCliIo, options: PromptCredentials & { readonly config: string; readonly authorize?: boolean; readonly json?: boolean },

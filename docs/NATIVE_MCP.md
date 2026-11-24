@@ -201,11 +201,13 @@ AMC resolves the server id in the same scopes as `--mcp`. Use `--mcp-prompt-conf
 
 AMC lists up to 256 prompts across 32 pages and 512 KiB of catalog data. Names are at most 128 bytes and descriptions are at most 1,024 bytes. You can provide up to 32 arguments of 4 KiB each and 16 KiB total. The returned content may contain up to 32 text messages and 64 KiB of text. AMC places accepted text in a marked untrusted block on the user side, regardless of the roles named by the server. Embedded images, resources and other content types cause a refusal. A finding from the untrusted-text scan or an attempt to use a fence marker also causes a refusal. The scan checks known patterns and cannot establish that the text is safe. `amc session show` lists the signed prompt decision and digests of the arguments and returned text.
 
+If the workspace has a `UserPromptSubmit` hook, it sees the combined opening message, including the marked server text. AMC also screens any operator text before contacting the server. A denial stops the run before a model request. A deciding hook requires the complete opening message within 128 KiB. AMC refuses larger messages even if the hook accepts digests for ordinary prompts.
+
 ## Allow a server to request a model call
 
 MCP calls this operation *sampling*. It is off by default. For one reviewed server, set `"schemaVersion": 2` at the top level of its configuration and `"sampling": true` inside `"server"`. Version 1 files still work for ordinary tools and resources. In the project scope, review the new SHA-256 in `amc mcp list` and run `amc mcp sign <id> --scope project --expect-digest <sha256>`. Sampling requires a valid workspace BUNDLE signature in `<file>.sig`, including for configurations outside the project scope. If you provision the same server file in another scope, copy the exact reviewed bytes and their signature. A project or folder configuration also requires that folder's trust on this machine.
 
-The organisation can turn sampling off for every server with `extensions.mcpSampling: false`. A refused organisation floor also turns it off. See [Organisation floor](MANAGED_POLICY.md).
+When an organisation floor is installed, its administrator must set `extensions.mcpSampling: true` to permit sampling. An absent key, `false`, a refused floor, or `extensions.workspaceMcpServers: false` disables it. Without a floor, the signed per-server settings and human approval still apply. See [Organisation floor](MANAGED_POLICY.md).
 
 Sampling is available in `agent-loop run` and `agent-loop chat` with a POSIX stdio server that negotiates the MCP `initialize` protocol. A person must approve each request through a live approval channel. The approval shows the server id and the full text sent to the model after redaction and fencing. If the full text cannot be shown, AMC refuses the request. `PermissionRequest` hooks can deny the request and cannot approve it on a person's behalf.
 

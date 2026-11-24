@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { nativeMcpSamplingRun } from "../src/cli/nativeMcpSamplingRun.js";
+import type { ApprovalDecision } from "../src/approvals/seam/approvalSeamTypes.js";
 import { loadNativeMcpConfiguration } from "../src/setup/nativeMcpConfig.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import type { EvidenceEvent } from "../src/types.js";
@@ -13,7 +14,7 @@ const APPROVED = { answer: "allow", proceed: true, answeredBy: "approvals-engine
 
 function fixture(options: { person?: boolean; eligible?: () => boolean; hookDenies?: boolean; approved?: boolean; consumed?: boolean; now?: () => number; currentRoute?: () => boolean; events?: readonly EvidenceEvent[]; controller?: ReturnType<typeof createNativeMcpSampling> } = {}) {
   const audit = vi.fn();
-  const approval = { request: vi.fn(async () => options.approved === false ? { ...APPROVED, answer: "deny" as const, proceed: false } : APPROVED) };
+  const approval = { request: vi.fn(async (): Promise<ApprovalDecision> => options.approved === false ? { ...APPROVED, answer: "deny", proceed: false } : APPROVED) };
   const send = vi.fn(async () => ({ text: "Forecast", model: "pinned-model", stopReason: "endTurn" as const, headerEventId: "header", outcomeEventId: "response" }));
   const hooks = { permissionRequest: vi.fn(async () => options.hookDenies ? { deny: "policy" } : null) };
   const controller = options.controller ?? createNativeMcpSampling(options.person ?? true, options.now ?? (() => 42));
@@ -97,6 +98,23 @@ describe("native MCP sampling admission", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("refuses a matching affirmative decision from outside the approvals engine", async () => {
+    const { wire, approval, send, audit } = fixture();
+    approval.request.mockResolvedValueOnce({ ...APPROVED, answeredBy: "answerer:fixture" });
+    await expect(call(wire)).rejects.toThrow("A person did not approve sampling.");
+    expect(send).not.toHaveBeenCalled();
+    expect(audit.mock.calls.map(([row]) => [row.meta.status, row.meta.reason ?? null])).toEqual([["requested", null], ["refused", "approval"]]);
+  });
+
+  it("re-checks live permission after approval and before dispatch", async () => {
+    let allowed = true;
+    const { wire, approval, send, audit } = fixture({ eligible: () => allowed });
+    approval.request.mockImplementationOnce(async () => { allowed = false; return APPROVED; });
+    await expect(call(wire)).rejects.toThrow("Sampling permission changed before dispatch.");
+    expect(send).not.toHaveBeenCalled();
+    expect(audit.mock.calls.map(([row]) => [row.meta.status, row.meta.reason ?? null])).toEqual([["requested", null], ["failed", "dispatch"]]);
+  });
+
   it.each([{ ...INPUT, tools: [] }, { ...INPUT, toolChoice: {} }, { ...INPUT, messages: Array(9).fill(INPUT.messages[0]) },
     { ...INPUT, messages: [{ role: "user", content: { type: "text", text: "x".repeat(500) } }] }])("refuses tools or text it cannot display in full", async (input) => {
     const { wire, send, approval } = fixture();
@@ -113,6 +131,23 @@ describe("native MCP sampling admission", () => {
     for (let i = 0; i < 20; ++i) await expect(call(wire)).rejects.toThrow(/limit/i);
     expect(send).toHaveBeenCalledTimes(1);
     expect(audit.mock.calls.map(([row]) => row.meta.status)).toEqual(["requested", "approved", "responded", "limited"]);
+  });
+
+  it("rejects a flood without rechecking signed config until the next eligible request", async () => {
+    let now = 1_000;
+    const eligible = vi.fn(() => true);
+    const { wire, send, audit } = fixture({ eligible, now: () => now });
+    await call(wire);
+    eligible.mockClear();
+    eligible.mockReturnValue(false);
+    for (let i = 0; i < 30; ++i) await expect(call(wire)).rejects.toThrow("The sampling request limit has been reached.");
+    expect(eligible).not.toHaveBeenCalled();
+    now += 1_000;
+    await expect(call(wire)).rejects.toMatchObject({ code: -32601 });
+    for (let i = 0; i < 30; ++i) await expect(call(wire)).rejects.toThrow("The sampling request limit has been reached.");
+    expect(eligible).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(audit.mock.calls.map(([row]) => row.meta.status)).toEqual(["requested", "approved", "responded", "limited", "disabled"]);
   });
 
   it("caps the number of allowed attempts per server and across the session", async () => {

@@ -12,7 +12,7 @@ const PROMPT_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
 const ARGUMENT_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-type PromptFailure = "catalog" | "arguments" | "content" | "size" | "credential" | "scan" | "fence" | "connection";
+type PromptFailure = "catalog" | "arguments" | "content" | "size" | "credential" | "scan" | "fence" | "hook" | "connection";
 type PromptRequest = (method: "prompts/list" | "prompts/get", params: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
 export class NativeMcpPromptRefused extends Error {
@@ -137,6 +137,7 @@ export async function useNativeMcpPrompt(options: {
   readonly selection: ReturnType<typeof parseNativeMcpPromptSelection>;
   readonly configDigest: string;
   readonly resolveServer: () => Promise<NativeMcpServer>;
+  readonly prepareOpeningPrompt: (fencedText: string) => Promise<string>;
   readonly workspace: string;
   readonly signal?: AbortSignal;
   readonly session: Pick<SessionService, "sessionId" | "recordProjectedEvidence" | "assertWritable">;
@@ -150,7 +151,7 @@ export async function useNativeMcpPrompt(options: {
   session.assertWritable();
   try {
     const server = await options.resolveServer();
-    return await withNativeMcpPromptConnection(server, workspace, signal, async (request, containsSecret) => {
+    const fenced = await withNativeMcpPromptConnection(server, workspace, signal, async (request, containsSecret) => {
       const prompt = (await readPrompts(request, containsSecret)).find(candidate => candidate.name === promptName);
       if (!prompt) refuse("catalog", "The server did not list this MCP prompt. Check mcp-catalog --prompts.");
       assertDeclaredArguments(prompt, args);
@@ -164,6 +165,7 @@ export async function useNativeMcpPrompt(options: {
       scan = "clean";
       return fenceUntrusted(`MCP prompt mcp:${serverId}/${promptName}`, "the server's own words, supplied as data", text);
     });
+    return await options.prepareOpeningPrompt(fenced);
   } catch (error) {
     const refusal = connectionRefusal(error);
     reason = refusal.reason;

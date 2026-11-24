@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../src/managed/managedPaths.js", async () => (await import("./helpers/managedLayerPaths.js")).mockedManagedPaths());
 
+import { nativeMcpSamplingRun } from "../src/cli/nativeMcpSamplingRun.js";
 import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
 import { resolveScopedMcpSelection, scopedMcpDirs } from "../src/mcp/mcpScopes.js";
 import { loadNativeMcpConfiguration, nativeMcpConfigurationBytes, nativeMcpSamplingAllowed } from "../src/setup/nativeMcpConfig.js";
@@ -161,6 +162,25 @@ test("the signed organisation floor can disable sampling and never grants it", a
   expect(nativeMcpSamplingAllowed(loaded, f.workspace)).toBe(false);
   writeLayerFile("managed-policy.json", "{}");
   expect(nativeMcpSamplingAllowed(loaded, f.workspace)).toBe(false);
+});
+
+test("an existing organisation floor needs explicit sampling permission", async () => {
+  const f = fixture();
+  f.start();
+  await sign(f.workspace, f.path);
+  const loaded = loadNativeMcpConfiguration(f.path);
+  const report = vi.fn<(message: string) => void>();
+  const { forServer } = nativeMcpSamplingRun(false, report);
+  expect(forServer(loaded, f.workspace).enabled).toBe(true);
+  expect(report).not.toHaveBeenCalled();
+
+  for (const floor of [{}, { extensions: { workspaceMcpServers: true } }]) {
+    installLayer(floor);
+    const handler = forServer(loaded, f.workspace);
+    expect(handler.enabled).toBe(false);
+    expect(report).toHaveBeenLastCalledWith(expect.stringContaining("extensions.mcpSampling: true"));
+  }
+  expect(report).toHaveBeenCalledTimes(2);
 });
 
 test("valid signatures cannot enable an omitted or false sampling option", async () => {

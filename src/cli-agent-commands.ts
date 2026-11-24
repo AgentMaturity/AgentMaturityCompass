@@ -312,10 +312,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       } catch (error) {
         io.error(error instanceof Error ? error.message : "Native extension admission refused."); io.fail(); return;
       }
-      // `/name` is resolved BEFORE the turn is composed, because
-      // `runComposedTurn` assembles the system prompt once at the top and
-      // records it as a signed `system/prompt` row -- a skill discovered after
-      // that would not be in the prompt the row commits to.
+      // Resolve `/name` before composition so its skill enters the signed system prompt.
       const skillTurn = prepareSkillTurn({
         workspace: process.cwd(),
         prompt: rawPrompt, acceptedBy: "cli",
@@ -327,19 +324,16 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         return;
       }
       const prompt = skillTurn.prompt;
-      // SH-EXT-01 UserPromptSubmit: a trusted hooks.json may stop the turn here, before any session row exists. It sees the line as typed.
-      const promptDenied = await denyPromptByCommandHooks({ workspace: process.cwd(), prompt: rawPrompt, ...(skillTurn.loaded === undefined ? {} : { skill: skillTurn.loaded.name }) });
+      // Keep screening the typed line when the operator supplied one.
+      const promptDenied = selectedMcpPrompt !== undefined && rawPrompt === "" ? undefined
+        : await denyPromptByCommandHooks({ workspace: process.cwd(), prompt: rawPrompt, ...(skillTurn.loaded === undefined ? {} : { skill: skillTurn.loaded.name }) });
       if (promptDenied !== undefined) { io.error(chalk.red(`prompt refused by hook: ${promptDenied}`)); io.fail(); return; }
       if (prompt.length === 0 && opts.audioInput === undefined && opts.workflowPlan === undefined && selectedMcpPrompt === undefined) {
         io.error(chalk.red("a prompt is required: amc agent-loop run \"...\""));
         io.fail();
         return;
       }
-      // PRECEDENCE, uniformly: the flag the operator typed now, then the preset
-      // they wrote earlier, then the built-in default. Both are the operator --
-      // one wrote a signed file, one typed a command -- so this is recency, not
-      // a trust ranking, and the preset line above says which run was composed
-      // from what.
+      // Prefer the explicit flag, then the signed preset, then the default.
       const providerId = opts.provider ?? preset?.providerId ?? STUB_PROVIDER_ID;
       const maxTokens = integerOption(io, "--max-tokens", opts.maxTokens, preset?.maxTokens ?? 1024);
       const maxSteps = integerOption(io, "--max-steps", opts.maxSteps, preset?.maxSteps ?? 8);
@@ -623,7 +617,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       }
       const timers: NodeJS.Timeout[] = [];
       let disarmSignals = (): void => undefined, disarmSteer = (): void => undefined;
-      const mcpSampling = mcpServers.length ? nativeMcpSamplingRun(opts.interactiveApprovals === true) : undefined;
+      const mcpSampling = mcpServers.length ? nativeMcpSamplingRun(opts.interactiveApprovals === true, message => io.error(escapeTerminalControls(message))) : undefined;
       const mcpMounts: MountedNativeMcpServer[] = [];
       const mcpStatus: NativeMcpResourceSource[] = [];
       const mcpAbort = new AbortController();
@@ -696,7 +690,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
                   onRaised: nativeApprovalRaised(opts, io, agentId)
                 }
               }),
-          prompt, ...(selectedMcpPrompt === undefined ? {} : { prepareMcpPrompt: session => selectedMcpPrompt(session, mcpAbort.signal) }),
+          prompt, ...(selectedMcpPrompt === undefined ? {} : { prepareMcpPrompt: session => selectedMcpPrompt(session, mcpAbort.signal, prompt, skillTurn.loaded?.name) }),
           images,
           ...(audioParts === undefined ? {} : { audioParts }),
           route: { providerId, model, params: requestParams },

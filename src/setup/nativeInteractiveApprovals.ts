@@ -8,7 +8,7 @@ import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngi
 import { interactiveOperator } from "../vault/operatorContext.js";
 import { readNativeApprovalActor } from "./nativeApprovalIdentity.js";
 import { callMatchesRequest, describeReportedCall, parseReportedCall, type ReportedCall } from "./nativeApprovalPreview.js";
-import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { escapeTerminalControls, oneLineText } from "../utils/terminalEscape.js";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 
 export interface NativeApprovalPromptOptions {
@@ -57,8 +57,11 @@ const harnessCheckTitleOf = (event: Raised, what: CallView | null): string | nul
 function describeAsk(item: ApprovalInboxItem, call: ReportedCall | null, what: CallView | null, check: string | null = null): string[] {
   const request = item.request;
   const needs = request.requiredApprovals <= 1 ? "one approval" : `${request.requiredApprovals} approvals`;
+  const server = request.toolName === "mcp_sampling" && what !== null && call?.rawArguments === undefined ? call?.arguments?.server : undefined;
+  const requester = typeof server === "string" ? `MCP server "${oneLineText(server, 32)}"` : "An MCP server";
   return [
-    check !== null ? `AMC wants to run its configured check "${escapeTerminalControls(check)}" (set by a person, not by the agent), because the agent changed files:`
+    request.toolName === "mcp_sampling" ? `${requester} asks AMC to send ${what === null ? "its text" : "the text below"} to the model and return the answer to that server.`
+      : check !== null ? `AMC wants to run its configured check "${escapeTerminalControls(check)}" (set by a person, not by the agent), because the agent changed files:`
       : what === null ? `The agent wants to use the tool "${request.toolName}".` : `The agent wants to: ${what.title}`,
     ...(what === null
       ? [call === null ? "  AMC cannot show this call here: the run did not send its arguments." : "  AMC cannot show this call here: the arguments sent do not match the signed request."]

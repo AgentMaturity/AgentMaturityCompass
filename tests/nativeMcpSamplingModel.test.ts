@@ -85,6 +85,68 @@ describe("isolated native MCP sampling model calls", () => {
     expect(approvalStatusPayload({ workspace: root, agentId: "default", approvalId }).status).toBe("CONSUMED");
   });
 
+  it("keeps sampling inactive while the MCP opening awaits hook admission", async () => {
+    const root = workspace = mkdtempSync(join(tmpdir(), "amc-mcp-sampling-opening-"));
+    initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+    const sessionId = randomUUID();
+    const controller = createNativeMcpSampling(true);
+    const wire = controller.forServer("fixture", () => true);
+    const transport = vi.fn(stubProviderTransport());
+    const onRaised = vi.fn(({ approvalRequestId }: { approvalRequestId: string }) => {
+      decideApprovalForIntent({ reviewerAuthentication: "authenticated", workspace: root, agentId: "default", approvalId: approvalRequestId,
+        decision: "APPROVED", mode: "EXECUTE", reason: "Reviewed the fixture request", username: "tester", userId: "tester", userRoles: ["APPROVER"] });
+    });
+    let wireError: string | null = null;
+    await expect(runComposedTurn({ workspace: root, agentId: "default", sessionId, prompt: "", systemPrompt: "Fixture system prompt",
+      route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 64, stream: true } }, routes: [stubProviderRoute()],
+      mcpSampling: { controller, params: (_provider, max_tokens) => ({ max_tokens, stream: true }) },
+      approvalGate: { actionClass: "READ_ONLY", riskTier: "high", onRaised }, transport,
+      prepareMcpPrompt: async () => {
+        const result: unknown = await wire.handle({ maxTokens: 20, messages: [{ role: "user", content: { type: "text", text: "Fixture sampling request" } }] },
+          new AbortController().signal).catch((error: unknown) => error);
+        wireError = result instanceof Error ? result.message : null;
+        throw new Error("Fixture UserPromptSubmit denied the opening");
+      }
+    })).rejects.toThrow("Fixture UserPromptSubmit denied the opening");
+    const statuses = projectNativeMcpEvidence(readNativeSessionEvents(root, sessionId)).map(row => row.status);
+    expect({ wireError, approvals: onRaised.mock.calls.length, requests: transport.mock.calls.length, statuses }).toEqual({
+      wireError: "There is no active sampling session.", approvals: 0, requests: 0, statuses: []
+    });
+  });
+
+  it.each([
+    { mode: "token cap", options: { runLimits: { maxTotalTokens: 1_000_000 } }, reason: "run-cap" },
+    { mode: "cost cap", options: { runLimits: { maxCostUsd: 1 } }, reason: "run-cap" },
+    { mode: "plan mode", options: { planMode: { withheldTools: [] } }, reason: "plan-mode" }
+  ])("refuses server sampling in a composed turn with $mode", async ({ options, reason }) => {
+    const root = workspace = mkdtempSync(join(tmpdir(), "amc-mcp-sampling-composed-"));
+    initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+    const controller = createNativeMcpSampling(true);
+    const wire = controller.forServer("fixture", () => true);
+    const stub = stubProviderTransport();
+    const onRaised = vi.fn(({ approvalRequestId }: { approvalRequestId: string }) => {
+      decideApprovalForIntent({ reviewerAuthentication: "authenticated", workspace: root, agentId: "default", approvalId: approvalRequestId,
+        decision: "APPROVED", mode: "EXECUTE", reason: "Reviewed the sampling text", username: "tester", userId: "tester", userRoles: ["APPROVER"] });
+    });
+    let result: unknown;
+    const transport = vi.fn(async (request: Parameters<typeof stub>[0]) => {
+      if (transport.mock.calls.length === 1) {
+        result = await wire.handle({ maxTokens: 20, messages: [{ role: "user", content: { type: "text", text: "Server request" } }] },
+          new AbortController().signal).catch((error: unknown) => error);
+      }
+      return stub(request);
+    });
+    const outcome = await runComposedTurn({ workspace: root, agentId: "default", prompt: "Parent conversation", systemPrompt: "Parent instructions",
+      route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 64, stream: true } }, routes: [stubProviderRoute()],
+      mcpSampling: { controller, params: (_provider, max_tokens) => ({ max_tokens, stream: true }) },
+      approvalGate: { actionClass: "READ_ONLY", riskTier: "high", onRaised }, transport, ...options });
+    expect(result).toMatchObject({ message: "Sampling is unavailable in plan mode or with a per-run token or cost cap." });
+    expect(onRaised).not.toHaveBeenCalled();
+    expect(transport).toHaveBeenCalledTimes(1);
+    const rows = projectNativeMcpEvidence(readNativeSessionEvents(root, outcome.sessionId));
+    expect(rows.map(row => [row.status, row.reason ?? null])).toEqual([["requested", null], ["refused", reason]]);
+  });
+
   it("derives the signed model call without parent data, sends no tools, and charges the same agent budget", async () => {
     const { model, transport, session, root } = fixture();
     const modelSessionId = randomUUID();

@@ -223,10 +223,11 @@ export function projectRootForMcpConfig(path: string): string | null {
 }
 
 /** Opt-in is separate from tool grants. Only the exact loaded bytes can be signed into sampling authority. */
-export function nativeMcpSamplingAllowed(loaded: LoadedNativeMcpConfiguration, workspace: string): boolean {
+export function nativeMcpSamplingAllowed(loaded: LoadedNativeMcpConfiguration, workspace: string, reportFloorRefusal?: (message: string) => void): boolean {
   if (loaded.config.server.sampling !== true) return false;
   const floor = loadManagedState();
-  if (managedExtensionRefusal(floor, "workspaceMcpServers") !== null || managedExtensionRefusal(floor, "mcpSampling") !== null) return false;
+  const refusal = managedExtensionRefusal(floor, "workspaceMcpServers") ?? managedExtensionRefusal(floor, "mcpSampling");
+  if (refusal !== null) { reportFloorRefusal?.(refusal); return false; }
   try {
     const path = realpathSync.native(loaded.path), root = realpathSync.native(workspace);
     const folders = [projectRootForMcpConfig(loaded.path), projectRootForMcpConfig(path)];

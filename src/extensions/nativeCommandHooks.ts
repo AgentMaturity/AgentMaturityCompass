@@ -18,6 +18,8 @@ import {
   type NativeCommandHookEvent, type NativeCommandHookHandler, type NativeCommandHookLoad, type NativeCommandHookReference
 } from "./nativeCommandHookConfig.js";
 
+const MCP_OPENING_HOOK_BYTES = 128 * 1024;
+
 /**
  * Runs the operator's `hooks.json` commands (SH-EXT-01, HP-28).
  *
@@ -26,8 +28,8 @@ import {
  * guard that decides on bytes other than the ones that run is no guard, so the arguments are neither redacted nor
  * summarised; an input over the cap is DENIED unless the handler declared `acceptTruncatedInput`, in which case it sees
  * `tool_input: null` and the digest. PostToolUse carries the result's digest and size, never its text. UserPromptSubmit
- * carries the operator's own prompt. Session, compaction, sub-agent and notification events carry names, counts and
- * digests only. The process gets PATH and HOME only: no provider keys, no lease, no credentials.
+ * carries the operator's prompt or the assembled opening message for MCP prompts. Session, compaction, sub-agent and
+ * notification events carry names, counts and digests only. The process gets PATH and HOME only: no provider keys, no lease, no credentials.
  *
  * WHAT A HOOK MAY SAY: see nativeCommandHookAnswer.ts. On a deciding event (PreToolUse, UserPromptSubmit,
  * PermissionRequest) every failure denies (fail closed). On the observe-only events a failure is reported and recorded,
@@ -223,13 +225,16 @@ export class NativeCommandHooks implements NativeHookRuntime {
   }
 
   /** Deny-capable chain: the first denial wins; a handler failure is a denial (fail closed); any `ask` is kept. */
-  private async decide(event: NativeCommandHookEvent, key: string | undefined, detail: Record<string, unknown>, truncated: boolean, extra: Record<string, unknown>, signal?: AbortSignal): Promise<Decided> {
+  private async decide(event: NativeCommandHookEvent, key: string | undefined, detail: Record<string, unknown>, truncated: boolean,
+    extra: Record<string, unknown>, signal?: AbortSignal, completeMcpPrompt = false): Promise<Decided> {
     const refused = this.refusal();
     if (refused !== undefined || this.load.status !== "trusted") return { deny: this.write(event, { code: this.refusalCode(), decision: "deny" }, extra) ?? refused ?? this.identity() };
     let asked = false;
     for (const handler of this.handlers(event, key)) {
-      if (truncated && !handler.acceptTruncatedInput) {
-        return { deny: this.write(event, { code: "INPUT_TOO_LARGE", decision: "deny" }, extra) ?? `${this.identity(handler)}: the input exceeds ${NATIVE_COMMAND_HOOK_LIMITS.inputBytes} bytes and the hook did not declare acceptTruncatedInput` };
+      if (truncated && (completeMcpPrompt || !handler.acceptTruncatedInput)) {
+        const cause = completeMcpPrompt ? `the MCP opening message exceeds ${MCP_OPENING_HOOK_BYTES} bytes and needs a full prompt screen`
+          : `the input exceeds ${NATIVE_COMMAND_HOOK_LIMITS.inputBytes} bytes and the hook did not declare acceptTruncatedInput`;
+        return { deny: this.write(event, { code: "INPUT_TOO_LARGE", decision: "deny" }, extra) ?? `${this.identity(handler)}: ${cause}` };
       }
       const stale = this.refusal(); // immediately before each spawn, not once per decision
       if (stale !== undefined) return { deny: this.write(event, { code: "HOOKS_UNTRUSTED", decision: "deny" }, extra) ?? stale };
@@ -279,24 +284,24 @@ export class NativeCommandHooks implements NativeHookRuntime {
   }
 
   /**
-   * UserPromptSubmit: a denial stops the turn before composition. `prompt` is the line as the operator typed it (so a
-   * hook can deny `/deploy` by name), capped at 32 KiB; `skill` is the resolved skill or command name, or null.
+   * UserPromptSubmit stops the turn before model dispatch. The typed line uses the 32 KiB limit; the assembled MCP
+   * opening needs a full screen within 128 KiB. `skill` is the resolved skill or command name, or null.
    */
-  async promptSubmit(prompt: string, signal?: AbortSignal, skill?: string): Promise<string | undefined> {
+  async promptSubmit(prompt: string, signal?: AbortSignal, skill?: string, completeMcpPrompt = false): Promise<string | undefined> {
     const bytes = Buffer.byteLength(prompt);
-    const truncated = bytes > NATIVE_COMMAND_HOOK_LIMITS.inputBytes;
+    const truncated = bytes > (completeMcpPrompt ? MCP_OPENING_HOOK_BYTES : NATIVE_COMMAND_HOOK_LIMITS.inputBytes);
     const detail = { prompt: truncated ? null : prompt, prompt_truncated: truncated, prompt_sha256: sha256Hex(prompt), prompt_bytes: bytes, skill: skill ?? null };
-    return NativeCommandHooks.denial(await this.decide("UserPromptSubmit", undefined, detail, truncated, {}, signal));
+    return NativeCommandHooks.denial(await this.decide("UserPromptSubmit", undefined, detail, truncated, {}, signal, completeMcpPrompt));
   }
 }
 
 /** For the run path: the workspace's UserPromptSubmit denial, or undefined when there is no hooks.json or no denial. */
 export async function denyPromptByCommandHooks(init: { readonly workspace: string; readonly prompt: string; readonly signal?: AbortSignal; readonly skill?: string;
-  readonly sessionId?: string; readonly record?: HookRunRecorder }): Promise<string | undefined> {
+  readonly sessionId?: string; readonly record?: HookRunRecorder; readonly completeMcpPrompt?: boolean }): Promise<string | undefined> {
   // Folder trust and the floor switch, as for every other event (HP-28 review): an untrusted folder or a floor that turns
   // folder hooks off runs no UserPromptSubmit hook.
   const load = loadRunnableCommandHooks(init.workspace);
   if (load.status === "absent") return undefined;
   return new NativeCommandHooks(load, { workspace: init.workspace, sessionId: () => init.sessionId ?? null, ...(init.record === undefined ? {} : { record: init.record }) })
-    .promptSubmit(init.prompt, init.signal, init.skill);
+    .promptSubmit(init.prompt, init.signal, init.skill, init.completeMcpPrompt);
 }

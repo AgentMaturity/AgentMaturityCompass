@@ -247,7 +247,7 @@ export interface ComposedTurnOptions {
   readonly approvalMode?: ApprovalMode;
   /** The prompt that opens the turn. Enters the durable inbox like any other message. */
   readonly prompt: string;
-  /** CLI-only preparation of a selected server prompt, bound to the actual session writer. */
+  /** CLI-only preparation and screening of the opening message, bound to the session writer. */
   readonly prepareMcpPrompt?: (session: ComposedToolSession) => Promise<string>;
   /** Original image bytes, captured before asynchronous composition and queued durably. */
   readonly images?: readonly NativeImageInput[];
@@ -576,6 +576,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     evidence.record();
     const failover = (options.fallbackRoutes?.length ?? 0) === 0 ? undefined : new RouteFailover(options.route, options.fallbackRoutes!, session.readEvents());
     failover?.recordPlan(session);
+    const userPrompt = options.prepareMcpPrompt === undefined ? options.prompt : await options.prepareMcpPrompt(toolSession);
     if (options.mcpSampling !== undefined) bindMcpSampling(options.mcpSampling, options, session, identity, approval,
       serviceOn<LlmSeamService>(ctx, LLM_SEAM.name), serviceOn<CredentialsSeamService>(ctx, CREDENTIALS_SEAM.name), failover);
 
@@ -703,12 +704,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       });
     }
 
-    const userPrompt = options.prepareMcpPrompt === undefined ? options.prompt
-      : [options.prompt, await options.prepareMcpPrompt(toolSession)].filter(Boolean).join("\n\n");
     const loopFiber = ctx.plugin(agentLoopServices, {
       session,
-      // The COMPOSED model seam, not a runtime built beside it: that is what
-      // makes this a composition rather than three objects in a function.
       llm: serviceOn<LlmSeamService>(ctx, LLM_SEAM.name),
       route: failover === undefined ? options.route : { ...options.route, failover },
       systemPromptEventId: systemPromptRef.eventId,

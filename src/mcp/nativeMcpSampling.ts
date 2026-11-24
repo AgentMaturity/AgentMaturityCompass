@@ -202,18 +202,19 @@ export function createNativeMcpSampling(person: boolean, clock: () => number = D
       async handle(params: unknown, signal: AbortSignal, redactServer = (text: string) => text): Promise<Record<string, unknown>> {
         if (process.env.AMC_NO_SIGN === "1") throw new NativeMcpSamplingRefused("Sampling requires signed session evidence.", -32601);
         if (context === undefined || shutdown.signal.aborted) throw new NativeMcpSamplingRefused("There is no active sampling session.");
-        if (!allowed()) { noteDisabled(serverId); throw new NativeMcpSamplingRefused("Sampling is disabled for this server.", -32601); }
         const now = clock();
         const count = state.byServer.get(serverId) ?? 0;
         if (active !== undefined || state.requests >= MAX_REQUESTS || count >= MAX_SERVER_REQUESTS || now - state.lastRequestAt < MIN_INTERVAL_MS) {
           if (!state.limited) { record(context, serverId, "limited"); state.limited = true; }
           throw new NativeMcpSamplingRefused("The sampling request limit has been reached.");
         }
+        // A throttled request never reopens or verifies the signed configuration.
+        state.lastRequestAt = now;
+        if (!allowed()) { noteDisabled(serverId); throw new NativeMcpSamplingRefused("Sampling is disabled for this server.", -32601); }
         const callId = randomUUID();
         record(context, serverId, "requested", { callId });
         state.byServer.set(serverId, count + 1);
         state.requests++;
-        state.lastRequestAt = now;
         active = sample(context, serverId, person, params, AbortSignal.any([signal, shutdown.signal]), allowed, callId, redactServer);
         try { return await active; } finally { active = undefined; }
       } };
