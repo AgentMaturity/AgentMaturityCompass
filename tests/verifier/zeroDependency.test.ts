@@ -49,7 +49,8 @@ describe("the standalone verifier package", () => {
 
   test("packs, installs offline into an empty directory and verifies valid-attestation with exit 0", () => {
     // npm's cache and logs stay in the scratch folder: an inherited npm_config_cache names the operator's ~/.npm.
-    const env = { ...process.env, npm_config_cache: join(scratch, "npm-cache") };
+    // A fresh cache has no update-check marker, so npm stays offline and skips its update check.
+    const env = { ...process.env, npm_config_cache: join(scratch, "npm-cache"), npm_config_offline: "true", npm_config_update_notifier: "false" };
     const packed = JSON.parse(execFileSync("npm", ["pack", "--json", "--pack-destination", scratch], { cwd: PACKAGE, encoding: "utf8", env })) as Array<{ filename: string; files: Array<{ path: string }> }>;
     const tarball = join(scratch, packed[0]!.filename);
     expect(packed[0]!.files.map(file => file.path).filter(path => !/^(bin\/amc-verify\.mjs|dist\/.+\.(js|d\.ts)|conformance\/run\.mjs|package\.json)$/.test(path))).toEqual([]);
