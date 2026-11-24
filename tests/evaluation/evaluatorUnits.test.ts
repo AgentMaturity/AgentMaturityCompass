@@ -79,6 +79,16 @@ describe("timing from rows", () => {
     expect(unanswered).toMatchObject({ approvalWaitMs: null, toolMs: null });
     const stray = runTimingOf([row("approval/request", 5, { ...step(1), approvalId: "y", toolCallId: "nope" }), row("approval/answer", 9, { ...step(1), approvalId: "y" })]);
     expect(stray, "a wait that names no recorded call cannot be taken out of tool time").toMatchObject({ approvalWaitMs: 4, toolMs: null });
+    // Rows the agent could influence that do not add up give unknown, never a smaller time.
+    const phase = (extra: EvidenceEvent[]) => runTimingOf([row("request/header", 1, step(1), "hx"), row("tool/call", 2, { ...step(1), toolCallId: "c1" }),
+      row("request/response", 10, { ...step(1), headerEventId: "hx", durationMs: 9 }), row("tool/result", 110, { ...step(1), toolCallId: "c1" }), ...extra]);
+    expect(phase([]).toolMs).toBe(100);
+    const wait = [row("approval/request", 20, { ...step(1), approvalId: "a", toolCallId: "c1" }), row("approval/answer", 60, { ...step(1), approvalId: "a" })];
+    expect(phase(wait).toolMs).toBe(60);
+    expect(phase([...wait, row("tool/call", 3, { ...step(1), toolCallId: "c1" })]).toolMs, "a repeated call id").toBeNull();
+    expect(phase([...wait, row("approval/request", 21, { ...step(1), approvalId: "a", toolCallId: "c1" })]).toolMs, "a repeated approval id").toBeNull();
+    expect(phase([row("approval/request", 20, { ...step(1), approvalId: "b", toolCallId: "c1" }), row("approval/answer", 500, { ...step(1), approvalId: "b" })]).toolMs, "a wait longer than its step").toBeNull();
+    expect(phase([row("approval/request", 20, { ...step(1), approvalId: "n", toolCallId: "c1" }), row("approval/answer", 5, { ...step(1), approvalId: "n" })]), "a negative wait").toMatchObject({ approvalWaitMs: null, toolMs: null });
     expect(runTimingOf([row("request/response", 3, { ...step(1), headerEventId: "h", durationMs: "7" })]).modelMs, "a malformed duration is unknown").toBeNull();
   });
 });
@@ -105,12 +115,16 @@ describe("rankVariants", () => {
     expect(ranking.find((variant) => variant.id === "c")?.timeMs).toBe(1_500);
   });
 
-  it("ties within max(50 ms, 5%) and on unknown time share a rank; ties are marked, not hidden", () => {
+  it("ties within max(50 ms, 5%) share a rank; an unknown time ranks below every known one; ties are marked, not hidden", () => {
     const ranking = rankVariants([{ id: "x", results: results([{ verdict: "pass", required: ["pass"], model: 1_000 }]) },
       { id: "y", results: results([{ verdict: "pass", required: ["pass"], model: 1_040 }]) },
       { id: "z", results: results([{ verdict: "pass", required: ["pass"], model: null }]) },
       { id: "w", results: results([{ verdict: "pass", required: ["pass"], model: 2_000 }]) }]);
-    expect(ranking.map((variant) => [variant.id, variant.rank, variant.tie])).toEqual([["x", 1, null], ["y", 1, "same-score-time-within-tolerance"], ["w", 3, null], ["z", 3, "same-score-time-unknown"]]);
+    expect(ranking.map((variant) => [variant.id, variant.rank, variant.tie])).toEqual([["x", 1, null], ["y", 1, "same-score-time-within-tolerance"], ["w", 3, null], ["z", 4, null]]);
+    const unknowns = rankVariants([{ id: "p", results: results([{ verdict: "pass", required: ["pass"], model: null }]) }, { id: "q", results: results([{ verdict: "pass", required: ["pass"], model: null }]) }]);
+    expect(unknowns.map((variant) => [variant.id, variant.rank, variant.tie]), "two unknown times tie with each other").toEqual([["p", 1, null], ["q", 1, "same-score-time-unknown"]]);
+    const lone = rankVariants([{ id: "u", results: results([{ verdict: "pass", required: ["pass"], model: null }]) }, { id: "k", results: results([{ verdict: "pass", required: ["pass"], model: 9_999_999 }]) }]);
+    expect(lone.map((variant) => [variant.id, variant.rank]), "an unknown time never wins or shares a tiebreak with a known one").toEqual([["k", 1], ["u", 2]]);
   });
 
   it("refuses variants that ran different suites or attempt counts, and duplicate ids", () => {

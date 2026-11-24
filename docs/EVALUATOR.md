@@ -75,9 +75,11 @@ Each attempt records four times, all read from its signed session records:
   step (so parallel tool calls are counted once);
 - approval wait: from each approval question to its answer. Shown, never scored. Each wait is taken out of the tool
   time of the step whose tool call it asked about (matched by tool call id); a wait that names no recorded call makes
-  tool time unknown.
+  tool time unknown. Each approval is counted once.
 
-A missing record makes that time "unknown" (`null`), never zero and never an estimate.
+A missing record makes that time "unknown" (`null`), never zero and never an estimate. So do records that do not add
+up, because the agent under test can influence them: a repeated tool call or approval id, a wait longer than the step
+it sits in, a negative span. An unknown time is never replaced by a smaller number.
 
 ## Ranking variants
 
@@ -87,7 +89,8 @@ A missing record makes that time "unknown" (`null`), never zero and never an est
 2. required criteria passed, most first;
 3. optional criteria passed (not counting advisory judge criteria), most first;
 4. only when 1 to 3 are equal: model time plus tool time over all attempts, least first. Approval wait is left out.
-   Two times within 50 ms or 5 % of the smaller one are a tie, and an unknown time is a tie;
+   Two times within 50 ms or 5 % of the smaller one are a tie. An unknown time ranks below every known time and never
+   wins a tiebreak; two unknown times tie;
 5. tied variants share a rank and are marked as tied. A tie is judged against the variant just above, so a chain of
    ties can join variants whose times differ by more than the tolerance.
 

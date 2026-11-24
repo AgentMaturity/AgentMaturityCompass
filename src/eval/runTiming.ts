@@ -8,8 +8,9 @@
  *   measuring the step's tool phase also counts parallel calls once.
  * - approval wait: each `approval/request` row to its `approval/answer` row. Reported, never scored.
  *
- * A missing row makes that figure `null` (unknown), never 0 and never an estimate: a request without its settlement, a
- * tool call without its result, an approval without its answer, a turn without its end.
+ * A missing or inconsistent row makes that figure `null` (unknown), never 0, never clamped and never an estimate: a
+ * request without its settlement, a tool call without its result, a repeated tool call or approval id, an approval
+ * without its answer or tied to no single call, a wait longer than its step, a negative span, a turn without its end.
  */
 import type { EvidenceEvent } from "../types.js";
 
@@ -59,36 +60,63 @@ function modelTime(rows: readonly Row[]): number | null {
   return total;
 }
 
-/** Each approval's wait, by the tool call it asked about; null when a request has no answer. */
-function approvalWaits(rows: readonly Row[]): Map<string | null, number> | null {
-  const answers = new Map(rows.filter((r) => r.row.event_type === "approval/answer").map((r) => [str(r.meta.approvalId), r.row.ts] as const));
-  const waits = new Map<string | null, number>();
-  for (const r of rows.filter((x) => x.row.event_type === "approval/request")) {
+const finite = (value: number): number | null => Number.isFinite(value) && value >= 0 ? value : null;
+
+/**
+ * Each approval's wait, counted once per approval id. Null when a request has no answer, an approval id repeats, or a
+ * wait is negative or not finite: rows the agent could influence that do not add up give unknown, never a smaller time.
+ */
+function approvalWaits(rows: readonly Row[]): Array<{ toolCallId: string | null; ms: number }> | null {
+  const answers = new Map<string | null, number>();
+  for (const r of rows.filter((x) => x.row.event_type === "approval/answer")) {
+    if (answers.has(str(r.meta.approvalId))) return null;
+    answers.set(str(r.meta.approvalId), r.row.ts);
+  }
+  const requests = rows.filter((x) => x.row.event_type === "approval/request");
+  if (new Set(requests.map((r) => str(r.meta.approvalId))).size !== requests.length) return null;
+  const waits: Array<{ toolCallId: string | null; ms: number }> = [];
+  for (const r of requests) {
     const answered = answers.get(str(r.meta.approvalId));
-    if (answered === undefined) return null;
-    const call = str(r.meta.toolCallId);
-    waits.set(call, (waits.get(call) ?? 0) + (answered - r.row.ts));
+    const ms = answered === undefined ? null : finite(answered - r.row.ts);
+    if (ms === null) return null;
+    waits.push({ toolCallId: str(r.meta.toolCallId), ms });
   }
   return waits;
 }
 
-function toolTime(rows: readonly Row[], waits: Map<string | null, number> | null): number | null {
-  const calls = rows.filter((r) => r.row.event_type === "tool/call");
+/** Each step's approval wait. Null unless every tool call id is unique and every wait ties to exactly one call. */
+function waitsByStep(calls: readonly Row[], waits: ReadonlyArray<{ toolCallId: string | null; ms: number }>): Map<string, number> | null {
+  const stepOfCall = new Map<string, string>();
+  for (const call of calls) {
+    const id = str(call.meta.toolCallId);
+    if (id === null || stepOfCall.has(id)) return null; // a repeated or missing call id could subtract one wait twice
+    stepOfCall.set(id, stepKey(call.meta));
+  }
+  const byStep = new Map<string, number>();
+  for (const wait of waits) {
+    const step = wait.toolCallId === null ? undefined : stepOfCall.get(wait.toolCallId);
+    if (step === undefined) return null; // a wait tied to no recorded call would stay inside tool time
+    byStep.set(step, (byStep.get(step) ?? 0) + wait.ms);
+  }
+  return byStep;
+}
+
+function toolTime(rows: readonly Row[], waits: ReadonlyArray<{ toolCallId: string | null; ms: number }> | null): number | null {
   if (waits === null) return null;
-  // A wait that names no recorded call cannot be taken out of any step: the human's time would stay in tool time.
-  const callIds = new Set(calls.map((r) => str(r.meta.toolCallId)));
-  if ([...waits.keys()].some((id) => id === null || !callIds.has(id))) return null;
-  if (calls.length === 0) return 0;
+  const calls = rows.filter((r) => r.row.event_type === "tool/call");
+  const byStep = waitsByStep(calls, waits);
+  if (byStep === null) return null;
   const results = new Map(rows.filter((r) => r.row.event_type === "tool/result").map((r) => [str(r.meta.toolCallId), r] as const));
   let total = 0;
   for (const key of new Set(calls.map((r) => stepKey(r.meta)))) {
-    const inStep = calls.filter((r) => stepKey(r.meta) === key);
-    const ends = inStep.map((r) => results.get(str(r.meta.toolCallId))?.row.ts);
+    const ends = calls.filter((r) => stepKey(r.meta) === key).map((r) => results.get(str(r.meta.toolCallId))?.row.ts);
     const settlements = rows.filter((r) => (r.row.event_type === "request/response" || r.row.event_type === "request/failure") && stepKey(r.meta) === key);
     if (ends.some((ts) => ts === undefined) || settlements.length === 0) return null;
-    const start = Math.max(...settlements.map((r) => r.row.ts));
-    const waited = inStep.reduce((sum, r) => sum + (waits.get(str(r.meta.toolCallId)) ?? 0), 0);
-    total += Math.max(0, Math.max(...(ends as number[])) - start - waited);
+    const phase = finite(Math.max(...(ends as number[])) - Math.max(...settlements.map((r) => r.row.ts)));
+    const waited = byStep.get(key) ?? 0;
+    // A wait longer than the step it sits in does not add up: unknown, never clamped to a smaller time.
+    if (phase === null || waited > phase) return null;
+    total += phase - waited;
   }
   return total;
 }
@@ -97,8 +125,7 @@ function toolTime(rows: readonly Row[], waits: Map<string | null, number> | null
 export function runTimingOf(sessionRows: readonly EvidenceEvent[]): RunTiming {
   const rows = sessionRows.map((row) => ({ row, meta: metaOf(row) }));
   const waits = approvalWaits(rows);
-  let approvalWaitMs: number | null = null;
-  if (waits !== null) approvalWaitMs = [...waits.values()].reduce((sum, wait) => sum + wait, 0);
+  const approvalWaitMs = waits === null ? null : waits.reduce((sum, wait) => sum + wait.ms, 0);
   const timing = { wallMs: wallTime(rows), modelMs: modelTime(rows), toolMs: toolTime(rows, waits), approvalWaitMs };
   const unknown = Object.entries(timing).filter(([, value]) => value === null).map(([name]) => `${name.replace(/Ms$/, "")}-unknown`);
   return { ...timing, unknown };

@@ -6,8 +6,9 @@
  *  2. required criteria passed, descending;
  *  3. optional criteria passed, descending (non-required and not advisory; advisory judge criteria never count);
  *  4. only between variants equal on 1-3: time, ascending, where time is model time plus tool time summed over every
- *     attempt (approval wait excluded). Two times within max(50 ms, 5 % of the smaller) are a tie, and an unknown time
- *     (any attempt with a missing row) is a tie;
+ *     attempt (approval wait excluded). Two times within max(50 ms, 5 % of the smaller) are a tie. An unknown time
+ *     (any attempt with a missing or inconsistent row) ranks below every known time and never wins a tiebreak; two
+ *     unknown times tie;
  *  5. ties keep a stable order by variant id and share a rank.
  * Time never enters before step 4, so a variant with a failed required criterion can never outrank one with more passes
  * however fast it is. Variants must have run the same suite (suite, fixture and grader-file digests, task selection and
@@ -19,7 +20,7 @@ import { canonicalize } from "../utils/json.js";
 import { scoredTimeMs, type RunTiming } from "./runTiming.js";
 
 export const TIE_TOLERANCE = { absoluteMs: 50, relative: 0.05 } as const;
-export const RANKING_RULE = "attempts passed, then required criteria passed, then optional criteria passed; only then model+tool time (approval wait excluded), ties within max(50 ms, 5%) or unknown";
+export const RANKING_RULE = "attempts passed, then required criteria passed, then optional criteria passed; only then model+tool time (approval wait excluded), ties within max(50 ms, 5%); an unknown time ranks below every known one";
 
 interface CriterionView { readonly required: boolean; readonly advisory?: boolean; readonly status: string }
 interface AttemptView {
@@ -105,7 +106,8 @@ export function rankVariants(inputs: readonly VariantInput[]): RankedVariant[] {
   sorted.forEach((variant, index) => {
     const above = ranked[index - 1];
     const tie = above === undefined || scoreOrder(above, variant) !== 0 ? null
-      : above.timeMs === null || variant.timeMs === null ? "same-score-time-unknown" as const
+      : above.timeMs === null && variant.timeMs === null ? "same-score-time-unknown" as const
+        : above.timeMs === null || variant.timeMs === null ? null
         : withinTolerance(above.timeMs, variant.timeMs) ? "same-score-time-within-tolerance" as const : null;
     ranked.push({ ...variant, rank: tie === null ? index + 1 : above!.rank, tie });
   });
