@@ -5,6 +5,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ZodError, type ZodType } from "zod";
 import type { ClaimFields } from "../claims/eligibility/index.js";
+import { RunReportReadError } from "../diagnostic/runReportReadError.js";
 import { ensureRequestContext, logApiError, requestContextOf } from "./requestContext.js";
 
 const MAX_JSON_BODY_BYTES = 1_048_576;
@@ -196,14 +197,14 @@ export function apiInternalError(res: ServerResponse, error: unknown): void {
   writeError(res, 500, INTERNAL_SERVER_ERROR, error);
 }
 
-/** Preserve request-body status codes; any other failure answers the route's fallback and logs the detail (P0-55). */
+/** Preserve handled failures' status codes; other failures use the route fallback and log the detail (P0-55). */
 export function apiRequestError(
   res: ServerResponse,
   error: unknown,
   fallback: string,
   fallbackStatus = 400
 ): void {
-  if (isRequestBodyError(error)) {
+  if (isRequestBodyError(error) || error instanceof RunReportReadError) {
     apiError(res, error.statusCode, error.message);
     return;
   }

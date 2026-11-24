@@ -7,7 +7,7 @@ import { runHashHttpOptions } from "./runHashPublication.js";
 import { providerDriftBasicScoreResponse, providerDriftScoreResponse } from './routerResponseHelpers.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from 'zod';
-import { bodyJson, bodyJsonSchema, apiSuccess, apiError, pathParam, queryParam, isRequestBodyError } from './apiHelpers.js';
+import { bodyJson, bodyJsonSchema, apiSuccess, apiError, apiRequestError, pathParam, queryParam } from './apiHelpers.js';
 import { requestTrustOverride } from '../trust/requestTrust.js';
 import { sha256Hex } from '../utils/hash.js';
 import {
@@ -109,12 +109,7 @@ const safetyResearchBodySchema = z.object({
 });
 
 function scoreRouteError(res: ServerResponse, error: unknown, fallback: string, status = 500): void {
-  if (res.headersSent) return;
-  if (isRequestBodyError(error)) {
-    apiError(res, error.statusCode, error.message);
-    return;
-  }
-  apiError(res, status, fallback);
+  if (!res.headersSent) apiRequestError(res, error, fallback, status);
 }
 
 export async function handleScoreRoute(
@@ -415,13 +410,11 @@ export async function handleScoreRoute(
     try {
       const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';
       const { getAgentPaths } = await import('../fleet/paths.js');
-      const { readdirSync, existsSync } = await import('node:fs');
-      const paths = getAgentPaths(workspace, agentId);
-      const runsDir = paths.runsDir;
-      if (!existsSync(runsDir)) { apiError(res, 404, 'No runs found'); return true; }
-      const files = readdirSync(runsDir).filter((f: string) => f.endsWith('.json')).sort().reverse();
+      const { basename } = await import('node:path');
+      const { runReportFilesIn } = await import('../diagnostic/runReportResolution.js');
+      const files = runReportFilesIn(workspace, getAgentPaths(workspace, agentId).runsDir).sort().reverse();
       if (files.length === 0) { apiError(res, 404, 'No runs found'); return true; }
-      const latestRunId = files[0]!.replace('.json', '');
+      const latestRunId = basename(files[0]!, '.json');
       const { loadRunReport } = await import('../diagnostic/runner.js');
       const report = loadRunReport(workspace, latestRunId, agentId);
       apiSuccess(res, report);

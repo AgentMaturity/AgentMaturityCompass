@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { request as httpRequest } from "node:http";
+import { IncomingMessage, request as httpRequest, ServerResponse } from "node:http";
+import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -13,7 +14,8 @@ import { getIndustryPackEntitlement, INDUSTRY_PACKS_FREE_MESSAGE } from "../src/
 import { getAgentPaths } from "../src/fleet/paths.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { getPublicMethodologyManifest } from "../src/methodology/publicMethodology.js";
-import { ENTITLEMENT_NOTE } from "../src/studio/studioClaimOutput.js";
+import { bindStudioResultRoute, ENTITLEMENT_NOTE, studioStoredRunReport, withClaimBody } from "../src/studio/studioClaimOutput.js";
+import { studioInputError } from "../src/studio/studioInputErrors.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { ensureAgentToken } from "../src/studio/studioState.js";
 import type { DiagnosticReport } from "../src/types.js";
@@ -65,10 +67,15 @@ function captureEvidence(name: string, value: unknown): void {
   writeFileSync(join(process.env.P023_STUDIO_CLAIM_EVIDENCE_DIR, `${name}.json`), `${JSON.stringify(value, null, 2)}\n`);
 }
 
-async function studioFixture() {
+function workspaceFixture(): string {
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-p0-23-studio-claims-")));
   roots.push(workspace);
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
+  return workspace;
+}
+
+async function studioFixture() {
+  const workspace = workspaceFixture();
   const server = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: ADMIN });
   servers.push(server);
   expect(new URL(server.url).hostname).toBe("127.0.0.1");
@@ -107,10 +114,10 @@ function get(fixture: Fixture, path: string, evidenceName: string, token: string
   });
 }
 
-function storeRun(workspace: string, params: { runId: string; version: string; seal: boolean; storedReadiness: boolean }): DiagnosticReport {
+function storeRun(workspace: string, params: { runId: string; version: string; seal: boolean; storedReadiness: boolean }, agentId = "default"): DiagnosticReport {
   const now = Date.now();
   const report: DiagnosticReport = {
-    agentId: "default", runId: params.runId, ts: now, windowStartTs: now - 60_000, windowEndTs: now,
+    agentId, runId: params.runId, ts: now, windowStartTs: now - 60_000, windowEndTs: now,
     status: "VALID", verificationPassed: true, trustBoundaryViolated: false, trustBoundaryMessage: null,
     integrityIndex: 0.92, trustLabel: "HIGH TRUST", targetProfileId: null,
     layerScores: [{ layerName: "Resilience", avgFinalLevel: 4, confidenceWeightedFinalLevel: 4 }],
@@ -164,6 +171,45 @@ function legacyLicence(workspace: string): void {
   for (const [key, value] of Object.entries(licence.env)) vi.stubEnv(key, value);
   expect(getIndustryPackEntitlement(workspace)).toMatchObject({ active: true, source: "free", licenseVerificationConfigured: true });
 }
+
+describe("Studio stored-run response without a listener", () => {
+  test.each([
+    [false, 404, "run report not found"],
+    [true, 409, "The stored run report could not be read safely."],
+  ])("returns a path-free refusal without result claims when a stored run cannot be read (%s)", (isDirectory, status, errorMessage) => {
+    const workspace = workspaceFixture();
+    const res = new ServerResponse(new IncomingMessage(new Socket()));
+    const runId = "studio-unavailable-run";
+    const pathname = `/runs/${runId}/report`;
+    bindStudioResultRoute(res, "GET", pathname, workspace);
+    if (isDirectory) mkdirSync(join(getAgentPaths(workspace).runsDir, `${runId}.json`), { recursive: true });
+
+    let result: { status: number; body: unknown } | null;
+    try {
+      result = studioStoredRunReport(res, workspace, runId, { isAdmin: true, agentId: null });
+    } catch (error) {
+      result = studioInputError(pathname, error);
+    }
+    expect(result).toEqual({ status, body: { error: errorMessage } });
+    if (!result) throw new Error("Missing Studio response");
+    expect(withClaimBody(res, result.status, result.body)).toEqual({ error: errorMessage });
+  });
+
+  test("a named agent's report retains its claim and scope", () => {
+    const workspace = workspaceFixture();
+    const report = storeRun(workspace, { runId: "studio-named-agent-run", version: "1.2.0", seal: false, storedReadiness: true }, "helper-1");
+    const res = new ServerResponse(new IncomingMessage(new Socket()));
+    const pathname = `/runs/${report.runId}/report`;
+    bindStudioResultRoute(res, "GET", pathname, workspace);
+
+    const named = studioStoredRunReport(res, workspace, report.runId, { isAdmin: false, agentId: "helper-1" }, "helper-1");
+    expect(named.status).toBe(200);
+    expect(withClaimBody(res, named.status, named.body)).toMatchObject({ agentId: "helper-1", claimKind: "self_reported" });
+    expect(studioStoredRunReport(res, workspace, report.runId, { isAdmin: false, agentId: "default" }, "helper-1")).toEqual({
+      status: 403, body: { error: "scope does not include this agent" },
+    });
+  });
+});
 
 describe("Studio claims over actual authenticated loopback HTTP (P0-23)", () => {
   test("a sealed legacy run retains the canonical legacy claim after Studio report decoration", async () => {
