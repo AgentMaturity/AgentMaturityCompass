@@ -309,13 +309,19 @@ function readAgentRunInputs(workspace: string, ids: ReadonlySet<string>, batch: 
 }
 
 /** Run the same complete-ledger verifier for each target and share the common ledger proof. */
-export async function verifyAgentRuns(workspace: string, ids: readonly string[], trust?: TrustContext): Promise<readonly BatchAgentRunVerification[]> {
+export async function verifyAgentRuns(workspace: string, ids: readonly string[], trust?: TrustContext,
+  onVerifiedRows?: (sessionId: string, rows: readonly EvidenceEvent[]) => void): Promise<readonly BatchAgentRunVerification[]> {
   if (ids.length === 0) return [];
   const ledger = verifyLedgerIntegrity(workspace, trust ? { trust } : {});
   const inputs = readAgentRunInputs(workspace, new Set(ids), true);
   const rewind = readRewindVerifier(workspace);
   const verifications: BatchAgentRunVerification[] = [];
-  for (const id of ids) verifications.push(await verifyAgentRunSession(workspace, id, ledger, false, trust, { inputs: inputs(id), rewind }));
+  for (const id of ids) {
+    const captured = inputs(id);
+    const proof = await verifyAgentRunSession(workspace, id, ledger, false, trust, { inputs: captured, rewind });
+    if (proof.ok && !proof.payloadsNotEvaluated?.length) onVerifiedRows?.(id, captured.rows);
+    verifications.push(proof);
+  }
   return verifications;
 }
 

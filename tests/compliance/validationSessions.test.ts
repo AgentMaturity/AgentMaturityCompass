@@ -2,8 +2,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { eventMeta } from "../../src/claims/evidenceProvenance.js";
 import { getValidationCatalogue } from "../../src/compliance/validationCatalogues.js";
 import { evaluateValidationControl } from "../../src/compliance/validationControlEvidence.js";
+import { attributedValidationFinding } from "../../src/compliance/validationDiagnosticFinding.js";
 import { collectValidationEvidence } from "../../src/compliance/validationEvidenceInputs.js";
 import { collectValidationSessions } from "../../src/compliance/validationSessions.js";
 import { persistAuditFindings } from "../../src/diagnostic/audits.js";
@@ -14,6 +16,7 @@ import { openSessionEventStore } from "../../src/persistence/openSessionEventSto
 import { SessionService } from "../../src/session/sessionService.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
+import { workspaceIdFromDirectory } from "../../src/workspaces/workspaceId.js";
 import { initWorkspace } from "../../src/workspace.js";
 
 let workspace: string;
@@ -146,17 +149,30 @@ describe("validation session evidence", async () => {
   test("binds derived diagnostic policy findings to their signed source agent", async () => {
     const ledger = openLedger(workspace);
     const findings: string[] = [];
+    const windowStart = Date.now() - 24 * 60 * 60 * 1000;
     try {
       for (const agentId of [subject, "another-agent"]) {
         const sessionId = `monitored-${agentId}`;
         ledger.startSession({ sessionId, runtime: "amc", binaryPath: "fixture", binarySha256: suiteSha256 });
-        const source = ledger.appendEvidence({ sessionId, runtime: "amc", eventType: "stdout", meta: { agentId } });
+        const source = ledger.appendEvidence({ sessionId, runtime: "amc", eventType: "stdout", ts: windowStart - 1000, meta: { agentId } });
         ledger.sealSession(sessionId);
         findings.push(...persistAuditFindings(ledger, [{ auditType: "POLICY_VIOLATION", sessionId, runtime: "amc", severity: "HIGH",
           message: "Fixture policy violation", relatedEventIds: [source] }], "fixture-diagnostic"));
       }
+      const derivedRows = findings.map(id => eventMeta(ledger.getEventById(id)!));
+      expect(derivedRows.map(row => row.agentId)).toEqual([undefined, undefined]);
+      expect(derivedRows.map(row => row.source)).toEqual(["derived", "derived"]);
+      const finding = ledger.getEventById(findings[0]!)!;
+      const [sourceId] = derivedRows[0]!.relatedEventIds as string[];
+      const source = ledger.getEventById(sourceId!)!;
+      const tampered = { ...source, meta_json: JSON.stringify({ ...eventMeta(source), changed: true }) };
+      const lookup = vi.spyOn(ledger, "getEventById").mockReturnValueOnce(tampered);
+      try {
+        const key = getSigningPublicKeyPem(workspace, "ledger-row");
+        expect(attributedValidationFinding(finding, subject, workspaceIdFromDirectory(workspace), [key], ledger)).toBeNull();
+      } finally { lookup.mockRestore(); }
     } finally { ledger.close(); }
-    const evidence = await collectValidationEvidence({ workspace, agentId: subject, since, now: Date.now() });
+    const evidence = await collectValidationEvidence({ workspace, agentId: subject, since: windowStart, now: Date.now() });
     const guard = getValidationCatalogue("iq-oq-pq").find(spec => spec.mapping.id === "oq-guard")!;
     const result = evaluateValidationControl(guard, subject, evidence);
     expect(result).toMatchObject({ state: "failed", references: [expect.objectContaining({ kind: "ledger-event", id: findings[0], outcome: "violation" })] });

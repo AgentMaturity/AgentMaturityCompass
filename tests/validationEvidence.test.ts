@@ -17,6 +17,7 @@ import { canonicalize } from "../src/utils/json.js";
 import { getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { openLedger } from "../src/ledger/ledger.js";
+import { getSigningPublicKeyPem } from "../src/keys/signingKeys.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { operatorTrustHome } from "./helpers/trustContext.js";
 
@@ -87,6 +88,26 @@ function preparedWorkspace(): string {
 }
 
 describe("portable package", () => {
+  test("distinguishes issuer statements from recorded signed trust-list entries in both outputs", async () => {
+    const workspace = preparedWorkspace();
+    const home = operatorTrustHome([
+      { publicKeyPem: getSigningPublicKeyPem(workspace, "ledger-row"), purposes: ["ledger-row"] }
+    ]);
+    roots.push(home);
+    const trust = loadTrustContext({ env: { AMC_HOME: home } });
+    const output = await buildValidationPackage({ workspace, agentId: "default", since: 0, now: Date.now(), type: "iq-oq-pq", trust });
+    expect(output.artifact.body.evidenceKeys).toEqual([
+      expect.objectContaining({ purpose: "ledger-row", anchor: "trust-list", trustListId: "test-operator",
+        anchorAttribution: "recorded-trust-list-entry" }),
+      expect.objectContaining({ purpose: "config-signature", anchorAttribution: "issuer-statement" }),
+      expect.objectContaining({ purpose: "artifact-seal", anchorAttribution: "issuer-statement" })
+    ]);
+    const html = readFileSync(output.binderPath, "utf8");
+    expect(html).toContain("trust-list · Recorded signed trust-list entry · admitted · test-operator");
+    expect(html).toContain("machine-key-record · Issuer’s statement");
+    expect(verifyValidationPackage(readFileSync(output.packagePath), workspaceSelfTrust(workspace), Buffer.from(html)).ok).toBe(true);
+  });
+
   test("records a signed workspace policy violation as failed in the package", async () => {
     const workspace = preparedWorkspace();
     const ledger = openLedger(workspace);
@@ -124,6 +145,12 @@ describe("portable package", () => {
     };
     const binder = readFileSync(output.binderPath);
     expect(binder.toString()).toContain(`Package content digest ${output.artifact.body.packageDigestSha256}`);
+    expect(verifyValidationPackage(signed(body => {
+      for (const key of body.evidenceKeys) delete key.anchorAttribution;
+    }), trust).ok).toBe(true);
+    expect(verifyValidationPackage(signed(body => {
+      body.evidenceKeys[0]!.anchorAttribution = "recorded-trust-list-entry";
+    }), trust).ok).toBe(false);
     expect(verifyValidationPackage(signed(body => { body.controls[7]!.state = "evidenced"; }), trust).ok).toBe(false);
     expect(verifyValidationPackage(signed(body => {
       const risk = body.controls.find(control => control.controlId === "annex-iv-5")!;

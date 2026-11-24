@@ -1,15 +1,22 @@
-import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import YAML from "yaml";
 import { verifyAgentRun, verifyAgentRuns } from "../../src/agent/runReport.js";
 import { captureValidationEvidenceKeys } from "../../src/compliance/validationEvidenceKeys.js";
 import { readValidationSessionRows } from "../../src/compliance/validationSessionStore.js";
 import { collectValidationSessions } from "../../src/compliance/validationSessions.js";
 import { getSigningPublicKeyPem } from "../../src/keys/signingKeys.js";
+import { closeLedgerDataKeys, rotateDataKey } from "../../src/ledger/encryption/dataKeys.js";
+import { isEncryptedField } from "../../src/ledger/encryption/ledgerCipher.js";
+import { openLedger } from "../../src/ledger/ledger.js";
+import { appendOpsAuditEvent } from "../../src/ops/audit.js";
+import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../../src/ops/policy.js";
 import { jsonlEventsPath, readEventRows } from "../../src/persistence/jsonl/jsonlEventLog.js";
 import { openSessionEventStore } from "../../src/persistence/openSessionEventStore.js";
 import { verifyMonitorTrustRoot, verifyStoredSessionEventMetadata, verifyStoredSessionEvents } from "../../src/persistence/sessionStoreVerification.js";
+import { REWIND_INTENDED_AUDIT } from "../../src/session/sessionRewind.js";
 import { SessionService } from "../../src/session/sessionService.js";
 import { withContainedBlobReads } from "../../src/storage/blobs/blobStore.js";
 import { workspaceSelfTrust } from "../../src/trust/trustContext.js";
@@ -21,6 +28,7 @@ import { context, distrustEntry } from "../trust/trustFixtures.js";
 const workspaces: string[] = [];
 afterEach(() => {
   for (const workspace of workspaces.splice(0)) {
+    closeLedgerDataKeys(workspace);
     lockVault(workspace);
     rmSync(workspace, { recursive: true, force: true });
   }
@@ -28,7 +36,7 @@ afterEach(() => {
 });
 
 function fixtureWorkspace(): string {
-  const workspace = mkdtempSync(join(tmpdir(), "amc-c9-full-session-"));
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-c9-full-session-")));
   workspaces.push(workspace);
   for (const key of ["AMC_SESSION_STORE", "AMC_EXPECTED_MONITOR_FINGERPRINT", "AMC_NO_SIGN"]) vi.stubEnv(key, undefined);
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "validation-session-fixture");
@@ -54,6 +62,79 @@ function recordSession(workspace: string, sessionId: string, agentId = "fixture-
     service.disposeWithoutClosing();
   }
 }
+
+async function recordEncryptedInlineSession(workspace: string, sessionId: string): Promise<string> {
+  const policy = loadOpsPolicy(workspace);
+  writeFileSync(opsPolicyPath(workspace), YAML.stringify({
+    ...policy, opsPolicy: { ...policy.opsPolicy, encryption: { ...policy.opsPolicy.encryption, ledgerEncryptionEnabled: true } }
+  }));
+  signOpsPolicy(workspace);
+  await rotateDataKey(workspace);
+  const ledger = openLedger(workspace);
+  const store = openSessionEventStore(workspace, "sqlite");
+  const append = store.appendSessionEvent.bind(store);
+  // Keep the native envelope and seal, but exercise the SQLite verifier's encrypted-inline row format.
+  vi.spyOn(store, "appendSessionEvent").mockImplementation(input =>
+    input.eventType === "audit" ? ledger.appendEvidenceDetailed({ ...input, inline: true }) : append(input));
+  const service = new SessionService(workspace, store);
+  try {
+    const digest = sha256Hex("fixture");
+    service.open({ sessionId, agentId: "fixture-agent", harnessVersion: "fixture", compositionDigest: digest, policyDigest: digest });
+    const { eventId } = service.recordProjectedEvidence({
+      eventType: "audit", payload: "encrypted fixture", meta: { auditType: "TOOL_CALL_DENIED", denialStage: "guard" }
+    });
+    service.close({ reason: "completed" });
+    const row = ledger.getAllEvents().find(event => event.id === eventId);
+    expect(isEncryptedField(row?.payload_inline)).toBe(true);
+    return eventId;
+  } finally {
+    service.disposeWithoutClosing();
+    ledger.close();
+  }
+}
+
+test("a signed rewind that cites a missing checkpoint blocks batch validation evidence", async () => {
+  const workspace = fixtureWorkspace();
+  const sessionId = "broken-rewind";
+  recordSession(workspace, sessionId);
+  const collect = () => collectValidationSessions({ workspace, agentId: "fixture-agent", since: 0, now: Date.now() });
+  expect((await collect()).verified).toContainEqual(expect.objectContaining({
+    reference: expect.objectContaining({ kind: "session-chain", id: sessionId })
+  }));
+  appendOpsAuditEvent({
+    workspace, auditType: REWIND_INTENDED_AUDIT, subjectId: sessionId,
+    payload: { v: 1, sessionId, toTurn: 1, files: [{ checkpointEventId: "missing-checkpoint", commitmentEventId: null, action: "restore" }] }
+  });
+  expect(await verifyAgentRuns(workspace, [sessionId])).toEqual([expect.objectContaining({
+    sessionId, ok: false, ledgerOk: true, sessionChainErrors: [expect.stringContaining("cites checkpoint row missing-checkpoint")]
+  })]);
+  const rejected = await collect();
+  expect(rejected.verified.filter(({ reference }) => reference.facts.sessionId === sessionId)).toEqual([]);
+  expect(rejected.unverifiable).toContainEqual(expect.objectContaining({ kind: "session-chain", id: sessionId }));
+});
+
+test("a locked vault leaves an otherwise valid signed inline payload unevaluated and blocks validation evidence", async () => {
+  const workspace = fixtureWorkspace();
+  const sessionId = "locked-inline-payload";
+  const eventId = await recordEncryptedInlineSession(workspace, sessionId);
+  const authority = captureValidationEvidenceKeys(workspace);
+  const collect = () => collectValidationSessions({
+    workspace, agentId: "fixture-agent", since: 0, now: Date.now(), validationAuthority: authority
+  });
+  expect((await collect()).verified).toContainEqual(expect.objectContaining({
+    reference: expect.objectContaining({ kind: "session-chain", id: sessionId })
+  }));
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
+  closeLedgerDataKeys(workspace);
+  lockVault(workspace);
+  expect(await verifyAgentRuns(workspace, [sessionId], authority.ledgerTrust)).toEqual([expect.objectContaining({
+    sessionId, ledgerOk: true,
+    payloadsNotEvaluated: [`Event ${eventId} payload not evaluated: the ledger key is unavailable here`]
+  })]);
+  const rejected = await collect();
+  expect(rejected.verified.filter(({ reference }) => reference.facts.sessionId === sessionId)).toEqual([]);
+  expect(rejected.unverifiable).toContainEqual(expect.objectContaining({ kind: "session-chain", id: sessionId }));
+});
 
 test("a corrupted stored payload removes every reference from its session", async () => {
   const workspace = fixtureWorkspace();
@@ -126,7 +207,7 @@ test("streams the selected time window and refuses a complete oversized window w
   const old = JSON.stringify({ ...recentRows[0], session_id: "outside-window", ts: cutoff - 1 });
   writeFileSync(jsonlEventsPath(workspace), `${`${old}\n`.repeat(4001)}${recentRows.map(row => JSON.stringify(row)).join("\n")}`);
   expect(readValidationSessionRows(workspace, "jsonl", { since: cutoff, now: cutoff }).events.map(row => row.id))
-    .toEqual(recentRows.map(row => row.id));
+    .toEqual(recentRows.filter(row => row.ts === cutoff).map(row => row.id));
   await expect(collectValidationSessions({ workspace, agentId: "fixture-agent", since: cutoff - 1, now: cutoff }))
     .rejects.toThrow(/4000 rows.*narrower --since/);
   writeFileSync(jsonlEventsPath(workspace), Buffer.alloc(16 * 1024 * 1024 + 1, " "));

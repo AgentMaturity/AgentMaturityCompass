@@ -6,6 +6,10 @@ import type { z } from "zod";
 const escaped = (value: string) => escapeTerminalControls(value)
   .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+const anchorAttributionLabels = {
+  "issuer-statement": "Issuer’s statement",
+  "recorded-trust-list-entry": "Recorded signed trust-list entry"
+};
 
 function list(items: readonly string[]): string {
   return items.length ? `<ul>${items.map(item => `<li>${escaped(item)}</li>`).join("")}</ul>` : "";
@@ -58,7 +62,8 @@ section{border-top:1px solid #777;padding:.75rem 0}h1,h2{line-height:1.2}h2{font
 <p>Self-issued by the assessed workspace’s own auditor key.</p>
 <p>Package content digest ${escaped(input.packageDigestSha256)}</p>
 <section><h2>Evidence keys</h2>${list(input.evidenceKeys.map(key => [
-  key.purpose, key.fingerprint ?? "fingerprint unavailable", key.anchor, key.trustListCheck, key.trustListId, key.refusal
+  key.purpose, key.fingerprint ?? "fingerprint unavailable", key.anchor,
+  key.anchorAttribution && anchorAttributionLabels[key.anchorAttribution], key.trustListCheck, key.trustListId, key.refusal
 ].filter(Boolean).join(" · ")))}</section>
 ${input.controls.map(controlHtml).join("\n")}
 ${input.context.length ? `<section><h2>Recorded context</h2>${list(input.context.map(referenceText))}</section>` : ""}

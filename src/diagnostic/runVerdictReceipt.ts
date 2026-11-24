@@ -22,6 +22,8 @@ export function appendDiagnosticFailureReceipt(ledger: Ledger, report: Diagnosti
   const meta = diagnosticFailureReceipt.parse({ auditType, agentId, runId, status, trustBoundaryViolated, reportSha256: report.reportJsonSha256 });
   const sessionId = `${diagnosticVerdictPrefix}${runId}`;
   ledger.startSession({ sessionId, runtime: "amc", binaryPath: diagnosticVerdictBinary, binarySha256: meta.reportSha256 });
-  ledger.appendEvidenceBatch([{ sessionId, runtime: "amc", eventType: "audit", ts: report.ts, meta }], { autoLink: false });
+  ledger.appendEvidenceBatch([{
+    sessionId, runtime: "amc", eventType: "audit", ts: report.ts, meta: { ...meta, source: "derived" }
+  }], { autoLink: false });
   ledger.sealSession(sessionId);
 }

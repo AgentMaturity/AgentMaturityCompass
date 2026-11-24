@@ -2,7 +2,8 @@ import { realpathSync } from "node:fs";
 import { verifyAgentRuns } from "../agent/runReport.js";
 import { eventMeta, evidenceProducer } from "../claims/evidenceProvenance.js";
 import { harnessRowsOf } from "../harness/harnessRows.js";
-import { verifyLedgerIntegrity } from "../ledger/ledgerVerification.js";
+import type { Ledger } from "../ledger/ledger.js";
+import { GATEWAY_SESSION_STALE_AFTER_MS, isLiveLegacySession } from "../ledger/sessionLiveness.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { verifySessionRecords } from "../persistence/sessionRecordVerification.js";
 import { verifyRowIntegrity } from "../persistence/sessionStoreVerification.js";
@@ -12,10 +13,13 @@ import { extractEnvelope } from "../session/sessionTypes.js";
 import { withContainedBlobReads } from "../storage/blobs/blobStore.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { isSha256HexDigest, sha256Hex } from "../utils/hash.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { auditTypeOf, subjectRole } from "./evidenceBinding.js";
+import { attributedValidationFinding, isDerivedPolicyFinding } from "./validationDiagnosticFinding.js";
 import { captureValidationEvidenceKeys } from "./validationEvidenceKeys.js";
-import { ensureValidationInputsStable, readValidationSessionRows, selectedValidationBackend, ValidationWindowLimitError } from "./validationSessionStore.js";
+import { validationOperationsVerifier } from "./validationOperationsRows.js";
+import { captureValidationLedgerSnapshot, ensureValidationInputsStable, readValidationSessionRows, selectedValidationBackend, ValidationSnapshotLimitError, ValidationWindowLimitError } from "./validationSessionStore.js";
 import { collectSuiteResults, type SuiteSession } from "./validationSuiteResults.js";
 import type { ValidationCollection, ValidationInput, ValidationObservation, ValidationReference } from "./validationControlEvidence.js";
 
@@ -26,10 +30,11 @@ function sessionRowReference(kind: string, row: EvidenceEvent, facts: Facts = {}
     outcome: "support", facts: { sessionId: row.session_id, firstRowId: row.id, lastRowId: row.id, firstSequence: seq, lastSequence: seq, ...facts } } };
 }
 
-function addApprovalRows(result: ValidationCollection, rows: readonly EvidenceEvent[], input: ValidationInput): void {
+function addApprovalRows(result: ValidationCollection, rows: readonly EvidenceEvent[], input: ValidationInput, workspaceId: string): void {
   const requests = new Map<string, { row: EvidenceEvent; turn: number; step: number | null } | null>();
   const answers = new Map<string, ValidationObservation | null>();
   for (const row of rows) {
+    if ((row.event_type !== "approval/request" && row.event_type !== "approval/answer") || !belongs(row, input, workspaceId, rows[0])) continue;
     if (row.event_type === "approval/request") {
       const request = readApprovalRequestMeta(row.meta_json);
       if (request !== null) requests.set(request.approvalId, requests.has(request.approvalId) ? null : { row, turn: request.turn, step: request.step });
@@ -70,7 +75,7 @@ function belongs(row: EvidenceEvent, input: ValidationInput, workspaceId: string
   return subjectRole(opening, input.agentId, "agent") === "positive";
 }
 
-function hasSeal(record: SessionRecord | undefined, rows: EvidenceEvent[], keys: string[]): boolean {
+function hasSeal(record: SessionRecord | undefined, rows: readonly EvidenceEvent[], keys: string[]): boolean {
   if (!record || !Number.isSafeInteger(record.started_ts) || record.started_ts < 0 || record.ended_ts === null ||
     !Number.isSafeInteger(record.ended_ts) || record.ended_ts < record.started_ts || !record.session_seal_sig ||
     record.session_final_event_hash === null || !isSha256HexDigest(record.session_final_event_hash)) {
@@ -81,7 +86,7 @@ function hasSeal(record: SessionRecord | undefined, rows: EvidenceEvent[], keys:
   return errors.length === 0;
 }
 
-function addNative(result: ValidationCollection, rows: EvidenceEvent[], input: ValidationInput, workspaceId: string): void {
+function addNative(result: ValidationCollection, rows: readonly EvidenceEvent[], input: ValidationInput, workspaceId: string): void {
   const first = rows[0]!, last = rows[rows.length - 1]!;
   if (inWindow(last, input)) {
     const facts = { firstRowId: first.id, lastRowId: last.id, firstSequence: 0,
@@ -90,9 +95,8 @@ function addNative(result: ValidationCollection, rows: EvidenceEvent[], input: V
     result.verified.push({ reference: { ...ref.reference, id: last.session_id } },
       { reference: { ...ref.reference, id: last.session_id, kind: "run-signing" } });
   }
-  const ownRows = rows.filter(row => belongs(row, input, workspaceId, first));
-  addApprovalRows(result, ownRows, input);
-  const windowRows = ownRows.filter(row => inWindow(row, input));
+  addApprovalRows(result, rows, input, workspaceId);
+  const windowRows = rows.filter(row => inWindow(row, input) && belongs(row, input, workspaceId, first));
   const indexed = new Map(windowRows.map(row => [row.id, row]));
   for (const harness of harnessRowsOf(windowRows)) {
     const row = indexed.get(harness.eventId)!;
@@ -105,11 +109,15 @@ function addNative(result: ValidationCollection, rows: EvidenceEvent[], input: V
   }
 }
 
-function addAudits(result: ValidationCollection, rows: EvidenceEvent[], input: ValidationInput, workspaceId: string, opening: EvidenceEvent | undefined): void {
-  for (const row of rows) {
+function addAudits(result: ValidationCollection, candidate: Candidate, input: ValidationInput, workspaceId: string, keys: string[], ledger: Ledger | null): void {
+  for (const row of candidate.rows) {
     if (!inWindow(row, input)) continue;
     const meta = eventMeta(row);
-    const own = belongs(row, input, workspaceId, opening);
+    const derived = candidate.record?.binary_path === "amc-diagnostic-audits" && isDerivedPolicyFinding(row);
+    const attributed = derived
+      ? attributedValidationFinding(row, input.agentId, workspaceId, keys, ledger) : null;
+    if (derived && !attributed) continue;
+    const own = attributed !== null || belongs(row, input, workspaceId, candidate.opening);
     const system = row.session_id === "system" && sameScope(meta, workspaceId) &&
       (meta.agentId === undefined || meta.agentId === null || meta.agentId === input.agentId) &&
       evidenceProducer(row) === "amc-runtime" && meta.trustTier !== "SELF_REPORTED" && extractEnvelope(row.meta_json)?.synthetic !== true;
@@ -123,7 +131,7 @@ function addAudits(result: ValidationCollection, rows: EvidenceEvent[], input: V
       if (incidentId !== null) result.verified.push(sessionRowReference("incident", row, { incidentId }));
     }
     if (row.event_type !== "audit" && !Array.isArray(meta.controlIds)) continue;
-    const event = { ...row, payload_inline: signedInlinePayload(input.workspace, row) };
+    const event = { ...(attributed ?? row), payload_inline: signedInlinePayload(input.workspace, row) };
     if (auditTypeOf(event) === null && !Array.isArray(meta.controlIds)) continue;
     result.verified.push({ ...sessionRowReference("ledger-event", row), event });
   }
@@ -139,10 +147,10 @@ function signedInlinePayload(workspace: string, row: EvidenceEvent): string | nu
 const stringOrNull = (value: unknown): string | null => typeof value === "string" ? value : null;
 
 function matchesNativeIdentity(
-  rows: EvidenceEvent[], opening: EvidenceEvent | undefined, record: SessionRecord | undefined, input: ValidationInput, workspaceId: string
+  rows: readonly EvidenceEvent[], opening: EvidenceEvent | undefined, record: SessionRecord | undefined, input: ValidationInput, workspaceId: string
 ): boolean {
   const first = rows[0]!, last = rows[rows.length - 1]!;
-  if (first !== opening || last.event_type !== "session/close" || record?.binary_path !== input.agentId ||
+  if (first.id !== opening?.id || first.event_hash !== opening.event_hash || last.event_type !== "session/close" || record?.binary_path !== input.agentId ||
     record.runtime !== first.runtime || !belongs(first, input, workspaceId, undefined)) return false;
   const finalId = eventMeta(last).finalEventId;
   if (finalId !== undefined && finalId !== last.id) return false;
@@ -167,89 +175,135 @@ function exerciseTamperDetection(result: ValidationCollection, row: EvidenceEven
   result.verified.push({ reference: { ...reference, outcome: rejected ? "support" : "violation" } });
 }
 
-type Candidate = { readonly sessionId: string; readonly rows: EvidenceEvent[]; readonly opening?: EvidenceEvent; readonly record?: SessionRecord };
+type Candidate = {
+  readonly sessionId: string; readonly rows: EvidenceEvent[]; readonly opening?: EvidenceEvent;
+  readonly record?: SessionRecord; readonly first: EvidenceEvent; readonly last: EvidenceEvent;
+};
+
+function hasOperationsSeal(record: SessionRecord | undefined, last: EvidenceEvent, keys: string[]): boolean {
+  if (hasSeal(record, [last], keys)) return true;
+  return last.session_id === "system" && record !== undefined &&
+    isLiveLegacySession(record, last.ts, Date.now(), GATEWAY_SESSION_STALE_AFTER_MS);
+}
 
 function checkCandidates(result: ValidationCollection, input: ValidationInput, workspaceId: string, keys: string[], nativeBackend: boolean,
-  events: readonly EvidenceEvent[], records: readonly SessionRecord[]): Candidate[] {
-  const byId = new Map(records.map(record => [record.session_id, record]));
+  stored: ReturnType<typeof readValidationSessionRows>): Candidate[] {
+  const byId = new Map(stored.records.map(record => [record.session_id, record]));
   const grouped = new Map<string, EvidenceEvent[]>();
-  for (const row of events) {
+  for (const row of stored.events) {
     const rows = grouped.get(row.session_id);
     if (rows) rows.push(row); else grouped.set(row.session_id, [row]);
   }
   const candidates: Candidate[] = [];
   for (const [sessionId, rows] of grouped) {
-    const native = rows.find(row => extractEnvelope(row.meta_json) !== null);
+    const { first, last } = stored.boundaries.get(sessionId)!;
+    const record = byId.get(sessionId);
+    const native = [first, ...rows, last].find(row => row.event_type === "session/open" || extractEnvelope(row.meta_json) !== null);
     if (!nativeBackend && native !== undefined) continue;
     const opening = native?.event_type === "session/open" ? native : undefined;
     const subject = native !== undefined
       ? opening !== undefined && subjectRole(opening, input.agentId, "agent") === "positive"
-      : rows.some(row => belongs(row, input, workspaceId, undefined));
+      : rows.some(row => belongs(row, input, workspaceId, undefined)
+        || (record?.binary_path === "amc-diagnostic-audits" && isDerivedPolicyFinding(row)));
     if (!subject && sessionId !== "system") continue;
-    const record = byId.get(sessionId);
     const rowErrors: string[] = [];
-    for (const row of rows) verifyRowIntegrity(keys, row, rowErrors);
-    if (rowErrors.length > 0 || (sessionId !== "system" && !hasSeal(record, rows, keys)) ||
-      (native !== undefined && !matchesNativeIdentity(rows, opening, record, input, workspaceId))) {
+    for (const row of native === undefined ? rows : [first]) verifyRowIntegrity(keys, row, rowErrors);
+    if (native !== undefined || !rows.some(row => row.id === last.id)) verifyRowIntegrity(keys, last, rowErrors);
+    if (rowErrors.length === 0 && opening && last.event_type !== "session/close" && record?.ended_ts === null) {
+      result.unverifiable.push({ kind: "session-chain", id: sessionId,
+        reason: `Native session "${oneLineText(sessionId)}" has no signed close. Close or seal it before rebuilding.` });
+      continue;
+    }
+    const linked = rows.every(row => !stored.unlinked.has(row.id));
+    if (rowErrors.length > 0 || !linked || (native === undefined ? !hasOperationsSeal(record, last, keys) :
+      !hasSeal(record, [last], keys))) {
       result.unverifiable.push({ kind: "session-chain", id: sessionId, reason: "The session identity, row signatures or closing signature did not verify." });
       continue;
     }
-    candidates.push({ sessionId, rows, opening, record });
+    candidates.push({ sessionId, rows, opening, record, first, last });
   }
   return candidates;
 }
 
+function nativeContextMatches(candidate: Candidate, rows: readonly EvidenceEvent[], input: ValidationInput, workspaceId: string, keys: string[]): boolean {
+  if (!rows.length || rows.at(-1)?.event_hash !== candidate.last.event_hash ||
+    !matchesNativeIdentity(rows, candidate.opening, candidate.record, input, workspaceId)) return false;
+  // The whole-ledger proof supports historical keys elsewhere, but this package admits only its captured row key.
+  const problems: string[] = [];
+  for (const row of rows) verifyRowIntegrity(keys, row, problems);
+  return problems.length === 0;
+}
+
 function standaloneSuiteRows(candidates: readonly Candidate[], input: ValidationInput): EvidenceEvent[] {
-  return candidates.flatMap(({ rows, record, opening }) => {
-    const first = rows[0]!;
+  return candidates.flatMap(({ first, last, record, opening }) => {
     const meta = eventMeta(first);
-    return !opening && rows.length === 1 && record?.binary_path === "amc-eval-suite" && first.event_type === "audit" && inWindow(first, input) &&
+    return !opening && first.id === last.id && record?.binary_path === "amc-eval-suite" && first.event_type === "audit" && inWindow(first, input) &&
       meta.auditType === "EVAL_SUITE_RUN" && meta.suiteSha256 === record.binary_sha256 ? [first] : [];
   });
 }
 
+async function projectNativeSessions(result: ValidationCollection, input: ValidationInput, candidates: readonly Candidate[],
+  workspaceId: string, keys: string[], attempts: Map<string, SuiteSession>, ledger: Ledger | null): Promise<void> {
+  const targets = new Map(candidates.filter(candidate => candidate.opening).map(candidate => [candidate.sessionId, candidate] as const));
+  const accepted = new Set<string>();
+  const authority = input.validationAuthority ?? captureValidationEvidenceKeys(input.workspace);
+  let tamperExerciseRecorded = false;
+  // The shared full verifier still reads the workspace. The collector checks the
+  // input stamps around this call and matches the verified rows to the capture.
+  const proofs = await verifyAgentRuns(input.workspace, [...targets.keys()], authority.ledgerTrust, (id, rows) => {
+    const candidate = targets.get(id)!;
+    if (!nativeContextMatches(candidate, rows, input, workspaceId, keys)) return;
+    const { first, last, opening } = candidate;
+    accepted.add(id);
+    addNative(result, rows, input, workspaceId);
+    attempts.set(id, { openingMeta: eventMeta(opening!), firstRowId: first.id, lastRowId: last.id,
+      lastSequence: extractEnvelope(last.meta_json)?.seq ?? null, digestSha256: last.event_hash });
+    if (!tamperExerciseRecorded && inWindow(last, input)) {
+      exerciseTamperDetection(result, last, keys, input.now);
+      tamperExerciseRecorded = true;
+    }
+    addAudits(result, candidate, input, workspaceId, keys, ledger);
+  });
+  for (const proof of proofs) {
+    if (!accepted.has(proof.sessionId)) {
+      result.unverifiable.push({ kind: "session-chain", id: proof.sessionId, reason: nativeRefusal(proof) });
+    }
+  }
+}
+
 async function streamEvidence(result: ValidationCollection, input: ValidationInput, backend: "sqlite" | "jsonl", nativeBackend: boolean,
-  attempts: Map<string, SuiteSession>): Promise<EvidenceEvent[]> {
-  const { events, records } = readValidationSessionRows(input.workspace, backend, input);
-  if (!events.length) return [];
+  attempts: Map<string, SuiteSession>, ledger: Ledger | null): Promise<EvidenceEvent[]> {
+  const stored = readValidationSessionRows(input.workspace, backend, input, ledger);
+  if (!stored.events.length) return [];
   const authority = input.validationAuthority ?? captureValidationEvidenceKeys(input.workspace);
   const keys = [authority.publicKey("ledger-row")];
   const workspaceId = workspaceIdFromDirectory(input.workspace);
-  const candidates = checkCandidates(result, input, workspaceId, keys, nativeBackend, events, records);
-  const nativeIds = candidates.filter(candidate => candidate.opening).map(candidate => candidate.sessionId);
-  const proofs = await verifyAgentRuns(input.workspace, nativeIds, authority.ledgerTrust);
-  const accepted = new Set(proofs.flatMap(proof => proof.ok && !proof.payloadsNotEvaluated?.length ? [proof.sessionId] : []));
+  const candidates = checkCandidates(result, input, workspaceId, keys, nativeBackend, stored);
+  await projectNativeSessions(result, { ...input, validationAuthority: authority }, candidates, workspaceId, keys, attempts, ledger);
+  const operationsVerify = validationOperationsVerifier(input.workspace);
   const suites = standaloneSuiteRows(candidates, input);
-  let tamperExerciseRecorded = false;
-  let operationsVerified: boolean | undefined;
-  for (const { sessionId, rows, opening } of candidates) {
-    const first = rows[0]!, last = rows[rows.length - 1]!;
-    if (opening) {
-      if (!accepted.has(sessionId)) {
-        result.unverifiable.push({ kind: "session-chain", id: sessionId, reason: "The full agent run verifier did not accept this session." });
-        continue;
-      }
-      addNative(result, rows, input, workspaceId);
-      attempts.set(sessionId, { openingMeta: eventMeta(opening), firstRowId: first.id, lastRowId: last.id,
-        lastSequence: extractEnvelope(last.meta_json)?.seq ?? null, digestSha256: last.event_hash });
-      if (!tamperExerciseRecorded && inWindow(last, input)) {
-        exerciseTamperDetection(result, last, keys, input.now);
-        tamperExerciseRecorded = true;
-      }
-    } else {
-      if (operationsVerified === undefined) {
-        const proof = verifyLedgerIntegrity(input.workspace, { trust: authority.ledgerTrust });
-        operationsVerified = proof.chain.ok && proof.trustRoot.anchored && !proof.payloadsNotEvaluated?.length;
-        if (!operationsVerified) result.unverifiable.push({ kind: "session-chain", id: backend, reason: "The ledger verifier did not accept the operations rows." });
-      }
-      if (!operationsVerified) continue;
+  for (const candidate of candidates) {
+    if (candidate.opening) continue;
+    if (!operationsVerify(candidate.rows)) {
+      result.unverifiable.push({ kind: "session-chain", id: candidate.sessionId, reason: "The selected operations rows' payloads or receipts did not verify." });
+      continue;
     }
-    addAudits(result, rows, input, workspaceId, opening);
+    addAudits(result, candidate, input, workspaceId, keys, ledger);
   }
   return suites;
 }
 
-export async function collectValidationSessions(input: ValidationInput): Promise<ValidationCollection> {
+function nativeRefusal(proof: Awaited<ReturnType<typeof verifyAgentRuns>>[number]): string {
+  const blockers = proof.unfinalizedSessions?.filter(id =>
+    proof.sessionChainErrors.includes(`Session ${id} is not finalized; a complete-ledger verdict needs every other session closed and sealed`)) ?? [];
+  if (blockers.length) {
+    return `Open or interrupted native sessions block full verification: ${blockers.map(id => oneLineText(id)).join(", ")}. Close or seal them before rebuilding.`;
+  }
+  if (proof.payloadsNotEvaluated?.length) return "A session payload could not be checked because its key was unavailable.";
+  return "The full agent run verifier did not accept this session.";
+}
+
+export async function collectValidationSessions(input: ValidationInput, captured?: Ledger | null): Promise<ValidationCollection> {
   const result: ValidationCollection = { verified: [], unverifiable: [] };
   let workspace: string, selected: "sqlite" | "jsonl";
   try {
@@ -260,25 +314,39 @@ export async function collectValidationSessions(input: ValidationInput): Promise
     return result;
   }
   const scoped = { ...input, workspace };
+  let snapshot: ReturnType<typeof captureValidationLedgerSnapshot> = null;
+  try {
+    const unchanged = ensureValidationInputsStable(workspace);
+    if (captured === undefined) snapshot = captureValidationLedgerSnapshot(workspace);
+    await collectSessionBackends(result, scoped, selected, snapshot?.ledger ?? captured ?? null);
+    unchanged();
+  } catch (error) {
+    if (error instanceof ValidationWindowLimitError || error instanceof ValidationSnapshotLimitError) throw error;
+    return { verified: [], unverifiable: [{ kind: "session-chain", id: "workspace",
+      reason: "The evidence inputs changed or the ledger snapshot could not be captured safely." }] };
+  } finally {
+    snapshot?.close();
+  }
+  return result;
+}
+
+async function collectSessionBackends(result: ValidationCollection, scoped: ValidationInput, selected: "sqlite" | "jsonl", ledger: Ledger | null): Promise<void> {
   const attempts = new Map<string, SuiteSession>();
   const suites: EvidenceEvent[] = [];
   for (const backend of selected === "jsonl" ? ["jsonl", "sqlite"] as const : ["sqlite"] as const) {
     try {
-      const unchanged = ensureValidationInputsStable(workspace);
       const projected: ValidationCollection = { verified: [], unverifiable: [] };
       const projectedAttempts = new Map<string, SuiteSession>();
       const backendSuites = await withContainedBlobReads(16 * 1024 * 1024, () => withContainedJsonlReads(
-        () => streamEvidence(projected, scoped, backend, backend === selected, projectedAttempts)));
-      unchanged();
+        () => streamEvidence(projected, scoped, backend, backend === selected, projectedAttempts, ledger)));
       suites.push(...backendSuites);
       result.verified.push(...projected.verified);
       result.unverifiable.push(...projected.unverifiable);
       for (const [key, value] of projectedAttempts) attempts.set(key, value);
     } catch (error) {
-      if (error instanceof ValidationWindowLimitError) throw error;
+      if (error instanceof ValidationWindowLimitError || error instanceof ValidationSnapshotLimitError) throw error;
       result.unverifiable.push({ kind: "session-chain", id: backend, reason: "The store could not be safely read or its signed chains did not verify." });
     }
   }
   collectSuiteResults(result, scoped, suites, attempts);
-  return result;
 }

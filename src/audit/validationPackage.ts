@@ -16,7 +16,7 @@ import { interactiveOperator } from "../vault/operatorContext.js";
 import { getValidationCatalogue, validationTypes, type ValidationType } from "../compliance/validationCatalogues.js";
 import { consistentValidationControl, evaluateValidationControl, validationControlEvidence, type ValidationInput } from "../compliance/validationControlEvidence.js";
 import { collectValidationEvidence } from "../compliance/validationEvidenceInputs.js";
-import { captureValidationEvidenceKeys, validationEvidenceKeySchema } from "../compliance/validationEvidenceKeys.js";
+import { captureValidationEvidenceKeys, validationEvidenceKeySchema, validationKeyAnchorAttribution } from "../compliance/validationEvidenceKeys.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { assertAuditCliOwnerMode } from "./auditCli.js";
 import { binderSignatureSchema } from "./binderSchema.js";
@@ -133,7 +133,7 @@ export async function buildValidationPackage(options: BuildInput) {
     schemaVersion: "amc.validation-evidence.v2", type: input.type, agentId: input.agentId,
     workspaceId: workspaceIdFromDirectory(input.workspace), workspaceSignerId: sha256Hex(key.pem),
     issuance: "self-issued", generatedAt: input.now, since: input.since, notice: NOTICE,
-    evidenceKeys: validationAuthority.evidenceKeys });
+    evidenceKeys: validationAuthority.evidenceKeys.map(record => ({ ...record, anchorAttribution: validationKeyAnchorAttribution(record) })) });
   const withDigest = { ...content, packageDigestSha256: sha256Hex(canonicalize(content)) };
   const html = renderValidationBinder(withDigest);
   const checkedBody = { ...withDigest, binderSha256: sha256Hex(html) };
@@ -163,11 +163,14 @@ function consistentPackage(body: z.infer<typeof bodySchema>): boolean {
   const decisions = body.controls.flatMap(control => control.applicability === null ? [] : [control.applicability]);
   const inWindow = (ref: { ts: number | null }) => ref.ts === null || (ref.ts >= body.since && ref.ts <= body.generatedAt);
   const key = body.evidenceKeys.find(record => record.purpose === "artifact-seal");
+  // Earlier v2 packages did not carry labels. Render those records as originally signed.
+  const attributionsAgree = body.evidenceKeys.every(record => record.anchorAttribution === undefined) ||
+    body.evidenceKeys.every(record => record.anchorAttribution === validationKeyAnchorAttribution(record));
   return body.since <= body.generatedAt && body.controls.length === specs.length &&
     body.controls.every((control, index) => consistentValidationControl(specs[index]!, control) && control.references.every(inWindow)) &&
     decisions.length <= 1 && decisions.every(decision => decision.recordedAt === body.generatedAt) &&
     body.context.every(ref => ref.outcome === "context" && inWindow(ref)) &&
-    new Set(body.evidenceKeys.map(record => record.purpose)).size === body.evidenceKeys.length &&
+    new Set(body.evidenceKeys.map(record => record.purpose)).size === body.evidenceKeys.length && attributionsAgree &&
     key?.fingerprint === body.workspaceSignerId && key.refusal === null &&
     sha256Hex(canonicalize(content)) === packageDigestSha256 && sha256Hex(renderValidationBinder(body)) === binderSha256;
 }

@@ -210,9 +210,9 @@ function noteMissingLegacyDiagnostics(input: ValidationInput, result: Validation
   }
 }
 
-function addDiagnostics(input: ValidationInput, result: ValidationCollection, authority: ValidationEvidenceAuthority): void {
+function addDiagnostics(input: ValidationInput, result: ValidationCollection, authority: ValidationEvidenceAuthority, captured?: Ledger | null): void {
   try {
-    const read = openValidationLedgerSnapshot(input.workspace, ledger => {
+    const readDiagnosticsFrom = (ledger: Ledger) => {
       const receiptIds = readDiagnosticReceipts(input, result, ledger, authority);
       const files = agentRunFiles(input.workspace, input.agentId);
       if (files.length > MAX_DIAGNOSTIC_FILES) {
@@ -221,7 +221,9 @@ function addDiagnostics(input: ValidationInput, result: ValidationCollection, au
         readDiagnostics(input, result, files, ledger, [authority.publicKey("artifact-seal")], receiptIds);
       }
       noteMissingLegacyDiagnostics(input, result, files, ledger);
-    });
+    };
+    const read = captured === undefined ? openValidationLedgerSnapshot(input.workspace, readDiagnosticsFrom)
+      : captured === null ? null : readDiagnosticsFrom(captured);
     if (read === null && agentRunFiles(input.workspace, input.agentId).length > 0) throw new Error("No local diagnostic ledger");
   } catch (error) {
     if (error instanceof ValidationWindowLimitError) throw error;
@@ -231,13 +233,13 @@ function addDiagnostics(input: ValidationInput, result: ValidationCollection, au
 }
 
 /** Re-read signed configuration and diagnostic artifacts without creating or repairing workspace state. */
-export function collectValidationArtifacts(input: ValidationInput): ValidationCollection {
+export function collectValidationArtifacts(input: ValidationInput, captured?: Ledger | null): ValidationCollection {
   const result: ValidationCollection = { verified: [], unverifiable: [] };
   const authority = input.validationAuthority ?? captureValidationEvidenceKeys(input.workspace);
   if (amcVersion !== "unknown") result.verified.push(record("installed-version", "amc", sha256Hex(amcVersion), { version: amcVersion }, "context"));
   addConfig(input, result, authority);
   addFloor(result);
   addRetention(input, result, authority);
-  addDiagnostics(input, result, authority);
+  addDiagnostics(input, result, authority, captured);
   return result;
 }

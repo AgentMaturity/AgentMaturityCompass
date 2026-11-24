@@ -14,6 +14,7 @@ export const validationEvidenceKeySchema = z.strictObject({
   purpose: z.enum(purposes),
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
   anchor: z.enum(["independent-pin", "trust-list", "machine-key-record", "none"]),
+  anchorAttribution: z.enum(["issuer-statement", "recorded-trust-list-entry"]).optional(),
   trustListCheck: z.enum(["not-configured", "not-listed", "admitted", "wrong-purpose", "not-yet-valid", "expired", "revoked", "distrusted", "unavailable"]),
   trustListId: z.string().nullable(),
   refusal: z.string().nullable()
@@ -21,6 +22,11 @@ export const validationEvidenceKeySchema = z.strictObject({
 
 type EvidenceKey = Readonly<z.infer<typeof validationEvidenceKeySchema>>;
 interface KeyCheck { readonly record: EvidenceKey; readonly pem: string | null }
+
+export function validationKeyAnchorAttribution(key: EvidenceKey): NonNullable<EvidenceKey["anchorAttribution"]> {
+  return key.anchor === "trust-list" && key.trustListCheck === "admitted" && key.trustListId !== null && key.refusal === null
+    ? "recorded-trust-list-entry" : "issuer-statement";
+}
 
 export interface ValidationEvidenceAuthority {
   readonly evidenceKeys: readonly EvidenceKey[];
