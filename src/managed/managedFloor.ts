@@ -132,10 +132,15 @@ export function managedShellEgressForbidden(state: ManagedState): boolean {
   return state.state === "refused" || (state.state === "active" && state.policy.floor.tools?.shellEgress === false);
 }
 
-/** Why the folder's command hooks or MCP servers must not start: the floor's `extensions` section says false, or it is refused. */
-export function managedExtensionRefusal(state: ManagedState, setting: "workspaceCommandHooks" | "workspaceMcpServers" | "unreviewedSkills"): string | null {
+/** A refused floor disables extensions. Sampling also requires an explicit opt-in from an active floor. */
+export function managedExtensionRefusal(state: ManagedState, setting: "workspaceCommandHooks" | "workspaceMcpServers" | "unreviewedSkills" | "mcpSampling"): string | null {
   if (state.state === "none") return null;
   if (state.state === "refused") return refusedFloorWords(state.reason);
+  if (setting === "mcpSampling") {
+    const choice = state.policy.floor.extensions?.mcpSampling;
+    if (choice === true) return null;
+    return `managed-floor: extensions.mcpSampling is ${choice === false ? "false" : "absent"} (${managedLabel(state.policy)}). Ask your organisation to set extensions.mcpSampling: true to permit MCP sampling.`;
+  }
   if (state.policy.floor.extensions?.[setting] !== false) return null;
   return setting === "workspaceCommandHooks"
     ? `managed-floor: extensions.workspaceCommandHooks is false (${managedLabel(state.policy)}), so this folder's command hooks do not run.`

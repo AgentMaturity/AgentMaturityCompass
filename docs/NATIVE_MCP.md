@@ -1,4 +1,4 @@
-# Governed native MCP tools and resources
+# Governed native MCP tools, resources, prompts and sampling
 
 AMC can mount an explicitly configured stdio or Streamable HTTP MCP server into the native workspace tool pipeline. Discovery connects to the operator-selected server and reads its catalog. It does not grant the agent permission to call a tool.
 
@@ -186,6 +186,34 @@ amc agent-loop mcp-catalog --config mcp.json --authorize
 AMC discovers the authorization server from the server's protected-resource metadata, checks that the metadata names this server, that the authorization server's metadata names the same issuer and that it supports S256 PKCE, then prints an authorization URL on stderr. Open it in a browser; AMC never opens one. The loopback callback checks `state` and the issuer (`iss`), exchanges the code with the PKCE verifier and the server's resource indicator, stores the grant in the AMC credential store under the issuer and resource, and reads the catalog. If the server answers `insufficient_scope`, AMC asks for the union of the granted and challenged scopes, at most twice. Server error text, codes and tokens are never printed.
 
 Later `agent-loop run` and `chat` invocations and ACP sessions rediscover the server's current issuer, use only the grant stored for that issuer and resource, refresh it when it is due, and send the token only in the `Authorization` header to the pinned endpoint. Without a usable grant they fail with `AUTH_REQUIRED` and the `--authorize` command. A refresh re-reads the stored grant under the credential store's cross-process lock and refreshes only if no other process or mount already did, so a rotating refresh token is redeemed once; the rotated grant is stored even if the caller stops waiting. During a mount, an OAuth HTTP transport renews its bearer the same way before a request once the token is within 60 seconds of expiry, for the same issuer, resource and endpoint. If the server rejects a token, the mount is disposed and the next mount refreshes or asks for `--authorize`. The `mcp-catalog` output and mount receipt record `auth: { issuer, scopes, tokenExpiresAt }`, never a token. Authorization-server endpoints must be HTTPS; literal loopback HTTP is accepted only for a loopback development MCP endpoint. Stdio servers keep using `envRefs`. Applications that call `mountNativeMcpServer` directly supply the resolved `Authorization` header themselves.
+
+## Use a server prompt
+
+List the prompts a server offers with `amc agent-loop mcp-catalog --config mcp.json --prompts`. Add `--json` for structured output. If the server needs OAuth, authorize it with a separate catalog command first. Prompt listing grants no tools.
+
+Use a named prompt on the next `agent-loop run`. The name includes the server id:
+
+```sh
+amc agent-loop run 'Summarize the checklist.' --mcp-prompt mcp:local-tools/checklist --mcp-prompt-arg 'topic=review'
+```
+
+AMC resolves the server id in the same scopes as `--mcp`. Use `--mcp-prompt-config mcp.json` to select a particular configuration file. Project MCP configurations need a valid signature and a trusted folder. A prompt fetch sends only the arguments you provide, after AMC checks them against the server's declaration. The model has no prompt-fetch tool. Prompt use requires a live terminal and an operator-owned workspace. Use it on a normal turn without audio input, a workflow plan, goal rounds or plan mode. Prompt listing also works in scripts.
+
+AMC lists up to 256 prompts across 32 pages and 512 KiB of catalog data. Names are at most 128 bytes and descriptions are at most 1,024 bytes. You can provide up to 32 arguments of 4 KiB each and 16 KiB total. The returned content may contain up to 32 text messages and 64 KiB of text. AMC places accepted text in a marked untrusted block on the user side, regardless of the roles named by the server. Embedded images, resources and other content types cause a refusal. A finding from the untrusted-text scan or an attempt to use a fence marker also causes a refusal. The scan checks known patterns and cannot establish that the text is safe. `amc session show` lists the signed prompt decision and digests of the arguments and returned text.
+
+If the workspace has a `UserPromptSubmit` hook, it sees the combined opening message, including the marked server text. AMC also screens any operator text before contacting the server. A denial stops the run before a model request. A deciding hook requires the complete opening message within 128 KiB. AMC refuses larger messages even if the hook accepts digests for ordinary prompts.
+
+## Allow a server to request a model call
+
+MCP calls this operation *sampling*. It is off by default. For one reviewed server, set `"schemaVersion": 2` at the top level of its configuration and `"sampling": true` inside `"server"`. Version 1 files still work for ordinary tools and resources. In the project scope, review the new SHA-256 in `amc mcp list` and run `amc mcp sign <id> --scope project --expect-digest <sha256>`. Sampling requires a valid workspace BUNDLE signature in `<file>.sig`, including for configurations outside the project scope. If you provision the same server file in another scope, copy the exact reviewed bytes and their signature. A project or folder configuration also requires that folder's trust on this machine.
+
+When an organisation floor is installed, its administrator must set `extensions.mcpSampling: true` to permit sampling. An absent key, `false`, a refused floor, or `extensions.workspaceMcpServers: false` disables it. Without a floor, the signed per-server settings and human approval still apply. See [Organisation floor](MANAGED_POLICY.md).
+
+Sampling is available in `agent-loop run` and `agent-loop chat` with a POSIX stdio server that negotiates the MCP `initialize` protocol. A person must approve each request through a live approval channel. The approval shows the server id and the full text sent to the model after redaction and fencing. If the full text cannot be shown, AMC refuses the request. `PermissionRequest` hooks can deny the request and cannot approve it on a person's behalf.
+
+AMC pins the session's current model and route for each preview. It refuses to send or deliver a sample if the session switches routes while the request is active. AMC charges usage to the workspace agent's budget. Plan mode and runs that enforce a per-run token or cost cap refuse sampling. AMC ignores the server's model preferences, system prompt and `includeContext` setting. The model receives only the approved, fenced server text. A server request with tools is refused. The redacted answer goes back to the requesting server. AMC keeps the signed model request and outcome in a linked isolated session, so the answer is absent from the conversation and cannot trigger a tool call there.
+
+A request can include up to eight messages, eight text parts total, and 8 KiB of text and can ask for up to 512 output tokens. AMC caps responses at 16 KiB. A session allows up to eight attempts, with at most three per server and at least one second between attempts in that session. The limits carry over when the session resumes. Only one sampling request runs at a time. An invalid, unapproved or over-limit request returns a JSON-RPC error. ACP refuses sampling requests. When sampling is off, AMC records at most one disabled request per session. `amc session show` lists the signed sampling decision, approval reference and digests, with references to the model request and outcome when present.
 
 ## Elicitation, subscriptions and stdio restart
 

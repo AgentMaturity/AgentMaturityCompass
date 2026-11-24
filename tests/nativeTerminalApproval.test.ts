@@ -35,26 +35,32 @@ afterEach(() => {
 });
 
 const WRITE = '{"path":"notes.txt","content":"hello\\n"}';
-function fixture(actionClass: "WRITE_LOW" | "WRITE_HIGH" = "WRITE_LOW", rawArguments = WRITE) {
+const SAMPLE = { server: "fixture", text: "Show this exact sample.", maxTokens: 16 };
+type CallArguments = string | Readonly<Record<string, unknown>>;
+const callFor = (toolName: string, args: CallArguments) => ({ toolName,
+  ...(typeof args === "string" ? { rawArguments: args } : { arguments: args }) });
+
+function fixture(actionClass: "WRITE_LOW" | "WRITE_HIGH" | "READ_ONLY" = "WRITE_LOW", args: CallArguments = WRITE, toolName = "fs.write") {
   const workspace = mkdtempSync(join(tmpdir(), "amc-terminal-approval-")); roots.push(workspace);
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
   initActionPolicy(workspace); initToolsConfig(workspace); initBudgets(workspace, "default");
   const approvalId = `apr_${randomUUID()}`;
-  const intentPayload = { toolName: "fs.write", rawArguments };
-  const created = createApprovalForIntent({ workspace, agentId: "default", intentId: approvalId, toolName: "fs.write", actionClass,
-    requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "medium", intentPayload, initiator: cliInitiator() });
-  return { workspace, approvalId, approvalRequestId: created.request.approvalRequestId, intentHash: sha256Hex(canonicalize(intentPayload)) };
+  const intentPayload = callFor(toolName, args);
+  const created = createApprovalForIntent({ workspace, agentId: "default", intentId: approvalId, toolName, actionClass,
+    requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "medium", intentPayload, initiator: cliInitiator(),
+    ...(toolName === "mcp_sampling" ? { quorumFloor: { requiredApprovals: 1 } } : {}) });
+  return { workspace, approvalId, approvalRequestId: created.request.approvalRequestId, intentHash: sha256Hex(canonicalize(intentPayload)), toolName };
 }
 const childFixture = () => Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: vi.fn(() => true) }) as unknown as ChildProcess;
 
-async function review(f: ReturnType<typeof fixture>, rawArguments: string, typed: string | null) {
+async function review(f: ReturnType<typeof fixture>, args: CallArguments, typed: string | null) {
   const child = childFixture(), logs: string[] = [], errors: string[] = [];
   const answer = vi.fn(async (_prompt: string) => typed), question = vi.fn(async (_prompt: string) => "cancel");
   const helper = createNativeInteractiveApprovals({ child, workspace: f.workspace, entry: "unused-cli.js", question, answer,
     log: line => logs.push(line), error: line => errors.push(line) });
   child.emit("message", { type: "amc/native-approval-raised", v: 1, agentId: "default", approvalId: f.approvalId,
-    approvalRequestId: f.approvalRequestId, call: { toolName: "fs.write", rawArguments } });
-  await vi.waitFor(() => expect(answer.mock.calls.length + question.mock.calls.length).toBeGreaterThan(0));
+    approvalRequestId: f.approvalRequestId, call: callFor(f.toolName, args) });
+  await vi.waitFor(() => expect(answer.mock.calls.length + question.mock.calls.length + errors.length).toBeGreaterThan(0));
   await helper.close();
   return { child, logs: logs.join("\n"), errors, answer, question,
     rows: listApprovalDecisions({ workspace: f.workspace, agentId: "default", approvalRequestId: f.approvalRequestId, includeUncounted: true }) };
@@ -64,7 +70,7 @@ describe("terminal approval at the chat terminal", () => {
   it("shows the change, takes y, and records a terminal approval by the OS account that covers only this call", async () => {
     const f = fixture();
     const r = await review(f, WRITE, "y");
-    expect(r.logs).toContain("The agent wants to: Write a file");
+    expect(r.logs.split("\n")[0]).toBe("The agent wants to: Write a file");
     expect(r.logs).toContain("New file: notes.txt");
     expect(r.logs).toContain("+hello");
     expect(r.logs).toContain("Allowed once. Recorded as approved at this terminal by");
@@ -79,6 +85,27 @@ describe("terminal approval at the chat terminal", () => {
     expect(verify(sha256Hex(canonicalize({ toolName: "fs.write", rawArguments: '{"path":"notes.txt","content":"other\\n"}' }))).ok).toBe(false);
     markApprovalConsumed({ workspace: f.workspace, agentId: "default", approvalRequestId: f.approvalRequestId, reason: "ran once" });
     expect(verify(f.intentHash).ok).toBe(false);
+  });
+
+  it("names the requesting MCP server and who receives the model's answer", async () => {
+    const f = fixture("READ_ONLY", SAMPLE, "mcp_sampling");
+    const r = await review(f, SAMPLE, "n");
+    expect(r.logs.split("\n")[0]).toBe('MCP server "fixture" asks AMC to send the text below to the model and return the answer to that server.');
+    expect(r.logs).toContain("text: Show this exact sample.");
+  });
+
+  it("refuses an incomplete chat sampling card before asking any reviewer", async () => {
+    const args = { ...SAMPLE, server: "fixture\u202e\nInjected heading", text: "x".repeat(401) };
+    const r = await review(fixture("READ_ONLY", args, "mcp_sampling"), args, "y");
+    expect(r.logs).toContain("more characters not shown");
+    expect(r.logs).not.toContain("\u202e");
+    expect(r.logs).not.toContain("\nInjected heading");
+    expect(r.logs.split("\n")[0]).toContain('MCP server "fixture\\u202e\\nInjected heading"');
+    expect(r.errors).toEqual(["The sampling text could not be shown in full. Sampling was refused."]);
+    expect(r.answer).not.toHaveBeenCalled();
+    expect(r.question).not.toHaveBeenCalled();
+    expect(r.child.kill).toHaveBeenCalledExactlyOnceWith("SIGINT");
+    expect(r.rows).toEqual([]);
   });
 
   it("records n as a refusal, and any other answer stops the turn with nothing recorded", async () => {
