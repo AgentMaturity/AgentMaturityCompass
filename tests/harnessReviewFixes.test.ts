@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +24,8 @@ vi.mock("../src/managed/managedPolicy.js", async importOriginal => ({
   loadManagedState: () => floor.state
 }));
 
+/** Absolute: the host utility, not a package binary (Node has no mkfifo API). */
+const mkfifo = (path: string): void => { if (spawnSync("/usr/bin/mkfifo", [path]).status !== 0) throw new Error("mkfifo failed"); };
 const dirs: string[] = [];
 afterEach(() => { floor.state = { state: "none" }; vi.unstubAllEnvs(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 const temp = (name: string): string => { const dir = realpathSync(mkdtempSync(join(tmpdir(), name))); dirs.push(dir); return dir; };
@@ -52,9 +54,9 @@ describe("harness record review fixes (HP-35)", () => {
     const { dir, home } = folder();
     const outside = temp("amc-harness-outside-");
     writeFileSync(join(outside, "big.yaml"), "a: 1\n");
-    for (const rel of [".amc/approval-policy.yaml", ".amc/budgets.yaml", "AGENTS.md", ".amc/hooks.json"]) { rmSync(join(dir, rel), { force: true }); execFileSync("mkfifo", [join(dir, rel)]); }
+    for (const rel of [".amc/approval-policy.yaml", ".amc/budgets.yaml", "AGENTS.md", ".amc/hooks.json"]) { rmSync(join(dir, rel), { force: true }); mkfifo(join(dir, rel)); }
     mkdirSync(join(dir, ".amc", "mcp"), { recursive: true });
-    execFileSync("mkfifo", [join(dir, ".amc", "mcp", "web.json")]);
+    mkfifo(join(dir, ".amc", "mcp", "web.json"));
     rmSync(join(dir, ".amc", "action-policy.yaml"));
     symlinkSync(join(outside, "big.yaml"), join(dir, ".amc", "action-policy.yaml"));
     const started = Date.now();
@@ -187,10 +189,10 @@ describe("harness record review fixes (HP-35)", () => {
 
 type Row = { event_type: string; meta_json: string; id?: string };
 function fakeSession(dir: string, open: string, rows: Row[] = [{ event_type: "session/open", meta_json: open }]) {
-  return { workspace: dir, sessionId: "s1", readEvents: () => rows as never,
+  return { workspace: dir, sessionId: "s1", readEvents: () => rows as never, harnessRows: () => harnessRowsOf(rows as never),
     recordProjectedEvidence: (row: { meta: Record<string, unknown> }) => { rows.push({ event_type: "audit", meta_json: JSON.stringify(row.meta) }); }, rows };
 }
-const route = (params: object) => ({ providerId: "stub", model: "m", params });
+const route = (params: Record<string, unknown>) => ({ providerId: "stub", model: "m", params });
 const OPEN = JSON.stringify({ agentId: "default", compositionDigest: "c", policyDigest: "p" });
 
 describe("harness evidence review fixes (HP-35)", () => {
@@ -199,12 +201,12 @@ describe("harness evidence review fixes (HP-35)", () => {
     const a = fakeSession(dir, OPEN), b = fakeSession(dir, OPEN);
     recordHarnessRecord(a, { route: route({ max_tokens: 64 }), sources: [] });
     recordHarnessRecord(b, { route: route({ max_tokens: 65 }), sources: [] });
-    const [ra, rb] = [harnessRowsOf(a.rows)[0]!.record!, harnessRowsOf(b.rows)[0]!.record!];
+    const [ra, rb] = [a.harnessRows()[0]!.record!, b.harnessRows()[0]!.record!];
     expect(ra.run!.providerParams).not.toBe(rb.run!.providerParams);
     const bad = fakeSession(dir, "{not json");
     recordHarnessRecord(bad, { route: route({}), sources: [] });
     recordHarnessRecord(bad, { route: route({}), sources: [] });
-    expect(harnessRowsOf(bad.rows).map(row => row.problem)).toEqual(["open-row-unreadable"]);
+    expect(bad.harnessRows().map(row => row.problem)).toEqual(["open-row-unreadable"]);
   });
 
   it("M4: a step-boundary re-check writes a row with the same run part when the workspace part moved, and none otherwise", () => {
@@ -213,10 +215,10 @@ describe("harness evidence review fixes (HP-35)", () => {
     const toolset = { skillRoots: [], offeredSkills: () => [], shell: { decision: "confined", optInSource: null } };
     recordHarnessRecord(session, { route: route({}), sources: [], toolset });
     recheckHarnessRecord(session, toolset);
-    expect(harnessRowsOf(session.rows)).toHaveLength(1);
+    expect(session.harnessRows()).toHaveLength(1);
     writeFileSync(join(dir, "AGENTS.md"), "new rule\n");
     recheckHarnessRecord(session, toolset);
-    const [first, second] = harnessRowsOf(session.rows);
+    const [first, second] = session.harnessRows();
     expect(second!.record!.run).toEqual(first!.record!.run);
     expect(second!.harnessDigest).not.toBe(first!.harnessDigest);
   });
@@ -234,6 +236,6 @@ describe("harness evidence review fixes (HP-35)", () => {
     writer = session;
     writeFileSync(join(dir, "AGENTS.md"), "another rule\n");
     toolset.recheck();
-    expect(harnessRowsOf(session.rows)).toHaveLength(2);
+    expect(session.harnessRows()).toHaveLength(2);
   });
 });

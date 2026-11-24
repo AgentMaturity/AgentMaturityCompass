@@ -52,7 +52,7 @@ const route = z.strictObject({ providerId: id, model: id });
 const settingValue = z.union([z.boolean(), z.number(), z.string().max(512), z.array(z.string().max(512)).max(256)]).nullable();
 export const RUN_SETTING_NAMES = ["planMode", "approvalMode", "approvalGate", "runLimits", "turnGuards", "verifyOnStop", "validation", "retries",
   "delegation", "shell", "toolMode", "tools", "toolFilter", "subagent"] as const;
-export type RunSettingName = typeof RUN_SETTING_NAMES[number];
+type RunSettingName = typeof RUN_SETTING_NAMES[number];
 const runSchema = z.strictObject({
   model: route,
   fallbackRoutes: z.array(route),

@@ -19,7 +19,7 @@ export class HarnessReadError extends Error {
   constructor(readonly code: string) { super(code); }
 }
 
-export const MAX_HARNESS_FILE_BYTES = 1024 * 1024;
+const MAX_HARNESS_FILE_BYTES = 1024 * 1024;
 
 function problemCode(root: string, rel: string, error: unknown): string {
   if (error instanceof Error && /exceeds \d+ bytes/.test(error.message)) return "too-large";
@@ -34,7 +34,7 @@ function problemCode(root: string, rel: string, error: unknown): string {
 }
 
 /** The bytes of `root/rel`, or null when absent. A file that is not a plain bounded regular file throws HarnessReadError. */
-export function harnessFileBytes(root: string, rel: string, maxBytes = MAX_HARNESS_FILE_BYTES): Buffer | null {
+function harnessFileBytes(root: string, rel: string, maxBytes = MAX_HARNESS_FILE_BYTES): Buffer | null {
   try {
     return readContainedOrNull(root, rel, maxBytes);
   } catch (error) {
@@ -48,17 +48,12 @@ function digestOf(root: string, rel: string, compute: (bytes: Buffer) => string)
   return bytes === null ? null : compute(bytes);
 }
 
-function bytesDigest(bytes: Buffer): string { return sha256Hex(bytes); }
-
 /** Parsed YAML or JSON, hashed in canonical form: line endings, comments and key order do not move it (L2). */
 function structuredDigest(bytes: Buffer): string {
   let parsed: unknown;
   try { parsed = YAML.parse(bytes.toString("utf8")); } catch { throw new HarnessReadError("invalid-structure"); }
   return sha256Hex(canonicalize(parsed ?? null));
 }
-
-/** SHA-256 of a free-text file's bytes; null when absent. */
-export function fileDigest(root: string, rel: string): string | null { return digestOf(root, rel, bytesDigest); }
 
 /** SHA-256 of a YAML or JSON file's parsed canonical form; null when absent. */
 export function structuredFileDigest(root: string, rel: string): string | null { return digestOf(root, rel, structuredDigest); }
@@ -68,8 +63,8 @@ function stampOf(stat: BigIntStats): string {
   return `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.ino}:${stat.mode}:${stat.dev}`;
 }
 
-export interface WalkCaps { readonly files: number; readonly bytes: number }
-export const RESOURCE_WALK_CAPS: WalkCaps = { files: 5000, bytes: 64 * 1024 * 1024 };
+interface WalkCaps { readonly files: number; readonly bytes: number }
+const RESOURCE_WALK_CAPS: WalkCaps = { files: 5000, bytes: 64 * 1024 * 1024 };
 
 /**
  * Lists the files under `paths` by lstat only (no read, no link followed) for a cheap fingerprint, or reports that the
