@@ -2,16 +2,19 @@ import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import type Database from "better-sqlite3";
-import { verifyHexDigestAny } from "../crypto/keys.js";
+import { verifyHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import type { IncidentStoreInstance } from "../incidents/incidentStore.js";
 import type { Incident, IncidentTransition } from "../incidents/incidentTypes.js";
-import { getPurposeKeyHistory } from "../keys/signingKeys.js";
+import { getPurposeKeyHistory, getSigningPublicKeyPem } from "../keys/signingKeys.js";
+import { recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
+import type { AppendEvidenceResult, Ledger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
 type NativeEvent = "GUARD_DENIED" | "VERIFICATION_FAILED" | "UPDATE_POLICY_REFUSED";
 type IncidentEvent = "INCIDENT_CREATED" | "INCIDENT_CLOSED";
-type SourceEvent = NativeEvent | IncidentEvent;
+const passportFailure = "PASSPORT_VERIFICATION_FAILED";
+type SourceEvent = NativeEvent | IncidentEvent | typeof passportFailure;
 
 function configured(workspace: string): boolean {
   return existsSync(join(workspace, ".amc", "integrations.yaml"));
@@ -57,6 +60,33 @@ export function publishNativeConnectorEvidence<T>(
   if (ref.writerSig === "unsigned" || typeof eventId !== "string" || typeof ref.eventHash !== "string") return committed;
   publish(workspace, agentId, eventName, { eventId, eventHash: ref.eventHash, ...details });
   return committed;
+}
+
+/** Authenticate the sealed Studio audit before using its classification. */
+export function publishStudioPassportFailure(ledger: Ledger, sessionId: string, committed: AppendEvidenceResult): void {
+  const { workspace } = ledger;
+  if (committed.writerSig === "unsigned" || ledger.db.inTransaction || !configured(workspace)) return;
+  try {
+    const row = ledger.getEventById(committed.id);
+    const session = ledger.getSessionById(sessionId);
+    const errors: string[] = [];
+    if (row?.event_type !== "audit" || row.session_id !== sessionId || row.event_hash !== committed.eventHash
+        || row.payload_sha256 !== committed.payloadSha256 || row.writer_sig !== committed.writerSig
+        || session?.session_final_event_hash !== row.event_hash || !session.session_seal_sig
+        || recomputeEventHash(null, row, errors) !== row.event_hash || errors.length !== 0) {
+      throw new Error("Studio passport audit commitment does not match the sealed record.");
+    }
+    const key = getSigningPublicKeyPem(workspace, "ledger-row");
+    if (!verifyHexDigest(row.event_hash, row.writer_sig, key) || !verifyHexDigest(row.event_hash, session.session_seal_sig, key)) {
+      throw new Error("Studio passport audit signature refused.");
+    }
+    const meta = JSON.parse(row.meta_json);
+    if (meta.auditType !== passportFailure || meta.ok !== false) return;
+    const agentId = typeof meta.agentId === "string" ? meta.agentId : "system";
+    publish(workspace, agentId, passportFailure, { eventId: row.id, eventHash: row.event_hash, status: "FAILED" });
+  } catch {
+    void recordEnqueueFailure(workspace, passportFailure);
+  }
 }
 
 /** The actual signed SQLite writer. An unsigned, in-memory or snapshot store never queues an incident. */

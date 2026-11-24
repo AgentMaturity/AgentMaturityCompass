@@ -523,6 +523,12 @@ async function dispatchIntegrationEventAttempt(params: IntegrationEventInput, be
   const routedSet = new Set(routed);
   let channels = config.integrations.channels.filter(channel => routedSet.has(channel.id));
   const skipped: string[] = [];
+  if (mode === "standard") {
+    if (params.forceChannelId && channels.some(isConnectorChannel)) {
+      throw new Error("Connector channels require a signed source event or an owner-mode integration command.");
+    }
+    channels = channels.filter(channel => !isConnectorChannel(channel));
+  }
   if (mode === "connector-publication") channels = channels.filter(isConnectorChannel);
   if (mode === "manual" && channels.some(isConnectorChannel)) {
     if (getMode(params.workspace) === "agent") {

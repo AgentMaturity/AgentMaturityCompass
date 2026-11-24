@@ -66,6 +66,8 @@ amc integrations add security-json --type https_json --url https://siem.example.
 
 ## Events and delivery
 
+Connector channels receive automatic notifications only from events AMC derives from its own committed records.
+
 The existing approval notification path supplies requested and decided events for callers that use it. Cancellation, expiry and consumption follow the same ticket as the initial request. Route both the initial and follow-up notifications to the connector so AMC can find that ticket.
 
 Incident open and close transitions, native guard denials, failed native verification checks and native update-policy refusals enqueue notifications when the corresponding signed source event is committed. Direct native approval creation paths outside the existing notification flow still need a producer hook. Studio passport verification and the explicit `amc incidents alert` command remain available.

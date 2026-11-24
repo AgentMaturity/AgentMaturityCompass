@@ -23,7 +23,7 @@ vi.mock("../src/integrations/connectorTransport.js", () => ({
 }));
 let root: string | undefined;
 
-async function workspace(withSecret = true) {
+async function workspace(withSecret = true, approvalChannels = ["jira"]) {
   root = mkdtempSync(join(tmpdir(), "amc-c17-queue-"));
   const folder = join(root, "workspace");
   vi.stubEnv("AMC_HOME", join(root, "amc-home"));
@@ -41,7 +41,7 @@ async function workspace(withSecret = true) {
     linkBaseUrl: "https://amc.example.com", projectKey: "AMC", issueTypeId: "10001",
     delivery: { ordered: true, recordDeadLetters: true, maxRounds: 2, retry: { maxAttempts: 1, initialBackoffMs: 1, maxBackoffMs: 1 } }
   });
-  config.integrations.routing.APPROVAL_REQUEST_CREATED = ["jira"];
+  config.integrations.routing.APPROVAL_REQUEST_CREATED = approvalChannels;
   config.integrations.routing.APPROVAL_DECISION_RECORDED = ["jira"];
   writeFileSync(path, YAML.stringify(config));
   await signIntegrationsConfigAsync(folder);
@@ -225,6 +225,53 @@ test("agent mode refuses manual connector dispatch and test but still delivers c
   const queued = await enqueueConnectorIntegrationEvent(approval(folder));
   expect(queued.queued).toMatchObject([{ channelId: "jira" }]);
   expect(post).toHaveBeenCalledTimes(2);
+  expect(wire).not.toHaveBeenCalled();
+});
+
+const workspaceModes = ["agent", "owner"] as const;
+
+test.each(workspaceModes)("standard dispatch in %s mode drops connectors and preserves the mixed route's webhook", async mode => {
+  const folder = await workspace(true, ["jira", "ops-webhook"]);
+  setMode(folder, mode);
+  const post = vi.spyOn(defaultWebhookHttpClient, "post").mockResolvedValue({ status: 200, body: "" });
+  wire.mockResolvedValue({ status: 201, body: '{"key":"AMC-123"}' });
+
+  const dispatched = await dispatchIntegrationEvent(approval(folder));
+  expect(dispatched.dispatched.map(row => row.channelId)).toEqual(["ops-webhook"]);
+  expect(dispatched.queued).toEqual([]);
+  expect(post).toHaveBeenCalledOnce();
+  expect(wire).not.toHaveBeenCalled();
+  const db = openIntegrationQueueDb(folder);
+  try {
+    expect(db.prepare("SELECT channel_id FROM integration_delivery_queue ORDER BY seq").all()).toEqual([{ channel_id: "ops-webhook" }]);
+  } finally {
+    db.close();
+  }
+
+  const queued = await enqueueConnectorIntegrationEvent(approval(folder));
+  expect(queued.queued.map(row => row.channelId)).toEqual(["jira"]);
+  expect(wire).not.toHaveBeenCalled();
+  const drained = await drainDueIntegrationDeliveries({ workspace: folder });
+  expect(drained.processed).toMatchObject([{ channelId: "jira", state: "DELIVERED" }]);
+  expect(wire).toHaveBeenCalledOnce();
+  expect(post).toHaveBeenCalledOnce();
+});
+
+test.each(workspaceModes)("standard dispatch in %s mode refuses an explicitly selected connector", async mode => {
+  const folder = await workspace(true, ["jira", "ops-webhook"]);
+  setMode(folder, mode);
+  const post = vi.spyOn(defaultWebhookHttpClient, "post").mockResolvedValue({ status: 200, body: "" });
+  wire.mockResolvedValue({ status: 201, body: '{"key":"AMC-123"}' });
+
+  await expect(dispatchIntegrationEvent({ ...approval(folder), forceChannelId: "jira" }))
+    .rejects.toThrow("Connector channels require a signed source event or an owner-mode integration command.");
+  const db = openIntegrationQueueDb(folder);
+  try {
+    expect(db.prepare("SELECT channel_id FROM integration_delivery_queue").all()).toEqual([]);
+  } finally {
+    db.close();
+  }
+  expect(post).not.toHaveBeenCalled();
   expect(wire).not.toHaveBeenCalled();
 });
 
