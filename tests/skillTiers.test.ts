@@ -169,7 +169,7 @@ describe("what reaches the model", () => {
     skill(join(amcHome, "skills"), "mine", "Mine", "My body.");
     const tool = skillLoadTool({ roots: roots(), record: noRecord });
     expect(tool.description).not.toMatch(/secretskill|DESCRIPTION-MARKER|BODY-MARKER/);
-    const refusal = await tool.body(exec("secretskill")).then(() => "loaded", (error: Error) => error.message);
+    const refusal = await Promise.resolve(tool.body(exec("secretskill"))).then(() => "loaded", (error: Error) => error.message);
     expect(refusal).toMatch(/no loadable skill named "secretskill"; available: mine/);
     expect(refusal).not.toMatch(/DESCRIPTION-MARKER|BODY-MARKER|unreviewed/);
   });
