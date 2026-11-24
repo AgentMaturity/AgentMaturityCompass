@@ -140,5 +140,12 @@ describe("eval suite evaluator commands: third review", () => {
     const refused = (await run("baseline", join(ws, "forged.json"), "--out", join(ws, "fb.json"))).join("\n");
     expect(process.exitCode).toBe(1);
     expect(refused).toContain("evaluator-session-not-sealed");
+    process.exitCode = undefined;
+    // Added after the fix (red by mutation): compare never lets such results decide a gate either.
+    const base = join(ws, "b.json");
+    await run("baseline", out, "--out", base);
+    const compared = (await run("compare", base, join(ws, "forged.json"))).join("\n");
+    expect(process.exitCode).toBe(2);
+    expect(compared).toContain("results file does not match its signed records (");
   });
 });

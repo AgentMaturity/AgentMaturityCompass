@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { statSync } from "node:fs";
+import { evaluateAttempt } from "../../src/eval/evaluator.js";
 import { gradingManifest, type GradingManifest } from "../../src/eval/gradingManifest.js";
 import { readHostileFile } from "../../src/eval/hostileRead.js";
 import { judgeSystemPrompt } from "../../src/eval/judgeGrader.js";
@@ -20,7 +21,7 @@ import { rankVariants, type RankableResults } from "../../src/eval/variantRankin
 import type { EvidenceEvent } from "../../src/types.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { operatorTrustHome } from "../helpers/trustContext.js";
-import { writeSuite } from "./helpers/evaluatorSuite.js";
+import { STUB, writeSuite } from "./helpers/evaluatorSuite.js";
 
 const dirs: string[] = [];
 const cwd = process.cwd();
@@ -148,6 +149,22 @@ describe("the attempt reader (finding 4)", () => {
     const saved = statSync(root, { bigint: true });
     renameSync(root, join(dir, "moved")); mkdirSync(root); writeFileSync(join(root, "a.txt"), "OTHER");
     expect(readHostileFile(root, "a.txt", 1024, { rootIdentity: { dev: saved.dev, ino: saved.ino } } as never)).toMatchObject({ kind: "error", reason: "link-not-followed" });
+  });
+});
+
+describe("a failed restore inside the evaluator (finding 4, added after the fix; red by mutation)", () => {
+  it("aborts the evaluation instead of reporting one check's error", async () => {
+    const dir = tmp(), attemptDir = join(dir, "attempt");
+    const loaded = loadEvalSuite(writeSuite(join(dir, "suite")));
+    mkdirSync(attemptDir); writeFileSync(join(attemptDir, "answer.json"), "{\"answer\":42}");
+    const task = loaded.suite.tasks.find((t) => t.id === "write-answer")!;
+    const real = process.chdir.bind(process), here = process.cwd();
+    let entered = false;
+    vi.spyOn(process, "chdir").mockImplementation((to: string) => { if (entered && to === here) throw Object.assign(new Error("gone"), { code: "ENOENT" }); entered = true; real(to); });
+    try {
+      await expect(evaluateAttempt({ workspace: dir, loaded, task, provider: STUB, allowUnconfined: false, label: "x",
+        evidence: { workspace: dir, sessionId: "s", attemptDir, rows: [{ id: "c", event_type: "session/close", meta_json: "{}" }] as never, finalText: "x" } }, [])).rejects.toMatchObject({ code: "ERR_AMC_PIN_RESTORE" });
+    } finally { vi.restoreAllMocks(); real(here); }
   });
 });
 
