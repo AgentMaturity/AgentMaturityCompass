@@ -111,6 +111,8 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/ingest/ingest.ts", why: "ingest bookkeeping; imported rows are self-reported" },
   { module: "src/integrations/integrationDispatcher.ts", why: "outbound integration dispatch bookkeeping" },
   { module: "src/integrations/noCodeWebhookAdapters.ts", why: "webhook ingestion; external reports are self-reported" },
+  { module: "src/lifecycle/nativeUpdateJournal.ts", why: "owner-controlled policy and version authorization records, AMC admission bookkeeping" },
+  { module: "src/lifecycle/updatePolicyEvidence.ts", why: "native version update decisions, AMC admission bookkeeping" },
   { module: "src/lifecycle/governanceLifecycle.ts", why: "agent lifecycle transitions, observed version manifests, reassessments and admission warnings (P2-23): AMC governance bookkeeping, never maturity evidence" },
   { module: "src/llm/adapter/llmRuntime.ts", why: "protected-data admission records (P2-02): aggregate classes and counts only, AMC enforcement bookkeeping, never maturity evidence" },
   { module: "src/mcp/nativeMcpClient.ts", why: "MCP stdio server restart attempts and their digest re-verification; AMC connection bookkeeping, never maturity evidence" },

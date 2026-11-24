@@ -36,7 +36,7 @@ import { renderPrompt } from "../prompt/assembly/interpolate.js";
 import { ContextPluginHost } from "../prompt/context/contextHost.js";
 import { createContextPreStep } from "../prompt/context/contextPreStep.js";
 import { compositionSource, type CompositionSource } from "../prompt/context/compositionProvenance.js";
-import { createSessionTouchedPaths, lastRecordedContextSnapshot, recordCompositionSources, recordNativeComposition } from "../prompt/context/nativeCompositionContext.js";
+import { createSessionTouchedPaths, lastRecordedContextSnapshot, prepareCompositionEvidence, recordCompositionSources, recordNativeComposition } from "../prompt/context/nativeCompositionContext.js";
 import { createUntrustedContentRecorder } from "../prompt/context/untrustedContentEvidence.js";
 import { projectNativeResourceStatus, type NativeResourceStatus } from "../prompt/context/nativeResourceStatus.js";
 import { LlmRouteError } from "../llm/adapter/adapterRegistry.js";
@@ -113,7 +113,7 @@ export interface NativeAgentInit {
   readonly cleanup?: () => Promise<boolean>;
   readonly hasOwnedWork?: () => boolean;
   /** Runs after the prompt row and before the driver: admission checks and control rows. A throw fails composition. */
-  readonly admit?: (composed: { readonly systemPrompt: string; readonly tools: AgentToolSeam }) => void;
+  readonly admit?: (composed: { readonly systemPrompt: string; readonly tools: AgentToolSeam; readonly harnessDigest: () => string | null }) => void;
   readonly driver?: Pick<AgentDriverInit, "validation" | "verifyOnStop" | "config">;
   readonly resourceStatus?: () => NativeResourceStatus;
   readonly compositionSources?: readonly CompositionSource[];
@@ -176,10 +176,11 @@ export function composeNativeAgent(init: NativeAgentInit): NativeAgent {
     }
     const route = pinned === undefined ? init.route : { ...init.route, pinned };
     const systemPromptEventId = session.recordSystemPrompt(systemPrompt).eventId;
-    init.admit?.({ systemPrompt, tools });
-    recordNativeComposition(session, promptAssembly, tools, init.route, init.compositionSources, undefined,
+    const evidence = prepareCompositionEvidence(session, () => recordNativeComposition(session, promptAssembly, tools, init.route, init.compositionSources, undefined,
       { settings: { ...(init.driver?.verifyOnStop === false ? { verifyOnStop: false as const } : {}), ...(init.driver?.validation === undefined ? {} : { validation: init.driver.validation }) },
-        ...(init.harness === undefined ? {} : { caller: init.harness }) });
+        ...(init.harness === undefined ? {} : { caller: init.harness }) }));
+    init.admit?.({ systemPrompt, tools, harnessDigest: evidence.harnessDigest });
+    evidence.record();
     const driver = new AgentDriver({ session, llm, route, systemPromptEventId, tools, hooks,
       ...(init.driver?.validation === undefined ? {} : { validation: init.driver.validation }),
       ...(init.driver?.verifyOnStop === undefined ? {} : { verifyOnStop: init.driver.verifyOnStop }),

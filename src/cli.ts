@@ -21497,7 +21497,7 @@ vault
 
 registerVaultZkCommands(vault);
 registerEvidenceStoreCommands(program);
-registerLifecycleGovernanceCommands(lifecycle, () => activeAgent(program));
+registerLifecycleGovernanceCommands(lifecycle, () => activeAgent(program), audit);
 
 // ── Watch Behavioral Profiler ─────────────────────────────────────────────────
 watch

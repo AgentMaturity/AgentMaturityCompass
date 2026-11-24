@@ -3224,7 +3224,6 @@
     {"id":"8fd059f51731098eb4a6c9c083015031d2f4a5c0298c248c9327f9ce96abcf42","file":"src/steer/thermostatCLI.ts","kind":"types"},
     {"id":"81f8498a8760b4a5aaa3e9f45d97a311a4ec635dd4a68c7ffc44e265b3cb22f3","file":"src/storage/blobs/blobCli.ts","kind":"exports"},
     {"id":"bba50046b1808cfc09b5bbae207fd5dbd49121a3199f41badf7c7f26644fdd9b","file":"src/storage/blobs/blobCli.ts","kind":"exports"},
-    {"id":"2b3e58a3d29633ab533711372494d6e786fc745d3bce27faaf97c666c380638e","file":"src/storage/blobs/blobStore.ts","kind":"exports"},
     {"id":"f1e71ce36e2d466100c4555d7ed97c44ce16bab369090e95a660feb09e11f3c4","file":"src/storage/blobs/blobStore.ts","kind":"exports"},
     {"id":"277eafcf6bc2f9dee9d2f7deabb571e1f26b5d4fbc5ba069520a61f7a6c37cbf","file":"src/studio/apiDelegation.ts","kind":"types"},
     {"id":"fc26b0737a46775661c7e3d94f13ad3b8f3d40b7892d9cfe2a86d06ad11d5f0e","file":"src/studio/nativeTaskDescriptors.ts","kind":"exports"},

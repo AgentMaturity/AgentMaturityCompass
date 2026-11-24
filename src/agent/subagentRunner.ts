@@ -20,6 +20,8 @@ import type { SubagentRunContext, SubagentRunResult, SubagentRunner } from "./su
 import { issueChildLease } from "../leases/delegatedLease.js";
 import type { AgentDefinition } from "./agentDefinitions.js";
 import { childDefinitionLimits } from "./subagentDefinitionLimits.js";
+import { admitNativeUpdate } from "../lifecycle/admitNativeUpdate.js";
+import type { AgentVersionManifest } from "../lifecycle/versionManifest.js";
 
 /**
  * The runner that actually executes a child (P6.1a).
@@ -83,6 +85,8 @@ export interface DriverRunnerInit {
   readonly harnessVersion: string;
   readonly compositionDigest: string;
   readonly policyDigest: string;
+  /** The root version governs every delegated descendant. */
+  readonly parentUpdate?: { readonly sessionId: string; readonly manifest: () => AgentVersionManifest };
   /** The same signed tool-policy pin the parent's seam enforces. */
   readonly expectedToolsDigest?: string;
   /** Same per-turn ceilings as the parent; no independent child defaults. */
@@ -435,8 +439,17 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
           },
           cleanup: () => toolset?.shutdown() ?? Promise.resolve(true),
           hasOwnedWork: () => toolset?.hasOwnedWork() ?? false,
-          admit: () => recordHookControl({ session, ctx, inherited, gate: childGate, scope, descendantScope, descendantStops, approvalMode: childMode,
-            stepCeiling: childConfig?.maxStepsPerTurn ?? DEFAULT_AGENT_LOOP_CONFIG.maxStepsPerTurn }),
+          admit: ({ harnessDigest }) => {
+            admitNativeUpdate({ workspace: init.workspace, agentId: ctx.toolsetAgentId, nowTs: Date.now(),
+              manifest: () => {
+                if (!init.parentUpdate) throw new Error("The parent version is unavailable");
+                return init.parentUpdate.manifest();
+              },
+              harnessDigest, record: row => session.recordProjectedEvidence(row),
+              ...(init.parentUpdate === undefined ? {} : { inheritedFromSessionId: init.parentUpdate.sessionId }) });
+            recordHookControl({ session, ctx, inherited, gate: childGate, scope, descendantScope, descendantStops, approvalMode: childMode,
+              stepCeiling: childConfig?.maxStepsPerTurn ?? DEFAULT_AGENT_LOOP_CONFIG.maxStepsPerTurn });
+          },
           // HP-04: a child never runs the workspace checks; its parent's turn does (data passed down, never re-read).
           driver: { verifyOnStop: { parent: init.parentChecks ?? "no-checks" }, ...(childConfig === undefined ? {} : { config: childConfig }) }
         });

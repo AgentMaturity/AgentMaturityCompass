@@ -140,6 +140,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc audit map list` | List builtin/active audit maps | - | - |
 | `amc audit map show` | Show audit map | `--id <id>` | - |
 | `amc audit map verify` | Verify builtin and active map signatures | - | - |
+| `amc audit monitoring` | Build and check post-market monitoring reports from recorded evidence | - | - |
+| `amc audit monitoring report` | Build a signed record of verified monitoring evidence for one agent and period | `--agent <id>`<br>`--since <date>`<br>`--until <date>`<br>`--json`<br>`--out <file.json>` | - |
+| `amc audit monitoring verify` | Check a monitoring report's signature against the workspace keys | `--json` | - |
 | `amc audit policy` | Audit binder policy operations | - | - |
 | `amc audit policy apply` | Apply and sign audit policy from file | `--file <path>` | - |
 | `amc audit policy print` | Print effective audit policy | - | - |
@@ -695,6 +698,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc lifecycle reassessments` | Show a governed agent's lifecycle state and its reassessment records (JSON) | `--agent <agentId>` | - |
 | `amc lifecycle status` | Show lifecycle stage, accountability matrix, governance gates, and transition trail | `--agent <agentId>`<br>`--json` | - |
 | `amc lifecycle transition` | Move a governed agent between proposed, approved, active, suspended and retired (signed, approval-bound; JSON) | `--to <state>`<br>`--session-token-file <file>`<br>`--agent <agentId>`<br>`--request-approval`<br>`--approval <approvalRequestId>`<br>`--manifest <file>`<br>`--note <text>`<br>`--accept-outcome-unknown <note>` | - |
+| `amc lifecycle update-policy` | Sign and install or remove a workspace update policy | `--file <yaml>`<br>`--remove`<br>`--session-token-file <file>` | - |
+| `amc lifecycle update-status` | Show the last observed version, the last approval, and what the signed update policy needs | `--agent <id>`<br>`--request <digest-or-session>`<br>`--revoke`<br>`--session-token-file <file>`<br>`--json` | - |
 | `amc lineage-claim` | Show full governance lineage for a specific claim | - | - |
 | `amc lineage-init` | Initialize governance lineage tables | - | - |
 | `amc lineage-policy-intents` | List all policy change intents for an agent | `--agent <agentId>` | - |
