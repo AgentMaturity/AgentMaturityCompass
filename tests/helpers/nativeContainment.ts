@@ -90,9 +90,12 @@ export function nativeContainmentFixture(options: { allowHosts?: string[]; maxPr
     const pipeline = new ToolPipeline({ registry, workspace, record: (execution, outcome) => calls.push({ execution, outcome }) });
     async function run(program: string): Promise<NativeCall> {
       const before = receipts.length;
-      // Single quoted JS stays a single reviewed command-plan token, without shell expansions/redirections.
+      // HP-16 sends inline code (`node -e`) to a person for approval, so the probe runs as a script file inside the
+      // signed writable root, which the shell guard reads as an ordinary `node <file>` call.
+      const script = join(allowed, `.amc-probe-${randomUUID()}.cjs`);
+      writeFileSync(script, program, { mode: 0o600 });
       const outcome = await pipeline.execute({ name: "bash", agentId: "default", requestedMode: "EXECUTE",
-        arguments: { command: `${quote(node)} -e ${quote(program)}`, binary: node, timeoutMs: 8_000 } });
+        arguments: { command: `${quote(node)} ${quote(script)}`, binary: node, timeoutMs: 8_000 } });
       assert.equal(receipts.length, before + 1, `No actual backend receipt: ${JSON.stringify(outcome)}`);
       const receipt = receipts.at(-1)!;
       const observed = calls.at(-1)!;
