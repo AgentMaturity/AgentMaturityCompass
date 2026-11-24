@@ -6,7 +6,7 @@
  * a claim whose writer died before sealing still counts, and so does a claim whose TEST runs never finished.
  *
  * Limit: the claims live in this workspace's ledger. A fresh workspace starts with none (the same-user limit in
- * docs/AGENT_EVOLUTION.md); landing in a later release records them in the deployment workspace too.
+ * docs/AGENT_EVOLUTION.md); `amc evolve propose` records them in the deployment workspace too (src/evolve/evolveTrust.ts).
  */
 import { randomUUID } from "node:crypto";
 import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
