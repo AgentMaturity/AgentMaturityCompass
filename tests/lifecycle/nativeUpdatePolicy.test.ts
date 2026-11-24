@@ -1,4 +1,4 @@
-import { readFileSync, symlinkSync } from "node:fs";
+import { copyFileSync, readFileSync, renameSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import YAML from "yaml";
@@ -9,10 +9,13 @@ import { requestTransitionApproval, transitionAgent } from "../../src/lifecycle/
 import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { appendSealedEvalAudit, runEvalSuite } from "../../src/eval/suiteRunner.js";
+import { admitNativeUpdate } from "../../src/lifecycle/admitNativeUpdate.js";
 import { revokeNativeUpdateApproval } from "../../src/lifecycle/nativeUpdateApproval.js";
+import { readNativeUpdateJournal, UPDATE_POLICY_STREAM } from "../../src/lifecycle/nativeUpdateJournal.js";
 import { evaluateNativeUpdate, installNativeUpdatePolicy, readNativeUpdatePolicy, removeNativeUpdatePolicy, requestNativeUpdateApproval } from "../../src/lifecycle/nativeUpdatePolicy.js";
 import { readNativeUpdateObservation } from "../../src/lifecycle/updatePolicyEvidence.js";
 import { SessionService } from "../../src/session/sessionService.js";
+import { closeSqlitePool } from "../../src/storage/sqlitePool.js";
 import { manifestDigest } from "../../src/lifecycle/versionManifest.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { removeContained, writeContained } from "../../src/utils/containedFs.js";
@@ -174,6 +177,115 @@ describe("signed native update policy", () => {
     expect(evaluate(fixture.workspace)).toMatchObject({ decision: "refuse", missing: expect.stringMatching(/missing/i) });
   });
 
+  it("keeps an installed policy enforced when its files and ledger disappear together", async () => {
+    const fixture = workspace();
+    const root = fixture.workspace;
+    const owner = { workspace: root, sessionTokenFile: fixture.tokenFile };
+    const home = process.env.AMC_HOME;
+    const admit = () => admitNativeUpdate({ workspace: root, agentId: AGENT, manifest: () => current, nowTs: Date.now(), record: vi.fn() });
+    expect(readNativeUpdatePolicy(root)).toEqual({ state: "absent" });
+    expect(admit).not.toThrow();
+
+    await install(fixture, "block");
+    const approval = await requestNativeUpdateApproval({ ...owner, manifest: current });
+    decideBound(root, approval, [OWNER, AUDITOR]);
+    expect(evaluate(root)).toMatchObject({ decision: "allow", approvalId: approval.approvalRequestId });
+
+    const database = join(root, ".amc/evidence.sqlite");
+    fixture.ledger.close();
+    closeSqlitePool(`ledger:${root}:${database}`);
+    const paths = [join(root, POLICY), join(root, `${POLICY}.sig`), database];
+    for (const path of paths) renameSync(path, `${path}.restorable`);
+    try {
+      expect(readNativeUpdatePolicy(root)).toMatchObject({ state: "invalid" });
+      expect(admit).toThrow(/policy.*missing.*(?:restore.*remove|remove.*restore)/i);
+      vi.stubEnv("AMC_HOME", join(root, "..", "fresh-amc-home"));
+      expect(readNativeUpdatePolicy(root)).toEqual({ state: "absent" });
+      expect(admit).not.toThrow();
+    } finally {
+      vi.stubEnv("AMC_HOME", home);
+      for (const path of paths) renameSync(`${path}.restorable`, path);
+    }
+
+    expect(evaluate(root)).toMatchObject({ decision: "allow", approvalId: approval.approvalRequestId });
+    expect(admit).not.toThrow();
+    expect(removeNativeUpdatePolicy(owner)).toEqual({ removed: true });
+    expect(readNativeUpdatePolicy(root)).toEqual({ state: "absent" });
+    expect(admit).not.toThrow();
+  });
+
+  it("refuses a complete older policy snapshot on this machine and uses its signed ledger on a fresh machine", async () => {
+    const fixture = workspace();
+    const root = fixture.workspace;
+    const home = process.env.AMC_HOME;
+    const database = join(root, ".amc/evidence.sqlite");
+    const pool = `ledger:${root}:${database}`;
+    const paths = [join(root, POLICY), join(root, `${POLICY}.sig`), database];
+    await install(fixture, "notify");
+    fixture.ledger.close();
+    closeSqlitePool(pool);
+    for (const path of paths) copyFileSync(path, `${path}.earlier`);
+
+    await install(fixture, "block");
+    closeSqlitePool(pool);
+    for (const path of paths) {
+      renameSync(path, `${path}.current`);
+      renameSync(`${path}.earlier`, path);
+    }
+    try {
+      expect(evaluate(root)).toMatchObject({ decision: "refuse", missing: expect.stringMatching(/missing|older|rollback/i) });
+      vi.stubEnv("AMC_HOME", join(root, "..", "fresh-amc-home"));
+      expect(evaluate(root)).toMatchObject({ decision: "notify", outcome: "notify" });
+    } finally {
+      vi.stubEnv("AMC_HOME", home);
+      for (const path of paths) renameSync(`${path}.current`, path);
+    }
+    expect(readNativeUpdatePolicy(root)).toMatchObject({ state: "verified", sequence: 2, outcome: "block" });
+  });
+
+  it("records a signed owner removal after the policy and ledger disappear", async () => {
+    const fixture = workspace();
+    const root = fixture.workspace;
+    const owner = { workspace: root, sessionTokenFile: fixture.tokenFile };
+    const database = join(root, ".amc/evidence.sqlite");
+    const pool = `ledger:${root}:${database}`;
+    const paths = [join(root, POLICY), join(root, `${POLICY}.sig`), database];
+    await install(fixture, "notify");
+    fixture.ledger.close();
+    closeSqlitePool(pool);
+    for (const path of paths) renameSync(path, `${path}.restorable`);
+
+    vi.stubEnv("CODEX_SANDBOX", "1");
+    expect(() => removeNativeUpdatePolicy(owner)).toThrow(/person/i);
+    vi.stubEnv("CODEX_SANDBOX", undefined);
+    expect(readNativeUpdatePolicy(root)).toMatchObject({ state: "invalid" });
+
+    expect(removeNativeUpdatePolicy(owner)).toEqual({ removed: true });
+    expect(readNativeUpdateJournal(root, UPDATE_POLICY_STREAM)).toMatchObject({ sequence: 2, meta: { change: "remove" } });
+    expect(readNativeUpdatePolicy(root)).toEqual({ state: "absent" });
+
+    closeSqlitePool(pool);
+    renameSync(database, `${database}.after-removal`);
+    expect(readNativeUpdatePolicy(root)).toEqual({ state: "absent" });
+    for (const path of paths) renameSync(`${path}.restorable`, path);
+    expect(readNativeUpdatePolicy(root)).toMatchObject({ state: "invalid" });
+  });
+
+  it("requires an AMC home outside the workspace for policy changes", async () => {
+    const fixture = workspace();
+    const root = fixture.workspace;
+    const home = process.env.AMC_HOME;
+    await install(fixture, "notify");
+    vi.stubEnv("AMC_HOME", join(root, "agent-writable-amc-home"));
+    try {
+      await expect(install(fixture, "block")).rejects.toThrow(/AMC_HOME outside the workspace/i);
+      expect(() => removeNativeUpdatePolicy({ workspace: root, sessionTokenFile: fixture.tokenFile })).toThrow(/AMC_HOME outside the workspace/i);
+    } finally {
+      vi.stubEnv("AMC_HOME", home);
+    }
+    expect(readNativeUpdatePolicy(root)).toMatchObject({ state: "verified", sequence: 1, outcome: "notify" });
+  });
+
   it("changes the policy epoch, revokes a grant, and removes policy only through signed owner actions", async () => {
     const fixture = workspace();
     await install(fixture, "block");
@@ -187,8 +299,10 @@ describe("signed native update policy", () => {
 
     const owner = { workspace: fixture.workspace, sessionTokenFile: fixture.tokenFile };
     vi.stubEnv("CODEX_SANDBOX", "1");
+    await expect(install(fixture, "notify")).rejects.toThrow(/person/i);
     expect(() => revokeNativeUpdateApproval({ ...owner, agentId: AGENT })).toThrow(/person/i);
     expect(() => removeNativeUpdatePolicy(owner)).toThrow(/person/i);
+    expect(readNativeUpdatePolicy(fixture.workspace)).toMatchObject({ state: "verified", sequence: 2, outcome: "block" });
     vi.stubEnv("CODEX_SANDBOX", undefined);
 
     expect(revokeNativeUpdateApproval({ ...owner, agentId: AGENT })).toEqual({ revoked: true });

@@ -5,15 +5,19 @@ import { verifiedA4Digest } from "../a4/a4Evidence.js";
 import { withConfigSignaturePairLock } from "../config/configSignaturePair.js";
 import { assertPolicySignerCurrent, describePolicySigner, signDigestWithPolicyAsync } from "../crypto/signing/signer.js";
 import { sessionPrincipal } from "../governor/boundRecords.js";
+import { AntiRollbackError, compareHighWater, highWaterKey, highWaterPath, readHighWater, recordHighWater, workspaceScope } from "../keys/highWater.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { readContainedOrNull, removeContained, writeContained } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { isWithin, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { nativeUpdateApprovals } from "./nativeUpdateApproval.js";
 import { appendNativeUpdateJournal, readNativeUpdateJournal, UPDATE_POLICY_STREAM } from "./nativeUpdateJournal.js";
 import { verifiedNativeUpdateSuite, type NativeUpdateSuite } from "./nativeUpdateSuite.js";
 import { manifestDigest, type AgentVersionManifest } from "./versionManifest.js";
 
 const MAX_POLICY_BYTES = 64 * 1024;
+const REMOVED_POLICY_MARK = sha256Hex("amc.native-update-policy-removal/v1");
+const POLICY_RECOVERY = "An owner can restore the latest signed ledger and policy files from a trusted backup or use amc lifecycle update-policy --remove with an owner session.";
 const policyText = z.string().min(1).max(500);
 const optionalPolicyText = policyText.nullable();
 const outcomeSchema = z.enum(["block", "notify", "require-suite"]);
@@ -81,11 +85,33 @@ function latestPolicyChange(workspace: string) {
   return prior === null ? null : { ...policyChange.parse(prior.meta), sequence: prior.sequence };
 }
 
+const policyMarkKey = (workspace: string): string => highWaterKey("native-update-policy", workspaceScope(workspace));
+
+function recordPolicyMark(key: string, sequence: number, digest: string): void {
+  if (!recordHighWater(key, sequence, digest)) {
+    throw new Error("AMC could not write the update policy record in AMC home. Make AMC home writable and try again.");
+  }
+}
+
 export function readNativeUpdatePolicy(workspace: string): NativeUpdatePolicy {
   try {
+    const key = policyMarkKey(workspace);
+    const mark = readHighWater(key);
     const installed = latestPolicyChange(workspace);
     const bytes = readContainedOrNull(workspace, POLICY, MAX_POLICY_BYTES);
     const signature = readContainedOrNull(workspace, SIGNATURE, MAX_POLICY_BYTES);
+    if (mark !== null && mark.sha256 !== REMOVED_POLICY_MARK) {
+      if (installed?.change !== "install" || bytes === null) {
+        return invalid(`ROLLBACK_DETECTED: The recorded update policy or its signed installation is missing. ${POLICY_RECOVERY}`);
+      }
+      if (signature === null) {
+        return invalid(`ROLLBACK_DETECTED: The recorded update policy signature is missing. ${POLICY_RECOVERY}`);
+      }
+    }
+    if (installed !== null || bytes !== null || signature !== null) {
+      compareHighWater(key, mark, installed?.sequence ?? 0,
+        installed?.change === "install" ? installed.policySha256 : REMOVED_POLICY_MARK);
+    }
     if (bytes === null && signature === null && installed?.change !== "install") return { state: "absent" };
     if (bytes === null) return invalid("The installed update policy file is missing.");
     if (signature === null) return invalid("The update policy signature is missing.");
@@ -103,7 +129,10 @@ export function readNativeUpdatePolicy(workspace: string): NativeUpdatePolicy {
     }
     return { state: "verified", policySha256, sequence: installed.sequence, outcome: current.data.enforcement,
       ...(current.data.suite === undefined ? {} : { suite: current.data.suite }) };
-  } catch {
+  } catch (error) {
+    if (error instanceof AntiRollbackError) {
+      return invalid(`${error.code}: The recorded update policy is missing or differs from the workspace's signed record. ${POLICY_RECOVERY}`);
+    }
     return invalid("The update policy, its signature or its installation record could not be read or verified.");
   }
 }
@@ -119,6 +148,9 @@ function policyOwner(workspace: string, sessionTokenFile: string, activity: stri
   if (process.env.AMC_NO_SIGN === "1") throw new Error("Native update authority requires signed evidence.");
   const actor = sessionPrincipal(workspace, sessionTokenFile);
   if (!actor.roles.includes("OWNER")) throw new Error("Sign in as an owner to manage the update policy.");
+  if (isWithin(workspace, highWaterPath()) || isWithin(physicalPathWithMissingSuffix(workspace), physicalPathWithMissingSuffix(highWaterPath()))) {
+    throw new Error("Set AMC_HOME outside the workspace before managing its update policy.");
+  }
   return actor.userId;
 }
 
@@ -148,6 +180,8 @@ export async function installNativeUpdatePolicy(input: {
   const { bytes, enforcement } = policyToInstall(workspace, input.bytes, input.legacySignature);
   const previous = policyPairDigest(workspace);
   const prior = latestPolicyChange(workspace);
+  const key = policyMarkKey(workspace);
+  const mark = readHighWater(key);
   const expectedSigner = describePolicySigner(workspace, "OPS_POLICY");
   const assertAuthority = () => {
     if (owner() !== expectedOwner) throw new Error("The update policy installer changed while signing.");
@@ -155,7 +189,11 @@ export async function installNativeUpdatePolicy(input: {
   };
   const beforeSign = () => {
     assertAuthority();
-    if (policyPairDigest(workspace) !== previous || latestPolicyChange(workspace)?.sequence !== prior?.sequence) {
+    const current = latestPolicyChange(workspace);
+    const currentMark = readHighWater(key);
+    if (policyPairDigest(workspace) !== previous || current?.sequence !== prior?.sequence
+      || current?.change !== prior?.change || current?.policySha256 !== prior?.policySha256
+      || currentMark?.sequence !== mark?.sequence || currentMark?.sha256 !== mark?.sha256) {
       throw new Error("The update policy changed during installation. Try again.");
     }
   };
@@ -167,7 +205,10 @@ export async function installNativeUpdatePolicy(input: {
     if (!verifyAuditorSignatureBytes(workspace, "OPS_POLICY", bytes, signature).valid) {
       throw new Error("The new update policy signature could not be verified.");
     }
-    appendNativeUpdateJournal(workspace, UPDATE_POLICY_STREAM, (prior?.sequence ?? 0) + 1,
+    // Advance the floor before publication. An interrupted install refuses admission until an owner retries.
+    const sequence = Math.max(prior?.sequence ?? 0, mark?.sequence ?? 0) + 1;
+    recordPolicyMark(key, sequence, policySha256);
+    appendNativeUpdateJournal(workspace, UPDATE_POLICY_STREAM, sequence,
       { schema: "amc.native-update-policy-change/v1", change: "install", actor: expectedOwner, policySha256, enforcement });
     writeContained(workspace, POLICY, bytes, 0o600);
     writeContained(workspace, SIGNATURE, signature, 0o600);
@@ -182,11 +223,22 @@ export function removeNativeUpdatePolicy(input: { workspace: string; sessionToke
   return withConfigSignaturePairLock(workspace, () => {
     const actor = policyOwner(workspace, sessionTokenFile, "Removing the update policy");
     const prior = latestPolicyChange(workspace);
-    if (prior === null || (prior.change === "remove" && policyPairDigest(workspace) === "absent:absent")) return { removed: false };
-    if (prior.change === "install") {
-      appendNativeUpdateJournal(workspace, UPDATE_POLICY_STREAM, prior.sequence + 1,
-        { schema: "amc.native-update-policy-change/v1", change: "remove", actor, policySha256: prior.policySha256 });
+    const key = policyMarkKey(workspace);
+    const mark = readHighWater(key);
+    const localInstall = mark !== null && mark.sha256 !== REMOVED_POLICY_MARK ? mark : null;
+    const signedRemoval = prior?.change === "remove"
+      && (mark === null || prior.sequence > mark.sequence || (prior.sequence === mark.sequence && localInstall === null));
+    if (signedRemoval && localInstall === null && policyPairDigest(workspace) === "absent:absent") return { removed: false };
+    const priorSequence = prior?.sequence ?? 0;
+    const policySha256 = localInstall !== null && localInstall.sequence >= priorSequence ? localInstall.sha256 : prior?.policySha256;
+    if (policySha256 === undefined) return { removed: false };
+    const sequence = signedRemoval ? prior.sequence : Math.max(priorSequence, mark?.sequence ?? 0) + 1;
+    if (!signedRemoval) {
+      appendNativeUpdateJournal(workspace, UPDATE_POLICY_STREAM, sequence,
+        { schema: "amc.native-update-policy-change/v1", change: "remove", actor, policySha256 });
     }
+    // Only a sealed owner removal can replace the installed mark. An interrupted removal can resume here.
+    recordPolicyMark(key, sequence, REMOVED_POLICY_MARK);
     removeContained(workspace, POLICY);
     removeContained(workspace, SIGNATURE);
     return { removed: true };
