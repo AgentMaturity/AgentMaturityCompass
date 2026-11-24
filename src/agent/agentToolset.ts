@@ -1,3 +1,4 @@
+import { publishNativeConnectorEvidence } from "../integrations/connectorPublication.js";
 import { composeNativeBackground } from "./nativeBackground.js";
 import type { NativeTerminalHostOptions } from "../terminal/nativeTerminal.js";
 import { runCodeTool } from "../codemode/runCodeTool.js";
@@ -608,17 +609,18 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       );
       const recorder = options.recorder;
       // A failure here latches (writeEvidence): the pipeline keeps the call's real outcome, and every later call is refused.
-      writeEvidence(() => {
+      const committed = writeEvidence(() => {
         if (recorder) {
           // Through the session's own writer, so the rows carry an envelope and
           // sit in the spine they describe. See `recordProjectedEvidence`.
-          for (const row of evidence) recorder.recordProjectedEvidence({ eventType: row.eventType, payload: row.payload, meta: row.meta });
-          return;
+          return evidence.map(row => recorder.recordProjectedEvidence({ eventType: row.eventType, payload: row.payload, meta: row.meta }))[0];
         }
         // One handle for the run, not one per call (opening the ledger costs a third of a governed call); `close()` releases it.
-        rawLedger().appendEvidenceBatch(evidence.map((row) => ({ sessionId: options.sessionId, runtime: "amc" as const,
-          eventType: row.eventType, payload: row.payload, payloadExt: "json" as const, meta: row.meta })));
+        return rawLedger().appendEvidenceBatch(evidence.map((row) => ({ sessionId: options.sessionId, runtime: "amc" as const,
+          eventType: row.eventType, payload: row.payload, payloadExt: "json" as const, meta: row.meta })))[0];
       });
+      if (outcome.denied?.stage === "guard") publishNativeConnectorEvidence(workspace, execution.agentId, "GUARD_DENIED", committed,
+        { actionClass: execution.actionClass, status: "DENIED" });
       // Counts by type only, never the text; written through the same latching path as the call's own rows.
       const redacted = redactionCountsFor(execution);
       if (redacted !== null) {

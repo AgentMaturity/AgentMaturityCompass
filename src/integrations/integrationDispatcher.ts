@@ -1,7 +1,10 @@
+import { connectorMetadata, isConnectorChannel } from "./connectorAdapters.js";
+import { stageConnectorEvent } from "./connectorDelivery.js";
 import { withIntegrationJournalProtocol, type IntegrationJournalIo } from "./integrationJournalProtocol.js";
 import { captureIntegrationBatchRun, captureIntegrationJournalPublication as captureJournalPublication,
   type IntegrationBatchRun, type IntegrationBatchInput } from "./integrationBatchRunner.js";
 import { randomUUID } from "node:crypto";
+import { assertOwnerMode, getMode } from "../mode/mode.js";
 import { getVaultSecretReadOnly } from "../vault/vault.js";
 import { captureIntegrationConfiguration, prepareIntegrationEnqueue, captureIntegrationQueueReader, IntegrationDispatchPartialError } from "./integrationQueueEnqueue.js";
 import { canonicalize } from "../utils/json.js";
@@ -264,9 +267,27 @@ function buildQueueDeliveries(params: {
       channel
     });
     policiesByChannelId.set(channel.id, deliveryPolicy);
+    const metadata = isConnectorChannel(channel) ? connectorMetadata(params.payload) : undefined;
+    if (metadata === null) {
+      params.skipped.push(`${channel.id}:unsupported-event`);
+      continue;
+    }
     const orderedSequence = deliveryPolicy.ordered
       ? (params.publishSequence ? params.publishSequence(channel.id) : nextIntegrationChannelSequence(params.workspace, channel.id))
       : null;
+
+    if (isConnectorChannel(channel) && metadata) {
+      deliveries.push({
+        channelId: channel.id,
+        channelType: channel.type,
+        eventName: metadata.eventName,
+        agentId: metadata.agentId ?? "system",
+        payloadBody: stageConnectorEvent(channel, metadata),
+        orderedSequence,
+        maxRounds: deliveryPolicy.maxRounds
+      });
+      continue;
+    }
 
     if (channel.type === "webhook") {
       const secret = params.secretValues ? params.secretValues.get(channel.secretRef) : resolveSecretRef(params.workspace, channel.secretRef);
@@ -341,7 +362,8 @@ async function processChannelQueue(params: {
           channelId: input.channelId,
           eventName: input.eventName,
           agentId: input.agentId,
-          payloadBody: input.payloadBody,
+          payloadBody: input.channelType === "webhook" || input.channelType === "slack_webhook"
+            ? input.payloadBody : canonicalize({ bodySha256: input.payloadSha256 }),
           payloadSha256: input.payloadSha256,
           orderedSequence: input.orderedSequence,
           attempts: input.receipt.attempts.length,
@@ -360,8 +382,8 @@ async function processChannelQueue(params: {
 function captureDispatchInputs(workspace: string, channels: ReturnType<typeof loadIntegrationsConfig>["integrations"]["channels"],
   beforeCommit: () => void, assertConfigurationCurrent: () => void) {
   beforeCommit();
-  const refs = [...new Set(channels.filter(channel => channel.enabled).map(channel =>
-    channel.type === "webhook" ? channel.secretRef : channel.webhookUrlRef))];
+  const refs = [...new Set(channels.flatMap(channel => channel.enabled && !isConnectorChannel(channel)
+    ? [channel.type === "webhook" ? channel.secretRef : channel.webhookUrlRef] : []))];
   const values = refs.map(ref => resolveSecretRef(workspace, ref));
   return () => {
     beforeCommit();
@@ -468,10 +490,25 @@ export async function dispatchIntegrationEvent(params: IntegrationEventInput): P
 
 /** Internal maintained-caller API, deliberately absent from the root SDK. Negative callback is never read from JSON. */
 export async function dispatchIntegrationEventWithAuthority(params: IntegrationEventInput, beforeCommit: () => void): Promise<IntegrationDispatchOutcome> {
-  return dispatchIntegrationEventAttempt(params, beforeCommit);
+  return dispatchIntegrationEventAttempt(params, beforeCommit, undefined, "manual");
 }
 
-async function dispatchIntegrationEventAttempt(params: IntegrationEventInput, beforeCommit?: () => void, batch?: IntegrationBatchRun): Promise<IntegrationDispatchOutcome> {
+export function dispatchManualIntegrationEvent(params: IntegrationEventInput): Promise<IntegrationDispatchOutcome> {
+  return dispatchIntegrationEventAttempt(params, undefined, undefined, "manual");
+}
+
+/** Trusted source events enqueue vendor notifications without invoking an HTTP delivery. */
+export function enqueueConnectorIntegrationEvent(params: IntegrationEventInput): Promise<IntegrationDispatchOutcome> {
+  return dispatchIntegrationEventAttempt(params, undefined, undefined, "connector-publication");
+}
+
+/** Approval publication waits for durable enqueue only for the vendor channels. */
+export function dispatchApprovalIntegrationEvent(params: IntegrationEventInput, beforeCommit?: () => void): Promise<IntegrationDispatchOutcome> {
+  return dispatchIntegrationEventAttempt(params, beforeCommit, undefined, "approval");
+}
+
+async function dispatchIntegrationEventAttempt(params: IntegrationEventInput, beforeCommit?: () => void, batch?: IntegrationBatchRun,
+  mode: "standard" | "approval" | "manual" | "connector-publication" = "standard"): Promise<IntegrationDispatchOutcome> {
   params = { ...params, details: JSON.parse(canonicalize(params.details ?? {})) as Record<string, unknown> };
   const reservedSequences: Array<{ channelId: string; sequence: number }> = [];
   let queued: Awaited<ReturnType<typeof enqueueIntegrationDeliveriesAsync>> = [];
@@ -484,9 +521,28 @@ async function dispatchIntegrationEventAttempt(params: IntegrationEventInput, be
     ? [params.forceChannelId]
     : config.integrations.routing[params.eventName] ?? [];
   const routedSet = new Set(routed);
-  const channels = config.integrations.channels.filter((channel) => routedSet.has(channel.id));
+  let channels = config.integrations.channels.filter(channel => routedSet.has(channel.id));
+  const skipped: string[] = [];
+  if (mode === "standard") {
+    if (params.forceChannelId && channels.some(isConnectorChannel)) {
+      throw new Error("Connector channels require a signed source event or an owner-mode integration command.");
+    }
+    channels = channels.filter(channel => !isConnectorChannel(channel));
+  }
+  if (mode === "connector-publication") channels = channels.filter(isConnectorChannel);
+  if (mode === "manual" && channels.some(isConnectorChannel)) {
+    if (getMode(params.workspace) === "agent") {
+      const legacy = channels.filter(channel => !isConnectorChannel(channel));
+      if (legacy.length === 0) assertOwnerMode(params.workspace, "integrations sign");
+      for (const channel of channels.filter(isConnectorChannel)) skipped.push(`${channel.id}:owner-mode-required`);
+      channels = legacy;
+    } else {
+      const prior = beforeCommit;
+      beforeCommit = () => { prior?.(); assertOwnerMode(params.workspace, "integrations sign"); };
+    }
+  }
 
-  const assertInputs = batch ? batch.assertCurrent : beforeCommit ? captureDispatchInputs(params.workspace, channels, beforeCommit, assertConfigurationCurrent) : assertConfigurationCurrent;
+  const assertInputs = batch ? (beforeCommit ?? batch.assertCurrent) : beforeCommit ? captureDispatchInputs(params.workspace, channels, beforeCommit, assertConfigurationCurrent) : assertConfigurationCurrent;
   let assertOriginalQueue = () => {};
   journals = batch?.journals ?? (beforeCommit ? captureJournalPublication(params.workspace, () => { assertInputs(); assertOriginalQueue(); }) : undefined);
   const payload: IntegrationDispatchPayload = {
@@ -499,7 +555,6 @@ async function dispatchIntegrationEventAttempt(params: IntegrationEventInput, be
   };
   const standardPayloadBody = canonicalize(payload);
 
-  const skipped: string[] = [];
   const openJournals = journals; // A const keeps the narrowing inside the callback below; `journals` is a reassigned let.
   const prepared = buildQueueDeliveries({
     workspace: params.workspace,
@@ -535,10 +590,12 @@ async function dispatchIntegrationEventAttempt(params: IntegrationEventInput, be
   const terminalWrites: IntegrationQueueDeliveryStatus[] = [];
   // Empty channel ids are forbidden by the config schema. This Promise schedule spans no SQL/file lock or Sign lock.
   queued = await withChannelProcessingLock(params.workspace, "", enqueue.publish);
+  if (mode === "connector-publication") return { dispatched: [], queued, skipped };
   const insertedRows = enqueue.publishedRows(); batch?.recordOwnRows(insertedRows, []);
   const processingRows = selectedRows ? [...selectedRows, ...insertedRows] : undefined;
   const channelOrder: string[] = [];
   for (const delivery of queued) {
+    if (mode === "approval" && delivery.channelType !== "webhook" && delivery.channelType !== "slack_webhook") continue;
     if (!channelOrder.includes(delivery.channelId)) {
       channelOrder.push(delivery.channelId);
     }
@@ -683,7 +740,7 @@ async function dispatchIntegrationBatchAttempt(params: IntegrationBatchInput, be
     run = captureIntegrationBatchRun(params, beforeCommit);
     for (const event of run.events) {
       run.assertCurrent();
-      const out = await dispatchIntegrationEventAttempt({ workspace: run.workspace, ...event }, run.assertCurrent, run);
+      const out = await dispatchIntegrationEventAttempt({ workspace: run.workspace, ...event }, run.assertCurrent, run, "manual");
       // Record a returned child before a later negative gate can refuse the batch's completion.
       results.push(JSON.parse(canonicalize({ eventName: event.eventName, agentId: event.agentId, ...out })) as IntegrationBatchOutcome["results"][number]);
       nextIndex += 1; run.assertCurrent();
@@ -700,7 +757,7 @@ export async function dispatchIntegrationTest(params: {
   workspace: string;
   channelId?: string;
 }): Promise<IntegrationDispatchOutcome> {
-  return dispatchIntegrationEvent({
+  return dispatchManualIntegrationEvent({
     workspace: params.workspace,
     eventName: "INTEGRATION_TEST",
     agentId: "system",
@@ -714,6 +771,7 @@ export async function dispatchIntegrationTest(params: {
 
 /** Internal current-session counterpart for the maintained integration test route. */
 export async function dispatchIntegrationTestWithAuthority(params: { workspace: string; channelId?: string }, beforeCommit: () => void): Promise<IntegrationDispatchOutcome> {
-  return dispatchIntegrationEventWithAuthority({ workspace: params.workspace, eventName: "INTEGRATION_TEST", agentId: "system",
-    summary: "AMC integration test dispatch", details: { source: "amc integrations test" }, forceChannelId: params.channelId }, beforeCommit);
+  return dispatchIntegrationEventAttempt({ workspace: params.workspace, eventName: "INTEGRATION_TEST", agentId: "system",
+    summary: "AMC integration test dispatch", details: { source: "amc integrations test" }, forceChannelId: params.channelId },
+  beforeCommit, undefined, "manual");
 }
