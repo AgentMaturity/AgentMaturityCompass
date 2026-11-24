@@ -22623,8 +22623,7 @@ score
 const memory = program.command("memory").description("Memory maturity assessment and management");
 memory.command("assess <agentId>").description("Full memory maturity assessment").option("--json", "JSON output").action(async (agentId: string, opts: { json?: boolean }) => {
   const { assessAgentMemory, formatAgentMemory } = await import("./score/agentMemory.js");
-  const result = assessAgentMemory(process.cwd(), agentId);
-  if (result.outcome !== "measured") process.exitCode = 1;
+  const result = assessAgentMemory(process.cwd(), agentId); if (result.outcome !== "measured") process.exitCode = 1;
   const claim = result.outcome === "measured" ? unverifiedClaim("score:memoryMaturity", result.sampleSize, { evidenceRefs: [result.runId] }) : unverifiedClaim("score:memoryMaturity", 0);
   if (opts.json) console.log(escapeTerminalControls(JSON.stringify(withClaimFields(result, claim), null, 2))); else printTitledResult(formatAgentMemory(result), claim);
 });
