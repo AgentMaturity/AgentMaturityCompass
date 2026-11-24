@@ -6,7 +6,10 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { evaluateAttempt } from "../../src/eval/evaluator.js";
 import { fileCheck } from "../../src/eval/evaluatorChecks.js";
+import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
+import { STUB, writeSuite } from "./helpers/evaluatorSuite.js";
 import { baselineFromResults, compareResults, gateSchema } from "../../src/eval/suiteCompare.js";
 import { stageGradingDir } from "../../src/eval/suiteGraders.js";
 import { insideWorkspace } from "../../src/tools/builtin/workspacePath.js";
@@ -95,6 +98,20 @@ describe("the saved attempt identity at file use (blocker 5)", () => {
     expect([read.ok, read.output.includes("OTHER")], "read after the swap").toEqual([false, false]);
     expect((await run("fs.write", { path: "attempt/c.txt", content: "x" })).ok, "write after the swap").toBe(false);
     expect((await run("grep", { pattern: "OTHER", path: "attempt" })).ok, "grep after the swap").toBe(false);
+  });
+});
+
+describe("the saved identity reaches a criterion's command check (added after the fix; red by mutation)", () => {
+  it("a command check stages nothing from a replaced attempt folder", async () => {
+    const dir = tmp(), attempt = join(dir, "attempt");
+    const loaded = loadEvalSuite(writeSuite(join(dir, "suite")));
+    const task = loaded.suite.tasks.find((t) => t.id === "write-answer")!;
+    mkdirSync(attempt); writeFileSync(join(attempt, "answer.json"), "{\"answer\":42}");
+    const saved = statSync(attempt, { bigint: true });
+    renameSync(attempt, join(dir, "moved")); mkdirSync(attempt); writeFileSync(join(attempt, "answer.json"), "{\"answer\":1}");
+    const criteria = await evaluateAttempt({ workspace: dir, loaded, task, provider: STUB, allowUnconfined: false, label: "x",
+      evidence: { workspace: dir, sessionId: "s", attemptDir: attempt, attemptRoot: { dev: saved.dev, ino: saved.ino }, rows: [{ id: "c", event_type: "session/close", meta_json: "{}" }] as never, finalText: "x" } }, []);
+    expect(criteria.find((c) => c.id === "grader-script")!.checks[0]).toMatchObject({ status: "error", reason: "output-refused" });
   });
 });
 
