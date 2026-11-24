@@ -11,19 +11,25 @@ import type { NativeContextSession } from "../../agent/loopTypes.js";
 import type { EvidenceEvent } from "../../types.js";
 import { readEventPayload } from "../../session/eventPayload.js";
 import { FOLDER_NOT_TRUSTED_WORDS } from "../../security/workspaceTrust.js";
-import { describeUntrustedFindings, type UntrustedFinding, type UntrustedSourceFindings, type UntrustedTextKind } from "../../shield/injection/untrustedTextScan.js";
+import { describeUntrustedFindings, knownFindingDetails, type UntrustedFinding, type UntrustedSourceFindings, type UntrustedTextKind } from "../../shield/injection/untrustedTextScan.js";
 
 export const UNTRUSTED_CONTENT_AUDIT = "NATIVE_UNTRUSTED_CONTENT";
 
 const KINDS: ReadonlySet<string> = new Set(["context-file", "skill", "mcp-description", "workspace-folder"]);
 const CATEGORIES: ReadonlySet<string> = new Set(["hidden-characters", "hidden-comment", "override-or-exfiltration", "tool-steering", "not-scanned", "not-trusted"]);
 
-const keyOf = (source: Pick<UntrustedSourceFindings, "kind" | "location" | "sha256" | "withheld">): string =>
-  `${source.kind}\u0000${source.location}\u0000${source.sha256}\u0000${String(source.withheld)}`;
+function recordedFinding({ category, line, view, patternId }: UntrustedFinding): UntrustedFinding {
+  return { category, line, ...(knownFindingDetails({ category, line, view, patternId }) ? { view, patternId } : {}) };
+}
+
+// A resumed session can learn more about the same bytes after a scanner upgrade.
+const keyOf = (source: UntrustedSourceFindings): string => JSON.stringify([
+  source.kind, source.location, source.sha256, source.withheld, source.findings.map(recordedFinding)
+]);
 
 const validFindings = (value: unknown): value is UntrustedFinding[] => Array.isArray(value) && value.every(finding =>
   finding !== null && typeof finding === "object" && CATEGORIES.has((finding as UntrustedFinding).category)
-  && Number.isSafeInteger((finding as UntrustedFinding).line) && (finding as UntrustedFinding).line >= 0);
+  && knownFindingDetails(finding as UntrustedFinding) && Number.isSafeInteger((finding as UntrustedFinding).line) && (finding as UntrustedFinding).line >= 0);
 
 /** Recorded rows, in order, with every field checked (review L3); a row that does not check out is skipped. */
 function rowsOf(workspace: string, events: readonly EvidenceEvent[], sessionId?: string): UntrustedSourceFindings[] {
@@ -67,9 +73,9 @@ export function createUntrustedContentRecorder(): (session: NativeContextSession
       if (recorded.has(key)) continue;
       // `contentKind`, not `source`: the ledger reads `source` as the evidence producer.
       session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify({ location: source.location, sha256: source.sha256 }), meta: {
-        auditType: UNTRUSTED_CONTENT_AUDIT, version: 2, contentKind: source.kind, withheld: source.withheld,
+        auditType: UNTRUSTED_CONTENT_AUDIT, version: 3, contentKind: source.kind, withheld: source.withheld,
         ...(source.acceptedBy === undefined ? {} : { acceptedBy: source.acceptedBy }),
-        findings: source.findings.map(finding => ({ category: finding.category, line: finding.line })) } });
+        findings: source.findings.map(recordedFinding) } });
       recorded.add(key);
     }
   };
