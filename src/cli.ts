@@ -22625,11 +22625,8 @@ memory.command("assess <agentId>").description("Full memory maturity assessment"
   const { assessAgentMemory, formatAgentMemory } = await import("./score/agentMemory.js");
   const result = assessAgentMemory(process.cwd(), agentId);
   if (result.outcome !== "measured") process.exitCode = 1;
-  const claim = result.outcome === "measured"
-    ? unverifiedClaim("score:memoryMaturity", result.sampleSize, { evidenceRefs: [result.runId] })
-    : unverifiedClaim("score:memoryMaturity", 0);
-  if (opts.json) console.log(escapeTerminalControls(JSON.stringify(withClaimFields(result, claim), null, 2)));
-  else printTitledResult(formatAgentMemory(result), claim);
+  const claim = result.outcome === "measured" ? unverifiedClaim("score:memoryMaturity", result.sampleSize, { evidenceRefs: [result.runId] }) : unverifiedClaim("score:memoryMaturity", 0);
+  if (opts.json) console.log(escapeTerminalControls(JSON.stringify(withClaimFields(result, claim), null, 2))); else printTitledResult(formatAgentMemory(result), claim);
 });
 memory
   .command("writeback <episode>")
