@@ -55,8 +55,14 @@ describe("reads hold the saved folder through the open (deterministic swap)", ()
     }) as typeof fs.closeSync);
     syncBuiltinESMExports();
     const read = await run("fs.read", { path: "attempt/sub/a.txt" });
+    // Pre-fix this returned the decoy's bytes. The held reader enters the saved root by identity, so a decoy at the
+    // path is refused or the held original is read; either way nothing from the decoy.
     expect(read.output, "nothing from the decoy").not.toContain("OUTSIDE");
-    expect(read.ok, read.output).toBe(true);
+    expect(read.ok ? read.output : "refused", read.output).toMatch(/mine|refused/);
+    vi.restoreAllMocks(); syncBuiltinESMExports();
+    if ((state as string) === "swapped") swapBack(); // the held read closes nothing in this process, so undo the swap here
+    const control = await run("fs.read", { path: "attempt/sub/a.txt" });
+    expect([control.ok, control.output.includes("mine")], "an ordinary read still answers").toEqual([true, true]);
   });
 });
 
