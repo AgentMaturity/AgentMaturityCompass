@@ -7,9 +7,9 @@ const words = (line: string): string[] => line.split(" ").filter(Boolean);
 const ordinaryGit = [
   "status", "status --short", "status -sb", "status -uno", "status --porcelain=v2", "--no-pager log --oneline -5",
   "-P diff", "diff", "diff --stat HEAD~1", "diff --cached --name-only", "diff -U3 a b", "diff --color=always",
-  "log --oneline -5", "log -n 3", "log -n3", "log --format=%H --since=2.weeks", "log --author sam", "log -S needle",
+  "log --oneline -5", "log -n 3", "log --format=%H --since=2.weeks", "log --author sam", "log -S needle",
   "show --stat HEAD", "show -s --format=%s", "add src/a.ts", "add -A", "add -p", "commit -m fix", "commit -am fix",
-  "commit -mfix", "commit -s -m fix", "commit --amend --no-edit", "commit --message=fix --no-verify", "checkout -b topic",
+  "commit -s -m fix", "commit --amend --no-edit", "commit --message=fix --no-verify", "checkout -b topic",
   "checkout -- src/a.ts", "switch -c topic", "restore --staged a", "restore -s HEAD~1 a", "branch -a", "branch -vv",
   "branch -D old", "branch -u origin/main", "tag -a v1 -m release", "fetch origin", "fetch --all --prune",
   "pull --rebase", "pull --ff-only origin main", "push -u origin topic", "push --force-with-lease", "push --force-with-lease=main",
@@ -20,7 +20,8 @@ const ordinaryGit = [
   "reflog -5", "grep -n TODO", "grep -nie todo", "clean -fd", "merge-base main topic", "symbolic-ref --short HEAD",
   "for-each-ref --format=%(refname) refs/heads", "name-rev --name-only HEAD", "diff-tree -r --name-only HEAD",
   "show-ref --heads", "config --get remote.origin.url", "config --get-all remote.origin.fetch", "config --list",
-  "config -l", "config --global --get user.name", "remote -v", "remote add upstream https://example.invalid/r.git",
+  "config -l", "config --global --get user.name", "config --system --get core.editor", "config --worktree --list",
+  "config --get-all remote.origin.fetch +refs", "diff -U5", "diff --unified=5", "blame -M90 a.ts", "remote -v", "remote add upstream https://example.invalid/r.git",
 ];
 const reviewGit = [
   "", "-C sub status", "-c alias.x=!id x", "--exec-path=/tmp status", "--git-dir=/tmp/g status", "--work-tree=/tmp status",
@@ -40,8 +41,12 @@ const reviewGit = [
   "config user.name fixture", "config --global user.email a@b", "config core.sshCommand id", "config color.ui.x.y z",
   "config --rename-section a b", "config --remove-section a", "config --unset user.name", "config -e", "config --edit",
   "config --get", "config --get a b c", "config --list extra", "config --get-regexp alias", "config --file x --get y",
-  "status --fixture", "status -x", "log -n", "commit -m", "commit -am", "log --format", "status --short=1", "log -Z",
+  "status --fixture", "status -x", "log -n", "commit -m", "commit -am", "status --short=1", "log -Z",
   "cat-file --textconv HEAD:a", "cat-file --filters HEAD:a", "checkout --orphan", "log --since",
+  "log -n3", "commit -mfix", "diff -U --output=x", "diff --unified --output=x", "diff -U --output x", "commit -m --output=x",
+  "commit -m -c", "log --author --exec=x", "log -n --output=x", "grep -e --open-files-in-pager=id x", "branch -u --upload-pack=x",
+  "config --get-all a b c", "config --get user.name --list", "config -f x --get y", "config --blob x --get y",
+  "config --get --file=x y", "config -l --show-origin", "config --list a", "checkout -b -c",
 ];
 
 describe("git arguments", () => {
@@ -49,7 +54,7 @@ describe("git arguments", () => {
   it.each(reviewGit)("requires review for git %s", line => expect(ordinaryGitArgs(words(line))).toBe(false));
 });
 
-const npm = packageArgs(["run", "test", "install", "ci", "ls", "publish", "pack"]);
+const npm = packageArgs("npm", ["run", "test", "install", "ci", "ls", "publish", "pack"]);
 const ordinaryNpm = [
   "test", "test -- --watch", "test -- --script-shell=x", "run build", "run lint --silent", "run --if-present build",
   "install", "ci", "ci --silent", "ls", "ls lodash", "publish", "pack", "run build --workspace=web", "run build --workspace web",
@@ -62,9 +67,50 @@ const reviewNpm = [
   "install lodash", "install ./local", "install git+https://x", "install x.tgz", "ci lodash", "ci --omit=dev",
   "install --frozen-lockfile", "install --no-audit", "publish ./folder", "pack lodash", "install -- lodash", "test --fixture",
   "run build -w", "run build --workspace", "test --silent=false", "ls --depth=0", "add lodash", "link ../pkg",
+  "run build --workspace --script-shell=x", "run build -w --script-shell=x", "run build -w -c",
 ];
 
 describe("package manager arguments", () => {
   it.each(ordinaryNpm)("keeps npm %s ordinary", line => expect(npm(words(line))).toBe(true));
   it.each(reviewNpm)("requires review for npm %s", line => expect(npm(words(line))).toBe(false));
+
+  it("reads each manager's own options", () => {
+    const pnpm = packageArgs("pnpm", ["run", "test"]);
+    expect(pnpm(words("run build -w"))).toBe(true);
+    expect(pnpm(words("run build -r --silent"))).toBe(true);
+    expect(pnpm(words("run build -w --script-shell=x"))).toBe(false);
+    expect(pnpm(words("run build --workspace=web"))).toBe(false);
+    const yarn = packageArgs("yarn", ["run", "test"]);
+    expect(yarn(words("test --silent"))).toBe(true);
+    expect(yarn(words("test -w web"))).toBe(false);
+    expect(packageArgs("fixture-manager", ["test"])(words("test --silent"))).toBe(false);
+  });
+});
+
+// A seeded generator: sequences of allowed option words, their values and hostile option words, never run.
+function generator(seed: number): () => number {
+  let state = seed;
+  return () => { state = (state * 1103515245 + 12345) % 2147483648; return state / 2147483648; };
+}
+const hostileWords = ["--output=x", "--exec=x", "-c", "--upload-pack=x", "--script-shell=x", "--outp=x", "--exe=x"];
+const allowedWords: Readonly<Record<string, readonly string[]>> = {
+  "git diff": ["--stat", "-U3", "-U", "--unified", "--cached", "-w", "--color=always", "--word-diff", "-M", "src/a.ts", "HEAD"],
+  "git log": ["--oneline", "-n", "5", "--author", "sam", "--format=%H", "-3", "--graph", "--stat", "-S", "needle"],
+  "git commit": ["-m", "msg", "-a", "--amend", "--no-edit", "-s", "--author", "sam", "-am", "msg2"],
+  "npm run": ["build", "--silent", "--if-present", "-w", "web", "--workspace", "api", "--workspaces"],
+};
+
+describe("hostile option words anywhere before --", () => {
+  it.each(Object.keys(allowedWords))("make %s need review in 400 generated sequences", prefix => {
+    const random = generator(prefix.length * 7919);
+    const pool = allowedWords[prefix]!;
+    const [program, verb] = prefix.split(" ") as [string, string];
+    const judge = (argv: string[]) => program === "git" ? ordinaryGitArgs([verb, ...argv]) : npm([verb, ...argv]);
+    for (let round = 0; round < 400; round++) {
+      const sequence = Array.from({ length: 1 + Math.floor(random() * 6) }, () => pool[Math.floor(random() * pool.length)]!);
+      const hostile = hostileWords[Math.floor(random() * hostileWords.length)]!;
+      sequence.splice(Math.floor(random() * (sequence.length + 1)), 0, hostile);
+      expect({ sequence, ordinary: judge(sequence) }).toEqual({ sequence, ordinary: false });
+    }
+  });
 });
