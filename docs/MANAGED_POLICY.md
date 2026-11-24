@@ -76,6 +76,7 @@ What each setting does:
 | `shell.allowUnconfined: false` | `--unsafe-unconfined-shell` (and Studio's matching setting) is refused; the shell is not offered. |
 | `extensions.workspaceCommandHooks: false` | The folder's command hooks (`.amc/hooks.json`) do not run at all; the session says so once, on the terminal and in its evidence. |
 | `extensions.workspaceMcpServers: false` | No MCP server is started or connected, whether the folder, the person's home settings or a `--mcp-config` names it, local (stdio) or remote; a session that asks for one is refused with the reason, so none of its tools exist. |
+| `extensions.unreviewedSkills: false` | Only signed skills load (a skill signed by a key this machine's trust list admits). Reviewed skills and the skills in AMC's own folders that otherwise load unreviewed stay listed but do not load. An older AMC that does not know this setting refuses the whole floor. See NATIVE_SKILLS.md. |
 | `signing.required: true` | A native session cannot start with `AMC_NO_SIGN=1`. |
 | `folderTrust.requirePersonConsent: true` | Keys made on this machine no longer trust a folder by themselves. A person must trust it with `amc trust workspace` or `--trust-workspace`. `AMC_TRUST_WORKSPACE=1` does not count, and neither does a process that carries an AI-agent marker or a workspace in agent mode. |
 

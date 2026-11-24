@@ -610,7 +610,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc identity workload-trust publish` | Validate a YAML workload trust config and publish it signed with the auditor key (owner mode) | - | - |
 | `amc identity workload-trust show` | Show what the verified workload trust config pins (names and counts, no key material) | `--json` | - |
 | `amc identity workload-trust verify` | Verify the workload trust config's signature and schema; exits 1 when it does not verify | - | - |
-| `amc import` | Import neutral traces, runs, workflow graphs, configs, memory, evals, benchmarks, and agent sessions: Claude Code transcripts (experimental: the format is not published, AMC infers its fields), codex exec --json output, and ATIF v1 trajectories | `--agent <agentId>`<br>`--dry-run`<br>`--validate`<br>`--json`<br>`--expected-digest <sha256>`<br>`--no-retain-original`<br>`--keep-text` | - |
+| `amc import` | Import neutral traces, runs, workflow graphs, configs, memory, evals, benchmarks, and agent sessions: Claude Code transcripts (experimental: the format is not published, AMC infers its fields), codex exec --json output, and ATIF v1 trajectories | `--agent <agentId>`<br>`--dry-run`<br>`--validate`<br>`--json`<br>`--expected-digest <sha256>`<br>`--no-retain-original`<br>`--keep-text`<br>`--skills-and-settings`<br>`--write` | - |
 | `amc imports` | List, inspect, and roll back neutral import runs | - | - |
 | `amc imports list` | List recent neutral import runs | `--limit <n>`<br>`--json` | - |
 | `amc imports rollback` | Remove files written by a neutral import run | `--json` | - |
@@ -1145,6 +1145,12 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc shield threat-intel` | Check threat intelligence for an input | `--json` | - |
 | `amc shield trust-pipeline` | Run end-to-end trust pipeline for an agent action | `--agent <id>`<br>`--action <action>`<br>`--tool <tool>`<br>`--session <id>`<br>`--workspace <id>`<br>`--json` | - |
 | `amc simulate-bridge` | Run a simulated bridge request for local testing | `--model <model>`<br>`--prompt <prompt>`<br>`--error-rate <rate>` | - |
+| `amc skills` | List skills with their tier and source, review the ones waiting, sign them, add a local Claude Code plugin | - | - |
+| `amc skills add-plugin` | Add a Claude Code plugin from a local folder; its skills need a review, its hooks and servers are not started | `--json` | - |
+| `amc skills inbox` | Skills waiting for a person's review (new, imported, written by an agent, quarantined) | `--json` | - |
+| `amc skills list` | Every skill AMC found here: loaded ones with their tier, the rest with why not | `--json` | - |
+| `amc skills review` | Show a skill's text and scan result; --accept or --reject records your decision for that exact version | `--accept <digest>`<br>`--reject <digest>`<br>`--json` | - |
+| `amc skills sign` | Write SKILL.sig.json over the skill's tree digest with your signing key | `--key <file>`<br>`--pubkey <file>` | - |
 | `amc snapshot` | Generate Unified Clarity Snapshot markdown | `--out <file>`<br>`--agent <agentId>` | - |
 | `amc spill` | Inventory, transport and deliberately erase native retained output | - | - |
 | `amc spill erase` | Plan exact local erasure read-only; apply only an unchanged reviewed plan | `--workspace <path>`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--event <id>`<br>`--session <id>`<br>`--reason <text>`<br>`--apply`<br>`--expect-plan <sha256>` | - |
