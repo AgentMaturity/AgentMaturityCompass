@@ -156,7 +156,9 @@ Keys are stable; lanes cite them.
   `amc experiment optimize` ranks estimates and never runs a candidate.
   Lane `evolve` part A (2026-11-24): `amc evolve run | show`, a thin persona-only loop (src/evolve/) with a tool-less
   editor that sees only a TRAIN projection, safety suite required, signed `amc.evolve-receipt/v1` with
-  `isolation: "same-user"`. `runImprovementLoop` and `experiment optimize` unchanged. Landing (`propose`) is part B.
+  `isolation: "same-user"`. `runImprovementLoop` and `experiment optimize` unchanged. Part B (2026-11-25): `amc evolve
+  export | trust | propose` land an IMPROVED persona as a new preset through version approval, with the review content
+  digest bound into the request.
   Only stub workflows are verified. See docs/AGENT_EVOLUTION.md.
 - HP-38 The held-out cases also pick the winner; there is no untouched test split; no
   IMPROVED/REGRESSED verdict per variant.
@@ -183,7 +185,7 @@ In a regulated setting that is an uncontrolled change to a validated system. AMC
 missing half (signed manifests, regression gate, approvals with separation of duties, rollback).
 The plan joins them: a governed evolution loop in which every variant, evaluator report, score and
 verdict is a signed record, the winner is confirmed on a test split the loop never saw, and no
-variant reaches a running agent except through Enforce apply and the A4 TUNE approvals. That is a
+variant reaches a running agent except through version approval (a quorum approves the exact new version). That is a
 change-control record produced by the loop itself, which neither paper describes.
 
 ## Recorded decisions these gaps touch
@@ -279,7 +281,7 @@ Wave 3, governed harness evolution
 12. `evaluator` HP-36: separate evaluator run, state checks, per-criterion verdicts, LLM versus tool
     time, two-tier score, calibrated judge.
 13. `evolve` HP-37 HP-38: model-backed editor, `amc evolve`, history with verdicts, evolve from best,
-    train/select/test split, landing only through Enforce and A4 TUNE.
+    train/select/test split, landing only through version approval (not Enforce, not A4 TUNE; lane design 12.1).
 14. `meta-evolve` HP-39: blueprint tuning across packs with held-out packs; last, and only if 13
     shows gains on real suites.
 
