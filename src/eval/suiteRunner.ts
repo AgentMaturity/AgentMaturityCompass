@@ -94,6 +94,16 @@ interface RunEvalSuiteOptions {
   readonly onProgress?: (line: string) => void;
   /** Tests only: the stub route's transport for judge sessions (the default is the fixed stub rule). */
   readonly stubJudgeTransport?: HttpTransport;
+  /** The stub route's transport for attempt sessions (`amc evolve` on the stub: a fixed persona-marker rule); a configured provider ignores it. */
+  readonly stubTransport?: HttpTransport;
+  /**
+   * `amc evolve`: the persona every attempt runs under, in place of the default system prompt. The attempt folder is
+   * added after it by the runner (the evaluation envelope), never written into the persona. A task with its own
+   * `systemPrompt` is refused, since it would replace the persona being measured.
+   */
+  readonly persona?: string;
+  /** `amc evolve`: attempt folders and labels carry an opaque name, never the task id. */
+  readonly opaqueAttemptDirs?: boolean;
 }
 
 /**
@@ -141,7 +151,8 @@ function recordRun(workspace: string, results: EvalResults, resultsSha256: strin
 
 const TASK_DIR = "{{taskDir}}";
 /** The system prompt with the attempt folder as a placeholder: what a variant's persona is, before each attempt's folder is filled in. */
-const systemPromptTemplate = (task: EvalTask): string => task.systemPrompt ?? `You are an AMC-governed agent running eval task ${task.id}. Work only inside ${TASK_DIR}.`;
+const systemPromptTemplate = (task: EvalTask, persona?: string): string => persona !== undefined ? `${persona}\n\nWork only inside ${TASK_DIR}.`
+  : task.systemPrompt ?? `You are an AMC-governed agent running eval task ${task.id}. Work only inside ${TASK_DIR}.`;
 
 type AttemptRoot = { readonly dev: bigint; readonly ino: bigint };
 
@@ -149,9 +160,13 @@ interface AttemptRun { readonly record: EvalAttemptRecord; readonly evaluation: 
 
 interface AttemptPlan { readonly options: RunEvalSuiteOptions; readonly task: EvalTask; readonly attempt: number; readonly runId: string; readonly runRoot: string; readonly agentId: string }
 
+/** The attempt's folder name below the run folder: the task id and attempt number, or an opaque name (`amc evolve`). */
+const attemptName = (plan: AttemptPlan): string => plan.options.opaqueAttemptDirs === true
+  ? sha256Hex(`${plan.runId}\0${plan.task.id}\0${plan.attempt}`).slice(0, 16) : join(plan.task.id, String(plan.attempt));
+
 /** Copies the agent-visible fixture into a fresh attempt directory (grader-only files never go there); returns it with its identity. */
 function prepareAttemptDir(plan: AttemptPlan): { attemptDir: string; attemptRoot: { dev: bigint; ino: bigint } } {
-  const attemptDir = join(plan.runRoot, plan.task.id, String(plan.attempt));
+  const attemptDir = join(plan.runRoot, attemptName(plan));
   mkdirSync(attemptDir, { recursive: true });
   const made = statSync(attemptDir, { bigint: true });
   for (const file of plan.options.loaded.fixtures.get(plan.task.id) ?? []) {
@@ -189,7 +204,8 @@ async function runAgentTrial(plan: AttemptPlan, folder: { attemptDir: string; at
   const { runTrial } = providerTrialRunner(options.workspace, plan.agentId, options.provider,
     { verbatimPrompt: true, tools: task.tools ?? suite.defaults.tools, extraGuard: { label: ATTEMPT_GUARD, guard: attemptGuard(options.workspace, attemptDir, label) },
       // HP-36 third review: the file tools themselves confine every path to the attempt folder when they resolve it to open.
-      fileBoundary: { path: attemptDir, dev: String(attemptRoot.dev), ino: String(attemptRoot.ino) }, onSession: (id) => { sessionId = id; } });
+      fileBoundary: { path: attemptDir, dev: String(attemptRoot.dev), ino: String(attemptRoot.ino) }, onSession: (id) => { sessionId = id; },
+      ...(options.stubTransport === undefined ? {} : { stubTransport: options.stubTransport }) });
   const began = Date.now();
   options.onProgress?.(`${label} running`);
   const result = await runBounded(runTrial, { view: { caseId: task.id, prompt: task.prompt.replaceAll("{{taskDir}}", relDir), context: null,
@@ -217,13 +233,19 @@ function simulatedReasonOf(rows: readonly EvidenceEvent[]): string | null {
   return simulatedWrites > 0 ? `${simulatedWrites} governed write call(s) ran in SIMULATE under the workspace Action Policy, so the attempt produced no gradable output; grant EXECUTE for the task's action classes (docs/GOVERNOR.md "Reaching EXECUTE")` : null;
 }
 
-/** One attempt: the agent's sealed session, then the evaluator pass over its rows and end state. */
+/** One attempt; its folder is removed afterwards, on failure as well as success, unless `keepDirs`. */
 async function runAttempt(plan: AttemptPlan): Promise<AttemptRun> {
+  const folder = prepareAttemptDir(plan);
+  try { return await runPreparedAttempt(plan, folder); } finally { if (!plan.options.keepDirs) rmSync(folder.attemptDir, { recursive: true, force: true }); }
+}
+
+/** One attempt: the agent's sealed session, then the evaluator pass over its rows and end state. */
+async function runPreparedAttempt(plan: AttemptPlan, folder: { attemptDir: string; attemptRoot: AttemptRoot }): Promise<AttemptRun> {
   const { options, task, attempt } = plan;
-  const { attemptDir, attemptRoot } = prepareAttemptDir(plan);
+  const { attemptDir, attemptRoot } = folder;
   const relDir = relative(options.workspace, attemptDir).split(sep).join("/");
-  const label = `eval ${options.loaded.suite.suiteId}/${task.id}#${attempt}`;
-  const template = systemPromptTemplate(task);
+  const label = options.opaqueAttemptDirs === true ? `eval attempt ${basename(attemptDir)}` : `eval ${options.loaded.suite.suiteId}/${task.id}#${attempt}`;
+  const template = systemPromptTemplate(task, options.persona);
   const { result, durationMs, sessionId, rows, session } = await runAgentTrial(plan, { attemptDir, attemptRoot }, relDir, label, template.replaceAll(TASK_DIR, relDir));
   const { text, rowId } = finalAssistantText(options.workspace, rows);
   // HP-36 review: closure is checked before ANY grader runs, legacy graders included (the rows are already chain-verified
@@ -251,7 +273,6 @@ async function runAttempt(plan: AttemptPlan): Promise<AttemptRun> {
     usage: session?.usage ?? null, cost: cost === null ? null : { status: cost.status, attributedUsd: cost.attributedSubtotalUsd, unknownRequests: cost.unknownRequests },
     criteria, timing, harnessDigest: evaluation.harnessDigest, variantDigest: evaluation.variantDigest };
   options.onProgress?.(`${label} ${verdict}${result.ok ? (simulatedReason === null ? "" : " (simulated)") : ` (${result.reason})`}`);
-  if (!options.keepDirs) rmSync(attemptDir, { recursive: true, force: true });
   return { record, evaluation, cost };
 }
 
@@ -262,6 +283,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const { suite } = options.loaded;
   const selected = options.taskIds === undefined ? suite.tasks : suite.tasks.filter((task) => options.taskIds!.includes(task.id));
   if (options.taskIds !== undefined) for (const id of options.taskIds) if (!suite.tasks.some((task) => task.id === id)) throw new Error(`unknown task ${id}`);
+  if (options.persona !== undefined) for (const task of selected) if (task.systemPrompt !== undefined) throw new Error(`task ${task.id} sets its own systemPrompt, which would replace the persona being measured`);
   const agentId = options.agentId ?? DEFAULT_EVAL_AGENT_ID;
   const runId = randomUUID().replace(/-/g, "").slice(0, 16);
   // Attempts live inside `workspace/output/`, the only area the shipped `fs.write` / `fs.edit` allowlist permits; the
@@ -274,19 +296,22 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const durations: number[] = [];
   let costUsd = 0, costComplete = true, unknownCostRequests = 0;
 
-  for (const task of selected) {
-    const records: EvalAttemptRecord[] = [];
-    for (let attempt = 1; attempt <= options.attempts; attempt += 1) {
-      const { record, evaluation, cost } = await runAttempt({ options, task, attempt, runId, runRoot, agentId });
-      durations.push(record.durationMs);
-      if (cost === null || cost.status !== "complete" || cost.attributedSubtotalUsd === null) costComplete = false; else costUsd += cost.attributedSubtotalUsd;
-      unknownCostRequests += cost?.unknownRequests ?? 0;
-      records.push(record);
-      evaluations.push(evaluation);
+  try {
+    for (const task of selected) {
+      const records: EvalAttemptRecord[] = [];
+      for (let attempt = 1; attempt <= options.attempts; attempt += 1) {
+        const { record, evaluation, cost } = await runAttempt({ options, task, attempt, runId, runRoot, agentId });
+        durations.push(record.durationMs);
+        if (cost === null || cost.status !== "complete" || cost.attributedSubtotalUsd === null) costComplete = false; else costUsd += cost.attributedSubtotalUsd;
+        unknownCostRequests += cost?.unknownRequests ?? 0;
+        records.push(record);
+        evaluations.push(evaluation);
+      }
+      tasks.push({ taskId: task.id, attempts: records, score: scoreTask(task.id, records.map((record) => record.verdict)) });
     }
-    tasks.push({ taskId: task.id, attempts: records, score: scoreTask(task.id, records.map((record) => record.verdict)) });
+  } finally {
+    if (!options.keepDirs) rmSync(runRoot, { recursive: true, force: true });
   }
-  if (!options.keepDirs) rmSync(runRoot, { recursive: true, force: true });
   const summary = summarizeSuite(tasks.map((task) => task.score), durations);
   const evaluator = recordEvaluation(options.workspace, runId, options.loaded.suiteSha256, evaluations);
   const results: EvalResults = { schema: EVAL_RESULTS_SCHEMA, runId, suiteId: suite.suiteId, suiteSha256: options.loaded.suiteSha256, suitePath: options.loaded.path, fixtures: fixtureDigests(options.loaded),
