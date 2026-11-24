@@ -42,6 +42,8 @@ export const RESULT_COMMANDS: readonly ResultCommand[] = [
   self("eval status", "eval:status"),
   self("eval suite run", "eval-suite:run"),
   self("eval suite compare", "eval-suite:compare"),
+  self("evolve run", "evolve:run"),
+  self("evolve show", "evolve:show"),
   self("executive brief", "diagnostic"),
   self("memory assess", "score:memoryMaturity"),
   self("ci check", "diagnostic"),
