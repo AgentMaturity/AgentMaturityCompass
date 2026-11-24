@@ -8,7 +8,7 @@
  * real folder at its own path inside the suite folder, and the private inputs (grader-only folders, labelled sets and
  * their signatures, the suite file) are checked once, across the whole suite, against every folder copied to agents.
  */
-import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import YAML from "yaml";
 import { sha256Hex } from "../utils/hash.js";
@@ -19,6 +19,7 @@ import { suiteSchema, type EvalSuite } from "./suiteSchema.js";
 const MAX_FIXTURE_BYTES = 50 * 1024 * 1024;
 const MAX_LABEL_SET_BYTES = 1024 * 1024;
 const MAX_SIGNATURE_BYTES = 16 * 1024;
+const MAX_SUITE_BYTES = 4 * 1024 * 1024;
 /** A labelled set may carry a signature beside it: `<labels>.sig.json` (src/eval/labelProvenance.ts). */
 const LABEL_SIGNATURE_SUFFIX = ".sig.json";
 
@@ -89,11 +90,29 @@ function refuseVisiblePrivates(visible: readonly string[], privates: ReadonlyArr
       throw new Error(`${item.what} overlaps the fixture folder ${basename(root)}, which is copied into attempts where the agent can read it`);
     }
   }
+  // HP-36 second review: names can differ while the file is the same (a link elsewhere in the suite). Compare real file
+  // identities too: no private file or folder may be one the visible inventory holds.
+  const seen = new Set(visible.flatMap((root) => identitiesUnder(root)));
+  for (const item of privates) {
+    if (identitiesUnder(item.path).some((id) => seen.has(id))) throw new Error(`${item.what} is the same file as one in a fixture folder copied into attempts`);
+  }
+}
+
+/** Device and inode of a path and, for a folder, of everything under it, without following links. Absent: none. */
+function identitiesUnder(path: string): string[] {
+  const stat = lstatSync(path, { throwIfNoEntry: false, bigint: true });
+  if (stat === undefined) return [];
+  const own = `${stat.dev}:${stat.ino}`;
+  if (!stat.isDirectory()) return [own];
+  return [own, ...readdirSync(path).flatMap((name) => identitiesUnder(join(path, name)))];
 }
 
 export function loadEvalSuite(path: string): LoadedSuite {
   const absolute = resolve(path);
-  const raw = readFileSync(absolute);
+  // The suite file itself is read like any other suite input: no link at the leaf, a regular single-link file, bounded.
+  const suiteRead = readHostileFile(dirname(absolute), basename(absolute), MAX_SUITE_BYTES);
+  if (suiteRead.kind !== "ok") throw new Error(`suite ${absolute} is not a readable plain file (${suiteRead.kind === "error" ? suiteRead.reason : "absent"})`);
+  const raw = suiteRead.bytes;
   let parsed: unknown;
   try { parsed = YAML.parse(raw.toString("utf8")); } catch (error) { throw new Error(`suite ${absolute} is not valid YAML: ${error instanceof Error ? error.message : String(error)}`); }
   const result = suiteSchema.safeParse(parsed);

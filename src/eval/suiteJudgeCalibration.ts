@@ -11,8 +11,10 @@
  * - The rule, in code, never a suite field: at least 50 labelled items with at least 10 of each label, distinct ids and
  *   distinct answers; the lower bound of the 95 % Wilson interval of agreement at least 0.80 (a judge error counts as a
  *   disagreement); Cohen's kappa at least 0.6.
- * - The record keeps every item's verdict and judge session, and the counts are rebuilt from those items against the
- *   labelled set itself whenever the record is used; a stored number is never trusted.
+ * - HP-36 second review: a reassessment first writes a signed "pending" record for the exact key; while the newest record
+ *   is pending (running, or died), the judge is uncalibrated, so a reassessment that stops never leaves an older pass.
+ *   Each item names its own judge session and one-time code; at use, every item's verdict is recounted from its sealed
+ *   session (src/eval/calibrationItems.ts), never taken from the record.
  */
 import { randomUUID } from "node:crypto";
 import YAML from "yaml";
@@ -27,6 +29,8 @@ import { canonicalize } from "../utils/json.js";
 import { appendSealedEvalAudit, sealedSessionIds } from "./evalAudit.js";
 import { JUDGE_PROMPT_SHA256, runJudge } from "./judgeGrader.js";
 import { labelProvenance, type LabelProvenance } from "./labelProvenance.js";
+import { calibrationCasebook, sessionVerdicts } from "./calibrationItems.js";
+import type { EvidenceEvent } from "../types.js";
 import type { LabelSetSnapshot } from "./suiteLoader.js";
 import type { EvalJudgeCheck } from "./suiteSchema.js";
 
@@ -44,14 +48,19 @@ type LabelSet = z.infer<typeof labelSetSchema>;
 
 const judgeKeySchema = z.object({ providerId: z.string(), model: z.string(), baseUrl: z.string(), contractSha256: z.string(), rubricSha256: z.string(), labelSetSha256: z.string() }).strict();
 export type JudgeKey = z.infer<typeof judgeKeySchema>;
-const itemSchema = z.object({ id: z.string(), label: z.enum(["pass", "fail"]), verdict: z.enum(["pass", "fail", "error"]), sessionId: z.string().nullable() }).strict();
+const itemSchema = z.object({ id: z.string(), label: z.enum(["pass", "fail"]), verdict: z.enum(["pass", "fail", "error"]), sessionId: z.string().min(1),
+  nonce: z.string().regex(/^[0-9a-f]{32}$/) }).strict();
 const provenanceSchema = z.union([z.object({ status: z.literal("accepted"), at: z.string() }).strict(), z.object({ status: z.literal("signed"), keyId: z.string() }).strict()]);
 const statedSchema = z.object({ items: z.number().int(), agreements: z.number().int(), agreement: z.number(), agreement95: z.object({ lower: z.number(), upper: z.number() }).strict(),
   kappa: z.number(), calibrated: z.boolean() }).strict();
-/** `stated` is what the calibration found when it ran, kept for readers; at use the agreement is always recounted from `items`. */
-const recordSchema = z.object({ schema: z.literal("amc.eval-judge-calibration/v2"), key: judgeKeySchema, items: z.array(itemSchema).max(2_000), provenance: provenanceSchema,
-  stated: statedSchema, at: z.number().int() }).strict();
-export type CalibrationRecord = z.infer<typeof recordSchema>;
+const SCHEMA = "amc.eval-judge-calibration/v3";
+const pendingSchema = z.object({ schema: z.literal(SCHEMA), status: z.literal("pending"), key: judgeKeySchema, runId: z.string().min(1), at: z.number().int() }).strict();
+/** `stated` and each item's `verdict` are what the calibration found when it ran, kept for readers; at use every verdict is recounted from its session. */
+const completeSchema = z.object({ schema: z.literal(SCHEMA), status: z.literal("complete"), key: judgeKeySchema, runId: z.string().min(1), items: z.array(itemSchema).max(2_000),
+  provenance: provenanceSchema, stated: statedSchema, at: z.number().int() }).strict();
+const recordSchema = z.union([pendingSchema, completeSchema]);
+export type CalibrationRecord = z.infer<typeof completeSchema>;
+type PendingRecord = z.infer<typeof pendingSchema>;
 export interface CalibrationStats { readonly items: number; readonly passLabels: number; readonly failLabels: number; readonly agreements: number;
   readonly agreement: number; readonly agreement95: { readonly lower: number; readonly upper: number }; readonly kappa: number; readonly calibrated: boolean }
 
@@ -82,74 +91,88 @@ export function calibrationStats(items: ReadonlyArray<{ label: "pass" | "fail"; 
   return { items: n, passLabels, failLabels, agreements, agreement, agreement95: { lower: interval.lower, upper: interval.upper }, kappa, calibrated };
 }
 
-/** Runs the judge on every labelled item (one governed session each). Refuses a labelled set without provenance. */
+/**
+ * Runs the judge on every labelled item, one governed session each, stamped with this run and the item. Refuses a
+ * labelled set without provenance. Before the first judge call it writes a signed pending record for the key, so a
+ * reassessment that stops (a budget stop, a crash) leaves the judge uncalibrated rather than an older pass standing.
+ */
 export async function calibrateJudge(input: { workspace: string; provider: TrialProviderSelection; check: EvalJudgeCheck; labels: LabelSetSnapshot; label: string;
   stubTransport?: HttpTransport; amcHome?: string }): Promise<CalibrationRecord> {
-  const provenance = labelProvenance(input.labels, input.amcHome === undefined ? {} : { amcHome: input.amcHome });
+  const provenance = labelProvenance(input.labels, { workspace: input.workspace, ...(input.amcHome === undefined ? {} : { amcHome: input.amcHome }) });
   if (provenance.status === "none") throw new Error(`the labelled set ${input.check.labels} (sha256 ${input.labels.sha256}) has no provenance: ${provenance.reason}. A person accepts it at a terminal with --accept-labels ${input.labels.sha256}, or it is signed (${input.check.labels}.sig.json) by a key the trust list admits`);
   const set = parseLabelSet(input.labels.bytes);
+  const key = judgeKey(input.provider, input.check, input.labels.sha256);
+  const runId = randomUUID();
+  recordCalibration(input.workspace, { schema: SCHEMA, status: "pending", key, runId, at: Date.now() });
   const items: CalibrationRecord["items"] = [];
   for (const item of set.items) {
-    const judged = await runJudge({ workspace: input.workspace, provider: input.provider, rubric: input.check.rubric, answer: item.answer,
-      label: `${input.label}:calibration`, ...(input.stubTransport === undefined ? {} : { stubTransport: input.stubTransport }) });
-    // A judge session that did not complete (a budget stop, a crash) says nothing about the judge: stop without a record, so
-    // a passing calibration is not retired by an interruption.
-    if (judged.reason === "judge-failed") throw new Error(`the judge session for item ${item.id} did not complete (${judged.detail}); nothing was recorded. Calibrate again later, or raise the workspace budget for eval-judge`);
-    items.push({ id: item.id, label: item.label, verdict: judged.verdict ?? "error", sessionId: judged.sessionId });
+    const judged = await runJudge({ workspace: input.workspace, provider: input.provider, rubric: input.check.rubric, answer: item.answer, label: `${input.label}:calibration`,
+      casebookId: calibrationCasebook(runId), trialId: item.id, ...(input.stubTransport === undefined ? {} : { stubTransport: input.stubTransport }) });
+    if (judged.reason === "judge-failed" || judged.sessionId === null) {
+      throw new Error(`the judge session for item ${item.id} did not complete (${judged.detail}); the pending record stays, so this judge is uncalibrated until a calibration completes. Calibrate again later, or raise the workspace budget for eval-judge`);
+    }
+    items.push({ id: item.id, label: item.label, verdict: judged.verdict ?? "error", sessionId: judged.sessionId, nonce: judged.nonce });
   }
   const { items: count, agreements, agreement, agreement95, kappa, calibrated } = calibrationStats(items);
-  return { schema: "amc.eval-judge-calibration/v2", key: judgeKey(input.provider, input.check, input.labels.sha256), items, provenance: provenance as z.infer<typeof provenanceSchema>,
+  return { schema: SCHEMA, status: "complete", key, runId, items, provenance: provenance as z.infer<typeof provenanceSchema>,
     stated: { items: count, agreements, agreement, agreement95, kappa, calibrated }, at: Date.now() };
 }
 
-export function calibrationDigest(record: CalibrationRecord): string {
+export function calibrationDigest(record: CalibrationRecord | PendingRecord): string {
   return sha256Hex(canonicalize(record));
 }
 
-/** Writes the record as a signed row in its own sealed session; returns the record digest. */
-export function recordCalibration(workspace: string, record: CalibrationRecord): string {
+/** Writes a record (pending or complete) as a signed row in its own sealed session; returns the record digest. */
+export function recordCalibration(workspace: string, record: CalibrationRecord | PendingRecord): string {
   const recordSha256 = calibrationDigest(record);
   appendSealedEvalAudit(workspace, `${SESSION_PREFIX}${recordSha256.slice(0, 16)}-${randomUUID().slice(0, 8)}`, record.key.rubricSha256,
-    { trustTier: "OBSERVED", auditType: EVAL_JUDGE_CALIBRATION_AUDIT, keySha256: keyDigest(record.key), record, recordSha256, calibrated: calibrationStats(record.items).calibrated });
+    { trustTier: "OBSERVED", auditType: EVAL_JUDGE_CALIBRATION_AUDIT, keySha256: keyDigest(record.key), record, recordSha256, status: record.status });
   return recordSha256;
 }
 
 export type CalibrationLookup = { readonly status: "calibrated"; readonly recordSha256: string; readonly stats: CalibrationStats } | { readonly status: "uncalibrated"; readonly detail: string };
 
-/** The record's items against the labelled set itself: the same ids with the same labels, or null. */
-function rebuiltItems(record: CalibrationRecord, labels: LabelSetSnapshot): CalibrationRecord["items"] | null {
+/** The record's items against the labelled set itself: the same ids with the same labels. */
+function itemsMatchLabels(record: CalibrationRecord, labels: LabelSetSnapshot): boolean {
   let set: LabelSet;
-  try { set = parseLabelSet(labels.bytes); } catch { return null; } // an unparsable set backs no calibration
+  try { set = parseLabelSet(labels.bytes); } catch { return false; } // an unparsable set backs no calibration
   const byId = new Map(set.items.map((item) => [item.id, item.label]));
-  if (record.items.length !== set.items.length || new Set(record.items.map((item) => item.id)).size !== record.items.length) return null;
-  return record.items.every((item) => byId.get(item.id) === item.label) ? record.items : null;
+  return record.items.length === set.items.length && new Set(record.items.map((item) => item.id)).size === record.items.length
+    && record.items.every((item) => byId.get(item.id) === item.label);
 }
+
+interface Newest { readonly meta: Record<string, unknown>; readonly sealed: boolean }
+const uncalibrated = (detail: string): CalibrationLookup => ({ status: "uncalibrated", detail });
 
 /** Judges the newest record for this key (by ledger order); every reason it does not count is "uncalibrated". */
-function judgeNewest(meta: Record<string, unknown> | null, sealed: boolean, key: JudgeKey, labels: LabelSetSnapshot, provenance: LabelProvenance): CalibrationLookup {
-  if (meta === null) return { status: "uncalibrated", detail: "no calibration record for this provider, model, judge contract, rubric and labelled set" };
-  if (!sealed) return { status: "uncalibrated", detail: "the newest calibration for this judge is in an unsealed session (interrupted); calibrate again" };
-  const parsed = recordSchema.safeParse(meta.record);
-  if (!parsed.success || calibrationDigest(parsed.data) !== meta.recordSha256 || canonicalize(parsed.data.key) !== canonicalize(key)) {
-    return { status: "uncalibrated", detail: "the newest calibration for this judge cannot be read or does not match its digest; calibrate again" };
+function judgeNewest(newest: Newest | null, key: JudgeKey, labels: LabelSetSnapshot, provenance: LabelProvenance, sessions: { workspace: string; rows: readonly EvidenceEvent[]; sealed: ReadonlySet<string> }): CalibrationLookup {
+  if (newest === null) return uncalibrated("no calibration record for this provider, model, judge contract, rubric and labelled set");
+  if (!newest.sealed) return uncalibrated("the newest calibration for this judge is in an unsealed session (interrupted); calibrate again");
+  const parsed = recordSchema.safeParse(newest.meta.record);
+  if (!parsed.success || calibrationDigest(parsed.data) !== newest.meta.recordSha256 || canonicalize(parsed.data.key) !== canonicalize(key)) {
+    return uncalibrated("the newest calibration for this judge cannot be read or does not match its digest; calibrate again");
   }
-  const items = rebuiltItems(parsed.data, labels);
-  if (items === null) return { status: "uncalibrated", detail: "the newest calibration's items do not match the labelled set; calibrate again" };
-  if (provenance.status === "none") return { status: "uncalibrated", detail: `the labelled set has no provenance now: ${provenance.reason}` };
-  const stats = calibrationStats(items);
-  return stats.calibrated ? { status: "calibrated", recordSha256: meta.recordSha256 as string, stats }
-    : { status: "uncalibrated", detail: `the newest calibration for this judge did not meet the rule (agreement 95% lower bound ${stats.agreement95.lower.toFixed(3)}, kappa ${stats.kappa.toFixed(2)}, ${stats.items} items)` };
+  const record = parsed.data;
+  if (record.status === "pending") return uncalibrated("a calibration of this judge started and has no result (it is running, or it stopped); calibrate again");
+  if (!itemsMatchLabels(record, labels)) return uncalibrated("the newest calibration's items do not match the labelled set; calibrate again");
+  if (provenance.status === "none") return uncalibrated(`the labelled set has no provenance now: ${provenance.reason}`);
+  const counted = sessionVerdicts({ ...sessions, runId: record.runId, items: record.items, key });
+  if ("problem" in counted) return uncalibrated(`the newest calibration's judge sessions do not stand: ${counted.problem}`);
+  const stats = calibrationStats(record.items.map((item, index) => ({ label: item.label, verdict: counted.verdicts[index]! })));
+  return stats.calibrated ? { status: "calibrated", recordSha256: newest.meta.recordSha256 as string, stats }
+    : uncalibrated(`the newest calibration for this judge did not meet the rule (agreement 95% lower bound ${stats.agreement95.lower.toFixed(3)}, kappa ${stats.kappa.toFixed(2)}, ${stats.items} items)`);
 }
 
-/** The newest signed record for exactly this key decides, pass or fail; a newer failed or unreadable one retires older passes. */
+/** The newest signed record for exactly this key decides; a newer pending, failed, unreadable or unsealed one retires older passes. */
 export function findCalibration(workspace: string, key: JudgeKey, labels: LabelSetSnapshot, opts: { amcHome?: string } = {}): CalibrationLookup {
   const wanted = keyDigest(key);
-  let newest: { meta: Record<string, unknown>; session: string } | null = null;
-  for (const row of readBudgetEvents(workspace)) { // ledger order
+  const rows = readBudgetEvents(workspace);
+  const sealed = sealedSessionIds(workspace);
+  let newest: Newest | null = null;
+  for (const row of rows) { // ledger order
     if (row.event_type !== "audit" || !row.session_id.startsWith(SESSION_PREFIX)) continue;
     const meta = budgetMeta(row);
-    if (meta.auditType === EVAL_JUDGE_CALIBRATION_AUDIT && meta.keySha256 === wanted) newest = { meta, session: row.session_id };
+    if (meta.auditType === EVAL_JUDGE_CALIBRATION_AUDIT && meta.keySha256 === wanted) newest = { meta, sealed: sealed.has(row.session_id) };
   }
-  const sealed = newest !== null && sealedSessionIds(workspace).has(newest.session);
-  return judgeNewest(newest?.meta ?? null, sealed, key, labels, labelProvenance(labels, opts));
+  return judgeNewest(newest, key, labels, labelProvenance(labels, { workspace, ...opts }), { workspace, rows, sealed });
 }

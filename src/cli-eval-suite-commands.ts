@@ -11,7 +11,7 @@ import { emitClaimResult } from "./cli/claimOutput.js";
 import { sha256Hex } from "./utils/hash.js";
 import type { LoadedSuite } from "./eval/suiteLoader.js";
 import type { EvalResults } from "./eval/suiteRunner.js";
-import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { oneLineText } from "./utils/terminalEscape.js";
 import { describeCriteria, describeEvaluation, registerEvalSuiteEvaluatorCommands } from "./cli-eval-suite-evaluator-commands.js";
 
 interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
@@ -30,8 +30,14 @@ function suiteClaim(producer: string, providerId: unknown) {
     : envelopeForUnboundResult({ producer, method: "executed_test", now });
 }
 
-/** One line of text from a file, a session row or a model, safe to print. */
-const t = (value: unknown): string => escapeTerminalControls(String(value));
+/** One line of text from a file, a session row or a model, safe to print: line breaks and tabs shown as escapes too. */
+const t = (value: unknown): string => oneLineText(String(value), 400);
+
+/** The provider a comparison's claim follows: the weaker of the baseline's and the results' (any stub, or unknown, wins). */
+export function compareClaimProvider(baselineProvider: unknown, resultsProvider: unknown): unknown {
+  if (baselineProvider === "stub" || resultsProvider === "stub") return "stub";
+  return typeof baselineProvider === "string" && typeof resultsProvider === "string" ? resultsProvider : undefined;
+}
 
 function runSelection(opts: RunOptions, loaded: LoadedSuite, attempts: number, maxSteps: number | undefined) {
   return { workspace: process.cwd(), loaded, attempts,
@@ -133,7 +139,9 @@ async function compareAction(baselinePath: string, resultsPath: string, opts: { 
   const recorded = recordedDigests(process.cwd());
   const verdict = compareResults({ baselineJson, resultsJson, gate, recorded });
   const resultsRecorded = recorded.runs.has(sha256Hex(resultsJson));
-  const providerId = resultsRecorded ? (JSON.parse(resultsJson) as { provider?: { providerId?: unknown } }).provider?.providerId : undefined;
+  const currentProvider = resultsRecorded ? (JSON.parse(resultsJson) as { provider?: { providerId?: unknown } }).provider?.providerId : undefined;
+  // An unrecorded results file has no provenance at all (an unbound claim, as before); otherwise the weaker side decides.
+  const providerId = resultsRecorded ? compareClaimProvider((JSON.parse(baselineJson) as { providerId?: unknown }).providerId, currentProvider) : undefined;
   const result = { ...verdict, gate, recorded: { results: resultsRecorded, baseline: recorded.baselines.has(sha256Hex(baselineJson)) } };
   const colour = verdict.status === "pass" ? chalk.green : verdict.status === "fail" ? chalk.red : chalk.yellow;
   if (!emitClaimResult(colour(`Eval gate ${verdict.status.toUpperCase()}`), result, suiteClaim("eval-suite:compare", providerId), opts)) {

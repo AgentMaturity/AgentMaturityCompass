@@ -8,12 +8,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { sha256Hex } from "../utils/hash.js";
 import { homedir, tmpdir } from "node:os";
 import { runInNewContext } from "node:vm";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { SandboxRunner } from "../sandbox/sandboxRunner.js";
 import { isWithin } from "../utils/pathSafety.js";
 import type { SandboxOutcome, SandboxPolicy } from "../sandbox/sandboxTypes.js";
 import type { FixtureFile } from "./suiteLoader.js";
 import { readAttemptFile } from "./evaluatorChecks.js";
+import { relativeParts } from "./hostileRead.js";
 import type { EvalGrader } from "./suiteSchema.js";
 
 export interface GraderResult {
@@ -108,8 +109,10 @@ export interface StagedGrading { readonly dir: string; readonly copiedOutputs: s
 function stageOutputs(dir: string, input: CommandGradingInput): Omit<StagedGrading, "dir"> {
   const copiedOutputs: string[] = [], missingOutputs: string[] = [], refusedOutputs: string[] = [], digests: string[] = [];
   for (const output of input.outputs) {
-    const target = resolve(dir, output);
-    if (!inside(dir, target)) { refusedOutputs.push(`${output} (path-not-allowed)`); continue; }
+    // One reading of the name for both sides (src/eval/hostileRead.ts relativeParts): what is read is what is staged.
+    const parts = relativeParts(output);
+    const target = parts === null ? null : join(dir, ...parts);
+    if (target === null || !inside(dir, target)) { refusedOutputs.push(`${output} (path-not-allowed)`); continue; }
     // The attempt folder is the agent's: a link on the way, a pipe or a hard link could point the grader at a file outside
     // it, so only a plain single-link file reached without links crosses (HP-36 review). Absent and refused differ.
     const read = readAttemptFile(input.attemptDir, output, MAX_STAGED_OUTPUT_BYTES);

@@ -16,7 +16,9 @@
  * durations; anything else is unknown. Variants must have run the same suite (suite, fixture and grader-file digests, task selection and
  * attempts per task); otherwise the call refuses, because their counts would not be comparable.
  *
- * Results from before HP-36 still rank: their graders count as required criteria and their time is unknown.
+ * Results without recorded grading conditions (from before the HP-36 review) are never ranked: their conditions are
+ * unknown. A current run records its graders as required criteria `grader-1..n`, which count like any other. Variants
+ * with a command check that ran unconfined are never ranked either.
  */
 import { canonicalize } from "../utils/json.js";
 import { scoredTimeMs, validDuration, type RunTiming } from "./runTiming.js";
@@ -25,10 +27,10 @@ import { gradingDifferences, type GradingManifest } from "./gradingManifest.js";
 export const TIE_TOLERANCE = { absoluteMs: 50, relative: 0.05 } as const;
 export const RANKING_RULE = "attempts passed, then required criteria passed, then optional criteria passed; only then model+tool time (approval wait excluded), ties within max(50 ms, 5%); an unknown time ranks below every known one";
 
-interface CriterionView { readonly required: boolean; readonly advisory?: boolean; readonly status: string }
+interface CriterionView { readonly required: boolean; readonly advisory?: boolean; readonly status: string;
+  readonly checks?: ReadonlyArray<{ readonly status: string; readonly confined?: boolean }> }
 interface AttemptView {
   readonly verdict: string;
-  readonly graders?: ReadonlyArray<{ readonly status: string }>;
   readonly criteria?: readonly CriterionView[];
   readonly timing?: RunTiming;
   readonly harnessDigest?: string | null;
@@ -70,13 +72,9 @@ export interface RankedVariant {
   readonly tie: "same-score-time-within-tolerance" | "same-score-time-unknown" | null;
 }
 
-function criteriaOf(attempt: AttemptView): readonly CriterionView[] {
-  return attempt.criteria ?? (attempt.graders ?? []).map((grader) => ({ required: true, status: grader.status }));
-}
-
 function measure(input: VariantInput): Omit<RankedVariant, "rank" | "tie"> {
   const attempts = input.results.tasks.flatMap((task) => task.attempts);
-  const criteria = attempts.flatMap(criteriaOf);
+  const criteria = attempts.flatMap((attempt) => attempt.criteria ?? []);
   const times = attempts.map((attempt) => attempt.timing === undefined ? null : scoredTimeMs(attempt.timing));
   const recorded = new Set(attempts.map((attempt) => attempt.variantDigest ?? attempt.harnessDigest ?? "unknown"));
   return { id: input.id, harnessDigest: input.harnessDigest ?? null, recordedHarness: [...recorded].sort(), attempts: attempts.length,
@@ -95,8 +93,14 @@ interface NotComparable { readonly variant: string; readonly against: string; re
 export type RankOutcome = { readonly status: "ranked"; readonly ranking: readonly RankedVariant[] } | { readonly status: "not-comparable"; readonly differences: readonly NotComparable[] };
 
 /** Why each variant cannot be ranked against the first: a different suite run, or different grading conditions. */
+/** Any command check that ran without a sandbox: such grades never decide a ranking (a promotion). */
+const unconfined = (results: RankableResults): boolean => results.tasks.some((task) => task.attempts.some((attempt) =>
+  (attempt.criteria ?? []).some((criterion) => (criterion.checks ?? []).some((check) => check.confined === false && (check.status === "pass" || check.status === "fail")))));
+
 function comparability(inputs: readonly VariantInput[]): NotComparable[] {
   const first = inputs[0]!;
+  const ungoverned = inputs.filter((input) => unconfined(input.results)).map((input) => ({ variant: input.id, against: input.id, differences: ["unconfined-command-grades"] }));
+  if (ungoverned.length > 0) return ungoverned;
   return inputs.slice(1).flatMap((input) => {
     const differences = [...(sameSuite(input.results) === sameSuite(first.results) ? [] : ["suite-or-attempts"]), ...gradingDifferences(first.results.grading, input.results.grading)];
     return differences.length === 0 ? [] : [{ variant: input.id, against: first.id, differences }];

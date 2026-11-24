@@ -7,7 +7,9 @@
  *   purpose (as signed skills are admitted, src/skills/skillSignature.ts).
  * A changed byte is a new digest, so an old acceptance or signature no longer applies.
  */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
+import { resolve } from "node:path";
+import { isWithin } from "../utils/pathSafety.js";
 import { z } from "zod";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { signHexDigest, verifyHexDigest } from "../crypto/keys.js";
@@ -27,7 +29,7 @@ const signatureSchema = z.strictObject({ type: z.literal("amc.eval-label-signatu
   signature: z.string().min(1).max(512), publicKeyPem: z.string().min(1).max(4096) });
 
 export type LabelProvenance = { readonly status: "accepted"; readonly at: string } | { readonly status: "signed"; readonly keyId: string } | { readonly status: "none"; readonly reason: string };
-interface StoreOptions { readonly amcHome?: string; readonly env?: NodeJS.ProcessEnv }
+interface StoreOptions { readonly amcHome?: string; readonly env?: NodeJS.ProcessEnv; readonly workspace?: string }
 type Store = z.infer<typeof storeSchema>;
 
 const homeOf = (opts: StoreOptions): string => opts.amcHome ?? resolveAmcHome({ env: opts.env });
@@ -39,10 +41,34 @@ function readStore(opts: StoreOptions): Store | "corrupt" {
   try { return storeSchema.parse(parseCanonicalJson(bytes)); } catch { return "corrupt"; }
 }
 
-/** Records a person's acceptance of this exact labelled set. Throws for an agent's process or an unwritable store. */
-export function recordLabelAcceptance(labels: LabelSetSnapshot, items: number, workspace: string, opts: StoreOptions = {}): void {
+/**
+ * The acceptance store counts only outside the workspace (HP-36 second review): a home inside the folder the agent works
+ * in could be written by the agent. Returns why the store cannot be trusted here, or null.
+ */
+function storeRefusal(opts: StoreOptions): string | null {
+  if (opts.workspace === undefined) return null;
+  const real = (path: string): string => { try { return realpathSync(path); } catch { return resolve(path); } }; // a home not made yet is judged by its spelling
+  return isWithin(real(opts.workspace), real(homeOf(opts))) ? "the AMC home holding labelled-set acceptances is inside the workspace, where an agent could write it" : null;
+}
+
+/** The person check `amc skills review` uses; the CLI passes `personConfirms`. */
+export type PersonDecision = (workspace: string, word: string, what: string) => Promise<string | null>;
+
+/**
+ * Records a person's acceptance of this exact labelled set. The one way in: the person check runs here, together with
+ * the agent-process refusal and the store location check, so no caller can write an acceptance without them.
+ */
+export async function acceptLabelsAsPerson(labels: LabelSetSnapshot, items: number, workspace: string, person: PersonDecision, opts: StoreOptions = {}): Promise<void> {
   const refusal = agentDecisionRefusal(workspace, opts.env ?? process.env);
   if (refusal !== null) throw new Error(refusal.replace(/review, accept or un-quarantine a skill/, "accept a judge's labelled set").replace(/amc skills review/g, "amc eval suite calibrate --accept-labels"));
+  const location = storeRefusal({ ...opts, workspace });
+  if (location !== null) throw new Error(`${location}; set AMC_HOME outside the workspace`);
+  const declined = await person(workspace, "accept", `accept labelled set ${labels.sha256.slice(0, 16)} at this digest`);
+  if (declined !== null) throw new Error(declined);
+  writeAcceptance(labels, items, opts);
+}
+
+function writeAcceptance(labels: LabelSetSnapshot, items: number, opts: StoreOptions): void {
   const home = homeOf(opts);
   mkdirSync(home, { recursive: true, mode: 0o700 });
   ensureContainedDir(home, "state");
@@ -72,11 +98,12 @@ function signedBy(labels: LabelSetSnapshot): Extract<LabelProvenance, { status: 
 
 /** Where this labelled set's authority comes from, or why it has none. */
 export function labelProvenance(labels: LabelSetSnapshot, opts: StoreOptions = {}): LabelProvenance {
-  const store = readStore(opts);
+  const location = storeRefusal(opts);
+  const store = location !== null ? "corrupt" as const : readStore(opts);
   const accepted = store === "corrupt" ? undefined : store.accepted[labels.sha256];
   if (accepted !== undefined) return { status: "accepted", at: accepted.at };
   const signed = signedBy(labels);
-  return signed.status === "signed" ? signed : { status: "none", reason: `${store === "corrupt" ? "the labelled-set store is unreadable; " : ""}no person accepted this labelled set and ${signed.reason}` };
+  return signed.status === "signed" ? signed : { status: "none", reason: `${location !== null ? `${location}; ` : store === "corrupt" ? "the labelled-set store is unreadable; " : ""}no person accepted this labelled set and ${signed.reason}` };
 }
 
 /** The `<labels>.sig.json` text for a labelled set digest, signed with an Ed25519 or P-256 private key. */

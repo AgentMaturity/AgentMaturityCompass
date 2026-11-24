@@ -83,7 +83,9 @@ function approvalWaits(rows: readonly Row[]): Wait[] | null {
     if (answer === undefined || finite(answer.row.ts - request.row.ts) === null) return null;
     waits.push({ toolCallId: str(request.meta.toolCallId), from: request.row.ts, to: answer.row.ts });
   }
-  return waits;
+  // Waits overlapping anywhere in the attempt (across steps and turns too) do not add up: no wait figure at all.
+  const sorted = [...waits].sort((a, b) => a.from - b.from);
+  return sorted.some((wait, index) => index > 0 && wait.from < sorted[index - 1]!.to) ? null : waits;
 }
 
 /** One step's tool phase minus its waits, or null when the waits are not all inside it and disjoint. */
@@ -136,6 +138,8 @@ export function runTimingOf(sessionRows: readonly EvidenceEvent[]): RunTiming {
   const rows = parsedRows(sessionRows);
   if (rows === null) return { wallMs: null, modelMs: null, toolMs: null, approvalWaitMs: null, unknown: ["meta-unreadable"] };
   if (!rows.some((r) => r.row.event_type === "turn/start")) return { wallMs: null, modelMs: null, toolMs: null, approvalWaitMs: null, unknown: ["no-turn"] };
+  // A turn that started and never ended is an unfinished attempt: none of its figures may enter a comparison.
+  if (wallTime(rows) === null) return { wallMs: null, modelMs: null, toolMs: null, approvalWaitMs: null, unknown: ["incomplete-turn"] };
   const waits = approvalWaits(rows);
   const timing = { wallMs: wallTime(rows), modelMs: modelTime(rows), toolMs: toolTime(rows, waits),
     approvalWaitMs: waits === null ? null : waits.reduce((sum, wait) => sum + (wait.to - wait.from), 0) };

@@ -198,6 +198,13 @@ async function runAgentTrial(plan: AttemptPlan, attemptDir: string, relDir: stri
   return { result, durationMs, sessionId: sessionId ?? receipt.sessions[0]?.sessionId ?? null, rows, session: receipt.sessions[0] ?? null };
 }
 
+/** The digest of what an attempt is composed from apart from its folder: persona template and effective settings. */
+function variantInputs(plan: AttemptPlan, template: string): string {
+  const { options, task } = plan;
+  return sha256Hex(canonicalize({ template, providerId: options.provider.providerId, model: options.provider.model ?? null, maxSteps: options.provider.maxSteps ?? null,
+    tools: task.tools ?? options.loaded.suite.defaults.tools, allowedActionClasses: task.allowedActionClasses ?? options.loaded.suite.defaults.allowedActionClasses }));
+}
+
 /** Why an attempt has nothing to grade because the Action Policy ran its writes as a simulation, or null. */
 function simulatedReasonOf(rows: readonly EvidenceEvent[]): string | null {
   // A governed write the Action Policy downgraded to SIMULATE left no output: the attempt cannot be graded, and saying
@@ -234,7 +241,7 @@ async function runAttempt(plan: AttemptPlan): Promise<AttemptRun> {
       : graders.some((g) => g.status === "error") ? "error" : graders.every((g) => g.status === "pass") ? "pass" : "fail";
   const cost = session?.cost ?? null;
   const timing = runTimingOf(rows);
-  const evaluation: AttemptEvaluation = { taskId: task.id, attempt, agentSessionId: sessionId, ...attemptHarness(rows, sha256Hex(template)), verdict, criteria, timing };
+  const evaluation: AttemptEvaluation = { taskId: task.id, attempt, agentSessionId: sessionId, ...attemptHarness(rows, variantInputs(plan, template)), verdict, criteria, timing };
   const record: EvalAttemptRecord = { attempt, sessionId, outcome: result.ok ? "completed" : "unavailable",
     reason: result.ok ? simulatedReason : turnStarted ? result.reason : `the attempt never started its turn: ${result.reason}`, verdict, graders, durationMs,
     usage: session?.usage ?? null, cost: cost === null ? null : { status: cost.status, attributedUsd: cost.attributedSubtotalUsd, unknownRequests: cost.unknownRequests },
@@ -285,7 +292,8 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
     summary: { ...summary, cost: { attributedUsd: costComplete && summary.attempts > 0 ? costUsd : null, complete: costComplete && summary.attempts > 0, unknownRequests: unknownCostRequests } },
     graderFixtures: fixtureDigests(options.loaded, "graderFixtures"), evaluator,
     grading: gradingManifest({ workspace: options.workspace, loaded: options.loaded, tasks: selected, provider: options.provider, allowUnconfined: options.allowUnconfinedGraders === true,
-      taskSelection: options.taskIds === undefined ? null : [...options.taskIds], calibrations }) };
+      taskSelection: options.taskIds === undefined ? null : [...options.taskIds], calibrations,
+      commandChecks: tasks.flatMap((task) => task.attempts.flatMap((attempt) => [...attempt.graders, ...attempt.criteria.flatMap((criterion) => criterion.checks)])) }) };
   const json = JSON.stringify(results, null, 2);
   const resultsSha256 = sha256Hex(json);
   recordRun(options.workspace, results, resultsSha256);

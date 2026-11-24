@@ -1,14 +1,20 @@
 /**
  * HP-36 review: reading a file under a folder that someone else may control (the agent's attempt folder, a suite's
- * fixture folders), without following anything. The root is taken by its real path; every folder on the way is checked
- * with lstat (a symbolic link anywhere is refused); the file is opened with O_NOFOLLOW|O_NONBLOCK (a named pipe never
- * blocks), checked with fstat (a regular file with exactly one link: a hard link could name a file outside the folder),
- * compared with the path's lstat (a swap between check and open is refused), size-checked before any byte is read, and
- * read through the descriptor. Names are any segment other than "", "." and ".." (spaces and non-ASCII letters are fine);
- * the suite schema already refuses climbing paths.
+ * fixture folders), without following anything, with the containment check and the open being one operation.
+ *
+ * The folder chain is held, not re-resolved: `withPinnedDirectory` (src/tools/builtin/pinnedDirectory.ts, as the native
+ * file tools use it) enters the root by identity and each folder below it by a relative name, refusing a folder that is
+ * a link or was swapped (the process reports where it really is). The file is then opened by a plain relative name in
+ * the folder already entered, with O_NOFOLLOW|O_NONBLOCK (a link or a named pipe never resolves or blocks), checked
+ * with fstat (a regular file with exactly one link: a hard link could name a file outside the folder), size-checked
+ * before any byte is read, and read completely through the descriptor (a short read is an error, never a smaller file).
+ *
+ * Names follow the platform: on POSIX only `/` separates parts, so a backslash is part of a file name; empty and `.`
+ * parts are dropped (`./a`, `a//b` mean what they always meant); `..` is refused. The pin holds the process working
+ * directory for one short synchronous read; it refuses on Windows and in worker threads (an error, never a fallback).
  */
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type Stats } from "node:fs";
-import { join } from "node:path";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
+import { withPinnedDirectory } from "../tools/builtin/pinnedDirectory.js";
 
 export type HostileRead =
   | { readonly kind: "absent" }
@@ -17,64 +23,73 @@ export type HostileRead =
 
 const refused = (reason: string, detail: string): HostileRead => ({ kind: "error", reason, detail });
 
-function lstatOrNull(path: string): Stats | null {
-  try { return lstatSync(path); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT" || (error as NodeJS.ErrnoException).code === "ENOTDIR") return null;
-    throw error;
+/** The parts of a relative path as this platform spells it, or null when one climbs (`..`) or none is left. */
+export function relativeParts(rel: string): string[] | null {
+  const parts = rel.split(process.platform === "win32" ? /[\\/]/ : "/").filter((part) => part !== "" && part !== ".");
+  return parts.length === 0 || parts.includes("..") || rel.startsWith("/") ? null : parts;
+}
+
+/** Inside the pinned folder: open the plain name without following, check it, read it completely. */
+function readLeaf(name: string, maxBytes: number): HostileRead {
+  let fd: number;
+  try { fd = openSync(`./${name}`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return { kind: "absent" };
+    return code === "ELOOP" || code === "EMLINK" ? refused("link-not-followed", "the file is a symbolic link") : refused("unreadable", `the file could not be opened (${code ?? "error"})`);
   }
-}
-
-/** The segments of a relative path, or null when one is empty, `.` or `..`. */
-function segments(rel: string): string[] | null {
-  const parts = rel.split(/[\\/]/);
-  return parts.length === 0 || parts.some((part) => part === "" || part === "." || part === "..") ? null : parts;
-}
-
-function walkFolders(root: string, parts: readonly string[]): { dir: string } | HostileRead {
-  let dir = root;
-  for (const part of parts) {
-    dir = join(dir, part);
-    const stat = lstatOrNull(dir);
-    if (stat === null) return { kind: "absent" };
-    if (stat.isSymbolicLink()) return refused("link-not-followed", "a folder on the way is a symbolic link");
-    if (!stat.isDirectory()) return refused("not-a-folder", "a part of the path on the way is not a folder");
-  }
-  return { dir };
-}
-
-function readOpened(path: string, maxBytes: number): HostileRead {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const opened = fstatSync(fd);
     if (!opened.isFile()) return refused("not-a-plain-file", "not a regular file");
     if (opened.nlink !== 1) return refused("hard-link", `a file with ${opened.nlink} links is refused`);
-    const now = lstatOrNull(path);
-    if (now === null || now.dev !== opened.dev || now.ino !== opened.ino) return refused("changed-while-read", "the file changed while it was opened");
     if (opened.size > maxBytes) return refused("too-large", `${opened.size} bytes, over the ${maxBytes}-byte limit`);
     const bytes = Buffer.alloc(opened.size);
-    const read = readSync(fd, bytes, 0, bytes.length, 0);
-    return { kind: "ok", bytes: bytes.subarray(0, read), mode: opened.mode & 0o777 };
+    let read = 0;
+    while (read < bytes.length) {
+      const got = readSync(fd, bytes, read, bytes.length - read, read);
+      if (got === 0) return refused("short-read", `the file ended after ${read} of ${bytes.length} bytes while it was read`);
+      read += got;
+    }
+    return { kind: "ok", bytes, mode: opened.mode & 0o777 };
   } finally {
     closeSync(fd);
   }
 }
 
-/** One file under `root` read as hostile input; never throws for what the folder holds. */
-export function readHostileFile(root: string, rel: string, maxBytes: number): HostileRead {
-  const parts = segments(rel);
-  if (parts === null) return refused("path-not-allowed", "the path has an empty, '.' or '..' part");
+function classify(error: unknown): HostileRead {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === "ENOENT") return { kind: "absent" };
+  if (code === "ERR_AMC_PIN_MOVED" || code === "ELOOP") return refused("link-not-followed", "a folder on the way is a link or was moved");
+  if (code === "ENOTDIR") return refused("not-a-folder", "a part of the path on the way is not a folder");
+  if (code === "ERR_AMC_PIN_REFUSED") return refused("pin-refused", "a folder cannot be held on this platform, so nothing is read");
+  return refused("unreadable", `the file could not be read (${code ?? "error"})`);
+}
+
+/** One file under `root` read as hostile input; never throws for what the folder holds. `beforeStep` is for race tests. */
+export function readHostileFile(root: string, rel: string, maxBytes: number, beforeStep?: (folder: string) => void): HostileRead {
+  const parts = relativeParts(rel);
+  if (parts === null) return refused("path-not-allowed", "the path is absolute, empty or climbs with '..'");
+  const folders = parts.slice(0, -1);
   try {
-    const walked = walkFolders(realpathSync(root), parts.slice(0, -1));
-    if ("kind" in walked) return walked;
-    const path = join(walked.dir, parts[parts.length - 1]!);
-    const stat = lstatOrNull(path);
-    if (stat === null) return { kind: "absent" };
-    if (stat.isSymbolicLink()) return refused("link-not-followed", "the file is a symbolic link");
-    if (!stat.isFile()) return refused("not-a-plain-file", "not a regular file");
-    if (stat.size > maxBytes) return refused("too-large", `${stat.size} bytes, over the ${maxBytes}-byte limit`);
-    return readOpened(path, maxBytes);
+    // A folder on the way that is absent means the file is absent; one that exists but is not a real folder is refused.
+    let walked = root;
+    for (const folder of folders) {
+      walked = `${walked}/${folder}`;
+      const stat = lstatOrNull(walked);
+      if (stat === null) return { kind: "absent" };
+      if (stat.isSymbolicLink()) return refused("link-not-followed", "a folder on the way is a symbolic link");
+      if (!stat.isDirectory()) return refused("not-a-folder", "a part of the path on the way is not a folder");
+    }
+    // The authoritative walk: the held chain, then the open, in one operation.
+    return withPinnedDirectory(root, folders, false, () => readLeaf(parts[parts.length - 1]!, maxBytes),
+      beforeStep === undefined ? {} : { beforeStep: (_step, folder) => beforeStep(folder) });
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    return refused(code === "ELOOP" ? "link-not-followed" : "unreadable", `the file could not be read (${code ?? "error"})`);
+    return classify(error);
+  }
+}
+
+function lstatOrNull(path: string) {
+  try { return lstatSync(path); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" || (error as NodeJS.ErrnoException).code === "ENOTDIR") return null;
+    throw error;
   }
 }

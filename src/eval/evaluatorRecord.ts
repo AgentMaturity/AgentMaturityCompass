@@ -53,14 +53,19 @@ export interface EvaluatorSection {
  * as a placeholder) and sets the composition aside, so two personas give two variant digests and two attempts of one
  * persona give one. The full harness digest is kept beside it.
  */
-function variantDigestOf(record: HarnessRecord, templateSha256: string): string {
-  return sha256Hex(canonicalize({ ...record, run: record.run === null ? null : { ...record.run, systemPrompt: `template:${templateSha256}`, composition: "per-attempt" } }));
+function variantDigestOf(record: HarnessRecord, inputsSha256: string): string {
+  return sha256Hex(canonicalize({ ...record, run: record.run === null ? null : { ...record.run, systemPrompt: `template:${inputsSha256}`, composition: `inputs:${inputsSha256}` } }));
 }
 
-export function attemptHarness(rows: readonly EvidenceEvent[], templateSha256: string): { harnessDigest: string | null; variantDigest: string | null } {
+/**
+ * `inputsSha256` is the digest of what the runner composed the attempt from, apart from its folder: the persona template
+ * and the effective settings (provider, model, tools, step limit, allowed action classes). The realized prompt and the
+ * composition digest are replaced by it, so settings the harness record does not hold (the step limit) still count.
+ */
+export function attemptHarness(rows: readonly EvidenceEvent[], inputsSha256: string): { harnessDigest: string | null; variantDigest: string | null } {
   const harness = harnessRowsOf(rows);
   const only = harness.length === 1 && harness[0]!.problem === null ? harness[0]! : null;
-  return { harnessDigest: only?.harnessDigest ?? null, variantDigest: only?.record ? variantDigestOf(only.record, templateSha256) : null };
+  return { harnessDigest: only?.harnessDigest ?? null, variantDigest: only?.record ? variantDigestOf(only.record, inputsSha256) : null };
 }
 
 /** Over the JSON form, so the digest made at write time equals the one recomputed from the parsed row or file. */

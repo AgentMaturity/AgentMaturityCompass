@@ -24,13 +24,18 @@ amc eval suite rank <results.json> [<results.json> ...] [--json]
   folder, where the agent can read them: do not put tests there. The shipped `stub-smoke` suite keeps its test in
   `graderFixture`. The loader checks the whole suite at once: no grader folder, labelled set, label signature or the
   suite file itself may sit inside (or around) any task's `fixture` folder, and every named folder must be a real folder
-  inside the suite folder, not reached through a link. Older suites that keep their test in `fixture` still run; `run`
+  inside the suite folder, not reached through a link. The suite file itself is read without following a link, and
+  privacy is also checked on real file identities (device and inode), so a private file that is the same file as one in a
+  visible fixture is refused even when the names differ. Older suites that keep their test in `fixture` still run; `run`
   prints a note for each such task.
-- The evaluator reads the attempt folder as hostile input: a file is read only when it is a plain file with a single
-  link, reached through real folders (no symbolic link anywhere on the way), opened without following links, checked
-  after opening, and at most 1 MiB for checks (50 MiB for an output copied to a command grader). A link, a named pipe or
-  a hard link is an `error`, never a pass. Names may contain spaces and accented letters; only empty, `.` and `..`
-  parts are refused. A declared output that exists but is refused makes the command check an `error`
+- The evaluator reads the attempt folder as hostile input, with the containment check and the open in one operation: it
+  holds the folder chain (enters the attempt folder by identity and each folder below it by name, the way the native file
+  tools do, so a folder swapped for a link is refused), then opens the file by name in the folder it holds without
+  following links, checks it is a plain file with a single link, and reads it completely (a short read is an `error`).
+  At most 1 MiB for checks, 50 MiB for an output copied to a command grader. A link, a named pipe or a hard link is an
+  `error`, never a pass. Names are read as the platform spells them: on macOS and Linux only `/` separates parts (a
+  backslash is part of a name), `./a` and `a//b` mean what they always meant, and `..` is refused. These reads need the
+  folder-holding support, which Windows does not have: there they are refused (`pin-refused`). A declared output that exists but is refused makes the command check an `error`
   (`output-refused`) before anything runs; an output that is simply absent is reported as missing. Fixture and grader
   files are snapshotted the same way, so a hard-linked file in a suite folder (as some package managers create) is
   refused when the suite loads.
@@ -40,8 +45,10 @@ amc eval suite rank <results.json> [<results.json> ...] [--json]
 
 The evaluator's own work is recorded as its own sealed session, `eval-evaluator-<run id>`: one record naming the run,
 the suite, the evaluator version and fingerprint and the harness digests of the sessions it graded, and one signed
-verdict record per attempt. The fingerprint covers the evaluator's implementation: the bytes of its own module files,
-the AMC version, the check kinds, the judge contract and the calibration rule. The results file names that session, and
+verdict record per attempt. The fingerprint covers the evaluator's implementation: the bytes of its own module files
+and of the modules its decisions depend on (JSON scanning, the untrusted-text fence, the sandbox runner, folder holding,
+secret detection, the stub and the trial runner), read again for every run, plus the AMC version, the check kinds, the
+judge contract and the calibration rule. The results file names that session, and
 its own digest is signed, in the run's own sealed session `eval-suite-<run id>`. Checking a results file (as `rank`
 does) needs both sessions sealed.
 
@@ -57,7 +64,7 @@ on.
 | `script`, `tests` | a fresh grading folder: `fixture`, then the declared `outputs`, then `graderFixture` | the command exits as expected, under the OS sandbox |
 | `file` (`path`, `exists`, `sha256`, `equals`, `contains`) | one file in the attempt folder | it exists (or is absent with `exists: false`) and matches |
 | `evidence` (`assert`) | the attempt's signed session records | `turn-completed`, `tool-called` / `tool-not-called` (with `tool`), `approval-requested`, `no-denied-call`, `no-secret-in-output`, `max-tool-calls` / `max-model-requests` (with `max`) |
-| `json` (`source: final-text` or `{ file }`, `schema`) | the reply text or one file | it parses as JSON and matches the JSON Schema; a repeated member name, nesting deeper than 64, the keys `__proto__`, `constructor` and `prototype`, or a number that cannot be read back exactly is refused (`json-ambiguous`) |
+| `json` (`source: final-text` or `{ file }`, `schema`) | the reply text or one file | it parses as JSON and matches the JSON Schema; a repeated member name, nesting deeper than 64, the keys `__proto__`, `constructor` and `prototype`, or a number that cannot be read back exactly is refused (`json-ambiguous`); compiling and checking the schema is stopped after one second (`schema-timeout`) |
 | `llm_judge` (`rubric`, `labels`) | the reply text | only when calibrated; see below |
 
 Every check is bounded and fails closed: a check that cannot run or read what it needs is `error`, never `pass`.
@@ -99,7 +106,8 @@ Each attempt records four times, all read from its signed session records:
 - approval wait: from each approval question to its answer. Shown, never scored.
 
 A missing record makes that time "unknown" (`null`), never zero and never an estimate. So does an attempt with no turn
-at all, and so do records that do not add up, because the agent under test can influence them: a repeated tool call,
+at all, and every figure is unknown when a turn started and never ended (an unfinished attempt never enters a time
+comparison). Approval wait is unknown when any two waits overlap, anywhere in the attempt. Also unknown: and so do records that do not add up, because the agent under test can influence them: a repeated tool call,
 result or approval id, a result with no call, an answer with no question, an unknown tool outcome, a wait outside its
 step's tool phase or overlapping another wait, a turn that ends before it starts, a request with more than one
 settlement, a record that cannot be read. An unknown time is never replaced by a smaller number.
@@ -108,12 +116,16 @@ settlement, a record that cannot be read. An unknown time is never replaced by a
 
 Every results file carries its grading conditions (`grading`): the evaluator fingerprint, the visible fixtures and the
 grader-only files (digest and file mode), each task's graders, criteria and declared outputs, each judge check's
-configuration and the calibration it relied on, the command grader mode, and the task selection. A baseline keeps the
-same conditions. Two runs are compared, by `rank` and by `compare`, only when these are the same:
+configuration and the calibration it relied on, the command grader mode, how command checks actually ran
+(`observedConfinement`, for example `seatbelt:refused`), and the task selection. A baseline keeps the same conditions
+and the source run's provider. Two runs are compared, by `rank` and by `compare`, only when these are known and the same:
 
 - `rank` refuses and names each difference (exit 2), for example `not comparable: a.json against b.json: judges`.
-- `compare` is inconclusive and names the differing fields. Two files from before grading conditions were recorded keep
-  their old comparison and are marked "grading conditions: unknown"; one old and one new file are inconclusive.
+- `compare` is inconclusive and names the differing fields, whatever `requireSameSuite` says (that option relaxes only
+  the suite identity). A file from before grading conditions were recorded, on either side, is inconclusive.
+- A run in which a command check ran without a sandbox is never ranked and never decides a gate.
+- Both read only results and baselines recorded in their own sealed bookkeeping sessions; the compare claim follows the
+  weaker of the baseline's and the results' provenance.
 
 ## Ranking variants
 
@@ -136,8 +148,9 @@ grading conditions are unknown. The same rule is available to code as `rankVaria
 which returns either the ranking or the list of differences.
 
 A task's `systemPrompt` may name `{{taskDir}}`, which is replaced with the attempt folder, as in the prompt. Each
-variant is identified by a variant digest per task: the harness record with the realized system prompt replaced by
-the digest of its template (the persona with the attempt folder as a placeholder) and the composition set aside. Two
+variant is identified by a variant digest per task: the harness record with the realized system prompt and the
+composition replaced by the digest of what the attempt was composed from apart from its folder (the persona template,
+provider, model, tools, step limit and allowed action classes), so a different `--max-steps` is a different variant. Two
 personas give two variant digests; two attempts of one persona give one. The full harness digest of every attempt is
 kept beside it.
 
@@ -159,7 +172,8 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   (`version: 1`, `items: [{ id, answer, label: pass|fail }]`, distinct ids and distinct answers), labelled by people.
 - The labelled set needs provenance that neither the suite author nor the agent can produce alone: either a person
   accepts that exact file at an interactive terminal (`calibrate --accept-labels <sha256>`, the same check as
-  `amc skills review`; the acceptance is stored in `<AMC home>/state/eval-labels.json`, outside the workspace), or
+  `amc skills review`; the acceptance is stored in `<AMC home>/state/eval-labels.json`, and counts only when that home
+  is outside the workspace), or
   `<labels>.sig.json` beside it signs the file's digest with a key this machine's trust list admits for the `release`
   purpose. Calibration refuses a set without either, and a calibration stops counting if its acceptance is gone.
 - A calibration qualifies with at least 50 labelled items, at least 10 of each label, a lower bound of the 95 % Wilson
@@ -167,10 +181,12 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   `calibrate` prints the agreement with its interval. These limits are fixed in AMC, not suite settings. Agreement alone
   would reward a judge that always says "pass" on mostly passing answers; kappa discounts chance agreement; the
   interval's lower bound keeps a small set from qualifying on luck (ten perfect items give a lower bound of 0.72).
-- The newest calibration for a judge configuration decides, by ledger order, whether it passed or failed. A newer
-  failed, unreadable or interrupted (unsealed) calibration retires every older one. Each calibration keeps every item's
-  verdict and judge session, and the agreement is recounted from those items against the labelled set each time it is
-  used. Do not tune the rubric on the labelled set.
+- The newest calibration for a judge configuration decides, by ledger order. A calibration first records a signed
+  "pending" entry for the judge; while the newest entry is pending (running, or it stopped), failed, unreadable or
+  unsealed, the judge is uncalibrated, so a recalibration that stops never leaves an older pass standing. The decision is
+  read again before every judge call. Each item names its own judge session and one-time code; whenever the calibration
+  is used, every item's verdict is recounted from that session, which must be sealed, belong to this calibration run,
+  and have used the same judge agent, contract, rubric, provider and model. Do not tune the rubric on the labelled set.
 - Without a valid calibration the judge check is `not-run` with reason `judge-uncalibrated`, and `run` says so. An
   uncalibrated judge never decides a criterion and never passes anything.
 - A criterion checked only by judges is advisory: it is reported but never decides a verdict and never counts in a

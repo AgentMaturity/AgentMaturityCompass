@@ -13,8 +13,10 @@ evaluator's work is its own sealed, signed session naming the harness digests it
 `amc eval suite calibrate` (checks a model judge against a labelled set stored with the suite). A model judge is used
 only once calibrated and never as the only check of a required criterion; otherwise it is reported as not run.
 Suites without criteria keep their verdicts. Two runs are ranked or gated against each other only when they were graded
-the same way (evaluator build, grader files, criteria, judge calibration, sandbox mode); otherwise the commands name the
-difference. A judge's labelled set must be accepted by a person at a terminal (`--accept-labels`) or signed by a
+the same way and both recorded how (evaluator build, grader files, criteria, judge calibration, sandbox mode and how
+command checks actually ran); otherwise the commands name the difference, and a run graded by unsandboxed command checks
+is never ranked or gated. A calibration records a pending entry before its first judge call and recounts every item
+from its own sealed judge session, so a calibration that stops leaves the judge uncalibrated. A judge's labelled set must be accepted by a person at a terminal (`--accept-labels`) or signed by a
 trust-list key, and a calibration needs at least 50 labelled items. The shipped `stub-smoke` suite now keeps its test in
 a grader-only folder. Command graders that cannot be sandboxed report `grader-not-confined`. See docs/EVALUATOR.md.
 

@@ -41,7 +41,7 @@ export interface EvaluationContext {
   readonly provider: TrialProviderSelection;
   readonly allowUnconfined: boolean;
   readonly label: string;
-  /** Judge calibration lookups for this run, keyed by the canonical judge key (read once per run). */
+  /** What each judge key's calibration was when the run used it (re-read before every judge call; a change marks it changed). */
   readonly calibrations: Map<string, CalibrationLookup>;
   readonly stubJudgeTransport?: HttpTransport;
 }
@@ -66,8 +66,12 @@ async function judgeCheck(check: EvalJudgeCheck, ctx: EvaluationContext): Promis
   const snapshot = { ...labels, sha256: sha256Hex(labels.bytes) };
   const key = judgeKey(ctx.provider, check, snapshot.sha256);
   const cacheKey = canonicalize(key);
-  const found = ctx.calibrations.get(cacheKey) ?? findCalibration(ctx.workspace, key, snapshot);
-  ctx.calibrations.set(cacheKey, found);
+  // HP-36 second review: re-read before every judge call, so a calibration superseded during the run (a newer failure or
+  // a pending reassessment) is never used. The map remembers what the run relied on; a change mid-run is recorded as such.
+  const found = findCalibration(ctx.workspace, key, snapshot);
+  const before = ctx.calibrations.get(cacheKey);
+  const changed = before !== undefined && (before.status !== found.status || (before.status === "calibrated" && found.status === "calibrated" && before.recordSha256 !== found.recordSha256));
+  ctx.calibrations.set(cacheKey, changed ? { status: "uncalibrated", detail: "the calibration changed during this run" } : found);
   if (found.status !== "calibrated") return { ...checkResult("llm_judge", "not-run", "judge-uncalibrated", found.detail, sessionRef(ctx.evidence)), calibrationSha256: null };
   if (ctx.evidence.finalText === null) return { ...checkResult("llm_judge", "error", "unreadable", "no final assistant text to judge", sessionRef(ctx.evidence)), calibrationSha256: found.recordSha256 };
   const judged = await runJudge({ workspace: ctx.workspace, provider: ctx.provider, rubric: check.rubric, answer: ctx.evidence.finalText, label: ctx.label,

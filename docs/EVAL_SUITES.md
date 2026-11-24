@@ -43,8 +43,9 @@ Graders:
 | `llm_judge` | refused as a grader | only as a check inside a criterion, once calibrated, and never as the only check of a required criterion ([The evaluator](EVALUATOR.md)) |
 
 Declared outputs are copied into the grading folder only when each is a plain file with a single link, reached
-without symbolic links, at most 50 MiB. Names may contain spaces and accented letters; only empty, `.` and `..` parts
-are refused. A declared output that is simply absent is listed as missing and the command still runs. One that exists
+through a held folder chain without symbolic links, read completely, at most 50 MiB. Names are read as the platform
+spells them: on macOS and Linux only `/` separates parts, `./report.txt` and `sub//note.txt` mean what they always
+meant, a backslash is part of a name, and `..` is refused. On Windows these reads are refused. A declared output that is simply absent is listed as missing and the command still runs. One that exists
 but is refused (a link, a named pipe, a hard link, an unsafe name) makes the check an `error` with reason
 `output-refused`, and nothing runs, so a refused file can never pass as an absent one.
 
@@ -70,7 +71,7 @@ Use the results file from `run --out` for baseline and comparison. The `--json` 
 
 - the results file, the baseline file, or the results file the baseline was built from is not recorded in the verified ledger (an edited file);
 - the suite digest or any fixture file's digest changed (`requireSameSuite`, default true): runs graded by different tests are not the same suite;
-- the grading conditions differ (`requireSameSuite`): the evaluator build, the grader-only files, a task's graders or criteria, a judge's calibration or the command grader mode ([The evaluator](EVALUATOR.md)); one file from before grading conditions were recorded and one after are inconclusive, and two older files keep their old comparison, marked "grading conditions: unknown";
+- the grading conditions are unknown on either side or differ, whatever `requireSameSuite` says: the evaluator build, the grader-only files, a task's graders or criteria, a judge's calibration, the command grader mode or how command checks actually ran ([The evaluator](EVALUATOR.md)); a file from before grading conditions were recorded is inconclusive, and a run whose command checks ran without a sandbox never decides a gate;
 - a baseline task is absent from the results (a `--tasks` subset cannot gate the whole suite), or a task has no baseline;
 - a task has fewer than `minAttemptsPerTask` attempts on either side, or had grader errors in the current run;
 - a task's graded attempts cannot separate even a total regression (all passing before against none now) at 95 %: with equal counts on both sides that needs at least 4 graded attempts each, so a baseline and a run both made with `--attempts 1`, 2 or 3 are always inconclusive (a baseline with more attempts lowers the floor for the run: 10 against 3 can decide);

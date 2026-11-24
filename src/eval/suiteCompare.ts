@@ -12,7 +12,7 @@ import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { wilsonInterval } from "../experiments/stats.js";
-import { appendSealedEvalAudit } from "./evalAudit.js";
+import { appendSealedEvalAudit, sealedSessionIds } from "./evalAudit.js";
 import { gradingDifferences, type GradingManifest } from "./gradingManifest.js";
 import { EVAL_RESULTS_SCHEMA, EVAL_SUITE_RUN_AUDIT } from "./suiteRunner.js";
 
@@ -25,12 +25,15 @@ const baselineSchema = z.object({
   schema: z.literal(EVAL_BASELINE_SCHEMA), suiteId: z.string(), suiteSha256: z.string(), fixtures, fromRunId: z.string(), resultsSha256: z.string(),
   tasks: z.record(z.string(), counts), cost: z.object({ attributedUsd: z.number().nullable(), complete: z.boolean() }).strict(),
   /** HP-36 review: the grading conditions of the run the baseline came from (absent on baselines from before). */
-  grading: z.record(z.string(), z.unknown()).optional()
+  grading: z.record(z.string(), z.unknown()).optional(),
+  /** The provider the source run used, so a comparison's claim can follow the weaker provenance. */
+  providerId: z.string().optional()
 }).strict();
 export type EvalBaseline = z.infer<typeof baselineSchema>;
 
 const resultsShape = z.object({
   schema: z.literal(EVAL_RESULTS_SCHEMA), runId: z.string(), suiteId: z.string(), suiteSha256: z.string(), fixtures, grading: z.record(z.string(), z.unknown()).optional(),
+  provider: z.object({ providerId: z.string() }).passthrough().optional(),
   tasks: z.array(z.object({ taskId: z.string(), score: counts.extend({ passRate: z.number().nullable() }).passthrough() }).passthrough()),
   summary: z.object({ attempts: z.number().int(), passes: z.number().int(), errors: z.number().int(), passRate: z.number().nullable(),
     cost: z.object({ attributedUsd: z.number().nullable(), complete: z.boolean() }).passthrough() }).passthrough()
@@ -50,7 +53,8 @@ export function baselineFromResults(resultsJson: string): EvalBaseline {
   return { schema: EVAL_BASELINE_SCHEMA, suiteId: results.suiteId, suiteSha256: results.suiteSha256, fixtures: results.fixtures, fromRunId: results.runId, resultsSha256: sha256Hex(resultsJson),
     tasks: Object.fromEntries(results.tasks.map((task) => [task.taskId, { attempts: task.score.attempts, passes: task.score.passes, errors: task.score.errors }])),
     cost: { attributedUsd: results.summary.cost.attributedUsd, complete: results.summary.cost.complete },
-    ...(results.grading === undefined ? {} : { grading: results.grading as Record<string, unknown> }) };
+    ...(results.grading === undefined ? {} : { grading: results.grading as Record<string, unknown> }),
+    ...(typeof results.provider?.providerId === "string" ? { providerId: results.provider.providerId } : {}) };
 }
 
 /**
@@ -64,14 +68,19 @@ export function recordBaseline(workspace: string, baseline: EvalBaseline, baseli
 
 export interface RecordedDigests { readonly runs: ReadonlySet<string>; readonly baselines: ReadonlySet<string> }
 
-/** Every results digest a signed `EVAL_SUITE_RUN` row vouches for, and every baseline digest an `EVAL_SUITE_BASELINE` row does. Verification failures surface as thrown errors. */
+/**
+ * Every results digest a signed `EVAL_SUITE_RUN` row vouches for, and every baseline digest an `EVAL_SUITE_BASELINE` row
+ * does, counting only rows in their own sealed bookkeeping sessions (`eval-suite-<runId>`, `eval-baseline-*`): an
+ * interrupted write (a signed row in an unsealed session) vouches for nothing. Verification failures throw.
+ */
 export function recordedDigests(workspace: string): RecordedDigests {
   const runs = new Set<string>(), baselines = new Set<string>();
+  const sealed = sealedSessionIds(workspace);
   for (const row of readBudgetEvents(workspace)) {
-    if (row.event_type !== "audit") continue;
+    if (row.event_type !== "audit" || !sealed.has(row.session_id)) continue;
     const meta = budgetMeta(row);
-    if (meta.auditType === EVAL_SUITE_RUN_AUDIT && typeof meta.resultsSha256 === "string") runs.add(meta.resultsSha256);
-    if (meta.auditType === EVAL_SUITE_BASELINE_AUDIT && typeof meta.baselineSha256 === "string") baselines.add(meta.baselineSha256);
+    if (meta.auditType === EVAL_SUITE_RUN_AUDIT && typeof meta.resultsSha256 === "string" && row.session_id === `eval-suite-${String(meta.runId)}`) runs.add(meta.resultsSha256);
+    if (meta.auditType === EVAL_SUITE_BASELINE_AUDIT && typeof meta.baselineSha256 === "string" && row.session_id.startsWith("eval-baseline-")) baselines.add(meta.baselineSha256);
   }
   return { runs, baselines };
 }
@@ -94,8 +103,11 @@ export function canDetectTotalRegression(baselineGraded: number, currentGraded: 
 
 /** Whether two runs were graded the same way; "unknown" for two files from before grading manifests (their old comparison stands). */
 function gradingComparison(before: Record<string, unknown> | undefined, now: Record<string, unknown> | undefined): { equivalence: "same" | "different" | "unknown"; reason: string | null } {
-  if (before === undefined && now === undefined) return { equivalence: "unknown", reason: null };
-  const fields = gradingDifferences(before as GradingManifest | undefined, now as GradingManifest | undefined).filter((field) => field !== "taskSelection");
+  // HP-36 second review: unknown conditions on either side never pass a gate; a historical pair still reads, inconclusively.
+  if (before === undefined || now === undefined) return { equivalence: "unknown", reason: "grading conditions are unknown for at least one side (a file from before grading conditions were recorded): the runs cannot be shown to be graded the same way" };
+  const unconfined = [before, now].some((side) => Array.isArray(side.observedConfinement) && side.observedConfinement.some((mode) => String(mode).endsWith(":unconfined")));
+  if (unconfined) return { equivalence: "different", reason: "a command check ran without a sandbox (--unsafe-unconfined-graders): unconfined grades never decide a gate" };
+  const fields = gradingDifferences(before as unknown as GradingManifest, now as unknown as GradingManifest).filter((field) => field !== "taskSelection");
   return fields.length === 0 ? { equivalence: "same", reason: null }
     : { equivalence: "different", reason: `grading conditions differ between the baseline run and this run (${fields.join(", ")}): the runs were not graded the same way` };
 }
@@ -110,7 +122,8 @@ export function compareResults(input: { baselineJson: string; resultsJson: strin
   if (input.gate.requireSameSuite && baseline.suiteSha256 !== results.suiteSha256) inconclusive.push(`suite changed: baseline ${baseline.suiteSha256.slice(0, 12)}… vs current ${results.suiteSha256.slice(0, 12)}…`);
   if (input.gate.requireSameSuite && canonicalize(baseline.fixtures) !== canonicalize(results.fixtures)) inconclusive.push("fixture files changed between the baseline run and this run (the graders' inputs differ)");
   const grading = gradingComparison(baseline.grading, results.grading);
-  if (input.gate.requireSameSuite && grading.reason !== null) inconclusive.push(grading.reason);
+  // Known, matching grading conditions are required whatever requireSameSuite says: that option relaxes the suite identity only.
+  if (grading.reason !== null) inconclusive.push(grading.reason);
   const regressed: string[] = [], improved: string[] = [];
   const covered = new Set(results.tasks.map((task) => task.taskId));
   for (const taskId of Object.keys(baseline.tasks)) if (!covered.has(taskId)) inconclusive.push(`baseline task ${taskId} is absent from the results (a --tasks subset run cannot gate the whole suite)`);

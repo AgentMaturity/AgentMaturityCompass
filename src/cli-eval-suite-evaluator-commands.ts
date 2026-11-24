@@ -72,22 +72,22 @@ type Judge = { task: string; criterion: string; check: EvalJudgeCheck };
 
 /** `--accept-labels <digest>`: a person at a terminal accepts the labelled set with exactly that digest, then it is recorded. */
 async function acceptLabels(loaded: LoadedSuite, digest: string, person: PersonCheck): Promise<void> {
-  const { recordLabelAcceptance } = await import("./eval/labelProvenance.js");
+  const { acceptLabelsAsPerson } = await import("./eval/labelProvenance.js");
   const { parseLabelSet } = await import("./eval/suiteJudgeCalibration.js");
   const match = [...loaded.labelSets.entries()].find(([, labels]) => labels.sha256 === digest);
   if (match === undefined) throw new Error(`no labelled set of this suite has the digest ${text(digest)}; run "amc eval suite calibrate" without --accept-labels to see them`);
   const items = parseLabelSet(match[1].bytes).items;
   console.log(`Labelled set ${text(match[0])}: ${items.length} item(s), ${items.filter((item) => item.label === "pass").length} labelled pass, sha256 ${digest}. Read it before you accept; a judge will be measured against these labels.`);
-  const refused = await person(process.cwd(), "accept", `accept labelled set ${text(match[0])} at this digest`);
-  if (refused !== null) throw new Error(refused);
-  recordLabelAcceptance(match[1], items.length, process.cwd());
+  await acceptLabelsAsPerson(match[1], items.length, process.cwd(), person);
 }
 
 async function calibrateOne(loaded: LoadedSuite, judge: Judge, provider: ReturnType<typeof selection>) {
-  const { calibrateJudge, calibrationStats, recordCalibration } = await import("./eval/suiteJudgeCalibration.js");
+  const { calibrateJudge, recordCalibration } = await import("./eval/suiteJudgeCalibration.js");
   const labels = loaded.labelSets.get(judge.check.labels)!;
   const record = await calibrateJudge({ workspace: process.cwd(), provider, check: judge.check, labels, label: `${loaded.suite.suiteId}:${judge.task}` });
-  return { task: judge.task, criterion: judge.criterion, labelSetSha256: labels.sha256, provenance: record.provenance, recordSha256: recordCalibration(process.cwd(), record), ...calibrationStats(record.items) };
+  // The record states what this run found; findCalibration recounts it from the judge sessions whenever it is used.
+  return { task: judge.task, criterion: judge.criterion, labelSetSha256: labels.sha256, provenance: record.provenance, recordSha256: recordCalibration(process.cwd(), record), ...record.stated,
+    passLabels: record.items.filter((item) => item.label === "pass").length };
 }
 
 function printCalibration(out: ReadonlyArray<Awaited<ReturnType<typeof calibrateOne>>>, rule: Record<string, number>, providerId: string): void {

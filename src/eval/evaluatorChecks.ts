@@ -9,6 +9,7 @@
  * - `json`: the final text, or a file, parses as JSON and matches a JSON Schema.
  */
 import { statSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { join } from "node:path";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { readEventPayload } from "../session/eventPayload.js";
@@ -161,12 +162,32 @@ export function jsonCheck(check: Extract<EvalCheck, { type: "json" }>, evidence:
   if (fault !== null) return checkResult("json", "fail", fault.code === "not-json" ? "not-json" : "json-ambiguous", `the JSON is refused: ${fault.detail}`, ref);
   let value: unknown;
   try { value = JSON.parse(text); } catch { return checkResult("json", "fail", "not-json", "the text does not parse as JSON", ref); }
-  let validate: (input: unknown) => { valid: boolean; errorMessage?: string | undefined };
-  try { validate = new AjvJsonSchemaValidator().getValidator(check.schema); } catch (error) {
-    return checkResult("json", "error", "schema-invalid", `the JSON Schema does not compile: ${error instanceof Error ? error.message : String(error)}`, ref);
-  }
-  const verdict = validate(value);
+  const verdict = boundedSchemaCheck(check.schema, value);
+  if ("timeout" in verdict) return checkResult("json", "error", "schema-timeout", `compiling and checking the JSON Schema took over ${SCHEMA_TIMEOUT_MS} ms and was stopped`, ref);
+  if ("compileError" in verdict) return checkResult("json", "error", "schema-invalid", `the JSON Schema does not compile: ${verdict.compileError}`, ref);
   return verdict.valid ? checkResult("json", "pass", "ok", "matches the JSON Schema", ref) : checkResult("json", "fail", "schema-mismatch", verdict.errorMessage ?? "does not match the JSON Schema", ref);
+}
+
+const SCHEMA_TIMEOUT_MS = 1_000;
+
+/**
+ * Schema compilation and validation run under a deadline (HP-36 second review): a `pattern` in the schema runs over text
+ * the agent wrote. The work runs inside a fresh context with a time limit; V8 stops whatever is running when it expires.
+ */
+function boundedSchemaCheck(schema: Record<string, unknown>, value: unknown): { valid: boolean; errorMessage?: string | undefined } | { timeout: true } | { compileError: string } {
+  const work = (): { valid: boolean; errorMessage?: string | undefined } | { compileError: string } => {
+    let validate: (input: unknown) => { valid: boolean; errorMessage?: string | undefined };
+    try { validate = new AjvJsonSchemaValidator().getValidator(schema); } catch (error) { return { compileError: error instanceof Error ? error.message : String(error) }; }
+    return validate(value);
+  };
+  try {
+    return runInNewContext("work()", { work }, { timeout: SCHEMA_TIMEOUT_MS }) as ReturnType<typeof work>;
+  } catch (error) {
+    // The timeout error comes from the context's realm, so it is not an instance of this realm's Error.
+    const message = (error as { message?: unknown } | null)?.message;
+    if (typeof message === "string" && /timed out/i.test(message)) return { timeout: true };
+    throw error; // anything else is a check error at the caller (fail closed)
+  }
 }
 
 /** Text payloads are bounded before they are read into memory (HP-36 review): the stored size, not the decoded one. */
@@ -188,6 +209,7 @@ export function finalAssistantText(workspace: string, rows: readonly EvidenceEve
   if (!last) return { text: null, turnEndReason, rowId: null };
   if (payloadTooLarge(workspace, last, MAX_TEXT_HYDRATION_BYTES)) return { text: null, turnEndReason, rowId: last.id };
   const payload = readEventPayload(workspace, last);
-  if (payload.status !== "ok" || sha256Hex(payload.bytes) !== last.payload_sha256) return { text: null, turnEndReason, rowId: last.id };
+  // The stored size was checked before; the bytes actually read are checked too (a blob can differ from its file size).
+  if (payload.status !== "ok" || payload.bytes.length > MAX_TEXT_HYDRATION_BYTES || sha256Hex(payload.bytes) !== last.payload_sha256) return { text: null, turnEndReason, rowId: last.id };
   return { text: payload.bytes.toString("utf8"), turnEndReason, rowId: last.id };
 }
