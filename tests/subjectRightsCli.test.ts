@@ -8,7 +8,8 @@ import { registerSessionCommands } from "../src/cli-session-commands.js";
 import { registerDsarCommands } from "../src/cli-subject-rights-commands.js";
 import * as workflow from "../src/vault/dsarWorkflow.js";
 import { searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
-import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
+import { AGENT_ENV_MARKERS, askToUnlockForSigning } from "../src/vault/operatorContext.js";
+import * as vaultState from "../src/vault/vault.js";
 
 vi.mock("../src/vault/dsarWorkflow.js");
 vi.mock("../src/session/sessionSubjectSearch.js");
@@ -75,20 +76,21 @@ test("a private search writes omissions to JSON without printing the query and e
   const { cli } = program();
   registerSessionCommands(cli);
   const query = "private-search-incomplete";
-  const { workspace, output, prompt } = operator([query]);
+  const { workspace, output, error, prompt } = operator([query]);
   vi.mocked(searchSessionSubjects).mockReturnValue({ rowsScanned: 50, sessionsScanned: 20, complete: false, omissions: ["history-limit"], hits: [], trustRoot: null });
   await cli.parseAsync(["node", "amc", "session", "search", "-", "--json"]);
   expect(searchSessionSubjects).toHaveBeenCalledWith(workspace, [query], undefined);
   expect(prompt).toHaveBeenCalledWith({ input: process.stdin, output: process.stderr });
   expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toMatchObject({ complete: false, omissions: ["history-limit"] });
   expect(JSON.stringify(output.mock.calls)).not.toContain(query);
+  expect(error).not.toHaveBeenCalled();
   expect(process.exitCode).toBe(1);
 });
 
 test("human search output escapes row references and explains the trust pin", async () => {
   const { cli } = program();
   registerSessionCommands(cli);
-  const { workspace, output } = operator();
+  const { workspace, output, error } = operator();
   const fingerprint = "a".repeat(64);
   vi.mocked(searchSessionSubjects).mockReturnValue({
     rowsScanned: 1, sessionsScanned: 1, complete: true, omissions: [], trustRoot: { monitorFingerprint: fingerprint, anchored: true },
@@ -101,6 +103,8 @@ test("human search output escapes row references and explains the trust pin", as
   expect(printed).toContain("Monitor fingerprint matched.");
   expect(printed).toContain("fixture\\u202e-session");
   expect(printed).not.toContain("operator-query");
+  expect(error).toHaveBeenCalledExactlyOnceWith(
+    "A search argument is visible to other processes and can be saved in shell history. Use amc session search - to enter it privately.");
 });
 
 function dsarCommand() {
@@ -113,7 +117,8 @@ test.each([
   { args: ["open", "access"], call: "openSubjectRequest", input: ["access", ["identifier-fixture"]] },
   { args: ["search", "fixture"], call: "searchSubjectRequest", input: ["fixture", ["identifier-fixture"]] },
   { args: ["review", "fixture", "--exclude", "0:duplicate"], call: "reviewSubjectRequest", input: ["fixture", [{ hit: 0, reason: "duplicate" }]] },
-  { args: ["request-erasure-approval", "fixture", "--agent", "default"], call: "requestSubjectErasureApproval", input: ["fixture", "default"] },
+  { args: ["request-erasure-approval", "fixture", "--agent", "default", "--session-token-file", "requester.token"],
+    call: "requestSubjectErasureApproval", input: ["fixture", "default", "requester.token"] },
   { args: ["export", "fixture"], call: "exportSubjectRequest", input: ["fixture", ["identifier-fixture"], "synthetic-recipient-passphrase"] },
   { args: ["erase", "fixture"], call: "eraseSubjectRequest", input: ["fixture"] },
   { args: ["rectification-note", "fixture", "manual-follow-up"], call: "recordSubjectRectificationNote", input: ["fixture", "manual-follow-up"] },
@@ -126,7 +131,9 @@ test.each([
   vi.mocked(workflow[call]).mockReturnValue(receipt as never);
   await dsarCommand()(args);
   expect(workflow[call]).toHaveBeenCalledExactlyOnceWith(workspace, ...input);
-  expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toEqual(receipt);
+  const result = JSON.parse(String(output.mock.calls[0]?.[0]));
+  expect(result).toMatchObject(receipt);
+  if (call === "exportSubjectRequest") expect(result.packageDescription).toContain("signed index of where the identifier occurs");
 });
 
 test("decrypts only to a new private file and preserves an existing destination", async () => {
@@ -141,22 +148,87 @@ test("decrypts only to a new private file and preserves an existing destination"
   expect(workflow.openSubjectAccessPackage).toHaveBeenCalledWith(workspace, { fixture: 1 }, passphrase, "pinned-key-fixture");
   expect(JSON.parse(readFileSync(result, "utf8"))).toEqual({ subject: "private-data-fixture" });
   expect(lstatSync(result).mode & 0o777).toBe(0o600);
+  expect(JSON.parse(String(output.mock.calls[0]?.[0])).packageDescription).toContain("amc session export");
   await dsarCommand()(args);
   expect(process.exitCode).toBe(1);
   expect(JSON.stringify(output.mock.calls)).not.toContain("private-data-fixture");
   expect(JSON.parse(readFileSync(result, "utf8"))).toEqual({ subject: "private-data-fixture" });
 });
 
-test("legacy CLI keeps request tracking without echoing identifiers", async () => {
-  const { output } = operator();
-  const fixture = "legacy-subject-fixture";
-  await dsarCommand()(["submit", "--subject", fixture]);
-  const { request } = JSON.parse(String(output.mock.calls[0]?.[0]));
-  await dsarCommand()(["status", request.requestId]);
-  await dsarCommand()(["complete", request.requestId]);
-  await dsarCommand()(["list"]);
-  expect(output.mock.calls.map(call => String(call[0])).join("\n")).not.toContain(fixture);
-  expect(JSON.parse(String(output.mock.calls[2]?.[0])).request.status).toBe("awaiting-fulfilment");
+function nonInteractiveLegacy() {
+  const { workspace, output, error } = operator();
+  vi.spyOn(process, "stdin", "get").mockReturnValue({ isTTY: false } as typeof process.stdin);
+  const { cli } = program();
+  registerDsarCommands(cli.command("vault"));
+  return {
+    storePath: join(workspace, ".amc", "vault", "dsar", "requests.json"),
+    auditPath: join(workspace, ".amc", "vault", "dsar", "audit.jsonl"),
+    run: async (...args: string[]) => {
+      output.mockClear();
+      error.mockClear();
+      await cli.parseAsync(["node", "amc", "vault", ...args]);
+      return { lines: output.mock.calls.map(fields => fields.join(" ")), errors: error.mock.calls.map(fields => fields.join(" ")) };
+    }
+  };
+}
+
+test("legacy JSON commands preserve request shapes and identifiers without a terminal", async () => {
+  const { run, storePath, auditPath } = nonInteractiveLegacy();
+  const subject = "legacy-characterisation-fixture";
+  const submitted = JSON.parse((await run("dsar", "submit", "--subject", subject, "--json")).lines[0]!);
+  const id = submitted.request.requestId;
+  expect(submitted).toEqual({ request: {
+    requestId: id, subject, type: "access", status: "pending", createdTs: expect.any(Number),
+    updatedTs: expect.any(Number), completedTs: null
+  }, storePath, auditPath });
+  expect(JSON.parse((await run("dsar", "status", id, "--json")).lines[0]!)).toEqual(submitted);
+  expect(JSON.parse((await run("dsar", "list", "--json")).lines[0]!)).toEqual({ requests: [submitted.request], storePath, auditPath });
+  expect(JSON.parse((await run("dsar-status", "--json")).lines[0]!)).toEqual({
+    total: 1, pending: 1, complete: 0, requests: [submitted.request], storePath, auditPath
+  });
+  expect(JSON.parse((await run("dsar", "complete", id, "--json")).lines[0]!)).toEqual({
+    ...submitted, request: { ...submitted.request, status: "awaiting-fulfilment", updatedTs: expect.any(Number) }
+  });
+});
+
+test("legacy text follows the pre-C13 CLI formatting and errors without a terminal", async () => {
+  const { run, storePath, auditPath } = nonInteractiveLegacy();
+  const subject = "legacy-text-fixture";
+  expect((await run("dsar", "list")).lines).toEqual(["\nDSAR requests", "  No DSAR requests found.", `  Store: ${storePath}`]);
+  const submitted = (await run("dsar", "submit", "--subject", subject)).lines;
+  const id = submitted[1]?.slice("  Request ID: ".length);
+  expect(submitted).toEqual(["\nDSAR request submitted", `  Request ID: ${id}`, "  Type: access",
+    "  Status: pending", `  Store: ${storePath}`, `  Audit: ${auditPath}`]);
+  expect((await run("dsar", "status", id!)).lines).toEqual(["\nDSAR request status", `  Request ID: ${id}`,
+    `  Subject: ${subject}`, "  Type: access", "  Status: pending", expect.stringMatching(/^  Created: .*Z$/), expect.stringMatching(/^  Updated: .*Z$/)]);
+  expect((await run("dsar", "list")).lines).toEqual(["\nDSAR requests", `  ${id} access      pending    ${subject}`, `  Store: ${storePath}`, `  Audit: ${auditPath}`]);
+  expect((await run("dsar-status")).lines).toEqual(["\n🔒  DSAR Status", "Pending Requests: 1", "Complete Requests: 0", `Store: ${storePath}`]);
+  expect((await run("dsar", "complete", id!)).lines).toEqual([`DSAR request awaiting fulfilment: ${id}`,
+    "  AMC recorded the request but did not access, export or erase any data.",
+    "  Complete the data work in your systems, then record it here.", `  Audit: ${auditPath}`]);
+  expect((await run("dsar", "status", "missing-request")).errors).toEqual(["DSAR request not found: missing-request"]);
+  expect((await run("dsar", "complete", "missing-request")).errors).toEqual(["DSAR request not found: missing-request"]);
+  expect((await run("dsar", "submit", "--subject", " ")).errors).toEqual(["DSAR subject is required."]);
+  expect(process.exitCode).toBe(1);
+});
+
+test("an incorrect inline vault passphrase yields the signed command's plain refusal", async () => {
+  const { cli } = program();
+  const { workspace, output, prompt } = operator();
+  const wrong = "synthetic-wrong-inline-passphrase";
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", wrong);
+  vi.spyOn(vaultState, "vaultExists").mockReturnValue(true);
+  vi.spyOn(vaultState, "vaultStatus").mockReturnValue({ ...vaultState.vaultStatus(workspace), unlocked: false });
+  vi.spyOn(vaultState, "unlockVault").mockImplementation(() => { throw new Error(`fixture raw error with ${wrong}`); });
+  cli.hook("preAction", () => askToUnlockForSigning(workspace, "vault dsar open"));
+  registerDsarCommands(cli.command("vault"));
+  await cli.parseAsync(["node", "amc", "vault", "dsar", "open", "access", "--json"]);
+  expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toEqual({
+    ok: false, error: "The vault did not open with AMC_VAULT_PASSPHRASE. Check the passphrase and try again."
+  });
+  expect(prompt).not.toHaveBeenCalled();
+  expect(workflow.openSubjectRequest).not.toHaveBeenCalled();
+  expect(process.exitCode).toBe(1);
 });
 
 test("a saved access export is retrieved without prompting for replacement credentials", async () => {

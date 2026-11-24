@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import type { EvidenceEvent } from "../types.js";
-import { loadSessionEventHistoryWithSqliteLimit, SqliteHistoryLimit } from "./sessionEventHistory.js";
+import { loadBoundedSessionEventHistory, SessionHistoryLimit } from "./sessionEventHistory.js";
 
 const MAX_EVENTS = 2048;
 const MAX_SESSIONS = 1000;
@@ -83,8 +83,11 @@ export function readBoundedSubjectEvidence(workspacePath: string, expectedMonito
     sqliteLimits(workspace);
     jsonlLimits(workspace);
     if (performance.now() > deadline) throw new SubjectHistoryRefused("time-limit");
-    const history = loadSessionEventHistoryWithSqliteLimit({ workspace,
-      ...(expectedMonitorFingerprint === undefined ? {} : { expectedMonitorFingerprint }) }, { rows: MAX_EVENTS, fileBytes: MAX_SQLITE_BYTES });
+    const history = loadBoundedSessionEventHistory({ workspace,
+      ...(expectedMonitorFingerprint === undefined ? {} : { expectedMonitorFingerprint }) }, {
+      sqlite: { rows: MAX_EVENTS, fileBytes: MAX_SQLITE_BYTES },
+      jsonl: { rows: MAX_EVENTS, sessions: MAX_SESSIONS, fileBytes: MAX_JSONL_BYTES }
+    });
     const { monitorFingerprint, anchored } = history.verification.trustRoot;
     if (history.events.length > MAX_EVENTS || history.sessions.length > MAX_SESSIONS) throw new SubjectHistoryRefused("history-limit");
     if (performance.now() > deadline) throw new SubjectHistoryRefused("time-limit");
@@ -95,7 +98,7 @@ export function readBoundedSubjectEvidence(workspacePath: string, expectedMonito
       sealedSessionIds: new Set(history.sessions.filter(row => row.ended_ts !== null).map(row => row.session_id)), monitorFingerprint, anchored };
   } catch (error) {
     if (error instanceof SubjectHistoryRefused) throw error;
-    if (error instanceof SqliteHistoryLimit) throw new SubjectHistoryRefused("history-limit");
+    if (error instanceof SessionHistoryLimit) throw new SubjectHistoryRefused("history-limit");
     throw new SubjectHistoryRefused("history-unverified");
   }
 }

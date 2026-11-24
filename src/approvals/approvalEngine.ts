@@ -47,6 +47,9 @@ import { AUTHZ_INTENT_SCHEMA } from "../actions/authorizationRecord.js";
 import { captureApprovalConsumptionEntry, type ApprovalConsumptionOptions } from "./approvalConsumptionPublication.js";
 import { parseUserRoles, type UserRole } from "../auth/roles.js";
 import { inCheckPass } from "../utils/checkPass.js";
+import { assertLiveSubjectErasureAuthority, refuseReservedApprovalTool, subjectErasureApprovalIntent,
+  SUBJECT_ERASURE_APPROVAL_TOOL, type SubjectErasureApprovalAuthority } from "../vault/dsarApprovalAuthority.js";
+export { SUBJECT_ERASURE_APPROVAL_TOOL } from "../vault/dsarApprovalAuthority.js";
 
 export interface ApprovalRequestInput {
   workspace: string;
@@ -201,7 +204,7 @@ function approvalRequestContextError(workspace: string, request: ApprovalRequest
   return null;
 }
 
-export function createApprovalForIntent(input: ApprovalRequestInput): {
+type ApprovalCreation = {
   approval: {
     approvalId: string;
     approvalRequestId: string;
@@ -212,7 +215,22 @@ export function createApprovalForIntent(input: ApprovalRequestInput): {
   request: ApprovalRequestRecord;
   filePath: string;
   sigPath: string;
-} {
+};
+
+export function createApprovalForIntent(input: ApprovalRequestInput): ApprovalCreation {
+  refuseReservedApprovalTool(input.toolName);
+  return createApproval(input);
+}
+export function createSubjectErasureApproval(authority: SubjectErasureApprovalAuthority, agentId: string): ApprovalCreation {
+  assertLiveSubjectErasureAuthority(authority);
+  const { workspace, requestId, reviewSha256, requesterUserId } = authority;
+  return createApproval({ workspace, agentId, initiator: requesterUserId, intentId: `dsar:${requestId}`,
+    toolName: SUBJECT_ERASURE_APPROVAL_TOOL, actionClass: "WRITE_HIGH", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high",
+    intentPayload: subjectErasureApprovalIntent(requestId, reviewSha256, requesterUserId),
+    quorumFloor: { requiredApprovals: 2, requireDistinctUsers: true } }, authority);
+}
+
+function createApproval(input: ApprovalRequestInput, authority?: SubjectErasureApprovalAuthority): ApprovalCreation {
   let policySig = verifyApprovalPolicySignature(input.workspace);
   if (!policySig.valid) {
     // Bootstrap ONLY when there is no policy at all. The previous test was
@@ -232,7 +250,7 @@ export function createApprovalForIntent(input: ApprovalRequestInput): {
     }
   }
   const rule = approvalCreationRule(input, policySig);
-  const created = createApprovalRequestRecord(approvalCreationInput(input, rule, () => requestBoundHashes(input)));
+  const created = createApprovalRequestRecord(approvalCreationInput(input, rule, () => requestBoundHashes(input)), authority);
   return approvalCreationResult(created);
 }
 
@@ -286,7 +304,8 @@ function approvalCreationInput(input: ApprovalRequestInput, rule: ReturnType<typ
     requiredAssurancePacks: rule.requireAssurancePacks,
     boundHashes: hashes(),
     // Kept with the signed request so an approver sees the protected facts and a recheck can name what changed.
-    ...((input.intentPayload.schema === AUTHZ_INTENT_SCHEMA || input.intentPayload.schema === NATIVE_UPDATE_APPROVAL_SCHEMA) ? { authorizationIntent: input.intentPayload } : {}),
+    ...((input.intentPayload.schema === AUTHZ_INTENT_SCHEMA || input.intentPayload.schema === NATIVE_UPDATE_APPROVAL_SCHEMA ||
+      input.toolName === SUBJECT_ERASURE_APPROVAL_TOOL) ? { authorizationIntent: input.intentPayload } : {}),
     ...(input.initiator === undefined ? {} : { initiator: input.initiator })
   };
 }
@@ -309,6 +328,7 @@ function approvalCreationResult(created: ReturnType<typeof createApprovalRequest
 /** Internal maintained async creation. Hashes, policy ownership and publication handles are never supplied as authority. */
 export async function createApprovalForIntentAsync(input: ApprovalRequestInput, options: { beforePublish?: () => void; beforePolicyCapture?: () => void } = {}) {
   const selected = structuredClone(input), shape = canonicalize(selected), workspace = selected.workspace;
+  refuseReservedApprovalTool(selected.toolName);
   const caller = options.beforePublish, raw = captureApprovalBoundInputs(workspace, selected.agentId, selected.workOrderId);
   options.beforePolicyCapture?.();
   let expected = captureOrgPairs([approvalPolicyPath(workspace)]), failure = null as { cause: unknown } | null;
@@ -386,8 +406,6 @@ const TERMINAL_APPROVER_REFUSAL =
   "different people, or for a signed-in reviewer role. Each reviewer signs in with `amc approvals login` and approves " +
   "with --session-token-file. No decision was recorded.";
 
-export const SUBJECT_ERASURE_APPROVAL_TOOL = "amc.vault.dsar.erase";
-
 export function decideApprovalForIntent(params: {
   workspace: string;
   agentId?: string;
@@ -448,6 +466,12 @@ export function decideApprovalForIntent(params: {
   if (subjectErasure && (!interactiveOperator({ workspace: params.workspace }).ok ||
     params.reviewerAuthentication !== "authenticated" || params.expectedRequestDigestSha256 === undefined)) {
     throw new Error("An erasure decision requires a signed-in person at their own terminal and the reviewed request digest.");
+  }
+  if (subjectErasure && (!request.initiator || request.authorizationIntent?.requesterUserId !== request.initiator)) {
+    throw new Error("This erasure approval has no authenticated requester. Ask the requester to file it again.");
+  }
+  if (subjectErasure && params.decision === "APPROVED" && params.userId === request.initiator) {
+    throw new Error("The requester account cannot approve its own erasure request.");
   }
   // The signed request's own rule and the class's rule in the signed approval policy now must both allow one local person.
   if (params.reviewerAuthentication === "terminal" && params.decision === "APPROVED" && (!terminalApproverAllowed(request)

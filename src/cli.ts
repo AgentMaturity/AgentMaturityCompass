@@ -2093,7 +2093,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     chalk.level = 0;
   }
   const path = commandPath(actionCommand);
-  if (/^(?:session search|vault dsar(?:[ -]|$))/.test(path) && !interactiveOperator({ workspace: process.cwd() }).ok) return;
+  if (/^(?:session search$|vault dsar (?!submit$|status$|list$|complete$))/.test(path) && !interactiveOperator({ workspace: process.cwd() }).ok) return;
   // Commands that read a workspace and would otherwise report its missing files as failures, or ask for a passphrase.
   // CLI-16: verify read a missing ledger as "FAILED", user init as "Vault locked", connect threw a raw "Gateway config not found".
   if (/^(evidence verify|verify all|verify|vault unlock|user init|user add|connect)$/.test(path) && !isWorkspaceInitialized(process.cwd())) {

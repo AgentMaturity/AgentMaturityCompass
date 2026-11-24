@@ -1,16 +1,22 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
-import { createApprovalForIntent, decideApprovalForIntent, SUBJECT_ERASURE_APPROVAL_TOOL } from "../src/approvals/approvalEngine.js";
-import { approvalRequestBindingDigest, listApprovalDecisions } from "../src/approvals/approvalChainStore.js";
+import { createApprovalForIntent, createApprovalForIntentAsync, decideApprovalForIntent, SUBJECT_ERASURE_APPROVAL_TOOL } from "../src/approvals/approvalEngine.js";
+import { approvalRequestBindingDigest, listApprovalDecisions, loadApprovalRequestRecord, prepareApprovalRequestRecord } from "../src/approvals/approvalChainStore.js";
 import { decideApprovalInStudio } from "../src/approvals/approvalStudioService.js";
+import { addUser, createSession, initUsersConfig, revokeSessionByToken } from "../src/auth/authApi.js";
+import { openSubjectRequest, requestSubjectErasureApproval, reviewSubjectRequest, searchSubjectRequest } from "../src/vault/dsarWorkflow.js";
 
 const operator = vi.hoisted(() => ({ active: false }));
 vi.mock("../src/vault/operatorContext.js", async importOriginal => ({
   ...await importOriginal<typeof import("../src/vault/operatorContext.js")>(),
   interactiveOperator: () => operator.active ? { ok: true } : { ok: false, reason: "agent-marker" }
+}));
+vi.mock("../src/session/sessionSubjectSearch.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/session/sessionSubjectSearch.js")>(),
+  searchSessionSubjects: () => ({ complete: true, hits: [], omissions: [] })
 }));
 let workspace: string;
 let root: string;
@@ -28,8 +34,72 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function pending(toolName = SUBJECT_ERASURE_APPROVAL_TOOL) {
-  return createApprovalForIntent({ workspace, agentId: "default", initiator: "requester", intentId: "reviewed-intent", toolName,
+function approvalInput(toolName: string) {
+  return { workspace, agentId: "default", initiator: "requester", intentId: "reviewed-intent", toolName,
+    actionClass: "WRITE_HIGH", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high",
+    intentPayload: { request: "opaque" }, quorumFloor: { requiredApprovals: 2, requireDistinctUsers: true } } as const;
+}
+
+function reviewedRequest(): string {
+  const identifiers = ["synthetic-private-identifier"];
+  const { requestId } = openSubjectRequest(workspace, "erasure", identifiers);
+  searchSubjectRequest(workspace, requestId, identifiers);
+  reviewSubjectRequest(workspace, requestId, []);
+  return requestId;
+}
+
+function requesterLogin() {
+  const { owner: user } = initUsersConfig({ workspace, username: "requester-account", password: "test-requester-account-password" });
+  const { token } = createSession({ workspace, user });
+  const tokenFile = join(root, "requester.session");
+  writeFileSync(tokenFile, token, { mode: 0o600 });
+  return { user, token, tokenFile };
+}
+
+function pending() {
+  operator.active = true;
+  const requestId = reviewedRequest();
+  const { tokenFile } = requesterLogin();
+  const out = requestSubjectErasureApproval(workspace, requestId, "default", tokenFile);
+  operator.active = false;
+  return loadApprovalRequestRecord({ workspace, agentId: "default", approvalRequestId: out.approval!.approvalId, requireValidSignature: true });
+}
+
+test("requires a live requester login and refuses the same stable account at review", () => {
+  operator.active = true;
+  const requestId = reviewedRequest();
+  expect(() => requestSubjectErasureApproval(workspace, requestId, "default", join(root, "missing"))).toThrow("workspace account");
+  const { user, token, tokenFile } = requesterLogin();
+  const alternate = addUser({ workspace, username: "alternate-account", roles: ["APPROVER"], password: "test-alternate-account-password" });
+  const alternateFile = join(root, "alternate.session");
+  writeFileSync(alternateFile, createSession({ workspace, user: alternate }).token, { mode: 0o600 });
+  const report = requestSubjectErasureApproval(workspace, requestId, "default", tokenFile);
+  expect(report.approval?.requesterUserId).toBe(user.userId);
+  expect(report).toMatchObject({ erasureApprovalRequirement: "Erasure requires two separately signed-in reviewer accounts, neither of them the requester." });
+  const request = loadApprovalRequestRecord({ workspace, agentId: "default", approvalRequestId: report.approval!.approvalId, requireValidSignature: true });
+  expect(request.initiator).toBe(user.userId);
+  expect(() => requestSubjectErasureApproval(workspace, requestId, "default", alternateFile)).toThrow("requester");
+  expect(() => decideApprovalForIntent({ workspace, agentId: "default", approvalId: request.approvalRequestId,
+    decision: "APPROVED", mode: "EXECUTE", reason: "Reviewed", username: user.username, userId: user.userId,
+    userRoles: user.roles, reviewerAuthentication: "authenticated", expectedRequestDigestSha256: approvalRequestBindingDigest(request) }))
+    .toThrow("requester account cannot approve");
+  revokeSessionByToken({ workspace, token });
+  expect(() => requestSubjectErasureApproval(workspace, requestId, "default", tokenFile)).toThrow("workspace account");
+});
+
+test("reserves the subject erasure tool at both engines and the shared request writer", async () => {
+  const input = approvalInput(SUBJECT_ERASURE_APPROVAL_TOOL);
+  expect(() => createApprovalForIntent(input)).toThrow("reserved");
+  await expect(createApprovalForIntentAsync(input)).rejects.toThrow("reserved");
+  const bound = "a".repeat(64);
+  expect(() => prepareApprovalRequestRecord({ ...input, requiredApprovals: 2, requireDistinctUsers: true,
+    rolesAllowed: ["APPROVER"], ttlMinutes: 15,
+    boundHashes: { intentHash: bound, policyHash: bound, toolsHash: bound, budgetsHash: bound, leaseConstraintsHash: bound } }))
+    .toThrow("reserved");
+});
+
+function ordinaryPending() {
+  return createApprovalForIntent({ workspace, agentId: "default", initiator: "requester", intentId: "reviewed-intent", toolName: "fs.write",
     actionClass: "WRITE_HIGH", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high",
     intentPayload: { request: "opaque" }, quorumFloor: { requiredApprovals: 2, requireDistinctUsers: true } }).request;
 }
@@ -60,7 +130,7 @@ test("refuses a Studio erasure attempt before writing any audit while other deci
     input: { decision: "APPROVE_EXECUTE", reason: "sensitive data" }, requireExplicitDecision: true, writeAudit })).rejects.toThrow("own terminal");
   expect(writeAudit).not.toHaveBeenCalled();
 
-  const normal = pending("fs.write");
+  const normal = ordinaryPending();
   expect(decideApprovalForIntent({ workspace, agentId: "default", approvalId: normal.approvalRequestId,
     decision: "APPROVED", mode: "EXECUTE", reason: "normal approval", username: "reviewer", userId: "reviewer",
     userRoles: ["APPROVER"], reviewerAuthentication: "authenticated" }).approval.status).toBe("PENDING");

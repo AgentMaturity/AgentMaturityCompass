@@ -6,10 +6,11 @@ import { loadOpsPolicy } from "../../ops/policy.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
 import { createSpillReferenceAuthenticator, type SpillRetrievalOptions } from "./spillEvidence.js";
-import { inspectSpillObject, removeSpillObject, restoreSpillObject } from "./spillStore.js";
+import { inspectSpillObject, readSpilled, removeSpillObject, restoreSpillObject } from "./spillStore.js";
 import { isSpillRef, type SpillRef } from "./spillTypes.js";
 import { validateSpillEnvelope } from "./spillEncryption.js";
 import { withDeletionGate, DeletionDenied } from "../../residency/deletionGate.js";
+import { findPrivateSpillErasureProof } from "../privateSpillErasureJournal.js";
 
 export type SpillInventoryStatus = "retained" | "missing" | "unretrievable" | "legacy-plaintext" | "tampered";
 export interface SpillInventoryEntry {
@@ -103,6 +104,9 @@ function requireInventory(input: SpillLifecycleInput): SpillInventory {
 export interface SpillEraseScope { readonly eventIds?: readonly string[]; readonly sessionIds?: readonly string[] }
 export interface SpillEraseEntry { readonly locator: string | null; readonly eventIds: readonly string[]; readonly status: "removed" | "missing" | "unretrievable" | "failed" | "held" | "hold_unknown"; readonly detail: string | null }
 export interface SpillEraseResult { readonly ok: boolean; readonly entries: readonly SpillEraseEntry[]; readonly auditEventIds: readonly string[] }
+type EraseInput = SpillLifecycleInput & { readonly scope: SpillEraseScope; readonly reason: string;
+  readonly privateRequest?: { readonly id: string; readonly maxBytes: number; readonly beforeRemove: () => void } };
+type EraseEntry = SpillReferenceInventory["entries"][number];
 function exactIds(values: readonly string[] | undefined, label: string): Set<string> {
   if (values !== undefined && !Array.isArray(values)) throw new Error(`Spill erasure ${label} must be an array`);
   const ids = new Set<string>();
@@ -114,12 +118,13 @@ function exactIds(values: readonly string[] | undefined, label: string): Set<str
 }
 
 /** Local referenced objects only. This does not infer subjects or erase backup/remote copies. */
-export function eraseSessionSpills(input: SpillLifecycleInput & { readonly scope: SpillEraseScope; readonly reason: string }): SpillEraseResult {
+export function eraseSessionSpills(input: EraseInput): SpillEraseResult {
   input = { ...input, workspace: resolve(input.workspace) };
   const eventIds = exactIds(input.scope?.eventIds, "event IDs"), sessionIds = exactIds(input.scope?.sessionIds, "session IDs");
   if (eventIds.size + sessionIds.size === 0) throw new Error("Spill erasure requires an explicit event or session scope");
   if (typeof input.reason !== "string" || !input.reason.trim() || input.reason.length > 2048) throw new Error("Spill erasure requires a bounded reason");
-  const inventory = requireInventory(input);
+  const inventory = input.privateRequest === undefined ? requireInventory(input) : inventorySessionSpillReferences(input);
+  if (!inventory.ok) throw new Error("The retained objects could not be authenticated for this request.");
   const rows = new Map(input.events.map(row => [row.id, row]));
   for (const id of eventIds) if (!rows.has(id)) throw new Error(`Spill erasure event is outside supplied history: ${id}`);
   for (const id of sessionIds) if (!input.events.some(row => row.session_id === id)) throw new Error(`Spill erasure session is outside supplied history: ${id}`);
@@ -128,6 +133,22 @@ export function eraseSessionSpills(input: SpillLifecycleInput & { readonly scope
   for (const entry of entries) {
     if (!entry.eventIds.every(selected)) throw new Error(`Spill erasure scope excludes another signed reference to ${entry.locator}`);
   }
+  if (input.privateRequest !== undefined) {
+    return erasePrivateSpill(input, input.privateRequest, entries, rows);
+  }
+  return erasePublicSpills(input, entries, eventIds, sessionIds);
+}
+
+function sessionHashes(entry: EraseEntry): string[] {
+  return entry.sessionIds.map(id => sha256Hex(id)).sort();
+}
+
+function withSpillDeletionGate<T>(input: EraseInput, entry: EraseEntry, operation: () => T & (T extends PromiseLike<unknown> ? never : unknown)): T {
+  return withDeletionGate({ workspace: input.workspace, executor: "spill-lifecycle.remove-object",
+    target: { kind: "spills", sessionHashes: sessionHashes(entry) } }, operation);
+}
+
+function erasePublicSpills(input: EraseInput, entries: readonly EraseEntry[], eventIds: ReadonlySet<string>, sessionIds: ReadonlySet<string>): SpillEraseResult {
   const auditEventIds: string[] = [], outcomes: SpillEraseEntry[] = [];
   // The signed intention must return before any object is unlinked. Its digest
   // binds the complete selection while keeping the audit payload bounded.
@@ -154,9 +175,7 @@ export function eraseSessionSpills(input: SpillLifecycleInput & { readonly scope
       outcomes.push({ locator: null, eventIds: entry.eventIds, status: "unretrievable", detail: entry.ref.unretrievable?.slice(0, 512) ?? null }); continue;
     }
     try {
-      const status = withDeletionGate({ workspace: input.workspace, executor: "spill-lifecycle.remove-object",
-        target: { kind: "spills", sessionHashes: entry.sessionIds.map(id => sha256Hex(Buffer.from(id, "utf8"))) } },
-        () => removeSpillObject(input.workspace, entry.ref, input.options?.root));
+      const status = withSpillDeletionGate(input, entry, () => removeSpillObject(input.workspace, entry.ref, input.options?.root));
       outcomes.push({ locator: entry.locator, eventIds: entry.eventIds, status, detail: null });
     } catch (error) {
       const status = error instanceof DeletionDenied ? error.verdict.verdict === "held" ? "held" : "hold_unknown" : "failed";
@@ -168,6 +187,71 @@ export function eraseSessionSpills(input: SpillLifecycleInput & { readonly scope
     payload: finishedPayload(intention.eventId, ok, outcomes) });
   auditEventIds.push(outcome.eventId);
   return { ok, entries: outcomes, auditEventIds };
+}
+
+const LOCAL_SCOPE = "local-referenced-spill-objects-only";
+type PrivateOutcome = "removed" | "missing" | "held" | "hold_unknown";
+
+function privatePresence(input: EraseInput, entry: EraseEntry, maxBytes: number): "present" | "missing" | "unverified" {
+  if (entry.locator === null || entry.ref.bytes > maxBytes) return "unverified";
+  const result = entry.ref.v === 2 ? inspectSpillObject(input.workspace, entry.ref, input.options?.root)
+    : readSpilled(input.workspace, entry.ref, input.options?.root);
+  return result.status === "ok" ? "present" : result.status === "missing" ? "missing" : "unverified";
+}
+
+/** A known hold denial closes the attempt so a later unrelated absence stays unconfirmed. */
+function privateRemovalStatus(input: EraseInput, entry: EraseEntry): PrivateOutcome {
+  try { return removeSpillObject(input.workspace, entry.ref, input.options?.root); }
+  catch (error) {
+    if (error instanceof DeletionDenied) return error.verdict.verdict === "held" ? "held" : "hold_unknown";
+    throw error;
+  }
+}
+
+function erasePrivateSpill(input: EraseInput, request: NonNullable<EraseInput["privateRequest"]>, entries: readonly EraseEntry[],
+  rows: ReadonlyMap<string, EvidenceEvent>): SpillEraseResult {
+  const entry = entries[0];
+  if (entries.length !== 1 || entry === undefined || input.scope.sessionIds?.length || process.env.AMC_NO_SIGN === "1"
+      || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(request.id)
+      || !Number.isSafeInteger(request.maxBytes) || request.maxBytes < 1) throw new Error("The private spill erasure scope is invalid.");
+  const requestId = request.id, hashes = sessionHashes(entry), eventIds = entry.eventIds;
+  const selectionSha256 = sha256Hex(canonicalize({ ref: entry.ref, sessionHashes: hashes,
+    references: eventIds.map(id => ({ id, eventHash: rows.get(id)!.event_hash })) }));
+  const common = { requestId, selectionSha256, scope: LOCAL_SCOPE };
+  const audit = (auditType: string, payload: Record<string, unknown>) => appendOpsAuditEvent({
+    workspace: input.workspace, auditType, subjectId: requestId, payload: { ...common, ...payload }
+  }).eventId;
+  const result = (status: SpillEraseEntry["status"], auditEventIds: string[] = []): SpillEraseResult => ({ ok: status === "removed",
+    entries: [{ locator: null, eventIds, status, detail: null }], auditEventIds });
+  const finishBody = (intentionEventId: string, status: PrivateOutcome, recovered: boolean) => {
+    const outcome = result(status), outcomeSha256 = sha256Hex(canonicalize(outcome.entries));
+    return { intentionEventId, ok: outcome.ok, recovered, outcomes: outcome.entries, outcomeSha256 };
+  };
+  const finish = (intentionEventId: string, status: PrivateOutcome, recovered: boolean) => {
+    const id = audit("SESSION_SPILL_ERASURE_FINISHED", finishBody(intentionEventId, status, recovered));
+    return result(status, [intentionEventId, id]);
+  };
+  const prior = findPrivateSpillErasureProof({ workspace: input.workspace, requestId, selectionSha256, eventIds, sessionHashes: hashes,
+    ...(input.options === undefined ? {} : { options: input.options }) });
+  const presence = privatePresence(input, entry, request.maxBytes);
+  if (presence === "unverified") return result("unretrievable");
+  if (presence === "missing") {
+    if (prior === null) return result("missing");
+    return prior.finished === undefined ? finish(prior.intentionId, "removed", true)
+      : result(prior.finished.status === "removed" ? "removed" : "missing", [prior.intentionId, prior.finished.id]);
+  }
+  return withSpillDeletionGate(input, entry, () => withDeletionGate({ workspace: input.workspace, executor: "dsar.remove-spill",
+    target: { kind: "evidence-payloads", sessionHashes: hashes } }, () => {
+    request.beforeRemove();
+    if (privatePresence(input, entry, request.maxBytes) !== "present") return result("unretrievable");
+    const maximum = JSON.stringify({ auditType: "SESSION_SPILL_ERASURE_FINISHED", ...common, ...finishBody("x".repeat(128), "hold_unknown", false) });
+    if (Buffer.byteLength(maximum) > loadOpsPolicy(input.workspace).opsPolicy.retention.maxPayloadBytesPerEvent) {
+      throw new Error("The selected object has too many references to record its result before erasure.");
+    }
+    const intent = prior?.finished === undefined ? prior?.intentionId : undefined;
+    const intentionId = intent ?? audit("SESSION_SPILL_ERASURE_INTENDED", { eventIds, sessionHashes: hashes, verifiedPresent: true });
+    return finish(intentionId, privateRemovalStatus(input, entry), false);
+  }));
 }
 
 export interface SpillExportEntry {

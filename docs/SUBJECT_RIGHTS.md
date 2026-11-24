@@ -1,14 +1,14 @@
 # Find and handle data subject requests
 
-Run these commands yourself from a terminal in an AMC workspace in owner mode. They help your organisation locate evidence and record its response. Your organisation decides what the request requires and handles any work outside the workspace.
+Run session search and the signed request commands yourself from a terminal in an AMC workspace in owner mode. They help your organisation locate evidence and record its response. Your organisation decides what the request requires and handles any work outside the workspace.
 
 ## Find references in sessions
 
-Run `amc session search - --json` and enter the text at the private prompt. You can also use `amc session search <query>`. The shell may keep command arguments in history, so use the prompt for private text.
+Run `amc session search - --json` and enter the text at the private prompt. You can also use `amc session search <query>`. Other processes can see command arguments, and the shell may save them in its history.
 
 Search returns session and evidence references without excerpts. It checks signed records and matches text it can read. It does not send text to a model. Use `--expect-monitor <fingerprint>` or `AMC_EXPECTED_MONITOR_FINGERPRINT` with a fingerprint saved outside the workspace to confirm the signing identity.
 
-Check the coverage fields before relying on the results. Search refuses a history over its row or storage budget. An incomplete search exits with code 1. An empty result describes only the stores and fields the search checked.
+Check the coverage fields before relying on the results. Search currently checks up to 2,048 events and 1,000 sessions. Each JSONL file has an 8 MiB read limit. Provider-backed histories are refused until their verifier can bound its own reads. An incomplete search exits with code 1. An empty result describes only the stores and fields the search checked.
 
 ## Open and review a signed request
 
@@ -19,17 +19,25 @@ Check the coverage fields before relying on the results. Search refuses a histor
 
 ### Access and corrections
 
-Run `amc vault dsar export <request-id> --json` for a reviewed access request. Enter the same identifiers and a separate export passphrase. AMC saves the encrypted package in `.amc/vault/dsar/access/`. Review the reported omissions and any records containing data about several people before sending a response.
+Run `amc vault dsar export <request-id> --json` for a reviewed access request. Enter the same identifiers and a separate export passphrase. AMC saves the encrypted package in `.amc/vault/dsar/access/`.
 
-The recipient can run `amc vault dsar open-access-package <package.json> --public-key <sender-key.pem> --out <new-file.json> --json`. They need the sender's signing public key obtained through a trusted channel. The sender can obtain the current key as the `publicKeyPem` field of `amc keys export-public --purpose artifact-seal`. For an older package, use the key that signed that package. Send the passphrase separately. AMC checks the signature and writes the decrypted data to a new private file. A saved package keeps its original passphrase.
+The package is a signed index of where the identifier occurs. It contains evidence references and the matching value. Use it to assemble the response. Use `amc session export` for session content, and review omissions and any records containing data about several people before sending a response.
+
+The recipient can run `amc vault dsar open-access-package <package.json> --public-key <sender-key.pem> --out <new-file.json> --json`. They need the sender's signing public key obtained through a trusted channel. The sender can obtain the current key as the `publicKeyPem` field of `amc keys export-public --purpose artifact-seal`. For an older package, use the key that signed that package. Send the passphrase separately. AMC checks the signature and writes the decrypted index to a new private file. A saved package keeps its original passphrase.
 
 For a correction, open a rectification-note request and run `amc vault dsar rectification-note <request-id> subject-reported-inaccuracy --json` after review. Other reasons are `source-correction-requested` and `manual-follow-up`. Signed history remains intact. Make the correction in the original system if needed and keep any additional detail in your organisation's request record.
 
 ### Erasure
 
-Run `amc vault dsar request-erasure-approval <request-id> --agent <agent-id> --json` after review. Give each of two distinct reviewers the signed approval request and its digest. Each reviewer runs `amc approvals login --username <name> --token-file <new-file>`. They then run `amc approvals approve <approval-id> --agent <agent-id> --mode execute --reason "Reviewed erasure references" --username <name> --user-id <user-id> --roles <roles> --session-token-file <token-file> --expect-request-digest <digest>` from their own terminal. Use the identity and roles from their login receipt. Keep subject identifiers out of approval reasons.
+After review, sign in with `amc approvals login --username <name> --token-file <new-file>`. Run `amc vault dsar request-erasure-approval <request-id> --agent <agent-id> --session-token-file <token-file> --json`. AMC records the requester account.
+
+Erasure needs two separately signed-in reviewer accounts, neither of them the requester. Give each reviewer the signed approval request and its digest. Each reviewer signs in with `amc approvals login` and runs `amc approvals approve <approval-id> --agent <agent-id> --mode execute --reason "Reviewed erasure references" --username <name> --user-id <user-id> --roles <roles> --session-token-file <token-file> --expect-request-digest <digest>`. Use the identity and roles from the login receipt. Keep subject identifiers out of approval reasons.
+
+AMC cannot prove that separate accounts belong to separate humans, and checking whether a person is present remains open (HP-49).
 
 Run `amc vault dsar erase <request-id> --json` after the approvals. Read the outcome before retrying or closing. AMC checks legal holds and retention minimums and can remove eligible retained output and rewind copies. It reports shared or unavailable objects and data it cannot remove safely. Canonical inline payloads, primary blobs and signed metadata require separate handling. These limitations also apply when compaction keeps a second copy in the signed history.
+
+If erasure stops while writing the outcome, retry the same request. AMC can record recovery when its signed intent shows that the object was present before the attempt and the object is now absent. If a recorded model request used the removed bytes, `amc agent-loop verify` reports `payload-missing` for that request.
 
 Run `amc vault dsar close <request-id> --json` to sign the record of work done and outstanding actions. Closing records the AMC workflow state.
 
@@ -37,4 +45,6 @@ Run `amc vault dsar close <request-id> --json` to sign the record of work done a
 
 Review workspace file contents and names, standalone checkpoints, memory stores, audit descriptions, receipts and other stores outside the search coverage. Inventory local exports and backups, and review any restore before it returns old data to use. Coordinate with anyone who received copies. Follow up on retention at model providers, MCP servers, terminal log collectors and other systems that received data.
 
-Existing `vault dsar submit`, `status`, `list`, `complete` and `vault dsar-status` commands track older requests. Earlier files may contain plaintext identifiers. Use the signed workflow above for new requests.
+Existing `vault dsar submit`, `status`, `list`, `complete` and `vault dsar-status` commands track older requests and run without a terminal. Their files and JSON output can include plaintext identifiers. Use the signed workflow above for new requests.
+
+Someone with direct access to write ledger rows can create conflicting request session IDs, including legacy `dsar-<id>-N` IDs, and prevent a request from opening.

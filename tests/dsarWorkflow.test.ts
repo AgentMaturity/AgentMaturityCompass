@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -25,8 +25,7 @@ vi.mock("../src/session/sessionSubjectSearch.js", () => ({
 }));
 vi.mock("../src/approvals/approvalEngine.js", () => ({
   SUBJECT_ERASURE_APPROVAL_TOOL: "amc.vault.dsar.erase",
-  cliInitiator: () => "request-operator",
-  createApprovalForIntent: harness.createApproval,
+  createSubjectErasureApproval: harness.createApproval,
   verifyApprovalForExecution: harness.verifyApproval,
   consumeApprovedExecution: harness.consumeApproval
 }));
@@ -37,6 +36,7 @@ vi.mock("../src/approvals/approvalChainStore.js", async (importOriginal) => ({
 }));
 
 import { ensureSigningKeys } from "../src/crypto/keys.js";
+import { createSession, initUsersConfig } from "../src/auth/authApi.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { decryptVaultPayload } from "../src/vault/vaultCrypto.js";
 import {
@@ -115,7 +115,7 @@ test("refuses changed identifiers, wrong review order and every agent lifecycle 
   expect(() => openSubjectRequest(workspace, "erasure", [marker])).toThrow("person");
   expect(() => searchSubjectRequest(workspace, requestId, [marker])).toThrow("person");
   expect(() => reviewSubjectRequest(workspace, requestId, [])).toThrow("person");
-  expect(() => requestSubjectErasureApproval(workspace, requestId, "agent")).toThrow("person");
+  expect(() => requestSubjectErasureApproval(workspace, requestId, "agent", "missing-token")).toThrow("person");
   expect(() => eraseSubjectRequest(workspace, requestId)).toThrow("person");
   expect(() => closeSubjectRequest(workspace, requestId)).toThrow("person");
   expect(() => readSubjectRequest(workspace, requestId)).toThrow("person");
@@ -126,15 +126,18 @@ test("refuses changed identifiers, wrong review order and every agent lifecycle 
 test("requires distinct approvals bound to the review and resumes only the same execution", () => {
   const requestId = review("erasure");
   expect(() => eraseSubjectRequest(workspace, requestId)).toThrow("approval");
-  expect(requestSubjectErasureApproval(workspace, requestId, "agent").approval?.requestBindingDigest).toBe("d".repeat(64));
+  const { owner } = initUsersConfig({ workspace, username: "request-operator", password: "test-request-operator-password" });
+  const tokenFile = join(root, "requester.session");
+  writeFileSync(tokenFile, createSession({ workspace, user: owner }).token, { mode: 0o600 });
+  harness.verifyApproval.mockReturnValue({ ok: true, approval: { requiredApprovals: 2, requireDistinctUsers: true, initiator: owner.userId } });
+  expect(requestSubjectErasureApproval(workspace, requestId, "agent", tokenFile).approval?.requestBindingDigest).toBe("d".repeat(64));
   expect(harness.createApproval).toHaveBeenCalledWith(expect.objectContaining({
-    intentPayload: expect.objectContaining({ requestId, reviewSha256: expect.stringMatching(/^[a-f0-9]{64}$/) }),
-    quorumFloor: { requiredApprovals: 2, requireDistinctUsers: true }
-  }));
+    requestId, reviewSha256: expect.stringMatching(/^[a-f0-9]{64}$/), requesterUserId: owner.userId
+  }), "agent");
   harness.verifyApproval.mockReturnValueOnce({ ok: false, error: "approval intent hash mismatch" });
   expect(() => eraseSubjectRequest(workspace, requestId)).toThrow("approval");
   harness.verifyApproval.mockReturnValueOnce({ ok: true, approval: { requiredApprovals: 1, requireDistinctUsers: true } });
-  expect(() => eraseSubjectRequest(workspace, requestId)).toThrow("two distinct approvals");
+  expect(() => eraseSubjectRequest(workspace, requestId)).toThrow("two separately signed-in reviewer accounts");
   expect(harness.erase).not.toHaveBeenCalled();
   harness.erase.mockImplementationOnce(() => { throw new Error(marker); });
   expect(eraseSubjectRequest(workspace, requestId).state).toBe("erase-interrupted");

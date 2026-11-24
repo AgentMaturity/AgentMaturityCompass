@@ -9,7 +9,8 @@ import { interactiveOperator } from "./operatorContext.js";
 import { getVaultSecret, setVaultSecret } from "./vault.js";
 import { decryptVaultPayload, encryptVaultPayload, type VaultEnvelope } from "./vaultCrypto.js";
 import { approvalRequestBindingDigest, loadApprovalConsumed } from "../approvals/approvalChainStore.js";
-import { cliInitiator, consumeApprovedExecution, createApprovalForIntent, SUBJECT_ERASURE_APPROVAL_TOOL, verifyApprovalForExecution } from "../approvals/approvalEngine.js";
+import { consumeApprovedExecution, createSubjectErasureApproval, SUBJECT_ERASURE_APPROVAL_TOOL, verifyApprovalForExecution } from "../approvals/approvalEngine.js";
+import { authorizeSubjectErasureApproval, subjectErasureApprovalIntent } from "./dsarApprovalAuthority.js";
 import { readBoundedSubjectEvidence, readVerifiedSubjectMatches, searchSessionSubjects, type SessionSubjectHit } from "../session/sessionSubjectSearch.js";
 import { executeSubjectErasure, subjectErasureVerificationLines } from "./dsarErasure.js";
 import { appendDsarWorkflowStep, readDsarWorkflowSteps, validDsarRequestId, type DsarStep, type VerifiedDsarStep } from "./dsarWorkflowRecords.js";
@@ -20,6 +21,7 @@ type Exclusion = Step<"review">["exclusions"][number];
 
 const IDENTIFIER_KEY = "dsar-identifier-hmac-v1";
 const MAX_PACKAGE_BYTES = 512 * 1024;
+const ERASURE_APPROVAL_REQUIREMENT = "Erasure requires two separately signed-in reviewer accounts, neither of them the requester.";
 const OUTSIDE = ["provider-and-mcp-retention", "distributed-exports", "backups-and-mirrors", "external-logs", "workspace-files"] as const;
 const MANUAL = ["compaction-and-memory", "signed-inline-payload-and-metadata", "receipts-and-audit-metadata",
   "unverified-or-unsupported-stores", "search-limit-omissions"] as const;
@@ -85,6 +87,7 @@ function report(requestId: string, records: readonly VerifiedDsarStep[]) {
     requestId, type: opened.type,
     state: head.body.action === "erasure" ? "erasure-recorded" : head.body.action === "close" ? "closed" : head.body.action,
     signedEventId: head.eventId, search: search ?? null, review: review ?? null, approval: approval ?? null,
+    ...(opened.type === "erasure" ? { erasureApprovalRequirement: ERASURE_APPROVAL_REQUIREMENT } : {}),
     access: access ?? null, erasure: erasure ?? null, rectificationNote: note ?? null,
     manualAction: closed?.manualAction ?? MANUAL, outside: closed?.outside ?? OUTSIDE, outcome: closed?.outcome ?? null
   };
@@ -145,38 +148,32 @@ export function reviewSubjectRequest(workspace: string, requestId: string, exclu
   });
 }
 
-function approvalIntent(requestId: string, review: Step<"review"> | undefined) {
-  if (!review) throw new Error("Record a review before requesting approval.");
-  return { action: SUBJECT_ERASURE_APPROVAL_TOOL, requestId, reviewSha256: review.reviewSha256 };
-}
-
-function checkGrant(workspace: string, requestId: string, review: Step<"review">, approval: Step<"approval">) {
+function checkGrant(workspace: string, requestId: string, reviewSha256: string, approval: Step<"approval"> & { requesterUserId: string }) {
   return verifyApprovalForExecution({ workspace, approvalId: approval.approvalId, expectedAgentId: approval.agentId,
-    expectedIntentId: `dsar:${requestId}`, expectedIntentHash: sha256Hex(canonicalize(approvalIntent(requestId, review))),
+    expectedIntentId: `dsar:${requestId}`, expectedIntentHash: sha256Hex(canonicalize(subjectErasureApprovalIntent(requestId, reviewSha256, approval.requesterUserId))),
     expectedToolName: SUBJECT_ERASURE_APPROVAL_TOOL, expectedActionClass: "WRITE_HIGH" });
 }
 
-export function requestSubjectErasureApproval(workspace: string, requestId: string, agentId: string) {
+export function requestSubjectErasureApproval(workspace: string, requestId: string, agentId: string, sessionTokenFile: string) {
   return withRequestLock(workspace, () => {
-    const { records, opened } = load(workspace, requestId);
-    const review = last(records, "review");
-    if (opened.type !== "erasure" || !review) throw new Error("Review an erasure request before asking for approval.");
-    requirePhase(records, ["review", "approval", "erase-started"], "This request cannot accept a new approval.");
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(agentId)) throw new Error("The approval agent ID is invalid.");
+    const { authority, records } = authorizeSubjectErasureApproval(workspace, requestId, sessionTokenFile);
     const existing = last(records, "approval");
-    if (existing && !["EXPIRED", "DENIED", "CANCELLED"].includes(checkGrant(workspace, requestId, review, existing).status ?? "")) {
-      return report(requestId, records);
+    if (existing?.requesterUserId !== undefined) {
+      if (existing.requesterUserId !== authority.requesterUserId) throw new Error("Only the requester account can renew this erasure approval.");
+      const status = checkGrant(workspace, requestId, authority.reviewSha256, { ...existing, requesterUserId: existing.requesterUserId }).status;
+      if (!["EXPIRED", "DENIED", "CANCELLED"].includes(status ?? "")) return report(requestId, records);
     }
-    const created = createApprovalForIntent({ workspace, agentId, initiator: cliInitiator(), intentId: `dsar:${requestId}`,
-      toolName: SUBJECT_ERASURE_APPROVAL_TOOL, actionClass: "WRITE_HIGH", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high",
-      intentPayload: approvalIntent(requestId, review), quorumFloor: { requiredApprovals: 2, requireDistinctUsers: true } });
+    const created = createSubjectErasureApproval(authority, agentId);
     return record(workspace, requestId, records, { action: "approval", approvalId: created.approval.approvalRequestId,
-      agentId: created.request.agentId, requestBindingDigest: approvalRequestBindingDigest(created.request) });
+      agentId: created.request.agentId, requestBindingDigest: approvalRequestBindingDigest(created.request), requesterUserId: authority.requesterUserId });
   });
 }
 
 function approvedStart(workspace: string, requestId: string, records: readonly VerifiedDsarStep[], review: Step<"review">,
   approval: Step<"approval">, pending: readonly SessionSubjectHit[]) {
+  const { requesterUserId } = approval;
+  if (!requesterUserId) throw new Error("The erasure approval has no authenticated requester. File a new approval before erasing.");
   const executionId = `dsar:${requestId}`;
   const consumed = loadApprovalConsumed({ workspace, agentId: approval.agentId, approvalRequestId: approval.approvalId });
   const started = last(records, "erase-started");
@@ -185,9 +182,10 @@ function approvedStart(workspace: string, requestId: string, records: readonly V
       throw new Error("The approval was used for a different erasure.");
     }
   } else {
-    const checked = checkGrant(workspace, requestId, review, approval);
-    if (!checked.ok || !checked.approval?.requireDistinctUsers || checked.approval.requiredApprovals < 2) {
-      throw new Error("This erasure needs two distinct approvals for the reviewed results.");
+    const checked = checkGrant(workspace, requestId, review.reviewSha256, { ...approval, requesterUserId });
+    if (!checked.ok || !checked.approval?.requireDistinctUsers || checked.approval.requiredApprovals < 2 ||
+      checked.approval.initiator !== requesterUserId || approvalRequestBindingDigest(checked.approval) !== approval.requestBindingDigest) {
+      throw new Error(`AMC could not verify the erasure approval. ${ERASURE_APPROVAL_REQUIREMENT}`);
     }
   }
   appendDsarWorkflowStep(workspace, requestId, records, { action: "erase-started", approvalId: approval.approvalId,

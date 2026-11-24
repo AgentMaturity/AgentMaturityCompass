@@ -8,9 +8,11 @@ import * as approvals from "../src/approvals/approvalChainStore.js";
 import { SUBJECT_ERASURE_APPROVAL_TOOL } from "../src/approvals/approvalEngine.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
+import * as audits from "../src/ops/audit.js";
 import * as retention from "../src/ops/retention/regimeRetention.js";
 import * as holds from "../src/residency/legalHoldRegistry.js";
 import * as evidence from "../src/session/sessionSubjectSearch.js";
+import { readEventPayload } from "../src/session/eventPayload.js";
 import { ensureBlobKey } from "../src/storage/blobs/blobKeys.js";
 import { readSpilled, restoreSpillObject, SessionSpillStore } from "../src/session/spill/spillStore.js";
 import type { SpillRefV2 } from "../src/session/spill/spillTypes.js";
@@ -18,6 +20,7 @@ import type { EvidenceEvent } from "../src/types.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { executeSubjectErasure, subjectErasureVerificationLines, type SubjectErasureResult } from "../src/vault/dsarErasure.js";
+import { subjectErasureApprovalIntent } from "../src/vault/dsarApprovalAuthority.js";
 import * as workflowRecords from "../src/vault/dsarWorkflowRecords.js";
 import * as operator from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -27,6 +30,7 @@ import { nativeMeta } from "./helpers/nativeEnvelope.js";
 const REQUEST = "fdd03114-041f-4de5-ae14-0fdfc22ba781";
 const MARKER = "subject-rights-fixture-alfa-private";
 const APPROVAL_ID = `apprreq_${"b".repeat(32)}`;
+const REQUESTER = "dsar-fixture-requester";
 let sandbox: string;
 let workspace: string;
 
@@ -102,8 +106,8 @@ function authorize(hits: Hits, outcome?: SubjectErasureResult) {
   const request: approvals.ApprovalRequestRecord = {
     v: 1, approvalRequestId: APPROVAL_ID, agentId: "default", intentId, toolName: SUBJECT_ERASURE_APPROVAL_TOOL,
     actionClass: "WRITE_HIGH", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high", createdTs: 1, expiresTs: 100,
-    status: "CONSUMED", requiredApprovals: 2, requireDistinctUsers: true, rolesAllowed: ["OWNER"], boundHashes: {
-      intentHash: sha256Hex(canonicalize({ action: SUBJECT_ERASURE_APPROVAL_TOOL, requestId: REQUEST, reviewSha256 })),
+    status: "CONSUMED", requiredApprovals: 2, requireDistinctUsers: true, rolesAllowed: ["OWNER"], initiator: REQUESTER, boundHashes: {
+      intentHash: sha256Hex(canonicalize(subjectErasureApprovalIntent(REQUEST, reviewSha256, REQUESTER))),
       policyHash: sha256Hex("policy"), toolsHash: sha256Hex("tools"), budgetsHash: sha256Hex("budgets"), leaseConstraintsHash: sha256Hex("lease")
     }
   };
@@ -112,7 +116,7 @@ function authorize(hits: Hits, outcome?: SubjectErasureResult) {
     { action: "open", type: "erasure", identifiers: [sha256Hex("fixture")] },
     { action: "search", hits: [...hits], complete: true, omissions: [] },
     { action: "review", exclusions: [], reviewSha256 },
-    { action: "approval", approvalId: APPROVAL_ID, agentId: "default", requestBindingDigest },
+    { action: "approval", approvalId: APPROVAL_ID, agentId: "default", requestBindingDigest, requesterUserId: REQUESTER },
     { action: "erase-started", approvalId: APPROVAL_ID, reviewSha256, pendingSha256: sha256Hex(canonicalize(hits)) }
   ];
   if (outcome !== undefined) steps.push({ action: "erasure", ...outcome });
@@ -172,7 +176,7 @@ describe("subject erasure executor", () => {
     expect(subjectErasureVerificationLines(workspace, original, REQUEST)).toEqual([]);
     authorize(selected.hits, result);
     expect(subjectErasureVerificationLines(workspace, original, REQUEST)).toEqual(selected.hits.map(hit => `Event ${hit.eventId}: payload erased under request ${REQUEST}`));
-    expect(apply(selected.hits).entries).toMatchObject([{ status: "missing" }, { status: "missing" }]);
+    expect(apply(selected.hits)).toEqual(result);
     authorize(selected.hits, result);
     restoreSpillObject(workspace, selected.ref, selected.encoded);
     expect(subjectErasureVerificationLines(workspace, original, REQUEST)).toEqual([]);
@@ -182,6 +186,70 @@ describe("subject erasure executor", () => {
     const selected = fixture(MARKER, { shared: true });
     expect(apply(selected.hits.slice(0, 1)).entries).toMatchObject([{ status: "manual-action", reason: "spill-shared" }]);
     expect(readFileSync(selected.path)).toEqual(selected.encoded);
+  });
+
+  it("recovers the same exact object from a signed intent when the finish write fails after deletion", () => {
+    const selected = fixture(MARKER, { nameSeed: MARKER, shared: true });
+    const unrelated = fixture(`${MARKER}-also`, { nameSeed: MARKER });
+    sealFixture();
+    const record = audits.appendOpsAuditEvent;
+    const failFinish = vi.spyOn(audits, "appendOpsAuditEvent").mockImplementation(input => {
+      if (input.auditType === "SESSION_SPILL_ERASURE_FINISHED") {
+        expect(existsSync(selected.path)).toBe(false);
+        throw new Error(MARKER);
+      }
+      return record(input);
+    });
+    const interrupted = apply(selected.hits);
+    expect(interrupted.entries).toMatchObject([{ status: "failed" }, { status: "failed" }]);
+    expect(existsSync(selected.path)).toBe(false);
+    failFinish.mockRestore();
+    const receiptRows = () => ledgerRows().filter(row => row.session_id.startsWith("ops-session_spill_erasure_"));
+    const intents = receiptRows();
+    expect(intents.map(row => JSON.parse(row.meta_json).auditType)).toEqual(["SESSION_SPILL_ERASURE_INTENDED"]);
+    const recovered = apply(selected.hits);
+    expect(recovered.entries).toMatchObject([{ status: "removed" }, { status: "removed" }]);
+    const signedRows = receiptRows();
+    expect(recovered.auditEventIds).toEqual(signedRows.map(row => row.id));
+    expect(signedRows).toHaveLength(2);
+    const signedBodies = signedRows.map(row => {
+      const payload = readEventPayload(workspace, row);
+      expect(payload.status).toBe("ok");
+      if (payload.status !== "ok") throw new Error("Receipt fixture was not readable.");
+      const text = payload.bytes.toString("utf8");
+      expect(text).not.toContain(MARKER);
+      return JSON.parse(text) as unknown;
+    });
+    expect(signedBodies).toMatchObject([
+      { requestId: REQUEST, verifiedPresent: true, eventIds: selected.hits.map(hit => hit.eventId).sort(),
+        sessionHashes: [sha256Hex("selected-session")] },
+      { requestId: REQUEST, intentionEventId: signedRows[0]!.id, recovered: true,
+        outcomes: [{ status: "removed", locator: null, detail: null }] }
+    ]);
+    expect(apply(selected.hits)).toEqual(recovered);
+    expect(receiptRows()).toEqual(signedRows);
+    expect(readFileSync(unrelated.path)).toEqual(unrelated.encoded);
+  });
+
+  it("keeps a silent deletion without a verified lifecycle intent unconfirmed", () => {
+    const selected = fixture(MARKER);
+    sealFixture();
+    rmSync(selected.path);
+    expect(apply(selected.hits).entries).toMatchObject([{ status: "missing", reason: "spill-absence-unconfirmed" }]);
+    expect(ledgerRows().some(row => row.session_id.startsWith("ops-session_spill_erasure_"))).toBe(false);
+  });
+
+  it("does not recover a later missing object as erased after a known storage hold denial", () => {
+    const selected = fixture(MARKER);
+    const verdict = holds.holdVerdict;
+    const held = vi.spyOn(holds, "holdVerdict").mockImplementation(input =>
+      input.target?.kind === "spills" && !input.target.sessionHashes?.length
+        ? { verdict: "held", holdIds: ["fixture-broad-hold"] } : verdict(input));
+    expect(apply(selected.hits).entries).toMatchObject([{ status: "held", reason: "legal-hold" }]);
+    expect(existsSync(selected.path)).toBe(true);
+    held.mockRestore();
+    rmSync(selected.path);
+    expect(apply(selected.hits).entries).toMatchObject([{ status: "missing", reason: "spill-absence-unconfirmed" }]);
   });
 
   it("reports retained signed metadata and leaves other local copies for manual action without repeating the marker", () => {
@@ -246,15 +314,15 @@ describe("subject erasure executor", () => {
   it("refuses agent calls and absent, replayed, or single-person approval at the executor boundary", () => {
     const selected = fixture(MARKER);
     const input = { workspace, requestId: REQUEST, hits: selected.hits };
-    expect(() => executeSubjectErasure(input)).toThrow("two distinct approvals");
+    expect(() => executeSubjectErasure(input)).toThrow("two separately signed-in reviewer accounts");
     authorize(selected.hits);
     vi.mocked(operator.interactiveOperator).mockReturnValueOnce({ ok: false, reason: "agent-marker", marker: "CODEX_SANDBOX" });
     expect(() => executeSubjectErasure(input)).toThrow("person at a terminal");
-    expect(() => executeSubjectErasure({ ...input, requestId: randomUUID() })).toThrow("two distinct approvals");
-    expect(() => executeSubjectErasure({ ...input, hits: [{ ...selected.hits[0]!, wholeField: false }] })).toThrow("two distinct approvals");
+    expect(() => executeSubjectErasure({ ...input, requestId: randomUUID() })).toThrow("two separately signed-in reviewer accounts");
+    expect(() => executeSubjectErasure({ ...input, hits: [{ ...selected.hits[0]!, wholeField: false }] })).toThrow("two separately signed-in reviewer accounts");
     const decisions = approvals.listApprovalDecisions({ workspace, approvalRequestId: APPROVAL_ID });
     vi.mocked(approvals.listApprovalDecisions).mockReturnValue([decisions[0]!, decisions[0]!]);
-    expect(() => executeSubjectErasure(input)).toThrow("two distinct approvals");
+    expect(() => executeSubjectErasure(input)).toThrow("two separately signed-in reviewer accounts");
     expect(readFileSync(selected.path)).toEqual(selected.encoded);
   });
 });

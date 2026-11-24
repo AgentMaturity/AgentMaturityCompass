@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -7,6 +7,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { getPublicKeyPem } from "../src/crypto/keys.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
+import * as jsonlEvents from "../src/persistence/jsonl/jsonlEventLog.js";
+import * as jsonlRecords from "../src/persistence/jsonl/sessionRecords.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { readBoundedSubjectEvidence, readVerifiedSubjectMatches, searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -122,6 +124,18 @@ test("refuses a 10,000-session workspace before authenticating or returning any 
   expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ complete: false, hits: [], rowsScanned: 0, omissions: ["history-limit"] });
   expect(readFileSync(file)).toEqual(before);
   expect(readFileSync(wal)).toEqual(beforeWal);
+});
+
+test("bounds the actual JSONL events and lifecycle reads used for authentication", () => {
+  record("jsonl");
+  const events = vi.spyOn(jsonlEvents, "readEventRows"), records = vi.spyOn(jsonlRecords, "readSessionRecords");
+  try {
+    const result = searchSessionSubjects(workspace, [marker]);
+    expect(result.complete).toBe(true);
+    const canonical = realpathSync(workspace), maxBytes = 8 * 1024 * 1024;
+    expect(events.mock.calls).toEqual([[canonical, maxBytes]]);
+    expect(records.mock.calls).toEqual([[canonical, maxBytes]]);
+  } finally { events.mockRestore(); records.mockRestore(); }
 });
 
 test("matches person-supplied digits against the existing phone detector and excludes neighboring text from access", () => {

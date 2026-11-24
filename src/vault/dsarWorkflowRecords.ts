@@ -8,6 +8,7 @@ const AUDIT_TYPE = "DSAR_WORKFLOW";
 const BINARY = "amc-dsar-workflow";
 const MAX_STEPS = 64;
 const MAX_STEP_BYTES = 128 * 1024;
+const MAX_ERASURE_RECEIPTS = 400; // One intention and one outcome per reviewed hit (at most 200).
 const hex = z.string().regex(/^[a-f0-9]{64}$/);
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/);
 const field = z.enum(["inline", "blob", "metadata", "spill", "pre-image"]);
@@ -34,12 +35,12 @@ const stepSchema = z.discriminatedUnion("action", [
     identifiers: z.array(hex).min(1).max(8) }),
   z.strictObject({ action: z.literal("search"), hits: z.array(hitSchema).max(200), complete: z.boolean(), omissions: z.array(omission).max(10) }),
   z.strictObject({ action: z.literal("review"), exclusions: z.array(exclusion).max(256), reviewSha256: hex }),
-  z.strictObject({ action: z.literal("approval"), approvalId, agentId: id, requestBindingDigest: hex }),
+  z.strictObject({ action: z.literal("approval"), approvalId, agentId: id, requestBindingDigest: hex, requesterUserId: id.optional() }),
   z.strictObject({ action: z.literal("access"), packageSha256: hex, fragments: z.number().int().min(0).max(256),
     complete: z.boolean(), omissions: z.array(omission).max(10) }),
   z.strictObject({ action: z.literal("erase-started"), approvalId, reviewSha256: hex, pendingSha256: hex }),
   z.strictObject({ action: z.literal("erase-interrupted") }),
-  z.strictObject({ action: z.literal("erasure"), entries: z.array(erasureEntry).max(256), auditEventIds: z.array(id).max(256) }),
+  z.strictObject({ action: z.literal("erasure"), entries: z.array(erasureEntry).max(256), auditEventIds: z.array(id).max(MAX_ERASURE_RECEIPTS) }),
   z.strictObject({ action: z.literal("rectification-note"), reason: rectificationReason }),
   z.strictObject({ action: z.literal("close"), outcome: z.enum(["access", "erasure", "erase-interrupted", "rectification-note"]),
     manualAction: z.array(id).max(12), outside: z.array(id).max(12) })

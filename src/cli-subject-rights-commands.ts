@@ -1,16 +1,20 @@
 import type { Command } from "commander";
 import { closeSync, constants, openSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import chalk from "chalk";
 import inquirer from "inquirer";
 import { promptNewSecret } from "./cli/initPassphrase.js";
 import { readContained } from "./utils/containedFs.js";
+import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { interactiveOperator } from "./vault/operatorContext.js";
 import type { DsarCliType } from "./vault/dsarCli.js";
-import type { DsarRequest } from "./vault/dsarAutopilot.js";
+import { unlockVault, vaultExists, vaultStatus } from "./vault/vault.js";
 
 const OPERATOR_ONLY = "Run this command yourself from a terminal in owner mode.";
 const ACTION_FAILED = "The command could not be completed. Check the request, workspace and vault, then retry.";
+const PACKAGE_DESCRIPTION = "This package is a signed index of where the identifier occurs. Use it to assemble the response. For session content, use amc session export.";
+const ARGUMENT_WARNING = "A search argument is visible to other processes and can be saved in shell history. Use amc session search - to enter it privately.";
 const EXCLUSION_REASONS = ["unrelated", "another-subject", "duplicate", "uncertain"] as const;
 type Exclusion = { hit: number; reason: typeof EXCLUSION_REASONS[number] };
 
@@ -34,6 +38,17 @@ async function operatorAction<T>(
     else console.error(message);
     process.exitCode = 1;
   }
+}
+
+function signedAction<T>(opts: { json?: boolean }, action: (workspace: string) => T | Promise<T>): Promise<void> {
+  return operatorAction(opts, workspace => {
+    const passphrase = process.env.AMC_VAULT_PASSPHRASE;
+    if (passphrase && vaultExists(workspace) && !vaultStatus(workspace).unlocked) {
+      try { unlockVault(workspace, passphrase); }
+      catch { throw new CommandRefusal("The vault did not open with AMC_VAULT_PASSPHRASE. Check the passphrase and try again."); }
+    }
+    return action(workspace);
+  });
 }
 
 function promptSecret(message: string, validate?: (value: string) => true | string): Promise<string> {
@@ -66,7 +81,7 @@ function readPrivateInput(path: string, maxBytes: number): Buffer {
 }
 
 function registerAccessPackageOpen(dsar: Command): void {
-  dsar.command("open-access-package <file>").description("Verify and decrypt an access package to a new private file")
+  dsar.command("open-access-package <file>").description("Verify and decrypt the signed index of identifier occurrences to a new private file")
     .requiredOption("--public-key <file>", "Trusted artifact-seal public key from the sender")
     .requiredOption("--out <file>", "New private output file").option("--json", "Output status as JSON")
     .action((file: string, opts: { json?: boolean; publicKey: string; out: string }) => operatorAction(opts, async workspace => {
@@ -79,7 +94,7 @@ function registerAccessPackageOpen(dsar: Command): void {
       const fd = openSync(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
       try { writeFileSync(fd, `${JSON.stringify(data, null, 2)}\n`); }
       finally { closeSync(fd); }
-      return { ok: true, state: "written-to-private-file" };
+      return { ok: true, state: "written-to-private-file", packageDescription: PACKAGE_DESCRIPTION };
     }));
 }
 
@@ -90,24 +105,27 @@ export function registerSessionSearchCommand(session: Command): void {
     .configureOutput({ outputError: (_message, write) => write("Use amc session search <query> or enter the query privately with '-'.\n") })
     .option("--expect-monitor <fingerprint>", "Expected monitor fingerprint from outside this workspace")
     .option("--json", "Output as JSON")
-    .action((query: string, opts: { json?: boolean; expectMonitor?: string }) => operatorAction(opts, async workspace => {
-      const { searchSessionSubjects } = await import("./session/sessionSubjectSearch.js");
-      const value = query === "-" ? await promptSecret("Search text:") : query;
-      const result = await searchSessionSubjects(workspace, [value], opts.expectMonitor);
-      if (!result.complete) process.exitCode = 1;
-      return result;
-    }, result => escapeTerminalControls([
-      `Scanned ${result.rowsScanned} rows in ${result.sessionsScanned} sessions. Found ${result.hits.length} references.`,
-      result.trustRoot?.anchored ? "Monitor fingerprint matched." : "Monitor identity is unpinned.",
-      ...result.hits.map(hit => `${hit.sessionId}  ${hit.eventId}  ${hit.field}  ${hit.matchKind}`),
-      ...(result.complete ? [] : ["Search coverage is incomplete. Use --json to see the coverage details."])
-    ].join("\n"))));
+    .action((query: string, opts: { json?: boolean; expectMonitor?: string }) => {
+      if (query !== "-") console.error(ARGUMENT_WARNING);
+      return operatorAction(opts, async workspace => {
+        const { searchSessionSubjects } = await import("./session/sessionSubjectSearch.js");
+        const value = query === "-" ? await promptSecret("Search text:") : query;
+        const result = await searchSessionSubjects(workspace, [value], opts.expectMonitor);
+        if (!result.complete) process.exitCode = 1;
+        return result;
+      }, result => escapeTerminalControls([
+        `Scanned ${result.rowsScanned} rows in ${result.sessionsScanned} sessions. Found ${result.hits.length} references.`,
+        result.trustRoot?.anchored ? "Monitor fingerprint matched." : "Monitor identity is unpinned.",
+        ...result.hits.map(hit => `${hit.sessionId}  ${hit.eventId}  ${hit.field}  ${hit.matchKind}`),
+        ...(result.complete ? [] : ["Search coverage is incomplete. Use --json to see the coverage details."])
+      ].join("\n")));
+    });
 }
 
 function registerSignedDsarCommands(dsar: Command): void {
   dsar.command("open <type>").description("Open a signed access, erasure or rectification-note request")
     .option("--identifiers <count>", "Number of identifiers to enter privately", "1").option("--json", "Output as JSON")
-    .action((type: string, opts: { json?: boolean; identifiers: string }) => operatorAction(opts, async workspace => {
+    .action((type: string, opts: { json?: boolean; identifiers: string }) => signedAction(opts, async workspace => {
       if (type !== "access" && type !== "erasure" && type !== "rectification-note") {
         throw new CommandRefusal("Choose access, erasure or rectification-note.");
       }
@@ -115,35 +133,37 @@ function registerSignedDsarCommands(dsar: Command): void {
     }));
   dsar.command("search <requestId>").description("Find and sign a bounded list of evidence references")
     .option("--identifiers <count>", "Number of identifiers to enter privately", "1").option("--json", "Output as JSON")
-    .action((id: string, opts: { json?: boolean; identifiers: string }) => operatorAction(opts, async workspace =>
+    .action((id: string, opts: { json?: boolean; identifiers: string }) => signedAction(opts, async workspace =>
       (await import("./vault/dsarWorkflow.js")).searchSubjectRequest(workspace, id, await identifiers(opts.identifiers))));
   dsar.command("review <requestId>").description("Confirm the hit list after human review")
     .option("--exclude <hit:reason...>", "Exclude numbered hits using a fixed reason code").option("--json", "Output as JSON")
-    .action((id: string, opts: { json?: boolean; exclude?: string[] }) => operatorAction(opts, async workspace =>
+    .action((id: string, opts: { json?: boolean; exclude?: string[] }) => signedAction(opts, async workspace =>
       (await import("./vault/dsarWorkflow.js")).reviewSubjectRequest(workspace, id, exclusions(opts.exclude ?? []))));
-  dsar.command("request-erasure-approval <requestId>").description("Ask two distinct people to approve the reviewed evidence")
-    .requiredOption("--agent <id>", "Agent whose signed approval policy applies").option("--json", "Output as JSON")
-    .action((id: string, opts: { json?: boolean; agent: string }) => operatorAction(opts, async workspace =>
-      (await import("./vault/dsarWorkflow.js")).requestSubjectErasureApproval(workspace, id, opts.agent)));
-  dsar.command("export <requestId>").description("Create and save a signed, passphrase-encrypted access package")
+  dsar.command("request-erasure-approval <requestId>")
+    .description("Ask two separately signed-in reviewer accounts, neither of them the requester, to approve erasure")
+    .requiredOption("--agent <id>", "Agent whose signed approval policy applies")
+    .requiredOption("--session-token-file <path>", "Private token from amc approvals login").option("--json", "Output as JSON")
+    .action((id: string, opts: { json?: boolean; agent: string; sessionTokenFile: string }) => signedAction(opts, async workspace =>
+      (await import("./vault/dsarWorkflow.js")).requestSubjectErasureApproval(workspace, id, opts.agent, opts.sessionTokenFile)));
+  dsar.command("export <requestId>").description("Save a signed, encrypted index of where the identifier occurs")
     .option("--identifiers <count>", "Number of identifiers to enter privately", "1").option("--json", "Output as JSON")
-    .action((id: string, opts: { json?: boolean; identifiers: string }) => operatorAction(opts, async workspace => {
+    .action((id: string, opts: { json?: boolean; identifiers: string }) => signedAction(opts, async workspace => {
       const { exportSubjectRequest, readSubjectRequest } = await import("./vault/dsarWorkflow.js");
       const alreadySaved = Boolean(readSubjectRequest(workspace, id)?.access);
       const values = alreadySaved ? [] : await identifiers(opts.identifiers);
       const passphrase = alreadySaved ? "" : await promptNewSecret("Export passphrase", 16, promptSecret);
-      return exportSubjectRequest(workspace, id, values, passphrase);
+      return { ...exportSubjectRequest(workspace, id, values, passphrase), packageDescription: PACKAGE_DESCRIPTION };
     }));
   dsar.command("erase <requestId>").description("Attempt the approved removals and record anything that remains")
     .option("--json", "Output as JSON")
-    .action((id: string, opts: { json?: boolean }) => operatorAction(opts, async workspace =>
+    .action((id: string, opts: { json?: boolean }) => signedAction(opts, async workspace =>
       (await import("./vault/dsarWorkflow.js")).eraseSubjectRequest(workspace, id)));
 }
 
 function registerRequestReportCommands(dsar: Command): void {
   dsar.command("rectification-note <requestId> <reason>").description("Record why a correction needs follow-up")
     .option("--json", "Output as JSON")
-    .action((id: string, reason: string, opts: { json?: boolean }) => operatorAction(opts, async workspace => {
+    .action((id: string, reason: string, opts: { json?: boolean }) => signedAction(opts, async workspace => {
       if (reason !== "subject-reported-inaccuracy" && reason !== "source-correction-requested" && reason !== "manual-follow-up") {
         throw new CommandRefusal("Choose subject-reported-inaccuracy, source-correction-requested or manual-follow-up.");
       }
@@ -151,7 +171,7 @@ function registerRequestReportCommands(dsar: Command): void {
     }));
   dsar.command("close <requestId>").description("Sign a report of the recorded actions and outstanding work")
     .option("--json", "Output as JSON")
-    .action((id: string, opts: { json?: boolean }) => operatorAction(opts, async workspace =>
+    .action((id: string, opts: { json?: boolean }) => signedAction(opts, async workspace =>
       (await import("./vault/dsarWorkflow.js")).closeSubjectRequest(workspace, id)));
   dsar.command("report <requestId>").description("Read the signed request record and its current outcomes")
     .option("--json", "Output as JSON")
@@ -159,51 +179,98 @@ function registerRequestReportCommands(dsar: Command): void {
       (await import("./vault/dsarWorkflow.js")).readSubjectRequest(workspace, id)));
 }
 
-/** Keep legacy request tracking available to its existing users without returning subjects. */
-function legacyRequest(request: DsarRequest) {
-  const { subject: _subject, ...report } = request;
-  return report;
+async function legacyAction<T>(opts: { json?: boolean }, action: () => T | Promise<T>, render: (result: T) => void): Promise<void> {
+  try {
+    const result = await action();
+    if (opts.json) console.log(json(result));
+    else render(result);
+  } catch (error) {
+    console.error(chalk.red(escapeTerminalControls(toErrorMessage(error))));
+    process.exitCode = 1;
+  }
 }
 
-function registerLegacyDsarCommands(dsar: Command, vault: Command): void {
-  dsar.command("submit").description("Submit a legacy request for manual handling")
-    .requiredOption("--subject <id>", "Legacy data subject identifier").option("--type <type>", "access|delete|portability", "access")
+function registerLegacyRequestCommands(dsar: Command): void {
+  dsar.command("submit").description("Submit a persistent DSAR request")
+    .requiredOption("--subject <id>", "data subject identifier").option("--type <type>", "access|delete|portability", "access")
     .option("--json", "Output as JSON")
-    .action((opts: { json?: boolean; subject: string; type: DsarCliType }) => operatorAction(opts, async workspace => {
+    .action((opts: { json?: boolean; subject: string; type: DsarCliType }) => legacyAction(opts, async () => {
       const { submitDsarForCli } = await import("./vault/dsarCli.js");
-      const out = submitDsarForCli({ workspace, subject: opts.subject, type: opts.type });
-      return { ...out, request: legacyRequest(out.request) };
+      return submitDsarForCli({ workspace: process.cwd(), subject: opts.subject, type: opts.type });
+    }, ({ request, storePath, auditPath }) => {
+      console.log(chalk.bold.green("\nDSAR request submitted"));
+      console.log(chalk.gray("  Request ID:"), escapeTerminalControls(request.requestId));
+      console.log(chalk.gray("  Type:"), escapeTerminalControls(request.type));
+      console.log(chalk.gray("  Status:"), escapeTerminalControls(request.status));
+      console.log(chalk.gray("  Store:"), escapeTerminalControls(storePath));
+      console.log(chalk.gray("  Audit:"), escapeTerminalControls(auditPath));
     }));
-  dsar.command("status <requestId>").description("Show a legacy request")
+  dsar.command("status <requestId>").description("Show a persistent DSAR request")
     .option("--json", "Output as JSON")
-    .action((id: string, opts: { json?: boolean }) => operatorAction(opts, async workspace => {
-      const out = (await import("./vault/dsarCli.js")).getDsarStatusForCli({ workspace, requestId: id });
-      return { ...out, request: legacyRequest(out.request) };
+    .action((id: string, opts: { json?: boolean }) => legacyAction(opts, async () =>
+      (await import("./vault/dsarCli.js")).getDsarStatusForCli({ workspace: process.cwd(), requestId: id }), ({ request }) => {
+      console.log(chalk.bold.green("\nDSAR request status"));
+      console.log(chalk.gray("  Request ID:"), escapeTerminalControls(request.requestId));
+      console.log(chalk.gray("  Subject:"), escapeTerminalControls(request.subject));
+      console.log(chalk.gray("  Type:"), escapeTerminalControls(request.type));
+      console.log(chalk.gray("  Status:"), escapeTerminalControls(request.status));
+      console.log(chalk.gray("  Created:"), new Date(request.createdTs).toISOString());
+      console.log(chalk.gray("  Updated:"), new Date(request.updatedTs).toISOString());
     }));
-  dsar.command("complete <requestId>").description("Mark a legacy request as awaiting manual work")
-    .option("--json", "Output as JSON")
-    .action((id: string, opts: { json?: boolean }) => operatorAction(opts, async workspace => {
-      const out = await (await import("./vault/dsarCli.js")).completeDsarForCli({ workspace, requestId: id });
-      return { ...out, request: legacyRequest(out.request) };
-    }));
-  registerLegacyList(dsar, "list", false);
-  registerLegacyList(vault, "dsar-status", true);
 }
 
-function registerLegacyList(parent: Command, name: string, includeSummary: boolean): void {
-  parent.command(name).description("List legacy requests by ID and state")
+function registerLegacyListCommands(dsar: Command, vault: Command): void {
+  dsar.command("list").description("List persistent DSAR requests")
     .option("--json", "Output as JSON")
-    .action((opts: { json?: boolean }) => operatorAction(opts, async workspace => {
+    .action((opts: { json?: boolean }) => legacyAction(opts, async () =>
+      (await import("./vault/dsarCli.js")).listDsarForCli({ workspace: process.cwd() }), ({ requests, storePath, auditPath }) => {
+      console.log(chalk.bold.green("\nDSAR requests"));
+      if (requests.length === 0) {
+        console.log(chalk.gray("  No DSAR requests found."));
+        console.log(chalk.gray("  Store:"), escapeTerminalControls(storePath));
+        return;
+      }
+      for (const request of requests) {
+        console.log(escapeTerminalControls(`  ${request.requestId} ${request.type.padEnd(11)} ${request.status.padEnd(10)} ${request.subject}`));
+      }
+      console.log(chalk.gray("  Store:"), escapeTerminalControls(storePath));
+      console.log(chalk.gray("  Audit:"), escapeTerminalControls(auditPath));
+    }));
+  vault.command("dsar-status").description("Show DSAR (Data Subject Access Request) status")
+    .option("--json", "Output as JSON")
+    .action((opts: { json?: boolean }) => legacyAction(opts, async () => {
       const { listDsarForCli, summarizeDsarRequests } = await import("./vault/dsarCli.js");
-      const out = listDsarForCli({ workspace });
-      return { ...(includeSummary ? summarizeDsarRequests(out.requests) : {}), ...out, requests: out.requests.map(legacyRequest) };
+      const result = listDsarForCli({ workspace: process.cwd() });
+      return { ...summarizeDsarRequests(result.requests), ...result };
+    }, ({ pending, complete, storePath }) => {
+      console.log(chalk.bold.green("\n🔒  DSAR Status"));
+      console.log(chalk.gray("Pending Requests:"), pending);
+      console.log(chalk.gray("Complete Requests:"), complete);
+      console.log(chalk.gray("Store:"), escapeTerminalControls(storePath));
+    }));
+}
+
+function registerLegacyCompletion(dsar: Command): void {
+  dsar.command("complete <requestId>").description("Mark a DSAR request complete and append an audit event")
+    .option("--json", "Output as JSON")
+    .action((id: string, opts: { json?: boolean }) => legacyAction(opts, async () =>
+      (await import("./vault/dsarCli.js")).completeDsarForCli({ workspace: process.cwd(), requestId: id }), ({ request, auditPath }) => {
+      const requestId = escapeTerminalControls(request.requestId);
+      if (request.status === "complete") console.log(chalk.green(`DSAR request completed: ${requestId}`));
+      else {
+        console.log(chalk.yellow(`DSAR request awaiting fulfilment: ${requestId}`));
+        console.log(chalk.gray("  AMC recorded the request but did not access, export or erase any data."));
+        console.log(chalk.gray("  Complete the data work in your systems, then record it here."));
+      }
+      console.log(chalk.gray("  Audit:"), escapeTerminalControls(auditPath));
     }));
 }
 
 export function registerDsarCommands(vault: Command): void {
-  const dsar = vault.command("dsar").description("Handle data subject requests");
-  dsar.configureOutput({ outputError: (_message, write) => write("Check the command and arguments with amc vault dsar --help.\n") });
-  registerLegacyDsarCommands(dsar, vault);
+  const dsar = vault.command("dsar").description("Persistent DSAR (Data Subject Access Request) workflow");
+  registerLegacyRequestCommands(dsar);
+  registerLegacyListCommands(dsar, vault);
+  registerLegacyCompletion(dsar);
   registerSignedDsarCommands(dsar);
   registerRequestReportCommands(dsar);
   registerAccessPackageOpen(dsar);

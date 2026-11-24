@@ -2,13 +2,13 @@ import { approvalRequestBindingDigest, listApprovalDecisions, loadApprovalConsum
 import { SUBJECT_ERASURE_APPROVAL_TOOL } from "../approvals/approvalEngine.js";
 import { evaluateApprovalQuorum } from "../approvals/approvalQuorum.js";
 import { regimeFloor } from "../ops/retention/regimeRetention.js";
-import { DeletionDenied, withDeletionGate } from "../residency/deletionGate.js";
+import { DeletionDenied } from "../residency/deletionGate.js";
 import { holdVerdict } from "../residency/legalHoldRegistry.js";
 import type { DeletionRequest } from "../residency/types.js";
 import { readBoundedSubjectEvidence, type SessionSubjectHit } from "../session/sessionSubjectSearch.js";
 import { createSpillReferenceAuthenticator } from "../session/spill/spillEvidence.js";
-import { inventorySessionSpillReferences } from "../session/spill/spillLifecycle.js";
-import { inspectSpillObject, readSpilled, removeSpillObject } from "../session/spill/spillStore.js";
+import { eraseSessionSpills, inventorySessionSpillReferences } from "../session/spill/spillLifecycle.js";
+import { inspectSpillObject, readSpilled } from "../session/spill/spillStore.js";
 import { SPILL_INBOX_SUBJECT } from "../session/spill/spillInput.js";
 import type { SpillRef } from "../session/spill/spillTypes.js";
 import { FILE_CHECKPOINT_AUDIT } from "../tools/builtin/fileCheckpoint.js";
@@ -16,6 +16,7 @@ import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { subjectErasureApprovalIntent } from "./dsarApprovalAuthority.js";
 import { readDsarWorkflowSteps, type DsarStep, type VerifiedDsarStep } from "./dsarWorkflowRecords.js";
 import { interactiveOperator } from "./operatorContext.js";
 
@@ -60,14 +61,16 @@ function reviewedHits(records: readonly VerifiedDsarStep[]): { hits: SessionSubj
 }
 
 function exactConsumedApproval(workspace: string, requestId: string, approval: Step<"approval">, reviewSha256: string): boolean {
+  if (approval.requesterUserId === undefined) return false;
   const selection = { workspace, agentId: approval.agentId, approvalRequestId: approval.approvalId };
   const consumed = loadApprovalConsumed(selection);
   const intentId = `dsar:${requestId}`;
   if (consumed?.executionId !== intentId) return false;
   const request = loadApprovalRequestRecord(selection);
-  const intentHash = sha256Hex(canonicalize({ action: APPROVAL_TOOL, requestId, reviewSha256 }));
+  const intentHash = sha256Hex(canonicalize(subjectErasureApprovalIntent(requestId, reviewSha256, approval.requesterUserId)));
   if (request.approvalRequestId !== approval.approvalId || request.agentId !== approval.agentId || request.intentId !== intentId
       || request.toolName !== APPROVAL_TOOL || request.actionClass !== "WRITE_HIGH" || request.status !== "CONSUMED"
+      || request.initiator !== approval.requesterUserId
       || request.boundHashes.intentHash !== intentHash || !request.requireDistinctUsers || request.requiredApprovals < 2) return false;
   const digest = approvalRequestBindingDigest(request);
   if (digest !== approval.requestBindingDigest) return false;
@@ -93,7 +96,7 @@ function assertErasureAuthorization(input: Input): void {
   };
   let admitted = false;
   try { admitted = authorized(); } catch { /* Unverified records never authorize deletion. */ }
-  if (!admitted) throw new Error("Subject erasure requires two distinct approvals for these reviewed results.");
+  if (!admitted) throw new Error("Subject erasure requires two separately signed-in reviewer accounts, neither of them the requester.");
 }
 
 function deletionTarget(sessionId: string, kind: DeletionRequest["target"]["kind"]): DeletionRequest["target"] {
@@ -145,36 +148,45 @@ function inspectObject(workspace: string, ref: SpillRef): Disposition | null {
   return status === "missing" ? { status, reason: "spill-absence-unconfirmed" } : { status: "manual-action", reason: "spill-not-verified" };
 }
 
-function eraseObject(workspace: string, row: EvidenceEvent, ref: SpillRef): Disposition {
-  const held = readHold(workspace, row.session_id, true);
-  if (held) return held;
-  const conflict = retentionConflict(workspace, row);
-  if (conflict) return conflict;
+class ErasureRetentionConflict extends Error {
+  constructor(readonly disposition: Disposition) { super("Retention prevents this erasure attempt."); }
+}
+
+function eraseObject(input: Input, history: History, row: EvidenceEvent, resource: RefEntry, auditEventIds: Set<string>): Disposition {
   try {
-    return withDeletionGate({ workspace, executor: "dsar.remove-spill", target: deletionTarget(row.session_id, "evidence-payloads") }, () => {
-      const refused = readHold(workspace, row.session_id, true) ?? retentionConflict(workspace, row) ?? inspectObject(workspace, ref);
-      if (refused) return refused;
-      return removeSpillObject(workspace, ref) === "removed"
-        ? { status: "removed", reason: "local-spill-removed" } : { status: "missing", reason: "spill-absence-unconfirmed" };
-    });
+    const sessionIds = new Set(resource.sessionIds);
+    const events = history.rows.filter(event => sessionIds.has(event.session_id));
+    const result = eraseSessionSpills({ workspace: history.workspace, events,
+      scope: { eventIds: resource.eventIds }, reason: "Data subject erasure",
+      options: { expectedMonitorFingerprint: history.monitorFingerprint },
+      privateRequest: { id: input.requestId, maxBytes: MAX_ERASURE_SPILL_BYTES, beforeRemove: () => {
+        const conflict = retentionConflict(history.workspace, row);
+        if (conflict) throw new ErasureRetentionConflict(conflict);
+      } } });
+    const entry = result.entries[0];
+    if (entry?.status === "removed") {
+      for (const id of result.auditEventIds) auditEventIds.add(id);
+      return { status: "removed", reason: "local-spill-removed" };
+    }
+    if (entry?.status === "missing") return { status: "missing", reason: "spill-absence-unconfirmed" };
+    if (entry?.status === "held") return { status: "held", reason: "legal-hold" };
+    if (entry?.status === "hold_unknown") return { status: "hold-unknown", reason: "hold-registry-unavailable" };
+    return { status: "manual-action", reason: "spill-not-verified" };
   } catch (error) {
+    if (error instanceof ErasureRetentionConflict) return error.disposition;
     if (error instanceof DeletionDenied) return error.verdict.verdict === "held"
       ? { status: "held", reason: "legal-hold" } : { status: "hold-unknown", reason: "hold-registry-unavailable" };
     return { status: "failed", reason: "spill-operation-failed" };
   }
 }
 
-function assessHit(hit: SessionSubjectHit, history: History, rows: ReadonlyMap<string, EvidenceEvent>,
-  refs: ReadonlyMap<string, RefEntry>, reviewed: ReadonlySet<string>, outcomes: Map<string, Disposition>): Disposition {
+function assessHit(input: Input, hit: SessionSubjectHit, history: History, rows: ReadonlyMap<string, EvidenceEvent>,
+  refs: ReadonlyMap<string, RefEntry>, reviewed: ReadonlySet<string>, outcomes: Map<string, Disposition>, auditEventIds: Set<string>): Disposition {
   const row = rows.get(hit.eventId);
   if (row === undefined || row.session_id !== hit.sessionId || row.event_hash !== hit.eventHash) return { status: "manual-action", reason: "row-changed" };
   const isSpill = hit.field === "spill" || hit.field === "pre-image";
-  const held = readHold(history.workspace, row.session_id, isSpill);
-  if (held) return held;
-  const conflict = retentionConflict(history.workspace, row);
-  if (conflict) return conflict;
-  if (!isSpill) return { status: "manual-action", reason: "signed-row-retained" };
-  if (!hit.wholeField) return { status: "manual-action", reason: "mixed-content" };
+  if (!isSpill || !hit.wholeField) return readHold(history.workspace, row.session_id, isSpill) ?? retentionConflict(history.workspace, row)
+    ?? { status: "manual-action", reason: isSpill ? "mixed-content" : "signed-row-retained" };
   if (!history.sealedSessionIds.has(row.session_id)) return { status: "manual-action", reason: "session-open" };
   const resource = refs.get(row.id);
   if (!resource?.locator) return { status: "manual-action", reason: "spill-not-verified" };
@@ -185,12 +197,12 @@ function assessHit(hit: SessionSubjectHit, history: History, rows: ReadonlyMap<s
   if (prior !== undefined) return prior;
   // A newer signed reference can extend the effective retention for the same bytes.
   const newest = resource.eventIds.map(id => rows.get(id)!).reduce((latest, item) => item.ts > latest.ts ? item : latest, row);
-  const outcome = eraseObject(history.workspace, newest, resource.ref);
+  const outcome = eraseObject(input, history, newest, resource, auditEventIds);
   outcomes.set(resource.locator, outcome);
   return outcome;
 }
 
-/** Called only after the workflow commits its two-person approval and the signed erasure intention. */
+/** Requires two separately signed-in reviewer accounts, neither of them the requester, and a signed erasure start. */
 export function executeSubjectErasure(input: Input): SubjectErasureResult {
   assertErasureAuthorization(input);
   const entry = (hit: SessionSubjectHit, outcome: Disposition) => ({ eventId: hit.eventId, field: hit.field, ...outcome });
@@ -204,7 +216,9 @@ export function executeSubjectErasure(input: Input): SubjectErasureResult {
   const reviewed = new Set(input.hits.filter(hit => (hit.field === "spill" || hit.field === "pre-image") && hit.wholeField
     && rows.get(hit.eventId)?.event_hash === hit.eventHash && rows.get(hit.eventId)?.session_id === hit.sessionId).map(hit => hit.eventId));
   const outcomes = new Map<string, Disposition>();
-  return { entries: input.hits.map(hit => entry(hit, assessHit(hit, history, rows, refs, reviewed, outcomes))), auditEventIds: [] };
+  const auditEventIds = new Set<string>();
+  const entries = input.hits.map(hit => entry(hit, assessHit(input, hit, history, rows, refs, reviewed, outcomes, auditEventIds)));
+  return { entries, auditEventIds: [...auditEventIds] };
 }
 
 /** Confirm an authorized outcome and current object absence; ordinary missing or altered evidence stays a finding. */
