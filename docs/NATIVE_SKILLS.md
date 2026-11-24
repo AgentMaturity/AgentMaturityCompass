@@ -127,6 +127,9 @@ and marks it imported, so it waits in
 `amc skills inbox`. Settings are never applied: permission allow rules are reported and left out, because AMC never
 loosens its policy from another tool's settings; deny rules are printed so you can add them to AMC's policy yourself.
 
+Each session's [harness record](HARNESS_RECORD.md) names the skills it was offered (name, tier, source and
+digests), so `amc harness diff` shows when a skill was added, changed or reviewed between two sessions.
+
 ## Command files, frontmatter fields and `$ARGUMENTS`
 
 Beside every `skills` root, a `commands` directory (`.amc/commands`, `.agents/commands`, `<AMC home>/commands`) holds command files: `<name>.md` invoked as `/name`, and `<ns>/<name>.md` (one level deep) invoked as `/ns:name`. A command file is a skill without a directory: same frontmatter, same catalog, same digests, same layering. `name` may be omitted (the file name is the name; a stated name must match it) and `description` defaults to the body's first line. Names are `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` segments; chat accepts `/ns:name` in lowercase. A command that collides with a skill in the same layer is reported, not silently chosen; a later layer's command overrides an earlier layer's skill of the same name as usual.
