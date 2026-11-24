@@ -56,6 +56,8 @@ export function gradeText(grader: EvalGrader, text: string | null): GraderResult
 
 interface CommandGradingInput {
   readonly fixture: readonly FixtureFile[];
+  /** Files only the grader sees (HP-36 `graderFixture`), written last so no attempt output can replace them. */
+  readonly graderFixture?: readonly FixtureFile[];
   readonly attemptDir: string;
   readonly outputs: readonly string[];
   /** Explicit CLI opt-in only; never a suite-file field. */
@@ -69,14 +71,18 @@ function inside(root: string, candidate: string): boolean {
   return relative(root, candidate) !== "" && isWithin(root, candidate);
 }
 
-/** A pristine grading directory: fixture from the snapshot, then only the declared outputs from the attempt. */
-export function stageGradingDir(input: CommandGradingInput): { dir: string; copiedOutputs: string[]; missingOutputs: string[] } {
-  const dir = mkdtempSync(join(tmpdir(), "amc-eval-grade-"));
-  for (const file of input.fixture) {
+function writeSnapshot(dir: string, files: readonly FixtureFile[]): void {
+  for (const file of files) {
     const target = join(dir, ...file.relativePath.split("/"));
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, file.bytes, { mode: file.mode });
   }
+}
+
+/** A pristine grading directory: fixture from the snapshot, then only the declared outputs from the attempt, then the grader-only files. */
+export function stageGradingDir(input: CommandGradingInput): { dir: string; copiedOutputs: string[]; missingOutputs: string[] } {
+  const dir = mkdtempSync(join(tmpdir(), "amc-eval-grade-"));
+  writeSnapshot(dir, input.fixture);
   const copiedOutputs: string[] = [];
   const missingOutputs: string[] = [];
   for (const output of input.outputs) {
@@ -90,6 +96,7 @@ export function stageGradingDir(input: CommandGradingInput): { dir: string; copi
     copyFileSync(source, target);
     copiedOutputs.push(output);
   }
+  writeSnapshot(dir, input.graderFixture ?? []);
   return { dir, copiedOutputs, missingOutputs };
 }
 

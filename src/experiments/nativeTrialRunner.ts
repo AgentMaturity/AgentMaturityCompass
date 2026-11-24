@@ -4,6 +4,7 @@ import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { AdapterRegistry } from "../llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../llm/adapter/llmRuntime.js";
+import type { HttpTransport } from "../llm/adapter/transport.js";
 import { amcVersion } from "../version.js";
 import { EMPTY_TOOL_SEAM } from "../agent/toolSeam.js";
 import { RUN_CODE_TOOL } from "../tools/toolPipeline.js";
@@ -114,15 +115,20 @@ export interface TrialProviderSelection {
   readonly leaseToken?: string;
 }
 
-/** A native trial runner on one configured provider route, with the workspace's own credentials; and its executor identity. */
+/**
+ * A native trial runner on one configured provider route, with the workspace's own credentials; and its executor identity.
+ * `transport` replaces the stub route's in-process transport only (the eval judge's fixed stub rule, HP-36); a configured
+ * provider always dials through the runtime's own transport.
+ */
 export function providerTrialRunner(workspace: string, agentId: string, selection: TrialProviderSelection,
-  extra: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools"> = {}): { runTrial: TrialRunner; executorIdentity: string } {
+  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
+  const { stubTransport, ...extra } = options;
   const route = nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
     ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);
   const registry = new AdapterRegistry();
   registry.register(route);
   const credentials = new LocalCredentialsService({ projectDir: workspace, watch: false });
-  const transport = route.providerId === STUB_PROVIDER_ID ? stubProviderTransport({}) : undefined;
+  const transport = route.providerId === STUB_PROVIDER_ID ? stubTransport ?? stubProviderTransport({}) : undefined;
   const model = route.models?.[0] ?? "";
   return {
     executorIdentity: `native:${route.providerId}/${model}`,

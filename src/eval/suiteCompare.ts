@@ -12,7 +12,8 @@ import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { wilsonInterval } from "../experiments/stats.js";
-import { appendSealedEvalAudit, EVAL_RESULTS_SCHEMA, EVAL_SUITE_RUN_AUDIT } from "./suiteRunner.js";
+import { appendSealedEvalAudit } from "./evalAudit.js";
+import { EVAL_RESULTS_SCHEMA, EVAL_SUITE_RUN_AUDIT } from "./suiteRunner.js";
 
 const EVAL_BASELINE_SCHEMA = "amc.eval-baseline/v1";
 const EVAL_SUITE_BASELINE_AUDIT = "EVAL_SUITE_BASELINE";
