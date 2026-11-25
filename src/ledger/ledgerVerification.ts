@@ -681,8 +681,6 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   let auditsRead = false;
   let alternateSealStatus: SessionSealDowngradeStatus | undefined;
   let marker: ReturnType<typeof readSessionStoreMarker> = null;
-  // Marks are read before any store, and drive the comparison: a store this machine marked must be present and verified.
-  const marks = options.headAnchor === true && continuation === undefined ? captureHeadMarks(workspacePath) : undefined, anchorSeen: { sqlite?: SqliteHeadView; jsonl?: HeadAnchorFinding } = {};
   // An explicit monitor pin wins over the environment. Normalize both to lowercase hex.
   const expectedFingerprint =
     (options.expectedMonitorFingerprint ?? process.env["AMC_EXPECTED_MONITOR_FINGERPRINT"])?.trim().toLowerCase() || null;
@@ -707,6 +705,9 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
       );
     }
   }
+  // Head marks, keyed by the identity the store authenticates under, are read before any store and drive the comparison.
+  const marks = options.headAnchor === true && continuation === undefined ? captureHeadMarks(workspacePath, monitorFingerprint) : undefined;
+  const anchorSeen: { sqlite?: SqliteHeadView; jsonl?: HeadAnchorFinding } = {};
   // Verify alternate stores separately; the SQLite operations table cannot vouch for their session rows.
   try {
     marker = readSessionStoreMarker(workspacePath);
@@ -735,7 +736,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
         sessionLifecycle = verifySessions(selected, workspacePath, chainErrors, staleAfterMs, liveness, continuation, scope);
         verifyRuns(selected, workspacePath, chainErrors);
         verifyOutcomeEvents(selected, workspacePath, chainErrors);
-        if (marks) anchorSeen.sqlite = inspectSqliteHeadAnchor(marks, selected.db);
+        if (marks) anchorSeen.sqlite = inspectSqliteHeadAnchor(workspacePath, monitorFingerprint, marks, selected.db);
         options.onVerifiedLedger?.(selected);
       };
       if (selected.db.inTransaction) verifySnapshot(); else selected.db.transaction(verifySnapshot)();

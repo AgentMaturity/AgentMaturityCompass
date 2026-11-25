@@ -20,7 +20,7 @@ import { printClaimResult, withClaimFields } from "./cli/claimOutput.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "./session/sessionOrphanDisposition.js";
 import type { SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
 import type { AgentRunVerification } from "./agent/runReport.js";
-import { HEAD_ANCHOR_UNCHECKED_NOTE, type HeadAnchorReport } from "./session/ledgerHeadAnchor.js";
+import { HEAD_ANCHOR_OTHER_IDENTITY_NOTE, HEAD_ANCHOR_UNCHECKED_NOTE, type HeadAnchorReport } from "./session/ledgerHeadAnchor.js";
 export const SEAL_CHECK_UNAVAILABLE = "seal-check-unavailable";
 export const HEAD_ANCHOR_UNAVAILABLE = "head-anchor-unavailable";
 
@@ -227,8 +227,9 @@ export function verifyAllExit(out: { status?: string; rollbackChecked?: boolean;
   }
 }
 
-export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked"> }): string[] {
-  const head = out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : [];
+export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "otherIdentityAtPath"> }): string[] {
+  const head = out.headAnchor?.checked === false
+    ? [HEAD_ANCHOR_UNCHECKED_NOTE, ...(out.headAnchor.otherIdentityAtPath ? [HEAD_ANCHOR_OTHER_IDENTITY_NOTE] : [])] : [];
   if (out.sealDowngradeChecked === undefined || out.legacySeals === undefined) return head;
   const seals = out.legacySeals === 1 ? "seal" : "seals";
   const check = out.sealDowngradeChecked ? "the local checkpoint covers seals at or after its position"

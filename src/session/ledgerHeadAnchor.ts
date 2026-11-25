@@ -13,6 +13,11 @@
  * Verification is driven by the marks on this machine, not by the workspace's own files: every store this machine
  * marked must be present, verified and still hold its mark, whatever the backend marker says.
  *
+ * Marks are keyed by the workspace's path AND its identity: the sha256 of the monitor (ledger-row) public key that
+ * verification authenticates the store against, the value `--expect-monitor` pins. A workspace re-created at the same
+ * path has a new key, so it is a new workspace with no mark (`checked: false`), not a removal. A per-path mark names
+ * the last identity marked at the path, so verification can say when this machine has marks for another identity there.
+ *
  * Writing a mark never fails a write: any error records nothing and verification reports the anchor as not checked.
  * The anchor never makes a reader or writer refuse; it affects verification verdicts only. A mark only rises, so an
  * owner who restores an older copy on purpose moves it with a signed acceptance (`ledgerHeadAcceptance.ts`), which
@@ -23,6 +28,9 @@ import Database from "better-sqlite3";
 import { readHighWater, recordHighWater, workspaceScope, type HighWaterEntry } from "../keys/highWater.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { jsonlEventsPath, visitEventRows } from "../persistence/jsonl/jsonlEventLog.js";
+import { getPublicKeyPem } from "../crypto/keys.js";
+import { boundProviderKey } from "../keys/keyset.js";
+import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { containedExists } from "../utils/containedFs.js";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -36,6 +44,8 @@ export interface HeadAnchorReport {
   readonly checked: boolean;
   readonly position: number | null;
   readonly status: HeadAnchorStatus;
+  /** This machine has head marks at this path for another workspace identity (re-created workspace, rotated or replaced key). */
+  readonly otherIdentityAtPath?: true;
 }
 export interface HeadAnchorFinding extends HeadAnchorReport {
   readonly problem?: string;
@@ -55,33 +65,52 @@ export const ACCEPT_HEAD_COMMAND = "amc session accept-head";
 export const LEDGER_HEAD_ACCEPTED_AUDIT = "LEDGER_HEAD_ACCEPTED";
 const NEXT_STEP = ` If you restored an older copy on purpose, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.`;
 export const HEAD_ANCHOR_UNCHECKED_NOTE = "This machine has no record of where this evidence ended, so removal of the newest evidence cannot be detected here.";
+export const HEAD_ANCHOR_OTHER_IDENTITY_NOTE = "This machine has head marks for a different workspace identity at this path.";
 const STORE_NAME: Record<HeadAnchorBackend, string> = { sqlite: "evidence ledger", jsonl: "session log" };
 
-const epochKey = (workspace: string, backend: HeadAnchorBackend) => `ledger-head-epoch:${backend}:${workspaceScope(workspace)}`;
-const headKey = (workspace: string, backend: HeadAnchorBackend, epoch: number) => `ledger-head:${backend}:${workspaceScope(workspace)}#${epoch}`;
+const epochKey = (workspace: string, backend: HeadAnchorBackend, identity: string) =>
+  `ledger-head-epoch:${backend}:${workspaceScope(workspace)}:${identity.slice(0, 32)}`;
+const headKey = (workspace: string, backend: HeadAnchorBackend, identity: string, epoch: number) =>
+  `ledger-head:${backend}:${workspaceScope(workspace)}:${identity.slice(0, 32)}#${epoch}`;
+const pathKey = (workspace: string) => `ledger-head-path:${workspaceScope(workspace)}`;
+
+/** The workspace identity marks are keyed by: the fingerprint verification computes for the ledger-row key. */
+export function workspaceIdentity(workspace: string): string {
+  return sha256Hex(Buffer.from(boundProviderKey(workspace, "ledger-row")?.publicKeyPem ?? getPublicKeyPem(workspace, "monitor"), "utf8"));
+}
+
+/** Whether the last identity this machine marked at this path is another one. */
+function otherIdentityAtPath(workspace: string, identity: string | null): boolean {
+  try {
+    const seen = readHighWater(pathKey(workspace));
+    return seen !== null && seen.sha256 !== identity;
+  } catch { return false; }
+}
 /** The audit session of one acceptance, named by the digest its epoch mark carries. */
 export const acceptanceSessionId = (digest: string) => `ledger-head-acceptance-${digest.slice(0, 32)}`;
 
 /** The current mark. Throws when the machine-local state is unreadable or an epoch has no head (an incomplete move). */
-export function readHeadMark(workspace: string, backend: HeadAnchorBackend): HeadMark & { epochDigest: string | null } {
-  const epochMark = readHighWater(epochKey(workspace, backend));
+export function readHeadMark(workspace: string, backend: HeadAnchorBackend, identity: string): HeadMark & { epochDigest: string | null } {
+  const epochMark = readHighWater(epochKey(workspace, backend, identity));
   const epoch = epochMark?.sequence ?? 0;
-  const mark = readHighWater(headKey(workspace, backend, epoch));
+  const mark = readHighWater(headKey(workspace, backend, identity, epoch));
   if (epoch > 0 && mark === null) throw new Error("The head anchor on this machine names an epoch without a head.");
   return { epoch, mark, epochDigest: epochMark?.sha256 ?? null };
 }
 
 /** Read both marks before any store is read, so a seal during verification never puts the mark past the snapshot. */
-export function captureHeadMarks(workspace: string): CapturedHeadMarks & { digests: Partial<Record<HeadAnchorBackend, string>> } {
+export function captureHeadMarks(workspace: string, identity: string | null):
+  CapturedHeadMarks & { digests: Partial<Record<HeadAnchorBackend, string>>; otherIdentityAtPath: boolean } {
   const digests: Partial<Record<HeadAnchorBackend, string>> = {};
   const read = (backend: HeadAnchorBackend): HeadMark | "unreadable" => {
+    if (identity === null) return { epoch: 0, mark: null };
     try {
-      const { epochDigest, ...mark } = readHeadMark(workspace, backend);
+      const { epochDigest, ...mark } = readHeadMark(workspace, backend, identity);
       if (epochDigest !== null) digests[backend] = epochDigest;
       return mark;
     } catch { return "unreadable"; }
   };
-  return { sqlite: read("sqlite"), jsonl: read("jsonl"), digests };
+  return { sqlite: read("sqlite"), jsonl: read("jsonl"), digests, otherIdentityAtPath: otherIdentityAtPath(workspace, identity) };
 }
 
 const comparable = (mark: HeadMark | "unreadable"): mark is HeadMark & { mark: HighWaterEntry } =>
@@ -134,11 +163,14 @@ export function storeHoldsMark(head: StoreHead, mark: Pick<HighWaterEntry, "sequ
 export function recordLedgerHead(workspace: string, backend: string): void {
   if (backend !== "sqlite" && backend !== "jsonl") return;
   try {
-    const { epoch, mark } = readHeadMark(workspace, backend);
+    const identity = workspaceIdentity(workspace);
+    const { epoch, mark } = readHeadMark(workspace, backend, identity);
     const head = readStoreHead(workspace, backend, mark?.sequence);
     if (head.count === 0 || head.last === undefined) return;
     if (mark !== null && !storeHoldsMark(head, mark)) return;
-    recordHighWater(headKey(workspace, backend, epoch), head.count, head.last);
+    recordHighWater(headKey(workspace, backend, identity, epoch), head.count, head.last);
+    const seen = readHighWater(pathKey(workspace));
+    if (seen?.sha256 !== identity) recordHighWater(pathKey(workspace), (seen?.sequence ?? 0) + 1, identity);
   } catch { /* availability first: verification reports the anchor as not checked */ }
 }
 
@@ -146,14 +178,14 @@ export function recordLedgerHead(workspace: string, backend: string): void {
  * Start a new epoch at exactly the head the signed acceptance names; only `ledgerHeadAcceptance.ts` calls this, after
  * its row commits. Refuses unless the store, re-read now, still holds that head (`exact`: and ends there).
  */
-export function moveHeadMark(workspace: string, backend: HeadAnchorBackend, epoch: number, acceptanceDigest: string,
+export function moveHeadMark(workspace: string, backend: HeadAnchorBackend, identity: string, epoch: number, acceptanceDigest: string,
   expected: { readonly position: number; readonly eventHash: string | null }, exact: boolean): boolean {
   const head = readStoreHead(workspace, backend, expected.position || undefined);
   const sha = expected.position === 0 ? acceptanceDigest : expected.eventHash;
   if (sha === null || !storeHoldsMark(head, { sequence: expected.position, sha256: sha }) || (exact && head.count !== expected.position)) return false;
   // Head first, then the epoch: a failure in between leaves the old epoch, which still reports the removal.
-  return recordHighWater(headKey(workspace, backend, epoch), expected.position, sha)
-    && recordHighWater(epochKey(workspace, backend), epoch, acceptanceDigest);
+  return recordHighWater(headKey(workspace, backend, identity, epoch), expected.position, sha)
+    && recordHighWater(epochKey(workspace, backend, identity), epoch, acceptanceDigest);
 }
 
 function compare(position: number, sha256: string, backend: HeadAnchorBackend, history: StoreHistory): HeadAnchorFinding {
@@ -176,32 +208,50 @@ export function checkCapturedHead(captured: HeadMark | "unreadable", backend: He
   return compare(captured.mark.sequence, captured.mark.sha256, backend, history);
 }
 
-/** The signed acceptance that opened `digest`'s epoch for `backend`, read from the verified SQLite snapshot. */
-function acceptanceProblem(db: Database.Database, backend: HeadAnchorBackend, epoch: number, digest: string | undefined): string | undefined {
-  const missing = `This machine's record for the ${STORE_NAME[backend]} was moved to a new starting point, but the evidence ledger holds no `
-    + "signed acceptance for that move: the record on this machine was changed outside AMC, or the acceptance was removed.";
-  if (digest === undefined) return missing;
-  const rows = db.prepare("SELECT meta_json FROM evidence_events WHERE session_id = ? AND event_type = 'audit'").pluck()
-    .all(acceptanceSessionId(digest)) as string[];
-  for (const json of rows) {
+/**
+ * The signed acceptance that opened `digest`'s epoch for `backend`, read from the verified SQLite snapshot. A row counts
+ * only when its owner signature verifies over the canonical acceptance (the quarantine journal's auditor check), it
+ * names this workspace and identity, its change for `backend` left the previous epoch, and its heads are no later than
+ * the current mark (a mark starts at the accepted head and only rises): for the evidence ledger, the row sits at its
+ * signed position. Any other row is ignored and reported.
+ */
+function acceptanceProblem(db: Database.Database, workspace: string, identity: string, backend: HeadAnchorBackend, captured: HeadMark,
+  digest: string | undefined): string | undefined {
+  const lead = `This machine's record for the ${STORE_NAME[backend]} was moved to a new starting point, but the evidence ledger holds no `;
+  if (digest === undefined) return `${lead}signed acceptance for that move: the record on this machine was changed outside AMC.`;
+  const rows = db.prepare(`SELECT e.meta_json AS meta, (SELECT count(*) FROM evidence_events x WHERE x.rowid <= e.rowid) AS position
+    FROM evidence_events e WHERE e.session_id = ? AND e.event_type = 'audit'`).all(acceptanceSessionId(digest)) as Array<{ meta: string; position: number }>;
+  const markAt = captured.mark?.sequence ?? 0;
+  for (const row of rows) {
     try {
-      const meta = JSON.parse(json) as { auditType?: unknown; acceptance?: { changes?: Array<{ backend?: unknown; epoch?: unknown }> } };
-      if (meta.auditType !== LEDGER_HEAD_ACCEPTED_AUDIT || sha256Hex(canonicalize(meta.acceptance)) !== digest) continue;
-      if (meta.acceptance?.changes?.some(change => change.backend === backend && change.epoch === epoch - 1)) return undefined;
+      const meta = JSON.parse(row.meta) as { auditType?: unknown; ownerSignature?: unknown; acceptance?: {
+        workspace?: unknown; identity?: unknown; acceptanceRowPosition?: unknown;
+        changes?: Array<{ backend?: unknown; epoch?: unknown; store?: { position?: unknown } }> } };
+      const acceptance = meta.acceptance;
+      if (meta.auditType !== LEDGER_HEAD_ACCEPTED_AUDIT || acceptance === undefined) continue;
+      const bytes = Buffer.from(canonicalize(acceptance));
+      const change = acceptance.changes?.find(entry => entry.backend === backend && entry.epoch === captured.epoch - 1);
+      const head = backend === "sqlite" ? acceptance.acceptanceRowPosition : change?.store?.position;
+      if (sha256Hex(bytes) === digest && typeof meta.ownerSignature === "string" && Buffer.byteLength(meta.ownerSignature) <= 32_768
+        && verifyAuditorSignatureBytes(workspace, "REPAIR_RECEIPT", bytes, Buffer.from(meta.ownerSignature)).valid
+        && acceptance.workspace === workspaceScope(workspace) && acceptance.identity === identity && change !== undefined
+        && typeof head === "number" && head <= markAt && (backend !== "sqlite" || row.position === head)) return undefined;
     } catch { /* an unreadable row is not an acceptance */ }
   }
-  return missing;
+  return rows.length === 0 ? `${lead}signed acceptance for that move: the record on this machine was changed outside AMC, or the acceptance was removed.`
+    : `${lead}valid signed acceptance for that move: its acceptance record failed the owner signature, workspace, identity or position check and was ignored.`;
 }
 
 export interface SqliteHeadView { readonly finding: HeadAnchorFinding; readonly acceptanceProblems: Partial<Record<HeadAnchorBackend, string>> }
 
 /** Inside the verified SQLite snapshot: the SQLite comparison, and each moved epoch's signed acceptance. */
-export function inspectSqliteHeadAnchor(marks: ReturnType<typeof captureHeadMarks>, db: Database.Database): SqliteHeadView {
+export function inspectSqliteHeadAnchor(workspace: string, identity: string | null, marks: ReturnType<typeof captureHeadMarks>,
+  db: Database.Database): SqliteHeadView {
   const acceptanceProblems: Partial<Record<HeadAnchorBackend, string>> = {};
   for (const backend of BACKENDS) {
     const captured = marks[backend];
-    if (captured === "unreadable" || captured.epoch === 0) continue;
-    const problem = acceptanceProblem(db, backend, captured.epoch, marks.digests[backend]);
+    if (captured === "unreadable" || captured.epoch === 0 || identity === null) continue;
+    const problem = acceptanceProblem(db, workspace, identity, backend, captured, marks.digests[backend]);
     if (problem !== undefined) acceptanceProblems[backend] = problem;
   }
   return { finding: checkCapturedHead(marks.sqlite, "sqlite", sqliteStoreHistory(db)), acceptanceProblems };
@@ -238,5 +288,6 @@ export function workspaceHeadAnchor(marker: string | null, marks: ReturnType<typ
   }
   const primary = failed ?? (marker === "postgres" ? { checked: false, position: null, status: "unsupported-backend" as const }
     : marker === "jsonl" ? findings.jsonl : findings.sqlite) ?? { checked: false, position: null, status: "not-checked" as const };
-  return { report: { checked: primary.checked, position: primary.position, status: primary.status }, problems };
+  return { report: { checked: primary.checked, position: primary.position, status: primary.status,
+    ...(marks.otherIdentityAtPath && !primary.checked ? { otherIdentityAtPath: true as const } : {}) }, problems };
 }
