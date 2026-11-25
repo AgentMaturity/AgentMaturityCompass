@@ -93,9 +93,10 @@ import {
 import { readHeadlessPrompt, runWithOutput, type RunOutput } from "./cli/agentLoopOutputOptions.js";
 import { prepareMcpPromptForRun, reportMcpPromptRefused, withMcpPromptRunOptions } from "./cli/nativeMcpPromptOptions.js";
 import type { ContextPlugin } from "./prompt/context/contextTypes.js";
+import type { ShadowRun } from "./cli/agentShadowRun.js";
 export type { AgentLoopCliIo, RunOptions } from "./cli-agent-options.js";
 
-export function registerAgentCommands(program: Command, io: AgentLoopCliIo = defaultAgentLoopIo): void {
+export function registerAgentCommands(program: Command, io: AgentLoopCliIo = defaultAgentLoopIo, shadow?: ShadowRun): void {
   // The system-prompt group is registered from here rather than from cli.ts
   // because cli.ts sits at its line-ratchet floor, and because the assembled
   // prompt is the IDENTITY half of the same native-agent surface `agent-loop`
@@ -291,10 +292,11 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         io.error("--no-delegate cannot be combined with explicit child scope, depth, provider, timeout or stop options. Remove the child options to disable delegation; signed approval and budget controls remain in force.");
         io.fail(); return;
       }
+      shadow?.admit(opts, promptParts, agentId, process.cwd()); // HP-42: before any MCP, extension, hook or prompt read
 
       const selectedMcpPrompt = prepareMcpPromptForRun(io, opts, process.cwd());
       if (selectedMcpPrompt === null) return;
-      const headlessPrompt = opts.workflowPlan === undefined && (selectedMcpPrompt === undefined || promptParts.length > 0)
+      const headlessPrompt = shadow !== undefined ? shadow.input : opts.workflowPlan === undefined && (selectedMcpPrompt === undefined || promptParts.length > 0)
         ? await readHeadlessPrompt(io, { promptParts, ...(opts.audioInput === undefined ? {} : { audioInput: opts.audioInput }) })
         : promptParts.join(" ").trim();
       if (headlessPrompt === null) return;
@@ -324,7 +326,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         io.fail();
         return;
       }
-      const prompt = skillTurn.prompt;
+      const prompt = skillTurn.prompt; shadow?.assertInput(prompt, skillTurn.loaded); // HP-42: the recorded text, exactly
       // Keep screening the typed line when the operator supplied one.
       const promptDenied = selectedMcpPrompt !== undefined && rawPrompt === "" ? undefined
         : await denyPromptByCommandHooks({ workspace: process.cwd(), prompt: rawPrompt, ...(skillTurn.loaded === undefined ? {} : { skill: skillTurn.loaded.name }) });
@@ -371,18 +373,8 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       const maxDelegationDepth = integerOption(
         io, "--max-delegation-depth", opts.maxDelegationDepth, DEFAULT_MAX_DELEGATION_DEPTH
       );
-      if (
-        maxTokens === null ||
-        maxSteps === null ||
-        failFirst === null ||
-        thinkMs === null ||
-        cancelAfter === null ||
-        steerAfter === null ||
-        maxDelegationDepth === null ||
-        delegateTimeout === null
-      ) {
-        return;
-      }
+      if (maxTokens === null || maxSteps === null || failFirst === null || thinkMs === null || cancelAfter === null || steerAfter === null
+        || maxDelegationDepth === null || delegateTimeout === null) return;
       const piRoute = await piAiRouteSelection(io, providerId, opts, opts.model ?? preset?.model);
       if (piRoute === null) return;
       const route = piRoute?.route ?? routeFor(io, providerId, opts, opts.model ?? preset?.model);
@@ -489,7 +481,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       // Resume names its existing session; a fresh run supplies a new ID. Fork
       // selects its own ID inside composition, which binds the actual writer
       // to the prebuilt toolset before dispatch.
-      const turnSessionId = opts.session ?? randomUUID();
+      const turnSessionId = opts.session ?? shadow?.sessionId ?? randomUUID();
       const claimant = {
         pid: process.pid,
         hostId: hostname(),
@@ -626,6 +618,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       breadth.armCancel();
 
       try {
+        if (shadow !== undefined) toolSeam = shadow.guardTools(toolMode, workspaceToolset, toolSeam, gate); // HP-42: before any dispatch
         if (mcpServers.length && workspaceToolset !== null) {
           const { resolveNativeMcpServer } = await import("./setup/nativeMcpConfig.js");
           const { mountNativeMcpServerForSession } = await import("./mcp/nativeMcpClient.js");
@@ -716,7 +709,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
               }),
           config: { maxStepsPerTurn: maxSteps, ...(compaction === undefined ? {} : { compaction }) },
           ...(validation === undefined ? {} : { validation }), ...(opts.verifyOnStop === false ? { verifyOnStop: false as const } : {}),
-          ...breadth.turn,
+          ...breadth.turn, ...shadow?.turn(continuity.runLimits),
           credentials: {
             // Watching is for a long-lived process picking up a rotation; a
             // single-turn command would only be opening and closing a watcher.

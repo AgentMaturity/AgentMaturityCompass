@@ -21,6 +21,8 @@ import { openUpdateSqliteLedger, readUpdateSessionStoreMarker } from "./updateEv
  */
 export const CANARY_CHANGE_AUDIT = "AGENT_CANARY_CHANGE";
 export const CANARY_ASSIGNMENT_AUDIT = "AGENT_CANARY_ASSIGNMENT";
+/** Written in place of an assignment when a shadow run opens; a session holding one is kept out of caps and drift arms. */
+export const CANARY_SHADOW_AUDIT = "AGENT_CANARY_SHADOW_ADMISSION";
 const CHANGE_SCHEMA = "amc.native-canary-change/v1";
 const MAX_DURATION_MS = 90 * 86_400_000;
 export const AUTOMATIC_ACTOR = "amc-automatic";
@@ -93,6 +95,20 @@ export function admittedEarlier(rows: readonly Pick<EvidenceEvent, "event_type" 
   });
 }
 
+/**
+ * Whether these session rows hold an admitted shadow admission row, matched by its parsed audit type and decision, never
+ * by a substring. A row that does not parse is not a shadow. Callers also require the session to be named by a signed
+ * shadow link row (canaryShadow.ts `signedShadowSessionIds`) before treating it as a shadow.
+ */
+export function isShadowSession(rows: readonly Pick<EvidenceEvent, "event_type" | "meta_json">[]): boolean {
+  return rows.some(row => {
+    if (row.event_type !== "audit") return false;
+    let meta: unknown;
+    try { meta = JSON.parse(row.meta_json); } catch { return false; }
+    return shadowSchema.safeParse(meta).data?.decision === "admit";
+  });
+}
+
 /** A signed change row's fields, or null when the row is not a canary change. The caller establishes provenance. */
 export function canaryChangeOf(meta: unknown): CanaryChange | null {
   return changeSchema.safeParse(meta).data ?? null;
@@ -113,7 +129,7 @@ export function readCanaryState(workspace: string, agentId: string): CanaryState
   return { sequence: head.sequence, ts: head.row.ts, change };
 }
 
-function assertHomeOutsideWorkspace(workspace: string): void {
+export function assertHomeOutsideWorkspace(workspace: string): void {
   const home = highWaterPath();
   if (isWithin(workspace, home) || isWithin(physicalPathWithMissingSuffix(workspace), physicalPathWithMissingSuffix(home))) {
     throw new Error("Set AMC_HOME outside the workspace before changing a canary.");
@@ -263,12 +279,23 @@ const assignmentSchema = z.object({
   decision: z.enum(["admit", "refuse"]), reason: z.string().max(1000).nullable()
 });
 
+const shadowSchema = z.object({
+  auditType: z.literal(CANARY_SHADOW_AUDIT), planId: z.string().max(64), baselineSessionId: z.string().max(128),
+  versionDigest: versionDigest.nullable(), decision: z.enum(["admit", "refuse"]), reason: z.string().max(1000).nullable()
+});
+
 /** `session show` lines for canary assignments in a session's rows. */
 export function describeCanaryRows(rows: readonly Pick<EvidenceEvent, "event_type" | "meta_json">[]): string[] {
   return rows.flatMap(row => {
-    if (row.event_type !== "audit" || !row.meta_json.includes(CANARY_ASSIGNMENT_AUDIT)) return [];
+    if (row.event_type !== "audit" || (!row.meta_json.includes(CANARY_ASSIGNMENT_AUDIT) && !row.meta_json.includes(CANARY_SHADOW_AUDIT))) return [];
     let meta: unknown;
     try { meta = JSON.parse(row.meta_json); } catch { return []; }
+    const shadow = shadowSchema.safeParse(meta);
+    if (shadow.success) {
+      const { planId, baselineSessionId, versionDigest: ran, decision, reason } = shadow.data;
+      return [`Canary ${oneLineText(planId, 64)} shadow run of baseline session ${oneLineText(baselineSessionId, 128)}, ran version ${ran ?? "unknown"} · `
+        + (decision === "admit" ? "admitted, tools other than reads denied" : `refused · ${oneLineText(reason ?? "", 1000)}`)];
+    }
     const parsed = assignmentSchema.safeParse(meta);
     if (!parsed.success) return [];
     const { planId, assignedArm, ranArm, versionDigest: version, decision, reason } = parsed.data;
