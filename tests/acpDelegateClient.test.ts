@@ -448,3 +448,14 @@ describe("the acp_delegate_permission tool", () => {
     expect(await body({ parentToken: "p", effectiveMode: "EXECUTE" } as never)).toEqual(no);
   });
 });
+
+describe("the person-run audit log", () => {
+  it("seals once, and refuses a session name another writer owns", async () => {
+    const { openAuditLog } = await import("../src/acp/client/auditLog.js");
+    const log = openAuditLog(workspace, "amc-acp-hosts");
+    log.append({ auditType: "ACP_TEST_ROW" });
+    log.close();
+    expect(() => log.close()).not.toThrow();
+    expect(() => openAuditLog(workspace, "a4")).toThrow("only");
+  });
+});
