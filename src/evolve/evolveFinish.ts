@@ -38,7 +38,11 @@ export interface Loop {
   readonly settings: EvolveReceiptBody["attemptSettings"];
   readonly route: EvolveRoute;
   readonly editorTransport?: HttpTransport;
+  /** A pack loop of `amc evolve meta`: its role, and the candidates given in place of the editor (src/evolve/evolveMeta.ts). */
+  readonly meta?: LoopMeta;
 }
+
+export interface LoopMeta { readonly metaLoopId: string; readonly role: "search" | "held-out"; readonly candidates?: readonly string[] }
 
 export interface EvolveRunResult { readonly verdict: EvolveVerdict; readonly reason: string; readonly receiptPath: string; readonly receipt: EvolveReceiptBody }
 
@@ -74,7 +78,8 @@ function receiptBody(loop: Loop, verdict: EvolveVerdict, reason: string, end: En
     safety: { suitePin: loop.pins.safety, baselineRun: ref(end.variants[0]?.safety), candidateRun: ref(winner?.safety), candidatePassed: winner ? safetyPassed(winner.safety) : null },
     route: loop.route, attemptSettings: loop.settings,
     testRuns: end.test ? { baseline: ref(end.test.baseline)!, candidate: ref(end.test.candidate)! } : null,
-    variants: end.variants.map((variant) => summary(variant, verdict === "ABSTAIN")), journal: { sessionId: journalSessionId(loop.loopId), lastStageEventHash: head } };
+    variants: end.variants.map((variant) => summary(variant, verdict === "ABSTAIN")), journal: { sessionId: journalSessionId(loop.loopId), lastStageEventHash: head },
+    ...(loop.meta === undefined ? {} : { meta: { metaLoopId: loop.meta.metaLoopId, role: loop.meta.role, given: loop.meta.candidates !== undefined } }) };
 }
 
 function published(workspace: string, body: EvolveReceiptBody): EvolveRunResult {

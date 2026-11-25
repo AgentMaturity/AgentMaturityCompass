@@ -62,7 +62,15 @@ export interface EvolveReceiptBody {
   readonly testRuns: { readonly baseline: RunRef; readonly candidate: RunRef } | null;
   readonly variants: readonly VariantSummary[];
   readonly journal: { readonly sessionId: string; readonly lastStageEventHash: string | null };
+  /**
+   * Present only on a pack loop of `amc evolve meta` (src/evolve/evolveMeta.ts): the meta loop it belongs to, its role
+   * (a search pack ends after SELECT; a held-out pack measures one frozen candidate on TEST), and whether the candidates
+   * were given rather than written by the editor. Ordinary loops omit it, so their receipts are unchanged.
+   */
+  readonly meta?: EvolveMetaRole;
 }
+
+interface EvolveMetaRole { readonly metaLoopId: string; readonly role: "search" | "held-out"; readonly given: boolean }
 
 export interface EvolveRoute { readonly providerId: string; readonly model: string; readonly baseUrl: string; readonly credential: string | null; readonly maxTokens: number }
 

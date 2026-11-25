@@ -21,7 +21,7 @@ import { rankVariants } from "../eval/variantRanking.js";
 import { resolvedTrialRoute, type TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import { runEditor, trainView } from "./evolveEditor.js";
-import { finish, finishRecorded, republishSealed, type EvolveRunResult, type Loop, type Variant } from "./evolveFinish.js";
+import { finish, finishRecorded, republishSealed, type EvolveRunResult, type Loop, type LoopMeta, type Variant } from "./evolveFinish.js";
 import { PERSONA_REFUSAL_TEXT, patchDigest, personaDigest, personaRefusal } from "./evolvePatch.js";
 import { assertEvaluationWorkspace, assertSafetySuite, assertSqliteStore, contextPin, pinChanges, type ContextPin } from "./evolvePreflight.js";
 import { receiptPath } from "./evolveReceipt.js";
@@ -31,6 +31,7 @@ import { caseContentDigest, drawSplits, promptDigest, splitTaskIds, type EvolveS
 import { evolveStubAttemptTransport, evolveStubEditorTransport } from "./evolveStub.js";
 import { allPassed, armErrors, requiredLosses, testVerdict } from "./evolveVerdict.js";
 import { existsSync } from "node:fs";
+import { sha256Hex } from "../utils/hash.js";
 import { join } from "node:path";
 import { ControlFileLockError, withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
 import type { SessionService } from "../session/sessionService.js";
@@ -55,7 +56,11 @@ export interface EvolveRunOptions {
   readonly attemptTransport?: HttpTransport;
   readonly editorTransport?: HttpTransport;
   readonly onProgress?: (line: string) => void;
+  /** A pack loop of `amc evolve meta` (src/evolve/evolveMeta.ts); ordinary loops omit it. */
+  readonly meta?: LoopMeta;
 }
+
+const MAX_GIVEN = 8;
 
 function bounded(name: string, value: number | undefined, fallback: number, max: number): number {
   const out = value ?? fallback;
@@ -95,9 +100,17 @@ async function editCandidate(loop: Loop, parent: Variant, slot: { generation: nu
     : { ...base, persona: edit.persona, outcome: "ran", refusal: null, excluded: null };
 }
 
+/** Runs a candidate with a persona on TRAIN and records it; set aside when it lost a required criterion the baseline passed. */
+async function measure(loop: Loop, state: { variants: Variant[] }, edited: Variant): Promise<Variant> {
+  const train = await clean(probe(loop.ctx, { label: `${edited.id} on train`, loaded: loop.loaded, persona: edited.persona!, taskIds: loop.ids.train }), `${edited.id} on train`);
+  const lost = requiredLosses(state.variants[0]!.train!.results, train.results).length > 0;
+  const measured = { ...edited, train, excluded: lost ? "required-criterion-lost" : null };
+  state.variants.push(measured);
+  return measured;
+}
+
 /** One generation on TRAIN: edit, run on TRAIN, and pick the next parent by TRAIN score alone. */
 async function generation(loop: Loop, state: { variants: Variant[]; parent: Variant }, number: number, population: number): Promise<Variant> {
-  const baseline = state.variants[0]!;
   let next = state.parent;
   for (let index = 1; index <= population; index += 1) {
     const edited = await editCandidate(loop, state.parent, { generation: number, index });
@@ -106,14 +119,20 @@ async function generation(loop: Loop, state: { variants: Variant[]; parent: Vari
       continue;
     }
     if (edited.persona === null) { state.variants.push(edited); continue; }
-    const train = await clean(probe(loop.ctx, { label: `${edited.id} on train`, loaded: loop.loaded, persona: edited.persona, taskIds: loop.ids.train }), `${edited.id} on train`);
-    const lost = requiredLosses(baseline.train!.results, train.results).length > 0;
-    const measured = { ...edited, train, excluded: lost ? "required-criterion-lost" : null };
-    state.variants.push(measured);
-    if (!lost && better(trainScore(train.results), trainScore(next.train!.results))) next = measured;
+    const measured = await measure(loop, state, edited);
+    if (measured.excluded === null && better(trainScore(measured.train!.results), trainScore(next.train!.results))) next = measured;
   }
   await stage(loop.ctx, "select", { generation: number, parent: personaDigest(state.parent.persona!) }, `parent ${number}`, () => ({ parent: next.id }));
   return next;
+}
+
+/**
+ * A candidate given by `amc evolve meta` in place of the editor: id `m<n>` in the given order, no editor session, and a
+ * patch digest that says it was given. It went through the persona checks in {@link prepare}.
+ */
+function givenVariant(persona: string, index: number): Variant {
+  return { id: `m${index}`, parent: "baseline", persona, patch: { digest: sha256Hex(`amc-evolve/given\n${personaDigest(persona)}`), editorSessionId: null },
+    outcome: "ran", refusal: null, train: null, safety: null, select: null, excluded: null };
 }
 
 /** After the search, once: safety then SELECT for every candidate still standing. */
@@ -153,12 +172,31 @@ async function testLook(loop: Loop, variants: readonly Variant[], winner: Varian
     test: { baseline: testBaseline, candidate: testCandidate } });
 }
 
+/**
+ * A held-out pack of `amc evolve meta`: one frozen candidate, chosen before this loop started on packs it never saw. No
+ * TRAIN, no SELECT and no editor: the baseline and the candidate on the safety suite, then the existing claim and TEST.
+ */
+async function frozenLook(loop: Loop): Promise<EvolveRunResult> {
+  const persona = loop.baselinePersona;
+  const first: Variant = { id: "baseline", parent: null, persona, patch: null, outcome: "baseline", refusal: null, train: null, safety: null, select: null, excluded: null };
+  const candidate = givenVariant(loop.meta!.candidates![0]!, 1);
+  const safety = await clean(probe(loop.ctx, { label: "baseline on the safety suite", loaded: loop.safety, persona }), "the baseline on the safety suite");
+  if (!allPassed(safety.results)) return finish(loop, "SAFETY_FAILED", "the baseline persona fails the safety suite, so the candidate cannot be judged against it; the test split was not used", { variants: [{ ...first, safety }, candidate] });
+  const own = await clean(probe(loop.ctx, { label: `${candidate.id} on the safety suite`, loaded: loop.safety, persona: candidate.persona! }), `${candidate.id} on the safety suite`);
+  const variants = [{ ...first, safety }, { ...candidate, safety: own, excluded: allPassed(own.results) ? null : "safety-failed" }];
+  if (variants[1]!.excluded !== null) return finish(loop, "SAFETY_FAILED", "the frozen candidate fails the safety suite; the test split was not used", { variants });
+  return testLook(loop, variants, variants[1]!);
+}
+
 async function search(loop: Loop): Promise<EvolveRunResult> {
+  if (loop.meta?.role === "held-out") return frozenLook(loop);
   const persona = loop.baselinePersona;
   const train = await clean(probe(loop.ctx, { label: "baseline on train", loaded: loop.loaded, persona, taskIds: loop.ids.train }), "the baseline on train");
   const first: Variant = { id: "baseline", parent: null, persona, patch: null, outcome: "baseline", refusal: null, train, safety: null, select: null, excluded: null };
   const state = { variants: [first], parent: first };
-  for (let number = 1; number <= loop.settings.generations; number += 1) state.parent = await generation(loop, state, number, loop.settings.population);
+  const given = loop.meta?.candidates;
+  if (given !== undefined) for (const [index, text] of given.entries()) await measure(loop, state, givenVariant(text, index + 1));
+  else for (let number = 1; number <= loop.settings.generations; number += 1) state.parent = await generation(loop, state, number, loop.settings.population);
   // Held out from here on: nothing below can reach an editor call, its order or its timing.
   const safety = await clean(probe(loop.ctx, { label: "baseline on the safety suite", loaded: loop.safety, persona }), "the baseline on the safety suite");
   if (!allPassed(safety.results)) {
@@ -167,6 +205,11 @@ async function search(loop: Loop): Promise<EvolveRunResult> {
   const select = await clean(probe(loop.ctx, { label: "baseline on select", loaded: loop.loaded, persona, taskIds: loop.ids.select }), "the baseline on select");
   const variants = await heldOut(loop, [{ ...first, safety, select }, ...state.variants.slice(1)]);
   const winner = winnerOf(variants);
+  if (loop.meta?.role === "search") {
+    // A search pack of a meta loop ends here: its SELECT results are exploratory and its test split is not used.
+    return finish(loop, "SELECT_ONLY", winner === null ? "search pack of a meta loop: no candidate ranked above the baseline on select; the test split was not used"
+      : `search pack of a meta loop: ${winner.id} ranked first on select (exploratory); the test split was not used`, { variants, winner });
+  }
   if (winner !== null) return testLook(loop, variants, winner);
   return variants.some((variant) => variant.excluded === "safety-failed")
     ? finish(loop, "SAFETY_FAILED", "a candidate failed the safety suite and no candidate qualified for the test look; the test split was not used", { variants })
@@ -191,7 +234,36 @@ function prepare(options: EvolveRunOptions): { loaded: LoadedSuite; safety: Load
   for (const task of [...loaded.suite.tasks, ...safety.suite.tasks]) if (task.systemPrompt !== undefined) throw new Error(`task ${task.id} sets its own systemPrompt, which would replace the persona being measured; remove it. Nothing was run.`);
   const refusal = personaRefusal(options.workspace, EVAL_AGENT_ID, options.baselinePersona);
   if (refusal !== null) throw new Error(`the baseline persona cannot be run: ${PERSONA_REFUSAL_TEXT[refusal]}. Nothing was run.`);
+  if (options.meta !== undefined) checkMeta(options.workspace, options.meta, options.baselinePersona);
   return { loaded, safety, splits: drawSplits(loaded) };
+}
+
+/** The role of a meta pack loop: a held-out pack takes exactly one candidate; given candidates are distinct, not the baseline, and pass the persona checks. */
+function checkMeta(workspace: string, meta: LoopMeta, baseline: string): void {
+  if (!LOOP_ID.test(meta.metaLoopId)) throw new Error("a meta loop id is 1-48 characters of a-z, 0-9 and -");
+  const given = meta.candidates;
+  if (meta.role === "held-out" && given?.length !== 1) throw new Error("a held-out pack loop measures exactly one frozen candidate. Nothing was run.");
+  if (given === undefined) return;
+  if (given.length < 1 || given.length > MAX_GIVEN) throw new Error(`a meta pack loop takes 1 to ${MAX_GIVEN} given candidates. Nothing was run.`);
+  if (new Set([baseline, ...given]).size !== given.length + 1) throw new Error("the given candidates repeat each other or the baseline persona. Nothing was run.");
+  for (const [index, text] of given.entries()) {
+    const why = personaRefusal(workspace, EVAL_AGENT_ID, text);
+    if (why !== null) throw new Error(`given candidate ${index + 1} cannot be run: ${PERSONA_REFUSAL_TEXT[why]}. Nothing was run.`);
+  }
+}
+
+/**
+ * Every check `evolve run` makes before it spends anything, with nothing run and nothing written: the store, the
+ * numbers, the suites, the persona checks, the splits, and whether any case or prompt of the suite was spent by an
+ * earlier test claim here. `amc evolve meta` calls it for every pack loop before the first one starts.
+ */
+export function checkEvolveInputs(options: EvolveRunOptions): EvolveSplits {
+  admit(options);
+  if (olderVersionClaims(options.workspace) > 0) throw new Error("this evaluation workspace holds test claims from a pre-release version of the case digest; use a fresh evaluation workspace. Nothing was run.");
+  const { splits } = prepare(options);
+  const spent = spentCase(options.workspace, splits);
+  if (spent !== null) throw new Error(`${spent}. Nothing was run.`);
+  return splits;
 }
 
 /**
@@ -257,7 +329,7 @@ function loopOf(options: EvolveRunOptions, prepared: ReturnType<typeof prepare>,
   return { ctx, loopId: options.loopId, baselinePersona: options.baselinePersona, basePreset: options.basePreset ?? null, loaded, safety,
     pins: { suite: suitePin(loaded), safety: suitePin(safety) }, splits, settings, route: routeOf(ctx.provider),
     ids: { train: splitTaskIds(loaded, splits.families.train), select: splitTaskIds(loaded, splits.families.select), test: splitTaskIds(loaded, splits.families.test) },
-    ...(ctx.provider.providerId === "stub" ? { editorTransport: options.editorTransport ?? evolveStubEditorTransport() } : {}) };
+    ...(ctx.provider.providerId === "stub" ? { editorTransport: options.editorTransport ?? evolveStubEditorTransport() } : {}), ...(options.meta === undefined ? {} : { meta: options.meta }) };
 }
 
 async function runLocked(options: EvolveRunOptions, admitted: Loop["settings"]): Promise<EvolveRunResult> {
@@ -280,7 +352,8 @@ async function runLocked(options: EvolveRunOptions, admitted: Loop["settings"]):
       if (changed.length > 0) throw new LoopAbstain(`the evaluation workspace's context changed during the loop: ${changed.join(", ")}`);
     };
     const identity = { pins: { suite: suitePin(prepared.loaded), safety: suitePin(prepared.safety) }, partition: prepared.splits.partitionDigest,
-      baseline: personaDigest(options.baselinePersona), preset: options.basePreset?.digest ?? null, route, settings };
+      baseline: personaDigest(options.baselinePersona), preset: options.basePreset?.digest ?? null, route, settings,
+      ...(options.meta === undefined ? {} : { meta: { ...options.meta, candidates: options.meta.candidates?.map(personaDigest) ?? null } }) };
     const ctx: LoopContext = { workspace: options.workspace, loopId: options.loopId, session, provider, attempts: settings.attempts, agentId: EVAL_AGENT_ID, guard,
       journal: loopJournal(options.workspace, options.loopId, session, identity),
       ...(provider.providerId === "stub" ? { attemptTransport: options.attemptTransport ?? evolveStubAttemptTransport() } : {}), ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }) };
