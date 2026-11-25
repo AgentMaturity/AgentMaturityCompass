@@ -33,6 +33,70 @@ node packages/amc-conformance/bin/amc-conformance.mjs run --class a4-record \
   --name "amc a4 verify" --impl-version 1.2.0 --out spec/conformance/results/amc-a4-verify-1.2.0.json
 ```
 
+## Agent host probes
+
+The adapter runner can check a specific host and version through six families of scripted scenarios.
+
+- **Live turn.** A submitted prompt produces start and end records in order. The signed evidence ties the turn to the expected session and principal.
+- **Tool call.** The guard sees the tool name and arguments before execution. The host runs an allowed call with those arguments and stops a denied or timed-out call. The user sees the denial reason.
+- **Stream.** Each partial reply shown to the user matches a prior authenticated AMC record. When the host has no such path, the result says `not governed: stream`.
+- **Interrupt.** Separate cases cancel an active tool and an active model reply. Work stops and the signed terminal record says cancelled.
+- **Model override.** The scenario tries to change the model or route selected by signed configuration. AMC refuses the switch or records the override it sees.
+- **Policy denial.** The guard, organisation floor and approval cases check that a denied action has no effect and that its reason reaches the user and the signed evidence.
+
+Each result names the host version and has one outcome. The summary gives each outcome its own count.
+
+| Outcome | Meaning |
+| --- | --- |
+| `pass` | The named scenario ran and its checks succeeded. |
+| `fail` | A check failed or the driver could not supply valid observations. |
+| `not-observable` | The AMC integration has no hook or recording path for this behaviour. |
+| `not-run` | This run lacked a driver or another requirement. The result gives the reason. |
+
+The Claude Code integration admits prompts at `UserPromptSubmit` and observes turn ends at `Stop`. The Pi integration
+registers sessions and handles `tool_call` and `tool_result`. It has no turn start or turn end callback in AMC. Both
+hook integrations lack a way to observe partial model output, stop active work on cancellation, or see a model or
+route switch. Pi also lacks an AMC approval round trip and denies calls that require approval.
+
+The results label named doubles `synthetic_example`. A driver run against an installed host is `self_reported`.
+The label scopes the result to the named subject and version. The support matrix uses separate installed-host
+qualification records. See [Harness support matrix](adapters/SUPPORT_MATRIX.md) and [Claim kinds](CLAIM_KINDS.md).
+
+Build the checkout with Node 22, then run the offline scenarios. They use test doubles for the foreign hosts.
+The native reference runs the actual loop with a scripted provider and tools. The scripted AMC 1.2.0 run passed
+10 cases and failed the stream case. The native stream labels its partial text provisional and sends it to the
+user before AMC records the authenticated block.
+
+```bash
+AMC_HOST_PROBE_OUT_DIR="$PWD/tmp/host-probes" npx vitest run \
+  tests/conformance/producerImporterClaim.test.ts tests/conformance/a4RecordClass.test.ts
+```
+
+The optional output directory receives one JSON file per host and version. Omit `AMC_HOST_PROBE_OUT_DIR` to run
+the checks without writing results files.
+
+Omit `--impl` to see the real-host scenarios marked `not-run` and their reasons.
+
+```bash
+node packages/amc-conformance/bin/amc-conformance.mjs run --class adapter \
+  --probe-host claude-code --host-version 2.1.325 --out claude-code-probes.json
+```
+
+To opt in against a real host, supply your own driver for an installed version. The runner calls the driver once per
+selected, observable scenario. It passes the scenario name through `{probe}` and reads the driver's JSON observations.
+The runner makes no network calls. Run host drivers in an isolated workspace with a scripted local model and test
+credentials. A driver can return `{ "notRun": "missing fixture reason" }` if a requirement is absent. Use 1 to 200
+printable ASCII characters and omit private information from the reason.
+
+```bash
+node packages/amc-conformance/bin/amc-conformance.mjs run --class adapter \
+  --probe-host claude-code --host-version 2.1.325 \
+  --impl 'node /path/to/host-driver.mjs {probe}' --out claude-code-probes.json
+```
+
+The installed-host hook qualification records cover the specific hook cases in the adapter guides.
+See [Claude Code](adapters/claude-code-hooks.md) and [Pi](adapters/pi.md).
+
 ## Side by side
 
 One row per class, one column per implementation, each cell from that implementation's committed results file. The
