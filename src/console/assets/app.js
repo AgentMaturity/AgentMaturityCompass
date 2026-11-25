@@ -1651,7 +1651,14 @@ async function renderEqualizer() {
   });
 }
 
+// HP-48: approval activity that arrives while a person is signing or typing a reason waits; the list redraws when the
+// form closes, so a redraw never takes away an open form (or what is typed in it).
+let approvalsRedrawHeld = false;
+const approvalFormOpen = () => Boolean(document.querySelector("#apprRows form.approval-sign, #apprRows form.ask-inline"));
+const redrawHeldApprovals = () => { if (approvalsRedrawHeld) void renderApprovals(); };
+
 async function renderApprovals() {
+  approvalsRedrawHeld = false;
   const agentId = currentAgent();
   const demoActor = !getAdminToken() && getCurrentUser()?.userId === "local-demo";
   const approvalActorAllowed = !demoActor && (Boolean(getAdminToken()) || (getCurrentUser()?.roles || []).some(role => ["APPROVER", "OWNER", "AUDITOR"].includes(role)));
@@ -1866,7 +1873,7 @@ async function renderApprovals() {
       button.addEventListener("click", async () => {
         const id = button.getAttribute(attribute);
         const reason = await askInline(button.closest("[data-agent]") ?? button, { label: `Reason for this ${label} (kept in the signed record)`, value: initialReason, submit: "Record decision" });
-        if (!reason) return;
+        if (!reason) return redrawHeldApprovals();
         button.disabled = true;
         try {
           // An agent project's engine request is decided through its project, bound to the digest it publishes; a
@@ -1898,11 +1905,15 @@ async function renderApprovals() {
       });
     });
   }
-  bindSignButtons(body, (done) => { void renderApprovals().then(() => setStatus(done)); }); // HP-40: signing in the console (approvalSign.js)
+  bindSignButtons(body, (done) => { void renderApprovals().then(() => setStatus(done)); }, redrawHeldApprovals); // HP-40: signing in the console (approvalSign.js)
   subscribeOrgSse((event) => {
-    if (String(event?.type || "").startsWith("APPROVAL_")) {
-      void renderApprovals();
+    if (!String(event?.type || "").startsWith("APPROVAL_")) return;
+    if (approvalFormOpen()) {
+      approvalsRedrawHeld = true;
+      setStatus("New approval activity arrived. The list refreshes when you close the open form.");
+      return;
     }
+    void renderApprovals();
   });
 }
 

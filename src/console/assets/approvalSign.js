@@ -59,9 +59,10 @@ function passwordStep(form, choice, statement, onDone) {
 
 /**
  * Opens the signing form under `anchor` for approval `approvalId` of `agentId`. `onDone` runs after a recorded decision
- * (the inbox redraws itself). One form at a time.
+ * (the inbox redraws itself); `onClose` after Cancel (the inbox redraws if activity arrived while the form was open).
+ * One form at a time.
  */
-function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffered, onDone }) {
+function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffered, onDone, onClose }) {
   anchor.parentElement?.querySelector(":scope > .approval-sign")?.remove();
   const statementBox = el("div", { "data-sign-statement": "" });
   const status = el("p", { class: "muted", role: "status", "aria-live": "polite", "data-sign-status": "" });
@@ -86,7 +87,7 @@ function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffe
     form.onsubmit = (submitEvent) => submitEvent.preventDefault();
   });
   form.onsubmit = (event) => event.preventDefault();
-  cancel.addEventListener("click", () => { form.remove(); anchor.focus?.(); });
+  cancel.addEventListener("click", () => { form.remove(); anchor.focus?.(); onClose?.(); });
   show.addEventListener("click", async () => {
     const choice = choiceOf();
     if (!choice.reason) { status.className = "status-bad"; status.textContent = "Write the reason first: it is part of what you sign."; form.elements.reason.focus(); return; }
@@ -119,12 +120,12 @@ function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffe
 }
 
 /** Binds every "Sign…" button (data-sign; data-sign-approve="1" where the row offers Approve) in `root`; the row holder carries data-agent and data-digest. */
-export function bindSignButtons(root, onDone) {
+export function bindSignButtons(root, onDone, onClose) {
   root.querySelectorAll("button[data-sign]").forEach((button) => {
     button.addEventListener("click", () => {
       const holder = button.closest("[data-agent]") ?? button;
       openSignForm(holder, { approvalId: button.getAttribute("data-sign"), agentId: holder.getAttribute("data-agent") || "default",
-        reviewedDigest: holder.getAttribute("data-digest") || "", approveOffered: button.getAttribute("data-sign-approve") === "1", onDone });
+        reviewedDigest: holder.getAttribute("data-digest") || "", approveOffered: button.getAttribute("data-sign-approve") === "1", onDone, onClose });
     });
   });
 }
