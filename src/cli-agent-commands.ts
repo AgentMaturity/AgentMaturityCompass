@@ -746,13 +746,8 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
               timers.push(setTimeout(() => handle.cancel({ kind: "user" }), cancelAfter));
             }
           },
-          ...(opts.steer === undefined
-            ? {}
-            : {
-                // Steering is sent through the same durable inbox a human uses;
-                // there is no privileged path for a flag.
-                onSteer: { afterMs: steerAfter, text: opts.steer }
-              })
+          ...(continuity.chatOwner === undefined ? {} : { steeringOwner: continuity.chatOwner }),
+          ...(opts.steer === undefined ? {} : { onSteer: { afterMs: steerAfter, text: opts.steer } })
         }); } catch (error) { if (reportMcpPromptRefused(io, error) || reportContinueRefusal(io, error, continuity.continued ? opts.session : undefined)) return; throw error; }
 
         breadth.reportRun(outcome, priorTurnEndings, validation !== undefined);

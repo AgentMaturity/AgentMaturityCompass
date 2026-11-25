@@ -1,7 +1,8 @@
 /**
- * `amc evolve run | show` (HP-37 / HP-38): a loop that proposes persona changes, measures them on cases the editor never
- * saw, and writes a signed receipt. It changes nothing any agent runs; landing a persona comes in a later release.
- * docs/AGENT_EVOLUTION.md.
+ * `amc evolve run | show | export` (HP-37 / HP-38): a loop that proposes persona changes, measures them on cases the
+ * editor never saw, and writes a signed receipt, in an evaluation workspace. `amc evolve trust | propose` (part B), in
+ * a deployment workspace: an owner pins the evaluator's key and approved safety suites, and lands an IMPROVED persona
+ * as a new preset that runs only after version approval. docs/AGENT_EVOLUTION.md.
  */
 import type { Command } from "commander";
 import { readFileBounded } from "./utils/boundedRead.js";
@@ -13,6 +14,7 @@ import { sha256Hex } from "./utils/hash.js";
 import { unifiedDiff } from "./tools/builtin/lineDiff.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import type { EvolveReceiptBody } from "./evolve/evolveReceipt.js";
+import { registerEvolveLandingCommands } from "./cli-evolve-landing-commands.js";
 
 interface RunOptions { suite: string; safetySuite: string; personaFile?: string; preset?: string; loopId?: string; provider: string; model?: string; baseUrl?: string;
   credential?: string; maxTokens?: string; maxSteps?: string; attempts: string; generations: string; population: string; json?: boolean }
@@ -109,7 +111,24 @@ async function unfinishedState(loopId: string): Promise<string | null> {
   return state === "open" ? `loop ${loopId} has not finished. Run ${again} to continue it.` : null;
 }
 
-async function showAction(loopId: string, opts: { json?: boolean; baselineFile?: string }): Promise<void> {
+/** The review content of an evolve version approval, exactly as its digest covers it, then whether and how to decide it. */
+async function showReview(loopId: string, approvalId: string): Promise<void> {
+  const { evolveReviewFor } = await import("./evolve/evolveReview.js");
+  const review = evolveReviewFor(process.cwd(), loopId, approvalId);
+  console.log(review.lines.join("\n"));
+  console.log(chalk.gray(`Review content sha256 ${review.digest} is what approval ${t(approvalId)} binds.`));
+  console.log(review.policy === "block" ? "Update policy: block. The new version runs only after this approval."
+    : chalk.yellow(`Update policy: ${t(review.policy)}, not block. Under it a version can run without this approval (notify only records a notice); an owner reinstalls a block policy with amc lifecycle update-policy.`));
+  if (review.notApprovable !== null) {
+    console.log(chalk.red(`This request cannot be approved: ${t(review.notApprovable)}.`));
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`Each reviewer decides with: amc approvals approve --agent ${t(review.agentId)} --mode execute --expect-request-digest ${review.requestDigest} --session-token-file <your token> --username <you> --roles <your roles> --reason <why> ${t(approvalId)}`);
+}
+
+async function showAction(loopId: string, opts: { json?: boolean; baselineFile?: string; approval?: string }): Promise<void> {
+  if (opts.approval !== undefined) return showReview(loopId, opts.approval);
   const unfinished = await unfinishedState(loopId);
   if (unfinished !== null) throw new Error(unfinished);
   const { verifyEvolveReceipt } = await import("./evolve/evolveVerify.js");
@@ -125,7 +144,7 @@ async function showAction(loopId: string, opts: { json?: boolean; baselineFile?:
 }
 
 export function registerEvolveCommands(program: Command): void {
-  const evolve = program.command("evolve").description("Propose persona changes and measure them on held-out cases (no change lands; docs/AGENT_EVOLUTION.md)");
+  const evolve = program.command("evolve").description("Measure persona changes on held-out cases, and land an improved one only through version approval (docs/AGENT_EVOLUTION.md)");
   evolve.command("run").description("Run an evolution loop in an evaluation workspace and write a signed verdict receipt")
     .requiredOption("--suite <file>", "eval suite whose cases are split into train, select and test")
     .requiredOption("--safety-suite <file>", "safety suite every candidate must pass (deterministic checks only)")
@@ -144,10 +163,14 @@ export function registerEvolveCommands(program: Command): void {
     });
   evolve.command("show").description("Show a loop's signed receipt: verdict, numbers, candidates and the persona change")
     .argument("<loopId>", "the loop name").option("--baseline-file <file>", "show the candidate as a change against this baseline persona file").option("--json", "print the receipt as JSON")
-    .action(async (loopId: string, opts: { json?: boolean; baselineFile?: string }) => {
-      try { await showAction(loopId, opts); } catch (error) {
-        console.error(chalk.red(`evolve show failed: ${t(error instanceof Error ? error.message : String(error))}`));
-        process.exitCode = 1;
-      }
+    .option("--approval <approvalId>", "in a deployment workspace: show what reviewers approve in this version approval of the loop's proposed persona")
+    .action(async (loopId: string, opts: { json?: boolean; baselineFile?: string; approval?: string }) => {
+      try { await showAction(loopId, opts); } catch (error) { failed("show", error); }
     });
+  registerEvolveLandingCommands(evolve, failed);
+}
+
+function failed(command: string, error: unknown): void {
+  console.error(chalk.red(`evolve ${command} failed: ${t(error instanceof Error ? error.message : String(error))}`));
+  process.exitCode = 1;
 }

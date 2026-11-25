@@ -3,9 +3,9 @@ import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { materializeAcpImages } from "../acp/acpPromptInput.js";
 import { advertisesNativeAudio, materializeAcpAudio } from "../acp/acpAudioInput.js";
 import { NativeImageInputError } from "../attachments/nativeImageInput.js";
-import { materializeNativeInputParts, snapshotNativeInputParts, NATIVE_ORDERED_INPUT_FORMAT,
+import { encodeNativeOrderedInput, materializeNativeInputParts, snapshotNativeInputParts, NATIVE_ORDERED_INPUT_FORMAT,
   type NativeInputPart, type QueuedNativeInputPart } from "../attachments/nativeOrderedInput.js";
-import { materializeNativeAudioParts, snapshotNativeAudioParts, NativeAudioInputError, NATIVE_AUDIO_INPUT_FORMAT,
+import { encodeNativeAudioInput, materializeNativeAudioParts, snapshotNativeAudioParts, NativeAudioInputError, NATIVE_AUDIO_INPUT_FORMAT,
   type NativeAudioPart, type QueuedNativeAudioPart } from "../attachments/nativeAudioInput.js";
 import type { AMCNativeSession, AMCNativeTurn } from "../sdk/nativeAgentClient.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
@@ -96,6 +96,12 @@ export type PreparedNativeTaskInput =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "image"; readonly parts: readonly QueuedNativeInputPart[] }
   | { readonly kind: "audio"; readonly parts: readonly QueuedNativeAudioPart[] };
+
+export function assertQueuedInputWithinCap(input: PreparedNativeTaskInput, cap: number): void {
+  const encoded = input.kind === "text" ? input.text : input.kind === "image" ? encodeNativeOrderedInput(input.parts) : encodeNativeAudioInput(input.parts);
+  const bytes = Buffer.byteLength(encoded, "utf8");
+  if (bytes > cap) throw new NativeTaskServiceError("INPUT_TOO_LARGE", 413, `The task input is ${bytes} bytes once queued, above the ${cap}-byte limit for one queued input (the smaller of the ${NATIVE_TASK_MAX_PARTS_BYTES}-byte prompt frame bound and retention.maxBlobBytes in .amc/ops-policy.yaml). Nothing was admitted. Attach smaller media or split the input across turns; an operator can raise the policy limit by editing retention.maxBlobBytes in .amc/ops-policy.yaml and re-signing it with amc ops sign.`);
+}
 
 /** Synchronous pre-admission snapshot. Never persist the browser's bytes in the task descriptor. */
 export function prepareNativeTaskInput(request: NativeTaskPrompt, provider: NativeTaskProvider): PreparedNativeTaskInput {

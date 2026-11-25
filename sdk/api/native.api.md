@@ -311,6 +311,20 @@ export declare class AMCNativeStartupRefusedError extends AMCNativeRefusedError 
 }
 ```
 
+## AMCNativeSteeringResult (experimental)
+
+```ts
+export type SteeringResult = {
+    readonly status: "consumed";
+    readonly turn: number;
+    readonly requestEventId: string;
+} | {
+    readonly status: "not-consumed" | "refused";
+    readonly turn: number | null;
+    readonly reason: string;
+};
+```
+
 ## AMCNativeTurn (public)
 
 ```ts
@@ -320,6 +334,7 @@ export declare class AMCNativeTurn implements AsyncIterable<AMCNativeUpdate> {
     get resyncRequired(): boolean;
     state: "submitted" | "receiving" | "resync-required" | "cancel-requested" | "completed" | "failed";
     cancel(): void;
+    steer(text: string): Promise<SteeringResult>;
     [Symbol.asyncIterator](): AsyncIterableIterator<AMCNativeUpdate>;
 }
 ```
@@ -364,6 +379,7 @@ export interface AgentSession {
     promptAudioParts?(parts: readonly NativeAudioPart[], options?: AgentPromptOptions): Promise<AgentPromptResult>;
     submissionReceipt?(clientRequestId: string): InboxReceipt | undefined;
     withdraw?(messageId: string): boolean;
+    steer?(text: string, owner: SteeringOwner, revalidate?: () => boolean): Promise<SteeringResult>;
     cancel(cause: TurnCancelCause, by: string): void;
     readEvents(): readonly EvidenceEvent[];
     close(): void | Promise<void>;
@@ -378,6 +394,7 @@ export interface AgentSession {
 
 ```ts
 export interface AgentSessionInit {
+    readonly steeringOwner?: SteeringOwner;
     readonly workspace: string;
     readonly fileBoundary?: FileBoundary;
     readonly fixedContext?: boolean;

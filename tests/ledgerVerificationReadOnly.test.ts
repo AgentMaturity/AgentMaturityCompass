@@ -15,6 +15,7 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { decryptVaultPayload, encryptVaultPayload } from "../src/vault/vaultCrypto.js";
 import { lockVault, vaultPaths } from "../src/vault/vault.js";
 import { nativeMeta } from "./helpers/nativeEnvelope.js";
+import { buildSessionOpenMeta } from "../src/session/sessionOpenMeta.js";
 
 const roots: string[] = [];
 function temporaryWorkspace(): string {
@@ -146,21 +147,28 @@ test("JSONL-only verification checks signed rows without creating a SQLite ledge
   ensureSigningKeys(workspace);
   const store = openSessionEventStore(workspace, "jsonl");
   try {
-    store.startSession({ sessionId: "jsonl-only", runtime: "amc", binaryPath: "test", binarySha256: "fixture" });
-    store.appendSessionEvent({ sessionId: "jsonl-only", runtime: "amc", eventType: "user/message", meta: nativeMeta([], "jsonl-only", {}), payload: "signed local event" });
+    // A native stream starts with its signed opening, which HP-52 verification requires.
+    const opening = { agentId: "test", harnessVersion: "readonly-fixture", compositionDigest: sha256Hex("fixture"), policyDigest: sha256Hex("policy") };
+    store.startSession({ sessionId: "jsonl-only", runtime: "amc", binaryPath: opening.agentId, binarySha256: opening.compositionDigest });
+    store.appendSessionEvent({ sessionId: "jsonl-only", runtime: "amc", eventType: "session/open", meta: nativeMeta([], "jsonl-only", buildSessionOpenMeta(opening)) });
+    store.appendSessionEvent({ sessionId: "jsonl-only", runtime: "amc", eventType: "user/message", meta: nativeMeta(store.readAllEvents(), "jsonl-only", {}), payload: "signed local event" });
     store.sealSession("jsonl-only");
   } finally {
     store.close();
   }
   const sqlite = join(workspace, ".amc", "evidence.sqlite");
   expect(existsSync(sqlite)).toBe(false);
+  // Verification is read-only: no ledger, journal or other file appears or changes under .amc.
+  const before = evidenceDiskState(workspace);
   expect(verifyLedgerIntegrity(workspace).chain.errors).toEqual([]);
   expect(existsSync(sqlite)).toBe(false);
+  expect(evidenceDiskState(workspace)).toEqual(before);
   const events = jsonlEventsPath(workspace);
   const rows = readFileSync(events, "utf8").trim().split("\n");
-  const row = JSON.parse(rows[0]!);
+  const index = rows.findIndex(line => JSON.parse(line).event_type === "user/message");
+  const row = JSON.parse(rows[index]!);
   row.payload_inline = "modified after signing";
-  rows[0] = JSON.stringify(row);
+  rows[index] = JSON.stringify(row);
   writeFileSync(events, rows.join("\n") + "\n");
   expect(verifyLedgerIntegrity(workspace).chain.ok).toBe(false);
   expect(existsSync(sqlite)).toBe(false);

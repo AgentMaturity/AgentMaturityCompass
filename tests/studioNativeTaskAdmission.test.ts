@@ -1,7 +1,8 @@
-import { createServer, request as httpRequest, type ServerResponse } from "node:http";
+import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleStudioApiDelegation, type StudioApiAuthContext } from "../src/studio/apiDelegation.js";
 import { handleNativeTasksRoute } from "../src/api/nativeTasksRouter.js";
@@ -54,6 +55,7 @@ function fakeService() {
     start: vi.fn<NativeTaskService["start"]>(async () => view),
     poll: vi.fn<NativeTaskService["poll"]>(() => ({ task: view, events: [], truncated: false })),
     turn: vi.fn<NativeTaskService["turn"]>(async () => view),
+    steer: vi.fn<NativeTaskService["steer"]>(async () => ({ status: "consumed", turn: 3, requestEventId: "request-evidence" })),
     cancel: vi.fn<NativeTaskService["cancel"]>(() => view),
     release: vi.fn<NativeTaskService["release"]>(async () => view),
     resume: vi.fn<NativeTaskService["resume"]>(async () => view),
@@ -62,6 +64,73 @@ function fakeService() {
     close: vi.fn<NativeTaskService["close"]>(async () => {})
   } satisfies NativeTaskService;
 }
+
+function steerRequest(body: unknown, options: {
+  auth?: StudioApiAuthContext; afterBody?: StudioApiAuthContext; csrf?: string; readOnly?: boolean;
+} = {}) {
+  const pathname = `/api/v1/native-tasks/${taskId}/steer`, origin = "https://studio.fixture.invalid", service = fakeService();
+  const req = Object.assign(new PassThrough(), { url: `${pathname}?agentId=reviewer`, method: "POST",
+    headers: { host: new URL(origin).host, origin, [NATIVE_INTENT_HEADER]: NATIVE_INTENT_VALUE,
+      [NATIVE_CSRF_HEADER]: options.csrf ?? proof } });
+  const responseHeaders = new Map<string, string>();
+  let output = "";
+  const res = { statusCode: 200, setHeader: (key: string, value: string) => responseHeaders.set(key, value),
+    writeHead: (status: number) => { res.statusCode = status; },
+    end: (value: string) => { output = value; } };
+  const json = (response: ServerResponse, status: number, value: unknown) => {
+    response.statusCode = status; response.end(JSON.stringify(value));
+  };
+  let auth = options.auth ?? human;
+  const limit = () => ({ allowed: true, limit: 10, remaining: 9, resetTs: 1, retryAfterSeconds: 0 });
+  const handled = handleStudioApiDelegation({ pathname, method: "POST", req: req as unknown as IncomingMessage,
+    res: res as unknown as ServerResponse, workspace: tmpdir(), token: "synthetic-admin", clientIp: "fixture",
+    authenticate: () => auth, requireRoles: ({ auth: actor, roles, res: response }) => {
+      if (roles.some(role => actor.roles.has(role))) return true;
+      json(response, 403, { error: "requires role" }); return false;
+    }, json, apiLimiter: limit, privilegedApiLimiter: limit, setRateLimitHeaders: () => {}, nativeTaskService: service,
+    nativeAllowedOrigins: [origin], nativeExecutionAllowed: () => !options.readOnly });
+  if (options.afterBody) req.once("end", () => { auth = options.afterBody!; });
+  req.end(JSON.stringify(body));
+  return { service, response: handled.then(() => ({ status: res.statusCode, body: JSON.parse(output), headers: responseHeaders })) };
+}
+
+describe("C20 native task steering", () => {
+  const input = { expectedRevision: 3, text: "  prefer the smallest patch  " };
+  it("returns request evidence to the authenticated owner without changing the submitted text", async () => {
+    const { service, response } = steerRequest(input);
+    const result = await response;
+    expect(result).toMatchObject({ status: 200, body: { ok: true, data: { status: "consumed", turn: 3, requestEventId: "request-evidence" } } });
+    expect(result.headers.get("cache-control")).toBe("no-store");
+    expect(service.steer).toHaveBeenCalledExactlyOnceWith(
+      { principalId: "session:LOCAL_USER:stable-user-id", agentId: "reviewer", demo: false }, taskId, input);
+  });
+
+  it("returns a terminal not-consumed disposition", async () => {
+    const { service, response } = steerRequest(input);
+    service.steer.mockResolvedValue({ status: "not-consumed", turn: 3, reason: "turn-ended" });
+    expect(await response).toMatchObject({ status: 200, body: { ok: true, data: { status: "not-consumed", turn: 3, reason: "turn-ended" } } });
+  });
+
+  it.each([
+    ["viewer", { auth: { ...human, roles: new Set(["VIEWER"]) } }],
+    ["agent", { auth: { ...human, agentId: "reviewer", roles: new Set(["AGENT"]) } }],
+    ["invalid CSRF", { csrf: "0".repeat(64) }],
+    ["read-only workspace", { readOnly: true }],
+    ["role changed during body read", { afterBody: { ...human, roles: new Set(["VIEWER"]) } }],
+    ["user changed during body read", { afterBody: { ...human, userId: "different-user" } }]
+  ] as const)("refuses missing or changed authority before forwarding (%s)", async (_case, options) => {
+    const { service, response } = steerRequest(input, options);
+    expect((await response).status).toBe(403);
+    expect(service.steer).not.toHaveBeenCalled();
+  });
+
+  it.each([{ principalId: human.userId }, { surface: "studio" }, { input: [{ type: "text", text: "attachment" }] }])(
+    "refuses extra request fields (%j)", async extra => {
+      const { service, response } = steerRequest({ ...input, ...extra });
+      expect((await response).status).toBe(400);
+      expect(service.steer).not.toHaveBeenCalled();
+    });
+});
 
 async function fixture(options: { auth?: StudioApiAuthContext | null; executionAllowed?: boolean; contextualized?: boolean } = {}) {
   const workspace = mkdtempSync(join(tmpdir(), "amc-native-api-admission-"));

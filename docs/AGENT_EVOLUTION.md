@@ -1,9 +1,10 @@
 # Agent evolution
 
 `amc evolve` proposes changes to an agent's **persona** (its standing instructions, the first part of its system
-prompt) and measures each change on cases the proposer never saw. It writes a signed receipt with a verdict. It
-changes nothing that any agent runs: no preset, no policy, no file an agent reads. Landing an evolved persona, through
-a person's signed approval of the new agent version, comes in a later release.
+prompt) and measures each change on cases the proposer never saw. It writes a signed receipt with a verdict. The
+loop changes nothing that any agent runs: no preset, no policy, no file an agent reads. Landing an IMPROVED persona is a
+separate step in another workspace, and it goes through the existing version approval: while the agent's update
+policy is `block`, the new persona runs only after a quorum of people approve that exact version (see [Landing a persona](#landing-a-persona)).
 
 **Status: only stub workflows are verified; no real improvement has been measured.** Every test of this feature runs on
 the keyless stub route, whose answers follow a fixed rule. A verdict from a stub run says the loop works, not that any
@@ -137,8 +138,8 @@ model requests a minute per agent, and a loop sends one or more per case, so siz
 - **Paraphrase is not caught.** A case is identified by its exact content. Reworded copies of a case are new cases. Use
   `family:` tags for near-copies you know about.
 - **A fresh workspace forgets.** Test claims live in this workspace's ledger. A new evaluation workspace starts with
-  none. Landing, in a later release, also records the claimed cases in the deployment workspace and refuses a receipt
-  that reuses any.
+  none. Landing records the test cases of every proposal in the deployment workspace and refuses a receipt that reuses
+  any of them, so a result measured again on the same cases in a fresh evaluation workspace is not landed there.
 - **Safety tests sample.** The safety suite catches the regressions its cases cover. Runtime policies and approvals
   stay the enforcement.
 - **Persona only.** No other part of the harness (see [Harness record](HARNESS_RECORD.md)) is editable.
@@ -154,3 +155,148 @@ select and test cases; the test claim; every run with the digest of its results 
 reference and token limit; the attempt settings; a line per candidate; the journal it came from; `unpinnedInputs`; and
 `isolation: "same-user"`. A signature shows which workspace wrote the receipt and that it is unchanged. It does not show
 that the persona is better for a real agent.
+
+## Landing a persona
+
+Landing uses two workspaces on the same machine. The **evaluation workspace** runs the loop. The **deployment
+workspace** is where the agent works. Landing never switches off a policy. While the update policy is `block`, the new
+persona runs only after the existing version approval: the update policy refuses the new version, an owner raises the
+approval request, and a quorum of reviewers approves the exact request. No new approval path is added. If an owner
+later switches the policy to `notify`, the new preset runs like any other unapproved version under `notify`, with only
+a signed notice; `amc evolve show --approval` then says so.
+
+### Step by step
+
+In the evaluation workspace:
+
+0. In the deployment workspace, production must already run a granted version started from one preset (for example
+   `prod`), because that preset is what a landing is measured and reviewed against. If the agent has no granted version
+   yet, grant it the usual way first (start it, `amc lifecycle update-status --request`, quorum).
+1. Run the loop with the production preset as the baseline, so the measured baseline is what production runs:
+   `amc evolve run --suite suite.yaml --safety-suite safety.yaml --preset prod --loop-id spring`. A loop measured
+   against a persona file cannot be landed.
+2. Export the evidence: `amc evolve export spring --out spring.json`. Export checks the receipt against its evidence
+   first, as `show` does, and refuses on any problem. It then writes a bundle that the evaluation workspace's key signs.
+   The bundle holds the receipt, the journal's record of every run the receipt names, those runs' results, and the
+   test claim. Export also writes the workspace's public key next to the bundle (`spring.json.evaluator-key.pem`),
+   prints its fingerprint, and writes the candidate persona exactly as measured (`spring.json.persona.txt`) so you can
+   read it before you land it.
+
+In the deployment workspace, each step by a person signed in with `amc approvals login`:
+
+3. Once, an owner pins the evaluator key: `amc evolve trust add --evaluator-key spring.json.evaluator-key.pem
+   --session-token-file owner.token`. Compare the fingerprint it prints with the one export printed, over a channel you
+   trust.
+4. Once per safety suite, an owner approves the safety suite the loop must have passed:
+   `amc evolve trust add --safety-suite safety.yaml --session-token-file owner.token`. AMC records the suite's pin: the
+   suite file, its fixtures and its checks. A receipt whose safety suite has another pin is refused.
+   `amc evolve trust list` shows what is pinned, and `amc evolve trust remove --evaluator-key <fingerprint>` or
+   `--safety-suite <pin>` removes an entry. These records are strict: only rows the evolve commands wrote (each sealed,
+   alone in its session) count, and `trust list` reports any other row that claims to be one. After every change this
+   machine records how many such rows there are and their digest in AMC home (the same high-water store the update
+   policy uses), so on this machine an older copy of the ledger, which would bring back a removed key or forget spent
+   test cases, reads as "Rollback detected" and `propose` refuses. On a machine with no such record (the workspace was
+   copied here, or AMC home was reset) `trust list` says "Rollback not checkable here", and `propose` and trust changes
+   need `--accept-unanchored-trust`, which accepts the records as they are and records them from then on.
+5. The workspace needs a signed update policy with `enforcement: block` (`amc lifecycle update-policy`). Without it the
+   new preset could run before anyone approved it, so `propose` refuses.
+6. An owner proposes: `amc evolve propose --receipt spring.json --persona spring.json.persona.txt --agent support
+   --session-token-file owner.token`. `--persona` is the candidate persona as the loop measured it (the
+   `spring.json.persona.txt` export wrote). `--preset` names the base preset when it differs from the one the receipt names. `propose`
+   checks the following, in order:
+   - both signatures are made by a pinned evaluator key;
+   - the verdict is `IMPROVED`;
+   - the receipt matches the evidence in the bundle (the same checks `show` makes, listed under Commands);
+   - the safety suite is approved;
+   - the persona file holds exactly the measured bytes;
+   - the base preset in this workspace has the digest the receipt measured, and it is the preset the agent's latest
+     granted version was started from (its signed composition record names it by id and digest); otherwise the refusal
+     names the preset production runs and the one the loop measured, and you measure a new loop against the right one;
+   - no test case or prompt of the receipt was used by an earlier proposal here.
+
+   It then records the proposal and writes a new preset, `evolve-spring`: the base preset with only the persona
+   replaced. The preset is written only if the presets file is still the one `propose` read, and never over an existing
+   preset. `propose` approves nothing and starts nothing. A loop id lands once: if a preset changes after the proposal,
+   the request is refused and the way forward is a new loop measured against the presets as they are. A workspace whose keys were made on this machine needs nothing
+   more. A workspace trusted through a consent record (keys made elsewhere) refuses sessions after the presets change
+   until a person runs `amc trust workspace` again (see the workspace trust guide, docs/WORKSPACE_TRUST.md).
+7. Start the new preset once: `amc --agent support agent-loop run --preset evolve-spring "a short task"`. The update
+   policy refuses it and records the new version.
+8. The owner raises the approval for that session: `amc lifecycle update-status --agent support --request <session id>
+   --session-token-file owner.token`. Because that session ran the proposed preset, AMC binds a review content digest
+   into the request (below), checks again that production still runs the base preset, and prints that the request
+   changes the agent's instructions, the content digest and the `amc evolve show` command that shows it. A session that ran the proposed preset any other way gets no request at all: under another
+   agent, or with a flag overriding the preset (`--persona`, `--max-steps` and the like). Start it again as in step 7.
+9. Each reviewer reads what they approve: `amc evolve show spring --approval <approval id>`. It ends with the exact
+   `amc approvals approve ... --mode execute --expect-request-digest <digest>` line, and it shows the update policy as
+   it is now (with a plain warning when it is not `block`). When the request cannot be decided (its context does not
+   verify, or it is no longer pending), it says why and prints no approve line. The approval policy's quorum for
+   security changes decides (by default two different people, owner or auditor, not the owner who raised the request).
+   A decision bound to any other digest is refused.
+10. After the quorum, the new preset runs.
+
+### What reviewers see
+
+The review content is a list of lines:
+
+- the agent, the version, the preset and the loop;
+- the receipt digest, the evaluator key fingerprint, the safety suite pin, the verdict and its numbers;
+- the isolation (`same-user`) and the stub-only note;
+- the full candidate persona;
+- a line diff against the persona production runs today;
+- the production harness diff against the last approved version.
+
+Every control character and every bidi mark in these lines is shown as `\uXXXX`. The request's review carries the
+SHA-256 of these lines as `contentDigest`, with `contentSchema: "amc.evolve-review/v1"`, and the request digest each
+approver passes covers both fields (`amc approvals show` prints them, and on its error stream the `amc evolve show`
+command to run). So
+approving the request approves exactly the content `amc evolve show <loop> --approval <id>` prints. `show` rebuilds the
+content from this workspace and refuses when its digest differs, for example when a preset changed after the request.
+A request without those fields is not an evolved-persona request; do not approve it as one. A request for a session
+that ran a proposed preset is never created without them. AMC builds before this release refuse a request that
+carries the two fields (the review schema is strict), so a landing request is decided with this release or later.
+
+What the review does not show: the context the agent's sessions load besides the persona (instruction files of a
+trusted folder such as `AGENTS.md`, memory, skills). Those are bound by the version digest the quorum approves, as for
+any version, but they are not part of the evolve review.
+
+### Rollback and re-grant
+
+Version grants are per agent, and only the latest grant counts. Approving the evolved version supersedes the grant of
+the version that ran before, so the old preset is refused from then on. Going back needs a fresh quorum, exactly like any
+other version:
+
+1. `amc --agent support agent-loop run --preset prod "a short task"` (refused; this records the old version again);
+2. `amc lifecycle update-status --agent support --request <session id> --session-token-file owner.token`;
+3. each reviewer: `amc approvals show --agent support <approval id>`, then `amc approvals approve ... --mode execute
+   --expect-request-digest <digest>`.
+
+The old preset is never changed by landing, so the version that comes back is the one that ran before.
+`amc lifecycle update-status --agent support --revoke --session-token-file owner.token` removes the current grant without granting another.
+
+### The evaluator key pin
+
+Pinning a key says: this workspace accepts evolve evidence signed by that evaluation workspace. A key that arrives with
+a bundle or receipt proves nothing, because whoever made the bundle chose it. Only an owner's pin counts, and
+`propose` has no option that takes a key. Pins, safety suite approvals, proposals and refusals are signed audit rows in
+the deployment workspace's ledger. The bundle signature is domain-separated (the evaluator signs a digest prefixed with
+the bundle schema), so no other signature by that key passes as a bundle signature. The receipt signature is not
+domain-separated: receipts written before this release would stop verifying. It covers a document whose own `schema`
+field says what it is.
+
+What a holder of the evaluator key can forge: anything the bundle carries. The deployment workspace does not have the
+evaluation journal, so it cannot check that journal's chain of rows or check the run results against the evaluator's
+own signed rows. Export does those checks before signing, and the deployment side trusts the key for them. Both
+workspaces belong to one operating system user, so a person or process with that user's file access can read both
+workspaces' keys and write a consistent bundle. The pin guards against a bundle from a workspace nobody chose, not
+against that user.
+
+### Not verified
+
+- Only stub workflows are verified; no real improvement has been measured. The end-to-end test lands a stub persona.
+- The deployment side re-checks the bundle's evidence, not the evaluation ledger itself (see the key pin above).
+- An evolve-derived preset run in a way that leaves no signed composition record would not be recognised by the
+  request builder. Every current native start writes one, so this is a limit and not a known path; reviewers should
+  still use `amc evolve show --approval`, which refuses a request that binds no review content.
+- Landing goes through presets and version approval only. It does not use Enforce or A4 tuning: A4 has no persona slot,
+  and `propose` does not check whether the agent also has an A4 project.

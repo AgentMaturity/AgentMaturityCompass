@@ -12,10 +12,9 @@ import type { NativeImageInput } from "../attachments/nativeImageInput.js";
 import { NATIVE_AUDIO_INPUT_FORMAT, type NativeAudioPart } from "../attachments/nativeAudioInput.js";
 import { advertisesNativeAudio, materializeAcpAudio, nativeAudioPartsToAcp } from "../acp/acpAudioInput.js";
 import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
-import { NATIVE_TASK_LEASE_FD, NATIVE_TASK_LEASE_FD_ENV } from "../acp/acpRuntimeContracts.js";
 import { forwardNativeShellWarnings } from "./nativeShellWarnings.js";
 import { validClientRequestId } from "../session/loopEventMeta.js";
-import { runtimeChildEnv } from "../utils/providerKeys.js";
+import { nativeSdkLaunch } from "./nativeSdkLaunch.js";
 import { EXECUTION_API_VERSION, type ExecutionStatus } from "../execution/executionContract.js";
 import { admitVerifierReport, approveThroughCli, pendingApprovals, reportedExecution, runPinnedCli, type AMCNativeApproval,
   type AMCNativePendingApproval, type PinnedCli } from "./nativeCli.js";
@@ -43,6 +42,7 @@ import { admitSessionUpdatePage, assertRecoveryPage, COMMITTED_TURN_FORMAT, comm
 export type { AMCNativeReadPageOptions, AMCNativeSessionPage } from "./nativeSessionPages.js";
 import { AMCNativeTurn } from "./nativeAgentTurn.js";
 export { AMCNativeTurn } from "./nativeAgentTurn.js";
+export type { SteeringResult as AMCNativeSteeringResult } from "../agent/steering.js";
 
 import {
   AMCNativeCancelledError, AMCNativeInputError, AMCNativeLimitError, AMCNativeProcessError, AMCNativeProtocolError, AMCNativeRefusedError, asStartupRefusal
@@ -189,7 +189,6 @@ export type AMCNativeMcpStatus = NativeMcpStatus;
     return this.releasePromise;
   }
 }
-
 interface PendingRequest {
   readonly loadingSessionId?: string;
   readonly promptSessionId?: string;
@@ -274,8 +273,8 @@ export class AMCNativeClient {
     }
     // The cold verifier must use the very same pinned executable, even if the caller edits its options array.
     this.command = Object.freeze([...command]) as readonly [string, ...string[]];
-    const lease = options.leaseToken; if (lease !== undefined && (typeof lease !== "string" || !/^[A-Za-z0-9_.-]{1,8192}$/.test(lease))) throw new AMCNativeInputError("leaseToken must be a lease token");
-    this.env = { ...runtimeChildEnv(process.env, options.inheritEnv === true), ...options.env, [NATIVE_TASK_LEASE_FD_ENV]: lease === undefined ? undefined : String(NATIVE_TASK_LEASE_FD) };
+    const launch = nativeSdkLaunch(options);
+    this.env = launch.env;
     this.agentId = options.agentId ?? "default";
     const args = [...this.command.slice(1), "acp", "--provider", options.provider];
     for (const [flag, value] of [["--model", options.model], ["--credential", options.credential],
@@ -290,7 +289,7 @@ export class AMCNativeClient {
       ["--max-tokens", options.maxTokens], ["--max-steps", options.maxSteps]] as const) {
       if (value !== undefined) args.push(flag, String(value));
     }
-    args.push(...mcpConfigArgv(options.mcpConfig, options.mcpConfigSha256));
+    args.push(...launch.mcpArgs);
     for (const [flag, on] of [["--unsafe-unconfined-shell", options.allowUnconfinedShell], ["--trust-workspace", options.trustWorkspace]] as const) if (on === true) args.push(flag);
     if (options.validate !== undefined) {
       if (!Array.isArray(options.validate) || options.validate.length < 1 || options.validate.length > 8
@@ -299,8 +298,8 @@ export class AMCNativeClient {
       for (const id of options.validate) args.push("--validate", id);
     }
     if ((options.validate !== undefined || options.validationConfigSha256 !== undefined || options.validationRepair !== undefined) && !options.validationConfig) throw new Error("Public validation requires an explicit operator config file.");
-    this.child = spawn(this.command[0], args, { cwd: this.workspace, env: this.env, stdio: lease === undefined ? "pipe" : ["pipe", "pipe", "pipe", "pipe"], shell: false }) as ChildProcessWithoutNullStreams;
-    if (lease !== undefined) (this.child.stdio[NATIVE_TASK_LEASE_FD] as NodeJS.WritableStream).once("error", () => this.fail(new AMCNativeProtocolError("native agent lease pipe failed"))).end(lease);
+    this.child = spawn(this.command[0], args, { cwd: this.workspace, env: this.env, stdio: launch.stdio, shell: false }) as ChildProcessWithoutNullStreams;
+    launch.handoff(this.child, error => this.fail(error));
     this.childClosed = new Promise((resolve_) => {
       this.child.once("close", (code, signal) => { this.closed = true; resolve_();
         this.exitDetails = Object.freeze({ exitCode: code, signal });
@@ -331,7 +330,8 @@ export class AMCNativeClient {
     const abort = () => client.fail(new AMCNativeCancelledError("native client startup was cancelled"));
     try {
       signal?.addEventListener("abort", abort, { once: true });
-      const result = await client.request("initialize", { protocolVersion: 1, clientCapabilities: { _meta: { "dev.agentmaturity.amc": { currentPlanUpdates: "amc-current-plan-v1" } } } })
+      const result = await client.request("initialize", { protocolVersion: 1,
+        clientCapabilities: { _meta: { "dev.agentmaturity.amc": { currentPlanUpdates: "amc-current-plan-v1", steerPromptId: true } } } })
         .catch((error: unknown) => { throw asStartupRefusal(error); });
       if (result.protocolVersion !== 1 || !object(result.agentInfo) || result.agentInfo.name !== "agent-maturity-compass"
         || !object(result.agentCapabilities)) throw new AMCNativeProtocolError("unsupported native agent identity or protocol");
@@ -519,17 +519,27 @@ export class AMCNativeClient {
     }
     const extension = { ...(inputFormat === undefined ? {} : { inputFormat }), ...(clientRequestId === undefined ? {} : { clientRequestId }) };
     const deadline = performance.now() + this.timeout;
-    let submitted = false, beforeCursor: string | undefined, beforeHead = -1, beforeTurn = 0;
+    let promptId: number | undefined, beforeCursor: string | undefined, beforeHead = -1, beforeTurn = 0;
     let cancelBeforeSubmit = false, cancelRecovery = false;
     const turn: AMCNativeTurn = new AMCNativeTurn(sessionId, () => {
       // A reply may already have retired this turn while the caller is waking
       // from its final update. Do not cancel a subsequent turn with the same ID.
       if (this.turns.get(sessionId) !== turn) return;
-      if (!submitted) { cancelBeforeSubmit = true; return; }
+      if (promptId === undefined) { cancelBeforeSubmit = true; return; }
       if (this.promptReplies.has(sessionId)) { cancelRecovery = true; return; }
       try { this.notify("session/cancel", { sessionId }); }
       catch (error) { this.fail(asError(error)); throw error; }
-    }, this.limits, this.resyncOnOverflow);
+    }, this.limits, this.resyncOnOverflow, async text => {
+      if (promptId === undefined || this.turns.get(sessionId) !== turn || this.promptReplies.has(sessionId)) return null;
+      this.assertAvailable();
+      const steering = this.extension();
+      if (steering.steerTurn !== true) throw new AMCNativeRefusedError(-32601, "This runtime does not support active turn steering.");
+      const method = "_amc/session/steer", params = { sessionId, text, ...(steering.steerPromptId === true ? { promptId } : {}) };
+      if (Buffer.byteLength(text) > MAX_WIRE_LINE_BYTES || Buffer.byteLength(JSON.stringify({ jsonrpc: "2.0", id: this.nextId, method, params })) > MAX_WIRE_LINE_BYTES) {
+        return { status: "refused", turn: null, reason: "Steering text exceeds the ACP transport limit." };
+      }
+      return this.request(method, params);
+    });
     this.turns.set(sessionId, turn);
     const abort = () => turn.cancel();
     try { signal?.addEventListener("abort", abort, { once: true }); }
@@ -547,7 +557,7 @@ export class AMCNativeClient {
     const dispatch = (): Promise<JsonObject> => {
       if (signal?.aborted || turn.state === "cancel-requested") return Promise.reject(new AMCNativeCancelledError("Prompt was cancelled before submission"));
       const timeoutMs = this.resyncOnOverflow ? budget(true) : this.timeout;
-      submitted = true;
+      promptId = this.nextId;
       return this.request("session/prompt", { sessionId, prompt,
         ...(Object.keys(extension).length === 0 ? {} : { _meta: { "dev.agentmaturity.amc": extension } }) }, timeoutMs);
     };
@@ -785,15 +795,4 @@ export class AMCNativeClient {
     await this.close();
     if (!released) throw new AMCNativeProtocolError("A writer did not release cleanly; inspect its signed session before resuming it.");
   }
-}
-
-/** Pair each config with its pin before spawn; the runtime still reviews and refuses every one. */
-function mcpConfigArgv(configs: string | readonly string[] | undefined, pins: string | readonly string[] | undefined): string[] {
-  const list = (value: string | readonly string[] | undefined) => value === undefined ? [] : typeof value === "string" ? [value] : value;
-  const paths = list(configs), digests = list(pins);
-  if (!Array.isArray(paths) || !Array.isArray(digests) || [...paths, ...digests].some(value => typeof value !== "string" || !value || value.includes("\0"))
-    || (configs !== undefined && paths.length === 0) || (pins !== undefined && digests.length !== paths.length)) {
-    throw new AMCNativeInputError("Give one non-empty mcpConfig path per server and, when pinning, one mcpConfigSha256 per config in the same order.");
-  }
-  return paths.flatMap((path, index) => ["--mcp-config", path, ...(digests[index] === undefined ? [] : ["--mcp-config-sha256", digests[index]])]);
 }

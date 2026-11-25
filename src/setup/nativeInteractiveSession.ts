@@ -17,6 +17,8 @@ import { renderNativeFirstUseGuide, renderNativeGuideCommand, renderNativeVerify
 import { resolveNativeChatProfile, nativeChatProfileArgv, assertNativeChatProfileCurrent, type NativeChatProfileOptions } from "./nativeChatProfile.js";
 import { createNativeInteractiveApprovals } from "./nativeInteractiveApprovals.js";
 import { createNativeInteractiveAskUser } from "./nativeInteractiveAskUser.js";
+import { createNativeInteractiveSteering } from "./nativeInteractiveSteering.js";
+import { interactiveOperator } from "../vault/operatorContext.js";
 import { renderSessionLists } from "../tools/builtin/todoTool.js";
 import { loadNativeExtensions, nativeExtensionRunArgv, type NativeExtensionManager } from "../extensions/nativeExtensionRuntime.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
@@ -223,7 +225,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     let cancelRequested = false;
     const interactiveApprovals = display.interactiveApprovals === true;
     const stream = display.stream === true;
-    const ipc = interactiveApprovals || display.askUser === true;
+    const steer = stream && interactiveOperator({ workspace: cwd }).ok;
+    const ipc = interactiveApprovals || display.askUser === true || steer;
     let running: ChildProcess;
     try {
       // Consent is recorded at chat admission. Later turns must never approve a changed workspace themselves.
@@ -231,7 +234,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const env: NodeJS.ProcessEnv = { ...runtimeChildEnv(process.env, true), ...(vaultPassphrase === null ? {} : { AMC_VAULT_PASSPHRASE: vaultPassphrase }),
         ...(chalk.level > 0 ? { FORCE_COLOR: String(chalk.level) } : {}), ...(stream ? { [LIVE_FRAME_ENV]: "1" } : {}) };
       if (args[0] === "agent-loop" && args[1] === "run") delete env[TRUST_WORKSPACE_ENV];
-      running = spawn(process.execPath, [...process.execArgv, resolve(entry), ...(selectedAgentId === null ? [] : ["--agent", selectedAgentId]), ...args], {
+      const command = steer ? [...args.slice(0, 2), "--interactive-steer", ...args.slice(2)] : args;
+      running = spawn(process.execPath, [...process.execArgv, resolve(entry), ...(selectedAgentId === null ? [] : ["--agent", selectedAgentId]), ...command], {
         cwd, env, shell: false,
         stdio: [display.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe", ...(ipc ? ["ipc" as const] : [])]
       });
@@ -251,6 +255,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       unlockVault: () => { if (vaultPassphrase !== null && !vaultStatus(cwd).unlocked) unlockVault(cwd, vaultPassphrase); }
     }) : null;
     const askUser = display.askUser === true ? createNativeInteractiveAskUser({ child: running, workspace: cwd, question, log: io.log, error: io.error }) : null;
+    const closeSteering = stream ? createNativeInteractiveSteering({
+      child: running, terminal, workspace: cwd, answeringQuestion: () => pendingAnswer !== null, cancelling: () => cancelRequested, log: io.log, error: io.error
+    }) : null;
     const requestCancel = () => {
       if (cancelRequested) return;
       cancelRequested = true;
@@ -281,6 +288,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       void (async () => {
         let finalCode = code;
         running.removeListener("message", onMcpReceipt);
+        closeSteering?.();
         if (display.stream) currentMcpView.settled();
         askUser?.close();
         try { await approvals?.close(); }
@@ -649,6 +657,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         io.error("Slash commands must start at the first character and use lowercase names (ns:name for a namespaced command). /help lists commands."); continue;
       }
       const name = /^\/([^ \t]+)/.exec(text)?.[1];
+      if (name === "steer") { io.error("Steering needs a running task. Type /steer followed by your message while the task is working."); continue; }
       if (NATIVE_INTERACTIVE_COMMANDS.some(command => command.name === name)) {
         if (text !== `/${name}` && text !== "/fork cancel" && name !== "model") { io.error(`/${name} prompts for its inputs; use /help.`); continue; }
         try {

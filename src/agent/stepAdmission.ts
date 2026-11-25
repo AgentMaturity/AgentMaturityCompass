@@ -19,10 +19,15 @@ export async function claimAndDecide(owner: { readonly inbox: LoopInbox; readonl
   target: InboxTarget, turn: number, step: number, signal: AbortSignal): Promise<{ readonly decision: PreStepDecision; readonly vetoRow: SessionEventRef | null }> {
   const { inbox, hooks, session } = owner;
   const claimed: readonly InboxMessage[] = inbox.claim(target);
+  inbox.recordSteeringClaims(claimed, turn);
+  const ownedSteers = new Map(claimed.filter(message => {
+    const steering = inbox.steeringOf(message.messageId);
+    return steering !== undefined && steering.surface !== "cli";
+  }).map(message => [message.messageId, message]));
   // A hook may mutate the batch array, but cannot erase the captured v2 claims.
   const orderedClaims = claimed.filter(message => message.parts !== undefined);
   const audioClaims = claimed.filter(message => message.audioParts !== undefined);
-  const decision = await hooks.preStep(
+  const proposed = await hooks.preStep(
     { turn, step, target, messages: claimed, signal, contextSession: Object.freeze({
       sessionId: session.sessionId, workspace: session.workspace,
       readEvents: () => session.readEvents(),
@@ -31,6 +36,8 @@ export async function claimAndDecide(owner: { readonly inbox: LoopInbox; readonl
     (): Promise<PreparedStep> => Promise.resolve({ kind: "enter", messages: claimed })
   );
   signal.throwIfAborted();
+  const decision = proposed.kind === "enter" && ownedSteers.size
+    ? { ...proposed, messages: Object.freeze([...proposed.messages]) } : proposed;
   let vetoRow: SessionEventRef | null = null;
   if (decision.kind === "reject") {
     vetoRow = session.recordLoopEvent({
@@ -40,6 +47,11 @@ export async function claimAndDecide(owner: { readonly inbox: LoopInbox; readonl
       by: decision.by,
       claimedMessageIds: claimed.map((message) => message.messageId)
     });
+  }
+  if (decision.kind === "enter" && [...ownedSteers].some(([id, message]) =>
+    decision.messages.filter(candidate => candidate.messageId === id).some(candidate => candidate !== message)
+    || decision.messages.filter(candidate => candidate === message).length > 1)) {
+    throw new Error("A pre-step hook cannot replace or duplicate authenticated steering.");
   }
   if (decision.kind === "enter") assertOrderedClaimDecision(orderedClaims, decision.messages);
   if (decision.kind === "enter") assertAudioClaimDecision(audioClaims, decision.messages);

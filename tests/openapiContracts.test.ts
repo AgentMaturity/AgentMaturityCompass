@@ -26,7 +26,7 @@ describe("full OpenAPI contract", () => {
     const endpoints = Object.entries(spec.paths).filter(([path]) => path.includes("native-tasks"));
     expect(endpoints.map(([path]) => path).sort()).toEqual([
       "/v1/native-tasks", "/v1/native-tasks/options", "/v1/native-tasks/{taskId}",
-      ...["archive", "cancel", "fork", "release", "resume", "turn", "verify"].map(action => `/v1/native-tasks/{taskId}/${action}`)
+      ...["archive", "cancel", "fork", "release", "resume", "steer", "turn", "verify"].map(action => `/v1/native-tasks/{taskId}/${action}`)
     ].sort());
     expect(spec.paths["/v1/native-tasks"].get.parameters).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: "includeArchived", in: "query", schema: { type: "boolean", default: false } })
@@ -83,6 +83,21 @@ describe("full OpenAPI contract", () => {
         ]));
       }
     }
+  });
+  test("documents C20 steering inputs and the signed request receipt in Studio", () => {
+    const spec = generateFullOpenApiSpec();
+    expect(spec.paths["/api/v1/native-tasks/{taskId}/steer"]?.post).toMatchObject({
+      security: [{ adminToken: [] }, { sessionCookie: [] }],
+      requestBody: { content: { "application/json": { schema: { $ref: "#/components/schemas/NativeTaskSteer" } } } },
+      responses: { 200: { content: { "application/json": { schema: { $ref: "#/components/schemas/NativeTaskSteerResponse" } } } } }
+    });
+    expect(spec.components.schemas.NativeTaskSteer).toMatchObject({ additionalProperties: false, required: ["expectedRevision", "text"] });
+    expect(spec.components.schemas.NativeTaskSteerResponse).toMatchObject({
+      properties: { data: { oneOf: [
+        { required: ["status", "turn", "requestEventId"] },
+        { required: ["status", "turn", "reason"], properties: { status: { enum: ["not-consumed", "refused"] } } }
+      ] } }
+    });
   });
   test("every documented result route references ClaimResult (P0-23)", async () => {
     const { API_RESULT_ROUTES } = await import("../src/api/resultRouteRegistry.js");

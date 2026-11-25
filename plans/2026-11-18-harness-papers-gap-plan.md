@@ -40,7 +40,7 @@ Keys are stable; lanes cite them.
 - HP-05 Context overflow is terminal; no compact-and-retry; summaries are not merged; no required
   sections; no file restore after compaction.
 - HP-06 No file checkpoint or rewind, although the log holds file hashes.
-- HP-07 Steering exists in the CLI only; chat, SDK, ACP and Studio cannot steer.
+- HP-07 Chat, SDK, ACP and the Studio API can steer the active turn through the signed inbox. The Console control is handed to its owner.
 - HP-08 Plan mode has no structural exit and is missing from native chat.
 
 ### Model integration (D2, R2)
@@ -128,8 +128,12 @@ Keys are stable; lanes cite them.
   `<plugin>:<skill>` until reviewed; hooks, MCP servers, commands, agents listed only. Git/URL add not built
   (follow-up: pin by commit, no install scripts, quarantine until reviewed).
 - HP-31 MCP: bounded prompt listing and explicit operator use, plus signed opt-in sampling through the approved session model on POSIX initialize-era stdio. The organisation floor can disable sampling. Signed prompt and sampling decisions are visible in `amc session show`.
-- HP-32 No agent-as-model endpoint (`/api/v1/chat/completions` is allow-listed with no handler); no
-  TypeScript SDK. Part c adds workspace-trusted VS Code commands and an evidence-gated suite mode to `amc-action/`.
+- HP-32 No agent-as-model endpoint; no TypeScript SDK. Checked 2026-11-25 (Codex task C21): `/api/v1/chat/completions`
+  is not handler-less; it answers 308 to the model bridge (`/bridge/openai/v1/chat/completions`), which existing model
+  clients use, so it cannot be repurposed. Part a is blocked on two decisions: a per-person API credential (the native
+  task routes accept only a tracked person session with Origin, intent header and CSRF proof; an OpenAI-compatible tool
+  can carry only a bearer key), and a task-service operation that runs a named agent with its signed preset. Findings
+  and design: `work/lanes-1118/codex/c21-agent-endpoint/REPORT.md`. Part c adds workspace-trusted VS Code commands and an evidence-gated suite mode to `amc-action/`.
 - HP-33 Importers bring transcripts only, not settings, skills or config.
   Lane `skills` (2026-11-24): `amc import <folder> --skills-and-settings` reports by default; `--write` copies skills
   as imported (unreviewed); settings never applied (allow rules reported, deny rules printed as candidates).
@@ -157,7 +161,9 @@ Keys are stable; lanes cite them.
   `amc experiment optimize` ranks estimates and never runs a candidate.
   Lane `evolve` part A (2026-11-24): `amc evolve run | show`, a thin persona-only loop (src/evolve/) with a tool-less
   editor that sees only a TRAIN projection, safety suite required, signed `amc.evolve-receipt/v1` with
-  `isolation: "same-user"`. `runImprovementLoop` and `experiment optimize` unchanged. Landing (`propose`) is part B.
+  `isolation: "same-user"`. `runImprovementLoop` and `experiment optimize` unchanged. Part B (2026-11-25): `amc evolve
+  export | trust | propose` land an IMPROVED persona as a new preset through version approval, with the review content
+  digest bound into the request.
   Only stub workflows are verified. See docs/AGENT_EVOLUTION.md.
 - HP-38 The held-out cases also pick the winner; there is no untouched test split; no
   IMPROVED/REGRESSED verdict per variant.
@@ -184,7 +190,7 @@ In a regulated setting that is an uncontrolled change to a validated system. AMC
 missing half (signed manifests, regression gate, approvals with separation of duties, rollback).
 The plan joins them: a governed evolution loop in which every variant, evaluator report, score and
 verdict is a signed record, the winner is confirmed on a test split the loop never saw, and no
-variant reaches a running agent except through Enforce apply and the A4 TUNE approvals. That is a
+variant reaches a running agent except through version approval (a quorum approves the exact new version). That is a
 change-control record produced by the loop itself, which neither paper describes.
 
 ## Recorded decisions these gaps touch
@@ -280,7 +286,7 @@ Wave 3, governed harness evolution
 12. `evaluator` HP-36: separate evaluator run, state checks, per-criterion verdicts, LLM versus tool
     time, two-tier score, calibrated judge.
 13. `evolve` HP-37 HP-38: model-backed editor, `amc evolve`, history with verdicts, evolve from best,
-    train/select/test split, landing only through Enforce and A4 TUNE.
+    train/select/test split, landing only through version approval (not Enforce, not A4 TUNE; lane design 12.1).
 14. `meta-evolve` HP-39: blueprint tuning across packs with held-out packs; last, and only if 13
     shows gains on real suites.
 

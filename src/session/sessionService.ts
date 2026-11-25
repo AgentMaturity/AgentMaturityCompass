@@ -404,7 +404,7 @@ export class SessionService extends SessionEventWriter {
     readonly sourceInputEventId: string;
     readonly sourceInputFormat: "amc-image-input@2" | "amc-audio-input@1";
     readonly sourceContentIndex: number;
-  }): SessionEventRef {
+  }, sourceSteeringMessageId?: string): SessionEventRef {
     if (provenance !== undefined && (!["amc-image-input@2", NATIVE_AUDIO_INPUT_FORMAT].includes(provenance.sourceInputFormat)
         || typeof provenance.sourceInputEventId !== "string" || !provenance.sourceInputEventId
         || !Number.isSafeInteger(provenance.sourceContentIndex) || provenance.sourceContentIndex < 0)) {
@@ -416,8 +416,9 @@ export class SessionService extends SessionEventWriter {
       slot: "user",
       role: "user",
       kind: "text",
-      buildMeta: () => provenance === undefined ? {} : ({ sourceInputEventId: provenance.sourceInputEventId,
+      buildMeta: () => ({ ...(provenance === undefined ? {} : { sourceInputEventId: provenance.sourceInputEventId,
         sourceInputFormat: provenance.sourceInputFormat, sourceContentIndex: provenance.sourceContentIndex }),
+      ...(sourceSteeringMessageId === undefined ? {} : { sourceSteeringMessageId }) }),
       turn: this.currentTurn,
       step: this.currentStep
     });

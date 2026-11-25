@@ -123,11 +123,17 @@ const MAX_RESULTS_BYTES = 64 * 1024 * 1024;
 
 export interface RunDone { readonly runId: string; readonly resultsSha256: string; readonly retries: number }
 
-/** A results file the loop wrote, re-read in one bounded read and re-verified against the digest the journal recorded. */
-export function loadRun(workspace: string, loopId: string, done: RunDone): RunRecord {
+/** The text of a results file the loop wrote, in one bounded read, checked against the digest the journal recorded. */
+export function readRunJson(workspace: string, loopId: string, done: RunDone): string {
   if (!/^[0-9a-f]{16}$/.test(done.runId)) throw new Error("a recorded run id is malformed");
   const json = readFileBounded(join(loopDir(workspace, loopId), "runs", `${done.runId}.json`), MAX_RESULTS_BYTES).toString("utf8");
   if (sha256Hex(json) !== done.resultsSha256) throw new Error(`the results file of run ${done.runId} changed since the loop recorded it`);
+  return json;
+}
+
+/** A results file the loop wrote, re-read and re-verified against the evaluator's signed rows. */
+export function loadRun(workspace: string, loopId: string, done: RunDone): RunRecord {
+  const json = readRunJson(workspace, loopId, done);
   const check = verifyEvaluatedResults(workspace, json);
   return { ...done, results: JSON.parse(json) as EvalResults, verified: check.ok && !check.legacy };
 }
@@ -194,7 +200,7 @@ export const journalHead = (session: SessionService): string | null => session.r
 export const FINAL_STAGE = { final: "receipt" } as const;
 
 /** One completed run of the journal, with the role its started row assigned (label, persona digest, task selection). */
-interface JournalRun { readonly label: string; readonly persona: string; readonly tasks: readonly string[] | null; readonly resultsSha256: string; readonly retries: number }
+export interface JournalRun { readonly label: string; readonly persona: string; readonly tasks: readonly string[] | null; readonly resultsSha256: string; readonly retries: number }
 
 export interface JournalView {
   readonly sessionId: string;

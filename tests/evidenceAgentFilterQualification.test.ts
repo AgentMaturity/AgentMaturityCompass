@@ -53,9 +53,10 @@ function createFixture(name: string, tagged = false): Fixture {
       meta: eventType.includes("/") ? nativeMeta(ledger.getAllEvents(), sessionId, typeMeta) : typeMeta });
     f.all.push(id); return id;
   };
-  const start = (sessionId: string, binaryPath = "p0-27-seeded-collector") => {
+  // A lifecycle record must name the agent its signed session/open names (HP-52 refuses a differing native identity).
+  const start = (sessionId: string, agentId = "p0-27-seeded-collector") => {
     if (!ledger.getSessionById(sessionId)) ledger.startSession({ sessionId, runtime: "unknown",
-      binaryPath, binarySha256: sha256Hex("owned seeded collector") });
+      binaryPath: agentId, binarySha256: sha256Hex("owned seeded collector") });
   };
   try {
     expect(ledger.getAllEvents()).toHaveLength(0);

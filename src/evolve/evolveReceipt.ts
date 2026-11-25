@@ -90,8 +90,13 @@ export function readReceipt(workspace: string, loopId: string): { receipt: Evolv
   try { bytes = readFileBounded(receiptPath(workspace, loopId), MAX_RECEIPT_BYTES); }
   catch (error) { throw new Error(`the receipt of loop ${loopId} cannot be read as a plain file of at most 4 MiB (${error instanceof Error ? error.message : String(error)})`); }
   const receipt = JSON.parse(bytes.toString("utf8")) as EvolveReceipt;
-  if (receipt.schema !== EVOLVE_RECEIPT_SCHEMA || typeof receipt.signature?.signature !== "string") return { receipt, signatureValid: false };
+  return { receipt, signatureValid: receiptSignedBy(receipt, getPublicKeyHistory(workspace, "auditor")) };
+}
+
+/** Whether the receipt's digest recomputes and one of these public keys signed it. The key the receipt carries is never consulted. */
+export function receiptSignedBy(receipt: EvolveReceipt, publicKeys: readonly string[]): boolean {
+  if (receipt?.schema !== EVOLVE_RECEIPT_SCHEMA || typeof receipt.signature?.signature !== "string") return false;
   const { signature, ...body } = receipt;
   const digest = sha256Hex(canonicalize(body));
-  return { receipt, signatureValid: digest === signature.digestSha256 && verifyHexDigestAny(digest, signature.signature, getPublicKeyHistory(workspace, "auditor")) };
+  return digest === signature.digestSha256 && verifyHexDigestAny(digest, signature.signature, [...publicKeys]);
 }

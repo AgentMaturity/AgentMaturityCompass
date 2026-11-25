@@ -7,6 +7,7 @@ export const NATIVE_INTERACTIVE_COMMANDS = [
   { name: "cost", description: "Show tokens used and the estimated cost of this session." },
   { name: "model", description: "Show the model; /model <name> uses another model from the next task." },
   { name: "plan", description: "Turn plan mode on or off from the next task: the agent can only read and hands you a plan." },
+  { name: "steer", description: "Type /steer followed by a message while your task is running." },
   { name: "clear", description: "Clear the screen and start a new conversation; the current session is kept." },
   { name: "inspect", description: "Inspect the current recorded session." },
   { name: "verify", description: "Check the current session's evidence." },

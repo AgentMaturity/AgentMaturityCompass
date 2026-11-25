@@ -26,7 +26,9 @@ import { readEventPayload } from "../session/eventPayload.js";
 import { queuedInputPayloadRoute } from "../session/sessionPayloadCap.js";
 import { resolveSpilledInboxPayload } from "../session/spill/spillInput.js";
 import { readLoopInboxMeta, validClientRequestId } from "../session/loopEventMeta.js";
-import type { InboxOrigin, InboxSpliceOp, InboxTarget, LoopInboxMeta } from "../session/loopEventMeta.js";
+import type { InboxOrigin, InboxSpliceOp, InboxSteeringMeta, InboxTarget, LoopInboxMeta, SteeringDisposition } from "../session/loopEventMeta.js";
+import { extractEnvelope } from "../session/sessionTypes.js";
+import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import type { SessionService } from "../session/sessionService.js";
 import { isolatedNotify, type InboxMessage, type InboxReceipt, type LoopNotification } from "./loopTypes.js";
 import { decodeNativeImageInput, encodeNativeImageInput, NATIVE_IMAGE_INPUT_FORMAT, snapshotNativeImages, type NativeImageInput } from "../attachments/nativeImageInput.js";
@@ -39,6 +41,8 @@ import { decodeNativeAudioInput, encodeNativeAudioInput, NATIVE_AUDIO_INPUT_FORM
 
 /** How an insertion was routed, beyond the target itself. */
 export interface InsertOptions {
+  readonly steering?: InboxSteeringMeta;
+  readonly steeringMessageId?: string;
   readonly clientRequestId?: string;
   readonly images?: readonly NativeImageInput[];
   readonly parts?: readonly NativeInputPart[];
@@ -59,12 +63,16 @@ export class LoopInbox {
 
   private readonly requests = new Map<string, { readonly fingerprint: string; readonly receipt: InboxReceipt }>();
 
+  private readonly steering = new Map<string, InboxSteeringMeta>();
+
   private readonly state: Record<InboxTarget, InboxMessage[]> = { "next-turn": [], "next-step": [] };
 
   constructor(session: SessionService, notify: (notification: LoopNotification) => void) {
     this.session = session;
     this.notify = isolatedNotify(notify);
-    this.replay();
+    const events = this.session.readEvents();
+    this.replay(events);
+    this.expireInterruptedSteering(events);
   }
 
   get nextTurn(): readonly InboxMessage[] {
@@ -73,6 +81,10 @@ export class LoopInbox {
 
   get nextStep(): readonly InboxMessage[] {
     return this.state["next-step"];
+  }
+
+  get hasContinuingInput(): boolean {
+    return this.nextStep.some(({ messageId }) => (this.steering.get(messageId)?.surface ?? "cli") === "cli");
   }
 
   get hasPending(): boolean {
@@ -107,21 +119,20 @@ export class LoopInbox {
         return previous.receipt;
       }
     }
-    const messageId = randomUUID();
+    const messageId = options.steeringMessageId ?? randomUUID();
     const route = queuedInputPayloadRoute(this.session.workspace, what, encoded.byteLength);
     const retained = route.spill ? this.session.retainOversizeInput(what, encoded, route.cap, { subject: "loop/inbox", messageId }) : null;
     const ref = this.session.recordLoopEvent({
-      kind: "inbox",
-      op: "insert",
-      target,
+      kind: "inbox", op: "insert", target,
       start: list.length,
       removedCount: 0,
       messageIds: [messageId],
       origin,
       text: retained === null ? payloadText : retained.descriptor.toString("utf8"),
-      ...(audioParts !== undefined ? { payloadFormat: NATIVE_AUDIO_INPUT_FORMAT } : parts !== undefined ? { payloadFormat: NATIVE_ORDERED_INPUT_FORMAT } : images.length === 0 ? {} : { payloadFormat: NATIVE_IMAGE_INPUT_FORMAT }),
+      ...(format === undefined ? {} : { payloadFormat: format }),
       wake: options.wake,
       demotedFrom: options.demotedFrom,
+      ...(options.steering === undefined ? {} : { steering: options.steering }),
       ...(options.clientRequestId === undefined ? {} : { clientRequestId: options.clientRequestId, clientRequestSha256: fingerprint })
     });
     const message: InboxMessage = Object.freeze({ messageId, text, origin,
@@ -130,9 +141,91 @@ export class LoopInbox {
       ...(images.length === 0 ? {} : { images, inputEventId: ref.eventId }) });
     const receipt: InboxReceipt = Object.freeze({ eventId: ref.eventId, messageId, target, demotedFrom: options.demotedFrom });
     if (options.clientRequestId !== undefined) this.requests.set(options.clientRequestId, { fingerprint, receipt });
+    if (options.steering !== undefined) this.steering.set(messageId, options.steering);
     list.push(message);
     this.notify({ kind: "inbox", op: "insert", target, messageIds: [message.messageId] });
     return receipt;
+  }
+
+  steeringOf(messageId: string): InboxSteeringMeta | undefined { return this.steering.get(messageId); }
+
+  // A zero-width splice adds signed disposition evidence without changing the replayed queue.
+  recordSteering(steering: InboxSteeringMeta, disposition: SteeringDisposition): void {
+    this.session.recordLoopEvent({ kind: "inbox", op: "cancel", target: "next-step", start: 0, removedCount: 0,
+      messageIds: [], origin: null, text: null, wake: false, demotedFrom: null, steering: { ...steering, disposition } });
+    if (disposition.status !== "carried") this.steering.delete(disposition.messageId);
+  }
+
+  recordSteeringClaims(messages: readonly InboxMessage[], turn: number): void {
+    for (const { messageId } of messages) {
+      const steering = this.steering.get(messageId);
+      if (steering?.surface === "cli" && steering.targetTurn !== null && steering.targetTurn < turn) {
+        this.recordSteering(steering, { messageId, status: "carried", turn });
+      }
+      if (steering && steering.surface !== "cli" && steering.targetTurn !== turn) {
+        throw new Error("Steering belongs to a different turn.");
+      }
+    }
+  }
+
+  unsettledLegacyClaims(): ReadonlyArray<readonly [string, InboxSteeringMeta]> {
+    const queued = new Set([...this.nextStep, ...this.nextTurn].map(message => message.messageId));
+    return [...this.steering].filter(([messageId, attribution]) => attribution.surface === "cli" && !queued.has(messageId));
+  }
+
+  private expireInterruptedSteering(events: readonly EvidenceEvent[]): void {
+    const signed = events.filter(row => row.writer_sig && row.writer_sig !== "unsigned");
+    for (const [messageId, steering] of this.steering) {
+      if (steering.surface === "cli") {
+        if (!TARGETS.some(target => this.state[target].some(item => item.messageId === messageId))) this.steering.delete(messageId);
+        continue;
+      }
+      const turn = steering.targetTurn;
+      if (turn !== null && !this.nextStep.some(item => item.messageId === messageId)) {
+        const projected = this.interruptedProjections(signed, messageId, turn, steering.projection === "identified");
+        const sourceIds = new Set(projected.map(row => row.id));
+        const request = projected.length === 0 ? undefined : signed.slice(signed.indexOf(projected[0]!) + 1).find(row =>
+          row.event_type === "request/header" && extractEnvelope(row.meta_json)?.turn === turn
+          && parseRequestHeaderMeta(row.meta_json)?.sourceEventIds.some(id => sourceIds.has(id)));
+        if (request !== undefined) {
+          this.recordSteering(steering, { messageId, status: "consumed", turn, requestEventId: request.id, repeatGuardReset: null });
+          continue;
+        }
+        if (projected.length > 0) {
+          const live = new Set(this.session.liveSurfaceEntries().map(entry => entry.originEventId));
+          const originEventIds = projected.map(row => row.id).filter(id => live.has(id));
+          if (originEventIds.length > 0) this.session.dropSurfaceRange({ originEventIds, reason: "Steering was interrupted before a request was recorded." });
+        }
+      }
+      this.cancelNextStep(messageId);
+      this.recordSteering(steering, { messageId, status: "not-consumed", turn: steering.targetTurn, reason: "interrupted" });
+    }
+  }
+
+  private interruptedProjections(rows: readonly EvidenceEvent[], messageId: string, turn: number, identified: boolean): EvidenceEvent[] {
+    const users = rows.filter(row => row.event_type === "user/message" && extractEnvelope(row.meta_json)?.turn === turn);
+    const exact = users.filter(row => JSON.parse(row.meta_json).sourceSteeringMessageId === messageId);
+    if (identified || exact.length > 0) return exact;
+
+    // Early owned-steer rows predate the projection ID. A projection could only occur in the step following its signed claim.
+    const claim = rows.findIndex(row => {
+      if (row.event_type !== "loop/inbox" || extractEnvelope(row.meta_json)?.turn !== turn) return false;
+      const meta = readLoopInboxMeta(row.meta_json);
+      return meta?.op === "claim" && meta.messageIds.includes(messageId);
+    });
+    if (claim === -1) return [];
+    const step = rows.slice(claim + 1).find(row => row.event_type === "step/start" && extractEnvelope(row.meta_json)?.turn === turn);
+    if (step === undefined) return [];
+    const insertion = rows.slice(0, claim).find(row => {
+      const meta = row.event_type === "loop/inbox" ? readLoopInboxMeta(row.meta_json) : null;
+      return meta?.op === "insert" && meta.messageIds[0] === messageId;
+    });
+    if (insertion === undefined) return [];
+    const bytes = readQueuedInputBytes(this.session.workspace, rows, insertion, messageId, { what: "agent inbox: interrupted steer", consequence: "steering provenance cannot be replayed." });
+    const digest = sha256Hex(bytes);
+    const stepNumber = extractEnvelope(step.meta_json)?.step;
+    return users.filter(row => row.payload_sha256 === digest && extractEnvelope(row.meta_json)?.step === stepNumber
+      && JSON.parse(row.meta_json).sourceSteeringMessageId === undefined);
   }
 
   /** The first durable admission, including messages already claimed or withdrawn. */
@@ -145,7 +238,7 @@ export class LoopInbox {
     if (typeof messageId !== "string" || !messageId || messageId.length > 128 || /[\x00-\x20\x7f]/.test(messageId)) throw new Error("messageId must name one exact queued message.");
     for (const target of TARGETS) {
       const index = this.state[target].findIndex(message => message.messageId === messageId);
-      if (index >= 0) return this.splice(target, index, 1, "cancel").length === 1;
+      if (index >= 0) return this.splice(target, index, 1, "cancel", "withdrawn").length === 1;
     }
     return false;
   }
@@ -190,7 +283,8 @@ export class LoopInbox {
     target: InboxTarget,
     start: number,
     deleteCount: number,
-    op: Extract<InboxSpliceOp, "claim" | "cancel">
+    op: Extract<InboxSpliceOp, "claim" | "cancel">,
+    reason: "cancelled" | "withdrawn" = "cancelled"
   ): readonly InboxMessage[] {
     const list = this.state[target];
     const count = Math.min(Math.max(deleteCount, 0), list.length - start);
@@ -211,13 +305,16 @@ export class LoopInbox {
       demotedFrom: null
     });
     const removed = list.splice(start, count);
+    if (op === "cancel") for (const { messageId } of removed) {
+      const steering = this.steering.get(messageId);
+      if (steering?.surface === "cli") this.recordSteering(steering, { messageId, status: "dropped", turn: steering.targetTurn, reason });
+    }
     this.notify({ kind: "inbox", op, target, messageIds: removed.map((message) => message.messageId) });
     return removed;
   }
 
   /** Rebuild the two lanes from this session's committed `loop/inbox` rows. */
-  private replay(): void {
-    const events = this.session.readEvents();
+  private replay(events: readonly EvidenceEvent[]): void {
     for (const event of events) {
       if (event.event_type !== "loop/inbox") {
         continue;
@@ -237,7 +334,15 @@ export class LoopInbox {
       throw new Error(`agent inbox: loop/inbox row ${event.id} splices outside the replayed queue`);
     }
     const inserted = meta.op === "insert" ? [this.replayMessage(meta, event, events)] : [];
+    if (meta.op === "cancel") for (const message of list.slice(meta.start, meta.start + meta.removedCount)) {
+      const steering = this.steering.get(message.messageId);
+      if (steering?.surface === "cli") this.steering.delete(message.messageId);
+    }
+    if (meta.steering?.disposition && meta.steering.disposition.status !== "carried") this.steering.delete(meta.steering.disposition.messageId);
     if (inserted.length > 0) {
+      const steering = meta.steering ?? (meta.origin === "steer"
+        ? { surface: "cli" as const, principalRef: "local-writer", targetTurn: extractEnvelope(event.meta_json)?.turn ?? null } : undefined);
+      if (steering !== undefined) this.steering.set(inserted[0]!.messageId, steering);
       this.assertUnique(inserted[0]!.messageId, event);
       if (meta.clientRequestId !== undefined) {
         const bytes = readQueuedInputBytes(this.session.workspace, events, event, inserted[0]!.messageId,
@@ -281,7 +386,7 @@ export class LoopInbox {
     if (meta.payloadFormat === NATIVE_IMAGE_INPUT_FORMAT) {
       return Object.freeze({ messageId, ...decodeNativeImageInput(bytes), origin: meta.origin, inputEventId: event.id });
     }
-    return { messageId, text: bytes.toString("utf8"), origin: meta.origin };
+    return Object.freeze({ messageId, text: bytes.toString("utf8"), origin: meta.origin });
   }
 
   private assertUnique(messageId: string, event: EvidenceEvent): void {

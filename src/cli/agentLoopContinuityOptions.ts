@@ -1,7 +1,11 @@
+import { userInfo } from "node:os";
+import { sha256Hex } from "../utils/hash.js";
+import { agentMarker } from "../vault/operatorContext.js";
+import type { SteeringOwner } from "../agent/steering.js";
 import chalk from "chalk";
 import type { Command } from "commander";
 import { parseRunLimits, type RunLimits } from "../agent/runLimits.js";
-import { listenForSteerFrames, type SteerTarget } from "../agent/steerIpc.js";
+import { listenForChatSteerFrames, listenForSteerFrames, type SteerTarget } from "../agent/steerIpc.js";
 import { resolveLatestSession } from "../session/latestSession.js";
 import { SessionResumeRefused } from "../session/sessionResume.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
@@ -48,6 +52,7 @@ export interface ContinuityRun {
   readonly planMode: boolean;
   readonly runLimits: RunLimits | undefined;
   readonly interactiveSteer: boolean;
+  readonly chatOwner?: SteeringOwner;
   /** Installs the IPC steer listener on the composed handle; a no-op without `--interactive-steer`. */
   listen(target: SteerTarget): () => void;
 }
@@ -61,6 +66,17 @@ export function continuedSession(io: AgentLoopCliIo, context: { readonly workspa
   for (const row of latest.skipped) io.error(chalk.dim(escapeTerminalControls(`  skipped ${row.sessionId}: ${row.reason}`)));
   io.fail();
   return null;
+}
+
+function chatSteeringOwner(io: AgentLoopCliIo): SteeringOwner | undefined {
+  if (agentMarker() !== null) return undefined;
+  try {
+    const { uid, username } = userInfo();
+    return { surface: "chat", principalRef: uid >= 0 ? `terminal-uid:${uid}` : `terminal-account:${sha256Hex(username)}` };
+  } catch {
+    io.error("Chat steering is unavailable because the local account could not be identified.");
+    return undefined;
+  }
 }
 
 /** Validates the continuity flags against the rest of the run; null after a reported refusal. */
@@ -93,10 +109,19 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
   if (limits.conditions.length > 0) (opts.json ? io.error : io.log)(chalk.dim(`run limits: ${limits.conditions.join(", ")}; a breach ends the run with a signed limit cause`));
   if (opts.plan) (opts.json ? io.error : io.log)(chalk.dim("plan mode: only READ_ONLY tools run in this turn; execute the plan with a later turn without --plan"));
   const interactiveSteer = opts.interactiveSteer === true;
+  const chatOwner = interactiveSteer ? chatSteeringOwner(io) : undefined;
   return {
+    ...(chatOwner === undefined ? {} : { chatOwner }),
     session, continued: opts.continue === true, planMode: opts.plan === true,
     runLimits: limits.conditions.length === 0 ? undefined : limits.limits, interactiveSteer,
-    listen: (target) => interactiveSteer ? listenForSteerFrames(target, process as unknown as Parameters<typeof listenForSteerFrames>[1]) : () => undefined
+    listen: target => {
+      if (!interactiveSteer) return () => undefined;
+      const stopLegacy = listenForSteerFrames(target, process as unknown as Parameters<typeof listenForSteerFrames>[1]);
+      const stopChat = target.steerChat && listenForChatSteerFrames(target.steerChat,
+        process as unknown as Parameters<typeof listenForChatSteerFrames>[1],
+        () => io.error("The chat parent could not receive a steering message. Inspect the session for its recorded outcome."));
+      return () => { stopChat?.(); stopLegacy(); };
+    }
   };
 }
 
