@@ -121,7 +121,7 @@
       "name": "MCP stdio",
       "enforcementPoints": [
         { "path": "src/mcp/nativeMcpClient.ts", "symbol": "mountNativeMcpServer" },
-        { "path": "src/mcp/nativeMcpClient.ts", "symbol": "StdioClientTransport" }
+        { "path": "src/mcp/nativeMcpStdioLaunch.ts", "symbol": "createNativeMcpStdioTransport" }
       ],
       "evidence": "Tool evidence rows for each call; mount refusals",
       "status": "enforced",
