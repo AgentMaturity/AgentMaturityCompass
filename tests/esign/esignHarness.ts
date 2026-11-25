@@ -17,7 +17,7 @@ import { initWorkspace } from "../../src/workspace.js";
  * Shared fixture for the HP-40 tests. Each test file mocks `interactiveOperator` itself (vi.mock must sit in the test
  * file). The fixture clears the agent markers (this suite may run under a coding agent); tests call vi.unstubAllEnvs.
  */
-export const OWNER_PASSWORD = "esign-owner-password-0001";
+const OWNER_PASSWORD = "esign-owner-password-0001";
 export const APPROVER_PASSWORD = "esign-approver-password-0002";
 export const SECOND_PASSWORD = "esign-second-password-0003";
 

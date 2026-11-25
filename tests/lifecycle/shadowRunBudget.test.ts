@@ -227,7 +227,7 @@ describe("drift reports and shadow sessions", () => {
     const { workspace, plan } = await canary();
     const subjectSessions = async () => ((await canaryDriftReport(workspace, AGENT, "when-tripped")).report.body.describe as
       { subject: { sessions: number } }).subject.sessions;
-    const link = (id: string) => { const run = prepared(workspace, plan, id); finishShadowRun(run, reserveShadowRun(run)); };
+    const link = (id: string) => { const run = prepared(workspace, plan, id as ReturnType<typeof randomUUID>); finishShadowRun(run, reserveShadowRun(run)); };
     const shadowId = session(workspace, { version: candidate, shadow: plan });
     expect(await subjectSessions()).toBe(1); // admitted shadow row, no signed link yet: counted
     link(shadowId);

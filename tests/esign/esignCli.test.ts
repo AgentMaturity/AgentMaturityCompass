@@ -184,8 +184,8 @@ describe("records and ledger", () => {
     expect(signingStatement({ record: pkg, meaning, printedName: "Ada", username: "ada", request: null })).toContain("package digest: bbbb");
     expect(signingStatement({ record: { kind: "record-digest", fileName: "a.txt", sizeBytes: 1, sha256: "a".repeat(64), label: "note" }, meaning,
       printedName: "Ada", username: "ada", request: null })).toContain("label: note");
-    expect(approvalDecisionRecord({ ...request, toolName: "amc.vault.dsar.erase" }, "DENY", "anything").reasonSha256)
-      .toBe(sha256Hex("Erasure review denied."));
+    expect(approvalDecisionRecord({ ...request, toolName: "amc.vault.dsar.erase" }, "DENY", "anything"))
+      .toMatchObject({ reasonSha256: sha256Hex("Erasure review denied.") });
   });
 
   test("AMC_NO_SIGN refuses any ledger write; a workspace without a ledger lists no signatures", async () => {
