@@ -9,7 +9,8 @@ with "remote execution is not configured", and one real backend, `container`, wh
 container through docker or podman on this machine (see "The container backend" below). There is no SSH or micro-VM
 backend, and AMC itself opens no network connection for any backend.
 
-**Status: implemented, NOT TESTED. The container backend has never been run against a real container runtime.**
+**Status: implemented and tested with a stand-in program only. AMC's tests run the container backend against a fake
+`docker` and `podman` that record what AMC asks for; it has never been run against a real container runtime.**
 
 ## Turning it on
 
@@ -175,7 +176,10 @@ container name and the exact argument list AMC built, with `provenByAmc: false` 
 - The script runs as a file (`/bin/sh /amc-run/script.sh`), not with `-c`.
 - The `--version` and `image inspect` checks (up to 15 seconds each) and the final removal run outside the command's
   time limit.
-- The flag spellings follow the docker and podman documentation and have never been run against either program.
+- The flag spellings follow the docker and podman documentation and have never been run against either program. Not
+  checked: whether podman accepts a bare `readonly` in `--mount`; whether `--user=<uid>:<gid>` works under rootless
+  podman without `--userns=keep-id`; whether `--memory-swap`, `--cpus` and `--pids-limit` apply under rootless cgroups;
+  whether older docker releases accept `--ipc=private` and `--pull=never`.
 
 ## Known limits of the seam
 
