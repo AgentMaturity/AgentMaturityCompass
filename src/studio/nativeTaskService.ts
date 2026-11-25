@@ -60,7 +60,7 @@ const MOVING = "Committed history was changing while it was read, so no authenti
 const UNSETTLED = "Committed history kept changing while it was read, for 30 s, so no authenticated snapshot could be taken. Nothing was concluded from a partial read; refresh once writers are quiet.";
 /** How long a steer request waits for the agent to read the text before it answers "pending". */
 const STEER_ANSWER_MS = 10_000;
-const STEER_UNREAD = "The agent has not read it yet. It reads it at its next safe point, after the step it is on now (a tool call, or a wait for approval); it then shows in the conversation.";
+const STEER_UNREAD = "The agent has not read it yet. It reads it at its next safe point, after the step it is on now (a tool call, or a wait for approval), and the conversation then shows it. If the turn ends first, it is not used.";
 const reasonOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 /** A task's error when no runtime of this process holds it: the kept refusal of its latest turn, else a possibly started one. */
 const restingError = (d: NativeTaskDescriptor): string | null => d.lastFailure?.revision === d.revision ? turnFailureWords(d.lastFailure)
@@ -362,11 +362,13 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     let ready = false;
     try {
       const readiness = checkToolsetReadiness(workspace, { snapshot: tools });
-      toolBlockers = readiness.blockers;
-      const policy = loadApprovalPolicy(workspace).approvalPolicy.actionClasses.WRITE_HIGH;
-      ready = tools.signatureValid && readiness.ready && verifyApprovalPolicySignature(workspace).valid
-        && inspectRuntimeFirewallPolicy(workspace).integrity === "trusted"
-        && verifyBudgetsConfigSignature(workspace).valid && !!policy && policy.requiredApprovals > 0;
+      const policy = loadApprovalPolicy(workspace).approvalPolicy.actionClasses.WRITE_HIGH, firewall = inspectRuntimeFirewallPolicy(workspace);
+      // Every unmet condition by name, so the page says which one to fix (a missing firewall is already a readiness blocker).
+      toolBlockers = [...readiness.blockers, ...(firewall.integrity === "invalid" ? [`${firewall.reason ?? "the runtime firewall policy does not verify"} — inspect: amc firewall status`] : []),
+        ...(verifyApprovalPolicySignature(workspace).valid ? [] : ["the approval policy signature does not verify"]),
+        ...(verifyBudgetsConfigSignature(workspace).valid ? [] : ["the budgets signature does not verify"]),
+        ...(policy && policy.requiredApprovals > 0 ? [] : ["the WRITE_HIGH approval policy has no reviewer quorum"])];
+      ready = tools.signatureValid && toolBlockers.length === 0 && firewall.integrity === "trusted";
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
     const providers: NativeTaskConfiguration["providers"][number][] = [{ id: "stub", local: true, model: "fixed", credential: null, input: inputCapabilities("stub") }];
       if (!actor.demo) for (const id of CREDENTIALED) {

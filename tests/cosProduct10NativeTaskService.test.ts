@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -130,11 +130,19 @@ describe("P10 native task media lifecycle", () => {
       const result = s.steer(actor, started.taskId, { expectedRevision: started.revision, text: "Use the staging database." });
       await vi.advanceTimersByTimeAsync(10_000);
       await expect(result).resolves.toEqual({ status: "pending", turn: null,
-        reason: "The agent has not read it yet. It reads it at its next safe point, after the step it is on now (a tool call, or a wait for approval); it then shows in the conversation." });
+        reason: "The agent has not read it yet. It reads it at its next safe point, after the step it is on now (a tool call, or a wait for approval), and the conversation then shows it. If the turn ends first, it is not used." });
       failReceipt(new Error("runtime request timed out")); // a later failure stays the runtime's record; nothing rejects unhandled
       await vi.advanceTimersByTimeAsync(0);
     } finally { vi.useRealTimers(); }
     expect(pending[0]!.steer).toHaveBeenCalledExactlyOnceWith("Use the staging database.");
+  });
+
+  test("setup names each unmet workspace-tool condition instead of one generic sentence", async () => {
+    writeFileSync(join(root, ".amc", "budgets.yaml.sig"), "not a signature");
+    const config = await service().configuration(actor);
+    expect(config.scope.ready).toBe(false);
+    expect(config.scope.message).toContain("Workspace tools are unavailable: ");
+    expect(config.scope.message).toContain("the budgets signature does not verify");
   });
 
   test("a folder this machine never trusted is refused at start with the reason and the command, before any runtime starts", async () => {

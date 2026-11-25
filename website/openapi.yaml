@@ -2671,6 +2671,23 @@ components:
                   nullable: true
                 reason:
                   type: string
+            - type: object
+              additionalProperties: false
+              required:
+                - status
+                - turn
+                - reason
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - pending
+                turn:
+                  type: "null"
+                reason:
+                  type: string
+              description: Sent, and not read by the agent within Studio's 10 s answer window (it is on a tool call or an
+                approval wait). The session record shows when it is read.
     NativeTaskFork:
       type: object
       additionalProperties: false
