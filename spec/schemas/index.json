@@ -133,7 +133,7 @@
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/conformance-results.schema.json",
       "name": "conformance-results.schema.json",
-      "sha256": "4ab5835b266a85e042f7515c9dc5de7ca85ca8ff0d683452008f0b037b7c8874"
+      "sha256": "a69011606343f0b3cb9edaddbe4cb97362a7ffbc90f9397fedd3f5a97a2f643d"
     },
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/control-record.schema.json",
