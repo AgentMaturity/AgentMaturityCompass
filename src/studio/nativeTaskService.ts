@@ -1,4 +1,5 @@
-import { requireWorkspaceTrust, suppliedTrustConsent, TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
+import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
+import { answerSteerWithin, assertFolderTrustedForRuntime, workspaceToolBlockers } from "./nativeTaskGuidance.js";
 import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
 import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, dispatchNativeTaskInput, nativeTaskInputCapabilities,
@@ -16,11 +17,8 @@ import { credentialRef } from "../credentials/credentialRef.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
-import { loadApprovalPolicy, verifyApprovalPolicySignature } from "../approvals/approvalPolicyEngine.js";
-import { verifyBudgetsConfigSignature } from "../budgets/budgets.js";
 import { verifyNativeTaskEvidence } from "./nativeTaskVerdict.js";
 import { loadTrustContext } from "../trust/trustContext.js";
-import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { ControlCheckpointRootInWorkspaceError, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { planRequiresAgentLease } from "../tools/guards/compiledPolicyGuard.js";
 import { isActionClass } from "../governor/actionCatalog.js";
@@ -42,7 +40,7 @@ import { deriveExecutionStatus } from "../execution/executionContract.js";
 import { sessionReceipts } from "../execution/executionStatus.js";
 import { assertNativeStorageAdmission, nativeTurnFailure, nativeTurnFailureWords, nativeUpdateStartupRefusal, turnFailureWords } from "./nativeResidency.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
-  type NativeTaskService, type NativeTaskState, type NativeTaskSteerResult, type NativeTaskView } from "./nativeTaskTypes.js";
+  type NativeTaskService, type NativeTaskState, type NativeTaskView } from "./nativeTaskTypes.js";
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 120_000,
   idleTimeoutMs: 15 * 60_000, lifetimeMs: 60 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: 16_384 });
 /** Credentialed providers and their references; stub and ollama (a local model server) need none. */
@@ -58,9 +56,6 @@ const SETTLE_MS = 30_000;
 const PAGE_READ_ATTEMPTS = 5;
 const MOVING = "Committed history was changing while it was read, so no authenticated snapshot is shown yet. Nothing was concluded from a partial read; refresh in a moment.";
 const UNSETTLED = "Committed history kept changing while it was read, for 30 s, so no authenticated snapshot could be taken. Nothing was concluded from a partial read; refresh once writers are quiet.";
-/** How long a steer request waits for the agent to read the text before it answers "pending". */
-const STEER_ANSWER_MS = 10_000;
-const STEER_UNREAD = "The agent has not read it yet. It reads it at its next safe point, after the step it is on now (a tool call, or a wait for approval), and the conversation then shows it. If the turn ends first, it is not used.";
 const reasonOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 /** A task's error when no runtime of this process holds it: the kept refusal of its latest turn, else a possibly started one. */
 const restingError = (d: NativeTaskDescriptor): string | null => d.lastFailure?.revision === d.revision ? turnFailureWords(d.lastFailure)
@@ -362,13 +357,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     let ready = false;
     try {
       const readiness = checkToolsetReadiness(workspace, { snapshot: tools });
-      const policy = loadApprovalPolicy(workspace).approvalPolicy.actionClasses.WRITE_HIGH, firewall = inspectRuntimeFirewallPolicy(workspace);
-      // Every unmet condition by name, so the page says which one to fix (a missing firewall is already a readiness blocker).
-      toolBlockers = [...readiness.blockers, ...(firewall.integrity === "invalid" ? [`${firewall.reason ?? "the runtime firewall policy does not verify"} — inspect: amc firewall status`] : []),
-        ...(verifyApprovalPolicySignature(workspace).valid ? [] : ["the approval policy signature does not verify"]),
-        ...(verifyBudgetsConfigSignature(workspace).valid ? [] : ["the budgets signature does not verify"]),
-        ...(policy && policy.requiredApprovals > 0 ? [] : ["the WRITE_HIGH approval policy has no reviewer quorum"])];
-      ready = tools.signatureValid && toolBlockers.length === 0 && firewall.integrity === "trusted";
+      const unmet = workspaceToolBlockers(workspace, readiness.blockers);
+      toolBlockers = unmet.blockers;
+      ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
     const providers: NativeTaskConfiguration["providers"][number][] = [{ id: "stub", local: true, model: "fixed", credential: null, input: inputCapabilities("stub") }];
       if (!actor.demo) for (const id of CREDENTIALED) {
@@ -411,13 +402,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     // P2-37: the agent's signed prompt pack and A4 context plugin; an unverified one refuses here in a regulated workspace.
     const agentContext = loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: regulatedLeaseProfile(workspace).regulated });
     const childEnv = childEnvironment(d.provider);
-    // SH-SANDBOX-07: a folder this machine never trusted is refused by the runtime as it opens the session, where the
-    // reason cannot cross ACP. Ask the same question here, before any runtime starts, so the task says why and what to run.
-    // Consent given at Studio start (AMC_TRUST_WORKSPACE=1) goes to the runtime, which records it.
-    if (suppliedTrustConsent(undefined, childEnv) === null) {
-      const trust = requireWorkspaceTrust(workspace, null, { env: childEnv });
-      if (!trust.ok) throw new NativeTaskServiceError("WORKSPACE_NOT_TRUSTED", 409, trust.reason);
-    }
+    assertFolderTrustedForRuntime(workspace, childEnv);
     const lease = runtimeLease(entry, config.scope);
     entry.client = await AMCNativeClient.start(bindStudioSteeringLaunch({ workspace, command, ...(lease ? { leaseToken: lease.token } : {}), env: { ...childEnv,
       ...(agentContext.systemPrompt === null ? {} : { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: agentContext.systemPrompt }),
@@ -660,12 +645,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         if (error instanceof AMCNativeRefusedError) throw new NativeTaskServiceError("STEERING_REFUSED", 409, "The native runtime refused steering for this turn.");
         throw error;
       });
-      // The runtime answers when the agent reads the text, and a turn waiting on a tool call or an approval reads nothing
-      // for minutes. Answer the person after a short wait instead; what happens later is in the session record.
-      let timer: NodeJS.Timeout | undefined;
-      const unread = new Promise<NativeTaskSteerResult>(done => { timer = setTimeout(() => done({ status: "pending", turn: null, reason: STEER_UNREAD }), STEER_ANSWER_MS); });
-      answer.catch(() => { /* After the window a failure is the runtime's record, not this request's. */ });
-      return Promise.race([answer, unread]).finally(() => clearTimeout(timer));
+      return answerSteerWithin(answer);
     },
     cancel(actor, taskId, expectedRevision) { const entry = control(actor, taskId, expectedRevision);
       if (entry.preparation || entry.state === "starting" || (entry.state === "running" && !entry.turn)) { entry.startupCancelled = true; void stop(entry); }
