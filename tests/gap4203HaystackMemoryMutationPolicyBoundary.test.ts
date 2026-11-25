@@ -161,7 +161,7 @@ describe("GAP-4203 Haystack memory mutation policy boundary", () => {
     const item = result.items[0]!;
     const receipt = result.receipts[0]!;
 
-    expect(receipt.decision).toBe("accepted");
+    expect(receipt.decision).toBe("held-for-review"); // HP-18: a new lesson waits for a person's review
     expect(receipt.policyDecision.status).toBe("allowed");
     expect(receipt.policyDecision.policyId).toBe("reasoning-memory-writeback-v1");
     expect(receipt.policyDecision.retentionTag).toBe(item.retentionTag);
@@ -202,7 +202,7 @@ describe("GAP-4203 Haystack memory mutation policy boundary", () => {
       episodeSelector: episode.episodeId
     });
 
-    expect(first.receipts[0]!.decision).toBe("accepted");
+    expect(first.receipts[0]!.decision).toBe("held-for-review");
     expect(second.receipts[0]!.decision).toBe("merged");
     expect(second.receipts[0]!.policyDecision.status).toBe("allowed");
     expect(second.receipts[0]!.policyDecision.rollbackPlan).toMatchObject({

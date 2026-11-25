@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { openLedger } from "../ledger/ledger.js";
-import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
+import { claimMemoryReviewSessionCapability, MEMORY_REVIEW_BINARY, runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
 import { resolveAgentId } from "../fleet/paths.js";
+import { recordLedgerHead } from "../session/ledgerHeadAnchor.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import { listReasoningMemoryEntries, reasoningMemoryItemFile, reviewedReasoningMemoryItem, saveReviewedReasoningMemoryItem,
   type ReasoningMemoryItem } from "./reasoningMemory.js";
-import { BASELINE_AUDIT_TYPE, BASELINE_SESSION_PREFIX, approvalKey, gateReasoningMemory, hasVerifyingSignature, itemIntegrityProblem, readMemoryApprovals, REVIEW_AUDIT_TYPE,
-  REVIEW_SESSION_PREFIX, type HeldReasoningMemory } from "./reasoningMemoryGate.js";
+import { BASELINE_AUDIT_TYPE, BASELINE_SESSION_PREFIX, approvalKey, gateReasoningMemory, hasVerifyingSignature, itemBelongsTo, itemIntegrityProblem,
+  MISPLACED_REASON, readMemoryApprovals, REVIEW_AUDIT_TYPE, REVIEW_SESSION_PREFIX, type HeldReasoningMemory } from "./reasoningMemoryGate.js";
 
 /**
  * HP-18: a person's review of agent-derived reasoning memory. `amc memory show <id>` prints the item's digest; accept
@@ -16,7 +17,8 @@ import { BASELINE_AUDIT_TYPE, BASELINE_SESSION_PREFIX, approvalKey, gateReasonin
  * sealed ledger row (the item digest, never its text) written before the item changes. A signing failure, a changed
  * item or a caller that is not a person at their own terminal refuses; nothing here falls back to accepting.
  */
-const BINARY = "amc-memory-review";
+/** Only this module may open `memory-review-` and `memory-baseline-` ledger sessions (claimed once, kept private). */
+const SESSION_CAPABILITY = claimMemoryReviewSessionCapability();
 const MAX_BASELINE_ITEMS = 2000;
 
 function assertPerson(workspace: string, what: string): void {
@@ -72,8 +74,7 @@ export function previewExistingReasoningMemory(workspace: string, agentId?: stri
   const { reviewed } = readMemoryApprovals(workspace); // unverifiable records refuse the listing
   for (const { file, item } of listReasoningMemoryEntries(workspace, agent)) {
     if (!item || item.status !== "active") continue;
-    const problem = !/^mem_[a-f0-9]{16}$/.test(String(item.memoryId)) ? "the item ID is not one AMC writes"
-      : item.agentId !== agent ? "the item names another agent"
+    const problem = !itemBelongsTo(agent, file, item) ? MISPLACED_REASON
       : reviewed.has(approvalKey(agent, item.memoryId)) ? "a person already decided this item; the list never overrides that decision"
       : itemIntegrityProblem(workspace, file, item)
       ?? (hasVerifyingSignature(workspace, file) ? null : "the item has no verifying artifact signature; accept it on its own");
@@ -106,12 +107,16 @@ function signRow(workspace: string, prefix: string, meta: Record<string, unknown
   try {
     return runImmediateTransaction(ledger.db, () => {
       const sessionId = `${prefix}${randomUUID()}`;
-      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: BINARY, binarySha256: sha256Hex(BINARY) });
+      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: MEMORY_REVIEW_BINARY, binarySha256: sha256Hex(MEMORY_REVIEW_BINARY),
+        capability: SESSION_CAPABILITY });
       const entry = ledger.appendEvidenceDetailed({ sessionId, runtime: "unknown", eventType: "audit", meta: { ...meta, source: "ops", trustTier: "OBSERVED" } });
       ledger.sealSession(sessionId);
       return entry.id;
     });
   } finally {
+    // The seal inside the transaction cannot raise this machine's head mark (the row was not committed yet); raise it
+    // now, so a decision cut off the end of the ledger later is seen by the gate.
+    recordLedgerHead(workspace, "sqlite");
     ledger.close();
   }
 }

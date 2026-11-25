@@ -173,6 +173,8 @@ export function trySignArtifactFile(input: {
   workspace: string;
   path: string;
   artifactKind: ArtifactSignature["artifactKind"];
+  /** The exact bytes just written: signed instead of re-reading a file someone else may have replaced. */
+  bytes?: Buffer;
 }): { sigPath: string; signature: ArtifactSignature } | null {
   try {
     return signArtifactFile(input);
