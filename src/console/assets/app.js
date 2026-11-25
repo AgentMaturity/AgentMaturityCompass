@@ -6,6 +6,7 @@ import { activationRouteHtml, approvalsTileHtml, firstStepActionHtml, homeStartH
 import { renderNativeTasksPage } from "./nativeTasks.js";
 import { renderAgentSessionsInto } from "./agentSessions.js";
 import { approvalCallHtml, offersApprove } from "./approvalCallView.js";
+import { bindSignButtons } from "./approvalSign.js";
 import { renderGovernorOutcomes } from "./governorOutcomes.js";
 import { toolRatesHtml } from "./runtimeRates.js";
 import { fleetInventoryHtml, wireFleetInventory } from "./fleetInventory.js";
@@ -1778,6 +1779,7 @@ async function renderApprovals() {
             <button class="secondary" data-sim="${htmlEscape(row.approvalRequestId)}" title="Allow it only as a dry run: AMC records what would happen and does nothing">Dry run only</button>`
               : selectedApprovalId ? "" : `<a class="button secondary" href="./approvals?agent=${encodeURIComponent(row.agentId || agentId)}&approval=${encodeURIComponent(row.approvalRequestId)}">See the call to decide</a>`}
             <button class="danger" data-deny="${htmlEscape(row.approvalRequestId)}">Deny</button>
+            ${a4Rows.includes(row) || a4.a4ProjectOf(row.intentId) || row.approvalRequestId.startsWith("a4gate_") ? "" : `<button class="secondary" data-sign="${htmlEscape(row.approvalRequestId)}" data-sign-approve="${offersApprove(row, false) ? "1" : "0"}" title="Record this decision with your electronic signature">Sign…</button>`}
           </div>`;
     }
     return approvalActorAllowed && row.status === "PENDING"
@@ -1896,6 +1898,7 @@ async function renderApprovals() {
       });
     });
   }
+  bindSignButtons(body, (done) => { void renderApprovals().then(() => setStatus(done)); }); // HP-40: signing in the console (approvalSign.js)
   subscribeOrgSse((event) => {
     if (String(event?.type || "").startsWith("APPROVAL_")) {
       void renderApprovals();

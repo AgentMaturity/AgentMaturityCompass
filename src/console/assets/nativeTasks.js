@@ -1,3 +1,4 @@
+import { bindNativeTaskSteer } from "./nativeTaskSteer.js";
 import { apiNativeRequest, getAdminToken } from "./api.js";
 import { nativeTasksShell, providerLabel, renderTaskScope, renderTaskIdentity, renderTaskApprovals,
   renderTaskVerification, renderTaskValidationSetup, renderTaskValidation, renderTaskList, taskStateLabel, appendTaskEvent,
@@ -162,6 +163,8 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     } finally { clearTimeout(timeout); for (const signal of signals) signal.removeEventListener("abort", abort); }
   }
   const endpoint = (id, suffix = "") => `${API}/${encodeURIComponent(id)}${suffix}?agentId=${encodeURIComponent(task?.agentId || selectedAgent)}`;
+  // HP-07: the steer control; its answer is a disposition, so it goes around mutate() and never marks the view stale.
+  const steerControls = bindNativeTaskSteer({ el, listen, getTask: () => task, endpoint, post: (path, body) => request(path, { method: "POST", body }) });
   const workspaceScope = () => {
     const url = new URL(window.location.href), parts = url.pathname.split("/").filter(Boolean);
     return `${url.origin}${parts[0] === "w" ? `/w/${parts[1] || ""}` : parts[0] === "host" ? "/host" : ""}`;
@@ -277,6 +280,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     el("nativeTaskCancel").hidden = !task || !["starting","running","cancel-requested"].includes(task.state);
     el("nativeTaskCancel").disabled = stale || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine || task?.state === "cancel-requested";
     el("nativeTaskCancel").textContent = task?.state === "cancel-requested" ? "Stop requested" : "Stop task";
+    steerControls(task, stale || mutation || reconciling || !navigator.onLine);
     el("nativeTaskRelease").hidden = !task || !["idle","failed"].includes(task.state) || !task.sessionId;
     el("nativeTaskResume").hidden = !task || !task.canResume;
     el("nativeTaskVerify").hidden = !task || !["idle","released","closed","failed"].includes(task.state) || !task.sessionId;

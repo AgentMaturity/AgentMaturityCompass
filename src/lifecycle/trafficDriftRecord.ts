@@ -30,6 +30,13 @@ export function recordDriftReport(workspace: string, agentId: string, body: Reco
   });
 }
 
+/** The newest signed drift report of the agent (the verified head of its stream), or null when none was recorded. Reads only. */
+export function readLatestDriftReport(workspace: string, agentId: string): { sequence: number; ts: number; report: Record<string, unknown> } | null {
+  const head = readNativeUpdateJournal(workspace, driftStream(agentId));
+  if (head === null) return null;
+  return { sequence: head.sequence, ts: head.row.ts, report: head.meta as Record<string, unknown> };
+}
+
 const summarySchema = z.object({
   schema: z.literal(TRAFFIC_DRIFT_SCHEMA),
   mode: z.enum(["canary", "window"]),

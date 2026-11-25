@@ -55,6 +55,7 @@ import { handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasks
 import { handleOperatorRoute } from './operatorRouter.js';
 import { handleLifecycleRoute } from './lifecycleRouter.js';
 import { handleA4Route } from '../a4/a4Router.js';
+import { handleConsoleReadRoute } from './consoleReadRouter.js';
 
 export type ApiAuthPolicy = 'public' | 'protected';
 export type ApiValidationPolicy = 'schema-validated' | 'router-local' | 'passthrough';
@@ -482,6 +483,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: workspaceRoute(handleDomainProofRoute)
+  },
+  {
+    id: 'console-read',
+    description: 'Read-only console pages: evolve runs, harness records, rewind plans, signatures, validation packages, monitoring, held memory (HP-47)',
+    prefixes: ['/api/v1/console'],
+    methods: ['GET'],
+    auth: 'protected',
+    validationPolicy: 'router-local',
+    handler: workspaceRoute(handleConsoleReadRoute)
   },
   {
     id: 'memory',
