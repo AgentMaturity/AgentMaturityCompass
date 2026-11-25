@@ -96,7 +96,15 @@ async function monitoringState(workspace: string, agentId: string, res: ServerRe
     try { return { value: read() }; }
     catch (error) { return { error: error instanceof Error && /rollback|fork|sequence|signed|different agent/i.test(error.message) ? error.message : "could not be read" }; }
   };
-  const canary = part(() => readCanaryState(workspace, agentId));
+  const { listUsers } = await import("../auth/authApi.js");
+  // The record names its actor by user id; the page shows the username (a removed account reads as an owner).
+  const canary = part(() => {
+    const state = readCanaryState(workspace, agentId);
+    if (state === null) return null;
+    let actorName: string | null = null;
+    try { actorName = listUsers(workspace).find((user) => user.userId === state.change.actor)?.username ?? null; } catch { /* no verified users file: no name */ }
+    return { ...state, actorName };
+  });
   const plan = "value" in canary ? canary.value?.change.plan ?? null : null;
   const shadow = plan === null ? null : part(() => shadowSpend(workspace, agentId, plan.planId));
   answer(res, { agentId, canary, shadow, drift: part(() => readLatestDriftReport(workspace, agentId)) });

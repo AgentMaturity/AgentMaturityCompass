@@ -3,7 +3,7 @@
 // the signed record (no message text); an auditor checks it with amc-verify or amc session verify-export.
 import { apiDownload, apiGet, applyRoleGates, getCurrentUser } from "./api.js";
 import { esc, moreInfo } from "./pageKit.js";
-import { el, words } from "./hpKit.js";
+import { el, visible, words } from "./hpKit.js";
 
 const OUTCOMES = { "no result recorded": "not finished, or no result recorded yet", OK: "ran", DENIED: "refused, did not run", ERROR: "failed", CANCELLED: "cancelled", TOOL_OUTCOME_UNKNOWN: "may have run (outcome unknown)" };
 const ABOUT = "Every chat or run of the agent, from a terminal or this console. Each action is listed with its result and who approved it. \"Export for auditor\" saves the signed record of one session; an auditor can check it with amc-verify, without AMC.";
@@ -17,9 +17,9 @@ const HOOK_CODES = { HOOKS_UNTRUSTED: "the hooks file is not trusted on this mac
 function hooksNode(session) {
   const hooks = Array.isArray(session.hooks) ? session.hooks : [];
   const refusals = hooks.filter((run) => run.event === "PermissionRequest" && run.decision === "deny").length;
-  const items = hooks.map((run) => el("li", { text: `${words(run.event)} hook${run.toolName ? ` for ${run.toolName}` : ""}${run.preApproval ? " (before the approval question)" : ""} `
+  const items = hooks.map((run) => el("li", { text: visible(`${words(run.event)} hook${run.toolName ? ` for ${run.toolName}` : ""}${run.preApproval ? " (before the approval question)" : ""} `
     + `${HOOK_DECISIONS[run.decision] ?? words(run.decision).toLowerCase()}${run.code ? ` (${HOOK_CODES[run.code] ?? words(run.code).toLowerCase()})` : ""}`
-    + `${run.ignored?.length ? `; its "${run.ignored.join("\", \"")}" answer was ignored, because a hook cannot allow anything` : ""}${run.durationMs === null ? "" : `, ${run.durationMs} ms`}.` }));
+    + `${run.ignored?.length ? `; its "${run.ignored.join("\", \"")}" answer was ignored, because a hook cannot allow anything` : ""}${run.durationMs === null ? "" : `, ${run.durationMs} ms`}.`) }));
   return el("div", { class: "agent-session-hooks" },
     refusals ? el("p", { class: "status-bad", text: `Hooks refused ${refusals} permission request(s) in this session.` }) : null,
     el("details", { class: "more-info" }, el("summary", { text: `Hooks that ran (${hooks.length}${session.moreHooks ? "+" : ""})` }),

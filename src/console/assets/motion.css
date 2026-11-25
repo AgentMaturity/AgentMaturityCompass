@@ -42,10 +42,14 @@ details[open] > :not(summary) {
 
 [aria-busy="true"] {
   position: relative;
-  color: var(--muted);
   background-image: linear-gradient(90deg, transparent 0%, var(--accent-soft) 50%, transparent 100%);
   background-size: 200% 100%;
   animation: amc-sheen 1.2s linear infinite;
+}
+
+/* Busy text is muted, except on a button: muted text on a filled button's colour cannot be read. */
+[aria-busy="true"]:not(button) {
+  color: var(--muted);
 }
 
 /* Status that just changed draws the eye once. */

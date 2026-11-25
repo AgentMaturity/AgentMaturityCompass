@@ -187,6 +187,8 @@ export async function handleConsoleReadRoute(pathname: string, method: string, r
   if (!pathname.startsWith(`${PREFIX}/`)) return false;
   if (method !== "GET") { apiError(res, 405, "These console routes only read."); return true; }
   const rest = pathname.slice(PREFIX.length);
+  // Every part below is decoded with decodeURIComponent; a malformed escape is the caller's mistake (400), not a 500.
+  try { decodeURIComponent(rest); } catch { apiError(res, 400, "The address has a malformed %-escape."); return true; }
   const part = (at: number) => decodeURIComponent(rest.split("/")[at] ?? "");
   if (rest === "/evolve/runs") { await evolveRuns(workspace, res); return true; }
   if (/^\/evolve\/runs\/[^/]+$/.test(rest)) { await evolveRun(workspace, part(3), res); return true; }
