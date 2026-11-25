@@ -183,7 +183,11 @@ Keys are stable; lanes cite them.
 - HP-41 Source adds signed evidence packages for IQ/OQ/PQ, historical SR 11-7 and EU AI Act Annex IV,
   per-control GRC evidence and a printable HTML binder. Provider records and installed-release binding remain open.
 - HP-42 Production monitoring: C12 adds signed native update-policy admission and a signed post-market
-  monitoring report. Version canary, shadow routing, and traffic-level drift remain proposed.
+  monitoring report. Lane prod-monitor part 2 adds a signed version canary (owner plan, deterministic signed assignment
+  at session start that refuses only off-arm candidate sessions, automatic hold on a tripped stop condition, owner promote
+  and rollback), signed traffic-level drift reports from verified session evidence, and a shadow run preflight. NOT
+  TESTED. Shadow execution remains open (the candidate composition cannot be rebuilt outside its run path), as does a
+  canary under a block update policy.
 - HP-43 Offline deterministic replay is implemented for supported sealed native traces through `session replay-request --run`. Full current run composition, spill and retry replay, live-model comparison and large-trace qualification remain open.
 - HP-44 C13 adds a signed data subject request workflow and eligible approved spill erasure.
   Subject-selective erasure of primary ledger payloads and timestamp-authority certificate revocation remain open.
