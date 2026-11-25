@@ -54,7 +54,11 @@ export function assertNoDuplicateJsonKeys(text: string): void {
     else if (char === "}" || char === "]") open.pop();
     else if (char === '"') {
       let end = at + 1;
-      while (text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
+      while (text[end] !== '"') {
+        // An unterminated string is not JSON; without this bound the scan never ends (HP-22: the gateway reads request bodies here).
+        if (end >= text.length) throw new Error("unterminated string");
+        end += text[end] === "\\" ? 2 : 1;
+      }
       let next = end + 1;
       while (text[next] === " " || text[next] === "\t" || text[next] === "\n" || text[next] === "\r") next += 1;
       const keys = open[open.length - 1];

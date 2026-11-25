@@ -156,7 +156,9 @@ every folder on it must be a real folder (no symbolic links, so `/tmp`, `/var` a
 owned by root and not writable by group, others or the person running AMC, and the program must be a plain file (not a
 link) with the same owner and mode rules. AMC then runs that same path. Between the check and the start only root can
 change anything on that path. If
-the check fails, or the program fails or times out, the event is denied. The decision and the evidence row name the
+the check fails for any listed program, every prompt, and every tool call or permission question one of the
+organisation's hooks matches, is denied (not only the events that program is listed for). If the program fails or
+times out, the event is denied. The decision and the evidence row name the
 organisation floor. A refused floor denies every one of these events.
 
 How tools are named. A built-in tool is named by its built-in name (`fs.read`, `bash`, `web_fetch`). Its class is the
@@ -287,7 +289,10 @@ Bound:
   a body that is not JSON, repeats a key or names no model is refused while `models.allow` is set, so model listing
   through the gateway is refused). The model checked is the one the upstream will use: where the request address names
   it (Gemini and Vertex `models/<id>`, Bedrock `model/<id>/`, Azure `deployments/<id>`) that one, else the body's
-  `model`. An address and body that name different models, or an address that names two, is refused. An Azure
+  `model`. An address and body that name different models, or an address that names two, is refused. So is an
+  address with a model segment that does not parse, an escaped slash or double encoding, a `;` path parameter, a
+  query parameter whose name contains `model` or `deployment`, and a body with a top-level key that spells `model`
+  in another case (`Model`). An Azure
   deployment name is the name the operator gave it, not necessarily the model behind it, so list such patterns with
   care;
 - the native shell's network hosts, residency, the runtime firewall mode and required hooks;

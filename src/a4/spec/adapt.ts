@@ -24,6 +24,7 @@ import type { A4Producer } from "../a4RouterStages.js";
 import { flatSlots, gatePolicyOf, type A4Answer, type A4Question, type A4Step } from "../a4Schema.js";
 import { LIFECYCLE_SEAM_KEY } from "./assemble.js";
 import { memoryPolicyFields } from "../adaptMemoryPolicy.js";
+import { regimeFloorWords } from "../../ops/retention/regimeRetention.js";
 import { answersDigestOf, answerValues, askGapCodes, askGaps, carriedGaps, carriedValuesOf, listValue, type CarryingAnswerGaps, stageSpecOf, textValue, understandingCurrent } from "./aspire.js";
 
 const question = (id: string, prompt: string, kind: A4Question["kind"], required: boolean, dependsOn: string[] = []): A4Question =>
@@ -563,14 +564,15 @@ function retentionFloorItem(query: A4ReadinessQuery, answers: readonly A4Answer[
   const read = query.live.retentionFloor;
   if (read === undefined || read === null) {
     return item(id, "NOT_EVALUATED", { section: "governance", kind: "source_unavailable", reasonCodes: ["REGIME_FLOOR_UNREADABLE"],
-      nextAction: { label: "The active compiled plan could not be read, so the regime retention floors are unknown: repair or re-activate the plan" } });
+      nextAction: { label: "The active compiled plan or the organisation floor could not be read, so the retention floors are unknown: repair or re-activate the plan, or see amc managed show" } });
   }
   const days = memoryPolicyFields(answerValues(answers)).fields.expiresAfterDays;
   if (read.floor === null) return item(id, "READY", { section: "governance", reasonCodes: ["NO_REGIME_FLOOR", `RETENTION_DAYS:${days}`] });
-  const codes = [`RETENTION_DAYS:${days}`, `FLOOR_DAYS:${read.floor.days}`, ...read.floor.regimeIds.map((regimeId) => `REGIME:${regimeId}`), "EXPERIMENTAL", "KEY:D-08"];
+  const codes = [`RETENTION_DAYS:${days}`, `FLOOR_DAYS:${read.floor.days}`, ...read.floor.regimeIds.map((regimeId) => `REGIME:${regimeId}`),
+    ...(regimeFloorWords(read.floor.regimeIds).includes("experimental") ? ["EXPERIMENTAL", "KEY:D-08"] : [])];
   if (days >= read.floor.days) return item(id, "READY", { section: "governance", reasonCodes: codes });
   return item(id, "BLOCKED", { section: "governance", kind: "evidence_contradictory", reasonCodes: ["MEMORY_RETENTION_BELOW_FLOOR", ...codes],
-    nextAction: { label: `Answer memoryRetentionDays with at least ${read.floor.days} days: ${read.floor.regimeIds.join(", ")} keep logs that long (experimental, pending D-08 review)` } });
+    nextAction: { label: `Answer memoryRetentionDays with at least ${read.floor.days} days: ${read.floor.regimeIds.join(", ")} keep logs that long (${regimeFloorWords(read.floor.regimeIds)})` } });
 }
 
 /** Informational items: clocks to classify, the completion rule's required reviews by kind, the sources' status, data handling. */

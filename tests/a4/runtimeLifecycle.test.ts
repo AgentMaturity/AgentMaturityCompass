@@ -14,12 +14,12 @@ vi.mock("../../src/a4/a4Identity.js", async (importOriginal) => ({
 }));
 // The active plan regime floors read. P2-26's own rule templates and floor arithmetic run on it; a setup file loads the
 // plan reader before any mock, so the floor function is re-pointed at this plan rather than the reader mocked.
-const active = vi.hoisted(() => ({ plan: null as { requirements: never } | null, throws: false }));
+const active = vi.hoisted(() => ({ plan: null as { requirements: never } | null, throws: false, managed: [] as never[] }));
 vi.mock("../../src/ops/retention/regimeRetention.js", async (original) => {
   const real = await original<typeof import("../../src/ops/retention/regimeRetention.js")>();
   return { ...real, regimeFloor: (_workspace: string, cls: "logs") => {
     if (active.throws) throw new real.RegimeRetentionRefused(["the active compiled plan could not be read (fixture)"]);
-    return real.effectiveRetention(real.regimeRetentionRules(active.plan?.requirements ?? null)).minimums[cls] ?? null;
+    return real.effectiveRetention([...real.regimeRetentionRules(active.plan?.requirements ?? null), ...active.managed]).minimums[cls] ?? null;
   } };
 });
 
@@ -46,6 +46,7 @@ afterEach(() => {
   for (const store of stores.splice(0)) store.close();
   active.plan = null;
   active.throws = false;
+  active.managed = [];
   cleanupGovernanceFixtures();
 });
 
@@ -193,6 +194,17 @@ describe("retention floors in Adapt readiness (P2-34)", () => {
       "REGIME:eu-ai-act-art-26-6-deployer-logs", "EXPERIMENTAL"]));
     active.throws = true;
     expect(floorItem(fixture)).toMatchObject({ status: "NOT_EVALUATED", reasonCodes: ["REGIME_FLOOR_UNREADABLE"] });
+  });
+
+  test("HP-22: an organisation floor's longer logs minimum blocks by name, without the experimental label", () => {
+    const { workspace } = governanceFixture();
+    const fixture = project(workspace);
+    active.managed = [{ regimeId: "managed-floor:acme-eng#7", registerRef: null, minimumDays: 400, maximumDays: null, appliesTo: "logs", wormRequired: false,
+      residency: null, verified: false, basis: "organisation floor acme-eng #7" }] as never[];
+    const blocked = floorItem(fixture)!;
+    expect(blocked.status).toBe("BLOCKED");
+    expect(blocked.reasonCodes).toEqual(["MEMORY_RETENTION_BELOW_FLOOR", "RETENTION_DAYS:90", "FLOOR_DAYS:400", "REGIME:managed-floor:acme-eng#7"]);
+    expect(blocked.nextAction?.label).toBe("Answer memoryRetentionDays with at least 400 days: managed-floor:acme-eng#7 keep logs that long (organisation floor, honest-workspace only)");
   });
 });
 

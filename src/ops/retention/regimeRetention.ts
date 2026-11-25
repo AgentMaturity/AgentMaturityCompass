@@ -101,8 +101,15 @@ export function retentionFloorViolations(policy: OpsPolicy, rules: readonly Regi
     KNOBS[cls].flatMap((knob) => {
       const days = (policy.opsPolicy[knob.section] as Record<string, unknown>)[knob.key];
       return typeof days === "number" && days < floor.days
-        ? [`${knob.section}.${knob.key} ${days} days undercuts the ${floor.days}-day ${cls} minimum of ${floor.regimeIds.join(", ")} (${floor.regimeIds.every((id) => id.startsWith(MANAGED_RETENTION_PREFIX)) ? "organisation floor, honest-workspace only" : "experimental, pending D-08 review"})`] : [];
+        ? [`${knob.section}.${knob.key} ${days} days undercuts the ${floor.days}-day ${cls} minimum of ${floor.regimeIds.join(", ")} (${regimeFloorWords(floor.regimeIds)})`] : [];
     }));
+}
+
+/** What a retention refusal says about the minimums it names: the organisation floor's, or experimental regime rules (or both). */
+export function regimeFloorWords(regimeIds: readonly string[]): string {
+  const managed = regimeIds.filter((id) => id.startsWith(MANAGED_RETENTION_PREFIX)).length;
+  return managed === regimeIds.length ? "organisation floor, honest-workspace only"
+    : managed === 0 ? "experimental, pending D-08 review" : "organisation floor, honest-workspace only; regime rules experimental, pending D-08 review";
 }
 
 export class RegimeRetentionRefused extends Error {
