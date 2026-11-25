@@ -39,7 +39,7 @@ The adapter runner can check a specific host and version through six families of
 
 - **Live turn.** A submitted prompt produces start and end records in order. The signed evidence ties the turn to the expected session and principal.
 - **Tool call.** The guard sees the tool name and arguments before execution. The host runs an allowed call with those arguments and stops a denied or timed-out call. The user sees the denial reason.
-- **Stream.** Each partial reply shown to the user matches a prior authenticated AMC record. When the host has no such path, the result says `not governed: stream`.
+- **Stream.** Each partial reply shown to the user matches a prior authenticated AMC record. When the host has no such path, the result says `not governed: stream`. For the native loop that record is the signed `LIVE_TEXT_COMMITTED` row written before each flush of live text. Its byte count and SHA-256 must equal the text shown so far (see [Live text](NATIVE_HEADLESS.md#live-text)).
 - **Interrupt.** Separate cases cancel an active tool and an active model reply. Work stops and the signed terminal record says cancelled.
 - **Model override.** The scenario tries to change the model or route selected by signed configuration. AMC refuses the switch or records the override it sees.
 - **Policy denial.** The guard, organisation floor and approval cases check that a denied action has no effect and that its reason reaches the user and the signed evidence.
@@ -64,8 +64,9 @@ qualification records. See [Harness support matrix](adapters/SUPPORT_MATRIX.md) 
 
 Build the checkout with Node 22, then run the offline scenarios. They use test doubles for the foreign hosts.
 The native reference runs the actual loop with a scripted provider and tools. The scripted AMC 1.2.0 run passed
-10 cases and failed the stream case. The native stream labels its partial text provisional and sends it to the
-user before AMC records the authenticated block.
+10 cases and failed the stream case, because the native stream showed partial text before AMC recorded anything
+for it. The live preview now writes a signed commitment before each release (HP-27), and the native driver reads
+those rows. The expected native result is therefore 11 passes. That expectation has not been run yet.
 
 ```bash
 AMC_HOST_PROBE_OUT_DIR="$PWD/tmp/host-probes" npx vitest run \
