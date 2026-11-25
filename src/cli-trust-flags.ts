@@ -55,7 +55,7 @@ export function withTrustFlags(command: Command,
   if (extra.quarantine) command
     .option("--accept-quarantined", "allow exit 0 for a verified workspace with quarantined sessions")
     .option("--accept-unanchored-quarantine", "also allow a quarantine whose rollback cannot be checked on this machine");
-  if (extra.erasure) command.option("--accept-erasure", "allow exit 0 for a run verified with signed erasure (the report stays incomplete)");
+  if (extra.erasure) command.option("--accept-erasure", "allow exit 0 for an otherwise verified run with signed erasure");
   return command;
 }
 
@@ -152,18 +152,22 @@ export function ledgerExitCode(result: { ok: boolean; trustRoot: { anchored: boo
   return 2;
 }
 
-type AgentRunExitInput = Pick<AgentRunVerification, "status" | "rollbackChecked" | "quarantinedSessions" | "ok" | "scope" | "integrityOk" | "trustRoot">
+type AgentRunExitInput = Pick<AgentRunVerification, "status" | "rollbackChecked" | "quarantinedSessions" | "ok" | "scope" | "integrityOk" | "trustRoot"
+  | "erasedReferences" | "restoredAfterErasure" | "unanchoredErasureRecords">
   & { payloadsNotEvaluated?: readonly string[] };
 
-/** Erasure acceptance changes the exit code only after the ordinary trust and integrity checks hold. */
+/** Acceptance applies only to an anchored, otherwise verified run with absent, erased input. */
 export function agentRunExitCode(result: AgentRunExitInput, trust: TrustContext,
   flags: QuarantineFlags & Pick<TrustFlags, "acceptErasure"> = {}): 0 | 1 | 2 | 3 {
   const { status, ...proof } = result;
-  if (status === "verified-with-erasure") {
+  if (proof.unanchoredErasureRecords?.length) return 1;
+  const combined = status === VERIFIED_WITH_QUARANTINE && Boolean(proof.erasedReferences?.length || proof.restoredAfterErasure?.length);
+  if (status === "verified-with-erasure" || status === "restored-after-erasure" || combined) {
     const monitor = proof.trustRoot.monitorAdmission;
-    if (proof.ok || !proof.integrityOk || proof.scope !== "complete-ledger" || proof.quarantinedSessions !== undefined ||
-      !proof.trustRoot.anchored || (monitor && isKeyRefused(monitor)) || (proof.payloadsNotEvaluated?.length ?? 0) > 0) return 1;
-    return flags.acceptErasure === true ? 0 : 3;
+    const scope = combined ? "ledger-with-quarantined-sessions" : "complete-ledger";
+    if (proof.ok || !proof.integrityOk || proof.scope !== scope || (proof.quarantinedSessions !== undefined) !== combined
+      || !proof.trustRoot.anchored || (monitor && isKeyRefused(monitor)) || proof.payloadsNotEvaluated?.length) return 1;
+    return status === "verified-with-erasure" && flags.acceptErasure === true ? 0 : 3;
   }
   return ledgerExitCode({ ...proof, ...(status === VERIFIED_WITH_QUARANTINE ? { status } : {}),
     ok: proof.integrityOk && proof.quarantinedSessions === undefined }, trust, flags);

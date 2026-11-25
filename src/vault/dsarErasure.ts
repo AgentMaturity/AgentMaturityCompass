@@ -3,13 +3,13 @@ import { SUBJECT_ERASURE_APPROVAL_TOOL } from "../approvals/approvalEngine.js";
 import { evaluateApprovalQuorum } from "../approvals/approvalQuorum.js";
 import { boundProviderKey } from "../keys/keyset.js";
 import { openLedger } from "../ledger/ledger.js";
-import type { MissingRequestSpill } from "../llm/request/requestSources.js";
+import type { RequestSpillBinding } from "../llm/request/requestSources.js";
 import { regimeFloor } from "../ops/retention/regimeRetention.js";
 import { DeletionDenied } from "../residency/deletionGate.js";
 import { holdVerdict } from "../residency/legalHoldRegistry.js";
 import type { DeletionRequest } from "../residency/types.js";
 import { readBoundedSubjectEvidence, type SessionSubjectHit } from "../session/sessionSubjectSearch.js";
-import { findPrivateSpillErasureProof, readLinkedSpillErasureOutcomes } from "../session/privateSpillErasureJournal.js";
+import { PrivateSpillErasureJournalLimit, readLinkedSpillErasureOutcomes, readPrivateSpillErasureProofs } from "../session/privateSpillErasureJournal.js";
 import { createSpillReferenceAuthenticator, type SpillRetrievalOptions } from "../session/spill/spillEvidence.js";
 import { eraseSessionSpills, inventorySessionSpillReferences } from "../session/spill/spillLifecycle.js";
 import { inspectSpillObject, readSpilled } from "../session/spill/spillStore.js";
@@ -277,22 +277,50 @@ export function subjectErasureVerificationLines(workspace: string, sessionRows: 
   } catch { return []; } // No expected-absence line is emitted without a verified signed outcome.
 }
 
-function erasureRequestCandidates(workspace: string, eventId: string): string[] {
-  const limit = 16;
-  const ledger = openLedger(workspace, { readonly: true });
-  try {
-    // These addresses only nominate candidates. The request reader verifies the signed rows before using them.
-    const rows = ledger.db.prepare(`SELECT DISTINCT substr(event.session_id, 6, 36) AS requestId
-      FROM evidence_events AS event CROSS JOIN json_each(CASE WHEN length(CAST(event.meta_json AS BLOB)) <= ?
-        AND json_valid(event.meta_json) THEN event.meta_json ELSE '{}' END, '$.dsarStep.hits') AS hit
-      WHERE event.session_id GLOB 'dsar-*' AND event.event_type = 'audit'
-        AND json_extract(CASE WHEN hit.type = 'object' THEN hit.value ELSE '{}' END, '$.eventId') = ? LIMIT ?`)
-      .all(128 * 1024, eventId, limit + 1) as { requestId: string }[];
-    return rows.length > limit ? [] : rows.map(row => row.requestId).filter(validDsarRequestId);
-  } finally { ledger.close(); }
+const MAX_ERASURE_REQUESTS_PER_REFERENCE = 16;
+const MAX_ERASURE_NOMINATIONS_PER_SESSION = MAX_ERASURE_REQUESTS_PER_REFERENCE * 200;
+const FINISHED_ERASURE_SESSIONS = "ops-session_spill_erasure_finished-*";
+
+export class SubjectErasureLookupIncomplete extends Error {
+  constructor() { super("AMC could not finish checking the signed erasure history within the lookup limits."); }
 }
 
-function verifiedAttachmentTarget(workspace: string, rows: readonly EvidenceEvent[], missing: MissingRequestSpill, options: SpillRetrievalOptions) {
+/** Cheap nominations for one session only. Null means the nominated addresses could not all be checked. */
+export function findSubjectErasureCandidates(workspace: string, sessionId: string): ReadonlyMap<string, readonly string[]> | null {
+  const candidates = new Map<string, string[]>();
+  try {
+    const ledger = openLedger(workspace, { readonly: true });
+    try {
+      if (!ledger.db.prepare("SELECT 1 FROM sessions WHERE session_id GLOB ? LIMIT 1").get(FINISHED_ERASURE_SESSIONS)) return candidates;
+      // Query only clear signed-row metadata. The exact session and finished journal request both have to match.
+      const rows = ledger.db.prepare(`WITH hits AS NOT MATERIALIZED (
+        SELECT substr(event.session_id, 6, 36) AS requestId, CASE WHEN hit.type = 'object' THEN hit.value ELSE '{}' END AS body
+        FROM evidence_events AS event CROSS JOIN json_each(CASE WHEN length(CAST(event.meta_json AS BLOB)) <= ?
+          AND json_valid(event.meta_json) THEN event.meta_json ELSE '{}' END, '$.dsarStep.hits') AS hit
+        WHERE event.session_id GLOB 'dsar-*' AND event.event_type = 'audit' AND instr(event.meta_json, ?) > 0
+      ) SELECT DISTINCT requestId, json_extract(body, '$.eventId') AS eventId FROM hits
+        WHERE json_extract(body, '$.sessionId') = ? AND json_extract(body, '$.field') = 'spill'
+          AND json_type(body, '$.eventId') = 'text' AND length(json_extract(body, '$.eventId')) BETWEEN 1 AND 128
+          AND EXISTS (SELECT 1 FROM evidence_events AS journal INDEXED BY idx_events_session_ts
+            WHERE journal.session_id GLOB ? AND journal.event_type = 'audit'
+            AND CASE WHEN length(CAST(journal.meta_json AS BLOB)) <= ? AND json_valid(journal.meta_json)
+              THEN json_extract(journal.meta_json, '$.subjectId') END = hits.requestId)
+        LIMIT ?`).all(128 * 1024, JSON.stringify(sessionId), sessionId, FINISHED_ERASURE_SESSIONS, 128 * 1024,
+        MAX_ERASURE_NOMINATIONS_PER_SESSION + 1) as { requestId: string; eventId: unknown }[];
+      if (rows.length > MAX_ERASURE_NOMINATIONS_PER_SESSION) return null;
+      for (const { requestId, eventId } of rows) {
+        if (!validDsarRequestId(requestId) || typeof eventId !== "string") continue;
+        const ids = candidates.get(eventId) ?? [];
+        if (ids.length >= MAX_ERASURE_REQUESTS_PER_REFERENCE) return null;
+        ids.push(requestId);
+        candidates.set(eventId, ids);
+      }
+      return candidates;
+    } finally { ledger.close(); }
+  } catch { return null; } // Failed discovery cannot clear a potentially restored input.
+}
+
+function verifiedAttachmentTarget(workspace: string, rows: readonly EvidenceEvent[], missing: RequestSpillBinding, options: SpillRetrievalOptions) {
   const sessionRows = rows.filter(row => row.session_id === missing.sessionId);
   const carrier = sessionRows.find(row => row.id === missing.carrierEventId);
   const commitment = sessionRows.find(row => row.id === missing.commitmentEventId);
@@ -310,25 +338,41 @@ function verifiedAttachmentTarget(workspace: string, rows: readonly EvidenceEven
     eventIds: resource.eventIds, selectionSha256: sha256Hex(canonicalize({ ref: resource.ref, sessionHashes, references })) };
 }
 
-type PrivateProof = NonNullable<ReturnType<typeof findPrivateSpillErasureProof>>;
+type PrivateProof = ReturnType<typeof readPrivateSpillErasureProofs>[number];
+type TimedRemoval = { requestId: string; erasedTs: number; rowId: bigint };
 
-function signedRemovalOrder(workspace: string, start: VerifiedDsarStep, intentId: string, finish: NonNullable<PrivateProof["finished"]>): boolean {
+function signedRemovalPosition(workspace: string, start: VerifiedDsarStep, next: VerifiedDsarStep | undefined,
+  intentId: string, finish: NonNullable<PrivateProof["finished"]>): bigint | null {
   const ledger = openLedger(workspace, { readonly: true });
   try {
     // Match the already authenticated hashes while checking the three exact records in append order.
-    return ledger.db.prepare(`SELECT 1 FROM evidence_events AS start
+    const row = ledger.db.prepare(`SELECT finish.rowid AS rowId FROM evidence_events AS start
       JOIN evidence_events AS intent ON intent.id = ? AND intent.event_hash = ?
       JOIN evidence_events AS finish ON finish.id = ? AND finish.event_hash = ?
-      WHERE start.id = ? AND start.event_hash = ? AND start.rowid < intent.rowid AND intent.rowid < finish.rowid`)
-      .get(intentId, finish.intentionEventHash, finish.id, finish.eventHash, start.eventId, start.eventHash) !== undefined;
+      WHERE start.id = ? AND start.event_hash = ? AND start.rowid < intent.rowid AND intent.rowid < finish.rowid
+        AND (? IS NULL OR EXISTS (SELECT 1 FROM evidence_events AS next WHERE next.id = ? AND next.event_hash = ? AND intent.rowid < next.rowid))`)
+      .safeIntegers().get(intentId, finish.intentionEventHash, finish.id, finish.eventHash, start.eventId, start.eventHash,
+        next?.eventId ?? null, next?.eventId ?? null, next?.eventHash ?? null) as { rowId: bigint } | undefined;
+    return row?.rowId ?? null;
   } finally { ledger.close(); }
 }
 
-function requestRemovalTime(target: NonNullable<ReturnType<typeof verifiedAttachmentTarget>>, requestId: string): number | null {
+function completedRemovals(target: NonNullable<ReturnType<typeof verifiedAttachmentTarget>>, requestId: string) {
+  const proofs = readPrivateSpillErasureProofs({ ...target, requestId });
+  return proofs.flatMap(proof => {
+    const finished = proof.finished;
+    if (!finished || finished.recovered || finished.status !== "removed" || !Number.isSafeInteger(finished.ts)
+      || !Number.isSafeInteger(finished.intentionTs) || finished.intentionTs > finished.ts || !Number.isFinite(new Date(finished.ts).valueOf())) return [];
+    return [{ intentionId: proof.intentionId, finished }];
+  });
+}
+
+function requestRemovalTimes(target: NonNullable<ReturnType<typeof verifiedAttachmentTarget>>, requestId: string): TimedRemoval[] {
   const records = readDsarWorkflowSteps(target.workspace, requestId);
   const open = records[0]?.body;
-  if (open?.action !== "open" || open.type !== "erasure") return null;
-  let proof: PrivateProof | null | undefined;
+  if (open?.action !== "open" || open.type !== "erasure") return [];
+  const removals: TimedRemoval[] = [];
+  let receipts: ReturnType<typeof completedRemovals> | undefined;
   for (const [index, step] of records.entries()) {
     const start = step.body;
     if (start.action !== "erase-started") continue;
@@ -338,30 +382,48 @@ function requestRemovalTime(target: NonNullable<ReturnType<typeof verifiedAttach
     const pending = pendingErasureHits(preceding, review.hits);
     if (start.pendingSha256 !== sha256Hex(canonicalize(pending)) || !target.references.every(ref => pending.some(hit =>
       hit.sessionId === target.sessionId && hit.eventId === ref.id && hit.eventHash === ref.eventHash && hit.field === "spill" && hit.wholeField))) continue;
-    // The receipts themselves bind the signed request, so a process exit before the workflow summary does not discard a completed removal.
-    proof ??= findPrivateSpillErasureProof({ ...target, requestId });
-    const finished = proof?.finished;
-    if (!proof || !finished || finished.recovered || finished.status !== "removed" || !Number.isSafeInteger(finished.ts)
-      || !Number.isSafeInteger(finished.intentionTs) || finished.intentionTs > finished.ts || !Number.isFinite(new Date(finished.ts).valueOf())) return null;
-    if (!signedRemovalOrder(target.workspace, step, proof.intentionId, finished)) continue;
-    if (exactConsumedApproval(target.workspace, requestId, approval, review, finished.intentionTs)) return finished.ts;
+    // The exact receipt binds the signed request even when the process exits before its workflow summary.
+    receipts ??= completedRemovals(target, requestId);
+    if (receipts.length > MAX_ERASURE_REQUESTS_PER_REFERENCE) throw new SubjectErasureLookupIncomplete();
+    for (const { intentionId, finished } of receipts) {
+      const rowId = signedRemovalPosition(target.workspace, step, records[index + 1], intentionId, finished);
+      if (rowId === null || !exactConsumedApproval(target.workspace, requestId, approval, review, finished.intentionTs)) continue;
+      removals.push({ requestId, erasedTs: finished.ts, rowId });
+    }
   }
-  return null;
+  return removals;
 }
 
-/** Verify the exact request, approved selection and completed removal of a currently absent attachment spill. */
-export function findVerifiedSubjectErasure(workspace: string, sessionRows: readonly EvidenceEvent[], missing: MissingRequestSpill,
+function nominatedRequestRemovals(target: NonNullable<ReturnType<typeof verifiedAttachmentTarget>>, requestId: string): TimedRemoval[] {
+  try { return requestRemovalTimes(target, requestId); }
+  catch (error) {
+    if (error instanceof PrivateSpillErasureJournalLimit || error instanceof SubjectErasureLookupIncomplete) throw new SubjectErasureLookupIncomplete();
+    return []; // An unauthenticated nomination is not an erasure claim.
+  }
+}
+
+/** Verify exact approved removals of one attachment spill in journal order, then check its current state. */
+export function findSubjectErasureHistory(workspace: string, sessionRows: readonly EvidenceEvent[], missing: RequestSpillBinding,
+  requestIds: readonly string[],
   expectedMonitorFingerprint?: string) {
+  const candidates = [...new Set(requestIds)];
+  if (candidates.length > MAX_ERASURE_REQUESTS_PER_REFERENCE) throw new SubjectErasureLookupIncomplete();
+  if (candidates.length === 0) return null;
   try {
-    if (missing.objectAbsent !== true || boundProviderKey(workspace, "ledger-row") !== null) return null;
+    if (boundProviderKey(workspace, "ledger-row") !== null) return null;
     const target = verifiedAttachmentTarget(workspace, sessionRows, missing, { expectedMonitorFingerprint });
     if (!target) return null;
-    const matches = erasureRequestCandidates(workspace, missing.carrierEventId).flatMap(requestId => {
-      const erasedTs = requestRemovalTime(target, requestId);
-      return erasedTs === null ? [] : [{ requestId, erasedTs }];
-    });
-    const match = matches[0];
-    if (matches.length !== 1 || !match || inspectObject(workspace, target.ref)?.status !== "missing") return null;
-    return { ...match, carrierEventId: missing.carrierEventId, commitmentEventId: missing.commitmentEventId };
-  } catch { return null; } // Unavailable or unverified proof leaves the original reconstruction failure in place.
+    const matches = candidates.flatMap(id => nominatedRequestRemovals(target, id));
+    if (matches.length > MAX_ERASURE_REQUESTS_PER_REFERENCE) throw new SubjectErasureLookupIncomplete();
+    if (matches.length === 0) return null;
+    const current = inspectObject(workspace, target.ref);
+    if (current !== null && current.status !== "missing") return null;
+    matches.sort((a, b) => a.rowId < b.rowId ? -1 : a.rowId > b.rowId ? 1 : 0);
+    return { presence: current === null ? "present" as const : "missing" as const,
+      erasures: matches.map(({ requestId, erasedTs }) => ({ requestId, erasedTs,
+        carrierEventId: missing.carrierEventId, commitmentEventId: missing.commitmentEventId })) };
+  } catch (error) {
+    if (error instanceof SubjectErasureLookupIncomplete) throw error;
+    return null; // Unverified proof leaves the original reconstruction outcome in place.
+  }
 }

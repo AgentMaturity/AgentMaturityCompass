@@ -36,8 +36,13 @@ interface Selection {
 
 type Finish = { readonly id: string; readonly eventHash: string; readonly ts: number;
   readonly status: "removed" | "missing" | "held" | "hold_unknown" | "failed"; readonly recovered: boolean };
+type PrivateErasureProof = { intentionId: string; finished?: Finish & { intentionTs: number; intentionEventHash: string } };
 type ProofContext = Pick<Selection, "workspace" | "requestId" | "options">;
 type FinishedProof = Extract<z.infer<typeof recordSchema>, { auditType: typeof FINISHED }>;
+
+export class PrivateSpillErasureJournalLimit extends Error {
+  constructor() { super("The signed spill erasure journal exceeds its review limit."); }
+}
 
 function journalIds(db: ReturnType<typeof openLedger>["db"], requestId: string): { id: string }[] {
   return db.prepare(`SELECT id FROM evidence_events WHERE session_id GLOB 'ops-session_spill_erasure_*'
@@ -110,13 +115,12 @@ export function readLinkedSpillErasureOutcomes(workspace: string, requestId: str
   } finally { ledger.close(); }
 }
 
-/** A finished receipt or an acknowledged intent that observed the exact object present before the interrupted attempt. */
-export function findPrivateSpillErasureProof(input: Selection): { intentionId: string; finished?: Finish & { intentionTs: number; intentionEventHash: string } } | null {
+function* privateSpillErasureProofs(input: Selection): Generator<PrivateErasureProof> {
   const ledger = openLedger(input.workspace, { readonly: true });
   try {
     const rows = journalIds(ledger.db, input.requestId);
-    if (rows.length > MAX_ROWS) throw new Error("The signed spill erasure journal exceeds its review limit.");
-    if (rows.length === 0) return null;
+    if (rows.length > MAX_ROWS) throw new PrivateSpillErasureJournalLimit();
+    if (rows.length === 0) return;
     const read = proofReader(ledger, input);
     const finished = new Map<string, Finish>();
     for (const { id } of rows) {
@@ -133,9 +137,20 @@ export function findPrivateSpillErasureProof(input: Selection): { intentionId: s
         throw new Error("The signed spill erasure intention does not match its selection.");
       }
       const outcome = finished.get(id);
-      return { intentionId: id, ...(outcome === undefined ? {} : { finished: { ...outcome, intentionTs: ts, intentionEventHash: eventHash } }) };
+      finished.delete(id);
+      yield { intentionId: id, ...(outcome === undefined ? {} : { finished: { ...outcome, intentionTs: ts, intentionEventHash: eventHash } }) };
     }
     if (finished.size) throw new Error("The signed spill erasure outcome has no matching intention.");
-    return null;
   } finally { ledger.close(); }
+}
+
+/** A finished receipt or an acknowledged intent that observed the exact object present before the interrupted attempt. */
+export function findPrivateSpillErasureProof(input: Selection): PrivateErasureProof | null {
+  for (const proof of privateSpillErasureProofs(input)) return proof;
+  return null;
+}
+
+/** Journal history for an exact object, newest starting attempt first. */
+export function readPrivateSpillErasureProofs(input: Selection): readonly PrivateErasureProof[] {
+  return [...privateSpillErasureProofs(input)];
 }

@@ -33,11 +33,12 @@ import { openSessionEventStore, readSessionStoreMarker } from "../persistence/op
 import { DEFAULT_REQUEST_ENCODERS, deriveRequestsFromEvents, deriveSessionRequests } from "../llm/request/deriveRequest.js";
 import type { RequestDerivationStatus } from "../llm/request/deriveRequest.js";
 import type { RequestEncoderRegistry } from "../llm/request/requestEncoder.js";
-import { resolveRequestSources } from "../llm/request/requestSources.js";
+import { readNominatedRequestSpills, resolveRequestSources, type RequestSpillBinding } from "../llm/request/requestSources.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { readLoopRetryMeta } from "../session/loopEventMeta.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { loadBoundedSessionEventHistory } from "../session/sessionEventHistory.js";
+import { extractSpillRef } from "../session/spill/spillTypes.js";
 import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import type { AgentStatus } from "./loopTypes.js";
@@ -54,7 +55,7 @@ import { projectNativeRunDiagnostics, renderNativeRunDiagnostics, type NativeRun
 import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "../session/sessionOrphanDisposition.js";
 import { compactionSummaryRows } from "./compaction/summaryPrompt.js";
 import { oneLineText } from "../utils/terminalEscape.js";
-import { findVerifiedSubjectErasure } from "../vault/dsarErasure.js";
+import { findSubjectErasureCandidates, findSubjectErasureHistory, SubjectErasureLookupIncomplete } from "../vault/dsarErasure.js";
 
 /** The literal a ledger writes in place of a signature under `AMC_NO_SIGN=1`. */
 /** The marker a row carries instead of a signature when signing is off. */
@@ -204,11 +205,18 @@ export interface RequestDerivationRow {
 }
 
 const VERIFIED_WITH_ERASURE = "verified-with-erasure";
-type ErasedRunReference = NonNullable<ReturnType<typeof findVerifiedSubjectErasure>>;
+const RESTORED_AFTER_ERASURE = "restored-after-erasure";
+type ErasureHistory = NonNullable<ReturnType<typeof findSubjectErasureHistory>>;
+type ErasedRunReference = ErasureHistory["erasures"][number] & { readonly latest: boolean };
+type RestoredRunReference = { readonly reference: string; readonly requestId: string; readonly erasedAt: string };
+type UnanchoredErasureRecord = ErasedRunReference & { readonly presence: ErasureHistory["presence"] };
 
 export interface AgentRunVerification extends Partial<Omit<QuarantineVerification, "status">> {
-  readonly status?: typeof VERIFIED_WITH_QUARANTINE | typeof VERIFIED_WITH_ERASURE;
+  readonly status?: typeof VERIFIED_WITH_QUARANTINE | typeof VERIFIED_WITH_ERASURE | typeof RESTORED_AFTER_ERASURE;
   readonly erasedReferences?: readonly ErasedRunReference[];
+  readonly restoredAfterErasure?: readonly RestoredRunReference[];
+  readonly unanchoredErasureRecords?: readonly UnanchoredErasureRecord[];
+  readonly erasureInspectionError?: string;
   readonly sessionId: string;
   /** HP-22: the distinct organisation floors this session's effective-policy receipts claimed; empty when none. Absent before HP-22. */
   readonly managedFloors?: readonly string[];
@@ -356,40 +364,118 @@ export async function verifyAgentRuns(workspace: string, ids: readonly string[],
   return verifications;
 }
 
-type RunRequestProof = { requests: readonly RequestDerivationRow[]; erasedReferences: readonly ErasedRunReference[] };
-type ErasureInputs = { rows: readonly EvidenceEvent[]; monitorFingerprint: string };
+type ErasureInputs = {
+  rows: readonly EvidenceEvent[];
+  monitorFingerprint: string;
+  anchored: boolean;
+  quarantined: readonly string[];
+};
+type RunErasureFindings = Pick<AgentRunVerification, "erasedReferences" | "restoredAfterErasure" | "unanchoredErasureRecords" | "erasureInspectionError">;
+type RunRequestProof = RunErasureFindings & { requests: readonly RequestDerivationRow[] };
+type LoadedErasureSnapshot = ReturnType<typeof loadBoundedSessionEventHistory>;
 const ERASURE_HISTORY_LIMITS = {
   sqlite: { rows: 65_536, sessions: 8_192, fileBytes: 64 * 1024 * 1024 },
   jsonl: { rows: 65_536, sessions: 8_192, fileBytes: 32 * 1024 * 1024 }
 };
+const UNANCHORED_ERASURE = "A signed erasure record exists for this input. It cannot be relied on without the monitor pin.";
+const ERASURE_INSPECTION_INCOMPLETE = "AMC could not finish checking the signed erasure records for this session.";
 
 function storedErasureSnapshot(workspace: string, sessionId: string, captured: ErasureInputs) {
   const head = captured.rows.at(-1);
   if (head === undefined) return null;
   try {
+    // The workspace key may be used for a consistency check. Only the outer verdict can admit it as a trust root.
     const history = loadBoundedSessionEventHistory({ workspace: realpathSync(workspace), sessionId, requireSealed: true,
-      expectedMonitorFingerprint: captured.monitorFingerprint, expectedHeadEventHash: head.event_hash }, ERASURE_HISTORY_LIMITS);
+      expectedMonitorFingerprint: captured.monitorFingerprint, expectedHeadEventHash: head.event_hash }, ERASURE_HISTORY_LIMITS, captured.quarantined);
     const matches = history.events.length === captured.rows.length && history.events.every((row, index) => {
       const previous = captured.rows[index]!;
       return row.id === previous.id && row.event_hash === previous.event_hash && row.writer_sig === previous.writer_sig;
     });
     return matches && history.verification.trustRoot.anchored ? history : null;
   } catch {
-    return null; // An unreadable or changed snapshot leaves the original missing-payload finding in place.
+    return null; // No verdict about erasure can use an unreadable or changed snapshot.
   }
 }
 
-function verifiedRequestErasures(workspace: string, header: EvidenceEvent, rows: readonly EvidenceEvent[], monitorFingerprint: string,
-  encoders: RequestEncoderRegistry): ErasedRunReference[] {
+function missingRequestSpills(workspace: string, header: EvidenceEvent, rows: readonly EvidenceEvent[], monitorFingerprint: string,
+  encoders: RequestEncoderRegistry): readonly RequestSpillBinding[] {
   const meta = parseRequestHeaderMeta(header.meta_json);
   if (meta === null || encoders.get(meta.encoderId, meta.encoderVersion) === null) return [];
-  const resolution = resolveRequestSources({ ...meta, workspace, events: rows, inspectMissingSpills: true });
+  const resolution = resolveRequestSources({ ...meta, workspace, events: rows, inspectMissingSpills: true,
+    expectedMonitorFingerprint: monitorFingerprint });
   const missing = resolution.failure?.missingSpills;
   if (resolution.failure?.kind !== "payload-missing" || !missing?.length || resolution.notes.length
     || resolution.projectionDigest !== meta.projectionDigest || resolution.sourceEventIds.length !== meta.sourceEventIds.length
     || resolution.sourceEventIds.some((id, index) => id !== meta.sourceEventIds[index])) return [];
-  const proofs = missing.map(ref => findVerifiedSubjectErasure(workspace, rows, ref, monitorFingerprint));
-  return proofs.every(proof => proof !== null) ? proofs : [];
+  return missing;
+}
+
+function matchingErasureHistories(presence: ErasureHistory["presence"], bindings: readonly RequestSpillBinding[],
+  lookup: (ref: RequestSpillBinding) => ErasureHistory | null): ErasureHistory[] {
+  const proofs = bindings.map(lookup);
+  if (presence === "missing" && proofs.some(proof => proof?.presence !== presence)) return [];
+  if (presence === "present" && proofs.some(proof => proof?.presence === "missing")) throw new SubjectErasureLookupIncomplete();
+  return proofs.filter((proof): proof is ErasureHistory => proof?.presence === presence);
+}
+
+function requestErasureHistories(snapshot: LoadedErasureSnapshot, requests: readonly RequestDerivationRow[], erasure: ErasureInputs,
+  candidates: ReadonlyMap<string, readonly string[]>, encoders: RequestEncoderRegistry): RunRequestProof {
+  const { workspace, events } = snapshot, { monitorFingerprint, anchored } = erasure;
+  const headers = new Map(events.filter(row => row.event_type === "request/header").map(row => [row.id, row]));
+  const eventIds = new Set(events.map(row => row.id));
+  const references = readNominatedRequestSpills(workspace, events, new Set(candidates.keys()), monitorFingerprint);
+  const cache = new Map<string, ErasureHistory | null>(), findings = new Map<string, ErasureHistory>();
+  const lookup = (ref: RequestSpillBinding) => {
+    const id = ref.carrierEventId, requestIds = candidates.get(id);
+    if (requestIds === undefined) return null;
+    if (!cache.has(id)) cache.set(id, findSubjectErasureHistory(workspace, events, ref, requestIds, monitorFingerprint));
+    return cache.get(id) ?? null;
+  };
+  const checked = requests.map(request => {
+    const header = headers.get(request.headerEventId);
+    const meta = header && parseRequestHeaderMeta(header.meta_json);
+    if (!header || !meta || (request.status !== "payload-missing" && request.status !== "reconstructed")) return request;
+    if (meta.sourceEventIds.some(id => !eventIds.has(id))) throw new SubjectErasureLookupIncomplete();
+    const missing = request.status === "payload-missing";
+    const sources = new Set(meta.sourceEventIds);
+    const absent = missing ? missingRequestSpills(workspace, header, events, monitorFingerprint, encoders) : [];
+    if (missing && absent.length === 0) return request;
+    const absentIds = new Set(absent.map(ref => ref.carrierEventId));
+    const present = references.filter(ref => !absentIds.has(ref.carrierEventId) && sources.has(ref.carrierEventId) && sources.has(ref.commitmentEventId));
+    const removals = matchingErasureHistories("missing", absent, lookup);
+    const restorations = matchingErasureHistories("present", present, lookup);
+    for (const proof of [...removals, ...restorations]) findings.set(proof.erasures[0]!.carrierEventId, proof);
+    if (removals.length === 0) return request;
+    return anchored ? { ...request, status: "payload-erased" as const, detail: "Not reconstructable: erased under a signed request." }
+      : { ...request, detail: UNANCHORED_ERASURE };
+  });
+  return { requests: checked, ...formatErasureFindings([...findings.values()], anchored) };
+}
+
+function formatErasureFindings(histories: readonly ErasureHistory[], anchored: boolean): RunErasureFindings {
+  const erasedReferences: ErasedRunReference[] = [], restoredAfterErasure: RestoredRunReference[] = [];
+  const unanchoredErasureRecords: UnanchoredErasureRecord[] = [];
+  for (const { presence, erasures } of histories) {
+    const records = erasures.map((item, index) => ({ ...item, latest: index === erasures.length - 1 }));
+    const latest = records.at(-1);
+    if (!latest) continue;
+    if (!anchored) unanchoredErasureRecords.push(...records.map(record => ({ ...record, presence })));
+    else if (presence === "missing") erasedReferences.push(...records);
+    else restoredAfterErasure.push({ reference: latest.carrierEventId, requestId: latest.requestId, erasedAt: new Date(latest.erasedTs).toISOString() });
+  }
+  return {
+    ...(erasedReferences.length ? { erasedReferences } : {}),
+    ...(restoredAfterErasure.length ? { restoredAfterErasure } : {}),
+    ...(unanchoredErasureRecords.length ? { unanchoredErasureRecords } : {})
+  };
+}
+
+function requestErasureCandidates(candidates: ReadonlyMap<string, readonly string[]>, rows: readonly EvidenceEvent[],
+  requests: readonly RequestDerivationRow[]) {
+  const headers = new Set(requests.filter(row => row.status === "reconstructed" || row.status === "payload-missing").map(row => row.headerEventId));
+  const ids = new Set(rows.filter(row => headers.has(row.id)).flatMap(row => parseRequestHeaderMeta(row.meta_json)?.sourceEventIds ?? []));
+  if ([...ids].some(id => id.includes(","))) return null; // The ordinary derivation's joined ID check cannot disambiguate commas.
+  return new Map([...candidates].filter(([id]) => ids.has(id)));
 }
 
 async function runRequestDerivations(workspace: string, sessionId: string, captured?: readonly EvidenceEvent[],
@@ -397,19 +483,24 @@ async function runRequestDerivations(workspace: string, sessionId: string, captu
   const piAi = await import("../llm/providers/piAi/piAiAdapter.js");
   const encoders = (captured ? await piAi.piAiEncodersFromEvents(captured) : await piAi.piAiDerivationEncoders(workspace, sessionId)) ?? undefined;
   const derivations = captured ? deriveRequestsFromEvents(workspace, captured, encoders) : deriveSessionRequests({ workspace, sessionId, encoders });
-  const snapshot = erasure !== undefined && derivations.some(row => row.status === "payload-missing")
-    ? storedErasureSnapshot(workspace, sessionId, erasure) : null;
-  const headers = new Map(snapshot?.events.filter(row => row.event_type === "request/header").map(row => [row.id, row]));
-  const erasedReferences = new Map<string, ErasedRunReference>();
-  const requests = derivations.map(({ headerEventId, status, detail }): RequestDerivationRow => {
-    const header = status === "payload-missing" ? headers.get(headerEventId) : undefined;
-    if (header === undefined || snapshot === null || erasure === undefined) return { headerEventId, status, detail };
-    const proofs = verifiedRequestErasures(snapshot.workspace, header, snapshot.events, erasure.monitorFingerprint, encoders ?? DEFAULT_REQUEST_ENCODERS);
-    if (!proofs.length) return { headerEventId, status, detail };
-    for (const proof of proofs) erasedReferences.set(proof.carrierEventId, proof);
-    return { headerEventId, status: "payload-erased", detail: "Not reconstructable: erased under a signed request." };
-  });
-  return { requests, erasedReferences: [...erasedReferences.values()] };
+  const requests = derivations.map(({ headerEventId, status, detail }) => ({ headerEventId, status, detail }));
+  if (erasure === undefined || !requests.some(row => row.status === "reconstructed" || row.status === "payload-missing")
+    || !erasure.rows.some(row => row.event_type === "user/attachment" && extractSpillRef(row.meta_json)?.v === 2)) return { requests };
+  const nominated = findSubjectErasureCandidates(workspace, sessionId);
+  if (!nominated) return { requests, erasureInspectionError: ERASURE_INSPECTION_INCOMPLETE };
+  if (nominated.size === 0) return { requests };
+  const candidates = requestErasureCandidates(nominated, erasure.rows, requests);
+  if (candidates === null) return { requests, erasureInspectionError: ERASURE_INSPECTION_INCOMPLETE };
+  if (candidates.size === 0) return { requests };
+  const snapshot = storedErasureSnapshot(workspace, sessionId, erasure);
+  // The legacy derivation compares source IDs joined on commas. A nominated erasure needs unambiguous IDs.
+  if (snapshot === null || snapshot.events.some(row => row.id.includes(","))) return { requests, erasureInspectionError: ERASURE_INSPECTION_INCOMPLETE };
+  try {
+    return requestErasureHistories(snapshot, requests, erasure, candidates, encoders ?? DEFAULT_REQUEST_ENCODERS);
+  } catch (error) {
+    if (!(error instanceof SubjectErasureLookupIncomplete)) throw error;
+    return { requests, erasureInspectionError: ERASURE_INSPECTION_INCOMPLETE };
+  }
 }
 
 type CapturedRun = { inputs: AgentRunInputs; rewind: ReturnType<typeof readRewindVerifier> };
@@ -435,6 +526,16 @@ function sessionVerificationFindings(workspace: string, sessionId: string, resul
   return { unfinalizedSessions, sessionChainErrors, sessionRows, replay, targetFinalized, finalizationErrors };
 }
 
+function runErasureStatus(findings: RunErasureFindings, integrityOk: boolean, anchored: boolean, quarantined: boolean,
+  ledgerStatus?: RunLedgerProof["status"]) {
+  if (!integrityOk) return undefined;
+  if (quarantined) return ledgerStatus;
+  if (!anchored) return undefined;
+  if (findings.restoredAfterErasure?.length) return RESTORED_AFTER_ERASURE;
+  if (findings.erasedReferences?.length) return VERIFIED_WITH_ERASURE;
+  return undefined;
+}
+
 async function verifyAgentRunSession(workspace: string, sessionId: string, result: RunLedgerProof, live: boolean,
   trust: TrustContext | undefined, reportErasures: boolean, batch?: CapturedRun): Promise<BatchAgentRunVerification> {
   const { unfinalizedSessions, sessionChainErrors, sessionRows, replay, targetFinalized, finalizationErrors } =
@@ -445,20 +546,22 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
     sessionRows.some(event => detail.startsWith(`Event ${event.id} payload not evaluated:`)));
   const { anchored, monitorFingerprint } = result.trustRoot;
   // The sealed history reader checks the target for either backend. `result.sessions.closed` lists SQLite records only.
-  const erasure = reportErasures && !live && quarantined.length === 0 && anchored && monitorFingerprint !== null && result.chain.ok
+  const erasure = reportErasures && !live && monitorFingerprint !== null && result.chain.ok
     && unsignedRowIds.length === 0 && sessionChainErrors.length === 0 && !result.payloadsNotEvaluated?.length
-    ? { rows: sessionRows, monitorFingerprint } : undefined;
-  const { requests, erasedReferences } = await runRequestDerivations(workspace, sessionId, erasure?.rows ?? batch?.inputs.rows, erasure);
-  const evidenceOk = result.chain.ok && unsignedRowIds.length === 0
+    ? { rows: sessionRows, monitorFingerprint, anchored, quarantined } : undefined;
+  const { requests, ...findings } = await runRequestDerivations(workspace, sessionId, erasure?.rows ?? batch?.inputs.rows, erasure);
+  const evidenceOk = result.chain.ok && unsignedRowIds.length === 0 && findings.erasureInspectionError === undefined
     && requests.every(request => request.status === "reconstructed" || request.status === "payload-erased");
   const integrityOk = evidenceOk && sessionChainErrors.length === 0;
+  const status = runErasureStatus(findings, integrityOk, anchored, quarantined.length > 0, result.status);
+  const erasureFinding = findings.erasedReferences !== undefined || findings.restoredAfterErasure !== undefined || findings.unanchoredErasureRecords !== undefined;
   const intactUnlessUnfinalized = evidenceOk && sessionChainErrors.length === finalizationErrors;
   const anchoredOk = trust === undefined || result.trustRoot.anchored;
   const scope = live && unfinalizedSessions.length > 0 ? "verified-prefix"
     : quarantined.length > 0 ? "ledger-with-quarantined-sessions" : "complete-ledger";
   return {
     sessionId,
-    ok: integrityOk && anchoredOk && scope === "complete-ledger" && erasedReferences.length === 0,
+    ok: integrityOk && anchoredOk && scope === "complete-ledger" && !erasureFinding,
     prefixVerified: live && integrityOk && anchoredOk && scope === "verified-prefix",
     integrityOk,
     ledgerOk: result.chain.ok,
@@ -467,12 +570,11 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
     unsignedRowIds,
     ...(batch && payloadsNotEvaluated.length > 0 ? { payloadsNotEvaluated } : {}),
     requests,
-    ...(erasedReferences.length ? { erasedReferences } : {}),
+    ...findings,
     scope,
     unfinalizedSessions,
     ...(quarantined.length ? { quarantinedSessions: quarantined, rollbackChecked: result.rollbackChecked } : {}),
-    ...(integrityOk && erasedReferences.length ? { status: VERIFIED_WITH_ERASURE }
-      : integrityOk && result.status === VERIFIED_WITH_QUARANTINE ? { status: VERIFIED_WITH_QUARANTINE } : {}),
+    ...(status ? { status } : {}),
     // Only the live scope requires a finalized target (P0-14); the strict verifier keeps its own rules.
     ...(live ? { targetFinalized, intactUnlessUnfinalized } : {}),
     trustRoot: result.trustRoot,
@@ -539,7 +641,13 @@ export function renderRunSummary(summary: AgentRunSummary): string {
 }
 
 function runVerificationHeadline(report: AgentRunVerification): string {
-  if (report.status === VERIFIED_WITH_ERASURE && report.trustRoot.anchored) return "VERIFIED WITH ERASURE";
+  if (report.status === VERIFIED_WITH_ERASURE) return "INCOMPLETE RUN: input erased under a signed request";
+  if (report.status === RESTORED_AFTER_ERASURE) return "INCOMPLETE RUN: erased input is present again";
+  if (report.unanchoredErasureRecords?.length) return "INCOMPLETE RUN: signed erasure record has no monitor pin";
+  if (report.status === VERIFIED_WITH_QUARANTINE && (report.erasedReferences?.length || report.restoredAfterErasure?.length)) {
+    return "INCOMPLETE RUN: signed erasure and quarantined sessions";
+  }
+  if (report.erasedReferences?.length || report.restoredAfterErasure?.length) return "RUN VERIFICATION FAILED";
   if (report.status === VERIFIED_WITH_QUARANTINE && report.trustRoot.anchored) return "VERIFIED WITH QUARANTINED SESSIONS";
   if (report.scope === "verified-prefix") {
     if (report.prefixVerified) return `VERIFIED PREFIX (not finalized: ${(report.unfinalizedSessions ?? []).map(id => oneLineText(id)).join(", ")})`;
@@ -547,6 +655,20 @@ function runVerificationHeadline(report: AgentRunVerification): string {
   }
   if (report.ok) return "VERIFIED";
   return report.integrityOk && !report.trustRoot.anchored ? "NOT VERIFIED: UNANCHORED (integrity verified, authorship not)" : "NOT VERIFIED";
+}
+
+function describeRunErasureFindings(report: RunErasureFindings): string[] {
+  const lines = (report.erasedReferences ?? []).map(erased =>
+    `  ! ${oneLineText(erased.carrierEventId)}: ${erased.latest ? "payload erased" : "payload previously erased"} under signed request ${oneLineText(erased.requestId)} on ${new Date(erased.erasedTs).toISOString()}`);
+  for (const restored of report.restoredAfterErasure ?? []) {
+    lines.push(`  ! ${oneLineText(restored.reference)}: this input was erased under signed request ${oneLineText(restored.requestId)} on ${oneLineText(restored.erasedAt)} and is present again`);
+  }
+  for (const record of report.unanchoredErasureRecords ?? []) {
+    const detail = record.presence === "present" ? `${UNANCHORED_ERASURE} ` : "";
+    lines.push(`  ! ${oneLineText(record.carrierEventId)}: ${detail}Unanchored erasure record for request ${oneLineText(record.requestId)}.`);
+  }
+  if (report.erasureInspectionError !== undefined) lines.push(`  ! ${oneLineText(report.erasureInspectionError)}`);
+  return lines;
 }
 
 /** Render a verification report for a terminal. */
@@ -589,8 +711,6 @@ export function renderVerifyReport(report: AgentRunVerification): string {
     if (request.status === "reconstructed") continue;
     lines.push(`  ! ${oneLineText(request.headerEventId)}: ${request.status}${request.detail === null ? "" : ` — ${oneLineText(request.detail, 1024)}`}`);
   }
-  for (const erased of report.erasedReferences ?? []) {
-    lines.push(`  ! ${oneLineText(erased.carrierEventId)}: payload erased under signed request ${oneLineText(erased.requestId)} on ${new Date(erased.erasedTs).toISOString()}`);
-  }
+  lines.push(...describeRunErasureFindings(report));
   return lines.join("\n");
 }

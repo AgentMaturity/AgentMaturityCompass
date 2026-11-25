@@ -409,6 +409,10 @@ describe("agentRunExitCode", () => {
     expect(erased.ok).toBe(false);
   });
 
+  it("refuses an erasure status that falsely claims ordinary verification", () => {
+    expect(agentRunExitCode({ ...erased, ok: true }, context(), { acceptErasure: true })).toBe(1);
+  });
+
   it("never accepts an unanchored erasure, a mixed failure, or a quarantine", () => {
     const trust = context({ allowUnanchored: true });
     const flags = { acceptErasure: true };

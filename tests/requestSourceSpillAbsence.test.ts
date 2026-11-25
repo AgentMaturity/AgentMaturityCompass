@@ -2,11 +2,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { resolveRequestSources } from "../src/llm/request/requestSources.js";
+import { getPublicKeyPem } from "../src/crypto/keys.js";
+import { readNominatedRequestSpills, resolveRequestSources } from "../src/llm/request/requestSources.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { sessionPayloadCap } from "../src/session/sessionPayloadCap.js";
 import { SessionService } from "../src/session/sessionService.js";
 import * as spillEncryption from "../src/session/spill/spillEncryption.js";
+import * as spillStore from "../src/session/spill/spillStore.js";
 import { resolveSpillPath } from "../src/session/spill/spillStore.js";
 import { extractSpillRef } from "../src/session/spill/spillTypes.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -105,4 +107,43 @@ test("keeps a present spill whose key is unavailable in the ordinary missing cat
   } finally {
     decrypt.mockRestore();
   }
+});
+
+test("reads only nominated signed spill bindings without opening the object", () => {
+  const { input, absent } = fixture("sqlite");
+  const { objectAbsent: _objectAbsent, ...binding } = absent;
+  const fingerprint = sha256Hex(getPublicKeyPem(input.workspace, "monitor"));
+  const read = vi.spyOn(spillStore, "readSpilled");
+  const inspect = vi.spyOn(spillStore, "inspectSpillObject");
+  try {
+    expect(readNominatedRequestSpills(input.workspace, input.events, new Set())).toEqual([]);
+    expect(readNominatedRequestSpills(input.workspace, input.events, new Set([binding.commitmentEventId]))).toEqual([]);
+    expect(readNominatedRequestSpills(input.workspace, input.events, new Set([binding.carrierEventId]), fingerprint)).toEqual([binding]);
+    expect(read).not.toHaveBeenCalled();
+    expect(inspect).not.toHaveBeenCalled();
+  } finally {
+    read.mockRestore();
+    inspect.mockRestore();
+  }
+});
+
+test("rejects an unauthenticated or later commitment when reading a nominated spill", () => {
+  const { input, absent } = fixture("jsonl");
+  const nominated = new Set([absent.carrierEventId]);
+  const commitment = input.events.find(row => row.id === absent.commitmentEventId)!;
+  const withoutCommitment = input.events.filter(row => row.id !== commitment.id);
+  expect(readNominatedRequestSpills(input.workspace, [...withoutCommitment, commitment], nominated)).toEqual([]);
+  for (const id of [absent.carrierEventId, absent.commitmentEventId]) {
+    const forged = input.events.map(row => row.id === id ? { ...row, writer_sig: "invalid" } : row);
+    expect(readNominatedRequestSpills(input.workspace, forged, nominated)).toEqual([]);
+  }
+  expect(readNominatedRequestSpills(input.workspace, input.events, nominated, "f".repeat(64))).toEqual([]);
+});
+
+test("checks a supplied monitor pin before attaching missing-object evidence", () => {
+  const { input, path } = fixture("sqlite");
+  rmSync(path);
+  const fingerprint = sha256Hex(getPublicKeyPem(input.workspace, "monitor"));
+  expect(resolveRequestSources({ ...input, expectedMonitorFingerprint: fingerprint }).failure?.missingSpills).toHaveLength(1);
+  expect(resolveRequestSources({ ...input, expectedMonitorFingerprint: "f".repeat(64) }).failure?.missingSpills).toBeUndefined();
 });

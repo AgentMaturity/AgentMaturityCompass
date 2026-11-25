@@ -35,7 +35,7 @@ import { snapshotRecordedGeminiPart, type RecordedGeminiPart } from "../../sessi
 import { resolveSpilledInputPayload, SPILL_COMMITMENT_EVENT_TYPE, SPILL_SUBJECT_META_KEY } from "../../session/spill/spillInput.js";
 import { createSpillReferenceAuthenticator } from "../../session/spill/spillEvidence.js";
 import { inspectSpillObject } from "../../session/spill/spillStore.js";
-import { extractSpillRef } from "../../session/spill/spillTypes.js";
+import { isSpillRef, SPILL_META_KEY } from "../../session/spill/spillTypes.js";
 import { parseRequestHeaderMeta } from "../../session/requestHeaderMeta.js";
 import { bindProviderToolNames, providerToolWireName } from "./providerToolNames.js";
 import { OLLAMA_CALL_KEY_PREFIX, readOllamaCallKey } from "../providers/ollamaToolIdentity.js";
@@ -59,8 +59,7 @@ export interface RequestSourceFailure {
   readonly missingSpills?: readonly MissingRequestSpill[];
 }
 
-export interface MissingRequestSpill {
-  readonly objectAbsent: true;
+export interface RequestSpillBinding {
   readonly sessionId: string;
   readonly carrierEventId: string;
   readonly carrierEventHash: string;
@@ -68,6 +67,10 @@ export interface MissingRequestSpill {
   readonly commitmentEventHash: string;
   /** SHA-256 of the canonical reference signed by both rows. */
   readonly referenceSha256: string;
+}
+
+interface MissingRequestSpill extends RequestSpillBinding {
+  readonly objectAbsent: true;
 }
 
 export interface RequestSourceResolution {
@@ -100,6 +103,8 @@ export interface RequestSourceInput {
   readonly projectionCutoffEventId: string;
   /** Verification may identify absent spill objects, while leaving the request unreconstructable. */
   readonly inspectMissingSpills?: boolean;
+  /** Independent monitor pin for absence evidence. */
+  readonly expectedMonitorFingerprint?: string;
 }
 
 function failure(kind: RequestSourceFailureKind, detail: string, notes: readonly string[]): RequestSourceResolution {
@@ -239,25 +244,61 @@ export function resolveRequestSources(input: RequestSourceInput): RequestSourceR
     failure: { kind: "payload-missing", detail: first.detail, missingSpills: absences.map(item => item.binding) } };
 }
 
-function absentAttachment(workspace: string, events: readonly EvidenceEvent[], carrier: EvidenceEvent, entry: SurfaceEntry): MissingRequestSpill | null {
+function retainedAttachmentReference(row: EvidenceEvent) {
+  if (row.event_type !== "user/attachment") return null;
+  const meta = metaOf(row), ref = meta[SPILL_META_KEY];
+  return isSpillRef(ref) && ref.v === 2 && ref.locator !== null && meta.bytes === ref.bytes && meta.gemini === undefined ? ref : null;
+}
+
+/** Find signed bindings for nominated attachments. The caller checks which bindings its reconstructed request used. */
+export function readNominatedRequestSpills(workspace: string, events: readonly EvidenceEvent[], candidateCarrierIds: ReadonlySet<string>,
+  expectedMonitorFingerprint?: string): readonly RequestSpillBinding[] {
+  if (candidateCarrierIds.size === 0) return [];
+  const candidates = new Map<string, { referenceSha256: string; key: string }>();
+  const candidateKeys = new Set<string>();
+  for (const row of events) {
+    if (!candidateCarrierIds.has(row.id)) continue;
+    const ref = retainedAttachmentReference(row);
+    if (ref === null) continue;
+    const referenceSha256 = sha256Hex(canonicalize(ref));
+    const key = `${row.session_id}:${referenceSha256}`;
+    candidates.set(row.id, { referenceSha256, key });
+    candidateKeys.add(key);
+  }
+  if (candidates.size === 0) return [];
+
+  const authenticate = createSpillReferenceAuthenticator(workspace, { expectedMonitorFingerprint });
+  const commitments = new Map<string, EvidenceEvent>();
+  const bindings: RequestSpillBinding[] = [];
+  for (const row of events) {
+    if (row.event_type === SPILL_COMMITMENT_EVENT_TYPE) {
+      const meta = metaOf(row), ref = meta[SPILL_META_KEY];
+      if (meta[SPILL_SUBJECT_META_KEY] !== "user/attachment" || !isSpillRef(ref) || ref.v !== 2) continue;
+      const key = `${row.session_id}:${sha256Hex(canonicalize(ref))}`;
+      // The input resolver uses the first exact commitment in the prefix.
+      if (candidateKeys.has(key) && !commitments.has(key)) commitments.set(key, row);
+    }
+    const candidate = candidates.get(row.id);
+    if (candidate === undefined) continue;
+    const commitment = commitments.get(candidate.key);
+    if (commitment === undefined || authenticate(row).status !== "ok" || authenticate(commitment).status !== "ok") continue;
+    bindings.push({ sessionId: row.session_id, carrierEventId: row.id, carrierEventHash: row.event_hash,
+      commitmentEventId: commitment.id, commitmentEventHash: commitment.event_hash, referenceSha256: candidate.referenceSha256 });
+  }
+  return bindings;
+}
+
+function absentAttachment(workspace: string, events: readonly EvidenceEvent[], carrier: EvidenceEvent, entry: SurfaceEntry,
+  expectedMonitorFingerprint?: string): MissingRequestSpill | null {
+  const ref = retainedAttachmentReference(carrier);
+  if (ref === null || entry.role !== "user" || !["text", "image"].includes(entry.part.kind)) return null;
   const meta = metaOf(carrier);
-  if (entry.role !== "user" || !["text", "image"].includes(entry.part.kind) || meta.gemini !== undefined) return null;
-  const authenticate = createSpillReferenceAuthenticator(workspace);
-  const authenticated = authenticate(carrier);
-  const ref = authenticated.ref;
-  if (authenticated.status !== "ok" || ref === null || ref.v !== 2 || ref.locator === null || meta.bytes !== ref.bytes) return null;
   if (entry.part.kind === "image" && (ref.bytes === 0 || ref.bytes > MAX_NATIVE_IMAGE_BYTES
       || typeof meta.mimeType !== "string" || !["image/png", "image/jpeg", "image/gif", "image/webp"].includes(meta.mimeType))) return null;
-  const at = events.indexOf(carrier);
-  const canonicalRef = canonicalize(ref);
-  const commitment = at < 0 ? undefined : events.slice(0, at).find(row => row.event_type === SPILL_COMMITMENT_EVENT_TYPE
-    && row.session_id === carrier.session_id && metaOf(row)[SPILL_SUBJECT_META_KEY] === carrier.event_type
-    && canonicalize(extractSpillRef(row.meta_json)) === canonicalRef);
-  if (commitment === undefined || authenticate(commitment).status !== "ok") return null;
+  const [binding] = readNominatedRequestSpills(workspace, events, new Set([carrier.id]), expectedMonitorFingerprint);
   // The input resolver's "missing" also covers unretained inputs. Only an absent validated v2 object qualifies.
-  if (inspectSpillObject(workspace, ref).status !== "missing") return null;
-  return { objectAbsent: true, sessionId: carrier.session_id, carrierEventId: carrier.id, carrierEventHash: carrier.event_hash,
-    commitmentEventId: commitment.id, commitmentEventHash: commitment.event_hash, referenceSha256: sha256Hex(canonicalRef) };
+  if (binding === undefined || inspectSpillObject(workspace, ref).status !== "missing") return null;
+  return { ...binding, objectAbsent: true };
 }
 
 function assembleRequestSources(input: RequestSourceInput,
@@ -385,7 +426,7 @@ function assembleRequestSources(input: RequestSourceInput,
       } else if (spilled.status !== "not-spilled") {
         const detail = `spilled ${entry.part.kind} ${row.id}: ${spilled.detail}`;
         const binding = input.inspectMissingSpills && spilled.status === "missing" && notes.length === 0
-          ? absentAttachment(input.workspace, prefix, row, entry) : null;
+          ? absentAttachment(input.workspace, prefix, row, entry, input.expectedMonitorFingerprint) : null;
         if (binding === null) return failure(spilled.status === "missing" || spilled.status === "key-unavailable"
           ? "payload-missing" : "evidence-inconsistent", detail, notes);
         absences.push({ binding, detail });
