@@ -663,10 +663,13 @@ function runVerificationHeadline(report: AgentRunVerification): string {
 }
 
 /** Why a caller that needs a fully verified run leaves this session out because of an erasure finding. */
-export function runErasureRefusal(report: RunErasureFindings): string | undefined {
+export function runErasureRefusal(report: RunErasureFindings & { readonly requests?: readonly RequestDerivationRow[] }): string | undefined {
   if (report.restoredAfterErasure?.length) return "A model input erased under a signed request is present again.";
-  if (report.erasedReferences?.length) return "A model input was erased under a signed request. AMC could not rebuild the recorded model request.";
+  const erased = "A model input was erased under a signed request. AMC could not rebuild the recorded model request.";
+  if (report.erasedReferences?.length) return erased;
   if (report.unanchoredErasureRecords?.length) return "A signed erasure record names a model input. Its monitor key needs an independent pin.";
+  // Fail closed: a request counted as erased is an erasure finding even if no erasure record above was listed.
+  if (report.requests?.some(request => request.status === "payload-erased")) return erased;
   return undefined;
 }
 
