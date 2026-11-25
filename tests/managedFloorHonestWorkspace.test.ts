@@ -201,7 +201,8 @@ describe("retention.minimumDays (honest-workspace only)", () => {
     expect(rotateLogs({ workspace, logDir, maxDays: 400, maxFileMb: 1 })).toEqual({ removed: [join(logDir, "old.log")], kept: [join(logDir, "big.log")] });
   });
 
-  it("log rotation with no workspace scope reads no floor, and keeps a log outside the current workspace", () => {
+  it("log rotation with no workspace scope still meets the machine-wide floor, and keeps a log outside the current workspace", () => {
+    // MUTATION: `workspace === undefined ? null : regimeFloor(...)` in logRotation.ts and a short rotation runs under the floor.
     installLayer(FLOOR);
     vi.spyOn(process, "cwd").mockReturnValue(workspace);
     const outside = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp22-logs-")));
@@ -209,7 +210,10 @@ describe("retention.minimumDays (honest-workspace only)", () => {
     writeFileSync(join(outside, "old.log"), "x");
     const aged = (Date.now() - 500 * 86_400_000) / 1000;
     utimesSync(join(outside, "old.log"), aged, aged);
-    expect(rotateLogs({ logDir: outside, maxDays: 1, maxFileMb: 10 })).toEqual({ removed: [], kept: [join(outside, "old.log")] });
+    expect(() => rotateLogs({ logDir: outside, maxDays: 1, maxFileMb: 10 })).toThrow(NAMED);
+    expect(rotateLogs({ logDir: outside, maxDays: 400, maxFileMb: 10 })).toEqual({ removed: [], kept: [join(outside, "old.log")] });
+    refuseFloor(FLOOR);
+    expect(() => rotateLogs({ logDir: outside, maxDays: 400, maxFileMb: 10 })).toThrow(/retention refused: managed-floor: the organisation floor/);
     vi.restoreAllMocks();
   });
 

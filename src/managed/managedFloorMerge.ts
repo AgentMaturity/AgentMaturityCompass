@@ -137,7 +137,7 @@ export function managedFirewallBlockNote(): string {
 const PATH_MODEL = [/\/(?:models|tunedModels|endpoints)\/([^/:]+)(?::[A-Za-z]+)?(?=\/|$)/gi, /\/model\/([^/]+)(?=\/)/gi, /\/deployments\/([^/]+)(?=\/|$)/gi];
 /** A segment that makes the upstream pick the model from the address; each one must yield a model, or the request is refused. */
 const PATH_MODEL_SEGMENT = /\/(?:models|tunedModels|endpoints|cachedContents|model|deployments)(?=\/|$)/gi;
-/** A query parameter an upstream could read a model or deployment from; refused while `models.allow` is set. */
+/** A query parameter or header an upstream could read a model or deployment from; refused while `models.allow` is set. */
 const QUERY_MODEL = /model|deployment/i;
 
 /** Every model the request address names (decoded), or null when the address does not name its models clearly. */
@@ -161,18 +161,21 @@ function pathModels(url: string): string[] | null {
  * The gateway's forwarded model request under the floor's `models.allow` (phase 2), on the model the upstream will use:
  * the body must be JSON with no repeated key; the model is the one the address names (Gemini, Vertex, Bedrock, Azure
  * shapes) or else the body's `model`; an address and body that disagree, an address naming two models, a model in the
- * query string, a `model` key in another case, or no model at all is refused. Checked with the provider and the origin the gateway is about to send to. Returns the audit row and
+ * query string or a header name, a `model` key in another case, or no model at all is refused. Checked with the provider and the origin the gateway is about to send to. Returns the audit row and
  * the refusal, or null. A refused floor refuses every forwarded request.
  */
-export function managedGatewayModelRefusal(providerId: string, url: string, body: Buffer): { readonly reason: string; readonly row: Record<string, unknown> } | null {
+export function managedGatewayModelRefusal(providerId: string, url: string, body: Buffer, headerNames: readonly string[] = []): { readonly reason: string; readonly row: Record<string, unknown> } | null {
   const state = loadManagedState();
   if (state.state === "none" || (state.state === "active" && state.policy.floor.models?.allow === undefined)) return null;
-  const reason = state.state === "refused" ? refusedFloorWords(state.reason) : gatewayModelReason(state, providerId, url, body);
+  const reason = state.state === "refused" ? refusedFloorWords(state.reason) : gatewayModelReason(state, providerId, url, body, headerNames);
   return reason === null ? null : { reason, row: { auditType: MANAGED_MODEL_REFUSED_AUDIT, severity: "HIGH", providerId, reason } };
 }
 
-function gatewayModelReason(state: Extract<ManagedState, { state: "active" }>, providerId: string, url: string, body: Buffer): string | null {
+function gatewayModelReason(state: Extract<ManagedState, { state: "active" }>, providerId: string, url: string, body: Buffer, headerNames: readonly string[]): string | null {
   const label = managedLabel(state.policy);
+  // A forwarded header an upstream or proxy could pick a model or deployment by (`x-model`, `x-ms-deployment`) is outside the check.
+  const header = headerNames.find(name => QUERY_MODEL.test(name));
+  if (header !== undefined) return `managed-floor: models.allow is set (${label}), and this request carries a ${header.toLowerCase()} header that could choose the model, so it is not sent`;
   let bodyModel: string | null;
   let caseVariant: boolean;
   try {

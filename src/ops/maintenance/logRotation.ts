@@ -21,7 +21,8 @@ export function rotateLogs(params: {
   const removed: string[] = [];
   const kept: string[] = [];
   // P2-26: no log younger than an applicable regime's floor is deleted, by age or by size; an unreadable plan refuses.
-  const floor = workspace === undefined ? null : regimeFloor(workspace, "logs");
+  // HP-22: with no workspace there is no plan, but the machine-wide organisation floor still applies.
+  const floor = regimeFloor(workspace, "logs");
   if (floor !== null && params.maxDays < floor.days) {
     throw new RegimeRetentionRefused([`maintenance.rotateLogsDays ${params.maxDays} days undercuts the ${floor.days}-day logs minimum of ${floor.regimeIds.join(", ")} (${regimeFloorWords(floor.regimeIds)})`]);
   }

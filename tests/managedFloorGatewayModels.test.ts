@@ -160,6 +160,14 @@ describe("gateway models.allow", () => {
     expect(refusal("azure", `${AZURE}/openai/deployments/gpt4o-prod/chat/completions?api-version=2024-06-01`)).toBeNull();
   });
 
+  it("refuses a forwarded header that could choose the model or deployment", () => {
+    installLayer(ALLOW);
+    const sent = (headers: string[]) => managedGatewayModelRefusal("openai", `${OPENAI}/v1/chat/completions`, body({ model: "gpt-4o" }), headers)?.reason ?? null;
+    expect(sent(["content-type", "x-amc-lease"])).toBeNull();
+    expect(sent(["content-type", "X-Model"])).toBe("managed-floor: models.allow is set (acme-eng #7), and this request carries a x-model header that could choose the model, so it is not sent");
+    expect(sent(["x-ms-deployment-id"])).toMatch(/carries a x-ms-deployment-id header/);
+  });
+
   it("refuses every forwarded request while the floor is refused, with or without a models section", () => {
     installLayer(ALLOW);
     rmSync(join(layer.dir!, "managed-roots.json"));

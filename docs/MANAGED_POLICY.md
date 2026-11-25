@@ -291,7 +291,7 @@ Bound:
   it (Gemini and Vertex `models/<id>`, Bedrock `model/<id>/`, Azure `deployments/<id>`) that one, else the body's
   `model`. An address and body that name different models, or an address that names two, is refused. So is an
   address with a model segment that does not parse, an escaped slash or double encoding, a `;` path parameter, a
-  query parameter whose name contains `model` or `deployment`, and a body with a top-level key that spells `model`
+  query parameter or request header whose name contains `model` or `deployment`, and a body with a top-level key that spells `model`
   in another case (`Model`). An Azure
   deployment name is the name the operator gave it, not necessarily the model behind it, so list such patterns with
   care;

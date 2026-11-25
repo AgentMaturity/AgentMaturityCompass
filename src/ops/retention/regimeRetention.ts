@@ -124,10 +124,11 @@ export class RegimeRetentionRefused extends Error {
  * Refuses a policy that undercuts the active plan's regimes. A plan that cannot be read refuses too: without it the
  * floors are unknown, and deleting under unknown floors could destroy records a regime still requires.
  */
-function workspaceRules(workspace: string): RegimeRetentionRule[] {
+function workspaceRules(workspace: string | undefined): RegimeRetentionRule[] {
   let requirements: readonly RequirementDecision[] | null;
   try {
-    requirements = activeControlPlan(workspace)?.requirements ?? null;
+    // No workspace: no plan to read, but the organisation floor is machine-wide and still applies.
+    requirements = workspace === undefined ? null : activeControlPlan(workspace)?.requirements ?? null;
   } catch (error) {
     throw new RegimeRetentionRefused([`the active compiled plan could not be read, so regime floors are unknown (${error instanceof Error ? error.message : String(error)})`]);
   }
@@ -137,8 +138,8 @@ function workspaceRules(workspace: string): RegimeRetentionRule[] {
   return [...regimeRetentionRules(requirements), ...managed];
 }
 
-/** The floor for one record class in this workspace, or null; refuses when the plan cannot be read (fail closed). */
-export function regimeFloor(workspace: string, cls: RetentionClass): { days: number; regimeIds: string[] } | null {
+/** The floor for one record class in this workspace (or, with none, the organisation floor's), or null; refuses when the plan cannot be read (fail closed). */
+export function regimeFloor(workspace: string | undefined, cls: RetentionClass): { days: number; regimeIds: string[] } | null {
   return effectiveRetention(workspaceRules(workspace)).minimums[cls] ?? null;
 }
 
