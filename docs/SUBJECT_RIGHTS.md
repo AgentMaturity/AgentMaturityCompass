@@ -43,7 +43,9 @@ Run `amc vault dsar erase <request-id> --json` after the approvals. Read the out
 
 Erasure still uses a separate whole-history check for shared references. Its automatic removal path is limited to 2,048 events and 1,000 sessions. A larger history can be searched and reviewed, and AMC will report when it cannot complete that removal check.
 
-If erasure stops before recording an outcome, retry the same request. AMC rechecks legal holds and retention before recording recovery from an unfinished, signed intent. A recovered outcome means the object is absent after an interrupted attempt. AMC cannot confirm that this request removed it. If a recorded model request used bytes that are now absent, `amc agent-loop verify` reports `payload-missing` for that request.
+If erasure stops before recording an outcome, retry the same request. AMC rechecks legal holds and retention before recording recovery from an unfinished, signed intent. A recovered outcome means the object is absent after an interrupted attempt. AMC cannot confirm that this request removed it. The request still reports `payload-missing` when its input cannot be rebuilt.
+
+When a model input is absent and AMC can verify that a signed request erased that exact copy, `amc agent-loop verify <session-id>` lists the erased reference, the data subject request ID and the time recorded for the erasure. The model request stays unavailable for reconstruction. For an otherwise verified session, the command reports `verified-with-erasure` and exits 3. Add `--accept-erasure` if an audited script should exit 0 in this case. The report still has `ok: false`. An unexplained absence, an interrupted or failed removal, or a record that fails verification still exits 1. If a backup restores the bytes, AMC reads and checks them as present input. See [recorded run verification](NATIVE_HEADLESS.md#verify-a-recorded-run).
 
 Run `amc vault dsar close <request-id> --json` to sign the record of work done and outstanding actions. Closing records the AMC workflow state.
 

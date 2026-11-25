@@ -34,7 +34,8 @@ interface Selection {
   options?: SpillRetrievalOptions;
 }
 
-type Finish = { readonly id: string; readonly status: "removed" | "missing" | "held" | "hold_unknown" | "failed"; readonly recovered: boolean };
+type Finish = { readonly id: string; readonly eventHash: string; readonly ts: number;
+  readonly status: "removed" | "missing" | "held" | "hold_unknown" | "failed"; readonly recovered: boolean };
 type ProofContext = Pick<Selection, "workspace" | "requestId" | "options">;
 type FinishedProof = Extract<z.infer<typeof recordSchema>, { auditType: typeof FINISHED }>;
 
@@ -71,7 +72,7 @@ function proofReader(ledger: ReturnType<typeof openLedger>, input: ProofContext)
   return (id: string) => {
     const row = readRow.get(id, MAX_RECEIPT_BYTES, MAX_RECEIPT_BYTES, MAX_RECEIPT_BYTES) as EvidenceEvent | undefined;
     if (row === undefined) throw new Error("A signed spill erasure receipt is missing or too large.");
-    return verifiedProof(ledger, row, input, keys);
+    return { body: verifiedProof(ledger, row, input, keys), ts: row.ts, eventHash: row.event_hash };
   };
 }
 
@@ -89,7 +90,7 @@ export function readLinkedSpillErasureOutcomes(workspace: string, requestId: str
   const ledger = openLedger(workspace, { readonly: true });
   try {
     const read = proofReader(ledger, { workspace, requestId });
-    const proofs = new Map([...new Set(ids)].map(id => [id, read(id)]));
+    const proofs = new Map([...new Set(ids)].map(id => [id, read(id).body]));
     const outcomes = new Map<string, "removed" | "interrupted-absence">();
     const paired = new Set<string>();
     for (const proof of proofs.values()) {
@@ -110,7 +111,7 @@ export function readLinkedSpillErasureOutcomes(workspace: string, requestId: str
 }
 
 /** A finished receipt or an acknowledged intent that observed the exact object present before the interrupted attempt. */
-export function findPrivateSpillErasureProof(input: Selection): { intentionId: string; finished?: Finish } | null {
+export function findPrivateSpillErasureProof(input: Selection): { intentionId: string; finished?: Finish & { intentionTs: number; intentionEventHash: string } } | null {
   const ledger = openLedger(input.workspace, { readonly: true });
   try {
     const rows = journalIds(ledger.db, input.requestId);
@@ -119,20 +120,20 @@ export function findPrivateSpillErasureProof(input: Selection): { intentionId: s
     const read = proofReader(ledger, input);
     const finished = new Map<string, Finish>();
     for (const { id } of rows) {
-      const proof = read(id);
+      const { body: proof, ts, eventHash } = read(id);
       if (proof.selectionSha256 !== input.selectionSha256) continue;
       if (proof.auditType === FINISHED) {
         if (!finishMatches(proof, input.eventIds) || finished.has(proof.intentionEventId)) {
           throw new Error("The signed spill erasure outcome does not match its selection.");
         }
-        finished.set(proof.intentionEventId, { id, status: proof.outcomes[0].status, recovered: proof.recovered });
+        finished.set(proof.intentionEventId, { id, eventHash, ts, status: proof.outcomes[0].status, recovered: proof.recovered });
         continue;
       }
       if (canonicalize(proof.eventIds) !== canonicalize(input.eventIds) || canonicalize(proof.sessionHashes) !== canonicalize(input.sessionHashes)) {
         throw new Error("The signed spill erasure intention does not match its selection.");
       }
       const outcome = finished.get(id);
-      return { intentionId: id, ...(outcome === undefined ? {} : { finished: outcome }) };
+      return { intentionId: id, ...(outcome === undefined ? {} : { finished: { ...outcome, intentionTs: ts, intentionEventHash: eventHash } }) };
     }
     if (finished.size) throw new Error("The signed spill erasure outcome has no matching intention.");
     return null;

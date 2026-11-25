@@ -72,7 +72,7 @@ import type { ComposedToolSession } from "./kernel/agentLoopRunner.js";
 import { readAgentRunSummary, renderVerifyReport, verifyAgentRun } from "./agent/runReport.js";
 import { recordedExecutionStatus } from "./execution/executionStatus.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
-import { ledgerExitCode, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
+import { agentRunExitCode, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
 import { registerPromptCommands } from "./cli-prompt-commands.js";
 import { registerNativeScheduleCommands } from "./cli-native-schedule-commands.js";
 import { registerAgentGuideCommands, selectedAgentOption } from "./cli-agent-guide-commands.js";
@@ -770,10 +770,10 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .command("verify")
     .description("Re-derive every model request in a session from the log and check the chains")
     .argument("<sessionId>", "session id, as reported by `agent-loop run`")
-    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, quarantine: true })
+    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, quarantine: true, erasure: true })
     .action(async (sessionId: string, opts: TrustFlags) => {
       const trust = trustFromFlags(opts, ["ledger-row"]);
-      const report = await verifyAgentRun(process.cwd(), sessionId, trust, { allowQuarantinedSessions: true });
+      const report = await verifyAgentRun(process.cwd(), sessionId, trust, { allowQuarantinedSessions: true, reportSubjectErasures: true });
       const { describeUpdatePolicyRows, verifiedUpdatePolicyRows } = await import("./lifecycle/updatePolicyEvidence.js");
       const updateDecisions = report.integrityOk ? await verifiedUpdatePolicyRows(process.cwd(), { sessionId }, trust).catch(() => {
         io.error("Update decisions could not be independently verified.");
@@ -784,7 +784,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         : [renderVerifyReport(report), ...describeUpdatePolicyRows(updateDecisions)].join("\n");
       io.log(escapeTerminalControls(output));
       // An unanchored run fails (P0-09 step 9); --allow-unanchored makes it an integrity-only exit 2.
-      const code = ledgerExitCode({ ...report, ok: report.integrityOk && report.quarantinedSessions === undefined }, trust, opts);
+      const code = agentRunExitCode(report, trust, opts);
       if (code === 1) io.fail();
       if (code > 1) process.exitCode = code;
     });

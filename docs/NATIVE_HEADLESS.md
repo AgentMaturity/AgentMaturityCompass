@@ -95,6 +95,14 @@ established", not as a failed turn: 3 to 5 are named by the recorded ending, 6 b
 effects did not all settle"). Chat sends the entered prompt to its turn child over stdin (`run -`), so the prompt is
 never an argv word.
 
+### Verify a recorded run
+
+`amc agent-loop verify <session-id> --json` checks signed history and tries to rebuild the recorded model requests. Use the monitor fingerprint saved separately from the workspace, or an admitted key from your trust list.
+
+If the signed review, used approval and finished deletion record all name the exact missing model input, the report lists the affected references and the data subject request ID and erasure time. Each affected request is marked `payload-erased` and stays out of the count of rebuilt requests. When the other checks pass, the report has `status: "verified-with-erasure"`, `ok: false` and `integrityOk: true`. Its exit code is 3. `--accept-erasure` changes that exit code to 0 and gives the same report.
+
+Missing inputs without that proof, interrupted removals and any other failed check still exit 1. If a backup restores valid bytes, AMC checks them and can rebuild the request again. Ledger-only commands such as `amc verify` and `amc session verify` continue to check the signed records without trying to rebuild model requests.
+
 ## What this is not
 
 - Not `--input-format stream-json`: a multi-turn stdio protocol already exists, `amc acp` ([ACP](ACP.md)).
