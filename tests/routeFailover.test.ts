@@ -17,6 +17,7 @@ import { describeRouteFailovers, routeFailoverProblems } from "../src/session/ro
 import { echoToolSeam } from "../src/agent/echoTool.js";
 import { openaiAdapter } from "../src/llm/providers/openaiAdapter.js";
 import type { LlmAdapter } from "../src/llm/adapter/adapterTypes.js";
+import { toolCallId } from "../src/llm/streamChunk.js";
 import type { LlmRouteConfig } from "../src/llm/adapter/adapterRegistry.js";
 import type { EvidenceEvent } from "../src/types.js";
 
@@ -179,26 +180,60 @@ describe("signed fallback routes on the composed loop", () => {
     expect(routeFailoverProblems(events)).toEqual([]);
   });
 
-  it("passes over every fallback when the session holds reasoning from another provider (review H2, M2)", async () => {
-    // MUTATION: make ForeignReasoningRefused map to null in preHeaderRefusal (or drop assertOwnHistory) and backup-a is sent the reasoning.
+  /** A stand-in that answers with a reasoning block, then either a tool call or text. */
+  function thinker(then: "tool" | "text"): LlmAdapter {
     const caps = stubProviderAdapter.capabilities!;
-    const thinker: LlmAdapter = { ...stubProviderAdapter, capabilities: { ...caps, thinking: "full-text-replay",
+    return { ...stubProviderAdapter, capabilities: { ...caps, thinking: "full-text-replay",
       features: { ...caps.features, "thinking-output": "supported", "thinking-replay": "supported", "tool-calls": "supported", "tool-replay": "supported" } }, async *decode() {
       yield { type: "block-start", index: 0, blockKind: "thinking" };
       yield { type: "thinking-delta", index: 0, text: "PRIVATE REASONING" };
       yield { type: "block-end", index: 0, block: { kind: "thinking", text: "PRIVATE REASONING" } };
+      if (then === "tool") {
+        yield { type: "block-start", index: 1, blockKind: "tool_use" };
+        yield { type: "tool-call-delta", index: 1, id: toolCallId("toolu_hp09_reasoning"), name: "echo", argumentsDelta: "{\"text\":\"x\"}" };
+        yield { type: "block-end", index: 1, block: { kind: "tool_use", id: toolCallId("toolu_hp09_reasoning"), name: "echo", arguments: "{\"text\":\"x\"}" } };
+        yield { type: "usage", usage: { inputTokens: 1, outputTokens: 1 } };
+        yield { type: "finish", reason: { kind: "tool_calls" } };
+        return;
+      }
       yield { type: "block-start", index: 1, blockKind: "text" };
       yield { type: "text-delta", index: 1, text: "answer" };
       yield { type: "block-end", index: 1, block: { kind: "text", text: "answer" } };
       yield { type: "usage", usage: { inputTokens: 1, outputTokens: 1 } };
       yield { type: "finish", reason: { kind: "stop" } };
     } };
+  }
+
+  it("passes over every fallback when the session holds reasoning from another provider (review H2, M2)", async () => {
+    // The reasoning sits in the current tool-use turn, so history rule 2 keeps it (HP-53) and the fallback must refuse it.
+    // MUTATION: make ForeignReasoningRefused map to null in preHeaderRefusal (or drop assertOwnHistory) and backup-a is sent the reasoning.
     const base = options(["ok", "503"]);
-    const outcome = await runComposedTurn({ ...base, routes: [{ ...base.routes[0]!, adapter: thinker }, ...base.routes.slice(1)],
-      onReady: handle => { handle.queue("and again"); } });
+    const outcome = await runComposedTurn({ ...base, routes: [{ ...base.routes[0]!, adapter: thinker("tool") }, ...base.routes.slice(1)], tools: echoToolSeam() });
     const events = rows(outcome.sessionId);
     expect(audits(events, "NATIVE_ROUTE_FAILOVER").map(meta => [meta.decision, meta.reason ?? null])).toEqual([["switch", null], ["skip", "reasoning-in-history"]]);
     expect(hosts).not.toContain("backup-a.invalid");
+    expect(headersOn(events)).toEqual(["stub", "stub"]);
+  });
+
+  it("omits an earlier turn's reasoning recorded through the Anthropic encoder, so a fallback is sent none of it (HP-53 rule 2)", async () => {
+    // The stand-in uses the anthropic-messages encoder; under history rule 2 an earlier turn's thinking is not history, so
+    // the fallback's request is built without it rather than refused.
+    const base = options(["ok", "503"]), sent: string[] = [];
+    const outcome = await runComposedTurn({ ...base, routes: [{ ...base.routes[0]!, adapter: thinker("text") }, ...base.routes.slice(1)],
+      transport: request => { sent.push(`${new URL(request.url).hostname} ${request.body.toString("utf8")}`); return base.transport!(request); },
+      onReady: handle => { handle.queue("and again"); } });
+    const events = rows(outcome.sessionId);
+    const reasoning = events.find(row => row.event_type === "assistant/block" && JSON.parse(row.meta_json).blockKind === "thinking")!;
+    expect(audits(events, "NATIVE_ROUTE_FAILOVER").map(meta => [meta.decision, meta.reason ?? null])).toEqual([["switch", null]]);
+    const fallbackHeader = events.filter(row => row.event_type === "request/header").map(row => JSON.parse(row.meta_json) as { providerId: string; historyRule: number; sourceEventIds: string[] })
+      .find(meta => meta.providerId === "backup-a")!;
+    expect(fallbackHeader.historyRule).toBe(2);
+    expect(fallbackHeader.sourceEventIds).not.toContain(reasoning.id);
+    const toFallback = sent.filter(line => line.startsWith("backup-a.invalid "));
+    expect(toFallback).toHaveLength(1);
+    expect(toFallback[0]).toContain("and again");
+    expect(toFallback[0]).not.toContain("PRIVATE REASONING");
+    expect(routeFailoverProblems(events)).toEqual([]);
   });
 
   it("stays on the fallback for the rest of the session: the next turn, a resume and a child never go back (review H2, M3)", async () => {

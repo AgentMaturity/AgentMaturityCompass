@@ -130,7 +130,7 @@ describe("native signed original image bytes (authored, not executed)", () => {
     const spec = { ...h.spec, tools: [{ name: "fs.read", description: "read", parameters: { type: "object" } }] };
     const first = h.runtime.prepare(spec); await drain(first.stream());
     const tool = h.session.readEvents().find(row => row.event_type === "tool/call")!;
-    expect(JSON.parse(tool.meta_json)).toMatchObject({ toolName: "fs.read", providerName: { encoderVersion: 4, wireName: providerToolWireName("fs.read") } });
+    expect(JSON.parse(tool.meta_json)).toMatchObject({ toolName: "fs.read", providerName: { encoderVersion: 6, wireName: providerToolWireName("fs.read") } });
     h.session.recordToolResult({ toolCallId: "image-read", outcome: "ERROR", exitCode: 1, timedOut: false, denied: false, content: "Read refused by fixture" });
     h.session.endStep({ stopReason: "tool_calls", usage: null }); h.session.startStep();
     const second = h.runtime.prepare(spec); await drain(second.stream());

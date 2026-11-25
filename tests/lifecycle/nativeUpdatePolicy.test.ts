@@ -496,6 +496,12 @@ describe("signed native update policy", () => {
     finally { ledger.close(); }
     expect(evaluate(fixture.workspace)).toMatchObject({ decision: "allow", suiteResultSha256, missing: null });
     expect(evaluate(fixture.workspace, changed)).toMatchObject({ decision: "refuse", suiteResultSha256: null });
+    // A new session cannot start on the damaged history (generic SQLite start authenticates it since 71d038e00); undo the
+    // damage before recording a second run.
+    expect(() => suiteResult(fixture, current, "pass", "other-passing-run")).toThrow("existing history failed authentication");
+    const repair = openLedger(fixture.workspace);
+    try { repair.db.prepare("UPDATE evidence_events SET ts = ts - 1 WHERE session_id = ?").run("unrelated-eval-run"); }
+    finally { repair.close(); }
     suiteResult(fixture, current, "pass", "other-passing-run");
     expect(evaluate(fixture.workspace)).toMatchObject({ decision: "refuse", suiteResultSha256: null });
     writeContained(fixture.workspace, RESULT, Buffer.from("{}"), 0o600);

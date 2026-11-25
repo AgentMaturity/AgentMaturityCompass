@@ -21,7 +21,7 @@ describe("SH-PROVIDERS-06 cache retention on native surfaces", () => {
       route: (origin) => nativeRouteFor("anthropic", { baseUrl: origin, credential: "AMC_PI_FIXTURE_KEY", cacheRetention: "long" }, "claude-x") });
     expect(h.route.cacheRetention).toBe("long");
     const call = h.runtime.prepare(h.spec());
-    expect(call.route.encoderVersion).toBe(5);
+    expect(call.route.encoderVersion).toBe(7);
     await drain(call.stream());
     h.finishStep(call);
     const header = h.session.readEvents().find((e) => e.event_type === "request/header")!;
@@ -30,7 +30,7 @@ describe("SH-PROVIDERS-06 cache retention on native surfaces", () => {
     expect(body).toContain('"ttl":"1h"');
     expect(body).not.toContain("cacheRetention");
     const meta = parseRequestHeaderMeta(header.meta_json)!;
-    expect(meta.encoderVersion).toBe(5);
+    expect(meta.encoderVersion).toBe(7);
     expect(meta.params).toMatchObject({ cacheRetention: "long" });
   });
 

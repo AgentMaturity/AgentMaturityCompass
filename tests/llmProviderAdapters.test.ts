@@ -203,7 +203,9 @@ describe("the Anthropic adapter refuses what it cannot describe honestly", () =>
     });
   });
 
-  test("a redacted_thinking block opens and closes as a thinking block with no text; its encrypted data is not surfaced (skeptic fix)", async () => {
+  // HP-53: the encrypted data is kept on the closed block (provider-opaque, for replay within a tool-use turn); it
+  // never becomes text and no other chunk carries it.
+  test("a redacted_thinking block opens and closes as a thinking block with no text; its encrypted data rides only on the closed block", async () => {
     const frame = (event: string, data: Record<string, unknown>) => ({ event, data: JSON.stringify({ type: event, ...data }) });
     const chunks = await decode(anthropicAdapter, [
       frame("message_start", { message: { usage: { input_tokens: 4, output_tokens: 0 } } }),
@@ -215,8 +217,9 @@ describe("the Anthropic adapter refuses what it cannot describe honestly", () =>
       frame("message_delta", { delta: { stop_reason: "end_turn" }, usage: { output_tokens: 3 } }),
       frame("message_stop", {})
     ]);
-    expect(chunks.slice(0, 2)).toEqual([{ type: "block-start", index: 0, blockKind: "thinking" }, { type: "block-end", index: 0, block: { kind: "thinking", text: "" } }]);
-    expect(JSON.stringify(chunks)).not.toContain("EqQBCgIYAhIM");
+    expect(chunks.slice(0, 2)).toEqual([{ type: "block-start", index: 0, blockKind: "thinking" },
+      { type: "block-end", index: 0, block: { kind: "thinking", text: "", anthropic: { version: 1, redactedData: "EqQBCgIYAhIM" } } }]);
+    expect(chunks.filter(chunk => JSON.stringify(chunk).includes("EqQBCgIYAhIM"))).toEqual([chunks[1]]);
     expect(chunks.at(-1)).toMatchObject({ type: "finish", reason: { kind: "stop" } });
     const error = await decode(anthropicAdapter, [frame("content_block_start", { index: 0, content_block: { type: "server_tool_use", id: "x" } })]).catch((caught: unknown) => caught);
     expect((error as Error).message).toContain('unsupported content block type "server_tool_use"');
