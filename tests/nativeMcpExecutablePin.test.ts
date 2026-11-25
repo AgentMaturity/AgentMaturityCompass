@@ -1,4 +1,4 @@
-import { copyFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -354,6 +354,84 @@ describe.skipIf(process.platform === "win32")("native launchers and launching ar
     const launch = { command: "server", args: ["npx", "pkg"], cwd, env };
     const roundTwo = { kind: "files" as const, classification: "native-v2" as const, executable: pinFile(join(cwd, "server")) };
     expect(() => withVerifiedMcpExecutable(launch, roundTwo, start)).toThrow("changed since review");
+    expect(start).not.toHaveBeenCalled();
+  });
+});
+
+// Owed-tests lane (2026-11-25): versioned program names and code-loading variables fail closed.
+describe.skipIf(process.platform === "win32")("versioned launcher names and code-loading variables", () => {
+  it.each([
+    ["tclsh8.6", ["s.tcl"]], ["wish8.6", ["s.tcl"]], ["lua5.4", ["s.lua"]], ["luajit-2.1", ["s.lua"]], ["ksh93", ["s.ksh"]],
+    ["php8.2", ["s.php"]], ["bash5", ["-c", "npx pkg"]], ["zsh5.9", ["s.zsh"]], ["java17", ["-jar", "s.jar"]],
+    ["guile3.0", ["s.scm"]], ["emacs29", ["--script", "s.el"]], ["node-v20", ["app.js"]], ["bun1", ["app.ts"]],
+  ] as const)("a native copy named %s %j is not pinned", (command, args) => {
+    fixtureBinary(command);
+    writeFileSync(join(cwd, "app.js"), "process.exit(0)\n");
+    const launch = { command, args, cwd, env: { PATH: cwd } };
+    expect(() => reviewMcpExecutable(launch, false)).toThrow("explicit acknowledgement");
+    expect(reviewMcpExecutable(launch, true)).toEqual({ kind: "acknowledged-unpinned", launcher: "indirect launcher" });
+  });
+
+  it.skipIf(process.platform !== "darwin" || !existsSync("/usr/bin/tclsh8.5"))("the macOS /usr/bin/tclsh8.5 is not pinned", () => {
+    const launch = { command: "/usr/bin/tclsh8.5", args: ["s.tcl"], cwd, env: { PATH: "/usr/bin:/bin" } };
+    expect(() => reviewMcpExecutable(launch, false)).toThrow("explicit acknowledgement");
+  });
+
+  it.each([["tclsh8.6", ["s.tcl"]], ["node-v20", ["app.js"]]] as const)("an argument naming %s is a launching argument", (name, rest) => {
+    fixtureBinary("server");
+    const launch = { command: "server", args: [name, ...rest], cwd, env: { PATH: cwd } };
+    expect(() => reviewMcpExecutable(launch, false)).toThrow("explicit acknowledgement");
+  });
+
+  it.each(["LD_LIBRARY_PATH", "LD_AUDIT", "PERL5LIB", "PERLLIB", "RUBYLIB", "PYTHONHOME", "PYTHONUSERBASE", "ld_library_path"] as const)
+    ("the presence of %s means the binary is not pinned", name => {
+      const launch = { command: fixtureBinary("server"), args: [], cwd, env: { [name]: join(cwd, "lib") } };
+      expect(() => reviewMcpExecutable(launch, false)).toThrow("explicit acknowledgement");
+      expect(reviewMcpExecutable(launch, true)).toEqual({ kind: "acknowledged-unpinned", launcher: "indirect launcher" });
+    });
+
+  it.each([["python-3.12", "app.py"], ["perl-5.34", "app.pl"], ["ruby-3.2", "app.rb"]] as const)
+    ("a hyphen-versioned interpreter %s pins its entry file, never only the binary", (command, file) => {
+      const executable = fixtureBinary(command), script = join(cwd, file);
+      writeFileSync(script, "entry");
+      const launch = { command, args: [file], cwd, env: { PATH: cwd } };
+      expect(reviewMcpExecutable(launch, false)).toEqual({ kind: "files", classification: "native-v2", executable: pinFile(executable), script: pinFile(script) });
+    });
+
+  it("versions that the script detection reads stay entry-file pinned", () => {
+    const executable = fixtureBinary("node22"), script = join(cwd, "app.js");
+    writeFileSync(script, "entry");
+    const launch = { command: "node22", args: ["app.js"], cwd, env: { PATH: cwd } };
+    expect(reviewMcpExecutable(launch, false)).toEqual({ kind: "files", classification: "native-v2", executable: pinFile(executable), script: pinFile(script) });
+  });
+
+  it("an acknowledged launcher that becomes another launcher is refused at launch", () => {
+    const start = vi.fn(), onRefusal = vi.fn();
+    const pin = reviewMcpExecutable({ command: "npx", args: ["pkg"], cwd, env: {} }, true);
+    expect(() => withVerifiedMcpExecutable({ command: "uvx", args: ["pkg"], cwd, env: {} }, pin, start, onRefusal)).toThrow("launcher classification changed since review");
+    expect(onRefusal).toHaveBeenCalledWith(expect.objectContaining({ code: "mcp-executable-mismatch", detail: "launcher" }));
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("an unreadable argument file counts as startable, so the binary is not pinned", () => {
+    fixtureBinary("server");
+    const locked = join(cwd, "locked");
+    writeFileSync(locked, "data", { mode: 0o000 });
+    const launch = { command: "server", args: ["./locked"], cwd, env: { PATH: cwd } };
+    if (process.getuid?.() === 0) return; // root reads anything
+    expect(() => reviewMcpExecutable(launch, false)).toThrow("explicit acknowledgement");
+  });
+
+  it("an entry file replaced after review is refused before start, and a removed one is unavailable", () => {
+    fixtureBinary("node");
+    const script = join(cwd, "app.js");
+    writeFileSync(script, "entry");
+    const launch = { command: "node", args: ["app.js"], cwd, env: { PATH: cwd } };
+    const pin = reviewMcpExecutable(launch, false), start = vi.fn();
+    writeFileSync(script, "changed");
+    expect(() => withVerifiedMcpExecutable(launch, pin, start)).toThrow("server script changed since review");
+    unlinkSync(script);
+    expect(() => withVerifiedMcpExecutable(launch, pin, start)).toThrow("could not read a bounded regular file");
     expect(start).not.toHaveBeenCalled();
   });
 });

@@ -2,7 +2,9 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
+import { Command } from "commander";
 import { afterEach, expect, test, vi } from "vitest";
+import { registerMcpCommands } from "../src/mcp/mcpCli.js";
 import { selectSupportedNativeTools } from "../src/agent/nativeToolCapabilities.js";
 import { allowlistWithMcpGrants } from "../src/mcp/mcpAddReview.js";
 import { listScopedMcpConfigs, resolveScopedMcpSelection, scopedMcpDirs, writeScopedMcpConfig, type McpScope } from "../src/mcp/mcpScopes.js";
@@ -29,10 +31,10 @@ const pinned = { ...config, pin: { catalog: { identitySha256: "b".repeat(64), re
   instructionsSha256: null, tools: [{ name: "lookup", sha256: "d".repeat(64) }] } } };
 const selection = { granted: [{ name: "lookup", amcName: nativeMcpToolName("fixture", "lookup") }], skipped: [] };
 
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "amc-mcp-review-binding-"));
-  directories.push(root);
-  const workspace = join(root, "workspace"), home = join(root, "amc-home");
+function fixture(existingRoot?: string, name = "workspace") {
+  const root = existingRoot ?? mkdtempSync(join(tmpdir(), "amc-mcp-review-binding-"));
+  if (!existingRoot) directories.push(root);
+  const workspace = join(root, name), home = join(root, "amc-home");
   vi.stubEnv("AMC_HOME", home);
   vi.stubEnv("HOME", join(root, "home"));
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
@@ -51,7 +53,7 @@ function fixture() {
   function signTools(digest?: string) {
     initToolsConfig(workspace, YAML.parse(allowlistWithMcpGrants(loadToolsConfig(workspace), config, selection, "READ_ONLY", digest)));
   }
-  return { workspace, dirs, publish, signTools };
+  return { root, workspace, dirs, publish, signTools };
 }
 
 test("signed grants bind exact review bytes even if a user config drops pin, grants, and the signature sidecar", async () => {
@@ -181,4 +183,95 @@ test("a server never reviewed under pinning still mounts, and a machine without 
   expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ rollbackStatus: "refused" });
   rmSync(highWaterPath());
   expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ signatureValid: true, rollbackStatus: "not-checkable" });
+});
+
+// Owed-tests lane (2026-11-25): the mark is written by sign and by the first accepted mount, keyed by the config folder.
+const unboundSwap = { ...config, server: { ...config.server, url: "https://fixture.invalid/swapped" } };
+
+test("the first mount of a bound, pinned, signed project config records the mark; a pre-pinning copy put back is then refused", async () => {
+  const f = fixture();
+  const legacy = await f.publish("project", unboundSwap);
+  f.signTools();
+  const legacyTools = { config: readFileSync(toolsConfigPath(f.workspace)), signature: readFileSync(toolsConfigSigPath(f.workspace)) };
+  await resolveNativeMcpServer(loadNativeMcpConfiguration(legacy.path).config, { workspace: f.workspace }); // no mark for an unpinned mount
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ reviewBindingValid: null, rollbackStatus: "not-checkable" });
+
+  const review = await f.publish("project", pinned); // arrived through git: no mcp add on this machine
+  f.signTools(review.sha256);
+  const restore = () => {
+    writeFileSync(legacy.path, legacy.bytes); writeFileSync(`${legacy.path}.sig`, legacy.signature);
+    writeFileSync(toolsConfigPath(f.workspace), legacyTools.config); writeFileSync(toolsConfigSigPath(f.workspace), legacyTools.signature);
+  };
+  restore();
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ rollbackStatus: "not-checkable" }); // no mark yet
+
+  writeFileSync(review.path, review.bytes); writeFileSync(`${review.path}.sig`, review.signature); f.signTools(review.sha256);
+  await resolveNativeMcpServer(loadNativeMcpConfiguration(review.path).config, { workspace: f.workspace });
+  restore();
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ signatureValid: true, rollbackStatus: "refused" });
+  await expect(resolveNativeMcpServer(loadNativeMcpConfiguration(legacy.path).config, { workspace: f.workspace })).rejects.toThrow(/rollback/i);
+
+  // A fresh review (new pinned bytes bound in the signed policy) is admitted after the mark.
+  const again = await f.publish("project", { ...pinned, server: { ...pinned.server, url: "https://fixture.invalid/reviewed-again" } });
+  f.signTools(again.sha256);
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ reviewBindingValid: true, signatureValid: true });
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]!.rollbackStatus).not.toBe("refused");
+  expect(resolveScopedMcpSelection(f.workspace, ["project:fixture"], f.dirs).entries).toHaveLength(1);
+});
+
+test("amc mcp sign records the mark for a pinned config whose grants are bound", async () => {
+  const f = fixture();
+  const written = writeScopedMcpConfig(f.dirs, "project", pinned, true);
+  f.signTools(written.sha256);
+  const out: string[] = [];
+  vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => { out.push(a.map(String).join(" ")); });
+  const cwd = process.cwd();
+  process.chdir(f.workspace);
+  try {
+    const program = new Command(); program.exitOverride(); registerMcpCommands(program);
+    await program.parseAsync(["node", "amc", "mcp", "sign", "fixture", "--scope", "project", "--expect-digest", written.sha256, "--json"]);
+  } finally { process.chdir(cwd); process.exitCode = undefined; }
+  expect(JSON.parse(out.join("\n"))).toMatchObject({ ok: true, id: "fixture", sha256: written.sha256 });
+  await f.publish("project", unboundSwap);
+  f.signTools();
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ signatureValid: true, reviewBindingValid: null, rollbackStatus: "refused" });
+});
+
+test("a user-scope mark applies in every workspace; a project-scope mark only in its own", async () => {
+  const a = fixture();
+  const review = await a.publish("user", pinned);
+  a.signTools(review.sha256);
+  await resolveNativeMcpServer(loadNativeMcpConfiguration(review.path).config, { workspace: a.workspace });
+  const project = await a.publish("project", { ...pinned, server: { ...pinned.server, id: "local" } });
+  initToolsConfig(a.workspace, YAML.parse(allowlistWithMcpGrants(loadToolsConfig(a.workspace), { ...config, server: { ...config.server, id: "local" } },
+    { granted: [{ name: "lookup", amcName: nativeMcpToolName("local", "lookup") }], skipped: [] }, "READ_ONLY", project.sha256)));
+  await resolveNativeMcpServer(loadNativeMcpConfiguration(project.path).config, { workspace: a.workspace });
+
+  const b = fixture(a.root, "second");
+  expect(b.dirs.user).toBe(a.dirs.user);
+  writeFileSync(review.path, JSON.stringify(unboundSwap)); // the shared user file put back to a pre-pinning copy
+  rmSync(`${review.path}.sig`);
+  b.signTools(); // b's grants predate pinning
+  const local = await b.publish("project", { ...config, server: { ...config.server, id: "local" } });
+  initToolsConfig(b.workspace, YAML.parse(allowlistWithMcpGrants(loadToolsConfig(b.workspace), { ...config, server: { ...config.server, id: "local" } },
+    { granted: [{ name: "lookup", amcName: nativeMcpToolName("local", "lookup") }], skipped: [] }, "READ_ONLY")));
+  const entries = Object.fromEntries(listScopedMcpConfigs(b.workspace, b.dirs).entries.map(entry => [`${entry.scope}:${entry.id}`, entry]));
+  expect(entries["user:fixture"]).toMatchObject({ reviewBindingValid: null, rollbackStatus: "refused" });
+  expect(() => resolveScopedMcpSelection(b.workspace, ["user:fixture"], b.dirs)).toThrow(/rollback.*older copy/i);
+  expect(entries["project:local"]).toMatchObject({ reviewBindingValid: null, signatureValid: true, rollbackStatus: "not-checkable" });
+  await resolveNativeMcpServer(loadNativeMcpConfiguration(local.path).config, { workspace: b.workspace });
+});
+
+test("user-scope rollbackStatus is null before pinning, not-checkable without the mark and checked with it", async () => {
+  const f = fixture();
+  await f.publish("user", config);
+  f.signTools();
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ rollbackStatus: null });
+  const review = await f.publish("user", pinned);
+  f.signTools(review.sha256);
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ reviewBindingValid: true, rollbackStatus: "not-checkable" });
+  recordMcpBindingSeen(loadNativeMcpConfiguration(review.path));
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ reviewBindingValid: true, rollbackStatus: "checked" });
+  writeFileSync(highWaterPath(), "not json");
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ rollbackStatus: "refused" }); // unreadable state refuses
 });

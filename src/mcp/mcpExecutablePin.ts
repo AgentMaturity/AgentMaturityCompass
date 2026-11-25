@@ -57,7 +57,12 @@ const darwinShims = new Set(["ar", "as", "bison", "c++", "c89", "c99", "cc", "cl
   "flex", "g++", "gcc", "gcov", "git", "gm4", "gnumake", "indent", "ld", "lex", "libtool", "lipo", "lldb", "m4", "make",
   "mig", "nm", "objdump", "otool", "pip3", "python3", "ranlib", "size", "sourcekit-lsp", "strings", "strip", "swift",
   "swiftc", "yacc"]);
-const launcherName = (name: string) => indirectNames.has(name) || interpreterName.test(name)
+// tclsh8.6, lua5.4, ksh93, node-v20: a version suffix does not make a launcher or interpreter a plain program.
+const unversioned = (name: string) => name.replace(/-?v?\d+(?:\.\d+)*$/, "");
+const indirectName = (name: string) => indirectNames.has(name) || indirectNames.has(unversioned(name))
+  // An interpreter name the entry-file detection does not read (bun1, node-v20) cannot be pinned on its arguments.
+  || (!interpreterName.test(name) && interpreterName.test(unversioned(name)));
+const launcherName = (name: string) => indirectName(name) || interpreterName.test(name)
   || packageLaunchers.some(candidate => candidate === name) || name === "docker" || name === "podman";
 
 function indirectLauncher(command: string, args: readonly string[]): Launcher | undefined {
@@ -66,7 +71,7 @@ function indirectLauncher(command: string, args: readonly string[]): Launcher | 
   if (packageLauncher) return packageLauncher;
   if (name === "docker" || name === "podman") return name;
   if (name === "bun" && (args[0] === "x" || args[0] === "run")) return name;
-  if (/\.(?:cmd|bat)$/i.test(command) || indirectNames.has(name) || /^(?:pypy(?:\d+(?:\.\d+)*)?|qemu-.+)$/.test(name)) return "indirect launcher";
+  if (/\.(?:cmd|bat)$/i.test(command) || indirectName(name) || /^(?:pypy(?:\d+(?:\.\d+)*)?|qemu-.+)$/.test(name)) return "indirect launcher";
   if (process.platform === "darwin" && dirname(command) === "/usr/bin" && darwinShims.has(basename(command))) return "indirect launcher";
   return undefined;
 }
@@ -98,13 +103,13 @@ function argumentStartsCode(arg: string, { cwd, env }: McpExecutableLaunch): boo
     || (!value.includes("/") && path.some(dir => startableFile(resolve(cwd, dir, value)))));
 }
 
-const codeLoadingVariable = /^(?:NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|PERL5OPT|LD_PRELOAD|DYLD_.*|BASH_ENV|ENV)$/i;
+const codeLoadingVariable = /^(?:NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|PYTHONUSERBASE|RUBYOPT|RUBYLIB|PERL5OPT|PERL5LIB|PERLLIB|LD_.*|DYLD_.*|BASH_ENV|ENV)$/i;
 const isNode = (name: string) => /^(?:node|nodejs)(?:-?\d+(?:\.\d+)*)?$/.test(name);
 
 /** Undefined means a direct binary. Null means an interpreter without an explicit entry file. */
 function scriptArgument(name: string, args: readonly string[]): number | undefined | null {
-  const python = /^python(?:\d+(?:\.\d+)*)?$/.test(name);
-  if (!isNode(name) && !python && name !== "bun" && !/^(?:perl|ruby)(?:\d+(?:\.\d+)*)?$/.test(name)) return undefined;
+  const python = /^python(?:-?\d+(?:\.\d+)*)?$/.test(name);
+  if (!isNode(name) && !python && name !== "bun" && !/^(?:perl|ruby)(?:-?\d+(?:\.\d+)*)?$/.test(name)) return undefined;
   let index = 0;
   while (python && /^-[uBEIsS]+$/.test(args[index] ?? "")) index++;
   if (args[index] === "--") index++;
