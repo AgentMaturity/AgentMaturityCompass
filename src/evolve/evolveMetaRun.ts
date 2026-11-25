@@ -69,7 +69,7 @@ function preflight(options: MetaRunOptions): MetaPlan {
   const pack = (loaded: LoadedSuite): MetaPack => ({ suiteId: loaded.suite.suiteId, packDigest: suitePin(loaded) });
   const provider = { ...options.provider, maxSteps: options.provider.maxSteps ?? search[0]!.suite.defaults.maxSteps };
   return { metaId: options.metaId, searchPacks: search.map(pack), heldOutPacks: heldOut.map(pack), baseline: { personaDigest: personaDigest(options.baselinePersona), preset: options.basePreset ?? null },
-    route: resolvedTrialRoute(provider), given };
+    route: resolvedTrialRoute(provider), measured: { safetySuitePin: suitePin(loadEvalSuite(options.safetySuitePath)), attempts: options.attempts ?? 1 }, given };
 }
 
 async function runLocked(options: MetaRunOptions): Promise<{ path: string; receipt: MetaReceiptBody }> {

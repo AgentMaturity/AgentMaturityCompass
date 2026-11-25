@@ -41,7 +41,8 @@ export function admitMetaLanding(input: { path: string | undefined; receipt: Evo
   }
   if (meta.candidate === null || meta.candidate.personaDigest !== receipt.candidate?.personaDigest) throw new Error("the meta loop's frozen candidate is not the persona this receipt measured");
   const binding = `Meta-evolve (experimental, unproven): meta loop ${meta.metaId}, meta receipt ${meta.signature.digestSha256}.`;
-  if (input.prior.some((one) => one.agentId === input.agentId && one.note.includes(`meta receipt ${meta.signature.digestSha256}`))) {
+  // The proposal's own earlier row (a rerun after a crash before publication) is the resume path's to judge, not a second landing.
+  if (input.prior.some((one) => one.receiptDigest !== receipt.signature.digestSha256 && one.agentId === input.agentId && one.note.includes(`meta receipt ${meta.signature.digestSha256}`))) {
     throw new Error(`meta receipt ${meta.signature.digestSha256.slice(0, 12)} was already proposed here for agent ${input.agentId}; a meta result lands once per agent`);
   }
   return binding;

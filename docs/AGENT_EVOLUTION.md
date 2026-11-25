@@ -348,7 +348,9 @@ unfinished one is continued by the ordinary loop.
 ### The meta receipt
 
 `amc.evolve-meta-receipt/v1` sits in `.amc/evolve-meta/<meta>/receipt.json`. It is signed by the evaluation
-workspace's key over a digest that is domain-separated by the schema. It names each pack's digest, each pack loop's
+workspace's key over a digest that is domain-separated by the schema. It names the route, the safety suite's pin and
+the attempts per case, which every pack loop must share (a rerun with other values refuses the finished pack loops),
+each pack's digest, each pack loop's
 receipt digest, verdict and numbers, the pool, the per-candidate select means, the held-out aggregate, the frozen
 candidate and the verdict. An `ABSTAIN` carries no aggregate. `amc evolve show <meta>` and `amc evolve export <meta>`
 verify it before showing or copying it. They check the signature, verify every pack receipt against its own
@@ -383,5 +385,6 @@ bundle, so it takes the other packs' numbers from the signed meta receipt under 
 - 2 to 8 search packs, 1 to 8 held-out packs, at most 8 given candidates.
 - Each held-out pack spends its test cases for good in this evaluation workspace, like any test claim.
 - All packs share one safety suite, one baseline persona and one route.
+- More than 1000 differing held-out families exceed the existing exact sign test, and the meta verdict is `ABSTAIN`.
 - The same-user isolation limit of the single loop applies to every pack loop and to the meta receipt.
 

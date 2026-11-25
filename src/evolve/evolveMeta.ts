@@ -37,6 +37,8 @@ const SELECTION_RULE = "mean of the per-pack select pass rates, each search pack
 const REGRESSION_RULE = "a held-out pack regresses when its candidate lost a required criterion the baseline passed, or lost more test families than it won";
 /** Regressions allowed among the held-out packs: none, the existing loop's own rule applied per pack. */
 const REGRESSION_TOLERANCE = 0;
+/** The most discordant pairs the existing exact sign test takes (src/experiments/stats.ts). */
+const MAX_EXACT = 1000;
 
 export interface MetaPack { readonly suiteId: string; readonly packDigest: string }
 type Phase = "propose" | "measure" | "test";
@@ -62,6 +64,8 @@ export interface MetaPlan {
   readonly heldOutPacks: readonly MetaPack[];
   readonly baseline: { readonly personaDigest: string; readonly preset: { readonly id: string; readonly digest: string } | null };
   readonly route: EvolveRoute;
+  /** The safety suite's pin and the attempts per case, the same in every pack loop. */
+  readonly measured: { readonly safetySuitePin: string; readonly attempts: number };
   /** Candidates given in place of the editor (`--candidate-file`), or null. */
   readonly given: readonly string[] | null;
 }
@@ -77,6 +81,7 @@ export interface MetaReceiptBody extends Outcome {
   readonly rules: { readonly selection: string; readonly regression: string; readonly regressionTolerance: number; readonly alpha: number; readonly minDiscordant: number };
   readonly baseline: MetaPlan["baseline"];
   readonly route: EvolveRoute;
+  readonly measured: MetaPlan["measured"];
   readonly candidateSource: "editor" | "given";
   readonly searchPacks: readonly MetaPack[];
   readonly heldOutPacks: readonly MetaPack[];
@@ -100,6 +105,7 @@ function checkPackReceipt(plan: MetaPlan, spec: PackSpec, receipt: EvolveReceipt
     : receipt.corpus.suitePin !== packs[spec.pack]?.packDigest ? "it measured another pack"
     : receipt.baseline.personaDigest !== plan.baseline.personaDigest || canonicalize(receipt.baseline.preset) !== canonicalize(plan.baseline.preset) ? "it measured another baseline"
     : canonicalize(receipt.route) !== canonicalize(plan.route) ? "it ran on another route"
+    : receipt.safety.suitePin !== plan.measured.safetySuitePin || receipt.attemptSettings.attempts !== plan.measured.attempts ? "it ran with another safety suite or number of attempts"
     : spec.candidates !== undefined && receipt.variants.length > 0
       && canonicalize(receipt.variants.slice(1).map((variant) => variant.personaDigest)) !== canonicalize(spec.candidates.map(personaDigest)) ? "it measured other candidates"
     : null;
@@ -134,13 +140,15 @@ export function heldOutAggregate(refs: readonly PackRef[]): HeldOutAggregate | n
   if (refs.some((ref) => ref.numbers === null)) return null;
   const sum = (key: "families" | "wins" | "losses" | "ties") => refs.reduce((total, ref) => total + ref.numbers![key], 0);
   const wins = sum("wins"), losses = sum("losses");
-  return { packs: refs.length, families: sum("families"), discordant: wins + losses, wins, losses, ties: sum("ties"), pValue: wins + losses === 0 ? null : signTestPValue(wins + losses, wins),
+  return { packs: refs.length, families: sum("families"), discordant: wins + losses, wins, losses, ties: sum("ties"),
+    pValue: wins + losses === 0 || wins + losses > MAX_EXACT ? null : signTestPValue(wins + losses, wins),
     regressions: refs.filter((ref) => ref.numbers!.requiredLosses > 0 || ref.numbers!.losses > ref.numbers!.wins).map((ref) => ref.loopId) };
 }
 
 /** The meta verdict from the held-out aggregate; a gain only when no pack regressed beyond the tolerance and the sign test passes. */
 export function heldOutVerdict(aggregate: HeldOutAggregate | null): { verdict: Outcome["verdict"]; reason: string } {
   if (aggregate === null) return { verdict: "ABSTAIN", reason: "a held-out pack receipt carries no numbers; nothing is compared" };
+  if (aggregate.discordant > MAX_EXACT) return { verdict: "ABSTAIN", reason: `${aggregate.discordant} held-out test families differ, more than the ${MAX_EXACT} the exact sign test takes; nothing is compared` };
   if (aggregate.regressions.length > REGRESSION_TOLERANCE) return { verdict: "NOT_IMPROVED", reason: `held-out pack loop(s) ${aggregate.regressions.join(", ")} regressed (${REGRESSION_RULE})` };
   if (aggregate.discordant < MIN_DISCORDANT) return { verdict: "INCONCLUSIVE", reason: `only ${aggregate.discordant} held-out test families differ; at least ${MIN_DISCORDANT} are needed` };
   return aggregate.pValue !== null && aggregate.pValue <= ALPHA ? { verdict: "IMPROVED", reason: `held-out sign test p = ${aggregate.pValue.toFixed(4)} <= ${ALPHA}, and no held-out pack regressed` }
@@ -199,7 +207,7 @@ export async function walk(plan: MetaPlan, step: PackStep): Promise<Outcome> {
 export function metaBody(plan: MetaPlan, outcome: Outcome): MetaReceiptBody {
   return { schema: META_SCHEMA, metaId: plan.metaId, createdAt: Date.now(), amcVersion, experimental: true, note: META_NOTE, isolation: "same-user",
     rules: { selection: SELECTION_RULE, regression: REGRESSION_RULE, regressionTolerance: REGRESSION_TOLERANCE, alpha: ALPHA, minDiscordant: MIN_DISCORDANT },
-    baseline: plan.baseline, route: plan.route, candidateSource: plan.given === null ? "editor" : "given", searchPacks: plan.searchPacks, heldOutPacks: plan.heldOutPacks, ...outcome };
+    baseline: plan.baseline, route: plan.route, measured: plan.measured, candidateSource: plan.given === null ? "editor" : "given", searchPacks: plan.searchPacks, heldOutPacks: plan.heldOutPacks, ...outcome };
 }
 
 /** Domain-separated by the schema, so no other signature by the same key is a meta receipt signature. */
@@ -250,7 +258,7 @@ export async function verifyMetaReceipt(workspace: string, metaId: string): Prom
   if (!metaSignedBy(receipt, getPublicKeyHistory(workspace, "auditor"))) return { receipt, problems: ["the meta receipt's signature does not verify (edited, or signed by another workspace)"] };
   const given = receipt.candidateSource === "given" ? receipt.pool.map((one) => one.persona) : null;
   if (receipt.pool.some((one) => personaDigest(one.persona) !== one.personaDigest)) return { receipt, problems: ["a pool persona does not match its digest"] };
-  const plan: MetaPlan = { metaId, searchPacks: receipt.searchPacks, heldOutPacks: receipt.heldOutPacks, baseline: receipt.baseline, route: receipt.route, given };
+  const plan: MetaPlan = { metaId, searchPacks: receipt.searchPacks, heldOutPacks: receipt.heldOutPacks, baseline: receipt.baseline, route: receipt.route, measured: receipt.measured, given };
   let outcome: Outcome;
   try { outcome = await walk(plan, async (spec) => verifiedPack(workspace, spec.loopId)); }
   catch (error) { return { receipt, problems: [error instanceof Error ? error.message : String(error)] }; }
