@@ -1,7 +1,7 @@
 import { createHash, type Hash } from "node:crypto";
 import type { StreamChunk } from "../streamChunk.js";
 import { sha256Hex } from "../../utils/hash.js";
-import { LIVE_TEXT_FLUSH_BYTES, LIVE_TEXT_FLUSH_MS, liveTextCommittedMeta, liveTextSettledMeta, type LiveTextBlockCommit,
+import { LIVE_TEXT_FLUSH_BYTES, LIVE_TEXT_FLUSH_MS, liveTextCommittedMeta, liveTextMismatchMeta, liveTextSettledMeta, type LiveTextBlockCommit,
   type LiveTextVerdict } from "../../session/liveTextCommitRule.js";
 import type { RecordedSettlement } from "./streamRecorder.js";
 
@@ -9,7 +9,7 @@ export type LiveTextPreviewEvent = {
   readonly sessionId: string;
   readonly headerEventId: string;
   readonly trust: "provisional";
-} & ({ readonly kind: "text"; readonly text: string } | { readonly kind: "end"; readonly truncated: boolean });
+} & ({ readonly kind: "text"; readonly text: string } | { readonly kind: "end"; readonly truncated: boolean; readonly mismatch?: true });
 
 /**
  * Chat sets LIVE_FRAME_ENV=1 on its turn child, which then starts the live reply's header and end lines with LIVE_FRAME.
@@ -30,6 +30,7 @@ export class LiveTextPreview {
   private delivered = 0;
   private stopped = false;
   private truncated = false;
+  private mismatch = false;
   private readonly secret: string;
   private readonly ordinals = new Map<number, number>();
   private readonly digests = new Map<number, BlockDigest>();
@@ -82,6 +83,12 @@ export class LiveTextPreview {
       this.input.record(liveTextSettledMeta({ headerEventId: this.input.headerEventId, outcomeEventId: settlement.outcomeEventId, verdict,
         blocks: blocks.map(block => ({ ...block.commit, eventId: block.eventId })) }));
     } catch { /* The commitments already precede every release; a missing settlement row is the crash bound, not a gap. */ }
+    if (verdict !== "mismatch") return;
+    this.mismatch = true;
+    try {
+      this.input.record(liveTextMismatchMeta({ headerEventId: this.input.headerEventId, outcomeEventId: settlement.outcomeEventId,
+        ordinals: blocks.filter(block => !block.prefix).map(block => block.commit.ordinal) }));
+    } catch { /* The settlement row above already carries the verdict; the person is still told at the end line. */ }
   }
 
   /** Running digest of the raw provider text of one block; a trailing high surrogate waits for its pair. */
@@ -136,7 +143,7 @@ export class LiveTextPreview {
     this.pending = [];
     if (this.secret) this.buffer = this.buffer.split(this.secret).join("<redacted>".includes(this.secret) ? "" : "<redacted>");
     this.emit(this.buffer); this.buffer = ""; this.stopped = true;
-    this.notify({ kind: "end", truncated: this.truncated || uncommitted });
+    this.notify({ kind: "end", truncated: this.truncated || uncommitted, ...(this.mismatch ? { mismatch: true as const } : {}) });
   }
 
   private emit(text: string): void {
@@ -155,7 +162,7 @@ export class LiveTextPreview {
 
   private clean(text: string): string { return text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ""); }
 
-  private notify(event: { kind: "text"; text: string } | { kind: "end"; truncated: boolean }): void {
+  private notify(event: { kind: "text"; text: string } | { kind: "end"; truncated: boolean; mismatch?: true }): void {
     try { this.input.notify?.({ ...event, sessionId: this.input.sessionId, headerEventId: this.input.headerEventId, trust: "provisional" }); }
     catch { /* A failed presentation sink cannot change execution or its signed outcome. */ }
   }

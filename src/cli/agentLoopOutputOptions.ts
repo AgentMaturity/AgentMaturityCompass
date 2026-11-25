@@ -3,6 +3,7 @@ import type { Command } from "commander";
 import type { LoopNotification } from "../agent/loopTypes.js";
 import type { AgentRunSummary } from "../agent/runReport.js";
 import type { LiveTextPreviewEvent } from "../llm/adapter/liveTextPreview.js";
+import { LIVE_TEXT_MISMATCH_WORDS } from "../session/liveTextCommitRule.js";
 import type { RoundStop } from "../autonomy/goalRounds.js";
 import { COMMITTED_CURSOR_START, chargeUpdateBudget, projectCommittedTail, type CommittedCursor } from "../acp/acpCommittedStream.js";
 import { liveNativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
@@ -310,7 +311,8 @@ export function createRunEventSink(io: AgentLoopCliIo, workspace: string): RunEv
     },
     liveText(event) {
       emit(event.kind === "text" ? { type: "text_delta", trust: event.trust, headerEventId: event.headerEventId, text: event.text }
-        : { type: "text_end", trust: event.trust, headerEventId: event.headerEventId, truncated: event.truncated });
+        : { type: "text_end", trust: event.trust, headerEventId: event.headerEventId, truncated: event.truncated,
+          ...(event.mismatch ? { mismatch: true, notice: LIVE_TEXT_MISMATCH_WORDS } : {}) });
     },
     result(report) {
       stopPolling(); settled = true;
