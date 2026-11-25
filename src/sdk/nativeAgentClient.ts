@@ -37,11 +37,10 @@ export { previewNativePrompt, type AMCNativePromptPreview, type AMCNativePromptP
 export type { AgentShutdownResult } from "../agent/agentDriver.js";
 export type { AgentSessionShutdownResult } from "../agent/agentSession.js";
 import { asError, assertSignal, eventLimits, freezeJson, MAX_FRAME_BYTES, MAX_WRITE_QUEUE_BYTES, MAX_WRITE_QUEUE_FRAMES,
-  object, UPDATE_KINDS, validPlanUpdate, readResumeOrphanSessions, type AMCNativeEventBufferOptions, type JsonObject, type SessionResumeNotice } from "./nativeWire.js";
+  object, UPDATE_KINDS, validPlanUpdate, readSessionOrphanNotice, type AMCNativeEventBufferOptions, type JsonObject, type SessionResumeNotice } from "./nativeWire.js";
 export { AMC_NATIVE_EVENT_LIMITS, type AMCNativeEventBufferOptions, type SessionResumeNotice } from "./nativeWire.js";
 import { admitSessionUpdatePage, assertRecoveryPage, COMMITTED_TURN_FORMAT, committedTurnFromResult, iterateSessionPages, remainingTurnBudget, SESSION_PAGE_FORMAT, sessionPageParams, type AMCNativeReadPageOptions, type AMCNativeSessionPage } from "./nativeSessionPages.js";
 export type { AMCNativeReadPageOptions, AMCNativeSessionPage } from "./nativeSessionPages.js";
-
 import { AMCNativeTurn } from "./nativeAgentTurn.js";
 export { AMCNativeTurn } from "./nativeAgentTurn.js";
 
@@ -381,8 +380,9 @@ export class AMCNativeClient {
       const error = new AMCNativeProtocolError("native agent returned an invalid or repeated session identity");
       this.fail(error); throw error;
     }
+    const orphanSessions = readSessionOrphanNotice(result, error => this.fail(error));
     this.sessions.add(result.sessionId);
-    return new AMCNativeSession(this, result.sessionId);
+    return new AMCNativeSession(this, result.sessionId, [], orphanSessions);
   }
   /** A peer must advertise verified loading. Never substitute a new session for a failed resume. */
   async resumeSession(sessionId: string): Promise<AMCNativeSession> {
@@ -398,7 +398,7 @@ export class AMCNativeClient {
     try {
       const loaded = await this.request("session/load", { sessionId, cwd: this.workspace, mcpServers: [] });
       this.assertAvailable();
-      const orphanSessions = readResumeOrphanSessions(loaded);
+      const orphanSessions = readSessionOrphanNotice(loaded);
       this.sessions.add(sessionId);
       return new AMCNativeSession(this, sessionId, Object.freeze([...history.updates]), orphanSessions);
     } catch (error) {

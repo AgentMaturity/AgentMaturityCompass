@@ -5,10 +5,10 @@ import { harnessRowsOf } from "../harness/harnessRows.js";
 import type { Ledger } from "../ledger/ledger.js";
 import { GATEWAY_SESSION_STALE_AFTER_MS, isLiveLegacySession } from "../ledger/sessionLiveness.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
-import { verifySessionRecords } from "../persistence/sessionRecordVerification.js";
 import { verifyRowIntegrity } from "../persistence/sessionStoreVerification.js";
 import { readApprovalAnswerMeta, readApprovalRequestMeta } from "../session/approvalEventMeta.js";
 import { readEventPayload } from "../session/eventPayload.js";
+import { verifyLiveSessionSeal } from "../session/liveSessionSealVerification.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { withContainedBlobReads } from "../storage/blobs/blobStore.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
@@ -24,6 +24,7 @@ import { collectSuiteResults, type SuiteSession } from "./validationSuiteResults
 import type { ValidationCollection, ValidationInput, ValidationObservation, ValidationReference } from "./validationControlEvidence.js";
 
 type Facts = ValidationReference["facts"];
+type SealScope = { workspace: string; backend: "sqlite" | "jsonl" };
 function sessionRowReference(kind: string, row: EvidenceEvent, facts: Facts = {}): ValidationObservation {
   const seq = extractEnvelope(row.meta_json)?.seq ?? null;
   return { reference: { kind, id: row.id, digestSha256: row.event_hash, ts: row.ts,
@@ -75,15 +76,13 @@ function belongs(row: EvidenceEvent, input: ValidationInput, workspaceId: string
   return subjectRole(opening, input.agentId, "agent") === "positive";
 }
 
-function hasSeal(record: SessionRecord | undefined, rows: readonly EvidenceEvent[], keys: string[]): boolean {
-  if (!record || !Number.isSafeInteger(record.started_ts) || record.started_ts < 0 || record.ended_ts === null ||
+function hasSeal(record: SessionRecord | undefined, last: EvidenceEvent, keys: string[], scope: SealScope): boolean {
+  if (!record || record.session_id !== last.session_id || !Number.isSafeInteger(record.started_ts) || record.started_ts < 0 || record.ended_ts === null ||
     !Number.isSafeInteger(record.ended_ts) || record.ended_ts < record.started_ts || !record.session_seal_sig ||
     record.session_final_event_hash === null || !isSha256HexDigest(record.session_final_event_hash)) {
     return false;
   }
-  const errors: string[] = [];
-  verifySessionRecords(rows, [record], keys, errors);
-  return errors.length === 0;
+  return verifyLiveSessionSeal(record, last.event_hash, keys, scope);
 }
 
 function addNative(result: ValidationCollection, rows: readonly EvidenceEvent[], input: ValidationInput, workspaceId: string): void {
@@ -180,14 +179,14 @@ type Candidate = {
   readonly record?: SessionRecord; readonly first: EvidenceEvent; readonly last: EvidenceEvent;
 };
 
-function hasOperationsSeal(record: SessionRecord | undefined, last: EvidenceEvent, keys: string[]): boolean {
-  if (hasSeal(record, [last], keys)) return true;
+function hasOperationsSeal(record: SessionRecord | undefined, last: EvidenceEvent, keys: string[], scope: SealScope): boolean {
+  if (hasSeal(record, last, keys, scope)) return true;
   return last.session_id === "system" && record !== undefined &&
     isLiveLegacySession(record, last.ts, Date.now(), GATEWAY_SESSION_STALE_AFTER_MS);
 }
 
 function checkCandidates(result: ValidationCollection, input: ValidationInput, workspaceId: string, keys: string[], nativeBackend: boolean,
-  stored: ReturnType<typeof readValidationSessionRows>): Candidate[] {
+  stored: ReturnType<typeof readValidationSessionRows>, scope: SealScope): Candidate[] {
   const byId = new Map(stored.records.map(record => [record.session_id, record]));
   const grouped = new Map<string, EvidenceEvent[]>();
   for (const row of stored.events) {
@@ -215,8 +214,8 @@ function checkCandidates(result: ValidationCollection, input: ValidationInput, w
       continue;
     }
     const linked = rows.every(row => !stored.unlinked.has(row.id));
-    if (rowErrors.length > 0 || !linked || (native === undefined ? !hasOperationsSeal(record, last, keys) :
-      !hasSeal(record, [last], keys))) {
+    if (rowErrors.length > 0 || !linked || (native === undefined ? !hasOperationsSeal(record, last, keys, scope) :
+      !hasSeal(record, last, keys, scope))) {
       result.unverifiable.push({ kind: "session-chain", id: sessionId, reason: "The session identity, row signatures or closing signature did not verify." });
       continue;
     }
@@ -278,7 +277,7 @@ async function streamEvidence(result: ValidationCollection, input: ValidationInp
   const authority = input.validationAuthority ?? captureValidationEvidenceKeys(input.workspace);
   const keys = [authority.publicKey("ledger-row")];
   const workspaceId = workspaceIdFromDirectory(input.workspace);
-  const candidates = checkCandidates(result, input, workspaceId, keys, nativeBackend, stored);
+  const candidates = checkCandidates(result, input, workspaceId, keys, nativeBackend, stored, { workspace: input.workspace, backend });
   await projectNativeSessions(result, { ...input, validationAuthority: authority }, candidates, workspaceId, keys, attempts, ledger);
   const operationsVerify = validationOperationsVerifier(input.workspace);
   const suites = standaloneSuiteRows(candidates, input);

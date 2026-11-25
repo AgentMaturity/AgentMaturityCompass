@@ -1,8 +1,8 @@
 import { renderVerifyReport, verifyAgentRun } from "../agent/runReport.js";
 import type { AgentLoopCliIo } from "../cli-agent-options.js";
-import { ledgerExitCode, trustFromFlags, type TrustFlags } from "../cli-trust-flags.js";
+import { ledgerExitCode, sealVerificationNotes, trustFromFlags, type TrustFlags } from "../cli-trust-flags.js";
 import { recordedExecutionStatus } from "../execution/executionStatus.js";
-import { captureSessionSealStatus, onlyUncheckedSealDowngrade, SEAL_DOWNGRADE_UNCHECKED } from "../session/sessionSealVerification.js";
+import { captureSessionSealStatus, onlyUncheckedSealDowngrade } from "../session/sessionSealVerification.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 
 export async function runAgentLoopVerification(sessionId: string, opts: TrustFlags, io: AgentLoopCliIo): Promise<void> {
@@ -14,7 +14,7 @@ export async function runAgentLoopVerification(sessionId: string, opts: TrustFla
     io.error("Update decisions could not be independently verified.");
     return [];
   }) : [];
-  const sealNote = sealStatus?.sealDowngradeChecked === false && !report.ledgerErrors.includes(SEAL_DOWNGRADE_UNCHECKED) ? [SEAL_DOWNGRADE_UNCHECKED] : [];
+  const sealNote = sealVerificationNotes(sealStatus ?? {}, report.ledgerErrors);
   const output = opts.json ? JSON.stringify({ ...report, ...sealStatus, execution: recordedExecutionStatus(process.cwd(), sessionId, report.ok),
     ...(updateDecisions.length === 0 ? {} : { updateDecisions }) }, null, 2)
     : [renderVerifyReport(report), ...sealNote, ...describeUpdatePolicyRows(updateDecisions)].join("\n");

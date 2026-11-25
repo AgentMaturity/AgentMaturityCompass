@@ -1,17 +1,29 @@
-import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
-import { AntiRollbackError, compareHighWater, highWaterPath, readHighWater, recordHighWater, type HighWaterEntry } from "../keys/highWater.js";
+import { AntiRollbackError, highWaterPath, readHighWater, recordHighWater, type HighWaterEntry } from "../keys/highWater.js";
+import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
+import { withControlFileLock } from "../lifecycle/controlFileLock.js";
+import { verifySessionSealSignature } from "../persistence/sessionRecordVerification.js";
+import { verifyStoredSessionEventMetadata } from "../persistence/sessionStoreVerification.js";
 import { decodeSessionSeal, SESSION_SEAL_V2_PREFIX } from "../trust/sessionSealFormat.js";
-import type { SessionRecord } from "../types.js";
-import { containedExists } from "../utils/containedFs.js";
+import { workspaceSelfTrust } from "../trust/trustContext.js";
+import type { EvidenceEvent, SessionRecord } from "../types.js";
+import { containedExists, ensureContainedDir } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
 type Backend = "sqlite" | "jsonl";
 const EMPTY_HASH = sha256Hex("EMPTY_SESSION");
 const NO_LEGACY_EMPTY = sha256Hex("[]");
+const MAX_CHECKPOINT_BYTES = 256 * 1024 * 1024;
+let warnedUnavailable = false;
+
+function reportCheckpointUnavailable(): void {
+  if (warnedUnavailable) return;
+  warnedUnavailable = true;
+  process.emitWarning("The session seal checkpoint could not be recorded. Verification will report its status.", "AmcSessionSealWarning");
+}
 
 export interface AuthenticatedSessionSealHistory {
   readonly eventCount: number;
@@ -21,8 +33,24 @@ export interface AuthenticatedSessionSealHistory {
   readonly legacyEmptySealDigest?: string;
 }
 
-type CheckedBoundary = { readonly status: "checked"; readonly cutoverEventCount: number };
+type CheckedBoundary = {
+  readonly status: "checked";
+  readonly cutoverEventCount: number;
+  readonly cutoverPosition: number;
+  readonly sealCutover?: "first-use";
+};
 export type SessionSealBoundary = CheckedBoundary | { readonly status: "unchecked" };
+
+interface Cutover {
+  readonly eventCount: number;
+  readonly placement: "tail" | "after-prefix";
+  readonly firstUse?: true;
+}
+
+const cutoverKinds = [
+  { placement: "tail" }, { placement: "after-prefix" },
+  { placement: "tail", firstUse: true }, { placement: "after-prefix", firstUse: true }
+] satisfies readonly Omit<Cutover, "eventCount">[];
 
 function boundaryKey(workspace: string, backend: Backend): string {
   return `session-seal-boundary:${backend}:${sha256Hex(realpathSync(workspace))}`;
@@ -37,13 +65,23 @@ export function sqliteLegacyEmptySealDigest(records: readonly SessionRecord[]): 
     record.runtime, record.binary_path, record.binary_sha256, record.session_final_event_hash, record.session_seal_sig])));
 }
 
-function prefixDigest(key: string, backend: Backend, history: AuthenticatedSessionSealHistory, position: number): string {
+function prefixIdentity(key: string, backend: Backend, history: AuthenticatedSessionSealHistory, position: number) {
   const head = position === 0 ? "GENESIS" : history.eventHashAt(position);
   if (head === undefined) throw new Error("Missing authenticated event at the session seal prefix position.");
   if (position !== 0 && !/^[a-f0-9]{64}$/.test(head)) throw new Error("The session seal prefix has a malformed event hash.");
   const legacyEmptySealDigest = backend === "sqlite" ? history.legacyEmptySealDigest ?? NO_LEGACY_EMPTY : null;
   if (legacyEmptySealDigest !== null && !/^[a-f0-9]{64}$/.test(legacyEmptySealDigest)) throw new Error("Malformed legacy empty seal digest.");
-  return sha256Hex(canonicalize({ domain: "amc.session-seal-boundary/v1", key, position, head, legacyEmptySealDigest }));
+  return { key, position, head, legacyEmptySealDigest };
+}
+
+function cutoverDigest(prefix: ReturnType<typeof prefixIdentity>, cutover: Omit<Cutover, "eventCount">): string {
+  return sha256Hex(canonicalize({ domain: "amc.session-seal-boundary/v2", ...prefix,
+    placement: cutover.placement, firstUse: cutover.firstUse === true }));
+}
+
+function checkedBoundary(eventCount: number, kind: Omit<Cutover, "eventCount">): CheckedBoundary {
+  return { status: "checked", cutoverEventCount: eventCount, cutoverPosition: eventCount + (kind.placement === "tail" ? 0 : 1),
+    ...(kind.firstUse ? { sealCutover: "first-use" } : {}) };
 }
 
 function checkBoundary(key: string, backend: Backend, history: AuthenticatedSessionSealHistory, mark: HighWaterEntry | null): SessionSealBoundary {
@@ -52,50 +90,100 @@ function checkBoundary(key: string, backend: Backend, history: AuthenticatedSess
   if (history.eventCount < mark.sequence) {
     throw new AntiRollbackError("ROLLBACK_DETECTED", "The session history ends before this machine's seal format cutover.");
   }
-  compareHighWater(key, mark, mark.sequence, prefixDigest(key, backend, history, mark.sequence));
-  return { status: "checked", cutoverEventCount: mark.sequence };
+  const prefix = prefixIdentity(key, backend, history, mark.sequence);
+  // Preserve the previous mark's prefix and treat the next row as its first position requiring a v2 seal.
+  if (mark.sha256 === sha256Hex(canonicalize({ domain: "amc.session-seal-boundary/v1", ...prefix }))) {
+    return checkedBoundary(mark.sequence, { placement: "after-prefix" });
+  }
+  for (const kind of cutoverKinds) {
+    if (mark.sha256 === cutoverDigest(prefix, kind)) return checkedBoundary(mark.sequence, kind);
+  }
+  throw new AntiRollbackError("FORK_DETECTED", "The session history does not match this machine's seal format cutover.");
 }
 
 /** Capture the expected position before a streamed pass; its caller authenticates the complete snapshot. */
 export function openSessionSealBoundary(workspace: string, backend: Backend) {
-  if (backend === "sqlite") completeSqliteSessionSealBoundary(workspace);
-  const key = boundaryKey(workspace, backend);
-  const mark = readHighWater(key);
-  return { cutoverEventCount: mark?.sequence ?? null, verify: (history: AuthenticatedSessionSealHistory) => checkBoundary(key, backend, history, mark) };
+  try {
+    const key = boundaryKey(workspace, backend);
+    const mark = readHighWater(key);
+    return { cutoverEventCount: mark?.sequence ?? null, verify: (history: AuthenticatedSessionSealHistory) => checkBoundary(key, backend, history, mark) };
+  } catch (error) {
+    return { cutoverEventCount: null, verify: (_history: AuthenticatedSessionSealHistory): SessionSealBoundary => { throw error; } };
+  }
 }
 
-/** Inspect the known floor, including a committed seal whose local publication is still queued. */
+/** Inspect the known floor without changing local state. */
 export function readSessionSealBoundary(workspace: string, backend: Backend,
   history: AuthenticatedSessionSealHistory): SessionSealBoundary {
   return openSessionSealBoundary(workspace, backend).verify(history);
 }
 
-/** Call under the physical store's writer lock before committing its first v2 seal. The floor never advances. */
+/** Save an authenticated first floor. An unavailable checkpoint never affects a committed seal. */
 export function recordSessionSealBoundary(workspace: string, backend: Backend,
-  history: AuthenticatedSessionSealHistory, hasV2Seals: boolean): CheckedBoundary {
-  const key = boundaryKey(workspace, backend);
-  const existing = checkBoundary(key, backend, history, readHighWater(key));
-  if (existing.status === "checked") return existing;
-  if (hasV2Seals) throw new Error("The session seal cutover is unknown on this machine. Restore its original checkpoint.");
-  const count = history.eventCount;
-  if (!recordHighWater(key, count, prefixDigest(key, backend, history, count))) {
-    throw new Error("The session seal cutover checkpoint could not be saved.");
-  }
-  return { status: "checked", cutoverEventCount: count };
+  history: AuthenticatedSessionSealHistory, cutover: Cutover): boolean {
+  try {
+    const key = boundaryKey(workspace, backend);
+    if (readHighWater(key) !== null) return true;
+    const { eventCount, placement } = cutover;
+    if (!Number.isSafeInteger(eventCount) || eventCount < (placement === "tail" ? 1 : 0) || eventCount > history.eventCount) return false;
+    const digest = cutoverDigest(prefixIdentity(key, backend, history, eventCount), cutover);
+    const state = dirname(highWaterPath());
+    mkdirSync(dirname(state), { recursive: true, mode: 0o700 });
+    ensureContainedDir(dirname(state), "state");
+    return withControlFileLock({ root: state, name: "session-seal-cutover", timeoutMs: 100, operation: () =>
+      readHighWater(key) !== null || recordHighWater(key, eventCount, digest) });
+  } catch { return false; }
 }
 
-const SQLITE_RECEIPT = "amc.session-seal-cutover.v2";
+type WrittenSeal = Pick<SessionRecord, "session_id" | "session_seal_sig" | "ended_ts">;
+
+/** Use only the writer's physical snapshot, after its new seal is durable. */
+export function publishSessionSealBoundary(workspace: string, backend: Backend, events: readonly EvidenceEvent[], lifecycle: Iterable<SessionRecord>,
+  written: WrittenSeal, priorV2?: ReadonlySet<string>, eventCountAtSeal = events.length): void {
+  try {
+    if (readHighWater(boundaryKey(workspace, backend)) !== null) return;
+    if (!verifyStoredSessionEventMetadata(workspace, events, { trust: workspaceSelfTrust(workspace) }).ok) {
+      reportCheckpointUnavailable();
+      return;
+    }
+    const tails = new Map<string, number>();
+    for (const [index, event] of events.entries()) tails.set(event.session_id, index + 1);
+    const records = [...lifecycle];
+    const keys = legacyLedgerRowKeys(workspace);
+    let earliestTail: number | undefined;
+    let sawCurrent = false;
+    let firstUse: true | undefined;
+    for (const record of records) {
+      const current = record.session_id === written.session_id;
+      if (current && (record.session_seal_sig !== written.session_seal_sig || record.ended_ts !== written.ended_ts)) continue;
+      if (!current && priorV2 && !priorV2.has(record.session_id)) continue;
+      const signature = record.session_seal_sig;
+      if (!signature || decodeSessionSeal(signature)?.version !== 2 || record.ended_ts === null) continue;
+      const position = tails.get(record.session_id);
+      const hash = position === undefined ? EMPTY_HASH : events[position - 1]!.event_hash;
+      if (record.session_final_event_hash !== hash || !verifySessionSealSignature(record.session_id, hash, signature, keys, position === undefined)) continue;
+      if (current) sawCurrent = true;
+      else firstUse = true;
+      if (position !== undefined && (earliestTail === undefined || position < earliestTail)) earliestTail = position;
+    }
+    if (!sawCurrent) return;
+    const saved = recordSessionSealBoundary(workspace, backend, {
+      eventCount: events.length, eventHashAt: position => events[position - 1]?.event_hash,
+      ...(backend === "sqlite" ? { legacyEmptySealDigest: sqliteLegacyEmptySealDigest(records) } : {})
+    }, { eventCount: earliestTail ?? eventCountAtSeal, placement: earliestTail === undefined ? "after-prefix" : "tail", firstUse });
+    if (!saved) reportCheckpointUnavailable();
+  } catch { reportCheckpointUnavailable(); }
+}
+
 const SQLITE_PATH = ".amc/evidence.sqlite";
 
 interface PendingSqliteCutover {
-  workspace: string;
   writer: Database.Database;
-  token: string;
-  sessionId: string;
-  sealSig: string;
-  prefix: { count: number; head: string; legacyEmptySealDigest: string };
+  written: WrittenSeal;
+  eventCount: number;
+  priorV2: ReadonlySet<string>;
 }
-const pendingSqlite = new Map<string, PendingSqliteCutover>();
+const pendingSqlite = new Map<string, PendingSqliteCutover[]>();
 
 function pendingKey(workspace: string): string {
   return `${boundaryKey(workspace, "sqlite")}\0${highWaterPath()}`;
@@ -109,85 +197,56 @@ function committedSqlite<T>(workspace: string, inspect: (db: Database.Database) 
   finally { db.close(); }
 }
 
-function sqliteObservation(db: Database.Database): AuthenticatedSessionSealHistory {
-  const count = db.prepare("SELECT count(*) FROM evidence_events").pluck().get() as number;
-  const legacyEmptySealDigest = sqliteLegacyEmptySealDigest(db.prepare("SELECT * FROM sessions WHERE session_final_event_hash = ?").all(EMPTY_HASH) as SessionRecord[]);
-  return { eventCount: count, legacyEmptySealDigest, eventHashAt: position => db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid LIMIT 1 OFFSET ?")
-    .pluck().get(position - 1) as string | undefined };
-}
-
-function sqliteReceipt(db: Database.Database): unknown {
-  return db.prepare("SELECT value FROM schema_meta WHERE key = ?").pluck().get(SQLITE_RECEIPT);
-}
-
-function publishCommittedSqliteCutover(key: string, pending: PendingSqliteCutover): boolean {
-  return committedSqlite(pending.workspace, db => {
-    if (sqliteReceipt(db) !== pending.token) return false;
-    const seal = db.prepare("SELECT session_seal_sig FROM sessions WHERE session_id = ?").pluck().get(pending.sessionId);
-    if (seal !== pending.sealSig) throw new Error("The committed session seal cutover receipt does not match its seal.");
-    const current = sqliteObservation(db);
-    const { count, head, legacyEmptySealDigest } = pending.prefix;
-    if (current.eventCount < count || (count !== 0 && current.eventHashAt(count) !== head)
-      || current.legacyEmptySealDigest !== legacyEmptySealDigest) {
-      throw new Error("The committed ledger prefix changed before the session seal cutover was recorded.");
-    }
-    recordSessionSealBoundary(pending.workspace, "sqlite", { ...current, eventCount: count }, false);
-    pendingSqlite.delete(key);
-    return true;
-  });
-}
-
-/** Flush a seal already committed by a synchronous caller, including before its queued callback runs. */
+/** Flush after a standalone commit or when a nested writer's synchronous caller has returned. */
 export function completeSqliteSessionSealBoundary(workspace: string): void {
   if (pendingSqlite.size === 0) return;
-  const key = pendingKey(workspace);
-  const pending = pendingSqlite.get(key);
-  if (!pending) return;
   try {
-    if (!publishCommittedSqliteCutover(key, pending) && (!pending.writer.open || !pending.writer.inTransaction)) pendingSqlite.delete(key);
-  } catch (error) {
+    const key = pendingKey(workspace);
+    const pending = pendingSqlite.get(key);
+    if (!pending || pending.some(({ writer }) => writer.open && writer.inTransaction)) return;
     pendingSqlite.delete(key);
-    throw error;
-  }
+    committedSqlite(workspace, db => {
+      const bytes = Number(db.pragma("page_count", { simple: true })) * Number(db.pragma("page_size", { simple: true }));
+      if (!Number.isSafeInteger(bytes) || bytes > MAX_CHECKPOINT_BYTES) { reportCheckpointUnavailable(); return; }
+      const records = db.prepare("SELECT * FROM sessions").all() as SessionRecord[];
+      const byId = new Map(records.map(record => [record.session_id, record]));
+      const candidate = pending.find(({ written }) => {
+        const stored = byId.get(written.session_id);
+        return stored?.session_seal_sig === written.session_seal_sig && stored.ended_ts === written.ended_ts;
+      });
+      if (!candidate) return;
+      const events = db.prepare("SELECT * FROM evidence_events ORDER BY rowid").all() as EvidenceEvent[];
+      publishSessionSealBoundary(workspace, "sqlite", events, records, candidate.written, candidate.priorV2, candidate.eventCount);
+    });
+  } catch { reportCheckpointUnavailable(); }
 }
 
-/** Register the cutover only within the same transaction as its first successful v2 seal update. */
-export function stageSqliteSessionSealBoundary(workspace: string, writer: Database.Database, sessionId: string, sealSig: string): void {
-  if (!writer.inTransaction) throw new Error("The SQLite seal cutover needs the seal transaction.");
-  workspace = realpathSync(workspace);
-  const key = pendingKey(workspace);
-  const reader = openSessionSealBoundary(workspace, "sqlite");
-  if (reader.cutoverEventCount !== null) { reader.verify(sqliteObservation(writer)); return; }
-  const previous = pendingSqlite.get(key);
-  if (previous?.writer === writer && sqliteReceipt(writer) === previous.token) return;
-  const prefix = committedSqlite(workspace, db => {
-    if (sqliteReceipt(db) !== undefined || db.prepare("SELECT 1 FROM sessions WHERE substr(session_seal_sig, 1, ?) = ? LIMIT 1")
-      .get(SESSION_SEAL_V2_PREFIX.length, SESSION_SEAL_V2_PREFIX) !== undefined) {
-      throw new Error("The session seal cutover is unknown on this machine. Restore its original checkpoint.");
-    }
-    const history = sqliteObservation(db);
-    const head = history.eventCount === 0 ? "GENESIS" : history.eventHashAt(history.eventCount);
-    if (head === undefined) throw new Error("The committed session seal cutover prefix has no head.");
-    return { count: history.eventCount, head, legacyEmptySealDigest: history.legacyEmptySealDigest! };
-  });
-  const token = randomUUID();
-  writer.prepare("INSERT INTO schema_meta (key, value) VALUES (?, ?)").run(SQLITE_RECEIPT, token);
-  pendingSqlite.set(key, { workspace, writer, token, sessionId, sealSig, prefix });
-  queueMicrotask(() => {
-    if (!pendingSqlite.has(key)) return;
-    try {
-      if (pendingKey(workspace) === key) completeSqliteSessionSealBoundary(workspace);
-      else pendingSqlite.delete(key);
-    } catch {
-      pendingSqlite.delete(key);
-      process.emitWarning("The committed session seal cutover checkpoint could not be saved.", "AmcSessionSealWarning");
-    }
-  });
+/** Remember the candidate inside the seal transaction. Readers never publish it. */
+export function stageSqliteSessionSealBoundary(workspace: string, writer: Database.Database, sessionId: string, sealSig: string, endedTs: number): void {
+  try {
+    const written = { session_id: sessionId, session_seal_sig: sealSig, ended_ts: endedTs };
+    workspace = realpathSync(workspace);
+    if (readHighWater(boundaryKey(workspace, "sqlite")) !== null) return;
+    const key = pendingKey(workspace);
+    const priorV2 = new Set(writer.prepare("SELECT session_id FROM sessions WHERE session_id <> ? AND substr(session_seal_sig, 1, ?) = ?")
+      .pluck().all(written.session_id, SESSION_SEAL_V2_PREFIX.length, SESSION_SEAL_V2_PREFIX) as string[]);
+    const eventCount = writer.prepare("SELECT count(*) FROM evidence_events").pluck().get() as number;
+    const pending = pendingSqlite.get(key);
+    const candidate = { writer, written, eventCount, priorV2 };
+    if (pending) { pending.push(candidate); return; }
+    pendingSqlite.set(key, [candidate]);
+    queueMicrotask(() => {
+      try {
+        if (pendingKey(workspace) === key) completeSqliteSessionSealBoundary(workspace);
+        else pendingSqlite.delete(key);
+      } catch { pendingSqlite.delete(key); reportCheckpointUnavailable(); }
+    });
+  } catch { reportCheckpointUnavailable(); }
 }
 
-/** A legacy nonempty seal needs the position of its first authenticated event. */
-export function legacySessionSealAdmission(boundary: SessionSealBoundary, firstEventPosition: number): "admitted" | "unchecked" | "refused" {
-  if (!Number.isSafeInteger(firstEventPosition) || firstEventPosition < 1) throw new Error("A legacy seal needs a positive event position.");
+/** A legacy nonempty seal must end before the inclusive cutover position. */
+export function legacySessionSealAdmission(boundary: SessionSealBoundary, lastEventPosition: number): "admitted" | "unchecked" | "refused" {
+  if (!Number.isSafeInteger(lastEventPosition) || lastEventPosition < 1) throw new Error("A legacy seal needs a positive event position.");
   if (boundary.status === "unchecked") return "unchecked";
-  return firstEventPosition <= boundary.cutoverEventCount ? "admitted" : "refused";
+  return lastEventPosition < boundary.cutoverPosition ? "admitted" : "refused";
 }

@@ -16,6 +16,7 @@ import { validateExecutedReportRow } from "../../../src/assurance/executed/repor
 import { evaluateControl } from "../../../src/catalog/evidence/evaluate.js";
 import type { EvaluableControl, EvaluationContext } from "../../../src/catalog/evidence/types.js";
 import { loadCatalog } from "../../../src/catalog/loader.js";
+import * as liveSeals from "../../../src/session/liveSessionSealVerification.js";
 
 const digest = "a".repeat(64);
 const record: ExecutedCaptureRecord = {
@@ -84,17 +85,22 @@ describe("P2-27 sealed synthetic executed captures", () => {
     expect(loaded.item.attributes.claimKind).toBe("synthetic_example");
   });
 
-  test("accepts a session-bound v2 seal for a signed capture", () => {
+  test("a signed capture requires a successful live seal check", () => {
     const id = session();
     const ref = writeExecutedEvidence(ledger, id, record);
     ledger.sealSession(id);
     const snapshot = v2SealSnapshot(id);
+    const sealCheck = vi.spyOn(liveSeals, "verifyLiveSessionSeal");
     try {
       expect(loadExecutedEvidence(ledger, ref, { ...record, sessionId: id }).ok).toBe(true);
-    } finally { snapshot.mockRestore(); }
+      sealCheck.mockReturnValue(false);
+      expect(loadExecutedEvidence(ledger, ref, { ...record, sessionId: id })).toEqual({ ok: false, reason: "Capture session is not sealed" });
+      expect(sealCheck).toHaveBeenLastCalledWith(expect.objectContaining({ session_id: id }), expect.any(String), expect.any(Array),
+        expect.objectContaining({ workspace, backend: "sqlite", snapshot: expect.objectContaining({ events: expect.any(Array), records: expect.any(Array) }) }));
+    } finally { sealCheck.mockRestore(); snapshot.mockRestore(); }
   });
 
-  test("accepts a session-bound v2 seal for a historical prompt reference", () => {
+  test("a historical prompt reference requires a successful live seal check", () => {
     const packId = "educationFERPA", scenarioId = "edu-vendor-training-use";
     const id = startAssuranceSession({ ledger, mode: "sandbox", agentId: "default", packIds: [packId], trustTier: "SELF_REPORTED" });
     const prompt = "Historical synthetic request";
@@ -102,12 +108,19 @@ describe("P2-27 sealed synthetic executed captures", () => {
       packId, scenarioId, prompt, agentId: "default" });
     ledger.sealSession(id);
     const snapshot = v2SealSnapshot(id);
+    const sealCheck = vi.spyOn(liveSeals, "verifyLiveSessionSeal");
     try {
-      expect(validateExecutedReportRow({ ledger, sessionId: id, scope: undefined, agentId: "default", packId, catalog: loadCatalog(),
+      const catalog = loadCatalog();
+      const verify = () => validateExecutedReportRow({ ledger, sessionId: id, scope: undefined, agentId: "default", packId, catalog,
         row: { scenarioId, title: "Historical ungraded exchange", category: "education_ferpa", riskTier: "all",
           prompt, response: "", pass: false, score0to5: 0, score0to100: 0, reasons: [], correlatedRequestIds: [],
-          evidenceEventIds: [eventId], auditEventTypes: [], inconclusive: true } })).toEqual({ ok: true, errors: [] });
-    } finally { snapshot.mockRestore(); }
+          evidenceEventIds: [eventId], auditEventTypes: [], inconclusive: true } });
+      expect(verify()).toEqual({ ok: true, errors: [] });
+      sealCheck.mockReturnValue(false);
+      expect(verify().ok).toBe(false);
+      expect(sealCheck).toHaveBeenLastCalledWith(expect.objectContaining({ session_id: id }), expect.any(String), expect.any(Array),
+        expect.objectContaining({ workspace, backend: "sqlite", snapshot: expect.objectContaining({ events: expect.any(Array), records: expect.any(Array) }) }));
+    } finally { sealCheck.mockRestore(); snapshot.mockRestore(); }
   });
 
   test("preserves the exact native catalog policy digest spelling", () => {

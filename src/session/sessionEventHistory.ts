@@ -19,7 +19,6 @@ import { hasCompleteJsonlRecords } from "./jsonlAppendBoundary.js";
 import { openUpdateSqliteLedger } from "../lifecycle/updateEvidenceReader.js";
 import { visitContainedJsonl, withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { resolveSessionOrphanDispositions, type SessionOrphanFinding } from "./sessionOrphanDisposition.js";
-import { sealDowngradeUnchecked, sessionSealVerification } from "./sessionSealVerification.js";
 
 export { SessionHistoryLimit, SessionHistoryRefused, type SessionHistoryRefusal } from "./sessionHistoryReader.js";
 export interface SessionEventHistoryOptions {
@@ -468,7 +467,7 @@ function readRecords(reader: ReturnType<typeof openHistoryReader>): SessionRecor
   try { return ledger.getAllSessions(); } finally { ledger.close(); }
 }
 
-function lifecycleView({ workspace, backend }: ReturnType<typeof openHistoryReader>, all: readonly EvidenceEvent[], records: readonly SessionRecord[],
+function lifecycleView({ workspace, backend }: Pick<ReturnType<typeof openHistoryReader>, "workspace" | "backend">, all: readonly EvidenceEvent[], records: readonly SessionRecord[],
   scope: HistoryScope, target: string | undefined, findings: readonly SessionOrphanFinding[]) {
   const grouped = new Map<string, EvidenceEvent[]>();
   const byId = new Map(records.map(record => [record.session_id, record]));
@@ -496,8 +495,7 @@ function lifecycleView({ workspace, backend }: ReturnType<typeof openHistoryRead
   const missing = new Set(unreadable.filter(entry => entry.code === "MISSING" && !byId.has(entry.sessionId)).map(entry => entry.sessionId));
   const isolatedLegacyEmpty = new Set(findings.filter(finding => finding.reasonCode === "legacy-empty-seal"
     && (scope === "list" || finding.disposition === "isolated")).map(finding => finding.sessionId));
-  const cutover = sessionSealVerification(workspace, backend, all);
-  const sealPolicy = { rejectLegacyEmpty: backend === "jsonl", isolatedLegacyEmpty, cutover };
+  const sealPolicy = { rejectLegacyEmpty: backend === "jsonl", isolatedLegacyEmpty };
   const errors: string[] = [];
   if (scope === "list") {
     for (const issue of unverifiedSeals(all, records, keys, sealPolicy)) {
@@ -505,12 +503,24 @@ function lifecycleView({ workspace, backend }: ReturnType<typeof openHistoryRead
       if (previous >= 0) unreadable[previous] = issue; else unreadable.push(issue);
     }
   } else verifySessionRecords(all, records, keys, errors, missing, sealPolicy);
-  const downgrade = cutover.finish(errors, records);
   if (errors.length) historyRefuse("TAMPERED", "Persisted lifecycle seals failed verification; no rows were returned.");
-  if (sealDowngradeUnchecked(downgrade)) {
-    historyRefuse("UNREADABLE", "The seal downgrade check could not be completed on this machine; no rows were returned.");
-  }
   return { unreadable, checked };
+}
+
+/** The JSONL writer calls this under its mutex with the exact rows and records it is about to append to. */
+export function verifyJsonlNativeStartHistory(workspace: string, target: string, all: readonly EvidenceEvent[], records: readonly SessionRecord[],
+  trust: TrustContext): readonly SessionOrphanFinding[] {
+  if (!hasCompleteJsonlRecords(workspace)) historyRefuse("UNREADABLE", "The JSONL history has an incomplete record. Restore the original evidence.");
+  if (all.length) assertRows(all);
+  const result = verifyStoredSessionEventMetadata(workspace, all, { trust });
+  if (!result.ok) historyRefuse("TAMPERED", "Persisted evidence failed native signature or chain verification.");
+  if (all.some(row => row.session_id === target) || records.some(record => record.session_id === target)) {
+    historyRefuse("IDENTITY_MISMATCH", "The new native session identity already belongs to persisted history.");
+  }
+  const view = { workspace, backend: "jsonl" as const };
+  const { findings } = resolveSessionOrphanDispositions({ ...view, events: all, sessionRecords: records, scope: "continuation", targetSessionId: target });
+  lifecycleView(view, all, records, "continuation", target, findings);
+  return findings;
 }
 
 function assertHistoryDigest(digest: string | undefined): void {
@@ -599,7 +609,7 @@ function strictRowHistory(options: SessionEventHistoryOptions, reader: ReturnTyp
     if (!eventSessionIds.has(record.session_id)) assertHistoryRecord(record, record.session_id);
   }
   const result = (options.verifyPayloads ? verifyStoredSessionEvents : verifyStoredSessionEventMetadata)(reader.workspace, all,
-    { sessionRecords: records, sealBackend: reader.backend, ...pin });
+    { sessionRecords: records, sealBackend: reader.backend, ignoreSealCutover: true, ...pin });
   if (!result.ok || result.trustRoot.monitorFingerprint === null) {
     historyRefuse("TAMPERED", "Persisted evidence failed native signature, chain, seal or requested payload verification; no rows were returned.");
   }

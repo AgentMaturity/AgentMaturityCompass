@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Context } from "@amc/cordis";
 import { initWorkspace } from "../src/workspace.js";
 import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
@@ -10,6 +10,8 @@ import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
+import { LEGACY_START_GRACE_MS } from "../src/ledger/sessionLiveness.js";
+import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { readTurnEndMeta } from "../src/session/turnLifecycleMeta.js";
 import {
@@ -27,6 +29,7 @@ import { registerApprovalCliCommands } from "../src/approvals/approvalCliCommand
 import { listApprovalRequests } from "../src/approvals/approvalChainStore.js";
 import type { ApprovalAsk } from "../src/approvals/seam/approvalSeamTypes.js";
 import type { EvidenceEvent } from "../src/types.js";
+import { sha256Hex } from "../src/utils/hash.js";
 
 /**
  * P3.3 stage 3 — the approval seam on the composed tree.
@@ -75,6 +78,14 @@ function eventsOf(workspace: string, sessionId: string): EvidenceEvent[] {
   } finally {
     ledger.close();
   }
+}
+
+function addExpiredStart(workspace: string, backend: "sqlite" | "jsonl" = "sqlite"): void {
+  const store = openSessionEventStore(workspace, backend);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() - LEGACY_START_GRACE_MS - 1000);
+  try {
+    store.startSession({ sessionId: "expired-start", runtime: "unknown", binaryPath: "fixture", binarySha256: sha256Hex("fixture") });
+  } finally { clock.mockRestore(); store.close(); }
 }
 
 const ASK: ApprovalAsk = {
@@ -184,6 +195,7 @@ describe("the approval seam on the composed tree", () => {
 
   it("ends the turn blocked when nobody grants the question", async () => {
     const workspace = newWorkspace();
+    addExpiredStart(workspace);
 
     // Nobody answers, and the question is withdrawn immediately — the headless
     // case an unattended runner really hits. It must fail closed AND close the
@@ -198,6 +210,9 @@ describe("the approval seam on the composed tree", () => {
 
     expect(outcome.decision.answer).toBe("unavailable");
     expect(outcome.decision.proceed).toBe(false);
+    expect(outcome.orphanSessions).toEqual({ count: 1, sessionIds: ["expired-start"] });
+    expect(Object.isFrozen(outcome.orphanSessions)).toBe(true);
+    expect(Object.isFrozen(outcome.orphanSessions?.sessionIds)).toBe(true);
 
     const rows = eventsOf(workspace, outcome.sessionId);
     const turnEnd = rows.find((row) => row.event_type === "turn/end");
@@ -205,8 +220,9 @@ describe("the approval seam on the composed tree", () => {
     expect(rows.some((row) => row.event_type === "approval/answer")).toBe(true);
   });
 
-  it("`amc approvals ask` is a real operator path, and hidden from the inventory", async () => {
+  it.each(["sqlite", "jsonl"] as const)("`amc approvals ask` is a real %s operator path, and hidden from the inventory", async backend => {
     const workspace = newWorkspace();
+    addExpiredStart(workspace, backend);
     process.chdir(workspace);
 
     const program = new Command();
@@ -229,6 +245,8 @@ describe("the approval seam on the composed tree", () => {
       reachQuorum(workspace, pending.approvalRequestId);
     }, 10);
 
+    const stdout = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       await program.parseAsync(
         [
@@ -244,8 +262,13 @@ describe("the approval seam on the composed tree", () => {
         ],
         { from: "user" }
       );
+      expect(JSON.parse(String(stdout.mock.calls.at(-1)?.[0]))).toMatchObject({ answer: "allow",
+        orphanSessions: { count: 1, sessionIds: ["expired-start"] } });
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining("1 session in this workspace failed its checks. Run amc session verify --orphans to list them."));
     } finally {
       clearInterval(approver);
+      stdout.mockRestore();
+      stderr.mockRestore();
     }
 
     // Exit code IS the verdict: 0 only for allow, so a shell script that never

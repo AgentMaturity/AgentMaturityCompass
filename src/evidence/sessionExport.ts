@@ -3,6 +3,7 @@ import { getPublicKeyHistory } from "../crypto/keys.js";
 import { openSessionEventStore, resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { sessionRootDescriptorSchema } from "../transparency/sessionAnchorSchema.js";
 import { buildSessionRootDescriptor, describeSessionRows, verifySeal, verifySessionRows } from "../transparency/sessionRootDescriptor.js";
+import { decodeSessionSeal, LEGACY_SESSION_SEAL_WARNING } from "../trust/sessionSealFormat.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -71,7 +72,7 @@ export function exportSessionBundle(params: { workspace: string; sessionId: stri
       + `amc session export ${sessionId} --out session-${sessionId.slice(0, 8)}.html`]);
   }
   // The descriptor builder runs every per-row, envelope and seal rule against the workspace's keys and throws otherwise.
-  const descriptor = buildSessionRootDescriptor({ workspace, sessionId, rows, record,
+  const descriptor = buildSessionRootDescriptor({ workspace, sessionId, rows, record, sealScope: "export",
     options: { ...(params.trust === undefined ? {} : { trust: params.trust }),
       ...(params.expectedMonitorFingerprint === undefined ? {} : { expectedMonitorFingerprint: params.expectedMonitorFingerprint }) } });
   return sessionExportSchema.parse({
@@ -85,7 +86,9 @@ export function exportSessionBundle(params: { workspace: string; sessionId: stri
 
 export interface SessionExportVerification {
   readonly ok: boolean;
+  readonly integrity: "pass" | "fail" | "legacy-seal";
   readonly errors: readonly string[];
+  readonly warnings: readonly string[];
   readonly sessionId: string | null;
   readonly descriptorSha256: string | null;
   /** The carried key the pin admitted, for the caller's issuer admission; null when no key matched the pin. */
@@ -103,7 +106,7 @@ export function verifySessionExport(params: { bundle: unknown; expectedMonitorFi
   const errors: string[] = [];
   const parsed = sessionExportSchema.safeParse(params.bundle);
   if (!parsed.success) {
-    return { ok: false, errors: [`export does not parse: ${parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}`],
+    return { ok: false, integrity: "fail", warnings: [], errors: [`export does not parse: ${parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}`],
       sessionId: null, descriptorSha256: null, monitorPublicKeyPem: null, eventCount: null };
   }
   const bundle = parsed.data;
@@ -126,6 +129,9 @@ export function verifySessionExport(params: { bundle: unknown; expectedMonitorFi
   if (recomputed !== null && canonicalize(recomputed) !== canonicalize(bundle.descriptor)) errors.push("descriptor does not match the rows it describes");
   if (rows[0]!.event_type !== "session/open") errors.push(`session ${bundle.sessionId} does not begin with session/open`);
   if (rows[rows.length - 1]!.event_type !== "session/close") errors.push(`session ${bundle.sessionId} does not end with session/close`);
-  return { ok: errors.length === 0, errors, sessionId: bundle.sessionId, descriptorSha256: sha256Hex(canonicalize(bundle.descriptor)),
+  const legacy = errors.length === 0 && decodeSessionSeal(bundle.record.session_seal_sig)?.version === 1;
+  const integrity = errors.length > 0 ? "fail" : legacy ? "legacy-seal" : "pass";
+  return { ok: integrity === "pass", integrity, warnings: legacy ? [LEGACY_SESSION_SEAL_WARNING] : [],
+    errors, sessionId: bundle.sessionId, descriptorSha256: sha256Hex(canonicalize(bundle.descriptor)),
     monitorPublicKeyPem: pinnedKey, eventCount: rows.length };
 }

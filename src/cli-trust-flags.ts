@@ -19,8 +19,8 @@ import { envelopeForFailedVerification } from "./claims/eligibility/adapters/res
 import type { ClaimEnvelope } from "./claims/eligibility/types.js";
 import { printClaimResult, withClaimFields } from "./cli/claimOutput.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "./session/sessionOrphanDisposition.js";
-import { onlyUncheckedSealDowngrade, SEAL_DOWNGRADE_UNCHECKED, sealDowngradeUnchecked, type SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
-export { onlyUncheckedSealDowngrade, SEAL_DOWNGRADE_UNCHECKED } from "./session/sessionSealVerification.js";
+import { onlyUncheckedSealDowngrade, SEAL_CUTOVER_FIRST_USE, SEAL_DOWNGRADE_UNCHECKED, sealDowngradeUnchecked, type SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
+export { onlyUncheckedSealDowngrade } from "./session/sessionSealVerification.js";
 
 export interface TrustFlags {
   pubkey?: string;
@@ -54,7 +54,7 @@ export function withTrustFlags(command: Command,
   if (extra.json) command.option("--json", "print the result with its verifier report as JSON");
   if (extra.quarantine) command
     .option("--accept-quarantined", "allow exit 0 for a verified workspace with quarantined sessions")
-    .option("--accept-unanchored-quarantine", "also allow a quarantine whose rollback cannot be checked on this machine");
+    .option("--accept-unanchored-quarantine", "allow an unchecked seal downgrade check or quarantine rollback check on this machine");
   return command;
 }
 
@@ -141,13 +141,18 @@ function quarantineExitCode(rollbackChecked: boolean | undefined, flags: Quarant
   return flags.acceptQuarantined === true && (rollbackChecked === true || flags.acceptUnanchoredQuarantine === true) ? 0 : 3;
 }
 
+function uncheckedSealExitCode(flags: QuarantineFlags, hasQuarantines: boolean): 0 | 3 {
+  return flags.acceptUnanchoredQuarantine === true && (!hasQuarantines || flags.acceptQuarantined === true) ? 0 : 3;
+}
+
 export function ledgerExitCode(result: { ok: boolean; trustRoot: { anchored: boolean; monitorAdmission?: IssuerAdmission };
   errors?: readonly string[]; payloadsNotEvaluated?: readonly string[] } & Partial<QuarantineVerification & SessionSealDowngradeStatus>,
   trust: TrustContext, flags: QuarantineFlags = {}): 0 | 1 | 2 | 3 {
   const quarantined = result.status === VERIFIED_WITH_QUARANTINE;
   const unchecked = sealDowngradeUnchecked(result) && onlyUncheckedSealDowngrade(result.errors);
   if ((!result.ok && !quarantined && !unchecked) || (result.payloadsNotEvaluated?.length ?? 0) > 0) return 1;
-  if (result.trustRoot.anchored) return unchecked ? 3 : quarantined ? quarantineExitCode(result.rollbackChecked, flags) : 0;
+  if (result.trustRoot.anchored) return unchecked ? uncheckedSealExitCode(flags, Boolean(result.quarantinedSessions?.length))
+    : quarantined ? quarantineExitCode(result.rollbackChecked, flags) : 0;
   if (!trust.allowUnanchored || (result.trustRoot.monitorAdmission && isKeyRefused(result.trustRoot.monitorAdmission))) return 1;
   untrusted(["ledger UNANCHORED: the monitor key was read from the workspace being verified (internal consistency only)"], ["allow-unanchored"]);
   return 2;
@@ -157,7 +162,8 @@ export function ledgerExitCode(result: { ok: boolean; trustRoot: { anchored: boo
  * verify all and evidence verify, after no FAIL: exit 2 when the ledger was only allowed unanchored, 1 when INCOMPLETE.
  * A skipped ledger hash chain (B1: payloads not evaluated) is 1 before --allow-unanchored can make it 2.
  */
-export function verifyAllExit(out: { status?: string; rollbackChecked?: boolean; skippedCritical?: readonly string[]; checks: ReadonlyArray<{ id: string; status: string }> },
+export function verifyAllExit(out: { status?: string; rollbackChecked?: boolean; quarantinedSessions?: readonly string[];
+  skippedCritical?: readonly string[]; checks: ReadonlyArray<{ id: string; status: string }> },
   trust: TrustContext, flags: QuarantineFlags = {}): void {
   const incomplete = () => {
     console.error(`INCOMPLETE: critical checks not performed: ${(out.skippedCritical ?? []).join(", ")}`);
@@ -169,15 +175,25 @@ export function verifyAllExit(out: { status?: string; rollbackChecked?: boolean;
   if (code !== 0) process.exit(code);
   // A skipped critical check was never performed: withhold PASS rather than exit 0 on it (WP37).
   if (out.status === "INCOMPLETE") incomplete();
-  if (out.status === "seal-downgrade-unchecked") process.exit(3);
+  if (out.status === "seal-downgrade-unchecked") {
+    const sealCode = uncheckedSealExitCode(flags, Boolean(out.quarantinedSessions?.length));
+    if (sealCode !== 0) process.exit(sealCode);
+  }
   if (out.status === VERIFIED_WITH_QUARANTINE) {
     const quarantineCode = quarantineExitCode(out.rollbackChecked, flags);
     if (quarantineCode !== 0) process.exit(quarantineCode);
   }
 }
 
-export function workspaceVerificationHeadline(out: { status: string; rollbackChecked?: boolean; sealDowngradeChecked?: boolean }): string {
+export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus>, displayedErrors: readonly string[] = []): string[] {
+  const notes: string[] = [];
+  if (out.sealDowngradeChecked === false && !displayedErrors.includes(SEAL_DOWNGRADE_UNCHECKED)) notes.push(SEAL_DOWNGRADE_UNCHECKED);
+  if (out.sealCutover === "first-use") notes.push(SEAL_CUTOVER_FIRST_USE);
+  return notes;
+}
+
+export function workspaceVerificationHeadline(out: { status: string; rollbackChecked?: boolean } & Partial<SessionSealDowngradeStatus>): string {
   const headline = out.status === VERIFIED_WITH_QUARANTINE ? "Workspace verified with quarantined sessions." : `status: ${out.status}`;
-  const notes = [out.rollbackChecked === false ? QUARANTINE_ROLLBACK_UNCHECKED : "", out.sealDowngradeChecked === false ? SEAL_DOWNGRADE_UNCHECKED : ""];
+  const notes = [out.rollbackChecked === false ? QUARANTINE_ROLLBACK_UNCHECKED : "", ...sealVerificationNotes(out)];
   return [headline, ...notes.filter(Boolean)].join("\n");
 }

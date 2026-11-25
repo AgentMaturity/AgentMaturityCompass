@@ -46,15 +46,17 @@ export function buildReport(input: { evaluation: Evaluation; path: string; sha25
   ctxProblems: Finding<"issuerAdmission">[] }): VerifierReport {
   const { evaluation } = input;
   const integrityFindings = [...input.extraIntegrity, ...evaluation.integrity];
+  const integrityLimit = evaluation.unverifiable.join("; ") || evaluation.integrityLimit;
   const integrity: DimResult<"integrity"> = integrityFindings.length > 0 ? { status: "fail", findings: integrityFindings, note: null }
-    : evaluation.unverifiable.length > 0 ? { status: "not-evaluated", findings: [], note: evaluation.unverifiable.join("; ") }
+    : integrityLimit ? { status: "not-evaluated", findings: [], note: integrityLimit }
       : { status: "pass", findings: [], note: null };
   const issuerFindings = [...input.ctxProblems, ...evaluation.admissions.flatMap(admission => (admission.finding ? [admission.finding] : [])),
     ...evaluation.admissionFindings];
   if (evaluation.admissions.length === 0 && issuerFindings.length === 0) issuerFindings.push({ code: "ISSUER_NOT_PINNED", detail: "no signature to admit" });
   const issuer: DimResult<"issuerAdmission"> = integrity.status === "fail" ? skipped("integrity failed")
     : { status: issuerFindings.length > 0 ? "fail" : "pass", findings: issuerFindings, note: null };
-  const gate = integrity.status !== "pass" ? "integrity did not pass" : issuer.status !== "pass" ? "the issuer is not admitted" : null;
+  const gate = integrity.status === "fail" || evaluation.unverifiable.length > 0 ? "integrity did not pass"
+    : issuer.status !== "pass" ? "the issuer is not admitted" : null;
   const scope = gate ? skipped<"scope">(gate) : evaluation.scope();
   const freshness = gate ? skipped<"freshness">(gate) : evaluation.freshness();
   const completeness = gate ? skipped<"completeness">(gate) : evaluation.completeness();

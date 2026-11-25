@@ -131,8 +131,15 @@ export function registerApprovalAskCommand(approvals: Command): void {
           }
         });
 
+        const orphanSessions = outcome.orphanSessions;
+        if (orphanSessions !== undefined) {
+          const { sessionOrphanWarning } = await import("../session/sessionOrphanDisposition.js");
+          const warning = sessionOrphanWarning(orphanSessions.count);
+          if (warning !== null) console.error(chalk.yellow(warning));
+        }
         if (opts.json) {
-          console.log(JSON.stringify({ sessionId: outcome.sessionId, ...outcome.decision }, null, 2));
+          console.log(JSON.stringify({ sessionId: outcome.sessionId, ...outcome.decision,
+            ...(orphanSessions === undefined ? {} : { orphanSessions }) }, null, 2));
         } else {
           const decision = outcome.decision;
           const paint = decision.answer === "allow" ? chalk.green : chalk.red;

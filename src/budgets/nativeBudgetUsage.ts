@@ -2,9 +2,9 @@ import { getPublicKeyHistory, verifyHexDigestAny } from "../crypto/keys.js";
 import { canonicalMetadataForHash } from "../ledger/eventHash.js";
 import { openLedger, type Ledger } from "../ledger/ledger.js";
 import { openSessionEventStore, readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
-import { verifySessionSealSignature } from "../persistence/sessionRecordVerification.js";
+import { liveSessionSealCutover, verifyLiveSessionSeal } from "../session/liveSessionSealVerification.js";
 import { extractEnvelope, SESSION_ENVELOPE_META_KEY, SESSION_GENESIS } from "../session/sessionTypes.js";
-import type { ActionClass, EvidenceEvent } from "../types.js";
+import type { ActionClass, EvidenceEvent, SessionRecord } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { operationalEvidenceProblems, type OperationalEvidenceOptions } from "../keys/operationalLedgerReader.js";
 import { nativeUsdUnits } from "./nativeUsdAmount.js";
@@ -33,10 +33,12 @@ export class BudgetEvidenceIntegrityError extends Error {
 }
 
 /** Reads both the native backend and legacy/journal rows, never a caller's event body. */
-export function readBudgetEvents(workspace: string, existing?: Ledger, options: OperationalEvidenceOptions = {}): EvidenceEvent[] {
+export function readBudgetEvents(workspace: string, existing?: Ledger, options: OperationalEvidenceOptions = {},
+  mode: "verify" | "availability" = "verify"): EvidenceEvent[] {
   const ledger = existing ?? openLedger(workspace);
   try {
-    const sources: (readonly EvidenceEvent[])[] = [ledger.getAllEvents()];
+    const sqlite = ledger.db.transaction(() => ({ events: ledger.getAllEvents(), records: ledger.getAllSessions() }))();
+    const sources: (readonly EvidenceEvent[])[] = [sqlite.events];
     const marker = readSessionStoreMarker(workspace);
     if (marker === "jsonl" || marker === "postgres") {
       const store = openSessionEventStore(workspace, marker, { readOnly: true });
@@ -75,27 +77,29 @@ export function readBudgetEvents(workspace: string, existing?: Ledger, options: 
         previous = row.event_hash;
       }
     }
-    // Journal sessions are sealed atomically with their reservation. Inspect
-    // lifecycle rows too: a deleted final event leaves no successor link, but
-    // its retained seal still witnesses the missing spend. This cannot detect
-    // rollback of both evidence and lifecycle records without an external pin.
-    const journalSessions = new Set([...rows.values()].filter(row => budgetMeta(row).auditType === NATIVE_BUDGET_RESERVATION).map(row => row.session_id));
-    const finalHashes = new Map(sources[0]!.map(row => [row.session_id, row.event_hash]));
-    for (const session of ledger.getAllSessions()) {
-      const journal = journalSessions.has(session.session_id) || session.session_id.startsWith("native-budget-") || session.binary_path === "amc-native-budget-admission";
-      if (!journal && !session.session_seal_sig && !session.session_final_event_hash) continue;
-      const tail = finalHashes.get(session.session_id);
-      const finalHash = tail ?? (journal ? null : sha256Hex("EMPTY_SESSION"));
-      if (!session.session_seal_sig || !session.session_final_event_hash ||
-          session.session_final_event_hash !== finalHash ||
-          !verifySessionSealSignature(session.session_id, finalHash, session.session_seal_sig, keys, tail === undefined)) {
-        throw new BudgetEvidenceIntegrityError("Budget evidence session seal is missing or does not match its final event", `session ${session.session_id}`, session.session_seal_sig);
-      }
-      journalSessions.delete(session.session_id);
-    }
-    if (journalSessions.size) throw new BudgetEvidenceIntegrityError("Budget evidence reservation has no sealed journal session", `session ${[...journalSessions][0]}`);
+    verifyBudgetSessionSeals(workspace, sqlite, rows.values(), keys, mode);
     return [...rows.values()];
   } finally { if (!existing) ledger.close(); }
+}
+
+/** A retained reservation seal also witnesses a missing final row. An external pin can detect removal of both. */
+function verifyBudgetSessionSeals(workspace: string, snapshot: { events: readonly EvidenceEvent[]; records: readonly SessionRecord[] },
+  rows: Iterable<EvidenceEvent>, keys: readonly string[], mode: "verify" | "availability"): void {
+  const journalSessions = new Set([...rows].filter(row => budgetMeta(row).auditType === NATIVE_BUDGET_RESERVATION).map(row => row.session_id));
+  const finalHashes = new Map(snapshot.events.map(row => [row.session_id, row.event_hash]));
+  const cutover = liveSessionSealCutover(workspace, "sqlite", snapshot.events, snapshot.records, mode);
+  for (const session of snapshot.records) {
+    const journal = journalSessions.has(session.session_id) || session.session_id.startsWith("native-budget-") || session.binary_path === "amc-native-budget-admission";
+    if (!journal && !session.session_seal_sig && !session.session_final_event_hash) continue;
+    const tail = finalHashes.get(session.session_id);
+    const finalHash = tail ?? (journal ? null : sha256Hex("EMPTY_SESSION"));
+    if (!session.session_seal_sig || !session.session_final_event_hash || session.session_final_event_hash !== finalHash
+      || !verifyLiveSessionSeal(session, tail, keys, { workspace, backend: "sqlite", cutover })) {
+      throw new BudgetEvidenceIntegrityError("Budget evidence session seal is missing or does not match its final event", `session ${session.session_id}`, session.session_seal_sig);
+    }
+    journalSessions.delete(session.session_id);
+  }
+  if (journalSessions.size) throw new BudgetEvidenceIntegrityError("Budget evidence reservation has no sealed journal session", `session ${[...journalSessions][0]}`);
 }
 
 export function budgetSessionAgent(rows: readonly EvidenceEvent[], sessionId: string): string {

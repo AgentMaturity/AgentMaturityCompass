@@ -7,22 +7,25 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
 export const SESSION_QUARANTINE_AUDIT = "SESSION_ORPHAN_DISPOSITION";
+const UNKNOWN_REASON = "A signed quarantine record uses a reason this release does not recognize. Its disposition was ignored.";
 const PREFIX = "session-orphan-disposition-";
 const MAX_ENTRIES = 10_000;
 
-export const quarantineStatement = z.strictObject({
+const knownReasons = z.enum(["missing-lifecycle", "missing-open", "missing-seal", "empty-start", "legacy-empty-seal"]);
+const journalStatement = z.strictObject({
   schema: z.literal("amc.session-orphan-disposition/v1"),
   workspace: z.string().regex(/^[a-f0-9]{64}$/),
   backend: z.enum(["sqlite", "jsonl"]),
   sequence: z.number().int().positive().safe(),
   sessionId: z.string().min(1),
   action: z.enum(["quarantine", "unquarantine"]),
-  reasonCode: z.enum(["missing-lifecycle", "missing-open", "missing-seal", "empty-start", "legacy-empty-seal"]),
+  reasonCode: z.string().min(1),
   reason: z.string().min(1).max(256),
   snapshotDigest: z.string().regex(/^[a-f0-9]{64}$/),
   at: z.number().int().nonnegative().safe(),
   actor: z.strictObject({ user: z.string().min(1), host: z.string().min(1), how: z.literal("terminal-no-sign-in") })
 });
+export const quarantineStatement = journalStatement.extend({ reasonCode: knownReasons });
 export type SessionQuarantineStatement = z.infer<typeof quarantineStatement>;
 type Backend = SessionQuarantineStatement["backend"];
 
@@ -46,20 +49,24 @@ function journalIds(workspace: string): string[] {
   } finally { ledger.close(); }
 }
 
+export function quarantineJournalProblems(warnings: readonly string[]): string[] {
+  return warnings.filter(warning => warning !== UNKNOWN_REASON);
+}
+
 export function readSessionQuarantineJournal(workspace: string, backend: Backend) {
   const { key, workspaceDigest } = quarantineJournalIdentity(workspace, backend);
   const latest = new Map<string, SessionQuarantineStatement>();
   const warnings: string[] = [];
   let sequence = 0, head = sha256Hex("");
-  let rollbackChecked = false;
+  let rollbackChecked = false, unknownReason = false;
   try {
     const ids = journalIds(workspace);
     if (ids.length > MAX_ENTRIES) throw new Error("The disposition journal exceeds its read limit.");
     for (const id of ids) {
       const number = ++sequence;
       if (id !== quarantineJournalSessionId(number)) throw new Error("The disposition journal has a missing entry.");
-      const { meta } = readUpdateAuditInSession(workspace, id, SESSION_QUARANTINE_AUDIT, "@workspace");
-      const body = quarantineStatement.parse(meta.disposition);
+      const { meta } = readUpdateAuditInSession(workspace, id, SESSION_QUARANTINE_AUDIT, "@workspace", "availability");
+      const body = journalStatement.parse(meta.disposition);
       const bytes = Buffer.from(canonicalize(body));
       if (body.backend !== backend || body.workspace !== workspaceDigest || body.sequence !== number
         || meta.sequence !== number || typeof meta.ownerSignature !== "string" || Buffer.byteLength(meta.ownerSignature) > 32_768
@@ -67,9 +74,16 @@ export function readSessionQuarantineJournal(workspace: string, backend: Backend
         throw new Error("The disposition record failed its workspace, identity or owner signature check.");
       }
       head = sha256Hex(bytes);
-      latest.set(body.sessionId, body);
+      const reason = knownReasons.safeParse(body.reasonCode);
+      if (reason.success) latest.set(body.sessionId, { ...body, reasonCode: reason.data });
+      else {
+        // A newer, unsupported action cannot keep an older quarantine active for that session.
+        latest.delete(body.sessionId);
+        unknownReason = true;
+      }
     }
     rollbackChecked = checkHighWater(key, sequence, head)?.sequence === sequence;
+    if (unknownReason) warnings.push(UNKNOWN_REASON);
   } catch (error) {
     // No earlier quarantine can take effect after a missing, changed or unverifiable later entry.
     latest.clear();

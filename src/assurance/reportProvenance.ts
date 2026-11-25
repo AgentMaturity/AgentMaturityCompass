@@ -111,7 +111,7 @@ export class ProvenanceChecker {
         verifyRowIntegrity(keys, row, errors);
         if (row.prev_event_hash !== row.predecessor_hash) errors.push(`Event ${row.id} previous hash mismatch`);
       }
-      verifySeal(keys, record, rows, sessionId, errors);
+      verifySeal(keys, record, rows, sessionId, errors, { workspace: this.workspace, backend: "sqlite" });
       errors.push(...this.authority()(rows));
       verdict = errors.length === 0 ? { ok: true } : { ok: false, reason: "PROVENANCE_LEDGER_INVALID", detail: errors.slice(0, 3).join("; ") };
     }

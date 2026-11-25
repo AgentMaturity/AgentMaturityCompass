@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { VERIFIER_VERSION } from "../../packages/verifier/src/index.js";
 import { FIXTURES, loadCase } from "./fixtures.js";
@@ -34,17 +34,20 @@ describe("the standalone verifier package", () => {
       engines: { node: ">=20" }, bin: { "amc-verify": "./bin/amc-verify.mjs" } });
   });
 
-  test("imports only node: built-ins, its own modules and the shared admission rule, in source and in what it ships", () => {
-    const shared = resolve("src/trust/admissionRule.ts");
+  test("imports only node: built-ins, its own modules and the listed shared trust modules", () => {
+    const shared = ["src/trust/admissionRule.ts", "src/trust/sessionSealFormat.ts"].map(path => resolve(path));
+    const sharedTargets = new Set(shared.map(path => path.replace(/\.ts$/, "")));
+    const packageRoot = resolve(PACKAGE) + sep;
     const shipped = [...files(join(PACKAGE, "src"), /\.ts$/), ...files(join(PACKAGE, "dist"), /\.js$/), ...files(join(PACKAGE, "bin"), /\.mjs$/),
-      ...files(join(PACKAGE, "conformance"), /\.mjs$/), join(FIXTURES, "generate.mjs"), shared];
+      ...files(join(PACKAGE, "conformance"), /\.mjs$/), join(FIXTURES, "generate.mjs"), ...shared];
     const foreign = shipped.flatMap(path => specifiers(readFileSync(path, "utf8")).filter(spec => {
       if (spec.startsWith("node:")) return false;
+      if (!spec.startsWith("./") && !spec.startsWith("../")) return true;
       const target = resolve(dirname(path), spec).replace(/\.js$/, "");
-      return !target.startsWith(resolve(PACKAGE)) && target !== shared.replace(/\.ts$/, "");
+      return !target.startsWith(packageRoot) && !sharedTargets.has(target);
     }).map(spec => `${path}: ${spec}`));
     expect(foreign).toEqual([]);
-    expect(specifiers(readFileSync(shared, "utf8")).every(spec => spec.startsWith("node:"))).toBe(true);
+    for (const path of shared) expect(specifiers(readFileSync(path, "utf8")).every(spec => spec.startsWith("node:")), path).toBe(true);
   });
 
   test("packs, installs offline into an empty directory and verifies valid-attestation with exit 0", () => {

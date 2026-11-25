@@ -23,6 +23,7 @@ import { extractSpillRef, SPILL_META_KEY } from "../session/spill/spillTypes.js"
 import { readSessionSpillRange } from "../session/spill/spillRead.js";
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { verifySeal, verifySessionRows } from "../transparency/sessionRootDescriptor.js";
+import { decodeSessionSeal, LEGACY_SESSION_SEAL_WARNING } from "../trust/sessionSealFormat.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 
@@ -58,9 +59,11 @@ export interface SessionExportDocument {
 
 interface SessionExportVerdict {
   readonly ok: boolean;
+  readonly integrity: "pass" | "fail" | "legacy-seal";
+  readonly warnings: readonly string[];
   readonly fingerprint: string;
   readonly rowsChecked: number;
-  readonly tail: "sealed" | "unproven";
+  readonly tail: "sealed" | "unproven" | "legacy-seal";
   readonly content: { readonly verified: number; readonly unverifiable: number; readonly unavailable: number };
   /** The usage summary recomputed from the document's rows at the recorded export instant (the embedded copy is checked against it, cost included). */
   readonly usage: NativeRunUsage | null;
@@ -217,7 +220,8 @@ function contentEntryProblem(entry: unknown, row: EvidenceEvent): string | null 
   return e.sha256 === committed ? null : "names a digest that is not its row's committed digest";
 }
 
-const EMPTY_VERDICT = { fingerprint: "", rowsChecked: 0, tail: "unproven" as const, content: { verified: 0, unverifiable: 0, unavailable: 0 }, usage: null };
+const EMPTY_VERDICT = { integrity: "fail" as const, warnings: [], fingerprint: "", rowsChecked: 0, tail: "unproven" as const,
+  content: { verified: 0, unverifiable: 0, unavailable: 0 }, usage: null };
 
 /**
  * Offline verification of a document: the embedded key must match the operator's pin, every row must hash and verify
@@ -278,5 +282,8 @@ function verifyDocument(value: SessionExportDocument, options: SessionExportVeri
   // Recomputed at the recorded export instant, so the catalog cost freshness labels match and the whole summary, cost included, must agree (S15b).
   const usage = projectNativeRunUsage(rows, value.sessionId, value.exportedAt);
   if (JSON.stringify(usage) !== JSON.stringify(value.usage)) errors.push("the embedded usage summary (cost included) does not match the usage recomputed from the rows at the recorded export time");
-  return { ok: errors.length === 0, fingerprint, rowsChecked: rows.length, tail: sealed ? "sealed" : "unproven", content, usage, errors };
+  const legacy = errors.length === 0 && sealed && decodeSessionSeal(value.record?.session_seal_sig ?? "")?.version === 1;
+  const integrity = errors.length > 0 ? "fail" : legacy ? "legacy-seal" : "pass";
+  return { ok: integrity === "pass", integrity, warnings: legacy ? [LEGACY_SESSION_SEAL_WARNING] : [],
+    fingerprint, rowsChecked: rows.length, tail: legacy ? "legacy-seal" : sealed ? "sealed" : "unproven", content, usage, errors };
 }

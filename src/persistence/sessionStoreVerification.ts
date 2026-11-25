@@ -62,6 +62,8 @@ export interface StoredSessionVerifyOptions {
   readonly sessionRecords?: readonly SessionRecord[];
   /** The physical store for a full, globally ordered snapshot. */
   readonly sealBackend?: "sqlite" | "jsonl";
+  /** Availability reads and writer preflight authenticate the history without evaluating its local cutover. */
+  readonly ignoreSealCutover?: true;
   /** Bounded local evidence snapshots cannot admit foreign history or reread delegated streams. */
   readonly localAuthorityOnly?: true;
 }
@@ -264,7 +266,9 @@ class StoredSessionVerifier {
   constructor(private readonly workspace: string, private readonly options: StreamOptions, private readonly seenEventId: SeenEventId,
     private readonly authority: ReturnType<typeof verificationAuthority>, private readonly errors: string[], private readonly full: boolean) {
     const backend = options.sealBackend;
-    if (backend !== undefined && options.requireSessionRecords && authority.active) this.cutover = new SessionSealVerification(workspace, backend);
+    if (backend !== undefined && options.requireSessionRecords && authority.active && !options.ignoreSealCutover) {
+      this.cutover = new SessionSealVerification(workspace, backend);
+    }
   }
 
   get active(): boolean { return this.authority.active; }
@@ -297,7 +301,7 @@ class StoredSessionVerifier {
     this.phase = "records";
     const tail = this.tails.get(record.session_id);
     if (tail) tail.hasRecord = true;
-    if (this.options.sealBackend === "sqlite" && isLegacyEmptySeal(record)) this.sqliteEmptyRecords.push(record);
+    if (this.cutover && this.options.sealBackend === "sqlite" && isLegacyEmptySeal(record)) this.sqliteEmptyRecords.push(record);
     verifyRecordTails(tail ? [tail.row] : [], [record], this.authority.keys, this.sealErrors,
       { rejectLegacyEmpty: this.options.sealBackend === "jsonl", cutover: this.cutover });
     return this.clean();

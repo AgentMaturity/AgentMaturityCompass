@@ -18,7 +18,8 @@ import { admitNativeUpdate, NativeUpdatePolicyRefused } from "../src/lifecycle/a
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { writeStudioAuditEvent } from "../src/studio/studioAudit.js";
-import { sessionSealDigest, SESSION_SEAL_V2_PREFIX } from "../src/trust/sessionSealFormat.js";
+import * as liveSeals from "../src/session/liveSessionSealVerification.js";
+import { SESSION_SEAL_V2_PREFIX } from "../src/trust/sessionSealFormat.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
@@ -167,35 +168,36 @@ test("committed native update refusals queue once and a queue failure leaves the
   await checkEnqueueFailure(workspace, "UPDATE_POLICY_REFUSED", () => refuseUpdate(workspace));
 });
 
-test.each([1, 2] as const)("Studio passport failures queue only v%i signed audit references and preserve the legacy webhook", async version => {
+test.each([true, false])("Studio passport connector uses the live session verdict (admitted: %s)", async admitted => {
   const workspace = await fixture();
   const post = vi.spyOn(defaultWebhookHttpClient, "post").mockResolvedValue({ status: 200, body: "" });
-  const read = Ledger.prototype.getSessionById;
-  const snapshot = vi.spyOn(Ledger.prototype, "getSessionById").mockImplementation(function (this: Ledger, id: string) {
-    const record = read.call(this, id);
-    if (!id.startsWith("studio-audit-") || !record?.session_final_event_hash) return record;
-    const tail = record.session_final_event_hash;
-    const sealDigest = version === 2 ? sessionSealDigest(id, tail) : tail;
-    const signature = signHexDigest(sealDigest, getSigningKey(workspace, "ledger-row"));
-    return { ...record, session_seal_sig: (version === 2 ? SESSION_SEAL_V2_PREFIX : "") + signature };
-  });
+  const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+  const sealCheck = vi.spyOn(liveSeals, "verifyLiveSessionSeal");
+  if (!admitted) sealCheck.mockReturnValue(false);
   const result = writeStudioAuditEvent({ workspace, auditType: passportFailure, payload: { file: marker, ok: false, errors: [marker] } });
-  snapshot.mockRestore();
   const ledger = openLedger(workspace);
   const source = ledger.getEventById(result.eventId);
   try {
     expect(source).toMatchObject({ event_type: "audit", writer_sig: expect.stringMatching(/^[A-Za-z0-9+/]+=*$/) });
-    expect(ledger.getSessionById(source!.session_id)?.session_final_event_hash).toBe(source!.event_hash);
+    expect(ledger.getSessionById(source!.session_id)).toMatchObject({ session_final_event_hash: source!.event_hash,
+      session_seal_sig: expect.stringContaining(SESSION_SEAL_V2_PREFIX) });
+    expect(sealCheck).toHaveBeenCalledWith(expect.objectContaining({ session_id: source!.session_id }), source!.event_hash, expect.any(Array),
+      { workspace, backend: "sqlite" });
   } finally { ledger.close(); }
 
   await vi.waitFor(() => {
     const rows = queued(workspace);
     const vendor = rows.filter(row => row.channel_id === "security-sink");
-    expect(vendor).toHaveLength(1);
-    expect(vendor[0]).toMatchObject({ event_name: passportFailure, state: "PENDING" });
-    expect(JSON.parse(vendor[0]!.payload_body).metadata).toMatchObject({ eventName: passportFailure,
-      eventId: result.eventId, digest: source!.event_hash, status: "FAILED" });
-    expect(vendor[0]!.payload_body).not.toContain(marker);
+    if (admitted) {
+      expect(vendor).toHaveLength(1);
+      expect(vendor[0]).toMatchObject({ event_name: passportFailure, state: "PENDING" });
+      expect(JSON.parse(vendor[0]!.payload_body).metadata).toMatchObject({ eventName: passportFailure,
+        eventId: result.eventId, digest: source!.event_hash, status: "FAILED" });
+      expect(vendor[0]!.payload_body).not.toContain(marker);
+    } else {
+      expect(vendor).toEqual([]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(passportFailure), "AmcConnectorPublicationWarning");
+    }
     const webhook = rows.find(row => row.channel_id === "ops-webhook");
     expect(webhook).toMatchObject({ event_name: passportFailure, state: "DELIVERED" });
     expect(JSON.parse(webhook!.payload_body).details).toEqual({ source: "studio-audit", auditEventId: result.eventId });

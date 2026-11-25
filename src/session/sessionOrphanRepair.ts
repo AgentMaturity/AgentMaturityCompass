@@ -14,7 +14,7 @@ import { interactiveOperator, operatorRefusalText } from "../vault/operatorConte
 import { inspectSessionOrphans } from "./sessionEventHistory.js";
 import { exactHistoryId } from "./sessionHistoryReader.js";
 import {
-  quarantineJournalIdentity, quarantineJournalSessionId, quarantineStatement, readSessionQuarantineJournal, SESSION_QUARANTINE_AUDIT
+  quarantineJournalIdentity, quarantineJournalProblems, quarantineJournalSessionId, quarantineStatement, readSessionQuarantineJournal, SESSION_QUARANTINE_AUDIT
 } from "./sessionQuarantineJournal.js";
 
 type ReadOptions = { expectedMonitorFingerprint?: string; trust?: TrustContext };
@@ -36,7 +36,8 @@ function plan(workspace: string, sessionId: string, action: Action, options: Rea
   const state = readSessionOrphans(workspace, options);
   if (state.backend === "postgres") throw new Error("Session quarantine is available for SQLite and JSONL.");
   const journal = readSessionQuarantineJournal(workspace, state.backend);
-  if (journal.warnings.length) throw new Error(journal.warnings[0]);
+  const problem = quarantineJournalProblems(journal.warnings)[0];
+  if (problem) throw new Error(problem);
   const prior = journal.latest.get(sessionId);
   const current = state.findings.find(finding => finding.sessionId === sessionId);
   if (action === "unquarantine") {

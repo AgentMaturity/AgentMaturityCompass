@@ -28,6 +28,8 @@ import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { sessionRootDescriptorSchema, type SessionRootDescriptor } from "./sessionAnchorSchema.js";
 import { operationalEvidenceProblems } from "../keys/operationalLedgerReader.js";
 import { verifySessionSealSignature } from "../persistence/sessionRecordVerification.js";
+import { verifyLiveSessionSeal } from "../session/liveSessionSealVerification.js";
+import type { SessionStoreBackendId } from "../persistence/sessionEventStore.js";
 import { verifyMonitorTrustRoot, verifyRowIntegrity } from "../persistence/sessionStoreVerification.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { monitorPinFromEnv } from "../trust/monitorPinEnv.js";
@@ -109,7 +111,8 @@ export function verifySeal(
   record: SessionRecord | null,
   rows: readonly EvidenceEvent[],
   sessionId: string,
-  errors: string[]
+  errors: string[],
+  scope?: Parameters<typeof verifyLiveSessionSeal>[3]
 ): void {
   if (record === null) {
     errors.push(`session ${sessionId} has no lifecycle row`);
@@ -134,8 +137,10 @@ export function verifySeal(
         `but its last event is ${last.event_hash.slice(0, 16)}…`
     );
   }
-  if (typeof record.session_seal_sig !== "string" ||
-      !verifySessionSealSignature(sessionId, record.session_final_event_hash, record.session_seal_sig, monitorKeys)) {
+  const verified = typeof record.session_seal_sig === "string" && (scope === undefined
+    ? verifySessionSealSignature(sessionId, record.session_final_event_hash, record.session_seal_sig, monitorKeys)
+    : verifyLiveSessionSeal(record, last.event_hash, monitorKeys, scope));
+  if (!verified) {
     errors.push(`Session ${sessionId} seal signature invalid`);
   }
 }
@@ -215,6 +220,7 @@ export function buildSessionRootDescriptor(params: {
   rows: readonly EvidenceEvent[];
   record: SessionRecord | null;
   options?: SessionRootDescriptorOptions;
+  sealScope?: SessionStoreBackendId | "export";
 }): SessionRootDescriptor {
   const { workspace, sessionId, rows, record } = params;
   const errors: string[] = [];
@@ -233,7 +239,8 @@ export function buildSessionRootDescriptor(params: {
   // against the keys an export carries (SH-TRUST-06); here they are the workspace's own monitor key history.
   const monitorKeys = getPublicKeyHistory(workspace, "monitor");
   verifySessionRows(monitorKeys, rows, errors);
-  verifySeal(monitorKeys, record, rows, sessionId, errors);
+  verifySeal(monitorKeys, record, rows, sessionId, errors, params.sealScope === "export" ? undefined
+    : { workspace, backend: params.sealScope ?? resolveSessionStoreBackend(workspace) });
 
   const openEvent = rows[0]!;
   const closeEvent = rows[rows.length - 1]!;
@@ -280,7 +287,8 @@ export function readSessionRootDescriptor(
       sessionId,
       rows: store.readSessionEvents(sessionId),
       record: store.readSessionRecord(sessionId),
-      options
+      options,
+      sealScope: store.backendId
     });
   } finally {
     store.close();

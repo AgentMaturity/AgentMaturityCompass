@@ -8,6 +8,7 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { LEGACY_SESSION_SEAL_WARNING } from "../../../src/trust/sessionSealFormat.js";
 import { isGzip } from "./archive.js";
 import { parseJson, sha256Hex } from "./bytes.js";
 import { DIMENSIONS } from "./codes.js";
@@ -156,8 +157,11 @@ function options(args: string[]) {
 
 /** One plain line on what was checked and what was not (UX-05): never a pass word beside an unchecked result. */
 export function plainSummary(report: VerifierReport): string {
+  const incomplete = report.integrity.errors.includes(LEGACY_SESSION_SEAL_WARNING)
+    ? `limited to checked signed rows (${LEGACY_SESSION_SEAL_WARNING})`
+    : "not checked: no supplied trust list holds the key that signed it";
   const integrity = { pass: "unchanged, and every signature checks out", fail: "changed, or a signature does not check out",
-    "not-evaluated": "not checked: no supplied trust list holds the key that signed it" }[report.integrity.status];
+    "not-evaluated": incomplete }[report.integrity.status];
   const signer = { pass: "a key your trust list names", fail: "not a key your trust list names for this", "not-evaluated": "not checked" }[report.issuerAdmission.status];
   const anchoring = report.anchoring.status === "anchored" ? "recorded in a public log" : "not checked against a public log";
   const content = report.satisfaction.status === "pass" ? "its stated result follows from its evidence" : "whether what it says is true was not checked";

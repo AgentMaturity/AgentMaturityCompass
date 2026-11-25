@@ -1,15 +1,17 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolve } from "node:path";
-import { legacySessionSealAdmission, openSessionSealBoundary, sqliteLegacyEmptySealDigest } from "./sessionSealBoundary.js";
+import { legacySessionSealAdmission, openSessionSealBoundary, sqliteLegacyEmptySealDigest, type SessionSealBoundary } from "./sessionSealBoundary.js";
 import { decodeSessionSeal } from "../trust/sessionSealFormat.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 
 export const SEAL_DOWNGRADE_UNCHECKED = "Session seal downgrade check is unchecked on this machine.";
+export const SEAL_CUTOVER_FIRST_USE = "This machine established its session seal checkpoint on first use.";
 
 export interface SessionSealDowngradeStatus {
   readonly sealDowngradeChecked: boolean;
   readonly sealDowngradeRequired: boolean;
+  readonly sealCutover?: "first-use";
 }
 
 type Backend = "sqlite" | "jsonl";
@@ -17,11 +19,10 @@ type Backend = "sqlite" | "jsonl";
 /** Only use this with the corresponding physical store's authenticated, globally ordered snapshot. */
 export class SessionSealVerification {
   private readonly boundary;
-  private readonly first = new Map<string, number>();
+  private readonly last = new Map<string, number>();
+  private readonly legacy = new Map<string, boolean>();
   private count = 0;
   private boundaryHash: string | undefined;
-  private legacy = false;
-  private bound = false;
   private observed = false;
 
   constructor(workspace: string, private readonly backend: Backend) {
@@ -31,51 +32,71 @@ export class SessionSealVerification {
   get cutoverEventCount(): number | null { return this.boundary.cutoverEventCount; }
   get hasObservation(): boolean { return this.observed || this.count !== 0 || this.cutoverEventCount !== null; }
 
-  observeBoundSealFormat(): void { this.bound = true; }
-
   observe(event: Pick<EvidenceEvent, "session_id" | "event_hash">): void {
     this.count++;
-    if (!this.first.has(event.session_id)) this.first.set(event.session_id, this.count);
+    this.last.set(event.session_id, this.count);
     if (this.count === this.boundary.cutoverEventCount) this.boundaryHash = event.event_hash;
   }
 
   /** Call only after verifying the record's signature and matching its observed tail. */
-  admit(record: Pick<SessionRecord, "session_id" | "session_seal_sig">, hasEvents: boolean, errors: string[]): void {
-    const version = decodeSessionSeal(record.session_seal_sig ?? "")?.version;
+  admit(record: Pick<SessionRecord, "session_id" | "session_seal_sig">, hasEvents: boolean): void {
     this.observed = true;
-    if (version === 2) this.bound = true;
-    if (version !== 1) return;
-    this.legacy = true;
-    if (!hasEvents) return;
-    const first = this.first.get(record.session_id);
-    const count = this.cutoverEventCount;
-    const boundary = count === null ? { status: "unchecked" as const } : { status: "checked" as const, cutoverEventCount: count };
-    if (first === undefined || legacySessionSealAdmission(boundary, first) === "refused") {
-      errors.push(`Session ${oneLineText(record.session_id)} has a legacy seal after the session seal format cutover.`);
+    if (decodeSessionSeal(record.session_seal_sig ?? "")?.version === 1) this.legacy.set(record.session_id, hasEvents);
+  }
+
+  private verifyBoundary(records: readonly SessionRecord[]): SessionSealBoundary {
+    return this.boundary.verify({
+      eventCount: this.count,
+      eventHashAt: position => position === this.cutoverEventCount ? this.boundaryHash : undefined,
+      ...(this.backend === "sqlite" ? { legacyEmptySealDigest: sqliteLegacyEmptySealDigest(records) } : {})
+    });
+  }
+
+  private legacyAdmitted(boundary: Extract<SessionSealBoundary, { status: "checked" }>, sessionId: string, hasEvents: boolean): boolean {
+    if (!hasEvents) return this.backend === "sqlite";
+    const last = this.last.get(sessionId);
+    return last !== undefined && legacySessionSealAdmission(boundary, last) === "admitted";
+  }
+
+  /** A scoped verification can reuse the same authenticated rows and checkpoint for several seals. */
+  verifiedLegacyAdmission(records: readonly SessionRecord[]): (record: SessionRecord, hasEvents: boolean) => boolean {
+    try {
+      const boundary = this.verifyBoundary(records);
+      if (boundary.status === "checked") return (record, hasEvents) => this.legacyAdmitted(boundary, record.session_id, hasEvents);
+    } catch {
+      // A seal depending on an unauthenticated checkpoint has no verified admission.
+      return () => false;
     }
+    return () => false;
   }
 
   finish(errors: string[], records: readonly SessionRecord[] = []): SessionSealDowngradeStatus {
-    let checked = false;
+    const sealDowngradeRequired = this.legacy.size !== 0;
     try {
-      checked = this.boundary.verify({
-        eventCount: this.count,
-        eventHashAt: position => position === this.cutoverEventCount ? this.boundaryHash : undefined,
-        ...(this.backend === "sqlite" ? { legacyEmptySealDigest: sqliteLegacyEmptySealDigest(records) } : {})
-      }).status === "checked";
+      const boundary = this.verifyBoundary(records);
+      if (boundary.status === "checked") {
+        for (const [sessionId, hasEvents] of this.legacy) {
+          if (!this.legacyAdmitted(boundary, sessionId, hasEvents)) {
+            errors.push(`Session ${oneLineText(sessionId)} has a legacy seal after the session seal format cutover.`);
+          }
+        }
+        return { sealDowngradeChecked: true, sealDowngradeRequired,
+          ...(boundary.sealCutover === "first-use" ? { sealCutover: boundary.sealCutover } : {}) };
+      }
     } catch {
       errors.push("Session seal format cutover could not be authenticated against this store's recorded history.");
     }
-    return { sealDowngradeChecked: checked, sealDowngradeRequired: this.legacy && this.bound };
+    return { sealDowngradeChecked: false, sealDowngradeRequired };
   }
 }
 
 export function combinedSealDowngradeStatus(...statuses: (SessionSealDowngradeStatus | undefined)[]): SessionSealDowngradeStatus | undefined {
   const active = statuses.filter(status => status !== undefined);
   if (!active.length) return undefined;
-  const checked = active.every(status => status.sealDowngradeChecked);
-  return { sealDowngradeChecked: checked,
-    sealDowngradeRequired: checked ? active.some(status => status.sealDowngradeRequired) : active.some(sealDowngradeUnchecked) };
+  const required = active.filter(status => status.sealDowngradeRequired);
+  return { sealDowngradeChecked: (required.length ? required : active).every(status => status.sealDowngradeChecked),
+    sealDowngradeRequired: required.length !== 0,
+    ...(active.some(status => status.sealCutover === "first-use") ? { sealCutover: "first-use" } : {}) };
 }
 
 export function sessionSealVerification(workspace: string, backend: Backend, events: readonly EvidenceEvent[] = []): SessionSealVerification {

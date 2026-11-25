@@ -52,7 +52,7 @@ function verifySnapshot(snapshot: SessionHistorySnapshot, expectedMonitorFingerp
     index.exec("PRAGMA cache_size = -1024; PRAGMA journal_mode = OFF; CREATE TABLE seen (id BLOB PRIMARY KEY) WITHOUT ROWID; BEGIN");
     const insert = index.prepare("INSERT OR IGNORE INTO seen (id) VALUES (?)");
     const verifier = beginStoredSessionMetadataVerification(snapshot.workspace,
-      { requireSessionRecords: true, expectedMonitorFingerprint, sealBackend: snapshot.backend },
+      { requireSessionRecords: true, expectedMonitorFingerprint, sealBackend: snapshot.backend, ignoreSealCutover: true },
       id => insert.run(Buffer.from(id, "utf16le")).changes === 0);
     const refuse = () => { throw new SubjectHistoryRefused("history-unverified"); };
     const measured = snapshot.visitEvents(row => {

@@ -25,6 +25,8 @@ export interface Evaluation {
   integrity: Finding<"integrity">[];
   /** Signatures whose key the supplied trust lists do not hold, so they could not be checked (integrity not evaluated). */
   unverifiable: string[];
+  /** Available signatures checked, with a named limitation on what they establish. */
+  integrityLimit?: string;
   admissions: Admission[];
   /** Issuer findings that belong to the artifact rather than one signature (rollback, root threshold, anchoring). */
   admissionFindings: Finding<"issuerAdmission">[];

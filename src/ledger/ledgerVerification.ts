@@ -44,6 +44,7 @@ import { resolveSessionOrphanDispositions, VERIFIED_WITH_QUARANTINE, type Quaran
 import { oneLineText } from "../utils/terminalEscape.js";
 import { selectSqliteSealPrefix, verifySqliteSessionSeal } from "../session/sqliteSessionSealVerification.js";
 import { combinedSealDowngradeStatus, recordSessionSealStatus, sealDowngradeUnchecked, SEAL_DOWNGRADE_UNCHECKED, sessionSealVerification, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
+import { quarantineJournalProblems } from "../session/sessionQuarantineJournal.js";
 import type { EvidenceEvent } from "../types.js";
 import { admitKey, type IssuerAdmission } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
@@ -401,7 +402,7 @@ interface SessionLifecycle {
 }
 
 /** P0-14: the native session a continuation resumes; every recorded row and every present seal is still checked. */
-interface LiveScope { readonly targetSessionId: string }
+interface LiveScope { readonly targetSessionId?: string }
 
 function verifySessions(
   ledger: Ledger,
@@ -415,7 +416,7 @@ function verifySessions(
   const monitorKeys = legacyLedgerRowKeys(workspace);
   const sessions = ledger.getAllSessions();
   const events = ledger.getAllEvents();
-  const cutover = sessionSealVerification(workspace, "sqlite", events);
+  const cutover = continuation ? undefined : sessionSealVerification(workspace, "sqlite", events);
 
   // One pass gathers the per-session facts. lastEvent* take the final value
   // because events arrive in rowid (append) order, so the last write wins.
@@ -442,7 +443,7 @@ function verifySessions(
   }
 
   const knownSessionIds = new Set(sessions.map((session) => session.session_id));
-  if (continuation) {
+  if (continuation?.targetSessionId !== undefined) {
     const opening = events.find(event => event.session_id === continuation.targetSessionId);
     const envelope = opening ? extractEnvelope(opening.meta_json) : null;
     if (!knownSessionIds.has(continuation.targetSessionId) || opening?.event_type !== "session/open"
@@ -461,7 +462,7 @@ function verifySessions(
     scope, ...liveness, ...(continuation ? { targetSessionId: continuation.targetSessionId } : {}) }) : undefined;
   const admitted = new Set(resolved?.findings.filter(finding => finding.sessionId !== continuation?.targetSessionId
     && (finding.disposition === "quarantined" || finding.disposition === "isolated")).map(finding => finding.sessionId));
-  errors.push(...(resolved?.warnings ?? []));
+  errors.push(...quarantineJournalProblems(resolved?.warnings ?? []));
   for (const event of events) {
     if (!knownSessionIds.has(event.session_id) && !admitted.has(event.session_id)) {
       errors.push(`Event ${event.id} references missing session ${event.session_id}`);
@@ -491,7 +492,7 @@ function verifySessions(
     const tailHash = lastEventHashBySession.get(session.session_id);
     // A present seal still needs authentication on an unclosed native session.
     if (isAgentSession && !isClosed
-      && (session.session_final_event_hash !== null || session.session_seal_sig !== null)) {
+      && (session.ended_ts !== null || session.session_final_event_hash !== null || session.session_seal_sig !== null)) {
       verifySqliteSessionSeal(session, tailHash, monitorKeys, errors, cutover);
     }
 
@@ -542,8 +543,8 @@ function verifySessions(
       : row.session_final_event_hash !== witness.finalHash ? "changed" : null;
     if (seal) errors.push(`Session ${id} was sealed (witnessed by gateway start ${witness.eventId}) but its seal is ${seal}`);
   }
-  const sealStatus = cutover.finish(errors, sessions);
-  return cutover.hasObservation ? { ...lifecycle, sealStatus } : lifecycle;
+  const sealStatus = cutover?.finish(errors, sessions);
+  return cutover?.hasObservation ? { ...lifecycle, sealStatus } : lifecycle;
 }
 
 function verifyRuns(ledger: Ledger, workspace: string, errors: string[]): void {
@@ -655,6 +656,12 @@ export function verifyNativeSessionContinuation(workspacePath: string, targetSes
   const result = verifyLedger(workspacePath, options, { targetSessionId });
   return { scope: "verified-prefix", targetSessionId, chain: result.chain, trustRoot: result.trustRoot, sessions: result.sessions,
     incompleteLegacySessions: result.sessions.liveLegacy.map((session) => session.sessionId) };
+}
+
+/** Validate the existing prefix before opening a new native SQLite session. */
+export function verifyNativeSessionStart(workspacePath: string, options: LedgerVerifyOptions = {}): Pick<VerifyResult, "chain" | "sessions"> {
+  const { chain, sessions } = verifyLedger(workspacePath, { ...options, isolateSessionOrphans: true }, {});
+  return { chain, sessions };
 }
 
 function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, continuation?: LiveScope): VerifyResult {

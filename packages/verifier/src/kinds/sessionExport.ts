@@ -14,7 +14,7 @@
  * Not checked here, and said so: the workspace-wide chain across sessions, payloads the export does not carry, the
  * viewer's usage summary, and the page around an HTML viewer's embedded data (`amc session verify-export` checks that).
  */
-import { decodeSessionSeal, sessionSealDigest } from "../../../../src/trust/sessionSealFormat.js";
+import { decodeSessionSeal, LEGACY_SESSION_SEAL_WARNING, sessionSealDigest } from "../../../../src/trust/sessionSealFormat.js";
 import { canonicalize, same, sha256Hex, verifySignature } from "../bytes.js";
 import type { Finding } from "../codes.js";
 import { notRecomputable, result, scopeResult, type Env, type Evaluation } from "../evaluation.js";
@@ -292,17 +292,22 @@ export function evaluateSessionExport(value: Record<string, unknown>, env: Env, 
     integrity.push({ code: "MALFORMED", detail: "the rows show the session was closed, but the export carries no seal: the seal was removed" });
   }
   const notEstablished: string[] = [];
+  const legacySeal = integrity.length === 0 && signer !== null && parsed.seal.ended && parsed.seal.signature !== null
+    && decodeSessionSeal(parsed.seal.signature)?.version === 1;
+  if (legacySeal) notEstablished.push(LEGACY_SESSION_SEAL_WARNING);
   if (!parsed.seal.ended) notEstablished.push("the session is not sealed (a chat closed with /exit stays open so it can be continued), so this may be a cut-off copy: events after the last one shown would not be noticed");
   if (unchecked.length > 0) notEstablished.push(`the shown text of ${unchecked.length} event${unchecked.length === 1 ? "" : "s"} (${unchecked.slice(0, 5).join(", ")}${unchecked.length > 5 ? ", …" : ""}) was shortened, had secrets removed or was stored apart, so it was not checked against the record`);
   if (fromHtml) notEstablished.push("the readable page was not checked against the record: only the signed data inside it was (amc session verify-export checks the page)");
   const admission = admit({ signature: "session events and seal", keyId: signer?.keyId ?? null, purpose: "ledger-row" }, env.ctx);
   if (value.schema === VIEWER_SCHEMA) warnings.push("the usage and cost summary in this export was not checked");
   if (hasNotice) warnings.push("the workspace notice is unsigned context from export time and was not checked against the signed session");
+  if (legacySeal) warnings.push(LEGACY_SESSION_SEAL_WARNING);
   warnings.push("not checked: the workspace's chain across other sessions, and any public log anchoring");
   const last = parsed.rows[parsed.rows.length - 1]!;
   return {
     kind: "session-export", integrity, admissions: [admission],
     unverifiable: signer === null ? ["session events: no key in the supplied trust lists made these signatures"] : [],
+    ...(legacySeal ? { integrityLimit: LEGACY_SESSION_SEAL_WARNING } : {}),
     admissionFindings: [], anchoring: { status: "not-applicable", detail: null },
     claimedAt: new Date(last.ts).toISOString(), warnings,
     scope: () => scopeResult({ subject: agentOf(parsed.rows[0]!) }, env.expect),

@@ -161,5 +161,5 @@ function verifyRecordSeal(record: SessionRecord, last: string | undefined, keys:
     }
     return;
   }
-  policy?.cutover?.admit(record, last !== undefined, errors);
+  policy?.cutover?.admit(record, last !== undefined);
 }

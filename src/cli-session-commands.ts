@@ -20,12 +20,11 @@ import { registerSessionExportCommands } from "./cli-session-export-commands.js"
 import { registerSessionRewindCommand } from "./cli-session-rewind-command.js";
 import { registerSessionSearchCommand } from "./cli-subject-rights-commands.js";
 import type { ReplayRequestOptions } from "./cli-session-replay-run.js";
-import { finishVerify, ledgerExitCode, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
+import { finishVerify, ledgerExitCode, sealVerificationNotes, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
 import type { SessionStoreBackendId } from "./persistence/sessionEventStore.js";
 import { admitKey, buildVerifierReport, withPins } from "./trust/index.js";
 import { fileSha256 } from "./trust/signatureCheck.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, type SessionOrphanFinding } from "./session/sessionOrphanDisposition.js";
-import { SEAL_DOWNGRADE_UNCHECKED } from "./session/sessionSealVerification.js";
 
 interface VerifySessionOptions extends TrustFlags {
   orphans?: boolean;
@@ -139,14 +138,14 @@ export function registerSessionCommands(program: Command): void {
         process.exitCode = ledgerExitCode(result, trust, opts);
         return;
       }
-      console.log(renderLedgerVerdict({ ...result, sealDowngradeChecked: undefined }, trust.allowUnanchored));
+      console.log(renderLedgerVerdict({ ...result, sealDowngradeChecked: undefined, sealCutover: undefined }, trust.allowUnanchored));
       // Say why, as amc verify does: a bare FAILED left the cause untraced (HP-51).
       const displayedErrors = result.errors.slice(0, 10);
       if (result.errors.length > 0) {
         for (const error of displayedErrors) console.log(`- ${oneLineText(error, 1024)}`);
         if (result.errors.length > 10) console.log(chalk.gray(`  ... and ${result.errors.length - 10} more`));
       }
-      if (result.sealDowngradeChecked === false && !displayedErrors.includes(SEAL_DOWNGRADE_UNCHECKED)) console.log(SEAL_DOWNGRADE_UNCHECKED);
+      for (const note of sealVerificationNotes(result, displayedErrors)) console.log(note);
       printClaimResult(claim, {});
       const { open, released, interrupted, closed } = result.sessions;
       const quarantined = result.sessions.orphans?.filter(finding => finding.disposition === "quarantined") ?? [];

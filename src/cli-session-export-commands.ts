@@ -3,10 +3,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { extname, resolve } from "node:path";
 import chalk from "chalk";
 import { finishVerify, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
-import { artifactClaim } from "./cli/claimOutput.js";
+import { artifactClaim, printClaimResult, withClaimFields } from "./cli/claimOutput.js";
+import { envelopeForFailedVerification } from "./claims/eligibility/adapters/results.js";
 import { extractSessionExportJson, type ExtractedSessionExport } from "./observability/sessionExportHtml.js";
 import { admitKey, buildVerifierReport } from "./trust/index.js";
 import { sha256Hex } from "./utils/hash.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
 
 function isSealedBundle(doc: unknown): boolean {
   return doc !== null && typeof doc === "object" && "kind" in doc && doc.kind === "amc.session-export";
@@ -100,18 +102,18 @@ async function checkSessionExport(path: string, extracted: ExtractedSessionExpor
       `  session ${verdict.sessionId}: ${verdict.eventCount} rows, descriptor ${verdict.descriptorSha256}`,
       `  monitor key ${pem === null ? "none" : sha256Hex(pem)}`
     ];
-    return { verdict, pem, details, warnings: [], sealed: true, rows: verdict.eventCount ?? 0 };
+    return { verdict, pem, details, warnings: verdict.warnings, sealed: verdict.integrity === "pass", rows: verdict.eventCount ?? 0 };
   }
   const { verifySessionExport } = await import("./observability/sessionExport.js");
   const checked = verifySessionExport(doc, { expectedFingerprint: pin, acceptUnverifiableContent });
-  const verdict = extracted.error === null ? checked : { ...checked, ok: false, errors: [extracted.error, ...checked.errors] };
+  const verdict = extracted.error === null ? checked : { ...checked, ok: false, integrity: "fail" as const, warnings: [], errors: [extracted.error, ...checked.errors] };
   const pem = doc !== null && typeof doc === "object" && "monitorPublicKeyPem" in doc && typeof doc.monitorPublicKeyPem === "string"
     ? doc.monitorPublicKeyPem : null;
   const { verified, unverifiable, unavailable } = verdict.content;
   const accepted = unverifiable > 0 && acceptUnverifiableContent ? " (accepted as display-only)" : "";
   const details = [`rows checked: ${verdict.rowsChecked}; tail ${verdict.tail}; content verified ${verified}, unverifiable (redacted, truncated or spilled) ${unverifiable}${accepted}, unavailable ${unavailable}`];
   const warnings = extracted.error === null && verdict.tail === "unproven"
-    ? ["the session is not sealed (a chat closed with /exit stays open so it can be continued): events after the last one shown would not be noticed"] : [];
+    ? ["the session is not sealed (a chat closed with /exit stays open so it can be continued): events after the last one shown would not be noticed"] : verdict.warnings;
   return { verdict, pem, details, warnings, sealed: verdict.tail === "sealed", rows: verdict.rowsChecked };
 }
 
@@ -164,10 +166,23 @@ export function registerSessionExportCommands(session: Command): void {
         ? parseSessionExportFile(path, text) : { doc: null, error: "the file is not valid UTF-8" };
       const { verdict, pem, details, warnings, sealed, rows } = await checkSessionExport(path, extracted, pin, opts.acceptUnverifiableContent === true);
       const context = trustFromFlags({ ...opts, expectMonitor: pin }, ["ledger-row"]);
-      const report = buildVerifierReport({ artifact: { kind: "session-export", path, sha256: sha256Hex(bytes) }, context,
+      const checked = buildVerifierReport({ artifact: { kind: "session-export", path, sha256: sha256Hex(bytes) }, context,
         integrityErrors: verdict.errors, anchoring: { status: "not-applicable", detail: null }, warnings,
         signatures: [admitKey({ publicKeyPem: pem, purpose: "ledger-row", signature: "session rows and seal", context })] });
-      finishVerify("Session export", report, { json: opts.json, result: { ...verdict, ok: report.trusted, report }, details,
-        claim: artifactClaim("session:verify-export"), passedHeadline: sessionExportCheckedLine(rows, sealed) });
+      const legacy = verdict.integrity === "legacy-seal";
+      const report = legacy ? { ...checked, integrity: { status: "not-evaluated" as const, errors: [...warnings] }, trusted: false } : checked;
+      const result = { ...verdict, ok: report.trusted, report };
+      const claim = artifactClaim("session:verify-export");
+      if (legacy && report.issuerAdmission.status === "pass") {
+        const incomplete = envelopeForFailedVerification(claim, false);
+        if (opts.json) console.log(escapeTerminalControls(JSON.stringify(withClaimFields(result, incomplete), null, 2)));
+        else {
+          console.log(chalk.yellow("Session export integrity INCOMPLETE"));
+          printClaimResult(incomplete, {});
+          for (const warning of warnings) console.log(warning);
+        }
+        process.exit(3);
+      }
+      finishVerify("Session export", report, { json: opts.json, result, details, claim, passedHeadline: sessionExportCheckedLine(rows, sealed) });
     });
 }

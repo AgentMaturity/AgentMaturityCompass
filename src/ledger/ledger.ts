@@ -948,14 +948,14 @@ export class Ledger {
   sealSession(sessionId: string): void {
     this.assertTrustedWriter();
     this.runImmediateTransaction(() => {
-      const row = this.db.prepare(`SELECT event_hash FROM evidence_events
-        WHERE session_id = ? ORDER BY rowid DESC LIMIT 1`).get(sessionId) as { event_hash: string } | undefined;
-      const finalHash = row?.event_hash ?? sha256Hex("EMPTY_SESSION");
+      const tail = (this.db.prepare(`SELECT event_hash FROM evidence_events
+        WHERE session_id = ? ORDER BY rowid DESC LIMIT 1`).get(sessionId) as { event_hash: string } | undefined)?.event_hash;
       const sealSig = this.unsignedSignatures ? "unsigned"
-        : SESSION_SEAL_V2_PREFIX + this.signMonitorDigest(sessionSealDigest(sessionId, row?.event_hash ?? null));
+        : SESSION_SEAL_V2_PREFIX + this.signMonitorDigest(sessionSealDigest(sessionId, tail ?? null));
+      const endedTs = Date.now();
       const changed = this.db.prepare(`UPDATE sessions SET ended_ts = ?, session_final_event_hash = ?, session_seal_sig = ?
-        WHERE session_id = ?`).run(Date.now(), finalHash, sealSig, sessionId).changes;
-      if (changed !== 0 && !this.unsignedSignatures) stageSqliteSessionSealBoundary(this.workspace, this.db, sessionId, sealSig);
+        WHERE session_id = ?`).run(endedTs, tail ?? sha256Hex("EMPTY_SESSION"), sealSig, sessionId).changes;
+      if (changed !== 0 && !this.unsignedSignatures) stageSqliteSessionSealBoundary(this.workspace, this.db, sessionId, sealSig, endedTs);
     });
     if (!this.unsignedSignatures) completeSqliteSessionSealBoundary(this.workspace);
   }

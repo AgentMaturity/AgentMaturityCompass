@@ -1,12 +1,13 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { getPrivateKeyPem, getPublicKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { canonicalMetadataForHash } from "../src/ledger/eventHash.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../src/session/sessionService.js";
+import * as liveSeals from "../src/session/liveSessionSealVerification.js";
 import { anchorSessionRoot, findSessionAnchorEntries } from "../src/transparency/sessionAnchor.js";
 import {
   buildSessionRootDescriptor,
@@ -109,6 +110,12 @@ describe("session root descriptor — what may not be anchored", () => {
     expect(descriptor.sealCount).toBe(1);
     expect(descriptor.eventCount).toBe(rows.length);
     expect(descriptor.monitorKeyFingerprint).toMatch(/^[0-9a-f]{64}$/);
+
+    const sealCheck = vi.spyOn(liveSeals, "verifyLiveSessionSeal").mockReturnValue(false);
+    try {
+      expect(describeErrors(workspace, sessionId, rows, record)).toContain("seal signature invalid");
+      expect(sealCheck).toHaveBeenCalledWith(record, rows.at(-1)!.event_hash, expect.any(Array), { workspace, backend: "sqlite" });
+    } finally { sealCheck.mockRestore(); }
   });
 
   test("an unclosed session is refused rather than anchored as if it had ended", () => {

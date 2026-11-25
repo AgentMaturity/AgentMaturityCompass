@@ -16,6 +16,7 @@ import type { CredentialsService } from "../src/credentials/credentialsService.j
 import { liveNativeFailureGuidance, projectNativeRunDiagnostics } from "../src/agent/nativeFailureGuidance.js";
 import { anthropicTextStream, errorResponse, okStream, stubUpstream } from "./helpers/llmStubUpstream.js";
 import { sessionSealDigest, SESSION_SEAL_V2_PREFIX } from "../src/trust/sessionSealFormat.js";
+import * as liveSeals from "../src/session/liveSessionSealVerification.js";
 
 const evidence = process.env.AMC_P0_27_BUDGET_EVIDENCE_DIR ?? mkdtempSync(join(tmpdir(), "amc-p0-27-budget-evidence-"));
 mkdirSync(evidence, { recursive: true });
@@ -117,7 +118,7 @@ describe("P0-27 signed budget evidence integrity and native failure projection",
     observations.push({ phase: "healthy-runtime", sessionId: run.session.sessionId, transmitted: upstream.sent.length });
   });
 
-  test("a signed v2 session seal preserves budget evidence admission", () => {
+  test("signed budget evidence requires a successful live session seal check", () => {
     const row = controlRow();
     const ledger = openLedger(workspace);
     try {
@@ -125,9 +126,14 @@ describe("P0-27 signed budget evidence integrity and native failure projection",
       const signature = signHexDigest(sessionSealDigest(row.session_id, row.event_hash), getSigningKey(workspace, "ledger-row"));
       const read = vi.spyOn(ledger, "getAllSessions").mockReturnValue(records.map(record => record.session_id === row.session_id
         ? { ...record, session_seal_sig: SESSION_SEAL_V2_PREFIX + signature } : record));
+      const sealCheck = vi.spyOn(liveSeals, "verifyLiveSessionSeal");
       try {
         expect(readBudgetEvents(workspace, ledger).map(event => event.id)).toEqual([row.id]);
-      } finally { read.mockRestore(); }
+        sealCheck.mockReturnValue(false);
+        expect(() => readBudgetEvents(workspace, ledger)).toThrow(BudgetEvidenceIntegrityError);
+        expect(sealCheck).toHaveBeenLastCalledWith(expect.objectContaining({ session_id: row.session_id }), row.event_hash, expect.any(Array),
+          expect.objectContaining({ workspace, backend: "sqlite", cutover: expect.any(Function) }));
+      } finally { sealCheck.mockRestore(); read.mockRestore(); }
     } finally { ledger.close(); }
   });
 

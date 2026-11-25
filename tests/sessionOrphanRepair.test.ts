@@ -2,11 +2,7 @@ import { appendFileSync, copyFileSync, cpSync, existsSync, mkdtempSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerAgentCommands } from "../src/cli-agent-commands.js";
-import { registerLateStageCliCommands } from "../src/cli-late-stage-commands.js";
-import { registerSessionCommands } from "../src/cli-session-commands.js";
 import { trustFromFlags, verifyAllExit } from "../src/cli-trust-flags.js";
 import { verifyAll } from "../src/verify/verifyAll.js";
 import { getPublicKeyPem, signHexDigest } from "../src/crypto/keys.js";
@@ -17,6 +13,7 @@ import { closeSqlitePool } from "../src/storage/sqlitePool.js";
 import { setMode } from "../src/mode/mode.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { buildSessionOpenMeta } from "../src/session/sessionOpenMeta.js";
+import { startNativeSessionService } from "../src/session/nativeSessionService.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { SESSION_GENESIS } from "../src/session/sessionTypes.js";
 import { decodeSessionSeal } from "../src/trust/sessionSealFormat.js";
@@ -25,14 +22,10 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
+import { cli, inject, nativeEnvelope, openInput, orphan, orphanListCommand, orphanNotice, output, run, stages, stored, type Backend, type Stage } from "./helpers/sessionOrphanCliFixtures.js";
 
-const orphan = "fault-injected-session";
-const stages = ["record-only", "rows-only", "missing-opening", "close-without-seal"] as const;
-type Stage = typeof stages[number];
-type Backend = "sqlite" | "jsonl";
 const neverEligible = ["bad-signature", "global-chain-gap", "session-chain-gap", "bad-seal", "wrong-identity", "nonzero-opening"] as const;
 type NeverEligible = typeof neverEligible[number] | "torn-log";
-const injected = new Error("simulated interruption at the write boundary");
 const cwd = process.cwd();
 const originalTTY = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
 let workspace: string;
@@ -59,50 +52,6 @@ afterEach(() => {
 
 function initializeWorkspace(witnessing?: false): void {
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated", witnessing });
-}
-
-function openInput() {
-  return { sessionId: orphan, agentId: "default", harnessVersion: "fault-injection",
-    compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") };
-}
-
-function nativeEnvelope(seq: number, previous: string, turn: number | null) {
-  return { v: 1, sessionId: orphan, seq, prevSessionEventHash: previous, turn, step: null, surface: { op: "none" }, synthetic: false };
-}
-
-/** Use real store writes and interrupt one lifecycle operation. No evidence files or database rows are edited. */
-function inject(backend: Backend, stage: Stage): void {
-  const store = openSessionEventStore(workspace, backend);
-  const service = new SessionService(workspace, store);
-  try {
-    if (stage === "rows-only") {
-      // The historical diagnostics path wrote an ordinary signed audit without starting its session.
-      store.appendSessionEvent({ sessionId: orphan, runtime: "unknown", eventType: "audit", meta: {} });
-      return;
-    }
-    if (stage === "missing-opening") {
-      // Exercise the lower-level writer's unfenced path: a signed native row begins at sequence 0 without the opening.
-      store.startSession({ sessionId: orphan, runtime: "amc", binaryPath: "default", binarySha256: openInput().compositionDigest });
-      store.appendSessionEvent({ sessionId: orphan, runtime: "amc", eventType: "turn/start", meta: {
-        turn: 1, trigger: "user", amcSession: nativeEnvelope(0, SESSION_GENESIS, 1)
-      } });
-      return;
-    }
-    if (stage === "record-only") {
-      const start = store.startSession.bind(store);
-      vi.spyOn(store, "startSession").mockImplementationOnce(params => {
-        const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() - 61_000);
-        try { start(params); }
-        finally { clock.mockRestore(); }
-      });
-      vi.spyOn(store, "appendSessionEvent").mockImplementationOnce(() => { throw injected; });
-      expect(() => service.open(openInput())).toThrow(injected);
-      return;
-    }
-    service.open(openInput());
-    vi.spyOn(store, "sealSession").mockImplementationOnce(() => { throw injected; });
-    expect(() => service.close({ reason: "completed" })).toThrow(injected);
-  } finally { service.disposeWithoutClosing(); }
 }
 
 /** Mutations below emulate offline storage damage to this test's throwaway workspace only. */
@@ -170,35 +119,6 @@ function injectIneligible(backend: Backend, kind: NeverEligible): void {
   damageSignedRow(backend, stored(backend, orphan).rows[0]!, kind === "global-chain-gap" ? "delete" : "signature");
 }
 
-async function cli(...args: string[]) {
-  const out: string[] = [], err: string[] = [];
-  const originalExit = process.exitCode;
-  let status = 0;
-  process.exitCode = 0;
-  const log = (line: unknown) => { out.push(String(line)); };
-  const error = (line: unknown) => { err.push(String(line)); };
-  const logSpy = vi.spyOn(console, "log").mockImplementation(log);
-  const errorSpy = vi.spyOn(console, "error").mockImplementation(error);
-  const program = new Command().exitOverride().configureOutput({ writeOut: log, writeErr: error });
-  const group = (name: string) => program.command(name);
-  try {
-    registerSessionCommands(program);
-    registerAgentCommands(program, { log, error, fail: () => { status = 1; }, exit: code => { status = code; } });
-    if (args[0] === "sessions") {
-      registerLateStageCliCommands({ program, activeAgent: () => undefined, demo: group("demo"), dashboard: group("dashboard"),
-        watch: group("watch"), monitor: group("monitor"), integrations: group("integrations"), openExternalUrl: () => false });
-    }
-    await program.parseAsync(args, { from: "user" });
-    return { status: status || Number(process.exitCode), out: out.join("\n"), err: err.join("\n") };
-  } catch (cause) {
-    return { status: 1, out: out.join("\n"), err: [...err, String(cause)].join("\n") };
-  } finally { logSpy.mockRestore(); errorSpy.mockRestore(); process.exitCode = originalExit; }
-}
-
-function run(prompt: string, ...flags: string[]) {
-  return cli("agent-loop", "run", prompt, "--provider", "stub", "--tools", "none", "--credentials-home", join(workspace, "credentials"), "--json", ...flags);
-}
-
 function verify(id: string, ...flags: string[]) {
   return cli("agent-loop", "verify", id, "--expect-monitor", sha256Hex(getPublicKeyPem(workspace, "monitor")), ...flags);
 }
@@ -212,16 +132,6 @@ function operator(tty = true) {
   Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: tty });
 }
 
-function stored(backend: Backend, id: string) {
-  const store = openSessionEventStore(workspace, backend, { readOnly: true });
-  try { return { rows: store.readSessionEvents(id), lifecycle: store.readSessionRecord(id) }; }
-  finally { store.close(); }
-}
-
-type CliResult = Awaited<ReturnType<typeof cli>>;
-const output = (result: CliResult) => `${result.out}\n${result.err}`;
-const orphanNotice = /1 session[^\n]*failed[^\n]*checks/i;
-const orphanListCommand = /amc session verify --orphans/;
 const directions = {
   "record-only": /start record.*no signed (?:rows|events)|start record.*without.*signed/i,
   "rows-only": /(?:start|lifecycle) record.*missing|missing.*(?:start|lifecycle) record/i,
@@ -250,6 +160,42 @@ async function inspectIntact(backend: Backend, id: string, suffix: string) {
   expect(JSON.parse(continued.out)).toMatchObject({ sessionId: id });
   expect(stored(backend, id).rows.some(row => row.event_type === "session/resume")).toBe(true);
 }
+
+async function expectFreshStartNotice(backend: Backend, existing: string) {
+  const fresh = await run("Start a separate native session.", "--keep-open");
+  expect(fresh.status, output(fresh)).toBe(0);
+  expect(fresh.err).toMatch(orphanNotice);
+  expect(fresh.err).toMatch(orphanListCommand);
+  const report = JSON.parse(fresh.out) as { sessionId: string; orphanSessions: unknown };
+  expect(report).toMatchObject({ orphanSessions: { count: 1, sessionIds: [orphan] } });
+  expect(report.sessionId).not.toBe(existing);
+  expect(stored(backend, report.sessionId).rows[0]?.event_type).toBe("session/open");
+}
+
+describe.each(["sqlite", "jsonl"] as const)("%s new native session admission", backend => {
+  beforeEach(() => initializeWorkspace());
+
+  it.each(stages)("starts a new native session alongside an eligible %s", async stage => {
+    const intact = await start(backend);
+    inject(backend, stage);
+    const before = stored(backend, orphan);
+    await expectFreshStartNotice(backend, intact);
+    expect(stored(backend, orphan)).toEqual(before);
+    expect((await verifyWorkspace()).status).toBe(1);
+  });
+
+  it("refuses a new native session when a signature is invalid", async () => {
+    const intact = await start(backend);
+    const before = stored(backend, intact);
+    injectIneligible(backend, "bad-signature");
+    const sessionId = "refused-native-start";
+    expect(() => startNativeSessionService(workspace, { ...openInput(), sessionId })).toThrow(/failed (?:native signature or chain verification|authentication)/);
+    expect(stored(backend, sessionId)).toEqual({ rows: [], lifecycle: null });
+    const refused = await run("Do not run on unverified history.", "--keep-open");
+    expect(refused.status, output(refused)).toBe(1);
+    expect(stored(backend, intact)).toEqual(before);
+  });
+});
 
 describe.each(["sqlite", "jsonl"] as const)("%s damaged target verification", backend => {
   beforeEach(() => initializeWorkspace());
@@ -556,6 +502,43 @@ describe("seal-format upgrade", () => {
   // Model pre-upgrade stores without current writers sealing configuration witnesses at creation.
   beforeEach(() => initializeWorkspace(false));
 
+  it.each([false, true])("starts a new native session next to legacy-empty JSONL with quarantine %s", async quarantined => {
+    const intact = await start("jsonl");
+    writeLegacyEmptyFixture("jsonl", orphan);
+    if (quarantined) await acknowledge();
+    const before = stored("jsonl", orphan);
+    await expectFreshStartNotice("jsonl", intact);
+    expect(stored("jsonl", orphan)).toEqual(before);
+  });
+
+  it.each(["sqlite", "jsonl"] as const)("reads and continues unchecked mixed history in %s", async backend => {
+    const intact = await start(backend);
+    const old = "older-fixture";
+    const store = openSessionEventStore(workspace, backend);
+    let tail: string;
+    try {
+      store.startSession({ ...legacyParams, sessionId: old });
+      tail = store.appendSessionEvent({ sessionId: old, runtime: "unknown", eventType: "audit", meta: {} }).eventHash;
+    } finally { store.close(); }
+    writeLegacySealFixture(backend, old, tail);
+    writeNewEmptyFixture(backend);
+    alternateHome = mkdtempSync(join(tmpdir(), "amc-unchecked-history-"));
+    vi.stubEnv("AMC_HOME", alternateHome);
+    const verification = await verifyWorkspace("--json");
+    expect(verification.status, output(verification)).toBe(3);
+    expect(JSON.parse(verification.out)).toMatchObject({ ok: false, sealDowngradeChecked: false });
+
+    const show = await cli("session", "show", intact, "--json");
+    expect.soft(show.status, output(show)).toBe(0);
+    const file = join(workspace, "unchecked-intact.html");
+    const exported = await cli("session", "export", intact, "--out", file);
+    expect.soft(exported.status, output(exported)).toBe(0);
+    expect.soft(existsSync(file)).toBe(true);
+    const continued = await run("Continue intact unchecked history.", "--continue", "--keep-open", "--trust-workspace");
+    expect(continued.status, output(continued)).toBe(0);
+    expect(JSON.parse(continued.out)).toMatchObject({ sessionId: intact });
+  });
+
   it("reports unavailable update evidence for a verified session", async () => {
     writeNewEmptyFixture("sqlite");
     const evidence = await import("../src/lifecycle/updatePolicyEvidence.js");
@@ -583,10 +566,13 @@ describe("seal-format upgrade", () => {
     } finally { service.disposeWithoutClosing(); }
 
     expect(decodeSessionSeal(stored(backend, sealed).lifecycle?.session_seal_sig ?? "")?.version).toBe(1);
-    const intact = await start(backend);
     const checked = await verify(sealed, "--json");
-    expect(checked.status, output(checked)).toBe(0);
-    expect(JSON.parse(checked.out)).toMatchObject({ ok: true });
+    expect(checked.status, output(checked)).toBe(3);
+    expect(JSON.parse(checked.out)).toMatchObject({ ok: false, sealDowngradeChecked: false });
+    const accepted = await verify(sealed, "--json", "--accept-unanchored-quarantine");
+    expect(accepted.status, output(accepted)).toBe(0);
+    expect(JSON.parse(accepted.out)).toMatchObject({ ok: false, sealDowngradeChecked: false });
+    const intact = await start(backend);
     const file = join(workspace, "legacy-sealed.json");
     const exported = await cli("session", "export", sealed, "--out", file);
     expect(exported.status, output(exported)).toBe(0);
@@ -644,6 +630,7 @@ describe("seal-format upgrade", () => {
 
   it("verifies a genuine legacy empty SQLite session with an intact global chain", async () => {
     writeLegacyEmptyFixture("sqlite", legacyEmpty);
+    writeNewEmptyFixture("sqlite");
     expect(stored("sqlite", legacyEmpty).rows).toEqual([]);
     const result = await verifyWorkspace("--json");
     expect(result.status, output(result)).toBe(0);
@@ -664,7 +651,7 @@ describe("seal-format upgrade", () => {
     const rows = stored("sqlite", auditId).rows;
     writeLegacySealFixture("sqlite", auditId, rows[1]!.event_hash);
     const before = await verify(legacyEmpty);
-    expect(before.status, output(before)).toBe(0);
+    expect(before.status, output(before)).toBe(3);
     damageSignedRow("sqlite", rows[0]!, "delete");
     const selected = await verify(legacyEmpty);
     expect(selected.status, output(selected)).toBe(1);
@@ -683,8 +670,8 @@ describe("seal-format upgrade", () => {
     } finally { store.close(); }
     writeLegacySealFixture(backend, oldId, tail);
     const oldOnly = await verifyWorkspace("--json");
-    expect(oldOnly.status, output(oldOnly)).toBe(0);
-    expect.soft(JSON.parse(oldOnly.out)).toMatchObject({ ok: true, sealDowngradeChecked: false });
+    expect(oldOnly.status, output(oldOnly)).toBe(3);
+    expect.soft(JSON.parse(oldOnly.out)).toMatchObject({ ok: false, sealDowngradeChecked: false });
     writeNewEmptyFixture(backend);
     const marked = await verifyWorkspace("--json");
     expect(marked.status, output(marked)).toBe(0);

@@ -3,10 +3,12 @@ import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { openLedger } from "../src/ledger/ledger.js";
 import { verifyEvidencePayload } from "../src/ledger/retentionVerification.js";
 import { listApprovalEvidenceFiles, readEvidenceBlob } from "../src/lifecycle/updateEvidenceFiles.js";
-import { openUpdateEvidence } from "../src/lifecycle/updateEvidenceReader.js";
+import { openUpdateEvidence, readUpdateAuditInSession } from "../src/lifecycle/updateEvidenceReader.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
+import * as liveSeals from "../src/session/liveSessionSealVerification.js";
 import { encodeBlobV1, encryptBlobV1 } from "../src/storage/blobs/blobEncryptor.js";
 import { withContainedBlobReads } from "../src/storage/blobs/blobStore.js";
 import type { EvidenceEvent } from "../src/types.js";
@@ -63,6 +65,26 @@ it("refuses a scoped payload that would require reading a retention archive", ()
     expect(() => reader.readPayload({ ...event, archived: 1, archive_segment_id: "segment", archive_manifest_sha256: "a".repeat(64) }))
       .toThrow("Event receipt needs a retention proof");
   } finally { reader.close(); }
+});
+
+it("checks live audit trust and permits crypto-only reads of the availability journal", () => {
+  const { workspace } = sample();
+  vi.stubEnv("AMC_HOME", join(workspace, "amc-home"));
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  const ledger = openLedger(workspace), sessionId = "owned-update-audit-fixture", auditType = "OWNED_UPDATE_AUDIT", agentId = "default";
+  try {
+    ledger.startSession({ sessionId, runtime: "amc", binaryPath: "update-audit-fixture", binarySha256: sha256Hex("update-audit-fixture") });
+    ledger.appendEvidence({ sessionId, runtime: "amc", eventType: "audit", inline: true, payload: "", meta: { auditType, agentId } });
+    ledger.sealSession(sessionId);
+  } finally { ledger.close(); }
+  expect(readUpdateAuditInSession(workspace, sessionId, auditType, agentId).meta).toMatchObject({ auditType, agentId });
+  const sealCheck = vi.spyOn(liveSeals, "verifyLiveSessionSeal").mockReturnValue(false);
+  try {
+    expect(() => readUpdateAuditInSession(workspace, sessionId, auditType, agentId)).toThrow("seal signature invalid");
+    expect(sealCheck).toHaveBeenCalledWith(expect.objectContaining({ session_id: sessionId }), expect.any(String), expect.any(Array),
+      { workspace, backend: "sqlite" });
+    expect(readUpdateAuditInSession(workspace, sessionId, auditType, agentId, "availability").meta).toMatchObject({ auditType, agentId });
+  } finally { sealCheck.mockRestore(); }
 });
 
 it("authenticates an existing encrypted payload and keeps the stored byte bound", () => {

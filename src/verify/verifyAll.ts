@@ -447,6 +447,7 @@ export async function verifyAll(params: {
   } else {
     // Open sessions (a running Studio's gateway, an in-flight request) are named, never failed (sessionLiveness.ts).
     const live = ledger.sessions.liveLegacy, open = live.length ? [describeOpenSessions(live, Date.now())] : [];
+    open.push(...(ledger.sessions.orphanWarnings ?? []).filter(warning => !ledger.errors.includes(warning)));
     const notEvaluated = ledger.payloadsNotEvaluated ?? [];
     const count = ledger.quarantinedSessions?.length ?? 0;
     const quarantined = count ? [`${count} ${count === 1 ? "session remains" : "sessions remain"} quarantined. Run amc session verify --orphans to see them.`] : [];
@@ -647,6 +648,7 @@ export async function verifyAll(params: {
     ok: status === "PASS",
     ...(ledger?.sealDowngradeChecked !== undefined
       ? { sealDowngradeChecked: ledger.sealDowngradeChecked, sealDowngradeRequired: ledger.sealDowngradeRequired } : {}),
+    ...(ledger?.sealCutover === "first-use" ? { sealCutover: ledger.sealCutover } : {}),
     ...(ledger?.quarantinedSessions ? { quarantinedSessions: ledger.quarantinedSessions, rollbackChecked: ledger.rollbackChecked } : {}),
     criticalFail,
     skippedCritical,

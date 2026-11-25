@@ -8,7 +8,7 @@ import type { Incident, IncidentTransition } from "../incidents/incidentTypes.js
 import { getPurposeKeyHistory, getSigningPublicKeyPem } from "../keys/signingKeys.js";
 import { recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import type { AppendEvidenceResult, Ledger } from "../ledger/ledger.js";
-import { verifySessionSealSignature } from "../persistence/sessionRecordVerification.js";
+import { verifyLiveSessionSeal } from "../session/liveSessionSealVerification.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
@@ -73,13 +73,13 @@ export function publishStudioPassportFailure(ledger: Ledger, sessionId: string, 
     const errors: string[] = [];
     if (row?.event_type !== "audit" || row.session_id !== sessionId || row.event_hash !== committed.eventHash
         || row.payload_sha256 !== committed.payloadSha256 || row.writer_sig !== committed.writerSig
-        || session?.session_final_event_hash !== row.event_hash || !session.session_seal_sig
+        || session?.session_id !== sessionId || session.session_final_event_hash !== row.event_hash || !session.session_seal_sig
         || recomputeEventHash(null, row, errors) !== row.event_hash || errors.length !== 0) {
       throw new Error("Studio passport audit commitment does not match the sealed record.");
     }
     const key = getSigningPublicKeyPem(workspace, "ledger-row");
     if (!verifyHexDigest(row.event_hash, row.writer_sig, key) ||
-        !verifySessionSealSignature(sessionId, row.event_hash, session.session_seal_sig, [key])) {
+        !verifyLiveSessionSeal(session, row.event_hash, [key], { workspace, backend: "sqlite" })) {
       throw new Error("Studio passport audit signature refused.");
     }
     const meta = JSON.parse(row.meta_json);

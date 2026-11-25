@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 export const SESSION_SEAL_V2_PREFIX = "amc.session-seal/v2:";
+export const LEGACY_SESSION_SEAL_WARNING = "legacy seal: not bound to its session; equal to a row signature";
 const SHA256_HEX = /^[a-f0-9]{64}$/;
 
 /** A fixed JSON tuple gives the seal its own domain and represents a rowless session with null. */

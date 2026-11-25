@@ -61,7 +61,8 @@ import type { LiveTextPreviewEvent } from "../llm/adapter/liveTextPreview.js";
 import {
   type AgentPromptProfileOptions
 } from "../prompt/agentPromptProfile.js";
-import { SessionService } from "../session/sessionService.js";
+import type { SessionService } from "../session/sessionService.js";
+import { nativeStartNotice, startNativeSessionService } from "../session/nativeSessionService.js";
 import { materializeNativeImages, snapshotNativeImages, type NativeImageInput } from "../attachments/nativeImageInput.js";
 import { materializeNativeAudioParts, snapshotNativeAudioParts, type NativeAudioPart } from "../attachments/nativeAudioInput.js";
 import { forkSession, resumeSession, type ResumeReport } from "../session/sessionResume.js";
@@ -112,7 +113,6 @@ import type { NativeResourceStatus } from "../prompt/context/nativeResourceStatu
 import type { CompositionSource } from "../prompt/context/compositionProvenance.js";
 import { renderPrompt } from "../prompt/assembly/interpolate.js";
 import { storageAdmissionRefusal } from "../residency/admissionWords.js";
-
 /** The section name a pinned system prompt is registered under. */
 export const PINNED_PROMPT_SECTION = "host:pinned-prompt";
 
@@ -375,6 +375,7 @@ export interface ComposedTurnOutcome {
   readonly promptSections: readonly string[];
   /** Set when this turn continued an existing session (AMC-1511). */
   readonly resumed?: ResumeReport | null;
+  readonly orphanSessions?: ResumeReport["orphanSessions"];
   /** Set when this session was forked from a verified parent. */
   readonly parent?: SessionLineage | null;
   /** True when the session was left unsealed for a later process. */
@@ -473,10 +474,9 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     session = opened.service;
     parent = opened.parent;
   } else {
-    session = new SessionService(options.workspace);
-    session.open({ ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }), ...identity });
+    session = startNativeSessionService(options.workspace, { sessionId: options.sessionId ?? randomUUID(), ...identity });
   }
-  // P2-02: in an opted-in workspace, messages and tool results are tokenized before any row is committed.
+  const orphanNotice = nativeStartNotice(session);
   session = redactingSessionFor(session);
   const sessionId = session.sessionId;
   const ctx = new Context();
@@ -644,6 +644,10 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
         // grandchild spawn is not recorded as an undeclared runner in its parent.
         Object.assign(runNative, { hookControl: runner.hookControl });
       }
+      const passOutcome = (result: Pick<ComposedTurnOutcome, "scheduleResults" | "workflow" | "goalRounds">): ComposedTurnOutcome => ({
+        sessionId, status: "idle", ...result, ...orphanNotice, validation: projectNativeValidation(options.workspace, session.readEvents()),
+        systemPromptEventId: systemPromptRef.eventId, promptSections: prompt.assemble().sections.map(section => section.name)
+      });
       if (options.schedulePass !== undefined) {
         composed = true;
         const pass = options.schedulePass;
@@ -661,18 +665,14 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
           expectedSchedulesDigest: pass.expectedSchedulesDigest,
           ...(pass.signal === undefined ? {} : { signal: pass.signal })
         });
-        return { sessionId, status: "idle", scheduleResults,
-          validation: projectNativeValidation(options.workspace, session.readEvents()),
-          systemPromptEventId: systemPromptRef.eventId,
-          promptSections: prompt.assemble().sections.map(section => section.name) };
+        return passOutcome({ scheduleResults });
       }
       if (options.workflowPass !== undefined) {
         composed = true; // as for goal rounds: a non-model pass whose composition succeeded is not composition_failed
         const workflow = await runWorkflowPass({ workspace: options.workspace, parent: rootIdentity(options.agentId), session, runner,
           delegation: options.delegation!, pass: options.workflowPass });
         untouchedResume = leavesResumeAsFound(options.resume !== undefined, workflow); // refused before dispatch: unsealed
-        return { sessionId, status: "idle", workflow, validation: projectNativeValidation(options.workspace, session.readEvents()),
-          systemPromptEventId: systemPromptRef.eventId, promptSections: prompt.assemble().sections.map(section => section.name) };
+        return passOutcome({ workflow });
       }
       if (options.goalRounds !== undefined) {
         composed = true; // composition succeeded: a goal-rounds parent is not sealed composition_failed
@@ -684,10 +684,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
           ...(options.delegation!.maxDepth === undefined ? {} : { maxDepth: options.delegation!.maxDepth }),
           ...(options.goalRounds.signal === undefined ? {} : { signal: options.goalRounds.signal })
         });
-        return { sessionId, status: "idle", goalRounds,
-          validation: projectNativeValidation(options.workspace, session.readEvents()),
-          systemPromptEventId: systemPromptRef.eventId,
-          promptSections: prompt.assemble().sections.map(section => section.name) };
+        return passOutcome({ goalRounds });
       }
       options.delegation!.grant({
         ...(options.delegation!.maxActiveChildren === undefined ? {} : { maxActiveChildren: options.delegation!.maxActiveChildren }),
@@ -769,7 +766,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       // replaces the section list, and reporting the registered names there
       // would name sections the prompt does not contain.
       promptSections: prompt.assemble().sections.map((section) => section.name),
-      ...(resumed === null ? {} : { resumed }),
+      ...orphanNotice, ...(resumed === null ? {} : { resumed }),
       ...(loop.agent.runLimitEnding === null ? {} : { runLimit: loop.agent.runLimitEnding }),
       ...(loop.agent.turnGuardEnding === null ? {} : { guardStop: loop.agent.turnGuardEnding })
     };
