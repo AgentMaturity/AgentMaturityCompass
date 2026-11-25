@@ -6,7 +6,7 @@
  *
  * Every criterion gets `pass | fail | error | not-run`, a fixed reason code and an evidence reference. A criterion
  * passes only when all its gating checks pass; a failing check beats an erroring one; an uncalibrated judge check is
- * `not-run` and never gates. A criterion graded only by judges is advisory: reported, never gating, never scored.
+ * `not-run` and never gates (a judge the cross-vendor rule stopped is `not-run` and does gate). A criterion graded only by judges is advisory: reported, never gating, never scored.
  * An attempt with criteria passes only when every required criterion passes. Any exception in a check is `error`.
  */
 import type { HttpTransport } from "../llm/adapter/transport.js";
@@ -80,8 +80,9 @@ async function judgeCheck(check: EvalJudgeCheck, ctx: EvaluationContext): Promis
 
 /**
  * HP-26: the judge runs on the attempt's own route, so it is never from another vendor. Where the signed hosts file's
- * cross-vendor rule names the "suite-judge" step, the judge is not run (an uncalibrated-style `not-run`, which never
- * gates). Without that rule nothing changes. Only tightens: it can stop a judge, never add a pass.
+ * cross-vendor rule names the "suite-judge" step, the judge is not run (`not-run`, which is never a pass: unlike an
+ * uncalibrated judge it still gates, so a criterion it is part of is not-run too). Without that rule nothing changes.
+ * Only tightens: it can stop a judge, never add a pass.
  */
 function suiteJudgeVendorRefusal(ctx: EvaluationContext): string | null {
   const hosts = loadVerifiedHosts(ctx.workspace);
@@ -117,7 +118,9 @@ async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promise<Check
  */
 export function combineChecks(id: string, requiredAsked: boolean | undefined, checks: readonly CheckResult[]): CriterionVerdict {
   const advisory = checks.every((check) => check.type === "llm_judge");
-  const gating = checks.filter((check) => !(check.type === "llm_judge" && check.status === "not-run"));
+  // Only an uncalibrated judge steps aside. A judge the cross-vendor rule stopped still gates as not-run: dropping it
+  // would let signing that rule turn a criterion its judge would have failed into a pass.
+  const gating = checks.filter((check) => !(check.type === "llm_judge" && check.status === "not-run" && check.reason === "judge-uncalibrated"));
   const decided = gating.find((check) => check.status === "fail") ?? gating.find((check) => check.status === "error")
     ?? gating.find((check) => check.status !== "pass") ?? (gating.length === 0 ? checks[0]! : null);
   const status: CheckStatus = decided === null ? "pass" : decided.status;

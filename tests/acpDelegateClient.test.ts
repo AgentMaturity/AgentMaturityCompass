@@ -20,6 +20,9 @@ const PARENT_SECRET = "parent-secret-value-91c2";
 
 let root = "", workspace = "", agentPath = "", reportPath = "";
 
+// Workspace setup makes keys and records folder trust; under a loaded machine that outlasts the default limits.
+vi.setConfig({ testTimeout: 60_000 });
+
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "amc-acp-client-")));
   vi.stubEnv("AMC_HOME", join(root, "home"));
@@ -33,7 +36,7 @@ beforeEach(() => {
   agentPath = join(root, "agent", "fakeAcpAgent.mjs");
   copyFileSync(FAKE_SOURCE, agentPath);
   reportPath = join(root, "agent", "report.json");
-});
+}, 60_000);
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); rmSync(root, { recursive: true, force: true }); });
 
 function hostsYaml(mode: string, extra = ""): string {
@@ -82,7 +85,9 @@ describe("runAcpDelegate against a scripted ACP agent", () => {
     expect(result).toEqual({ stopReason: "end_turn", text: `echo:${prompt}`, droppedBytes: 0, protocolError: null, promptSent: true });
 
     const seen = report();
-    expect(seen.argv.slice(1)).toEqual([agentPath, "echo", reportPath]);
+    // On Linux the pinned script is handed over as the open descriptor AMC hashed, not by its path.
+    expect(seen.argv.slice(2)).toEqual(["echo", reportPath]);
+    expect(seen.argv[1] === agentPath || /^\/proc\/self\/fd\/\d+$/.test(seen.argv[1]!)).toBe(true);
     expect(JSON.stringify(seen.argv)).not.toContain(MODEL_SENTINEL);
     expect(JSON.stringify(seen.env)).not.toContain(MODEL_SENTINEL);
     expect(JSON.stringify(seen.env)).not.toContain(PARENT_SECRET);
@@ -117,6 +122,27 @@ describe("runAcpDelegate against a scripted ACP agent", () => {
     writeFileSync(join(workspace, ".amc", "hooks.json"), "{}");
     await expect(runAcpDelegate({ workspace, hostsDigest: digest, delegate, prompt: "hi", hooks })).rejects.toBeInstanceOf(AcpDelegateRefused);
     expect(rows.filter(row => row.auditType === "ACP_DELEGATE_STOPPED")).toEqual([]);
+  });
+
+  it("a signed working folder must be a folder inside the workspace; anything else is a refusal before start", async () => {
+    mkdirSync(join(workspace, "work"));
+    writeFileSync(join(workspace, "file.txt"), "x");
+    const { symlinkSync } = await import("node:fs");
+    symlinkSync(root, join(workspace, "escape"));
+    const { delegate, digest } = await signedDelegate("echo");
+    const { rows, hooks } = recorder();
+    const run = (workingDirectory: string) => runAcpDelegate({ workspace, hostsDigest: digest, delegate: { ...delegate, workingDirectory }, prompt: "hi", hooks });
+    await expect(run("../outside")).rejects.toThrow("delegate helper: workingDirectory is refused (path escapes the workspace: ../outside)");
+    await expect(run("escape")).rejects.toThrow("delegate helper: workingDirectory is refused (path escapes the workspace: escape)");
+    await expect(run("missing")).rejects.toThrow("delegate helper: workingDirectory is not a folder in the workspace");
+    await expect(run("file.txt")).rejects.toThrow("delegate helper: workingDirectory is not a folder in the workspace");
+    await expect(run("../outside")).rejects.toBeInstanceOf(AcpDelegateRefused);
+    expect(rows).toEqual([]);
+    expect(() => readFileSync(reportPath)).toThrow();
+    const result = await run("work");
+    expect(result.stopReason).toBe("end_turn");
+    expect(report().cwd).toBe(join(workspace, "work"));
+    expect(rows[0]).toMatchObject({ workingDirectory: "work" });
   });
 
   it("an unsigned, tampered or wrongly signed hosts file names no delegate", async () => {
@@ -437,6 +463,8 @@ describe("the acp_delegate tool", () => {
 describe("the acp_delegate_permission tool", () => {
   it("says yes only for an approved EXECUTE sub-call, and never claims to have applied anything", async () => {
     const { acpDelegatePermissionTool } = await import("../src/tools/builtin/acpDelegateTool.js");
+    // No schema: the model is never offered this tool (the registry offers only tools with parameters).
+    expect(acpDelegatePermissionTool().parameters).toBeUndefined();
     const body = acpDelegatePermissionTool().body;
     const approved = { authority: { approvals: [{ by: "person" }] } };
     const no = { ok: false, output: "[amc: no person approved this request; the agent was told no]", effect: "not_applied" };

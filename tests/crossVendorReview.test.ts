@@ -40,6 +40,9 @@ const header = (providerId: string, model = "m") => ({ event_type: "request/head
 const route = (providerId: string): ReviewRoute => ({ providerId, model: null, family: providerFamily(providerId), source: "declared" });
 let root = "", workspace = "", agentPath = "", reportPath = "", diffPath = "";
 
+// Workspace setup makes keys and records folder trust; under a loaded machine that outlasts the default limits.
+vi.setConfig({ testTimeout: 60_000 });
+
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "amc-cross-review-")));
   vi.stubEnv("AMC_HOME", join(root, "home"));
@@ -57,7 +60,7 @@ beforeEach(() => {
   writeFileSync(diffPath, "+ const x = 1;\n");
   state.rows = []; state.sessions = new Map(); state.judged = [];
   state.judge = { verdict: "pass", sessionId: "reviewer-session" };
-});
+}, 60_000);
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); rmSync(root, { recursive: true, force: true }); });
 
 async function hosts(options: { vendor?: string; steps?: string[]; mode?: string } = {}): Promise<void> {
@@ -191,9 +194,14 @@ describe("the suite judge under the cross-vendor rule", () => {
     expect(criteria[0]).toMatchObject({ status: "not-run", reason: "judge-not-cross-vendor", advisory: true, required: false });
     expect(state.judged).toEqual([]);
     expect(verdictFromCriteria(criteria)).toBe("error");
+    // With a passing deterministic check, the stopped judge keeps the criterion from passing (signing the rule never
+    // turns a criterion its judge would fail into a pass); an uncalibrated judge still steps aside.
     const deterministic = { type: "file", status: "pass", reason: "ok", detail: "", ref: null } as never;
     const mixed = combineChecks("mixed", true, [deterministic, criteria[0]!.checks[0]!]);
-    expect(mixed).toMatchObject({ status: "pass", required: true, advisory: false });
+    expect(mixed).toMatchObject({ status: "not-run", reason: "judge-not-cross-vendor", required: true, advisory: false });
+    expect(verdictFromCriteria([mixed])).toBe("error");
+    const uncalibrated = { ...criteria[0]!.checks[0]!, reason: "judge-uncalibrated" };
+    expect(combineChecks("mixed", true, [deterministic, uncalibrated])).toMatchObject({ status: "pass" });
   });
 });
 
