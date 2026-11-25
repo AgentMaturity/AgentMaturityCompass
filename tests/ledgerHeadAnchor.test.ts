@@ -14,7 +14,10 @@ import { rotateMonitorKeyInVault } from "../src/keys/purposeKeys.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { jsonlEventsPath } from "../src/persistence/jsonl/jsonlEventLog.js";
 import { acceptOlderLedgerHead } from "../src/session/ledgerHeadAcceptance.js";
-import { readHeadMark, readPathIdentity, recordLedgerHead, workspaceIdentity } from "../src/session/ledgerHeadAnchor.js";
+import { acceptanceSessionId, moveHeadMark, readHeadMark, readPathIdentity, readStoreHead, recordLedgerHead, workspaceIdentity } from "../src/session/ledgerHeadAnchor.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
+import { canonicalize } from "../src/utils/json.js";
 import { verifyAgentRun } from "../src/agent/runReport.js";
 import { generateAuditPacket } from "../src/evidence/auditPacket.js";
 import { resolveHarnessRef } from "../src/harness/harnessCli.js";
@@ -22,6 +25,9 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
+import { readTypedLine } from "../src/setup/codingAdoption.js";
+
+vi.mock("../src/setup/codingAdoption.js", async importOriginal => ({ ...await importOriginal<object>(), readTypedLine: vi.fn() }));
 
 /**
  * HP-56: the machine-local ledger head anchor. On the machine that wrote the evidence, verification detects a removed
@@ -403,6 +409,30 @@ describe("amc session accept-head", () => {
     expect(report.headAnchor?.status === "unaccepted-move" || report.headAnchor?.status === "store-shorter").toBe(true);
   });
 
+  it("ignores an acceptance row whose owner signature covers other bytes", async () => {
+    truncatedWorkspace();
+    const identity = workspaceIdentity(workspace);
+    const { mark } = readHeadMark(workspace, "sqlite", identity);
+    const position = readStoreHead(workspace, "sqlite").count + 1;
+    const body = { schema: "amc.ledger-head-acceptance/v1", workspace: workspaceScope(workspace), identity,
+      changes: [{ backend: "sqlite", epoch: 0, recorded: { position: mark!.sequence, eventHash: mark!.sha256 }, store: { position: position - 1, eventHash: null } }],
+      acceptanceRowPosition: position, reason: "forged", at: Date.now(), actor: { user: "agent", host: "agent", how: "terminal-no-sign-in" } };
+    const digest = sha256Hex(canonicalize(body));
+    const other = await prepareFileSignatureWithAuditor(workspace, "ledger-head-acceptance", Buffer.from("other bytes"), "REPAIR_RECEIPT");
+    const ledger = openLedger(workspace);
+    let eventHash = "";
+    try {
+      ledger.startSession({ sessionId: acceptanceSessionId(digest), runtime: "unknown", binaryPath: "x", binarySha256: sha256Hex("x") });
+      ({ eventHash } = ledger.appendEvidenceDetailed({ sessionId: acceptanceSessionId(digest), runtime: "unknown", eventType: "audit",
+        meta: { auditType: "LEDGER_HEAD_ACCEPTED", agentId: "@workspace", acceptance: body, ownerSignature: other.signatureBytes, trustTier: "OBSERVED" } }));
+    } finally { ledger.close(); }
+    expect(moveHeadMark(workspace, "sqlite", identity, 1, digest, { position, eventHash }, false)).toBe(true);
+    const { report, trust } = verify();
+    expect(report.headAnchor).toMatchObject({ checked: true, status: "unaccepted-move" });
+    expect(report.errors.some(error => error.includes("failed the owner signature, workspace, identity or position check"))).toBe(true);
+    expect(ledgerExitCode(report, trust)).toBe(1);
+  });
+
   it("refuses without a terminal, with an agent marker, in agent mode and with AMC_NO_SIGN, and writes nothing", async () => {
     truncatedWorkspace();
     const before = readFileSync(sqlitePath());
@@ -433,6 +463,33 @@ describe("amc session accept-head", () => {
     await expect(acceptOlderLedgerHead(workspace, "x".repeat(513), async () => true)).rejects.toThrow("--reason must say why");
     expect(await acceptOlderLedgerHead(workspace, "changed my mind", async () => false)).toBeNull();
     expect(readHeadMark(workspace, "sqlite", workspaceIdentity(workspace)).epoch).toBe(0);
+  });
+
+  async function acceptHeadCli(answer: string): Promise<{ code: number | undefined; out: string }> {
+    vi.mocked(readTypedLine).mockResolvedValue(answer);
+    const out: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation(line => { out.push(String(line)); });
+    const cli = new Command().exitOverride();
+    registerSessionCommands(cli);
+    const before = { cwd: process.cwd(), exit: process.exitCode };
+    try {
+      process.chdir(workspace);
+      process.exitCode = 0;
+      await cli.parseAsync(["session", "accept-head", "--reason", "restored a backup"], { from: "user" });
+      return { code: process.exitCode, out: out.join("\n") };
+    } finally { log.mockRestore(); process.chdir(before.cwd); process.exitCode = before.exit; }
+  }
+
+  it("the CLI asks for the typed word: anything else writes nothing, accept records the row", async () => {
+    truncatedWorkspace();
+    asPerson();
+    expect(await acceptHeadCli("yes")).toMatchObject({ code: 0, out: expect.stringContaining("Nothing was written.") });
+    expect(readHeadMark(workspace, "sqlite", workspaceIdentity(workspace)).epoch).toBe(0);
+    const accepted = await acceptHeadCli("accept");
+    expect(accepted.code).toBe(0);
+    expect(accepted.out).toContain("A signed record of who accepted it, and why, is added to the evidence ledger.");
+    expect(accepted.out).toContain("Recorded the acceptance as event");
+    expect(readHeadMark(workspace, "sqlite", workspaceIdentity(workspace)).epoch).toBe(1);
   });
 
   it("the CLI refuses an agent run with exit 1 and prints why", async () => {
