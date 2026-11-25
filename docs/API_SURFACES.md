@@ -561,7 +561,8 @@ Canonical approval routes:
 - Request-ID search is the only text search. Tool names, intent/work-order IDs, reviewer identities, reasons, commands, MCP servers, prompts, and payloads are not query fields or list output.
 - `GET /approvals/requests/:id` returns request, decision, quorum, request/chain/context integrity, and execution-readiness state.
 - `GET /approvals/requests/:id/view` returns the same without observing the request's expiry, so it writes nothing (the console's approvals list reads it).
-- `POST /approvals/requests/:id/decide` accepts only `APPROVE_EXECUTE`, `APPROVE_SIMULATE`, or `DENY` plus an optional bounded reason.
+- `POST /approvals/requests/:id/decide` accepts only `APPROVE_EXECUTE`, `APPROVE_SIMULATE`, or `DENY` plus an optional bounded reason, the reviewed `expectedRequestDigestSha256`, and an optional `esign: { meaning, statementSha256, password }` that signs the decision as the signed-in user (HP-40; loopback or TLS only, under the login throttle).
+- `GET /api/approvals/:agentId/:approvalId/signing-statement?meaning=<id>&decision=<kind>&reason=<text>` returns the exact signing statement, its digest, the request binding digest and the request's signature requirement for the signed-in user.
 - `POST /approvals/requests/:id/cancel` permits an `OWNER` to cancel only a pending request.
 - `GET /agent/approvals/:id/status` remains the lease-scoped agent polling route.
 

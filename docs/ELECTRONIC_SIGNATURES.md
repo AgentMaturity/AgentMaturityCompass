@@ -15,7 +15,7 @@ Signing uses the user name at sign-in and password re-entry at every signing. Th
 
 AMC has no second authentication factor. It never describes this mechanism as anything more than a user name at sign-in and a password at every signing. Whether that meets your reading of the regulations is your validation decision.
 
-The password is read only from a hidden prompt on an interactive terminal. There is no flag, environment variable or redirected-input path for it. Signing refuses when standard input is not a terminal, when the workspace is in agent mode, when the shell carries an agent marker, and when `AMC_NO_SIGN=1` is set. An account with the `AGENT` role can never sign, and the policy refuses `AGENT` as a signer role. Each command allows three password attempts, and each failed attempt is written to the ledger as an `ESIGN_REAUTH_FAILED` row with the user id and a reason code, never the password. Signing is not offered inside native chat: run the signing command in a separate terminal.
+On the command line the password is read only from a hidden prompt on an interactive terminal. There is no flag, environment variable or redirected-input path for it. Signing refuses when standard input is not a terminal, when the workspace is in agent mode, when the shell carries an agent marker, and when `AMC_NO_SIGN=1` is set. An account with the `AGENT` role can never sign, and the policy refuses `AGENT` as a signer role. Each command allows three password attempts, and each failed attempt is written to the ledger as an `ESIGN_REAUTH_FAILED` row with the user id and a reason code, never the password. Signing is not offered inside native chat: run the signing command in a separate terminal. Studio signs approval decisions through its own route, described under "Signing in Studio".
 
 ## What a signature records
 
@@ -26,10 +26,10 @@ Each signature is an `amc.esignature/v1` record, written once and never edited. 
 - the signer's user id, user name, printed name, roles at signing, the digest of the users file checked, and whether the account was created by another signed-in person or self-provisioned;
 - the signing time from the host clock, and, when a time-stamping authority is configured, an RFC 3161 token over the record kept beside it;
 - the digest of the exact statement printed before the password prompt;
-- what was re-verified (never the secret): the method, the session digest, when the session was issued, the last password change, the failed attempts, and the terminal and operating-system account;
+- what was re-verified (never the secret): the method, the session digest, when the session was issued, the last password change, the failed attempts, and either the terminal and operating-system account (command line) or `channel: "studio"` with `tty: false` (Studio; an AMC version older than the Studio route refuses such a record);
 - the esign policy in force, when there is one.
 
-The printed name is the user name until the user registry has a full-name field.
+The printed name is the user's full name when the account has one (`amc user add --full-name "Alice Example"`), and the user name otherwise. The name is fixed in the record at signing.
 
 ## The esign policy
 
@@ -77,9 +77,26 @@ amc approvals approve <approvalId> --agent my-agent --mode execute --reason "Rev
   --expect-request-digest <sha256> --sign approval
 ```
 
-`--sign` needs the session file and the reviewed request digest. An approval that the request requires to be signed is refused, and nothing is written, without a matching signature; this applies to terminal approvals in native chat and to Studio until Studio has a signing route (Studio answers HTTP 409 with `ESIGN_REQUIRED`). The quorum skips any such approval found on disk. An unsigned denial is always recorded and always denies, so a reviewer who cannot sign can still stop an action. A request that needs a signature also needs an AMC version that knows the field.
+`--sign` needs the session file and the reviewed request digest. An approval that the request requires to be signed is refused, and nothing is written, without a matching signature; this applies to terminal approvals in native chat and to an unsigned Studio decision (Studio answers HTTP 409 with `ESIGN_REQUIRED`). The quorum skips any such approval found on disk. An unsigned denial is always recorded and always denies, so a reviewer who cannot sign can still stop an action. A request that needs a signature also needs an AMC version that knows the field.
 
 `amc approvals show` prints one line per signature: the printed name and user name, the date and time in UTC, the meaning, the record, and whether the time is the host clock or attested by a time-stamping authority. A user renamed or revoked since keeps the recorded name, followed by the current name or "account revoked since".
+
+## Signing in Studio
+
+Studio signs approval decisions with the same mechanism: the user name at sign-in and password re-entry at every signing. It is never described as two-factor.
+
+1. `GET /api/approvals/{agentId}/{approvalId}/signing-statement?meaning=<id>[&decision=<APPROVE_EXECUTE|APPROVE_SIMULATE|DENY>][&reason=<text>]` returns `{ statement, statementSha256, requestBindingDigest, requirement, limits }` for the signed-in user. The statement is built by the same function the command line prints, so it names the request, the decision, the reason digest, the meaning and the printed name. `decision` defaults to `APPROVE_EXECUTE` and `reason` to the text Studio records when none is given, because both are part of what is signed. `limits` are the responsibility sentence and the two limits above, to show beside the statement.
+2. `POST /approvals/requests/{id}/decide` (or `POST /approvals/{id}/approve`) accepts an optional `esign: { meaning, statementSha256, password }` beside `decision`, `reason` and `expectedRequestDigestSha256`, which a signature requires. The response adds `signature: { signatureId, manifestation }`, the same one-line manifestation `amc approvals show` prints.
+
+Every rule fails closed:
+
+- Only a user signed in to Studio with a workspace account signs. The admin token, an agent lease and a session issued by the host router cannot; an admin-token decision on a request that needs a signature stays refused.
+- The password is checked with the same function as sign-in, under the same failed-login throttle and counters as `/auth/login`, so signing cannot be used to guess passwords faster than signing in. A wrong password answers 401, adds to the throttle and writes an `ESIGN_REAUTH_FAILED` row; a throttled account answers 429 with `Retry-After`. Each request is one attempt.
+- Studio recomputes the statement for the decision being recorded and refuses one whose digest differs from `statementSha256` (HTTP 409), before the password is checked.
+- The same checks as the command line apply, in the same engine: the initiator cannot approve their own request, the same user cannot approve twice where distinct approvers are required, the requirement is the one fixed on the request when it was created, and an invalid esign policy or an organisation floor that does not verify blocks approvals. The initiator and repeat-approver checks also run before the password, so a refused decision leaves no signature row.
+- A password crosses the network only when Studio's listening address and the client are both on this machine (loopback), or over TLS (directly or from a trusted proxy that reports HTTPS). From a LAN address over plain HTTP the decision is refused with HTTP 403 and nothing is signed.
+- Studio never logs, audits or echoes the request body or the password. A malformed body is answered with a fixed message, never the parser's text, and the password field is blanked on every object the route holds once the decision returns. JavaScript cannot wipe a string from memory.
+- A request that needs no signature and carries no `esign` is decided exactly as before.
 
 ## Signing files and validation packages
 
