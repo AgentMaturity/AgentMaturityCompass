@@ -23,6 +23,7 @@ import {
   renderVerifierEvidencePdf
 } from "./exporter.js";
 import { createZipArchive } from "./zip.js";
+import { esignPacketManifest } from "../esign/esignManifest.js";
 
 export interface GenerateAuditPacketParams {
   workspace: string;
@@ -253,6 +254,9 @@ export async function generateAuditPacket(input: GenerateAuditPacketParams, opti
       bytes: Buffer.from(`${JSON.stringify(evidenceCorrections, null, 2)}\n`, "utf8"),
       modifiedTs: nowTs
     });
+    // HP-40: the electronic signature manifest, only when the workspace uses signatures (otherwise the packet is unchanged).
+    const esignManifest = esignPacketManifest(params.workspace, params.agentId);
+    if (esignManifest !== null) entries.push({ path: "esign/esign-manifest.json", bytes: Buffer.from(`${JSON.stringify(esignManifest, null, 2)}\n`, "utf8"), modifiedTs: nowTs });
 
     const sqlitePath = resolve(params.workspace, ".amc", "evidence.sqlite");
     if (orgPairBytes(inputs, sqlitePath) !== null) {
