@@ -144,7 +144,9 @@ session shortens that chain like any other cut.
 the store with that record. The store may have grown since; it may not be shorter, and it must still hold the same
 event at the recorded position. If it does not, verification fails with exit 1 and says so in a sentence: this
 machine recorded evidence up to position N; the store now ends at M, so evidence after M was removed or the store
-was replaced by an older copy. JSON output reports `headAnchor: { checked, position, status }`.
+was replaced by an older copy. JSON output reports `headAnchor: { checked, position, status }`. The check follows this
+machine's records, not the workspace's own files: a store this machine recorded must still be present and verified,
+so deleting the evidence ledger or switching the workspace to another storage backend also fails.
 
 What it detects: the end of the evidence cut off, or the store replaced by an older copy, on the machine that
 wrote the evidence. Records written after the last session seal or turn end are not yet covered: a session that is
@@ -174,7 +176,10 @@ change to the record. If you restore an older copy on purpose, or `amc verify --
 store aside, run `amc session accept-head --reason "<why>"` yourself in a terminal. It needs a person (it refuses
 agent mode, an agent marker or a session without a terminal), shows what will be accepted, asks you to type
 `accept`, and needs the owner's signing key. It adds a signed `LEDGER_HEAD_ACCEPTED` record naming who accepted
-which older end and why, and only then moves this machine's record to the current end of the evidence.
+which older end and why. The ends it accepts, and the place its own record takes in the evidence ledger, are part of
+the signed record and are checked again while AMC holds the writer locks. Only after that record is saved does AMC
+move this machine's record, to exactly those ends, and only if the evidence still holds them. Verification then
+requires every such move on this machine to have its signed acceptance in the evidence ledger.
 
 Any new JSONL session can start when the signed chain verifies and every remaining lifecycle finding is an eligible
 orphan. A strict history read of an intact session isolates eligible orphan findings from other sessions. Reading

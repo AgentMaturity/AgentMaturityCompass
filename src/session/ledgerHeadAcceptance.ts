@@ -4,14 +4,15 @@
  *
  * A person's act: it needs an interactive terminal, no agent marker and a workspace not in agent mode (the same gate as
  * `amc session verify --quarantine`), an owner signature with the auditor key, and the typed word `accept`. It writes
- * one signed row (LEDGER_HEAD_ACCEPTED) naming who accepted which older head and why, and only after that row commits
- * does it start a new epoch of the machine mark at the store's current head (`ledgerHeadAnchor.ts`).
+ * one signed row (LEDGER_HEAD_ACCEPTED) naming who accepted which older head and why, and the position that row takes
+ * in the evidence ledger. The heads and the row position are read before signing and read again under the writer
+ * locks before the row is appended; only after the row commits does each mark move, to exactly the signed head (the
+ * acceptance row itself for the evidence ledger), and only if the store still holds it (`ledgerHeadAnchor.ts`).
  */
 import { realpathSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
 import { openLedger } from "../ledger/ledger.js";
 import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
-import { readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
 import { jsonlLockPath } from "../persistence/jsonl/jsonlEventLog.js";
 import { JsonlWriterLock } from "../persistence/jsonl/jsonlWriterLock.js";
 import { workspaceScope } from "../keys/highWater.js";
@@ -19,9 +20,12 @@ import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
-import { ACCEPT_HEAD_COMMAND, moveHeadMark, readHeadMark, readStoreHead, storeHoldsMark, type HeadAnchorBackend } from "./ledgerHeadAnchor.js";
+import {
+  ACCEPT_HEAD_COMMAND, acceptanceSessionId, LEDGER_HEAD_ACCEPTED_AUDIT, moveHeadMark, readHeadMark, readStoreHead, sqliteStoreHistory, storeHoldsMark,
+  type HeadAnchorBackend
+} from "./ledgerHeadAnchor.js";
 
-export const LEDGER_HEAD_ACCEPTED_AUDIT = "LEDGER_HEAD_ACCEPTED";
+export { LEDGER_HEAD_ACCEPTED_AUDIT };
 const MAX_REASON = 512;
 
 export interface HeadChange {
@@ -39,9 +43,8 @@ function operator(workspace: string) {
 
 /** The stores whose evidence no longer holds this machine's mark. Throws when the machine-local state is unreadable. */
 export function pendingHeadChanges(workspace: string): HeadChange[] {
-  const backends: HeadAnchorBackend[] = readSessionStoreMarker(workspace) === "jsonl" ? ["sqlite", "jsonl"] : ["sqlite"];
   const changes: HeadChange[] = [];
-  for (const backend of backends) {
+  for (const backend of ["sqlite", "jsonl"] as const) {
     const { epoch, mark } = readHeadMark(workspace, backend);
     if (mark === null) continue;
     const head = readStoreHead(workspace, backend, mark.sequence);
@@ -67,7 +70,10 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
   const changes = pendingHeadChanges(workspace);
   if (changes.length === 0) throw new Error("Nothing to accept: the evidence here still holds the newest records this machine wrote.");
   if (!await confirm(changes)) return null;
-  const body = { schema: "amc.ledger-head-acceptance/v1", workspace: workspaceScope(workspace), changes, reason: why, at: Date.now(), actor };
+  // The acceptance row is the next event of the evidence ledger; its position is signed, then checked under the lock.
+  const acceptanceRowPosition = readStoreHead(workspace, "sqlite").count + 1;
+  const body = { schema: "amc.ledger-head-acceptance/v1", workspace: workspaceScope(workspace), changes, acceptanceRowPosition, reason: why,
+    at: Date.now(), actor };
   const bytes = Buffer.from(canonicalize(body));
   const digest = sha256Hex(bytes);
   const assertOperator = () => {
@@ -76,27 +82,32 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
   const signed = await prepareFileSignatureWithAuditor(workspace, "ledger-head-acceptance", bytes, "REPAIR_RECEIPT", assertOperator);
   const lock = changes.some(change => change.backend === "jsonl") ? new JsonlWriterLock(jsonlLockPath(workspace)) : null;
   try {
-    let eventId = "";
+    let eventId = "", eventHash = "";
     const ledger = openLedger(workspace);
     try {
       runImmediateTransaction(ledger.db, () => {
         lock?.assertHeld();
-        if (canonicalize(pendingHeadChanges(workspace)) !== canonicalize(changes)) {
+        if (canonicalize(pendingHeadChanges(workspace)) !== canonicalize(changes) || sqliteStoreHistory(ledger.db).eventCount + 1 !== acceptanceRowPosition) {
           throw new Error("The evidence or this machine's record changed while you were confirming. Nothing was written; run the command again.");
         }
         assertOperator();
         signed.assertCurrent();
-        const auditSessionId = `ledger-head-acceptance-${digest.slice(0, 32)}`;
+        const auditSessionId = acceptanceSessionId(digest);
         const producer = "amc-ledger-head-acceptance";
         ledger.startSession({ sessionId: auditSessionId, runtime: "unknown", binaryPath: producer, binarySha256: sha256Hex(producer) });
-        eventId = ledger.appendEvidenceDetailed({ sessionId: auditSessionId, runtime: "unknown", eventType: "audit",
-          meta: { auditType: LEDGER_HEAD_ACCEPTED_AUDIT, agentId: "@workspace", acceptance: body, ownerSignature: signed.signatureBytes, trustTier: "OBSERVED" } }).id;
+        ({ id: eventId, eventHash } = ledger.appendEvidenceDetailed({ sessionId: auditSessionId, runtime: "unknown", eventType: "audit",
+          meta: { auditType: LEDGER_HEAD_ACCEPTED_AUDIT, agentId: "@workspace", acceptance: body, ownerSignature: signed.signatureBytes, trustTier: "OBSERVED" } }));
+        const written = sqliteStoreHistory(ledger.db);
+        if (written.eventCount !== acceptanceRowPosition || written.eventHashAt(acceptanceRowPosition) !== eventHash) {
+          throw new Error("The acceptance row did not land at the signed position. Nothing was written; run the command again.");
+        }
         ledger.sealSession(auditSessionId);
       });
     } finally { ledger.close(); }
     // After the signed row commits, so the mark never names evidence that was rolled back.
     for (const change of changes) {
-      if (!moveHeadMark(workspace, change.backend, change.epoch + 1, digest)) {
+      const expected = change.backend === "sqlite" ? { position: acceptanceRowPosition, eventHash } : change.store;
+      if (!moveHeadMark(workspace, change.backend, change.epoch + 1, digest, expected, change.backend === "jsonl")) {
         throw new Error(`The acceptance was recorded (event ${eventId}), but this machine's record could not be moved. Run the command again.`);
       }
     }
