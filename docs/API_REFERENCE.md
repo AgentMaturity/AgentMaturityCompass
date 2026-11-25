@@ -1,6 +1,6 @@
 # AMC API Reference
 
-> Auto-generated from source on 2026-11-24
+> Auto-generated from source on 2026-11-25
 
 ## Table of Contents
 

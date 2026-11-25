@@ -107,7 +107,8 @@ test("ACP CLI retains each reviewed MCP path and its matching pin", async () => 
 
 test("ACP mounts several reviewed servers with each tool's signed class and closes all registrations", async () => {
   const f = await fixture();
-  const mount = vi.spyOn(mcp, "mountNativeMcpServer");
+  // ACP mounts through the session entry point (HP-31 added its sampling handler); spy on what ACP calls.
+  const mount = vi.spyOn(mcp, "mountNativeMcpServerForSession");
   const c = client(f);
   const opened = await c.open();
   expect(opened.error).toBeUndefined();
@@ -123,7 +124,7 @@ test("ACP mounts several reviewed servers with each tool's signed class and clos
 
 test("ACP rechecks every pinned config before opening a session or starting any mount", async () => {
   const f = await fixture();
-  const mount = vi.spyOn(mcp, "mountNativeMcpServer");
+  const mount = vi.spyOn(mcp, "mountNativeMcpServerForSession");
   const c = client(f);
   writeFileSync(f.paths[1]!, readFileSync(f.paths[1]!, "utf8") + "\n");
   const opened = await c.open();
@@ -139,7 +140,7 @@ test("ACP removes earlier registrations when a later reviewed mount refuses its 
   const config = JSON.parse(readFileSync(f.paths[1]!, "utf8")) as Record<string, unknown>;
   writeFileSync(f.paths[1]!, JSON.stringify({ ...config, expectedCatalogDigest: "0".repeat(64) }));
   f.pins[1] = sha256Hex(readFileSync(f.paths[1]!));
-  const mount = vi.spyOn(mcp, "mountNativeMcpServer");
+  const mount = vi.spyOn(mcp, "mountNativeMcpServerForSession");
   const c = client(f);
   const opened = await c.open();
   expect(opened.error).toBeDefined();
