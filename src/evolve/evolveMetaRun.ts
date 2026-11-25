@@ -61,6 +61,11 @@ function preflight(options: MetaRunOptions): MetaPlan {
   const search = options.searchSuitePaths.map((path) => loadEvalSuite(path)), heldOut = options.heldOutSuitePaths.map((path) => loadEvalSuite(path));
   refuseOverlap(search, heldOut);
   const given = options.candidates === undefined ? null : [...options.candidates];
+  // A rerun keeps where the candidates came from: the editor's pack loops, or the given files (src/evolve/evolveMeta.ts).
+  const started = (id: string) => journalState(options.workspace, `${options.metaId}-${id}`) !== "absent";
+  if (given !== null ? started("a1") : started("b1") && !started("a1")) {
+    throw new Error(`meta loop ${options.metaId} started ${given !== null ? "with candidates from the editor; rerun it without" : "with given candidates; rerun it with the same"} --candidate-file, or use a new meta id. Nothing was run.`);
+  }
   // A pack loop that already started (a rerun) was checked when it started; its own test claim now reads as spent.
   // `role` is the one the check runs under: a held-out pack is checked on its own suite, as a loop without candidates.
   const check = (spec: PackSpec, role: PackSpec["role"] = spec.role) => {

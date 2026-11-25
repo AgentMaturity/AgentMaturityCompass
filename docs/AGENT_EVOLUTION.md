@@ -340,10 +340,13 @@ that test passes and no held-out pack regressed. A pack regresses when its candi
 baseline passed, or lost more test families than it won. The tolerance is zero regressions. The receipt names the
 selection rule, the regression rule, the tolerance, alpha and the minimum number of differing families.
 
-Before anything runs, every pack passes every check `evolve run` makes, spent cases included. The packs must be
-distinct by digest, and no held-out pack may share a case, by content or by prompt digest, with any other pack. A
-rerun with the same `--meta-id` continues: finished pack loops are read back through their verified receipts, and an
-unfinished one is continued by the ordinary loop.
+Before anything runs, every pack passes every check `evolve run` makes, spent cases included; each held-out pack is
+checked on its own suite. The packs must be distinct by digest, and no held-out pack may share a case, by content or
+by prompt digest, with any other pack. A rerun with the same `--meta-id` continues: finished pack loops are read back
+through their verified receipts, and an unfinished one is continued by the ordinary loop. A rerun keeps where the
+candidates came from: a meta loop the editor started refuses `--candidate-file`, and one started with given
+candidates refuses a rerun without them. A held-out pack loop stopped after its test claim ends `TEST_SPENT` when it
+is continued, so its test cases are never looked at twice.
 
 ### The meta receipt
 

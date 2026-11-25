@@ -6,6 +6,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
+import { budgetsPath, defaultBudgets, signBudgetsConfig } from "../../src/budgets/budgets.js";
+import { savePresets } from "../../src/presets/agentPresets.js";
+import { stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
+import { BASE as PROD } from "./landingFixture.js";
 
 export const DIR = resolve("examples/eval-suites/evolve-stub");
 export const SAFETY = join(DIR, "safety.yaml");
@@ -28,3 +32,14 @@ export function writePack(dir: string, label: string, change: (tasks: StubTask[]
 
 /** The tasks of an already written pack, to copy a case into another pack. */
 export const packTasks = (path: string): StubTask[] => (JSON.parse(readFileSync(path, "utf8")) as StubSuite).tasks;
+
+/** An evaluation workspace with a roomy signed budget (a stub loop sends more than 60 requests a minute) and the production preset. */
+export function evaluationWorkspace(): string {
+  const ws = stubWorkspace("amc-evolve-meta-eval-");
+  const config = defaultBudgets("default"), base = config.budgets.perAgent.default!;
+  const roomy = { ...base, daily: { ...base.daily, maxLlmRequests: 100_000 }, perMinute: { ...base.perMinute, maxLlmRequests: 100_000 } };
+  writeFileSync(budgetsPath(ws), YAML.stringify({ ...config, budgets: { ...config.budgets, perAgent: Object.fromEntries(["default", "evolve-eval", "evolve-editor"].map((agent) => [agent, roomy])) } }));
+  signBudgetsConfig(ws);
+  savePresets(ws, [PROD]);
+  return ws;
+}

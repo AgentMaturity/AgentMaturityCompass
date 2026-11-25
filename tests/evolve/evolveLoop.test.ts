@@ -21,7 +21,9 @@ import { rmSync } from "node:fs";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { trustFolderForTest } from "../helpers/trustFolder.js";
 import { journalState } from "../../src/evolve/evolveRuns.js";
-import { removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
+import { allEvents, removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
+import { canonicalize } from "../../src/utils/json.js";
+import { sha256Hex } from "../../src/utils/hash.js";
 
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 120_000 });
 const DIR = resolve("examples/eval-suites/evolve-stub");
@@ -98,6 +100,13 @@ describe("verdict paths", () => {
     const result = await runEvolve(options("inc", { editorTransport: scripted(`${BASE} stub-know:geo stub-know:math`) }));
     expect(result.verdict).toBe("INCONCLUSIVE");
     expect(result.receipt.numbers).toMatchObject({ discordant: 3, wins: 3 });
+    // HP-39: an ordinary loop's receipt carries no meta field, and its journal identity is the pre-meta shape exactly.
+    expect(Object.keys(result.receipt)).not.toContain("meta");
+    const { corpus, safety, baseline, route, attemptSettings } = result.receipt;
+    const identity = { pins: { suite: corpus.suitePin, safety: safety.suitePin }, partition: corpus.partitionDigest, baseline: baseline.personaDigest, preset: null, route, settings: attemptSettings };
+    const contextDigest = sha256Hex(canonicalize({ workspace: ws, sessionId: "evolve-inc", loopId: "inc", identity }));
+    const stages = allEvents(ws).filter((row) => row.session_id === "evolve-inc" && JSON.parse(row.meta_json).kind === "improvement/stage");
+    expect(new Set(stages.map((row) => JSON.parse(row.meta_json).contextDigest))).toEqual(new Set([contextDigest]));
   });
 
   it("NOT_IMPROVED when the candidate loses a required criterion the baseline passed, although five families are better", async () => {
