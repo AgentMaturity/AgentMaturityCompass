@@ -1,5 +1,6 @@
 import { copyFileSync, readFileSync, renameSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
+import { isLlmError } from "../../src/llm/llmFailure.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import YAML from "yaml";
 import { approvalConsumptionPaths, approvalRequestBindingDigest, loadApprovalRequestRecord, recordApprovalDecision } from "../../src/approvals/approvalChainStore.js";
@@ -498,7 +499,15 @@ describe("signed native update policy", () => {
     expect(evaluate(fixture.workspace, changed)).toMatchObject({ decision: "refuse", suiteResultSha256: null });
     // A new session cannot start on the damaged history (generic SQLite start authenticates it since 71d038e00); undo the
     // damage before recording a second run.
-    expect(() => suiteResult(fixture, current, "pass", "other-passing-run")).toThrow("existing history failed authentication");
+    let refusal: unknown;
+    try { suiteResult(fixture, current, "pass", "other-passing-run"); } catch (error) { refusal = error; }
+    expect(isLlmError(refusal) && refusal.code).toBe("AMC_EVIDENCE_INTEGRITY");
+    expect((refusal as Error).message).toContain("existing history failed authentication");
+    const damaged = openLedger(fixture.workspace);
+    let damagedIds: string[];
+    try { damagedIds = (damaged.db.prepare("SELECT id FROM evidence_events WHERE session_id = ? ORDER BY rowid").all("unrelated-eval-run") as Array<{ id: string }>).map(row => row.id); }
+    finally { damaged.close(); }
+    expect((refusal as Error).message).toContain(`First failure: Event ${damagedIds[0]} `);
     const repair = openLedger(fixture.workspace);
     try { repair.db.prepare("UPDATE evidence_events SET ts = ts - 1 WHERE session_id = ?").run("unrelated-eval-run"); }
     finally { repair.close(); }

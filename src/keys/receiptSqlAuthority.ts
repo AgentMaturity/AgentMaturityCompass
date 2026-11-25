@@ -109,5 +109,10 @@ export function receiptLedgerProblems(ledger: ReceiptSqlReader, trust?: TrustCon
       const grant = receiptAuthorityAt(state, stream, index + 1); if (grant) admitReceiptGrant(grant, context, row.ts);
     }
     return [];
-  } catch { return ["receipt authority or signed SQL receipt prefix is unreadable, invalid or not admitted"]; }
+  } catch (error) {
+    // Only the fixed admission verdict is named; other messages can echo stored row content.
+    const message = error instanceof Error ? error.message : "";
+    const verdict = /^receipt authority (issuer|child) [a-z-]+$/.test(message) ? `: ${message}` : "";
+    return [`receipt authority or signed SQL receipt prefix is unreadable, invalid or not admitted${verdict}`];
+  }
 }
