@@ -153,7 +153,8 @@ export async function runCrossVendorReview(input: { readonly workspace: string; 
 async function reviewInto(log: AuditLog, input: { readonly workspace: string; readonly subject: ReviewSubject; readonly reviewer: Reviewer }): Promise<CrossVendorReviewResult> {
   const { workspace } = input;
   const { text, authors, ref } = subjectText(workspace, input.subject);
-  const hosts = loadVerifiedHosts(workspace);
+  // The rule and the declared vendor only; acpReview loads the file again, folder trust applied, before a delegate starts.
+  const hosts = loadVerifiedHosts(workspace, { reviewRulesOnly: true });
   const rule = hosts.ok ? hosts.config.hosts.review?.crossVendor : undefined;
   const required = crossVendorRequired(rule, { step: input.subject.kind });
   let reviewerRoute: ReviewRoute;

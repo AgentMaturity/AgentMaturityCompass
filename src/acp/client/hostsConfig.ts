@@ -15,6 +15,7 @@ import { z } from "zod";
 import { captureRawConfigPairForAsync, verifyRawConfigSignature } from "../../config/configSignaturePair.js";
 import { mcpExecutablePinSchema, reviewMcpExecutable, McpExecutableRefused, type McpExecutablePin } from "../../mcp/mcpExecutablePin.js";
 import { assertOwnerMode } from "../../mode/mode.js";
+import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../../security/workspaceTrust.js";
 import { ACTION_CLASSES } from "../../governor/actionCatalog.js";
 import type { ActionClass } from "../../types.js";
 import { sha256Hex } from "../../utils/hash.js";
@@ -89,9 +90,12 @@ function parseHosts(bytes: Buffer): HostsConfig {
  * hosts file. Every delegation still needs a person (an approval, or the person running the command) and a program that
  * matches its pin; binding this digest in the trust record or the tools policy needs a change there.
  */
-export function loadVerifiedHosts(workspace: string): LoadedHosts {
+export function loadVerifiedHosts(workspace: string, opts: { readonly reviewRulesOnly?: boolean } = {}): LoadedHosts {
   const path = hostsConfigPath(workspace);
   const refuse = (reason: string): LoadedHosts => ({ ok: false, reason, path });
+  // HP-19: a folder nobody trusted on this machine does not get its delegates loaded, like its project MCP servers.
+  // `reviewRulesOnly` is for readers of the cross-vendor rule, which can only stop a step; they never start a delegate.
+  if (opts.reviewRulesOnly !== true && !admitFolderContent(workspace).loaded) return refuse(`.amc/hosts.yaml was ignored. ${FOLDER_NOT_TRUSTED_WORDS}`);
   let bytes: Buffer, sigBytes: Buffer;
   try { bytes = readFileSync(path); } catch { return refuse("there is no .amc/hosts.yaml, so no delegate is configured"); }
   try { sigBytes = readFileSync(`${path}.sig`); } catch { return refuse(".amc/hosts.yaml is not signed; review and sign it with: amc acp sign-hosts"); }
