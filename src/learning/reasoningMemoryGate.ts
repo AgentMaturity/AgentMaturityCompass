@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { normalizeAgentId } from "../fleet/paths.js";
 import { openLedger, verifyEvidenceEventIntegrity } from "../ledger/ledger.js";
+import { MEMORY_REVIEW_BINARY } from "../ledger/ledgerSessionTransactions.js";
 import { artifactSigPath, readAndVerifyArtifactFileSignature } from "../lifecycle/artifactSignature.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -59,10 +60,13 @@ export function readMemoryApprovals(workspace: string): Approvals {
   if (!existsSync(join(workspace, ".amc", "evidence.sqlite"))) return out; // no ledger: nothing was ever approved
   const ledger = openLedger(workspace, { readonly: true });
   try {
+    // Only rows in sessions the review signer started count: the ledger refuses any other writer a session there, and
+    // a row some older build let another writer add (it cannot carry the signer's binary) can neither approve nor hold.
     const rows = ledger.db.prepare(
-      "SELECT id, session_id, event_type, CASE WHEN length(CAST(meta_json AS BLOB)) <= ? THEN meta_json ELSE '' END AS meta_json FROM evidence_events "
-      + "WHERE session_id GLOB ? OR session_id GLOB ? ORDER BY rowid LIMIT ?"
-    ).all(MAX_ROW_BYTES, `${REVIEW_SESSION_PREFIX}*`, `${BASELINE_SESSION_PREFIX}*`, MAX_ROWS + 1) as EvidenceEvent[];
+      "SELECT e.id, e.session_id, e.event_type, CASE WHEN length(CAST(e.meta_json AS BLOB)) <= ? THEN e.meta_json ELSE '' END AS meta_json "
+      + "FROM evidence_events e JOIN sessions s ON s.session_id = e.session_id "
+      + "WHERE (e.session_id GLOB ? OR e.session_id GLOB ?) AND s.binary_path = ? ORDER BY e.rowid LIMIT ?"
+    ).all(MAX_ROW_BYTES, `${REVIEW_SESSION_PREFIX}*`, `${BASELINE_SESSION_PREFIX}*`, MEMORY_REVIEW_BINARY, MAX_ROWS + 1) as EvidenceEvent[];
     if (rows.length > MAX_ROWS) throw new Error("too many memory review records to check");
     const head = rows.at(-1);
     if (!head) return out;

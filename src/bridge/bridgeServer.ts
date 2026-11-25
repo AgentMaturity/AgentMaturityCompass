@@ -4,7 +4,6 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { openLedger, hashBinaryOrPath } from "../ledger/ledger.js";
-import { BASELINE_SESSION_PREFIX, REVIEW_SESSION_PREFIX } from "../learning/reasoningMemoryGate.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { bridgeConfigSchema } from "./bridgeConfigSchema.js";
 import { loadBridgeConfig, verifyBridgeConfigSignature } from "./bridgeConfigStore.js";
@@ -568,11 +567,6 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       const payload = row.payload;
       if (!eventType || !sessionId || payload === undefined) {
         writeControlError(options.res, 400, "event_type, session_id, and payload are required");
-        return true;
-      }
-      // HP-18: memory review sessions hold a person's signed decisions; a lease holder's row there would hold all memory.
-      if (sessionId.startsWith(REVIEW_SESSION_PREFIX) || sessionId.startsWith(BASELINE_SESSION_PREFIX)) {
-        writeControlError(options.res, 400, "session_id names a reserved memory review session");
         return true;
       }
       const redact = bridgeEvidenceRedactor(options.workspace);

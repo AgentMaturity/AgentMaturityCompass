@@ -3,24 +3,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { startBridgeServer } from "../src/bridge/bridgeServer.js";
+import { openLedger } from "../src/ledger/ledger.js";
 import { issueLeaseToken } from "../src/leases/leaseSigner.js";
 import { initWorkspace } from "../src/workspace.js";
 import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
 
 /**
- * HP-18: `/bridge/evidence` takes its session ID from the lease holder. A row the agent writes into a memory review
+ * HP-18: `/bridge/evidence` and `/bridge/telemetry` take their session ID from the lease holder. A row the agent writes into a memory review
  * session would hold every reviewed memory item for good (the ledger is append-only), so those IDs are refused.
  */
 let root: string;
 let url: string;
 let lease: string;
 let close: () => Promise<void>;
+let workspace: string;
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "amc-bridge-reserved-"));
   vi.stubEnv("AMC_HOME", join(root, "home"));
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "bridge-reserved-session-fixture");
-  const workspace = join(root, "workspace");
+  workspace = join(root, "workspace");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
   lease = issueLeaseToken({ workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId: "default", ttlMs: 30 * 60_000, scopes: ["gateway:llm"], routeAllowlist: ["/"],
     modelAllowlist: ["*"], maxRequestsPerMinute: 60, maxTokensPerMinute: 100_000, maxCostUsdPerDay: null }).token;
@@ -32,16 +34,30 @@ beforeAll(async () => {
 });
 afterAll(async () => { await close?.(); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
 
-const post = async (sessionId: string) => {
-  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-amc-lease": lease },
-    body: JSON.stringify({ event_type: "note", session_id: sessionId, payload: {} }) });
+const post = async (route: "evidence" | "telemetry", sessionId: string) => {
+  const body = route === "evidence" ? { event_type: "note", session_id: sessionId, payload: {} }
+    : { sessionId, eventType: "agent_process_exited", payload: { auditType: "REASONING_MEMORY_REVIEW", decision: "accept" } };
+  const response = await fetch(url.replace("/evidence", `/${route}`), { method: "POST", headers: { "content-type": "application/json", "x-amc-lease": lease },
+    body: JSON.stringify(body) });
   return { status: response.status, body: await response.json() as Record<string, unknown> };
 };
+const sessionsNamed = (sessionId: string) => {
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    return [ledger.db.prepare("SELECT count(*) AS n FROM sessions WHERE session_id = ?").get(sessionId),
+      ledger.db.prepare("SELECT count(*) AS n FROM evidence_events WHERE session_id = ?").get(sessionId)];
+  } finally { ledger.close(); }
+};
 
-test.each(["memory-review-x", "memory-baseline-x"])("refuses a lease holder's evidence in the reserved session %s", async (sessionId) => {
-  expect(await post(sessionId)).toEqual({ status: 400, body: { error: "session_id names a reserved memory review session" } });
-});
+test.each([["evidence", "memory-review-x"], ["evidence", "memory-baseline-x"], ["telemetry", "memory-review-y"], ["telemetry", "memory-baseline-y"]] as const)(
+  "refuses a lease holder's %s in the reserved session %s and writes nothing", async (route, sessionId) => {
+    const result = await post(route, sessionId);
+    expect(result.status).toBe(400);
+    expect(String(result.body.error)).toContain(`MEMORY_REVIEW_SESSION_RESERVED: only a person's memory review writes session ${sessionId}`);
+    expect(sessionsNamed(sessionId)).toEqual([{ n: 0 }, { n: 0 }]);
+  });
 
-test("still takes evidence in an ordinary session", async () => {
-  expect(await post("agent-session-1")).toMatchObject({ status: 200, body: { received: true, sessionId: "agent-session-1" } });
+test.each(["evidence", "telemetry"] as const)("still takes %s in an ordinary session", async (route) => {
+  expect((await post(route, `agent-session-${route}`)).status).toBe(200);
+  expect(sessionsNamed(`agent-session-${route}`)).toEqual([{ n: 1 }, { n: 1 }]);
 });

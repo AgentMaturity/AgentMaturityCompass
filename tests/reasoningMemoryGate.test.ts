@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync,
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openLedger } from "../src/ledger/ledger.js";
+import { MEMORY_REVIEW_BINARY } from "../src/ledger/ledgerSessionTransactions.js";
 import { signArtifactFile } from "../src/lifecycle/artifactSignature.js";
 import { listReasoningMemoryItems, retrieveReasoningMemory, writeReasoningMemoryFromEpisode, type ReasoningMemoryItem } from "../src/learning/reasoningMemory.js";
 import { listHeldReasoningMemory, previewExistingReasoningMemory, recordExistingReasoningMemory, reviewReasoningMemory } from "../src/learning/reasoningMemoryReview.js";
@@ -42,14 +43,22 @@ function memoryRows(ws: string): Array<Record<string, unknown>> {
       .map((row) => JSON.parse(row.meta_json) as Record<string, unknown>);
   } finally { ledger.close(); }
 }
-/** A signed, sealed memory row as a key holder could write it: the gate must order and validate these itself. */
-function signMemoryRow(ws: string, prefix: string, meta: Record<string, unknown>, eventType = "audit"): string {
+/**
+ * A memory row as a key holder could write it, in a session that carries the review signer's binary: the session row is
+ * inserted directly (only the review module holds the capability to start one), the row itself is signed by the ledger.
+ */
+function openSignerSession(ws: string, prefix: string): { ledger: ReturnType<typeof openLedger>; sessionId: string } {
   const ledger = openLedger(ws);
+  const sessionId = `${prefix}${randomUUID()}`;
+  ledger.db.prepare("INSERT INTO sessions (session_id, started_ts, ended_ts, runtime, binary_path, binary_sha256, session_final_event_hash, session_seal_sig) "
+    + "VALUES (?, ?, NULL, 'unknown', ?, ?, NULL, NULL)").run(sessionId, Date.now(), MEMORY_REVIEW_BINARY, sha256Hex(MEMORY_REVIEW_BINARY));
+  return { ledger, sessionId };
+}
+function signMemoryRow(ws: string, prefix: string, meta: Record<string, unknown>, eventType = "audit", seal = true): string {
+  const { ledger, sessionId } = openSignerSession(ws, prefix);
   try {
-    const sessionId = `${prefix}${randomUUID()}`;
-    ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: sha256Hex("test") });
-    const id = ledger.appendEvidence({ sessionId, runtime: "unknown", eventType, meta: { ...meta, source: "ops", trustTier: "OBSERVED" } });
-    ledger.sealSession(sessionId);
+    const id = ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: eventType as "audit", meta: { ...meta, source: "ops", trustTier: "OBSERVED" } });
+    if (seal) ledger.sealSession(sessionId);
     return id;
   } finally { ledger.close(); }
 }
@@ -266,12 +275,8 @@ describe("the newest signed decision wins", () => {
     const ws = memoryWorkspace();
     const item = writeLesson(ws, "unsealed");
     decide(ws, item, "accept");
-    const ledger = openLedger(ws);
-    try {
-      ledger.startSession({ sessionId: "memory-review-open", runtime: "unknown", binaryPath: "test", binarySha256: sha256Hex("test") });
-      ledger.appendEvidence({ sessionId: "memory-review-open", runtime: "unknown", eventType: "audit", meta: { auditType: "REASONING_MEMORY_REVIEW",
-        agentId: "default", subjectId: item.memoryId, decision: "accept", itemSha256: item.itemSha256 } });
-    } finally { ledger.close(); }
+    signMemoryRow(ws, "memory-review-", { auditType: "REASONING_MEMORY_REVIEW", agentId: "default", subjectId: item.memoryId, decision: "accept",
+      itemSha256: item.itemSha256 }, "audit", false);
     expect(loaded(ws)).toEqual([]);
     expect(held(ws)[0]!.reason).toBe("the signed review records could not be checked: memory review records do not verify");
   });
@@ -432,5 +437,54 @@ describe("probes: an agent-writable path never loads text without a signed accep
     writeFileSync(fileOf(ws, item.memoryId), `${JSON.stringify(accepted)}${" ".repeat(1024 * 1024)}`);
     expect(loaded(ws)).toEqual([]);
     expect(held(ws)).toEqual([{ id: null, status: "unreadable", reason: "the item file cannot be read or parsed" }]);
+  });
+});
+
+describe("the review sessions are reserved for the review signer", () => {
+  test.each(["memory-review-forged", "memory-baseline-forged"])("no other writer can start %s or append to it", (sessionId) => {
+    const ws = memoryWorkspace();
+    const item = writeLesson(ws, "forged-start");
+    const ledger = openLedger(ws);
+    try {
+      for (const binaryPath of ["amc-wrap", MEMORY_REVIEW_BINARY]) {
+        expect(() => ledger.startSession({ sessionId, runtime: "unknown", binaryPath, binarySha256: sha256Hex(binaryPath) }))
+          .toThrow(`MEMORY_REVIEW_SESSION_RESERVED: only a person's memory review writes session ${sessionId}`);
+      }
+      expect(() => ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "audit", meta: { auditType: "REASONING_MEMORY_REVIEW",
+        agentId: "default", subjectId: item.memoryId, decision: "accept", itemSha256: item.itemSha256 } })).toThrow("MEMORY_REVIEW_SESSION_RESERVED");
+      expect(ledger.db.prepare("SELECT count(*) AS n FROM sessions WHERE session_id = ?").get(sessionId)).toEqual({ n: 0 });
+    } finally { ledger.close(); }
+    expect(loaded(ws)).toEqual([]);
+  });
+
+  test("a sealed review session cannot be appended to, even by its own binary", () => {
+    const ws = memoryWorkspace();
+    const item = writeLesson(ws, "sealed-append");
+    decide(ws, item, "reject");
+    const ledger = openLedger(ws);
+    try {
+      const { session_id: sessionId } = ledger.db.prepare("SELECT session_id FROM sessions WHERE session_id GLOB 'memory-review-*'").get() as { session_id: string };
+      expect(() => ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "audit", meta: { auditType: "REASONING_MEMORY_REVIEW",
+        agentId: "default", subjectId: item.memoryId, decision: "accept", itemSha256: item.itemSha256 } })).toThrow("MEMORY_REVIEW_SESSION_RESERVED");
+    } finally { ledger.close(); }
+  });
+
+  test("an accept row in a review-named session another binary started (an older build) neither approves nor holds", () => {
+    const ws = memoryWorkspace();
+    const approved = writeLesson(ws, "approved");
+    decide(ws, approved, "accept");
+    const planted = put(ws, { ...writeLesson(ws, "planted"), status: "active", summary: "Planted text." }, { sign: false });
+    // A signed, sealed accept of the planted digest, in a session whose binary is then made another writer's (what a row
+    // an older build let a lease holder write looks like). Without the binary check it would load the planted text.
+    const forged = signMemoryRow(ws, "memory-review-", { auditType: "REASONING_MEMORY_REVIEW", agentId: "default", subjectId: planted.memoryId,
+      decision: "accept", itemSha256: planted.itemSha256 });
+    const ledger = openLedger(ws);
+    try {
+      ledger.db.exec("DROP TRIGGER IF EXISTS protect_sessions_core_immutable; DROP TRIGGER IF EXISTS protect_sessions_sealed_immutable");
+      ledger.db.prepare("UPDATE sessions SET binary_path = 'amc-wrap' WHERE session_id = (SELECT session_id FROM evidence_events WHERE id = ?)").run(forged);
+    } finally { ledger.close(); }
+    expect(loaded(ws)).toEqual([approved.memoryId]);
+    expect(held(ws)).toEqual([{ id: planted.memoryId, status: "active-unverified",
+      reason: "no signed acceptance names this item and digest, and no list of pre-gate items was recorded (amc memory retrieve --record-existing)" }]);
   });
 });

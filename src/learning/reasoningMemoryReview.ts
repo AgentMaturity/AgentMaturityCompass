@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { openLedger } from "../ledger/ledger.js";
-import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
+import { claimMemoryReviewSessionCapability, MEMORY_REVIEW_BINARY, runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -16,7 +16,8 @@ import { BASELINE_AUDIT_TYPE, BASELINE_SESSION_PREFIX, approvalKey, gateReasonin
  * sealed ledger row (the item digest, never its text) written before the item changes. A signing failure, a changed
  * item or a caller that is not a person at their own terminal refuses; nothing here falls back to accepting.
  */
-const BINARY = "amc-memory-review";
+/** Only this module may open `memory-review-` and `memory-baseline-` ledger sessions (claimed once, kept private). */
+const SESSION_CAPABILITY = claimMemoryReviewSessionCapability();
 const MAX_BASELINE_ITEMS = 2000;
 
 function assertPerson(workspace: string, what: string): void {
@@ -105,7 +106,8 @@ function signRow(workspace: string, prefix: string, meta: Record<string, unknown
   try {
     return runImmediateTransaction(ledger.db, () => {
       const sessionId = `${prefix}${randomUUID()}`;
-      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: BINARY, binarySha256: sha256Hex(BINARY) });
+      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: MEMORY_REVIEW_BINARY, binarySha256: sha256Hex(MEMORY_REVIEW_BINARY),
+        capability: SESSION_CAPABILITY });
       const entry = ledger.appendEvidenceDetailed({ sessionId, runtime: "unknown", eventType: "audit", meta: { ...meta, source: "ops", trustTier: "OBSERVED" } });
       ledger.sealSession(sessionId);
       return entry.id;
