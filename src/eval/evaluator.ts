@@ -14,6 +14,8 @@ import type { TrialProviderSelection } from "../experiments/nativeTrialRunner.js
 import { sha256Hex } from "../utils/hash.js";
 import { checkResult, evidenceCheck, fileCheck, jsonCheck, type AttemptEvidence, type CheckResult, type CheckStatus } from "./evaluatorChecks.js";
 import { runJudge } from "./judgeGrader.js";
+import { loadVerifiedHosts } from "../acp/client/hostsConfig.js";
+import { crossVendorDecision, crossVendorRequired, providerFamily } from "./crossVendorReview.js";
 import { findCalibration, judgeKey } from "./suiteJudgeCalibration.js";
 import { gradeCommand, gradeText, type GraderResult } from "./suiteGraders.js";
 import type { LoadedSuite } from "./suiteLoader.js";
@@ -65,6 +67,8 @@ async function judgeCheck(check: EvalJudgeCheck, ctx: EvaluationContext): Promis
   // HP-36 second review: re-read before every judge call, so a calibration superseded during the run is never used.
   // HP-36 third review: each check result keeps the calibration it relied on, and the run's grading manifest compares
   // those per attempt; a run whose attempts relied on different calibrations is unknown (src/eval/gradingManifest.ts).
+  const sameVendor = suiteJudgeVendorRefusal(ctx);
+  if (sameVendor !== null) return { ...checkResult("llm_judge", "not-run", "judge-not-cross-vendor", sameVendor, sessionRef(ctx.evidence)), calibrationSha256: null };
   const found = findCalibration(ctx.workspace, key, snapshot);
   if (found.status !== "calibrated") return { ...checkResult("llm_judge", "not-run", "judge-uncalibrated", found.detail, sessionRef(ctx.evidence)), calibrationSha256: null };
   if (ctx.evidence.finalText === null) return { ...checkResult("llm_judge", "error", "unreadable", "no final assistant text to judge", sessionRef(ctx.evidence)), calibrationSha256: found.recordSha256 };
@@ -72,6 +76,19 @@ async function judgeCheck(check: EvalJudgeCheck, ctx: EvaluationContext): Promis
     ...(ctx.stubJudgeTransport === undefined ? {} : { stubTransport: ctx.stubJudgeTransport }) });
   return { ...checkResult("llm_judge", judged.verdict ?? "error", judged.reason, judged.detail, judged.sessionId === null ? null : `session:${judged.sessionId}`),
     calibrationSha256: found.recordSha256 };
+}
+
+/**
+ * HP-26: the judge runs on the attempt's own route, so it is never from another vendor. Where the signed hosts file's
+ * cross-vendor rule names the "suite-judge" step, the judge is not run (an uncalibrated-style `not-run`, which never
+ * gates). Without that rule nothing changes. Only tightens: it can stop a judge, never add a pass.
+ */
+function suiteJudgeVendorRefusal(ctx: EvaluationContext): string | null {
+  const hosts = loadVerifiedHosts(ctx.workspace);
+  if (!hosts.ok || !crossVendorRequired(hosts.config.hosts.review?.crossVendor, { step: "suite-judge" })) return null;
+  const route = { providerId: ctx.provider.providerId, model: ctx.provider.model ?? null, family: providerFamily(ctx.provider.providerId), source: "declared" as const };
+  const decision = crossVendorDecision([route], route);
+  return decision.ok ? null : `the signed hosts file asks for a cross-vendor suite judge, and ${decision.reason}`;
 }
 
 async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promise<CheckResult> {

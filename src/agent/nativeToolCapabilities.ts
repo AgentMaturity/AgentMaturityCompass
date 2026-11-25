@@ -46,7 +46,10 @@ export const NATIVE_BUILTIN_CAPABILITIES: readonly NativeToolCapability[] = Obje
   { name: "terminal_send", actionClass: "WRITE_HIGH" },
   { name: "terminal_signal", actionClass: "WRITE_HIGH" },
   { name: "terminal_resize", actionClass: "WRITE_HIGH" },
-  { name: "terminal_close", actionClass: "WRITE_HIGH" }
+  { name: "terminal_close", actionClass: "WRITE_HIGH" },
+  // HP-26: an external ACP agent; each of its permission requests is put to a person as acp_delegate_permission.
+  { name: "acp_delegate", actionClass: "DATA_EXPORT" },
+  { name: "acp_delegate_permission", actionClass: "WRITE_HIGH" }
 ].map(capability => Object.freeze(capability as NativeToolCapability)));
 
 /** Whether a built-in tool is polling-shaped (the turn guards do not count its repeats). */

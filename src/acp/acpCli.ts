@@ -4,6 +4,7 @@ import { serveAcpStartupRefusal } from "./acpStartupRefusal.js";
 import { NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "./acpRuntimeContracts.js";
 import { takeNativeTaskLease } from "./nativeTaskLease.js";
 import { takeNativeTaskSteeringId } from "./acpSteering.js";
+import { registerAcpHostCommands } from "./client/acpHostsCli.js";
 import { compactionFromFlags } from "../agent/compaction/promptPressure.js";
 import type { RunOptions } from "../cli-agent-options.js";
 
@@ -22,7 +23,7 @@ import type { RunOptions } from "../cli-agent-options.js";
  * timeout: an editor may hold a session open for hours with nothing to say.
  */
 export function registerAcpCommands(program: Command): void {
-  program
+  const acp = program
     .command("acp")
     .description("Serve the Agent Client Protocol on stdio (for editors; prints nothing but frames)")
     .option("--provider <id>", "Provider route to serve", "stub")
@@ -167,4 +168,6 @@ export function registerAcpCommands(program: Command): void {
         });
       }
     });
+  // HP-26: AMC as an ACP client (sign-hosts, delegate) and the cross-vendor review command.
+  registerAcpHostCommands(program, acp);
 }

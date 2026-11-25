@@ -162,7 +162,10 @@ export const toolDefinitionSchema = z.object({
     // Exact paths (workspace-relative, absolute or `~/`) the shell may neither read nor write.
     readDeny: z.array(z.string().min(1).max(4096)).max(64).optional(),
     // Processes the shell may add to the user's count at launch (RLIMIT_NPROC); default 256.
-    maxProcesses: z.number().int().min(1).max(4096).optional()
+    maxProcesses: z.number().int().min(1).max(4096).optional(),
+    // HP-17: run the admitted command on a remote execution backend instead of the local one (src/sandbox/remoteExecution.ts).
+    // A name this build does not have refuses every call; this build has only "noop-refuse", which runs nothing.
+    remote: z.object({ backend: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/) }).strict().optional()
   }).strict().optional()
 }).superRefine((tool, ctx) => {
   // AMC overwrites the carrier argument, so it must never be an argument that carries a protected fact.

@@ -17,6 +17,7 @@ import { canonicalize } from "../utils/json.js";
 import { toolSearchTool } from "../tools/builtin/toolSearchTool.js";
 import { sessionSpillReadTool } from "../tools/builtin/sessionSpillReadTool.js";
 import { webFetchTool } from "../tools/builtin/webFetchTool.js";
+import { acpDelegatePermissionTool, acpDelegateTool } from "../tools/builtin/acpDelegateTool.js";
 import { webSearchTool, type WebSearchProvider } from "../tools/builtin/webSearchTool.js";
 import { askUserTool, type AskUserAnswerer } from "../tools/builtin/askUserTool.js";
 import { todoTool } from "../tools/builtin/todoTool.js";
@@ -481,7 +482,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       schemaVersion: "2026-09-08", auditType: "NATIVE_SHELL_CONFINEMENT", platform: process.platform,
       backend: outcome.backend, confined: outcome.confined, failure: outcome.failure,
       enforcementLevel: outcome.confined ? "enforced" : "none", boundary: shell.boundary,
-      writableRoots: outcome.confined ? outcome.writableRoots : [], enforcement: outcome.enforcement ?? null,
+      writableRoots: outcome.confined ? outcome.writableRoots : [], enforcement: outcome.enforcement ?? null, ...(outcome.remote ? { remote: outcome.remote } : {}),
       exitCode: outcome.exitCode, timedOut: outcome.timedOut, cancelled: outcome.cancelled ?? false,
       treeExitProven: outcome.treeExitProven ?? false,
       cleanupScope: namespace ? { ...cleanupScope, boundary: "linux-pid-namespace" } : cleanupScope, droppedBytes: outcome.droppedBytes ?? 0,
@@ -528,6 +529,9 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.define(askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { answerer: options.askUser } : {}) }));
   registry.define(todoTool({ sessionId: currentSessionId, record: recordNative }));
   registry.define(planTool({ sessionId: currentSessionId, record: recordNative }));
+  // HP-26: denied until the signed tools policy lists them; the agent's requests are sub-calls through this pipeline.
+  registry.define(acpDelegateTool({ record: recordNative, dispatch: input => pipeline.execute(input) }));
+  registry.define(acpDelegatePermissionTool());
   registry.define(skills.tool);
   registry.define(goalTool(options.getGoal));
   for (const tool of background.tools) registry.define(tool);

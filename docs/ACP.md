@@ -4,6 +4,7 @@
 JetBrains, and is the transport under the TypeScript and Python SDKs and Studio native tasks. Every session it opens is
 a signed, hash-chained AMC session: what the editor sees is projected from committed rows, never from the raw provider
 stream. This page lists what the server implements in the current source build, what it refuses and why.
+AMC can also be the client side, starting another ACP agent for one task: see [ACP delegates and cross-vendor review](ACP_DELEGATES.md).
 
 Schema: the vendored `@agentclientprotocol/sdk` 0.18.0 schema (`vendor/acp-schema`), against which every inbound frame
 is validated. Outbound frames are checked against the same schema in tests.

@@ -22,6 +22,7 @@ import { sessionSpillReadTool } from "./sessionSpillReadTool.js";
 import { todoTool } from "./todoTool.js";
 import { toolSearchTool } from "./toolSearchTool.js";
 import { webFetchTool } from "./webFetchTool.js";
+import { acpDelegatePermissionTool, acpDelegateTool } from "./acpDelegateTool.js";
 import { webSearchTool } from "./webSearchTool.js";
 
 /**
@@ -62,7 +63,8 @@ function inertDefinitions(workspace: string): ToolDefinition[] {
     webFetchTool({ record: never }), webSearchTool({ record: never }), askUserTool({ sessionId, record: never }),
     todoTool({ sessionId, record: never }), planTool({ sessionId, record: never }), planExitTool(() => { throw new Error("schema listing never runs a tool body"); }), skillLoadTool({ roots: [], record: never }), goalTool(),
     ...jobTools({ registry: new JobRegistry(), sessionId, ownerStep: () => undefined, run: () => { throw new Error("never runs"); } }),
-    ...new NativeTerminalTools({ workspace, sessionId }).tools()
+    ...new NativeTerminalTools({ workspace, sessionId }).tools(),
+    acpDelegateTool({ record: never }), acpDelegatePermissionTool()
   ];
 }
 

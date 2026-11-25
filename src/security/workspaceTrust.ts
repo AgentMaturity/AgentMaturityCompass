@@ -131,6 +131,7 @@ function workspaceTrustSurface(workspace: string): WorkspaceTrustSurface {
   if (grants) {
     parts.push(`shell write grants: ${grants.writableDirectories.length}`);
     if (grants.egress?.allowHosts.length) parts.push(`shell egress hosts: ${grants.egress.allowHosts.length}`);
+    if (grants.remote) parts.push(`shell remote backend: ${grants.remote.backend}`);
   }
   if (shell?.allow?.binariesAllowlist?.length) parts.push(`shell binaries: ${shell.allow.binariesAllowlist.length}`);
   const read = readPresets(workspace);

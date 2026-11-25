@@ -58,6 +58,15 @@ Keys are stable; lanes cite them.
 - HP-16 Native bash uses regex argv patterns; the tokenizer in `shellCommandPlan.ts` is not used there;
   no grants scoped by command arity.
 - HP-17 No remoting seam for native tools (container, SSH, micro-VM). Windows sandbox is a disabled prototype.
+  Lane `hosts` (2026-11-25), implemented, NOT TESTED (compiled only): the seam and one inert backend.
+  `src/sandbox/remoteExecution.ts` holds the contract (request: admitted script, workspace-relative workdir, env
+  allow-list, signed writable folders, network rule, limits, cancel signal, no file transfer; result: exit facts,
+  bounded output, a containment receipt with the backend's claim and `provenByAmc: false`) and `noop-refuse`, which
+  refuses every call with "remote execution is not configured". Only `bash.nativeSandbox.remote.backend` in the signed
+  tools policy selects it, at the one backend choice in `src/sandbox/nativeSandboxBinding.ts`; an unknown name refuses;
+  no key leaves the local backend unchanged. Jobs reach it through bash; `terminal_open` is refused while it is set.
+  No remote backend, no network code. Seam left: the shell outcome has no claimed/proven split
+  (`// lane-hosts: seam needed`). Docs: docs/REMOTE_EXECUTION_SEAM.md. Tests owed.
 
 ### Memory and context (D4, R6, R7)
 - HP-18 C13 adds bounded, person-run native session search. Persistent agent memory with a review step remains open.
@@ -127,6 +136,23 @@ Keys are stable; lanes cite them.
   stricter, composed on the parent's gate), `skills` (narrows `skill.load`), `fork: fresh` only; home/project scope,
   project wins a clash and records the home file it shadows.
 - HP-26 No ACP client/host role; only `claude-cli` as a foreign delegate; no cross-vendor review rule.
+  Lane `hosts` (2026-11-25), implemented, NOT TESTED (compiled only; the ACP client was not run against any real
+  foreign agent). ACP client in `src/acp/client/`: signed `.amc/hosts.yaml` (delegates with reviewed command, MCP
+  executable pin or acknowledged launcher, declared vendor, capabilities off by default, wall-clock and output limits);
+  `amc acp sign-hosts`; the client drives the vendored schema 0.18.0 over the existing `createAcpConnection`
+  (initialize, session/new with no MCP servers, session/prompt, session/cancel, session/update text only), scratch cwd,
+  allow-listed env without AMC or provider keys, permission requests answered allow_once only on a person's signed
+  approval (sub-call `acp_delegate_permission`, WRITE_HIGH), fs and terminal requests as `fs.read`/`fs.write`/`bash`
+  sub-calls, reply redacted, fenced, scanned and escaped. Native tool `acp_delegate` (DATA_EXPORT, approval required in
+  the body) and `amc acp delegate`. Refused under any managed floor, with `.amc/hooks.json`, in an untrusted folder,
+  on Windows. Cross-vendor review: `src/eval/crossVendorReview.ts` (provider family table, refusal on same or unknown
+  family, reviewer via `runJudge` or an ACP delegate, advisory rows that cannot approve) and `amc eval cross-review`.
+  The signed `review.crossVendor` rule is read by that command and by the suite evaluator (step `suite-judge`: the
+  judge runs on the attempt's own route, so it is `not-run: judge-not-cross-vendor`; only tightens); nothing reviews
+  tool calls of named action classes as they happen. `acp_delegate` declares its effect (applied once the prompt was
+  sent) and refuses with a definite failure before that, so the action journal never blocks the agent on it; its signed
+  entry needs `bindingFields: { destination: delegate }`. Seam left: `.amc/hosts.yaml` is signed with the workspace's
+  own key and the folder trust record does not bind its digest. Docs: docs/ACP_DELEGATES.md. Tests owed.
 - HP-27 C23 adds scripted live turn, tool call, stream, interrupt, model override and policy denial probes.
   Claude Code 2.1.296 and 2.1.325 doubles each pass seven turn, tool and policy cases. Pi 1.0.2, 1.0.4 and
   1.5.2 doubles each pass five tool, guard and floor cases. Pi has no turn pair or AMC approval round trip.
@@ -265,6 +291,10 @@ first, then either keeps the decision or writes here why it changes.
   trust-list signature); a judge-only criterion is advisory and cannot be required; without a
   calibration the check is `not-run: judge-uncalibrated`. The repo holds D-12's uses, not its own text (no decision
   record defines it); the reason above is the one the code and docs give.
+  Lane `hosts` (HP-26, 2026-11-25) keeps D-12 for suites and adds one uncalibrated use outside them: the
+  cross-vendor reviewer (`amc eval cross-review`) runs through `runJudge` with no calibration record. It is allowed
+  because its result is advisory evidence only (`advisory: true`, `canApprove: false`), never a gate, a score or an
+  approval, and the docs say it is one model's uncalibrated opinion.
 - Sub-agent `model` must be `inherit`; "auto" and "on-failure" approval modes are refused; OpenAI
   reasoning output is refused; `scimAdapter` is unmounted. HP-10 and HP-25 read each reason first.
   Lane `hooks` (HP-25, 2026-11-24) keeps the reason (a child runs on its parent's pinned route; route policy,
