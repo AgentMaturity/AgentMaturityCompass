@@ -30,12 +30,17 @@ function reasoningMemoryDigest(item: ReasoningMemoryItem): string {
   return sha256Hex(canonicalize(rest));
 }
 
-type Approvals = { accepted: Set<string>; baseline: Set<string>; baselineAgents: Set<string> };
-const key = (agentId: string, memoryId: string, digest: string) => `${agentId}\0${memoryId}\0${digest}`;
+/**
+ * `approved`: per agent and memory ID, the digest the newest signed decision approved, or null when that decision was a
+ * reject. Rows are applied in ledger order, so a later reject, or a later accept or baseline entry naming another
+ * digest, cancels every earlier approval of that memory ID.
+ */
+type Approvals = { approved: Map<string, string | null>; baselineAgents: Set<string> };
+const key = (agentId: string, memoryId: string) => `${agentId}\0${memoryId}`;
 
 /** Signed memory rows, verified through the ledger chain up to the newest one. Throws when they cannot be verified. */
 export function readMemoryApprovals(workspace: string): Approvals {
-  const out: Approvals = { accepted: new Set(), baseline: new Set(), baselineAgents: new Set() };
+  const out: Approvals = { approved: new Map(), baselineAgents: new Set() };
   if (!existsSync(join(workspace, ".amc"))) return out;
   const ledger = openLedger(workspace, { readonly: true });
   try {
@@ -51,13 +56,13 @@ export function readMemoryApprovals(workspace: string): Approvals {
       const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
       if (row.event_type !== "audit" || typeof meta.agentId !== "string") throw new Error("a memory review record is malformed");
       if (meta.auditType === REVIEW_AUDIT_TYPE && row.session_id.startsWith(REVIEW_SESSION_PREFIX)) {
-        if (meta.decision === "accept" && typeof meta.subjectId === "string" && typeof meta.itemSha256 === "string") {
-          out.accepted.add(key(meta.agentId, meta.subjectId, meta.itemSha256));
-        }
+        if (typeof meta.subjectId !== "string" || (meta.decision !== "accept" && meta.decision !== "reject")) throw new Error("a memory review record is malformed");
+        // The newest decision wins: a reject cancels, an accept replaces any earlier digest.
+        out.approved.set(key(meta.agentId, meta.subjectId), meta.decision === "accept" && typeof meta.itemSha256 === "string" ? meta.itemSha256 : null);
       } else if (meta.auditType === BASELINE_AUDIT_TYPE && row.session_id.startsWith(BASELINE_SESSION_PREFIX) && Array.isArray(meta.items)) {
         out.baselineAgents.add(meta.agentId);
         for (const entry of meta.items as Array<{ memoryId?: unknown; itemSha256?: unknown }>) {
-          if (typeof entry.memoryId === "string" && typeof entry.itemSha256 === "string") out.baseline.add(key(meta.agentId, entry.memoryId, entry.itemSha256));
+          if (typeof entry.memoryId === "string" && typeof entry.itemSha256 === "string") out.approved.set(key(meta.agentId, entry.memoryId), entry.itemSha256);
         }
       } else {
         throw new Error("a memory review record is malformed");
@@ -93,11 +98,17 @@ export function gateReasoningMemory(workspace: string, agentId: string, entries:
     const problem = itemIntegrityProblem(workspace, file, item);
     if (problem) { hold(problem); continue; }
     if (!approvals) { hold(`the signed review records could not be checked: ${approvalError}`); continue; }
-    const id = key(agentId, item.memoryId, item.itemSha256);
-    if (approvals.accepted.has(id) || approvals.baseline.has(id)) { loadable.push(item); continue; }
-    hold(approvals.baselineAgents.has(agentId)
-      ? "no signed acceptance names this item and digest"
+    const approved = approvals.approved.get(key(agentId, item.memoryId));
+    if (approved === item.itemSha256) { loadable.push(item); continue; }
+    hold(approved === null ? "the newest signed decision for this item is a reject"
+      : approved !== undefined ? "the newest signed approval of this item names another digest"
+      : approvals.baselineAgents.has(agentId) ? "no signed acceptance names this item and digest"
       : "no signed acceptance names this item and digest, and no list of pre-gate items was recorded (amc memory retrieve --record-existing)");
   }
   return { loadable, held };
+}
+
+/** True only when the item has an artifact signature file that verifies against the workspace key. */
+export function hasVerifyingSignature(workspace: string, file: string): boolean {
+  return existsSync(artifactSigPath(file)) && readAndVerifyArtifactFileSignature({ workspace, path: file, artifactKind: "reasoning-memory-item" }).valid;
 }
