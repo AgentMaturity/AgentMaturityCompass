@@ -2683,7 +2683,10 @@ components:
                   enum:
                     - pending
                 turn:
-                  type: "null"
+                  type: integer
+                  enum:
+                    - null
+                  nullable: true
                 reason:
                   type: string
               description: Sent, and not read by the agent within Studio's 10 s answer window (it is on a tool call or an

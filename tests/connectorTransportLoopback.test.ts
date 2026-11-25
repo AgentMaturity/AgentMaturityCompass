@@ -33,7 +33,9 @@ function makeCertificates(directory: string) {
     key: readFileSync(join(directory, "server.key")), cert: readFileSync(join(directory, "server.pem")) };
 }
 
-test.runIf(process.env.AMC_TEST_CONNECTOR_LOOPBACK === "1")("pins a real TLS socket and requires the signed CA for a private trust chain", async () => {
+// Loopback only, no network: runs wherever OpenSSL is on PATH (it was opt-in and so never ran). AMC_TEST_CONNECTOR_LOOPBACK=1
+// forces it, so a host without OpenSSL fails with the install hint instead of skipping.
+test.runIf(process.env.AMC_TEST_CONNECTOR_LOOPBACK === "1" || resolveCommand("openssl") !== null)("pins a real TLS socket and requires the signed CA for a private trust chain (needs OpenSSL on PATH)", async () => {
   const directory = mkdtempSync(join(tmpdir(), "amc-connector-loopback-"));
   const requests: Array<{ sni: string | false | null; authorization?: string; body: string }> = [];
   let server: ReturnType<typeof createServer> | undefined;

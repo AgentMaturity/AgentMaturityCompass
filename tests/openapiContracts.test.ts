@@ -95,7 +95,8 @@ describe("full OpenAPI contract", () => {
     expect(spec.components.schemas.NativeTaskSteerResponse).toMatchObject({
       properties: { data: { oneOf: [
         { required: ["status", "turn", "requestEventId"] },
-        { required: ["status", "turn", "reason"], properties: { status: { enum: ["not-consumed", "refused"] } } }
+        { required: ["status", "turn", "reason"], properties: { status: { enum: ["not-consumed", "refused"] } } },
+        { required: ["status", "turn", "reason"], properties: { status: { const: "pending" }, turn: { type: ["integer", "null"], enum: [null] } } }
       ] } }
     });
   });

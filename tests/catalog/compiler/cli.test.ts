@@ -204,7 +204,7 @@ beforeAll(() => {
     packageJsonSha256: hashFile(join(ownedPackage, "package.json")), dependencyLink: readlinkSync(join(ownedPackage, "node_modules")),
     boundary: "Unchanged physical compiled package plus labelled disk catalog; dependencies shared without writes; not installed-package or OS read-only proof" });
   packageHealthy = true;
-});
+}, 120_000); // Copies and hashes the whole compiled dist (about 6,700 files) twice; under a full parallel run that outlasts 10 s.
 afterEach(({ task }) => {
   for (const f of fixtures.splice(0)) {
     if (task.result?.state === "fail") {
@@ -226,7 +226,7 @@ afterAll(() => {
     if (packageParent && packageHealthy && !retainPackage) rmSync(packageParent, { recursive: true, force: true });
     else if (packageParent) console.error(`P1-10 CLI package retained ${packageParent}`);
   }
-});
+}, 120_000); // Re-hashes and removes the whole dist copy.
 
 describe("catalog compiler actual cold CLI with a synthetic disk catalog", () => {
   test("ready exits 0 and produces a real pinned-auditor plan signature", () => {
