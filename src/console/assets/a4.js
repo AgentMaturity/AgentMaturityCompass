@@ -20,7 +20,7 @@ import { syncWaiting } from "./homeView.js";
 import { approvalPeopleHtml } from "./dailyView.js";
 
 // A second request's people, read with the route that writes nothing; the last answer is drawn at once on each render.
-const secondPeople = new Map();
+const secondPeople = new Map(), WAIT = '<p class="muted" role="status">Loading…</p>';
 function showSecondPeople() {
   const holder = root?.querySelector("[data-a4-second]"), id = holder?.getAttribute("data-a4-second");
   if (!id) return;
@@ -107,7 +107,7 @@ function placeHomeCard(card, { waiting, empty }) {
 
 function mountProject(projectId, options) {
   const projectPath = (sub) => `${API}/projects/${encodeURIComponent(projectId)}${sub}`;
-  const state = { project: null, readiness: null, headReadiness: null, gates: [], revision: null, stageRevision: null, comments: [], members: null, diff: null, refs: [], options };
+  const state = { project: null, readiness: null, headReadiness: null, gates: [], revision: null, stageRevision: null, comments: [], members: null, diff: null, refs: [], options, laterRead: false };
   let stage = null, activeCard = params.get("card") || "specification", cursor = 0, timer = null;
   const invited = []; // what each Add a person answered on this page (first passwords included), never stored
   let loading = null, loadAgain = false;
@@ -222,6 +222,9 @@ function mountProject(projectId, options) {
     const shown = shownReview();
     if (reviewed === null && pinnable(shown)) reviewed = shown;
     render();
+    // HP-48: Studio serves each read in turn, so the page draws first; comments, members, diff and refs follow ("Loading…").
+    Object.assign(state, await readLater(state.project), { laterRead: true });
+    render();
     void startFromPack();
     showClaims(claimSink); // a failed load leaves the previous load's labels beside the previous load's content
   }
@@ -232,18 +235,12 @@ function mountProject(projectId, options) {
     // under the next one. The header says when the project is at another stage (movedNote).
     const viewStage = stage ?? (view.STAGES.includes(params.get("stage")) ? params.get("stage")
       : view.STAGES.includes(project.stage) ? project.stage : "activate");
-    const [readiness, gates, revision, comments, members, diff, revisions, refs, headReadiness] = await Promise.all([
+    const [readiness, gates, revision, revisions, headReadiness] = await Promise.all([
       apiNativeRequest(projectPath(`/readiness?stage=${viewStage}`)).then((data) => one(data, "readiness")),
       apiNativeRequest(projectPath("/gates")).then((data) => listOf(data, "gates")),
       // The resolved view (P2-42): Adapt's derived parts put back and checked by Studio; the stored form binds them by sha256.
       project.revisionNo > 0 ? apiNativeRequest(projectPath(`/revisions/${project.revisionNo}/resolved`)).then((data) => one(data, "revision")) : null,
-      apiNativeRequest(projectPath("/comments")).then((data) => listOf(data, "comments")),
-      apiNativeRequest(projectPath("/members")).catch((error) => ({ error: errorText(error) })),
-      project.revisionNo > 1
-        ? apiNativeRequest(projectPath(`/revisions/diff?from=${project.revisionNo - 1}&to=${project.revisionNo}`)).catch((error) => ({ error: errorText(error) }))
-        : null,
       apiNativeRequest(projectPath("/revisions")).then((data) => listOf(data, "revisions")),
-      apiNativeRequest(projectPath(`/evidence?revision=${project.revisionNo}`)).then((data) => listOf(data, "refs")),
       // Viewing another stage, the route draws the project's own stage from that stage's readiness (a hold, a release
       // this Studio cannot make), as Home and the Build page do; a failed read only leaves that waypoint less precise.
       viewStage === project.stage ? null : apiNativeRequest(projectPath("/readiness")).then((data) => one(data, "readiness"), () => null)
@@ -256,8 +253,12 @@ function mountProject(projectId, options) {
       : one(await apiNativeRequest(projectPath(`/revisions/${stageNo}/resolved`)), "revision");
     // Whether Studio's recorded understanding was made for the answers shown: after a reload Confirm binds the head shown then.
     const understandingCurrent = await start.understandingIsCurrent(stageRevision?.spec).catch(() => false);
-    return { project, readiness, headReadiness, gates, revision, stageRevision, comments, members, diff, refs, stage: viewStage, understandingCurrent };
+    return { project, readiness, headReadiness, gates, revision, stageRevision, stage: viewStage, understandingCurrent };
   }
+  const readLater = (project) => Promise.all([apiNativeRequest(projectPath("/comments")).then((data) => listOf(data, "comments")),
+    apiNativeRequest(projectPath("/members")).catch((error) => ({ error: errorText(error) })), project.revisionNo < 2 ? null
+      : apiNativeRequest(projectPath(`/revisions/diff?from=${project.revisionNo - 1}&to=${project.revisionNo}`)).catch((error) => ({ error: errorText(error) })),
+    apiNativeRequest(projectPath(`/evidence?revision=${project.revisionNo}`)).then((data) => listOf(data, "refs"))]).then(([comments, members, diff, refs]) => ({ comments, members, diff, refs }));
 
   function render() {
     const fields = () => new Map([...root.querySelectorAll("[name]")].map((field) => [draftKey(field), field]).filter(([key]) => key));
@@ -281,10 +282,10 @@ function mountProject(projectId, options) {
         <span title="revision ${view.esc(project.revisionNo)}, head ${view.esc(project.headSeq)}">version ${view.esc(project.revisionNo)}</span></p>${view.stageLinks(project, stage)}${view.movedNote(project, stage)}
         <p class="muted">${view.esc(readiness.claimBoundary)}</p><h4>The eight steps of a stage</h4><div id="a4Steps"></div></div></details>
       <div class="a4-cards">${stageCards(stage).map((card) => view.renderCard(card, ctx, state.comments)).join("")}</div>
-      <section class="card"><h4>What changed since the last version</h4>${state.diff?.error ? `<p class="status-bad">${view.esc(state.diff.error)}</p>`
+      <section class="card"><h4>What changed since the last version</h4>${!state.laterRead ? WAIT : state.diff?.error ? `<p class="status-bad">${view.esc(state.diff.error)}</p>`
         : view.renderDifferences(state.diff, project)}</section>
       <section class="card" id="a4Missing" tabindex="-1"><h4>What this step still needs <small class="a4-code">(Missing requirements)</small></h4>${view.renderMissing(readiness, stage, (key) => view.nameOf(ctx, key))}</section>
-      ${view.renderLanes(readiness, state.refs, project.revisionNo)}${view.renderApprovalsBar(ctx)}${view.renderMembers(ctx)}
+      ${state.laterRead ? view.renderLanes(readiness, state.refs, project.revisionNo) : `<section class="card">${WAIT}</section>`}${view.renderApprovalsBar(ctx)}${state.laterRead ? view.renderMembers(ctx) : ""}
       <section class="card"><h4>Here now</h4><div id="a4Presence"></div></section>`;
     renderHandholdingSteps(root.querySelector("#a4Steps"), view.stepRows(project, stage));
     showSecondPeople();
