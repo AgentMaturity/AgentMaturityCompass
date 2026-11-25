@@ -4,6 +4,8 @@ import { inMonitoringPeriod, monitoringMeta, type MonitoringGap, type Monitoring
 import { LIFECYCLE_AUDIT } from "./governanceLifecycle.js";
 import { UPDATE_POLICY_DECISION_AUDIT, updatePolicyRowsOf } from "./updatePolicyEvidence.js";
 import { agentVersionManifestSchema, manifestDigest } from "./versionManifest.js";
+import { CANARY_CHANGE_AUDIT, canaryChangeOf } from "./canaryPlan.js";
+import { driftReportSummaryOf, TRAFFIC_DRIFT_AUDIT } from "./trafficDriftRecord.js";
 
 const TOOLHUB_DENIALS = new Set(["TOOLHUB_BYPASS_ATTEMPTED", "TOOLHUB_GOVERNED_CALL_DENIED", "EXECUTE_FROZEN_ACTIVE", "BUDGET_EXCEEDED",
   "EXEC_TICKET_MISSING", "EXEC_TICKET_INVALID", "MANAGED_APPROVAL_REQUIRED", "AGENT_NOT_ACTIVE", "ACTION_DISPATCH_DENIED", "APPROVAL_REPLAY_ATTEMPTED", "APPROVAL_QUORUM_FAILED"]);
@@ -48,6 +50,14 @@ function addSuiteAttempt(attempts: Map<string, Attempt[]>, open: EvidenceEvent, 
   return true;
 }
 
+/** The version a verified session ran in the period: its last admitted update decision before its first turn there. */
+export function sessionStartVersion(scope: MonitoringScope, rows: readonly EvidenceEvent[]) {
+  const firstTurn = rows.findIndex(row => row.event_type === "turn/start" && inMonitoringPeriod(scope, row.ts));
+  const policies = firstTurn < 0 ? [] : updatePolicyRowsOf(rows.slice(0, firstTurn).filter(row => row.ts <= rows[firstTurn]!.ts
+    && row.meta_json.includes(UPDATE_POLICY_DECISION_AUDIT))).filter(row => row.agentId === scope.agentId && row.decision !== "refuse");
+  return { firstTurn, start: policies.at(-1) };
+}
+
 function projectVersions(scope: MonitoringScope, evidence: CheckedEvidence, audits: readonly Audit[]) {
   const suiteVersions = new Map<string, Set<string>>(), suiteAttempts = new Map<string, Attempt[]>();
   const versions = new Map<string, Version>();
@@ -60,10 +70,7 @@ function projectVersions(scope: MonitoringScope, evidence: CheckedEvidence, audi
   };
   lifecycleApprovals(scope, audits, versionFor);
   const sessions = evidence.verified.map(({ id, open, rows }) => {
-    const firstTurn = rows.findIndex(row => row.event_type === "turn/start" && inMonitoringPeriod(scope, row.ts));
-    const policies = firstTurn < 0 ? [] : updatePolicyRowsOf(rows.slice(0, firstTurn).filter(row => row.ts <= rows[firstTurn]!.ts
-      && row.meta_json.includes(UPDATE_POLICY_DECISION_AUDIT))).filter(row => row.agentId === scope.agentId && row.decision !== "refuse");
-    const start = policies.at(-1);
+    const { firstTurn, start } = sessionStartVersion(scope, rows);
     if (start?.versionDigest) {
       const version = versionFor(start.versionDigest);
       version.sessions++;
@@ -168,6 +175,20 @@ function projectDrift(evidence: CheckedEvidence, audits: readonly Audit[], gaps:
   }).sort(byTime);
 }
 
+/** HP-42: canary plans, holds, promotions and rollbacks, and traffic drift reports, signed in the period. */
+function projectCanary(audits: readonly Audit[]) {
+  const changes = audits.flatMap(({ row, auditType, meta }) => {
+    const change = auditType === CANARY_CHANGE_AUDIT ? canaryChangeOf(meta) : null;
+    return change === null ? [] : [{ eventId: row.id, ts: row.ts, planId: change.plan.planId, change: change.change, status: change.status,
+      automatic: change.automatic, candidateVersionDigest: change.plan.candidateVersionDigest, actor: change.actor, reason: change.reason }];
+  }).sort(byTime);
+  const driftReports = audits.flatMap(({ row, auditType, meta }) => {
+    const report = auditType === TRAFFIC_DRIFT_AUDIT ? driftReportSummaryOf(meta) : null;
+    return report === null ? [] : [{ eventId: row.id, ts: row.ts, ...report }];
+  }).sort(byTime);
+  return { changes, driftReports };
+}
+
 export function projectMonitoringEvidence(scope: MonitoringScope, evidence: CheckedEvidence, gaps: MonitoringGap[]) {
   const rows = [...evidence.operations, ...evidence.verified.flatMap(session => session.rows)];
   const allAudits = auditsFor(scope, rows);
@@ -176,5 +197,6 @@ export function projectMonitoringEvidence(scope: MonitoringScope, evidence: Chec
   return { seenAt: [...audits.map(({ row }) => row.ts), ...evidence.verified.flatMap(session => session.rows
     .filter(row => inMonitoringPeriod(scope, row.ts)).map(row => row.ts))],
     sessions, versions, denials: projectDenials(audits), killSwitches: projectKills(scope, allAudits),
-    suites: projectSuites(audits, suiteVersions, suiteAttempts), driftChecks: projectDrift(evidence, audits, gaps), budgetRefusals: projectBudgets(scope, audits, evidence) };
+    suites: projectSuites(audits, suiteVersions, suiteAttempts), driftChecks: projectDrift(evidence, audits, gaps), budgetRefusals: projectBudgets(scope, audits, evidence),
+    canary: projectCanary(audits) };
 }
