@@ -28,6 +28,7 @@ import { resolveSpilledInboxPayload } from "../session/spill/spillInput.js";
 import { readLoopInboxMeta, validClientRequestId } from "../session/loopEventMeta.js";
 import type { InboxOrigin, InboxSpliceOp, InboxSteeringMeta, InboxTarget, LoopInboxMeta, SteeringDisposition } from "../session/loopEventMeta.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
+import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import type { SessionService } from "../session/sessionService.js";
 import { isolatedNotify, type InboxMessage, type InboxReceipt, type LoopNotification } from "./loopTypes.js";
 import { decodeNativeImageInput, encodeNativeImageInput, NATIVE_IMAGE_INPUT_FORMAT, snapshotNativeImages, type NativeImageInput } from "../attachments/nativeImageInput.js";
@@ -69,8 +70,9 @@ export class LoopInbox {
   constructor(session: SessionService, notify: (notification: LoopNotification) => void) {
     this.session = session;
     this.notify = isolatedNotify(notify);
-    this.replay();
-    this.expireInterruptedSteering();
+    const events = this.session.readEvents();
+    this.replay(events);
+    this.expireInterruptedSteering(events);
   }
 
   get nextTurn(): readonly InboxMessage[] {
@@ -171,18 +173,59 @@ export class LoopInbox {
     return [...this.steering].filter(([messageId, attribution]) => attribution.surface === "cli" && !queued.has(messageId));
   }
 
-  private expireInterruptedSteering(): void {
+  private expireInterruptedSteering(events: readonly EvidenceEvent[]): void {
+    const signed = events.filter(row => row.writer_sig && row.writer_sig !== "unsigned");
     for (const [messageId, steering] of this.steering) {
       if (steering.surface === "cli") {
         if (!TARGETS.some(target => this.state[target].some(item => item.messageId === messageId))) this.steering.delete(messageId);
         continue;
       }
-      // A claimed input may already be in the conversation after a process crash.
-      // Refuse recovery if the signed journal cannot establish its final disposition.
-      if (!this.nextStep.some(item => item.messageId === messageId)) throw new Error("An interrupted steering claim requires session inspection.");
+      const turn = steering.targetTurn;
+      if (turn !== null && !this.nextStep.some(item => item.messageId === messageId)) {
+        const projected = this.interruptedProjections(signed, messageId, turn, steering.projection === "identified");
+        const sourceIds = new Set(projected.map(row => row.id));
+        const request = projected.length === 0 ? undefined : signed.slice(signed.indexOf(projected[0]!) + 1).find(row =>
+          row.event_type === "request/header" && extractEnvelope(row.meta_json)?.turn === turn
+          && parseRequestHeaderMeta(row.meta_json)?.sourceEventIds.some(id => sourceIds.has(id)));
+        if (request !== undefined) {
+          this.recordSteering(steering, { messageId, status: "consumed", turn, requestEventId: request.id, repeatGuardReset: null });
+          continue;
+        }
+        if (projected.length > 0) {
+          const live = new Set(this.session.liveSurfaceEntries().map(entry => entry.originEventId));
+          const originEventIds = projected.map(row => row.id).filter(id => live.has(id));
+          if (originEventIds.length > 0) this.session.dropSurfaceRange({ originEventIds, reason: "Steering was interrupted before a request was recorded." });
+        }
+      }
       this.cancelNextStep(messageId);
       this.recordSteering(steering, { messageId, status: "not-consumed", turn: steering.targetTurn, reason: "interrupted" });
     }
+  }
+
+  private interruptedProjections(rows: readonly EvidenceEvent[], messageId: string, turn: number, identified: boolean): EvidenceEvent[] {
+    const users = rows.filter(row => row.event_type === "user/message" && extractEnvelope(row.meta_json)?.turn === turn);
+    const exact = users.filter(row => JSON.parse(row.meta_json).sourceSteeringMessageId === messageId);
+    if (identified || exact.length > 0) return exact;
+
+    // Early owned-steer rows predate the projection ID. A projection could only occur in the step following its signed claim.
+    const claim = rows.findIndex(row => {
+      if (row.event_type !== "loop/inbox" || extractEnvelope(row.meta_json)?.turn !== turn) return false;
+      const meta = readLoopInboxMeta(row.meta_json);
+      return meta?.op === "claim" && meta.messageIds.includes(messageId);
+    });
+    if (claim === -1) return [];
+    const step = rows.slice(claim + 1).find(row => row.event_type === "step/start" && extractEnvelope(row.meta_json)?.turn === turn);
+    if (step === undefined) return [];
+    const insertion = rows.slice(0, claim).find(row => {
+      const meta = row.event_type === "loop/inbox" ? readLoopInboxMeta(row.meta_json) : null;
+      return meta?.op === "insert" && meta.messageIds[0] === messageId;
+    });
+    if (insertion === undefined) return [];
+    const bytes = readQueuedInputBytes(this.session.workspace, rows, insertion, messageId, { what: "agent inbox: interrupted steer", consequence: "steering provenance cannot be replayed." });
+    const digest = sha256Hex(bytes);
+    const stepNumber = extractEnvelope(step.meta_json)?.step;
+    return users.filter(row => row.payload_sha256 === digest && extractEnvelope(row.meta_json)?.step === stepNumber
+      && JSON.parse(row.meta_json).sourceSteeringMessageId === undefined);
   }
 
   /** The first durable admission, including messages already claimed or withdrawn. */
@@ -195,7 +238,7 @@ export class LoopInbox {
     if (typeof messageId !== "string" || !messageId || messageId.length > 128 || /[\x00-\x20\x7f]/.test(messageId)) throw new Error("messageId must name one exact queued message.");
     for (const target of TARGETS) {
       const index = this.state[target].findIndex(message => message.messageId === messageId);
-      if (index >= 0) return this.splice(target, index, 1, "cancel").length === 1;
+      if (index >= 0) return this.splice(target, index, 1, "cancel", "withdrawn").length === 1;
     }
     return false;
   }
@@ -240,7 +283,8 @@ export class LoopInbox {
     target: InboxTarget,
     start: number,
     deleteCount: number,
-    op: Extract<InboxSpliceOp, "claim" | "cancel">
+    op: Extract<InboxSpliceOp, "claim" | "cancel">,
+    reason: "cancelled" | "withdrawn" = "cancelled"
   ): readonly InboxMessage[] {
     const list = this.state[target];
     const count = Math.min(Math.max(deleteCount, 0), list.length - start);
@@ -263,15 +307,14 @@ export class LoopInbox {
     const removed = list.splice(start, count);
     if (op === "cancel") for (const { messageId } of removed) {
       const steering = this.steering.get(messageId);
-      if (steering?.surface === "cli") this.recordSteering(steering, { messageId, status: "dropped", turn: steering.targetTurn, reason: "cancelled" });
+      if (steering?.surface === "cli") this.recordSteering(steering, { messageId, status: "dropped", turn: steering.targetTurn, reason });
     }
     this.notify({ kind: "inbox", op, target, messageIds: removed.map((message) => message.messageId) });
     return removed;
   }
 
   /** Rebuild the two lanes from this session's committed `loop/inbox` rows. */
-  private replay(): void {
-    const events = this.session.readEvents();
+  private replay(events: readonly EvidenceEvent[]): void {
     for (const event of events) {
       if (event.event_type !== "loop/inbox") {
         continue;

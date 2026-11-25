@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { denyPromptByCommandHooks } from "../extensions/nativeCommandHooks.js";
 import { getMode } from "../mode/mode.js";
-import type { InboxSteeringMeta } from "../session/loopEventMeta.js";
+import type { InboxSteeringMeta, SteeringRefusalReason } from "../session/loopEventMeta.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import type { SessionService } from "../session/sessionService.js";
@@ -17,6 +17,7 @@ export type SteeringResult =
 const MAX_STEER_BYTES = 16 * 1024;
 const MAX_STEERS_PER_TURN = 4;
 const STUDIO_CONTROLS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+const UNSIGNED_REFUSAL = "Steering requires signing. AMC cannot record a signed refusal with AMC_NO_SIGN.";
 
 type Pending = { readonly resolve: (result: SteeringResult) => void; readonly reject: (error: unknown) => void };
 type Turn = {
@@ -24,6 +25,7 @@ type Turn = {
   readonly signal: AbortSignal;
   readonly screening: AbortController;
   readonly pending: Map<string, Pending>;
+  readonly hookRuns: Set<Promise<void>>;
   count: number;
 };
 
@@ -53,7 +55,7 @@ export class TurnSteering {
   }
 
   open(turn: number, signal: AbortSignal): void {
-    this.turn = { turn, signal, pending: new Map(), screening: new AbortController(), count: 0 };
+    this.turn = { turn, signal, pending: new Map(), hookRuns: new Set(), screening: new AbortController(), count: 0 };
   }
 
   legacy(targetTurn: number | null): InboxSteeringMeta {
@@ -62,21 +64,31 @@ export class TurnSteering {
 
   admit(text: string, owner: SteeringOwner, revalidate?: () => boolean): Promise<SteeringResult> {
     const turn = this.turn;
-    const refuse = (reason: string): Promise<SteeringResult> => Promise.resolve({ status: "refused", turn: turn?.turn ?? null, reason });
-    if (!turn || turn.signal.aborted) return refuse("There is no active turn to steer.");
+    const refuse = (reasonClass: SteeringRefusalReason, reason: string): Promise<SteeringResult> => {
+      const surface = owner?.surface;
+      if (surface === "chat" || surface === "sdk" || surface === "acp" || surface === "studio") {
+        this.session.recordSteeringRefusal(surface, reasonClass);
+      }
+      return Promise.resolve({ status: "refused", turn: turn?.turn ?? null, reason });
+    };
+    if (process.env.AMC_NO_SIGN === "1") return Promise.resolve({ status: "refused", turn: turn?.turn ?? null, reason: UNSIGNED_REFUSAL });
+    if (!turn || turn.signal.aborted) return refuse("no-active-turn", "There is no active turn to steer.");
+    if (agentMarker() !== null || getMode(this.session.workspace) !== "owner") return refuse("agent-mode", "Only the active turn owner can steer.");
     if (!this.owner || owner?.surface !== this.owner.surface || owner?.principalRef !== this.owner.principalRef
-      || !this.authorized(revalidate)) return refuse("Only the active turn owner can steer.");
+      || revalidate?.() === false) return refuse("wrong-owner", "Only the active turn owner can steer.");
     const reason = textRefusal(text, this.owner);
-    if (reason) return refuse(reason);
-    if (turn.count >= MAX_STEERS_PER_TURN) return refuse("This turn has reached its limit of four steering submissions.");
+    if (reason) return refuse(typeof text === "string" && Buffer.byteLength(text, "utf8") > MAX_STEER_BYTES ? "oversize" : "invalid-text", reason);
+    if (turn.count >= MAX_STEERS_PER_TURN) return refuse("turn-limit", "This turn has reached its limit of four steering submissions.");
     this.session.assertDispatchFence();
     turn.count++;
-    const messageId = randomUUID(), steering = { ...this.owner, targetTurn: turn.turn };
+    const messageId = randomUUID(), steering = { ...this.owner, targetTurn: turn.turn, projection: "identified" } as const;
     const result = new Promise<SteeringResult>((resolve, reject) => turn.pending.set(messageId, { resolve, reject }));
-    void this.screen(turn, messageId, text, steering, revalidate).catch(error => {
+    const hookRun = this.screen(turn, messageId, text, steering, revalidate).catch(error => {
       turn.pending.get(messageId)?.reject(error);
       turn.pending.delete(messageId);
     });
+    turn.hookRuns.add(hookRun);
+    void hookRun.then(() => turn.hookRuns.delete(hookRun));
     return result;
   }
 
@@ -87,14 +99,14 @@ export class TurnSteering {
   private async screen(turn: Turn, messageId: string, text: string, steering: InboxSteeringMeta, revalidate?: () => boolean): Promise<void> {
     const current = () => this.turn === turn && !turn.signal.aborted;
     const denied = await denyPromptByCommandHooks({ workspace: this.session.workspace, prompt: text, sessionId: this.session.sessionId,
-      signal: AbortSignal.any([turn.signal, turn.screening.signal]), record: row => {
-        if (current()) this.session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row });
-      } });
+      signal: AbortSignal.any([turn.signal, turn.screening.signal]), record: row =>
+        this.session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row }) });
     if (!current()) return; // The turn-close path owns its disposition.
     this.session.assertDispatchFence();
     if (denied !== undefined || !this.authorized(revalidate)) {
-      const reason = denied === undefined ? "Only the active turn owner can steer." : `Prompt refused by hook: ${denied}`;
-      this.inbox.recordSteering(steering, { messageId, status: "refused", turn: turn.turn, reason });
+      const unsigned = process.env.AMC_NO_SIGN === "1";
+      const reason = unsigned ? UNSIGNED_REFUSAL : denied === undefined ? "Only the active turn owner can steer." : `Prompt refused by hook: ${denied}`;
+      if (!unsigned) this.inbox.recordSteering(steering, { messageId, status: "refused", turn: turn.turn, reason: denied === undefined ? "owner-authority-changed" : "hook-denied" });
       turn.pending.get(messageId)?.resolve({ status: "refused", turn: turn.turn, reason });
       turn.pending.delete(messageId);
       return;
@@ -137,7 +149,7 @@ export class TurnSteering {
     }
   }
 
-  close(reason: string): void {
+  async close(reason: string): Promise<void> {
     const turn = this.turn;
     this.turn = null; // Close admission synchronously before cleanup or observers run.
     if (!turn) return;
@@ -152,6 +164,8 @@ export class TurnSteering {
     } catch (error) {
       for (const pending of turn.pending.values()) pending.reject(error);
       throw error;
+    } finally {
+      await Promise.all(turn.hookRuns);
     }
   }
 

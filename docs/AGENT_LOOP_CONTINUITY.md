@@ -64,6 +64,7 @@ Limits, stated:
 - The terminal operator can type `/steer MESSAGE` while a chat task is running. Chat sends that line through the task's private IPC connection. Approval and agent questions use the terminal while they are open. Each steering message has a 16 KiB UTF-8 limit and each turn accepts up to four. Chat reports whether the message reached a model request in that turn. Scripts can use `--steer` and `--steer-after` or fork the run with legacy IPC.
 - The [SDK](NATIVE_SDK.md), [ACP](ACP.md) and [Studio API](NATIVE_STUDIO_TASKS.md) accept text from the owner of the active turn. They use the same 16 KiB text and four-submission limits as chat. The workspace's prompt-submit hooks can refuse it.
 - Turn-owned steering can enter the next scheduled model request at a step boundary. If the turn finishes before that happens, the caller receives a not-consumed result and the text expires. Legacy CLI steering can still wake an idle driver or carry into another turn.
+- If the writer crashes, explicit continuation settles any unfinished steering from the signed log. A request header that cites the steer establishes consumption. Otherwise the steer expires as interrupted and any unsent projection is removed before the next prompt.
 - `amc session show` reports the surface, principal reference and signed steering outcome. Repeat-tool counts reset when a signed request includes the steering text.
 
 ## Run limits

@@ -105,7 +105,6 @@ export type AMCNativeMcpStatus = NativeMcpStatus;
    */
   readonly env?: NodeJS.ProcessEnv;
   /** A lease minted for this runtime alone (Studio native tasks): handed to the child over an inherited pipe, never its environment. */ readonly leaseToken?: string;
-  /** @internal Verified Studio descriptor bound to this private task runtime. */ readonly studioSteeringTaskId?: string;
   /** Opt in to merging the whole parent environment under `env` (the pre-WP36 default). */
   readonly inheritEnv?: boolean;
   readonly timeoutMs?: number;
@@ -332,7 +331,8 @@ export class AMCNativeClient {
     const abort = () => client.fail(new AMCNativeCancelledError("native client startup was cancelled"));
     try {
       signal?.addEventListener("abort", abort, { once: true });
-      const result = await client.request("initialize", { protocolVersion: 1, clientCapabilities: { _meta: { "dev.agentmaturity.amc": { currentPlanUpdates: "amc-current-plan-v1" } } } })
+      const result = await client.request("initialize", { protocolVersion: 1,
+        clientCapabilities: { _meta: { "dev.agentmaturity.amc": { currentPlanUpdates: "amc-current-plan-v1", steerPromptId: true } } } })
         .catch((error: unknown) => { throw asStartupRefusal(error); });
       if (result.protocolVersion !== 1 || !object(result.agentInfo) || result.agentInfo.name !== "agent-maturity-compass"
         || !object(result.agentCapabilities)) throw new AMCNativeProtocolError("unsupported native agent identity or protocol");
@@ -519,21 +519,22 @@ export class AMCNativeClient {
     }
     const extension = { ...(inputFormat === undefined ? {} : { inputFormat }), ...(clientRequestId === undefined ? {} : { clientRequestId }) };
     const deadline = performance.now() + this.timeout;
-    let submitted = false, beforeCursor: string | undefined, beforeHead = -1, beforeTurn = 0;
+    let promptId: number | undefined, beforeCursor: string | undefined, beforeHead = -1, beforeTurn = 0;
     let cancelBeforeSubmit = false, cancelRecovery = false;
     const turn: AMCNativeTurn = new AMCNativeTurn(sessionId, () => {
       // A reply may already have retired this turn while the caller is waking
       // from its final update. Do not cancel a subsequent turn with the same ID.
       if (this.turns.get(sessionId) !== turn) return;
-      if (!submitted) { cancelBeforeSubmit = true; return; }
+      if (promptId === undefined) { cancelBeforeSubmit = true; return; }
       if (this.promptReplies.has(sessionId)) { cancelRecovery = true; return; }
       try { this.notify("session/cancel", { sessionId }); }
       catch (error) { this.fail(asError(error)); throw error; }
     }, this.limits, this.resyncOnOverflow, async text => {
-      if (!submitted || this.turns.get(sessionId) !== turn || this.promptReplies.has(sessionId)) return null;
+      if (promptId === undefined || this.turns.get(sessionId) !== turn || this.promptReplies.has(sessionId)) return null;
       this.assertAvailable();
-      if (this.extension().steerTurn !== true) throw new AMCNativeRefusedError(-32601, "This runtime does not support active turn steering.");
-      const method = "_amc/session/steer", params = { sessionId, text };
+      const steering = this.extension();
+      if (steering.steerTurn !== true) throw new AMCNativeRefusedError(-32601, "This runtime does not support active turn steering.");
+      const method = "_amc/session/steer", params = { sessionId, text, ...(steering.steerPromptId === true ? { promptId } : {}) };
       if (Buffer.byteLength(text) > MAX_WIRE_LINE_BYTES || Buffer.byteLength(JSON.stringify({ jsonrpc: "2.0", id: this.nextId, method, params })) > MAX_WIRE_LINE_BYTES) {
         return { status: "refused", turn: null, reason: "Steering text exceeds the ACP transport limit." };
       }
@@ -556,7 +557,7 @@ export class AMCNativeClient {
     const dispatch = (): Promise<JsonObject> => {
       if (signal?.aborted || turn.state === "cancel-requested") return Promise.reject(new AMCNativeCancelledError("Prompt was cancelled before submission"));
       const timeoutMs = this.resyncOnOverflow ? budget(true) : this.timeout;
-      submitted = true;
+      promptId = this.nextId;
       return this.request("session/prompt", { sessionId, prompt,
         ...(Object.keys(extension).length === 0 ? {} : { _meta: { "dev.agentmaturity.amc": extension } }) }, timeoutMs);
     };

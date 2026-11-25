@@ -67,3 +67,14 @@ test("session show renders signed steering disposition and escapes terminal cont
   expect(output).toContain("\\u001b[31m");
   expect(output).not.toMatch(/[\u001b\u009b]/);
 });
+
+test("session show reports steering refusals without an input body or principal", async () => {
+  writer.recordSteeringRefusal("sdk", "wrong-owner");
+  for (let attempt = 0; attempt < 10; attempt++) writer.recordSteeringRefusal("chat", "no-active-turn");
+  const { log } = await show(["--json"]);
+  const output = JSON.parse(String(log.mock.calls[0]![0]));
+  const refusals = output.spine.flatMap((row: { steeringRefusal?: unknown }) => row.steeringRefusal ?? []);
+  expect(refusals).toHaveLength(11);
+  expect(refusals[0]).toEqual({ surface: "sdk", reasonClass: "wrong-owner", overflow: false });
+  expect(refusals.at(-1)).toEqual({ surface: "chat", reasonClass: "no-active-turn", overflow: true });
+});

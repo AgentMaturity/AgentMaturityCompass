@@ -54,6 +54,7 @@ import type { EvidenceEventType } from "../types.js";
 export type InboxTarget = "next-turn" | "next-step";
 
 export const INBOX_TARGET_REFUSED_AUDIT = "INBOX_TARGET_REFUSED";
+export const STEERING_REFUSED_AUDIT = "NATIVE_STEERING_REFUSED";
 
 export function suppressedInboxTargetRefusals(meta: Readonly<Record<string, unknown>>): number {
   const count = meta.inboxTargetRefusalsSuppressed;
@@ -91,10 +92,11 @@ export function validClientRequestId(value: unknown): value is string {
   return typeof value === "string" && /^[\x21-\x7e]{1,128}$/.test(value);
 }
 
-type SteeringSurface = "cli" | "chat" | "sdk" | "acp" | "studio";
+export type SteeringSurface = "cli" | "chat" | "sdk" | "acp" | "studio";
+export type SteeringRefusalReason = "no-active-turn" | "wrong-owner" | "agent-mode" | "oversize" | "invalid-text" | "turn-limit";
 
 export type SteeringDisposition =
-  | { readonly messageId: string; readonly status: "consumed"; readonly turn: number; readonly requestEventId: string; readonly repeatGuardReset: true }
+  | { readonly messageId: string; readonly status: "consumed"; readonly turn: number; readonly requestEventId: string; readonly repeatGuardReset: true | null }
   | { readonly messageId: string; readonly status: "carried"; readonly turn: number }
   | { readonly messageId: string; readonly status: "not-consumed" | "refused" | "dropped"; readonly turn: number | null; readonly reason: string };
 
@@ -102,6 +104,7 @@ export interface InboxSteeringMeta {
   readonly surface: SteeringSurface;
   readonly principalRef: string;
   readonly targetTurn: number | null;
+  readonly projection?: "identified";
   readonly disposition?: SteeringDisposition;
 }
 
@@ -441,15 +444,17 @@ const turnNumber = (value: unknown): value is number => typeof value === "number
 function readInboxSteering(value: unknown, op: unknown, start: unknown, removedCount: unknown,
   ids: readonly unknown[], origin: unknown): InboxSteeringMeta | null {
   if (!value || typeof value !== "object") return null;
-  const { surface, principalRef, targetTurn, disposition } = value as Record<string, unknown>;
+  const { surface, principalRef, targetTurn, disposition, projection } = value as Record<string, unknown>;
   if (!STEERING_SURFACES.has(surface) || typeof principalRef !== "string" || !/^[\x21-\x7e]{1,256}$/.test(principalRef)
-    || (!turnNumber(targetTurn) && !(targetTurn === null && surface === "cli"))) return null;
+    || (!turnNumber(targetTurn) && !(targetTurn === null && surface === "cli"))
+    || (projection !== undefined && (surface === "cli" || projection !== "identified"))) return null;
   if (disposition === undefined) return op === "insert" && origin === "steer" ? value as InboxSteeringMeta : null;
   if (op !== "cancel" || start !== 0 || removedCount !== 0 || ids.length !== 0 || origin !== null
     || disposition === null || typeof disposition !== "object") return null;
   const { messageId, status, turn, requestEventId, repeatGuardReset, reason } = disposition as Record<string, unknown>;
   if (!validClientRequestId(messageId) || (surface !== "cli" && turn !== targetTurn)) return null;
-  if (status === "consumed") return turnNumber(turn) && validClientRequestId(requestEventId) && repeatGuardReset === true
+  if (status === "consumed") return turnNumber(turn) && validClientRequestId(requestEventId)
+    && (repeatGuardReset === true || (surface !== "cli" && repeatGuardReset === null))
     ? value as InboxSteeringMeta : null;
   if (status === "carried") return surface === "cli" && turnNumber(targetTurn) && turnNumber(turn) && turn > targetTurn
     ? value as InboxSteeringMeta : null;

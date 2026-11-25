@@ -97,6 +97,8 @@ Use `POST /api/v1/native-tasks/:taskId/steer?agentId=...` with `{expectedRevisio
 
 A `200` response describes the outcome in `data.status`. A `consumed` response gives the turn number and the signed `requestEventId` that included the text. A `refused` or `not-consumed` response gives a reason and the turn number when known. A message left over when its turn ends cannot carry into another turn. After a transport error, inspect the session evidence before sending again.
 
+Signed steering rows store a stable SHA-256 reference for a task owner ID that contains spaces, non-ASCII characters or terminal controls.
+
 Options includes the public `validation` catalogue. Creation may include `validation: {configSha256, checkIds}`; follow-up and control requests cannot change it. Task views expose `validationSelection`, the authenticated `validation` result and bounded `validationOutputs` separately. An absent selection is not an empty passing check set.
 
 `POST /api/v1/native-tasks/:taskId/archive?agentId=...` accepts only `{expectedRevision}` through the same owner, origin and CSRF controls as other mutations. `GET /api/v1/native-tasks?agentId=...&includeArchived=true` includes archived tasks; omitting the flag or using `false` returns the current list. Task views expose `archived` separately from the closed lifecycle state. Exact previously admitted submissions still resolve to their retained task without executing again, including after a Studio restart.

@@ -11,7 +11,8 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { NATIVE_TASK_STEERING_FD_ENV } from "../src/acp/acpRuntimeContracts.js";
 import { takeNativeTaskSteeringId } from "../src/acp/acpSteering.js";
-import { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
+import { AMCNativeClient, type AMCNativeClientOptions } from "../src/sdk/nativeAgentClient.js";
+import { bindStudioSteeringLaunch } from "../src/sdk/nativeSdkLaunch.js";
 
 vi.mock("node:fs", async importOriginal => {
   const fs = await importOriginal<typeof import("node:fs")>();
@@ -23,7 +24,7 @@ afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: tru
 const TOKEN = `eyJ${"a".repeat(24)}.${"b".repeat(48)}`;
 
 /** Starts a child that takes the lease as `amc acp` does and records what it got and its environment, then exits. */
-async function child(options: { leaseToken?: string; studioSteeringTaskId?: string }): Promise<{ token: string | null; taskId: string | null; env: Record<string, string> }> {
+async function child(options: Partial<AMCNativeClientOptions> & Record<string, unknown>, studioTaskId?: string): Promise<{ token: string | null; taskId: string | null; env: Record<string, string> }> {
   const dir = mkdtempSync(join(tmpdir(), "amc-lease-fd-"));
   dirs.push(dir);
   const out = join(dir, "seen.json");
@@ -36,8 +37,9 @@ const taskId = takeNativeTaskSteeringId();
 writeFileSync(process.env.LEASE_FIXTURE_OUT, JSON.stringify({ token: token ?? null, taskId: taskId ?? null, env: process.env }));
 process.exit(0);
 `);
-  await expect(AMCNativeClient.start({ workspace: dir, provider: "stub", command: [process.execPath, fixture], env: { LEASE_FIXTURE_OUT: out },
-    timeoutMs: 20_000, ...options })).rejects.toThrow();
+  const launch: AMCNativeClientOptions = { workspace: dir, provider: "stub", command: [process.execPath, fixture], timeoutMs: 20_000,
+    ...options, env: { LEASE_FIXTURE_OUT: out, ...options.env } };
+  await expect(AMCNativeClient.start(studioTaskId === undefined ? launch : bindStudioSteeringLaunch(launch, studioTaskId))).rejects.toThrow();
   return JSON.parse(readFileSync(out, "utf8")) as { token: string | null; taskId: string | null; env: Record<string, string> };
 }
 
@@ -55,7 +57,7 @@ describe("native task lease handoff", () => {
 
   test.each([undefined, TOKEN])("passes the task identity only over its separate private pipe", async leaseToken => {
     const taskId = "d".repeat(64);
-    const seen = await child({ studioSteeringTaskId: taskId, ...(leaseToken === undefined ? {} : { leaseToken }) });
+    const seen = await child(leaseToken === undefined ? {} : { leaseToken }, taskId);
     expect(seen.taskId).toBe(taskId);
     expect(seen.token).toBe(leaseToken ?? null);
     expect(Object.values(seen.env).some(value => value.includes(taskId))).toBe(false);
@@ -65,6 +67,11 @@ describe("native task lease handoff", () => {
   test("a token with a line break is refused before any child starts", async () => {
     await expect(AMCNativeClient.start({ workspace: tmpdir(), provider: "stub", leaseToken: `${TOKEN}\nX` })).rejects.toThrow(/lease/i);
   });
+
+  test("a Studio task id supplied through public SDK options does not reach the child", async () => {
+    const taskId = "e".repeat(64);
+    expect((await child({ studioSteeringTaskId: taskId, env: { [NATIVE_TASK_STEERING_FD_ENV]: "4" } })).taskId).toBeNull();
+  }, 30_000);
 });
 
 test("source reader accepts a fixed-width task identity and clears the launch hint", () => {

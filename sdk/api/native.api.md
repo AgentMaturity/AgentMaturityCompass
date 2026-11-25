@@ -97,7 +97,6 @@ export interface AMCNativeClientOptions {
     ];
     readonly env?: NodeJS.ProcessEnv;
     readonly leaseToken?: string;
-    readonly studioSteeringTaskId?: string;
     readonly inheritEnv?: boolean;
     readonly timeoutMs?: number;
     readonly startupSignal?: AbortSignal;

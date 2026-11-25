@@ -609,7 +609,9 @@ export class AgentDriver {
             // historical rows/encoders and ordinary text-only behavior stay intact.
             if (message.text.length > 0 || !message.images?.length) {
               // Context a tool supplied reaches the model as the tool's data, never with the user's authority.
-              this.head = this.session.recordUserMessage(message.origin === "tool" ? fenceToolContext(message.text) : message.text);
+              const ownedSteer = this.inbox.steeringOf(message.messageId)?.projection === "identified";
+              this.head = this.session.recordUserMessage(message.origin === "tool" ? fenceToolContext(message.text) : message.text,
+                undefined, ownedSteer ? message.messageId : undefined);
               this.steering.projectedUser(message.messageId, this.head.eventId);
               if (message.contextSnapshot === true) recordDeliveredContext(this.session, this.head, { turn: turnRef.turn, step });
             }
@@ -713,7 +715,7 @@ export class AgentDriver {
       catch (error) { finishErrored = true; ending = { reason: "error", error }; this.notifyError(error); }
       try { await this.stepInit.tools.recheckShellCleanup?.(turnRef.turn); }
       catch (error) { cleanupFailure = { error }; ending = { reason: "error", error }; this.notifyError(error); }
-      try { this.steering.close(ending?.reason ?? "incomplete"); }
+      try { await this.steering.close(ending?.reason ?? "incomplete"); }
       catch (error) { cleanupFailure = { error }; ending = { reason: "error", error }; this.notifyError(error); }
       // HP-04: always the last row before turn/end, so the turn's seal covers it; a failed finish above reads check-errored.
       try { this.turnChecks.record(turnRef.turn, this.stepInit.tools, finishErrored); }

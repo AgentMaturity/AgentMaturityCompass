@@ -265,7 +265,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     try { return runLease({ workspace: init.workspace, agentId: init.agentId, model: route.models?.[0] ?? route.providerId, tools, ...(init.leaseToken === undefined ? {} : { leaseToken: init.leaseToken }) }); }
     catch (error) { throw error instanceof LeasePrincipalRefused ? new AcpFailure(ACP_ERROR.invalidParams, error.message, { reason: error.code }) : error; }
   };
-  const steering = init.sdkSteering === "denied" && init.steeringTaskId === undefined ? {} : bindAcpSteering({
+  const steering = init.sdkSteering === "denied" ? {} : bindAcpSteering({
     workspace: init.workspace, agentId: init.agentId, ...(init.sdkSteering === "sdk" ? { sdk: true } : {}),
     ...(init.steeringTaskId === undefined ? {} : { taskId: init.steeringTaskId }) });
   const sessionOptions = (params: { sessionId: string; workspace: string; agentId: string }, lease = sessionLease()): AgentSessionInit & { sessionId: string } =>

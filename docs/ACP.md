@@ -27,6 +27,7 @@ is validated. Outbound frames are checked against the same schema in tests.
 | `_amc/session/steer` | AMC extension | add plain text to the running prompt owned by this connection |
 
 When `agentCapabilities._meta["dev.agentmaturity.amc"].steerTurn` is `true`, send `_amc/session/steer` as a request with `sessionId` and `text`.
+If the server also advertises `steerPromptId: true`, include `promptId` with the original `session/prompt` JSON-RPC `id`. Keep the ID's string or integer type and use a distinct prompt ID each time. A stale ID is refused. Clients that advertise `steerPromptId: true` in the same `clientCapabilities._meta` namespace must send it. Older clients that omit it target the prompt active when the request arrives.
 Use the same private stdio connection that started the active prompt. A second ACP client cannot use a session ID to act through the first client's writer. The request takes plain text up to 16 KiB in UTF-8. AMC admits up to four submissions per turn and runs the same prompt-submit hooks used for typed prompts.
 
 The response is `consumed` with `turn` and `requestEventId` once AMC records a signed model request that includes the text. `not-consumed` or `refused` returns `turn` and `reason`. The turn is `null` when there is no active prompt to identify. Text can only reach the targeted turn and remains subject to its existing approval and tool policies. Cancellation still uses `session/cancel`.

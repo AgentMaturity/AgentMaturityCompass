@@ -184,9 +184,11 @@ describe("P07 bounded native turn iteration", () => {
 describe("P07 controlled native lifecycle and transport", () => {
   test("steers only the exact active turn through the negotiated extension", async () => {
     const fixture = new ControlledPeer();
-    fixture.capabilities = { _meta: { "dev.agentmaturity.amc": { executionApi: 1, steerTurn: true } } };
+    fixture.capabilities = { _meta: { "dev.agentmaturity.amc": { executionApi: 1, steerTurn: true, steerPromptId: true } } };
     const { client, peer } = await connect(fixture);
     const session = await client.newSession(), one = session.prompt("first");
+    const promptId = peer.frames.find(frame => frame.method === "session/prompt")!.id;
+    expect(promptId).toBeTypeOf("number");
     const receipt = { status: "consumed", turn: 1, requestEventId: "signed-request" };
     peer.onSteer = frame => peer.reply(frame, receipt);
     await expect(one.steer("\u0000".repeat(45_000))).resolves.toMatchObject({ status: "refused", turn: null });
@@ -196,7 +198,7 @@ describe("P07 controlled native lifecycle and transport", () => {
     await expect(one.steer("late")).resolves.toMatchObject({ status: "not-consumed", turn: null });
     two.cancel(); await two.result;
     expect(peer.frames.filter(frame => frame.method === "_amc/session/steer").map(frame => frame.params)).toEqual([
-      { sessionId: session.sessionId, text: "include the test" }
+      { sessionId: session.sessionId, text: "include the test", promptId }
     ]);
   });
 

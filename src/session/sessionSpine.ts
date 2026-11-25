@@ -20,7 +20,7 @@ import {
   SessionWriterRefused, STALE_EPOCH_MESSAGE, writerMetaMigration, type SessionWriterState
 } from "./sessionOwnership.js";
 import { markSessionJournal, recordFenceRefusal } from "./writerFence.js";
-import { INBOX_TARGET_REFUSED_AUDIT, suppressedInboxTargetRefusals } from "./loopEventMeta.js";
+import { INBOX_TARGET_REFUSED_AUDIT, STEERING_REFUSED_AUDIT, suppressedInboxTargetRefusals, type SteeringRefusalReason, type SteeringSurface } from "./loopEventMeta.js";
 
 /**
  * The tier every natively-executed row carries.
@@ -73,6 +73,8 @@ export abstract class SessionEventWriter {
   private lastAppendAt = 0;
   private recordedInboxTargetRefusals = 0;
   private inboxTargetRefusalsSuppressed = 0;
+  private steeringRefusals = 0;
+  private steeringRefusalsSuppressed = 0;
 
   // Turn / step labels. `seq` is the cryptographic order; turn and step are the
   // human-facing counters carried in the envelope for projection and reporting.
@@ -198,7 +200,10 @@ export abstract class SessionEventWriter {
     const released = spec.eventType === "session/release" || spec.eventType === "session/close";
     const claim = spec.eventType === "session/open" || spec.eventType === "session/resume";
     const writer = sessionWriterMeta({ ...this.writerOwner, epoch: this.epoch, leaseMs: DEFAULT_SESSION_LEASE_MS }, released);
-    const refusalCount = released && this.inboxTargetRefusalsSuppressed > 0 ? { inboxTargetRefusalsSuppressed: this.inboxTargetRefusalsSuppressed } : {};
+    const refusalCount = released ? {
+      ...(this.inboxTargetRefusalsSuppressed > 0 ? { inboxTargetRefusalsSuppressed: this.inboxTargetRefusalsSuppressed } : {}),
+      ...(this.steeringRefusalsSuppressed > 0 ? { steeringRefusalsSuppressed: this.steeringRefusalsSuppressed } : {})
+    } : {};
     const meta = embedEnvelope({ trustTier: NATIVE_TRUST_TIER, ...spec.typeMeta, ...this.rowStamp, ...refusalCount, [SESSION_WRITER_META]: writer }, envelope);
     const input: SessionStoreAppendInput = {
       sessionId,
@@ -307,6 +312,16 @@ export abstract class SessionEventWriter {
     else this.recordedInboxTargetRefusals += 1;
   }
 
+  recordSteeringRefusal(surface: Exclude<SteeringSurface, "cli">, reasonClass: SteeringRefusalReason): void {
+    const suppressed = this.steeringRefusals >= INBOX_REFUSAL_LIMIT;
+    if (!suppressed || this.steeringRefusalsSuppressed === 0) {
+      this.appendSessionEvent({ eventType: "audit", payload: "", surface: { op: "none" }, turn: this.currentTurn, step: this.currentStep,
+        typeMeta: { auditType: STEERING_REFUSED_AUDIT, surface, reasonClass, ...(suppressed ? { furtherRefusalsNotRecordedIndividually: true } : {}) } });
+    }
+    if (suppressed) this.steeringRefusalsSuppressed += 1;
+    else this.steeringRefusals += 1;
+  }
+
   /**
    * Before any model or tool dispatch (P2-12): this writer's signed claim must still be the session's, read from the store
    * now, or nothing leaves this process. A passing check raises this machine's mark for the session journal.
@@ -378,8 +393,15 @@ export abstract class SessionEventWriter {
         if (meta.furtherRefusalsNotRecordedIndividually === true) this.inboxTargetRefusalsSuppressed = Math.max(1, this.inboxTargetRefusalsSuppressed);
         else this.recordedInboxTargetRefusals += 1;
       }
+      if (row.event_type === "audit" && meta.auditType === STEERING_REFUSED_AUDIT) {
+        if (meta.furtherRefusalsNotRecordedIndividually === true) this.steeringRefusalsSuppressed = Math.max(1, this.steeringRefusalsSuppressed);
+        else this.steeringRefusals += 1;
+      }
       if (row.event_type === "session/release") {
         this.inboxTargetRefusalsSuppressed = Math.max(this.inboxTargetRefusalsSuppressed, suppressedInboxTargetRefusals(meta));
+        if (typeof meta.steeringRefusalsSuppressed === "number" && Number.isSafeInteger(meta.steeringRefusalsSuppressed)) {
+          this.steeringRefusalsSuppressed = Math.max(this.steeringRefusalsSuppressed, meta.steeringRefusalsSuppressed);
+        }
       }
     }
   }

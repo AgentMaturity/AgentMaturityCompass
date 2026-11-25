@@ -94,7 +94,7 @@ export function nativeAcpCapabilities(options: {
       ...(options.permissionRequests ? { permissionRequests: "amc-permission-v1" as const } : {}),
       sessionEventPage: "amc-session-event-page-v1" as const,
       ...(options.nativeExecution ? { clientRequestIds: true, withdrawSubmission: true, mcpStatus: NATIVE_MCP_STATUS_FORMAT } : {}),
-      ...(options.steerTurn ? { steerTurn: true } : {}),
+      ...(options.steerTurn ? { steerTurn: true, steerPromptId: true } : {}),
       verification: "not-verified" as const,
       cancellation: "prompt-scoped" as const,
       limits: ACP_RUNTIME_LIMITS,

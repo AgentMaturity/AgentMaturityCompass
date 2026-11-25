@@ -102,7 +102,8 @@ async function runOrphanCommand(workspace: string, opts: VerifySessionOptions): 
 function describeSteering({ surface, principalRef, targetTurn, disposition }: InboxSteeringMeta): string {
   const label = `Steering from ${surface} (${principalRef})${targetTurn === null ? "" : `, turn ${targetTurn}`}.`;
   if (!disposition) return `${label} Queued.`;
-  if (disposition.status === "consumed") return `${label} Included in request ${disposition.requestEventId} in turn ${disposition.turn}. Repeat-tool counters reset.`;
+  if (disposition.status === "consumed") return `${label} Included in request ${disposition.requestEventId} in turn ${disposition.turn}. `
+    + (disposition.repeatGuardReset === true ? "Repeat-tool counters reset." : "Repeat-tool counter reset was not established after recovery.");
   if (disposition.status === "carried") return `${label} Carried to turn ${disposition.turn}.`;
   const status = disposition.status === "not-consumed" ? "Not consumed" : disposition.status === "refused" ? "Refused" : "Dropped";
   return `${label} ${status} (${oneLineText(disposition.reason, 512)}).`;
@@ -196,7 +197,7 @@ export function registerSessionCommands(program: Command): void {
       const { describeSkillRows } = await import("./skills/skillEvidence.js");
       const { describeHarnessRows, harnessRowsOf } = await import("./harness/harnessRows.js");
       const { INBOX_TARGET_REFUSAL } = await import("./agent/inbox.js");
-      const { INBOX_TARGET_REFUSED_AUDIT, readLoopInboxMeta, suppressedInboxTargetRefusals } = await import("./session/loopEventMeta.js");
+      const { INBOX_TARGET_REFUSED_AUDIT, STEERING_REFUSED_AUDIT, readLoopInboxMeta, suppressedInboxTargetRefusals } = await import("./session/loopEventMeta.js");
       const { describeNativeMcpEvidence, projectNativeMcpEvidence } = await import("./mcp/nativeMcpAudit.js");
       const { metaOf } = await import("./session/sessionRewind.js");
       const { projectSurface } = await import("./session/surfaceProjection.js");
@@ -235,6 +236,10 @@ export function registerSessionCommands(program: Command): void {
             ? (meta.furtherRefusalsNotRecordedIndividually === true ? "Inbox target refusals reached the recording limit. Further refusals not recorded individually." : INBOX_TARGET_REFUSAL)
             : null;
           const suppressed = event.event_type === "session/close" ? suppressedInboxTargetRefusals(meta) : 0;
+          const steeringRefusal = meta.auditType === STEERING_REFUSED_AUDIT
+            ? { surface: meta.surface, reasonClass: meta.reasonClass, overflow: meta.furtherRefusalsNotRecordedIndividually === true } : null;
+          const steeringSuppressed = event.event_type === "session/close" && typeof meta.steeringRefusalsSuppressed === "number"
+            && Number.isSafeInteger(meta.steeringRefusalsSuppressed) ? meta.steeringRefusalsSuppressed : 0;
           const steering = event.event_type === "loop/inbox" ? readLoopInboxMeta(event.meta_json)?.steering : undefined;
           const shellCleanup = meta.auditType === "NATIVE_SHELL_PROCESS_CLEANUP" ? {
             groupExitProven: meta.groupExitProven === true, stopRequested: meta.stopRequested === true,
@@ -249,6 +254,8 @@ export function registerSessionCommands(program: Command): void {
             eventType: event.event_type,
             eventId: event.id,
             ...(steering === undefined ? {} : { steering }),
+            ...(steeringRefusal === null ? {} : { steeringRefusal }),
+            ...(steeringSuppressed <= 0 ? {} : { steeringRefusalsSuppressed: steeringSuppressed }),
             ...(refusal === null ? {} : { refusal }),
             ...(suppressed === 0 ? {} : { inboxTargetRefusalsSuppressed: suppressed }),
             ...(shellCleanup === null ? {} : { shellCleanup }),
@@ -269,7 +276,7 @@ export function registerSessionCommands(program: Command): void {
             ...(updateDecisions.length === 0 ? {} : { updateDecisions: updateDecisions.map(row => ({ ...row, verification: "not-checked" })) }),
             harness: harnessRowsOf(events).map(({ eventId, harnessDigest, workspaceDigest, problem }) => ({ eventId, harnessDigest, workspaceDigest, problem })),
             ...(replay.receipt === null ? {} : { replay: replay.receipt, replayVerifiedHere: false }), ...(replay.problem === null ? {} : { replayProblem: replay.problem }) }, null, 2);
-          console.log(updateDecisions.length || spine.some(row => row.steering) ? escapeTerminalControls(json) : json);
+          console.log(updateDecisions.length || spine.some(row => row.steering || row.steeringRefusal) ? escapeTerminalControls(json) : json);
           return;
         }
         console.log(chalk.bold(`Session ${id}`) + chalk.gray(` · ${events.length} events`));
@@ -288,6 +295,12 @@ export function registerSessionCommands(program: Command): void {
         for (const row of spine) {
           if (row.refusal) console.log(row.refusal);
           if (row.steering) console.log(escapeTerminalControls(describeSteering(row.steering)));
+          if (row.steeringRefusal) {
+            const { surface, reasonClass, overflow } = row.steeringRefusal;
+            console.log(overflow ? "Steering refusals reached the recording limit."
+              : escapeTerminalControls(`Steering refused on ${String(surface)} (${String(reasonClass)}).`));
+          }
+          if (row.steeringRefusalsSuppressed) console.log(`Further steering refusals not recorded individually: ${row.steeringRefusalsSuppressed}.`);
           if (row.inboxTargetRefusalsSuppressed) console.log(`Further inbox target refusals not recorded individually: ${row.inboxTargetRefusalsSuppressed}.`);
           if (row.shellCleanup) {
             const { phase, count, stopRequested, groupExitProven, outsideGroupUndetected } = row.shellCleanup;
