@@ -10,6 +10,7 @@ import { ACP_MAX_TURN_UPDATE_BYTES } from "./acpCommittedUpdates.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { projectCurrentAcpPlan } from "./acpPlanProjection.js";
+import { failedRequestBlocks } from "../session/historyRule.js";
 import { NativeAudioProvenanceError, validateNativeAudioProvenance } from "../session/nativeAudioProvenance.js";
 
 /**
@@ -96,6 +97,7 @@ export function projectSessionUpdates(
 
   // A compaction summary step's prompt and answer are context aids, not conversation.
   const inSummaryStep = compactionSummaryRows(events);
+  const failed = failedRequestBlocks(events); // HP-54: a cut-off reply (or call) the loop asked again is not replayed
   for (const event of events.slice(from, to)) {
     // `UNSIGNED` is IMPORTED, not restated. This file declared its own
     // `"UNSIGNED"` while the ledger writes `"unsigned"`, so this comparison
@@ -106,7 +108,7 @@ export function projectSessionUpdates(
       unsigned += 1;
       continue;
     }
-    if (inSummaryStep(event)) continue;
+    if (inSummaryStep(event) || failed.get(event.id) === true) continue;
     if (options.includeUser && (event.event_type === "user/message" || event.event_type === "tool/result"
       || (event.event_type === "assistant/block" && metaOf(event)["blockKind"] === "text"))
       && readEventPayload(workspace, event).status !== "ok") {

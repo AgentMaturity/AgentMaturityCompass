@@ -8,7 +8,7 @@ import type { EncodablePart, EncodableRequest } from "./requestSpec.js";
 import type { RequestEncoder } from "./requestEncoder.js";
 
 /** How a thinking part is written (the request is the one being encoded); null omits it. */
-export type AnthropicThinkingEncoding = (part: Extract<EncodablePart, { kind: "thinking" }>, request: EncodableRequest) => unknown;
+type AnthropicThinkingEncoding = (part: Extract<EncodablePart, { kind: "thinking" }>, request: EncodableRequest) => unknown;
 
 /**
  * Native signed user images, inline base64, with v3 tool identity/cache behavior.

@@ -19,7 +19,7 @@ import type { EvidenceEvent } from "../types.js";
 import { OVERFLOW_DECISION_AUDIT } from "./overflowRetryRule.js";
 
 export type HistoryRule = 1 | 2;
-export const CURRENT_HISTORY_RULE: HistoryRule = 2;
+const CURRENT_HISTORY_RULE: HistoryRule = 2;
 
 type Meta = Record<string, unknown>;
 function metaOf(row: EvidenceEvent): Meta {
@@ -27,7 +27,7 @@ function metaOf(row: EvidenceEvent): Meta {
 }
 
 /** The rule one header's meta records: absent is rule 1. */
-export function headerHistoryRule(meta: Meta): HistoryRule {
+function headerHistoryRule(meta: Meta): HistoryRule {
   return meta.historyRule === 2 ? 2 : 1;
 }
 

@@ -11,7 +11,7 @@ import type { ReplayedAnthropicThinking } from "./requestSpec.js";
 
 const ANTHROPIC_ENCODER = "anthropic-messages";
 
-export interface HistoryRuleTwo {
+interface HistoryRuleTwo {
   /** Blocks recorded by a failed request, and whether the loop asked it again (HP-54). */
   readonly failed: ReadonlyMap<string, boolean>;
   /** Blocks recorded by an `anthropic-messages` request, with that request's header id (HP-53). */
