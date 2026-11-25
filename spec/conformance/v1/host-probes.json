@@ -1,0 +1,15 @@
+{
+  "cases": [
+    { "id": "turn", "unobservable": ["pi"] },
+    { "id": "tool-allow", "unobservable": [] },
+    { "id": "tool-deny", "unobservable": [] },
+    { "id": "tool-timeout", "unobservable": [] },
+    { "id": "stream", "unobservable": ["claude-code", "pi"] },
+    { "id": "interrupt-tool", "unobservable": ["claude-code", "pi"] },
+    { "id": "interrupt-model", "unobservable": ["claude-code", "pi"] },
+    { "id": "model-override", "unobservable": ["claude-code", "pi"] },
+    { "id": "policy-guard", "unobservable": [] },
+    { "id": "policy-floor", "unobservable": [] },
+    { "id": "policy-approval", "unobservable": ["pi"] }
+  ]
+}

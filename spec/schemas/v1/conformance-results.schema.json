@@ -26,6 +26,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "hostVersion": {
+            "minLength": 1,
+            "type": "string"
+          },
           "id": {
             "minLength": 1,
             "type": "string"
@@ -37,6 +41,8 @@
             "enum": [
               "pass",
               "fail",
+              "not-observable",
+              "not-run",
               "error",
               "skipped"
             ],
@@ -53,6 +59,13 @@
         "type": "object"
       },
       "type": "array"
+    },
+    "claimKind": {
+      "enum": [
+        "synthetic_example",
+        "self_reported"
+      ],
+      "type": "string"
     },
     "class": {
       "enum": [
@@ -125,6 +138,40 @@
         "vendor",
         "repository",
         "language"
+      ],
+      "type": "object"
+    },
+    "probeSubject": {
+      "additionalProperties": false,
+      "properties": {
+        "double": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "host": {
+          "enum": [
+            "claude-code",
+            "pi",
+            "amc-native"
+          ],
+          "type": "string"
+        },
+        "hostVersion": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "hostVersion",
+        "double"
       ],
       "type": "object"
     },
@@ -232,6 +279,38 @@
           "maximum": 9007199254740991,
           "minimum": 0,
           "type": "integer"
+        },
+        "probeOutcomes": {
+          "additionalProperties": false,
+          "properties": {
+            "fail": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "not-observable": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "not-run": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "pass": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "pass",
+            "fail",
+            "not-observable",
+            "not-run"
+          ],
+          "type": "object"
         }
       },
       "required": [

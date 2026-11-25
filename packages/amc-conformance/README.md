@@ -49,6 +49,36 @@ The runner makes no network call and no case needs one. It does not sandbox the 
 sandbox if you do not trust it. Command templates are qualified on Linux and macOS. Windows is unqualified: quoting
 there differs.
 
+## Agent host probes
+
+Use `--class adapter --probe-host <claude-code|pi|amc-native> --host-version <version>` to check scripted host behaviour.
+Use `--impl` with a driver command containing `{probe}` to run a scenario. Without the driver the runner reports
+`not-run`. Use `--probe-double <name>` to identify a test double. The results label a named double `synthetic_example`
+and other runs `self_reported`.
+
+The driver receives the scenario ID and prints one JSON object with `input` and `events` on standard output. `input`
+carries the scripted values, and `events` lists observations in their execution order. Record `signed: true` only
+after verifying the evidence from the workspace. Keep the tested values and observations independent so the driver
+can detect a mismatch. For denial cases, supply the expected user reason prefix and any required signed reason
+prefix in `input`. The runner publishes the outcome and its reason without copying the transcript.
+See [Scenario IDs](../../spec/conformance/v1/host-probes.json) and [Transcript checks](lib/hostProbes.mjs).
+
+When a fixture or requirement is absent, the driver can instead print `{ "notRun": "missing fixture reason" }`.
+The runner copies this reason into the result. Use 1 to 200 printable ASCII characters, including at least one
+nonblank character, and omit private information.
+
+The results include `probeSubject` with the identity, a top-level `claimKind`, `hostVersion` in every case, and
+`summary.probeOutcomes` with separate counts for `pass`, `fail`, `not-observable` and `not-run`. These are informative
+cases, so the results record has `conformant: false`. The probe fixture digest identifies the scenario manifest.
+Use the same documented driver and inputs to repeat a run. The adapter's original hook-payload cases run without
+`--probe-host`.
+
+Use `--cases <glob>` to select scenarios. The results mark excluded cases `not-run`. Host-probe exit code 0 means at
+least one pass and zero failures. Exit code 1 means a failure occurred or no case passed. Inspect the outcome counts
+for full coverage.
+
+See [Conformance suite](../../docs/CONFORMANCE_SUITE.md#agent-host-probes) for the scenarios, host limitations and commands.
+
 ## What "conformant" means
 
 A results file says `conformant: true` only when the class has normative cases and every one of them passed. A failed,

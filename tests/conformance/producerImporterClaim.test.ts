@@ -1,5 +1,26 @@
-import { describe, expect, test } from "vitest";
-import { DOUBLES, outcomeOf, runConformance } from "./runConformance.js";
+import { describe, expect, test, vi } from "vitest";
+import { runHostProbes } from "../../packages/amc-conformance/lib/runner.mjs";
+import { withForeignHost } from "./foreignHostProbe.js";
+import { DOUBLES, outcomeOf, runConformance, writeHostProbeResults } from "./runConformance.js";
+
+vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
+vi.mock("../../src/adapters/hookProviders/claudeCode.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../src/adapters/hookProviders/claudeCode.js")>(), CLAUDE_MANAGED_SETTINGS_DIRS: {},
+}));
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  return {
+    ...actual,
+    execFileSync(file: string, args: readonly string[] | undefined, options: unknown) {
+      // The host double supplies its own process identity. macOS can deny ps in the test sandbox.
+      if (file === "ps" && args?.[2] === "-p" && args[3] === String(process.pid)) {
+        if (args[1] === "comm=") return `${process.execPath}\n`;
+        if (args[1] === "args=") return `${process.execPath} conformance-host-double\n`;
+      }
+      return Reflect.apply(actual.execFileSync, undefined, [file, args, options]);
+    },
+  };
+});
 
 const producer = (mode: string) => `${process.execPath} ${DOUBLES}/producerDouble.mjs ${mode} {scenario} {outDir}`;
 const adapter = (mode: string) => `${process.execPath} ${DOUBLES}/adapterDouble.mjs ${mode} {hookPayload} {policy}`;
@@ -49,4 +70,22 @@ describe("compiler class (P1-32)", () => {
     expect(results).toMatchObject({ conformant: false, summary: { normativePassed: 0, normativeTotal: 0 } });
     expect(status).toBe(1);
   });
+});
+
+describe("foreign host probes with offline host doubles", () => {
+  test.each([
+    ["claude-code", "2.1.296", ["stream", "interrupt-tool", "interrupt-model", "model-override"]],
+    ["claude-code", "2.1.325", ["stream", "interrupt-tool", "interrupt-model", "model-override"]],
+    ["pi", "1.0.2", ["turn", "stream", "interrupt-tool", "interrupt-model", "model-override", "policy-approval"]],
+    ["pi", "1.0.4", ["turn", "stream", "interrupt-tool", "interrupt-model", "model-override", "policy-approval"]],
+    ["pi", "1.5.2", ["turn", "stream", "interrupt-tool", "interrupt-model", "model-override", "policy-approval"]],
+  ] as const)("%s %s exercises the installed AMC adapter", async (host, hostVersion, unobservable) => {
+    const result = await withForeignHost(host, hostVersion, (observe) => runHostProbes({ host, hostVersion, double: `${host}-host-double` }, observe));
+    writeHostProbeResults(result);
+    expect(result.cases.filter((entry) => entry.outcome === "fail")).toEqual([]);
+    expect(result.cases.filter((entry) => entry.outcome === "not-observable").map((entry) => entry.id)).toEqual(unobservable);
+    expect(result.cases.filter((entry) => entry.outcome === "pass").map((entry) => entry.id)).toEqual(host === "claude-code"
+      ? ["turn", "tool-allow", "tool-deny", "tool-timeout", "policy-guard", "policy-floor", "policy-approval"]
+      : ["tool-allow", "tool-deny", "tool-timeout", "policy-guard", "policy-floor"]);
+  }, 90_000);
 });
