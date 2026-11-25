@@ -226,6 +226,8 @@ export interface AgentRunVerification extends Partial<Omit<QuarantineVerificatio
   readonly harnessDigests?: readonly string[];
   /** HP-43: the replay result signed by the replay workspace. */
   readonly replay?: SessionReplayReceipt;
+  /** agent-loop verify: whether the store still holds the head this machine recorded; absent when not compared. */
+  readonly headAnchor?: VerifyResult["headAnchor"];
   /**
    * Every check below, conjoined, over the reported ledger scope. With a trust context (P0-09) it also needs the monitor
    * key admitted (anchored). Always false for a verified prefix, which is `prefixVerified`, never `ok`.
@@ -302,11 +304,11 @@ export async function verifyAgentRun(workspace: string, sessionId: string, trust
   const live = options.allowLiveLegacySessions === true && readSessionStoreMarker(workspace) === "sqlite"
     ? verifyNativeSessionContinuation(workspace, sessionId, trust ? { trust } : {}) : null;
   const result = live ?? verifyLedgerIntegrity(workspace, { ...(trust ? { trust } : {}),
-    ...(options.allowQuarantinedSessions ? { sessionQuarantine: true, targetSessionId: sessionId } : {}) });
+    ...(options.allowQuarantinedSessions ? { sessionQuarantine: true, targetSessionId: sessionId, headAnchor: true } : {}) });
   return verifyAgentRunSession(workspace, sessionId, result, live !== null, trust, options.reportSubjectErasures === true);
 }
 
-type RunLedgerProof = Pick<VerifyResult, "chain" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "status" | "quarantinedSessions" | "rollbackChecked">;
+type RunLedgerProof = Pick<VerifyResult, "chain" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "status" | "quarantinedSessions" | "rollbackChecked" | "headAnchor">;
 type AgentRunInputs = { readonly rows: readonly EvidenceEvent[]; readonly errors: readonly string[] };
 
 function readAgentRunInputs(workspace: string, ids: ReadonlySet<string>, batch: boolean): (id: string) => AgentRunInputs {
@@ -577,6 +579,7 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
     unfinalizedSessions,
     ...(quarantined.length ? { quarantinedSessions: quarantined, rollbackChecked: result.rollbackChecked } : {}),
     ...(status ? { status } : {}),
+    ...(result.headAnchor ? { headAnchor: result.headAnchor } : {}),
     // Only the live scope requires a finalized target (P0-14); the strict verifier keeps its own rules.
     ...(live ? { targetFinalized, intactUnlessUnfinalized } : {}),
     trustRoot: result.trustRoot,

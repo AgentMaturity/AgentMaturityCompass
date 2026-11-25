@@ -69,6 +69,8 @@ export interface VerifyAllReport extends Partial<Omit<QuarantineVerification, "s
   notConfigured: string[];
   generatedTs: number;
   checks: VerifyAllCheck[];
+  /** With sessionQuarantine (the verify commands): the ledger's head anchor (src/session/ledgerHeadAnchor.ts). */
+  headAnchor?: Awaited<ReturnType<typeof verifyLedgerIntegrity>>["headAnchor"];
 }
 
 function recursiveFiles(root: string, matcher: (file: string) => boolean): string[] {
@@ -174,7 +176,7 @@ export async function verifyAll(params: {
     // The A4 projects are read on that same verified handle before it closes (a4-projects below).
     // B1: a payload a locked vault keeps closed is reported as not evaluated (the ledger check below), never as tampering.
     ledger = await verifyLedgerIntegrity(workspace, { trust: params.trust, auditTypes: WITNESS_GROUPS.flat(), blobKeyOptional: true,
-      ...(params.sessionQuarantine ? { sessionQuarantine: true } : {}), onVerifiedLedger: (handle) => {
+      ...(params.sessionQuarantine ? { sessionQuarantine: true, headAnchor: true } : {}), onVerifiedLedger: (handle) => {
       try {
         a4.rows = verifyA4Projects(handle, params.trust);
       } catch (error) {
@@ -653,6 +655,7 @@ export async function verifyAll(params: {
     legacySeals: ledger?.legacySeals ?? 0,
     ...(ledger?.legacySealsWithoutPosition ? { legacySealsWithoutPosition: ledger.legacySealsWithoutPosition } : {}),
     ...(ledger?.quarantinedSessions ? { quarantinedSessions: ledger.quarantinedSessions, rollbackChecked: ledger.rollbackChecked } : {}),
+    ...(ledger?.headAnchor ? { headAnchor: ledger.headAnchor } : {}),
     criticalFail,
     skippedCritical,
     notConfigured: checks.filter((check) => check.status === "NOT_CONFIGURED").map((check) => check.id),

@@ -21,7 +21,7 @@ import {
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "./utils/fs.js";
 import { sha256Hex } from "./utils/hash.js";
 import { canonicalize } from "./utils/json.js";
-import { openLedger } from "./ledger/ledger.js";
+import { openLedger } from "./ledger/ledger.js"; import { evidenceStoreExists, recordCreatedWorkspaceIdentity } from "./session/ledgerHeadAnchor.js";
 import { witnessingEnabled, workspaceIsNew } from "./transparency/configWitness.js";
 import { getAgentPaths } from "./fleet/paths.js";
 import {
@@ -297,7 +297,7 @@ export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath:
   const workspace = opts.workspacePath ?? process.cwd();
   const paths = getWorkspacePaths(workspace, opts.agentId);
   // Only a new workspace starts the WITNESSING_ENABLED pair (decided before init writes anything).
-  const isNew = workspaceIsNew(workspace);
+  const isNew = workspaceIsNew(workspace), storeExisted = evidenceStoreExists(workspace); // head anchor: decided before the ledger exists
   // HP-19: noted before any key or signature exists, so a run killed part-way never leaves a signed, un-noted folder.
   if (!folderAlreadyInitialised(workspace)) noteFolderInitialisedWithoutConsent(workspace);
 
@@ -345,7 +345,7 @@ export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath:
     saveTargetProfile(workspace, target, paths.agentId);
   }
 
-  openLedger(workspace).close();
+  openLedger(workspace).close(); if (isNew) recordCreatedWorkspaceIdentity(workspace, storeExisted); // head anchor
   if (opts.witnessing !== false) witnessingEnabled(workspace, isNew);
 
   if (opts.actionPolicy === false) {
