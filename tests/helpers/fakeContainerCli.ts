@@ -8,7 +8,7 @@ import { join } from "node:path";
  * `vanish` deletes the program, as if it were removed between AMC's checks and the run.
  * Written in Node so that no shell adds variables (PWD, SHLVL) to the environment it records.
  */
-export interface FakeAnswer { readonly code?: number; readonly stdout?: string; readonly stderr?: string; readonly hang?: boolean; readonly vanish?: boolean }
+interface FakeAnswer { readonly code?: number; readonly stdout?: string; readonly stderr?: string; readonly hang?: boolean; readonly vanish?: boolean }
 export type FakeScript = Partial<Record<"version" | "inspect" | "run" | "kill" | "rm" | "ps", FakeAnswer>>;
 export interface FakeCall { readonly argv: readonly string[]; readonly env: Record<string, string>; readonly cwd: string; readonly script?: string }
 
