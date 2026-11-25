@@ -84,6 +84,7 @@ What each setting does:
 | `tools.shellEgressHosts` | The native shell may reach only these network hosts. A host the workspace's signed `bash` entry grants is kept only when this list names it in exactly the same spelling; the rest are dropped, and with none left the shell has no network. The unconfined-shell opt-in is refused while this list is set. |
 | `residency.rules` | Residency rules every egress check adds to the workspace's own (see "Residency" below). |
 | `firewall.mode` | The runtime firewall runs at least in this mode (`observe`, then `warn`, then `block`, from least to most strict). The stricter of this and the workspace's own mode wins, and a workspace that turned its firewall off has it on. A workspace with no firewall policy has every bridge request blocked until it signs one (a tool call is already blocked without one). |
+| `sessions.startAuthentication` | Only `full`: every SQLite session start on this machine authenticates the whole existing history, instead of only the rows after this machine's verified mark ([SESSION_RESUME.md](SESSION_RESUME.md), "Session start authentication"). A workspace cannot lower it. `amc managed show` does not list this field yet. |
 | `requiredHooks` | Hooks that run in every native session (see "Required hooks" below). |
 | `actionPolicy` | Honest-workspace only. Raises every Action Policy rule's run-integrity and trust-tier floors, and adds or raises its maturity and assurance gates. |
 | `approvalQuorum` | Honest-workspace only. A new approval request in a listed class needs at least `minApprovals` people, from distinct users for the classes in `requireDistinctUsersFor`, and stays open at most `maxTtlMinutes`. |
@@ -296,6 +297,7 @@ Bound:
   deployment name is the name the operator gave it, not necessarily the model behind it, so list such patterns with
   care;
 - the native shell's network hosts, residency, the runtime firewall mode and required hooks;
+- full session start authentication at every start;
 - honest-workspace only: Action Policy floors, approval quorum and time limit, and retention minimums.
 
 Not bound in this version:

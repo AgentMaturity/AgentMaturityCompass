@@ -18,10 +18,13 @@ export const START_REFUSAL_RECORD_WINDOW_MS = 3_600_000;
 
 const firstFailures = new WeakMap<LlmError, string>();
 
+// An absolute or home-relative path token (`/a/b`, `~/x`, `C:\x`); event types such as `session/open` are not paths.
+const PATH_TOKEN = /(?:^|[\s"'(=:])(?:\/[^\s"')]*\/|~\/|[A-Za-z]:\\)/;
+
 /** A finding that names a file path or carries non-printable text is withheld; `amc verify` shows it on the machine. */
 function printableFinding(finding: string | undefined): string {
   if (finding === undefined) return "no finding was reported";
-  return /[\\/~]|[^\x20-\x7e]/.test(finding) || finding.length > 300 ? "a finding that amc verify shows in full" : finding;
+  return PATH_TOKEN.test(finding) || /[^\x20-\x7e]/.test(finding) || finding.length > 300 ? "a finding that amc verify shows in full" : finding;
 }
 
 /** Names the first finding (the row id when a row failed), how many more there are, and where to see them. */
@@ -73,3 +76,6 @@ export function recordStartRefusal(workspace: string, sessionId: string | null, 
 export function startRefusalFinding(error: unknown): string | undefined {
   return error instanceof LlmError ? firstFailures.get(error) : undefined;
 }
+
+/** For tests: the text a refusal would show for this finding. */
+export const printableStartFinding = (finding: string | undefined) => printableFinding(finding);

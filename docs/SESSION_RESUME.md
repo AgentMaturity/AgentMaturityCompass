@@ -229,18 +229,23 @@ The full check runs instead in these cases:
 
 - the workspace's signed `.amc/amc.config.yaml` sets `sessions: { startAuthentication: full }`;
 - the organisation floor sets `sessions: { startAuthentication: full }`;
-- the last full pass on this machine is older than `FULL_START_MAX_AGE_MS`, which is 24 hours;
+- the last full pass on this machine is older than `FULL_START_MAX_AGE_MS`, which is 24 hours, or is recorded in the
+  future;
 - there is no mark, the record of sealed sessions changed, or the store has another first row;
 - a trust pin, distrust or revocation changed, or `amc session accept-head` ran;
-- the workspace has a provider-bound `ledger-row` or receipt key;
+- the workspace has a provider-bound `ledger-row` or receipt key, or `AMC_EXPECTED_MONITOR_FINGERPRINT` does not match
+  its monitor key;
 - the fast path hit an error.
 
 Choosing `full` needs no signature, because it only adds checks. A config whose signature exists but no longer
-verifies, or a `sessions` value AMC cannot read, also gives `full`.
+verifies, or a `sessions` value AMC cannot read, also gives `full`. The workspace setting binds only while the config
+stays signed: someone who can write the workspace can delete both the setting and its signature, and an unsigned config
+without the setting means `incremental`. Where that matters, set it in the organisation floor, which a workspace cannot
+change.
 
-Measured on a 50,001-row synthetic store on a shared development machine: a full start took 8.1 to 9.4 s. One
-incremental authentication took 23 to 148 ms, and a whole incremental session open 40 to 113 ms. The spread follows the
-machine's load.
+Measured on a 50,001-row synthetic store on a shared 12-core development machine. A full start took 8.1 s when the
+machine was lightly loaded and 9.4 to 11.8 s at a load average of about 22. One incremental authentication took a
+median of 23 ms lightly loaded and 60 ms under load, and a whole incremental session open took 40 ms and 98 ms.
 
 The trade is deliberate. An incremental start does not notice a change to rows before the mark (other than the marked
 row), or to a session record sealed before it. Such a change is found by `amc verify` or `amc agent-loop verify`, which

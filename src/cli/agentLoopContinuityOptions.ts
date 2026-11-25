@@ -140,14 +140,16 @@ export function reportContinueRefusal(io: AgentLoopCliIo, error: unknown, contin
 
 /**
  * A session start refused because the history failed authentication: the code, its fixed guidance and the first finding
- * (already reduced to printable text, startRefusal.ts), as one JSON object under --json. Never a path or key material.
+ * (already reduced to printable text, startRefusal.ts), in words on stderr and also as one JSON object under --json.
+ * Never a path or key material.
  */
 export function reportEvidenceIntegrityRefusal(io: AgentLoopCliIo, error: unknown, json: boolean | undefined): boolean {
   const finding = startRefusalFinding(error);
   const guidance = liveNativeFailureGuidance(error);
   if (finding === undefined || guidance.code !== "AMC_EVIDENCE_INTEGRITY") return false;
   if (json) io.log(JSON.stringify({ ok: false, refused: { code: guidance.code, summary: guidance.summary, nextAction: guidance.nextAction, firstFailure: finding } }));
-  else io.error(chalk.red(escapeTerminalControls(`Session start refused. ${renderNativeFailureGuidance(guidance)}\n  First failure: ${finding}`)));
+  // In words on stderr too: native chat runs this command with --json and shows the child's stderr to the person.
+  io.error(chalk.red(escapeTerminalControls(`Session start refused. ${renderNativeFailureGuidance(guidance)}\n  First failure: ${finding}`)));
   io.fail();
   return true;
 }

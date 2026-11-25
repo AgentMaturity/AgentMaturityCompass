@@ -27,7 +27,7 @@
  *
  * Anything else takes the full check, never a skip: no mark, an unreadable mark, a changed sealed record, a workspace
  * with a provider-bound ledger-row or receipt key (their admission is store-wide), a JSONL or Postgres store, a monitor
- * pin in the environment, or any error on the incremental path. The key names the workspace identity, the head anchor
+ * pin in the environment that does not match, or any error on the incremental path. The key names the workspace identity, the head anchor
  * epoch (so `amc session accept-head` starts over), the store's first row and a digest of the start's trust (a new pin,
  * distrust or revocation starts over). A marked row that is gone or different is itself a refusal finding, beside the
  * full check's own findings.
@@ -49,6 +49,7 @@ import { readSessionStoreMarker } from "../persistence/openSessionEventStore.js"
 import type { TrustContext } from "../trust/trustContext.js";
 import type { EvidenceEvent, OutcomeEvent, SessionRecord } from "../types.js";
 import { pathExists } from "../utils/fs.js";
+import { getPublicKeyPem } from "../crypto/keys.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { ACCEPT_HEAD_COMMAND, readHeadMark, workspaceIdentity } from "./ledgerHeadAnchor.js";
@@ -112,7 +113,19 @@ function incrementalEligible(workspace: string): boolean {
   const marker = readSessionStoreMarker(workspace);
   return (marker === null || marker === "sqlite") && pathExists(join(workspace, ".amc", "evidence.sqlite")) && !pathExists(jsonlEventsPath(workspace))
     && boundProviderKey(workspace, "ledger-row") === null && boundProviderKey(workspace, "receipt") === null
-    && !process.env.AMC_EXPECTED_MONITOR_FINGERPRINT?.trim();
+    && monitorPinHolds(workspace);
+}
+
+/** A monitor pin in the environment is one comparison; a pin that does not hold takes the full check, which reports it. */
+function monitorPinHolds(workspace: string): boolean {
+  const pin = process.env.AMC_EXPECTED_MONITOR_FINGERPRINT?.trim().toLowerCase();
+  if (!pin) return true;
+  try { return sha256Hex(Buffer.from(getPublicKeyPem(workspace, "monitor"), "utf8")) === pin; } catch { return false; }
+}
+
+/** Whether authenticating before the write lock saves work: only when the start under the lock can then be incremental. */
+export function preLockAuthenticationHelps(workspace: string): boolean {
+  try { return startAuthenticationPolicy(workspace).mode === "incremental" && incrementalEligible(workspace); } catch { return false; }
 }
 
 /** The sessions whose verdict can differ from the marked one, with their complete rows and records. */
@@ -137,7 +150,9 @@ function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger
   const keys = markKeys(workspace, trust, genesis), rowsMark = readHighWater(keys.rows), sessionsMark = readHighWater(keys.sessions);
   const fullMark = readHighWater(keys.full);
   if (rowsMark === null || sessionsMark === null || fullMark === null) return { reason: "no-mark" };
-  if (Date.now() - fullMark.sequence > FULL_START_MAX_AGE_MS) return { reason: "daily-full" };
+  // A full-pass time in the future (a clock set back) never ages, so it counts as stale.
+  const age = Date.now() - fullMark.sequence;
+  if (age > FULL_START_MAX_AGE_MS || age < -60_000) return { reason: "daily-full" };
   const count = db.prepare("SELECT count(*) FROM evidence_events").pluck().get() as number;
   const last = db.prepare("SELECT max(rowid) FROM evidence_events").pluck().get() as number | null;
   // Positions are row ids only in an append-only store whose row ids run 1..count.

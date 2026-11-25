@@ -40,7 +40,7 @@ describe("agent-loop run on damaged history", () => {
       ledger.db.exec("DROP TRIGGER protect_evidence_immutable");
       try { ledger.db.prepare("UPDATE evidence_events SET writer_sig = '00' WHERE id = ?").run(damaged); } finally { ledger.db.exec(trigger); }
     } finally { ledger.close(); }
-  });
+  }, 60_000); // setup runs a whole native turn
   afterEach(() => {
     process.chdir(originalCwd);
     for (const listener of process.listeners("exit")) if (!priorExitListeners.includes(listener)) { process.removeListener("exit", listener); listener(0); }
@@ -73,6 +73,8 @@ describe("agent-loop run on damaged history", () => {
     expect(result.failed).toBe(true);
     expect(JSON.parse(result.output.at(-1)!)).toEqual({ ok: false, refused: { code: "AMC_EVIDENCE_INTEGRITY", summary: guidance.summary,
       nextAction: guidance.nextAction, firstFailure: `Event ${damaged} writer signature invalid` } });
+    // Native chat runs agent-loop run with --json and shows its stderr: the words are there too.
+    expect(result.errors.join("\n")).toContain(`First failure: Event ${damaged} writer signature invalid`);
     expect([...result.output, ...result.errors].join("\n")).not.toContain(root);
   });
 });

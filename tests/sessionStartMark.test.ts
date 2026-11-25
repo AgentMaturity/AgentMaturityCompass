@@ -14,6 +14,11 @@ import * as managedPolicy from "../src/managed/managedPolicy.js";
 import { FULL_START_MAX_AGE_MS } from "../src/session/sessionStartPolicy.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity, verifyNativeSessionStart } from "../src/ledger/ledgerVerification.js";
+import * as ledgerVerification from "../src/ledger/ledgerVerification.js";
+import { acceptOlderLedgerHead } from "../src/session/ledgerHeadAcceptance.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
+import { printableStartFinding } from "../src/session/startRefusal.js";
+import { getPublicKeyPem } from "../src/crypto/keys.js";
 import { highWaterPath } from "../src/keys/highWater.js";
 import * as highWater from "../src/keys/highWater.js";
 import { isLlmError } from "../src/llm/llmFailure.js";
@@ -234,6 +239,66 @@ describe("session start verified mark", () => {
     expect(fullAt()).toBeGreaterThan(first!);
     verifySessionStartHistory(workspace, workspaceSelfTrust(workspace));
     expect(lastStartVerification().mode).toBe("incremental");
+  });
+
+  test("a start runs one full pass, never two, whether or not the check under the lock can be incremental", () => {
+    const fresh = workspaceAt();
+    const full = vi.spyOn(ledgerVerification, "verifyNativeSessionStart");
+    startAndClose(fresh);
+    expect(full).toHaveBeenCalledTimes(1);
+    setStartAuthentication(fresh, "full", true);
+    full.mockClear();
+    startAndClose(fresh);
+    expect(full).toHaveBeenCalledTimes(1);
+  });
+
+  test("a restored older copy refuses the start and names amc session accept-head, and accepting it starts sessions again", async () => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    const backup = join(workspace, "..", "evidence-backup.sqlite"), live = join(workspace, ".amc", "evidence.sqlite");
+    const copy = openLedger(workspace, { readonly: true });
+    try { copy.db.exec(`VACUUM INTO '${backup}'`); } finally { copy.close(); }
+    startAndClose(workspace); startAndClose(workspace);
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${live}${suffix}`, { force: true });
+    copyFileSync(backup, live);
+    const error = refusal(() => startAndClose(workspace));
+    expect(isLlmError(error) && error.code).toBe("AMC_EVIDENCE_INTEGRITY");
+    expect(error.message).toMatch(/First failure: The evidence row this machine verified at position \d+ is gone: the ledger now holds \d+ rows\. If you restored an older copy on purpose, run amc session accept-head --reason "<why>" yourself in a terminal\./);
+    // A person runs accept-head at a terminal; this suite may itself run under a coding agent without one.
+    clearAgentMarkersForTest();
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+    try { expect(await acceptOlderLedgerHead(workspace, "restored the backup on purpose", async () => true)).not.toBeNull(); }
+    finally { if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else delete (process.stdin as { isTTY?: boolean }).isTTY; }
+    expect(startAndClose(workspace)).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  test("a monitor pin that holds keeps the incremental start, and one that does not takes the full check, which refuses", () => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", sha256Hex(Buffer.from(getPublicKeyPem(workspace, "monitor"), "utf8")));
+    expect(verifySessionStartHistory(workspace, workspaceSelfTrust(workspace)).chain.ok).toBe(true);
+    expect(lastStartVerification().mode).toBe("incremental");
+    vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", "f".repeat(64));
+    const verdict = verifySessionStartHistory(workspace, workspaceSelfTrust(workspace));
+    expect(lastStartVerification().mode).toBe("full");
+    expect(verdict.chain.errors[0]).toMatch(/^trust root: monitor key fingerprint .* does not match the expected/);
+  });
+
+  test("a full-pass time in the future counts as stale", () => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    editStartMarks(key => key.endsWith(":full") ? { sequence: Date.now() + 10 * FULL_START_MAX_AGE_MS } : {});
+    verifySessionStartHistory(workspace, workspaceSelfTrust(workspace));
+    expect(lastFullStartReason()).toBe("daily-full");
+  });
+
+  test("a finding that names an event type is shown, and one that names a file path is withheld", () => {
+    const kept = "Session s1 cannot verify because its first signed native event is not a session/open.";
+    expect(printableStartFinding(kept)).toBe(kept);
+    for (const withheld of ["Target profile signature invalid: /Users/someone/ws/.amc/targets/a.target.json", "Missing ~/secret", "Bad file C:\\x\\y"]) {
+      expect(printableStartFinding(withheld)).toBe("a finding that amc verify shows in full");
+    }
   });
 
   test("LIMIT: damage before the mark is not noticed at start, and amc verify still fails", () => {

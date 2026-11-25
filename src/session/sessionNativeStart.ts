@@ -6,7 +6,7 @@ import { sessionResumeNotice, type SessionOrphanFinding, type SessionResumeNotic
 import { openSessionSealBoundary } from "./sessionSealBoundary.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { historyAuthenticationRefusal, recordStartRefusal } from "./startRefusal.js";
-import { verifySessionStartHistory } from "./sessionStartMark.js";
+import { preLockAuthenticationHelps, verifySessionStartHistory } from "./sessionStartMark.js";
 
 const START_REFUSED = "Native session start refused: existing history failed authentication.";
 
@@ -56,12 +56,14 @@ function authenticateBeforeLock(workspace: string): void {
 
 function startThroughNativeCheck(store: SessionEventStore, params: SessionStoreStartParams): void {
   const sqlite = store instanceof SqliteSessionEventStore && !store.readOnly;
-  if (sqlite && nativeStores.has(store)) authenticateBeforeLock(store.workspace);
+  // Only when the check under the lock can then be incremental; a full check runs once, under the lock.
+  const early = sqlite && preLockAuthenticationHelps(store.workspace);
+  if (early && nativeStores.has(store)) authenticateBeforeLock(store.workspace);
   if (!sqlite || nativeStores.has(store) || openSessionSealBoundary(store.workspace, "sqlite").cutoverEventCount === null) {
     store.startSession(params);
     return;
   }
-  authenticateBeforeLock(store.workspace);
+  if (early) authenticateBeforeLock(store.workspace);
   // The native adapter takes an IMMEDIATE lock before authenticating its prefix and inserting this exact start.
   const { store: starter } = openNativeStartStore(store.workspace, "sqlite", params.sessionId);
   try { starter.startSession(params); }
