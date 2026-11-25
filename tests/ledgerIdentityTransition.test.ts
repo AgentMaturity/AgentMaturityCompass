@@ -1,4 +1,4 @@
-import { createPublicKey } from "node:crypto";
+import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -261,5 +261,29 @@ describe("workspace-supplied environment cannot move this machine's state roots"
     // Outside the pin, a moved AMC home is another machine as far as the anchor knows (unchanged behaviour).
     vi.stubEnv("AMC_HOME", join(root, "moved-after"));
     expect(verify({ requireHeadAnchor: true }).code).toBe(3);
+  });
+});
+
+describe("carry edge cases", () => {
+  it("a key that is not the workspace identity is not carried, and an unchanged identity needs nothing", () => {
+    const stranger = generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+    expect(beginIdentityTransition(workspace, stranger)).toBe("the workspace identity is not the key being replaced (a provider holds it).");
+    const begun = beginIdentityTransition(workspace, getSigningKey(workspace, "ledger-row"));
+    expect(carryHeadAnchor(workspace, begun, "no change")).toEqual({ carried: true });
+    expect(transitionChain(workspace, workspaceIdentity(workspace))).toEqual([]);
+  });
+
+  it("a workspace whose identity cannot be read is not carried, with the reason", () => {
+    expect(beginIdentityTransition(join(root, "no-such-workspace"), getSigningKey(workspace, "ledger-row")))
+      .toMatch(/^the head anchor could not be read \(/);
+  });
+
+  it("nesting the pin keeps the outer values, and an explicit environment is read as given", async () => {
+    const outer = resolveAmcHome();
+    await withPinnedMachineStateRoots(async () => {
+      vi.stubEnv("AMC_HOME", join(root, "inner"));
+      await withPinnedMachineStateRoots(async () => { expect(resolveAmcHome()).toBe(outer); });
+      expect(resolveAmcHome({ env: { AMC_HOME: join(root, "given") } })).toBe(join(root, "given"));
+    });
   });
 });
