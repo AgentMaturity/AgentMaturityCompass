@@ -51,11 +51,20 @@ export function canonicalToolSchemaBytes(tools: readonly ToolSchema[]): Buffer {
   return Buffer.from(canonicalize(tools), "utf8");
 }
 
+/** One Anthropic thinking block's opaque field, exactly as received; exactly one is set. */
+export interface ReplayedAnthropicThinking {
+  readonly signature?: string;
+  readonly redactedData?: string;
+  readonly model: string;
+}
+
 /** A part of a message, carrying everything an encoder needs to emit it. */
 export type EncodablePart =
   | { readonly kind: "text"; readonly text: string; readonly gemini?: RecordedGeminiPart }
   /** `producer` (HP-09): the provider id whose response held this part, when the log records it; never sent. */
-  | { readonly kind: "thinking"; readonly text: string; readonly gemini?: RecordedGeminiPart; readonly producer?: string }
+  | { readonly kind: "thinking"; readonly text: string; readonly gemini?: RecordedGeminiPart; readonly producer?: string;
+      /** HP-53 (history rule 2): the recorded Anthropic signature or redacted data, and the model whose response held it. */
+      readonly anthropic?: ReplayedAnthropicThinking }
   | {
       readonly kind: "tool_use";
       readonly toolCallId: string;

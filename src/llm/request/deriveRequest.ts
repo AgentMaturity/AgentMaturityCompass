@@ -131,7 +131,9 @@ export function deriveRecordedRequest(input: DeriveRequestInput): RequestDerivat
     systemPromptEventId: meta.systemPromptEventId,
     toolSchemaEventId: meta.toolSchemaEventId,
     toolSchemaSha256: meta.toolSchemaSha256,
-    projectionCutoffEventId: meta.projectionCutoffEventId
+    projectionCutoffEventId: meta.projectionCutoffEventId,
+    // HP-53/HP-54: each header is re-derived under the rule it recorded (absent: rule 1).
+    historyRule: meta.historyRule ?? 1
   });
   if (resolution.failure !== null || resolution.request === null) {
     const failure = resolution.failure ?? { kind: "unreconstructable" as const, detail: "assembly produced no request" };

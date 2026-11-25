@@ -377,7 +377,7 @@ export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "
   }
 }
 
-/** The flags paramsFor reads; `tools` decides whether Anthropic thinking (tools-free only) may be admitted. */
+/** The flags paramsFor reads. */
 export type ParamsOptions = Pick<RunOptions, "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools">;
 
 /** The default wire params for each supported adapter, and why each one is there. */

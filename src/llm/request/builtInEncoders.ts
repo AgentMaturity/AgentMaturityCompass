@@ -25,7 +25,8 @@ import { deepseekChatEncoder, deepseekChatEncoderV2 } from "./deepseekChatEncode
 import { geminiContentEncoder } from "./geminiContentEncoder.js";
 import { geminiContentEncoderV2 } from "./geminiContentEncoderV2.js";
 import { ollamaChatEncoder } from "./ollamaChatEncoder.js";
-import { anthropicMessagesEncoderV5, openaiChatEncoderV5, openaiChatEncoderV7, openaiResponsesEncoderV4 } from "./cacheRetentionEncoders.js";
+import { anthropicMessagesEncoderV6 } from "./anthropicMessagesEncoderV6.js";
+import { anthropicMessagesEncoderV5, anthropicMessagesEncoderV7, openaiChatEncoderV5, openaiChatEncoderV7, openaiResponsesEncoderV4 } from "./cacheRetentionEncoders.js";
 import { openaiChatEncoderV6 } from "./openaiChatEncoderV6.js";
 import type { RequestEncoder } from "./requestEncoder.js";
 
@@ -35,6 +36,8 @@ export const BUILT_IN_REQUEST_ENCODERS: readonly RequestEncoder[] = [
   anthropicMessagesEncoderV3,
   anthropicMessagesEncoderV4,
   anthropicMessagesEncoderV5,
+  anthropicMessagesEncoderV6,
+  anthropicMessagesEncoderV7,
   openaiChatEncoder,
   openaiChatEncoderV2,
   openaiChatEncoderV3,

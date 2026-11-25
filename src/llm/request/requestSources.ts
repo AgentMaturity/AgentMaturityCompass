@@ -36,6 +36,8 @@ import { resolveSpilledInputPayload } from "../../session/spill/spillInput.js";
 import { parseRequestHeaderMeta } from "../../session/requestHeaderMeta.js";
 import { bindProviderToolNames, providerToolWireName } from "./providerToolNames.js";
 import { OLLAMA_CALL_KEY_PREFIX, readOllamaCallKey } from "../providers/ollamaToolIdentity.js";
+import type { HistoryRule } from "../../session/historyRule.js";
+import { historyRuleTwo, replayedAnthropicThinking, skippedByRuleTwo } from "./historyRuleTwo.js";
 import type { EncodableMessage, EncodablePart, EncodableRequest, ToolSchema } from "./requestSpec.js";
 
 /** Why an assembly could not be completed. Each kind means something different. */
@@ -82,6 +84,8 @@ export interface RequestSourceInput {
   readonly toolSchemaSha256: string | null;
   /** Last event included in the projected history. */
   readonly projectionCutoffEventId: string;
+  /** The rule the header records (src/session/historyRule.ts); absent is rule 1. */
+  readonly historyRule?: HistoryRule;
 }
 
 function failure(kind: RequestSourceFailureKind, detail: string, notes: readonly string[]): RequestSourceResolution {
@@ -299,6 +303,7 @@ export function resolveRequestSources(input: RequestSourceInput): RequestSourceR
       error instanceof Error ? error.message : "invalid original audio provenance", notes);
   }
   const producers = blockProducers(prefix);
+  const ruleTwo = input.historyRule === 2 ? historyRuleTwo(prefix) : null;
   for (const entry of entries) {
     if (entry.role === "system") {
       if (entry.part.kind === "image" || entry.part.kind === "audio") return failure("evidence-inconsistent", "Binary input cannot be projected into the system role", notes);
@@ -314,6 +319,8 @@ export function resolveRequestSources(input: RequestSourceInput): RequestSourceR
     if (row.event_type === "assistant/block" && entry.part.kind === "tool_use" && String(metaOf(row).stopReason ?? "").startsWith("dropped:")) {
       continue;
     }
+    // HP-54/HP-53 under rule 2: a partial reply the loop asked again, and Anthropic thinking of an earlier turn.
+    if (ruleTwo !== null && skippedByRuleTwo(ruleTwo, row, entry.part.kind)) continue;
     const bytes = readInto(row);
     if (!Buffer.isBuffer(bytes)) {
       return bytes;
@@ -344,6 +351,15 @@ export function resolveRequestSources(input: RequestSourceInput): RequestSourceR
     // with Gemini provenance already names its origin, and only the Gemini encoders (which require it) accept such a part.
     const producer = producers.get(row.id);
     if ((part.kind === "thinking" || part.kind === "tool_use") && producer !== undefined && part.gemini === undefined) part = { ...part, producer };
+    if (ruleTwo !== null && part.kind === "thinking") {
+      // HP-53: a current-turn Anthropic thinking block goes back with its recorded signature or data, never re-derived.
+      const replay = replayedAnthropicThinking(ruleTwo, { row, role: entry.role, entrySha256: entry.part.sha256, bytes, events: input.events });
+      if (replay !== null && "error" in replay) return failure("evidence-inconsistent", replay.error, notes);
+      if (replay !== null) {
+        part = { ...part, anthropic: replay.anthropic };
+        if (!sourceEventIds.includes(replay.headerEventId)) sourceEventIds.push(replay.headerEventId);
+      }
+    }
     // An operator alias may later be renamed or removed. Replay the original
     // name only after resolving it against that earlier signed offered schema.
     if (part.kind === "tool_use") {

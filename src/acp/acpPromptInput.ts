@@ -29,7 +29,7 @@ const EXTENSIONS: Readonly<Record<NativeImageMediaType, string>> = {
  */
 export function acpSupportsImageInput(route?: AcpPromptRoute): boolean {
   if (route?.capabilities?.features["image-input"] !== "supported") return false;
-  return (route.encoderId === ANTHROPIC_MESSAGES_ENCODER_ID && (route.encoderVersion === 4 || route.encoderVersion === 5)
+  return (route.encoderId === ANTHROPIC_MESSAGES_ENCODER_ID && route.encoderVersion >= 4 && route.encoderVersion <= 7
       && route.capabilities.protocol === "anthropic-messages")
     || (route.encoderId === OPENAI_RESPONSES_ENCODER_ID && (route.encoderVersion === 3 || route.encoderVersion === 4)
       && route.capabilities.protocol === "openai-responses")

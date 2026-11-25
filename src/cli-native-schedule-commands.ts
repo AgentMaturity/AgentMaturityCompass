@@ -125,7 +125,7 @@ export function registerNativeScheduleCommands(program: Command, io: AgentLoopCl
       .option("--approve-risk <tier>", "signed approval risk tier, default high")
       .option("--trust-workspace", "trust this workspace's signed configuration (key set, tools policy and presets) on this machine, recording the consent in the AMC home; otherwise a workspace this machine never trusted is refused (AMC_TRUST_WORKSPACE=1 for headless hosts)")
       .option("--max-tokens <n>", "positive per-request output ceiling", "1024")
-      .option("--thinking <mode>", "enabled or disabled: DeepSeek, Gemini and Ollama (Anthropic thinking needs tools-free runs, which schedules are not)")
+      .option("--thinking <mode>", "enabled or disabled: DeepSeek, Anthropic, Gemini and Ollama")
       .option("--reasoning-effort <effort>", "sent verbatim: DeepSeek low|high|max, Anthropic low|medium|high|xhigh|max (output_config.effort), Gemini MINIMAL|LOW|MEDIUM|HIGH, Ollama low|medium|high|max")
       .option("--thinking-budget <tokens>", "Gemini thinkingBudget")
       .option("--cache-retention <mode>", "short or long prompt-cache retention on anthropic, openai and openai-responses routes")

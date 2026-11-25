@@ -6,6 +6,7 @@ import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { sha256Hex } from "../utils/hash.js";
 import { renderMarkdown } from "../utils/terminalMarkdown.js";
 import { describeTurnCheck, needsCheckWarning, projectTurnChecks } from "../agent/turnVerification.js";
+import { failedRequestBlocks, sessionHistoryRule } from "./historyRule.js";
 
 const ROLES: Readonly<Record<string, string>> = { user: "You", assistant: "Agent", tool: "Tool result", system: "System" };
 const MAX_TOOL_LINES = 12;
@@ -21,6 +22,8 @@ export function renderSessionTranscript(workspace: string, events: readonly Evid
   let unreadable = 0;
   let role: string | null = null;
   const approvedBy = approvedCalls(events);
+  // HP-54: a partial reply of a failed request is shown as cut off, and, under history rule 2, as not sent back on the retry.
+  const failed = failedRequestBlocks(events), ruleTwo = sessionHistoryRule(events) === 2;
   const entries = foldSurfaceEntries(events);
   // HP-04: an unchecked or failed-check turn's status line goes right after that turn's last assistant text.
   const warnings = new Map(projectTurnChecks(events).filter(needsCheckWarning).map(row => [row.turn, describeTurnCheck(row)]));
@@ -30,6 +33,10 @@ export function renderSessionTranscript(workspace: string, events: readonly Evid
   const warn = (turn: unknown): void => { const line = warnings.get(turn as number); if (line !== undefined) { warnings.delete(turn as number); lines.push(chalk.yellow(`  check: ${line}`)); } };
   for (const entry of entries) {
     if (entry.role !== role) { role = entry.role; lines.push("", chalk.bold(`${ROLES[entry.role] ?? entry.role}:`)); }
+    const retried = failed.get(entry.sourceEventId);
+    if (retried !== undefined) {
+      lines.push(chalk.dim(`  [cut off: the request failed${!retried ? "" : ruleTwo ? " and was asked again; this partial reply was not sent back to the model" : " and was asked again"}]`));
+    }
     const event = byId.get(entry.sourceEventId);
     const payload = event === undefined ? null : readEventPayload(workspace, event);
     if (event === undefined || payload === null || payload.status !== "ok" || sha256Hex(payload.bytes) !== entry.part.sha256) {
