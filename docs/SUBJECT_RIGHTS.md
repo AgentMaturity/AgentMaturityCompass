@@ -55,6 +55,20 @@ Validation packages leave out a session with an erased input or an erased input 
 
 Run `amc vault dsar close <request-id> --json` to sign the record of work done and outstanding actions. Closing records the AMC workflow state.
 
+### Primary payloads stay in place
+
+AMC does not erase primary session payloads. A primary payload is the content a signed session row records: a message, a model answer, a tool result. AMC stores it either inline in the row or as a separate file under `.amc/blobs/` that the signed row names by path and digest. `amc vault dsar erase` reports a hit in a primary payload (search field `inline` or `blob`) as `held` when a legal hold covers the session, as `retention-conflict` when a retention minimum applies, and otherwise as `manual-action` with the reason `signed-row-retained`. It never removes the file.
+
+Inline payloads are part of the bytes the row hash covers. Removing one while keeping the chain verifiable needs a different ledger row format, and that change is outside the current design.
+
+Primary blob files stay for the following reasons, all of which are recorded as open work under HP-44 in the harness-papers plan:
+
+- Every full ledger check treats a missing primary blob as a failed workspace, not a failed session. `amc verify`, `amc agent-loop verify`, session resume, session compaction, retention runs, backups, bundles, audit packets and assurance runs all stop or warn on it. AMC has no signed record that these checks accept as an explanation for a missing primary blob, and each of them would need its own decision on how to report one.
+- The erasure lookup in `amc agent-loop verify` recognises only retained attachment output. It cannot yet show a removed primary blob as `verified-with-erasure` or a returned one as `restored-after-erasure`.
+- Unencrypted primary blobs are named by their content digest and shared by every row with the same bytes. They are written without a lock, so AMC cannot prove that no other row starts to use the file between its check and the removal.
+
+Do not delete a primary blob file by hand to answer a request. The next full ledger check fails for the whole workspace, and that stops session resume, retention, backups and verification for every session until the file returns. Restrict access to the workspace, record the request outcome and handle the copy with the owner of the record instead. Backups, snapshots, exported bundles and session exports hold further copies of the same payloads.
+
 ## Follow up outside this workflow
 
 Review workspace file contents and names, standalone checkpoints, memory stores (including reasoning memory held for review; see [REVIEWED_MEMORY.md](REVIEWED_MEMORY.md#subject-requests)), audit descriptions, receipts and other stores outside the search coverage. Inventory local exports and backups, and review any restore before it returns old data to use. Coordinate with anyone who received copies. Follow up on retention at model providers, MCP servers, terminal log collectors and other systems that received data.
