@@ -149,7 +149,10 @@ How the vendors are known:
 
 The review is refused, and the refusal recorded (`CROSS_VENDOR_REVIEW_REFUSED`), when the reviewer is from the same
 vendor as an author, or when either vendor is unknown. A completed review writes `CROSS_VENDOR_REVIEW` with the
-verdict: `finding`, `no-finding`, or `no-verdict` when the reply had no readable verdict line.
+verdict: `finding`, `no-finding`, or `no-verdict` when the reply had no readable verdict line or the reviewer delegate
+stopped before it finished its turn (its stop reason is recorded). A reviewer delegate whose program changed since it
+was signed is a refused review. `amc eval cross-review` exits with 1 for a refused review and for `no-verdict`, so a
+script never takes a review that did not happen for one that did.
 
 The `review.crossVendor` rule in the hosts file names the review steps (`final-output`, `diff`, `suite-judge`) and
 action classes for which a review must be cross-vendor; each review record says whether the rule asked for it.

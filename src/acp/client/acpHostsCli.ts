@@ -100,8 +100,9 @@ function registerCrossReview(program: Command): void {
         const result = await runCrossVendorReview({ workspace: process.cwd(), subject, reviewer: reviewerFrom(opts) });
         if (opts.json) { say(JSON.stringify(result, null, 2)); }
         else if (result.recorded === "refused") say(`Not recorded as a cross-vendor review: ${result.reason}. The refusal was recorded.`);
-        else say(`Cross-vendor review recorded: ${result.verdict === "finding" ? "the reviewer flagged something for a person to look at" : result.verdict === "no-finding" ? "the reviewer flagged nothing" : "the reviewer gave no readable verdict"}. This is advice; it approves nothing.`);
-        if (result.recorded === "refused") process.exitCode = 1;
+        else say(`Cross-vendor review recorded: ${result.verdict === "finding" ? "the reviewer flagged something for a person to look at" : result.verdict === "no-finding" ? "the reviewer flagged nothing" : "the reviewer gave no readable verdict, so this counts as not reviewed"}. This is advice; it approves nothing.`);
+        // No readable verdict means the review did not happen: never a success a script could take for a passed review.
+        if (result.recorded === "refused" || result.verdict === "no-verdict") process.exitCode = 1;
       } catch (error) { fail(`amc eval cross-review: ${error instanceof Error ? error.message : String(error)}`); }
     });
 }
