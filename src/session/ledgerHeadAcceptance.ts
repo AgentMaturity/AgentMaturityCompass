@@ -25,7 +25,6 @@ import {
   type HeadAnchorBackend
 } from "./ledgerHeadAnchor.js";
 
-export { LEDGER_HEAD_ACCEPTED_AUDIT };
 const MAX_REASON = 512;
 
 export interface HeadChange {
@@ -42,7 +41,7 @@ function operator(workspace: string) {
 }
 
 /** The stores whose evidence no longer holds this machine's mark. Throws when the machine-local state is unreadable. */
-export function pendingHeadChanges(workspace: string, identity = workspaceIdentity(workspace)): HeadChange[] {
+function pendingHeadChanges(workspace: string, identity = workspaceIdentity(workspace)): HeadChange[] {
   const changes: HeadChange[] = [];
   for (const backend of ["sqlite", "jsonl"] as const) {
     const { epoch, mark } = readHeadMark(workspace, backend, identity);
@@ -55,7 +54,7 @@ export function pendingHeadChanges(workspace: string, identity = workspaceIdenti
 }
 
 /** Shown to the person before they confirm. */
-export function describeHeadChanges(changes: readonly HeadChange[]): string[] {
+function describeHeadChanges(changes: readonly HeadChange[]): string[] {
   return changes.map(change => `${change.backend === "jsonl" ? "Session log" : "Evidence ledger"}: this machine recorded evidence up to position `
     + `${change.recorded.position}; the store now ends at ${change.store.position}.`);
 }

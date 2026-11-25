@@ -19,7 +19,7 @@ export const ESIGN_POLICY_STREAM = { auditType: "ESIGN_POLICY_INSTALLATION", age
 export const MAX_ESIGN_POLICY_BYTES = 64 * 1024;
 const MAX_POLICY_BYTES = MAX_ESIGN_POLICY_BYTES;
 export const REMOVED_MARK = sha256Hex("amc.esign-policy-removal/v1");
-export const ESIGN_POLICY_RECOVERY = "An owner can restore the latest signed ledger and esign policy files from a trusted backup, "
+const ESIGN_POLICY_RECOVERY = "An owner can restore the latest signed ledger and esign policy files from a trusted backup, "
   + "or run amc esign policy remove --session-token-file <owner-session-file>.";
 
 const changeSchema = z.discriminatedUnion("change", [

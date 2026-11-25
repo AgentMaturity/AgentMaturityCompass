@@ -23,7 +23,7 @@ export function esignatureSha256(record: Esignature): string {
 }
 
 /** The engine replaces an erasure decision's reason with fixed text; the signed record digests the reason actually written. */
-export function recordedDecisionReason(request: Pick<ApprovalRequestRecord, "toolName">, decision: ApprovalDecisionKind, reason: string): string {
+function recordedDecisionReason(request: Pick<ApprovalRequestRecord, "toolName">, decision: ApprovalDecisionKind, reason: string): string {
   if (request.toolName !== "amc.vault.dsar.erase") return reason;
   return decision === "DENY" ? "Erasure review denied." : "Erasure review approved.";
 }

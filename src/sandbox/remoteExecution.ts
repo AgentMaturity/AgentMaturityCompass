@@ -112,7 +112,7 @@ export interface RemoteExecutionBackend {
   run(request: RemoteExecutionRequest): Promise<RemoteExecutionResult>;
 }
 
-export const REMOTE_NOT_CONFIGURED = "remote execution is not configured";
+const REMOTE_NOT_CONFIGURED = "remote execution is not configured";
 
 /** The reference backend: implements the contract and refuses every call. Nothing runs, nothing is contacted. */
 const noopRefuse: RemoteExecutionBackend = Object.freeze({

@@ -13,7 +13,7 @@ import { esignProblem, esignRequiredFor } from "./esignQuorum.js";
 import { closedMeaningLabel, ESIGN_LIMITS, esignatureSha256, manifestationLine, recordDigestOf, signingStatement } from "./esignRecord.js";
 import type { Esignature, EsignAttachment, EsignSelector, SignedRecord } from "./esignSchemas.js";
 
-export type SignatureStatus = "valid" | "invalid" | "orphan";
+type SignatureStatus = "valid" | "invalid" | "orphan";
 export interface SignatureCheck {
   signatureId: string;
   status: SignatureStatus;
@@ -31,7 +31,7 @@ const withReasons = (check: SignatureCheck, extra: readonly string[]): Signature
   const reasons = [...check.reasons, ...extra];
   return { ...check, reasons, status: reasons.length === 0 ? "valid" : "invalid" };
 };
-export type RecordStatus = "complete" | "missing" | "invalid" | "not-required";
+type RecordStatus = "complete" | "missing" | "invalid" | "not-required";
 export interface RecordCheck {
   record: { kind: SignedRecord["kind"]; id: string; recordDigest: string | null };
   required: unknown;

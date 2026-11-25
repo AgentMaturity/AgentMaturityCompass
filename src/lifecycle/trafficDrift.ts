@@ -15,7 +15,7 @@ import { recordDriftReport, type RecordedDriftReport } from "./trafficDriftRecor
  * with Newcombe's hybrid score interval built from two 95% Wilson intervals. The statistics are descriptive: turns and
  * tool calls are counted as if independent although they cluster by session, and no significance is claimed.
  */
-export const MIN_DENOMINATOR = 30;
+const MIN_DENOMINATOR = 30;
 const TOOL_AUDITS = new Set(["TOOL_CALL_ALLOWED", "TOOL_CALL_DENIED", "TOOL_CALL_FAILED"]);
 
 type Ratio = readonly [number, number];
@@ -95,7 +95,7 @@ export interface SignalComparison {
 }
 
 /** Subject minus reference, with Newcombe's hybrid score interval (method 10) from two 95% Wilson intervals. */
-export function compareProportions(signal: string, reference: Ratio, subject: Ratio): SignalComparison {
+function compareProportions(signal: string, reference: Ratio, subject: Ratio): SignalComparison {
   if (reference[1] < MIN_DENOMINATOR || subject[1] < MIN_DENOMINATOR) {
     return { signal, status: "insufficient-data", reference, subject, difference: null, lower: null, upper: null };
   }

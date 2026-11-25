@@ -34,7 +34,7 @@ Notes and receipts are stored as `.amc/transparency/anchors/<sequence>.note` and
 
 ## Configure
 
-1. Pin the log in your signed trust list ([TRUST_LIST.md](TRUST_LIST.md)) under `transparencyLogs`, with the shard's checkpoint origin and public key:
+1. Pin the log in your signed trust list ([TRUST_LIST.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/TRUST_LIST.md)) under `transparencyLogs`, with the shard's checkpoint origin and public key:
 
    ```json
    "transparencyLogs": [

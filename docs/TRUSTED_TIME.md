@@ -9,7 +9,7 @@ A token proves that **this hash existed by `genTime`**. It does not prove that t
 
 ## Configure
 
-1. Pin the TSA in your trust list ([TRUST_LIST.md](TRUST_LIST.md)) under `timestampAuthorities`:
+1. Pin the TSA in your trust list ([TRUST_LIST.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/TRUST_LIST.md)) under `timestampAuthorities`:
 
    ```json
    "timestampAuthorities": [
@@ -74,7 +74,7 @@ AMC never fetches revocation data. The operator signs it into the trust list tha
 }
 ```
 
-`issuedAt` says as of when the list of revoked certificates is complete, `nextUpdate` when the block goes stale. A certificate is named by the SHA-256 of its DER, the same value a verified token reports as `tsa.certSha256`; any certificate on the token's path (the TSA certificate, an intermediate or the pinned anchor) can be named. Edit the list, then sign it again as usual ([TRUST_LIST.md](TRUST_LIST.md)); `scripts/trust-list.mjs` has no subcommand for this block.
+`issuedAt` says as of when the list of revoked certificates is complete, `nextUpdate` when the block goes stale. A certificate is named by the SHA-256 of its DER, the same value a verified token reports as `tsa.certSha256`; any certificate on the token's path (the TSA certificate, an intermediate or the pinned anchor) can be named. Edit the list, then sign it again as usual ([TRUST_LIST.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/TRUST_LIST.md)); `scripts/trust-list.mjs` has no subcommand for this block.
 
 The verifier checks every certificate on the path from the TSA certificate to the pinned anchor and gives one of three outcomes. "The token time" below is `genTime` plus the token's stated accuracy.
 

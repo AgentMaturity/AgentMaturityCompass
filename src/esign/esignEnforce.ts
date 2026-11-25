@@ -9,7 +9,7 @@ import { CLOSED_MEANINGS, esignRequirementSchema, type EsignAttachment, type Esi
   type EsignSelector } from "./esignSchemas.js";
 
 /** Refusals of the esign rules carry this code; Studio maps it to HTTP 409. */
-export class EsignRequiredError extends Error {
+class EsignRequiredError extends Error {
   readonly code = "ESIGN_REQUIRED";
   constructor(message: string) {
     super(`ESIGN_REQUIRED: ${message}`);
@@ -21,7 +21,7 @@ const NATIVE_UPDATE_TOOL = "amc.governor.lifecycle-transition";
 const SUBJECT_ERASURE_TOOL = "amc.vault.dsar.erase";
 
 /** Selectors that name an approval request, most specific first. */
-export function approvalSelectorsFor(request: Pick<ApprovalRequestRecord, "toolName" | "actionClass">): EsignSelector[] {
+function approvalSelectorsFor(request: Pick<ApprovalRequestRecord, "toolName" | "actionClass">): EsignSelector[] {
   const specific: EsignSelector[] = request.toolName === NATIVE_UPDATE_TOOL ? ["approval:version"]
     : request.toolName === SUBJECT_ERASURE_TOOL ? ["approval:subject-erasure"] : [];
   return [...specific, `approval:class:${request.actionClass}`];

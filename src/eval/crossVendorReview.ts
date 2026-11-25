@@ -68,7 +68,7 @@ export function crossVendorRequired(rule: CrossVendorRule | undefined, at: { rea
 }
 
 /** Every model route a session's recorded request headers name, in first-seen order. A failed-over session has several. */
-export function sessionRoutes(workspace: string, sessionId: string): ReviewRoute[] {
+function sessionRoutes(workspace: string, sessionId: string): ReviewRoute[] {
   const routes = new Map<string, ReviewRoute>();
   for (const row of readNativeSessionEvents(workspace, sessionId)) {
     if (row.event_type !== "request/header") continue;
@@ -97,7 +97,7 @@ export type Reviewer =
   | { readonly kind: "acp"; readonly delegateId: string };
 
 /** No "approved": a finding, no finding, or no readable verdict. */
-export type ReviewVerdict = "finding" | "no-finding" | "no-verdict";
+type ReviewVerdict = "finding" | "no-finding" | "no-verdict";
 
 export interface CrossVendorReviewResult {
   readonly recorded: "review" | "refused";

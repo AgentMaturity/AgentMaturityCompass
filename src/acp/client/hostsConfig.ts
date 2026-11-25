@@ -65,7 +65,7 @@ const hostsSchema = z.strictObject({
   })
 });
 
-export type HostsConfig = z.infer<typeof hostsSchema>;
+type HostsConfig = z.infer<typeof hostsSchema>;
 export type HostsDelegate = HostsConfig["hosts"]["delegates"][number];
 export type CrossVendorRule = NonNullable<NonNullable<HostsConfig["hosts"]["review"]>["crossVendor"]>;
 
@@ -73,7 +73,7 @@ export type LoadedHosts =
   | { readonly ok: true; readonly config: HostsConfig; readonly digest: string; readonly path: string }
   | { readonly ok: false; readonly reason: string; readonly path: string };
 
-export function hostsConfigPath(workspace: string): string {
+function hostsConfigPath(workspace: string): string {
   return join(workspace, ".amc", "hosts.yaml");
 }
 
@@ -110,7 +110,7 @@ export function loadVerifiedHosts(workspace: string): LoadedHosts {
 }
 
 /** The program's environment: the shells' allow-list plus the signed extras. Never AMC secrets or provider keys. */
-export function delegateEnv(delegate: HostsDelegate): Record<string, string> {
+function delegateEnv(delegate: HostsDelegate): Record<string, string> {
   return { ...commandEnv(process.env), ...Object.fromEntries(Object.entries(delegate.env).filter(([name]) => !forbiddenEnv(name))) };
 }
 

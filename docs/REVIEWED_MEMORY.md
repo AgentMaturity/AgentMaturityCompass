@@ -34,7 +34,7 @@ Only active items whose digest checks out and whose artifact signature verifies 
 
 ## Limits, stated plainly
 
-- The gate covers reasoning memory only. Correction lessons (`amc memory-extract`, `memory-advisories`, prompt-pack lesson transfer) are written by a person from verified corrections and are not gated here. Instruction files an agent edits (`AMC.md`, `AGENTS.md` and the others) are covered by folder trust and the shared text scan ([AGENT_LOOP_CONTINUITY.md](AGENT_LOOP_CONTINUITY.md)), not by this review.
+- The gate covers reasoning memory only. Correction lessons (`amc memory-extract`, `memory-advisories`, prompt-pack lesson transfer) are written by a person from verified corrections and are not gated here. Instruction files an agent edits (`AMC.md`, `AGENTS.md` and the others) are covered by folder trust and the shared text scan ([AGENT_LOOP_CONTINUITY.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/AGENT_LOOP_CONTINUITY.md)), not by this review.
 - AMC's native agent loop does not inject reasoning memory into model prompts. Its readers today are `amc memory retrieve`, the API and the Studio memory panel; the consumer names are labels a caller passes, and no scoring or fixer code reads the store itself.
 - Someone who holds the workspace signing keys can write rows and signatures that pass these checks. The gate stops an agent that can write item files, not a key holder.
 - Each retrieval verifies the ledger chain up to the newest review row, so it costs a ledger verification. Workspaces without signing keys write items without artifact signatures; those items rely on the digest and the signed row alone.
@@ -44,4 +44,4 @@ Only active items whose digest checks out and whose artifact signature verifies 
 
 ## Subject requests
 
-The signed subject request workflow ([SUBJECT_RIGHTS.md](SUBJECT_RIGHTS.md)) does not search or erase memory stores; it lists them under `compaction-and-memory` as manual action. Pending items live in the same store as accepted ones and fall under the same manual action. To remove a pending item that holds a subject's data, run `amc memory show <id> --reject <digest>`, which deletes its summary text and keeps a signed record of the decision. Evidence references and an accepted item's text are removed by hand.
+The signed subject request workflow ([SUBJECT_RIGHTS.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SUBJECT_RIGHTS.md)) does not search or erase memory stores; it lists them under `compaction-and-memory` as manual action. Pending items live in the same store as accepted ones and fall under the same manual action. To remove a pending item that holds a subject's data, run `amc memory show <id> --reject <digest>`, which deletes its summary text and keeps a signed record of the decision. Evidence references and an accepted item's text are removed by hand.

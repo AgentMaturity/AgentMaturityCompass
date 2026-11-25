@@ -39,7 +39,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
 export type HeadAnchorBackend = "sqlite" | "jsonl";
-export type HeadAnchorStatus = "matched" | "store-shorter" | "store-different" | "store-missing" | "unaccepted-move" | "identity-changed"
+type HeadAnchorStatus = "matched" | "store-shorter" | "store-different" | "store-missing" | "unaccepted-move" | "identity-changed"
   | "no-mark" | "mark-unreadable" | "unsupported-backend" | "not-checked";
 /** `checked` is true only when a mark on this machine was compared with the verified store. */
 export interface HeadAnchorReport {

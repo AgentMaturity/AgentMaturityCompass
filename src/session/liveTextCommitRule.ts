@@ -19,7 +19,7 @@
 import type { EvidenceEvent } from "../types.js";
 
 export const LIVE_TEXT_COMMITTED_AUDIT = "LIVE_TEXT_COMMITTED";
-export const LIVE_TEXT_SETTLED_AUDIT = "LIVE_TEXT_SETTLED";
+const LIVE_TEXT_SETTLED_AUDIT = "LIVE_TEXT_SETTLED";
 const LIVE_TEXT_MISMATCH_AUDIT = "LIVE_TEXT_MISMATCH";
 /** The one line a person reads when the live text they saw differs from the signed record. */
 export const LIVE_TEXT_MISMATCH_WORDS = "The live text shown differs from the text in the signed record. The signed record is the authoritative text.";

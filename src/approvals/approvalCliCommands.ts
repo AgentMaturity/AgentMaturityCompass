@@ -49,6 +49,48 @@ function reviewerFor(workspace: string, approvalId: string, opts: ApprovalReview
   return { ...actor, boundDigest, authentication: "authenticated" as const };
 }
 
+/** The reviewer options `approvals approve` and `approvals deny` share; `--mode` (approve only) keeps its place after `--agent`. */
+function reviewerOptions(command: Command, withMode: boolean): Command {
+  command.requiredOption("--agent <agentId>", "agent ID");
+  if (withMode) command.requiredOption("--mode <simulate|execute>", "approved mode");
+  return command
+    .requiredOption("--reason <text>", "decision reason")
+    .requiredOption("--username <username>", "reviewer username")
+    .requiredOption("--roles <roles>", "reviewer roles (comma-separated)")
+    .option("--user-id <userId>", "stable reviewer user ID; defaults to username")
+    .option("--session-token-file <path>", "existing private tracked-session token; verifies all reviewer fields")
+    .option("--expect-request-digest <sha256>", "bind this decision to the exact request reviewed in a native prompt")
+    .option("--sign <meaning>", "electronically sign this decision; asks for your password on this terminal");
+}
+
+/** Record one reviewer decision and deliver its lifecycle event. `rawMode` null is a denial (recorded as SIMULATE). */
+async function recordReviewerDecision(approvalId: string, opts: ApprovalReviewerOptions, rawMode: string | null) {
+  const reviewer = reviewerFor(process.cwd(), approvalId, opts);
+  const mode = rawMode === null ? "SIMULATE" : parseApprovalMode(rawMode);
+  const out = decideApprovalForIntent({
+    workspace: process.cwd(),
+    agentId: opts.agent,
+    approvalId,
+    decision: rawMode === null ? "DENIED" : "APPROVED",
+    mode,
+    reason: opts.reason,
+    username: reviewer.username,
+    userId: reviewer.userId,
+    userRoles: reviewer.roles,
+    reviewerAuthentication: reviewer.authentication,
+    ...await approvalEsignFields({ workspace: process.cwd(), agentId: opts.agent, approvalId, sign: opts.sign, sessionTokenFile: opts.sessionTokenFile,
+      decision: rawMode === null ? "DENY" : mode === "EXECUTE" ? "APPROVE_EXECUTE" : "APPROVE_SIMULATE", reason: opts.reason, reviewer }),
+    ...(reviewer.boundDigest === undefined ? {} : { expectedRequestDigestSha256: reviewer.boundDigest })
+  });
+  const delivery = await deliverApprovalLifecycle({
+    workspace: process.cwd(),
+    agentId: opts.agent,
+    approvalRequestId: approvalId,
+    trigger: "DECISION_RECORDED"
+  });
+  return { out, delivery };
+}
+
 export function registerApprovalCliCommands(program: Command): void {
   const approvals = program.command("approvals").description("Signed approval inbox operations");
 
@@ -144,79 +186,18 @@ export function registerApprovalCliCommands(program: Command): void {
       for (const line of (await evolveLanding(process.cwd(), opts.agent, approvalId))?.lines ?? []) console.error(escapeTerminalControls(line));
     });
 
-  approvals
-    .command("approve")
-    .requiredOption("--agent <agentId>", "agent ID")
-    .requiredOption("--mode <simulate|execute>", "approved mode")
-    .requiredOption("--reason <text>", "decision reason")
-    .requiredOption("--username <username>", "reviewer username")
-    .requiredOption("--roles <roles>", "reviewer roles (comma-separated)")
-    .option("--user-id <userId>", "stable reviewer user ID; defaults to username")
-    .option("--session-token-file <path>", "existing private tracked-session token; verifies all reviewer fields")
-    .option("--expect-request-digest <sha256>", "bind this decision to the exact request reviewed in a native prompt")
-    .option("--sign <meaning>", "electronically sign this decision; asks for your password on this terminal")
+  reviewerOptions(approvals.command("approve"), true)
     .argument("<approvalId>")
     .action(async (approvalId: string, opts: ApprovalReviewerOptions & { mode: string }) => {
-      const reviewer = reviewerFor(process.cwd(), approvalId, opts);
-      const out = decideApprovalForIntent({
-        workspace: process.cwd(),
-        agentId: opts.agent,
-        approvalId,
-        decision: "APPROVED",
-        mode: parseApprovalMode(opts.mode),
-        reason: opts.reason,
-        username: reviewer.username,
-        userId: reviewer.userId,
-        userRoles: reviewer.roles,
-        reviewerAuthentication: reviewer.authentication,
-        ...await approvalEsignFields({ workspace: process.cwd(), agentId: opts.agent, approvalId, sign: opts.sign, sessionTokenFile: opts.sessionTokenFile,
-          decision: parseApprovalMode(opts.mode) === "EXECUTE" ? "APPROVE_EXECUTE" : "APPROVE_SIMULATE", reason: opts.reason, reviewer }),
-        ...(reviewer.boundDigest === undefined ? {} : { expectedRequestDigestSha256: reviewer.boundDigest })
-      });
-      const delivery = await deliverApprovalLifecycle({
-        workspace: process.cwd(),
-        agentId: opts.agent,
-        approvalRequestId: approvalId,
-        trigger: "DECISION_RECORDED"
-      });
+      const { out, delivery } = await recordReviewerDecision(approvalId, opts, opts.mode);
       console.log(chalk.green(`Approval decided: ${out.approval.approvalId}`));
       console.log(`Lifecycle delivery: ${delivery.status}${delivery.eventName ? ` (${delivery.eventName})` : ""}`);
     });
 
-  approvals
-    .command("deny")
-    .requiredOption("--agent <agentId>", "agent ID")
-    .requiredOption("--reason <text>", "decision reason")
-    .requiredOption("--username <username>", "reviewer username")
-    .requiredOption("--roles <roles>", "reviewer roles (comma-separated)")
-    .option("--user-id <userId>", "stable reviewer user ID; defaults to username")
-    .option("--session-token-file <path>", "existing private tracked-session token; verifies all reviewer fields")
-    .option("--expect-request-digest <sha256>", "bind this decision to the exact request reviewed in a native prompt")
-    .option("--sign <meaning>", "electronically sign this decision; asks for your password on this terminal")
+  reviewerOptions(approvals.command("deny"), false)
     .argument("<approvalId>")
     .action(async (approvalId: string, opts: ApprovalReviewerOptions) => {
-      const reviewer = reviewerFor(process.cwd(), approvalId, opts);
-      const out = decideApprovalForIntent({
-        workspace: process.cwd(),
-        agentId: opts.agent,
-        approvalId,
-        decision: "DENIED",
-        mode: "SIMULATE",
-        reason: opts.reason,
-        username: reviewer.username,
-        userId: reviewer.userId,
-        userRoles: reviewer.roles,
-        reviewerAuthentication: reviewer.authentication,
-        ...await approvalEsignFields({ workspace: process.cwd(), agentId: opts.agent, approvalId, sign: opts.sign, sessionTokenFile: opts.sessionTokenFile,
-          decision: "DENY", reason: opts.reason, reviewer }),
-        ...(reviewer.boundDigest === undefined ? {} : { expectedRequestDigestSha256: reviewer.boundDigest })
-      });
-      const delivery = await deliverApprovalLifecycle({
-        workspace: process.cwd(),
-        agentId: opts.agent,
-        approvalRequestId: approvalId,
-        trigger: "DECISION_RECORDED"
-      });
+      const { out, delivery } = await recordReviewerDecision(approvalId, opts, null);
       console.log(chalk.green(`Approval denied: ${out.approval.approvalId}`));
       console.log(`Lifecycle delivery: ${delivery.status}${delivery.eventName ? ` (${delivery.eventName})` : ""}`);
     });
