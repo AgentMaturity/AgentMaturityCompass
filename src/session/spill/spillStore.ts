@@ -284,8 +284,11 @@ function locatorMatches(ref: SpillRef): boolean {
   return ref.locator !== null && parseSpillLocator(ref.locator)?.version === ref.v;
 }
 
-/** Caller authenticates the event signature before passing its reference here. */
-export function readSpilled(workspace: string, ref: SpillRef, root: string = spillRoot(workspace)): SpillReadResult {
+/**
+ * Caller authenticates the event signature before passing its reference here. `vaultBytes`, when given, is the vault
+ * file the caller already read once (replay reads it with a contained read), so the key is parsed from those bytes.
+ */
+export function readSpilled(workspace: string, ref: SpillRef, root: string = spillRoot(workspace), vaultBytes?: Buffer): SpillReadResult {
   if (!isSpillRef(ref)) return { status: "tampered", bytes: null, detail: "invalid spill reference" };
   if (ref.locator === null) return { status: "unretrievable", bytes: null, detail: ref.unretrievable ?? "the spill store did not retain these bytes" };
   if (!locatorMatches(ref)) return { status: "invalid-locator", bytes: null, detail: "spill locator and reference version do not match" };
@@ -293,7 +296,7 @@ export function readSpilled(workspace: string, ref: SpillRef, root: string = spi
     const encodedSize = ref.v === 2 ? ref.encodedBytes! : ref.bytes;
     if (ref.v === 2 && encodedSize !== ref.bytes + SPILL_ENVELOPE_OVERHEAD) throw new Error("invalid signed encrypted spill size");
     const stored = readObject(workspace, ref.locator, encodedSize, root);
-    const bytes = ref.v === 2 ? decryptSpillBytes(workspace, ref, stored) : stored;
+    const bytes = ref.v === 2 ? decryptSpillBytes(workspace, ref, stored, vaultBytes) : stored;
     if (bytes.length !== ref.bytes || sha256Hex(bytes) !== ref.contentSha256) throw new Error("spill plaintext differs from signed commitment");
     return { status: "ok", bytes, detail: null };
   } catch (error) {

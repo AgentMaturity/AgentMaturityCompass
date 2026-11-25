@@ -274,7 +274,7 @@ Keys are stable; lanes cite them.
   and rollback), signed traffic-level drift reports from verified session evidence, and a shadow run preflight. NOT
   TESTED. Shadow execution remains open (the candidate composition cannot be rebuilt outside its run path), as does a
   canary under a block update policy.
-- HP-43 Offline deterministic replay is implemented for supported sealed native traces through `session replay-request --run`. Full current run composition, spill and retry replay, live-model comparison and large-trace qualification remain open.
+- HP-43 Offline deterministic replay is implemented for supported sealed native traces through `session replay-request --run`. Spilled tool results (read back through the verified spill reader, preview re-derived), same-route request retries (decision checked per attempt), a composition refusal naming the parts this build cannot reproduce, and named trace bounds are implemented, NOT TESTED (2026-11-25, lane `rtd/hp-replay2-1125`). Still refused by name: failover, overflow compact-and-retry, partial replies before a retry, digest-only retry policies, spilled inputs. Not built: streaming a session through replay (bounded instead), recomputing the whole composition digest offline. Live-model comparison is not offered: a live call is not a replay and costs money.
 - HP-44 C13 adds a signed data subject request workflow and eligible approved spill erasure.
   Subject-selective erasure of primary ledger payloads remains open. Lane `hp-rights2` (2026-11-25), implemented, NOT TESTED: offline TSA certificate revocation from a signed `timestampRevocations` block in the trust list (three outcomes, `amc cert verify` exit 0/1/3); no CRL or OCSP parser. Docs: docs/TRUSTED_TIME.md. Tests owed.
 

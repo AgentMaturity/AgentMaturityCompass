@@ -20,8 +20,10 @@ function refuse(message: string): void {
 }
 
 export async function runSessionReplayRequest(sessionId: string, opts: ReplayRequestOptions): Promise<void> {
+  if (opts.liveModel) {
+    return refuse("Live model comparison is not offered. A live model call is not a replay and costs money; recorded replay never contacts a model provider.");
+  }
   if (!opts.run) return refuse("Replay options require --run.");
-  if (opts.liveModel) return refuse("Live model comparison is unavailable. Recorded replay never contacts a model provider.");
   if (opts.out !== undefined) return refuse("--out only applies to request reconstruction. Omit it when using --run.");
   if (!opts.sourceWorkspace?.trim()) return refuse("Run in a separate, initialized replay workspace. Name the source with --source-workspace.");
   if (opts.expectMonitor !== undefined && !/^[a-f0-9]{64}$/.test(opts.expectMonitor)) {

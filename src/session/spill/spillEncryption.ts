@@ -169,13 +169,13 @@ export function validateSpillEnvelope(ref: SpillRefV2, encoded: Buffer): BlobEnv
   return envelope;
 }
 
-export function decryptSpillBytes(workspace: string, ref: SpillRefV2, encoded: Buffer): Buffer {
+export function decryptSpillBytes(workspace: string, ref: SpillRefV2, encoded: Buffer, vaultBytes?: Buffer): Buffer {
   const envelope = validateSpillEnvelope(ref, encoded);
   requireVaultMode(envelope.keyVersion);
   let key: Buffer;
   try {
     // Historical reads use their committed version, independent of rotation.
-    key = readBlobKeyMaterial(workspace, envelope.keyVersion);
+    key = readBlobKeyMaterial(workspace, envelope.keyVersion, vaultBytes);
   } catch (error) {
     throw new SpillKeyUnavailableError(`encrypted spill key unavailable: ${error instanceof Error ? error.message : String(error)}`);
   }

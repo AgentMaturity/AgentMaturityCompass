@@ -97,6 +97,22 @@ function truncationMarker(params: {
   );
 }
 
+/** The model-visible preview `apply` records for `content` under `config`, `locator` and `unretrievable` (also used by replay). */
+export function spillPreview(content: Buffer, config: SpillPolicyConfig, contentSha256: string, locator: string | null,
+  unretrievable: string | null): Buffer {
+  const head = utf8SafeHead(content, config.previewHeadBytes);
+  const tail = utf8SafeTail(content, config.previewTailBytes);
+  return Buffer.concat([head, Buffer.from(truncationMarker({
+    totalBytes: content.byteLength,
+    headBytes: head.byteLength,
+    tailBytes: tail.byteLength,
+    contentSha256,
+    locator,
+    unretrievable,
+    retrievalHint: config.retrievalHint
+  }), "utf8"), tail]);
+}
+
 export class SessionSpillPolicy {
   readonly config: SpillPolicyConfig;
   private readonly store: SessionSpillStore;
@@ -122,17 +138,7 @@ export class SessionSpillPolicy {
       unretrievable = `spill preparation unavailable: ${error instanceof Error ? error.message : String(error)}`;
     }
 
-    const head = utf8SafeHead(input.content, this.config.previewHeadBytes);
-    const tail = utf8SafeTail(input.content, this.config.previewTailBytes);
-    const previewFor = (locator: string | null, reason: string | null): Buffer => Buffer.concat([head, Buffer.from(truncationMarker({
-      totalBytes: input.content.byteLength,
-      headBytes: head.byteLength,
-      tailBytes: tail.byteLength,
-      contentSha256,
-      locator,
-      unretrievable: reason,
-      retrievalHint: this.config.retrievalHint
-    }), "utf8"), tail]);
+    const previewFor = (locator: string | null, reason: string | null): Buffer => spillPreview(input.content, this.config, contentSha256, locator, reason);
     let locator = prepared?.object.locator ?? null;
     let preview = previewFor(locator, unretrievable);
     const refFor = (): SpillRef => ({
