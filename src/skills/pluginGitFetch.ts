@@ -88,8 +88,8 @@ function assertOutside(home: string, workspace: string): void {
   if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) throw new Error("AMC's home is inside this workspace, and a fetched plugin must land outside it; nothing was fetched");
 }
 
-/** What `use` gets: the checked-out copy (no `.git`) and a step that moves it to `<AMC home>/plugins/<name>-<commit>`. */
-interface FetchedPlugin { readonly tree: string; readonly place: (name: string) => string }
+/** What `use` gets: the checked-out copy (no `.git`), a check that its place is free, and the step that moves it to `<AMC home>/claude-plugins/<name>-<commit>`. */
+interface FetchedPlugin { readonly tree: string; readonly check: (name: string) => void; readonly place: (name: string) => string }
 
 /**
  * Fetch, check and copy the plugin, hand it to `use`, then remove the temporary folder whatever happened (only the one
@@ -103,6 +103,9 @@ export async function withFetchedPlugin<T>(source: GitPluginSource, home: string
   ensureContainedDir(home, "state");
   const tempRel = `state/plugin-git-${randomBytes(8).toString("hex")}`;
   const temp = ensureContainedDir(home, tempRel), repo = join(temp, "repo"), env = gitEnv(temp);
+  // Ctrl-C at the person's prompt (or during git) would skip `finally`, so the folder is removed on SIGINT as well.
+  const interrupted = (): void => { rmSync(temp, { recursive: true, force: true }); process.exit(130); };
+  process.once("SIGINT", interrupted);
   try {
     git(["init", "--quiet", "--template=", "--", repo], temp, env, TIMEOUT_MS.local);
     git(["fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--", source.url, source.commit], repo, env, TIMEOUT_MS.fetch);
@@ -113,15 +116,15 @@ export async function withFetchedPlugin<T>(source: GitPluginSource, home: string
     rmSync(join(repo, ".git"), { recursive: true, force: true });
     copyTree(repo, home, `${tempRel}/tree`); // refuses links and special files a second time, bounded as an import
     const tree = join(temp, "tree");
-    const place = (name: string): string => {
-      ensureContainedDir(home, "plugins");
-      const destination = join(home, "plugins", `${name}-${source.commit}`);
-      if (lstatSync(destination, { throwIfNoEntry: false }) !== undefined) throw new Error(`a copy of ${name} at ${source.commit} is already at ${destination}; to add that copy again: amc skills add-plugin ${destination}`);
-      renameSync(tree, destination);
-      return destination;
+    const destination = (name: string): string => {
+      const path = join(ensureContainedDir(home, "claude-plugins"), `${name}-${source.commit}`);
+      if (lstatSync(path, { throwIfNoEntry: false }) !== undefined) throw new Error(`a copy of ${name} at ${source.commit} is already at ${path}. Adding that folder as a local plugin would record no URL or commit; to fetch it again, move that folder aside first. Nothing was recorded.`);
+      return path;
     };
-    return await use({ tree, place });
+    const place = (name: string): string => { const path = destination(name); renameSync(tree, path); return path; };
+    return await use({ tree, check: name => { destination(name); }, place });
   } finally {
+    process.removeListener("SIGINT", interrupted);
     rmSync(temp, { recursive: true, force: true });
   }
 }

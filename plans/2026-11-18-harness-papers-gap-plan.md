@@ -180,7 +180,8 @@ Keys are stable; lanes cite them.
   never load; `paths` activation; `amc skills list|inbox|review|sign`; floor `extensions.unreviewedSkills`.
   Lane `plugin-git` (2026-11-25): a fetched plugin's skills carry their source (URL and commit) in `amc skills list`
   and the signed discovery row. Implemented, NOT TESTED; never fetched from a real remote. `paths` activation across
-  turns not changed (session data records directories, not files).
+  turns not changed: the session's existing touched-path reader (createSessionTouchedPaths) reduces each file to its
+  folder for instruction discovery, so a file-level reader would be new code.
 - HP-30 Plugins: `.claude-plugin` not read; no git or URL marketplace add.
   Lane `skills` (2026-11-24): `amc skills add-plugin <local folder>` reads the manifest; skills held as
   `<plugin>:<skill>` until reviewed; hooks, MCP servers, commands, agents listed only. Git/URL add not built

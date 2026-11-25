@@ -12,7 +12,7 @@ import { skillSignatureText } from "./skills/skillSignature.js";
 import { governedSkillCatalog, type GovernedSkill, type GovernedSkillCatalog, type HeldSkill } from "./skills/skillTiers.js";
 import { SKILL_SIGNATURE_FILE } from "./skills/skillTree.js";
 import { pathBudget } from "./skills/skillPathGlob.js";
-import { agentDecisionRefusal, recordAddedPlugin, recordSkillReview } from "./skills/skillTrustStore.js";
+import { agentDecisionRefusal, readSkillTrust, recordAddedPlugin, recordSkillReview } from "./skills/skillTrustStore.js";
 import { workspaceSkillRoots } from "./skills/skillTurn.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { interactiveOperator, operatorRefusalText } from "./vault/operatorContext.js";
@@ -123,12 +123,17 @@ async function sign(name: string, opts: { key: string; pubkey: string }, person:
 }
 
 interface AddPluginOptions { readonly json?: boolean; readonly git?: string; readonly commit?: string }
-interface FetchedFrom { readonly source: GitPluginSource; readonly place: (name: string) => string }
+interface FetchedFrom { readonly source: GitPluginSource; readonly check: (name: string) => void; readonly place: (name: string) => string }
 
 /** The local-folder path. For a fetched plugin, the checked copy is moved into AMC's home only once the person typed add. */
 async function addFrom(folder: string, opts: AddPluginOptions, person: PersonCheck, fetched?: FetchedFrom): Promise<void> {
   const manifest = readClaudePluginManifest(folder);
   const from = fetched === undefined ? "" : ` from ${clean(fetched.source.url)} at ${fetched.source.commit}`;
+  // A fetched plugin's place must be free and the store readable before the person is asked, so a yes always ends recorded.
+  if (fetched !== undefined) {
+    fetched.check(manifest.name);
+    if (readSkillTrust() === "corrupt") throw new Error("The skill review store is unreadable; move <AMC home>/state/skill-trust.json aside and try again. Nothing was recorded.");
+  }
   const refused = await person(process.cwd(), "add", `add plugin ${manifest.name}${from}`);
   if (refused !== null) throw new Error(refused);
   const root = fetched === undefined ? folder : fetched.place(manifest.name);
@@ -156,7 +161,7 @@ async function addPlugin(path: string | undefined, opts: AddPluginOptions, perso
   const { host, ...source } = checkGitPluginSource(opts.git, opts.commit);
   const refused = await person(process.cwd(), host, `fetch plugin ${clean(source.url)} at ${source.commit} from host ${clean(host)} (git runs with hooks, filters, links and submodules off; nothing is installed or run)`);
   if (refused !== null) throw new Error(refused);
-  await withFetchedPlugin(source, resolveAmcHome(), process.cwd(), fetched => addFrom(fetched.tree, opts, person, { source, place: fetched.place }));
+  await withFetchedPlugin(source, resolveAmcHome(), process.cwd(), fetched => addFrom(fetched.tree, opts, person, { source, check: fetched.check, place: fetched.place }));
 }
 
 export function registerSkillsCommands(program: Command, person: PersonCheck = personConfirms): void {

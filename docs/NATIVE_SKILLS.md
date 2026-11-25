@@ -137,8 +137,9 @@ TESTED, and it has never fetched from a real remote. The rules:
   timeout.
 - No install or build step ever runs, and nothing from the fetched tree is executed.
 - The work happens in a new folder under `<AMC home>/state` (refused when AMC's home is inside the workspace), which is
-  removed on every path. The tree, without `.git`, is copied (links and special files refused again) and then read like a
-  local folder. After you type `add` it moves to `<AMC home>/plugins/<name>-<commit>`.
+  removed on every path, Ctrl-C included. The tree, without `.git`, is copied (links and special files refused again) and
+  then read like a local folder. After you type `add` it moves to `<AMC home>/claude-plugins/<name>-<commit>`; when that
+  folder already exists the add is refused before you are asked.
 - The plugin's record keeps the URL and the commit. `amc skills list` and `inbox` show "fetched from <url> at <commit>"
   beside each of its skills, and the session's signed skill discovery row names the same source. The record itself lives
   in `<AMC home>/state/skill-trust.json`, which is not signed. Adding the same plugin at another commit lands in another
