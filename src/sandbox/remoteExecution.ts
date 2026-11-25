@@ -149,17 +149,17 @@ export async function runRemoteShell(remote: RemoteSettings, input: {
 }): Promise<SandboxOutcome> {
   const { policy } = input;
   const backendName = remote.backend;
-  // The cwd and the write grants are real paths, so the workspace is compared by its real path too.
-  const root = realpathSync(input.workspace);
+  // Compared by their canonical real paths (realpath.native keeps one spelling on case-insensitive volumes).
+  const root = realpathSync.native(input.workspace);
   const backend = backendFor(remote, { workspace: root, readDeny: policy.readDeny ?? [] });
   if (backend === undefined) {
     return refusedOutcome(`the signed tools policy names the remote execution backend "${backendName}", which this AMC build does not have or which lacks its settings; the command was not run. This build has "noop-refuse", which runs nothing, and "container", which needs remote.container in the signed policy.`, policy.signal?.aborted ?? false);
   }
   const request: RemoteExecutionRequest = Object.freeze({
     script: input.script,
-    workdir: relative(root, input.cwd),
+    workdir: relative(root, realpathSync.native(input.cwd)),
     env: Object.freeze(commandEnv(process.env)),
-    writableDirectories: Object.freeze(policy.writableRoots.map(dir => relative(root, dir))),
+    writableDirectories: Object.freeze(policy.writableRoots.map(dir => relative(root, realpathSync.native(dir)))),
     network: policy.allowHosts?.length ? { kind: "allow-hosts" as const, hosts: Object.freeze([...policy.allowHosts]) } : { kind: "deny" as const },
     timeoutMs: policy.timeoutMs,
     maxOutputBytes: MAX_OUTPUT_BYTES,

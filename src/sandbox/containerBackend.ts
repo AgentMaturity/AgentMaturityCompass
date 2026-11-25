@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { runProcess } from "../exec/runProcess.js";
 import { resolveHookProgram } from "../extensions/nativeCommandHookArgv.js";
 import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
+import { admitWritableDirectory } from "./bwrapBackend.js";
 import type { RemoteContainmentReceipt, RemoteExecutionBackend, RemoteExecutionRequest, RemoteExecutionResult } from "./remoteExecution.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
 
@@ -36,11 +37,22 @@ class Refusal extends Error {}
 interface Mount { readonly source: string; readonly destination: string; readonly writable: boolean }
 interface HelperResult { readonly exitCode: number | null; readonly stdout: string; readonly stderr: string }
 
+/** macOS and Windows volumes are usually case-insensitive: compare folded paths there, and never trust a name-based mask. */
+const CASE_INSENSITIVE_HOST = process.platform === "darwin" || process.platform === "win32";
+const fold = (path: string): string => CASE_INSENSITIVE_HOST ? path.toLowerCase() : path;
 const within = (root: string, path: string): boolean => {
-  const rel = relative(root, path);
+  const rel = relative(fold(root), fold(path));
   return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`));
 };
-const realOrLiteral = (path: string): string => { try { return realpathSync(path); } catch { return path; } };
+/** The real, canonically cased path where it exists; the literal path where it does not. Any other failure refuses. */
+function canonical(path: string): string {
+  try { return realpathSync.native(path); }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return path;
+    throw new Refusal(`${path}, which the shell may not read, cannot be checked (${code ?? message(error)})`);
+  }
+}
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
 /** Run one bounded container-program command (version, inspect, kill, rm, ps). It never rejects. */
@@ -70,39 +82,93 @@ function mountSource(workspace: string, rel: string): { readonly full: string; r
   let resolved: { readonly full: string; readonly rel: string };
   try { resolved = insideWorkspaceNoLinks(workspace, rel === "" ? "." : rel); }
   catch (error) { throw new Refusal(`the folder ${rel || "."} cannot be mounted: ${message(error)}`); }
-  if (!statSync(resolved.full).isDirectory()) throw new Refusal(`the folder ${rel || "."} cannot be mounted: it is not a directory`);
-  if (within(join(workspace, ".amc"), resolved.full)) throw new Refusal("AMC's own .amc folder cannot be mounted into a container");
-  return resolved;
+  const full = realpathSync.native(resolved.full);
+  if (!statSync(full).isDirectory()) throw new Refusal(`the folder ${rel || "."} cannot be mounted: it is not a directory`);
+  if (within(join(workspace, ".amc"), full)) throw new Refusal("AMC's own .amc folder cannot be mounted into a container");
+  return { full, rel: relative(workspace, full).split(sep).join("/") };
 }
 
 const destinationFor = (rel: string): string => rel === "" ? IN_CONTAINER_ROOT : `${IN_CONTAINER_ROOT}/${rel}`;
+const LINK_WALK_BUDGET = 200_000;
+
+/** Refuse a mount that holds a symbolic link whose target is outside the workspace or cannot be resolved. */
+function refuseOutsideLinks(workspace: string, source: string, skip: readonly string[]): void {
+  const pending = [source];
+  let remaining = LINK_WALK_BUDGET;
+  while (pending.length > 0) {
+    const dir = pending.pop()!;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (--remaining < 0) throw new Refusal(`the folder ${source} holds more than ${LINK_WALK_BUDGET} entries to check for symbolic links; mount a narrower folder`);
+      const path = join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        let target: string;
+        try { target = realpathSync.native(path); }
+        catch { throw new Refusal(`the symbolic link ${path} cannot be resolved, so the folder that holds it is not mounted`); }
+        if (!within(workspace, target)) throw new Refusal(`the symbolic link ${path} points out of the workspace, so the folder that holds it is not mounted`);
+      } else if (entry.isDirectory() && !skip.some(hidden => within(hidden, path))) pending.push(path);
+    }
+  }
+}
 
 /**
  * The workdir (read-only) and the signed writable folders (read-write), each resolved with the contained-path helper
- * that refuses symbolic links, plus empty read-only folders or files over every path the local shell may not read
- * (AMC's .amc, the shell secret paths and the signed readDeny) that lies inside a mount.
+ * that refuses symbolic links on the way, with no link inside pointing out of the workspace, and each writable folder
+ * through the same hard-link and special-file admission the local backends use.
+ *
+ * Paths the shell may not read (AMC's .amc, the shell secret paths, the signed readDeny): one that is or contains a
+ * mount refuses. Inside a writable mount a name-based mask could be sidestepped by renaming a parent or by creating the
+ * path later, so any such path there refuses, except `.amc` directly in the mount root (its parent is the mount point
+ * and it is itself a mount point, so neither can be renamed). On a case-insensitive host a mask by name cannot hide
+ * every spelling, so any denied path inside any mount refuses. Otherwise (a read-only mount on a case-sensitive host)
+ * the path is covered by an empty read-only folder or file.
  */
 function mountPlan(workspace: string, request: RemoteExecutionRequest, readDeny: readonly string[], scratch: string): Mount[] {
-  const writable = [...new Set(request.writableDirectories)].map(rel => mountSource(workspace, rel));
+  const granted = [...new Set(request.writableDirectories)].map(rel => mountSource(workspace, rel));
+  // A folder inside another writable folder is already writable there, and mounting it apart would let the container
+  // swap it between AMC's check and the mount; drop it.
+  const writable = granted.filter((dir, index) => !granted.some((other, j) => j !== index && within(other.full, dir.full) && (other.full !== dir.full || j < index)));
   const work = mountSource(workspace, request.workdir);
   const mounts: Mount[] = [
     ...(writable.some(dir => within(dir.full, work.full)) ? [] : [{ source: work.full, destination: destinationFor(work.rel), writable: false }]),
     ...writable.map(dir => ({ source: dir.full, destination: destinationFor(dir.rel), writable: true }))
   ];
-  const emptyDir = join(scratch, "mask-dir"), emptyFile = join(scratch, "mask-file");
-  mkdirSync(emptyDir, { mode: 0o755 });
-  writeFileSync(emptyFile, "", { mode: 0o444 });
+  const amc = join(workspace, ".amc");
+  const denied = [...new Set([amc, ...shellSecretPaths(), ...readDeny].map(canonical))];
   const masks: Mount[] = [];
-  for (const denied of new Set([join(workspace, ".amc"), ...shellSecretPaths(), ...readDeny].map(realOrLiteral))) {
-    const covering = mounts.find(mount => within(denied, mount.source));
-    if (covering) throw new Refusal(`the folder ${covering.destination} would expose ${denied}, which the shell may not read`);
-    if (!mounts.some(mount => within(mount.source, denied))) continue;
+  const masked: string[] = [];
+  for (const path of denied.sort((a, b) => a.length - b.length)) {
+    const covering = mounts.find(mount => within(path, mount.source));
+    if (covering) throw new Refusal(`the folder ${covering.destination} would expose ${path}, which the shell may not read`);
+    const inside = mounts.filter(mount => within(mount.source, path));
+    if (inside.length === 0 || masked.some(dir => within(dir, path))) continue;
+    if (CASE_INSENSITIVE_HOST) {
+      throw new Refusal(`${path}, which the shell may not read, lies inside a mounted folder, and on this case-insensitive file system a container cannot hide every spelling of it; use a working folder and writable folders that do not contain it`);
+    }
     let kind: "dir" | "file" | "other" | null;
-    try { const info = lstatSync(denied); kind = info.isDirectory() ? "dir" : info.isFile() ? "file" : "other"; } catch { kind = null; }
-    if (kind === null) continue; // absent: nothing to hide
-    if (kind === "other") throw new Refusal(`${denied}, which the shell may not read, is neither a plain file nor a folder, so it cannot be hidden in the container`);
-    masks.push({ source: kind === "dir" ? emptyDir : emptyFile, destination: destinationFor(relative(workspace, denied).split(sep).join("/")), writable: false });
+    try { const info = lstatSync(path); kind = info.isDirectory() ? "dir" : info.isFile() ? "file" : "other"; }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw new Refusal(`${path}, which the shell may not read, cannot be checked (${code ?? message(error)})`);
+      kind = null;
+    }
+    const amcAtRoot = path === amc && kind === "dir" && inside.every(mount => !mount.writable || mount.source === workspace);
+    if (inside.some(mount => mount.writable) && !amcAtRoot) {
+      throw new Refusal(`${path}, which the shell may not read, lies inside a writable mounted folder, where hiding it by name could be sidestepped; grant writable folders that do not contain it`);
+    }
+    if (kind === null) continue; // absent, and only under read-only mounts: it cannot appear there from inside
+    if (kind === "other") throw new Refusal(`${path}, which the shell may not read, is neither a plain file nor a folder, so it cannot be hidden in the container`);
+    masks.push({ source: join(scratch, kind === "dir" ? "mask-dir" : "mask-file"), destination: destinationFor(relative(workspace, path).split(sep).join("/")), writable: false });
+    if (kind === "dir") masked.push(path);
   }
+  for (const mount of mounts) {
+    refuseOutsideLinks(workspace, mount.source, masked);
+    if (mount.writable) {
+      try { admitWritableDirectory(mount.source); }
+      catch (error) { throw new Refusal(`the writable folder ${mount.destination} cannot be mounted: ${message(error)}`); }
+    }
+  }
+  mkdirSync(join(scratch, "mask-dir"), { mode: 0o755 });
+  writeFileSync(join(scratch, "mask-file"), "", { mode: 0o444 });
   for (const mount of [...mounts, ...masks]) {
     if (!MOUNT_SAFE.test(mount.source) || !MOUNT_SAFE.test(mount.destination)) {
       throw new Refusal(`the path ${mount.source} holds a character (comma, quote, colon, equals sign or control character) the container program's mount syntax would read; rename it or use the local sandbox`);
@@ -161,7 +227,7 @@ async function runContainer(settings: { readonly cli: string; readonly image: st
     writeFileSync(script, request.script, { mode: 0o444 });
     chmodSync(script, 0o444);
     if (!MOUNT_SAFE.test(script)) throw new Refusal(`the temporary folder ${scratch} holds a character the container program's mount syntax would read`);
-    const workdir = destinationFor(relative(local.workspace, mountSource(local.workspace, request.workdir).full).split(sep).join("/"));
+    const workdir = destinationFor(mountSource(local.workspace, request.workdir).rel);
     const name = `amc-${randomBytes(12).toString("hex")}`;
     const argv = [cli, "run", `--name=${name}`, "--rm", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL",
       "--security-opt=no-new-privileges", `--user=${user}`, "--ipc=private", ...limits,
