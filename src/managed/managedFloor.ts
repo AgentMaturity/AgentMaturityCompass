@@ -22,7 +22,7 @@ const NATIVE: ReadonlyMap<string, NativeToolCapability> = new Map([...NATIVE_BUI
 export const managedLabel = (policy: ManagedPolicy): string => `${policy.policyId} #${policy.sequence}`;
 
 /** The words every action refused under a refused floor carries. */
-function refusedFloorWords(reason: string): string {
+export function refusedFloorWords(reason: string): string {
   return `managed-floor: the organisation floor installed on this machine cannot be used (${reason}). Nothing that acts runs until an administrator fixes it; amc managed show explains.`;
 }
 
@@ -110,8 +110,9 @@ export function managedApprovalExceptionRefusal(state: ManagedState): string | n
 export function managedUnconfinedShellRefusal(state: ManagedState): string | null {
   if (state.state === "none") return null;
   if (state.state === "refused") return refusedFloorWords(state.reason);
-  if (state.policy.floor.tools?.shellEgress === false) {
-    return `managed-floor: tools.shellEgress is false (${managedLabel(state.policy)}), and an unconfined shell has the network, so the native shell is not offered.`;
+  if (state.policy.floor.tools?.shellEgress === false || state.policy.floor.tools?.shellEgressHosts !== undefined) {
+    const setting = state.policy.floor.tools?.shellEgress === false ? "tools.shellEgress is false" : "tools.shellEgressHosts limits the shell's network hosts";
+    return `managed-floor: ${setting} (${managedLabel(state.policy)}), and an unconfined shell has the whole network, so the native shell is not offered.`;
   }
   return state.policy.floor.shell?.allowUnconfined === false
     ? `managed-floor: shell.allowUnconfined is false (${managedLabel(state.policy)}): your organisation does not allow an unconfined shell on this machine, so the native shell is not offered.`
@@ -127,9 +128,15 @@ export function managedSessionRefusal(state: ManagedState, env: NodeJS.ProcessEn
     : null;
 }
 
-/** True when the floor takes network egress away from the native shell (or is refused). */
-export function managedShellEgressForbidden(state: ManagedState): boolean {
-  return state.state === "refused" || (state.state === "active" && state.policy.floor.tools?.shellEgress === false);
+/**
+ * The network hosts the native shell keeps from its signed grant: all of them with no floor, none under a refused floor or
+ * `shellEgress: false`, and only those `tools.shellEgressHosts` lists verbatim when the floor has that list (phase 2).
+ */
+export function managedShellEgressHosts(state: ManagedState, granted: readonly string[]): readonly string[] {
+  if (state.state === "none") return granted;
+  if (state.state === "refused" || state.policy.floor.tools?.shellEgress === false) return [];
+  const listed = state.policy.floor.tools?.shellEgressHosts;
+  return listed === undefined ? granted : granted.filter(host => listed.includes(host));
 }
 
 /** A refused floor disables extensions. Sampling also requires an explicit opt-in from an active floor. */

@@ -50,6 +50,7 @@ import { droppedKeyNote, leaseHint, upstreamFailure } from "./gatewayHints.js";
 import { createPreAuthAuditLimiter, type PreAuthAuditLimiter } from "./preAuthAudit.js";
 import { killSwitchDenial, killSwitchEgressDenial } from "../runtime/killSwitch.js";
 import { replyStopInfo } from "./replyStop.js";
+import { managedGatewayModelRefusal } from "../managed/managedFloorMerge.js";
 export interface StartGatewayOptions {
   workspace: string;
   workspaceId?: string;
@@ -1248,12 +1249,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
             reason: "lease per-minute limit exceeded",
             minuteUsage
           }),
-          meta: {
-            auditType: "BUDGET_EXCEEDED",
-            severity: "HIGH",
-            request_id: requestId,
-            agentId: attributedAgentId
-          }
+          meta: { auditType: "BUDGET_EXCEEDED", severity: "HIGH", request_id: requestId, agentId: attributedAgentId }
         });
         res.statusCode = 429;
         res.setHeader("content-type", "application/json");
@@ -1272,18 +1268,16 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
             agentId: attributedAgentId,
             reasons: budgetStatus.reasons
           }),
-          meta: {
-            auditType: "BUDGET_EXCEEDED",
-            severity: "HIGH",
-            request_id: requestId,
-            agentId: attributedAgentId
-          }
+          meta: { auditType: "BUDGET_EXCEEDED", severity: "HIGH", request_id: requestId, agentId: attributedAgentId }
         });
         res.statusCode = 429;
         res.setHeader("content-type", "application/json");
         res.end(JSON.stringify({ error: "budget exceeded" }));
         return;
       }
+      // HP-22 phase 2: the organisation floor's models.allow on the provider, origin and body model this request is sent with.
+      const managedRefusal = managedGatewayModelRefusal(upstreamConfigured.providerId ?? route.upstream, targetUrl.href, requestBody);
+      if (managedRefusal) { const row = { ...managedRefusal.row, request_id: requestId, agentId: attributedAgentId }; appendEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row }); res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: managedRefusal.reason })); return; }
 
       const outboundHeaders = normalizeResponseHeaders(req.headers);
       delete outboundHeaders.host;

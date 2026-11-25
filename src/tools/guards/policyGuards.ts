@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { admitNativeSandboxPolicy } from "../../sandbox/nativeSandboxBinding.js";
 import { reserveNativeToolBudget } from "../../budgets/nativeBudgetAdmission.js";
 import { evaluateRuntimeFirewall } from "../../runtime/firewall.js";
+import { managedFirewallBlockNote } from "../../managed/managedFloorMerge.js";
 import {
   findToolDefinition,
   hostAllowedForTool,
@@ -69,7 +70,7 @@ export function runtimeFirewallGuard(workspace: string): ToolGuard {
       record: false
     });
     return decision.action === "block"
-      ? `runtime firewall blocked this call (${decision.mode})`
+      ? `runtime firewall blocked this call (${decision.mode}${managedFirewallBlockNote()})`
       : undefined;
   };
 }

@@ -7,6 +7,7 @@ import type { NativeExtensionHookEvent } from "./nativeExtensionHookSchema.js";
 import { loadNativeCommandHooks, type NativeCommandHookEvent } from "./nativeCommandHookConfig.js";
 import { NativeCommandHooks } from "./nativeCommandHooks.js";
 import { loadRunnableCommandHooks } from "./nativeCommandHookGate.js";
+import { organisationHookSetup } from "./managedRequiredHooks.js";
 import type { HookRunRecorder } from "./nativeCommandHookEvidence.js";
 
 /** A PermissionRequest hook's answer: refuse (the question is skipped), ask a person, or nothing to add. Never allow. */
@@ -77,6 +78,9 @@ export function workspaceNativeHooks(workspace: string, sessionId: () => string 
   options: { readonly record?: HookRunRecorder; readonly delegated?: boolean } = {}): NativeHookRuntime | undefined {
   // HP-19 folder trust and the HP-22 floor switch: one gated loader for every path that runs a folder hook (HP-28).
   const load = loadRunnableCommandHooks(workspace);
-  if (load.status === "absent") return extension;
-  return composeNativeHooks([extension, new NativeCommandHooks(load, { workspace, sessionId, ...options })]);
+  // HP-22 phase 2: the organisation floor's required hooks run first in every session, whatever folder trust says.
+  const organisation = organisationHookSetup();
+  return composeNativeHooks([extension,
+    organisation === null ? undefined : new NativeCommandHooks(organisation.load, { workspace, sessionId, ...options, organisation: organisation.organisation }),
+    load.status === "absent" ? undefined : new NativeCommandHooks(load, { workspace, sessionId, ...options })]);
 }

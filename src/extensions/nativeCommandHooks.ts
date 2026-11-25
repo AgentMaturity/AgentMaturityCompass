@@ -13,6 +13,7 @@ import { hookChildPath, outsideHookWorkspace, resolveHookProgram } from "./nativ
 import { hookAnswerOf, safeHookText } from "./nativeCommandHookAnswer.js";
 import { hookRunRow, type HookRunRecorder } from "./nativeCommandHookEvidence.js";
 import { loadRunnableCommandHooks } from "./nativeCommandHookGate.js";
+import { organisationHookSetup, type OrganisationHooks } from "./managedRequiredHooks.js";
 import {
   commandHookMatches, NATIVE_COMMAND_HOOK_LIMITS, staleCommandHookReferences,
   type NativeCommandHookEvent, type NativeCommandHookHandler, type NativeCommandHookLoad, type NativeCommandHookReference
@@ -133,6 +134,8 @@ export interface NativeCommandHooksContext {
   readonly record?: HookRunRecorder;
   /** A delegated child's toolset: its session is covered by SubagentStart/SubagentStop in the parent, not SessionStart/End. */
   readonly delegated?: boolean;
+  /** HP-22 phase 2: these are the organisation floor's required hooks; their programs are rechecked instead of a folder tree. */
+  readonly organisation?: OrganisationHooks;
 }
 
 export class NativeCommandHooks implements NativeHookRuntime {
@@ -145,7 +148,8 @@ export class NativeCommandHooks implements NativeHookRuntime {
   handles(event: NativeCommandHookEvent, key?: string): boolean { return this.handlers(event, key).length > 0; }
 
   private identity(handler?: NativeCommandHookHandler): string {
-    return `hooks.json sha256 ${this.sha256 ?? "unreadable"}${handler === undefined ? "" : ` ${handler.event} #${handler.index}`}`;
+    const source = this.context.organisation === undefined ? `hooks.json sha256 ${this.sha256 ?? "unreadable"}` : `managed-floor: required hook of the organisation floor ${this.context.organisation.label}`;
+    return `${source}${handler === undefined ? "" : ` ${handler.event} #${handler.index}`}`;
   }
   /** `manifestDigest` is null, never a made-up digest, when the file could not be read. */
   private report(kind: NativeExtensionHookEvent["kind"], code: string): NativeExtensionHookFailure {
@@ -157,7 +161,8 @@ export class NativeCommandHooks implements NativeHookRuntime {
   /** One evidence row; the reason it could not be written, or undefined. Never thrown: the caller decides what it costs. */
   private write(event: NativeCommandHookEvent, run: NativeCommandHookRun | { readonly code: string; readonly decision: string }, extra: Record<string, unknown> = {}): string | undefined {
     if (this.context.record === undefined) return undefined;
-    try { this.context.record(hookRunRow(event, this.sha256, run, { sessionId: this.base().sessionId, ...extra })); return undefined; }
+    const floor = this.context.organisation === undefined ? {} : { managedFloor: this.context.organisation.label };
+    try { this.context.record(hookRunRow(event, this.sha256, run, { sessionId: this.base().sessionId, ...floor, ...extra })); return undefined; }
     catch (error) { return `the hook's evidence row could not be written (${safeHookText(error instanceof Error ? error.message : String(error))})`; }
   }
   /** Observe-only events: a row that cannot be written is said on stderr, never swallowed, and stops nothing. */
@@ -177,8 +182,13 @@ export class NativeCommandHooks implements NativeHookRuntime {
   /** Not-trusted and invalid files, and a bound workspace script that changed since trust, fail closed on every deny-capable event. */
   private refusal(): string | undefined {
     if (this.load.status !== "trusted") return `${this.identity()}: ${this.load.reason}`;
-    const stale = staleCommandHookReferences(this.context.workspace, this.load);
+    const stale = this.stale();
     return stale === undefined ? undefined : `${this.identity()}: ${stale}`;
+  }
+  /** A trusted load's per-spawn recheck: the bound folder tree, or for the organisation's hooks their root-owned programs. */
+  private stale(): string | undefined {
+    if (this.load.status !== "trusted") return undefined;
+    return this.context.organisation !== undefined ? this.context.organisation.recheck() : staleCommandHookReferences(this.context.workspace, this.load);
   }
   private refusalCode(): string { return this.load.status === "invalid" ? "HOOKS_INVALID" : "HOOKS_UNTRUSTED"; }
 
@@ -189,7 +199,7 @@ export class NativeCommandHooks implements NativeHookRuntime {
     const refuse = (code: string) => { this.writeObserved(event, { code, decision: "not-run" }, extra); return { runs, refused: code }; };
     if (this.load.status !== "trusted") return refuse(this.refusalCode());
     for (const handler of this.handlers(event, key)) {
-      if (staleCommandHookReferences(this.context.workspace, this.load) !== undefined) return refuse("HOOKS_UNTRUSTED");
+      if (this.stale() !== undefined) return refuse("HOOKS_UNTRUSTED");
       const run = await runNativeCommandHook(handler, nativeCommandHookInput(event, this.base(), detail), this.context.workspace, this.load.references, signal);
       this.writeObserved(event, run, extra);
       runs.push(run);
@@ -200,7 +210,7 @@ export class NativeCommandHooks implements NativeHookRuntime {
   async observe(event: NativeExtensionHookEvent, signal?: AbortSignal): Promise<readonly NativeExtensionHookFailure[]> {
     const mapped = EVENT_OF[event.kind];
     if (mapped === undefined) return [];
-    if (this.load.status === "trusted" && staleCommandHookReferences(this.context.workspace, this.load) !== undefined) return [this.report(event.kind, "HOOKS_UNTRUSTED")];
+    if (this.stale() !== undefined) return [this.report(event.kind, "HOOKS_UNTRUSTED")];
     const detail = mapped === "PostToolUse"
       ? { tool_name: event.toolName ?? null, tool_use_id: event.callId ?? null, turn: event.turn ?? null, step: event.step ?? null,
         tool_response: { ok: event.ok ?? null, output_sha256: event.outputSha256 ?? null, output_bytes: event.outputBytes ?? null } }
@@ -300,8 +310,13 @@ export async function denyPromptByCommandHooks(init: { readonly workspace: strin
   readonly sessionId?: string; readonly record?: HookRunRecorder; readonly completeMcpPrompt?: boolean }): Promise<string | undefined> {
   // Folder trust and the floor switch, as for every other event (HP-28 review): an untrusted folder or a floor that turns
   // folder hooks off runs no UserPromptSubmit hook.
+  const context = { workspace: init.workspace, sessionId: () => init.sessionId ?? null, ...(init.record === undefined ? {} : { record: init.record }) };
+  // HP-22 phase 2: the organisation floor's required UserPromptSubmit hooks first, whatever folder trust says.
+  const organisation = organisationHookSetup();
+  const denied = organisation === null ? undefined : await new NativeCommandHooks(organisation.load, { ...context, organisation: organisation.organisation })
+    .promptSubmit(init.prompt, init.signal, init.skill, init.completeMcpPrompt);
+  if (denied !== undefined) return denied;
   const load = loadRunnableCommandHooks(init.workspace);
   if (load.status === "absent") return undefined;
-  return new NativeCommandHooks(load, { workspace: init.workspace, sessionId: () => init.sessionId ?? null, ...(init.record === undefined ? {} : { record: init.record }) })
-    .promptSubmit(init.prompt, init.signal, init.skill, init.completeMcpPrompt);
+  return new NativeCommandHooks(load, context).promptSubmit(init.prompt, init.signal, init.skill, init.completeMcpPrompt);
 }

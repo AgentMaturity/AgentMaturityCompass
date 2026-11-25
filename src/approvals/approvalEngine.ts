@@ -1,6 +1,6 @@
 import { NATIVE_UPDATE_APPROVAL_SCHEMA } from "./approvalSchemas.js";
 import { readFileSync } from "node:fs";
-import { managedApprovalRequirement } from "../managed/managedFloor.js";
+import { managedApprovalRule } from "../managed/managedFloorMerge.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import YAML from "yaml";
 import { captureApprovalBoundInputs, captureApprovalRequestPublication, ApprovalRequestContinuationError } from "./approvalRequestPublication.js";
@@ -281,9 +281,7 @@ function approvalCreationRule(input: ApprovalRequestInput, policySig: ReturnType
     ttlMinutes: Math.max(evaluation.rule.ttlMinutes, Math.min(floor.ttlMinutes ?? 0, ttlCap))
   };
   if (floor?.rolesAllowed && rule.requiredApprovals > 0 && rule.rolesAllowed.length === 0) throw new Error("quorumFloor.rolesAllowed leaves no role that may approve");
-  // HP-22: a class the organisation floor requires approval for needs at least one person, whatever the workspace signed.
-  const managed = managedApprovalRequirement(loadManagedState(), input.toolName, null, input.actionClass) !== null;
-  return managed && rule.requiredApprovals < 1 ? { ...rule, requiredApprovals: 1 } : rule;
+  return managedApprovalRule(loadManagedState(), rule, input.toolName, input.actionClass); // HP-22: the organisation floor, stricter only
 }
 
 function approvalCreationInput(input: ApprovalRequestInput, rule: ReturnType<typeof approvalCreationRule>, hashes: () => ReturnType<typeof requestBoundHashes>) {

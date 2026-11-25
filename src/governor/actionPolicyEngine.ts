@@ -12,6 +12,8 @@ import { latestTrustedRun } from "./runTrust.js";
 import { isSandboxAttestation } from "./sandboxEvidence.js";
 import { verifiedGovernorAssuranceSummary } from "../assurance/assuranceRunner.js";
 import { defaultActionPolicy } from "./actionPolicyStore.js";
+import { managedActionPolicy } from "../managed/managedFloorMerge.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 export { latestTrustedRun } from "./runTrust.js";
 export { ACTION_POLICY_WRITER_LOCK, actionPolicyWriterPendingPath, assertActionPolicyWriterReady,
   actionPolicyPath, actionPolicySigPath, defaultActionPolicy, loadActionPolicy,
@@ -305,7 +307,27 @@ function evaluateRuleEvidence(
   return issues;
 }
 
+/**
+ * HP-22 phase 2: the decision under the organisation floor's `actionPolicy` section (honest-workspace only), merged into
+ * the policy every plane passes here (native guard, ToolHub, reports). Evaluated with and without the floor; when the
+ * floor is what makes the decision stricter, its first reason names it. A refused floor denies EXECUTE and SIMULATE.
+ */
 export function evaluateActionPermission(input: GovernorDecisionInput): GovernorDecision {
+  const floor = managedActionPolicy(loadManagedState(), input.policy ?? defaultActionPolicy());
+  if (floor === null) return evaluateWorkspaceActionPermission(input);
+  if ("refusal" in floor) {
+    const refused = newDecision(input.requestedMode, "managed-floor");
+    refused.effectiveMode = "SIMULATE";
+    refused.reasons.push(floor.refusal);
+    return refused;
+  }
+  const base = evaluateWorkspaceActionPermission(input);
+  const floored = evaluateWorkspaceActionPermission({ ...input, policy: floor.policy });
+  if ((base.allowed && !floored.allowed) || (base.effectiveMode === "EXECUTE" && floored.effectiveMode !== "EXECUTE")) floored.reasons.unshift(floor.note);
+  return floored;
+}
+
+function evaluateWorkspaceActionPermission(input: GovernorDecisionInput): GovernorDecision {
   const policy = input.policy ?? defaultActionPolicy();
   const rule = findRule(policy, input.actionClass);
   const decision = newDecision(
