@@ -34,8 +34,9 @@ const iq = controlFor("IQ_OQ_PQ");
 const installationOperationPerformance: readonly ValidationControlSpec[] = [
   iq("iq-installation", "IQ — Installation and release", "21 CFR § 11.10(a), (k); EU GMP Annex 11 § 4",
     "Identify the installed build and retain its installation and controlled release records.", [
-      evidence("Installed AMC build identity", "installed-version"),
-      manual("Release verification tied to the bytes installed on this host")
+      // HP-41: labels unchanged so earlier packages still derive the same states; a bound release satisfies both.
+      evidence("Installed AMC build identity", "installed-version", "installed-release"),
+      evidence("Release verification tied to the bytes installed on this host", "installed-release")
     ]),
   iq("iq-configuration", "IQ — Configuration and organisation floor", "21 CFR § 11.10(k); EU GMP Annex 11 §§ 4, 10",
     "Record the signed configuration and the minimum settings set by the organisation.", [
@@ -165,6 +166,12 @@ const catalogues: Record<ValidationType, readonly ValidationControlSpec[]> = {
   "annex-iv": technicalDocumentation
 };
 
-export function getValidationCatalogue(type: ValidationType): readonly ValidationControlSpec[] {
-  return catalogues[type];
+/** HP-41: controls that ask for the model register also ask for provider records, in packages that carry them. */
+const providerRecordControls = new Set(["sr-model-inventory", "annex-iv-1"]);
+const providerRecord = evidence("Provider record for each provider that served requests", "provider-record");
+
+export function getValidationCatalogue(type: ValidationType, providerRecords = false): readonly ValidationControlSpec[] {
+  if (!providerRecords) return catalogues[type];
+  return catalogues[type].map(spec => providerRecordControls.has(spec.mapping.id)
+    ? { ...spec, requirements: [...spec.requirements, providerRecord] } : spec);
 }

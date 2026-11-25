@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { Option, type Command } from "commander";
 import { trustFromFlags, type TrustFlags } from "../cli-trust-flags.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
@@ -12,6 +13,16 @@ interface BuildOptions extends TrustFlags {
   notApplicable?: string;
   reason?: string;
   sessionTokenFile?: string;
+  release?: string;
+  releasePubkey?: string;
+}
+
+/** HP-41: the release key is admitted for the release purpose only, by --release-pubkey or a trusted list. */
+function releaseInput(options: BuildOptions) {
+  if (options.releasePubkey !== undefined && options.release === undefined) throw new Error("Use --release-pubkey with --release.");
+  if (options.release === undefined) return undefined;
+  const pubkey = options.releasePubkey === undefined ? undefined : resolve(options.releasePubkey);
+  return { file: resolve(options.release), pubkey, trust: trustFromFlags({ trustList: options.trustList, trustRoot: options.trustRoot, pubkey }, ["release"]) };
 }
 
 function startTime(value: string | undefined): number {
@@ -42,7 +53,8 @@ async function build(options: BuildOptions) {
     }
     const out = await buildValidationPackage({ workspace: process.cwd(), agentId: options.agent, type: options.type, now: Date.now(),
       since: startTime(options.since), out: options.out, trust: trustFromFlags(options, ["config-signature"]),
-      notApplicable: notApplicable && reason && sessionTokenFile ? { controlId: notApplicable, reason, sessionTokenFile } : undefined });
+      notApplicable: notApplicable && reason && sessionTokenFile ? { controlId: notApplicable, reason, sessionTokenFile } : undefined,
+      release: releaseInput(options) });
     if (options.json) console.log(escapeTerminalControls(JSON.stringify(out)));
     else {
       console.log(`Evidence package ${escapeTerminalControls(out.packagePath)}`);
@@ -70,6 +82,7 @@ async function verify(file: string, options: TrustFlags & { binder?: string; aga
       for (const line of esign?.lines ?? []) console.log(escapeTerminalControls(line));
       console.log(receipt.binderChecked ? "Package signature, control states and binder verified." : "Package signature and control states verified.");
       if (comparison?.matches) console.log("The workspace control evidence matches.");
+      if (comparison?.installationCarriedForward) console.log("The installation record was carried forward from the package, not checked again.");
       for (const change of comparison?.differences ?? []) {
         console.log(escapeTerminalControls(`${change.controlId} · package ${change.expected} · workspace ${change.actual} · ${change.fields.join(", ")}`));
       }
@@ -89,6 +102,8 @@ export function registerValidationCommands(binder: Command): Command {
     .option("--not-applicable <control>", "record a person's applicability decision for one control")
     .option("--reason <text>", "reason to record with the applicability decision")
     .option("--session-token-file <path>", "owner or auditor approval login token file")
+    .option("--release <file>", "signed .amcrelease this host was installed from (iq-oq-pq)")
+    .option("--release-pubkey <file>", "pin an independently obtained release public key")
     .option("--pubkey <file>", "pin an independently obtained config-signing public key")
     .option("--expect-monitor <sha256>", "pin an independently obtained ledger key fingerprint")
     .option("--trust-list <file>", "use a signed trust list", collect)

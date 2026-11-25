@@ -264,7 +264,10 @@ Keys are stable; lanes cite them.
   `amc esign sign|verify|manifest|policy`; manifest in the audit packet, package signatures beside `validation verify
   --against`, an `esign-signatures` check in `amc verify`. See docs/ELECTRONIC_SIGNATURES.md.
 - HP-41 Source adds signed evidence packages for IQ/OQ/PQ, historical SR 11-7 and EU AI Act Annex IV,
-  per-control GRC evidence and a printable HTML binder. Provider records and installed-release binding remain open.
+  per-control GRC evidence and a printable HTML binder. Installed-release binding (`validation build --release`,
+  three outcomes: bound, not a qualified installation, failed) and provider records (served models from signed
+  session rows, signed processor and residency registers labelled as workspace declarations, named gaps):
+  implemented, NOT TESTED. Native module identity is not recorded (AMC computes none). See docs/VALIDATION_EVIDENCE.md.
 - HP-42 Production monitoring: C12 adds signed native update-policy admission and a signed post-market
   monitoring report. Lane prod-monitor part 2 adds a signed version canary (owner plan, deterministic signed assignment
   at session start that refuses only off-arm candidate sessions, automatic hold on a tripped stop condition, owner promote

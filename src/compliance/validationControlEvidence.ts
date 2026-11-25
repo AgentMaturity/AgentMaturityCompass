@@ -3,6 +3,7 @@ import { canonicalize } from "../utils/json.js";
 import type { EvidenceEvent } from "../types.js";
 import type { ComplianceMapping } from "./mappingSchema.js";
 import type { ValidationEvidenceAuthority } from "./validationEvidenceKeys.js";
+import type { ServedRequest } from "./validationProviders.js";
 import { mappedValidationObservations, type ValidationMappingContext } from "./validationMappingEvidence.js";
 
 export interface ValidationInput {
@@ -61,6 +62,9 @@ export interface ValidationCollection {
   verified: ValidationObservation[];
   unverifiable: ValidationUnverifiable[];
   mappingContext?: ValidationMappingContext;
+  /** HP-41: completed model requests in verified native window rows, and responses that could not be tied to a header. */
+  served?: ServedRequest[];
+  servedUnattributed?: number;
 }
 
 export interface ValidationRequirement {

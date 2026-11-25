@@ -30,6 +30,8 @@ export async function collectValidationEvidence(input: ValidationInput): Promise
   return {
     verified: [...session.verified, ...artifacts.verified],
     unverifiable: [...session.unverifiable, ...artifacts.unverifiable],
+    served: session.served ?? [],
+    servedUnattributed: session.servedUnattributed ?? 0,
     mappingContext
   };
 }
