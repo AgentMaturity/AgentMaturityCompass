@@ -24,7 +24,8 @@ const stub = (): StubSuite => YAML.parse(readFileSync(join(DIR, "suite.yaml"), "
 /** Writes pack `label` into `dir`; `change` may edit its tasks (for overlap cases). Returns the file path. */
 export function writePack(dir: string, label: string, change: (tasks: StubTask[]) => StubTask[] = (tasks) => tasks): string {
   const suite = stub();
-  const tasks = change(suite.tasks.map((task) => ({ ...task, prompt: task.prompt.replace("Practice question", `Pack ${label} practice question`) })));
+  // The first 22 cases are 20 families, the fewest that give the five test families a verdict needs (src/evolve/evolveSplit.ts).
+  const tasks = change(suite.tasks.slice(0, 22).map((task) => ({ ...task, prompt: task.prompt.replace("Practice question", `Pack ${label} practice question`) })));
   const path = join(dir, `pack-${label}.json`);
   writeFileSync(path, JSON.stringify({ ...suite, suiteId: `evolve-stub-${label}`, description: `Meta pack ${label}`, tasks }, null, 2));
   return path;

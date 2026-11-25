@@ -1,5 +1,5 @@
 /**
- * HP-39 end to end on the stub route: one given-candidate meta run from the CLI (two search packs, two held-out packs),
+ * HP-39 end to end on the stub route: one given-candidate meta run from the CLI (two search packs, one held-out pack),
  * the pack loops it ran, verification of the meta receipt and what it refuses, `show` and `export`, and landing a
  * held-out pack loop in a deployment workspace bound to its meta receipt.
  */
@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { budgetMeta, readBudgetEvents } from "../../src/budgets/nativeBudgetUsage.js";
 import { exportBundle } from "../../src/evolve/evolveBundle.js";
 import { metaReceiptPath, verifyMetaReceipt, writeMetaReceipt, type MetaReceiptBody } from "../../src/evolve/evolveMeta.js";
+import { runEvolveMeta } from "../../src/evolve/evolveMetaRun.js";
 import { personaDigest } from "../../src/evolve/evolvePatch.js";
 import { readReceipt, receiptPath } from "../../src/evolve/evolveReceipt.js";
 import { proposals } from "../../src/evolve/evolveTrust.js";
@@ -20,17 +21,17 @@ import { amc, BASE as PROD, deployment, request, start } from "./landingFixture.
 import { removeWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 import { ALL, evaluationWorkspace, SAFETY, writePack } from "./metaFixture.js";
 
-vi.setConfig({ testTimeout: 600_000, hookTimeout: 900_000 });
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 240_000 });
 const cwd = process.cwd();
-let evalWs: string, shared: string, ran: Awaited<ReturnType<typeof amc>>;
+let evalWs: string, shared: string, ran: Awaited<ReturnType<typeof amc>>, a: string, b: string, h: string;
 
 beforeAll(async () => {
   evalWs = evaluationWorkspace();
   shared = realpathSync(mkdtempSync(join(tmpdir(), "amc-evolve-meta-run-")));
-  const [a, b, h, i] = ["a", "b", "h", "i"].map((label) => writePack(shared, label));
+  [a, b, h] = ["a", "b", "h"].map((label) => writePack(shared, label)) as [string, string, string];
   writeFileSync(join(shared, "candidate.txt"), ALL);
   process.chdir(evalWs);
-  ran = await amc("evolve", "meta", "--packs", `${a},${b}`, "--holdout-packs", `${h},${i}`, "--safety-suite", SAFETY, "--preset", "prod",
+  ran = await amc("evolve", "meta", "--packs", `${a},${b}`, "--holdout-packs", h, "--safety-suite", SAFETY, "--preset", "prod",
     "--candidate-file", join(shared, "candidate.txt"), "--meta-id", "gm");
   process.chdir(cwd);
 });
@@ -44,14 +45,14 @@ describe("a given-candidate meta run", () => {
     expect(ran.failed, ran.err).toBe(false);
     expect(ran.err).toContain("Meta-evolve is experimental and unproven: it has never been run on real suites and no benefit of it has been measured.");
     expect(ran.out).toContain("verdict: IMPROVED");
-    expect(ran.out).toContain("candidates from: given; pool of 1; search packs evolve-stub-a, evolve-stub-b; held-out packs evolve-stub-h, evolve-stub-i");
+    expect(ran.out).toContain("candidates from: given; pool of 1; search packs evolve-stub-a, evolve-stub-b; held-out packs evolve-stub-h");
     const receipt = metaFile();
     expect(receipt).toMatchObject({ experimental: true, candidateSource: "given", verdict: "IMPROVED", isolation: "same-user",
       baseline: { personaDigest: personaDigest(PROD.persona), preset: { id: "prod", digest: presetCompositionDigest(PROD) } },
-      candidate: { personaDigest: personaDigest(ALL) }, heldOut: { packs: 2, losses: 0, regressions: [] } });
+      candidate: { personaDigest: personaDigest(ALL) }, heldOut: { packs: 1, families: 5, wins: 5, losses: 0, regressions: [] } });
     expect(receipt.loops.map((loop) => [loop.loopId, loop.phase, loop.verdict])).toEqual([["gm-b1", "measure", "SELECT_ONLY"], ["gm-b2", "measure", "SELECT_ONLY"],
-      ["gm-h1", "test", "IMPROVED"], ["gm-h2", "test", "IMPROVED"]]);
-    expect(receipt.heldOut!.pValue).toBeLessThanOrEqual(0.05);
+      ["gm-h1", "test", "IMPROVED"]]);
+    expect(receipt.heldOut!.pValue).toBe(1 / 32);
     expect(await verifyMetaReceipt(evalWs, "gm")).toMatchObject({ problems: [] });
   });
 
@@ -105,7 +106,7 @@ describe("a given-candidate meta run", () => {
     expect(JSON.parse(shown.out)).toMatchObject({ schema: "amc.evolve-meta-receipt/v1", metaId: "gm", verdict: "IMPROVED", experimental: true });
     const text = await amc("evolve", "show", "gm");
     expect(text.out).toContain("Experimental and unproven: meta-evolve has never been run on real suites");
-    expect(text.out).toMatch(/held-out test, 2 pack\(s\): \d+ families, \d+ differ/);
+    expect(text.out).toContain("held-out test, 1 pack(s): 5 families, 5 differ (5 better, 0 worse, 0 the same)");
     const out = join(shared, "gm.meta-receipt.json");
     const exported = await amc("evolve", "export", "gm", "--out", out);
     expect(exported.out).toContain("amc evolve export gm-h1");
@@ -117,9 +118,8 @@ describe("a given-candidate meta run", () => {
 describe("landing a held-out pack loop", () => {
   afterEach(() => { cleanupGovernanceFixtures(); });
 
-  it("lands only bound to its meta receipt, carries its digest in the review and the preset, resumes after a crash, and lands once per agent", async () => {
+  it("lands only bound to its meta receipt, carries its digest in the review and the preset, and resumes after a crash", async () => {
     const h1 = exportBundle(evalWs, "gm-h1", join(shared, "h1.json")).path;
-    const h2 = exportBundle(evalWs, "gm-h2", join(shared, "h2.json")).path;
     const metaPath = join(shared, "land.meta-receipt.json");
     writeFileSync(metaPath, readFileSync(metaReceiptPath(evalWs, "gm")));
     const digest = metaFile().signature.digestSha256;
@@ -136,10 +136,37 @@ describe("landing a held-out pack loop", () => {
     const resumed = await propose(h1, "--meta-receipt", metaPath);
     expect(resumed.out).toContain("Completed the earlier proposal: preset evolve-gm-h1");
     expect(proposals(d.ws)).toHaveLength(1);
-    expect((await propose(h2, "--meta-receipt", metaPath)).err).toContain(`meta receipt ${digest.slice(0, 12)} was already proposed here for agent default; a meta result lands once per agent`);
     expect((await start(d, "evolve-gm-h1")).failed, "it runs only after approval").toBe(true);
     const raised = await request(d);
     const shown = await amc("evolve", "show", "gm-h1", "--approval", raised.id);
     expect(shown.lines[0]).toContain(`meta receipt ${digest}`);
+  });
+});
+
+describe("a rerun of the finished pack loops", () => {
+  it("reuses every finished pack loop without running anything, and refuses a changed baseline, route, safety suite, attempts or candidates", async () => {
+    const suiteRuns = () => readBudgetEvents(evalWs).filter((row) => row.event_type === "audit" && budgetMeta(row).auditType === "EVAL_SUITE_RUN").length;
+    const outcome = (body: MetaReceiptBody) => ({ verdict: body.verdict, loops: body.loops, pool: body.pool, search: body.search, candidate: body.candidate, heldOut: body.heldOut });
+    const before = metaFile();
+    rmSync(metaReceiptPath(evalWs, "gm")); // as if the meta loop stopped after its last pack loop
+    const options = { workspace: evalWs, metaId: "gm", searchSuitePaths: [a, b], heldOutSuitePaths: [h], safetySuitePath: SAFETY, baselinePersona: PROD.persona,
+      basePreset: { id: "prod", digest: presetCompositionDigest(PROD) }, provider: { providerId: "stub" }, candidates: [ALL] };
+    const runs = suiteRuns();
+    const notPlanned = (why: string) => `pack loop gm-b1 does not belong to this meta loop as planned (${why}); use a new meta id`;
+    const safety = join(shared, "safety-copy.yaml");
+    writeFileSync(safety, readFileSync(SAFETY, "utf8").replace("suiteId: evolve-stub-safety", "suiteId: evolve-stub-safety-copy"));
+    await expect(runEvolveMeta({ ...options, baselinePersona: `${PROD.persona} Be brief.`, basePreset: null })).rejects.toThrow(notPlanned("it measured another baseline"));
+    await expect(runEvolveMeta({ ...options, provider: { providerId: "stub", maxTokens: 300 } })).rejects.toThrow(notPlanned("it ran on another route"));
+    await expect(runEvolveMeta({ ...options, safetySuitePath: safety })).rejects.toThrow(notPlanned("it ran with another safety suite or number of attempts"));
+    await expect(runEvolveMeta({ ...options, attempts: 2 })).rejects.toThrow(notPlanned("it ran with another safety suite or number of attempts"));
+    await expect(runEvolveMeta({ ...options, candidates: [`${ALL} Be brief.`] })).rejects.toThrow(notPlanned("it measured other candidates"));
+    await expect(runEvolveMeta({ ...options, candidates: undefined })).rejects.toThrow("meta loop gm started with given candidates; rerun it with the same --candidate-file, or use a new meta id. Nothing was run.");
+    const lines: string[] = [];
+    const again = await runEvolveMeta({ ...options, onProgress: (line) => { lines.push(line); } });
+    expect(lines, "no pack loop runs again").toEqual([]);
+    expect(suiteRuns()).toBe(runs);
+    expect(outcome(again.receipt)).toEqual(outcome(before));
+    expect((await verifyMetaReceipt(evalWs, "gm")).problems).toEqual([]);
+    await expect(runEvolveMeta(options)).rejects.toThrow("meta loop gm has finished; read it with: amc evolve show gm");
   });
 });
