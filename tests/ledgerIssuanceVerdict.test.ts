@@ -19,7 +19,7 @@ describe("the issuance verdict equals the CLI's exit-0 verdict", () => {
     { name: "clean", result: { ok: true } },
     { name: "failed", result: { ok: false } },
     { name: "payloads not evaluated", result: { ok: true, payloadsNotEvaluated: ["blob"] } },
-    { name: "quarantined sessions", result: { ok: false, status: "verified-with-quarantine", quarantinedSessions: ["s"], rollbackChecked: true } },
+    { name: "quarantined sessions", result: { ok: false, status: "verified-with-quarantine" as const, quarantinedSessions: ["s"], rollbackChecked: true } },
     { name: "identity changed", result: { ok: true, headAnchor: { checked: true, position: null, status: "identity-changed" as const } } },
     { name: "anchor matched", result: { ok: true, headAnchor: { checked: true, position: 4, status: "matched" as const } } },
     { name: "anchor unavailable", result: { ok: true, headAnchor: { checked: false, position: null, status: "no-mark" as const } } }
@@ -36,7 +36,7 @@ describe("the issuance verdict equals the CLI's exit-0 verdict", () => {
       .toEqual(["Not clean enough to rely on (head-anchor-identity-changed): this machine anchored a different workspace identity at this path."]);
     expect(ledgerIssuanceVerdict({ ok: true, errors: [], payloadsNotEvaluated: ["b"] }).errors)
       .toEqual(["Not clean enough to rely on (payloads-not-evaluated): some payloads were not evaluated (the vault holding their key is locked)."]);
-    expect(ledgerIssuanceVerdict({ ok: false, errors: ["q"], status: "verified-with-quarantine" }).errors)
+    expect(ledgerIssuanceVerdict({ ok: false, errors: ["q"], status: "verified-with-quarantine" as const }).errors)
       .toEqual(["q", "Not clean enough to rely on (verified-with-quarantine): sessions with missing records are quarantined."]);
   });
 
