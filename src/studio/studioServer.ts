@@ -119,6 +119,7 @@ import { respondReportSigningError } from "./reportSigningError.js";
 import { allowStudioCors as allowCors } from "./studioCors.js";
 import { createStreamCap, makeRateLimiter, makeRateLimiterDetailed, setRateLimitHeaders } from "./rateLimiter.js";
 import { admitLoginAttempt, createLoginThrottle } from "./loginThrottle.js";
+import { handleStudioEsignRoutes } from "./studioEsignRoutes.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps, resolveClientAddress } from "./clientAddress.js";
 import { allowedHostnamesFrom, hostAllowed } from "./hostAllow.js";
 import { routerSecretValid } from "./routerSecret.js";
@@ -148,7 +149,6 @@ import {
   cancelApprovalInStudio,
   decideApprovalInStudio,
   observeApprovalStatusInStudio,
-  studioApprovalDecisionInputSchema,
   studioApprovalDenyInputSchema
 } from "../approvals/approvalStudioService.js";
 import { questionBank } from "../diagnostic/questionBank.js";
@@ -6252,62 +6252,10 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         return;
       }
 
-      const approvalApproveMatch = pathname.match(/^\/approvals\/([^/]+)\/approve$/);
-      const approvalRequestDecideMatch = pathname.match(/^\/approvals\/requests\/([^/]+)\/decide$/);
-      if ((approvalApproveMatch || approvalRequestDecideMatch) && req.method === "POST") {
-        if (!requireRouteRoles(["APPROVER", "OWNER", "AUDITOR"])) {
-          return;
-        }
-        const approvalId = decodeURIComponent((approvalApproveMatch?.[1] ?? approvalRequestDecideMatch?.[1]) ?? "");
-        const found = pickAgentApproval(options.workspace, approvalId);
-        if (!found) {
-          json(res, 404, { error: "approval not found" });
-          return;
-        }
-        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        let input: unknown;
-        try {
-          input = body ? JSON.parse(body) : {};
-        } catch {
-          json(res, 400, { error: "invalid approval decision JSON" });
-          return;
-        }
-        const parsedResult = studioApprovalDecisionInputSchema.safeParse(input);
-        if (!parsedResult.success) {
-          json(res, 400, { error: "invalid approval decision" });
-          return;
-        }
-        let decided: Awaited<ReturnType<typeof decideApprovalInStudio>>;
-        try {
-          decided = await decideApprovalInStudio({
-            workspace: options.workspace,
-            agentId: found.agentId,
-            approvalRequestId: approvalId,
-            actor: {
-              isAdmin: auth.isAdmin,
-              username: auth.username ?? "admin-token",
-              userId: auth.userId ?? "bootstrap-admin",
-              roles: [...auth.roles], authSource: auth.sessionAuthSource
-            },
-            input: parsedResult.data,
-            requireExplicitDecision: Boolean(approvalRequestDecideMatch),
-            reviewBasePath: options.publicConsoleBasePath,
-            writeAudit: (entry) => writeStudioAuditEvent({ workspace: options.workspace, ...entry })
-          });
-        } catch (error) {
-          if (error instanceof ApprovalStudioError) {
-            json(res, error.statusCode, { error: error.message });
-            return;
-          }
-          throw error;
-        }
-        emitOrgEvent(decided.approvalEvent, orgNodeIdsForAgent(found.agentId));
-        json(res, 200, {
-          approval: decided.approval,
-          approvalDelivery: decided.approvalDelivery
-        });
-        return;
-      }
+      // HP-40 (design 5.2): the approve/decide routes, with optional signing, and the signing-statement route.
+      if (await handleStudioEsignRoutes({ req, res, pathname, method, query: url.searchParams, workspace: options.workspace, auth, requireRouteRoles,
+        readBody: () => readBody(req, options.maxRequestBytes ?? 1_048_576), json, pickAgentApproval, reviewBasePath: options.publicConsoleBasePath,
+        onDecided: (event, agentId) => emitOrgEvent(event, orgNodeIdsForAgent(agentId)), throttle: loginThrottle, clientIp, addressTrusted, trustForwarded })) return;
 
       const approvalDenyMatch = pathname.match(/^\/approvals\/([^/]+)\/deny$/);
       if (approvalDenyMatch && req.method === "POST") {

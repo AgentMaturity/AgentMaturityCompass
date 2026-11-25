@@ -47,15 +47,8 @@ function approvalDetailGet(summary: string): Record<string, OpenApiOperation> {
 }
 
 function errJson(description = "Request failed"): Record<string, unknown> {
-  return {
-    description,
-    content: {
-      "application/json": {
-        schema: { $ref: "#/components/schemas/ErrorResponse" },
-        example: { error: "forbidden", message: "Missing or invalid credentials" },
-      },
-    },
-  };
+  return { description, content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" },
+    example: { error: "forbidden", message: "Missing or invalid credentials" } } } };
 }
 
 // ---------------------------------------------------------------------------
@@ -323,6 +316,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
                   decision: { type: "string", enum: ["APPROVE_EXECUTE", "APPROVE_SIMULATE", "DENY"] },
                   mode: { type: "string", enum: ["SIMULATE", "EXECUTE"] },
                   reason: { type: "string", minLength: 1, maxLength: 1000 }, expectedRequestDigestSha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
+                  esign: { type: "object", additionalProperties: false, required: ["meaning", "statementSha256", "password"], description: "HP-40: sign the decision as the signed-in user (session cookie only, loopback or TLS); needs expectedRequestDigestSha256. The response then carries signature { signatureId, manifestation }", properties: { meaning: { type: "string", maxLength: 70 }, statementSha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, password: { type: "string", format: "password", maxLength: 1024 } } },
                 },
                 required: ["decision"],
               },
@@ -333,11 +327,16 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           "200": okJson("Decision recorded", "#/components/schemas/DecisionResponse"),
           "400": errJson("Invalid decision"),
           "401": errJson("Unauthorized"),
-          "403": errJson("Reviewer role, browser check (CSRF token and Origin), demo or read-only policy refused the decision"),
-          "409": errJson("Approval request is no longer pending")
+          "403": errJson("Reviewer role, browser check (CSRF token and Origin), demo or read-only policy refused the decision, or a signature without a signed-in user or over plain HTTP from a LAN address"),
+          "409": errJson("Approval request is no longer pending, needs an electronic signature (ESIGN_REQUIRED), or the signing statement changed"), "429": errJson("Too many failed password checks (the login throttle)")
         },
       },
     },
+    "/api/approvals/{agentId}/{approvalId}/signing-statement": { get: { summary: "The exact signing statement for a decision by the signed-in user (HP-40)", tags: ["Studio", "Approvals"],
+      parameters: [{ name: "agentId", in: "path", required: true, schema: { type: "string" } }, { name: "approvalId", in: "path", required: true, schema: { type: "string" } },
+        { name: "meaning", in: "query", required: true, schema: { type: "string" } }, { name: "decision", in: "query", required: false, schema: { type: "string", enum: ["APPROVE_EXECUTE", "APPROVE_SIMULATE", "DENY"], default: "APPROVE_EXECUTE" } },
+        { name: "reason", in: "query", required: false, schema: { type: "string", minLength: 1, maxLength: 1000 } }], security: [{ sessionCookie: [] }],
+      responses: { "200": { description: "{ statement, statementSha256, requestBindingDigest, requirement, limits }" }, "403": errJson("Not a signed-in workspace user"), "404": errJson("Approval request not found"), "409": errJson("Meaning or role not allowed, or the esign policy or organisation floor is invalid") } } },
     "/approvals/requests/{id}/cancel": {
       post: {
         summary: "Cancel a pending canonical approval request",

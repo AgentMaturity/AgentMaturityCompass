@@ -15,7 +15,7 @@ import { ruleMeanings, applicableEsignRule, floorEsignSelectors } from "./esignE
 import { appendEsignatureRow, appendReauthFailure, type ReauthFailureReason } from "./esignLedger.js";
 import { readEsignPolicy } from "./esignPolicy.js";
 import { ESIGN_LIMITS, esignatureSha256, recordDigestOf, signingStatement } from "./esignRecord.js";
-import { esignatureSchema, type EsignAttachment, type EsignRequirement, type EsignSelector, type SignedRecord } from "./esignSchemas.js";
+import { esignatureSchema, type Esignature, type EsignAttachment, type EsignRequirement, type EsignSelector, type SignedRecord } from "./esignSchemas.js";
 import type { ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
 
 const MAX_ATTEMPTS = 3;
@@ -59,9 +59,75 @@ function signingRule(workspace: string, requirement: EsignRequirement | null, se
   };
 }
 
-function failureReason(result: ReturnType<typeof authenticateUser>, userId: string): ReauthFailureReason {
+export function failureReason(result: ReturnType<typeof authenticateUser>, userId: string): ReauthFailureReason {
   if (result.ok) return "user-mismatch";
   return result.error === "user revoked" ? "user-revoked" : result.user !== null && result.user.userId !== userId ? "user-mismatch" : "invalid-credentials";
+}
+
+type Principal = { userId: string; username: string; roles: readonly string[] };
+type UserRecord = NonNullable<ReturnType<typeof activeUserRecord>>;
+type Draft = Omit<Esignature, "signedAt" | "statementSha256" | "reauth">;
+export interface EsignDraft { readonly draft: Draft; readonly statement: string; readonly user: UserRecord }
+
+/**
+ * The signer checks, the record and the exact statement shown before the password, shared by the CLI and Studio so
+ * there is one statement builder. Refuses an agent account, an inactive user, a meaning or role the rule does not allow.
+ */
+export function draftEsignature(input: {
+  workspace: string; principal: Principal; meaning: string; record: SignedRecord;
+  request: ApprovalRequestRecord | null; requirement: EsignRequirement | null; selector: EsignSelector | null;
+}): EsignDraft {
+  const { workspace, principal } = input;
+  if (principal.roles.includes("AGENT")) throw new Error("An agent account can never sign. Nothing was signed.");
+  const user = activeUserRecord(workspace, principal.userId);
+  if (user === null || user.username !== principal.username) throw new Error("The signed-in user is not active, or was renamed since sign-in. Nothing was signed.");
+  const rule = signingRule(workspace, input.requirement, input.selector);
+  const meaning = rule.meanings.find(candidate => candidate.id === input.meaning);
+  if (meaning === undefined) throw new Error(`The meaning ${JSON.stringify(input.meaning)} is not allowed here; choose one of: ${rule.meanings.map(m => m.id).join(", ")}.`);
+  if (rule.roles !== null && !principal.roles.some(role => rule.roles!.includes(role))) {
+    throw new Error(`The signer needs one of the roles ${rule.roles.join(", ")}. Nothing was signed.`);
+  }
+  const draft: Draft = {
+    schema: "amc.esignature/v1",
+    signatureId: `esig_${randomBytes(16).toString("hex")}`,
+    record: input.record,
+    recordDigest: recordDigestOf(input.record),
+    meaning,
+    signer: {
+      userId: principal.userId, username: principal.username, printedName: principal.username, rolesAtSigning: principal.roles as UserRole[],
+      usersFileSha256: sha256Hex(readContained(workspace, ".amc/users.yaml", 4 * 1024 * 1024)),
+      provisioning: user.createdBy ? "created-by-principal" : "self-provisioned"
+    },
+    policy: rule.policy,
+    attestation: "workspace-key",
+    workspaceId: workspaceIdFromDirectory(workspace)
+  };
+  const statement = signingStatement({ record: draft.record, meaning, printedName: draft.signer.printedName, username: draft.signer.username, request: input.request });
+  return { draft, statement, user };
+}
+
+/**
+ * After a verified password re-entry: the record, an optional TSA token (refused when time.required has none), then the
+ * ESIGNATURE ledger row. Returns the attachment the decision embeds and the attested time, if any, for the manifestation.
+ */
+export async function finishEsignature(workspace: string, signing: EsignDraft, reauth: {
+  sessionToken: string; sessionIssuedTs: number; failedAttempts: number; operator: Esignature["reauth"]["operator"];
+}): Promise<{ attachment: EsignAttachment; attested: { tsa: string; genTime: string } | null }> {
+  const signedAt = new Date().toISOString();
+  const record = esignatureSchema.parse({
+    ...signing.draft, signedAt, statementSha256: sha256Hex(signing.statement),
+    reauth: { method: "password", identification: "session", sessionDigest16: sha256Hex(reauth.sessionToken).slice(0, 16),
+      sessionIssuedTs: reauth.sessionIssuedTs, passwordChangedTs: signing.user.passwordChangedTs ?? null, failedAttempts: reauth.failedAttempts,
+      operator: reauth.operator }
+  });
+  const stamp = await timestampDigest(workspace, esignatureSha256(record));
+  if (stamp.config.required && stamp.grant === null) {
+    throw new Error(`time.required is set and no TSA granted a verified token (${stamp.failures.join("; ") || "no TSA answered"}). Nothing was signed.`);
+  }
+  const time = evaluateTime({ claimedAt: signedAt, upper: stamp.grant?.attested ?? null, toleranceMinutes: stamp.config.toleranceMinutes }).time;
+  const attested = time.attested;
+  return { attachment: { record, chain: appendEsignatureRow(workspace, record, time) },
+    attested: attested === null ? null : { tsa: attested.tsa.subject, genTime: attested.genTime } };
 }
 
 /**
@@ -78,56 +144,23 @@ export async function makeEsignature(input: {
   personGate(workspace);
   const session = readNativeApprovalSession(workspace, input.sessionTokenFile);
   const principal = sessionPrincipal(workspace, input.sessionTokenFile);
-  if (principal.roles.includes("AGENT")) throw new Error("An agent account can never sign. Nothing was signed.");
-  const user = activeUserRecord(workspace, principal.userId);
-  if (user === null) throw new Error("The signed-in user is not active. Nothing was signed.");
-  const rule = signingRule(workspace, input.requirement, input.selector);
-  const meaning = rule.meanings.find(candidate => candidate.id === input.meaning);
-  if (meaning === undefined) throw new Error(`The meaning ${JSON.stringify(input.meaning)} is not allowed here; choose one of: ${rule.meanings.map(m => m.id).join(", ")}.`);
-  if (rule.roles !== null && !principal.roles.some(role => rule.roles!.includes(role))) {
-    throw new Error(`The signer needs one of the roles ${rule.roles.join(", ")}. Nothing was signed.`);
-  }
+  const signing = draftEsignature({ workspace, principal, meaning: input.meaning, record: input.record, request: input.request,
+    requirement: input.requirement, selector: input.selector });
   let osUser = "";
   try { osUser = userInfo().username; } catch { /* an account without a passwd entry names no OS user */ }
-  const draft = {
-    schema: "amc.esignature/v1" as const,
-    signatureId: `esig_${randomBytes(16).toString("hex")}`,
-    record: input.record,
-    recordDigest: recordDigestOf(input.record),
-    meaning,
-    signer: {
-      userId: principal.userId, username: principal.username, printedName: principal.username, rolesAtSigning: principal.roles as UserRole[],
-      usersFileSha256: sha256Hex(readContained(workspace, ".amc/users.yaml", 4 * 1024 * 1024)),
-      provisioning: user.createdBy ? "created-by-principal" as const : "self-provisioned" as const
-    },
-    policy: rule.policy,
-    attestation: "workspace-key" as const,
-    workspaceId: workspaceIdFromDirectory(workspace)
-  };
-  const statement = signingStatement({ record: draft.record, meaning, printedName: draft.signer.printedName, username: draft.signer.username, request: input.request });
-  io.show([statement, ...ESIGN_LIMITS].join("\n"));
+  io.show([signing.statement, ...ESIGN_LIMITS].join("\n"));
   let failedAttempts = 0;
   for (;;) {
     const password = await io.readPassword();
     const result = authenticateUser({ workspace, username: principal.username, password });
     if (result.ok && result.user?.userId === principal.userId) break;
     appendReauthFailure(workspace, { userId: principal.userId, reason: password === "" ? "no-password" : failureReason(result, principal.userId),
-      attempt: failedAttempts + 1, recordDigest: draft.recordDigest });
+      attempt: failedAttempts + 1, recordDigest: signing.draft.recordDigest });
     failedAttempts += 1;
     if (failedAttempts >= MAX_ATTEMPTS) throw new Error("The password was not accepted three times; each attempt was recorded. Nothing was signed.");
     io.show("The password was not accepted. Try again.");
   }
-  const signedAt = new Date().toISOString();
-  const record = esignatureSchema.parse({
-    ...draft, signedAt, statementSha256: sha256Hex(statement),
-    reauth: { method: "password", identification: "session", sessionDigest16: sha256Hex(session.token).slice(0, 16),
-      sessionIssuedTs: session.payload.issuedTs, passwordChangedTs: user.passwordChangedTs ?? null, failedAttempts,
-      operator: { tty: true, mode: getMode(workspace), osUser } }
-  });
-  const stamp = await timestampDigest(workspace, esignatureSha256(record));
-  if (stamp.config.required && stamp.grant === null) {
-    throw new Error(`time.required is set and no TSA granted a verified token (${stamp.failures.join("; ") || "no TSA answered"}). Nothing was signed.`);
-  }
-  const time = evaluateTime({ claimedAt: signedAt, upper: stamp.grant?.attested ?? null, toleranceMinutes: stamp.config.toleranceMinutes }).time;
-  return { record, chain: appendEsignatureRow(workspace, record, time) };
+  const done = await finishEsignature(workspace, signing, { sessionToken: session.token, sessionIssuedTs: session.payload.issuedTs, failedAttempts,
+    operator: { tty: true, mode: getMode(workspace), osUser } });
+  return done.attachment;
 }

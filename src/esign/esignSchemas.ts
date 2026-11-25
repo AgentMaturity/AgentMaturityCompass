@@ -84,7 +84,11 @@ export const esignatureSchema = z.strictObject({
     sessionIssuedTs: z.number().int(),
     passwordChangedTs: z.number().int().nullable(),
     failedAttempts: z.number().int().min(0).max(2),
-    operator: z.strictObject({ tty: z.literal(true), mode: z.string().min(1).max(64), osUser: z.string().max(256) })
+    /** The terminal (CLI) or a signed-in Studio session over loopback or TLS; an older reader refuses the Studio form. */
+    operator: z.union([
+      z.strictObject({ tty: z.literal(true), mode: z.string().min(1).max(64), osUser: z.string().max(256) }),
+      z.strictObject({ tty: z.literal(false), channel: z.literal("studio"), mode: z.string().min(1).max(64) })
+    ])
   }),
   policy: policyRefSchema.nullable(),
   /** v1 readers refuse any other value; a per-user key would add "user-key" and a second signature (decision D1). */

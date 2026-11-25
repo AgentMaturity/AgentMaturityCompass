@@ -13,6 +13,8 @@ import { deliverApprovalLifecycle, type ApprovalDeliverySummary } from "./approv
 import { approvalStatusPayload, decideApprovalForIntent, SUBJECT_ERASURE_APPROVAL_TOOL } from "./approvalEngine.js";
 import { getApprovalInboxItem } from "./approvalInbox.js";
 import { loadApprovalPolicy } from "./approvalPolicyEngine.js";
+import type { ApprovalDecisionKind, ApprovalRequestRecord } from "./approvalSchemas.js";
+import type { EsignAttachment } from "../esign/esignSchemas.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
@@ -21,20 +23,35 @@ export const studioApprovalDecisionInputSchema = z.object({
   decision: z.enum(["APPROVE_EXECUTE", "APPROVE_SIMULATE", "DENY"]).optional(),
   reason: z.string().trim().min(1).max(1_000).optional(),
   /** The digest the reviewer was shown (the inbox row's requestDigestSha256, or the engine's binding digest). */
-  expectedRequestDigestSha256: z.string().regex(/^[a-f0-9]{64}$/).optional()
+  expectedRequestDigestSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  /** HP-40 (design 5.2): sign this decision; needs the reviewed digest. The route takes it off before anything else sees it. */
+  esign: z.object({
+    meaning: z.string().min(1).max(70),
+    statementSha256: z.string().regex(/^[a-f0-9]{64}$/),
+    password: z.string().min(1).max(1_024)
+  }).strict().optional()
 }).strict();
 
 export const studioApprovalDenyInputSchema = z.object({
   reason: z.string().trim().min(1).max(1_000).optional()
 }).strict();
 
-export type StudioApprovalDecisionInput = z.infer<typeof studioApprovalDecisionInputSchema>;
+export type StudioApprovalDecisionInput = Omit<z.infer<typeof studioApprovalDecisionInputSchema>, "esign">;
 
 export class ApprovalStudioError extends Error {
-  constructor(readonly statusCode: 400 | 403 | 409, message: string) {
+  constructor(readonly statusCode: 400 | 401 | 403 | 409 | 429, message: string, readonly retryAfterSeconds?: number) {
     super(message);
   }
 }
+
+/** The reason Studio records when the reviewer gave none; the signing statement route digests the same text. */
+export function studioDecisionReason(decision: ApprovalDecisionKind, reason: string | undefined): string {
+  return reason ?? (decision === "DENY" ? "Denied" : "Approved");
+}
+
+/** Signs the decision about to be written (HP-40); runs after the read-only refusals, before any audit row. */
+export type StudioDecisionSigner = (input: { request: ApprovalRequestRecord; decision: ApprovalDecisionKind; reason: string }) =>
+  Promise<{ attachment: EsignAttachment; signatureId: string; manifestation: string }>;
 
 interface StudioApprovalAuditInput {
   auditType: string;
@@ -152,6 +169,8 @@ export async function decideApprovalInStudio(params: {
   requireExplicitDecision: boolean;
   reviewBasePath?: string;
   writeAudit: StudioApprovalAuditWriter;
+  /** Present only when the request body carried `esign`: the decision is signed by the session user before it is written. */
+  sign?: StudioDecisionSigner;
   /**
    * The bound path (the A4 card): the decision binds this exact request digest, and the actor must carry its own
    * verified userId and live roles; nothing defaults to OWNER here. Omitted: unchanged behaviour.
@@ -161,6 +180,7 @@ export async function decideApprovalInStudio(params: {
   approval: ReturnType<typeof decideApprovalForIntent>["approval"];
   approvalDelivery: ApprovalDeliverySummary;
   approvalEvent: "APPROVAL_DECISION_RECORDED" | "APPROVAL_QUORUM_MET" | "APPROVAL_DENIED";
+  signature?: { signatureId: string; manifestation: string };
 }> {
   // The inbox path: a reviewed digest that no longer names this request refuses. The decision of a signed-in, active
   // users.yaml user then binds the engine's digest, so consumers that count only bound decisions (governance records,
@@ -176,6 +196,11 @@ export async function decideApprovalInStudio(params: {
       && activeUserRecord(params.workspace, params.actor.userId) !== null) boundDigest = binding;
   }
   const bound = boundDigest !== undefined;
+  // HP-40: only a signed-in, active users.yaml user signs, and a signature binds the request digest that user reviewed.
+  if (params.sign && (params.actor.isAdmin || params.actor.authSource !== "LOCAL_USER" || !bound)) {
+    throw new ApprovalStudioError(403, "An electronic signature needs a signed-in workspace user and the reviewed request digest "
+      + "(expectedRequestDigestSha256); the admin token cannot sign. Nothing was signed.");
+  }
   if (bound && (!params.actor.userId || params.actor.roles.length === 0)) {
     throw new ApprovalStudioError(403, "a bound decision needs the reviewer's verified user id and live roles");
   }
@@ -221,8 +246,12 @@ export async function decideApprovalInStudio(params: {
     throw new ApprovalStudioError(409, "distinct approver required; same user cannot approve twice");
   }
 
+  const reason = studioDecisionReason(decision, params.input.reason);
+  const signed = params.sign ? await params.sign({
+    request: loadApprovalRequestRecord({ workspace: params.workspace, agentId: params.agentId, approvalRequestId: params.approvalRequestId, requireValidSignature: true }),
+    decision, reason
+  }) : undefined;
   recordApprovalDecisionMetric(decision, inbox.request.actionClass);
-  const reason = params.input.reason ?? (decision === "DENY" ? "Denied" : "Approved");
   const audit = params.writeAudit({
     auditType: "APPROVAL_DECISION_RECORDED",
     severity: "MEDIUM",
@@ -271,7 +300,8 @@ export async function decideApprovalInStudio(params: {
       userRoles: bound || params.actor.roles.length > 0 ? params.actor.roles : ["OWNER"],
       // The route resolved this actor from the signed-in session or the admin token (requireRouteRoles).
       reviewerAuthentication: "authenticated",
-      ...(bound ? { expectedRequestDigestSha256: boundDigest } : {})
+      ...(bound ? { expectedRequestDigestSha256: boundDigest } : {}),
+      ...(signed === undefined ? {} : { esign: signed.attachment })
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -280,7 +310,7 @@ export async function decideApprovalInStudio(params: {
     }
     // P1-78 through Studio (P2-13): the initiator's own approval is a refusal, not a server error.
     if (/^initiator cannot approve their own request/.test(message)) throw new ApprovalStudioError(403, message);
-    // HP-40: Studio has no signing route yet (design 5.2), so a request that needs a signature is refused here.
+    // HP-40: an unsigned approval on a request that needs a signature, or a signature that does not match the decision.
     if (/^ESIGN_REQUIRED:/.test(message)) throw new ApprovalStudioError(409, message);
     throw error;
   }
@@ -300,7 +330,8 @@ export async function decideApprovalInStudio(params: {
   return {
     approval: decided.approval,
     approvalDelivery,
-    approvalEvent
+    approvalEvent,
+    ...(signed === undefined ? {} : { signature: { signatureId: signed.signatureId, manifestation: signed.manifestation } })
   };
 }
 
