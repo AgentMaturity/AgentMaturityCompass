@@ -1,6 +1,6 @@
 // Harness record (HP-35): every part that shapes how an agent behaves, as a session started now would see it, and the
 // parts that differ between two records of the agent (each a session or a harness digest; never a file). Read-only.
-import { agentFromUrl, agentPicker, bootPage, card, chartWidth, commandLine, el, empty, note, problem, readApi, short, svg, table, TONE, words } from "./hpKit.js";
+import { fill, agentFromUrl, agentPicker, bootPage, card, chartWidth, commandLine, el, empty, note, problem, readApi, short, svg, table, TONE, words } from "./hpKit.js";
 
 const LABELS = {
   agentId: "Agent", amcVersion: "AMC version", folderTrust: "Folder trust", instructionFiles: "Instruction files", hooks: "Hooks", skills: "Skills",
@@ -12,7 +12,7 @@ const LABELS = {
   model: "Model", fallbackRoutes: "Fallback routes", providerParams: "Provider settings", loopSettings: "Loop settings", systemPrompt: "System prompt",
   offeredTools: "Tools offered to the model", composition: "Composition"
 };
-const label = (name) => LABELS[name] ?? name;
+const label = (name) => LABELS[name] ?? words(name);
 
 /** One part in a few words: none, a short digest, a count, or the state it names. */
 function summary(value) {
@@ -24,7 +24,7 @@ function summary(value) {
   if ("trusted" in value) return value.trusted ? "trusted" : "not trusted";
   if ("active" in value) return value.active ? "active" : `not active (${words(value.status).toLowerCase()})`;
   if ("signed" in value) return value.sha256 === null ? "none" : `${short(value.sha256)}${value.signed ? " (signed)" : " (signature does not verify)"}`;
-  if ("state" in value) return words(value.state);
+  if ("state" in value) return words(value.state).toLowerCase();
   return `${Object.keys(value).length} setting(s)`;
 }
 const toneOf = (value) => (value === null || value === undefined || (Array.isArray(value) && value.length === 0) ? "none"
@@ -33,7 +33,7 @@ const toneOf = (value) => (value === null || value === undefined || (Array.isArr
 /** A grid of tiles, one per part, coloured by `toneFor(name)`; the table after it says the same in words. */
 function grid(names, toneFor, title) {
   const w = chartWidth(), cols = w < 600 ? 2 : 3, tileW = w / cols, tileH = 34;
-  return el("figure", { style: "margin:0 0 12px;max-width:100%" }, svg("svg", { viewBox: `0 0 ${w} ${Math.ceil(names.length / cols) * tileH + 4}`, width: "100%", role: "img", "aria-label": title },
+  return el("figure", { style: "margin:0 0 12px;max-width:100%" }, svg("svg", { viewBox: `0 0 ${w} ${Math.ceil(names.length / cols) * tileH + 4}`, width: String(w), style: { maxWidth: "100%", height: "auto" }, role: "img", "aria-label": title },
     svg("title", {}, title),
     names.map((name, at) => {
       const x = (at % cols) * tileW + 2, y = Math.floor(at / cols) * tileH + 2;
@@ -51,20 +51,21 @@ async function diffCard(agentId, sessions) {
     el("datalist", { id: "harnessSessions" }, options));
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    out.replaceChildren(note("Comparing…"));
+    fill(out, note("Comparing…"));
     try {
       const query = new URLSearchParams({ agentId, a: form.elements.a.value.trim(), b: form.elements.b.value.trim() });
       const data = await readApi(`/api/v1/console/harness/diff?${query}`);
       const changed = new Set(data.diff.changed), notCompared = new Set(data.diff.notCompared);
       const names = [...new Set([...Object.keys(data.a.record.workspace ?? {}), ...Object.keys(data.a.record.run ?? {}).filter((key) => key !== "settings"),
         ...Object.keys(data.a.record.run?.settings ?? {}), ...changed, ...notCompared])];
-      out.replaceChildren(
+      fill(out, 
         grid(names, (name) => (changed.has(name) ? "stop" : notCompared.has(name) ? "none" : "ok"), "Parts that differ (red), match (green) or were not compared (grey)"),
+        note("Red: differs. Green: the same. Grey: not compared."),
         el("p", {}, data.diff.same ? "Same harness: every part matches." : data.diff.changed.length ? `Changed: ${data.diff.changed.map(label).join(", ")}.` : "Nothing that both records name changed."),
         data.diff.notCompared.length ? note(`Not compared (one record has no session part): ${data.diff.notCompared.map(label).join(", ")}.`) : null,
         table([["A", `${data.a.label}, harness ${short(data.a.digest)}`], ["B", `${data.b.label}, harness ${short(data.b.digest)}`]]));
     } catch (error) {
-      out.replaceChildren(problem(error));
+      fill(out, problem(error));
     }
   });
   return card("Compare two records", options.length < 2 ? note("Pick two sessions of this agent, or paste a harness digest a session recorded.") : null, form, out);
@@ -75,10 +76,11 @@ void bootPage(async (app) => {
   const [shown, sessions] = await Promise.all([readApi(`/api/v1/console/harness/agents/${encodeURIComponent(agentId)}`),
     readApi(`/api/v1/evidence/sessions?agentId=${encodeURIComponent(agentId)}&limit=50`).then((data) => data.sessions ?? []).catch(() => [])]);
   const parts = Object.entries(shown.record?.workspace ?? {});
-  app.replaceChildren(agentPicker(agentId),
+  fill(app, agentPicker(agentId),
     card(`Harness of agent ${agentId} now`,
       parts.length ? grid(parts.map(([name]) => name), (name) => toneOf(shown.record.workspace[name]), "Harness parts: set (green), empty (grey), cannot be read or not trusted (red)")
         : empty("This agent has no harness parts to show.", `amc harness show --agent ${agentId}`),
+      parts.length ? note("Green: set. Grey: empty. Red: cannot be read, or not trusted. The table says the same in words.") : null,
       table(parts.map(([name, value]) => [label(name), summary(value)]), { caption: "Harness parts" }),
       note(`Workspace part digest ${short(shown.workspaceDigest)}. The model, prompt, tools offered and run settings are fixed when a session starts, so they are in that session's record.`),
       commandLine("In a terminal: ", `amc harness show --agent ${agentId}`)),

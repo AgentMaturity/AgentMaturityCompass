@@ -34,6 +34,20 @@ export function svg(tag, attrs = {}, ...children) {
   return node;
 }
 
+/** Replaces `node`'s children; null, undefined and false are left out (replaceChildren alone would print "null"). */
+export function fill(node, ...children) {
+  node.replaceChildren(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
+  return node;
+}
+
+// Bidi overrides and isolates, and C0/C1 controls other than tab and newline: shown as [U+XXXX] so stored text cannot
+// reorder what is drawn around it or hide characters.
+const HIDDEN = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+/** Record text as a person should see it: every hidden or reordering character written out as [U+XXXX]. */
+export const visible = (text) => String(text ?? "").replace(HIDDEN, (ch) => `[U+${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
+/** At most `max` characters, with an ellipsis when cut. */
+export const clip = (text, max) => { const value = String(text); return value.length > max ? `${value.slice(0, max - 1)}…` : value; };
+
 export const card = (title, ...children) => el("section", { class: "card" }, el("h3", { text: title }), ...children);
 export const note = (text, cls = "muted") => el("p", { class: cls, text });
 export const code = (text) => el("code", { text });
@@ -81,6 +95,9 @@ export function empty(line, command = "") {
  * so a 13-unit label is drawn near 13 px on a phone or beside the open rail instead of shrinking with the picture. Read
  * once per draw; a page drawn wide and then narrowed keeps its first layout until it draws again.
  */
+/** Width and style that draw a chart at its own size (so 13 units read as 13 px) and shrink it only in a narrower column. */
+const natural = (width) => ({ width: String(width), style: { maxWidth: "100%", height: "auto" } });
+
 export const chartWidth = () => {
   const column = document.getElementById("app")?.clientWidth || globalThis.innerWidth || 0;
   return column > 0 && column < 560 ? 340 : 600;
@@ -94,15 +111,16 @@ export const chartWidth = () => {
 export function bars(items, { label, max = null, unit = "" } = {}) {
   const top = max ?? Math.max(1, ...items.map((item) => Number(item.value) || 0));
   const width = chartWidth(), narrow = width < 600;
-  const rowH = narrow ? 40 : 28, labelW = narrow ? 0 : 190, valueW = narrow ? 0 : 70, track = width - labelW - valueW;
+  const longest = Math.max(0, ...items.map((item) => String(item.text ?? `${item.value}${unit}`).length));
+  const rowH = narrow ? 40 : 28, labelW = narrow ? 0 : 190, valueW = narrow ? 0 : Math.min(200, Math.max(70, 16 + longest * 7.5)), track = width - labelW - valueW;
   const text = (x, y, value, tone, attrs = {}) => svg("text", { x, y, ...attrs, style: { fill: TONE[tone], fontSize: "13px" } }, value);
-  const chart = svg("svg", { viewBox: `0 0 ${width} ${Math.max(1, items.length) * rowH + 8}`, role: "img", "aria-label": label, width: "100%", preserveAspectRatio: "xMinYMin meet" },
+  const chart = svg("svg", { viewBox: `0 0 ${width} ${Math.max(1, items.length) * rowH + 8}`, role: "img", "aria-label": label, ...natural(width), preserveAspectRatio: "xMinYMin meet" },
     svg("title", {}, label),
     items.map((item, at) => {
       const y = 4 + at * rowH, barY = narrow ? y + 20 : y + 4, span = Math.max(0, (Number(item.value) || 0) / top) * track;
       const shown = item.text ?? `${item.value}${unit}`;
       return svg("g", {},
-        text(0, y + (narrow ? 14 : 18), String(item.label).slice(0, narrow ? 24 : 28), "ink"),
+        text(0, y + (narrow ? 14 : 18), clip(visible(item.label), narrow ? 30 : 26), "ink"),
         svg("rect", { x: labelW, y: barY, width: track, height: narrow ? 14 : 18, rx: 4, style: { fill: "var(--surface-2)" } }),
         svg("rect", { x: labelW, y: barY, width: span, height: narrow ? 14 : 18, rx: 4, style: { fill: TONE[item.tone] ?? TONE.ink } }),
         narrow ? text(width, y + 14, shown, "muted", { "text-anchor": "end" }) : text(width - valueW + 8, y + 18, shown, "muted"));
@@ -116,27 +134,33 @@ export function bars(items, { label, max = null, unit = "" } = {}) {
  */
 export function steps(list, { label }) {
   const width = chartWidth(), narrow = width < 600, gap = width / Math.max(1, list.length);
-  const chart = svg("svg", { viewBox: `0 0 ${width} ${narrow ? 84 : 70}`, width: "100%", "aria-hidden": "true", focusable: "false" },
+  const last = list.length - 1;
+  // The end labels hang inward from their dots, so a long one is not cut at the edge.
+  const anchor = (at) => (list.length > 1 && at === 0 ? ["start", -10] : list.length > 1 && at === last ? ["end", 10] : ["middle", 0]);
+  const chart = svg("svg", { viewBox: `0 0 ${width} ${narrow ? 84 : 70}`, ...natural(width), "aria-hidden": "true", focusable: "false" },
     svg("line", { x1: gap / 2, y1: 22, x2: width - gap / 2, y2: 22, style: { stroke: TONE.none, strokeWidth: "2" } }),
     list.map((step, at) => svg("g", {},
       svg("circle", { cx: gap / 2 + at * gap, cy: 22, r: 10, style: { fill: TONE[step.tone] ?? TONE.none } }),
-      svg("text", { x: gap / 2 + at * gap, y: narrow && at % 2 ? 74 : 56, "text-anchor": "middle", style: { fill: TONE.ink, fontSize: "13px" } },
-        String(step.label).slice(0, narrow ? 14 : 22)))));
+      svg("text", { x: gap / 2 + at * gap + anchor(at)[1], y: narrow && at % 2 ? 74 : 56, "text-anchor": anchor(at)[0], style: { fill: TONE.ink, fontSize: "13px" } },
+        clip(visible(step.label), Math.floor(((narrow ? 2 : 1) * gap) / 7))))));
   return el("figure", { class: "hp-figure", style: "margin:0 0 12px;max-width:100%" }, chart,
     el("ol", { class: "visually-hidden", "aria-label": label }, list.map((step) => el("li", { text: `${step.label}${step.hint ? `: ${step.hint}` : ""}` }))));
 }
 
 /** Dots on a time line, one per `{ ts, tone, label }`, oldest left. */
-export function timeline(points, { label }) {
+export function timeline(allPoints, { label }) {
+  const points = allPoints.filter((point) => Number.isFinite(Number(point.ts)));
   const width = chartWidth(), times = points.map((point) => Number(point.ts)).filter(Number.isFinite);
   const lo = Math.min(...times), hi = Math.max(...times), span = Math.max(1, hi - lo);
   const x = (ts) => 16 + ((Number(ts) - lo) / span) * (width - 32);
-  return el("figure", { class: "hp-figure", style: "margin:0 0 12px;max-width:100%" }, svg("svg", { viewBox: `0 0 ${width} 60`, width: "100%", role: "img", "aria-label": label },
+  return el("figure", { class: "hp-figure", style: "margin:0 0 12px;max-width:100%" }, svg("svg", { viewBox: `0 0 ${width} 60`, ...natural(width), role: "img", "aria-label": label },
     svg("title", {}, label),
     svg("line", { x1: 16, y1: 24, x2: width - 16, y2: 24, style: { stroke: TONE.none, strokeWidth: "2" } }),
     points.map((point) => svg("circle", { cx: x(point.ts), cy: 24, r: 7, style: { fill: TONE[point.tone] ?? TONE.ink } }, svg("title", {}, point.label))),
     times.length ? [svg("text", { x: 16, y: 54, style: { fill: TONE.muted, fontSize: "12px" } }, new Date(lo).toLocaleDateString()),
-      svg("text", { x: width - 16, y: 54, "text-anchor": "end", style: { fill: TONE.muted, fontSize: "12px" } }, new Date(hi).toLocaleDateString())] : []));
+      svg("text", { x: width - 16, y: 54, "text-anchor": "end", style: { fill: TONE.muted, fontSize: "12px" } }, new Date(hi).toLocaleDateString())] : []),
+    // The dots' names as text, not only as hover titles.
+    el("figcaption", { class: "muted", text: points.map((point) => `${point.label}: ${when(point.ts)}`).join(" · ") }));
 }
 
 /** GET a /api/v1 route and unwrap its { ok, data } envelope. */
@@ -153,8 +177,10 @@ export const agentFromUrl = () => {
 /** The state a failed read leaves: no permission on 403, else the plain words of the error, with the way to retry. */
 export function problem(error, retry) {
   if (error?.status === 403) {
-    return el("div", { class: "card", role: "alert" }, el("h3", { text: "You cannot see this" }), note(plainErrorText(error), ""),
-      note("A workspace owner can give your account the role it needs on the Users page."));
+    const said = plainErrorText(error);
+    // The plain words of a role refusal already name the Users page; say it once.
+    return el("div", { class: "card", role: "alert" }, el("h3", { text: "You cannot see this" }), note(said, ""),
+      /Users page/.test(said) ? null : note("A workspace owner can give your account the role it needs on the Users page."));
   }
   return el("div", { class: "card status-bad", role: "alert" }, el("p", { text: plainErrorText(error) }),
     retry ? el("button", { type: "button", class: "secondary", text: "Try again", on: { click: retry } }) : null);
@@ -191,7 +217,7 @@ export async function bootPage(render) {
 /** A small agent picker that reloads the page for another agent (?agent=). */
 export function agentPicker(agentId) {
   const form = el("form", { class: "row wrap", "aria-label": "Agent" },
-    el("label", {}, el("span", { class: "muted", text: "Agent" }), el("input", { name: "agent", value: agentId, maxlength: "128", pattern: "[a-z0-9][a-z0-9_-]{0,127}", required: true })),
+    el("label", {}, el("span", { class: "muted", text: "Agent" }), el("input", { name: "agent", value: agentId, maxlength: "128", pattern: "[a-z0-9][a-z0-9_\\-]{0,127}", required: true })),
     el("button", { type: "submit", class: "secondary", text: "Show" }));
   form.addEventListener("submit", (event) => {
     event.preventDefault();

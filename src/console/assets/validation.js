@@ -2,7 +2,7 @@
 // this workspace's own keys, with the state of every control, and downloads of a package and its printable binder.
 // A download is offered to auditors and owners and only for a package that verifies. Building one stays a terminal step.
 import { apiDownload } from "./api.js";
-import { bars, bootPage, card, commandLine, el, empty, note, pill, readApi, table, when } from "./hpKit.js";
+import { fill, bars, bootPage, card, commandLine, el, empty, note, pill, readApi, table, when } from "./hpKit.js";
 
 const STATES = [["evidenced", "Evidenced", "ok"], ["partially evidenced", "Partly evidenced", "wait"], ["not evidenced", "Not evidenced", "stop"],
   ["failed", "Failed", "stop"], ["not applicable", "Not applicable", "none"]];
@@ -26,8 +26,8 @@ function packageCard(item) {
   }
   return card(item.name,
     bars(STATES.map(([state, label, tone]) => ({ label, tone, value: item.states?.[state] ?? 0 })), { label: `Controls of ${item.name} by state`, max: Math.max(1, item.controls) }),
-    table([["State", pill("Verifies against this workspace", "ok")], ["Kind", item.type], ["Agent", item.agentId], ["Built", when(item.generatedAt)],
-      ["Evidence from", when(item.since)], ["Issued by", item.issuance === "self-issued" ? "this workspace (self-issued)" : item.issuance],
+    table([["State", pill("Verifies", "ok")], ["Kind", item.type], ["Agent", item.agentId], ["Built", when(item.generatedAt)],
+      ["Evidence from", item.since === 0 ? "the first record" : when(item.since)], ["Issued by", item.issuance === "self-issued" ? "this workspace (self-issued)" : item.issuance],
       ["Binder", item.binder ? item.binderChecked ? "beside it, and it matches" : "beside it" : "none"]]),
     el("div", { class: "row wrap" }, download(item.name, "package", "Download the package"), item.binder ? download(item.name, "binder", "Download the binder") : null));
 }
@@ -36,14 +36,14 @@ void bootPage(async (app) => {
   const data = await readApi("/api/v1/console/validation/packages");
   const packages = Array.isArray(data.packages) ? data.packages : [];
   if (packages.length === 0) {
-    app.replaceChildren(card("Packages", empty("No evidence package in the workspace folder yet.", BUILD),
+    fill(app, card("Packages", empty("No evidence package in the workspace folder yet.", BUILD),
       note("This page lists packages under their default names (evidence-….json) in the workspace folder; a package saved elsewhere with --out is not listed.")));
     return;
   }
   const good = packages.filter((item) => item.verified).length;
-  app.replaceChildren(
+  fill(app, 
     card("At a glance", bars([{ label: "Verify", tone: "ok", value: good }, { label: "Do not verify", tone: "stop", value: packages.length - good }], { label: "Evidence packages by check" }),
-      note("Each package is checked against this workspace's own keys. An outside reviewer checks it against a key they obtained separately."),
+      note("Each package is checked against the keys this Studio's operator pinned, never against the keys inside the workspace, which would only check itself. A package whose signer nobody pinned does not verify. An outside reviewer checks it against a key they obtained separately."),
       commandLine("Outside check: ", "amc audit binder validation verify <package> --binder <binder> --pubkey <auditor key>")),
     ...packages.slice().reverse().map(packageCard),
     data.total > packages.length ? note(`${data.total - packages.length} older package(s) are not shown.`) : null);

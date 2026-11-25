@@ -17,10 +17,11 @@ import { API, claimSink, errorText, guarded, listOf, me, notice, one, params, pr
   showClaims, showError, storePack, storedPack, tell, uuid } from "./a4Send.js";
 import { bindCreateForm, renderListPage } from "./a4ListPage.js";
 import { syncWaiting } from "./homeView.js";
+import { plainErrorText } from "./plainError.js";
 import { approvalPeopleHtml } from "./dailyView.js";
 
 // A second request's people, read with the route that writes nothing; the last answer is drawn at once on each render.
-const secondPeople = new Map(), WAIT = (error) => (error ? `<p class="status-bad" role="alert">${view.esc(error)} Reload the page to try again.</p>` : '<p class="muted" role="status">Loading…</p>');
+const secondPeople = new Map(), WAIT = (error) => (error ? `<p class="status-bad" role="alert">${view.esc(error)}${/again/i.test(error) ? "" : " Reload the page to try again."}</p>` : '<p class="muted" role="status">Loading…</p>');
 function showSecondPeople() {
   const holder = root?.querySelector("[data-a4-second]"), id = holder?.getAttribute("data-a4-second");
   if (!id) return;
@@ -223,7 +224,7 @@ function mountProject(projectId, options) {
     if (reviewed === null && pinnable(shown)) reviewed = shown;
     render();
     // HP-48: Studio serves each read in turn, so the page draws first; comments, members, diff and refs follow ("Loading…").
-    Object.assign(state, await readLater(state.project).then((later) => ({ ...later, laterRead: true, laterError: null }), (error) => (state.laterRead ? showError(error) : null, { laterError: errorText(error) })));
+    Object.assign(state, await readLater(state.project).then((later) => ({ ...later, laterRead: true, laterError: null }), (error) => (state.laterRead ? showError(error) : null, { laterError: plainErrorText(error) })));
     render();
     void startFromPack();
     showClaims(claimSink); // a failed load leaves the previous load's labels beside the previous load's content

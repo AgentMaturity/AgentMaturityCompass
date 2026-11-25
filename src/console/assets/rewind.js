@@ -1,7 +1,7 @@
 // File rewind (HP-06): per session, the file checkpoints it kept and what a rewind to an earlier turn would put back and
 // what it cannot. Read-only: the rewind itself needs a person at an interactive terminal who types the word "rewind",
 // so this page names that command and changes nothing.
-import { agentFromUrl, agentPicker, bars, bootPage, card, commandLine, el, empty, note, pill, problem, readApi, short, table, when, words } from "./hpKit.js";
+import { fill, visible, agentFromUrl, agentPicker, bars, bootPage, card, commandLine, el, empty, note, pill, problem, readApi, short, table, when, words } from "./hpKit.js";
 
 const ACTIONS = { restore: ["Put back", "ok"], recreate: ["Re-create (the session deleted it)", "ok"], remove: ["Remove (the session created it)", "wait"], already: ["Already back", "none"] };
 const NOT_COVERED = "A rewind never undoes changes made by shell commands, background jobs, terminals, child agents, workflows, MCP tools or code runs; "
@@ -9,7 +9,9 @@ const NOT_COVERED = "A rewind never undoes changes made by shell commands, backg
 
 function planView(sessionId, plan, data) {
   const files = plan.files ?? [], conflicts = plan.conflicts ?? [];
-  const counts = Object.entries(ACTIONS).map(([action, [label, tone]]) => ({ label, tone, value: files.filter((file) => file.action === action).length }));
+  // Short names for the chart; the table below says each in full.
+  const SHORT = { restore: "Put back", recreate: "Re-create", remove: "Remove", already: "Already back" };
+  const counts = Object.entries(ACTIONS).map(([action, [, tone]]) => ({ label: SHORT[action], tone, value: files.filter((file) => file.action === action).length }));
   return el("div", {},
     bars([...counts, { label: "Cannot be put back", tone: "stop", value: conflicts.length }, { label: "Other calls not covered", tone: "wait", value: plan.uncoveredCalls ?? 0 }],
       { label: `What a rewind of this session to turn ${plan.toTurn} would do` }),
@@ -17,10 +19,10 @@ function planView(sessionId, plan, data) {
     files.length || conflicts.length ? null : note("No file changed by this session's file tools after that turn."),
     files.length ? table(files.map((file) => {
       const [label, tone] = ACTIONS[file.action] ?? [words(file.action), "none"];
-      return [file.path, pill(label, tone), file.toSha256 === null ? "removed" : `${file.bytes} bytes`, `${short(file.fromSha256)} to ${short(file.toSha256)}`, file.flags.length ? `Look twice: ${file.flags.join(", ")}` : ""];
+      return [visible(file.path), pill(label, tone), file.toSha256 === null ? "removed" : `${file.bytes} bytes`, `${short(file.fromSha256)} to ${short(file.toSha256)}`, file.flags.length ? `Look twice: ${file.flags.join(", ")}` : ""];
     }), { head: ["File", "What happens", "Size", "Content", "Note"] }) : null,
     data.moreFiles ? note(`${data.moreFiles} more file(s) are in the terminal plan.`) : null,
-    conflicts.length ? el("div", {}, el("h4", { text: "Cannot be put back" }), table(conflicts.map((conflict) => [conflict.path, conflict.words]), { head: ["File", "Why"] })) : null,
+    conflicts.length ? el("div", {}, el("h4", { text: "Cannot be put back" }), table(conflicts.map((conflict) => [visible(conflict.path), conflict.words]), { head: ["File", "Why"] })) : null,
     plan.uncoveredCalls ? note(`${plan.uncoveredCalls} other tool call(s) that can change things ran after turn ${plan.toTurn}; whatever they changed stays as it is.`) : null,
     note(NOT_COVERED),
     commandLine("To rewind, a person runs this at an interactive terminal, reads the plan and types rewind: ", `amc session rewind ${sessionId} --to-turn ${plan.toTurn}`),
@@ -33,7 +35,7 @@ void bootPage(async (app) => {
   const list = await readApi(`/api/v1/evidence/sessions?agentId=${encodeURIComponent(agentId)}&limit=50`);
   const sessions = (list.sessions ?? []).filter((session) => !session.unreadable);
   if (sessions.length === 0) {
-    app.replaceChildren(agentPicker(agentId), card("Sessions", empty("This agent has no sessions yet, so there is nothing to rewind.", "amc agent-loop chat")));
+    fill(app, agentPicker(agentId), card("Sessions", empty("This agent has no sessions yet, so there is nothing to rewind.", "amc agent-loop chat")));
     return;
   }
   const out = el("div", { "aria-live": "polite" });
@@ -51,14 +53,14 @@ void bootPage(async (app) => {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const sessionId = sessionSelect.value, turn = turnInput.value.trim();
-    out.replaceChildren(note("Working out the plan…"));
+    fill(out, note("Working out the plan…"));
     try {
       const data = await readApi(`/api/v1/console/rewind/sessions/${encodeURIComponent(sessionId)}?toTurn=${encodeURIComponent(turn)}`);
-      out.replaceChildren(planView(sessionId, data.plan, data),
+      fill(out, planView(sessionId, data.plan, data),
         data.checkpointLines?.length ? card("Checkpoints and earlier rewinds", el("ul", {}, data.checkpointLines.map((line) => el("li", { text: line })))) : null);
     } catch (error) {
-      out.replaceChildren(problem(error));
+      fill(out, problem(error));
     }
   });
-  app.replaceChildren(agentPicker(agentId), card("Plan a rewind", note("Pick a session and the last turn to keep. The plan reads the files as they are now; nothing is changed."), form, out));
+  fill(app, agentPicker(agentId), card("Plan a rewind", note("Pick a session and the last turn to keep. The plan reads the files as they are now; nothing is changed."), form, out));
 });

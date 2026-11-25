@@ -1,9 +1,9 @@
 // Lifecycle panel on agent.html (P2-23): the governed agent's state, transitions and reassessments as Studio returns them,
 // and the owner transition form. Every string from Studio goes through esc(). Studio resolves the actor from the sign-in
 // and re-checks every move (OWNER, bound approval); the form is a convenience, never the guard.
-import { apiGet, apiPost, ConsoleApiError } from "./api.js";
+import { apiGet, apiPost } from "./api.js";
 import { routeTrack } from "./pageKit.js";
-import { plainCodeHtml } from "./plainError.js";
+import { plainCodeHtml, plainErrorText } from "./plainError.js";
 
 const panel = document.getElementById("lifecyclePanel");
 const agentId = new URLSearchParams(location.search).get("agent") || "default";
@@ -52,9 +52,10 @@ async function render(message) {
       const data = (await apiPost(`${API}/transition`, body)).data;
       await render(data.approval ? `Approval requested: ${data.approval.approvalRequestId}` : "Transition recorded.");
     } catch (error) {
-      await render(error instanceof ConsoleApiError ? `${error.code ?? error.status}: ${error.message}` : String(error));
+      await render(plainErrorText(error));
     }
   });
 }
 
-if (panel) render().catch((error) => { panel.textContent = error instanceof ConsoleApiError ? `${error.code ?? error.status}: ${error.message}` : String(error); });
+// Signed out: the page's sign-in form says what to do; the panel stays empty instead of repeating it as an error.
+if (panel) render().catch((error) => { panel.hidden = error?.status === 401; panel.textContent = plainErrorText(error); });

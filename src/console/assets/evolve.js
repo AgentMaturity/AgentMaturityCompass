@@ -1,6 +1,6 @@
 // Agent evolution (HP-37, HP-38): the evolve runs of this workspace and one run in full. Read-only: a run is started with
 // amc evolve run, and an improved persona lands only through version approval (amc evolve propose, then Approvals).
-import { words, bars, bootPage, card, commandLine, el, empty, note, pct, pill, rawRecord, readApi, short, steps, table, when } from "./hpKit.js";
+import { fill, visible, words, bars, bootPage, card, commandLine, el, empty, note, pct, pill, rawRecord, readApi, short, steps, table, when } from "./hpKit.js";
 
 const VERDICTS = {
   IMPROVED: ["Improved", "ok"], NOT_IMPROVED: ["Not improved", "none"], INCONCLUSIVE: ["Inconclusive", "wait"], ABSTAIN: ["No verdict", "none"],
@@ -28,12 +28,12 @@ async function renderList(app) {
   const data = await readApi("/api/v1/console/evolve/runs");
   const runs = Array.isArray(data.runs) ? data.runs : [];
   if (runs.length === 0) {
-    app.replaceChildren(card("Runs", empty("No evolution runs in this workspace yet.", START)), proposalsCard(data.proposals ?? []));
+    fill(app, card("Runs", empty("No evolution runs in this workspace yet.", START)), proposalsCard(data.proposals ?? []));
     return;
   }
   const counts = new Map();
   for (const run of runs) { const [label, tone] = verdictOf(run); counts.set(label, { label, tone, value: (counts.get(label)?.value ?? 0) + 1 }); }
-  app.replaceChildren(
+  fill(app, 
     card("Verdicts", bars([...counts.values()], { label: "Evolve runs by verdict" }),
       data.rollbackCheck === "anchored" ? null : note("This machine cannot tell whether an older copy of the evolve records was restored (no local record of them yet).")),
     card("Runs", table(runs.map((run) => {
@@ -60,7 +60,7 @@ async function renderRun(app, loopId) {
   const data = await readApi(`/api/v1/console/evolve/runs/${encodeURIComponent(loopId)}`);
   const back = el("p", {}, el("a", { href: "./evolve", text: "All runs" }));
   if (data.receipt === null) {
-    app.replaceChildren(back, card(`Run ${loopId}`, note(`${STATES[data.state] ?? words(data.state)}. It has no signed receipt yet.`, ""),
+    fill(app, back, card(`Run ${loopId}`, note(`${STATES[data.state] ?? words(data.state)}. It has no signed receipt yet.`, ""),
       commandLine("Complete it with ", `amc evolve run --loop-id ${loopId} --suite <suite> --safety-suite <safety-suite> --persona-file <file>`, ".")));
     return;
   }
@@ -70,11 +70,11 @@ async function renderRun(app, loopId) {
   const problems = Array.isArray(data.problems) ? data.problems : [];
   const n = receipt.numbers;
   const runs = await readApi("/api/v1/console/evolve/runs").catch(() => ({ proposals: [] }));
-  app.replaceChildren(back,
+  fill(app, back,
     card(`Run ${loopId}`,
       steps([{ label: `Train ${split.train?.length ?? 0}`, tone: "ok", hint: "cases the editor saw" }, { label: `Select ${split.select?.length ?? 0}`, tone: "ok", hint: "cases that picked the winner (exploratory)" },
         { label: `Test ${split.test?.length ?? 0}`, tone: "ok", hint: "cases kept back for the verdict" }, { label, tone, hint: "the verdict" }], { label: "How the cases were split, and the verdict" }),
-      el("p", {}, pill(label, tone), " ", receipt.reason),
+      el("p", {}, pill(label, tone), " ", visible(receipt.reason)),
       problems.length === 0 ? note("The signature and the evidence behind this receipt check out.", "status-ok")
         : el("div", { role: "alert" }, note("Do not rely on this receipt: it does not match its evidence.", "status-bad"), el("ul", {}, problems.map((line) => el("li", { text: line })))),
       n ? table([["Test families", n.families], ["Better, worse, the same", `${n.wins}, ${n.losses}, ${n.ties}`], ["Sign test p", n.pValue === null ? "none" : `${n.pValue.toFixed(4)} against ${n.alpha}`],
@@ -82,9 +82,9 @@ async function renderRun(app, loopId) {
       note(receipt.note), note(`Isolation: ${words(receipt.isolation).toLowerCase()}. Anyone with this computer account's file access can read the held-out cases.`)),
     variantsCard(Array.isArray(receipt.variants) ? receipt.variants : []),
     receipt.candidate ? card("Candidate persona", note("Text the editor model wrote. Read it as untrusted text; it runs only after version approval."),
-      el("pre", { class: "scroll", tabindex: "0", text: receipt.candidate.persona })) : null,
+      el("pre", { class: "scroll", tabindex: "0", style: "white-space:pre-wrap", text: visible(receipt.candidate.persona) })) : null,
     proposalsCard((runs.proposals ?? []).filter((proposal) => proposal.loopId === loopId)),
-    card("The full record", note(`Receipt digest ${short(data.signatureDigest)}.`), commandLine("In a terminal: ", `amc evolve show ${loopId}`), rawRecord(receipt)));
+    card("The full record", note(`Receipt digest: ${short(data.signatureDigest)}`), commandLine("In a terminal: ", `amc evolve show ${loopId}`), rawRecord(receipt)));
 }
 
 void bootPage(async (app) => {

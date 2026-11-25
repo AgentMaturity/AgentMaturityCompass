@@ -502,6 +502,7 @@ nav .nav-initials { display: none; }
 /* M10: every focusable control shows keyboard focus. */
 :focus-visible,
 input:focus-visible,
+input[type="date"]:focus-within,
 select:focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--accent);

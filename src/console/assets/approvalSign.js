@@ -5,7 +5,7 @@
 // variable, a closure or storage, and the field is emptied as soon as the request returns, whatever the answer.
 // A wrong password answers 403, which does not sign anyone out; 409 and 429 are shown in Studio's own words.
 import { apiGet, apiPost } from "./api.js";
-import { el, note } from "./hpKit.js";
+import { el, note, visible } from "./hpKit.js";
 import { plainErrorText } from "./plainError.js";
 
 const DECISIONS = [["APPROVE_EXECUTE", "Approve"], ["APPROVE_SIMULATE", "Approve as a dry run only"], ["DENY", "Deny"]];
@@ -44,7 +44,7 @@ function passwordStep(form, choice, statement, onDone) {
         esign: { meaning: choice.meaning, statementSha256: statement.statementSha256, password: password.value }
       });
       status.className = "status-ok";
-      status.textContent = out?.signature?.manifestation ? `Signed and recorded: ${out.signature.manifestation}` : "The decision was recorded.";
+      status.textContent = out?.signature?.manifestation ? `Signed and recorded: ${visible(out.signature.manifestation)}` : "The decision was recorded.";
       form.querySelectorAll("input, select, button").forEach((control) => { control.disabled = true; });
       onDone?.(status.textContent);
     } catch (error) {
@@ -62,7 +62,7 @@ function passwordStep(form, choice, statement, onDone) {
  * (the inbox redraws itself); `onClose` after Cancel (the inbox redraws if activity arrived while the form was open).
  * One form at a time.
  */
-function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffered, onDone, onClose }) {
+function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffered, onDone, onClose, returnFocus }) {
   anchor.parentElement?.querySelector(":scope > .approval-sign")?.remove();
   const statementBox = el("div", { "data-sign-statement": "" });
   const status = el("p", { class: "muted", role: "status", "aria-live": "polite", "data-sign-status": "" });
@@ -84,10 +84,13 @@ function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffe
     if (event.target.name === "esign-password") return;
     statementBox.replaceChildren();
     form.querySelector("[data-sign-password]")?.remove();
-    form.onsubmit = (submitEvent) => submitEvent.preventDefault();
+    form.onsubmit = beforeStatement;
   });
-  form.onsubmit = (event) => event.preventDefault();
-  cancel.addEventListener("click", () => { form.remove(); anchor.focus?.(); onClose?.(); });
+  // Enter before the statement is shown does what "Show what I will sign" does; it never decides anything.
+  const beforeStatement = (event) => { event.preventDefault(); if (!show.disabled) show.click(); };
+  form.onsubmit = beforeStatement;
+  cancel.addEventListener("click", () => { form.remove(); (returnFocus ?? anchor).focus?.(); onClose?.(); });
+  form.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); cancel.click(); } });
   show.addEventListener("click", async () => {
     const choice = choiceOf();
     if (!choice.reason) { status.className = "status-bad"; status.textContent = "Write the reason first: it is part of what you sign."; form.elements.reason.focus(); return; }
@@ -103,7 +106,7 @@ function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffe
       }
       statementBox.replaceChildren(
         el("p", { text: "You are signing exactly this statement:" }),
-        el("pre", { class: "scroll", tabindex: "0", text: statement.statement }),
+        el("pre", { class: "scroll", tabindex: "0", style: "white-space:pre-wrap", text: visible(statement.statement) }),
         statement.requirement ? note(`This request needs a signature with one of these meanings: ${(statement.requirement.meanings ?? []).join(", ")}.`) : note("This request does not require a signature; signing records one anyway."),
         el("ul", { class: "muted" }, (Array.isArray(statement.limits) ? statement.limits : []).map((line) => el("li", { text: line }))));
       status.textContent = "";
@@ -125,7 +128,7 @@ export function bindSignButtons(root, onDone, onClose) {
     button.addEventListener("click", () => {
       const holder = button.closest("[data-agent]") ?? button;
       openSignForm(holder, { approvalId: button.getAttribute("data-sign"), agentId: holder.getAttribute("data-agent") || "default",
-        reviewedDigest: holder.getAttribute("data-digest") || "", approveOffered: button.getAttribute("data-sign-approve") === "1", onDone, onClose });
+        reviewedDigest: holder.getAttribute("data-digest") || "", approveOffered: button.getAttribute("data-sign-approve") === "1", onDone, onClose, returnFocus: button });
     });
   });
 }
