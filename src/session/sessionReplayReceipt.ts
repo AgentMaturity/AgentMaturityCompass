@@ -15,11 +15,13 @@ const fields = {
   model: ["requestDigest"], tool: ["callId", "toolName", "arguments", "callCount", "spillDecision", "spillPreview"],
   harness: ["agentId", "amcVersion", "folderTrust", "instructionFiles", "hooks", "skills", "toolsConfig", "actionPolicy",
     "approvalPolicy", "budgets", "compiledPolicy", "managedFloor", "mcpServers", "subagents", "agentResources", "sandbox", "toolSchema"],
-  loop: ["turnEnding", "stepCount", "toolResults"]
+  loop: ["turnEnding", "stepCount", "toolResults"],
+  retry: ["attempt", "decision", "delaySource", "delayMs", "attemptsRemaining", "policyMode", "retryable"]
 };
 const unavailable = ["missing-harness", "unsupported-history", "missing-payload", "expired-spill", "unsupported-spill", "unreadable-harness",
   "request-preparation", "incomplete-replay", "unsafe-payload", "payload-too-large", "payload-key-unavailable", "payload-unreadable",
-  "inconsistent-record", "unrecognised-decision", "over-row-limit", "over-step-limit", "over-tape-limit"] as const;
+  "inconsistent-record", "unrecognised-decision", "over-row-limit", "over-step-limit", "over-tape-limit",
+  "unsupported-failover", "unsupported-overflow-retry", "unsupported-partial-reply", "unsupported-retry-policy"] as const;
 const harnessParts = [...fields.harness, "model", "fallbackRoutes", "providerParams", "loopSettings", "systemPrompt", "offeredTools",
   "composition", ...RUN_SETTING_NAMES];
 const sourceAuthority = z.discriminatedUnion("kind", [
@@ -28,7 +30,8 @@ const sourceAuthority = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("self-reported"), fingerprint: digest, trustListId: z.null() })
 ]);
 const decisions = z.strictObject({ approvals: count, hooks: count, subagents: count, humanAnswers: count });
-const divergenceReasons = { harness: "harness-changed", model: "request-changed", tool: "tool-changed", loop: "loop-changed" } as const;
+const divergenceReasons = { harness: "harness-changed", model: "request-changed", tool: "tool-changed", loop: "loop-changed",
+  retry: "retry-changed" } as const;
 
 export interface SessionReplayReceipt {
   readonly sessionId: string;
@@ -47,8 +50,12 @@ export interface SessionReplayReceipt {
   readonly harnessDifferences?: readonly string[];
   readonly requests: number;
   readonly calls: number;
+  /** Failed attempts replayed before a successful one (request-boundary retries); counted in `requests`. Absent means 0. */
+  readonly retries?: number;
   readonly divergence: null | {
     readonly step: number;
+    /** The attempt within the step, for a retry difference. */
+    readonly attempt?: number;
     readonly kind: keyof typeof fields;
     readonly fields: readonly string[];
     readonly expected: string | null;
@@ -60,7 +67,7 @@ export interface SessionReplayReceipt {
 const baseReceipt = z.strictObject({
   sessionId, sourceSessionId: sessionId, sourceHead: digest, sourceHarness: digest.nullable(), currentHarness: digest.nullable(),
   result: z.enum(["reproduced", "diverged", "cannot replay"]), requests: count, calls: count,
-  divergence: z.strictObject({ step: count.positive(), kind: z.enum(["model", "tool", "harness", "loop"]),
+  divergence: z.strictObject({ step: count.positive(), attempt: count.positive().optional(), kind: z.enum(["model", "tool", "harness", "loop", "retry"]),
     fields: z.array(z.string().max(32)).min(1).max(16), expected: digest.nullable(), actual: digest.nullable() }).nullable(),
   reason: z.enum([...unavailable, ...Object.values(divergenceReasons)]).nullable()
 });
@@ -86,7 +93,7 @@ function validResult(receipt: SessionReplayReceipt): boolean {
 const legacyReceipt = baseReceipt.refine(validResult);
 const receiptSchema = baseReceipt.extend({
   result: z.enum(["reproduced", RECORDED, "diverged", "cannot replay"]),
-  sourceAuthority, sourceStoreHead: digest, decisions, replayHarness: digest.nullable(),
+  sourceAuthority, sourceStoreHead: digest, decisions, replayHarness: digest.nullable(), retries: count.optional(),
   harnessDifferences: z.array(z.string()).max(harnessParts.length).refine(parts => parts.every(part => harnessParts.includes(part)))
 }).refine(receipt => {
   if (!validResult(receipt)) return false;
@@ -105,16 +112,19 @@ function sameStep(left: ReplayRow, right: ReplayRow): boolean {
 function matchesChildEvidence(rows: readonly ReplayRow[], receipt: SessionReplayReceipt): boolean {
   if (!isReproducedReplay(receipt.result)) return true;
   const byType = (type: ReplayRow["event_type"]) => rows.filter(row => row.event_type === type);
-  const headers = byType("request/header"), responses = byType("request/response"), calls = byType("tool/call"), results = byType("tool/result");
-  if (headers.length !== receipt.requests || responses.length !== receipt.requests || calls.length !== receipt.calls
-    || results.length !== receipt.calls || byType("request/failure").length > 0) return false;
+  const headers = byType("request/header"), calls = byType("tool/call"), results = byType("tool/result");
+  const outcomes = rows.filter(row => row.event_type === "request/response" || row.event_type === "request/failure");
+  const retries = receipt.retries ?? 0;
+  if (headers.length !== receipt.requests || outcomes.length !== receipt.requests || calls.length !== receipt.calls
+    || results.length !== receipt.calls || byType("request/failure").length !== retries || byType("loop/retry").length !== retries) return false;
   try {
     return headers.every((header, index) => {
-      const response = responses[index]!;
+      const response = outcomes[index]!;
       const { requestDigest } = JSON.parse(header.meta_json);
       const outcome = JSON.parse(response.meta_json);
       return sameStep(header, response) && outcome.headerEventId === header.id && digest.safeParse(requestDigest).success
-        && outcome.requestDigest === requestDigest && outcome.dispatchAttempted === false && outcome.outcome === "completed";
+        && outcome.requestDigest === requestDigest && outcome.dispatchAttempted === false
+        && outcome.outcome === (response.event_type === "request/response" ? "completed" : "failed");
     }) && calls.every((call, index) => {
       const result = results[index]!;
       const { toolCallId } = JSON.parse(call.meta_json);
@@ -155,10 +165,12 @@ export function readSessionReplayReceipt(rows: readonly ReplayRow[]): { receipt:
 }
 
 export function renderSessionReplayReceipt(receipt: SessionReplayReceipt): string[] {
-  const result = receipt.divergence === null ? receipt.result : `diverged at step ${receipt.divergence.step}`;
+  const result = receipt.divergence === null ? receipt.result : `diverged at step ${receipt.divergence.step}`
+    + (receipt.divergence.attempt === undefined ? "" : ` attempt ${receipt.divergence.attempt}`);
   const label = qualifyReplayResult(result, receipt.sourceAuthority);
   const lines = [`Recorded replay of session ${receipt.sourceSessionId} ${label}.`,
     `Compared ${receipt.requests} model request(s) and ${receipt.calls} tool call(s).`,
+    ...(receipt.retries ? [`Replayed ${receipt.retries} failed attempt(s) and checked each retry decision.`] : []),
     `Source head digest ${receipt.sourceHead}.`, `Recorded full harness digest ${receipt.sourceHarness ?? "unavailable"}.`,
     `Current workspace harness digest ${receipt.currentHarness ?? "unavailable"}.`];
   const authority = receipt.sourceAuthority;

@@ -2,6 +2,10 @@ import { z } from "zod";
 import { NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOK_LIMITS } from "../extensions/nativeCommandHookConfig.js";
 import { AUTHZ_DECISION_AUDIT_TYPE, authzDecisionLogEntrySchema } from "../governor/decisionLog.js";
 import { harnessRowsOf, type HarnessRow } from "../harness/harnessRows.js";
+import { LLM_FAILURE_CODE } from "../llm/llmFailure.js";
+import type { RetryPolicyConfig } from "../llm/retryPolicy.js";
+import { OVERFLOW_DECISION_AUDIT } from "../session/overflowRetryRule.js";
+import { ROUTE_FAILOVER_AUDIT } from "../session/routeFailoverRule.js";
 import type { StreamChunk } from "../llm/streamChunk.js";
 import { toolCallId } from "../llm/streamChunk.js";
 import { canonicalToolSchemaBytes, type ToolSchema } from "../llm/request/requestSpec.js";
@@ -18,6 +22,7 @@ import { canonicalize } from "../utils/json.js";
 import { compactionSummaryRows } from "./compaction/summaryPrompt.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "./nativeToolCapabilities.js";
 import type { RecordedReplayResponse } from "./recordedReplayModel.js";
+import { recordedFailedAttempts, recordedRetryConfig, RetryRefused, type RecordedFailedAttempt } from "./recordedReplayRetry.js";
 import { checkSpilledResult, isToolResultSpillCommitment, type SpillDifference } from "./recordedReplaySpill.js";
 import type { ToolCallOutcome } from "./toolSeam.js";
 
@@ -124,6 +129,8 @@ export interface RecordedReplayStep extends RecordedReplayResponse {
   readonly schemas: readonly ToolSchema[] | null;
   readonly tools: readonly RecordedReplayTool[];
   readonly endingDigest: string;
+  /** Request-boundary retries before the final, successful attempt, in recorded order. */
+  readonly failures: readonly RecordedFailedAttempt[];
 }
 
 export interface RecordedReplayTape {
@@ -131,6 +138,8 @@ export interface RecordedReplayTape {
   readonly steps: readonly RecordedReplayStep[];
   readonly turns: readonly RecordedReplayStep[][];
   readonly decisions: Readonly<{ approvals: number; hooks: number; subagents: number; humanAnswers: number }>;
+  /** The route's retry policy configuration rebuilt from the signed run settings; only read when the trace retried. */
+  readonly retry: RetryPolicyConfig | undefined;
 }
 
 export function replayArgsDigest(raw: string): string {
@@ -155,7 +164,13 @@ function parse<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
 function addHistoryRow(spans: Map<StepKey, Span>, endings: number[], row: EvidenceEvent, harness: HarnessRow | null): void {
   const envelope = extractEnvelope(row.meta_json);
   if (row.event_type === "tool/spill-commitment" && !isToolResultSpillCommitment(row)) throw new ReplayUnavailable("unsupported-spill");
-  if (envelope === null || envelope.synthetic || ["loop/compact", "loop/retry", "loop/cancel", "loop/veto", "request/failure",
+  const meta = JSON.parse(row.meta_json);
+  if (row.event_type === "request/failure" && meta.failure?.code === LLM_FAILURE_CODE.CONTEXT_WINDOW_EXCEEDED) {
+    throw new ReplayUnavailable("unsupported-overflow-retry");
+  }
+  if (row.event_type === "audit" && meta.auditType === OVERFLOW_DECISION_AUDIT) throw new ReplayUnavailable("unsupported-overflow-retry");
+  if (row.event_type === "audit" && meta.auditType === ROUTE_FAILOVER_AUDIT) throw new ReplayUnavailable("unsupported-failover");
+  if (envelope === null || envelope.synthetic || ["loop/compact", "loop/cancel", "loop/veto",
     "user/attachment", "session/recovered", "session/migration"].includes(row.event_type)) {
     throw new ReplayUnavailable("unsupported-history");
   }
@@ -163,7 +178,6 @@ function addHistoryRow(spans: Map<StepKey, Span>, endings: number[], row: Eviden
     throw new ReplayUnavailable("unsupported-history");
   }
   if (row.event_type === "audit") {
-    const meta = JSON.parse(row.meta_json);
     if (meta.auditType === "NATIVE_REPLAY_RESULT" || meta.phase === "check-start" ||
         (Array.isArray(meta.argumentCoercions) && meta.argumentCoercions.length > 0)) throw new ReplayUnavailable("unsupported-history");
   }
@@ -173,7 +187,7 @@ function addHistoryRow(spans: Map<StepKey, Span>, endings: number[], row: Eviden
     endings.push(envelope.turn);
   }
   if (envelope.turn === null || envelope.step === null) {
-    if (["request/header", "request/response", "tool/call", "tool/result"].includes(row.event_type)) throw new ReplayUnavailable("unsupported-history");
+    if (["request/header", "request/response", "request/failure", "loop/retry", "tool/call", "tool/result"].includes(row.event_type)) throw new ReplayUnavailable("unsupported-history");
     return;
   }
   const key: StepKey = `${envelope.turn}:${envelope.step}`;
@@ -185,8 +199,8 @@ function addHistoryRow(spans: Map<StepKey, Span>, endings: number[], row: Eviden
 
 function stepSchemas(rows: readonly EvidenceEvent[], header: RecordedReplayResponse["header"], read: Read): readonly ToolSchema[] | null {
   if (header.toolSchemaEventId === null) return null;
-  const row = one(rows, "request/tools");
-  if (row.id !== header.toolSchemaEventId || row.payload_sha256 !== header.toolSchemaSha256) throw new ReplayUnavailable("unsupported-history");
+  const row = rows.find(candidate => candidate.event_type === "request/tools" && candidate.id === header.toolSchemaEventId);
+  if (row === undefined || row.payload_sha256 !== header.toolSchemaSha256) throw new ReplayUnavailable("unsupported-history");
   const bytes = read(row);
   const schemas = parse(toolsSchema, JSON.parse(bytes.toString("utf8")));
   if (!canonicalToolSchemaBytes(schemas as ToolSchema[]).equals(bytes)) throw new ReplayUnavailable("unsupported-history");
@@ -256,12 +270,14 @@ function recordedBlocks(rows: readonly EvidenceEvent[], response: RequestRespons
 function loadStep(span: Span, index: number, prompts: ReadonlySet<string>, read: Read): RecordedReplayStep {
   const { rows, harness } = span;
   if (!harness?.record?.run || !harness.harnessDigest) throw new ReplayUnavailable("missing-harness");
-  if (harness.record.run.fallbackRoutes.length || harness.record.run.settings.toolMode === "code"
+  if (harness.record.run.fallbackRoutes.length) throw new ReplayUnavailable("unsupported-failover");
+  if (harness.record.run.settings.toolMode === "code"
       || harness.record.run.settings.validation !== null || harness.record.run.settings.runLimits !== null) {
     throw new ReplayUnavailable("unsupported-history");
   }
-  const headerRow = one(rows, "request/header");
-  const header = parseRequestHeaderMeta(headerRow.meta_json);
+  const headers = rows.filter(row => row.event_type === "request/header").map(row => ({ row, meta: parseRequestHeaderMeta(row.meta_json) }));
+  const headerRow = headers.at(-1)!.row;
+  const header = headers.at(-1)!.meta;
   const response = parse(responseSchema, JSON.parse(one(rows, "request/response").meta_json));
   const envelope = extractEnvelope(headerRow.meta_json)!;
   if (!header || !prompts.has(header.systemPromptEventId) || response.headerEventId !== headerRow.id ||
@@ -269,7 +285,16 @@ function loadStep(span: Span, index: number, prompts: ReadonlySet<string>, read:
       envelope.turn !== response.turn || envelope.step !== response.step) throw new ReplayUnavailable("unsupported-history");
   const started = one(rows, "step/start");
   const ended = one(rows, "step/end");
-  if (rows.indexOf(started) >= rows.indexOf(headerRow) || rows.indexOf(ended) <= rows.indexOf(headerRow)) {
+  if (rows.indexOf(started) >= rows.indexOf(headers[0]!.row) || rows.indexOf(ended) <= rows.indexOf(headerRow)) {
+    throw new ReplayUnavailable("unsupported-history");
+  }
+  let failures: RecordedFailedAttempt[];
+  try { failures = recordedFailedAttempts(rows, headers.map(({ row, meta }) => ({ row, meta: meta! }))); }
+  catch (error) { throw error instanceof RetryRefused ? new ReplayUnavailable(error.reason) : error; }
+  // A retry asks the same question again: the same prompt, route and offered tools.
+  if (headers.some(({ meta }) => meta === null || !prompts.has(meta.systemPromptEventId) || meta.toolSchemaSha256 !== header?.toolSchemaSha256
+      || meta.providerId !== header?.providerId || meta.model !== header?.model) || failures.some(({ header: failed }) =>
+      failed.toolSchemaEventId !== null && !rows.some(row => row.id === failed.toolSchemaEventId && row.payload_sha256 === failed.toolSchemaSha256))) {
     throw new ReplayUnavailable("unsupported-history");
   }
   const schemas = stepSchemas(rows, header, read);
@@ -278,7 +303,7 @@ function loadStep(span: Span, index: number, prompts: ReadonlySet<string>, read:
     return textPayload(read(row));
   });
   return { header, response, index, turn: response.turn, step: response.step, harness: harness.record,
-    harnessDigest: harness.harnessDigest, messages, schemas, endingDigest: replayStepEndingDigest(ended),
+    harnessDigest: harness.harnessDigest, messages, schemas, endingDigest: replayStepEndingDigest(ended), failures,
     ...recordedBlocks(rows, response, schemas, read) };
 }
 
@@ -483,6 +508,15 @@ function recordedDecisions(rows: readonly EvidenceEvent[], steps: readonly Recor
   return { approvals: approvals.size, hooks, humanAnswers: humanAnswers.size };
 }
 
+/** One retry policy for the whole run, rebuilt from its signed setting; read only when some step retried. */
+function tapeRetryConfig(steps: readonly RecordedReplayStep[]): RetryPolicyConfig | undefined {
+  if (!steps.some(step => step.failures.length > 0)) return undefined;
+  const settings = new Set(steps.map(step => step.harness.run?.settings.retries ?? null));
+  if (settings.size !== 1) throw new ReplayUnavailable("unsupported-retry-policy");
+  try { return recordedRetryConfig([...settings][0]); }
+  catch (error) { throw error instanceof RetryRefused ? new ReplayUnavailable(error.reason) : error; }
+}
+
 export function readRecordedReplayTape(workspace: string, rows: readonly EvidenceEvent[], verifiedStore: VerifiedStore): RecordedReplayTape {
   if (rows.length > MAX_ROWS) throw new ReplayUnavailable("over-row-limit");
   if (!rows.some(row => row.event_type === "request/header")) throw new ReplayUnavailable("unsupported-history");
@@ -514,5 +548,5 @@ export function readRecordedReplayTape(workspace: string, rows: readonly Evidenc
   if (endings.length !== turns.length || endings.some((turn, i) => turn !== i + 1)) throw new ReplayUnavailable("unsupported-history");
   const decisions = recordedDecisions(rows, steps, read);
   const subagents = checkDelegatedResults(spans, steps, read, verifiedStore);
-  return { prompt: textPayload(prompt), steps, turns, decisions: { ...decisions, subagents } };
+  return { prompt: textPayload(prompt), steps, turns, decisions: { ...decisions, subagents }, retry: tapeRetryConfig(steps) };
 }

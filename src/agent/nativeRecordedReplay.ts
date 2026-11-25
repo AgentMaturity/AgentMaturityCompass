@@ -7,6 +7,9 @@ import { runSettingsOf } from "../harness/harnessSettings.js";
 import { readWorkspaceHarness } from "../harness/harnessWorkspace.js";
 import { nativeToolDefinition } from "../tools/builtin/nativeToolSchemas.js";
 import type { LlmCallSpec } from "../llm/adapter/llmRuntime.js";
+import type { ToolSchema } from "../llm/request/requestSpec.js";
+import { resolveRetryPolicy } from "../llm/retryPolicy.js";
+import { readLoopRetryMeta } from "../session/loopEventMeta.js";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -23,6 +26,7 @@ import { AgentDriver } from "./agentDriver.js";
 import { NO_HOOKS } from "./loopTypes.js";
 import { NATIVE_BUILTIN_CAPABILITIES } from "./nativeToolCapabilities.js";
 import { recordedReplayModel, type RecordedReplayResponse } from "./recordedReplayModel.js";
+import { firstRetryDifference, type RecordedFailedAttempt } from "./recordedReplayRetry.js";
 import { readRecordedReplayTape, replayArgsDigest, replayStepEndingDigest, ReplayUnavailable, type RecordedReplayStep } from "./recordedReplayTape.js";
 import type { AgentToolSeam, ToolCallRequest, ToolCallOutcome } from "./toolSeam.js";
 
@@ -160,6 +164,12 @@ function captureSourceHarness(workspace: string, tape: ReplayTape): SourceHarnes
 class ReplayCursor {
   requests = 0;
   calls = 0;
+  /** Recorded failed attempts given to the loop. */
+  retries = 0;
+  /** Steps entered. */
+  consumed = 0;
+  private fresh = false;
+  private attempt = 0;
   currentHarness: string | null = null;
   sourceHarness: string | null = null;
   private active: RecordedReplayStep | undefined;
@@ -171,16 +181,37 @@ class ReplayCursor {
   enter(turn: number, step: number): void {
     this.turn = turn;
     this.step = step;
+    this.fresh = true;
+  }
+
+  nextSchemas(): readonly ToolSchema[] | null {
+    return this.steps[this.consumed]?.schemas ?? null;
+  }
+
+  private attemptOf(step: RecordedReplayStep): RecordedReplayStep | RecordedFailedAttempt {
+    const failed = step.failures[this.attempt];
+    if (failed === undefined) return step;
+    this.retries += 1;
+    return failed;
   }
 
   checkPending(): void {
     if (this.active && this.toolIndex !== this.active.tools.length) this.toolDifference(["callCount"], null, null);
   }
 
-  next(spec: LlmCallSpec): RecordedReplayStep {
+  next(spec: LlmCallSpec): RecordedReplayStep | RecordedFailedAttempt {
+    if (!this.fresh) {
+      // The loop asked the same step again: only after a recorded failure that it decided to retry.
+      const active = this.active;
+      if (!active || this.attempt >= active.failures.length) throw new ReplayDivergence("retry-changed", { step: active?.index ?? this.consumed,
+        attempt: this.attempt + 1, kind: "retry", fields: ["attempt"], expected: null, actual: null });
+      this.attempt += 1;
+      return this.attemptOf(active);
+    }
+    this.fresh = false;
     this.checkPending();
-    const step = this.steps[this.requests];
-    if (!step || step.turn !== this.turn || step.step !== this.step) throw new ReplayDivergence("loop-changed", { step: this.requests + 1, kind: "loop",
+    const step = this.steps[this.consumed];
+    if (!step || step.turn !== this.turn || step.step !== this.step) throw new ReplayDivergence("loop-changed", { step: this.consumed + 1, kind: "loop",
       fields: ["stepCount"], expected: null, actual: null });
     this.sourceHarness = step.harnessDigest;
     this.currentHarness = this.source.digest;
@@ -189,9 +220,11 @@ class ReplayCursor {
       fields: [...diff.changed], expected: workspaceHarnessDigest(step.harness), actual: this.currentHarness });
     if (spec.providerId !== step.header.providerId || spec.model !== step.header.model) throw new ReplayUnavailable("unsupported-history");
     if (step.harness.run?.settings.tools === "workspace") this.checkToolDescriptions(step);
+    this.consumed += 1;
     this.active = step;
     this.toolIndex = 0;
-    return step;
+    this.attempt = 0;
+    return this.attemptOf(step);
   }
 
   actionClass(name: string): ReturnType<NonNullable<AgentToolSeam["actionClassOf"]>> {
@@ -207,9 +240,10 @@ class ReplayCursor {
     }
   }
 
-  compare(recorded: RecordedReplayResponse, actual: string): void {
+  compare(recorded: Pick<RecordedReplayResponse, "header">, actual: string): void {
     const expected = recorded.header.requestDigest;
-    if (expected !== actual) throw new ReplayDivergence("request-changed", { step: this.requests + 1,
+    if (expected !== actual) throw new ReplayDivergence("request-changed", { step: this.active?.index ?? this.consumed,
+      ...(this.attempt > 0 || (this.active?.failures.length ?? 0) > 0 ? { attempt: this.attempt + 1 } : {}),
       kind: "model", fields: ["requestDigest"], expected, actual });
     this.requests += 1;
   }
@@ -231,7 +265,7 @@ class ReplayCursor {
   }
 
   private toolDifference(fields: string[], expected: string | null, actual: string | null): never {
-    throw new ReplayDivergence("tool-changed", { step: this.active?.index ?? this.requests + 1, kind: "tool", fields, expected, actual });
+    throw new ReplayDivergence("tool-changed", { step: this.active?.index ?? this.consumed, kind: "tool", fields, expected, actual });
   }
 }
 
@@ -245,11 +279,12 @@ function checkChild(session: SessionService, tape: ReplayTape, cursor: ReplayCur
   if (endings.length !== tape.turns.length || endings.some(row => JSON.parse(row.meta_json).reason !== "complete")) {
     throw new ReplayDivergence("loop-changed", { step: Math.max(1, cursor.requests), kind: "loop", fields: ["turnEnding"], expected: null, actual: null });
   }
-  if (cursor.requests !== tape.steps.length || stepEndings.length !== tape.steps.length ||
-      rows.filter(row => row.event_type === "step/start").length !== tape.steps.length ||
-      rows.filter(row => row.event_type === "request/header").length !== tape.steps.length ||
-      rows.filter(row => row.event_type === "request/response").length !== tape.steps.length) {
-    throw new ReplayDivergence("loop-changed", { step: cursor.requests + 1, kind: "loop", fields: ["stepCount"], expected: null, actual: null });
+  const failures = tape.steps.reduce((sum, step) => sum + step.failures.length, 0);
+  const count = (type: string) => rows.filter(row => row.event_type === type).length;
+  if (cursor.consumed !== tape.steps.length || stepEndings.length !== tape.steps.length || count("step/start") !== tape.steps.length ||
+      cursor.requests !== tape.steps.length + failures || cursor.retries !== failures || count("request/header") !== cursor.requests ||
+      count("request/response") !== tape.steps.length || count("request/failure") !== failures || count("loop/retry") !== failures) {
+    throw new ReplayDivergence("loop-changed", { step: cursor.consumed + 1, kind: "loop", fields: ["stepCount"], expected: null, actual: null });
   }
   for (const [i, row] of stepEndings.entries()) {
     const expected = tape.steps[i]!.endingDigest;
@@ -268,16 +303,31 @@ function checkChild(session: SessionService, tape: ReplayTape, cursor: ReplayCur
   }
 }
 
+/** Compare each retry decision this build took in the replay with the recorded one; the first difference names its attempt. */
+function checkRetries(session: SessionService, tape: ReplayTape): void {
+  const recorded = tape.steps.flatMap(step => step.failures.map(failure => ({ step: step.index, failure })));
+  if (recorded.length === 0) return;
+  const rows = session.readEvents();
+  const policies = rows.filter(row => row.event_type === "request/failure").map(row => JSON.parse(row.meta_json).policy ?? null);
+  const replayed = rows.filter(row => row.event_type === "loop/retry").map((row, i) => ({ retry: readLoopRetryMeta(row.meta_json), policy: policies[i] ?? null }));
+  const difference = firstRetryDifference(resolveRetryPolicy(tape.retry, "replay.retry"), recorded.map(({ failure }) => failure), replayed);
+  if (difference !== null) throw new ReplayDivergence("retry-changed", { step: recorded[difference.index]!.step, attempt: difference.attempt,
+    kind: "retry", fields: difference.fields, expected: difference.expected, actual: difference.actual });
+}
+
+// Replay never waits: the recorded delay is checked, not taken. Jitter is centred; the check allows the policy's range.
+const REPLAY_RETRY_RUNTIME = Object.freeze({ sleep: async () => undefined, random: () => 0.5 });
+
 async function runTape(session: SessionService, tape: ReplayTape, cursor: ReplayCursor, config: { maxStepsPerTurn: number }): Promise<void> {
   const first = tape.steps[0]!.header;
-  const llm = recordedReplayModel(session, spec => cursor.next(spec), (recorded, actual) => cursor.compare(recorded, actual));
+  const llm = recordedReplayModel(session, spec => cursor.next(spec), (recorded, actual) => cursor.compare(recorded, actual), tape.retry);
   const prompt = session.recordSystemPrompt(tape.prompt);
-  const tools: AgentToolSeam = { schemas: () => tape.steps[cursor.requests]?.schemas ?? null, executionMode: () => "exclusive",
+  const tools: AgentToolSeam = { schemas: () => cursor.nextSchemas(), executionMode: () => "exclusive",
     actionClassOf: name => cursor.actionClass(name), execute: async request => cursor.tool(request) };
   let failure: unknown;
   const driver = new AgentDriver({
     session, llm, tools, route: { providerId: first.providerId, model: first.model, params: first.params },
-    systemPromptEventId: prompt.eventId, verifyOnStop: false, config,
+    systemPromptEventId: prompt.eventId, verifyOnStop: false, config, retryRuntime: REPLAY_RETRY_RUNTIME,
     hooks: { ...NO_HOOKS, preStep: async (input, next) => {
       await next();
       const messages = tape.turns[input.turn - 1]?.[input.step - 1]?.messages ?? [];
@@ -293,9 +343,13 @@ async function runTape(session: SessionService, tape: ReplayTape, cursor: Replay
     for (const turn of tape.turns) {
       driver.followup(turn[0]!.messages[0]!);
       await driver.whenIdle();
-      if (failure) throw failure;
+      if (failure) {
+        checkRetries(session, tape);
+        throw failure;
+      }
       if (driver.status !== "idle") throw new ReplayUnavailable("incomplete-replay");
     }
+    checkRetries(session, tape);
     checkChild(session, tape, cursor);
   } finally { disposed = await driver.dispose(); }
   if (!disposed) throw new ReplayUnavailable("incomplete-replay");
@@ -357,6 +411,7 @@ async function replayVerifiedSource(source: ReturnType<typeof prepareSource>, so
       ...status, ...compareReplayHarness(replayWorkspace, archived?.record ?? null, tape, config), decisions,
       sessionId: session.sessionId, sourceSessionId, sourceHead: history.headEventHash, sourceStoreHead: history.storeHeadEventHash,
       sourceAuthority: authority, requests: cursor?.requests ?? 0, calls: cursor?.calls ?? 0,
+      ...(cursor?.retries ? { retries: cursor.retries } : {}),
       sourceHarness: archived?.harnessDigest ?? null, currentHarness: cursor?.currentHarness ?? null
     };
     writeSessionReplayReceipt(session, receipt);
