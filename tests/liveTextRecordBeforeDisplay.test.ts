@@ -1,0 +1,144 @@
+import { rmSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
+import { LiveTextPreview, type LiveTextPreviewEvent } from "../src/llm/adapter/liveTextPreview.js";
+import type { StreamChunk } from "../src/llm/streamChunk.js";
+import { LIVE_TEXT_COMMITTED_AUDIT, liveTextCommittedMeta } from "../src/session/liveTextCommitRule.js";
+import type { EvidenceEvent } from "../src/types.js";
+import { sha256Hex } from "../src/utils/hash.js";
+import { loopHarness, type LoopHarness } from "./helpers/agentLoopHarness.js";
+
+/**
+ * HP-27 record before display: no text reaches the display sink before a signed LIVE_TEXT_COMMITTED row commits to it.
+ * The order is read from the real writer (the session's committed rows) at the moment each piece is displayed.
+ */
+const open: LoopHarness[] = [];
+afterEach(() => {
+  for (const harness of open.splice(0)) { harness.finish(); rmSync(harness.dir, { recursive: true, force: true }); }
+  vi.unstubAllEnvs();
+});
+
+const PIECES = ["A".repeat(1500), "B".repeat(1500), "C".repeat(1500), "D".repeat(10)];
+const RAW = PIECES.join("");
+const meta = (row: EvidenceEvent) => JSON.parse(row.meta_json) as Record<string, unknown>;
+type Commit = { ordinal: number; bytes: number; sha256: string };
+const commitsOf = (rows: readonly EvidenceEvent[]): Commit[] => rows
+  .filter(row => row.event_type === "audit" && meta(row).auditType === LIVE_TEXT_COMMITTED_AUDIT)
+  .flatMap(row => meta(row).blocks as Commit[]);
+const settlementsOf = (rows: readonly EvidenceEvent[]) => rows
+  .filter(row => row.event_type === "audit" && meta(row).auditType === "LIVE_TEXT_SETTLED").map(meta);
+
+function textReply(): StreamChunk[] {
+  return [
+    { type: "block-start", index: 0, blockKind: "text" },
+    ...PIECES.map(text => ({ type: "text-delta" as const, index: 0, text })),
+    { type: "block-end", index: 0, block: { kind: "text", text: RAW } },
+    { type: "usage", usage: { inputTokens: 1, outputTokens: 1 } },
+    { type: "finish", reason: { kind: "stop" } }
+  ];
+}
+
+/** A stream that delivers two pieces and then loses its connection. */
+function cutReply(): () => AsyncIterable<StreamChunk> {
+  return async function* cut() {
+    yield { type: "block-start", index: 0, blockKind: "text" };
+    yield { type: "text-delta", index: 0, text: PIECES[0]! };
+    yield { type: "text-delta", index: 0, text: PIECES[1]! };
+    throw new Error("connection reset by peer");
+  };
+}
+
+async function run(script: StreamChunk[] | (() => AsyncIterable<StreamChunk>), retries = true) {
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", `${process.env.TMPDIR ?? "/tmp"}/amc-live-text-order-checkpoints`);
+  const shown: { text: string; committedAtDisplay: Commit[] }[] = [];
+  const ends: LiveTextPreviewEvent[] = [];
+  let harness: LoopHarness | undefined;
+  harness = loopHarness({ scripts: [script], ...(retries ? {} : { retry: { mode: "normal" as const, maxRetries: 0, backoff: { initialDelayMs: 1, maxDelayMs: 1 } } }), onLiveText: event => {
+    if (event.kind === "end") { ends.push(event); return; }
+    // Read the writer's committed rows at the very moment the text is displayed.
+    shown.push({ text: event.text, committedAtDisplay: commitsOf(harness!.events()) });
+  } });
+  open.push(harness);
+  harness.driver.followup("Say something long.");
+  await harness.driver.whenIdle();
+  return { harness, shown, ends };
+}
+
+describe("live text is committed to the signed record before it is displayed", () => {
+  it("never displays text before the LIVE_TEXT_COMMITTED row that covers it", async () => {
+    const { harness, shown, ends } = await run(textReply());
+    expect(shown.map(item => item.text).join("")).toBe(RAW);
+    let displayed = 0;
+    for (const item of shown) {
+      displayed += Buffer.byteLength(item.text);
+      // The newest commitment covers at least what is shown (the preview may hold back a possible credential suffix),
+      // and commits to exactly the provider's text up to its length.
+      const latest = item.committedAtDisplay.filter(commit => commit.ordinal === 0).at(-1)!;
+      expect(latest.bytes).toBeGreaterThanOrEqual(displayed);
+      expect(latest.sha256).toBe(sha256Hex(Buffer.from(RAW).subarray(0, latest.bytes)));
+    }
+    // More than one flush, so the order is checked across commitments, not only at the end.
+    expect(commitsOf(harness.events()).map(commit => commit.bytes)).toEqual([1500, 4500, 4510]);
+    expect(ends).toEqual([expect.objectContaining({ kind: "end", truncated: false })]);
+    expect(settlementsOf(harness.events())).toEqual([expect.objectContaining({ verdict: "complete" })]);
+  });
+
+  it("an aborted stream settles with what was committed and shows nothing uncommitted", async () => {
+    const { harness, shown, ends } = await run(cutReply(), false);
+    const displayed = shown.map(item => item.text).join("");
+    const commits = commitsOf(harness.events());
+    const last = commits.at(-1)!;
+    // The first piece was committed and shown; the second waited for its flush when the connection dropped, so it is not shown.
+    expect(commits.map(commit => commit.bytes)).toEqual([1500]);
+    expect(displayed).toBe(PIECES[0]);
+    const [settled] = settlementsOf(harness.events());
+    expect(settled).toMatchObject({ verdict: "prefix", blocks: [expect.objectContaining({ ordinal: 0, bytes: last.bytes, sha256: last.sha256 })] });
+    expect(ends).toEqual([expect.objectContaining({ kind: "end", truncated: true })]);
+  });
+
+  it("the verifier's live text check passes a clean stream and fails a signed but doctored commitment", async () => {
+    const { harness } = await run(textReply());
+    const liveTextErrors = () => verifyLedgerIntegrity(harness.dir).errors.filter(error => error.includes("live text"));
+    expect(liveTextErrors()).toEqual([]);
+    const header = harness.events().find(row => row.event_type === "request/header")!.id;
+    // A key holder appends a commitment that claims less text than was shown, after the request settled.
+    const doctored = harness.session.recordProjectedEvidence({ eventType: "audit", payload: "",
+      meta: liveTextCommittedMeta(header, [{ ordinal: 0, bytes: 1, sha256: sha256Hex("A") }]) });
+    expect(liveTextErrors()).toEqual([`Session history rule invalid: live text row ${doctored.eventId} comes after request ${header} settled its live text`]);
+  });
+});
+
+describe("a failed commitment displays nothing", () => {
+  function preview(record: (meta: Record<string, unknown>) => void) {
+    const events: LiveTextPreviewEvent[] = [];
+    const log: string[] = [];
+    const instance = new LiveTextPreview({ sessionId: "s", headerEventId: "h", secret: null, now: () => 0,
+      notify: event => { events.push(event); log.push(`display:${event.kind}`); },
+      record: meta => { log.push(`record:${String(meta.auditType)}`); record(meta); } });
+    return { instance, events, log };
+  }
+
+  it("shows no text and reports truncation when the first commitment cannot be written", () => {
+    const { instance, events, log } = preview(() => { throw new Error("disk full"); });
+    instance.push({ type: "block-start", index: 0, blockKind: "text" });
+    instance.push({ type: "text-delta", index: 0, text: "secret plans" });
+    instance.push({ type: "text-delta", index: 0, text: " more" });
+    instance.push({ type: "finish", reason: { kind: "stop" } });
+    instance.finish();
+    expect(events.filter(event => event.kind === "text")).toEqual([]);
+    expect(events).toEqual([expect.objectContaining({ kind: "end", truncated: true })]);
+    expect(log).toEqual(["record:LIVE_TEXT_COMMITTED", "display:end"]);
+  });
+
+  it("stops at the last commitment that was written when a later one fails", () => {
+    let calls = 0;
+    const { instance, events, log } = preview(() => { calls += 1; if (calls > 1) throw new Error("disk full"); });
+    instance.push({ type: "block-start", index: 0, blockKind: "text" });
+    instance.push({ type: "text-delta", index: 0, text: "first" });
+    instance.push({ type: "text-delta", index: 0, text: "x".repeat(4096) });
+    instance.push({ type: "finish", reason: { kind: "stop" } });
+    instance.finish();
+    expect(events.filter(event => event.kind === "text").map(event => event.kind === "text" ? event.text : "")).toEqual(["first"]);
+    expect(log).toEqual(["record:LIVE_TEXT_COMMITTED", "display:text", "record:LIVE_TEXT_COMMITTED", "display:end"]);
+  });
+});
