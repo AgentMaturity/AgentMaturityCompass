@@ -33,8 +33,8 @@ const PROPOSED_AUDIT = "EVOLVE_PROPOSED";
 const REFUSED_AUDIT = "EVOLVE_PROPOSE_REFUSED";
 const MAX_KEY_BYTES = 16 * 1024;
 
-export type TrustKind = "evaluator-key" | "safety-suite";
-export interface TrustEntry { readonly kind: TrustKind; readonly id: string; readonly value: string; readonly addedBy: string; readonly at: number }
+type TrustKind = TrustEntry["kind"];
+export interface TrustEntry { readonly kind: "evaluator-key" | "safety-suite"; readonly id: string; readonly value: string; readonly addedBy: string; readonly at: number }
 
 /** What one proposal recorded: the links `propose` checked, and the test digests it spent here. */
 export interface ProposalRecord {
