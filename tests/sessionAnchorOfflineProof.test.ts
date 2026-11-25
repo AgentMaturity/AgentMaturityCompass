@@ -428,6 +428,24 @@ describe("session anchor proof — offline verification", () => {
     ).toThrow(/evidence ledger does not verify/);
   });
 
+  test("refuses a proof when the newest session was removed from the ledger on this machine (HP-56)", () => {
+    const workspace = newWorkspace();
+    const sessionId = runSession(workspace);
+    anchorSessionRoot({ workspace, sessionId });
+    const newest = runSession(workspace);
+    const db = new Database(join(workspace, ".amc", "evidence.sqlite"));
+    try {
+      for (const trigger of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").pluck().all() as string[]) db.exec(`DROP TRIGGER "${trigger}"`);
+      db.prepare("DELETE FROM evidence_events WHERE session_id = ?").run(newest);
+      db.prepare("DELETE FROM sessions WHERE session_id = ?").run(newest);
+    } finally {
+      db.close();
+    }
+    expect(() =>
+      exportSessionAnchorProof({ workspace, sessionId, outFile: join(workspace, "cut.amcproof.json") })
+    ).toThrow(/refusing to issue a proof: .*was removed or the store was replaced by an older copy/);
+  });
+
   test("auditorKeyFingerprint is the sha256 of the exported PEM", () => {
     const workspace = newWorkspace();
     const sessionId = runSession(workspace);

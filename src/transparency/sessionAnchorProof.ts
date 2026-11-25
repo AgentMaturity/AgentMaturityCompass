@@ -132,7 +132,8 @@ function buildSessionAnchorProof(params: SessionAnchorProofParams): SessionAncho
   // the ledger around them is intact, so the session's position in it means
   // what it appears to mean. That is why an unrelated broken session refuses
   // this proof — a third party relying on it is relying on the whole record.
-  const ledger = verifyLedgerIntegrity(params.workspace);
+  // HP-56: on the machine that wrote it, the whole record includes its newest evidence (this machine's head mark).
+  const ledger = verifyLedgerIntegrity(params.workspace, { headAnchor: true });
   if (!ledger.ok) {
     throw new SessionAnchorProofError(
       "the evidence ledger does not verify, refusing to issue a proof: "
