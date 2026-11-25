@@ -99,9 +99,19 @@ never an argv word.
 
 `amc agent-loop verify <session-id> --json` checks signed history and tries to rebuild the recorded model requests. Use the monitor fingerprint saved separately from the workspace, or an admitted key from your trust list.
 
-If the signed review, used approval and finished deletion record all name the exact missing model input, the report lists the affected references and the data subject request ID and erasure time. Each affected request is marked `payload-erased` and stays out of the count of rebuilt requests. When the other checks pass, the report has `status: "verified-with-erasure"`, `ok: false` and `integrityOk: true`. Its exit code is 3. `--accept-erasure` changes that exit code to 0 and gives the same report.
+AMC checks the signed review, used approval and finished deletion record for each affected input. JSON `erasedReferences` lists the input reference, the data subject request ID and the recorded erasure time. If repeated requests erased the same input, the report lists them all and marks the most recent removal. When the input is still absent, that completed removal accounts for the absence. The affected model request is marked `payload-erased` and stays out of the count of rebuilt requests.
 
-Missing inputs without that proof, interrupted removals and any other failed check still exit 1. If a backup restores valid bytes, AMC checks them and can rebuild the request again. Ledger-only commands such as `amc verify` and `amc session verify` continue to check the signed records without trying to rebuild model requests.
+| What AMC finds | JSON result and exit code |
+|---|---|
+| An input is absent after a signed erasure and the other checks pass | `verified-with-erasure`, `ok: false`, `integrityOk: true`, exit 3. `--accept-erasure` changes the exit code to 0 and returns the same report. |
+| An erased input is present again, for example after a backup restore, and the other checks pass | `restored-after-erasure`, `restoredAfterErasure` details, `ok: false`, exit 3. AMC reports whether it rebuilt the request from the current bytes. The exit code stays 3 even with `--accept-erasure`. |
+| The erasure or restoration affects a run that also has quarantined sessions and the other checks pass | `verified-with-quarantine`, with both findings in the report. The exit code stays 3 even with `--accept-erasure` and `--accept-quarantined`. |
+| An erasure record names an input and the monitor key lacks an independent anchor | AMC lists `unanchoredErasureRecords`, warns that the signed record needs an independently saved monitor fingerprint or another trusted monitor key, then exits 1. |
+| An unexplained absence, an interrupted or failed removal, or another failed check | Exit 1. |
+
+The signed approval records supply the reviewer IDs and recorded authentication. The verifier checks those fields against the approval rules. A holder of the workspace signing keys can create a matching set of records. Confirming the reviewers against the user registry or establishing that two different people approved the request takes separate evidence.
+
+Validation packages and monitoring exclude sessions when they cannot rebuild a request because an input was erased. Validation and the monitoring path that checks the full ledger explain the exclusion when the verifier reports an erasure or an input that is present again. Ledger-only commands such as `amc verify` and `amc session verify` continue to check the signed records without trying to rebuild model requests. See [subject rights](SUBJECT_RIGHTS.md#erasure).
 
 ## What this is not
 
