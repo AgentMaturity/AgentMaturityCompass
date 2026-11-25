@@ -5,6 +5,7 @@ import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { ensureContainedDir, readContained, writeContained } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { interactiveOperator } from "./operatorContext.js";
 import { getVaultSecret, setVaultSecret } from "./vault.js";
 import { decryptVaultPayload, encryptVaultPayload, type VaultEnvelope } from "./vaultCrypto.js";
@@ -14,7 +15,7 @@ import { authorizeSubjectErasureApproval, subjectErasureApprovalIntent } from ".
 import { readBoundedSubjectEvidence, readVerifiedSubjectMatches, searchSessionSubjects, type SessionSubjectHit } from "../session/sessionSubjectSearch.js";
 import { MANUAL_CONTENT_MESSAGE, NARROW_SUBJECT_SEARCH, subjectOmissionName, type ContentOmission } from "../session/subjectSearchOmissions.js";
 import { executeSubjectErasure, projectSubjectErasureOutcome, subjectErasureVerificationLines } from "./dsarErasure.js";
-import { appendDsarWorkflowStep, boundReviewOmissions, erasureEntrySettled, fitDsarSearchStep, readDsarWorkflowSteps,
+import { appendDsarWorkflowStep, boundReviewOmissions, erasureEntrySettled, fitDsarAccessStep, fitDsarSearchStep, readDsarWorkflowSteps,
   searchCoverageFailed, validDsarRequestId, type DsarStep, type VerifiedDsarStep } from "./dsarWorkflowRecords.js";
 
 type Step<A extends DsarStep["action"]> = Extract<DsarStep, { action: A }>;
@@ -28,8 +29,9 @@ const OUTSIDE = ["provider-and-mcp-retention", "distributed-exports", "backups-a
 const MANUAL = ["compaction-and-memory", "signed-inline-payload-and-metadata", "receipts-and-audit-metadata",
   "unverified-or-unsupported-stores", "search-limit-omissions"] as const;
 
-function manualContent(omissions: ContentOmission[] | undefined) {
-  return omissions?.length ? { message: MANUAL_CONTENT_MESSAGE, omissions } : null;
+function manualContent(omissions: readonly ContentOmission[] | undefined, quarantinedSessions?: readonly string[]) {
+  return omissions?.length ? { message: MANUAL_CONTENT_MESSAGE, omissions,
+    ...(quarantinedSessions?.length ? { quarantinedSessions } : {}) } : null;
 }
 
 function assertPerson(workspace: string): void {
@@ -93,8 +95,9 @@ function report(workspace: string, requestId: string, records: readonly Verified
     requestId, type: opened.type,
     state: head.body.action === "erasure" ? "erasure-recorded" : head.body.action === "close" ? "closed" : head.body.action,
     signedEventId: head.eventId, search: search ?? null, review: review ?? null, approval: approval ?? null,
-    manualContent: manualContent(review?.contentOmissions ?? search?.contentOmissions),
-    recheckManualContent: manualContent(access?.contentOmissions),
+    manualContent: manualContent(review?.contentOmissions ?? search?.contentOmissions,
+      review?.quarantinedSessions ?? search?.coverage?.quarantinedSessions),
+    recheckManualContent: manualContent(access?.contentOmissions, access?.quarantinedSessions),
     ...(search?.contentOmissions?.some(entry => entry.code === "hit-limit") ? { searchHint: NARROW_SUBJECT_SEARCH } : {}),
     ...(opened.type === "erasure" ? { erasureApprovalRequirement: ERASURE_APPROVAL_REQUIREMENT } : {}),
     access: access ?? null, erasure: erasure ?? null, rectificationNote: note ?? null,
@@ -134,10 +137,13 @@ export function searchSubjectRequest(workspace: string, requestId: string, ident
     requirePhase(records, ["open", "search"], "Search can run before the review is signed.");
     matchingIdentifiers(workspace, opened, identifiers);
     const result = searchSessionSubjects(workspace, identifiers, undefined, deadlineMs);
+    const quarantine = result.contentOmissions.find(entry => entry.code === "quarantined-sessions");
     return record(workspace, requestId, records, fitDsarSearchStep({ action: "search", hits: [...result.hits],
       complete: result.complete, omissions: [...result.omissions], coverageFailures: [...result.coverageFailures],
+      ...(result.historyRefusal ? { historyRefusal: oneLineText(result.historyRefusal, 512) } : {}),
       contentOmissions: [...result.contentOmissions], coverage: { rowsScanned: result.rowsScanned,
-        sessionsScanned: result.sessionsScanned, rowsChecked: result.rowsChecked, sessionsChecked: result.sessionsChecked } }));
+        sessionsScanned: result.sessionsScanned, rowsChecked: result.rowsChecked, sessionsChecked: result.sessionsChecked,
+        ...(quarantine ? { quarantinedSessionCount: quarantine.count, quarantinedSessions: [...(result.quarantinedSessions ?? [])] } : {}) } }));
   });
 }
 
@@ -157,6 +163,7 @@ function reviewCoverage(search: Step<"search">, acknowledged: boolean) {
     if (search.coverageFailures?.includes("omission-address-limit")) {
       throw new SubjectReviewRefusal(`Search coverage is incomplete because the references exceed the signed record limit. ${NARROW_SUBJECT_SEARCH}`);
     }
+    if (search.historyRefusal) throw new SubjectReviewRefusal(search.historyRefusal);
     throw new SubjectReviewRefusal("Search coverage is incomplete. Run the search again before recording a review.");
   }
   if (!omissions?.length) return {};
@@ -165,7 +172,9 @@ function reviewCoverage(search: Step<"search">, acknowledged: boolean) {
     const narrow = omissions.some(entry => entry.code === "hit-limit") ? ` ${NARROW_SUBJECT_SEARCH}` : "";
     throw new SubjectReviewRefusal(`Search left out ${classes}. Use --acknowledge-omissions after checking the list.${narrow}`);
   }
-  return { contentOmissions: omissions, omissionDigest: sha256Hex(canonicalize(omissions)) };
+  const quarantinedSessions = search.coverage?.quarantinedSessions;
+  return { contentOmissions: omissions, omissionDigest: sha256Hex(canonicalize(omissions)),
+    ...(quarantinedSessions?.length ? { quarantinedSessions } : {}) };
 }
 
 export function reviewSubjectRequest(workspace: string, requestId: string, exclusions: readonly Exclusion[], acknowledgeOmissions = false) {
@@ -303,17 +312,21 @@ export function exportSubjectRequest(workspace: string, requestId: string, ident
     const projection = readVerifiedSubjectMatches(workspace, selectedHits(search, review.exclusions), identifiers, undefined, deadlineMs);
     const complete = search.complete && projection.complete;
     const omissions = [...new Set([...search.omissions, ...projection.omissions])];
-    const plaintext = Buffer.from(JSON.stringify({ requestId, reviewSha256: review.reviewSha256, ...projection, complete, omissions,
-      manualContent: manualContent(omitted?.contentOmissions), recheckManualContent: manualContent(projection.contentOmissions) }), "utf8");
+    const historyRefusal = projection.historyRefusal ? oneLineText(projection.historyRefusal, 512) : undefined;
+    const plaintext = Buffer.from(JSON.stringify({ requestId, reviewSha256: review.reviewSha256, ...projection, complete, omissions, historyRefusal,
+      manualContent: manualContent(omitted?.contentOmissions, omitted?.quarantinedSessions),
+      recheckManualContent: manualContent(projection.contentOmissions, projection.quarantinedSessions) }), "utf8");
     if (plaintext.byteLength > MAX_PACKAGE_BYTES / 2) throw new Error("The access package exceeds its size limit.");
     const signed = { schema: "amc.dsar-access/v1" as const, requestId, reviewSha256: review.reviewSha256,
       envelope: encryptVaultPayload(plaintext, passphrase) };
     const pack = { ...signed, signatureB64: signHexDigest(packageDigest(signed), getPrivateKeyPem(workspace, "artifact-seal")) };
     const bytes = Buffer.from(canonicalize(pack), "utf8");
+    const accessStep = fitDsarAccessStep({ action: "access", packageSha256: sha256Hex(bytes), fragments: projection.matches.length,
+      complete, omissions, coverageFailures: projection.coverageFailures, contentOmissions: projection.contentOmissions,
+      ...(projection.quarantinedSessions?.length ? { quarantinedSessions: [...projection.quarantinedSessions] } : {}),
+      ...(historyRefusal ? { historyRefusal } : {}) });
     writeContained(workspace, packagePath(requestId), bytes, 0o600);
-    return { report: record(workspace, requestId, records, { action: "access", packageSha256: sha256Hex(bytes),
-      fragments: projection.matches.length, complete, omissions, coverageFailures: projection.coverageFailures,
-      contentOmissions: projection.contentOmissions }), package: pack };
+    return { report: record(workspace, requestId, records, accessStep), package: pack };
   });
 }
 

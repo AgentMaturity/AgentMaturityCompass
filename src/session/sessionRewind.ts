@@ -22,7 +22,7 @@ import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { readEventPayload } from "./eventPayload.js";
 import { prepareForkConversation, selectForkPrefix } from "./forkConversation.js";
-import { loadSessionEventHistory } from "./sessionEventHistory.js";
+import { loadCompleteSessionEventHistory } from "./sessionEventHistory.js";
 import { assertSessionOwnerAvailable, readSessionWriter } from "./sessionOwnership.js";
 import { extractEnvelope } from "./sessionTypes.js";
 import { inspectSpillObject } from "./spill/spillStore.js";
@@ -157,7 +157,7 @@ function surfaceFlags(path: string, mode: number | null, hooks: ReadonlySet<stri
 
 /** Work out what a rewind to `toTurn` would do. Reads only; writes nothing. */
 export function planSessionRewind(workspace: string, sessionId: string, toTurn: number, unfinishedIntendedEventId: string | null = null): RewindPlan {
-  const events = loadSessionEventHistory({ workspace }).events;
+  const events = loadCompleteSessionEventHistory({ workspace }).events;
   const rows = events.filter((row) => row.session_id === sessionId && extractEnvelope(row.meta_json) !== null);
   if (rows.length === 0) throw new SessionRewindRefused("NOT_FOUND", `No native session ${sessionId} in this workspace.`);
   let prefix: readonly EvidenceEvent[];

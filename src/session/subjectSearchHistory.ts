@@ -4,8 +4,11 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import type { EvidenceEvent } from "../types.js";
+import { findSessionLifecycleOrphans } from "../persistence/sessionRecordVerification.js";
 import { beginStoredSessionMetadataVerification } from "../persistence/sessionStoreVerification.js";
-import { loadBoundedSessionEventHistory, sessionHistoryMonitorPin, SessionHistoryLimit, withSessionHistorySnapshot, type SessionHistorySnapshot } from "./sessionEventHistory.js";
+import { loadBoundedSessionEventHistory, sessionHistoryMonitorPin, SessionHistoryLimit, SessionHistoryRefused,
+  withSessionHistorySnapshot, WorkspaceHistoryOrphanRefused, WORKSPACE_ORPHAN_REMEDIATION, type SessionHistorySnapshot } from "./sessionEventHistory.js";
+import { readSessionQuarantineJournal } from "./sessionQuarantineJournal.js";
 import { checkSubjectVaultPath } from "./subjectSearchContent.js";
 
 const MAX_EVENTS = 2048;
@@ -21,9 +24,22 @@ const STREAM_ROW_BYTES = 1024 * 1024;
 const STREAM_FILE_BYTES = 256 * 1024 * 1024;
 
 export type SubjectHistoryRefusal = "history-limit" | "history-unverified" | "time-limit";
+const DOWNGRADE_REASON = "has a legacy seal after the session seal format cutover.";
 
 export class SubjectHistoryRefused extends Error {
-  constructor(readonly code: SubjectHistoryRefusal) { super("Signed session history could not be searched within its safety limits."); }
+  constructor(readonly code: SubjectHistoryRefusal, readonly detail?: string) {
+    super(detail ?? "Signed session history could not be searched within its safety limits.");
+  }
+}
+
+function recoveryDetail(error: unknown): string | undefined {
+  if (error instanceof WorkspaceHistoryOrphanRefused) {
+    return `${error.code}: A session cannot verify because ${error.reason}. ${WORKSPACE_ORPHAN_REMEDIATION}`;
+  }
+  if (error instanceof SessionHistoryRefused && error.code === "TAMPERED" && error.message.endsWith(DOWNGRADE_REASON)) {
+    return `TAMPERED: A session ${DOWNGRADE_REASON}`;
+  }
+  return undefined;
 }
 
 export interface SubjectHistoryProgress {
@@ -44,7 +60,7 @@ function checkDeadline(deadline: number): void {
 }
 
 function verifySnapshot(snapshot: SessionHistorySnapshot, expectedMonitorFingerprint: string | undefined,
-  progress: SubjectHistoryProgress, visit: (workspace: string, row: EvidenceEvent) => void) {
+  progress: SubjectHistoryProgress, visit?: (workspace: string, row: EvidenceEvent) => void) {
   checkSubjectVaultPath(snapshot.workspace);
   // An exact membership index in a private SQLite temporary database keeps IDs out of the JavaScript heap.
   const index = new Database("");
@@ -59,48 +75,96 @@ function verifySnapshot(snapshot: SessionHistorySnapshot, expectedMonitorFingerp
       if (progress.rowsChecked >= STREAM_EVENTS || row.id.length > 1024) throw new SubjectHistoryRefused("history-limit");
       progress.rowsChecked++;
       if (!verifier.visitEvent(row)) refuse();
-      visit(snapshot.workspace, row);
+      visit?.(snapshot.workspace, row);
     });
     progress.peakEventRows = measured.peakEventRows;
+    const sessionIds = verifier.sessionIds();
+    const now = Date.now();
     snapshot.visitSessionRecords(record => {
       progress.sessionsChecked++;
+      if (!sessionIds.has(record.session_id) && findSessionLifecycleOrphans([], [record], now).length) refuse();
       if (!verifier.visitSessionRecord(record)) refuse();
     });
     if (progress.rowsChecked === 0) refuse();
-    // Search reports a fixed refusal, so it does not need a second pass for individual missing-record findings.
     const verdict = verifier.finish();
     const { monitorFingerprint, anchored } = verdict.trustRoot;
+    if (verdict.errors.some(error => error.endsWith(DOWNGRADE_REASON))) {
+      throw new SubjectHistoryRefused("history-unverified", `TAMPERED: A session ${DOWNGRADE_REASON}`);
+    }
     if (!verdict.ok || monitorFingerprint === null) throw new SubjectHistoryRefused("history-unverified");
     return { monitorFingerprint, anchored };
   } finally { index.close(); }
 }
 
+function visitFencedSubjectSnapshot(snapshot: SessionHistorySnapshot, pin: string | undefined, progress: SubjectHistoryProgress,
+  visit: (workspace: string, row: EvidenceEvent) => void) {
+  const currentJournal = () => readSessionQuarantineJournal(snapshot.workspace, snapshot.backend);
+  const journal = currentJournal();
+  const mayIsolate = [...journal.latest.values()].some(entry => entry.action === "quarantine");
+  let verified;
+  try { verified = verifySnapshot(snapshot, pin, progress, mayIsolate ? undefined : visit); }
+  catch (error) {
+    if (mayIsolate && canDiagnoseOrphan(error)) return null;
+    throw error;
+  }
+  // A clean store with old dispositions can still use the full streaming limits.
+  if (mayIsolate) snapshot.visitEvents(row => visit(snapshot.workspace, row));
+  const final = currentJournal();
+  if (final.head !== journal.head || final.sequence !== journal.sequence || final.warnings.join() !== journal.warnings.join()) {
+    throw new SubjectHistoryRefused("history-unverified", "Quarantine changed during the search. Try the search again.");
+  }
+  return verified;
+}
+
+function canDiagnoseOrphan(error: unknown): boolean {
+  return error instanceof SubjectHistoryRefused ? error.code === "history-unverified" && error.detail === undefined
+    : error instanceof SessionHistoryRefused && !(error instanceof SessionHistoryLimit) && ["TAMPERED", "UNSEALED"].includes(error.code);
+}
+
 /** Authenticate one fenced store. A caller may buffer matches in its callback and publish them only after return. */
 export function visitSubjectEvidence(workspace: string, deadline: number, expectedMonitorFingerprint: string | undefined,
-  progress: SubjectHistoryProgress, visit: (workspace: string, row: EvidenceEvent) => void) {
+  progress: SubjectHistoryProgress, visit: (workspace: string, row: EvidenceEvent) => void): SubjectSnapshotCoverage {
   const check = () => checkDeadline(deadline);
   try {
     check();
     const pin = sessionHistoryMonitorPin(expectedMonitorFingerprint);
     const trustRoot = withSessionHistorySnapshot(workspace, {
       maxRowBytes: STREAM_ROW_BYTES, maxSessions: STREAM_SESSIONS, maxFileBytes: STREAM_FILE_BYTES, check
-    }, snapshot => verifySnapshot(snapshot, pin, progress, visit));
+    }, snapshot => visitFencedSubjectSnapshot(snapshot, pin, progress, visit));
     check();
-    return trustRoot;
+    if (trustRoot !== null) return trustRoot;
   } catch (error) {
+    if (canDiagnoseOrphan(error)) {
+      try { readBoundedSubjectSnapshot(workspace, deadline, expectedMonitorFingerprint); }
+      catch (diagnosis) {
+        if (diagnosis instanceof SubjectHistoryRefused && diagnosis.detail !== undefined) throw diagnosis;
+      }
+    }
     if (error instanceof SubjectHistoryRefused) throw error;
     if (error instanceof SessionHistoryLimit) throw new SubjectHistoryRefused("history-limit");
     throw new SubjectHistoryRefused("history-unverified");
   }
+  // Only the bounded workspace verifier can match the complete orphan snapshot to its signed disposition.
+  const history = readBoundedSubjectSnapshot(workspace, deadline, expectedMonitorFingerprint);
+  progress.rowsChecked = history.rowsChecked;
+  progress.sessionsChecked = history.sessionsChecked;
+  progress.peakEventRows = history.rowsChecked;
+  for (const row of history.rows) { check(); visit(history.workspace, row); }
+  const { monitorFingerprint, anchored, quarantinedSessions } = history;
+  return { monitorFingerprint, anchored, quarantinedSessions };
 }
 
-interface BoundedSubjectEvidence {
+interface SubjectSnapshotCoverage {
+  readonly monitorFingerprint: string;
+  readonly anchored: boolean;
+  readonly quarantinedSessions?: readonly string[];
+}
+
+interface BoundedSubjectEvidence extends SubjectSnapshotCoverage {
   readonly workspace: string;
   readonly rows: readonly EvidenceEvent[];
   readonly storeHeadEventHash: string;
   readonly sealedSessionIds: ReadonlySet<string>;
-  readonly monitorFingerprint: string;
-  readonly anchored: boolean;
 }
 
 function fileStamp(path: string, limit: number): string | null {
@@ -151,7 +215,11 @@ function jsonlLimits(workspace: string): void {
  * its coordination sidecars. The supported workspace is controlled by its operator.
  */
 export function readBoundedSubjectEvidence(workspacePath: string, expectedMonitorFingerprint?: string): BoundedSubjectEvidence {
-  const deadline = performance.now() + SUBJECT_SEARCH_MILLISECONDS;
+  return readBoundedSubjectSnapshot(workspacePath, subjectSearchDeadline(), expectedMonitorFingerprint);
+}
+
+function readBoundedSubjectSnapshot(workspacePath: string, deadline: number, expectedMonitorFingerprint?: string) {
+  checkDeadline(deadline);
   try {
     const workspace = realpathSync(workspacePath);
     if (!lstatSync(join(workspace, ".amc")).isDirectory()) throw new SubjectHistoryRefused("history-unverified");
@@ -170,11 +238,13 @@ export function readBoundedSubjectEvidence(workspacePath: string, expectedMonito
     if (monitorFingerprint === null || fileStamp(join(workspace, ".amc", "session-store.json"), 4096) !== marker) {
       throw new SubjectHistoryRefused("history-unverified");
     }
-    return { workspace, rows: history.events, storeHeadEventHash: history.storeHeadEventHash,
+    const { quarantinedSessions, checkedStoreEventCount } = history.verification;
+    return { workspace, rows: history.events, storeHeadEventHash: history.storeHeadEventHash, quarantinedSessions,
+      rowsChecked: checkedStoreEventCount, sessionsChecked: history.sessions.length,
       sealedSessionIds: new Set(history.sessions.filter(row => row.ended_ts !== null).map(row => row.session_id)), monitorFingerprint, anchored };
   } catch (error) {
     if (error instanceof SubjectHistoryRefused) throw error;
     if (error instanceof SessionHistoryLimit) throw new SubjectHistoryRefused("history-limit");
-    throw new SubjectHistoryRefused("history-unverified");
+    throw new SubjectHistoryRefused("history-unverified", recoveryDetail(error));
   }
 }

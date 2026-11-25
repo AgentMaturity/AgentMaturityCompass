@@ -398,6 +398,18 @@ describe("subject erasure executor", () => {
     expect(readFileSync(selected.path)).toEqual(selected.encoded);
   });
 
+  it("preserves spill bytes when quarantined sessions prevent a complete reference inventory", () => {
+    const selected = fixture(MARKER);
+    const history = evidence.readBoundedSubjectEvidence(workspace);
+    vi.mocked(evidence.readBoundedSubjectEvidence).mockReturnValue({ ...history, quarantinedSessions: ["quarantined-fixture"] });
+
+    const result = apply(selected.hits);
+
+    expect(result.entries).toMatchObject([{ status: "manual-action", reason: "history-unavailable" }]);
+    expect(result.auditEventIds).toEqual([]);
+    expect(readFileSync(selected.path)).toEqual(selected.encoded);
+  });
+
   it("lets a legal hold win over a retention floor and erases nothing", () => {
     const selected = fixture(MARKER);
     vi.spyOn(retention, "regimeFloor").mockReturnValue({ days: 30, regimeIds: ["fixture-retention"] });

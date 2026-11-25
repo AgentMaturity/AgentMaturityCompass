@@ -9,7 +9,7 @@ import { MAX_SUBJECT_SEARCH_MILLISECONDS } from "./session/subjectSearchHistory.
 import { MANUAL_CONTENT_MESSAGE, NARROW_SUBJECT_SEARCH, subjectOmissionName } from "./session/subjectSearchOmissions.js";
 import { readContained } from "./utils/containedFs.js";
 import { toErrorMessage } from "./utils/errors.js";
-import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import { agentMarker, interactiveOperator } from "./vault/operatorContext.js";
 import type { DsarCliType } from "./vault/dsarCli.js";
 import { unlockVault, vaultExists, vaultStatus } from "./vault/vault.js";
@@ -130,15 +130,26 @@ export function registerSessionSearchCommand(session: Command): void {
         if (!result.complete) process.exitCode = 1;
         const searchHint = result.contentOmissions.some(entry => entry.code === "hit-limit") ? NARROW_SUBJECT_SEARCH : undefined;
         return { ...result, searchHint };
-      }, result => escapeTerminalControls([
-        `Scanned ${result.rowsScanned} rows in ${result.sessionsScanned} sessions. Found ${result.hits.length} references.`,
-        `Checked ${result.rowsChecked} signed rows and ${result.sessionsChecked} session records.`,
-        result.trustRoot === null ? "Monitor identity could not be checked." : result.trustRoot.anchored ? "Monitor fingerprint matched." : "Monitor identity is unpinned.",
-        ...result.hits.map(hit => `${hit.sessionId}  ${hit.eventId}  ${hit.field}  ${hit.matchKind}`),
-        ...(result.coverageFailures.length ? ["Search coverage is incomplete. Use --json to see the details. If the search ran out of time, retry with --deadline-ms."] : []),
-        ...result.contentOmissions.map(entry => `${subjectOmissionName(entry.code)} (${entry.count}) ${MANUAL_CONTENT_MESSAGE}.`),
-        ...(result.searchHint === undefined ? [] : [result.searchHint])
-      ].join("\n")));
+      }, result => {
+        const problem = result.historyRefusal ? oneLineText(result.historyRefusal, 512) : result.coverageFailures.length
+          ? "Search coverage is incomplete. Use --json to see the details. If the search ran out of time, retry with --deadline-ms." : null;
+        const quarantined = result.contentOmissions.find(entry => entry.code === "quarantined-sessions");
+        const ids = result.quarantinedSessions ?? [];
+        return escapeTerminalControls([
+          `Scanned ${result.rowsScanned} rows in ${result.sessionsScanned} sessions. Found ${result.hits.length} references.`,
+          `Checked ${result.rowsChecked} signed rows and ${result.sessionsChecked} session records.`,
+          result.trustRoot === null ? "Monitor identity could not be checked." : result.trustRoot.anchored ? "Monitor fingerprint matched." : "Monitor identity is unpinned.",
+          ...result.hits.map(hit => `${hit.sessionId}  ${hit.eventId}  ${hit.field}  ${hit.matchKind}`),
+          ...(problem ? [problem] : []),
+          ...(quarantined ? [quarantined.count === 1 ? "1 quarantined session was skipped. AMC did not search its content."
+            : `${quarantined.count} quarantined sessions were skipped. AMC did not search their content.`] : []),
+          ...(ids.length ? [`Quarantined session IDs ${ids.map(id => oneLineText(id)).join(", ")}`] : []),
+          ...(quarantined && ids.length < quarantined.count ? ["Some quarantined session IDs were withheld."] : []),
+          ...result.contentOmissions.filter(entry => entry.code !== "quarantined-sessions")
+            .map(entry => `${subjectOmissionName(entry.code)} (${entry.count}) ${MANUAL_CONTENT_MESSAGE}.`),
+          ...(result.searchHint === undefined ? [] : [result.searchHint])
+        ].join("\n"));
+      });
     });
 }
 

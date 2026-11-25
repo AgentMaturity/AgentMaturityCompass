@@ -9,6 +9,7 @@ import { describeLiveEntries, prepareSurfaceCompaction, type AutomaticCompaction
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { createSessionProjections, type SessionProjections } from "./projection/sessionProjections.js";
 import { SessionEventWriter } from "./sessionSpine.js";
+import { startSessionServiceStore } from "./sessionNativeStart.js";
 export { NATIVE_TRUST_TIER } from "./sessionSpine.js";
 
 import { pinnedHeaderMetadata, type RequestHeaderMeta } from "./requestHeaderMeta.js";
@@ -154,7 +155,7 @@ export class SessionService extends SessionEventWriter {
     // reports "references missing session". A natively-run agent has no separate
     // binary, so binary_path records the agent id and binary_sha256 the
     // composition it ran under.
-    this.store.startSession({
+    startSessionServiceStore(this.store, {
       sessionId,
       runtime: params.runtime ?? "amc",
       binaryPath: params.agentId,

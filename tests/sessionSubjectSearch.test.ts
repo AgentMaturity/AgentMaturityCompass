@@ -1,15 +1,17 @@
 import Database from "better-sqlite3";
-import { mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { withReplaySource } from "../src/agent/replaySourceSnapshot.js";
-import { getPublicKeyPem } from "../src/crypto/keys.js";
+import { getPrivateKeyPem, getPublicKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import * as jsonlEvents from "../src/persistence/jsonl/jsonlEventLog.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { publishSessionQuarantine } from "../src/session/sessionOrphanRepair.js";
+import { embedEnvelope, SESSION_GENESIS } from "../src/session/sessionTypes.js";
 import { readBoundedSubjectEvidence, readVerifiedSubjectMatches, searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
 import * as subjectContent from "../src/session/subjectSearchContent.js";
 import { closeSqlitePool } from "../src/storage/sqlitePool.js";
@@ -53,6 +55,73 @@ function record(backend: "sqlite" | "jsonl", anchor = sessionId, message = marke
     return row.eventId;
   } finally { session.disposeWithoutClosing(); }
 }
+
+function writeOldFormatFixture(id: string, hasEvents: boolean) {
+  const store = openSessionEventStore(workspace, "jsonl");
+  let tail: string;
+  try {
+    store.startSession({ sessionId: id, runtime: "unknown", binaryPath: "legacy-fixture", binarySha256: sha256Hex("fixture executable") });
+    tail = hasEvents ? store.appendSessionEvent({ sessionId: id, runtime: "unknown", eventType: "audit", meta: { fixture: "ordinary audit" } }).eventHash
+      : sha256Hex("EMPTY_SESSION");
+  } finally { store.close(); }
+  const signature = signHexDigest(tail, getPrivateKeyPem(workspace, "ledger-row"));
+  appendFileSync(jsonlEvents.jsonlSessionsPath(workspace), JSON.stringify({ op: "seal", session_id: id, ended_ts: Date.now(),
+    session_final_event_hash: tail, session_seal_sig: signature }) + "\n");
+}
+
+test("searches intact JSONL evidence only after the eligible legacy-empty finding has a current quarantine", async () => {
+  const eventId = record("jsonl");
+  const orphan = "search-legacy-empty-fixture";
+  writeOldFormatFixture(orphan, false);
+  const detail = /legacy empty seal.*amc session verify --orphans.*amc session verify --quarantine/;
+  expect.soft(() => readBoundedSubjectEvidence(workspace)).toThrow(detail);
+  expect.soft(searchSessionSubjects(workspace, [marker])).toMatchObject({ hits: [], coverageFailures: ["history-unverified"], historyRefusal: expect.stringMatching(detail) });
+  await publishSessionQuarantine(workspace, orphan, "quarantine");
+  const bounded = readBoundedSubjectEvidence(workspace);
+  expect(bounded.quarantinedSessions).toEqual([orphan]);
+  expect(bounded.rows.some(row => row.id === eventId)).toBe(true);
+  expect(searchSessionSubjects(workspace, [marker])).toMatchObject({
+    complete: false, coverageFailures: [], quarantinedSessions: [orphan], hits: [{ eventId }],
+    contentOmissions: [{ code: "quarantined-sessions", count: 1, rows: [] }]
+  });
+  await publishSessionQuarantine(workspace, orphan, "unquarantine");
+  expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ hits: [], coverageFailures: ["history-unverified"], historyRefusal: expect.stringMatching(detail) });
+});
+
+test("names the authenticated seal downgrade instead of search safety limits", () => {
+  record("jsonl");
+  writeOldFormatFixture("search-late-legacy-fixture", true);
+  const detail = /TAMPERED: .*legacy seal after the session seal format cutover/;
+  expect.soft(() => readBoundedSubjectEvidence(workspace)).toThrow(detail);
+  expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ hits: [], coverageFailures: ["history-unverified"], historyRefusal: expect.stringMatching(detail) });
+});
+
+test("authenticates quarantine for a row-bearing session without searching its content or exposing an unsafe ID", async () => {
+  const eventId = record("jsonl");
+  const omittedId = `excluded-${marker}`;
+  const store = openSessionEventStore(workspace, "jsonl");
+  try {
+    store.startSession({ sessionId: omittedId, runtime: "amc", binaryPath: "default", binarySha256: sha256Hex("fixture executable") });
+    const envelope = { v: 1, sessionId: omittedId, turn: null, step: null, surface: { op: "none" }, synthetic: false } as const;
+    const first = store.appendSessionEvent({ sessionId: omittedId, runtime: "amc", eventType: "session/open",
+      meta: embedEnvelope({ agentId: "default" }, { ...envelope, seq: 0, prevSessionEventHash: SESSION_GENESIS }) });
+    store.appendSessionEvent({ sessionId: omittedId, runtime: "amc", eventType: "session/close", payload: marker,
+      meta: embedEnvelope({ reason: "fixture" }, { ...envelope, seq: 1, prevSessionEventHash: first.eventHash }) });
+  } finally { store.close(); }
+  const rejected = searchSessionSubjects(workspace, [marker]);
+  expect(rejected).toMatchObject({ hits: [], coverageFailures: ["history-unverified"], historyRefusal: expect.stringMatching(/session\/close.*seal.*--quarantine/) });
+  expect(JSON.stringify(rejected)).not.toContain(marker);
+  await publishSessionQuarantine(workspace, omittedId, "quarantine");
+  const read = vi.spyOn(subjectContent, "readSubjectRowContent");
+  try {
+    const result = searchSessionSubjects(workspace, [marker]);
+    expect(result).toMatchObject({ hits: [{ eventId }], coverageFailures: [], quarantinedSessions: [],
+      contentOmissions: [{ code: "quarantined-sessions", count: 1, rows: [] }] });
+    expect(read.mock.calls.map(([, row]) => row.session_id)).toEqual(Array.from({ length: result.rowsScanned }, () => sessionId));
+    expect(result.rowsChecked).toBe(result.rowsScanned + 2);
+    expect(JSON.stringify(result)).not.toContain(marker);
+  } finally { read.mockRestore(); }
+});
 
 function simulateLostRowsWithSeal(backend: "sqlite" | "jsonl"): void {
   const lost = "sealed-session-with-missing-rows";

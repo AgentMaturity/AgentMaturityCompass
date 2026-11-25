@@ -5,8 +5,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getPublicKeyPem, verifyHexDigest } from "../src/crypto/keys.js";
 import * as highWater from "../src/keys/highWater.js";
 import { openLedger, verifyEvidenceEventIntegrity } from "../src/ledger/ledger.js";
+import * as ledgerVerification from "../src/ledger/ledgerVerification.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { readSessionSealBoundary } from "../src/session/sessionSealBoundary.js";
+import { SessionService } from "../src/session/sessionService.js";
 import { decodeSessionSeal, sessionSealDigest } from "../src/trust/sessionSealFormat.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -44,6 +46,27 @@ function start(sessionId: string) {
 }
 
 function audit(sessionId: string) { return { sessionId, runtime: "unknown" as const, eventType: "audit" as const, meta: {} }; }
+
+it("refuses a new generic SQLite session when the shared prefix verifier detects a seal downgrade", () => {
+  const store = openSessionEventStore(workspace, "sqlite");
+  const service = new SessionService(workspace, store);
+  try {
+    store.startSession(start("checkpoint"));
+    store.appendSessionEvent(audit("checkpoint"));
+    store.sealSession("checkpoint");
+    expect(boundary("sqlite", store.readAllEvents()).status).toBe("checked");
+    const clean = ledgerVerification.verifyNativeSessionStart(workspace);
+    expect(clean.chain.ok).toBe(true);
+    const check = vi.spyOn(ledgerVerification, "verifyNativeSessionStart").mockReturnValue({ ...clean,
+      chain: { ok: false, errors: ["A fixture session has a legacy seal after the session seal format cutover."] } });
+    const sessionId = "generic-sqlite-start";
+    expect(() => service.open({ sessionId, agentId: "default", harnessVersion: "fixture",
+      compositionDigest: fixtureDigest, policyDigest: fixtureDigest })).toThrow(/session start refused.*history failed authentication/i);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(store.readSessionRecord(sessionId)).toBeNull();
+    expect(store.readSessionEvents(sessionId)).toEqual([]);
+  } finally { service.disposeWithoutClosing(); }
+});
 
 it("publishes only the durable SQLite prefix after outer commit and leaves a rolled-back candidate unchecked", async () => {
   const ledger = openLedger(workspace);

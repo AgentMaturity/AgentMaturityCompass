@@ -18,3 +18,7 @@ After upgrading, JSONL verification flags older sealed sessions that have no eve
 Quarantining the new legacy-empty finding is forward-only. Older AMC releases cannot read a journal containing
 that reason. Current releases authenticate the journal but ignore and report a disposition with an unrecognized
 reason.
+
+Workspace history and subject searches can read past eligible findings with a current quarantine. Subject request
+reviews record the omitted content. sdk-api: `SessionEventHistory.verification` lists any quarantined sessions
+it omitted.

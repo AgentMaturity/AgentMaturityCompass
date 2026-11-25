@@ -1,6 +1,10 @@
 import { realpathSync } from "node:fs";
 import { verifyNativeSessionStart } from "../ledger/ledgerVerification.js";
+import { openSessionEventStore } from "../persistence/openSessionEventStore.js";
+import type { SessionEventStore, SessionStoreStartParams } from "../persistence/sessionEventStore.js";
+import { SqliteSessionEventStore } from "../persistence/sqliteSessionEventStore.js";
 import { sessionResumeNotice, type SessionOrphanFinding, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
+import { openSessionSealBoundary } from "./sessionSealBoundary.js";
 
 interface NativeStart {
   readonly workspace: string;
@@ -11,8 +15,9 @@ interface NativeStart {
 
 // Only the native-start factory can bind an exact identity to a store preflight.
 const preflights = new WeakMap<() => void, NativeStart>();
+const nativeStores = new WeakSet<SessionEventStore>();
 
-export function bindNativeStart(workspace: string, backend: NativeStart["backend"], sessionId: string) {
+export function openNativeStartStore(workspace: string, backend: NativeStart["backend"], sessionId: string) {
   const binding: NativeStart = { workspace: realpathSync(workspace), backend, sessionId };
   const beforeWriterOpen = () => {
     // JSONL checks the authenticated snapshot passed by its writer under lock.
@@ -23,7 +28,22 @@ export function bindNativeStart(workspace: string, backend: NativeStart["backend
     if (notice !== undefined) binding.notice = notice;
   };
   preflights.set(beforeWriterOpen, binding);
-  return { beforeWriterOpen, readNotice: () => binding.notice };
+  const store = openSessionEventStore(workspace, backend, { beforeWriterOpen });
+  nativeStores.add(store);
+  return { store, readNotice: () => binding.notice };
+}
+
+/** Use the SQLite adapter's fenced start when generic service callers can check for a downgrade. */
+export function startSessionServiceStore(store: SessionEventStore, params: SessionStoreStartParams): void {
+  if (!(store instanceof SqliteSessionEventStore) || store.readOnly || nativeStores.has(store)
+    || openSessionSealBoundary(store.workspace, "sqlite").cutoverEventCount === null) {
+    store.startSession(params);
+    return;
+  }
+  // The native adapter takes an IMMEDIATE lock before authenticating its prefix and inserting this exact start.
+  const { store: starter } = openNativeStartStore(store.workspace, "sqlite", params.sessionId);
+  try { starter.startSession(params); }
+  finally { starter.close(); }
 }
 
 function preflightFor(workspace: string, backend: NativeStart["backend"], callback: (() => void) | undefined): NativeStart | undefined {

@@ -55,6 +55,7 @@ const pageState = z.object({ validation: z.custom(value => parseNativeValidation
 const verification = z.object({ metadata: z.literal("hashes-signatures-global-and-session-chains"), checkedStoreEventCount: count.min(1),
   payloads: z.enum(["not-read", "verified"]), retainedOutput: z.literal("not-read"),
   completeness: z.literal("all-available-events-in-requested-scope"), rollbackProtection: z.enum(["expected-head-matched", "no-external-head"]),
+  quarantinedSessions: z.array(z.string().min(1)).min(1).optional(),
   trustRoot: z.object({ anchored: z.boolean(), monitorFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
     expectedFingerprint: z.string().regex(/^[a-f0-9]{64}$/).nullable() })
     .refine(root => !root.anchored || root.expectedFingerprint === root.monitorFingerprint) });

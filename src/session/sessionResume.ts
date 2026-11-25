@@ -54,7 +54,7 @@ import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { authenticateJsonlContinuation, jsonlNativeContinuationPreflight, type AuthenticatedJsonlContinuation } from "./jsonlContinuation.js";
 import { realpathSync } from "node:fs";
 import { canonicalize } from "../utils/json.js";
-import { loadScopedSessionEventHistory, loadSessionEventHistory } from "./sessionEventHistory.js";
+import { loadCompleteSessionEventHistory, loadScopedSessionEventHistory, loadSessionEventHistory } from "./sessionEventHistory.js";
 import { sessionResumeNotice, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
 import { assertSessionContinuationConfiguration, assertSessionContinuationControls, SessionContinuationControlRefused, type ContinuationControlRefusal } from "./sessionContinuationControls.js";
 
@@ -244,7 +244,7 @@ export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrpha
     // parent's grant/stop boundary. This is not used by read-only fork lineage.
     const historyOptions = { workspace: params.workspace };
     const scoped = allowUnrelatedOrphans ? loadScopedSessionEventHistory(historyOptions, "continuation", params.sessionId) : null;
-    const history = scoped?.history ?? loadSessionEventHistory(historyOptions);
+    const history = scoped?.history ?? loadCompleteSessionEventHistory(historyOptions);
     if (scoped) orphanSessions = sessionResumeNotice(scoped.findings);
     const current = history.events.filter(row => row.session_id === params.sessionId);
     if (history.backend !== "sqlite" || current.at(-1)?.event_hash !== rows.at(-1)?.event_hash) {
@@ -360,7 +360,7 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
         // Continuing the conversation keeps the controls resume enforces: a session a parent or hook stopped, a
         // delegated one, or one with an unresolved child is refused. A lineage-only fork carries no conversation.
         if (params.inheritConversation !== false) {
-          try { assertSessionContinuationControls(isolateOrphans ? history : loadSessionEventHistory({ workspace }), parentSessionId); }
+          try { assertSessionContinuationControls(isolateOrphans ? history : loadCompleteSessionEventHistory({ workspace }), parentSessionId); }
           catch (error) { throw error instanceof SessionContinuationControlRefused ? new SessionResumeRefused(error.code, error.message) : error; }
         }
         // HP-06: a fork of a rewound parent continues from the rewind's turn and cites it (./sessionRewindEvidence.ts).

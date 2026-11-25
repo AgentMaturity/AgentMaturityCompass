@@ -1,6 +1,6 @@
-import { openSessionEventStore, resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
+import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import type { SessionOpenParams } from "./sessionApiTypes.js";
-import { bindNativeStart } from "./sessionNativeStart.js";
+import { openNativeStartStore } from "./sessionNativeStart.js";
 import type { SessionResumeNotice } from "./sessionOrphanDisposition.js";
 import { SessionService } from "./sessionService.js";
 
@@ -10,8 +10,8 @@ const notices = new WeakMap<SessionService, () => SessionResumeNotice | undefine
 export function createNativeSessionService(workspace: string, sessionId: string): SessionService {
   const backend = resolveSessionStoreBackend(workspace);
   if (backend === "postgres") return new SessionService(workspace);
-  const { readNotice, beforeWriterOpen } = bindNativeStart(workspace, backend, sessionId);
-  const service = new SessionService(workspace, openSessionEventStore(workspace, backend, { beforeWriterOpen }));
+  const { store, readNotice } = openNativeStartStore(workspace, backend, sessionId);
+  const service = new SessionService(workspace, store);
   notices.set(service, readNotice);
   return service;
 }

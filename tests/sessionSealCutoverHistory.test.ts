@@ -6,8 +6,9 @@ import { getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { jsonlSessionsPath } from "../src/persistence/jsonl/jsonlEventLog.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
-import { loadListableSessionHistory, loadScopedSessionEventHistory, loadSessionEventHistory,
+import { loadCompleteSessionEventHistory, loadListableSessionHistory, loadScopedSessionEventHistory, loadSessionEventHistory,
   loadSessionEventHistoryWithTrust } from "../src/session/sessionEventHistory.js";
+import { publishSessionQuarantine } from "../src/session/sessionOrphanRepair.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
 import { embedEnvelope, SESSION_GENESIS } from "../src/session/sessionTypes.js";
@@ -81,6 +82,28 @@ test("reads an intact JSONL session beside a genuine legacy-empty session and na
   expect(() => loadSessionEventHistory({ workspace, sessionId: emptySessionId })).toThrow(/legacy empty seal: emptiness is not bound to this session/i);
 });
 
+test("requires a current quarantine to read workspace history beside a genuine legacy-empty session", async () => {
+  writeLegacyHistory(true);
+  const options = { workspace, requireSealed: true };
+  const trust = workspaceSelfTrust(workspace);
+  const refusal = /TAMPERED: Session old-empty-fixture cannot verify because legacy empty seal.*amc session verify --orphans.*amc session verify --quarantine/;
+  expect.soft(() => loadSessionEventHistory(options)).toThrow(refusal);
+  expect.soft(() => loadSessionEventHistoryWithTrust(options, trust)).toThrow(refusal);
+
+  await publishSessionQuarantine(workspace, emptySessionId, "quarantine");
+  for (const read of [() => loadSessionEventHistory(options), () => loadSessionEventHistoryWithTrust(options, trust).history]) {
+    const history = read();
+    expect.soft(history.events.map(row => row.session_id)).toEqual([legacySessionId]);
+    expect.soft(history.sessions.map(row => row.session_id)).toEqual([legacySessionId]);
+    expect.soft(history.verification.quarantinedSessions).toEqual([emptySessionId]);
+  }
+  expect.soft(() => loadSessionEventHistory({ workspace, sessionId: emptySessionId })).toThrow(/legacy empty seal/);
+  expect.soft(() => loadSessionEventHistory({ ...options, expectedMonitorFingerprint: "0".repeat(64) })).toThrow(/TAMPERED/);
+
+  await publishSessionQuarantine(workspace, emptySessionId, "unquarantine");
+  expect(() => loadSessionEventHistory(options)).toThrow(refusal);
+});
+
 test("opens a generic new JSONL session alongside a genuine legacy-empty session", () => {
   writeLegacyHistory(true);
   openAndCloseNewSession("generic-new");
@@ -120,22 +143,43 @@ test("refuses a generic new session when signed opening and stored identity disa
   } finally { reopened.close(); }
 });
 
-test("reopens an authenticated unowned record to complete its missing seal", () => {
-  const sessionId = "raw-unowned-session";
+function writeUnsealedRawSession(sessionId: string) {
   const first = openSessionEventStore(workspace, "jsonl");
-  let finalHash: string;
   try {
     first.startSession({ sessionId, runtime: "amc", binaryPath: "raw-producer", binarySha256: sha256Hex("fixture") });
     const identityFields = { v: 1, sessionId, turn: null, step: null, surface: { op: "none" }, synthetic: false } as const;
     const opened = first.appendSessionEvent({ sessionId, runtime: "amc", eventType: "session/open",
       meta: embedEnvelope({ agentId: "raw-producer" }, { ...identityFields, seq: 0, prevSessionEventHash: SESSION_GENESIS }) });
-    finalHash = first.appendSessionEvent({ sessionId, runtime: "amc", eventType: "session/close",
+    return first.appendSessionEvent({ sessionId, runtime: "amc", eventType: "session/close",
       meta: embedEnvelope({}, { ...identityFields, seq: 1, prevSessionEventHash: opened.eventHash }) }).eventHash;
   } finally { first.close(); }
+}
 
+test("reopens an authenticated unowned record to complete its missing seal", () => {
+  const sessionId = "raw-unowned-session";
+  const finalHash = writeUnsealedRawSession(sessionId);
   const reopened = openSessionEventStore(workspace, "jsonl");
   try { expect(reopened.sealSession(sessionId).finalEventHash).toBe(finalHash); } finally { reopened.close(); }
   expect(loadSessionEventHistory({ workspace, sessionId, requireSealed: true }).sealed).toBe(true);
+});
+
+test("omits quarantined rows and keeps the authenticated workspace head for a pin", async () => {
+  writeLegacyHistory();
+  const sessionId = "closed-without-lifecycle-seal";
+  const storeHead = writeUnsealedRawSession(sessionId);
+  const options = { workspace, expectedHeadEventHash: storeHead, requireSealed: true };
+  expect.soft(() => loadSessionEventHistory(options)).toThrow(/UNSEALED: Session closed-without-lifecycle-seal.*--orphans.*--quarantine/);
+
+  await publishSessionQuarantine(workspace, sessionId, "quarantine");
+  const { history, verifiedStore } = loadSessionEventHistoryWithTrust(options, workspaceSelfTrust(workspace));
+  expect(history.events.map(row => row.session_id)).toEqual([legacySessionId]);
+  expect(verifiedStore.events.map(row => row.session_id)).toEqual([legacySessionId]);
+  expect(history.sessions.map(row => row.session_id)).toEqual([legacySessionId]);
+  expect(history.verification.quarantinedSessions).toEqual([sessionId]);
+  expect(history.verification.checkedStoreEventCount).toBe(3);
+  expect(history.headEventHash).toBe(storeHead);
+  expect(history.storeHeadEventHash).toBe(storeHead);
+  expect(() => loadCompleteSessionEventHistory(options)).toThrow(/UNSEALED: Session closed-without-lifecycle-seal.*requires complete workspace history/);
 });
 
 test("rejects an old-format record made after the known mark in JSONL readers and the generic writer", () => {

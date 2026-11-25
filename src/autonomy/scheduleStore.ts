@@ -9,7 +9,7 @@ import { parseDelegationScope } from "../agent/delegationScope.js";
 import { getMode } from "../mode/mode.js";
 import { assertOrgPairsCurrent, captureOrgPairs, orgPairBytes, prepareOrgPairsAsync, OrgPairsPublicationError } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
-import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
+import { loadCompleteSessionEventHistory } from "../session/sessionEventHistory.js";
 import { assertSessionOwnerAvailable, readSessionWriter } from "../session/sessionOwnership.js";
 import { MAX_GOAL_ROUNDS } from "./goalRounds.js";
 import { calendarScheduleSchema, nextCalendarOccurrence } from "./scheduleCalendar.js";
@@ -392,7 +392,7 @@ export async function closeInterruptedClaim(workspaceInput: string, scheduleId: 
   };
   const authenticatedClaim = (entry: ReturnType<typeof currentClaim>) => {
     // ponytail: authenticate all available history; add a verified claim index only if recovery volume warrants it.
-    const history = loadSessionEventHistory({ workspace });
+    const history = loadCompleteSessionEventHistory({ workspace });
     const claims = history.events.flatMap(event => {
       const meta = JSON.parse(event.meta_json) as Record<string, unknown>;
       return event.event_type === "audit" && meta.type === "native_schedule_claimed" && meta.scheduleId === scheduleId

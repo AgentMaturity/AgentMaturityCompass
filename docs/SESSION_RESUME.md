@@ -119,6 +119,7 @@ Detecting removal of the newest rows requires a checkpoint or another anchor tha
 The first successful new-format seal on this machine establishes a local seal checkpoint in the operator's AMC
 home. If this machine wrote the session from its start, AMC marks the position immediately before its first event.
 Otherwise AMC marks the current durable tail. Failure to save the mark never prevents sealing.
+A new-format seal written earlier by another machine does not create or move this machine's mark.
 
 On the machine that has the mark, replacing a new seal with an old-format one is detected. AMC refuses a legacy seal
 in verification, history reads, writer preflight, and workspace exports when the session has an authenticated event
@@ -131,7 +132,9 @@ position before the mark. Evidence that fails verification still exits 1.
 
 Any new JSONL session can start when the signed chain verifies and every remaining lifecycle finding is an eligible
 orphan. A strict history read of an intact session isolates eligible orphan findings from other sessions. Reading
-the session with the legacy empty seal still reports that finding. AMC shows the existing orphan notice when native
+the session with the legacy empty seal still reports that finding. Workspace-wide history skips an eligible finding
+only while its signed quarantine matches the evidence. Review unresolved findings with `amc session verify --orphans`
+and use `amc session verify --quarantine SESSION_ID` to acknowledge one. AMC shows the existing orphan notice when native
 start, export, or continuation can proceed. PostgreSQL writes session-bound seals with no local seal checkpoint in
 this release.
 
