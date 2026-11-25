@@ -473,7 +473,7 @@ export function registerSessionCommands(program: Command): void {
     .option("--trust-list <paths...>", "Verify the source using these signed trust lists (requires --run)")
     .option("--trust-root <fingerprints...>", "Pin the trust-list signing authorities (requires --run)")
     .option("--allow-self-reported", "Check source consistency using the source workspace's own key (requires --run)")
-    .option("--live-model", "Request a live model comparison (unavailable in this build)")
+    .option("--live-model", "Not offered: a live model call is not a replay and costs money; always refuses")
     .action(async (id: string, opts: ReplayRequestOptions) => {
       if (opts.run || opts.sourceWorkspace !== undefined || opts.expectMonitor !== undefined || opts.trustList || opts.trustRoot || opts.allowSelfReported || opts.liveModel) {
         const { runSessionReplayRequest } = await import("./cli-session-replay-run.js");
