@@ -23,7 +23,7 @@ import { trustFolderForTest } from "../helpers/trustFolder.js";
 export const DIR = resolve("examples/eval-suites/evolve-stub");
 export const BASE = { id: "prod", description: "Production persona", providerId: "stub", model: "amc-stub-1", persona: readFileSync(join(DIR, "baseline-persona.txt"), "utf8").trim() };
 const policy = (enforcement: string) => Buffer.from(YAML.stringify({ schema: "amc.a4-update-policy/v2", channel: "stable", versionPin: null, approvalRequired: true, windows: null, autoRollbackOn: [], enforcement }));
-export const BLOCK = policy("block");
+const BLOCK = policy("block");
 export const NOTIFY = policy("notify");
 
 export interface Ran { failed: boolean; out: string; err: string; lines: string[] }
