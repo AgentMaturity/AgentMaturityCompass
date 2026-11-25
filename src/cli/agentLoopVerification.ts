@@ -1,6 +1,6 @@
 import { renderVerifyReport, verifyAgentRun } from "../agent/runReport.js";
 import type { AgentLoopCliIo } from "../cli-agent-options.js";
-import { agentRunExitCode, SEAL_CHECK_UNAVAILABLE, sealCheckVerdict, sealVerificationNotes, trustFromFlags, type TrustFlags } from "../cli-trust-flags.js";
+import { agentRunExitCode, HEAD_ANCHOR_UNAVAILABLE, SEAL_CHECK_UNAVAILABLE, sealCheckVerdict, sealVerificationNotes, trustFromFlags, type TrustFlags } from "../cli-trust-flags.js";
 import { recordedExecutionStatus } from "../execution/executionStatus.js";
 import { captureSessionSealStatus } from "../session/sessionSealVerification.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
@@ -20,7 +20,7 @@ export async function runAgentLoopVerification(sessionId: string, opts: TrustFla
   const erasure = Boolean(report.erasedReferences?.length || report.restoredAfterErasure?.length);
   const rendered = strict.status ? { ...report, ok: false, prefixVerified: false, ...(erasure ? {} : { status: undefined }) } : report;
   const sealNote = [...sealVerificationNotes({ ...seals, headAnchor: report.headAnchor }),
-    ...(strict.status ? [strict.status === SEAL_CHECK_UNAVAILABLE ? "Seal check unavailable." : "Head anchor unavailable."] : [])];
+    ...(strict.status === SEAL_CHECK_UNAVAILABLE ? ["Seal check unavailable."] : strict.status === HEAD_ANCHOR_UNAVAILABLE ? ["Head anchor unavailable."] : [])];
   const output = opts.json ? JSON.stringify({ ...report, ...seals, ...strict,
     ...(strict.status ? { prefixVerified: false } : {}), execution: recordedExecutionStatus(process.cwd(), sessionId, rendered.ok),
     ...(updateDecisions.length === 0 ? {} : { updateDecisions }) }, null, 2)

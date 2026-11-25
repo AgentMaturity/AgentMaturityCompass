@@ -21,7 +21,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import {
-  ACCEPT_HEAD_COMMAND, acceptanceSessionId, LEDGER_HEAD_ACCEPTED_AUDIT, moveHeadMark, readHeadMark, readStoreHead, sqliteStoreHistory, storeHoldsMark, workspaceIdentity,
+  ACCEPT_HEAD_COMMAND, acceptanceSessionId, LEDGER_HEAD_ACCEPTED_AUDIT, moveHeadMark, readHeadMark, readPathIdentity, readStoreHead, recordPathIdentity, sqliteStoreHistory, storeHoldsMark, workspaceIdentity,
   type HeadAnchorBackend
 } from "./ledgerHeadAnchor.js";
 
@@ -60,21 +60,30 @@ export function describeHeadChanges(changes: readonly HeadChange[]): string[] {
     + `${change.recorded.position}; the store now ends at ${change.store.position}.`);
 }
 
-/** Sign and record the acceptance, then move the mark. `confirm` sees the changes and returns false to stop. */
+/**
+ * Sign and record the acceptance, then move the marks, and with a changed identity the path record. `confirm` sees
+ * what will be accepted, in plain lines, and returns false to stop.
+ */
 export async function acceptOlderLedgerHead(inputWorkspace: string, reason: string,
-  confirm: (changes: readonly HeadChange[]) => Promise<boolean>): Promise<{ accepted: readonly HeadChange[]; eventId: string } | null> {
+  confirm: (lines: readonly string[]) => Promise<boolean>): Promise<{ accepted: readonly HeadChange[]; eventId: string } | null> {
   const workspace = realpathSync(inputWorkspace);
   const actor = operator(workspace);
   const why = reason.trim();
   if (why.length === 0 || why.length > MAX_REASON) throw new Error(`--reason must say why, in 1 to ${MAX_REASON} characters.`);
   const identity = workspaceIdentity(workspace);
   const changes = pendingHeadChanges(workspace, identity);
-  if (changes.length === 0) throw new Error("Nothing to accept: the evidence here still holds the newest records this machine wrote.");
-  if (!await confirm(changes)) return null;
+  const anchored = readPathIdentity(workspace)?.sha256;
+  const identityChange = anchored !== undefined && anchored !== identity ? { from: anchored } : undefined;
+  if (changes.length === 0 && identityChange === undefined) {
+    throw new Error("Nothing to accept: the evidence here still holds the newest records this machine wrote.");
+  }
+  const lines = [...(identityChange ? [`Workspace identity: this machine anchored ${identityChange.from.slice(0, 16)}… at this path; the evidence `
+    + `here is signed by ${identity.slice(0, 16)}….`] : []), ...describeHeadChanges(changes)];
+  if (!await confirm(lines)) return null;
   // The acceptance row is the next event of the evidence ledger; its position is signed, then checked under the lock.
   const acceptanceRowPosition = readStoreHead(workspace, "sqlite").count + 1;
-  const body = { schema: "amc.ledger-head-acceptance/v1", workspace: workspaceScope(workspace), identity, changes, acceptanceRowPosition, reason: why,
-    at: Date.now(), actor };
+  const body = { schema: "amc.ledger-head-acceptance/v1", workspace: workspaceScope(workspace), identity, ...(identityChange ? { identityChange } : {}),
+    changes, acceptanceRowPosition, reason: why, at: Date.now(), actor };
   const bytes = Buffer.from(canonicalize(body));
   const digest = sha256Hex(bytes);
   const assertOperator = () => {
@@ -88,7 +97,8 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
     try {
       runImmediateTransaction(ledger.db, () => {
         lock?.assertHeld();
-        if (canonicalize(pendingHeadChanges(workspace, identity)) !== canonicalize(changes) || sqliteStoreHistory(ledger.db).eventCount + 1 !== acceptanceRowPosition) {
+        if (canonicalize(pendingHeadChanges(workspace, identity)) !== canonicalize(changes) || sqliteStoreHistory(ledger.db).eventCount + 1 !== acceptanceRowPosition
+          || readPathIdentity(workspace)?.sha256 !== anchored) {
           throw new Error("The evidence or this machine's record changed while you were confirming. Nothing was written; run the command again.");
         }
         assertOperator();
@@ -111,6 +121,9 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
       if (!moveHeadMark(workspace, change.backend, identity, change.epoch + 1, digest, expected, change.backend === "jsonl")) {
         throw new Error(`The acceptance was recorded (event ${eventId}), but this machine's record could not be moved. Run the command again.`);
       }
+    }
+    if (identityChange && !recordPathIdentity(workspace, identity)) {
+      throw new Error(`The acceptance was recorded (event ${eventId}), but this machine's identity record could not be moved. Run the command again.`);
     }
     return { accepted: changes, eventId };
   } finally { lock?.release(); }

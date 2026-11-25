@@ -11,14 +11,14 @@ const CONFIRM_WORD = "accept";
 export function registerSessionHeadCommand(session: Command): void {
   session
     .command("accept-head")
-    .description("Accept, as a person, that this workspace's evidence now ends earlier than this machine recorded (an older copy restored on purpose)")
+    .description("Accept, as a person, an older copy of this workspace's evidence or a workspace re-created at this path")
     .requiredOption("--reason <text>", "why the older evidence is accepted; recorded in the signed row")
     .action(async (opts: { reason: string }) => {
-      const { acceptOlderLedgerHead, describeHeadChanges } = await import("./session/ledgerHeadAcceptance.js");
+      const { acceptOlderLedgerHead } = await import("./session/ledgerHeadAcceptance.js");
       const { readTypedLine } = await import("./setup/codingAdoption.js");
       try {
-        const result = await acceptOlderLedgerHead(process.cwd(), opts.reason, async changes => {
-          for (const line of describeHeadChanges(changes)) console.log(line);
+        const result = await acceptOlderLedgerHead(process.cwd(), opts.reason, async lines => {
+          for (const line of lines) console.log(line);
           console.log("Accepting means verification on this machine will no longer report the evidence after that point as removed.");
           console.log("A signed record of who accepted it, and why, is added to the evidence ledger.");
           return (await readTypedLine(`Type ${CONFIRM_WORD} to record this, or anything else to stop: `))?.trim() === CONFIRM_WORD;

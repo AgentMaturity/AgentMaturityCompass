@@ -20,9 +20,10 @@ import { printClaimResult, withClaimFields } from "./cli/claimOutput.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "./session/sessionOrphanDisposition.js";
 import type { SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
 import type { AgentRunVerification } from "./agent/runReport.js";
-import { HEAD_ANCHOR_OTHER_IDENTITY_NOTE, HEAD_ANCHOR_UNCHECKED_NOTE, type HeadAnchorReport } from "./session/ledgerHeadAnchor.js";
+import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE, HEAD_ANCHOR_UNCHECKED_NOTE, type HeadAnchorReport } from "./session/ledgerHeadAnchor.js";
 export const SEAL_CHECK_UNAVAILABLE = "seal-check-unavailable";
 export const HEAD_ANCHOR_UNAVAILABLE = "head-anchor-unavailable";
+export const HEAD_ANCHOR_IDENTITY_CHANGED = "head-anchor-identity-changed";
 
 export interface TrustFlags {
   pubkey?: string;
@@ -152,10 +153,16 @@ function quarantineExitCode(rollbackChecked: boolean | undefined, flags: Quarant
 
 type RequiredChecks = Pick<TrustFlags, "requireSealCheck" | "requireHeadAnchor">;
 
-/** A required check (seal checkpoint, head anchor) that could not be performed on an otherwise verified result: exit 3. */
+/**
+ * A required check (seal checkpoint, head anchor) that could not be performed on an otherwise verified result: exit 3.
+ * A changed workspace identity at an anchored path is exit 3 whatever the flags and whatever the anchoring.
+ */
 export function sealCheckVerdict(result: { ok: boolean; status?: string; payloadsNotEvaluated?: readonly string[]; trustRoot?: { anchored: boolean };
-  headAnchor?: Pick<HeadAnchorReport, "checked"> } & Partial<SessionSealDowngradeStatus>, flags: RequiredChecks):
-  { ok: false; status: typeof SEAL_CHECK_UNAVAILABLE | typeof HEAD_ANCHOR_UNAVAILABLE } | { ok?: never; status?: never } {
+  headAnchor?: Pick<HeadAnchorReport, "checked" | "status"> } & Partial<SessionSealDowngradeStatus>, flags: RequiredChecks):
+  { ok: false; status: typeof SEAL_CHECK_UNAVAILABLE | typeof HEAD_ANCHOR_UNAVAILABLE | typeof HEAD_ANCHOR_IDENTITY_CHANGED } | { ok?: never; status?: never } {
+  if (result.headAnchor?.status === "identity-changed" && (result.ok || result.status === VERIFIED_WITH_QUARANTINE) && !result.payloadsNotEvaluated?.length) {
+    return { ok: false, status: HEAD_ANCHOR_IDENTITY_CHANGED };
+  }
   const verified = result.trustRoot?.anchored !== false && (result.ok || result.status === VERIFIED_WITH_QUARANTINE) && !result.payloadsNotEvaluated?.length;
   if (flags.requireSealCheck && verified && (result.sealDowngradeChecked !== true || Boolean(result.legacySealsWithoutPosition))) {
     return { ok: false, status: SEAL_CHECK_UNAVAILABLE };
@@ -165,11 +172,12 @@ export function sealCheckVerdict(result: { ok: boolean; status?: string; payload
 }
 
 export function ledgerExitCode(result: { ok: boolean; trustRoot: { anchored: boolean; monitorAdmission?: IssuerAdmission };
-  status?: string; payloadsNotEvaluated?: readonly string[]; headAnchor?: Pick<HeadAnchorReport, "checked"> }
+  status?: string; payloadsNotEvaluated?: readonly string[]; headAnchor?: Pick<HeadAnchorReport, "checked" | "status"> }
   & Partial<Omit<QuarantineVerification, "status"> & SessionSealDowngradeStatus>,
   trust: TrustContext, flags: QuarantineFlags & RequiredChecks = {}): 0 | 1 | 2 | 3 {
   const quarantined = result.status === VERIFIED_WITH_QUARANTINE;
-  const unavailable = result.status === SEAL_CHECK_UNAVAILABLE || result.status === HEAD_ANCHOR_UNAVAILABLE || sealCheckVerdict(result, flags).status !== undefined;
+  const unavailable = result.status === SEAL_CHECK_UNAVAILABLE || result.status === HEAD_ANCHOR_UNAVAILABLE || result.status === HEAD_ANCHOR_IDENTITY_CHANGED
+    || sealCheckVerdict(result, flags).status !== undefined;
   if ((!result.ok && !quarantined && !unavailable) || (result.payloadsNotEvaluated?.length ?? 0) > 0) return 1;
   if (result.trustRoot.anchored) return unavailable ? 3
     : quarantined ? quarantineExitCode(result.rollbackChecked, flags) : 0;
@@ -220,7 +228,7 @@ export function verifyAllExit(out: { status?: string; rollbackChecked?: boolean;
   if (code !== 0) process.exit(code);
   // A skipped critical check was never performed: withhold PASS rather than exit 0 on it (WP37).
   if (out.status === "INCOMPLETE") incomplete();
-  if (out.status === SEAL_CHECK_UNAVAILABLE || out.status === HEAD_ANCHOR_UNAVAILABLE) process.exit(3);
+  if (out.status === SEAL_CHECK_UNAVAILABLE || out.status === HEAD_ANCHOR_UNAVAILABLE || out.status === HEAD_ANCHOR_IDENTITY_CHANGED) process.exit(3);
   if (out.status === VERIFIED_WITH_QUARANTINE) {
     const quarantineCode = quarantineExitCode(out.rollbackChecked, flags);
     if (quarantineCode !== 0) process.exit(quarantineCode);
@@ -230,9 +238,9 @@ export function verifyAllExit(out: { status?: string; rollbackChecked?: boolean;
   if (out.checks.some((check) => check.id === "esign-signatures" && check.status === "WARN")) process.exit(3);
 }
 
-export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "otherIdentityAtPath"> }): string[] {
-  const head = out.headAnchor?.checked === false
-    ? [HEAD_ANCHOR_UNCHECKED_NOTE, ...(out.headAnchor.otherIdentityAtPath ? [HEAD_ANCHOR_OTHER_IDENTITY_NOTE] : [])] : [];
+export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "status"> }): string[] {
+  const head = out.headAnchor?.status === "identity-changed" ? [HEAD_ANCHOR_IDENTITY_CHANGED_NOTE]
+    : out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : [];
   if (out.sealDowngradeChecked === undefined || out.legacySeals === undefined) return head;
   const seals = out.legacySeals === 1 ? "seal" : "seals";
   const check = out.sealDowngradeChecked ? "the local checkpoint covers seals at or after its position"
@@ -240,7 +248,7 @@ export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> &
   return [`Found ${out.legacySeals} legacy ${seals}, and ${check}.`, ...head];
 }
 
-export function workspaceVerificationHeadline(out: { status: string; rollbackChecked?: boolean; headAnchor?: Pick<HeadAnchorReport, "checked"> }
+export function workspaceVerificationHeadline(out: { status: string; rollbackChecked?: boolean; headAnchor?: Pick<HeadAnchorReport, "checked" | "status"> }
   & Partial<SessionSealDowngradeStatus>): string {
   const headline = out.status === VERIFIED_WITH_QUARANTINE ? "Workspace verified with quarantined sessions." : `status: ${out.status}`;
   const notes = [out.rollbackChecked === false ? QUARANTINE_ROLLBACK_UNCHECKED : "", ...sealVerificationNotes(out)];

@@ -14,9 +14,11 @@
  * marked must be present, verified and still hold its mark, whatever the backend marker says.
  *
  * Marks are keyed by the workspace's path AND its identity: the sha256 of the monitor (ledger-row) public key that
- * verification authenticates the store against, the value `--expect-monitor` pins. A workspace re-created at the same
- * path has a new key, so it is a new workspace with no mark (`checked: false`), not a removal. A per-path mark names
- * the last identity marked at the path, so verification can say when this machine has marks for another identity there.
+ * verification authenticates the store against, the value `--expect-monitor` pins. A per-path record names the
+ * identity this machine anchored at the path. A store that verifies under another identity (replaced, re-signed with
+ * a new key, or a workspace re-created over old evidence) is its own outcome, `head-anchor-identity-changed` (exit 3),
+ * whatever the flags. Only two things move the path record: `amc init` creating a workspace where no evidence store
+ * exists, and the person-run signed `amc session accept-head`. Seals record it only where none exists yet.
  *
  * Writing a mark never fails a write: any error records nothing and verification reports the anchor as not checked.
  * The anchor never makes a reader or writer refuse; it affects verification verdicts only. A mark only rises, so an
@@ -37,15 +39,13 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
 export type HeadAnchorBackend = "sqlite" | "jsonl";
-export type HeadAnchorStatus = "matched" | "store-shorter" | "store-different" | "store-missing" | "unaccepted-move"
+export type HeadAnchorStatus = "matched" | "store-shorter" | "store-different" | "store-missing" | "unaccepted-move" | "identity-changed"
   | "no-mark" | "mark-unreadable" | "unsupported-backend" | "not-checked";
 /** `checked` is true only when a mark on this machine was compared with the verified store. */
 export interface HeadAnchorReport {
   readonly checked: boolean;
   readonly position: number | null;
   readonly status: HeadAnchorStatus;
-  /** This machine has head marks at this path for another workspace identity (re-created workspace, rotated or replaced key). */
-  readonly otherIdentityAtPath?: true;
 }
 export interface HeadAnchorFinding extends HeadAnchorReport {
   readonly problem?: string;
@@ -65,7 +65,8 @@ export const ACCEPT_HEAD_COMMAND = "amc session accept-head";
 export const LEDGER_HEAD_ACCEPTED_AUDIT = "LEDGER_HEAD_ACCEPTED";
 const NEXT_STEP = ` If you restored an older copy on purpose, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.`;
 export const HEAD_ANCHOR_UNCHECKED_NOTE = "This machine has no record of where this evidence ended, so removal of the newest evidence cannot be detected here.";
-export const HEAD_ANCHOR_OTHER_IDENTITY_NOTE = "This machine has head marks for a different workspace identity at this path.";
+export const HEAD_ANCHOR_IDENTITY_CHANGED_NOTE = "This machine anchored a different workspace identity at this path; the store was replaced or the "
+  + `workspace was re-created. If that was you, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.`;
 const STORE_NAME: Record<HeadAnchorBackend, string> = { sqlite: "evidence ledger", jsonl: "session log" };
 
 const epochKey = (workspace: string, backend: HeadAnchorBackend, identity: string) =>
@@ -79,12 +80,22 @@ export function workspaceIdentity(workspace: string): string {
   return sha256Hex(Buffer.from(boundProviderKey(workspace, "ledger-row")?.publicKeyPem ?? getPublicKeyPem(workspace, "monitor"), "utf8"));
 }
 
-/** Whether the last identity this machine marked at this path is another one. */
-function otherIdentityAtPath(workspace: string, identity: string | null): boolean {
+/** The identity this machine anchored at this path, or null when it anchored none. Throws when the state is unreadable. */
+export function readPathIdentity(workspace: string): HighWaterEntry | null {
+  return readHighWater(pathKey(workspace));
+}
+
+/** Move the path record to `identity` (init of a fresh workspace, or a signed owner acceptance). */
+export function recordPathIdentity(workspace: string, identity: string): boolean {
+  const seen = readPathIdentity(workspace);
+  return seen?.sha256 === identity || recordHighWater(pathKey(workspace), (seen?.sequence ?? 0) + 1, identity);
+}
+
+/** `amc init` of a new workspace: the path record follows, only when no evidence store exists here. Never throws. */
+export function recordCreatedWorkspaceIdentity(workspace: string): void {
   try {
-    const seen = readHighWater(pathKey(workspace));
-    return seen !== null && seen.sha256 !== identity;
-  } catch { return false; }
+    if (!pathExists(jsonlEventsPath(workspace))) recordPathIdentity(workspace, workspaceIdentity(workspace));
+  } catch { /* availability first: verification reports what it finds */ }
 }
 /** The audit session of one acceptance, named by the digest its epoch mark carries. */
 export const acceptanceSessionId = (digest: string) => `ledger-head-acceptance-${digest.slice(0, 32)}`;
@@ -100,7 +111,7 @@ export function readHeadMark(workspace: string, backend: HeadAnchorBackend, iden
 
 /** Read both marks before any store is read, so a seal during verification never puts the mark past the snapshot. */
 export function captureHeadMarks(workspace: string, identity: string | null):
-  CapturedHeadMarks & { digests: Partial<Record<HeadAnchorBackend, string>>; otherIdentityAtPath: boolean } {
+  CapturedHeadMarks & { digests: Partial<Record<HeadAnchorBackend, string>>; identityChanged: boolean } {
   const digests: Partial<Record<HeadAnchorBackend, string>> = {};
   const read = (backend: HeadAnchorBackend): HeadMark | "unreadable" => {
     if (identity === null) return { epoch: 0, mark: null };
@@ -110,7 +121,12 @@ export function captureHeadMarks(workspace: string, identity: string | null):
       return mark;
     } catch { return "unreadable"; }
   };
-  return { sqlite: read("sqlite"), jsonl: read("jsonl"), digests, otherIdentityAtPath: otherIdentityAtPath(workspace, identity) };
+  let identityChanged = false;
+  try {
+    const anchored = readPathIdentity(workspace);
+    identityChanged = anchored !== null && anchored.sha256 !== identity;
+  } catch { /* an unreadable state reports its marks as unreadable */ }
+  return { sqlite: read("sqlite"), jsonl: read("jsonl"), digests, identityChanged };
 }
 
 const comparable = (mark: HeadMark | "unreadable"): mark is HeadMark & { mark: HighWaterEntry } =>
@@ -169,8 +185,8 @@ export function recordLedgerHead(workspace: string, backend: string): void {
     if (head.count === 0 || head.last === undefined) return;
     if (mark !== null && !storeHoldsMark(head, mark)) return;
     recordHighWater(headKey(workspace, backend, identity, epoch), head.count, head.last);
-    const seen = readHighWater(pathKey(workspace));
-    if (seen?.sha256 !== identity) recordHighWater(pathKey(workspace), (seen?.sequence ?? 0) + 1, identity);
+    // Only the first anchor at a path names it; a different identity never moves the record from here.
+    if (readPathIdentity(workspace) === null) recordPathIdentity(workspace, identity);
   } catch { /* availability first: verification reports the anchor as not checked */ }
 }
 
@@ -286,8 +302,7 @@ export function workspaceHeadAnchor(marker: string | null, marks: ReturnType<typ
       failed ??= finding;
     }
   }
-  const primary = failed ?? (marker === "postgres" ? { checked: false, position: null, status: "unsupported-backend" as const }
+  const primary = failed ?? (marks.identityChanged ? { checked: true, position: null, status: "identity-changed" as const } : undefined) ?? (marker === "postgres" ? { checked: false, position: null, status: "unsupported-backend" as const }
     : marker === "jsonl" ? findings.jsonl : findings.sqlite) ?? { checked: false, position: null, status: "not-checked" as const };
-  return { report: { checked: primary.checked, position: primary.position, status: primary.status,
-    ...(marks.otherIdentityAtPath && !primary.checked ? { otherIdentityAtPath: true as const } : {}) }, problems };
+  return { report: { checked: primary.checked, position: primary.position, status: primary.status }, problems };
 }

@@ -21,7 +21,7 @@ import {
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "./utils/fs.js";
 import { sha256Hex } from "./utils/hash.js";
 import { canonicalize } from "./utils/json.js";
-import { openLedger } from "./ledger/ledger.js";
+import { openLedger } from "./ledger/ledger.js"; import { recordCreatedWorkspaceIdentity } from "./session/ledgerHeadAnchor.js";
 import { witnessingEnabled, workspaceIsNew } from "./transparency/configWitness.js";
 import { getAgentPaths } from "./fleet/paths.js";
 import {
@@ -345,7 +345,7 @@ export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath:
     saveTargetProfile(workspace, target, paths.agentId);
   }
 
-  openLedger(workspace).close();
+  openLedger(workspace).close(); if (isNew) recordCreatedWorkspaceIdentity(workspace); // head anchor: a fresh workspace names this path
   if (opts.witnessing !== false) witnessingEnabled(workspace, isNew);
 
   if (opts.actionPolicy === false) {

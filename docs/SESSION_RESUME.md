@@ -149,13 +149,16 @@ machine's records, not the workspace's own files: a store this machine recorded 
 so deleting the evidence ledger or switching the workspace to another storage backend also fails.
 
 The record belongs to one workspace identity: the fingerprint of the monitor key that verification checks the
-evidence against (the value `--expect-monitor` pins). A workspace deleted and created again at the same path has
-a new key, so it is a new workspace with no record yet (`checked: false`), not removed evidence. The same holds for
-a store replaced by one signed with a new key, and after the monitor key is rotated. In those cases, when this
-machine has records for another identity at the same path, verification adds the line "This machine has head
-marks for a different workspace identity at this path." and reports `headAnchor.otherIdentityAtPath: true`. Pin the
-monitor key with `--expect-monitor` to turn a replaced key into a failure, and use `--require-head-anchor` to make
-an unchecked result exit 3.
+evidence against (the value `--expect-monitor` pins). This machine also remembers which identity it anchored at each
+path. When the evidence at a path now verifies under a different identity (the store was replaced by one signed with
+another key, the workspace was re-created over old evidence, or the monitor key was rotated), verification exits 3
+with `ok: false` and `status: "head-anchor-identity-changed"`, and says: this machine anchored a different
+workspace identity at this path; the store was replaced or the workspace was re-created. No flag on the verify
+commands changes this. Two things clear it. `amc init` creating a workspace where no evidence store exists records
+the new identity for the path, because that is the normal way to start over. Otherwise run
+`amc session accept-head --reason "<why>"` yourself in a terminal: it adds a signed record, under the new identity,
+naming the old identity and your reason, and then moves this machine's record. Running `amc init` again over an
+existing evidence store leaves the record alone.
 
 What it detects: the end of the evidence cut off, or the store replaced by an older copy, on the machine that
 wrote the evidence. Records written after the last session seal or turn end are not yet covered: a session that is
