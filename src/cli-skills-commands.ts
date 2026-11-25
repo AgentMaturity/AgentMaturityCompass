@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { writeContained } from "./utils/containedFs.js";
 import { resolve } from "node:path";
 import type { Command } from "commander";
@@ -137,8 +137,15 @@ async function addFrom(folder: string, opts: AddPluginOptions, person: PersonChe
   const refused = await person(process.cwd(), "add", `add plugin ${manifest.name}${from}`);
   if (refused !== null) throw new Error(refused);
   const root = fetched === undefined ? folder : fetched.place(manifest.name);
-  if (fetched !== undefined && readClaudePluginManifest(root).manifestSha256 !== manifest.manifestSha256) throw new Error("The plugin changed while it was moved into place; nothing was recorded.");
-  const record = recordAddedPlugin({ name: manifest.name, root, manifestSha256: manifest.manifestSha256, ...(fetched === undefined ? {} : { source: fetched.source }) }, process.cwd());
+  let record: ReturnType<typeof recordAddedPlugin>;
+  try {
+    if (fetched !== undefined && readClaudePluginManifest(root).manifestSha256 !== manifest.manifestSha256) throw new Error("The plugin changed while it was moved into place; nothing was recorded.");
+    record = recordAddedPlugin({ name: manifest.name, root, manifestSha256: manifest.manifestSha256, ...(fetched === undefined ? {} : { source: fetched.source }) }, process.cwd());
+  } catch (error) {
+    // The copy this call placed is removed, so a later try is not refused as already present. A local folder is never touched.
+    if (fetched !== undefined) rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
   if (opts.json) { console.log(JSON.stringify({ ok: true, plugin: record, notActivated: manifest.notActivated }, null, 2)); return; }
   console.log(`Added plugin ${manifest.name}${from} at ${clean(record.root)} (manifest sha256 ${manifest.manifestSha256}). Its skills are listed as ${manifest.name}:<skill> and load only once reviewed.`);
   for (const part of manifest.notActivated) console.log(`Not activated: ${part.count} ${part.kind} entr${part.count === 1 ? "y" : "ies"} (AMC does not start a plugin's hooks, MCP servers, commands or agents).`);
@@ -146,7 +153,8 @@ async function addFrom(folder: string, opts: AddPluginOptions, person: PersonChe
 
 /**
  * HP-30 `--git`: refused for an agent's process before anything else; the URL and commit are checked; the person types
- * the host (no signed host allow-list exists for skills or extensions); only then is anything fetched. NOT TESTED.
+ * the host (no signed host allow-list exists for skills or extensions); only then is anything fetched. Tested with local
+ * repositories only (tests/pluginGitFetch.test.ts).
  */
 async function addPlugin(path: string | undefined, opts: AddPluginOptions, person: PersonCheck): Promise<void> {
   if (opts.git === undefined) {

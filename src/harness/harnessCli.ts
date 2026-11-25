@@ -6,7 +6,7 @@
  */
 import { existsSync, statSync } from "node:fs";
 import { extname, isAbsolute, resolve } from "node:path";
-import { runErasureRefusal, verifyAgentRun } from "../agent/runReport.js";
+import { runErasureRefusal, runErasureStatusName, verifyAgentRun } from "../agent/runReport.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import { boundedFile } from "../standard/externalEvidenceFiles.js";
 import { loadTrustContext } from "../trust/trustContext.js";
@@ -90,7 +90,7 @@ async function sessionRecord(workspace: string, sessionId: string): Promise<Reso
   const report = await verifyAgentRun(workspace, sessionId, loadTrustContext(), { reportSubjectErasures: true });
   const erasure = runErasureRefusal(report);
   if (erasure !== undefined) {
-    throw new HarnessCliError(`Session ${sessionId} reads as ${report.status ?? "an erasure finding"}, not verified: ${erasure} Its harness record is not used. Check it with: amc agent-loop verify ${sessionId}`);
+    throw new HarnessCliError(`Session ${sessionId} reads as ${runErasureStatusName(report)}, not verified: ${erasure} Its harness record is not used. Check it with: amc agent-loop verify ${sessionId}`);
   }
   if (!report.integrityOk) throw new HarnessCliError(`Session ${sessionId} does not verify, so its harness record is not used. Check it with: amc agent-loop verify ${sessionId}`);
   const rows = harnessRowsOf(events);

@@ -18,7 +18,7 @@ import { openLedger } from "../../src/ledger/ledger.js";
 import { AdapterRegistry } from "../../src/llm/adapter/adapterRegistry.js";
 import type { LlmAdapter } from "../../src/llm/adapter/adapterTypes.js";
 import { ANTHROPIC_CAPABILITIES } from "../../src/llm/adapter/providerCapabilities.js";
-import { LlmRuntime } from "../../src/llm/adapter/llmRuntime.js";
+import { LlmRuntime, type LlmRuntimeInit } from "../../src/llm/adapter/llmRuntime.js";
 import type { HttpResponse, HttpTransport } from "../../src/llm/adapter/transport.js";
 import { bodyFromChunks } from "../../src/llm/adapter/transport.js";
 import { toolCallId } from "../../src/llm/streamChunk.js";
@@ -254,6 +254,8 @@ export interface LoopHarnessOptions {
    * assert the exact number the schedule computes.
    */
   readonly retryRuntime?: LoopRetryRuntime;
+  /** The live text preview sink (`--stream`, stream-json); absent, the runtime writes no live text rows. */
+  readonly onLiveText?: LlmRuntimeInit["onLiveText"];
 }
 
 /**
@@ -314,6 +316,7 @@ export function loopHarness(options: LoopHarnessOptions): LoopHarness {
     credentials: new FixedCredentials(),
     registry,
     transport: options.transport ?? silentTransport,
+    ...(options.onLiveText === undefined ? {} : { onLiveText: options.onLiveText }),
     now: () => {
       clock += 5;
       return clock;

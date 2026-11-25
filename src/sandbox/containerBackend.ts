@@ -79,10 +79,9 @@ function containerProgram(configured: string, workspace: string): string {
 }
 
 function mountSource(workspace: string, rel: string): { readonly full: string; readonly rel: string } {
-  let resolved: { readonly full: string; readonly rel: string };
-  try { resolved = insideWorkspaceNoLinks(workspace, rel === "" ? "." : rel); }
+  let full: string;
+  try { full = realpathSync.native(insideWorkspaceNoLinks(workspace, rel === "" ? "." : rel).full); }
   catch (error) { throw new Refusal(`the folder ${rel || "."} cannot be mounted: ${message(error)}`); }
-  const full = realpathSync.native(resolved.full);
   if (!statSync(full).isDirectory()) throw new Refusal(`the folder ${rel || "."} cannot be mounted: it is not a directory`);
   if (within(join(workspace, ".amc"), full)) throw new Refusal("AMC's own .amc folder cannot be mounted into a container");
   return { full, rel: relative(workspace, full).split(sep).join("/") };
