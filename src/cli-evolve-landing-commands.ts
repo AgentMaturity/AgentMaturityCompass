@@ -58,8 +58,8 @@ export function registerEvolveLandingCommands(evolve: Command, failed: Failed): 
   const trust = evolve.command("trust").description("In a deployment workspace: the evaluator keys and safety suites an owner accepts evolve receipts from");
   for (const change of ["add", "remove"] as const) {
     trust.command(change).description(change === "add" ? "Pin an evaluator public key or approve a safety suite (owner)" : "Remove a pinned key or approved safety suite by its id (owner)")
-      .option("--evaluator-key <file-or-id>", change === "add" ? "evaluator public key PEM file (from amc evolve export)" : "fingerprint shown by amc evolve trust list")
-      .option("--safety-suite <file-or-id>", change === "add" ? "safety suite file; its pin is recorded" : "pin shown by amc evolve trust list")
+      .option(change === "add" ? "--evaluator-key <file>" : "--evaluator-key <id>", change === "add" ? "evaluator public key PEM file (from amc evolve export)" : "fingerprint shown by amc evolve trust list")
+      .option(change === "add" ? "--safety-suite <file>" : "--safety-suite <id>", change === "add" ? "safety suite file; its pin is recorded" : "pin shown by amc evolve trust list")
       .requiredOption("--session-token-file <file>", "owner session token from amc approvals login")
       .action(async (opts: { evaluatorKey?: string; safetySuite?: string; sessionTokenFile: string }) => { try { await trustAction(change, opts); } catch (error) { failed(`trust ${change}`, error); } });
   }

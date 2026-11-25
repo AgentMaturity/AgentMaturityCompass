@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "freezeActive": true,
-  "measuredAt": "2026-11-24T23:08:10.191Z",
-  "measuredOn": "725f0b2e16995cb88f922a037855394750ad73e3",
+  "measuredAt": "2026-11-25T00:05:01.138Z",
+  "measuredOn": "481c3e5104042f61d1b44a3f6c9c8bca2ee07705",
   "counts": {
-    "cliCommandPaths": 1348,
-    "cliInventoryPaths": 1348,
+    "cliCommandPaths": 1354,
+    "cliInventoryPaths": 1354,
     "stationPacks": 41,
     "stationPackQuestions": 723
   },
