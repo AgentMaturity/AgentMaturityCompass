@@ -45,7 +45,7 @@ import { oneLineText } from "../utils/terminalEscape.js";
 import { selectSqliteSealPrefix, verifySqliteSessionSeal } from "../session/sqliteSessionSealVerification.js";
 import { combinedSealDowngradeStatus, recordSessionSealStatus, sessionSealVerification, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 import { quarantineJournalProblems } from "../session/sessionQuarantineJournal.js";
-import { checkLedgerHeadAnchor, sqliteStoreHistory, workspaceHeadAnchor, type HeadAnchorFinding, type HeadAnchorReport } from "../session/ledgerHeadAnchor.js";
+import { captureHeadMarks, checkCapturedHead, inspectSqliteHeadAnchor, workspaceHeadAnchor, type HeadAnchorFinding, type HeadAnchorReport, type SqliteHeadView } from "../session/ledgerHeadAnchor.js";
 import type { EvidenceEvent } from "../types.js";
 import { admitKey, type IssuerAdmission } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
@@ -681,7 +681,8 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   let auditsRead = false;
   let alternateSealStatus: SessionSealDowngradeStatus | undefined;
   let marker: ReturnType<typeof readSessionStoreMarker> = null;
-  const anchor = options.headAnchor === true && continuation === undefined, anchorFound: { sqlite?: HeadAnchorFinding; jsonl?: HeadAnchorFinding } = {};
+  // Marks are read before any store, and drive the comparison: a store this machine marked must be present and verified.
+  const marks = options.headAnchor === true && continuation === undefined ? captureHeadMarks(workspacePath) : undefined, anchorSeen: { sqlite?: SqliteHeadView; jsonl?: HeadAnchorFinding } = {};
   // An explicit monitor pin wins over the environment. Normalize both to lowercase hex.
   const expectedFingerprint =
     (options.expectedMonitorFingerprint ?? process.env["AMC_EXPECTED_MONITOR_FINGERPRINT"])?.trim().toLowerCase() || null;
@@ -721,7 +722,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     let alternate: ReturnType<typeof resolveSessionOrphanDispositions> = { findings: [], warnings: [], rollbackChecked: false };
     chainErrors.push(...verifyAlternateBackendEvidence(workspacePath, expectedFingerprint, options.trust, liveness,
       options.sessionQuarantine ? result => { alternate = result; } : undefined, status => { alternateSealStatus = status; },
-      anchor ? found => { anchorFound.jsonl = found; } : undefined));
+      marks ? history => { anchorSeen.jsonl = checkCapturedHead(marks.jsonl, "jsonl", history); } : undefined));
     if (ledger) {
       const scope = jsonlBackend ? undefined : continuation && options.isolateSessionOrphans ? "continuation" : options.sessionQuarantine ? "workspace" : undefined;
       const selected = ledger;
@@ -734,7 +735,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
         sessionLifecycle = verifySessions(selected, workspacePath, chainErrors, staleAfterMs, liveness, continuation, scope);
         verifyRuns(selected, workspacePath, chainErrors);
         verifyOutcomeEvents(selected, workspacePath, chainErrors);
-        if (anchor) anchorFound.sqlite = checkLedgerHeadAnchor(workspacePath, "sqlite", sqliteStoreHistory(selected.db));
+        if (marks) anchorSeen.sqlite = inspectSqliteHeadAnchor(marks, selected.db);
         options.onVerifiedLedger?.(selected);
       };
       if (selected.db.inTransaction) verifySnapshot(); else selected.db.transaction(verifySnapshot)();
@@ -760,7 +761,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     ledger?.close();
   }
 
-  const headAnchor = anchor ? workspaceHeadAnchor(marker, anchorFound) : undefined;
+  const headAnchor = marks ? workspaceHeadAnchor(marker, marks, anchorSeen) : undefined;
   chainErrors.push(...headAnchor?.problems ?? []);
   const { rollbackChecked, sealStatus: sqliteSealStatus, ...sessions } = sessionLifecycle;
   const sealStatus = combinedSealDowngradeStatus(sqliteSealStatus, alternateSealStatus)

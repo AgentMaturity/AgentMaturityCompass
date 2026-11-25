@@ -28,11 +28,11 @@ import type { TrustContext } from "../trust/trustContext.js";
 import { sessionSealVerification, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 import { quarantineJournalProblems } from "../session/sessionQuarantineJournal.js";
 import { decodeSessionSeal } from "../trust/sessionSealFormat.js";
-import { checkLedgerHeadAnchor, type HeadAnchorFinding } from "../session/ledgerHeadAnchor.js";
+import type { StoreHistory } from "../session/ledgerHeadAnchor.js";
 
 type ReportQuarantine = (report: ReturnType<typeof resolveSessionOrphanDispositions>) => void;
 type ReportSeals = (report: SessionSealDowngradeStatus) => void;
-type ReportHeadAnchor = (finding: HeadAnchorFinding) => void;
+type ReportHeadAnchor = (history: StoreHistory) => void;
 
 export function verifyAlternateBackendEvidence(
   workspace: string,
@@ -94,7 +94,7 @@ function verifyJsonlEvidence(workspace: string, expectedMonitorFingerprint: stri
       const orphans = findSessionLifecycleOrphans(rows, records, liveness.now, liveness.legacyStaleAfterMs);
       errors.push(...orphans.filter(orphan => orphan.reasonCode !== "missing-lifecycle" && !accepted.has(orphan.sessionId)).map(describeSessionOrphan));
       reader.assertUnchanged();
-      onHeadAnchor?.(checkLedgerHeadAnchor(workspace, "jsonl", { eventCount: rows.length, eventHashAt: position => rows[position - 1]?.event_hash }));
+      onHeadAnchor?.({ eventCount: rows.length, eventHashAt: position => rows[position - 1]?.event_hash });
       if (resolved) {
         errors.push(...quarantineJournalProblems(resolved.warnings));
         onQuarantine?.(resolved);
