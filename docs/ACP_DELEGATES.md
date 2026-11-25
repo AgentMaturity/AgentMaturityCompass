@@ -1,0 +1,139 @@
+# ACP delegates and cross-vendor review
+
+AMC can also be the *client* side of the Agent Client Protocol (ACP). It starts another agent program that speaks ACP
+(a "delegate"), gives it one task, reads its reply, and stops it. This page covers how to set that up, what AMC
+controls and what it does not, and the cross-vendor review that can use a delegate or a model from another vendor.
+
+For AMC as an ACP *agent* that an editor starts, see [ACP](ACP.md).
+
+**Status.** This is new and has not been run against any real external ACP agent. It was checked only by compiling it.
+
+## What AMC controls, and what it does not
+
+AMC controls what it hands the delegate:
+
+- **The program.** Only a program named in the signed hosts file starts, and only if it still matches the copy a person
+  reviewed (the same check AMC uses for MCP servers).
+- **The environment.** The delegate gets the short list of variables the native shell gets, plus any extra variables the
+  signed file names. AMC credentials (`AMC_*`) and provider API keys are never passed, and the file cannot add them.
+- **The working folder.** By default a fresh, empty scratch folder outside the workspace, removed afterwards. The signed
+  file can name a workspace folder instead.
+- **Its permission requests.** When the delegate asks to take an action, the answer is "yes, once" only after a person
+  approves it through AMC's approval gate. Otherwise the answer is no. AMC never answers "always allow".
+- **File and terminal access through AMC.** Off unless the signed file turns them on. When on, each request runs as one of
+  AMC's own tools (`fs.read`, `fs.write`, `bash`) with all of AMC's rules, approvals and records.
+- **Time and size.** A wall-clock limit and an output limit from the signed file. Cancelling stops the delegate.
+
+AMC does **not** control the delegate's own tools. A delegate is a separate program that runs with your user rights.
+Whatever it does with its own tools happens outside AMC's rules, sandbox and records, which is why every delegation
+needs a person's approval and why its effect is recorded as unknown.
+
+The delegate's reply is untrusted text. AMC removes secrets it recognises, keeps it inside AMC's fence (a marked block
+that tells the model it is data, not instructions), notes lines that read like instructions to a model, and escapes it
+before printing it in a terminal.
+
+## The hosts file
+
+Write `.amc/hosts.yaml`:
+
+```yaml
+hosts:
+  version: 1
+  delegates:
+    - id: reviewer-agent
+      command: /usr/local/bin/example-acp-agent   # an absolute path, or a program name found on PATH
+      args: ["--acp"]                              # use absolute paths for any script argument
+      vendor: google                                # the vendor of the model behind it, as you declare it
+      # workingDirectory: tools/sandbox            # optional; a folder inside the workspace
+      capabilities: { readTextFile: false, writeTextFile: false, terminal: false }
+      limits: { wallClockMs: 600000, maxOutputBytes: 65536 }
+  review:
+    crossVendor:
+      steps: ["final-output", "diff"]
+```
+
+The program name above is an example, not a real product. Then review and sign it:
+
+```
+amc acp sign-hosts
+```
+
+This hashes each delegate's program (and its script, for an interpreter such as `node agent.js`) and writes the result
+into the file before signing it. A delegate started through a launcher that can load code AMC cannot hash (`npx`, `uvx`,
+a shell script) is refused unless you accept that with `amc acp sign-hosts --allow-unpinned`. Edit the file later and you
+must sign it again; a changed program refuses to start until you do.
+
+Delegates are also refused when:
+
+- an organisation floor is installed (a delegate's own tools are outside it);
+- the folder has a `.amc/hooks.json` (a delegate's tools do not run your command hooks);
+- this machine has not trusted the folder's signed configuration (`amc trust workspace`);
+- AMC runs on Windows.
+
+## Using a delegate
+
+**From the agent.** The native tool `acp_delegate` (arguments: `delegate`, `prompt`) hands one prompt to a delegate.
+Like every built-in tool it is refused until your signed tools policy (`.amc/tools.yaml`) lists it, with action class
+`DATA_EXPORT`, because the prompt leaves AMC. It runs only with a person's signed approval. To let a delegate's
+permission requests reach a person, also list `acp_delegate_permission` with class `WRITE_HIGH`; without it every
+request is answered no. To use file or terminal access, list `fs.read`, `fs.write` or `bash` as well.
+
+**From the command line.** For a one-off task:
+
+```
+amc acp delegate reviewer-agent --prompt "Summarise the open questions in docs/plan.md"
+```
+
+There is no approval gate in a one-off run, so every permission request is answered no and no file or terminal access is
+offered. The command exits with 0 only when the delegate finished its turn normally.
+
+A file request from a delegate uses its own paths. With the default scratch folder those paths are outside the
+workspace, so AMC's file tools refuse them; file access is useful only with a `workingDirectory` inside the workspace.
+
+## What is recorded
+
+Each delegation writes these records, before the step each describes:
+
+- `ACP_DELEGATE_STARTED`: which delegate, the signed file's digest, the program's review state, the working folder,
+  the capabilities offered, the limits, and the prompt's digest and size (never the prompt).
+- `ACP_DELEGATE_PERMISSION`: for each permission request, digests of its id and title, its kind, the options offered,
+  and AMC's answer.
+- `ACP_DELEGATE_STOPPED`: the stop reason (the delegate's, or AMC's: `timed-out`, `cancelled`, `output-limit`,
+  `protocol-error`), how much text was kept and dropped, and the reply's digest.
+
+From the agent, these are rows in the session's signed evidence, next to the tool call's own `ACP_DELEGATE` row; each
+file, terminal and permission request also has the normal record of the AMC tool it ran as. From the command line they
+are written to the workspace ledger. `amc acp sign-hosts` writes `ACP_HOSTS_SIGNED`; a refused one-off run writes
+`ACP_DELEGATE_REFUSED`.
+
+## Cross-vendor review
+
+A cross-vendor review asks a model from a different vendor than the one that wrote some work to look it over. It is
+advice. It can add a finding for a person to look at; it can never approve, allow, or replace a person's approval. Its
+record says `advisory: true` and `canApprove: false`.
+
+```
+amc eval cross-review --session <sessionId> --reviewer openai --reviewer-model <model>
+amc eval cross-review --diff change.diff --author-provider anthropic --reviewer acp:reviewer-agent
+```
+
+How the vendors are known:
+
+- A session's author is read from the session's signed request records. A session that switched routes has every
+  route it used, and the reviewer must differ from all of them.
+- A model reviewer runs as its own short, signed session with no tools (the same way AMC's suite judge runs). AMC checks
+  that this session used exactly the route that was asked for.
+- A diff's author (`--author-provider`) and a delegate's vendor (`vendor:` in the hosts file) are declared by a person,
+  and the record says so.
+- Vendors come from a fixed list of first-party routes: Anthropic, OpenAI (including Azure OpenAI), Google Gemini,
+  DeepSeek, Mistral and xAI. A route through an aggregator or a local server (OpenRouter, Together, Fireworks, Groq,
+  Ollama, LM Studio, vLLM, llama.cpp, the stand-in model) has no known vendor.
+
+The review is refused, and the refusal recorded (`CROSS_VENDOR_REVIEW_REFUSED`), when the reviewer is from the same
+vendor as an author, or when either vendor is unknown. A completed review writes `CROSS_VENDOR_REVIEW` with the
+verdict: `finding`, `no-finding`, or `no-verdict` when the reply had no readable verdict line.
+
+The `review.crossVendor` rule in the hosts file names the review steps (`final-output`, `diff`) and action classes for
+which a review must be cross-vendor; each review record says whether the rule asked for it. Today only the
+`amc eval cross-review` command reads the rule. Nothing reviews tool calls of the named action classes as they happen,
+and the suite evaluator's judge is unchanged.

@@ -73,6 +73,8 @@ Use this page to reach the shortest evidence-backed path for your task. AMC's pu
 - [Agent Loop Continuity](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/AGENT_LOOP_CONTINUITY.md): `--continue`, plan mode, steering over IPC, `--stop` run limits, AMC.md and `@path` imports, per-turn context accounting
 - [Headless native runs](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NATIVE_HEADLESS.md): stdin prompt, `--output-format text|json|stream-json`, exit codes
 - [Agent Client Protocol](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/ACP.md): `amc acp` for Zed and JetBrains, permission requests, tool kinds, negotiation with the SDKs
+- [ACP delegates and cross-vendor review](ACP_DELEGATES.md): AMC as an ACP client that hands one task to a reviewed external agent, what it controls and what it does not, and `amc eval cross-review`
+- [Remote execution seam](REMOTE_EXECUTION_SEAM.md): the contract a future container, SSH or virtual-machine backend for the native shell must meet; no remote backend ships
 - [Native Command Hooks](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NATIVE_HOOKS.md)
 - [Declarative Config Layers And Provenance](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DECLARATIVE_CONFIG.md)
 - [Native Agent Workflow](NATIVE_AGENT_WORKFLOW.md): the built-in tools (`fs.read`, `fs.write`, `fs.edit`, `apply_patch`, `ls`, `glob`, `grep`, `bash`), their bounds, and how the signed policy grants them
