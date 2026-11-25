@@ -2,12 +2,13 @@
  * HP-43: replay of a tool result whose full output was spilled to the content-addressed spill store.
  *
  * The loop is given the recorded preview (the signed `tool/result` payload), because that is what the model read. A
- * new spill would mint a new locator and change the preview, so replay never spills again. What replay proves instead:
+ * new spill would mint a new locator and change the preview, so replay never spills again. What replay checks instead:
  * the full object still matches its signed commitment (read through `readSpilled`, which checks the stored size, the
  * ciphertext and the plaintext digest), and the spill policy of this build, given those full bytes and the recorded
  * locator, decides to spill and produces exactly the recorded preview. A difference is reported, never repaired.
  */
 import type { EvidenceEvent } from "../types.js";
+import { readContained } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { SPILL_SUBJECT_META_KEY } from "../session/spill/spillInput.js";
@@ -24,7 +25,7 @@ export interface SpillDifference {
   readonly actual: string;
 }
 
-export type SpilledResultCheck =
+type SpilledResultCheck =
   | { readonly status: "not-spilled" }
   | { readonly status: "refused"; readonly reason: string }
   | { readonly status: "checked"; readonly bytes: number; readonly difference: SpillDifference | null };
@@ -61,7 +62,13 @@ export function checkSpilledResult(workspace: string, result: EvidenceEvent, com
   const config = resolveSpillPolicyConfig();
   // A preview above this build's inline limit would be spilled again in the replay session.
   if (preview.byteLength > config.maxInlineBytes) return refusal("unsupported-spill");
-  const read = readSpilled(workspace, ref);
+  // Read the vault file once, contained, and parse the key from exactly those bytes (as replay does for blobs).
+  let vaultBytes: Buffer | undefined;
+  if (ref.v === 2 && process.env.AMC_NO_SIGN !== "1") {
+    try { vaultBytes = readContained(workspace, ".amc/vault.amcvault", 16 * 1024 * 1024); }
+    catch { return refusal("payload-key-unavailable"); }
+  }
+  const read = readSpilled(workspace, ref, undefined, vaultBytes);
   if (read.status !== "ok") {
     return refusal(read.status === "missing" || read.status === "unretrievable" ? "missing-payload"
       : read.status === "key-unavailable" ? "payload-key-unavailable"

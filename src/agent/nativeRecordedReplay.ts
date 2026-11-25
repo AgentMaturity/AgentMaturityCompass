@@ -123,7 +123,9 @@ function compareReplayHarness(workspace: string, original: HarnessRecord | null,
   const target = readWorkspaceHarness(workspace, REPLAY_AGENT);
   const recorded = original.run;
   const { providerId, model, params } = tape.steps[0]!.header;
-  const providerParams = sha256Hex(canonicalize({ domain: "amc.harness/provider-params/v1", providerId, model, params: params ?? {} }));
+  // The header's params carry the route's cache retention (llmRuntime adds it); the recorded run hashed the route params.
+  const routeParams = Object.fromEntries(Object.entries(params ?? {}).filter(([key]) => key !== "cacheRetention"));
+  const providerParams = sha256Hex(canonicalize({ domain: "amc.harness/provider-params/v1", providerId, model, params: routeParams }));
   const run = { model: { providerId, model }, providerParams, systemPrompt: recorded.systemPrompt,
     offeredTools: recorded.offeredTools, fallbackRoutes: [], loopSettings: sha256Hex(canonicalize(config)),
     composition: REPLAY_COMPOSITION, settings: runSettingsOf({ verifyOnStop: false }, { toolMode: "recorded", tools: "recorded" }) };

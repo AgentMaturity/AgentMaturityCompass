@@ -91,7 +91,7 @@ export function recordedRetryConfig(setting: unknown): RetryPolicyConfig | undef
   } catch { throw new RetryRefused("unsupported-retry-policy"); }
 }
 
-export interface RetryDifference {
+interface RetryDifference {
   /** Index into the recorded failed attempts, in run order. */
   readonly index: number;
   readonly attempt: number;

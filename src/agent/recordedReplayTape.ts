@@ -276,6 +276,7 @@ function loadStep(span: Span, index: number, prompts: ReadonlySet<string>, read:
     throw new ReplayUnavailable("unsupported-history");
   }
   const headers = rows.filter(row => row.event_type === "request/header").map(row => ({ row, meta: parseRequestHeaderMeta(row.meta_json) }));
+  if (headers.length === 0) throw new ReplayUnavailable("unsupported-history");
   const headerRow = headers.at(-1)!.row;
   const header = headers.at(-1)!.meta;
   const response = parse(responseSchema, JSON.parse(one(rows, "request/response").meta_json));
