@@ -116,7 +116,7 @@ export function createNativeSandboxBash(options: {
       }
       // HP-17: the signed policy alone may send the admitted command to a remote execution backend instead.
       const remote = admission.tool.nativeSandbox?.remote;
-      if (remote !== undefined) outcome = await runRemoteShell(remote.backend, { script: command, workspace, cwd, policy });
+      if (remote !== undefined) outcome = await runRemoteShell(remote, { script: command, workspace, cwd, policy });
       else {
         const backend = process.platform === "darwin" ? seatbeltNativeShell() : bwrapBackend();
         // Backends use their cwd as the mount root. Keep that root and change only the command's directory.

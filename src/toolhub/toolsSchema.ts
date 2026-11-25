@@ -164,8 +164,19 @@ export const toolDefinitionSchema = z.object({
     // Processes the shell may add to the user's count at launch (RLIMIT_NPROC); default 256.
     maxProcesses: z.number().int().min(1).max(4096).optional(),
     // HP-17: run the admitted command on a remote execution backend instead of the local one (src/sandbox/remoteExecution.ts).
-    // A name this build does not have refuses every call; this build has only "noop-refuse", which runs nothing.
-    remote: z.object({ backend: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/) }).strict().optional()
+    // A name this build does not have refuses every call. This build has "noop-refuse", which runs nothing, and
+    // "container", which needs the `container` block: the absolute path of a docker or podman program and an image
+    // pinned by digest (a tag alone is refused). `memoryMb` and `cpus` bound each container (defaults 1024 and 1).
+    remote: z.object({
+      backend: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+      container: z.object({
+        cli: z.string().min(2).max(4096).regex(/^\/[^\x00-\x1f\x7f]*$/, "the container program must be an absolute path"),
+        image: z.string().max(512).regex(/^[a-z0-9][a-z0-9._/:-]*@sha256:[a-f0-9]{64}$/, "the image must be pinned by digest: name@sha256:<64 hex>")
+      }).strict().optional(),
+      memoryMb: z.number().int().min(64).max(262_144).optional(),
+      cpus: z.number().min(0.1).max(256).optional()
+    }).strict().refine(remote => (remote.backend === "container") === (remote.container !== undefined),
+      "remote.container is required with backend container and allowed only with it").optional()
   }).strict().optional()
 }).superRefine((tool, ctx) => {
   // AMC overwrites the carrier argument, so it must never be an argument that carries a protected fact.
