@@ -321,6 +321,15 @@ describe("P1-25 real signed ledger checkpoint transitions", () => {
         expect(seedTime.findings).toEqual([]);
         const checkpointIndex = events.findIndex(event => event.id === checkpointRows[0]!.id);
         expect(timeline.eventTime(checkpointIndex, checkpointRows[0]!.ts).time.basis).toBe("claimed");
+        // HP-44: with the operator's trust given, a TSA certificate revoked at the token time makes the checkpoint invalid.
+        const revokedAt = attested.genTime;
+        const revoking = trustList([], { listId: "tsa-revocations", timestampRevocations: { issuedAt: revokedAt,
+          nextUpdate: new Date(Date.parse(revokedAt) + 86_400_000).toISOString(),
+          certificates: [{ certSha256: attested.tsa.certSha256, revokedAt, revocationReason: "key-compromise" }] } });
+        const revokedTimeline = ledgerTimeline(tsa.workspace, events, { anchors: [tsa.anchor], trust: { ...fixture.trust, lists: [...fixture.trust.lists, revoking] } });
+        expect(revokedTimeline.checkpoints).toEqual([{ sequence: 1, status: "invalid", genTime: null,
+          detail: `TST_TSA_REVOKED: TSA certificate ${attested.tsa.certSha256} was revoked at ${revokedAt} (key-compromise), at or before the token time ${attested.genTime}` }]);
+        expect(revokedTimeline.eventTime(seedIndex, seed!.ts).time.basis).toBe("claimed");
       });
     });
   });
