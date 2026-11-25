@@ -25,6 +25,7 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
+import { cli } from "./helpers/sessionOrphanCliFixtures.js";
 import { readTypedLine } from "../src/setup/codingAdoption.js";
 
 vi.mock("../src/setup/codingAdoption.js", async importOriginal => ({ ...await importOriginal<object>(), readTypedLine: vi.fn() }));
@@ -547,4 +548,29 @@ it("the batch run verifier (validation, monitoring) fails a cut store", async ()
   expect((await verifyAgentRuns(workspace, ["kept"], trust)).map(run => run.integrityOk)).toEqual([true]);
   cut("sqlite", "newest", { drop: "all" });
   expect((await verifyAgentRuns(workspace, ["kept"], trust)).map(run => run.integrityOk)).toEqual([false]);
+});
+
+describe("amc agent-loop verify and the head anchor", () => {
+  beforeEach(() => { vi.stubEnv("AMC_SESSION_STORE", "sqlite"); });
+  async function agentLoopVerify(...flags: string[]) {
+    const before = process.cwd();
+    process.chdir(workspace);
+    try {
+      const result = await cli("agent-loop", "verify", "kept", "--expect-monitor", monitor(), "--json", ...flags);
+      return { status: result.status, report: JSON.parse(result.out) as Record<string, unknown> };
+    } finally { process.chdir(before); }
+  }
+
+  it("exits 0 without the flag and 3 with --require-head-anchor on another machine, and 1 for a cut store here", async () => {
+    session("sqlite", "kept");
+    session("sqlite", "newest");
+    expect(await agentLoopVerify("--require-head-anchor")).toMatchObject({ status: 0, report: { headAnchor: { checked: true, status: "matched" } } });
+    const home = process.env.AMC_HOME!;
+    vi.stubEnv("AMC_HOME", join(root, "other-machine"));
+    expect(await agentLoopVerify()).toMatchObject({ status: 0, report: { headAnchor: { checked: false, status: "no-mark" } } });
+    expect(await agentLoopVerify("--require-head-anchor")).toMatchObject({ status: 3, report: { status: "head-anchor-unavailable" } });
+    vi.stubEnv("AMC_HOME", home);
+    cut("sqlite", "newest", { drop: "all" });
+    expect(await agentLoopVerify("--accept-quarantined", "--accept-unanchored-quarantine")).toMatchObject({ status: 1, report: { ok: false, headAnchor: { status: "store-shorter" } } });
+  });
 });
