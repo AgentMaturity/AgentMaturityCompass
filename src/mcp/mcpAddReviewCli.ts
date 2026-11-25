@@ -7,7 +7,7 @@
 import { existsSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
-import { loadNativeMcpConfiguration, nextProjectMcpReviewGeneration, recordProjectMcpReview, resolveNativeMcpServer, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
+import { loadNativeMcpConfiguration, nextProjectMcpReviewGeneration, recordMcpBindingSeen, recordProjectMcpReview, resolveNativeMcpServer, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { loadVerifiedToolsConfigSnapshot, prepareToolsConfigPair, toolsConfigPath } from "../toolhub/toolhubValidators.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import type { ActionClass } from "../types.js";
@@ -96,6 +96,7 @@ function publishMcpReview(input: McpAddReviewInput, reviewed: NativeMcpConfigura
   const written = writeScopedMcpConfig(input.dirs, input.scope, reviewed, true);
   const signaturePath = `${written.path}.sig`;
   writeFileAtomic(signaturePath, signatureBytes, 0o600);
+  recordMcpBindingSeen(input.workspace, input.config.server.id);
   if (input.scope === "project") recordProjectMcpReview(input.workspace, loadNativeMcpConfiguration(written.path, written.sha256, { noFollow: true }));
   const pinState = nativeMcpPinState(reviewed);
   const pinLabel = nativeMcpPinLabel(pinState);

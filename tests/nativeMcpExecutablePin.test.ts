@@ -283,3 +283,77 @@ it.skipIf(process.platform === "win32")("checks the executable before the Window
     vi.resetModules();
   }
 });
+
+// Round 3: a native binary whose name or arguments launch other code is never "binary pinned".
+describe.skipIf(process.platform === "win32")("native launchers and launching arguments", () => {
+  it.each([
+    ["gawk", ["-f", "prog.awk"]], ["mawk", ["-f", "prog.awk"]], ["lua", ["s.lua"]], ["luajit", ["s.lua"]],
+    ["julia", ["s.jl"]], ["wasmtime", ["s.wasm"]], ["qemu-x86_64", ["srv"]], ["dart", ["run", "s.dart"]],
+    ["swift", ["s.swift"]], ["mono", ["s.exe"]], ["tclsh", ["s.tcl"]], ["expect", ["s.exp"]],
+    ["mise", ["exec", "--", "npx", "pkg"]], ["volta", ["run", "npx", "pkg"]], ["fnm", ["exec", "npx"]], ["pixi", ["run", "s"]],
+    ["micromamba", ["run", "python", "s.py"]], ["flock", ["lockfile", "npx", "pkg"]], ["chroot", ["/", "npx"]],
+    ["setsid", ["npx"]], ["taskset", ["1", "npx"]], ["su", ["-c", "npx"]], ["bwrap", ["npx"]], ["firejail", ["npx"]],
+    ["systemd-run", ["npx"]], ["strace", ["npx"]], ["valgrind", ["npx"]], ["gdb", ["-x", "g.py"]],
+    ["caffeinate", ["-i", "npx", "pkg"]], ["script", ["-q", "/dev/null", "npx", "pkg"]], ["sandbox-exec", ["-n", "no-network", "npx"]],
+    ["xcrun", ["python3", "s.py"]], ["osascript", ["s.scpt"]], ["lldb", ["-s", "cmds"]], ["open", ["-a", "X"]], ["login", ["-f", "u"]],
+  ] as const)("a native copy named %s %j is not pinned", (command, args) => {
+    fixtureBinary(command);
+    const launch = { command, args, cwd, env: { PATH: cwd } };
+    expect(() => reviewMcpExecutable(launch, false)).toThrow("explicit acknowledgement");
+    expect(reviewMcpExecutable(launch, true)).toEqual({ kind: "acknowledged-unpinned", launcher: "indirect launcher" });
+  });
+
+  it.skipIf(process.platform !== "darwin").each([
+    ["/usr/bin/caffeinate", ["-i", "npx", "pkg"]], ["/usr/bin/script", ["-q", "/dev/null", "npx", "pkg"]],
+    ["/usr/bin/sandbox-exec", ["-n", "no-network", "npx"]], ["/usr/bin/xcrun", ["python3", "s.py"]],
+    ["/usr/bin/osascript", ["s.scpt"]], ["/usr/bin/lldb", ["-s", "cmds"]], ["/usr/bin/open", ["-a", "X"]],
+    ["/usr/bin/login", ["-f", "u"]], ["/usr/bin/tclsh", ["s.tcl"]], ["/usr/bin/python3", ["s.py"]], ["python3", ["s.py"]],
+    ["/usr/bin/git", ["daemon"]], ["/usr/bin/make", ["serve"]],
+  ] as const)("the macOS system program %s %j is not pinned", (command, args) => {
+    writeFileSync(join(cwd, "s.py"), "pass\n");
+    const launch = { command, args, cwd, env: { PATH: "/usr/bin:/bin" } };
+    expect(() => reviewMcpExecutable(launch, false)).toThrow("explicit acknowledgement");
+  });
+
+  function launchingFixture() {
+    fixtureBinary("server");
+    mkdirSync(join(cwd, "bin2"));
+    writeFileSync(join(cwd, "bin2", "child"), "data", { mode: 0o755 });
+    writeFileSync(join(cwd, "child"), "data", { mode: 0o755 });
+    writeFileSync(join(cwd, "s.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o644 });
+    copyFileSync("/usr/bin/true", join(cwd, "copy"));
+    chmodSync(join(cwd, "copy"), 0o644);
+    writeFileSync(join(cwd, "x.json"), "{}\n", { mode: 0o644 });
+    mkdirSync(join(cwd, "d"));
+    return { PATH: `${cwd}:${join(cwd, "bin2")}` };
+  }
+
+  it.each([
+    ["names a package runner", ["npx", "pkg"]], ["names a runner by path", ["/x/y/npx"]], ["names a runner in an option", ["--runner=npx"]],
+    ["names an interpreter", ["python3", "s.py"]], ["names a wrapper", ["--", "nice", "app"]],
+    ["is an executable file", ["./child"]], ["is a command on the launch PATH", ["--exec", "child-on-path"]],
+    ["is a script without an execute bit", ["./s.sh"]], ["is a native file without an execute bit", ["--load", "./copy"]],
+  ] as const)("an unlisted native server is not pinned when an argument %s", (_case, args) => {
+    const env = launchingFixture();
+    renameSync(join(cwd, "bin2", "child"), join(cwd, "bin2", "child-on-path"));
+    const launch = { command: "server", args, cwd, env };
+    expect(() => reviewMcpExecutable(launch, false)).toThrow("explicit acknowledgement");
+    expect(reviewMcpExecutable(launch, true)).toEqual({ kind: "acknowledged-unpinned", launcher: "indirect launcher" });
+  });
+
+  it.each([
+    [["--port", "0", "--config", "./x.json"]], [["--data-dir", "./d"]], [["/dev/null"]], [["./missing", "--name=demo"]], [[]],
+  ] as const)("an unlisted native server with ordinary arguments %j stays binary pinned", args => {
+    const env = launchingFixture();
+    const launch = { command: "server", args, cwd, env };
+    expect(reviewMcpExecutable(launch, false)).toEqual({ kind: "files", classification: "native-v2", executable: pinFile(join(cwd, "server")) });
+  });
+
+  it("refuses at launch a round-two binary pin whose arguments now start other code", () => {
+    const env = launchingFixture(), start = vi.fn();
+    const launch = { command: "server", args: ["npx", "pkg"], cwd, env };
+    const roundTwo = { kind: "files" as const, classification: "native-v2" as const, executable: pinFile(join(cwd, "server")) };
+    expect(() => withVerifiedMcpExecutable(launch, roundTwo, start)).toThrow("changed since review");
+    expect(start).not.toHaveBeenCalled();
+  });
+});

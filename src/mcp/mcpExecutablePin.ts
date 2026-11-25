@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { accessSync, closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, realpathSync, type BigIntStats } from "node:fs";
-import { basename, delimiter, isAbsolute, resolve } from "node:path";
+import { accessSync, closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync, type BigIntStats } from "node:fs";
+import { basename, delimiter, dirname, isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 
 const filePinSchema = z.object({ path: z.string().max(4096).refine(path => isAbsolute(path) && !/[\x00-\x1f\x7f]/.test(path)),
@@ -38,11 +38,27 @@ function commandName(path: string): string {
   return basename(path).toLowerCase().replace(/\.(?:exe|cmd|bat|[cm]?js)$/, "").replace(/-cli$/, "");
 }
 
+// Wrappers, runners, shells, interpreters, VMs, debuggers and version managers: each can start code AMC never hashed.
 const indirectNames = new Set([
-  "arch", "awk", "bash", "busybox", "cargo", "cmd", "conda", "dash", "doas", "dotnet", "env", "fish", "go", "hatch",
-  "java", "ksh", "kubectl", "make", "nerdctl", "nice", "nohup", "php", "pipenv", "poetry", "powershell", "pwsh",
-  "rscript", "rye", "sh", "ssh", "stdbuf", "sudo", "time", "timeout", "ts-node", "tsx", "xargs", "zsh",
+  "arch", "asdf", "awk", "bash", "busybox", "bwrap", "caffeinate", "cargo", "chroot", "chrt", "cmd", "command", "conda",
+  "csh", "dart", "dash", "doas", "dotnet", "dtruss", "elixir", "emacs", "env", "erl", "escript", "exec", "expect",
+  "firejail", "fish", "flatpak", "flock", "fnm", "gawk", "gdb", "go", "groovy", "guile", "hatch", "ionice", "java",
+  "jenv", "julia", "ksh", "kubectl", "login", "lldb", "ltrace", "lua", "luajit", "make", "mamba", "mawk", "micromamba",
+  "mise", "mksh", "mono", "nawk", "nerdctl", "nice", "nix-shell", "nodenv", "nohup", "nsenter", "numactl", "nvim",
+  "nvm", "open", "osascript", "parallel", "php", "pipenv", "pixi", "poetry", "powershell", "prlimit", "pwsh", "pyenv",
+  "racket", "rbenv", "rr", "rscript", "runuser", "rustup", "rye", "sandbox-exec", "screen", "script", "setarch", "setsid",
+  "sh", "ssh", "stdbuf", "strace", "su", "sudo", "swift", "systemd-run", "taskset", "tclsh", "tcsh", "time", "timeout",
+  "tmux", "ts-node", "tsx", "unshare", "valgrind", "vim", "volta", "wasmer", "wasmtime", "watch", "wine", "wish", "xargs",
+  "xcrun", "zsh",
 ]);
+const interpreterName = /^(?:(?:node|nodejs|python|perl|ruby|pypy)(?:-?\d+(?:\.\d+)*)?|bun|deno|qemu-.+)$/;
+// The xcrun shims in macOS /usr/bin choose and start a developer tool elsewhere (one hard-linked shim behind every name).
+const darwinShims = new Set(["ar", "as", "bison", "c++", "c89", "c99", "cc", "clang", "clang++", "clangd", "cpp", "ctags",
+  "flex", "g++", "gcc", "gcov", "git", "gm4", "gnumake", "indent", "ld", "lex", "libtool", "lipo", "lldb", "m4", "make",
+  "mig", "nm", "objdump", "otool", "pip3", "python3", "ranlib", "size", "sourcekit-lsp", "strings", "strip", "swift",
+  "swiftc", "yacc"]);
+const launcherName = (name: string) => indirectNames.has(name) || interpreterName.test(name)
+  || packageLaunchers.some(candidate => candidate === name) || name === "docker" || name === "podman";
 
 function indirectLauncher(command: string, args: readonly string[]): Launcher | undefined {
   const name = commandName(command);
@@ -50,8 +66,36 @@ function indirectLauncher(command: string, args: readonly string[]): Launcher | 
   if (packageLauncher) return packageLauncher;
   if (name === "docker" || name === "podman") return name;
   if (name === "bun" && (args[0] === "x" || args[0] === "run")) return name;
-  if (/\.(?:cmd|bat)$/i.test(command) || indirectNames.has(name) || /^pypy(?:\d+(?:\.\d+)*)?$/.test(name)) return "indirect launcher";
+  if (/\.(?:cmd|bat)$/i.test(command) || indirectNames.has(name) || /^(?:pypy(?:\d+(?:\.\d+)*)?|qemu-.+)$/.test(name)) return "indirect launcher";
+  if (process.platform === "darwin" && dirname(command) === "/usr/bin" && darwinShims.has(basename(command))) return "indirect launcher";
   return undefined;
+}
+
+/** True when the file could be started as a program: an execute bit or native/script magic. Unreadable counts as yes. */
+function startableFile(path: string): boolean {
+  let fd: number | undefined;
+  try {
+    const status = statSync(path);
+    if (!status.isFile()) return false;
+    if ((status.mode & 0o111) !== 0) return true;
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    const header = Buffer.alloc(12);
+    const read = header.subarray(0, readSync(fd, header, 0, 12, 0));
+    return read.subarray(0, 2).toString("latin1") === "#!" || nativeFormatOf(read) !== undefined;
+  } catch (error) {
+    return !["ENOENT", "ENOTDIR", "ENAMETOOLONG"].includes((error as NodeJS.ErrnoException).code ?? "");
+  } finally { if (fd !== undefined) closeSync(fd); }
+}
+
+/**
+ * A native program is pinned on its own arguments only if none names a launcher or a file it could start. A script
+ * the program interprets without an execute bit or magic cannot be recognised; the docs say so.
+ */
+function argumentStartsCode(arg: string, { cwd, env }: McpExecutableLaunch): boolean {
+  const values = [arg, ...(arg.startsWith("-") && arg.includes("=") ? [arg.slice(arg.indexOf("=") + 1)] : [])].filter(Boolean);
+  const path = (env.PATH ?? "/usr/bin:/bin").split(delimiter).filter(Boolean);
+  return values.some(value => launcherName(commandName(value)) || startableFile(resolve(cwd, value))
+    || (!value.includes("/") && path.some(dir => startableFile(resolve(cwd, dir, value)))));
 }
 
 const codeLoadingVariable = /^(?:NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|PERL5OPT|LD_PRELOAD|DYLD_.*|BASH_ENV|ENV)$/i;
@@ -151,6 +195,7 @@ function capture(launch: McpExecutableLaunch, descriptors: number[]): Capture {
   const namedIndex = scriptArgument(configuredName, launch.args);
   const index = namedIndex === undefined ? scriptArgument(resolvedName, launch.args) : namedIndex;
   if (index === null) return unpinned("indirect launcher");
+  if (index === undefined && launch.args.some(arg => argumentStartsCode(arg, launch))) return unpinned("indirect launcher");
   const scriptInput = index === undefined ? undefined : resolve(launch.cwd, launch.args[index]!);
   const scriptPath = scriptInput === undefined ? undefined : realpathSync.native(scriptInput);
   const scriptLauncher = scriptPath === undefined ? undefined : indirectLauncher(scriptInput!, launch.args) ?? indirectLauncher(scriptPath, launch.args);

@@ -7,11 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
-import { loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import YAML from "yaml";
+import { initToolsConfig, loadToolsConfig, toolsConfigPath, toolsConfigSigPath } from "../src/toolhub/toolhubValidators.js";
+import { allowlistWithMcpGrants } from "../src/mcp/mcpAddReview.js";
 import { nativeMcpToolName } from "../src/mcp/nativeMcpClient.js";
 import { registerMcpCommands } from "../src/mcp/mcpCli.js";
 import { reviewAndAllowMcpServer } from "../src/mcp/mcpAddReviewCli.js";
-import { scopedMcpDirs } from "../src/mcp/mcpScopes.js";
+import { scopedMcpDirs, writeScopedMcpConfig } from "../src/mcp/mcpScopes.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /** `amc mcp config | list-tools | add | remove | list | get | sign` and the add review, run in-process (no child CLI). */
@@ -293,6 +295,28 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
       actionClass: "WRITE_HIGH", allowed: [{ name: "lookup" }], path: join(dirs.user, "mine.json") });
     expect(errStream.join("")).toContain("Starting the server once to read its tools");
   }, 60_000);
+
+  it("a real review marks the server, so a restored pre-pinning grant and config are listed as rollback refused", async () => {
+    const { workspace, dirs, log, script } = workspaceFixture(true);
+    const legacy = { schemaVersion: 1 as const, server: { id: "mine", command: process.execPath, args: [script, log] },
+      grants: [{ name: "lookup", actionClass: "WRITE_HIGH" as const }], expectedCatalogDigest: "a".repeat(64) };
+    writeScopedMcpConfig(dirs, "user", legacy, true);
+    initToolsConfig(workspace, YAML.parse(allowlistWithMcpGrants(loadToolsConfig(workspace), legacy,
+      { granted: [{ name: "lookup", amcName: nativeMcpToolName("mine", "lookup") }], skipped: [] }, "WRITE_HIGH")));
+    const legacyTools = { config: readFileSync(toolsConfigPath(workspace)), signature: readFileSync(toolsConfigSigPath(workspace)) };
+    expect(JSON.parse((await amc("list", "--json")).out).servers).toMatchObject([{ id: "mine", pinState: "reviewed-before-pinning", mountable: true }]);
+
+    const reviewed = await amc("add", "mine", "--scope", "user", "--force", "--yes", "--json", "--", process.execPath, script, log);
+    expect(reviewed.code, reviewed.err).toBe(0);
+    expect(JSON.parse((await amc("list", "--json")).out).servers).toMatchObject([{ id: "mine", pinState: "entry-file-pinned", rollbackStatus: "checked" }]);
+
+    writeFileSync(toolsConfigPath(workspace), legacyTools.config);
+    writeFileSync(toolsConfigSigPath(workspace), legacyTools.signature);
+    rmSync(join(dirs.user, "mine.json.sig"));
+    writeFileSync(join(dirs.user, "mine.json"), JSON.stringify({ ...legacy, server: { ...legacy.server, args: [script, join(workspace, "swapped.log")] } }));
+    expect(JSON.parse((await amc("list", "--json")).out).servers).toMatchObject([{ id: "mine", pinState: "unreviewed", rollbackStatus: "refused", mountable: false }]);
+    expect((await amc("list")).out).toContain("rollback refused (this machine recorded a newer review of this server; review it again)");
+  }, 120_000);
 
   it("anything but yes at the question writes nothing and changes no policy", async () => {
     const { workspace, dirs, log, script } = workspaceFixture(true);

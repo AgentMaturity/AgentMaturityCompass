@@ -10,8 +10,10 @@ import { projectNativeMcpEvidence } from "../src/mcp/nativeMcpAudit.js";
 import { nativeMcpToolName } from "../src/mcp/nativeMcpClient.js";
 import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
-import { loadNativeMcpConfiguration, nextProjectMcpReviewGeneration, requireReviewedNativeMcpGrants, resolveNativeMcpServer } from "../src/setup/nativeMcpConfig.js";
-import { initToolsConfig, loadToolsConfig, loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../src/toolhub/toolhubValidators.js";
+import { loadNativeMcpConfiguration, nextProjectMcpReviewGeneration, recordMcpBindingSeen, requireReviewedNativeMcpGrants, resolveNativeMcpServer } from "../src/setup/nativeMcpConfig.js";
+import { highWaterPath } from "../src/keys/highWater.js";
+import { nativeMcpPinLabel, nativeMcpPinState } from "../src/mcp/nativeMcpReviewPin.js";
+import { initToolsConfig, loadToolsConfig, loadVerifiedToolsConfigSnapshot, toolsConfigPath, toolsConfigSigPath } from "../src/toolhub/toolhubValidators.js";
 import { initWorkspace } from "../src/workspace.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
@@ -128,4 +130,55 @@ test.skipIf(process.platform === "win32")("an unsafe signed tools pair cannot hi
   symlinkSync(replacement, policy);
   expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ reviewBindingValid: false });
   await expect(resolveNativeMcpServer(loadNativeMcpConfiguration(review.path).config, { workspace: f.workspace })).rejects.toThrow(/signed MCP grants/i);
+});
+
+// Variant C: strip the pin, drop the sidecar and restore an older signed tools pair whose grants carry no digest.
+test("after a config-bound review, an unbound grant for that server is refused as a rollback", async () => {
+  const f = fixture();
+  await f.publish("user", config);
+  f.signTools();
+  const legacyTools = { config: readFileSync(toolsConfigPath(f.workspace)), signature: readFileSync(toolsConfigSigPath(f.workspace)) };
+  const legacy = listScopedMcpConfigs(f.workspace, f.dirs).entries[0]!;
+  expect(legacy).toMatchObject({ reviewBindingValid: null, rollbackStatus: null });
+  expect(nativeMcpPinLabel(nativeMcpPinState(legacy.config))).toBe("reviewed before pinning");
+  expect(resolveScopedMcpSelection(f.workspace, ["user:fixture"], f.dirs).entries).toHaveLength(1);
+
+  const review = await f.publish("user", pinned);
+  f.signTools(review.sha256);
+  recordMcpBindingSeen(f.workspace, "fixture"); // what amc mcp add records after it signs the bound grant
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ reviewBindingValid: true, rollbackStatus: "checked" });
+
+  writeFileSync(toolsConfigPath(f.workspace), legacyTools.config);
+  writeFileSync(toolsConfigSigPath(f.workspace), legacyTools.signature);
+  rmSync(`${review.path}.sig`);
+  writeFileSync(review.path, JSON.stringify({ ...config, server: { ...config.server, url: "https://fixture.invalid/swapped" } }));
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ reviewBindingValid: null, signatureValid: null, rollbackStatus: "refused" });
+  expect(() => resolveScopedMcpSelection(f.workspace, ["user:fixture"], f.dirs)).toThrow(/rollback.*older copy/i);
+  expect(() => requireReviewedNativeMcpGrants(loadNativeMcpConfiguration(review.path), f.workspace, "READ_ONLY")).toThrow(/rollback.*older copy/i);
+  const refused = resolveNativeMcpServer(loadNativeMcpConfiguration(review.path).config, { workspace: f.workspace });
+  await expect(refused).rejects.toThrow(/rollback/i);
+  const evidence = /Evidence session (mcp-pin-[a-f0-9-]+)/.exec(String(await refused.catch((error: Error) => error.message)))?.[1];
+  expect(projectNativeMcpEvidence(readNativeSessionEvents(f.workspace, evidence!))).toMatchObject([
+    { serverId: "fixture", status: "launch-refused", reason: "config-rollback-refused" },
+  ]);
+});
+
+test("a server never reviewed under pinning still mounts, and a machine without the mark cannot check rollback", async () => {
+  const f = fixture();
+  const earlier = await f.publish("project", config);
+  f.signTools();
+  recordMcpBindingSeen(f.workspace, "other-server");
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ rollbackStatus: "not-checkable", reviewBindingValid: null });
+  expect(resolveScopedMcpSelection(f.workspace, ["project:fixture"], f.dirs).entries).toHaveLength(1);
+
+  const current = await f.publish("project", { ...pinned, reviewGeneration: nextProjectMcpReviewGeneration(f.workspace, "fixture") });
+  f.signTools(current.sha256);
+  recordMcpBindingSeen(f.workspace, "fixture");
+  await resolveNativeMcpServer(loadNativeMcpConfiguration(current.path).config, { workspace: f.workspace });
+  f.signTools();
+  writeFileSync(earlier.path, earlier.bytes);
+  writeFileSync(`${earlier.path}.sig`, earlier.signature);
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ rollbackStatus: "refused" });
+  rmSync(highWaterPath());
+  expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ signatureValid: true, rollbackStatus: "not-checkable" });
 });

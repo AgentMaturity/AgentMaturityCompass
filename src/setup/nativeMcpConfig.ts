@@ -338,6 +338,26 @@ export function recordProjectMcpReview(workspace: string, loaded: LoadedNativeMc
   catch { return refuse("Project MCP review rollback protection refused this generation. Review the server again.", "mcp-config-tampered"); }
 }
 
+// Set once a review here binds the signed grants to the config bytes. From then on, on this machine, an unbound grant
+// or an unpinned config for that server is an older copy, never "reviewed before pinning". Same-user state: see docs.
+const mcpBindingSeenKey = (workspace: string, serverId: string) => `native-mcp-binding-seen:${workspaceScope(workspace)}:${serverId}`;
+const MCP_BINDING_SEEN = sha256Hex("native-mcp-binding-seen");
+
+export function recordMcpBindingSeen(workspace: string, serverId: string): void {
+  recordHighWater(mcpBindingSeenKey(workspace, serverId), 1, MCP_BINDING_SEEN);
+}
+
+/** "refused" when this machine saw a bound review and this one is unbound; null when no mark exists here. */
+export function mcpBindingRollbackStatus(workspace: string, loaded: LoadedNativeMcpConfiguration, binding: boolean | null): "checked" | "refused" | null {
+  let seen: boolean;
+  try { seen = readHighWater(mcpBindingSeenKey(workspace, loaded.config.server.id)) !== null; }
+  catch { return "refused"; } // An unreadable state is also a refusal.
+  if (!seen) return null;
+  return binding === true && loaded.config.pin !== undefined ? "checked" : "refused";
+}
+
+export const MCP_ROLLBACK_WORDS = "MCP review rollback protection refused this configuration: this machine recorded a newer review of this server, so this is an older copy that was put back. Review the server again.";
+
 function loadedMcpProjectRoot(loaded: LoadedNativeMcpConfiguration): string | null {
   const named = projectRootForMcpConfig(loaded.path);
   if (named !== null) return named;
@@ -358,9 +378,12 @@ function assertMcpConfigReview(loaded: LoadedNativeMcpConfiguration, workspace: 
       : "The MCP config needs a valid BUNDLE signature over the exact config bytes. Review the server again.";
     return refuse(signature === false && !aliases ? message("config-signature-invalid", refusal) : refusal, "mcp-config-unreviewed");
   }
+  if (mcpBindingRollbackStatus(workspace, loaded, binding) === "refused") {
+    return refuse(message("config-rollback-refused", MCP_ROLLBACK_WORDS), "mcp-config-tampered");
+  }
   const project = loadedMcpProjectRoot(loaded);
   if (project !== null && projectMcpRollbackStatus(project, loaded) === "refused") {
-    return refuse(message("config-rollback-refused", "Project MCP review rollback protection refused this configuration. Review the server again."), "mcp-config-tampered");
+    return refuse(message("config-rollback-refused", MCP_ROLLBACK_WORDS), "mcp-config-tampered");
   }
 }
 

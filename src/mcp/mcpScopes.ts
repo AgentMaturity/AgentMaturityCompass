@@ -3,8 +3,8 @@ import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../security/worksp
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
-import { loadNativeMcpConfiguration, mcpReviewRefusalMessage, nativeMcpConfigSignatureStatus, nativeMcpGrantBindingStatus, NativeMcpConfigError,
-  projectMcpRollbackStatus, type LoadedNativeMcpConfiguration, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
+import { loadNativeMcpConfiguration, MCP_ROLLBACK_WORDS, mcpBindingRollbackStatus, mcpReviewRefusalMessage, nativeMcpConfigSignatureStatus,
+  nativeMcpGrantBindingStatus, NativeMcpConfigError, projectMcpRollbackStatus, type LoadedNativeMcpConfiguration, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { sha256Hex } from "../utils/hash.js";
 import { writeFileAtomic } from "../utils/fs.js";
@@ -82,6 +82,13 @@ export function scopedProjectSignatureValid(workspace: string, loaded: LoadedNat
   return nativeMcpConfigSignatureStatus(workspace, loaded) === true;
 }
 
+function scopedRollbackStatus(workspace: string, scope: McpScope, loaded: LoadedNativeMcpConfiguration, binding: boolean | null): ScopedMcpConfig["rollbackStatus"] {
+  const bound = mcpBindingRollbackStatus(workspace, loaded, binding);
+  if (bound === "refused") return "refused";
+  if (scope === "project") return projectMcpRollbackStatus(workspace, loaded);
+  return binding === true ? bound ?? "not-checkable" : null;
+}
+
 function describe(workspace: string, scope: McpScope, path: string, snapshot: VerifiedToolsConfigSnapshot, uid?: number, options?: McpScopeReadOptions): ScopedMcpConfig {
   if (scope === "user") assertPrivateFile(path, uid);
   const loaded = loadNativeMcpConfiguration(path, undefined, { noFollow: options?.noFollow ?? true });
@@ -93,7 +100,7 @@ function describe(workspace: string, scope: McpScope, path: string, snapshot: Ve
   return { id, scope, path, sha256: loaded.sha256, transport: loaded.config.server.transport ?? "stdio",
     reviewed: typeof loaded.config.expectedCatalogDigest === "string" && (loaded.config.grants?.length ?? 0) > 0,
     signatureValid: signatureRequired ? signature === true : signature,
-    reviewBindingValid, rollbackStatus: scope === "project" ? projectMcpRollbackStatus(workspace, loaded) : null,
+    reviewBindingValid, rollbackStatus: scopedRollbackStatus(workspace, scope, loaded, reviewBindingValid),
     config: loaded.config };
 }
 
@@ -146,8 +153,7 @@ export function resolveScopedMcpSelection(workspace: string, selection: readonly
       "The signed MCP grants do not match this configuration or could not be verified. Review the server again."), "mcp-scope-tampered");
     if (entry.signatureValid === false) return refuse(message("config-signature-invalid",
       "This MCP review needs a valid BUNDLE signature from this workspace. Review again with amc mcp add --force."), "mcp-scope-unsigned");
-    if (entry.rollbackStatus === "refused") return refuse(message("config-rollback-refused",
-      "Project MCP review rollback protection refused this configuration. Review the server again."), "mcp-scope-tampered");
+    if (entry.rollbackStatus === "refused") return refuse(message("config-rollback-refused", MCP_ROLLBACK_WORDS), "mcp-scope-tampered");
     paths.push(entry.path); pins.push(entry.sha256); entries.push(entry);
   }
   return { paths, pins, entries };

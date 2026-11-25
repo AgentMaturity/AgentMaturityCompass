@@ -124,7 +124,7 @@ export function registerMcpScopeCommands(mcp: Command): void {
           for (const server of servers) {
             const signature = server.signatureValid === null ? "" : server.signatureValid ? " signed" : server.reviewed ? " signature refused" : " unsigned";
             const rollback = server.rollbackStatus === "not-checkable" ? " · rollback not checkable here"
-              : server.rollbackStatus === "refused" ? " · rollback refused" : "";
+              : server.rollbackStatus === "refused" ? " · rollback refused (this machine recorded a newer review of this server; review it again)" : "";
             console.log(`${server.scope}:${server.id} ${server.transport} ${server.pinLabel}${signature}${rollback}`
               + `${server.reviewBindingValid === false ? " · signed grant does not match config" : ""}`
               + `${server.allowUnchangedSubset ? " · unchanged subset allowed after catalog drift" : ""} ${shownServerText(server.path, 4096)} sha256=${server.sha256}`);
