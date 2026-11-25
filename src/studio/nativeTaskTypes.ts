@@ -90,6 +90,8 @@ export interface NativeTaskApproval {
   readonly approvalRequestId: string; readonly requestDigestSha256: string; readonly toolName: string;
   readonly actionClass: string; readonly riskTier: string; readonly status: string;
   readonly required: number; readonly received: number; readonly expiresTs: number;
+  /** Who may decide, from the signed request (policy roles such as APPROVER, OWNER). */
+  readonly rolesAllowed: readonly string[];
 }
 export interface NativeTaskEvent {
   /** Raw source sequence when NativeTaskPoll.page is present; legacy projected-update position otherwise. */
@@ -136,6 +138,8 @@ export interface NativeTaskView {
   readonly nextCursor: number; readonly firstCursor: number; readonly droppedEvents: number;
   readonly canResume: boolean;
   readonly resumeBlockedReason: string | null;
+  /** When Studio stops this task's runtime at the end of its lifetime (withdrawing a pending approval), or null without one. */
+  readonly runtimeStopsAt: number | null;
   /** This successful resume isolated unrelated lifecycle failures. */
   readonly orphanSessions?: SessionResumeNotice;
   readonly workspaceWarning?: string;

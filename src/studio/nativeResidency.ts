@@ -6,7 +6,7 @@ import { oneLineText } from "../utils/terminalEscape.js";
 import { nativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
 import { residencyRouteWords, ROUTE_REFUSAL_START, storageAdmissionRefusal } from "../residency/admissionWords.js";
 import { EGRESS_CHANNELS, type EgressChannel } from "../residency/types.js";
-import { AMCNativeRefusedError } from "../sdk/nativeAgentErrors.js";
+import { AMCNativeRefusedError, AMCNativeUnresponsiveError } from "../sdk/nativeAgentErrors.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 
 /**
@@ -40,8 +40,12 @@ const BUDGET_GUIDANCE = nativeFailureGuidance("AMC_NATIVE_BUDGET_REFUSED");
  * Why the turn of one task revision failed, as Studio keeps it on the signed task descriptor so the words survive a restart:
  * fixed codes only (re-checked on every read), never a provider message or anything secret.
  */
+const HOOK_CODES = ["AMC_PROMPT_HOOK_UNTRUSTED", "AMC_PROMPT_HOOK_REFUSED"] as const;
 export const turnFailureSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("budget"), revision: z.number().int().min(1).max(32) }).strict(),
+  z.object({ kind: z.literal("hook"), revision: z.number().int().min(1).max(32), code: z.enum(HOOK_CODES) }).strict(),
+  z.object({ kind: z.literal("unresponsive"), revision: z.number().int().min(1).max(32), during: z.enum(["work", "person-wait"]),
+    limitMs: z.number().int().min(1).max(2_147_483_647) }).strict(),
   z.object({ kind: z.literal("residency"), revision: z.number().int().min(1).max(32), channel: z.enum(EGRESS_CHANNELS),
     reason: z.string().regex(FIXED), detail: z.string().regex(FIXED) }).strict()
 ]);
@@ -49,9 +53,13 @@ export type TurnFailure = z.infer<typeof turnFailureSchema>;
 
 /** The fixed codes of a turn refused by AMC's budget or a residency check (ACP error data, src/acp/acpAgentServer.ts); null otherwise. */
 export function nativeTurnFailure(error: unknown, revision: number): TurnFailure | null {
+  // The client stopped a runtime that stopped answering; its own fixed words (src/sdk/nativeAgentErrors.ts).
+  if (error instanceof AMCNativeUnresponsiveError) return { kind: "unresponsive", revision, during: error.during, limitMs: error.limitMs };
   if (!(error instanceof AMCNativeRefusedError)) return null;
   const data = error.data as { failureCodes?: unknown; residency?: { code?: unknown; reason?: unknown; detail?: unknown; channel?: unknown } } | undefined;
   if (Array.isArray(data?.failureCodes) && data.failureCodes.includes(BUDGET_GUIDANCE.code)) return { kind: "budget", revision };
+  const hook = HOOK_CODES.find(code => Array.isArray(data?.failureCodes) && data.failureCodes.includes(code));
+  if (hook !== undefined) return { kind: "hook", revision, code: hook };
   const { code, reason, detail, channel } = data?.residency ?? {};
   if (code !== "AMC_RESIDENCY_EGRESS_BLOCKED" || !fixed(reason) || !fixed(detail) || !(EGRESS_CHANNELS as readonly unknown[]).includes(channel)) return null;
   return { kind: "residency", revision, channel: channel as EgressChannel, reason, detail };
@@ -59,6 +67,8 @@ export function nativeTurnFailure(error: unknown, revision: number): TurnFailure
 
 /** A kept turn failure in words: which limit or which kind of destination, why and the next step. */
 export function turnFailureWords(failure: TurnFailure): string {
+  if (failure.kind === "hook") { const guidance = nativeFailureGuidance(failure.code); return `${guidance.summary} ${guidance.nextAction}`; }
+  if (failure.kind === "unresponsive") return `${new AMCNativeUnresponsiveError(failure.during, failure.limitMs).message} Any pending approval request was withdrawn. Refresh status, then resume the task to continue; nothing was retried.`;
   return failure.kind === "budget" ? `${BUDGET_GUIDANCE.summary} No provider request was sent for it. ${BUDGET_GUIDANCE.nextAction}`
     : `${residencyRouteWords(failure.channel, failure.reason, failure.detail)} No automatic retry was sent.`;
 }
@@ -70,7 +80,7 @@ export function turnFailureWords(failure: TurnFailure): string {
  */
 export function nativeTurnFailureWords(error: unknown): string {
   const failure = nativeTurnFailure(error, 1);
-  return failure?.kind === "residency" ? turnFailureWords(failure) : UNCLEAN;
+  return failure !== null && failure.kind !== "budget" ? turnFailureWords(failure) : UNCLEAN;
 }
 
 /** Whether a task's error is nativeTurnFailureWords' residency sentence (Studio writes it; A4 shows it on the project page). */

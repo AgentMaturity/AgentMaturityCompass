@@ -113,7 +113,7 @@ test("Studio rejects an oversized assembled page without truncating admitted tas
   // this mock does not claim to verify an approval or grant its authority.
   const admitted = { ...original,
     approvals: Array.from({ length: 32 }, (_, index) => ({ approvalRequestId: `approval_${index}`, requestDigestSha256: "b".repeat(64),
-      toolName: "a".repeat(48 * 1024), actionClass: "READ_ONLY", riskTier: "low", status: "PENDING", required: 1, received: 0, expiresTs: now + 60_000 })),
+      toolName: "a".repeat(48 * 1024), actionClass: "READ_ONLY", riskTier: "low", status: "PENDING", required: 1, received: 0, expiresTs: now + 60_000, rolesAllowed: ["APPROVER"] })),
     plans: (["todo", "plan"] as const).map(kind => ({ kind, revision: 1, recordSha256: "c".repeat(64), text: "\0".repeat(50_000), evidence: "committed" as const, scope: "current-record" as const })) };
   const spy = vi.spyOn(projection, "readNativeTaskProjection").mockReturnValue(admitted);
   const service = createNativeTaskService({ workspace, environment: { PATH: process.env.PATH } });

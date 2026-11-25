@@ -13,6 +13,7 @@ import { bindNativeMcpResourceStatus, projectNativeResourceStatus, type NativeMc
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { NativeUpdatePolicyRefused } from "../lifecycle/admitNativeUpdate.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
+import { PersonWaits } from "./acpPersonWait.js";
 
 /** Reuse the native pipeline/approval engine and bind extensions to its actual session writer. */
 export async function prepareAcpNativeSession(options: {
@@ -36,6 +37,7 @@ export async function prepareAcpNativeSession(options: {
     options.session.workspace, options.approval.actionClass) : [];
   const binding: { value?: { readonly session: SessionService; readonly toolset: AgentToolset | null } } = {};
   const mcpStatus: NativeMcpResourceSource[] = [];
+  const waits = new PersonWaits(options.session.workspace, options.session.agentId);
   const init: AgentSessionInit & { sessionId: string } = {
     ...options.session,
     ...(reviewed.length ? { additionalCapabilities: reviewed.flatMap(entry => entry.review.capabilities) } : {}),
@@ -52,8 +54,8 @@ export async function prepareAcpNativeSession(options: {
       const inner = context.toolset?.seam ?? EMPTY_TOOL_SEAM;
       if (!options.approval) return inner;
       const approval = new ApprovalSeam({ session: context.session, workspace: options.session.workspace,
-        agentId: options.session.agentId, onRaised: options.onApprovalRaised, initiator: options.initiator });
-      return gateToolCallsOnApproval(inner, approval, { ...options.approval, ...reviewedNativeMcpApprovalOptions(reviewed) });
+        agentId: options.session.agentId, initiator: options.initiator, onRaised: event => { waits.raised(event); options.onApprovalRaised(event); } });
+      return gateToolCallsOnApproval(inner, waits.track(approval), { ...options.approval, ...reviewedNativeMcpApprovalOptions(reviewed) });
     }
   };
   let session: AgentSession;
@@ -108,7 +110,7 @@ export async function prepareAcpNativeSession(options: {
     })();
     return finishing;
   };
-  return { ...session,
+  return { ...session, personWait: () => waits.current(),
     // Tool invocations receive the native turn signal. Cancelling one prompt
     // must not permanently abort the reviewed mount needed by the next prompt.
     // The server lifetime is stopped only by preparation failure or teardown.

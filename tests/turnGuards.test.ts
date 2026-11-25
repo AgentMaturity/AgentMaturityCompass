@@ -136,8 +136,8 @@ describe("repeat counters and turn-owned steering", () => {
     const reset = vi.spyOn(TurnGuards.prototype, "clearRepeats");
     const { harness, release } = await whileCountedCallRuns({ scripts: [toolStep("first", "read", "{}"), textStep("Done")] });
     reset.mockClear();
-    vi.spyOn(commandHooks, "denyPromptByCommandHooks").mockResolvedValueOnce("fixture rejected");
-    const reason = "Prompt refused by hook: fixture rejected";
+    vi.spyOn(commandHooks, "promptHookRefusal").mockResolvedValueOnce({ kind: "denied", text: "fixture rejected" });
+    const reason = "A prompt hook in this workspace refused the prompt before it was queued. Nothing was sent to the model.";
     const pending = harness.driver.steerOwned("Refused steering must never reach the model.", steeringOwner);
     release();
     await harness.driver.whenIdle();

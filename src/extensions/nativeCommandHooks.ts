@@ -305,9 +305,22 @@ export class NativeCommandHooks implements NativeHookRuntime {
   }
 }
 
+type PromptHookInit = { readonly workspace: string; readonly prompt: string; readonly signal?: AbortSignal; readonly skill?: string;
+  readonly sessionId?: string; readonly record?: HookRunRecorder; readonly completeMcpPrompt?: boolean };
+/**
+ * A refused prompt and why: `untrusted` when the workspace's hooks.json is not trusted on this machine (or does not load),
+ * so it ran nothing and refused; `denied` when a trusted (or organisation) hook said no. `text` names local paths and is
+ * the hook's own words: for this machine's terminal only, never for a remote host.
+ */
+export interface PromptHookRefusal { readonly kind: "untrusted" | "denied"; readonly text: string }
+
 /** For the run path: the workspace's UserPromptSubmit denial, or undefined when there is no hooks.json or no denial. */
-export async function denyPromptByCommandHooks(init: { readonly workspace: string; readonly prompt: string; readonly signal?: AbortSignal; readonly skill?: string;
-  readonly sessionId?: string; readonly record?: HookRunRecorder; readonly completeMcpPrompt?: boolean }): Promise<string | undefined> {
+export async function denyPromptByCommandHooks(init: PromptHookInit): Promise<string | undefined> {
+  return (await promptHookRefusal(init))?.text;
+}
+
+/** denyPromptByCommandHooks with its cause, for hosts that must say why without the local text (ACP, Studio, SDK). */
+export async function promptHookRefusal(init: PromptHookInit): Promise<PromptHookRefusal | undefined> {
   // Folder trust and the floor switch, as for every other event (HP-28 review): an untrusted folder or a floor that turns
   // folder hooks off runs no UserPromptSubmit hook.
   const context = { workspace: init.workspace, sessionId: () => init.sessionId ?? null, ...(init.record === undefined ? {} : { record: init.record }) };
@@ -315,8 +328,9 @@ export async function denyPromptByCommandHooks(init: { readonly workspace: strin
   const organisation = organisationHookSetup();
   const denied = organisation === null ? undefined : await new NativeCommandHooks(organisation.load, { ...context, organisation: organisation.organisation })
     .promptSubmit(init.prompt, init.signal, init.skill, init.completeMcpPrompt);
-  if (denied !== undefined) return denied;
+  if (denied !== undefined) return { kind: "denied", text: denied };
   const load = loadRunnableCommandHooks(init.workspace);
   if (load.status === "absent") return undefined;
-  return new NativeCommandHooks(load, context).promptSubmit(init.prompt, init.signal, init.skill, init.completeMcpPrompt);
+  const text = await new NativeCommandHooks(load, context).promptSubmit(init.prompt, init.signal, init.skill, init.completeMcpPrompt);
+  return text === undefined ? undefined : { kind: load.status === "trusted" ? "denied" : "untrusted", text };
 }

@@ -7,13 +7,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { lockVault } from "../src/vault/vault.js";
 import { physicalPathWithMissingSuffix } from "../src/utils/pathSafety.js";
-import { AMCNativeClient, AMCNativeRefusedError, type AMCNativeSession, type AMCNativeTurn } from "../src/sdk/nativeAgentClient.js";
+import { AMCNativeClient, AMCNativeRefusedError, AMCNativeUnresponsiveError, type AMCNativeSession, type AMCNativeTurn } from "../src/sdk/nativeAgentClient.js";
 import { nativeFailureGuidance } from "../src/agent/nativeFailureGuidance.js";
 import { nativeSdkLaunch } from "../src/sdk/nativeSdkLaunch.js";
 import { NATIVE_TASK_STEERING_FD, NATIVE_TASK_STEERING_FD_ENV } from "../src/acp/acpRuntimeContracts.js";
 import { createNativeTaskService } from "../src/studio/nativeTaskService.js";
 import { NativeTaskDescriptors, nativeTaskId } from "../src/studio/nativeTaskDescriptors.js";
 import * as projection from "../src/studio/nativeTaskProjection.js";
+import * as approvalEngine from "../src/approvals/approvalEngine.js";
 import { projectNativeRunUsage } from "../src/agent/nativeRunUsage.js";
 import type { NativeTaskActor, NativeTaskInputPart, NativeTaskService, NativeTaskStartRequest } from "../src/studio/nativeTaskTypes.js";
 import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
@@ -149,6 +150,23 @@ describe("P10 native task media lifecycle", () => {
       await vi.advanceTimersByTimeAsync(0);
     } finally { vi.useRealTimers(); }
     expect(pending[0]!.steer).toHaveBeenCalledExactlyOnceWith("Use the staging database.");
+  });
+
+  test("a runtime the client stopped as unresponsive keeps that reason after its process exits, and across a restart", async () => {
+    const withdraw = vi.spyOn(approvalEngine, "cancelApprovalRequestForIntent").mockImplementation(() => ({}) as ReturnType<typeof approvalEngine.cancelApprovalRequestForIntent>);
+    // The turn's reads see the pending request it raised.
+    current = { ...current, approvals: [{ approvalRequestId: "apprreq_stranded", requestDigestSha256: "b".repeat(64), toolName: "fs.write", actionClass: "WRITE_LOW",
+      riskTier: "high", status: "PENDING", required: 1, received: 0, expiresTs: Date.now() + 3_600_000, rolesAllowed: ["APPROVER"] }] };
+    const s = service(), started = await s.start(actor, input());
+    await finish(new AMCNativeUnresponsiveError("person-wait", 45_000));
+    // The stopped runtime cannot withdraw what it raised; Studio does, so no later grant applies to a dead turn.
+    await vi.waitFor(() => expect(withdraw).toHaveBeenCalledExactlyOnceWith({ workspace: expect.any(String), agentId: "default", approvalId: "apprreq_stranded" }));
+    current = { ...current, approvals: [] };
+    await clients[0]!.close();
+    const words = "The native runtime stopped confirming its wait on a person (no notice for 45 seconds), so the client stopped it as unresponsive. "
+      + "Any pending approval request was withdrawn. Refresh status, then resume the task to continue; nothing was retried.";
+    expect(s.poll(actor, started.taskId).task).toMatchObject({ state: "failed", error: words, runtimeStopsAt: null });
+    expect(service().poll(actor, started.taskId).task.error).toBe(words);
   });
 
   test("setup names each unmet workspace-tool condition instead of one generic sentence", async () => {

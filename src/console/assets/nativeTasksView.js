@@ -182,11 +182,23 @@ export function submitButtonLabel({ mutation, operationAction, pending, task }) 
   if (mutation && !operationAction) return pending ? "Awaiting admission…" : "Loading status…";
   return task ? "Send follow-up" : "Run task";
 }
-export function taskStateLabel(task) { return task ? task.archived ? "Archived" : labels[task.state] || "Unknown task state" : "No task selected"; }
+export function taskStateLabel(task) {
+  if (task?.state === "running" && task.approvals?.length) return "Waiting for approval";
+  return task ? task.archived ? "Archived" : labels[task.state] || "Unknown task state" : "No task selected";
+}
+const ROLE_WORDS = { APPROVER: "an approver", OWNER: "the owner", AUDITOR: "an auditor", OPERATOR: "an operator" };
+/** "Waiting for approval from an approver or the owner, expires 3:12:24 AM.", plus when the runtime's lifetime ends first. */
+export function approvalWaitWords(request, runtimeStopsAt) {
+  const roles = Array.isArray(request.rolesAllowed) && request.rolesAllowed.length
+    ? request.rolesAllowed.map(role => ROLE_WORDS[role] || String(role).toLowerCase()).join(" or ") : "a reviewer";
+  const stops = Number.isFinite(runtimeStopsAt) && runtimeStopsAt < request.expiresTs
+    ? ` This task's runtime stops at ${time(runtimeStopsAt)} (its one-hour lifetime), which withdraws the request if nobody has decided by then.` : "";
+  return `Waiting for approval from ${roles}, expires ${time(request.expiresTs)}.${stops}`;
+}
 export function renderTaskApprovals(task) {
   if (!task) return '<p class="muted">No task selected.</p>';
   if (task.history?.status === "unavailable") return '<p class="status-bad">Approval evidence is unavailable. Authenticate the original history before deciding in the signed inbox.</p>';
-  return `${task.approvalError ? `<p class="status-bad">${esc(task.approvalError)} Refresh before making a decision.</p>` : ""}${task.approvals.map(request => `<article class="native-task-approval"><strong>${esc(request.toolName)}</strong><p>${esc(request.actionClass)} · ${esc(request.riskTier)} · ${esc(request.status)}</p><p>${esc(request.received)} of ${esc(request.required)} required decisions. Expires ${esc(time(request.expiresTs))}.</p>${Number.isFinite(request.expiresTs) && request.expiresTs <= Date.now() ? '<p class="status-bad">The expiry time has passed on this device. Refresh the signed inbox; only the server determines whether a decision is still admissible.</p>' : ""}<p class="muted">Review the actual request and decide in the signed Approvals inbox. A recorded vote does not mean the action has run.</p><a class="button secondary" target="_blank" rel="noopener" href="./approvals?agent=${encodeURIComponent(task.agentId)}&approval=${encodeURIComponent(request.approvalRequestId)}">Review approval <span class="native-task-sr">(opens another tab)</span></a><details><summary>Request identity</summary><code>${esc(request.approvalRequestId)}</code><p>Digest: <code>${esc(request.requestDigestSha256)}</code></p></details></article>`).join("") || (!task.approvalError ? '<p class="muted">No pending requests.</p>' : "")}`;
+  return `${task.approvalError ? `<p class="status-bad">${esc(task.approvalError)} Refresh before making a decision.</p>` : ""}${task.approvals.map(request => `<article class="native-task-approval"><p class="native-task-wait"><strong>${esc(approvalWaitWords(request, task.runtimeStopsAt))}</strong></p><strong>${esc(request.toolName)}</strong><p>${esc(request.actionClass)} · ${esc(request.riskTier)} · ${esc(request.status)}</p><p>${esc(request.received)} of ${esc(request.required)} required decisions.</p>${Number.isFinite(request.expiresTs) && request.expiresTs <= Date.now() ? '<p class="status-bad">The expiry time has passed on this device. Refresh the signed inbox; only the server determines whether a decision is still admissible.</p>' : ""}<p class="muted">Review the actual request and decide in the signed Approvals inbox. A recorded vote does not mean the action has run.</p><a class="button secondary" target="_blank" rel="noopener" href="./approvals?agent=${encodeURIComponent(task.agentId)}&approval=${encodeURIComponent(request.approvalRequestId)}">Review approval <span class="native-task-sr">(opens another tab)</span></a><details><summary>Request identity</summary><code>${esc(request.approvalRequestId)}</code><p>Digest: <code>${esc(request.requestDigestSha256)}</code></p></details></article>`).join("") || (!task.approvalError ? '<p class="muted">No pending requests.</p>' : "")}`;
 }
 export function renderTaskVerification(task) {
   if (!task) return '<p class="muted">No task evidence yet.</p>';

@@ -82,6 +82,13 @@ function withdrawn(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
 }
 
+/** Why the asker withdrew, in words: a runtime that shut down says so; any other stop keeps the general sentence. */
+function withdrawnWords(signal: AbortSignal | undefined): string {
+  const cause = (signal?.reason as { kind?: unknown } | undefined)?.kind;
+  return cause === "disposed" ? "withdrawn because the runtime shut down before an answer arrived"
+    : "withdrawn by the asker before an answer arrived";
+}
+
 /**
  * Withdraw a question nobody answered.
  *
@@ -162,7 +169,7 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
       return {
         answer: "unavailable",
         approvalRequestId,
-        reason: "withdrawn by the asker before an answer arrived"
+        reason: withdrawnWords(ask.signal)
       };
     }
 
@@ -224,6 +231,10 @@ function settle(
 ): EngineVerdict {
   if (status === "DENIED") {
     return { answer: "deny", approvalRequestId, reason: "an approver denied the request" };
+  }
+  if (status === "EXPIRED") {
+    // The signed request's TTL passed: the same words as the belt-and-braces branch, whichever side noticed first.
+    return { answer: "unavailable", approvalRequestId, reason: `approval expired with ${quorum.received}/${quorum.required} approvals` };
   }
   if (status !== "QUORUM_MET") {
     // EXPIRED, CANCELLED, CONSUMED. None is a decision about THIS ask: an

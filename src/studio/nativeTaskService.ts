@@ -1,5 +1,5 @@
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
-import { answerSteerWithin, assertFolderTrustedForRuntime, workspaceToolBlockers } from "./nativeTaskGuidance.js";
+import { answerSteerWithin, assertFolderTrustedForRuntime, keptFailureWords, LIFETIME_STOP, restingError, withdrawStrandedApprovals, workspaceToolBlockers } from "./nativeTaskGuidance.js";
 import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
 import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, dispatchNativeTaskInput, nativeTaskInputCapabilities,
@@ -57,9 +57,6 @@ const PAGE_READ_ATTEMPTS = 5;
 const MOVING = "Committed history was changing while it was read, so no authenticated snapshot is shown yet. Nothing was concluded from a partial read; refresh in a moment.";
 const UNSETTLED = "Committed history kept changing while it was read, for 30 s, so no authenticated snapshot could be taken. Nothing was concluded from a partial read; refresh once writers are quiet.";
 const reasonOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
-/** A task's error when no runtime of this process holds it: the kept refusal of its latest turn, else a possibly started one. */
-const restingError = (d: NativeTaskDescriptor): string | null => d.lastFailure?.revision === d.revision ? turnFailureWords(d.lastFailure)
-  : d.pendingTurn ? "The prior submission may have started. No request was replayed; inspect evidence and explicitly resume before a new turn." : null;
 interface Entry {
   descriptor: NativeTaskDescriptor; state: NativeTaskState; error: string | null;
   client?: AMCNativeClient; session?: AMCNativeSession; turn?: AMCNativeTurn; work?: Promise<void>;
@@ -279,7 +276,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     entry.client = undefined; entry.session = undefined;
     entry.processCleanupConfirmed = true;
     entry.state = entry.descriptor.closed ? "closed" : "failed";
-    entry.error = "The native runtime process exited. No successful writer release or completed side effect is inferred. Refresh the original evidence and explicitly resume an eligible session before submitting a new turn.";
+    // A runtime the client stopped as unresponsive keeps that reason (kept on the descriptor for this revision).
+    entry.error = keptFailureWords(entry.descriptor) ?? "The native runtime process exited. No successful writer release or completed side effect is inferred. Refresh the original evidence and explicitly resume an eligible session before submitting a new turn.";
     entry.projection = undefined; entry.projectionAt = 0;
     entry.verification = "not-verified"; entry.verificationStoreHead = undefined;
     retireLease(entry); // P1-67: a runtime that exited also stops holding a live lease.
@@ -326,7 +324,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
       verification: entry.verification, verificationScope: entry.verification === "externally-anchored" || entry.verification === "anchored-prefix" ? entry.verificationScope ?? null : null, approvals: p?.approvals ?? [], approvalError: p?.approvalError ?? null,
       nextCursor: p?.nextCursor ?? 0, firstCursor: p?.firstCursor ?? 1, droppedEvents: p?.droppedEvents ?? 0,
-      history, resumeBlockedReason, recovery: recovery ? { eligible: recovery.eligible, state: recovery.state, message: recovery.message } : null,
+      history, resumeBlockedReason, runtimeStopsAt: entry.client ? entry.runtimeStartedAt + LIMITS.lifetimeMs - SWEEP_MS : null, recovery: recovery ? { eligible: recovery.eligible, state: recovery.state, message: recovery.message } : null,
       canResume: !!d.sessionId && !!p && (p.history.backend === "sqlite" || recovery?.eligible === true) && !d.closed && !p.closed && !entry.client && entry.state !== "starting" && entry.state !== "verifying",
       execution, delegation: delegationView(entry), ...(entry.session?.orphanSessions === undefined ? {} : {
         orphanSessions: entry.session.orphanSessions, workspaceWarning: sessionOrphanWarning(entry.session.orphanSessions.count)! }) };
@@ -430,7 +428,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (shuttingDown || entry.startupCancelled) throw new NativeTaskServiceError("START_CANCELLED", 409, "Native startup was cancelled before dispatch.");
     entry.state = "idle"; entry.error = null; entry.touchedAt = Date.now(); entry.projectionAt = 0;
   }
-  async function stop(entry: Entry): Promise<void> {
+  /** `why`: the stop in words, kept as the task's error once the turn settles (a lifetime stop that withdrew an approval). */
+  async function stop(entry: Entry, why?: string): Promise<void> {
     if (entry.finishing) return entry.finishing;
     entry.startupCancelled = true; entry.startupAbort.abort();
     entry.processCleanupConfirmed = false;
@@ -449,7 +448,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         entry.state = entry.descriptor.closed ? "closed" : "released";
       } catch { entry.state = "failed"; entry.error = "The native writer did not release cleanly. Inspect signed evidence before attempting recovery."; }
       finally { try { await entry.client?.close(); entry.processCleanupConfirmed = true; } catch { entry.state = "failed"; entry.error = "Native process cleanup did not complete cleanly."; }
-        finally { retireLease(entry); entry.client = undefined; entry.session = undefined; entry.turn = undefined; entry.finishing = undefined; entry.projectionAt = 0; } }
+        finally { retireLease(entry); entry.client = undefined; entry.session = undefined; entry.turn = undefined; entry.finishing = undefined; entry.projectionAt = 0;
+          if (why !== undefined && entry.state !== "failed") entry.error = why; } }
     })();
     return entry.finishing;
   }
@@ -490,6 +490,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       } catch (error) {
         entry.state = "failed";
         const failure = nativeTurnFailure(error, revision);
+        if (failure?.kind === "unresponsive") withdrawStrandedApprovals(workspace, entry.descriptor.agentId, entry.projection?.approvals ?? []);
         entry.error = failure ? turnFailureWords(failure) : error instanceof NativeTaskServiceError ? error.message : nativeTurnFailureWords(error);
         // Kept on the descriptor so a restarted Studio says the same; if the task changed meanwhile (TASK_CHANGED), in memory only.
         if (failure) try { persist(entry, { lastFailure: failure }); } catch (kept) {
@@ -501,7 +502,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   const sweep = setInterval(() => {
     // One sweep early on lifetime, so a runtime never outlives its lease (minted with the full lifetime).
     for (const entry of entries.values()) if (entry.client && !entry.finishing
-      && (Date.now() - entry.runtimeStartedAt >= LIMITS.lifetimeMs - SWEEP_MS || (!entry.turn && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry);
+      && (Date.now() - entry.runtimeStartedAt >= LIMITS.lifetimeMs - SWEEP_MS || (!entry.turn && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry, entry.turn ? LIFETIME_STOP : undefined);
   }, SWEEP_MS);
   sweep.unref();
   return {
@@ -785,7 +786,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if (shutdown) return shutdown;
       shuttingDown = true; clearInterval(sweep);
       const active = [...entries.values()].filter(e => e.client || e.preparation || e.state === "starting");
-      shutdown = Promise.allSettled(active.map(stop)).then(results => {
+      shutdown = Promise.allSettled(active.map(entry => stop(entry))).then(results => {
         // A crashed session stays visibly failed; successful process shutdown
         // must not pretend a signed release occurred. Conversely, an observed
         // closed child must not make Studio impossible to restart for recovery.

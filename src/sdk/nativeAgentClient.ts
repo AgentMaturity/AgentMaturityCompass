@@ -44,13 +44,10 @@ import { AMCNativeTurn } from "./nativeAgentTurn.js";
 export { AMCNativeTurn } from "./nativeAgentTurn.js";
 export type { SteeringResult as AMCNativeSteeringResult } from "../agent/steering.js";
 
-import {
-  AMCNativeCancelledError, AMCNativeInputError, AMCNativeLimitError, AMCNativeProcessError, AMCNativeProtocolError, AMCNativeRefusedError, asStartupRefusal
-} from "./nativeAgentErrors.js";
-export {
-  AMCNativeCancelledError, AMCNativeInputError, AMCNativeLimitError, AMCNativeProcessError, AMCNativeProtocolError, AMCNativeRefusedError, AMCNativeResyncRequiredError,
-  AMCNativeStartupRefusedError
-} from "./nativeAgentErrors.js";
+import { AMCNativeCancelledError, AMCNativeInputError, AMCNativeLimitError, AMCNativeProcessError, AMCNativeProtocolError, AMCNativeRefusedError, asStartupRefusal } from "./nativeAgentErrors.js";
+export { AMCNativeCancelledError, AMCNativeInputError, AMCNativeLimitError, AMCNativeProcessError, AMCNativeProtocolError, AMCNativeRefusedError, AMCNativeResyncRequiredError,
+  AMCNativeStartupRefusedError, AMCNativeUnresponsiveError } from "./nativeAgentErrors.js";
+import { admitPersonWait, NativeTurnClock, PERSON_WAIT_FORMAT, PERSON_WAIT_METHOD, personWaitHeartbeatMs } from "./nativeTurnClock.js";
 import { admitNativeMcpStatus, NATIVE_MCP_STATUS_FORMAT, type NativeMcpStatus } from "../mcp/nativeMcpStatus.js";
 /** Per-server status of a session's reviewed MCP mounts, the `/mcp` projection: no env, header, token or config content. @public */
 export type AMCNativeMcpStatus = NativeMcpStatus;
@@ -115,38 +112,8 @@ export type AMCNativeMcpStatus = NativeMcpStatus;
   readonly resyncOnOverflow?: boolean;
 }
 
-/** @public */ export interface AMCNativeUpdate {
-  readonly sessionId: string;
-  /** Committed-block notifications from ACP, not provider token deltas or a verifier verdict. */
-  readonly update: Readonly<JsonObject> & { readonly sessionUpdate: string };
-}
-
-/** @public */ export interface AMCNativeRunResult {
-  readonly sessionId: string;
-  readonly state: "completed";
-  /** ACP end_turn also represents some lossy endings; inspect meta and verify evidence separately. */
-  readonly stopReason: string;
-  readonly text: string;
-  readonly updates: readonly AMCNativeUpdate[];
-  readonly meta: Readonly<JsonObject>;
-  readonly verification: "not-verified";
-  /** Present only after explicitly requested committed-page recovery; updates retain a bounded prefix. */
-  readonly resynced?: true;
-  readonly recovery?: { readonly cursor: string; readonly updatesComplete: false; readonly retainedUpdates: "bounded-prefix" };
-  /** The execution phases the runtime reported for this turn (P2-13); evidence verification stays pending until verifySession. */
-  readonly execution: ExecutionStatus | null;
-  /** Public operator checks only; independent from turn completion and evidence verification. */
-  readonly validation: NativeValidationResult;
-}
-
-/** @public */ export interface AMCNativeReceipt {
-  readonly sessionId: string;
-  readonly state: "verified";
-  readonly scope: "workspace-key-consistency" | "externally-anchored";
-  readonly report: AgentRunVerification;
-  /** The phases the verifier reported, `evidence-verification: succeeded` included (P2-13). */
-  readonly execution: ExecutionStatus;
-}
+export type { AMCNativeReceipt, AMCNativeRunResult, AMCNativeUpdate } from "./nativeClientResults.js";
+import type { AMCNativeReceipt, AMCNativeUpdate } from "./nativeClientResults.js";
 
 /** @public */ export class AMCNativeSession {
   readonly state = "accepted" as const;
@@ -194,7 +161,7 @@ interface PendingRequest {
   readonly promptSessionId?: string;
   readonly resolve: (value: JsonObject) => void;
   readonly reject: (error: Error) => void;
-  readonly timer: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 /** Local operator client. This spawns the governed ACP runtime; it does not turn a bridge lease into execution authority. @public */
@@ -215,6 +182,8 @@ export class AMCNativeClient {
   private readonly pending = new Map<number, PendingRequest>();
   private readonly sessions = new Set<string>();
   private readonly turns = new Map<string, AMCNativeTurn>();
+  /** The running turn's clock per session, which a person-wait notice stops and restarts. */
+  private readonly clocks = new Map<string, NativeTurnClock>();
   private readonly loading = new Map<string, { updates: AMCNativeUpdate[]; bytes: number }>();
   private readonly releasing = new Set<string>();
   private nextId = 1;
@@ -331,7 +300,8 @@ export class AMCNativeClient {
     try {
       signal?.addEventListener("abort", abort, { once: true });
       const result = await client.request("initialize", { protocolVersion: 1,
-        clientCapabilities: { _meta: { "dev.agentmaturity.amc": { currentPlanUpdates: "amc-current-plan-v1", steerPromptId: true } } } })
+        clientCapabilities: { _meta: { "dev.agentmaturity.amc": { currentPlanUpdates: "amc-current-plan-v1", steerPromptId: true,
+          personWaits: { format: PERSON_WAIT_FORMAT, heartbeatMs: personWaitHeartbeatMs(client.timeout) } } } } })
         .catch((error: unknown) => { throw asStartupRefusal(error); });
       if (result.protocolVersion !== 1 || !object(result.agentInfo) || result.agentInfo.name !== "agent-maturity-compass"
         || !object(result.agentCapabilities)) throw new AMCNativeProtocolError("unsupported native agent identity or protocol");
@@ -518,7 +488,8 @@ export class AMCNativeClient {
       if (this.extension().clientRequestIds !== true) throw new AMCNativeRefusedError(-32601, "This runtime does not support durable client request identities");
     }
     const extension = { ...(inputFormat === undefined ? {} : { inputFormat }), ...(clientRequestId === undefined ? {} : { clientRequestId }) };
-    const deadline = performance.now() + this.timeout;
+    // The total deadline leaves out time the turn waited on a person (the clock stops for it).
+    const clock = new NativeTurnClock(personWaitHeartbeatMs(this.timeout)), deadline = performance.now() + this.timeout;
     let promptId: number | undefined, beforeCursor: string | undefined, beforeHead = -1, beforeTurn = 0;
     let cancelBeforeSubmit = false, cancelRecovery = false;
     const turn: AMCNativeTurn = new AMCNativeTurn(sessionId, () => {
@@ -538,7 +509,7 @@ export class AMCNativeClient {
       if (Buffer.byteLength(text) > MAX_WIRE_LINE_BYTES || Buffer.byteLength(JSON.stringify({ jsonrpc: "2.0", id: this.nextId, method, params })) > MAX_WIRE_LINE_BYTES) {
         return { status: "refused", turn: null, reason: "Steering text exceeds the ACP transport limit." };
       }
-      return this.request(method, params);
+      return this.request(method, params, null); // answered when the turn reads it or ends; the turn's clock covers liveness
     });
     this.turns.set(sessionId, turn);
     const abort = () => turn.cancel();
@@ -546,10 +517,11 @@ export class AMCNativeClient {
     catch (error) { this.turns.delete(sessionId); turn.fail(asError(error)); throw error; }
     const settle = () => {
       if (this.turns.get(sessionId) === turn) this.turns.delete(sessionId);
+      if (this.clocks.get(sessionId) === clock) this.clocks.delete(sessionId);
       this.promptReplies.delete(sessionId);
       signal?.removeEventListener("abort", abort);
     };
-    const budget = (preflight: boolean): number => remainingTurnBudget(deadline, preflight ? cancelBeforeSubmit : cancelRecovery);
+    const budget = (preflight: boolean): number => remainingTurnBudget(deadline + clock.waited(), preflight ? cancelBeforeSubmit : cancelRecovery);
     const pages = (preflight: boolean, cursor?: string) => iterateSessionPages(async options => {
       const page = await this.readPage(sessionId, options, budget(preflight));
       budget(preflight); return page;
@@ -557,9 +529,9 @@ export class AMCNativeClient {
     const dispatch = (): Promise<JsonObject> => {
       if (signal?.aborted || turn.state === "cancel-requested") return Promise.reject(new AMCNativeCancelledError("Prompt was cancelled before submission"));
       const timeoutMs = this.resyncOnOverflow ? budget(true) : this.timeout;
-      promptId = this.nextId;
+      promptId = this.nextId; this.clocks.set(sessionId, clock);
       return this.request("session/prompt", { sessionId, prompt,
-        ...(Object.keys(extension).length === 0 ? {} : { _meta: { "dev.agentmaturity.amc": extension } }) }, timeoutMs);
+        ...(Object.keys(extension).length === 0 ? {} : { _meta: { "dev.agentmaturity.amc": extension } }) }, timeoutMs, clock);
     };
     const prepare = async (): Promise<JsonObject> => {
       for await (const page of pages(true)) {
@@ -631,16 +603,19 @@ export class AMCNativeClient {
     } catch { this.fail(new AMCNativeProtocolError("native agent input write failed")); }
   }
 
-  private request(method: string, params: JsonObject, timeoutMs = this.timeout): Promise<JsonObject> {
+  /** `timeoutMs` null: no timer of its own; a `clock` (session/prompt) counts work and stops for waits on a person. */
+  private request(method: string, params: JsonObject, timeoutMs: number | null = this.timeout, clock?: NativeTurnClock): Promise<JsonObject> {
     if (this.pending.size >= 32) return Promise.reject(new AMCNativeProtocolError("too many native requests are outstanding"));
     const id = this.nextId++;
     return new Promise((resolve_, reject) => {
-      const timer = setTimeout(() => this.fail(new AMCNativeProtocolError(`native request timed out: ${method}`)), timeoutMs);
-      this.pending.set(id, { resolve: resolve_, reject, timer,
+      const entry: PendingRequest = { resolve: resolve_, reject,
         ...(method === "session/load" && typeof params.sessionId === "string" ? { loadingSessionId: params.sessionId } : {}),
-        ...(method === "session/prompt" && typeof params.sessionId === "string" ? { promptSessionId: params.sessionId } : {}) });
+        ...(method === "session/prompt" && typeof params.sessionId === "string" ? { promptSessionId: params.sessionId } : {}) };
+      this.pending.set(id, entry);
+      if (clock) clock.start(timeoutMs ?? this.timeout, handle => { clearTimeout(entry.timer); entry.timer = handle; }, error => this.fail(error));
+      else if (timeoutMs !== null) entry.timer = setTimeout(() => this.fail(new AMCNativeProtocolError(`native request timed out: ${method}`)), timeoutMs);
       try { this.write({ jsonrpc: "2.0", id, method, params }); }
-      catch (error) { clearTimeout(timer); this.pending.delete(id); reject(error); }
+      catch (error) { clearTimeout(entry.timer); this.pending.delete(id); reject(error); }
     });
   }
 
@@ -697,6 +672,11 @@ export class AMCNativeClient {
           } else { turn!.receive(event); }
           continue;
         }
+        if (frame.method === PERSON_WAIT_METHOD && frame.id === undefined) {
+          const notice = admitPersonWait(frame.params), clock = this.clocks.get(notice.sessionId); // none once the turn replied
+          if (notice.wait) clock?.waiting(); else clock?.resumed();
+          continue;
+        }
         if (typeof frame.id !== "number" || !Number.isSafeInteger(frame.id) || frame.method !== undefined) throw new Error("unsolicited frame");
         const pending = this.pending.get(frame.id);
         if (!pending || (frame.result === undefined) === (frame.error === undefined)) throw new Error("uncorrelated reply");
@@ -705,7 +685,7 @@ export class AMCNativeClient {
         if (pending.loadingSessionId !== undefined) this.loading.delete(pending.loadingSessionId);
         // Likewise retire a prompt on the reader, on success AND refusal. A
         // same-chunk late update must never become output of this or a later turn.
-        if (pending.promptSessionId !== undefined) this.promptReplies.add(pending.promptSessionId);
+        if (pending.promptSessionId !== undefined) { this.promptReplies.add(pending.promptSessionId); this.clocks.delete(pending.promptSessionId); }
         if (frame.error !== undefined) {
           if (!object(frame.error) || !Number.isInteger(frame.error.code) || typeof frame.error.message !== "string") throw new Error("invalid error");
           clearTimeout(pending.timer); this.pending.delete(frame.id);
@@ -729,7 +709,7 @@ export class AMCNativeClient {
     for (const request of this.pending.values()) { clearTimeout(request.timer); request.reject(error); }
     this.pending.clear();
     for (const turn of this.turns.values()) turn.fail(error);
-    this.turns.clear(); this.promptReplies.clear(); this.loading.clear();
+    this.turns.clear(); this.clocks.clear(); this.promptReplies.clear(); this.loading.clear();
     this.outbound.length = 0; this.outboundBytes = 0; this.buffer = Buffer.alloc(0);
     this.child.stdin.destroy();
     if (!this.closed) this.child.kill("SIGTERM");

@@ -2802,6 +2802,7 @@ components:
         - droppedEvents
         - canResume
         - resumeBlockedReason
+        - runtimeStopsAt
         - history
         - recovery
         - execution
@@ -2943,6 +2944,9 @@ components:
           type: boolean
         resumeBlockedReason:
           type: string
+          nullable: true
+        runtimeStopsAt:
+          type: integer
           nullable: true
         history:
           $ref: "#/components/schemas/NativeTaskHistory"
@@ -3111,6 +3115,7 @@ components:
         - required
         - received
         - expiresTs
+        - rolesAllowed
       properties:
         approvalRequestId:
           type: string
@@ -3134,6 +3139,10 @@ components:
         expiresTs:
           type: integer
           minimum: 0
+        rolesAllowed:
+          type: array
+          items:
+            type: string
     NativeTaskValidationSelection:
       type: object
       additionalProperties: false

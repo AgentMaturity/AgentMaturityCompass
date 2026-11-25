@@ -26,6 +26,7 @@ import { executionStatusFor } from "../execution/executionStatus.js";
 import { projectNativeMcpStatus } from "../mcp/nativeMcpStatus.js";
 import type { TurnEndReason } from "../session/sessionTypes.js";
 import type { SteeringOwner, SteeringResult } from "../agent/steering.js";
+import { negotiatedPersonWaitBeatMs, personWaitBeacon } from "./acpPersonWait.js";
 
 /**
  * An ACP agent, over one connection (plan P7.1a).
@@ -147,6 +148,8 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
   let initialized = false;
   let currentPlanUpdates = false;
   let steeringPromptIds = false;
+  /** The client's person-wait heartbeat (amc-person-wait-v1), or null when it did not opt in: then no notice is sent. */
+  let personWaitBeatMs: number | null = null;
   // Generic ACP clients get the standard set; a client that identifies itself as an AMC SDK/Studio gets each only when it opted in.
   let thoughtUpdates = false, availableCommands = false, permissionRequests = false;
   let initializing = false;
@@ -323,6 +326,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       const amcClient = extension !== null && typeof extension === "object" && !Array.isArray(extension) ? extension as Record<string, unknown> : null;
       currentPlanUpdates = amcClient?.currentPlanUpdates === "amc-current-plan-v1";
       steeringPromptIds = amcClient?.steerPromptId === true;
+      personWaitBeatMs = negotiatedPersonWaitBeatMs(amcClient);
       thoughtUpdates = amcClient === null || amcClient.thoughtUpdates === ACP_THOUGHT_UPDATES_CONTRACT;
       availableCommands = init.availableCommands !== undefined && (amcClient === null || amcClient.availableCommands === ACP_AVAILABLE_COMMANDS_CONTRACT);
       // An AMC-identified client (SDKs, Studio) treats an agent-to-client request as a protocol error unless it opted in.
@@ -340,7 +344,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       agentCapabilities: nativeAcpCapabilities({ route: init.promptRoute, orderedImageInput, audioInput,
         loadSession: init.resumeSessionFactory !== undefined, forkSession: init.forkSessionFactory !== undefined,
         lineageFork: init.lineageForkFactory !== undefined, nativeExecution: init.nativeExecution,
-        steerTurn: init.steeringOwner !== undefined,
+        steerTurn: init.steeringOwner !== undefined, personWaits: init.nativeExecution !== undefined,
         availableCommands: init.availableCommands !== undefined, permissionRequests: init.onApprovalRaised !== undefined })
     };
   }
@@ -562,9 +566,13 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       const promptFrom = entry.projected;
       entry.updateBytes = 0;
       let streamFailed = false;
+      // A turn waiting on a person says so on every tick, so the client stops its clock instead of stopping this runtime.
+      const personWait = entry.session.personWait?.bind(entry.session);
+      const beat = personWaitBeatMs === null || personWait === undefined ? undefined
+        : personWaitBeacon((method, params) => connection.notify(method, params), request.sessionId, personWaitBeatMs, personWait);
       const poll = (): void => {
         if (streamFailed) return;
-        try { flush(entry, request.sessionId); }
+        try { flush(entry, request.sessionId); beat?.(); }
         catch {
           streamFailed = true;
           try { entry.session.cancel({ kind: "disposed" }, "acp-committed-update-failure"); } catch { /* prompt failure remains authoritative */ }
