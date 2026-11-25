@@ -72,6 +72,15 @@ Keys are stable; lanes cite them.
   key pin is the system folder only (D1). Budgets, quorums, run-integrity and retention floors are phase 2.
   docs/MANAGED_POLICY.md.
 - HP-23 No denial tracking per agent.
+- HP-56 From an independent review of the integration line (2026-11-25): on a store with no witness and no
+  anchor, removing the newest session, or cutting a session's tail and stripping its seal, passed `verify`
+  and `agent-loop verify`. Lane `anchor` (2026-11-25, NOT TESTED): a machine-local head anchor, recorded per
+  session seal and per native turn seal, detects the end cut off or an older copy restored on the machine that
+  wrote the evidence (exit 1); with no record on the machine the result says so and keeps its exit code, or
+  exits 3 under `--require-head-anchor`; `amc session accept-head --reason` is the signed, person-run way to
+  accept an older copy. Still undetected: records after the last seal or turn end, another machine, and a
+  same-user attacker who also edits the AMC home (only an outside witness, `time.tsa` with
+  `transparency.anchors`, covers that).
 - HP-24 No LLM approval reviewer. Kept out on purpose as an approver; see "Not building".
 
 - HP-49 Person-presence: AMC recognises an agent by markers and a terminal check. A program running
@@ -322,6 +331,9 @@ Wave 6, experience (each walked in a browser, 1440 and 390 px)
     monitoring; pictures before text.
 25. `console-debt` HP-48: light theme (C-28), codes and plan keys still shown to people, pack
     remembered per browser, Activate page load time, the rest of C-27.
+26. `anchor` HP-56: machine-local ledger head anchor at verify, `--require-head-anchor`, `amc session
+    accept-head`. NOT TESTED (implementation only by the owner's instruction; tests owed are listed in the
+    lane result).
 
 UX gaps
 - HP-45 No audit of the experience was part of this comparison.

@@ -159,6 +159,11 @@ find no other problem. The row signatures and issuer are still checked.
 `amc session verify-export --require-seal-check` exits 3 for an otherwise valid export because the file does not
 contain the source workspace's checkpoint. The JSON result reports `ok: false` and `status: "seal-check-unavailable"`.
 
+An export and the standalone verifier carry no head anchor (the record of where the evidence ended that the machine
+which wrote it keeps in its AMC home), so they cannot detect removal of the newest evidence before the export was
+made, and `--require-head-anchor` is not offered for them. See
+[Head anchor](SESSION_RESUME.md#head-anchor-removal-of-the-newest-evidence).
+
 A version 2 seal signs a digest of a canonical payload containing the seal version, the exact session ID and the
 final event digest. The format has a separate value for an empty session. A legacy empty seal cannot establish
 that a particular session had no events. A session export requires authenticated event rows, so a seal alone

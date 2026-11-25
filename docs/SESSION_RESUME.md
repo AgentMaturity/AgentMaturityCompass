@@ -114,7 +114,7 @@ described above.
 The new seal signs the session ID and either its last event hash or an explicit empty value. A legacy seal signs
 only the event hash, using the same signature as the event row. SQLite may accept an authentic legacy empty seal
 when its global chain and local checkpoint verify. Links in the chain detect missing rows before later rows.
-Detecting removal of the newest rows requires a checkpoint or another anchor that covers them.
+Removal of the newest rows is detected on the machine that wrote them by the head anchor described below.
 
 The first successful new-format seal on this machine establishes a local seal checkpoint in the operator's AMC
 home. If this machine wrote the session from its start, AMC marks the position immediately before its first event.
@@ -129,6 +129,52 @@ the mark as `sealDowngradeChecked`. This is informational and leaves the default
 `amc session verify --require-seal-check` where this guarantee matters. It exits 3 with `ok: false` and
 `status: "seal-check-unavailable"` if the local mark is missing or an accepted legacy seal has no authenticated
 position before the mark. Evidence that fails verification still exits 1.
+
+## Head anchor: removal of the newest evidence
+
+A hash chain shows that the records present fit together. It cannot show that nothing was cut off after the last
+one. Deleting the newest session, or cutting the end of a session and stripping its seal, leaves a chain that
+still fits together. So each time this machine seals a session, and each time a native agent turn ends with its
+turn seal, AMC writes down in the operator's AMC home (outside the workspace) how many events the store held and the
+hash of the last one. This is the head anchor. On SQLite it covers the evidence ledger; on JSONL it covers the
+session event log (and the evidence ledger beside it). Both keep one chain across sessions, so removing a whole
+session shortens that chain like any other cut.
+
+`amc verify`, `amc verify all`, `amc evidence verify`, `amc session verify` and `amc agent-loop verify` compare
+the store with that record. The store may have grown since; it may not be shorter, and it must still hold the same
+event at the recorded position. If it does not, verification fails with exit 1 and says so in a sentence: this
+machine recorded evidence up to position N; the store now ends at M, so evidence after M was removed or the store
+was replaced by an older copy. JSON output reports `headAnchor: { checked, position, status }`.
+
+What it detects: the end of the evidence cut off, or the store replaced by an older copy, on the machine that
+wrote the evidence. Records written after the last session seal or turn end are not yet covered: a session that is
+still open, or that stopped without a seal, can lose its newest rows unnoticed until something on this machine is
+sealed again. Stripping a seal while leaving every event in place does not change the head; the seal checks
+above cover that.
+
+What it does not detect: anything on another machine, in CI, for an auditor, or after the AMC home was restored or
+replaced, because none of those holds this machine's record. A person or program running as the same user who
+also edits the AMC home can remove or change the record together with the evidence. The head anchor gives no
+protection against that. Only a witness outside the machine does: configure signed ledger checkpoints with an
+RFC 3161 timestamp authority (`time.tsa`, see [Trusted time](TRUSTED_TIME.md)) and publish them to a public log
+(`transparency.anchors`, see [Public anchoring](PUBLIC_ANCHORING.md)).
+
+When this machine has no record (a new machine, CI, an auditor, a restored AMC home), verification says that
+removal of the newest evidence cannot be detected here, reports `headAnchor.checked: false`, and keeps its exit
+code. Add `--require-head-anchor` to any of the commands above to make that case exit 3 with `ok: false` and
+`status: "head-anchor-unavailable"`. Writing the record never fails a write: if it cannot be saved, nothing is
+recorded and verification reports the anchor as not checked. The head anchor never stops a session from being
+read, continued or written; it only changes verification results.
+
+Exported session bundles and the standalone verifier carry no machine record, so they behave as before; see
+[Standalone verifier](STANDALONE_VERIFIER.md).
+
+Evidence retention archives or removes payloads, never event rows, so it does not shorten the chain and needs no
+change to the record. If you restore an older copy on purpose, or `amc verify --repair --apply` moved a failing
+store aside, run `amc session accept-head --reason "<why>"` yourself in a terminal. It needs a person (it refuses
+agent mode, an agent marker or a session without a terminal), shows what will be accepted, asks you to type
+`accept`, and needs the owner's signing key. It adds a signed `LEDGER_HEAD_ACCEPTED` record naming who accepted
+which older end and why, and only then moves this machine's record to the current end of the evidence.
 
 Any new JSONL session can start when the signed chain verifies and every remaining lifecycle finding is an eligible
 orphan. A strict history read of an intact session isolates eligible orphan findings from other sessions. Reading
