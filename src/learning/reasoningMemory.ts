@@ -17,7 +17,8 @@ import { sha256Hex } from "../utils/hash.js";
 export type ReasoningMemoryLessonType = "success_pattern" | "failure_lesson";
 export type ReasoningMemoryPrivacyClass = "public" | "internal" | "restricted";
 export type ReasoningMemoryConsumer = "score" | "recommendation" | "fixer" | "studio";
-export type ReasoningMemoryStatus = "active" | "merged" | "expired" | "rejected";
+/** HP-18: "pending" items wait for a person's review and are never retrieved; items written before the gate stay "active". */
+export type ReasoningMemoryStatus = "active" | "pending" | "merged" | "expired" | "rejected";
 
 export interface ReasoningMemoryEvidenceRef {
   kind: "episode" | "trace-index" | "diagnostic" | "question" | "receipt";
@@ -89,7 +90,7 @@ export interface ReasoningMemoryWritebackReceipt {
   sourceRunId: string;
   lifecycleRunId: string;
   memoryId: string | null;
-  decision: "accepted" | "merged" | "rejected";
+  decision: "accepted" | "held-for-review" | "merged" | "rejected";
   reason: string;
   createdAt: string;
   gates: ReasoningMemoryGate[];
@@ -287,7 +288,8 @@ function buildCandidate(input: {
     updatedAt: createdAt,
     expiresAt: addDays(createdAtDate, ttlDays),
     reviewAfter: addDays(createdAtDate, reviewDays),
-    status: "active",
+    // HP-18: the text comes from an agent's episode whoever runs the writeback, so a new item waits for review.
+    status: "pending",
     occurrenceCount: 1,
     duplicateOf: null,
     fingerprint
@@ -477,7 +479,8 @@ export function writeReasoningMemoryFromEpisode(input: {
       sourceRunId: episode.runId,
       lifecycleRunId: episode.lifecycleRunId,
       updatedAt: new Date().toISOString(),
-      status: "active",
+      // HP-18: a merge never changes the review state, so it cannot promote a pending or rejected item.
+      status: duplicate.status,
       occurrenceCount: duplicate.occurrenceCount + 1,
       duplicateOf: duplicate.memoryId,
       itemSha256: "",
@@ -491,7 +494,7 @@ export function writeReasoningMemoryFromEpisode(input: {
       episode,
       memoryId: item.memoryId,
       decision: "merged",
-      reason: "Duplicate lesson merged into an existing active memory item.",
+      reason: `Duplicate lesson merged into an existing ${duplicate.status} memory item.`,
       gates,
       retentionTag: item.retentionTag,
       evidenceRefCount: item.evidenceRefs.length,
@@ -514,8 +517,8 @@ export function writeReasoningMemoryFromEpisode(input: {
   const receipt = saveReceipt(workspace, receiptFor({
     episode,
     memoryId: item.memoryId,
-    decision: "accepted",
-    reason: "Evidence-backed reasoning memory item accepted after redaction, expiry, and consumer gates.",
+    decision: "held-for-review",
+    reason: `Evidence-backed reasoning memory item passed the redaction, expiry, and consumer gates and is held for review; it is not retrieved until a person runs amc memory show ${item.memoryId} --accept.`,
     gates,
     retentionTag: item.retentionTag,
     evidenceRefCount: item.evidenceRefs.length,
@@ -631,7 +634,9 @@ export function retrieveReasoningMemory(input: {
   const agentId = resolveAgentId(input.workspace, input.agentId ?? "default");
   expireReasoningMemory({ workspace: input.workspace, agentId, now: input.now });
   const query = input.query?.trim().toLowerCase() ?? "";
-  const items = listReasoningMemoryItems({ workspace: input.workspace, agentId, limit: input.limit ?? 20 })
+  // HP-18: only reviewed (or pre-gate) items load; pending and rejected items never reach a consumer.
+  const items = listReasoningMemoryItems({ workspace: input.workspace, agentId })
+    .filter((item) => item.status === "active")
     .filter((item) => item.allowedConsumers.includes(input.consumer))
     .filter((item) => Date.parse(item.expiresAt) > Date.parse(input.now ?? new Date().toISOString()))
     .filter((item) =>
@@ -670,4 +675,22 @@ export function redactReasoningMemoryItem(item: ReasoningMemoryItem, workspace: 
     },
     signaturePath: item.signaturePath ? redactPath(item.signaturePath, workspace) : null
   };
+}
+
+/**
+ * HP-18: apply a person's review to a pending item, after the caller signed the decision. The item must still hash to
+ * `reviewedSha256`, the digest the signed record names. Reject removes the summary text and keeps the fingerprint, so
+ * the same lesson written again merges into the rejected item and stays out of retrieval.
+ */
+export function applyReasoningMemoryReview(input: { workspace: string; item: ReasoningMemoryItem; reviewedSha256: string; decision: "accept" | "reject" }): ReasoningMemoryItem {
+  const { item } = input;
+  if (item.status !== "pending" || item.itemSha256 !== input.reviewedSha256) throw new Error(`Memory item ${item.memoryId} changed since it was reviewed.`);
+  const updated: ReasoningMemoryItem = { ...item, status: input.decision === "accept" ? "active" : "rejected",
+    summary: input.decision === "accept" ? item.summary : "", updatedAt: new Date().toISOString(), itemSha256: "" };
+  return saveItem(input.workspace, { ...updated, itemSha256: itemSha256(itemHashInput(updated)) });
+}
+
+/** HP-18: the digest an item's own fields give, to check that a stored item was not edited since it was written. */
+export function recomputedReasoningMemorySha256(item: ReasoningMemoryItem): string {
+  return itemSha256(itemHashInput(item));
 }
