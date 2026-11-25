@@ -16,7 +16,9 @@ import { esignProblem } from "../../src/esign/esignQuorum.js";
 import { approvalDecisionRecord, signingStatement } from "../../src/esign/esignRecord.js";
 import type { EsignAttachment } from "../../src/esign/esignSchemas.js";
 import { draftEsignature, makeEsignature } from "../../src/esign/esignSign.js";
-import { checkAllSignatures, checkApprovalSignatures, checkFileSignatures, esignInUse, esignReport } from "../../src/esign/esignVerify.js";
+import { checkAllSignatures, checkApprovalSignatures, checkFileSignatures, checkPackageSignatures, esignInUse, esignReport } from "../../src/esign/esignVerify.js";
+import { buildValidationPackage, readValidationFile, verifyValidationPackage } from "../../src/audit/validationPackage.js";
+import { workspaceSelfTrust } from "../../src/trust/trustContext.js";
 import { workspaceEsignReport } from "../../src/esign/esignManifest.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import type { ManagedState } from "../../src/managed/managedPolicy.js";
@@ -362,5 +364,24 @@ describe("files", () => {
     const changed = checkFileSignatures(fx.workspace, file);
     expect(changed.signatures).toEqual([]);
     expect(esignReport([changed]).exitCode).toBe(3);
+  });
+});
+
+describe("validation packages", () => {
+  test("a signed package verifies only against its own digests; a changed field is invalid", async () => {
+    const built = await buildValidationPackage({ workspace: fx.workspace, agentId: "default", since: 0, now: Date.now(), type: "annex-iv" });
+    const verified = verifyValidationPackage(readValidationFile(built.packagePath), workspaceSelfTrust(fx.workspace));
+    if (!verified.ok) throw new Error(verified.reason);
+    const body = verified.body;
+    const record = { kind: "validation-package" as const, agentId: body.agentId, type: body.type, packageDigestSha256: body.packageDigestSha256,
+      binderSha256: body.binderSha256, workspaceSignerId: body.workspaceSignerId };
+    await makeEsignature({ workspace: fx.workspace, sessionTokenFile: fx.approver.tokenFile, meaning: "approval", record, request: null,
+      requirement: null, selector: "validation-package", io: scriptedIo([APPROVER_PASSWORD]) });
+    expect(esignReport([checkPackageSignatures(fx.workspace, body)]).exitCode).toBe(0);
+    const other = checkPackageSignatures(fx.workspace, { ...body, binderSha256: "f".repeat(64) });
+    expect(other.signatures[0]!.reasons).toEqual(["record-source"]);
+    expect(esignReport([other]).exitCode).toBe(1);
+    const all = checkAllSignatures(fx.workspace, { agentId: "default", requests: [] });
+    expect(all.records.map(entry => [entry.record.kind, entry.status])).toEqual([["validation-package", "not-required"]]);
   });
 });

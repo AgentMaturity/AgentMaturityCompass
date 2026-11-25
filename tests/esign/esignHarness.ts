@@ -44,6 +44,7 @@ export function makeFixture(opts: { approverFullName?: string } = {}): EsignFixt
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
   for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, "");
   vi.stubEnv("AMC_NO_SIGN", "");
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "esign-fixture-only");
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
   const { owner } = initUsersConfig({ workspace, username: "owner", password: OWNER_PASSWORD });
   const approver = addUser({ workspace, username: "approver", roles: ["APPROVER"], password: APPROVER_PASSWORD,
