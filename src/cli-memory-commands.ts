@@ -7,8 +7,9 @@ import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 
 /**
  * `amc memory`: maturity assessment and governed reasoning memory (moved out of cli.ts unchanged). HP-18 adds the
- * review gate: `retrieve --pending` lists items waiting for review, and `show <id> --accept|--reject` records a
- * person's decision in a signed ledger row before the item loads (accept) or loses its text (reject).
+ * review gate: `retrieve --pending` lists items held from loading, `show <id>` prints the digest to review, and
+ * `show <id> --accept|--reject <digest>` records a person's decision in a signed ledger row before the item loads
+ * (accept) or loses its text (reject). `retrieve --record-existing` signs the one-time list of pre-gate items.
  */
 export function registerMemoryCommands(program: Command, activeAgent: () => string | undefined): void {
   const memory = program.command("memory").description("Memory maturity assessment and management");
@@ -57,15 +58,31 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
     .option("--consumer <consumer>", "score|recommendation|fixer|studio", "studio")
     .option("--query <text>", "filter memory by text or evidence ref")
     .option("--limit <n>", "maximum items", "20")
-    .option("--pending", "list items held for review (never retrieved until accepted with amc memory show <id> --accept)")
+    .option("--pending", "list items held from loading (waiting for review, unverified or unreadable), with the reason")
+    .option("--record-existing", "one time, as a person: sign the list of items that were active before review was required, so they keep loading")
     .option("--json", "print JSON")
-    .action(async (opts: { agent?: string; consumer?: string; query?: string; limit?: string; pending?: boolean; json?: boolean }) => {
+    .action(async (opts: { agent?: string; consumer?: string; query?: string; limit?: string; pending?: boolean; recordExisting?: boolean; json?: boolean }) => {
+      if (opts.recordExisting) {
+        const { recordExistingReasoningMemory } = await import("./learning/reasoningMemoryReview.js");
+        try {
+          const out = recordExistingReasoningMemory(process.cwd(), opts.agent ?? activeAgent());
+          if (opts.json) console.log(JSON.stringify(out, null, 2));
+          else console.log(chalk.green(`Signed the list of ${out.items.length} pre-gate memory item(s) (record ${out.auditEventId}).`));
+        } catch (error) {
+          console.error(chalk.red(toErrorMessage(error)));
+          process.exit(1);
+        }
+        return;
+      }
       if (opts.pending) {
-        const { listPendingReasoningMemory } = await import("./learning/reasoningMemoryReview.js");
-        const pending = listPendingReasoningMemory(process.cwd(), opts.agent ?? activeAgent());
-        if (opts.json) { console.log(JSON.stringify({ pending }, null, 2)); return; }
-        if (pending.length === 0) console.log("No memory items are waiting for review.");
-        for (const item of pending) console.log(`${item.memoryId}: ${item.lessonType} written ${item.createdAt}\n  ${oneLineText(item.summary, 200)}`);
+        const { listHeldReasoningMemory } = await import("./learning/reasoningMemoryReview.js");
+        const held = listHeldReasoningMemory(process.cwd(), opts.agent ?? activeAgent());
+        if (opts.json) { console.log(JSON.stringify({ held }, null, 2)); return; }
+        if (held.length === 0) console.log("No memory items are held from loading.");
+        for (const row of held) {
+          console.log(`${row.memoryId ?? row.file}: ${row.status}: ${row.reason}`);
+          if (row.item) console.log(`  digest ${row.item.itemSha256}\n  ${oneLineText(row.item.summary, 200)}`);
+        }
         return;
       }
       const { retrieveReasoningMemory } = await import("./learning/reasoningMemory.js");
@@ -89,15 +106,17 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
     .command("show <selector>")
     .description("Show one reasoning memory item, or accept or reject one held for review")
     .option("--agent <agentId>", "agent ID (overrides global --agent)")
-    .option("--accept", "accept a pending item by its exact ID: it loads from now on (signed record of your decision)")
-    .option("--reject", "reject a pending item by its exact ID: its text is removed and it never loads (signed record)")
+    .option("--accept <digest>", "accept the pending item with this exact ID and the digest show printed: it loads from now on (signed record)")
+    .option("--reject <digest>", "reject the pending item with this exact ID and the digest show printed: its text is removed (signed record)")
     .option("--json", "print JSON")
-    .action(async (selector: string, opts: { agent?: string; accept?: boolean; reject?: boolean; json?: boolean }) => {
-      if (opts.accept || opts.reject) {
+    .action(async (selector: string, opts: { agent?: string; accept?: string; reject?: string; json?: boolean }) => {
+      const reviewed = opts.accept ?? opts.reject;
+      if (reviewed !== undefined) {
         const { reviewReasoningMemory } = await import("./learning/reasoningMemoryReview.js");
         try {
-          if (opts.accept && opts.reject) throw new Error("Choose --accept or --reject, not both.");
-          const out = reviewReasoningMemory({ workspace: process.cwd(), agentId: opts.agent ?? activeAgent(), memoryId: selector, decision: opts.accept ? "accept" : "reject" });
+          if (opts.accept !== undefined && opts.reject !== undefined) throw new Error("Choose --accept or --reject, not both.");
+          const out = reviewReasoningMemory({ workspace: process.cwd(), agentId: opts.agent ?? activeAgent(), memoryId: selector,
+            reviewedSha256: reviewed, decision: opts.accept !== undefined ? "accept" : "reject" });
           if (opts.json) console.log(JSON.stringify(out, null, 2));
           else console.log(chalk.green(`${out.item.memoryId}: ${out.item.status} (signed record ${out.auditEventId})`));
         } catch (error) {
@@ -117,6 +136,7 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
         return;
       }
       console.log(`${item.memoryId}: ${item.lessonType} ${item.status}`);
+      console.log(`Digest: ${item.itemSha256}`);
       console.log(item.status === "pending" ? escapeTerminalControls(item.summary) : item.summary);
       console.log(`Evidence: ${item.evidenceRefs.map((ref) => ref.ref).join(", ")}`);
     });

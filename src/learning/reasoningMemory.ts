@@ -13,6 +13,7 @@ import {
 import { canonicalize } from "../utils/json.js";
 import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { gateReasoningMemory, itemIntegrityProblem, type ReasoningMemoryEntry } from "./reasoningMemoryGate.js";
 
 export type ReasoningMemoryLessonType = "success_pattern" | "failure_lesson";
 export type ReasoningMemoryPrivacyClass = "public" | "internal" | "restricted";
@@ -479,8 +480,8 @@ export function writeReasoningMemoryFromEpisode(input: {
       sourceRunId: episode.runId,
       lifecycleRunId: episode.lifecycleRunId,
       updatedAt: new Date().toISOString(),
-      // HP-18: a merge never changes the review state, so it cannot promote a pending or rejected item.
-      status: duplicate.status,
+      // HP-18: a merge never promotes a pending or rejected item, and a merged accepted item changes, so it is reviewed again.
+      status: duplicate.status === "active" ? "pending" : duplicate.status,
       occurrenceCount: duplicate.occurrenceCount + 1,
       duplicateOf: duplicate.memoryId,
       itemSha256: "",
@@ -494,7 +495,7 @@ export function writeReasoningMemoryFromEpisode(input: {
       episode,
       memoryId: item.memoryId,
       decision: "merged",
-      reason: `Duplicate lesson merged into an existing ${duplicate.status} memory item.`,
+      reason: `Duplicate lesson merged into an existing ${duplicate.status} memory item${duplicate.status === "active" ? ", which is held for review again" : ""}.`,
       gates,
       retentionTag: item.retentionTag,
       evidenceRefCount: item.evidenceRefs.length,
@@ -634,9 +635,9 @@ export function retrieveReasoningMemory(input: {
   const agentId = resolveAgentId(input.workspace, input.agentId ?? "default");
   expireReasoningMemory({ workspace: input.workspace, agentId, now: input.now });
   const query = input.query?.trim().toLowerCase() ?? "";
-  // HP-18: only reviewed (or pre-gate) items load; pending and rejected items never reach a consumer.
-  const items = listReasoningMemoryItems({ workspace: input.workspace, agentId })
-    .filter((item) => item.status === "active")
+  // HP-18: the status field is not trusted; only items a signed acceptance or the signed pre-gate list names load.
+  const items = gateReasoningMemory(input.workspace, agentId, listReasoningMemoryEntries(input.workspace, agentId)).loadable
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .filter((item) => item.allowedConsumers.includes(input.consumer))
     .filter((item) => Date.parse(item.expiresAt) > Date.parse(input.now ?? new Date().toISOString()))
     .filter((item) =>
@@ -677,20 +678,34 @@ export function redactReasoningMemoryItem(item: ReasoningMemoryItem, workspace: 
   };
 }
 
-/**
- * HP-18: apply a person's review to a pending item, after the caller signed the decision. The item must still hash to
- * `reviewedSha256`, the digest the signed record names. Reject removes the summary text and keeps the fingerprint, so
- * the same lesson written again merges into the rejected item and stays out of retrieval.
- */
-export function applyReasoningMemoryReview(input: { workspace: string; item: ReasoningMemoryItem; reviewedSha256: string; decision: "accept" | "reject" }): ReasoningMemoryItem {
-  const { item } = input;
-  if (item.status !== "pending" || item.itemSha256 !== input.reviewedSha256) throw new Error(`Memory item ${item.memoryId} changed since it was reviewed.`);
-  const updated: ReasoningMemoryItem = { ...item, status: input.decision === "accept" ? "active" : "rejected",
-    summary: input.decision === "accept" ? item.summary : "", updatedAt: new Date().toISOString(), itemSha256: "" };
-  return saveItem(input.workspace, { ...updated, itemSha256: itemSha256(itemHashInput(updated)) });
+/** HP-18: every item file of an agent, with null for one that cannot be read or parsed (the gate lists it as held). */
+export function listReasoningMemoryEntries(workspace: string, agentId: string): ReasoningMemoryEntry[] {
+  const dir = itemsDir(workspace, agentId);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((entry) => entry.endsWith(".json")).map((entry) => ({ file: join(dir, entry), item: loadItemFile(join(dir, entry)) }));
 }
 
-/** HP-18: the digest an item's own fields give, to check that a stored item was not edited since it was written. */
-export function recomputedReasoningMemorySha256(item: ReasoningMemoryItem): string {
-  return itemSha256(itemHashInput(item));
+export function reasoningMemoryItemFile(workspace: string, agentId: string, memoryId: string): string {
+  if (!/^mem_[a-f0-9]{16}$/.test(memoryId)) throw new Error("Name the memory item by its exact ID (mem_ and 16 hex characters).");
+  return itemPath(workspace, agentId, memoryId);
+}
+
+/** HP-18: the item a review produces, with its digest, computed before the decision is signed. Reject removes the text. */
+export function reviewedReasoningMemoryItem(item: ReasoningMemoryItem, decision: "accept" | "reject"): ReasoningMemoryItem {
+  const updated: ReasoningMemoryItem = { ...item, status: decision === "accept" ? "active" : "rejected",
+    summary: decision === "accept" ? item.summary : "", updatedAt: new Date().toISOString(), itemSha256: "" };
+  return { ...updated, itemSha256: itemSha256(itemHashInput(updated)) };
+}
+
+/**
+ * HP-18: write the reviewed item after its decision was signed. The file must still hold the pending item whose digest
+ * the person reviewed and the signed row names; anything else refuses.
+ */
+export function saveReviewedReasoningMemoryItem(workspace: string, reviewedSha256: string, updated: ReasoningMemoryItem): ReasoningMemoryItem {
+  const file = reasoningMemoryItemFile(workspace, updated.agentId, updated.memoryId);
+  const current = loadItemFile(file);
+  if (!current || current.status !== "pending" || current.itemSha256 !== reviewedSha256 || itemIntegrityProblem(workspace, file, current)) {
+    throw new Error(`Memory item ${updated.memoryId} changed after you reviewed it; nothing was changed. Show it again and review the new digest.`);
+  }
+  return saveItem(workspace, updated);
 }

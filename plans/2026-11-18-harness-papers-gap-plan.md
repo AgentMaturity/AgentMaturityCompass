@@ -69,7 +69,7 @@ Keys are stable; lanes cite them.
   (`// lane-hosts: seam needed`). Docs: docs/REMOTE_EXECUTION_SEAM.md. Tests owed.
 
 ### Memory and context (D4, R6, R7)
-- HP-18 C13 adds bounded, person-run native session search. Lane `hp-rights2` (2026-11-25), implemented, NOT TESTED (compiled only): new reasoning memory writebacks are held pending and never retrieved until a person accepts them (`amc memory show <id> --accept|--reject`, signed ledger row with the item digest); older items stay active. Correction lessons and agent-edited instruction files are not gated by it. Docs: docs/REVIEWED_MEMORY.md. Tests owed.
+- HP-18 C13 adds bounded, person-run native session search. Lane `hp-rights2` (2026-11-25), implemented, NOT TESTED (compiled only): new reasoning memory writebacks are held pending and never retrieved until a person accepts them (`amc memory show <id> --accept|--reject <digest>`, signed ledger row with the item digest); the status field is not trusted, and items written before load only after a person signs the one-time list (`amc memory retrieve --record-existing`). Correction lessons and agent-edited instruction files are not gated by it. Docs: docs/REVIEWED_MEMORY.md. Tests owed.
 - HP-19 `GEMINI.md` and `.cursorrules` not read; no folder-trust gate; context files not scanned.
 
 ### Safety (D5, R10, R11)
