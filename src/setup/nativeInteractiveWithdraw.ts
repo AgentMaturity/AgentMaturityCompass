@@ -49,6 +49,8 @@ export function withdrawNativeQueuedSubmission(workspace: string, sessionId: str
   if (source.record.ended_ts !== null || source.record.session_seal_sig !== null) throw new Error("Closed sessions are immutable; nothing was withdrawn.");
   if (source.interrupted) throw new Error("This session has an unsealed turn whose outcome is unknown (TOOL_OUTCOME_UNKNOWN). Recover it explicitly before withdrawing; nothing was withdrawn.");
   if (source.head.id !== expectedHeadEventId) throw new Error("Session head changed since the queued list was shown; list it again. Nothing was withdrawn.");
-  return withReleasedNativeWriter(workspace, sessionId, source.rows, source.head.id, "nothing was withdrawn; list it again", service =>
-    new LoopInbox(service, () => {}).withdraw(messageId) ? { status: "withdrawn", messageId } : { status: "unknown", messageId });
+  return withReleasedNativeWriter(workspace, sessionId, source.rows, source.head.id, "nothing was withdrawn; list it again", service => ({
+    status: new LoopInbox(service, () => {}).withdraw(messageId) ? "withdrawn" : "unknown",
+    messageId
+  }));
 }

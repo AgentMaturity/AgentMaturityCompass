@@ -1,14 +1,16 @@
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { openLedger } from "../ledger/ledger.js";
 import { budgetMeta, NATIVE_BUDGET_RESERVATION, projectBudgetUsage, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { assertJsonlWriterAvailable } from "../persistence/jsonl/jsonlWriterLock.js";
-import { jsonlEventsPath, jsonlLockPath, jsonlSessionsPath } from "../persistence/jsonl/jsonlEventLog.js";
+import { jsonlLockPath } from "../persistence/jsonl/jsonlEventLog.js";
 import type { SessionEventStore } from "../persistence/sessionEventStore.js";
 import type { EvidenceEvent, RuntimeName } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
-import { loadSessionEventHistory, SessionHistoryRefused, type SessionEventHistory } from "./sessionEventHistory.js";
+import { loadScopedSessionEventHistory, loadSessionEventHistory, SessionHistoryRefused, type SessionEventHistory } from "./sessionEventHistory.js";
+import { sessionResumeNotice, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
+import { hasCompleteJsonlRecords } from "./jsonlAppendBoundary.js";
 import { exactHistoryId } from "./sessionHistoryReader.js";
 import { assertSessionOwnerAvailable, SessionWriterRefused } from "./sessionOwnership.js";
 import { SESSION_EVENT_TYPES, extractEnvelope } from "./sessionTypes.js";
@@ -31,9 +33,29 @@ export interface JsonlContinuationOptions {
   readonly expectedHeadEventHash?: string;
   readonly expectedMonitorFingerprint?: string;
   readonly allowSealed?: boolean;
+  readonly isolateOrphans?: boolean;
   readonly verifyPayloads?: boolean;
   readonly store?: SessionEventStore;
 }
+// A generic writer callback cannot opt itself into scoped native continuation.
+const nativeContinuationPreflights = new WeakMap<() => void, { workspace: string; sessionId: string }>();
+
+export function jsonlNativeContinuationPreflight(options: JsonlContinuationOptions, onChecked?: (notice?: SessionResumeNotice) => void): () => void {
+  const bound = { ...options, workspace: realpathSync(options.workspace), isolateOrphans: true };
+  const callback = () => {
+    const authenticated = authenticateJsonlContinuation(bound);
+    onChecked?.(authenticated.orphanSessions);
+  };
+  nativeContinuationPreflights.set(callback, { workspace: bound.workspace, sessionId: bound.sessionId });
+  return callback;
+}
+
+export function nativeContinuationTarget(workspace: string, callback: (() => void) | undefined): string | undefined {
+  const target = callback === undefined ? undefined : nativeContinuationPreflights.get(callback);
+  if (target && target.workspace !== realpathSync(workspace)) refuse("IDENTITY_MISMATCH", "The writer preflight belongs to a different workspace.");
+  return target?.sessionId;
+}
+
 export interface AuthenticatedJsonlContinuation {
   readonly history: SessionEventHistory;
   readonly rows: EvidenceEvent[];
@@ -41,16 +63,7 @@ export interface AuthenticatedJsonlContinuation {
   readonly pendingInputIds: readonly string[];
   readonly unknownToolCallIds: readonly string[];
   readonly unsettledRequestIds: readonly string[];
-}
-
-/** Do not normalize even a fully parseable tail: original bytes are immutable. */
-function completeAppendBoundaries(workspace: string): void {
-  for (const path of [jsonlEventsPath(workspace), jsonlSessionsPath(workspace)]) {
-    const stat = lstatSync(path);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) refuse("UNSAFE_STORAGE", "The original history files are not safe append targets. Restore the original local workspace before resuming.");
-    const bytes = readFileSync(path);
-    if (bytes.length && bytes[bytes.length - 1] !== 10) refuse("INCOMPLETE_TAIL", "The history ends in an incomplete record. Restore complete original evidence; resume will not trim or rewrite it.");
-  }
+  readonly orphanSessions?: SessionResumeNotice;
 }
 
 function recoveryState(history: SessionEventHistory, rows: readonly EvidenceEvent[], sessionId: string) {
@@ -140,8 +153,11 @@ function assertAccounting(workspace: string, rows: readonly EvidenceEvent[], age
 export function authenticateJsonlContinuation(options: JsonlContinuationOptions): AuthenticatedJsonlContinuation {
   exactHistoryId(options.sessionId, "sessionId");
   if (options.agentId !== undefined) exactHistoryId(options.agentId, "agentId");
-  const history = loadSessionEventHistory({ workspace: options.workspace, verifyPayloads: options.verifyPayloads ?? true,
-    ...(options.expectedMonitorFingerprint === undefined ? {} : { expectedMonitorFingerprint: options.expectedMonitorFingerprint }) });
+  const historyOptions = { workspace: options.workspace, verifyPayloads: options.verifyPayloads ?? true,
+    ...(options.expectedMonitorFingerprint === undefined ? {} : { expectedMonitorFingerprint: options.expectedMonitorFingerprint }) };
+  const scoped = options.isolateOrphans && !options.allowSealed
+    ? loadScopedSessionEventHistory(historyOptions, "continuation", options.sessionId) : null;
+  const history = scoped?.history ?? loadSessionEventHistory(historyOptions);
   if (history.backend !== "jsonl") refuse("BACKEND_MISMATCH", "This recovery requires the original JSONL backend, not replacement history.");
   const rows = history.events.filter(row => row.session_id === options.sessionId).map(row => ({ ...row }));
   const record = history.sessions.find(value => value.session_id === options.sessionId);
@@ -156,7 +172,9 @@ export function authenticateJsonlContinuation(options: JsonlContinuationOptions)
   if (options.expectedHeadEventHash !== undefined && rows.at(-1)!.event_hash !== options.expectedHeadEventHash) refuse("STALE_HEAD", "The authenticated session changed before ownership transfer. Refresh and review the new history.");
   if (options.store && (options.store.backendId !== "jsonl" || realpathSync(options.store.workspace) !== history.workspace
     || options.store.readSessionEvents(options.sessionId).at(-1)?.event_hash !== rows.at(-1)!.event_hash)) refuse("IDENTITY_MISMATCH", "The supplied writer does not address the exact authenticated workspace and session.");
-  completeAppendBoundaries(history.workspace);
+  if (!hasCompleteJsonlRecords(history.workspace)) {
+    refuse("INCOMPLETE_TAIL", "The history ends in an incomplete record. Restore complete original evidence; resume will not trim or rewrite it.");
+  }
   if (record.ended_ts !== null) {
     if (!options.allowSealed) refuse("SEALED", "This session is closed or archived. Its sealed history cannot be resumed; use an explicit fork where supported.");
     return { history, rows, needsRecovery: false, pendingInputIds: [], unknownToolCallIds: [], unsettledRequestIds: [] };
@@ -168,7 +186,8 @@ export function authenticateJsonlContinuation(options: JsonlContinuationOptions)
     throw error;
   }
   assertAccounting(history.workspace, rows, opening.agentId, state);
-  return { history, rows, ...state };
+  const orphanSessions = scoped === null ? undefined : sessionResumeNotice(scoped.findings);
+  return { history, rows, ...state, ...(orphanSessions === undefined ? {} : { orphanSessions }) };
 }
 
 export interface JsonlSessionRecoveryReadiness {

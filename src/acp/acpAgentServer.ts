@@ -387,7 +387,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       // history, not output attributed to a newly submitted prompt.
       for (const update of history.updates) sendUpdate(entry, request.sessionId, update);
       announceCommands(request.sessionId);
-      return {};
+      return session.orphanSessions === undefined ? {} : { _meta: { "dev.agentmaturity.amc": { orphanSessions: session.orphanSessions } } };
     } catch (error) {
       if (loadedEntry && sessions.get(request.sessionId) === loadedEntry) sessions.delete(request.sessionId);
       try {

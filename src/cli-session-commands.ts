@@ -11,7 +11,7 @@ import { hostname } from "node:os";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import chalk from "chalk";
-import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import { artifactClaim, printClaimResult, withClaimFields } from "./cli/claimOutput.js";
 import { registerSessionCompactionCommands } from "./cli-session-compaction-commands.js";
 import { registerSessionContinuityCommands } from "./cli-session-continuity-commands.js";
@@ -21,8 +21,82 @@ import { registerSessionRewindCommand } from "./cli-session-rewind-command.js";
 import { registerSessionSearchCommand } from "./cli-subject-rights-commands.js";
 import type { ReplayRequestOptions } from "./cli-session-replay-run.js";
 import { finishVerify, ledgerExitCode, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
+import type { SessionStoreBackendId } from "./persistence/sessionEventStore.js";
 import { admitKey, buildVerifierReport, withPins } from "./trust/index.js";
 import { fileSha256 } from "./trust/signatureCheck.js";
+import { QUARANTINE_ROLLBACK_UNCHECKED, type SessionOrphanFinding } from "./session/sessionOrphanDisposition.js";
+
+interface VerifySessionOptions extends TrustFlags {
+  orphans?: boolean;
+  quarantine?: string;
+  unquarantine?: string;
+}
+
+type OrphanReason = SessionOrphanFinding["reasonCode"];
+
+const ORPHAN_ACKNOWLEDGEMENTS: Record<OrphanReason, string> = {
+  "empty-start": "The start record has no signed events. AMC cannot tell whether any events were signed.",
+  "missing-lifecycle": "AMC cannot tell whether a missing lifecycle record was lost, removed, or already damaged before removal.",
+  "missing-open": "The signed history starts with a different event. AMC cannot tell why the signed session opening is missing.",
+  "missing-seal": "The signed close is present. AMC cannot tell whether the closing seal was never saved, was lost, or was removed."
+};
+
+function orphanAcknowledgment(reason: OrphanReason, backend: SessionStoreBackendId): string {
+  if (reason === "empty-start" && backend === "jsonl") {
+    return "AMC cannot tell a start with no signed events from an unsealed JSONL session whose signed events were deleted. "
+      + "The rollbackChecked field covers only the quarantine journal.";
+  }
+  return ORPHAN_ACKNOWLEDGEMENTS[reason];
+}
+
+async function runOrphanCommand(workspace: string, opts: VerifySessionOptions): Promise<void> {
+  try {
+    const actions = [opts.orphans, opts.quarantine, opts.unquarantine].filter(value => value !== undefined);
+    if (actions.length !== 1) throw new Error("Choose one of --orphans, --quarantine, or --unquarantine.");
+    const { readSessionOrphans, publishSessionQuarantine } = await import("./session/sessionOrphanRepair.js");
+    const trustOptions = {
+      trust: trustFromFlags(opts, ["ledger-row"]),
+      ...(opts.expectMonitor === undefined ? {} : { expectedMonitorFingerprint: opts.expectMonitor })
+    };
+    if (opts.orphans) {
+      const result = readSessionOrphans(workspace, trustOptions);
+      const acknowledgment = [...new Set(result.findings.map(finding => orphanAcknowledgment(finding.reasonCode, result.backend)))].join(" ");
+      const claim = artifactClaim("ledger:sessions", { recordCount: result.findings.length });
+      if (opts.json) {
+        const data = { ...result, ...(acknowledgment ? { acknowledgment } : {}) };
+        console.log(escapeTerminalControls(JSON.stringify(withClaimFields(data, claim), null, 2)));
+      } else {
+        console.log(result.findings.length === 0 ? "No orphan sessions found." : "Sessions with incomplete records");
+        printClaimResult(claim, {});
+        for (const finding of result.findings) {
+          const status = finding.disposition === "quarantined" ? "quarantined" : "failed its checks";
+          console.log(`  ${oneLineText(finding.sessionId)} · ${status} · ${oneLineText(finding.reason, 1024)}`);
+        }
+        for (const warning of result.warnings) console.log(`  Warning: ${oneLineText(warning, 1024)}`);
+        if (!result.rollbackChecked && result.findings.some(finding => finding.disposition === "quarantined")) console.log(QUARANTINE_ROLLBACK_UNCHECKED);
+        if (acknowledgment) console.log(acknowledgment);
+      }
+      return;
+    }
+    const action = opts.quarantine !== undefined ? "quarantine" : "unquarantine";
+    const sessionId = (opts.quarantine ?? opts.unquarantine)!;
+    const receipt = await publishSessionQuarantine(workspace, sessionId, action, trustOptions);
+    const acknowledgment = action === "quarantine" ? orphanAcknowledgment(receipt.reasonCode, receipt.backend) : undefined;
+    const claim = artifactClaim("ledger:sessions", { recordCount: 1 });
+    if (opts.json) {
+      const data = { ok: true, sessionId, action, acknowledgment };
+      console.log(escapeTerminalControls(JSON.stringify(withClaimFields(data, claim), null, 2)));
+    } else {
+      console.log(acknowledgment !== undefined
+        ? `Session ${oneLineText(sessionId)} is quarantined. Its verification still fails. ${acknowledgment}`
+        : `Quarantine lifted for session ${oneLineText(sessionId)}. Workspace verification will report any remaining failure.`);
+      printClaimResult(claim, {});
+    }
+  } catch (error) {
+    console.error(chalk.red(`Session repair refused: ${oneLineText(error instanceof Error ? error.message : String(error), 1024)}`));
+    process.exitCode = 1;
+  }
+}
 
 export function registerSessionCommands(program: Command): void {
   const session = program
@@ -38,33 +112,40 @@ export function registerSessionCommands(program: Command): void {
 
   withTrustFlags(session
     .command("verify")
-    .description("Verify the ledger and report per-session lifecycle verdicts (open / released / interrupted / closed)")
-    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true })
-    .action(async (opts: TrustFlags) => {
+    .description("Verify the ledger and report open, released, interrupted, closed, and quarantined sessions")
+    .option("--orphans", "List sessions whose recorded events or lifecycle are incomplete")
+    .option("--quarantine <id>", "Sign an acknowledgment of one session's missing records (requires a person at a terminal)")
+    .option("--unquarantine <id>", "Lift one session's quarantine with a second signed record")
+    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, quarantine: true })
+    .action(async (opts: VerifySessionOptions) => {
+      if (opts.orphans || opts.quarantine !== undefined || opts.unquarantine !== undefined) return runOrphanCommand(process.cwd(), opts);
       const { verifyLedgerIntegrity } = await import("./ledger/ledger.js");
       const { renderLedgerVerdict } = await import("./cli-evidence-store-commands.js");
       const trust = trustFromFlags(opts, ["ledger-row"]);
       // B1: payloads a locked vault keeps closed are NOT EVALUATED (renderLedgerVerdict, exit 1), never tampering.
       const result = await verifyLedgerIntegrity(process.cwd(), {
-        trust, blobKeyOptional: true, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {})
+        trust, blobKeyOptional: true, sessionQuarantine: true, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {})
       });
       // An intact ledger proves its rows are unchanged, not that what they record is true: self-reported.
       const { open: openIds, released: releasedIds, interrupted: interruptedIds, closed: closedIds } = result.sessions;
       const claim = artifactClaim("ledger:sessions", { recordCount: openIds.length + releasedIds.length + interruptedIds.length + closedIds.length });
       // exitCode, not exit(): the claim-label hook runs after the action (src/cli/claimLabelHooks.ts).
       if (opts.json) {
-        console.log(JSON.stringify(withClaimFields(result, claim), null, 2));
-        process.exitCode = ledgerExitCode(result, trust);
+        console.log(escapeTerminalControls(JSON.stringify(withClaimFields({ ...result,
+          ...(interruptedIds.length ? { interruptedShellProcessState: "unknown" } : {})
+        }, claim), null, 2)));
+        process.exitCode = ledgerExitCode(result, trust, opts);
         return;
       }
       console.log(renderLedgerVerdict(result, trust.allowUnanchored));
       // Say why, as amc verify does: a bare FAILED left the cause untraced (HP-51).
-      if (!result.ok) {
-        for (const error of result.errors.slice(0, 10)) console.log(`- ${error}`);
+      if (result.errors.length > 0) {
+        for (const error of result.errors.slice(0, 10)) console.log(`- ${oneLineText(error, 1024)}`);
         if (result.errors.length > 10) console.log(chalk.gray(`  ... and ${result.errors.length - 10} more`));
       }
       printClaimResult(claim, {});
       const { open, released, interrupted, closed } = result.sessions;
+      const quarantined = result.sessions.orphans?.filter(finding => finding.disposition === "quarantined") ?? [];
       console.log("");
       console.log(chalk.bold("Agent sessions"));
       console.log(`  ${chalk.green("closed")}      ${closed.length}`);
@@ -74,9 +155,15 @@ export function registerSessionCommands(program: Command): void {
       for (const id of interrupted) {
         // Surfaced, never laundered: an interrupted session is reported distinctly
         // so an operator can decide whether to `session recover` it.
-        console.log(chalk.yellow(`    interrupted: ${id}`));
+        console.log(chalk.yellow(`    interrupted: ${oneLineText(id)}`));
       }
-      process.exitCode = ledgerExitCode(result, trust);
+      if (quarantined.length) console.log(`  ${chalk.yellow("quarantined")} ${quarantined.length} (each still fails its own verification)`);
+      for (const finding of quarantined) {
+        console.log(chalk.yellow(`    quarantined: ${oneLineText(finding.sessionId)} · ${oneLineText(finding.reason, 1024)}`));
+      }
+      for (const warning of result.sessions.orphanWarnings ?? []) console.log(chalk.yellow(`  Warning: ${oneLineText(warning, 1024)}`));
+      if (interrupted.length) console.log("Shell process state after an interruption is unknown. Verification checks signed records.");
+      process.exitCode = ledgerExitCode(result, trust, opts);
     });
 
   session
@@ -138,6 +225,12 @@ export function registerSessionCommands(program: Command): void {
             ? (meta.furtherRefusalsNotRecordedIndividually === true ? "Inbox target refusals reached the recording limit. Further refusals not recorded individually." : INBOX_TARGET_REFUSAL)
             : null;
           const suppressed = event.event_type === "session/close" ? suppressedInboxTargetRefusals(meta) : 0;
+          const shellCleanup = meta.auditType === "NATIVE_SHELL_PROCESS_CLEANUP" ? {
+            groupExitProven: meta.groupExitProven === true, stopRequested: meta.stopRequested === true,
+            count: typeof meta.count === "number" && Number.isSafeInteger(meta.count) && meta.count > 0 ? meta.count : null,
+            phase: meta.phase === "turn" || meta.phase === "session-close" ? meta.phase : "call",
+            outsideGroupUndetected: meta.boundary !== "linux-pid-namespace"
+          } : null;
           return {
             seq: envelope?.seq ?? null,
             turn: envelope?.turn ?? null,
@@ -146,6 +239,7 @@ export function registerSessionCommands(program: Command): void {
             eventId: event.id,
             ...(refusal === null ? {} : { refusal }),
             ...(suppressed === 0 ? {} : { inboxTargetRefusalsSuppressed: suppressed }),
+            ...(shellCleanup === null ? {} : { shellCleanup }),
             surface: envelope?.surface.op ?? "n/a"
           };
         });
@@ -182,6 +276,12 @@ export function registerSessionCommands(program: Command): void {
         for (const row of spine) {
           if (row.refusal) console.log(row.refusal);
           if (row.inboxTargetRefusalsSuppressed) console.log(`Further inbox target refusals not recorded individually: ${row.inboxTargetRefusalsSuppressed}.`);
+          if (row.shellCleanup) {
+            const { phase, count, stopRequested, groupExitProven, outsideGroupUndetected } = row.shellCleanup;
+            console.log(`Shell process cleanup (${phase}). ${count === null ? "Process count unknown." : `Found ${count} remaining process(es).`} ` +
+              `${stopRequested ? "Stop requested. " : ""}${groupExitProven ? "Process group exit observed." : "Process group exit unconfirmed."}` +
+              (outsideGroupUndetected ? " Processes outside the group could not be detected." : ""));
+          }
         }
         for (const stop of turnStops) console.log(chalk.yellow(`Turn ${stop.turn} stopped at a limit: ${escapeTerminalControls(stop.text)}`));
         for (const line of describeCompactionFollowUps(process.cwd(), events)) console.log(escapeTerminalControls(line));

@@ -1,15 +1,17 @@
 /** Native operator workflow; no provider, external harness or summarizer dependency. */
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
-import { openHistoryReader } from "./sessionHistoryReader.js";
+import { openHistoryReader, SessionHistoryRefused } from "./sessionHistoryReader.js";
 import { verifyLedgerIntegrity } from "../ledger/ledgerVerification.js";
 import { describeMeasuredLiveEntries, prepareSurfaceCompaction } from "./surfaceCompaction.js";
 import { compactionReceipt } from "./surfaceCompactionValidation.js";
-import { resumeSession } from "./sessionResume.js";
+import { resumeSession, SessionResumeRefused } from "./sessionResume.js";
 import type { SessionService } from "./sessionService.js";
 import type { EvidenceEvent } from "../types.js";
 import { redactCompactionReplacement } from "../dataflow/redactingSession.js";
 import type { TrustContext } from "../trust/trustContext.js";
+
+const ORPHAN_GUIDANCE = "Run amc session verify --orphans to look for incomplete sessions.";
 
 /** A verified read of one session's rows inside the reader's change fence; never writer admission. */
 export function snapshotReleasedSession(workspace: string, sessionId: string, trust?: TrustContext, measure = true) {
@@ -19,7 +21,9 @@ export function snapshotReleasedSession(workspace: string, sessionId: string, tr
   const reader = openHistoryReader(workspace);
   try {
     const integrity = verifyLedgerIntegrity(reader.workspace, { trust });
-    if (!integrity.chain.ok) throw new Error(`Session compaction refuses invalid evidence: ${integrity.chain.errors.slice(0, 3).join("; ")}`);
+    if (!integrity.chain.ok) {
+      throw new Error(`This workspace has session evidence that failed verification. ${ORPHAN_GUIDANCE} ${integrity.chain.errors.slice(0, 3).join("; ")}`);
+    }
     const store = reader.store;
     const record = store.readSessionRecord(sessionId);
     if (record === null) throw new Error(`No session ${sessionId} exists in this workspace`);
@@ -107,10 +111,16 @@ export function withReleasedNativeWriter<T>(workspace: string, sessionId: string
     const resumed = resumeSession({ workspace, sessionId,
       runtime: opened.runtime, agentId: field("agentId"), harnessVersion: field("harnessVersion"),
       compositionDigest: field("compositionDigest"), policyDigest: field("policyDigest"),
-      claimant: { pid: process.pid, hostId: hostname(), bootId: randomUUID(), startedAt: Math.round(Date.now() - process.uptime() * 1000) } });
+      claimant: { pid: process.pid, hostId: hostname(), bootId: randomUUID(), startedAt: Math.round(Date.now() - process.uptime() * 1000) } },
+    { allowUnrelatedOrphans: false });
     service = resumed.service;
     if (resumed.report.observedHeadEventId !== expectedHeadEventId) throw new Error(`Session changed during writer acquisition; ${refusal}`);
     return apply(service);
+  } catch (error) {
+    if (service === undefined && (error instanceof SessionHistoryRefused || (error instanceof SessionResumeRefused && error.code === "TAMPERED"))) {
+      throw new Error(`${error.message}. ${ORPHAN_GUIDANCE}`, { cause: error });
+    }
+    throw error;
   } finally {
     if (service) {
       // A release failure overrides success; disposal never claims a signed release.

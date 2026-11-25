@@ -61,6 +61,7 @@ export const EVIDENCE_EMITTERS: readonly EmitterEntry[] = [
  * so a new audit type is classified before it can be scored. Being listed here can only keep a row from counting.
  */
 export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: string }> = [
+  { module: "src/session/sessionOrphanRepair.ts", why: "Owner acknowledgement of missing session lifecycle evidence." },
   { module: "src/vault/dsarWorkflowRecords.ts", why: "data subject request decisions and reports, operational bookkeeping and never maturity evidence" },
   { module: "src/session/sessionReplayReceipt.ts", why: "offline replay comparison bookkeeping, never new agent performance evidence" },
   { module: "src/prompt/context/nativeCompositionContext.ts", why: "native composition and context source commitments; configuration bookkeeping, never maturity evidence" },
@@ -68,7 +69,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/a4/a4Store.ts", why: "A4 project transitions and gate decisions; governance bookkeeping, untagged, never maturity evidence" },
   { module: "src/setup/codingMove.ts", why: "an owner moving a workspace to the coding setup (started, adopted, put back); governance bookkeeping, never maturity evidence" },
   { module: "src/actions/actionJournal.ts", why: "action receipt states and dropped-telemetry counts (P1-03); AMC enforcement bookkeeping, untagged, never maturity evidence" },
-  { module: "src/agent/agentToolset.ts", why: "native shell confinement and deferred schema activation bookkeeping; untagged, so they bind to no question" },
+  { module: "src/agent/agentToolset.ts", why: "native shell confinement and process cleanup, and deferred schema activation bookkeeping; untagged, so they bind to no question" },
   { module: "src/skills/skillSessionGuard.ts", why: "skill session baseline, changes marked for review, mark failures and crash recovery (HP-29); skill governance bookkeeping, untagged, never maturity evidence" },
   { module: "src/agent/planMode.ts", why: "plan-mode turn bookkeeping (SH-LOOP-04): which tools a planning turn withheld; untagged, never maturity evidence" },
   { module: "src/agent/compaction/autoCompact.ts", why: "context compaction bookkeeping (P1-37); token counts before and after, not agent behaviour" },

@@ -26,6 +26,7 @@ import type { EvidenceEvent } from "../types.js";
 import { SessionService } from "../session/sessionService.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { resumeSession } from "../session/sessionResume.js";
+import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
 import { runLease } from "../leases/runLease.js";
 import { refuseRetired } from "../lifecycle/reassessment.js";
 import { nativeSessionManifest } from "../lifecycle/versionManifest.js";
@@ -170,6 +171,8 @@ export interface AgentSessionShutdownResult extends AgentShutdownResult {
 
 export interface AgentSession {
   readonly sessionId: string;
+  /** Unrelated sessions isolated during this handle's explicit resume. */
+  readonly orphanSessions?: SessionResumeNotice;
   /** Process-local observations; unbound hosts and unmeasured execution remain explicitly unknown. */
   resourceStatus?(): NativeResourceStatus;
   /** Run one prompt to completion. Rejects a second while one is in flight. */
@@ -236,11 +239,12 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
     const sessionId = init.sessionId ?? randomUUID();
     // P2-02: in an opted-in workspace, messages and tool results are tokenized before any row is committed.
     if (init.rowStamp !== undefined && claimant !== undefined) throw new Error("A row stamp covers a whole new session; a resumed session cannot take one.");
-    const raw = claimant === undefined ? new SessionService(workspace) : resumeSession({
+    const resumed = claimant === undefined ? null : resumeSession({
       workspace, sessionId, agentId: init.agentId,
       harnessVersion: init.harnessVersion, compositionDigest: init.compositionDigest,
       policyDigest: init.policyDigest, claimant
-    }).service;
+    });
+    const raw = resumed?.service ?? new SessionService(workspace);
     if (init.rowStamp !== undefined) raw.stampEveryRow(init.rowStamp);
     const session = redactingSessionFor(raw);
     // The toolset writes its tool evidence into THIS session rather than into
@@ -462,6 +466,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
 
     return {
       sessionId,
+      ...(resumed?.report.orphanSessions === undefined ? {} : { orphanSessions: resumed.report.orphanSessions }),
       resourceStatus: () => composed!.resourceStatus(),
       prompt: (text, images, options) => runPrompt(() => queueSkill(text, prompt => driver.followup(prompt, images, options?.clientRequestId)), options?.clientRequestId),
       promptParts: (parts, options) => runPrompt(async () => {

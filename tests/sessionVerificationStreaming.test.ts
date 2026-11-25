@@ -174,9 +174,12 @@ describe.each(backends)("%s streamed session metadata verification", backend => 
     ], rows, { sessionRecords: lifecycle });
   });
 
-  test("reports an invalid seal on a lifecycle record without event rows", () => {
+  test("reports both absent event rows and the invalid seal on a lifecycle record", () => {
     const recordOnly: SessionRecord = { ...records[0]!, session_id: "record-only", session_seal_sig: Buffer.alloc(64, 7).toString("base64") };
-    expectFindings(["Session record-only seal signature invalid"], rows, { sessionRecords: [...records, recordOnly] });
+    expectFindings([
+      "Session record-only seal names an event hash but it has no stored events",
+      "Session record-only seal signature invalid"
+    ], rows, { sessionRecords: [...records, recordOnly] });
   });
 
   test("preserves finding order across trust, global chain, native envelope, missing lifecycle and seals", () => {

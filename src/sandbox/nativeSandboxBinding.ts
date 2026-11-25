@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { insideWorkspace } from "../tools/builtin/fsTools.js";
 import type { ToolDefinition as SignedToolDefinition } from "../toolhub/toolsSchema.js";
 import { selectedToolDefinitionFor } from "../tools/toolPipeline.js";
-import { bashTool } from "../tools/builtin/bashTool.js";
+import { bashTool, type BashToolDeps } from "../tools/builtin/bashTool.js";
 import type { ToolDefinition, ToolExecution } from "../tools/toolTypes.js";
 import { bwrapBackend } from "./bwrapBackend.js";
 import { sessionEgressNarrowing } from "./egress/sessionEgress.js";
@@ -74,6 +74,7 @@ export function createNativeSandboxBash(options: {
   readonly workspace: string;
   readonly onOutput?: (execution: ToolExecution, stream: "stdout" | "stderr", text: string) => void;
   readonly scrubValues?: readonly string[];
+  readonly onRun?: BashToolDeps["onRun"];
   readonly record: (execution: ToolExecution, outcome: SandboxOutcome) => void;
   /** Records each egress proxy decision; without it a signed egress allowlist refuses the call. */
   readonly recordEgress?: (execution: ToolExecution, row: ShellEgressRow) => void;
@@ -81,7 +82,7 @@ export function createNativeSandboxBash(options: {
   const { workspace, record, recordEgress } = options;
   const scrubValues = Object.freeze([...(options.scrubValues ?? [])]);
   const admissions = new WeakMap<ToolExecution, NativeSandboxValidationPermit>();
-  const tool: ToolDefinition = Object.freeze(bashTool({ scrubValues, runConfined: async (execution, command, timeoutMs, cwd) => {
+  const tool: ToolDefinition = Object.freeze(bashTool({ scrubValues, onRun: options.onRun, runConfined: async (execution, command, timeoutMs, cwd) => {
     const permit = admissions.get(execution);
     admissions.delete(execution);
     const admission = permit && permits.get(permit);

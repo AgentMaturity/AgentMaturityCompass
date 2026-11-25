@@ -36,10 +36,9 @@ export type { NativeValidationResult, NativeValidationCheckResult, NativeValidat
 export { previewNativePrompt, type AMCNativePromptPreview, type AMCNativePromptPreviewInput } from "./nativeRequestPreview.js";
 export type { AgentShutdownResult } from "../agent/agentDriver.js";
 export type { AgentSessionShutdownResult } from "../agent/agentSession.js";
-
 import { asError, assertSignal, eventLimits, freezeJson, MAX_FRAME_BYTES, MAX_WRITE_QUEUE_BYTES, MAX_WRITE_QUEUE_FRAMES,
-  object, UPDATE_KINDS, validPlanUpdate, type AMCNativeEventBufferOptions, type JsonObject } from "./nativeWire.js";
-export { AMC_NATIVE_EVENT_LIMITS, type AMCNativeEventBufferOptions } from "./nativeWire.js";
+  object, UPDATE_KINDS, validPlanUpdate, readResumeOrphanSessions, type AMCNativeEventBufferOptions, type JsonObject, type SessionResumeNotice } from "./nativeWire.js";
+export { AMC_NATIVE_EVENT_LIMITS, type AMCNativeEventBufferOptions, type SessionResumeNotice } from "./nativeWire.js";
 import { admitSessionUpdatePage, assertRecoveryPage, COMMITTED_TURN_FORMAT, committedTurnFromResult, iterateSessionPages, remainingTurnBudget, SESSION_PAGE_FORMAT, sessionPageParams, type AMCNativeReadPageOptions, type AMCNativeSessionPage } from "./nativeSessionPages.js";
 export type { AMCNativeReadPageOptions, AMCNativeSessionPage } from "./nativeSessionPages.js";
 
@@ -155,7 +154,7 @@ export type AMCNativeMcpStatus = NativeMcpStatus;
   private released = false;
   private releasePromise: Promise<void> | undefined;
   /** @internal */ constructor(private readonly client: AMCNativeClient, readonly sessionId: string,
-    readonly history: readonly AMCNativeUpdate[] = []) {}
+    readonly history: readonly AMCNativeUpdate[] = [], readonly orphanSessions?: SessionResumeNotice) {}
   /** Local handle lifecycle only, not a signed writer or evidence verdict. */
   get lifecycle(): "accepted" | "releasing" | "released" | "closed" {
     return this.released ? "released" : this.client.processClosed ? "closed" : this.releasePromise ? "releasing" : "accepted";
@@ -385,7 +384,6 @@ export class AMCNativeClient {
     this.sessions.add(result.sessionId);
     return new AMCNativeSession(this, result.sessionId);
   }
-
   /** A peer must advertise verified loading. Never substitute a new session for a failed resume. */
   async resumeSession(sessionId: string): Promise<AMCNativeSession> {
     this.assertAvailable();
@@ -398,13 +396,16 @@ export class AMCNativeClient {
     const history = { updates: [] as AMCNativeUpdate[], bytes: 0 };
     this.loading.set(sessionId, history);
     try {
-      await this.request("session/load", { sessionId, cwd: this.workspace, mcpServers: [] });
+      const loaded = await this.request("session/load", { sessionId, cwd: this.workspace, mcpServers: [] });
       this.assertAvailable();
+      const orphanSessions = readResumeOrphanSessions(loaded);
       this.sessions.add(sessionId);
-      return new AMCNativeSession(this, sessionId, Object.freeze([...history.updates]));
+      return new AMCNativeSession(this, sessionId, Object.freeze([...history.updates]), orphanSessions);
+    } catch (error) {
+      if (error instanceof AMCNativeProtocolError) this.fail(error);
+      throw error;
     } finally { this.loading.delete(sessionId); }
   }
-
   /** Read signed committed history without loading, resuming or claiming its writer. */
   readSessionPage(sessionId: string, options: AMCNativeReadPageOptions = {}): Promise<AMCNativeSessionPage> {
     return this.readPage(sessionId, options);

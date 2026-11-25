@@ -80,9 +80,10 @@ Keys are stable; lanes cite them.
   approved its own command). Needs a lane: a parent-process or OS-level presence check, or an
   approval factor a same-user process cannot hold (hardware key, second device, second person).
 
-- HP-50 A process started by an approved, sandboxed shell call can outlive its turn and the chat and
-  keep changing the workspace (seen in the rewind review, 2026-11-20). AMC neither reaps nor records
-  it. Needs: reap at turn or session end by process group, or record what is left running.
+- HP-50 Source stops one-shot native shell leftovers in the original process group and signs the cleanup
+  observation, with unresolved groups rechecked at turn end and shutdown. The record distinguishes a stop
+  request from observed group exit. macOS cannot detect processes outside that group. Linux Bubblewrap
+  also uses a private PID namespace. After a crash, the survivor state is unknown. See [Sandbox Mode](../docs/SANDBOX.md#processes-left-running-after-a-shell-call).
 - HP-51 From the console session, 2026-11-20, in the lane 0b code: the sessions list fails for the whole
   workspace when one session's lifecycle record is missing; Records for one agent can list another
   agent's sessions; the Governor outcomes read is slow under load. Repair lane `repair3`.

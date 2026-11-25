@@ -228,6 +228,21 @@ describe("P07 controlled native lifecycle and transport", () => {
     peer.onPrompt = frame => peer.reply(frame, { stopReason: "end_turn" });
     expect((await resumed.prompt("new handle").result).verification).toBe("not-verified");
   });
+  test("resume returns the ACP workspace notice as read-only session metadata", async () => {
+    const { client, peer } = await connect();
+    peer.onLoad = frame => peer.reply(frame, { _meta: { "dev.agentmaturity.amc": { orphanSessions: { count: 1, sessionIds: ["other-session"] } } } });
+    const resumed = await client.resumeSession("resumed");
+    expect(resumed.orphanSessions).toEqual({ count: 1, sessionIds: ["other-session"] });
+    expect(Object.isFrozen(resumed.orphanSessions?.sessionIds)).toBe(true);
+  });
+  test("malformed resume notice fails the peer before publishing a live handle", async () => {
+    const { client, peer } = await connect();
+    peer.onLoad = frame => peer.reply(frame, { _meta: { "dev.agentmaturity.amc": { orphanSessions: { count: 2, sessionIds: ["only-one"] } } } });
+    await expect(client.resumeSession("resumed")).rejects.toBeInstanceOf(AMCNativeProtocolError);
+    await client.close();
+    expect(client.state).toBe("failed");
+    expect(client.processClosed).toBe(true);
+  });
   test("a session reply arriving during close cannot resurrect a usable handle", async () => {
     const { client } = await connect();
     const pending = client.newSession(), closing = client.close();

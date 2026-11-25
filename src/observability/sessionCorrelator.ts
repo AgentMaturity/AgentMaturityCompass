@@ -40,7 +40,7 @@ export interface SessionSummary {
   anomalies: string[];
 }
 
-export interface SessionQualityFactors {
+interface SessionQualityFactors {
   errorFreeRate: number; // % of traces without errors
   latencyScore: number; // 0-100 based on p95
   costEfficiencyScore: number; // 0-100 based on cost per trace
@@ -70,7 +70,7 @@ export type AMCSurfaceId =
   | "Studio"
   | "Unknown";
 
-export interface CrossSurfaceSessionEvent {
+interface CrossSurfaceSessionEvent {
   sessionId: string;
   surface: AMCSurfaceId;
   traceId: string;
@@ -84,7 +84,7 @@ export interface CrossSurfaceSessionEvent {
   remediationState: string | null;
 }
 
-export interface SurfaceMissingEventCheck {
+interface SurfaceMissingEventCheck {
   surface: AMCSurfaceId;
   status: "present" | "missing";
 }

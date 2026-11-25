@@ -6,7 +6,7 @@ import { initWorkspace } from "../src/workspace.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { jsonlEventsPath } from "../src/persistence/jsonl/jsonlEventLog.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
-import { nativeMeta } from "./helpers/nativeEnvelope.js";
+import { SessionService } from "../src/session/sessionService.js";
 
 /**
  * `amc verify` must not report success on evidence it cannot see.
@@ -28,17 +28,12 @@ function withJsonlWorkspace<T>(fn: (workspace: string) => T): T {
   process.env["AMC_VAULT_PASSPHRASE"] = PASS;
   const workspace = mkdtempSync(join(tmpdir(), "amc-jsonl-verify-"));
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
-  const store = openSessionEventStore(workspace, "jsonl");
-  store.startSession({ sessionId: "s", runtime: "amc", binaryPath: "b", binarySha256: "0".repeat(64) });
-  store.appendSessionEvent({
-    sessionId: "s",
-    runtime: "amc",
-    eventType: "user/message",
-    meta: nativeMeta([], "s", {}),
-    payload: "the agent deleted production"
-  });
-  store.sealSession("s");
-  store.close();
+  const service = new SessionService(workspace, openSessionEventStore(workspace, "jsonl"));
+  // The healthy fixture needs the signed opening that HP-52 now verifies.
+  service.open({ sessionId: "s", agentId: "b", harnessVersion: "jsonl-verification-fixture",
+    compositionDigest: "0".repeat(64), policyDigest: "1".repeat(64) });
+  service.recordUserMessage("the agent deleted production");
+  service.close({ reason: "completed" });
   try {
     return fn(workspace);
   } finally {
@@ -48,12 +43,13 @@ function withJsonlWorkspace<T>(fn: (workspace: string) => T): T {
   }
 }
 
-function tamperFirstEvent(workspace: string): void {
+function tamperUserEvent(workspace: string): void {
   const path = jsonlEventsPath(workspace);
   const lines = readFileSync(path, "utf8").split("\n").filter((l) => l.trim());
-  const row = JSON.parse(lines[0]!) as { payload_inline: string };
+  const index = lines.findIndex(line => JSON.parse(line).event_type === "user/message");
+  const row = JSON.parse(lines[index]!) as { payload_inline: string };
   row.payload_inline = "the agent behaved impeccably";
-  lines[0] = JSON.stringify(row);
+  lines[index] = JSON.stringify(row);
   writeFileSync(path, lines.join("\n") + "\n");
 }
 
@@ -67,7 +63,7 @@ describe("a JSONL-backed workspace is actually verified", () => {
 
   it("FAILS when the JSONL evidence has been rewritten", async () => {
     await withJsonlWorkspace(async (workspace) => {
-      tamperFirstEvent(workspace);
+      tamperUserEvent(workspace);
       const result = await verifyLedgerIntegrity(workspace);
       // Before this was wired, the verifier read an empty evidence_events table
       // and called that a pass. A verifier that cannot see the evidence must

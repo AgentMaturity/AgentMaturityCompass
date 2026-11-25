@@ -13,6 +13,7 @@ import { resolveAgentId } from "./fleet/paths.js";
 import { buildDashboard } from "./dashboard/build.js";
 import { serveDashboard } from "./dashboard/serve.js";
 import { toErrorMessage } from "./utils/errors.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { pathExists, readUtf8 } from "./utils/fs.js";
 import { runAttackPlugins, listAttackPlugins, renderAttackPluginReport } from "./redteam/attackPlugins.js";
 import { runRedTeam, renderRedTeamMarkdown, listStrategies, redTeamExtras, withRedTeamExtras, type RedTeamExtraOptions } from "./redteam/index.js";
@@ -1361,10 +1362,9 @@ export function registerLateStageCliCommands({
     .action(async (opts: { agent?: string; limit: string; sort: string; json?: boolean }) => {
       const { createSessionCorrelator } = await import("./observability/sessionCorrelator.js");
       const agentId = opts.agent ?? resolveAgentId(process.cwd());
-      const correlator = createSessionCorrelator({ workspace: process.cwd(), agentId });
-      const sessions = correlator.listSessions(parseInt(opts.limit, 10), opts.sort as "recent" | "quality" | "cost");
+      const sessions = createSessionCorrelator({ workspace: process.cwd(), agentId }).listSessions(parseInt(opts.limit, 10), opts.sort as "recent" | "quality" | "cost");
       if (opts.json) {
-        console.log(JSON.stringify(sessions, null, 2));
+        console.log(escapeTerminalControls(JSON.stringify(sessions, null, 2)));
       } else {
         console.log(chalk.cyan(`\n📊 Sessions — ${agentId}\n`));
         const native = (await import("./setup/nativeInteractiveNavigation.js")).renderNativeSessionList(process.cwd(), agentId, parseInt(opts.limit, 10));

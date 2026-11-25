@@ -161,7 +161,7 @@ export function readBoundedSubjectEvidence(workspacePath: string, expectedMonito
     if (performance.now() > deadline) throw new SubjectHistoryRefused("time-limit");
     const history = loadBoundedSessionEventHistory({ workspace,
       ...(expectedMonitorFingerprint === undefined ? {} : { expectedMonitorFingerprint }) }, {
-      sqlite: { rows: MAX_EVENTS, fileBytes: MAX_SQLITE_BYTES },
+      sqlite: { rows: MAX_EVENTS, sessions: MAX_SESSIONS, fileBytes: MAX_SQLITE_BYTES },
       jsonl: { rows: MAX_EVENTS, sessions: MAX_SESSIONS, fileBytes: MAX_JSONL_BYTES }
     });
     const { monitorFingerprint, anchored } = history.verification.trustRoot;

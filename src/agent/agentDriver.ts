@@ -734,6 +734,8 @@ export class AgentDriver {
       let finishErrored = false;
       try { repair?.finish(ending?.reason ?? "incomplete"); validation?.finish(signal.aborted ? "cancelled" : `turn-${ending?.reason ?? "incomplete"}`); }
       catch (error) { finishErrored = true; ending = { reason: "error", error }; this.notifyError(error); }
+      try { await this.stepInit.tools.recheckShellCleanup?.(turnRef.turn); }
+      catch (error) { cleanupFailure = { error }; ending = { reason: "error", error }; this.notifyError(error); }
       // HP-04: always the last row before turn/end, so the turn's seal covers it; a failed finish above reads check-errored.
       try { this.turnChecks.record(turnRef.turn, this.stepInit.tools, finishErrored); }
       catch (error) { ending = { reason: "error", error }; this.notifyError(error); }
