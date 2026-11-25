@@ -1,0 +1,5 @@
+---
+"agent-maturity-compass": minor
+---
+
+Studio signs approval decisions (HP-40, design 5.2), not yet tested. `GET /api/approvals/{agentId}/{approvalId}/signing-statement?meaning=<id>` returns the exact statement the command line prints, with its digest, the request binding digest and the request's requirement. The approve and decide routes accept an optional `esign: { meaning, statementSha256, password }`: only a user signed in to Studio with a workspace account signs (never the admin token), the password is re-checked with the sign-in function under the same failed-login throttle as `/auth/login`, a changed statement is refused, the engine applies the same checks as the command line, and from a LAN address the route needs TLS. The response carries the signature manifestation. The wording is the user name at sign-in and password re-entry at every signing. `amc user add --full-name` sets an optional printed name used on signatures. A decision without `esign` on a request that needs no signature is unchanged.

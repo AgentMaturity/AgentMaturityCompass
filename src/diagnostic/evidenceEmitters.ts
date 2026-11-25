@@ -164,6 +164,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/storage/workspaceRecordStore.ts", why: "a workspace record store's head anchored for the first time (WP37): integrity bookkeeping, never maturity evidence" },
   { module: "src/studio/signatures.ts", why: "operator re-signed AMC configuration" },
   { module: "src/studio/studioServer.ts", why: "Studio operator actions on AMC itself" },
+  { module: "src/studio/studioEsignRoutes.ts", why: "Studio signing route reusing the login throttle audit (HP-40); operator sign-in bookkeeping, never maturity evidence" },
   { module: "src/studio/studioSupervisor.ts", why: "Studio runtime lifecycle and configuration signature failures" },
   { module: "src/toolhub/toolhubJournal.ts", why: "ToolHub approval consumption and quorum rows (P1-54, moved from toolhubServer.ts); read only by score caps and penalties" },
   { module: "src/toolhub/toolhubServer.ts", why: "ToolHub approval workflow and refusals; read only by score caps and penalties" },

@@ -209,6 +209,7 @@ export function addUser(params: {
   username: string;
   roles: UserRole[];
   password: string;
+  fullName?: string;
 }): UserRecord {
   return withUsersConfigLock(params.workspace, () => {
   const config = loadUsersConfig(params.workspace);
@@ -218,7 +219,8 @@ export function addUser(params: {
   const record = createUserRecord({
     username: params.username,
     roles: params.roles,
-    passwordHash: hashPassword(params.password, { username: params.username })
+    passwordHash: hashPassword(params.password, { username: params.username }),
+    fullName: params.fullName
   });
   const next: UsersFile = {
     ...config,
@@ -409,7 +411,7 @@ export async function addUserAsync(input: Parameters<typeof addUser>[0], opts: U
   return recorded(params.workspace, "add", opts, await mutateUsersConfigAsync(params.workspace, current => {
     const config = current!;
     if (config.users.some(user => user.username.toLowerCase() === normalizeUsername(params.username).toLowerCase())) throw new Error(`user already exists: ${params.username}`);
-    const record = createUserRecord({ username: params.username, roles: params.roles, passwordHash: hashPassword(params.password, { username: params.username }) });
+    const record = createUserRecord({ username: params.username, roles: params.roles, passwordHash: hashPassword(params.password, { username: params.username }), fullName: params.fullName });
     return { config: { ...config, updatedTs: Date.now(), users: [...config.users, record] }, result: record };
   }, opts));
 }
