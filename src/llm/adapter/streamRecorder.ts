@@ -88,6 +88,14 @@ export interface SettledStream {
   readonly failure: LlmFailure | null;
 }
 
+/** What the settlement observer is told: the assembly, the rows written for it, and whether the request failed. */
+export interface RecordedSettlement {
+  readonly assembly: StreamAssembly;
+  readonly outcomeEventId: string;
+  readonly failed: boolean;
+  readonly blocks: readonly RecordedBlockRef[];
+}
+
 /** Keep numeric fields for compatibility; provenance distinguishes missing
  * reports from measured zero, and a failed stream retains its known subtotal. */
 function recordUsage(usage: StreamTokenUsage | null, complete = true): RecordedUsage {
@@ -123,9 +131,16 @@ export class StreamRecorder {
 
   private settled = false;
 
+  private settlementObserver: ((settlement: RecordedSettlement) => void) | null = null;
+
   constructor(init: StreamRecorderInit) {
     this.init = init;
     this.startedAtMs = init.now();
+  }
+
+  /** Called once, after the settlement rows are written (HP-27: the live preview closes its commitments here). */
+  observeSettlement(observer: (settlement: RecordedSettlement) => void): void {
+    this.settlementObserver = observer;
   }
 
   /** Fold one chunk. The grammar runs inside the assembler; violations throw. */
@@ -232,6 +247,7 @@ export class StreamRecorder {
           };
 
     const ref: SessionEventRef = this.init.session.recordRequestOutcome(params);
+    this.settlementObserver?.({ assembly, outcomeEventId: ref.eventId, failed: failed !== null, blocks });
     return { assembly, outcomeEventId: ref.eventId, failure: failed?.failure ?? null };
   }
 

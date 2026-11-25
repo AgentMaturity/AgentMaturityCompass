@@ -1,4 +1,9 @@
+import { createHash, type Hash } from "node:crypto";
 import type { StreamChunk } from "../streamChunk.js";
+import { sha256Hex } from "../../utils/hash.js";
+import { LIVE_TEXT_FLUSH_BYTES, LIVE_TEXT_FLUSH_MS, liveTextCommittedMeta, liveTextSettledMeta, type LiveTextBlockCommit,
+  type LiveTextVerdict } from "../../session/liveTextCommitRule.js";
+import type { RecordedSettlement } from "./streamRecorder.js";
 
 export type LiveTextPreviewEvent = {
   readonly sessionId: string;
@@ -13,25 +18,105 @@ export type LiveTextPreviewEvent = {
 export const LIVE_FRAME_ENV = "AMC_CHAT_LIVE_FRAME";
 export const LIVE_FRAME = "\x1e";
 
-/** Presentation only. It never dispatches tools or supplies committed request history. */
+interface BlockDigest { readonly hash: Hash; bytes: number; carry: string }
+
+/**
+ * Presentation only. It never dispatches tools or supplies committed request history.
+ * Record before display (HP-27): text is released in flushes, and each flush is preceded by a signed
+ * `LIVE_TEXT_COMMITTED` row (see ../../session/liveTextCommitRule.ts). Text that no row committed is never shown.
+ */
 export class LiveTextPreview {
   private buffer = "";
   private delivered = 0;
   private stopped = false;
   private truncated = false;
   private readonly secret: string;
+  private readonly ordinals = new Map<number, number>();
+  private readonly digests = new Map<number, BlockDigest>();
+  private readonly dirty = new Set<number>();
+  private readonly committed = new Map<number, LiveTextBlockCommit>();
+  private pending: string[] = [];
+  private pendingBytes = 0;
+  private lastFlushAt: number | null = null;
   constructor(private readonly input: { sessionId: string; headerEventId: string; secret: string | null;
-    notify?: (event: LiveTextPreviewEvent) => void }) {
+    notify?: (event: LiveTextPreviewEvent) => void;
+    /** Appends one signed audit row with this meta to the session; throws when it cannot. */
+    record: (meta: Record<string, unknown>) => void; now: () => number }) {
     this.secret = this.clean(input.secret ?? "");
   }
 
   push(chunk: StreamChunk): void {
-    if (this.stopped || this.truncated || !this.input.notify || chunk.type !== "text-delta") return;
+    if (this.stopped || !this.input.notify) return;
+    if (chunk.type === "block-start") { this.ordinals.set(chunk.index, this.ordinals.size); return; }
+    if (chunk.type === "text-delta" && !this.truncated) {
+      const ordinal = this.ordinals.get(chunk.index);
+      if (ordinal === undefined) return;
+      this.digest(ordinal, chunk.text);
+      this.pending.push(chunk.text);
+      this.pendingBytes += Buffer.byteLength(chunk.text);
+    }
+    if (chunk.type !== "text-delta" && chunk.type !== "finish") return;
+    const now = this.input.now();
+    if (chunk.type === "finish" || this.lastFlushAt === null || this.pendingBytes >= LIVE_TEXT_FLUSH_BYTES
+      || now - this.lastFlushAt >= LIVE_TEXT_FLUSH_MS) this.flush(now);
+  }
+
+  /** Close the commitments against what the stream recorder wrote. No row when nothing was committed. */
+  settled(settlement: RecordedSettlement): void {
+    if (this.committed.size === 0) return;
+    const blocks = [...this.committed.values()].map(commit => {
+      const assembled = settlement.assembly.blocks.find(block => block.ordinal === commit.ordinal);
+      const block = assembled?.block;
+      const text = block !== null && block !== undefined && (block.kind === "text" || block.kind === "thinking") ? block.text : assembled?.partial?.text ?? "";
+      const bytes = Buffer.from(text);
+      const ref = settlement.blocks.find(item => item.ordinal === commit.ordinal);
+      const prefix = bytes.length >= commit.bytes && sha256Hex(bytes.subarray(0, commit.bytes)) === commit.sha256;
+      return { commit, eventId: ref?.eventId ?? null, prefix, full: prefix && bytes.length === commit.bytes && ref?.status !== "dropped" };
+    });
+    const verdict: LiveTextVerdict = blocks.some(block => !block.prefix) ? "mismatch"
+      : !settlement.failed && blocks.every(block => block.full) ? "complete" : "prefix";
+    try {
+      this.input.record(liveTextSettledMeta({ headerEventId: this.input.headerEventId, outcomeEventId: settlement.outcomeEventId, verdict,
+        blocks: blocks.map(block => ({ ...block.commit, eventId: block.eventId })) }));
+    } catch { /* The commitments already precede every release; a missing settlement row is the crash bound, not a gap. */ }
+  }
+
+  /** Running digest of the raw provider text of one block; a trailing high surrogate waits for its pair. */
+  private digest(ordinal: number, text: string): void {
+    const state = this.digests.get(ordinal) ?? { hash: createHash("sha256"), bytes: 0, carry: "" };
+    this.digests.set(ordinal, state);
+    let joined = state.carry + text;
+    state.carry = "";
+    if (/[\uD800-\uDBFF]$/.test(joined)) { state.carry = joined.slice(-1); joined = joined.slice(0, -1); }
+    const bytes = Buffer.from(joined);
+    state.hash.update(bytes);
+    state.bytes += bytes.length;
+    this.dirty.add(ordinal);
+  }
+
+  /** Write the commitment, then release the text it covers. A refused write releases nothing more. */
+  private flush(now: number): void {
+    if (this.pending.length === 0) return;
+    this.lastFlushAt = now;
+    const blocks = [...this.dirty].map(ordinal => {
+      const state = this.digests.get(ordinal)!;
+      return { ordinal, bytes: state.bytes, sha256: state.hash.copy().digest("hex") };
+    });
+    const texts = this.pending;
+    this.pending = []; this.pendingBytes = 0; this.dirty.clear();
+    try { this.input.record(liveTextCommittedMeta(this.input.headerEventId, blocks)); }
+    catch { this.truncated = true; return; }
+    for (const block of blocks) this.committed.set(block.ordinal, block);
+    for (const text of texts) this.release(text);
+  }
+
+  private release(text: string): void {
+    if (this.truncated) return;
     // Retain a possible credential suffix across chunk and block boundaries.
     // Reasoning, arguments and tool payloads never enter the presentation channel.
     // Scrub the displayed representation, so removing a control character
     // cannot join two apparently harmless fragments into a credential.
-    this.buffer += this.clean(chunk.text);
+    this.buffer += this.clean(text);
     const secret = this.secret;
     if (secret) this.buffer = this.buffer.split(secret).join("<redacted>".includes(secret) ? "" : "<redacted>");
     const keep = secret ? secret.length - 1 : 0;
@@ -43,9 +128,12 @@ export class LiveTextPreview {
 
   finish(): void {
     if (this.stopped) return;
+    // Text received after the last flush has no commitment, so it is not shown; the end line then says truncated.
+    const uncommitted = this.pending.length > 0;
+    this.pending = [];
     if (this.secret) this.buffer = this.buffer.split(this.secret).join("<redacted>".includes(this.secret) ? "" : "<redacted>");
     this.emit(this.buffer); this.buffer = ""; this.stopped = true;
-    this.notify({ kind: "end", truncated: this.truncated });
+    this.notify({ kind: "end", truncated: this.truncated || uncommitted });
   }
 
   private emit(text: string): void {
