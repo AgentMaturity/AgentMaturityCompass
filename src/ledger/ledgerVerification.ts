@@ -45,6 +45,7 @@ import { oneLineText } from "../utils/terminalEscape.js";
 import { selectSqliteSealPrefix, verifySqliteSessionSeal } from "../session/sqliteSessionSealVerification.js";
 import { combinedSealDowngradeStatus, recordSessionSealStatus, sessionSealVerification, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 import { quarantineJournalProblems } from "../session/sessionQuarantineJournal.js";
+import { checkLedgerHeadAnchor, sqliteStoreHistory, workspaceHeadAnchor, type HeadAnchorFinding, type HeadAnchorReport } from "../session/ledgerHeadAnchor.js";
 import type { EvidenceEvent } from "../types.js";
 import { admitKey, type IssuerAdmission } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
@@ -143,6 +144,8 @@ export interface VerifyResult extends Partial<QuarantineVerification>, Partial<S
   audits?: ReadonlyMap<string, ReadonlySet<string>>;
   /** With options.auditTypes: the requested audit type of the ledger's first row, when that row is one. */
   firstAudit?: string;
+  /** With options.headAnchor: whether the store still holds the head this machine recorded (ledgerHeadAnchor.ts). */
+  headAnchor?: HeadAnchorReport;
 }
 
 /** P0-09 step 9: what a ledger verdict says when no pinned monitor key anchors it. */
@@ -196,6 +199,8 @@ export interface LedgerVerifyOptions {
   targetSessionId?: string;
   /** Native resume preflight only. Unrelated lifecycle omissions cannot become writer or seal authority. */
   isolateSessionOrphans?: boolean;
+  /** Verify commands only: compare with this machine's head mark; a store that no longer holds it fails. Readers and writers never set it. */
+  headAnchor?: boolean;
 }
 type AuditCollector = { wanted: ReadonlySet<string>; found: Map<string, Set<string>>; first?: string };
 
@@ -675,6 +680,8 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   const audits: AuditCollector | undefined = options.auditTypes ? { wanted: new Set(options.auditTypes), found: new Map() } : undefined;
   let auditsRead = false;
   let alternateSealStatus: SessionSealDowngradeStatus | undefined;
+  let marker: ReturnType<typeof readSessionStoreMarker> = null;
+  const anchor = options.headAnchor === true && continuation === undefined, anchorFound: { sqlite?: HeadAnchorFinding; jsonl?: HeadAnchorFinding } = {};
   // An explicit monitor pin wins over the environment. Normalize both to lowercase hex.
   const expectedFingerprint =
     (options.expectedMonitorFingerprint ?? process.env["AMC_EXPECTED_MONITOR_FINGERPRINT"])?.trim().toLowerCase() || null;
@@ -701,7 +708,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   }
   // Verify alternate stores separately; the SQLite operations table cannot vouch for their session rows.
   try {
-    const marker = readSessionStoreMarker(workspacePath);
+    marker = readSessionStoreMarker(workspacePath);
     const jsonlBackend = marker === "jsonl" || marker === "postgres"; // session rows live outside evidence_events
     if (pathExists(join(workspacePath, ".amc", "evidence.sqlite"))) {
       ledger = openLedger(workspacePath, { readonly: true });
@@ -713,7 +720,8 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     }
     let alternate: ReturnType<typeof resolveSessionOrphanDispositions> = { findings: [], warnings: [], rollbackChecked: false };
     chainErrors.push(...verifyAlternateBackendEvidence(workspacePath, expectedFingerprint, options.trust, liveness,
-      options.sessionQuarantine ? result => { alternate = result; } : undefined, status => { alternateSealStatus = status; }));
+      options.sessionQuarantine ? result => { alternate = result; } : undefined, status => { alternateSealStatus = status; },
+      anchor ? found => { anchorFound.jsonl = found; } : undefined));
     if (ledger) {
       const scope = jsonlBackend ? undefined : continuation && options.isolateSessionOrphans ? "continuation" : options.sessionQuarantine ? "workspace" : undefined;
       const selected = ledger;
@@ -726,6 +734,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
         sessionLifecycle = verifySessions(selected, workspacePath, chainErrors, staleAfterMs, liveness, continuation, scope);
         verifyRuns(selected, workspacePath, chainErrors);
         verifyOutcomeEvents(selected, workspacePath, chainErrors);
+        if (anchor) anchorFound.sqlite = checkLedgerHeadAnchor(workspacePath, "sqlite", sqliteStoreHistory(selected.db));
         options.onVerifiedLedger?.(selected);
       };
       if (selected.db.inTransaction) verifySnapshot(); else selected.db.transaction(verifySnapshot)();
@@ -751,6 +760,8 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     ledger?.close();
   }
 
+  const headAnchor = anchor ? workspaceHeadAnchor(marker, anchorFound) : undefined;
+  chainErrors.push(...headAnchor?.problems ?? []);
   const { rollbackChecked, sealStatus: sqliteSealStatus, ...sessions } = sessionLifecycle;
   const sealStatus = combinedSealDowngradeStatus(sqliteSealStatus, alternateSealStatus)
     ?? { sealDowngradeChecked: false, legacySeals: 0 };
@@ -780,6 +791,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     },
     sessions,
     ...(payloadsNotEvaluated.length ? { payloadsNotEvaluated } : {}),
+    ...(headAnchor ? { headAnchor: headAnchor.report } : {}),
     ...(auditsRead && audits ? { audits: audits.found, ...(audits.first ? { firstAudit: audits.first } : {}) } : {})
   };
 }

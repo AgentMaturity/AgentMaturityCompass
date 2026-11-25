@@ -2,7 +2,7 @@
  * P0-09 step 10: the trust flags on existing verify commands, and their verdicts and exit codes.
  *
  * Exit codes: 0 trusted; 1 failed; 2 integrity verified but untrusted under an explicit override;
- * 3 incomplete, including a required seal check that could not be performed. Allow flags come from the command line.
+ * 3 incomplete, including a required seal check or head anchor that could not be performed. Allow flags come from the command line.
  */
 import type { Command } from "commander";
 import { existsSync, readFileSync } from "node:fs";
@@ -20,7 +20,9 @@ import { printClaimResult, withClaimFields } from "./cli/claimOutput.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "./session/sessionOrphanDisposition.js";
 import type { SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
 import type { AgentRunVerification } from "./agent/runReport.js";
+import { HEAD_ANCHOR_UNCHECKED_NOTE, type HeadAnchorReport } from "./session/ledgerHeadAnchor.js";
 export const SEAL_CHECK_UNAVAILABLE = "seal-check-unavailable";
+export const HEAD_ANCHOR_UNAVAILABLE = "head-anchor-unavailable";
 
 export interface TrustFlags {
   pubkey?: string;
@@ -33,6 +35,7 @@ export interface TrustFlags {
   acceptQuarantined?: boolean;
   acceptUnanchoredQuarantine?: boolean;
   requireSealCheck?: boolean;
+  requireHeadAnchor?: boolean;
   acceptErasure?: boolean;
 }
 
@@ -44,7 +47,7 @@ const collect = (value: string, previous: string[] = []): string[] => [...previo
  */
 export function withTrustFlags(command: Command,
   extra: { pubkey?: string; expectMonitor?: boolean; json?: boolean; ledgerOnly?: boolean; issuerOnly?: boolean; quarantine?: boolean;
-    erasure?: boolean; sealCheck?: boolean } = {}): Command {
+    erasure?: boolean; sealCheck?: boolean; headAnchor?: boolean } = {}): Command {
   if (extra.pubkey) command.option("--pubkey <path>", extra.pubkey);
   if (extra.expectMonitor) {
     command.option("--expect-monitor <sha256>", "pin the monitor key (ledger-row) by a fingerprint recorded outside what is verified");
@@ -60,6 +63,7 @@ export function withTrustFlags(command: Command,
     .option("--accept-unanchored-quarantine", "also allow a quarantine whose rollback cannot be checked on this machine");
   if (extra.erasure) command.option("--accept-erasure", "allow exit 0 for an otherwise verified run with signed erasure");
   if (extra.sealCheck) command.option("--require-seal-check", "require a local seal checkpoint and authenticated positions for legacy seals");
+  if (extra.headAnchor) command.option("--require-head-anchor", "exit 3 when this machine has no record of where the evidence ended");
   return command;
 }
 
@@ -146,22 +150,26 @@ function quarantineExitCode(rollbackChecked: boolean | undefined, flags: Quarant
   return flags.acceptQuarantined === true && (rollbackChecked === true || flags.acceptUnanchoredQuarantine === true) ? 0 : 3;
 }
 
-export function sealCheckVerdict(result: { ok: boolean; status?: string; payloadsNotEvaluated?: readonly string[]; trustRoot?: { anchored: boolean } }
-  & Partial<SessionSealDowngradeStatus>, flags: Pick<TrustFlags, "requireSealCheck">):
-  { ok: false; status: typeof SEAL_CHECK_UNAVAILABLE } | { ok?: never; status?: never } {
-  if (flags.requireSealCheck && result.trustRoot?.anchored !== false && (result.ok || result.status === VERIFIED_WITH_QUARANTINE) &&
-      !result.payloadsNotEvaluated?.length &&
-      (result.sealDowngradeChecked !== true || Boolean(result.legacySealsWithoutPosition))) {
+type RequiredChecks = Pick<TrustFlags, "requireSealCheck" | "requireHeadAnchor">;
+
+/** A required check (seal checkpoint, head anchor) that could not be performed on an otherwise verified result: exit 3. */
+export function sealCheckVerdict(result: { ok: boolean; status?: string; payloadsNotEvaluated?: readonly string[]; trustRoot?: { anchored: boolean };
+  headAnchor?: Pick<HeadAnchorReport, "checked"> } & Partial<SessionSealDowngradeStatus>, flags: RequiredChecks):
+  { ok: false; status: typeof SEAL_CHECK_UNAVAILABLE | typeof HEAD_ANCHOR_UNAVAILABLE } | { ok?: never; status?: never } {
+  const verified = result.trustRoot?.anchored !== false && (result.ok || result.status === VERIFIED_WITH_QUARANTINE) && !result.payloadsNotEvaluated?.length;
+  if (flags.requireSealCheck && verified && (result.sealDowngradeChecked !== true || Boolean(result.legacySealsWithoutPosition))) {
     return { ok: false, status: SEAL_CHECK_UNAVAILABLE };
   }
+  if (flags.requireHeadAnchor && verified && result.headAnchor?.checked !== true) return { ok: false, status: HEAD_ANCHOR_UNAVAILABLE };
   return {};
 }
 
 export function ledgerExitCode(result: { ok: boolean; trustRoot: { anchored: boolean; monitorAdmission?: IssuerAdmission };
-  status?: string; payloadsNotEvaluated?: readonly string[] } & Partial<Omit<QuarantineVerification, "status"> & SessionSealDowngradeStatus>,
-  trust: TrustContext, flags: QuarantineFlags & Pick<TrustFlags, "requireSealCheck"> = {}): 0 | 1 | 2 | 3 {
+  status?: string; payloadsNotEvaluated?: readonly string[]; headAnchor?: Pick<HeadAnchorReport, "checked"> }
+  & Partial<Omit<QuarantineVerification, "status"> & SessionSealDowngradeStatus>,
+  trust: TrustContext, flags: QuarantineFlags & RequiredChecks = {}): 0 | 1 | 2 | 3 {
   const quarantined = result.status === VERIFIED_WITH_QUARANTINE;
-  const unavailable = result.status === SEAL_CHECK_UNAVAILABLE || sealCheckVerdict(result, flags).status === SEAL_CHECK_UNAVAILABLE;
+  const unavailable = result.status === SEAL_CHECK_UNAVAILABLE || result.status === HEAD_ANCHOR_UNAVAILABLE || sealCheckVerdict(result, flags).status !== undefined;
   if ((!result.ok && !quarantined && !unavailable) || (result.payloadsNotEvaluated?.length ?? 0) > 0) return 1;
   if (result.trustRoot.anchored) return unavailable ? 3
     : quarantined ? quarantineExitCode(result.rollbackChecked, flags) : 0;
@@ -171,15 +179,15 @@ export function ledgerExitCode(result: { ok: boolean; trustRoot: { anchored: boo
 }
 
 type AgentRunExitInput = Pick<AgentRunVerification, "status" | "rollbackChecked" | "quarantinedSessions" | "ok" | "scope" | "integrityOk" | "trustRoot"
-  | "erasedReferences" | "restoredAfterErasure" | "unanchoredErasureRecords">
+  | "erasedReferences" | "restoredAfterErasure" | "unanchoredErasureRecords" | "headAnchor">
   & { payloadsNotEvaluated?: readonly string[] } & Partial<SessionSealDowngradeStatus>;
 
 /**
  * Acceptance applies only to an anchored, otherwise verified run with absent, erased input.
- * Quarantine, erasure, restored-after-erasure and an unavailable seal check each exit 3 unless their own flag accepts it.
+ * Quarantine, erasure, restored-after-erasure and an unavailable required check each exit 3 unless their own flag accepts it.
  */
 export function agentRunExitCode(result: AgentRunExitInput, trust: TrustContext,
-  flags: QuarantineFlags & Pick<TrustFlags, "acceptErasure" | "requireSealCheck"> = {}): 0 | 1 | 2 | 3 {
+  flags: QuarantineFlags & Pick<TrustFlags, "acceptErasure"> & RequiredChecks = {}): 0 | 1 | 2 | 3 {
   const { status, ...proof } = result;
   if (proof.unanchoredErasureRecords?.length) return 1;
   const combined = status === VERIFIED_WITH_QUARANTINE && Boolean(proof.erasedReferences?.length || proof.restoredAfterErasure?.length);
@@ -188,7 +196,7 @@ export function agentRunExitCode(result: AgentRunExitInput, trust: TrustContext,
     const scope = combined ? "ledger-with-quarantined-sessions" : "complete-ledger";
     if (proof.ok || !proof.integrityOk || proof.scope !== scope || (proof.quarantinedSessions !== undefined) !== combined
       || !proof.trustRoot.anchored || (monitor && isKeyRefused(monitor)) || proof.payloadsNotEvaluated?.length) return 1;
-    if (sealCheckVerdict({ ...proof, ok: true }, flags).status === SEAL_CHECK_UNAVAILABLE) return 3;
+    if (sealCheckVerdict({ ...proof, ok: true }, flags).status !== undefined) return 3;
     return status === "verified-with-erasure" && flags.acceptErasure === true ? 0 : 3;
   }
   return ledgerExitCode({ ...proof, ...(status === VERIFIED_WITH_QUARANTINE ? { status } : {}),
@@ -212,22 +220,24 @@ export function verifyAllExit(out: { status?: string; rollbackChecked?: boolean;
   if (code !== 0) process.exit(code);
   // A skipped critical check was never performed: withhold PASS rather than exit 0 on it (WP37).
   if (out.status === "INCOMPLETE") incomplete();
-  if (out.status === SEAL_CHECK_UNAVAILABLE) process.exit(3);
+  if (out.status === SEAL_CHECK_UNAVAILABLE || out.status === HEAD_ANCHOR_UNAVAILABLE) process.exit(3);
   if (out.status === VERIFIED_WITH_QUARANTINE) {
     const quarantineCode = quarantineExitCode(out.rollbackChecked, flags);
     if (quarantineCode !== 0) process.exit(quarantineCode);
   }
 }
 
-export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus>): string[] {
-  if (out.sealDowngradeChecked === undefined || out.legacySeals === undefined) return [];
+export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked"> }): string[] {
+  const head = out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : [];
+  if (out.sealDowngradeChecked === undefined || out.legacySeals === undefined) return head;
   const seals = out.legacySeals === 1 ? "seal" : "seals";
   const check = out.sealDowngradeChecked ? "the local checkpoint covers seals at or after its position"
     : "this machine has no verified seal checkpoint";
-  return [`Found ${out.legacySeals} legacy ${seals}, and ${check}.`];
+  return [`Found ${out.legacySeals} legacy ${seals}, and ${check}.`, ...head];
 }
 
-export function workspaceVerificationHeadline(out: { status: string; rollbackChecked?: boolean } & Partial<SessionSealDowngradeStatus>): string {
+export function workspaceVerificationHeadline(out: { status: string; rollbackChecked?: boolean; headAnchor?: Pick<HeadAnchorReport, "checked"> }
+  & Partial<SessionSealDowngradeStatus>): string {
   const headline = out.status === VERIFIED_WITH_QUARANTINE ? "Workspace verified with quarantined sessions." : `status: ${out.status}`;
   const notes = [out.rollbackChecked === false ? QUARANTINE_ROLLBACK_UNCHECKED : "", ...sealVerificationNotes(out)];
   return [headline, ...notes.filter(Boolean)].join("\n");

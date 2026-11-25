@@ -6131,7 +6131,7 @@ async function relabelLegacy(opts: { dryRun: boolean; path: string[] }, verified
   }
 }
 
-withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: true, json: true, sealCheck: true })
+withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: true, json: true, sealCheck: true, headAnchor: true })
   .option("--repair", "Diagnose a failed verification and print a recovery plan (changes nothing)", false)
   .option("--apply", "With --repair: move a failing evidence store to .amc/quarantine/ with a signed receipt", false)
   .option("--yes", "With --repair --apply: confirm without the typed prompt", false)
@@ -6148,7 +6148,7 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
       if (code !== 0) process.exit(code);
     } else if (opts.apply || opts.yes) { console.error("--apply and --yes only work with --repair"); process.exit(2); }
     const trust = trustFromFlags(opts, ["ledger-row"]);
-    const result = await verifyLedgerIntegrity(process.cwd(), { trust, blobKeyOptional: true, sessionQuarantine: !opts.repair && !opts.relabelLegacy, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {}) });
+    const result = await verifyLedgerIntegrity(process.cwd(), { trust, blobKeyOptional: true, sessionQuarantine: !opts.repair && !opts.relabelLegacy, headAnchor: true, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {}) });
     const seal = sealCheckVerdict(result, opts);
     if (opts.json && !opts.repair && !opts.relabelLegacy) { console.log(escapeTerminalControls(JSON.stringify({ ...result, ...seal }, null, 2))); process.exitCode = ledgerExitCode(result, trust, opts); return; }
     if (result.errors.length === 0) {
@@ -6194,7 +6194,7 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
 withTrustFlags(verifyCmd
   .command("all")
   .description("Verify trust/policies/plugins/logs/ledger/artifacts in one pass")
-  .option("--json", "emit JSON", false), { expectMonitor: true, ledgerOnly: true, quarantine: true, sealCheck: true })
+  .option("--json", "emit JSON", false), { expectMonitor: true, ledgerOnly: true, quarantine: true, sealCheck: true, headAnchor: true })
   .action(async (opts: { json: boolean } & TrustFlags) => {
     const trust = trustFromFlags(opts, ["ledger-row"]);
     const checked = await verifyAll({ workspace: process.cwd(), trust, sessionQuarantine: true });
@@ -7381,7 +7381,7 @@ Use --dry-run to preview the exact capture command and next score step.
 withTrustFlags(evidence
   .command("verify")
   .description("Run full workspace verification suite")
-  .option("--json", "emit JSON output", false), { expectMonitor: true, ledgerOnly: true, quarantine: true, sealCheck: true })
+  .option("--json", "emit JSON output", false), { expectMonitor: true, ledgerOnly: true, quarantine: true, sealCheck: true, headAnchor: true })
   .action(async (opts: { json: boolean } & TrustFlags) => {
     const trust = trustFromFlags(opts, ["ledger-row"]);
     const checked = await verifyAll({ workspace: process.cwd(), trust, sessionQuarantine: true });

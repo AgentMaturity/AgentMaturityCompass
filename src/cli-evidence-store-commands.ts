@@ -15,7 +15,7 @@ import { isKeyRefused } from "./trust/signatureCheck.js";
 import { describePayloadsNotEvaluated } from "./verify/payloadsNotEvaluated.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
 import type { SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
-import { SEAL_CHECK_UNAVAILABLE, sealVerificationNotes } from "./cli-trust-flags.js";
+import { HEAD_ANCHOR_UNAVAILABLE, SEAL_CHECK_UNAVAILABLE, sealVerificationNotes } from "./cli-trust-flags.js";
 
 export function registerEvidenceStoreCommands(program: Command): void {
   program
@@ -239,12 +239,12 @@ export function registerEvidenceStoreCommands(program: Command): void {
  */
 export function renderLedgerVerdict(result: Pick<VerifyResult, "ok" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "quarantinedSessions" | "rollbackChecked">
   & { status?: string } & Partial<SessionSealDowngradeStatus>
-  & Partial<Pick<VerifyResult, "errors">>, allowUnanchored = false): string {
+  & Partial<Pick<VerifyResult, "errors" | "headAnchor">>, allowUnanchored = false): string {
   const open = result.sessions.liveLegacy, notEvaluated = result.payloadsNotEvaluated ?? [];
   const rollback = (result.rollbackChecked === false ? `\n  ${QUARANTINE_ROLLBACK_UNCHECKED}` : "")
     + sealVerificationNotes(result).map(note => `\n  ${note}`).join("");
-  if (result.status === SEAL_CHECK_UNAVAILABLE) {
-    const headline = chalk.yellow("Ledger verification NOT EVALUATED (seal check unavailable)");
+  if (result.status === SEAL_CHECK_UNAVAILABLE || result.status === HEAD_ANCHOR_UNAVAILABLE) {
+    const headline = chalk.yellow(`Ledger verification NOT EVALUATED (${result.status === SEAL_CHECK_UNAVAILABLE ? "seal check" : "head anchor"} unavailable)`);
     const unanchored = result.trustRoot.anchored ? "" : `\n${renderHeldVerdict(result.trustRoot, false, false)}`;
     return headline + unanchored + rollback;
   }

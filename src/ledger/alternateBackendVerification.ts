@@ -28,16 +28,18 @@ import type { TrustContext } from "../trust/trustContext.js";
 import { sessionSealVerification, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 import { quarantineJournalProblems } from "../session/sessionQuarantineJournal.js";
 import { decodeSessionSeal } from "../trust/sessionSealFormat.js";
+import { checkLedgerHeadAnchor, type HeadAnchorFinding } from "../session/ledgerHeadAnchor.js";
 
 type ReportQuarantine = (report: ReturnType<typeof resolveSessionOrphanDispositions>) => void;
 type ReportSeals = (report: SessionSealDowngradeStatus) => void;
+type ReportHeadAnchor = (finding: HeadAnchorFinding) => void;
 
 export function verifyAlternateBackendEvidence(
   workspace: string,
   expectedMonitorFingerprint: string | null,
   trust?: TrustContext,
   liveness: { readonly now: number; readonly legacyStaleAfterMs?: number } = { now: Date.now() },
-  onQuarantine?: ReportQuarantine, onSeals?: ReportSeals
+  onQuarantine?: ReportQuarantine, onSeals?: ReportSeals, onHeadAnchor?: ReportHeadAnchor
 ): string[] {
   const marker = readSessionStoreMarker(workspace);
   if (marker === "postgres") return verifyPostgresEvidence(workspace, expectedMonitorFingerprint, trust, onSeals);
@@ -51,7 +53,7 @@ export function verifyAlternateBackendEvidence(
     if (!containedExists(workspace, ".amc/jsonl/sessions.jsonl")) {
       return ["jsonl session lifecycle log is missing; restore the original session records"];
     }
-    return verifyJsonlEvidence(workspace, expectedMonitorFingerprint, trust, liveness, onQuarantine, onSeals);
+    return verifyJsonlEvidence(workspace, expectedMonitorFingerprint, trust, liveness, onQuarantine, onSeals, onHeadAnchor);
   } catch {
     // Native diagnostics may include private filesystem paths or key/provider details.
     return ["jsonl session store could not be read: unreadable or unauthenticated evidence"];
@@ -60,7 +62,7 @@ export function verifyAlternateBackendEvidence(
 
 function verifyJsonlEvidence(workspace: string, expectedMonitorFingerprint: string | null, trust: TrustContext | undefined,
   liveness: { readonly now: number; readonly legacyStaleAfterMs?: number },
-  onQuarantine?: ReportQuarantine, onSeals?: ReportSeals): string[] {
+  onQuarantine?: ReportQuarantine, onSeals?: ReportSeals, onHeadAnchor?: ReportHeadAnchor): string[] {
   const root = realpathSync(workspace);
   const reader = openHistoryReader(root, root);
   try {
@@ -92,6 +94,7 @@ function verifyJsonlEvidence(workspace: string, expectedMonitorFingerprint: stri
       const orphans = findSessionLifecycleOrphans(rows, records, liveness.now, liveness.legacyStaleAfterMs);
       errors.push(...orphans.filter(orphan => orphan.reasonCode !== "missing-lifecycle" && !accepted.has(orphan.sessionId)).map(describeSessionOrphan));
       reader.assertUnchanged();
+      onHeadAnchor?.(checkLedgerHeadAnchor(workspace, "jsonl", { eventCount: rows.length, eventHashAt: position => rows[position - 1]?.event_hash }));
       if (resolved) {
         errors.push(...quarantineJournalProblems(resolved.warnings));
         onQuarantine?.(resolved);
