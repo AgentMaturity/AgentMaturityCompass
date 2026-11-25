@@ -9,12 +9,12 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
 import { checkEvolveInputs, type EvolveRunOptions } from "../../src/evolve/evolveLoop.js";
-import { heldOutAggregate, heldOutVerdict, metaBody, metaReceiptPath, walk, writeMetaReceipt, type MetaPlan, type MetaReceiptBody, type PackSpec } from "../../src/evolve/evolveMeta.js";
+import { heldOutAggregate, heldOutVerdict, metaBody, metaReceiptPath, verifyMetaReceipt, walk, writeMetaReceipt, type MetaPlan, type MetaReceiptBody, type PackSpec } from "../../src/evolve/evolveMeta.js";
 import { admitMetaLanding } from "../../src/evolve/evolveMetaLanding.js";
 import { runEvolveMeta } from "../../src/evolve/evolveMetaRun.js";
 import { personaDigest } from "../../src/evolve/evolvePatch.js";
 import type { EvolveReceipt } from "../../src/evolve/evolveReceipt.js";
-import { journalState } from "../../src/evolve/evolveRuns.js";
+import { journalState, openJournalSession } from "../../src/evolve/evolveRuns.js";
 import { claimTest } from "../../src/evolve/evolveSpent.js";
 import { drawSplits } from "../../src/evolve/evolveSplit.js";
 import type { ProposalRecord } from "../../src/evolve/evolveTrust.js";
@@ -222,6 +222,40 @@ describe("meta preflight refuses before any spend", () => {
       await expect(meta([a, b], [writePack(packs, "h2"), writePack(packs, "h3"), h], { workspace: spentWs })).rejects.toThrow(/of the test split \(content digest [0-9a-f]{64}\) has the content or prompt of a case an earlier test claim in this workspace already looked at.*Nothing was run\./);
       for (const id of ["pre-b1", "pre-h1", "pre-h3"]) expect(journalState(spentWs, id)).toBe("absent");
     } finally { removeWorkspace(spentWs); }
+  });
+});
+
+describe("a rerun keeps where the candidates came from", () => {
+  it("refuses given candidates for a meta loop the editor started, and no candidates for one started with them", async () => {
+    const a = writePack(packs, "ra"), b = writePack(packs, "rb"), h = writePack(packs, "rh");
+    const run = (metaId: string, candidates?: string[]) => runEvolveMeta({ workspace: ws, metaId, searchSuitePaths: [a, b], heldOutSuitePaths: [h], safetySuitePath: SAFETY,
+      baselinePersona: BASE, provider: { providerId: "stub" }, ...(candidates === undefined ? {} : { candidates }) });
+    openJournalSession(ws, "ed-a1").releaseWithoutClosing(); // a propose pack loop that started and stopped
+    await expect(run("ed", [ALL])).rejects.toThrow("meta loop ed started with candidates from the editor; rerun it without --candidate-file, or use a new meta id. Nothing was run.");
+    openJournalSession(ws, "gv-b1").releaseWithoutClosing(); // a measure pack loop with no propose loop before it
+    await expect(run("gv")).rejects.toThrow("meta loop gv started with given candidates; rerun it with the same --candidate-file, or use a new meta id. Nothing was run.");
+    for (const id of ["ed-b1", "gv-a1", "gv-h1"]) expect(journalState(ws, id)).toBe("absent");
+  });
+});
+
+describe("meta receipt verification before any pack receipt is read", () => {
+  it("refuses an unknown or malformed meta id, an edited signature, another meta id inside, and a pool persona off its digest", async () => {
+    const p = plan({ metaId: "vf", given: [ALL] });
+    const body = metaBody(p, await walk(p, stepper(p, { "vf-b1": { rates: { baseline: 0.2, [ALL]: 1 } }, "vf-b2": { rates: { baseline: 0.2, [ALL]: 1 } } }).step));
+    await expect(verifyMetaReceipt(ws, "Bad id")).rejects.toThrow("a meta id is 1-40 characters of a-z, 0-9 and -");
+    await expect(verifyMetaReceipt(ws, "vf")).rejects.toThrow("no meta receipt for vf in this workspace");
+    const path = writeMetaReceipt(ws, body);
+    expect((await verifyMetaReceipt(ws, "vf")).problems, "signed and well formed: the pack receipts are read next").toEqual([expect.stringContaining("the receipt of loop vf-b1 cannot be read")]);
+    const bytes = readFileSync(path, "utf8");
+    writeFileSync(path, bytes.replace('"verdict": "IMPROVED"', '"verdict": "INCONCLUSIVE"'));
+    expect((await verifyMetaReceipt(ws, "vf")).problems).toEqual(["the meta receipt's signature does not verify (edited, or signed by another workspace)"]);
+    writeMetaReceipt(ws, { ...body, pool: [{ ...body.pool[0]!, persona: `${ALL} ` }] });
+    expect((await verifyMetaReceipt(ws, "vf")).problems).toEqual(["a pool persona does not match its digest"]);
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(bytes), metaId: "other" }));
+    expect((await verifyMetaReceipt(ws, "vf")).problems).toEqual(["the meta receipt names another meta loop"]);
+    writeFileSync(path, JSON.stringify({ schema: "x" }));
+    await expect(verifyMetaReceipt(ws, "vf")).rejects.toThrow("this is not an amc.evolve-meta-receipt/v1 file");
+    rmSync(path);
   });
 });
 
