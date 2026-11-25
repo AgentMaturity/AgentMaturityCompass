@@ -24,7 +24,10 @@ import { lockVault } from "../src/vault/vault.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { AWS_ARN, awsFake, fakeKey, publicPem } from "./keys/providerFakes.js";
 import { cleanupReceiptAuthorityFixtures, makeReceiptAuthorityFixture } from "./helpers/receiptAuthorityFixture.js";
-import { operatorTrustHome } from "./helpers/trustContext.js";
+import { operatorTrustHome, workspaceKeyPem } from "./helpers/trustContext.js";
+import { revokeKey, rotatePurposeKeys } from "../src/keys/purposeKeys.js";
+import { getSigningPublicKeyPem } from "../src/keys/signingKeys.js";
+import { LOCAL_PURPOSES } from "../src/vault/vaultPayload.js";
 
 const OPEN = { agentId: "default", harnessVersion: "start-auth", compositionDigest: "c", policyDigest: "p" };
 const roots: string[] = [];
@@ -108,6 +111,31 @@ describe("session start authentication", () => {
     const error = refusal(() => startAndClose(f.workspace));
     expect(isLlmError(error) && error.code).toBe("AMC_EVIDENCE_INTEGRITY");
     expect(error.message).toContain("receipt authority issuer distrusted");
+  });
+
+  test("a routine ledger-row rotation and a superseded revocation of the retired key do not stop sessions starting", () => {
+    const workspace = plainWorkspace();
+    startAndClose(workspace);
+    const retired = getSigningPublicKeyPem(workspace, "ledger-row");
+    const sharing = LOCAL_PURPOSES.filter(purpose => getSigningPublicKeyPem(workspace, purpose) === retired);
+    rotatePurposeKeys({ workspace, purposes: [...sharing], passphrase: process.env.AMC_VAULT_PASSPHRASE });
+    startAndClose(workspace);
+    revokeKey(workspace, "ledger-row", signingKeyId(retired)!, "superseded");
+    expect(startAndClose(workspace)).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  // Distrust beats every pin, so operator distrust that cannot be read is refused, never skipped (as the Postgres writer
+  // and compaction already do); the refusal names the list and its expiry.
+  test("an expired operator trust list in the AMC home refuses the start and says which list expired", () => {
+    const workspace = plainWorkspace();
+    startAndClose(workspace);
+    const operatorHome = operatorTrustHome([{ publicKeyPem: workspaceKeyPem(workspace, "auditor"), purposes: ["artifact-seal"] }]);
+    cpSync(join(operatorHome, "trust"), join(process.env.AMC_HOME!, "trust"), { recursive: true }); rmSync(operatorHome, { recursive: true, force: true });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 3 * 86_400_000);
+      expect(refusal(() => startAndClose(workspace)).message).toMatch(/^TRUST_LIST_EXPIRED: list "test-operator" expired at /);
+    } finally { vi.useRealTimers(); }
   });
 
   test("damaged history refuses the start with the integrity code, the first failing row and a recorded refusal", () => {

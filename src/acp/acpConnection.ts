@@ -10,6 +10,7 @@ import {
   type AcpId
 } from "./acpEnvelope.js";
 import { EgressBlocked } from "../residency/checkEgress.js";
+import { isLlmError } from "../llm/llmFailure.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
 
 /**
@@ -336,6 +337,11 @@ function toAcpError(error: unknown): AcpErrorObject {
   if (error instanceof EgressBlocked) {
     return { code: ACP_ERROR.internal, message: "AMC's residency check refused a request before it was sent",
       data: { code: "AMC_RESIDENCY_EGRESS_BLOCKED", reason: error.decision.reason, detail: error.decision.detail ?? error.decision.reason } };
+  }
+  // An integrity refusal (a session start or budget admission) carries its fixed code; the findings stay in the log.
+  if (isLlmError(error) && error.code === "AMC_EVIDENCE_INTEGRITY") {
+    return { code: ACP_ERROR.internal, message: "Workspace evidence failed verification, so AMC refused; run amc verify in the workspace to see every finding",
+      data: { code: "AMC_EVIDENCE_INTEGRITY" } };
   }
   return { code: ACP_ERROR.internal, message: "the method failed" };
 }

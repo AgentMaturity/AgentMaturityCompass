@@ -4,6 +4,7 @@ import { createAcpConnection, type AcpConnection, type AcpHandlers } from "../sr
 import { classifyAcpMessage } from "../src/acp/acpEnvelope.js";
 import { ACP_ERROR, AcpFailure } from "../src/acp/acpErrors.js";
 import { EgressBlocked } from "../src/residency/checkEgress.js";
+import { LlmError } from "../src/llm/llmFailure.js";
 import { createAcpStdioSink } from "../src/acp/acpStdioMain.js";
 import { ACP_MAX_TURN_UPDATE_BYTES } from "../src/acp/acpCommittedUpdates.js";
 
@@ -71,6 +72,16 @@ describe("P08 ACP connection boundaries (unexecuted)", () => {
     const g = peer(async () => { throw bare; });
     g.connection.ingest(bytes(request(1))); await settled();
     expect(g.frames[0]).toMatchObject({ error: { data: { code: "AMC_RESIDENCY_EGRESS_BLOCKED", reason: "region_unknown", detail: "region_unknown" } } });
+  });
+
+  test("an evidence integrity refusal carries its fixed code and next step, never its findings", async () => {
+    const refused = new LlmError("Native session start refused: existing history failed authentication. First failure: Event private-row writer signature invalid.", "AMC_EVIDENCE_INTEGRITY");
+    const h = peer(async () => { throw refused; });
+    h.connection.ingest(bytes(request(1))); await settled();
+    expect(h.frames).toEqual([{ jsonrpc: "2.0", id: 1, error: { code: -32603,
+      message: "Workspace evidence failed verification, so AMC refused; run amc verify in the workspace to see every finding",
+      data: { code: "AMC_EVIDENCE_INTEGRITY" } } }]);
+    expect(JSON.stringify(h.frames)).not.toMatch(/private/);
   });
 
   test.each([undefined, 1n, () => {}, Symbol("unsupported")])("invalid result %s never becomes a response without a result", async result => {
