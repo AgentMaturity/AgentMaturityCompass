@@ -35,6 +35,17 @@ export class SessionSealVerification {
     if (this.count === this.boundary.cutoverEventCount) this.boundaryHash = event.event_hash;
   }
 
+  /**
+   * The observation a full pass over the store would leave, from positions read directly: the store's event count, the
+   * last position of each session the caller will judge, and the hash at the cutover position. For a start that judges
+   * only some sessions (sessionStartMark.ts); every other session keeps the verdict it had when the store was marked.
+   */
+  seed(count: number, lastPositions: ReadonlyMap<string, number>, hashAtCutover: string | undefined): void {
+    this.count = count;
+    for (const [sessionId, position] of lastPositions) this.last.set(sessionId, position);
+    this.boundaryHash = hashAtCutover;
+  }
+
   /** Call only after verifying the record's signature and matching its observed tail. */
   admit(record: Pick<SessionRecord, "session_id" | "session_seal_sig">, hasEvents: boolean): void {
     this.observed = true;

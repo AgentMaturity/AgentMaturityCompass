@@ -65,6 +65,8 @@ import {
   type SessionStoreSeal,
   type SessionStoreStartParams
 } from "../sessionEventStore.js";
+import { historyAuthenticationRefusal, recordStartRefusal } from "../../session/startRefusal.js";
+import { SessionHistoryRefused } from "../../session/sessionHistoryReader.js";
 import {
   AppendOnlyFile,
   JsonlWriterLock,
@@ -81,7 +83,9 @@ function authenticateWriterHistory(workspace: string, prior: readonly EvidenceEv
   target: string | undefined, genericWriter: boolean) {
   try { return verifyJsonlWriterHistory(workspace, prior, records, target, genericWriter); }
   catch (error) {
-    throw new Error("JSONL writer refused: existing history failed authentication; restore the original evidence before appending", { cause: error });
+    throw historyAuthenticationRefusal("JSONL writer refused: existing history failed authentication.",
+      [error instanceof SessionHistoryRefused ? error.message.slice(error.code.length + 2)
+        : error instanceof Error ? error.message : "the history could not be read"], error);
   }
 }
 
@@ -175,7 +179,8 @@ export class JsonlSessionEventStore implements SessionEventStore {
         events?.close();
         sessions?.close();
         lock.release();
-        throw error;
+        // Recorded once the JSONL lock is released; the ops audit row goes to the workspace ledger.
+        throw recordStartRefusal(workspace, newSessionId ?? null, error);
       }
     }
 

@@ -214,7 +214,8 @@ describe("P0-27 signed budget evidence integrity and native failure projection",
     const guidance = liveNativeFailureGuidance(runtimeError);
     expect(guidance.code).toBe("AMC_EVIDENCE_INTEGRITY");
     expect(guidance.summary).toBe("Workspace evidence failed verification before a session start or budget admission.");
-    expect(guidance.nextAction).toContain("Do not reset budgets to bypass this.");
+    expect(guidance.nextAction).toContain("Do not delete or rewrite evidence to bypass this.");
+    expect(guidance.nextAction).not.toContain("budgets");
     const ledger = openLedger(workspace);
     try {
       const events = ledger.getAllEvents();

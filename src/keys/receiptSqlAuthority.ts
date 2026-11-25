@@ -88,6 +88,16 @@ function assertNoUnboundReceiptAuthority(snapshot: ReceiptSqlSnapshot): void {
     if (typeof token === "string" && token.startsWith(`${RECEIPT_TRANSPORT_TAG}.`)) throw new Error("receipt authority appears before its cutover");
   }
 }
+/**
+ * The unbound half of receiptLedgerProblems over rows a session start has not yet authenticated (sessionStartMark.ts).
+ * The rows before them were checked when the start's mark was recorded; a workspace with a receipt authority takes the
+ * full check instead.
+ */
+export function unboundReceiptRowProblems(workspace: string, snapshot: ReceiptSqlSnapshot): string[] | null {
+  try { if (readReceiptAuthorityState(workspace) !== null) return null; } catch { return null; }
+  try { assertNoUnboundReceiptAuthority(snapshot); return []; }
+  catch { return ["receipt authority or signed SQL receipt prefix is unreadable, invalid or not admitted"]; }
+}
 /** Bound admission includes zero-row boundaries and every receipt-bearing row; legacy math is unchanged. */
 export function receiptLedgerProblems(ledger: ReceiptSqlReader, trust?: TrustContext): string[] {
   try {

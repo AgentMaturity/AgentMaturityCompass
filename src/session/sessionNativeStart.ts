@@ -1,26 +1,14 @@
 import { realpathSync } from "node:fs";
-import { verifyNativeSessionStart } from "../ledger/ledgerVerification.js";
 import { openSessionEventStore } from "../persistence/openSessionEventStore.js";
 import type { SessionEventStore, SessionStoreStartParams } from "../persistence/sessionEventStore.js";
 import { SqliteSessionEventStore } from "../persistence/sqliteSessionEventStore.js";
 import { sessionResumeNotice, type SessionOrphanFinding, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
 import { openSessionSealBoundary } from "./sessionSealBoundary.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
-import { LlmError } from "../llm/llmFailure.js";
-import { appendOpsAuditEvent } from "../ops/audit.js";
+import { historyAuthenticationRefusal, recordStartRefusal } from "./startRefusal.js";
+import { preLockAuthenticationHelps, verifySessionStartHistory } from "./sessionStartMark.js";
 
-/** The in-session integrity refusal's code (LlmRuntime budget admission), so guidance and projections read one class. */
-const EVIDENCE_INTEGRITY = "AMC_EVIDENCE_INTEGRITY";
 const START_REFUSED = "Native session start refused: existing history failed authentication.";
-
-/** Names the first finding, which carries the row id when a row failed, and where to see the rest. */
-function startRefusal(errors: readonly string[]): LlmError {
-  const first = errors[0] ?? "no finding was reported";
-  const more = errors.length > 1 ? ` (and ${errors.length - 1} more)` : "";
-  return new LlmError(`${START_REFUSED} First failure: ${first}${more}. Run amc verify (or amc agent-loop verify <session-id>) `
-    + "to see every finding, and restore the original evidence before starting a session.", EVIDENCE_INTEGRITY);
-}
-const refusalFailures = new WeakMap<LlmError, string>();
 
 interface NativeStart {
   readonly workspace: string;
@@ -39,12 +27,8 @@ export function openNativeStartStore(workspace: string, backend: NativeStart["ba
     // JSONL checks the authenticated snapshot passed by its writer under lock.
     if (backend !== "sqlite") return;
     // The writer's own admission, like the JSONL writer's: this workspace's key history, a bound provider key included.
-    const { chain, sessions } = verifyNativeSessionStart(binding.workspace, { trust: workspaceSelfTrust(binding.workspace) });
-    if (!chain.ok) {
-      const refusal = startRefusal(chain.errors);
-      refusalFailures.set(refusal, chain.errors[0] ?? "");
-      throw refusal;
-    }
+    const { chain, sessions } = verifySessionStartHistory(binding.workspace, workspaceSelfTrust(binding.workspace));
+    if (!chain.ok) throw historyAuthenticationRefusal(START_REFUSED, chain.errors);
     const notice = sessionResumeNotice(sessions.orphans ?? []);
     if (notice !== undefined) binding.notice = notice;
   };
@@ -57,31 +41,29 @@ export function openNativeStartStore(workspace: string, backend: NativeStart["ba
 /** Use the SQLite adapter's fenced start when generic service callers can check for a downgrade. */
 export function startSessionServiceStore(store: SessionEventStore, params: SessionStoreStartParams): void {
   try { startThroughNativeCheck(store, params); }
+  // Recorded after the start's IMMEDIATE transaction has unwound.
   catch (error) { throw recordStartRefusal(store.workspace, params.sessionId, error); }
 }
 
 /**
- * No session exists to hold a request/failure row, so the refusal is an ops audit row, written after the start's
- * IMMEDIATE transaction has unwound. A failed write is named on the refusal, never put in its place.
+ * Authenticates before the write lock, which also raises this machine's verified mark (sessionStartMark.ts); the
+ * check repeated under the lock then reads only the rows written in between.
  */
-function recordStartRefusal(workspace: string, sessionId: string, error: unknown): unknown {
-  const firstFailure = error instanceof LlmError ? refusalFailures.get(error) : undefined;
-  if (firstFailure === undefined) return error;
-  try {
-    appendOpsAuditEvent({ workspace, auditType: "SESSION_START_REFUSED", severity: "HIGH", payload: { sessionId, code: EVIDENCE_INTEGRITY, firstFailure } });
-    return error;
-  } catch (cause) {
-    return new LlmError(`${(error as LlmError).message} The refusal could not be recorded: ${cause instanceof Error ? cause.message : String(cause)}`,
-      EVIDENCE_INTEGRITY, { cause: error });
-  }
+function authenticateBeforeLock(workspace: string): void {
+  const { chain } = verifySessionStartHistory(workspace, workspaceSelfTrust(workspace));
+  if (!chain.ok) throw historyAuthenticationRefusal(START_REFUSED, chain.errors);
 }
 
 function startThroughNativeCheck(store: SessionEventStore, params: SessionStoreStartParams): void {
-  if (!(store instanceof SqliteSessionEventStore) || store.readOnly || nativeStores.has(store)
-    || openSessionSealBoundary(store.workspace, "sqlite").cutoverEventCount === null) {
+  const sqlite = store instanceof SqliteSessionEventStore && !store.readOnly;
+  // Only when the check under the lock can then be incremental; a full check runs once, under the lock.
+  const early = sqlite && preLockAuthenticationHelps(store.workspace);
+  if (early && nativeStores.has(store)) authenticateBeforeLock(store.workspace);
+  if (!sqlite || nativeStores.has(store) || openSessionSealBoundary(store.workspace, "sqlite").cutoverEventCount === null) {
     store.startSession(params);
     return;
   }
+  if (early) authenticateBeforeLock(store.workspace);
   // The native adapter takes an IMMEDIATE lock before authenticating its prefix and inserting this exact start.
   const { store: starter } = openNativeStartStore(store.workspace, "sqlite", params.sessionId);
   try { starter.startSession(params); }

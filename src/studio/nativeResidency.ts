@@ -20,6 +20,11 @@ export function assertNativeStorageAdmission(workspace: string): void {
 
 /** Preserve the runtime's coded update refusal without exposing other startup exceptions. */
 export function nativeUpdateStartupRefusal(error: unknown): unknown {
+  // A start refused because the history failed authentication: its code and the fixed next step (src/acp/acpConnection.ts).
+  if (error instanceof AMCNativeRefusedError && (error.data as { code?: unknown } | null | undefined)?.code === "AMC_EVIDENCE_INTEGRITY") {
+    const guidance = nativeFailureGuidance("AMC_EVIDENCE_INTEGRITY");
+    return new NativeTaskServiceError("AMC_EVIDENCE_INTEGRITY", 409, `AMC_EVIDENCE_INTEGRITY: ${guidance.summary} Next: ${guidance.nextAction}`);
+  }
   if (!(error instanceof AMCNativeRefusedError) || error.code !== ACP_ERROR.startupRefused) return error;
   if ((error.data as { reason?: unknown } | null)?.reason !== UPDATE_POLICY_REFUSED) return error;
   return new NativeTaskServiceError("UPDATE_POLICY_REFUSED", 409, oneLineText(error.message, 512));

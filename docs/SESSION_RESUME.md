@@ -205,6 +205,54 @@ and use `amc session verify --quarantine SESSION_ID` to acknowledge one. AMC sho
 start, export, or continuation can proceed. PostgreSQL writes session-bound seals with no local seal checkpoint in
 this release.
 
+## Session start authentication
+
+Before a new session starts, AMC authenticates the existing history under the workspace's own keys, as the JSONL and
+PostgreSQL writers do. On SQLite this covers the hash chain, the row signatures, receipts, session chains, seals and
+lifecycle. A start refuses with the code `AMC_EVIDENCE_INTEGRITY`. The message names the first finding (the failing
+row id when a row failed) and tells you to run `amc verify` to see every finding. The JSONL writer refuses with the
+same code. Each distinct first finding is recorded at most once per hour per workspace, as a `SESSION_START_REFUSED`
+ops audit row, so a retry loop does not grow the ledger without bound. A key the operator distrusts, and an AMC home
+trust list that has expired or cannot be read, also refuse the start (see "Keep the AMC home trust list current" in
+[TRUST_LIST.md](TRUST_LIST.md)).
+
+After a SQLite start authenticates the history, this machine records how far it got in its high-water store
+(`session-start-verified:...` in `<AMC home>/state/high-water.json`). The record holds three things: the row count with
+a digest of the last row, a digest of the session records sealed by then, and the time of the last full pass. The next
+start checks that the marked row and the sealed records are unchanged. It authenticates the marked row again in full
+(payload, event hash, link to the previous row, signature, receipt and its session's seal), then the rows written
+since, and judges again only the sessions that can have changed. A pass raises the mark only when it authenticated
+everything the mark covers. If the marked row is gone or different, or its content no longer hashes to its own event
+hash, the start refuses and names that row.
+
+The full check runs instead in these cases:
+
+- the workspace's signed `.amc/amc.config.yaml` sets `sessions: { startAuthentication: full }`;
+- the organisation floor sets `sessions: { startAuthentication: full }`;
+- the last full pass on this machine is older than `FULL_START_MAX_AGE_MS`, which is 24 hours, or is recorded in the
+  future;
+- there is no mark, the record of sealed sessions changed, or the store has another first row;
+- a trust pin, distrust or revocation changed, or `amc session accept-head` ran;
+- the workspace has a provider-bound `ledger-row` or receipt key, or `AMC_EXPECTED_MONITOR_FINGERPRINT` does not match
+  its monitor key;
+- the fast path hit an error.
+
+Choosing `full` needs no signature, because it only adds checks. A config whose signature exists but no longer
+verifies, or a `sessions` value AMC cannot read, also gives `full`. The workspace setting binds only while the config
+stays signed: someone who can write the workspace can delete both the setting and its signature, and an unsigned config
+without the setting means `incremental`. Where that matters, set it in the organisation floor, which a workspace cannot
+change.
+
+Measured on a 50,001-row synthetic store on a shared 12-core development machine. A full start took 8.1 s when the
+machine was lightly loaded and 9.4 to 11.8 s at a load average of about 22. One incremental authentication took a
+median of 23 ms lightly loaded and 60 ms under load, and a whole incremental session open took 40 ms and 98 ms.
+
+The trade is deliberate. An incremental start does not notice a change to rows before the mark (other than the marked
+row), or to a session record sealed before it. Such a change is found by `amc verify` or `amc agent-loop verify`, which
+always check everything. It is also found by the next full start, which happens at least every 24 hours on each
+machine, or at once when `sessions.startAuthentication` is `full`. The mark is per machine, so a store copied to
+another machine gets one full check there.
+
 JSONL has one writer per workspace, not one per session. All current JSONL writers
 hold a process-lifetime exclusive kernel mutex. AMC uses its existing SQLite
 binding for the separate `writer.lock.coordination.sqlite` mutex file beside the

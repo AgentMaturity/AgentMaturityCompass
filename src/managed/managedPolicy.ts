@@ -89,6 +89,8 @@ const managedFloorSchema = z.strictObject({
     command: z.string().min(2).max(4096).regex(/^\/[^\s\0]+$/, "one absolute program path, without arguments"),
     timeout: z.number().int().min(1).max(60).optional()
   })).min(1).max(16)).optional(),
+  // Session start authentication: `full` re-checks the whole history at every SQLite start (src/session/sessionStartPolicy.ts).
+  sessions: z.strictObject({ startAuthentication: z.literal("full") }).optional(),
   // HP-22 phase 2, honest-workspace only: each raises a value the workspace signs with its own key, so it binds only a
   // workspace that has not been re-signed by whoever holds that key. The stricter value wins at each decision.
   actionPolicy: z.strictObject({

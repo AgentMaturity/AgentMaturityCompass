@@ -9,6 +9,7 @@
  */
 import { admitSessionEnvelope, SESSION_GENESIS } from "../session/sessionTypes.js";
 import type { Ledger } from "./ledger.js";
+import type { EvidenceEvent } from "../types.js";
 import { validateSurfaceCompactions } from "../session/surfaceCompaction.js";
 import { overflowRetryProblems } from "../session/overflowRetryRule.js";
 import { routeFailoverProblems } from "../session/routeFailoverRule.js";
@@ -30,8 +31,8 @@ import type { OperationalEvidenceOptions } from "../keys/operationalLedgerReader
  * Only legacy non-session rows without an envelope are skipped. Native rows
  * with missing, malformed or unsupported envelopes are verification errors.
  */
-export function verifySessionChains(ledger: Ledger, errors: string[], options: OperationalEvidenceOptions = {}): void {
-  const events = ledger.getAllEvents();
+export function verifySessionChains(ledger: Ledger, errors: string[], options: OperationalEvidenceOptions = {},
+  events: readonly EvidenceEvent[] = ledger.getAllEvents()): void {
   try { validateSurfaceCompactions(ledger.workspace, events, { ...options, ledger }); }
   catch (error) { errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`); }
   for (const problem of overflowRetryProblems(events)) errors.push(`Session overflow retry invalid: ${problem}`);

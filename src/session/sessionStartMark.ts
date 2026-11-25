@@ -1,0 +1,222 @@
+/**
+ * Session start authentication with a machine-local "verified through" mark.
+ *
+ * A SQLite session start authenticates the existing history (C16). Re-checking every row at every start costs about
+ * 8 s per 50,000 rows under the write lock, so after a start authenticates the store this machine records how far it
+ * got, in its high-water store (src/keys/highWater.ts, outside every workspace):
+ *
+ * - rows: the store's row count M and a digest of row M (id, previous hash, event hash, writer signature);
+ * - sessions: the snapshot time T and a digest of every session record sealed before T.
+ *
+ * - full: the time of the last full pass, which only a full pass records.
+ *
+ * The next start checks that row M is still exactly that row and that the sealed records are unchanged. It
+ * authenticates row M again in full (payload, event hash, link to row M-1, signature, receipt, and its session's seal),
+ * then the rows after M, and re-judges only the sessions that can have changed: those with rows from M on, every
+ * unsealed session, every session sealed at or after T and every row whose session record is missing. Their session
+ * chains and lifecycle are judged over their complete rows. A pass records the mark only when it authenticated
+ * everything the mark covers: a full pass, or an incremental pass from a mark such passes established.
+ *
+ * The full check runs instead when the workspace or the organisation floor selects it (sessionStartPolicy.ts), or when
+ * the last full pass on this machine is older than FULL_START_MAX_AGE_MS (24 hours).
+ *
+ * LIMIT, stated on purpose: a change to rows before the mark (other than row M), or to a session record sealed before
+ * it, is not noticed by an incremental start. It is found by `amc verify` or `amc agent-loop verify`, by the next full
+ * start (at least daily), or at once with `sessions.startAuthentication: full`. The mark is machine-local, so a store
+ * copied to another machine gets one full check there.
+ *
+ * Anything else takes the full check, never a skip: no mark, an unreadable mark, a changed sealed record, a workspace
+ * with a provider-bound ledger-row or receipt key (their admission is store-wide), a JSONL or Postgres store, a monitor
+ * pin in the environment that does not match, or any error on the incremental path. The key names the workspace identity, the head anchor
+ * epoch (so `amc session accept-head` starts over), the store's first row and a digest of the start's trust (a new pin,
+ * distrust or revocation starts over). A marked row that is gone or different is itself a refusal finding, beside the
+ * full check's own findings.
+ */
+import { join } from "node:path";
+import { readHighWater, recordHighWater, workspaceScope } from "../keys/highWater.js";
+import { boundProviderKey } from "../keys/keyset.js";
+import { unboundReceiptRowProblems } from "../keys/receiptSqlAuthority.js";
+import { openLedger, type Ledger } from "../ledger/ledger.js";
+import { verifyEvents, verifySessions } from "../ledger/ledgerEventChecks.js";
+import { SESSION_STALE_AFTER_MS, verifyNativeSessionStart, verifyRuns, type VerifyResult } from "../ledger/ledgerVerification.js";
+import { hasOptionalLegacyTable } from "../ledger/legacyOptionalTables.js";
+import { gatewaySealWitnesses } from "../ledger/interruptedSessions.js";
+import { verifyOutcomeEvents } from "../ledger/outcomeVerification.js";
+import { GATEWAY_SESSION_STALE_AFTER_MS } from "../ledger/sessionLiveness.js";
+import { verifySessionChains } from "../ledger/sessionVerification.js";
+import { jsonlEventsPath } from "../persistence/jsonl/jsonlEventLog.js";
+import { readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
+import type { TrustContext } from "../trust/trustContext.js";
+import type { EvidenceEvent, OutcomeEvent, SessionRecord } from "../types.js";
+import { pathExists } from "../utils/fs.js";
+import { getPublicKeyPem } from "../crypto/keys.js";
+import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
+import { ACCEPT_HEAD_COMMAND, readHeadMark, workspaceIdentity } from "./ledgerHeadAnchor.js";
+import { sessionSealVerification } from "./sessionSealVerification.js";
+import { FULL_START_MAX_AGE_MS, startAuthenticationPolicy } from "./sessionStartPolicy.js";
+
+type StartVerdict = Pick<VerifyResult, "chain" | "sessions">;
+interface MarkState { readonly genesis: string; readonly count: number; readonly row: EvidenceEvent; readonly at: number; readonly sealed: readonly SessionRecord[] }
+interface Attempt { readonly verdict?: StartVerdict; readonly state?: MarkState; readonly mismatch?: string; readonly reason?: string }
+
+/** What the last start on this process did, for tests: "full" or "incremental", and how many rows it authenticated. */
+let lastRun: { readonly mode: "full" | "incremental"; readonly rowsAuthenticated: number } = { mode: "full", rowsAuthenticated: 0 };
+let lastFullReason: string | undefined;
+/** Why the last start on this process took the full check, or undefined after an incremental one. */
+export const lastFullStartReason = () => lastFullReason;
+export const lastStartVerification = () => lastRun;
+
+const rowDigest = (row: EvidenceEvent) => sha256Hex(canonicalize({ id: row.id, prev: row.prev_event_hash, hash: row.event_hash, sig: row.writer_sig }));
+const sealedDigest = (records: readonly SessionRecord[]) => sha256Hex(canonicalize(records));
+// Strictly before T: a record sealed in T's millisecond, before or after the snapshot, is re-judged instead.
+const SEALED_AT = "SELECT * FROM sessions WHERE ended_ts IS NOT NULL AND ended_ts < ? ORDER BY rowid";
+
+function trustDigest(trust: TrustContext): string {
+  return sha256Hex(canonicalize({
+    pins: trust.explicitPins.map(pin => `${pin.keyId}:${[...pin.purposes].sort().join(",")}`).sort(),
+    distrust: trust.distrust.map(entry => `${entry.keyId}:${entry.distrustedFrom ?? "always"}`).sort()
+  }));
+}
+
+function markKeys(workspace: string, trust: TrustContext, genesis: string): { rows: string; sessions: string; full: string } {
+  const identity = workspaceIdentity(workspace), { epoch } = readHeadMark(workspace, "sqlite", identity);
+  const base = `session-start-verified:sqlite:${workspaceScope(workspace)}:${identity.slice(0, 32)}#${epoch}:${genesis.slice(0, 16)}:${trustDigest(trust).slice(0, 16)}`;
+  return { rows: `${base}:rows`, sessions: `${base}:sessions`, full: `${base}:full` };
+}
+
+function readMarkState(ledger: Ledger): MarkState | undefined {
+  const db = ledger.db, at = Date.now();
+  const genesis = db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid LIMIT 1").pluck().get() as string | undefined;
+  const row = db.prepare("SELECT * FROM evidence_events ORDER BY rowid DESC LIMIT 1").get() as EvidenceEvent | undefined;
+  const count = db.prepare("SELECT count(*) FROM evidence_events").pluck().get() as number;
+  if (genesis === undefined || row === undefined) return undefined;
+  return { genesis, count, row, at, sealed: db.prepare(SEALED_AT).all(at) as SessionRecord[] };
+}
+
+/**
+ * Never fails a start: a mark that cannot be raised (read-only home, a concurrent start ahead of this one) stays put.
+ * Only a pass that authenticated everything the mark covers records it: a full pass, or an incremental pass from a
+ * mark such passes established. Only a full pass records the time of the last full pass.
+ */
+function recordMark(workspace: string, trust: TrustContext, state: MarkState | undefined, full: boolean): void {
+  if (state === undefined) return;
+  try {
+    const keys = markKeys(workspace, trust, state.genesis);
+    recordHighWater(keys.rows, state.count, rowDigest(state.row));
+    recordHighWater(keys.sessions, state.at, sealedDigest(state.sealed));
+    if (full) recordHighWater(keys.full, state.at, rowDigest(state.row));
+  } catch { /* the next start takes the full check */ }
+}
+
+function incrementalEligible(workspace: string): boolean {
+  const marker = readSessionStoreMarker(workspace);
+  return (marker === null || marker === "sqlite") && pathExists(join(workspace, ".amc", "evidence.sqlite")) && !pathExists(jsonlEventsPath(workspace))
+    && boundProviderKey(workspace, "ledger-row") === null && boundProviderKey(workspace, "receipt") === null
+    && monitorPinHolds(workspace);
+}
+
+/** A monitor pin in the environment is one comparison; a pin that does not hold takes the full check, which reports it. */
+function monitorPinHolds(workspace: string): boolean {
+  const pin = process.env.AMC_EXPECTED_MONITOR_FINGERPRINT?.trim().toLowerCase();
+  if (!pin) return true;
+  try { return sha256Hex(Buffer.from(getPublicKeyPem(workspace, "monitor"), "utf8")) === pin; } catch { return false; }
+}
+
+/** Whether authenticating before the write lock saves work: only when the start under the lock can then be incremental. */
+export function preLockAuthenticationHelps(workspace: string): boolean {
+  try { return startAuthenticationPolicy(workspace).mode === "incremental" && incrementalEligible(workspace); } catch { return false; }
+}
+
+/** The sessions whose verdict can differ from the marked one, with their complete rows and records. */
+function sessionsToJudge(ledger: Ledger, suffix: readonly EvidenceEvent[], sealedAt: number) {
+  const db = ledger.db, ids = new Set(suffix.map(row => row.session_id));
+  for (const id of db.prepare("SELECT session_id FROM sessions WHERE ended_ts IS NULL OR ended_ts >= ? OR session_seal_sig IS NULL").pluck().all(sealedAt) as string[]) ids.add(id);
+  for (const id of db.prepare("SELECT DISTINCT session_id FROM evidence_events WHERE session_id NOT IN (SELECT session_id FROM sessions)").pluck().all() as string[]) ids.add(id);
+  const rowsOf = (selected: ReadonlySet<string>) => db.prepare("SELECT * FROM evidence_events WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY rowid")
+    .all(JSON.stringify([...selected])) as EvidenceEvent[];
+  let rows = rowsOf(ids);
+  // A gateway start row witnesses the seal of another session; judge that session with it.
+  const witnessed = [...gatewaySealWitnesses(rows).keys()].filter(id => !ids.has(id));
+  if (witnessed.length) { for (const id of witnessed) ids.add(id); rows = rowsOf(ids); }
+  const records = (db.prepare("SELECT * FROM sessions WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY started_ts").all(JSON.stringify([...ids])) as SessionRecord[]);
+  return { rows, records };
+}
+
+function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger): Attempt {
+  const db = ledger.db;
+  const genesis = db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid LIMIT 1").pluck().get() as string | undefined;
+  if (genesis === undefined) return { reason: "empty-store" };
+  const keys = markKeys(workspace, trust, genesis), rowsMark = readHighWater(keys.rows), sessionsMark = readHighWater(keys.sessions);
+  const fullMark = readHighWater(keys.full);
+  if (rowsMark === null || sessionsMark === null || fullMark === null) return { reason: "no-mark" };
+  // A full-pass time in the future (a clock set back) never ages, so it counts as stale.
+  const age = Date.now() - fullMark.sequence;
+  if (age > FULL_START_MAX_AGE_MS || age < -60_000) return { reason: "daily-full" };
+  const count = db.prepare("SELECT count(*) FROM evidence_events").pluck().get() as number;
+  const last = db.prepare("SELECT max(rowid) FROM evidence_events").pluck().get() as number | null;
+  // Positions are row ids only in an append-only store whose row ids run 1..count.
+  if (last !== count) return {};
+  const marked = db.prepare("SELECT * FROM evidence_events WHERE rowid = ?").get(rowsMark.sequence) as EvidenceEvent | undefined;
+  if (marked === undefined) {
+    return { mismatch: `The evidence row this machine verified at position ${rowsMark.sequence} is gone: the ledger now holds ${count} rows. `
+      + `If you restored an older copy on purpose, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.` };
+  }
+  if (rowDigest(marked) !== rowsMark.sha256) return { mismatch: `Event ${marked.id} differs from the row this machine verified at position ${rowsMark.sequence}` };
+  if (sealedDigest(db.prepare(SEALED_AT).all(sessionsMark.sequence) as SessionRecord[]) !== sessionsMark.sha256) return { reason: "sealed-records-changed" };
+
+  const suffix = db.prepare("SELECT * FROM evidence_events WHERE rowid > ? ORDER BY rowid").all(rowsMark.sequence) as EvidenceEvent[];
+  const outcomes = hasOptionalLegacyTable(db, "outcome_events") ? db.prepare("SELECT * FROM outcome_events ORDER BY rowid").all() as OutcomeEvent[] : [];
+  const receipts = unboundReceiptRowProblems(workspace, { evidence: suffix, outcomes });
+  if (receipts === null) return {};
+  const errors = [...receipts], known = db.prepare("SELECT 1 FROM evidence_events WHERE event_hash = ? AND rowid <= ? LIMIT 1");
+  // The marked row is authenticated again in full (payload, event hash, link to its predecessor, signature, receipt),
+  // and its session is judged again with its seal, before the rows after it.
+  const before = rowsMark.sequence === 1 ? "GENESIS"
+    : db.prepare("SELECT event_hash FROM evidence_events WHERE rowid = ?").pluck().get(rowsMark.sequence - 1) as string | undefined;
+  if (before === undefined) return { reason: "no-mark" };
+  verifyEvents([marked, ...suffix], workspace, errors, undefined, [], undefined, false,
+    { previous: before, knownHash: hash => known.get(hash, rowsMark.sequence) !== undefined });
+  const { rows, records } = sessionsToJudge(ledger, [marked, ...suffix], sessionsMark.sequence);
+  verifySessionChains(ledger, errors, { trust }, rows);
+  const cutover = sessionSealVerification(workspace, "sqlite");
+  const lastPositions = new Map((db.prepare("SELECT session_id, max(rowid) AS last FROM evidence_events WHERE session_id IN (SELECT value FROM json_each(?)) GROUP BY session_id")
+    .all(JSON.stringify([...new Set(rows.map(row => row.session_id))])) as Array<{ session_id: string; last: number }>).map(row => [row.session_id, row.last] as const));
+  const atCutover = cutover.cutoverEventCount === null ? undefined
+    : db.prepare("SELECT event_hash FROM evidence_events WHERE rowid = ?").pluck().get(cutover.cutoverEventCount) as string | undefined;
+  cutover.seed(count, lastPositions, atCutover);
+  const { rollbackChecked: _checked, sealStatus: _status, ...sessions } = verifySessions({ workspace, events: rows, sessions: records, cutover }, errors,
+    SESSION_STALE_AFTER_MS, { now: Date.now(), legacyStaleAfterMs: GATEWAY_SESSION_STALE_AFTER_MS }, {}, "continuation");
+  verifyRuns(ledger, workspace, errors);
+  verifyOutcomeEvents(ledger, workspace, errors);
+  lastRun = { mode: "incremental", rowsAuthenticated: suffix.length + 1 };
+  return { verdict: { chain: { ok: errors.length === 0, errors }, sessions }, state: readMarkState(ledger) };
+}
+
+function tryIncremental(workspace: string, trust: TrustContext): Attempt {
+  const policy = startAuthenticationPolicy(workspace);
+  if (policy.mode === "full") return { reason: `policy:${policy.reason}` };
+  if (!incrementalEligible(workspace)) return { reason: "store-not-eligible" };
+  try {
+    const ledger = openLedger(workspace, { readonly: true });
+    try { return ledger.db.transaction(() => incrementalCheck(workspace, trust, ledger))(); }
+    finally { ledger.close(); }
+  } catch { return { reason: "fast-path-error" }; } // any error on the fast path takes the full check
+}
+
+/** The start's authentication of the existing SQLite history, incremental past this machine's verified mark. */
+export function verifySessionStartHistory(workspace: string, trust: TrustContext): StartVerdict {
+  const attempt = tryIncremental(workspace, trust);
+  if (attempt.verdict !== undefined) {
+    lastFullReason = undefined;
+    if (attempt.verdict.chain.ok) recordMark(workspace, trust, attempt.state, false);
+    return attempt.verdict;
+  }
+  lastFullReason = attempt.mismatch === undefined ? attempt.reason ?? "no-mark" : "marked-row-changed";
+  let state: MarkState | undefined, rowsAuthenticated = 0;
+  const full = verifyNativeSessionStart(workspace, { trust, onVerifiedLedger: ledger => { state = readMarkState(ledger); rowsAuthenticated = state?.count ?? 0; } });
+  lastRun = { mode: "full", rowsAuthenticated };
+  const errors = attempt.mismatch === undefined ? full.chain.errors : [attempt.mismatch, ...full.chain.errors];
+  if (errors.length === 0) recordMark(workspace, trust, state, true);
+  return { chain: { ok: errors.length === 0, errors }, sessions: full.sessions };
+}

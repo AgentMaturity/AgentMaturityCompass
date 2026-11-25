@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as startMark from "../src/session/sessionStartMark.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getPublicKeyPem, verifyHexDigest } from "../src/crypto/keys.js";
 import * as highWater from "../src/keys/highWater.js";
@@ -89,23 +90,26 @@ it("refuses a generic SQLite start past the mark that reuses the id of orphaned 
   } finally { service.disposeWithoutClosing(); }
 });
 
-it("authenticates a generic SQLite start past the mark while holding the write lock", () => {
+it("authenticates a generic SQLite start past the mark before the write lock and again while holding it", () => {
   const store = openSessionEventStore(workspace, "sqlite");
   const service = new SessionService(workspace, store);
   try {
     sealedCheckpoint(store);
-    const verify = ledgerVerification.verifyNativeSessionStart;
-    let competingWriter: unknown = null;
-    vi.spyOn(ledgerVerification, "verifyNativeSessionStart").mockImplementation((...args) => {
+    const verify = startMark.verifySessionStartHistory;
+    const competingWriters: unknown[] = [];
+    vi.spyOn(startMark, "verifySessionStartHistory").mockImplementation((...args) => {
       const other = new Database(join(workspace, ".amc", "evidence.sqlite"), { timeout: 0 });
-      try { other.exec("BEGIN IMMEDIATE"); other.exec("ROLLBACK"); }
-      catch (error) { competingWriter = error; }
+      try { other.exec("BEGIN IMMEDIATE"); other.exec("ROLLBACK"); competingWriters.push(null); }
+      catch (error) { competingWriters.push(error); }
       finally { other.close(); }
       return verify(...args);
     });
     service.open({ sessionId: "fenced-start", agentId: "default", harnessVersion: "fixture",
       compositionDigest: fixtureDigest, policyDigest: fixtureDigest });
-    expect(String(competingWriter)).toMatch(/SQLITE_BUSY|database is locked/i);
+    // The first authentication runs before the lock; the repeat under the IMMEDIATE lock reads only rows added since.
+    expect(competingWriters).toHaveLength(2);
+    expect(competingWriters[0]).toBeNull();
+    expect(String(competingWriters[1])).toMatch(/SQLITE_BUSY|database is locked/i);
     expect(store.readSessionRecord("fenced-start")).not.toBeNull();
   } finally { service.disposeWithoutClosing(); }
 });
