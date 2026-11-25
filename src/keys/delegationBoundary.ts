@@ -4,6 +4,7 @@ import { openLedger } from "../ledger/ledger.js";
 import { readEventRows } from "../persistence/jsonl/jsonlEventLog.js";
 import { readSessionRecords } from "../persistence/jsonl/sessionRecords.js";
 import { verifySessionRecords } from "../persistence/sessionRecordVerification.js";
+import { sessionSealVerification } from "../session/sessionSealVerification.js";
 import { readCheckpointChain, readLegacyCheckpointPrefixForKeyMigration } from "../time/checkpoint.js";
 import { canonicalize } from "../utils/json.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
@@ -27,8 +28,12 @@ function firstBindingSessionProblems(workspace: string): string[] {
       const hash = record.session_final_event_hash !== null, signature = record.session_seal_sig !== null;
       if (hash !== signature || (hash && record.ended_ts === null)) errors.push("first provider binding has a malformed session seal state");
     }
-    verifySessionRecords(ledger.getAllEvents(), sqlite, keys, errors);
-    verifySessionRecords(readEventRows(workspace), jsonl, keys, errors);
+    // The seal format cutover applies here too: after this machine's mark, a legacy seal on a later session is refused.
+    for (const [backend, events, records] of [["sqlite", ledger.getAllEvents(), sqlite], ["jsonl", readEventRows(workspace), jsonl]] as const) {
+      const cutover = sessionSealVerification(workspace, backend, events);
+      verifySessionRecords(events, records, keys, errors, undefined, { cutover });
+      cutover.finish(errors, records);
+    }
   } catch { errors.push("first provider binding session records are unreadable or unauthenticated"); }
   finally { try { ledger?.close(); } catch { errors.push("first provider binding session records could not be closed"); } }
   return errors;

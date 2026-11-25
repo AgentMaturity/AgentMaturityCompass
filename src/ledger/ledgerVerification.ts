@@ -45,7 +45,7 @@ import { oneLineText } from "../utils/terminalEscape.js";
 import { selectSqliteSealPrefix, verifySqliteSessionSeal } from "../session/sqliteSessionSealVerification.js";
 import { combinedSealDowngradeStatus, recordSessionSealStatus, sessionSealVerification, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 import { quarantineJournalProblems } from "../session/sessionQuarantineJournal.js";
-import { captureHeadMarks, checkCapturedHead, inspectSqliteHeadAnchor, workspaceHeadAnchor, type HeadAnchorFinding, type HeadAnchorReport, type SqliteHeadView } from "../session/ledgerHeadAnchor.js";
+import { captureHeadMarks, inspectSqliteHeadAnchor, inspectStoreHead, workspaceHeadAnchor, type HeadAnchorReport, type SqliteHeadView, type StoreHeadView } from "../session/ledgerHeadAnchor.js";
 import type { EvidenceEvent } from "../types.js";
 import { admitKey, type IssuerAdmission } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
@@ -656,11 +656,11 @@ export function verifyLedgerIntegrity(
  */
 export function verifyNativeSessionContinuation(workspacePath: string, targetSessionId: string, options: LedgerVerifyOptions = {}): {
   scope: "verified-prefix"; targetSessionId: string; chain: VerifyResult["chain"];
-  trustRoot: VerifyResult["trustRoot"]; sessions: VerifyResult["sessions"]; incompleteLegacySessions: readonly string[];
+  trustRoot: VerifyResult["trustRoot"]; sessions: VerifyResult["sessions"]; incompleteLegacySessions: readonly string[]; headAnchor?: HeadAnchorReport;
 } {
   const result = verifyLedger(workspacePath, options, { targetSessionId });
   return { scope: "verified-prefix", targetSessionId, chain: result.chain, trustRoot: result.trustRoot, sessions: result.sessions,
-    incompleteLegacySessions: result.sessions.liveLegacy.map((session) => session.sessionId) };
+    incompleteLegacySessions: result.sessions.liveLegacy.map((session) => session.sessionId), ...(result.headAnchor ? { headAnchor: result.headAnchor } : {}) };
 }
 
 /** Validate the existing prefix before opening a new native SQLite session. */
@@ -706,8 +706,8 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     }
   }
   // Head marks, keyed by the identity the store authenticates under, are read before any store and drive the comparison.
-  const marks = options.headAnchor === true && continuation === undefined ? captureHeadMarks(workspacePath, monitorFingerprint) : undefined;
-  const anchorSeen: { sqlite?: SqliteHeadView; jsonl?: HeadAnchorFinding } = {};
+  const marks = options.headAnchor === true ? captureHeadMarks(workspacePath, monitorFingerprint) : undefined;
+  const anchorSeen: { sqlite?: SqliteHeadView; jsonl?: StoreHeadView } = {};
   // Verify alternate stores separately; the SQLite operations table cannot vouch for their session rows.
   try {
     marker = readSessionStoreMarker(workspacePath);
@@ -723,7 +723,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     let alternate: ReturnType<typeof resolveSessionOrphanDispositions> = { findings: [], warnings: [], rollbackChecked: false };
     chainErrors.push(...verifyAlternateBackendEvidence(workspacePath, expectedFingerprint, options.trust, liveness,
       options.sessionQuarantine ? result => { alternate = result; } : undefined, status => { alternateSealStatus = status; },
-      marks ? history => { anchorSeen.jsonl = checkCapturedHead(marks.jsonl, "jsonl", history); } : undefined));
+      marks ? history => { anchorSeen.jsonl = inspectStoreHead(marks, "jsonl", history); } : undefined));
     if (ledger) {
       const scope = jsonlBackend ? undefined : continuation && options.isolateSessionOrphans ? "continuation" : options.sessionQuarantine ? "workspace" : undefined;
       const selected = ledger;

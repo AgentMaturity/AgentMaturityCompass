@@ -137,3 +137,15 @@ describe.each(FINDINGS)("a session with an $name", ({ status, findings, reason }
     expect(reviewed.phases.find(phase => phase.phase === "evidence-verification")?.status).not.toBe("verified");
   });
 });
+
+describe("a session under a changed workspace identity (HP-56)", () => {
+  const note = "This machine anchored a different workspace identity at this path; the store was replaced or the workspace was re-created.";
+  it("Assemble Review records it as not verified, named head-anchor-identity-changed", async () => {
+    const dir = workspace();
+    const id = session(dir);
+    await presentFinding(dir, id, { headAnchor: { checked: true, position: null, status: "identity-changed" } });
+    const reviewed = await reviewedSession(dir, id);
+    expect(reviewed.integrity).toMatchObject({ integrityOk: false, ok: false, erasure: { status: "head-anchor-identity-changed", reason: expect.stringContaining(note) } });
+    await expect(resolveHarnessRef(dir, id)).rejects.toThrow(note);
+  });
+});

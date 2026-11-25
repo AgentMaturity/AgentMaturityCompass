@@ -1,3 +1,4 @@
+import { rotateMonitorKeyInVault } from "../src/keys/purposeKeys.js";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -426,6 +427,34 @@ describe("session anchor proof — offline verification", () => {
     expect(() =>
       exportSessionAnchorProof({ workspace, sessionId, outFile: join(workspace, "x.amcproof.json") })
     ).toThrow(/evidence ledger does not verify/);
+  });
+
+  test("refuses a proof when the newest session was removed from the ledger on this machine (HP-56)", () => {
+    const workspace = newWorkspace();
+    const sessionId = runSession(workspace);
+    anchorSessionRoot({ workspace, sessionId });
+    const newest = runSession(workspace);
+    const db = new Database(join(workspace, ".amc", "evidence.sqlite"));
+    try {
+      for (const trigger of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").pluck().all() as string[]) db.exec(`DROP TRIGGER "${trigger}"`);
+      db.prepare("DELETE FROM evidence_events WHERE session_id = ?").run(newest);
+      db.prepare("DELETE FROM sessions WHERE session_id = ?").run(newest);
+    } finally {
+      db.close();
+    }
+    expect(() =>
+      exportSessionAnchorProof({ workspace, sessionId, outFile: join(workspace, "cut.amcproof.json") })
+    ).toThrow(/refusing to issue a proof: .*was removed or the store was replaced by an older copy/);
+  });
+
+  test("refuses a proof when the workspace identity at this path changed, naming the status (HP-56)", () => {
+    const workspace = newWorkspace();
+    const sessionId = runSession(workspace);
+    anchorSessionRoot({ workspace, sessionId });
+    rotateMonitorKeyInVault(workspace, PASS);
+    expect(() =>
+      exportSessionAnchorProof({ workspace, sessionId, outFile: join(workspace, "id.amcproof.json") })
+    ).toThrow(/refusing to issue a proof: .*Not clean enough to rely on \(head-anchor-identity-changed\)/);
   });
 
   test("auditorKeyFingerprint is the sha256 of the exported PEM", () => {

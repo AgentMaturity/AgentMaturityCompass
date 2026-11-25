@@ -503,7 +503,7 @@ function readRecords(reader: ReturnType<typeof openHistoryReader>): SessionRecor
 function isolatesFinding(finding: SessionOrphanFinding | undefined, scope: HistoryScope, backend: string, target: string | undefined): boolean {
   if (finding === undefined || finding.sessionId === target) return false;
   if (scope === "workspace") return finding.disposition === "quarantined";
-  if (scope === "strict") return backend === "jsonl" && target !== undefined && finding.reasonCode === "legacy-empty-seal";
+  if (scope === "strict") return target !== undefined && (finding.disposition === "quarantined" || (backend === "jsonl" && finding.reasonCode === "legacy-empty-seal"));
   return finding.disposition === "isolated" || finding.disposition === "quarantined";
 }
 

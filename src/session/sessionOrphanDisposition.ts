@@ -54,8 +54,9 @@ export function resolveSessionOrphanDispositions(input: DispositionInput): {
   rollbackChecked: boolean;
 } {
   if (input.backend === "postgres") return { findings: [], warnings: [], rollbackChecked: false };
-  // A scoped operation depends on the current authenticated lifecycle, independently of any owner disposition.
-  const { latest, warnings, rollbackChecked } = input.scope === "workspace" || input.scope === "list"
+  // A scoped operation depends on the current authenticated lifecycle, independently of any owner disposition. An exact
+  // read of one session reads the journal too, so a quarantined orphan never blocks reading an intact session.
+  const { latest, warnings, rollbackChecked } = input.scope === "workspace" || input.scope === "list" || input.scope === "strict"
     ? readSessionQuarantineJournal(input.workspace, input.backend)
     : { latest: new Map<string, never>(), warnings: [] as string[], rollbackChecked: false };
   const seen = new Set<string>();

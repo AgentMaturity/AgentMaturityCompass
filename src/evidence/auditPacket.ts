@@ -1,3 +1,4 @@
+import { ledgerIssuanceVerdict } from "../ledger/ledgerIssuanceVerdict.js";
 import Database from "better-sqlite3";
 import { readdirSync } from "node:fs";
 import { join, resolve, relative, sep } from "node:path";
@@ -190,7 +191,7 @@ export async function generateAuditPacket(input: GenerateAuditPacketParams, opti
       assertOrgPairsCurrent(inputs);
       if (canonicalize(packetProjection(params, db, dataset.generatedTs)) !== selected) throw new Error("audit packet consumed SQL projection changed");
       // The actual verifier is synchronous. Its real current-time session predicate remains a negative, never a forged fixed verdict.
-      if (integritySelected !== null && canonicalize(verifyLedgerIntegrity(params.workspace)) !== integritySelected) throw new Error("audit packet current integrity verdict changed");
+      if (integritySelected !== null && canonicalize(ledgerIssuanceVerdict(verifyLedgerIntegrity(params.workspace, { headAnchor: true }))) !== integritySelected) throw new Error("audit packet current integrity verdict changed");
       assertOrgPairsCurrent(inputs);
       refuseSelectorOutput(outFile, selection);
       const aliases = captureOrgFiles([...selection.paths, resolve(params.workspace, ".amc", "evidence.sqlite-shm")]);
@@ -200,7 +201,7 @@ export async function generateAuditPacket(input: GenerateAuditPacketParams, opti
       assertAuthorityAndOutput();
     };
     assertInputsCurrent(); phase = "ledger-verify";
-    const integrity = await verifyLedgerIntegrity(params.workspace); // Preserve the existing microtask boundary.
+    const integrity = ledgerIssuanceVerdict(await verifyLedgerIntegrity(params.workspace, { headAnchor: true })); // Preserve the existing microtask boundary; HP-56 head mark.
     integritySelected = canonicalize(integrity); assertInputsCurrent();
     const entries: Array<{ path: string; bytes: Buffer; modifiedTs?: number }> = [];
     const evidenceJson = renderVerifierEvidenceJson(dataset);

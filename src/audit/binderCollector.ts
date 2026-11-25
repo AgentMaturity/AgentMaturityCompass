@@ -16,7 +16,7 @@ import { diagnosticBankPath } from "../diagnostic/bank/bankLoader.js";
 import { questionBank } from "../diagnostic/questionBank.js";
 import { latestTrustedRun } from "../governor/actionPolicyEngine.js";
 import { resolveAgentId } from "../fleet/paths.js";
-import { verifyLedgerIntegrity, openLedger } from "../ledger/ledger.js";
+import { verifyLedgerIntegrity, openLedger } from "../ledger/ledger.js"; import { ledgerIssuanceVerdict } from "../ledger/ledgerIssuanceVerdict.js";
 import { mechanicTargetsPath } from "../mechanic/targetsStore.js";
 import { loadMechanicTuning } from "../mechanic/tuningStore.js";
 import { loadOpsPolicy, opsPolicyPath, verifyOpsPolicySignature } from "../ops/policy.js";
@@ -471,7 +471,7 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
   const pluginVerify = verifyPluginWorkspace({ workspace: params.workspace, readonly: readOnly });
   const tlogVerify = verifyTransparencyLog(params.workspace);
   const merkleVerify = verifyTransparencyMerkle(params.workspace);
-  const ledgerVerify = verifyLedgerIntegrity(params.workspace);
+  const ledgerVerify = ledgerIssuanceVerdict(verifyLedgerIntegrity(params.workspace, { headAnchor: true }));
 
   const retention = readOnly ? { segmentCount: readAuditRetentionCount(params.workspace) } : retentionStatusCli(params.workspace);
   const assuranceRun = latestAssuranceRun(params.workspace);

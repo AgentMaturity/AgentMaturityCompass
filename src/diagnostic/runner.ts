@@ -1,3 +1,4 @@
+import { ledgerIssuanceVerdict } from "../ledger/ledgerIssuanceVerdict.js";
 import { captureRunHashAuthority, type RunHashPublicationOptions } from "../ledger/runHashSignature.js";
 import { publishDiagnosticReport } from "./runReportPublication.js";
 import { isDiagnosticGeneratedAudit } from "./runVerdictReceipt.js";
@@ -525,7 +526,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
   try {
     if (unsignedStore && pathExists(join(workspace, ".amc", "evidence.sqlite"))) signedEvidence = openLedger(workspace, { readonly: true });
     // P0-55: verify the signed rows an unsigned run reads; its own unverified rows read UNSIGNED, never a ledger failure.
-    const verification = unsignedStore && !signedEvidence ? { ok: true } : await verifyLedgerIntegrity(workspace);
+    const verification = unsignedStore && !signedEvidence ? { ok: true } : ledgerIssuanceVerdict(await verifyLedgerIntegrity(workspace, { headAnchor: true }));
     instant?.assertCurrent();
     const now = Date.now();
     const windowMs = parseWindowToMs(input.window || "14d");

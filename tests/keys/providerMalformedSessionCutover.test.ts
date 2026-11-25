@@ -5,8 +5,8 @@ import YAML from "yaml";
 import { afterEach, describe, expect, it } from "vitest";
 import { initWorkspace, signAmcConfig } from "../../src/workspace.js";
 import { openLedger, verifyLedgerIntegrity } from "../../src/ledger/ledger.js";
-import { verifyHexDigestAny } from "../../src/crypto/keys.js";
-import { getSigningPublicKeyPem } from "../../src/keys/signingKeys.js";
+import { signHexDigest, verifyHexDigestAny } from "../../src/crypto/keys.js";
+import { getSigningKey, getSigningPublicKeyPem } from "../../src/keys/signingKeys.js";
 import { bindPurposeProviderKey } from "../../src/keys/purposeProviders.js";
 import { keysetPaths } from "../../src/keys/keyset.js";
 import { awsKmsProvider } from "../../src/keys/providers/awsKms.js";
@@ -63,5 +63,31 @@ describe("first provider binding refuses malformed actual SQL session seal state
           .run(original.ended_ts, original.session_final_event_hash, original.session_seal_sig, id);
       } finally { ledger.close(); }
     }
+  });
+});
+
+describe("first provider binding applies the session seal format cutover", () => {
+  it("refuses a legacy seal on a session after this machine's cutover mark, as workspace verification does", async () => {
+    const root = mkdtempSync(join(tmpdir(), "amc-downgraded-seal-cutover-")); roots.push(root);
+    initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+    const trust = workspaceKeyTrust(root), ledger = openLedger(root);
+    try {
+      ledger.startSession({ sessionId: "bound", runtime: "unknown", binaryPath: "bound", binarySha256: "a".repeat(64) });
+      ledger.appendEvidence({ sessionId: "bound", runtime: "unknown", eventType: "audit", payload: "bound", inline: true });
+      ledger.sealSession("bound");
+      ledger.startSession({ sessionId: "downgraded", runtime: "unknown", binaryPath: "downgraded", binarySha256: "b".repeat(64) });
+      const tail = ledger.appendEvidenceDetailed({ sessionId: "downgraded", runtime: "unknown", eventType: "audit", meta: { later: true } }).eventHash;
+      // A previous-format seal: byte-identical to a row signature over the tail hash, so it could be lifted from any row.
+      ledger.db.prepare("UPDATE sessions SET ended_ts = ?, session_final_event_hash = ?, session_seal_sig = ? WHERE session_id = ?")
+        .run(Date.now(), tail, signHexDigest(tail, getSigningKey(root, "ledger-row")), "downgraded");
+    } finally { ledger.close(); }
+    expect(verifyLedgerIntegrity(root, { trust }).errors).toContain("Session downgraded has a legacy seal after the session seal format cutover.");
+    const ref = AWS_ARN("downgraded-seal"), fake = awsFake({ [ref]: fakeKey("p256") }), provider = awsKmsProvider(fake.call);
+    const configPath = join(root, ".amc/amc.config.yaml"), config = YAML.parse(readFileSync(configPath, "utf8"));
+    config.keys = { refs: { "ledger-row": { provider: "aws-kms", id: ref } } }; writeFileSync(configPath, YAML.stringify(config)); signAmcConfig(root);
+    const before = state(root), requests = fake.requests.length;
+    await expect(bindPurposeProviderKey(root, "ledger-row", { passphrase: PASS, provider })).rejects.toMatchObject({ code: "KEY_DELEGATION_INVALID" });
+    expect(fake.requests).toHaveLength(requests);
+    expect(state(root)).toEqual(before);
   });
 });

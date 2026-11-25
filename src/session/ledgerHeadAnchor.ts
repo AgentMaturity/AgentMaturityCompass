@@ -122,24 +122,27 @@ export function readHeadMark(workspace: string, backend: HeadAnchorBackend, iden
   return { epoch, mark, epochDigest: epochMark?.sha256 ?? null };
 }
 
-/** Read both marks before any store is read, so a seal during verification never puts the mark past the snapshot. */
+/**
+ * Read both marks before any store is read, so a seal during verification never puts the mark past the snapshot. With a
+ * changed identity, the marks of the identity anchored at the path are read too (`previous`): the evidence written under
+ * it stays in the store after a key rotation, so a cut made with the change is still reported until a person accepts it.
+ */
 export function captureHeadMarks(workspace: string, identity: string | null):
-  CapturedHeadMarks & { digests: Partial<Record<HeadAnchorBackend, string>>; identityChanged: boolean } {
+  CapturedHeadMarks & { digests: Partial<Record<HeadAnchorBackend, string>>; identityChanged: boolean; previous?: CapturedHeadMarks } {
   const digests: Partial<Record<HeadAnchorBackend, string>> = {};
-  const read = (backend: HeadAnchorBackend): HeadMark | "unreadable" => {
-    if (identity === null) return { epoch: 0, mark: null };
+  const read = (backend: HeadAnchorBackend, at: string | null, keep: boolean): HeadMark | "unreadable" => {
+    if (at === null) return { epoch: 0, mark: null };
     try {
-      const { epochDigest, ...mark } = readHeadMark(workspace, backend, identity);
-      if (epochDigest !== null) digests[backend] = epochDigest;
+      const { epochDigest, ...mark } = readHeadMark(workspace, backend, at);
+      if (keep && epochDigest !== null) digests[backend] = epochDigest;
       return mark;
     } catch { return "unreadable"; }
   };
-  let identityChanged = false;
-  try {
-    const anchored = readPathIdentity(workspace);
-    identityChanged = anchored !== null && anchored.sha256 !== identity;
-  } catch { /* an unreadable state reports its marks as unreadable */ }
-  return { sqlite: read("sqlite"), jsonl: read("jsonl"), digests, identityChanged };
+  let anchored: HighWaterEntry | null = null;
+  try { anchored = readPathIdentity(workspace); } catch { /* an unreadable state reports its marks as unreadable */ }
+  const identityChanged = anchored !== null && anchored.sha256 !== identity;
+  const previous = identityChanged && anchored !== null ? { sqlite: read("sqlite", anchored.sha256, false), jsonl: read("jsonl", anchored.sha256, false) } : undefined;
+  return { sqlite: read("sqlite", identity, true), jsonl: read("jsonl", identity, true), digests, identityChanged, ...(previous ? { previous } : {}) };
 }
 
 const comparable = (mark: HeadMark | "unreadable"): mark is HeadMark & { mark: HighWaterEntry } =>
@@ -237,6 +240,13 @@ export function checkCapturedHead(captured: HeadMark | "unreadable", backend: He
   return compare(captured.mark.sequence, captured.mark.sha256, backend, history);
 }
 
+/** One store's comparison: under the current identity, and under the identity anchored at the path when it changed. */
+export interface StoreHeadView { readonly finding: HeadAnchorFinding; readonly previous?: HeadAnchorFinding }
+export function inspectStoreHead(marks: ReturnType<typeof captureHeadMarks>, backend: HeadAnchorBackend, history: StoreHistory): StoreHeadView {
+  const finding = checkCapturedHead(marks[backend], backend, history);
+  return marks.previous ? { finding, previous: checkCapturedHead(marks.previous[backend], backend, history) } : { finding };
+}
+
 /**
  * The signed acceptance that opened `digest`'s epoch for `backend`, read from the verified SQLite snapshot. A row counts
  * only when its owner signature verifies over the canonical acceptance (the quarantine journal's auditor check), it
@@ -271,7 +281,7 @@ function acceptanceProblem(db: Database.Database, workspace: string, identity: s
     : `${lead}valid signed acceptance for that move: its acceptance record failed the owner signature, workspace, identity or position check and was ignored.`;
 }
 
-export interface SqliteHeadView { readonly finding: HeadAnchorFinding; readonly acceptanceProblems: Partial<Record<HeadAnchorBackend, string>> }
+export interface SqliteHeadView extends StoreHeadView { readonly acceptanceProblems: Partial<Record<HeadAnchorBackend, string>> }
 
 /** Inside the verified SQLite snapshot: the SQLite comparison, and each moved epoch's signed acceptance. */
 export function inspectSqliteHeadAnchor(workspace: string, identity: string | null, marks: ReturnType<typeof captureHeadMarks>,
@@ -283,8 +293,12 @@ export function inspectSqliteHeadAnchor(workspace: string, identity: string | nu
     const problem = acceptanceProblem(db, workspace, identity, backend, captured, marks.digests[backend]);
     if (problem !== undefined) acceptanceProblems[backend] = problem;
   }
-  return { finding: checkCapturedHead(marks.sqlite, "sqlite", sqliteStoreHistory(db)), acceptanceProblems };
+  return { ...inspectStoreHead(marks, "sqlite", sqliteStoreHistory(db)), acceptanceProblems };
 }
+
+const missingStore = (position: number, backend: HeadAnchorBackend): HeadAnchorFinding => ({ checked: true, position, status: "store-missing",
+  problem: `This machine recorded evidence up to position ${position} in the ${STORE_NAME[backend]}, but that store was not `
+    + `found or not verified here: it was removed, switched to another backend, or could not be read.${NEXT_STEP}` });
 
 /**
  * One report for the workspace, driven by this machine's marks: every marked store must have been verified and still
@@ -292,10 +306,19 @@ export function inspectSqliteHeadAnchor(workspace: string, identity: string | nu
  * the session evidence reports (Postgres keeps its own signed head and gets no machine mark here).
  */
 export function workspaceHeadAnchor(marker: string | null, marks: ReturnType<typeof captureHeadMarks>,
-  seen: { sqlite?: SqliteHeadView; jsonl?: HeadAnchorFinding }): { report: HeadAnchorReport; problems: string[] } {
-  const findings: Partial<Record<HeadAnchorBackend, HeadAnchorFinding>> = { sqlite: seen.sqlite?.finding, jsonl: seen.jsonl };
+  seen: { sqlite?: SqliteHeadView; jsonl?: StoreHeadView }): { report: HeadAnchorReport; problems: string[] } {
+  const findings: Partial<Record<HeadAnchorBackend, HeadAnchorFinding>> = { sqlite: seen.sqlite?.finding, jsonl: seen.jsonl?.finding };
   const problems: string[] = [];
   let failed: HeadAnchorFinding | undefined;
+  for (const backend of BACKENDS) {
+    const captured = marks.previous?.[backend];
+    if (captured === undefined || !comparable(captured)) continue;
+    const finding = seen[backend]?.previous ?? missingStore(captured.mark.sequence, backend);
+    if (finding.problem !== undefined) {
+      problems.push(finding.problem);
+      failed ??= finding;
+    }
+  }
   for (const backend of BACKENDS) {
     const captured = marks[backend];
     if (captured !== "unreadable" && captured.epoch > 0) {
@@ -307,9 +330,7 @@ export function workspaceHeadAnchor(marker: string | null, marks: ReturnType<typ
       }
     }
     if (!comparable(captured)) continue;
-    const finding = findings[backend] ?? { checked: true, position: captured.mark.sequence, status: "store-missing" as const,
-      problem: `This machine recorded evidence up to position ${captured.mark.sequence} in the ${STORE_NAME[backend]}, but that store was not `
-        + `found or not verified here: it was removed, switched to another backend, or could not be read.${NEXT_STEP}` };
+    const finding = findings[backend] ?? missingStore(captured.mark.sequence, backend);
     if (finding.problem !== undefined) {
       problems.push(finding.problem);
       failed ??= finding;
