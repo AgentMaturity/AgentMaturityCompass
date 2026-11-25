@@ -10,7 +10,7 @@
  * Anything else (other curves, RSA, DER, high S, an unreduced Ed25519 S, an algorithm that is not the key's own) is
  * refused. A key's identity comes from its DER SPKI bytes (signingKeyIdentity), never from how its PEM is spelled.
  */
-import { createPublicKey, verify, type KeyObject } from "node:crypto";
+import { createHash, createPublicKey, verify, type KeyObject } from "node:crypto";
 import { sha256Hex } from "../utils/hash.js";
 
 export const SIGNING_ALGORITHMS = ["ed25519", "ecdsa-p256-sha256"] as const;
@@ -94,8 +94,9 @@ function canonicalEncoding(algorithm: SigningAlgorithm, signature: Uint8Array): 
 export function verifyCanonical(algorithm: SigningAlgorithm, message: Uint8Array, publicKeyPem: string, signature: Uint8Array): boolean {
   // Verification is a pure function of exactly these four inputs, and readers re-verify the same signed rows many
   // times (a budget read, a ledger check at every session start). The answer is memoized by the inputs themselves.
+  // The memo key is a SHA-256 over the four inputs with their lengths, so an entry costs 64 characters whatever the message size.
   const memoKey = message.byteLength <= MAX_MEMO_MESSAGE
-    ? `${algorithm}\0${publicKeyPem}\0${Buffer.from(message).toString("base64")}\0${Buffer.from(signature).toString("base64")}` : null;
+    ? createHash("sha256").update(`${algorithm}\0${publicKeyPem.length}\0${publicKeyPem}\0${message.byteLength}\0`).update(message).update(signature).digest("hex") : null;
   const memo = memoKey === null ? undefined : verified.get(memoKey);
   if (memo !== undefined) return memo;
   let result: boolean;
