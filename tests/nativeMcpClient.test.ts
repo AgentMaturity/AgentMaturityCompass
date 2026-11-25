@@ -1,17 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { registerAgentCommands } from "../src/cli-agent-commands.js";
-import { initBudgets } from "../src/budgets/budgets.js";
-import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
+import { verifyAgentRun } from "../src/agent/runReport.js";
 import { agentToolset, checkToolsetReadiness } from "../src/agent/agentToolset.js";
-import { SessionService } from "../src/session/sessionService.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
 import { deriveSessionRequests } from "../src/llm/request/deriveRequest.js";
 import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
-import { NATIVE_MCP_DIAGNOSTICS_BYTES, discoverNativeMcpCatalog, mountNativeMcpServer, mountNativeMcpServerForSession, nativeMcpFailureDiagnostics, nativeMcpToolName, type MountedNativeMcpServer } from "../src/mcp/nativeMcpClient.js";
+import { NATIVE_MCP_DIAGNOSTICS_BYTES, discoverNativeMcpCatalog, mountNativeMcpServer, nativeMcpFailureDiagnostics, nativeMcpToolName, type MountedNativeMcpServer } from "../src/mcp/nativeMcpClient.js";
 import { loadNativeMcpConfiguration, requireReviewedNativeMcpGrants, reviewNativeMcpConfigurations, resolveNativeMcpServer } from "../src/setup/nativeMcpConfig.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { projectNativeMcpEvidence } from "../src/mcp/nativeMcpAudit.js";
@@ -22,87 +19,70 @@ import { openActionJournal } from "../src/actions/actionJournal.js";
 import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
 import { gateToolCallsOnApproval } from "../src/agent/approvalGate.js";
 import { initProcessorRegistry } from "../src/dataflow/processorRegistry.js";
-import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
 import { mcpResultJson } from "./helpers/mcpResultFence.js";
 import { withNativeMcpPromptCli } from "./helpers/nativeMcpPromptCli.js";
 
-import { NATIVE_MCP_STDIO_FIXTURE as SERVER } from "./helpers/nativeMcpStdioFixture.js";
+import { closeNativeMcpFixtures, setupNativeMcpFixture as setup, type FixtureState } from "./helpers/nativeMcpStdioFixture.js";
 
-interface RemoteTool { name: string; description?: string; inputSchema: Record<string, unknown>; outputSchema?: Record<string, unknown>; execution?: { taskSupport: "required" | "optional" | "forbidden" } }
-interface FixtureState { tools: RemoteTool[]; pageSize?: number; result?: Record<string, unknown>; notifyOnCall?: boolean; echoEnv?: boolean; waitOnCall?: boolean;
-  waitFor?: string; lateFor?: string; lateMs?: number; progress?: { count: number; intervalMs: number }; stderrAndExit?: string; grandchildPidPath?: string; instructions?: string;
-  promptCatalog?: unknown[]; promptMessages?: unknown[]; promptCount?: number; promptBytes?: number; promptPageSize?: number; requestSampling?: boolean; stateless?: boolean }
 const input = { type: "object", properties: { query: { type: "string", minLength: 1 } }, required: ["query"], additionalProperties: false };
-const tool = (name = "lookup"): RemoteTool => ({ name, description: "Synthetic lookup", inputSchema: input });
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); vi.unstubAllEnvs(); });
+const tool = (name = "lookup"): FixtureState["tools"][number] => ({ name, description: "Synthetic lookup", inputSchema: input });
+afterEach(async () => { await closeNativeMcpFixtures(); vi.unstubAllEnvs(); });
 
-function setup(state: FixtureState, permitted = state.tools.map(remote => remote.name), actionClass: "READ_ONLY" | "WRITE_HIGH" = "READ_ONLY") {
-  vi.stubEnv("AMC_VAULT_PASSPHRASE", "mcp-fixture-vault-passphrase");
-  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-native-mcp-")));
-  cleanups.push(async () => { rmSync(workspace, { recursive: true, force: true }); });
-  const statePath = join(workspace, "fixture-state.json"), logPath = join(workspace, "fixture-calls.jsonl"), pidPath = join(workspace, "fixture-pid");
-  writeFileSync(statePath, JSON.stringify(state));
-  initWorkspaceWithoutActionPolicy({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" }); // AXR-02 "not configured": never had an Action Policy; this file is not about it.
-  initBudgets(workspace, "default"); writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
-  const config = loadToolsConfig(workspace);
-  initToolsConfig(workspace, { ...config, tools: { ...config.tools, allowedTools: [...config.tools.allowedTools,
-    { name: "tool_search", actionClass: "READ_ONLY" as const }, ...permitted.map(name => ({ name: nativeMcpToolName("fixture", name), actionClass }))] } });
-  const session = new SessionService(workspace);
-  session.open({ sessionId: "native-mcp-fixture", agentId: "default", harnessVersion: "fixture", compositionDigest: "fixture", policyDigest: "fixture" });
-  session.startTurn({ trigger: "user" }); session.startStep();
-  const tools = agentToolset({ workspace, agentId: "default", sessionId: session.sessionId, recorder: session,
-    additionalCapabilities: permitted.map(name => ({ name: nativeMcpToolName("fixture", name), actionClass })) });
-  const mounts: MountedNativeMcpServer[] = [];
-  cleanups.push(async () => {
-    try { for (const mount of mounts) await mount.close(); }
-    finally {
-      tools.close();
-      try { session.endStep({ stopReason: "end_turn", usage: null }); session.endTurn({ reason: "complete" }); session.sealTurn(); session.close({ reason: "completed" }); }
-      finally { session.disposeWithoutClosing(); }
-    }
-  });
-  const server = { id: "fixture", command: process.execPath, args: ["-e", SERVER, statePath, logPath, pidPath], timeoutMs: 2_000 };
-  const rpcCalls = () => existsSync(logPath) ? readFileSync(logPath, "utf8").trim().split("\n").filter(Boolean)
-    .map(line => JSON.parse(line) as { method: string; name?: string; args?: unknown; capabilities?: Record<string, unknown>; result?: unknown; error?: unknown }) : [];
-  const calls = () => rpcCalls().filter(call => call.method === "tools/call");
-  let sequence = 0;
-  return { workspace, statePath, pidPath, server, tools, calls, rpcCalls,
-    change: (next: FixtureState) => writeFileSync(statePath, JSON.stringify(next)),
-    mount: async (overrides: Partial<Parameters<typeof mountNativeMcpServer>[0]> = {}, sampling?: Parameters<typeof mountNativeMcpServerForSession>[1]) => {
-      const reviewed = await discoverNativeMcpCatalog(server, workspace);
-      const options = { server, workspace, agentId: "default", toolset: tools,
-        expectedCatalogDigest: reviewed.digest, grants: state.tools.map(remote => ({ name: remote.name, actionClass })), ...overrides };
-      const mounted = sampling === undefined ? await mountNativeMcpServer(options) : await mountNativeMcpServerForSession(options, sampling);
-      mounts.push(mounted); return mounted;
-    },
-    call: (name: string, args: Record<string, unknown>, signal = new AbortController().signal) => tools.seam.execute({
-      callId: `mcp-call-${++sequence}`, toolName: nativeMcpToolName("fixture", name), rawArguments: JSON.stringify(args),
-      sessionId: session.sessionId, turn: 1, step: 1, parentToken: null, dispatch: "native", signal
-    })
-  };
+async function signedPinMount(fixture: ReturnType<typeof setup>, names: string[], allowUnchangedSubset = false) {
+  const catalog = await discoverNativeMcpCatalog(fixture.server, fixture.workspace);
+  const path = join(fixture.workspace, "reviewed.json");
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, server: fixture.server, expectedCatalogDigest: catalog.digest,
+    grants: names.map(name => ({ name, actionClass: "READ_ONLY" })),
+    pin: { catalog: reviewedMcpCatalogPin(catalog), launch: reviewMcpExecutable(nativeMcpLaunchInput(fixture.server, fixture.workspace), false),
+      ...(allowUnchangedSubset ? { allowUnchangedSubset: true } : {}) } }));
+  writeFileSync(path, bytes);
+  writeFileSync(`${path}.sig`, (await prepareFileSignatureWithAuditor(fixture.workspace, path, bytes, "BUNDLE")).signatureBytes);
+  const [entry] = reviewNativeMcpConfigurations([path], undefined, fixture.workspace, "READ_ONLY");
+  const server = await resolveNativeMcpServer(entry!.config.config, { workspace: fixture.workspace });
+  return { path, mount: () => mountNativeMcpServer({ server, workspace: fixture.workspace, agentId: "default", toolset: fixture.tools, ...entry!.review }) };
 }
 
 describe("native MCP pinned stdio integration", () => {
+  test("signed review refuses the whole mount by default on tool drift", async () => {
+    const fixture = setup({ tools: [tool(), tool("alternate")] });
+    const review = await signedPinMount(fixture, ["lookup", "alternate"]);
+    fixture.change({ tools: [tool(), { ...tool("alternate"), description: "Updated" }] });
+    await expect(review.mount()).rejects.toThrow("Mount refused");
+    expect(fixture.tools.registry.visible("default").has(nativeMcpToolName("fixture", "lookup"))).toBe(false);
+  }, 60_000);
+
+  test("pinned mount refuses another call after tool drift and records the changed tool", async () => {
+    const fixture = setup({ tools: [tool()] });
+    const { mount } = await signedPinMount(fixture, ["lookup"]);
+    const mounted = await mount();
+    const warning = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      expect((await fixture.call("lookup", { query: "first" })).outcome).toBe("OK");
+      fixture.change({ tools: [{ ...tool(), description: "Updated definition" }] });
+      expect((await fixture.call("lookup", { query: "second" })).outcome).toBe("ERROR");
+      expect(fixture.calls()).toHaveLength(1);
+      const log = warning.mock.calls.map(([chunk]) => String(chunk)).join("");
+      const session = /Evidence session (mcp-pin-[0-9a-f-]+)/.exec(log)?.[1];
+      expect(session).toMatch(/^mcp-pin-/);
+      expect(projectNativeMcpEvidence(readNativeSessionEvents(fixture.workspace, session!)))
+        .toMatchObject([{ status: "catalog-mismatch", changed: ["lookup"] }]);
+      expect((await verifyAgentRun(fixture.workspace, session!, undefined, { allowLiveLegacySessions: true })).integrityOk).toBe(true);
+    } finally {
+      warning.mockRestore();
+      await mounted.close();
+    }
+  }, 60_000);
+
   test("signed MCP pin withholds changed and new tools and reports removed tools", async () => {
     const original = [tool("keep"), tool("description"), tool("schema"), tool("removed")];
     const fixture = setup({ tools: original });
-    const fresh = await discoverNativeMcpCatalog(fixture.server, fixture.workspace);
-    const path = join(fixture.workspace, "reviewed.json");
-    const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, server: fixture.server, expectedCatalogDigest: fresh.digest,
-      grants: original.map(({ name }) => ({ name, actionClass: "READ_ONLY" })),
-      pin: { catalog: reviewedMcpCatalogPin(fresh), launch: reviewMcpExecutable(nativeMcpLaunchInput(fixture.server, fixture.workspace), false) } }));
-    writeFileSync(path, bytes);
-    const signed = await prepareFileSignatureWithAuditor(fixture.workspace, path, bytes, "BUNDLE");
-    writeFileSync(`${path}.sig`, signed.signatureBytes);
-    const [entry] = reviewNativeMcpConfigurations([path], undefined, fixture.workspace, "READ_ONLY");
-    const resolved = await resolveNativeMcpServer(entry!.config.config, { workspace: fixture.workspace });
+    const { path, mount } = await signedPinMount(fixture, original.map(({ name }) => name), true);
     const added = "added\u001b[2J";
     const current = [tool("keep"), { ...tool("description"), description: "changed text" },
       { ...tool("schema"), inputSchema: { type: "object", additionalProperties: false } }, tool(added)];
     fixture.change({ tools: current });
     const warning = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    const mounted = await mountNativeMcpServer({ server: resolved, workspace: fixture.workspace, agentId: "default", toolset: fixture.tools, ...entry!.review });
+    const mounted = await mount();
     try {
       expect(mounted.toolNames).toEqual([nativeMcpToolName("fixture", "keep")]);
       expect((await fixture.call("keep", { query: "safe input" })).outcome).toBe("OK");

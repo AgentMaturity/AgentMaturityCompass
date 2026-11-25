@@ -73,16 +73,21 @@ function definitionRoots(skillRoots: readonly string[]): string[] {
   return skillRoots.filter(root => basename(root) === "skills" && basename(dirname(root)) !== ".agents").map(root => join(dirname(root), "agents"));
 }
 
-function mcpComponent(workspace: string, trusted: boolean, floor: ManagedState, amcHome?: string): WorkspaceHarness["mcpServers"] {
+function mcpComponent(workspace: string, trusted: boolean, floor: ManagedState, amcHome?: string) {
   // L7: a floor with workspaceMcpServers false starts no server at all. HP-19: no project server from an untrusted folder.
-  if (managedExtensionRefusal(floor, "workspaceMcpServers") !== null) return [];
+  if (managedExtensionRefusal(floor, "workspaceMcpServers") !== null) return { servers: [], reviewedBeforePinning: [] };
   const dirs = scopedMcpDirs(workspace, amcHome);
-  return listScopedMcpConfigs(workspace, dirs).entries.filter(entry => trusted || entry.scope === "user").map(entry => {
+  const entries = listScopedMcpConfigs(workspace, dirs).entries.filter(entry => trusted || entry.scope === "user").map(entry => {
     const digest = structuredFileDigest(dirs[entry.scope], `${entry.id}.json`);
-    const pinState = entry.config.pin && entry.signatureValid !== true ? "unreviewed" : nativeMcpPinState(entry.config);
+    const admitted = entry.signatureValid !== false && entry.reviewBindingValid !== false && entry.rollbackStatus !== "refused";
+    const pinState = admitted ? nativeMcpPinState(entry.config) : "unreviewed";
     if (pinState !== "unreviewed" && digest !== sha256Hex(canonicalize(entry.config))) throw new HarnessReadError("mcp-config-changed");
-    return { scope: entry.scope, id: entry.id, sha256: digest ?? entry.sha256, ...(pinState === "unreviewed" ? {} : { pinState }) };
+    return { scope: entry.scope, id: entry.id, sha256: digest ?? entry.sha256, pinState };
   });
+  return {
+    servers: entries.map(({ pinState, ...entry }) => pinState === "unreviewed" || pinState === "reviewed-before-pinning" ? entry : { ...entry, pinState }),
+    reviewedBeforePinning: entries.flatMap(({ scope, id, pinState }) => pinState === "reviewed-before-pinning" ? [`${scope}:${id}`] : []),
+  };
 }
 
 function compiledPolicyComponent(workspace: string): WorkspaceHarness["compiledPolicy"] {
@@ -105,8 +110,8 @@ function approvalPolicyComponent(workspace: string, defaultDigest: () => string)
 type Reader = <K extends keyof WorkspaceHarness>(name: K, fn: () => unknown) => WorkspaceHarness[K];
 
 function parts(workspace: string, agentId: string, read: Reader, input: { trusted: boolean; floor: ManagedState; roots: readonly string[];
-  sources: HarnessSources; defaultApproval: () => string }): Omit<WorkspaceHarness, "folderTrust" | "skills"> {
-  const { trusted, floor, sources } = input;
+  mcpServers: WorkspaceHarness["mcpServers"]; defaultApproval: () => string }): Omit<WorkspaceHarness, "folderTrust" | "skills"> {
+  const { trusted, floor, mcpServers } = input;
   return {
     amcVersion,
     instructionFiles: read("instructionFiles", () => instructionFilesPart(workspace, trusted)),
@@ -120,7 +125,7 @@ function parts(workspace: string, agentId: string, read: Reader, input: { truste
     budgets: read("budgets", () => structuredFileDigest(workspace, ".amc/budgets.yaml")),
     compiledPolicy: read("compiledPolicy", () => compiledPolicyComponent(workspace)),
     managedFloor: floorComponent(floor),
-    mcpServers: read("mcpServers", () => mcpComponent(workspace, trusted, floor, sources.amcHome)),
+    mcpServers,
     subagents: read("subagents", () => agentDefinitionsDigest(readAgentDefinitions(definitionRoots(input.roots)).definitions)),
     agentResources: read("agentResources", () => agentResourcesComponent(workspace, agentId)),
     sandbox: read("sandbox", () => nativeShellReadiness(workspace).decision)
@@ -129,7 +134,12 @@ function parts(workspace: string, agentId: string, read: Reader, input: { truste
 
 /** Reads the workspace half of the record and its unhashed context. Never throws for one part. */
 export function readWorkspaceHarness(workspace: string, agentId: string, sources: HarnessSources = {},
-  defaultApproval: () => string = defaultApprovalDigest): { workspace: WorkspaceHarness; context: WorkspaceHarnessContext } {
+  defaultApproval: () => string = defaultApprovalDigest): {
+  workspace: WorkspaceHarness;
+  context: WorkspaceHarnessContext;
+  /** CLI display data kept outside the record and session evidence context. */
+  mcpReviewedBeforePinning?: readonly string[];
+} {
   const unreadable: { component: string; code: string }[] = [];
   const read: Reader = (name, fn) => {
     try {
@@ -153,9 +163,17 @@ export function readWorkspaceHarness(workspace: string, agentId: string, sources
     offered = sources.skills ?? governedSkillCatalog(roots).skills;
     return offered.map(skill => ({ name: skill.name, tier: skill.governance.tier, scope: skill.governance.scope, sha256: skill.digest, treeSha256: skill.governance.treeSha256 }));
   });
-  const value: WorkspaceHarness = { folderTrust, skills, ...parts(workspace, agentId, read, { trusted, floor, roots, sources, defaultApproval }) };
+  let mcpReviewedBeforePinning: string[] = [];
+  const mcpServers = read("mcpServers", () => {
+    const mcp = mcpComponent(workspace, trusted, floor, sources.amcHome);
+    mcpReviewedBeforePinning = mcp.reviewedBeforePinning;
+    return mcp.servers;
+  });
+  const value: WorkspaceHarness = { folderTrust, skills, ...parts(workspace, agentId, read, { trusted, floor, roots, mcpServers, defaultApproval }) };
   const managedFloor = floor.state === "active" ? { sequence: floor.policy.sequence, sha256: floor.envelopeSha256, signerKeyIds: [...floor.signerKeyIds] } : null;
-  return { workspace: value, context: { folderTrustReason: (verdict as { reason: string } | null)?.reason ?? null, managedFloor,
+  return { workspace: value,
+    ...(Array.isArray(mcpServers) && mcpReviewedBeforePinning.length ? { mcpReviewedBeforePinning } : {}),
+    context: { folderTrustReason: (verdict as { reason: string } | null)?.reason ?? null, managedFloor,
     skillPaths: offered.map(skill => ({ name: skill.name, sourcePath: skill.sourcePath })), unreadable,
     inputs: { skillRoots: [...roots], amcHome: sources.amcHome ?? null } } };
 }

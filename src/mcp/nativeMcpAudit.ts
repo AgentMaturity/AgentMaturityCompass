@@ -7,12 +7,13 @@ import { canonicalize } from "../utils/json.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 
 const pinAudit = { auditType: "NATIVE_MCP_PIN", schemaVersion: "2026-11-25" } as const;
-const pinStatuses = { created: "pin created", pinned: "pin verified", "catalog-mismatch": "catalog mismatch", "launch-refused": "launch refused",
+const pinStatuses = { created: "pin created", pinned: "earlier pin record", "catalog-mismatch": "catalog mismatch", "launch-refused": "launch refused",
+  "binary-pinned": "binary pinned", "entry-file-pinned": "entry file pinned; imports not pinned", "catalog-pinned": "catalog pinned; server code not pinned",
   "acknowledged-unpinned": "not pinned (acknowledged)", "reviewed-before-pinning": "reviewed before pinning" } as const;
 const changeKeys = ["added", "changed", "removed"] as const;
 
 type NativeMcpPinAudit = Readonly<{
-  serverId: string; status: keyof typeof pinStatuses; configDigest?: string; reason?: string;
+  serverId: string; status: keyof typeof pinStatuses; configDigest?: string; reason?: string; pinLabel?: string;
 } & Partial<Record<(typeof changeKeys)[number], readonly string[]>>>;
 
 /** Use the owning session writer, or a short audit session on the workspace's own backend when there is none yet. */
@@ -33,7 +34,7 @@ export function recordNativeMcpPinAudit(workspace: string, row: NativeMcpPinAudi
 }
 
 const stringKeys = ["serverId", "promptName", "status", "reason", "scan", "argumentsDigest", "configDigest", "textDigest", "rawDigest", "inputDigest", "outputDigest",
-    "approvalId", "approvalRequestId", "approvalAnswerEventId", "callId", "headerEventId", "outcomeEventId", "modelSessionId"] as const;
+    "approvalId", "approvalRequestId", "approvalAnswerEventId", "callId", "headerEventId", "outcomeEventId", "modelSessionId", "pinLabel"] as const;
 const numberKeys = ["rawBytes", "inputBytes", "outputBytes", "messageCount", "maxTokens"] as const;
 type McpEvidence = Readonly<{ eventId: string; kind: "prompt" | "sampling" | "pin" } & Partial<Record<(typeof stringKeys)[number], string | null>>
   & Partial<Record<(typeof changeKeys)[number], readonly string[]>>
@@ -51,7 +52,8 @@ function readPinEvidence(eventId: string, meta: Record<string, unknown>): readon
   }));
   return [{ eventId, kind: "pin", status: meta.status, serverId: terminalPinText(meta.serverId), ...changes,
     ...(typeof meta.configDigest === "string" && /^[a-f0-9]{64}$/.test(meta.configDigest) ? { configDigest: meta.configDigest } : {}),
-    ...(typeof meta.reason === "string" ? { reason: terminalPinText(meta.reason) } : {}) }];
+    ...(typeof meta.reason === "string" ? { reason: terminalPinText(meta.reason) } : {}),
+    ...(typeof meta.pinLabel === "string" ? { pinLabel: terminalPinText(meta.pinLabel) } : {}) }];
 }
 
 /** Read only the documented MCP evidence fields, including rows from an older session or a failed attempt. */
@@ -73,7 +75,8 @@ export function describeNativeMcpEvidence(rows: readonly McpEvidence[]): string[
     if (row.kind === "pin") {
       const status = pinStatuses[row.status as keyof typeof pinStatuses];
       const changes = changeKeys.flatMap(key => row[key]?.length ? [`${key}: ${row[key].join(", ")}`] : []);
-      return [`MCP server ${row.serverId ?? "unknown"}`, status, ...changes, row.reason].filter(Boolean).join(" · ");
+      const labels = row.pinLabel?.startsWith(status) ? [row.pinLabel] : [status, row.pinLabel];
+      return [`MCP server ${row.serverId ?? "unknown"}`, ...labels, ...changes, row.reason].filter(Boolean).join(" · ");
     }
     const fields = [row.kind === "prompt" ? "MCP prompt" : "MCP sampling",
       row.kind === "prompt" ? `mcp:${row.serverId ?? "unknown"}/${row.promptName ?? "unknown"}` : row.serverId ?? "unknown",

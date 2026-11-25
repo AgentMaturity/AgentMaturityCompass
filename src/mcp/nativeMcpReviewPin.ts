@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { z } from "zod";
 import type { LoadedNativeMcpConfiguration, NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { jsonForTerminal } from "./mcpAddReview.js";
@@ -17,17 +18,43 @@ export const nativeMcpReviewPinSchema = z.strictObject({
   }),
   launch: mcpExecutablePinSchema.optional(),
   strictCatalog: z.boolean().optional(),
+  allowUnchangedSubset: z.boolean().optional(),
 });
 export interface NativeMcpReviewPin {
   readonly catalog: NativeMcpCatalogPin;
   readonly launch?: McpExecutablePin;
   readonly strictCatalog?: boolean;
+  readonly allowUnchangedSubset?: boolean;
+}
+
+function pinState(pin: NativeMcpReviewPin | undefined) {
+  if (!pin) return "reviewed-before-pinning";
+  if (!pin.launch) return "catalog-pinned";
+  if (pin.launch.kind === "acknowledged-unpinned") return "acknowledged-unpinned";
+  if (pin.launch.classification !== "native-v2") return "reviewed-before-pinning";
+  return pin.launch.script ? "entry-file-pinned" : "binary-pinned";
 }
 
 export function nativeMcpPinState(config: NativeMcpConfiguration) {
-  if (!config.expectedCatalogDigest || !config.grants?.length) return "unreviewed";
-  if (!config.pin) return "reviewed-before-pinning";
-  return config.pin.launch?.kind === "acknowledged-unpinned" ? "acknowledged-unpinned" : "pinned";
+  return config.expectedCatalogDigest && config.grants?.length ? pinState(config.pin) : "unreviewed";
+}
+
+export function nativeMcpPinLabel(state: ReturnType<typeof nativeMcpPinState> | "pinned"): string {
+  const descriptorLaunch = process.platform === "linux" && existsSync("/proc/self/fd");
+  const beforeLaunch = descriptorLaunch ? "" : " · checked before launch, not at launch";
+  switch (state) {
+    case "binary-pinned": return "binary pinned" + beforeLaunch;
+    case "entry-file-pinned": return "entry file pinned; imports not pinned · working directory is the workspace" + beforeLaunch;
+    case "catalog-pinned": return "catalog pinned; server code not pinned";
+    case "acknowledged-unpinned": return "not pinned (acknowledged)";
+    case "reviewed-before-pinning": return "reviewed before pinning";
+    case "pinned": return "earlier pin record";
+    case "unreviewed": return "unreviewed";
+  }
+}
+
+export function nativeMcpAllowsUnchangedSubset(pin: NativeMcpReviewPin | undefined): boolean {
+  return pin?.allowUnchangedSubset === true && pin.strictCatalog !== true;
 }
 
 export function recordMountedMcpReview(workspace: string, loaded: LoadedNativeMcpConfiguration, catalogDigest: string,
@@ -37,7 +64,7 @@ export function recordMountedMcpReview(workspace: string, loaded: LoadedNativeMc
   if (status === "unreviewed") return;
   const admittedSubset = catalogDigest !== loaded.config.expectedCatalogDigest;
   recordNativeMcpPinAudit(workspace, { serverId: loaded.config.server.id, configDigest: loaded.sha256,
-    status: admittedSubset && status === "pinned" ? "catalog-mismatch" : status,
+    status: admittedSubset ? "catalog-mismatch" : status, pinLabel: nativeMcpPinLabel(status),
     ...(admittedSubset ? { reason: "Only unchanged granted tools were mounted. See the separate pin evidence session for the differences." } : {}),
   }, record);
 }
@@ -117,15 +144,12 @@ export function admitMcpCatalog(server: NativeMcpServer, workspace: string, cata
   const pin = review?.pin;
   if (!pin) {
     if (catalog.digest !== expectedDigest) throw new Error("MCP catalog differs from the reviewed digest");
-    if (review?.configDigest) {
-      process.stderr.write(`MCP ${server.id} was reviewed before pinning. Review again with amc mcp add --force to pin it.\n`);
-    }
     return grants;
   }
   const difference = compareNativeMcpCatalogPins(pin.catalog, reviewedMcpCatalogPin(catalog));
   if (!difference && catalog.digest === expectedDigest) return grants;
   const message = recordCatalogDifference(server, workspace, review.configDigest!, difference) + " ";
-  if (!difference || pin.strictCatalog || difference.identityChanged || difference.resourcesChanged || difference.instructionsChanged) {
+  if (!difference || !nativeMcpAllowsUnchangedSubset(pin) || difference.identityChanged || difference.resourcesChanged || difference.instructionsChanged) {
     throw new McpCatalogPinRefused(message + "Mount refused.");
   }
   const withheld = new Set([...difference.changed, ...difference.removed, ...difference.added]);
@@ -140,7 +164,17 @@ export function noteMcpMountPin(server: NativeMcpServer, workspace: string): voi
   if (!review?.configDigest) return;
   const unpinned = review.pin?.launch?.kind === "acknowledged-unpinned";
   if (unpinned) {
-    const session = recordNativeMcpPinAudit(workspace, { serverId: server.id, configDigest: review.configDigest, status: "acknowledged-unpinned" });
-    process.stderr.write(`MCP ${server.id} executable is unpinned by acknowledgement. Its launcher can fetch or select code at startup. Evidence session ${session}.\n`);
+    const session = recordNativeMcpPinAudit(workspace, { serverId: server.id, configDigest: review.configDigest, status: "acknowledged-unpinned",
+      pinLabel: nativeMcpPinLabel("acknowledged-unpinned") });
+    process.stderr.write(`MCP ${server.id} not pinned (acknowledged). Its launcher can fetch or select code at startup. Evidence session ${session}.\n`);
   }
+}
+
+export function reportMcpMountPin(server: NativeMcpServer): void {
+  const review = reviews.get(server);
+  if (!review?.configDigest) return;
+  const state = pinState(review.pin);
+  if (state === "acknowledged-unpinned") return;
+  const next = state === "reviewed-before-pinning" ? " Review again with amc mcp add --force to pin it." : "";
+  process.stderr.write(`MCP ${server.id} ${nativeMcpPinLabel(state)}.${next}\n`);
 }

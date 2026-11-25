@@ -73,7 +73,9 @@ function workspaceFixture(init: boolean) {
   trustFolderForTest(workspace); // HP-19: project files load only from a folder this machine trusts
   const log = join(workspace, "fixture.log"); writeFileSync(log, "");
   process.chdir(workspace);
-  return { workspace, home, log, dirs: scopedMcpDirs(workspace) };
+  const script = join(workspace, "server.cjs");
+  writeFileSync(script, SERVER.replace("process.argv[1]", "process.argv[2]"));
+  return { workspace, home, log, script, dirs: scopedMcpDirs(workspace) };
 }
 
 describe("amc mcp config and list-tools", () => {
@@ -217,8 +219,8 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
   });
 
   it("--yes reviews, allows and signs a project server; then a failed --force re-add keeps it unchanged", async () => {
-    const { workspace, dirs, log } = workspaceFixture(true);
-    const added = await amc("add", "fixture", "--scope", "project", "--action-class", "READ_ONLY", "--yes", "--", process.execPath, "-e", SERVER, log);
+    const { workspace, dirs, log, script } = workspaceFixture(true);
+    const added = await amc("add", "fixture", "--scope", "project", "--action-class", "READ_ONLY", "--yes", "--", process.execPath, script, log);
     expect(added.code, added.err).toBe(0);
     expect(added.out).toContain("the server's own words");
     expect(added.out).toContain(`Allowed 1 tool. Saved ${join(dirs.project, "fixture.json")} and signed it; added to the signed tool policy.`);
@@ -236,22 +238,28 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
     expect(refusal.message).toContain("is unchanged");
     expect(readFileSync(join(dirs.project, "fixture.json"))).toEqual(before);
 
-    const unknownTool = await amc("add", "fixture", "--scope", "project", "--force", "--yes", "--tool", "nope", "--", process.execPath, "-e", SERVER, log);
+    const unknownTool = await amc("add", "fixture", "--scope", "project", "--force", "--yes", "--tool", "nope", "--", process.execPath, script, log);
     expect(unknownTool.code).toBe(1);
     expect(unknownTool.err).toMatch(/no tool named/);
     expect(readFileSync(join(dirs.project, "fixture.json"))).toEqual(before);
   }, 120_000);
 
-  it("persists review pins for the executable and tool definitions", async () => {
-    const { dirs, log } = workspaceFixture(true);
-    const result = await amc("add", "pinned", "--scope", "project", "--yes", "--json", "--", process.execPath, "-e", SERVER, log);
+  it("persists typed review pins and signed subset consent", async () => {
+    const { dirs, log, script } = workspaceFixture(true);
+    const result = await amc("add", "pinned", "--scope", "project", "--yes", "--allow-unchanged-subset", "--json", "--", process.execPath, script, log);
     expect(result.code, result.err).toBe(0);
     const config = JSON.parse(readFileSync(join(dirs.project, "pinned.json"), "utf8"));
     expect(config.pin).toMatchObject({
       launch: { kind: "files", executable: { path: realpathSync(process.execPath), sha256: expect.stringMatching(/^[a-f0-9]{64}$/) } },
+      allowUnchangedSubset: true,
       catalog: { identitySha256: expect.stringMatching(/^[a-f0-9]{64}$/), tools: [{ name: "lookup", sha256: expect.stringMatching(/^[a-f0-9]{64}$/) }] }
     });
-    expect(JSON.parse((await amc("list", "--json")).out).servers).toMatchObject([{ id: "pinned", pinState: "pinned" }]);
+    expect(JSON.parse((await amc("list", "--json")).out).servers).toMatchObject([{ id: "pinned", pinState: "entry-file-pinned", allowUnchangedSubset: true,
+      pinLabel: expect.stringContaining("entry file pinned; imports not pinned"), rollbackStatus: "checked" }]);
+    const { pin: _pin, reviewGeneration: _generation, ...changed } = config;
+    writeFileSync(join(dirs.project, "pinned.json"), JSON.stringify(changed));
+    const refused = JSON.parse((await amc("list", "--json")).out).servers;
+    expect(refused).toMatchObject([{ mountable: false, pinState: "unreviewed", reviewBindingValid: false, signatureValid: false }]);
   }, 60_000);
 
   it("requires acknowledgement before starting a local stand-in for a package runner", async () => {
@@ -278,21 +286,21 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
   }, 60_000);
 
   it("--json on a newly reviewed user-scope server shows its pin signature", async () => {
-    const { dirs, log } = workspaceFixture(true);
-    const result = await amc("add", "mine", "--scope", "user", "--yes", "--json", "--", process.execPath, "-e", SERVER, log);
+    const { dirs, log, script } = workspaceFixture(true);
+    const result = await amc("add", "mine", "--scope", "user", "--yes", "--json", "--", process.execPath, script, log);
     expect(result.code, result.err).toBe(0);
-    expect(JSON.parse(result.out)).toMatchObject({ ok: true, id: "mine", scope: "user", reviewed: true, pinState: "pinned", signaturePath: join(dirs.user, "mine.json.sig"),
+    expect(JSON.parse(result.out)).toMatchObject({ ok: true, id: "mine", scope: "user", reviewed: true, pinState: "entry-file-pinned", allowUnchangedSubset: false, signaturePath: join(dirs.user, "mine.json.sig"),
       actionClass: "WRITE_HIGH", allowed: [{ name: "lookup" }], path: join(dirs.user, "mine.json") });
     expect(errStream.join("")).toContain("Starting the server once to read its tools");
   }, 60_000);
 
   it("anything but yes at the question writes nothing and changes no policy", async () => {
-    const { workspace, dirs, log } = workspaceFixture(true);
+    const { workspace, dirs, log, script } = workspaceFixture(true);
     const policyBefore = readFileSync(join(workspace, ".amc", "tools.yaml"));
     const input = new PassThrough();
     vi.spyOn(process, "stdin", "get").mockReturnValue(input as never);
     input.write("no\n");
-    await reviewAndAllowMcpServer({ workspace, dirs, scope: "project", config: { schemaVersion: 1, server: { id: "asked", command: process.execPath, args: ["-e", SERVER, log] } },
+    await reviewAndAllowMcpServer({ workspace, dirs, scope: "project", config: { schemaVersion: 1, server: { id: "asked", command: process.execPath, args: [script, log] } },
       path: join(dirs.project, "asked.json"), actionClass: "WRITE_HIGH", only: undefined, yes: false, json: false });
     expect(process.exitCode).toBe(1);
     expect(err.join("\n")).toContain("Nothing was saved. To try again: amc mcp add asked --scope project ...");

@@ -69,7 +69,7 @@ function nativeToolMatchesCapability(tool: ToolDefinition, capability: NativeToo
   if (expected?.kind !== "mcp") return actual === undefined || actual.kind === "native";
   return actual?.kind === "mcp" && actual.server.id === expected.server.id
     && actual.server.name === expected.server.name && actual.server.version === expected.server.version
-    && actual.server.transport === expected.server.transport;
+    && actual.server.transport === expected.server.transport && actual.server.configSha256 === expected.server.configSha256;
 }
 
 /**

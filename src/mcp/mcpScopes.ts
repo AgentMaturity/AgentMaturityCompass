@@ -3,8 +3,9 @@ import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../security/worksp
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
-import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
-import { loadNativeMcpConfiguration, nativeMcpConfigurationBytes, NativeMcpConfigError, readNativeMcpConfigurationBytes, type LoadedNativeMcpConfiguration, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
+import { loadNativeMcpConfiguration, mcpReviewRefusalMessage, nativeMcpConfigSignatureStatus, nativeMcpGrantBindingStatus, NativeMcpConfigError,
+  projectMcpRollbackStatus, type LoadedNativeMcpConfiguration, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
+import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { sha256Hex } from "../utils/hash.js";
 import { writeFileAtomic } from "../utils/fs.js";
 
@@ -50,8 +51,10 @@ export interface ScopedMcpConfig {
   readonly transport: "stdio" | "streamable-http";
   /** Catalog digest and grants present: the file can be mounted once the allowlist names its tools. */
   readonly reviewed: boolean;
-  /** Project scope: whether `<file>.sig` verifies. User scope: null. */
+  /** Whether the sidecar verifies, or null for a previously unsigned user config. */
   readonly signatureValid: boolean | null;
+  readonly reviewBindingValid: boolean | null;
+  readonly rollbackStatus: ReturnType<typeof projectMcpRollbackStatus> | null;
   readonly config: NativeMcpConfiguration;
 }
 export interface ScopedMcpProblem { readonly scope: McpScope; readonly path: string; readonly reason: string }
@@ -75,28 +78,29 @@ export function assertPrivateFile(path: string, uid: number | undefined = typeof
  * The project signature is verified over the bytes `loaded` was parsed and pinned from, never a second read of the
  * path: a file swapped between the two reads would otherwise get a valid verdict for bytes other than the ones that mount.
  */
-export function scopedProjectSignatureValid(workspace: string, loaded: LoadedNativeMcpConfiguration, options?: McpScopeReadOptions): boolean {
-  const sidecar = `${loaded.path}.sig`;
-  const bytes = nativeMcpConfigurationBytes(loaded);
-  if (bytes === undefined || sha256Hex(bytes) !== loaded.sha256 || !existsSync(sidecar)) return false;
-  // The bounded, non-blocking reader: a FIFO or an oversize .sig cannot hang admission on run, chat or ACP.
-  try { return verifyAuditorSignatureBytes(workspace, "BUNDLE", bytes, readNativeMcpConfigurationBytes(sidecar, options?.noFollow)).valid; }
-  catch { return false; }
+export function scopedProjectSignatureValid(workspace: string, loaded: LoadedNativeMcpConfiguration, _options?: McpScopeReadOptions): boolean {
+  return nativeMcpConfigSignatureStatus(workspace, loaded) === true;
 }
 
-function describe(workspace: string, scope: McpScope, path: string, uid?: number, options?: McpScopeReadOptions): ScopedMcpConfig {
+function describe(workspace: string, scope: McpScope, path: string, snapshot: VerifiedToolsConfigSnapshot, uid?: number, options?: McpScopeReadOptions): ScopedMcpConfig {
   if (scope === "user") assertPrivateFile(path, uid);
-  const loaded = loadNativeMcpConfiguration(path, undefined, options);
+  const loaded = loadNativeMcpConfiguration(path, undefined, { noFollow: options?.noFollow ?? true });
   const id = basename(path, ".json");
   if (loaded.config.server.id !== id) refuse(`${path} declares server id ${JSON.stringify(loaded.config.server.id)}; a scoped file must be named exactly <id>.json`);
+  const reviewBindingValid = nativeMcpGrantBindingStatus(loaded, snapshot);
+  const signature = nativeMcpConfigSignatureStatus(workspace, loaded);
+  const signatureRequired = scope === "project" || loaded.config.pin !== undefined || reviewBindingValid === true;
   return { id, scope, path, sha256: loaded.sha256, transport: loaded.config.server.transport ?? "stdio",
     reviewed: typeof loaded.config.expectedCatalogDigest === "string" && (loaded.config.grants?.length ?? 0) > 0,
-    signatureValid: scope === "project" || loaded.config.pin ? scopedProjectSignatureValid(workspace, loaded, loaded.config.pin ? { noFollow: true } : options) : null, config: loaded.config };
+    signatureValid: signatureRequired ? signature === true : signature,
+    reviewBindingValid, rollbackStatus: scope === "project" ? projectMcpRollbackStatus(workspace, loaded) : null,
+    config: loaded.config };
 }
 
 /** Every `<id>.json` in both scopes; a file that cannot be admitted is a problem, never a silent omission. */
 export function listScopedMcpConfigs(workspace: string, dirs: McpScopeDirs, uid?: number): { readonly entries: readonly ScopedMcpConfig[]; readonly problems: readonly ScopedMcpProblem[] } {
   const entries: ScopedMcpConfig[] = [], problems: ScopedMcpProblem[] = [];
+  let snapshot: VerifiedToolsConfigSnapshot | undefined;
   for (const scope of MCP_SCOPES) {
     let names: string[];
     try { names = readdirSync(dirs[scope]).filter(name => name.endsWith(".json")).sort(); }
@@ -104,7 +108,7 @@ export function listScopedMcpConfigs(workspace: string, dirs: McpScopeDirs, uid?
     for (const name of names) {
       const path = join(dirs[scope], name);
       if (!MCP_SCOPED_ID.test(basename(name, ".json"))) { problems.push({ scope, path, reason: "file name is not a valid server id" }); continue; }
-      try { entries.push(describe(workspace, scope, path, uid)); }
+      try { entries.push(describe(workspace, scope, path, snapshot ??= loadVerifiedToolsConfigSnapshot(workspace, undefined, { contained: true }), uid)); }
       catch (error) { problems.push({ scope, path, reason: error instanceof McpScopeError || error instanceof NativeMcpConfigError ? error.message : "config could not be read" }); }
     }
   }
@@ -124,6 +128,7 @@ function parseSelection(item: string): { readonly id: string; readonly scope: Mc
 export function resolveScopedMcpSelection(workspace: string, selection: readonly string[], dirs: McpScopeDirs, uid?: number,
   options?: McpScopeReadOptions): { readonly paths: string[]; readonly pins: string[]; readonly entries: ScopedMcpConfig[] } {
   const paths: string[] = [], pins: string[] = [], entries: ScopedMcpConfig[] = [];
+  let snapshot: VerifiedToolsConfigSnapshot | undefined;
   for (const item of selection) {
     const { id, scope } = parseSelection(item);
     const present = MCP_SCOPES.filter(candidate => existsSync(join(dirs[candidate], `${id}.json`)));
@@ -133,9 +138,16 @@ export function resolveScopedMcpSelection(workspace: string, selection: readonly
     if (!present.includes(chosen)) return refuse(`--mcp ${item}: no ${dirs[chosen]}/${id}.json.`, "mcp-scope-missing");
     // HP-19: a project server is the folder's own file; it is used only from a folder this machine trusts.
     if (chosen === "project" && !admitFolderContent(workspace).loaded) return refuse(`--mcp ${id}: ${FOLDER_NOT_TRUSTED_WORDS}`, "mcp-scope-untrusted-folder");
-    const entry = describe(workspace, chosen, join(dirs[chosen], `${id}.json`), uid, options);
+    const entry = describe(workspace, chosen, join(dirs[chosen], `${id}.json`), snapshot ??= loadVerifiedToolsConfigSnapshot(workspace, undefined, { contained: true }), uid, options);
     if (entry.scope === "project" && entry.signatureValid !== true) return refuse(`${entry.path} needs a valid BUNDLE signature in ${entry.path}.sig; review it, then run amc mcp sign ${id} --scope project --expect-digest ${entry.sha256}.`, "mcp-scope-unsigned");
-    if (entry.config.pin && entry.signatureValid !== true) return refuse("This MCP review needs this workspace's BUNDLE signature. Review again with amc mcp add --force.", "mcp-scope-unsigned");
+    const message = (reason: Parameters<typeof mcpReviewRefusalMessage>[3], text: string) =>
+      mcpReviewRefusalMessage(workspace, entry.id, entry.sha256, reason, text);
+    if (entry.reviewBindingValid === false) return refuse(message("config-binding-mismatch",
+      "The signed MCP grants do not match this configuration or could not be verified. Review the server again."), "mcp-scope-tampered");
+    if (entry.signatureValid === false) return refuse(message("config-signature-invalid",
+      "This MCP review needs a valid BUNDLE signature from this workspace. Review again with amc mcp add --force."), "mcp-scope-unsigned");
+    if (entry.rollbackStatus === "refused") return refuse(message("config-rollback-refused",
+      "Project MCP review rollback protection refused this configuration. Review the server again."), "mcp-scope-tampered");
     paths.push(entry.path); pins.push(entry.sha256); entries.push(entry);
   }
   return { paths, pins, entries };

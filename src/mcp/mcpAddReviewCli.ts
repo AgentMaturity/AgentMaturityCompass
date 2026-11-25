@@ -7,22 +7,23 @@
 import { existsSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
-import { resolveNativeMcpServer, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
+import { loadNativeMcpConfiguration, nextProjectMcpReviewGeneration, recordProjectMcpReview, resolveNativeMcpServer, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { loadVerifiedToolsConfigSnapshot, prepareToolsConfigPair, toolsConfigPath } from "../toolhub/toolhubValidators.js";
+import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import type { ActionClass } from "../types.js";
 import { writeFileAtomic } from "../utils/fs.js";
-import { allowlistWithMcpGrants, jsonForTerminal, mcpAddReviewLines, reviewedMcpConfig, selectMcpTools, shownServerText } from "./mcpAddReview.js";
+import { allowlistWithMcpGrants, jsonForTerminal, mcpAddReviewLines, reviewedMcpConfig, selectMcpTools, shownServerText, type McpAddSelection } from "./mcpAddReview.js";
 import { writeScopedMcpConfig, type McpScope, type McpScopeDirs } from "./mcpScopes.js";
 import { discoverNativeMcpCatalog, type NativeMcpCatalog } from "./nativeMcpClient.js";
 import { McpExecutableRefused, reviewMcpExecutable, type McpExecutablePin } from "./mcpExecutablePin.js";
 import { nativeMcpLaunchInput } from "./nativeMcpStdioLaunch.js";
-import { bindMcpReview, nativeMcpPinState, reviewedMcpCatalogPin } from "./nativeMcpReviewPin.js";
+import { bindMcpReview, nativeMcpAllowsUnchangedSubset, nativeMcpPinLabel, nativeMcpPinState, reviewedMcpCatalogPin } from "./nativeMcpReviewPin.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
 
 export interface McpAddReviewInput {
   readonly workspace: string; readonly dirs: McpScopeDirs; readonly scope: McpScope; readonly config: NativeMcpConfiguration;
   readonly path: string; readonly actionClass: ActionClass; readonly only: readonly string[] | undefined;
-  readonly yes: boolean; readonly json: boolean; readonly allowUnpinned?: boolean; readonly credentialsHome?: string;
+  readonly yes: boolean; readonly json: boolean; readonly allowUnpinned?: boolean; readonly allowUnchangedSubset?: boolean; readonly credentialsHome?: string;
 }
 
 // Called only before the reviewed file is written, so the path still holds whatever was there before this command.
@@ -77,11 +78,11 @@ async function discoverMcpReview(input: McpAddReviewInput, say: (line: string) =
   }
 }
 
-async function prepareMcpReview(input: McpAddReviewInput, reviewed: NativeMcpConfiguration, policy: string, stop: StopReview) {
+async function prepareMcpReview(input: McpAddReviewInput, reviewed: NativeMcpConfiguration, policy: ToolsConfig, selection: McpAddSelection, stop: StopReview) {
   try {
     const checked = writeScopedMcpConfig(input.dirs, input.scope, reviewed, true, true);
     const signature = await prepareFileSignatureWithAuditor(input.workspace, checked.path, Buffer.from(`${JSON.stringify(reviewed, null, 2)}\n`), "BUNDLE");
-    const tools = await prepareToolsConfigPair(input.workspace, Buffer.from(policy));
+    const tools = await prepareToolsConfigPair(input.workspace, Buffer.from(allowlistWithMcpGrants(policy, reviewed, selection, input.actionClass, checked.sha256)));
     signature.assertCurrent();
     tools.publish();
     return signature;
@@ -91,13 +92,29 @@ async function prepareMcpReview(input: McpAddReviewInput, reviewed: NativeMcpCon
   }
 }
 
+function publishMcpReview(input: McpAddReviewInput, reviewed: NativeMcpConfiguration, signatureBytes: string) {
+  const written = writeScopedMcpConfig(input.dirs, input.scope, reviewed, true);
+  const signaturePath = `${written.path}.sig`;
+  writeFileAtomic(signaturePath, signatureBytes, 0o600);
+  if (input.scope === "project") recordProjectMcpReview(input.workspace, loadNativeMcpConfiguration(written.path, written.sha256, { noFollow: true }));
+  const pinState = nativeMcpPinState(reviewed);
+  const pinLabel = nativeMcpPinLabel(pinState);
+  const evidenceSession = recordNativeMcpPinAudit(input.workspace, {
+    serverId: input.config.server.id, configDigest: written.sha256, status: "created", pinLabel,
+  });
+  if (pinState === "acknowledged-unpinned") recordNativeMcpPinAudit(input.workspace, {
+    serverId: input.config.server.id, configDigest: written.sha256, status: pinState, pinLabel,
+  });
+  return { written, signaturePath, pinState, pinLabel, evidenceSession };
+}
+
 export async function reviewAndAllowMcpServer(input: McpAddReviewInput): Promise<void> {
   const say = (line: string) => { if (input.json) process.stderr.write(`${line}\n`); else console.log(line); };
   const stop = (message: string, code = "mcp-add-not-allowed") => {
     if (input.json) console.log(JSON.stringify({ ok: false, code, message, path: input.path, reviewed: false }, null, 2)); else console.error(message);
     process.exitCode = 1;
   };
-  const snapshot = loadVerifiedToolsConfigSnapshot(input.workspace), policy = snapshot.config;
+  const snapshot = loadVerifiedToolsConfigSnapshot(input.workspace, undefined, { contained: true }), policy = snapshot.config;
   // The allowlist is per folder. New review pins also bind to the workspace signing authority.
   if (!existsSync(toolsConfigPath(input.workspace))) return stop(`This folder has no AMC tool policy (.amc/tools.yaml); run amc init --coding first. ${unreviewed(input)}`);
   if (!snapshot.signatureValid || !policy) {
@@ -110,31 +127,27 @@ export async function reviewAndAllowMcpServer(input: McpAddReviewInput): Promise
   try { selection = selectMcpTools(catalog, input.only); } catch (error) { return stop(`${(error as Error).message} ${unreviewed(input)}`); }
   if (catalog.protocol.serverInfo) say(`Reported server identity: ${shownServerText(catalog.protocol.serverInfo.name)} ${shownServerText(catalog.protocol.serverInfo.version)}.`);
   for (const line of mcpAddReviewLines(catalog, selection, input.actionClass)) say(line);
+  if (input.allowUnchangedSubset) say("This review allows only unchanged granted tools to mount after catalog drift.");
   if (selection.granted.length === 0) return stop(`No tool can be allowed. ${unreviewed(input)}`);
   const allowed = input.yes || await askYes(`Allow ${selection.granted.length} tool${selection.granted.length === 1 ? "" : "s"} as ${input.actionClass}? Type yes to sign, anything else to stop: `);
   if (!allowed) return stop(`${unreviewed(input)}`);
   const reviewed = { ...reviewedMcpConfig(input.config, catalog, selection, input.actionClass),
-    pin: { catalog: reviewedMcpCatalogPin(catalog), ...(launch ? { launch } : {}) } };
-  const signature = await prepareMcpReview(input, reviewed, allowlistWithMcpGrants(policy, reviewed, selection, input.actionClass), stop);
+    ...(input.scope === "project" ? { reviewGeneration: nextProjectMcpReviewGeneration(input.workspace, input.config.server.id) } : {}),
+    pin: { catalog: reviewedMcpCatalogPin(catalog), ...(launch ? { launch } : {}),
+      ...(input.allowUnchangedSubset ? { allowUnchangedSubset: true } : {}) } };
+  const signature = await prepareMcpReview(input, reviewed, policy, selection, stop);
   if (!signature) return;
-  const written = writeScopedMcpConfig(input.dirs, input.scope, reviewed, true);
-  const signaturePath = `${written.path}.sig`;
-  writeFileAtomic(signaturePath, signature.signatureBytes, 0o600);
-  const evidenceSession = recordNativeMcpPinAudit(input.workspace, {
-    serverId: input.config.server.id, configDigest: written.sha256, status: "created",
-  });
-  const pinState = nativeMcpPinState(reviewed);
-  if (pinState === "acknowledged-unpinned") recordNativeMcpPinAudit(input.workspace, {
-    serverId: input.config.server.id, configDigest: written.sha256, status: pinState,
-  });
+  const { written, signaturePath, pinState, pinLabel, evidenceSession } = publishMcpReview(input, reviewed, signature.signatureBytes);
   const use = `amc agent-loop chat --mcp ${input.config.server.id} --tools workspace --approve-tools ${input.actionClass}`;
   if (input.json) {
-    console.log(jsonForTerminal({ ok: true, id: input.config.server.id, scope: input.scope, path: written.path, sha256: written.sha256, signaturePath, reviewed: true, pinState, evidenceSession,
+    console.log(jsonForTerminal({ ok: true, id: input.config.server.id, scope: input.scope, path: written.path, sha256: written.sha256, signaturePath, reviewed: true, pinState, pinLabel, evidenceSession,
+      allowUnchangedSubset: nativeMcpAllowsUnchangedSubset(reviewed.pin),
       actionClass: input.actionClass, catalogDigest: catalog.digest, allowed: selection.granted, notAllowed: selection.skipped, next: use }));
     return;
   }
   say(`Allowed ${selection.granted.length} tool${selection.granted.length === 1 ? "" : "s"}. Saved ${written.path}${signaturePath ? " and signed it" : ""}; added to the signed tool policy.`);
   if (input.scope === "user") say("This folder signed the review. Use project-scope reviews for folders with different signing keys.");
   say(`Use it: ${use}`);
+  say(`MCP ${input.config.server.id} ${pinLabel}.`);
   say(`Review evidence: ${evidenceSession}. Re-run amc mcp add with --force after a server change.`);
 }

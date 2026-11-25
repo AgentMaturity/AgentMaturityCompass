@@ -98,7 +98,7 @@ test("sampling rejects a linked sidecar and prompt config loading rejects a link
   expect(() => loadNativeMcpConfiguration(alias, undefined, { noFollow: true })).toThrow(/could not read/i);
 });
 
-test("prompt-only scoped selection refuses linked project files and sidecars", async () => {
+test("both ordinary and prompt-only scoped selection refuse linked project files and sidecars", async () => {
   const f = fixture();
   f.start();
   trustFolderForTest(f.workspace);
@@ -113,13 +113,13 @@ test("prompt-only scoped selection refuses linked project files and sidecars", a
   const sidecar = join(f.root, "signature");
   renameSync(`${path}.sig`, sidecar);
   symlinkSync(sidecar, `${path}.sig`);
-  expect(select().paths).toEqual([path]);
+  expect(() => select()).toThrow(/needs a valid BUNDLE signature/);
   expect(() => select(true)).toThrow(/needs a valid BUNDLE signature/);
   rmSync(`${path}.sig`);
   renameSync(sidecar, `${path}.sig`);
   rmSync(path);
   symlinkSync(f.path, path);
-  expect(select().paths).toEqual([path]);
+  expect(() => select()).toThrow(/could not read/i);
   expect(() => select(true)).toThrow(/could not read/i);
 });
 

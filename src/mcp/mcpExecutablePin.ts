@@ -8,7 +8,8 @@ const filePinSchema = z.object({ path: z.string().max(4096).refine(path => isAbs
 const packageLaunchers = ["npx", "uvx", "pnpm", "bunx", "npm", "uv", "yarn", "corepack", "pipx", "nix", "deno"] as const;
 const launcherSchema = z.enum([...packageLaunchers, "docker", "podman", "bun", "indirect launcher"]);
 export const mcpExecutablePinSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("files"), executable: filePinSchema, script: filePinSchema.optional() }).strict(),
+  z.object({ kind: z.literal("files"), executable: filePinSchema, script: filePinSchema.optional(),
+    classification: z.literal("native-v2").optional() }).strict(),
   z.object({ kind: z.literal("acknowledged-unpinned"), launcher: launcherSchema }).strict()
 ]);
 export type McpExecutablePin = z.infer<typeof mcpExecutablePinSchema>;
@@ -27,7 +28,7 @@ export class McpExecutableRefused extends Error {
   constructor(readonly code: "mcp-executable-unpinned" | "mcp-executable-mismatch" | "mcp-executable-unavailable", readonly detail: RefusalDetail) {
     const guidance = "Run amc mcp add again with --force to review the server.";
     super(code === "mcp-executable-unpinned" ? "This MCP launcher can load code at launch that AMC cannot pin. Review requires explicit acknowledgement with --allow-unpinned."
-      : code === "mcp-executable-mismatch" ? `The MCP ${detail.startsWith("script") ? "server script" : "executable"} changed since review. ${guidance}`
+      : code === "mcp-executable-mismatch" ? `The MCP ${detail === "launcher" ? "launcher classification" : detail.startsWith("script") ? "server script" : "executable"} changed since review. ${guidance}`
       : `AMC could not read a bounded regular file for the MCP executable or server script. ${guidance}`);
     this.name = "McpExecutableRefused";
   }
@@ -37,30 +38,36 @@ function commandName(path: string): string {
   return basename(path).toLowerCase().replace(/\.(?:exe|cmd|bat|[cm]?js)$/, "").replace(/-cli$/, "");
 }
 
+const indirectNames = new Set([
+  "arch", "awk", "bash", "busybox", "cargo", "cmd", "conda", "dash", "doas", "dotnet", "env", "fish", "go", "hatch",
+  "java", "ksh", "kubectl", "make", "nerdctl", "nice", "nohup", "php", "pipenv", "poetry", "powershell", "pwsh",
+  "rscript", "rye", "sh", "ssh", "stdbuf", "sudo", "time", "timeout", "ts-node", "tsx", "xargs", "zsh",
+]);
+
 function indirectLauncher(command: string, args: readonly string[]): Launcher | undefined {
   const name = commandName(command);
   const packageLauncher = packageLaunchers.find(candidate => candidate === name);
   if (packageLauncher) return packageLauncher;
-  if ((name === "docker" || name === "podman") && args.some(arg => arg === "run" || arg === "exec" || arg === "start")) return name;
+  if (name === "docker" || name === "podman") return name;
   if (name === "bun" && (args[0] === "x" || args[0] === "run")) return name;
-  if (/\.(?:cmd|bat)$/i.test(command) || ["env", "cmd", "powershell", "pwsh", "tsx", "ts-node", "sudo"].includes(name)) return "indirect launcher";
+  if (/\.(?:cmd|bat)$/i.test(command) || indirectNames.has(name) || /^pypy(?:\d+(?:\.\d+)*)?$/.test(name)) return "indirect launcher";
   return undefined;
 }
 
-/** Undefined means an unrecognized interpreter name. Null means an indirect entry point, false means signed inline source. */
-function scriptArgument(name: string, args: readonly string[]): string | undefined | null | false {
-  const node = /^(?:node|nodejs)(?:-?\d+(?:\.\d+)*)?$/.test(name);
+const codeLoadingVariable = /^(?:NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|PERL5OPT|LD_PRELOAD|DYLD_.*|BASH_ENV|ENV)$/i;
+const isNode = (name: string) => /^(?:node|nodejs)(?:-?\d+(?:\.\d+)*)?$/.test(name);
+
+/** Undefined means a direct binary. Null means an interpreter without an explicit entry file. */
+function scriptArgument(name: string, args: readonly string[]): number | undefined | null {
   const python = /^python(?:\d+(?:\.\d+)*)?$/.test(name);
-  const shell = ["sh", "bash", "dash", "zsh", "ksh"].includes(name);
-  if (!node && !python && !shell && !["bun", "perl", "ruby"].includes(name)) return undefined;
+  if (!isNode(name) && !python && name !== "bun" && !/^(?:perl|ruby)(?:\d+(?:\.\d+)*)?$/.test(name)) return undefined;
   let index = 0;
-  while ((python && /^-[uBEIsS]+$/.test(args[index] ?? "")) || (shell && /^-[eu]+$/.test(args[index] ?? ""))) index++;
-  const first = args[index];
-  if (node && (first === "-e" || first === "--eval") && args[index + 1] !== undefined) return false;
-  const script = first === "--" ? args[index + 1] : first;
-  // Bun accepts package scripts and inferred extensions. Pin only explicit path-based script invocations.
+  while (python && /^-[uBEIsS]+$/.test(args[index] ?? "")) index++;
+  if (args[index] === "--") index++;
+  const script = args[index];
+  // Bun also accepts package names and scripts. An explicit path selects the entry file.
   if (!script || script.startsWith("-") || (name === "bun" && !/[\\/]/.test(script))) return null;
-  return script;
+  return index;
 }
 
 function executablePath({ command, cwd, env }: McpExecutableLaunch): string {
@@ -84,7 +91,23 @@ function executablePath({ command, cwd, env }: McpExecutableLaunch): string {
 
 // Large native executables are streamed in fixed-size chunks. Refuse devices, FIFOs and unbounded growth.
 const MAX_FILE_BYTES = 256 * 1024 * 1024;
-interface OpenedFile { readonly fd: number; readonly status: BigIntStats; readonly pin: FilePin; readonly elf: boolean }
+type NativeFormat = "elf" | "mach-o";
+interface OpenedFile { readonly fd: number; readonly status: BigIntStats; readonly pin: FilePin; readonly nativeFormat?: NativeFormat }
+
+const thinMachO = new Set([0xfeedface, 0xcefaedfe, 0xfeedfacf, 0xcffaedfe]);
+const fatMachO = new Set([0xcafebabe, 0xbebafeca, 0xcafebabf, 0xbfbafeca]);
+const machCpu = new Set([7, 12, 18, 0x1000007, 0x100000c, 0x1000012, 0x200000c]);
+function nativeFormatOf(header: Buffer): NativeFormat | undefined {
+  if (header.length < 4) return undefined;
+  const magic = header.readUInt32BE(0);
+  if (magic === 0x7f454c46) return "elf";
+  if (thinMachO.has(magic)) return "mach-o";
+  if (!fatMachO.has(magic) || header.length < 12) return undefined;
+  // Java classes share CAFEBABE. A universal Mach-O header also names an architecture.
+  const read = magic === 0xbebafeca || magic === 0xbfbafeca ? header.readUInt32LE.bind(header) : header.readUInt32BE.bind(header);
+  if (read(4) > 0 && read(4) <= 64 && machCpu.has(read(8))) return "mach-o";
+  return undefined;
+}
 
 function sameFile(a: BigIntStats, b: BigIntStats): boolean {
   return a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mode === b.mode && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
@@ -96,43 +119,48 @@ function captureFile(path: string, descriptors: number[]): OpenedFile {
   const status = fstatSync(fd, { bigint: true });
   if (!status.isFile() || status.size > MAX_FILE_BYTES) throw new McpExecutableRefused("mcp-executable-unavailable", "unavailable");
   const digest = createHash("sha256"), buf = Buffer.alloc(64 * 1024), size = Number(status.size);
-  let elf = false;
+  let nativeFormat: NativeFormat | undefined;
   for (let offset = 0; offset < size;) {
     const count = readSync(fd, buf, 0, Math.min(buf.length, size - offset), offset);
     if (!count) throw new McpExecutableRefused("mcp-executable-unavailable", "unavailable");
-    if (offset === 0) elf = count >= 4 && buf.readUInt32BE(0) === 0x7f454c46;
+    if (offset === 0) nativeFormat = nativeFormatOf(buf.subarray(0, count));
     digest.update(buf.subarray(0, count));
     offset += count;
   }
   if (!sameFile(status, fstatSync(fd, { bigint: true }))) throw new McpExecutableRefused("mcp-executable-unavailable", "unavailable");
-  return { fd, status, pin: filePinSchema.parse({ path, sha256: digest.digest("hex") }), elf };
+  return { fd, status, pin: filePinSchema.parse({ path, sha256: digest.digest("hex") }), ...(nativeFormat ? { nativeFormat } : {}) };
 }
 
-type Capture = { readonly pin: McpExecutablePin; readonly executable?: OpenedFile };
+interface ScriptEntry { readonly file: OpenedFile; readonly index: number; readonly node: boolean }
+type Capture = { readonly pin: McpExecutablePin; readonly executable?: OpenedFile; readonly script?: ScriptEntry };
 const unpinned = (launcher: Launcher): Capture => ({ pin: { kind: "acknowledged-unpinned", launcher } });
 const changed = (detail: RefusalDetail): never => { throw new McpExecutableRefused("mcp-executable-mismatch", detail); };
 
 function capture(launch: McpExecutableLaunch, descriptors: number[]): Capture {
   const namedLauncher = indirectLauncher(launch.command, launch.args);
   if (namedLauncher) return unpinned(namedLauncher);
+  if (Object.keys(launch.env).some(name => codeLoadingVariable.test(name))) return unpinned("indirect launcher");
   const path = executablePath(launch);
   const launcher = indirectLauncher(path, launch.args);
   if (launcher) return unpinned(launcher);
-  const namedScript = scriptArgument(commandName(launch.command), launch.args);
-  const scriptArg = namedScript === undefined ? scriptArgument(commandName(path), launch.args) : namedScript;
-  if (scriptArg === null) return unpinned("indirect launcher");
-  const scriptInput = typeof scriptArg === "string" ? resolve(launch.cwd, scriptArg) : undefined;
-  const scriptPath = scriptInput === undefined ? undefined : realpathSync.native(scriptInput);
-  if (scriptPath !== undefined) {
-    const scriptLauncher = indirectLauncher(scriptInput!, launch.args) ?? indirectLauncher(scriptPath, launch.args);
-    if (scriptLauncher) return unpinned(scriptLauncher);
-  }
   const executable = captureFile(path, descriptors);
+  // Script shims and other executable formats cannot qualify as native entry points or interpreters.
+  if (!executable.nativeFormat) return unpinned("indirect launcher");
+  const configuredName = commandName(launch.command);
+  const resolvedName = commandName(path);
+  const namedIndex = scriptArgument(configuredName, launch.args);
+  const index = namedIndex === undefined ? scriptArgument(resolvedName, launch.args) : namedIndex;
+  if (index === null) return unpinned("indirect launcher");
+  const scriptInput = index === undefined ? undefined : resolve(launch.cwd, launch.args[index]!);
+  const scriptPath = scriptInput === undefined ? undefined : realpathSync.native(scriptInput);
+  const scriptLauncher = scriptPath === undefined ? undefined : indirectLauncher(scriptInput!, launch.args) ?? indirectLauncher(scriptPath, launch.args);
+  if (scriptLauncher) return unpinned(scriptLauncher);
   const script = scriptPath === undefined ? undefined : captureFile(scriptPath, descriptors);
-  // Revalidate the looked-up names and open-file identities after both hashes and immediately before spawn.
+  // Revalidate both paths and open-file identities after hashing and before spawn.
   if (executablePath(launch) !== path || !sameFile(executable.status, lstatSync(path, { bigint: true }))) changed("executable-path");
   if (script !== undefined && (realpathSync.native(scriptInput!) !== script.pin.path || !sameFile(script.status, lstatSync(script.pin.path, { bigint: true })))) changed("script-path");
-  return { pin: { kind: "files", executable: executable.pin, ...(script ? { script: script.pin } : {}) }, executable };
+  return { pin: { kind: "files", classification: "native-v2", executable: executable.pin, ...(script ? { script: script.pin } : {}) },
+    executable, ...(script ? { script: { file: script, index: index!, node: isNode(resolvedName) || isNode(configuredName) } } : {}) };
 }
 
 function fixedRefusal(error: unknown): McpExecutableRefused {
@@ -161,10 +189,19 @@ function assertMatch(expected: McpExecutablePin, actual: McpExecutablePin): void
   }
 }
 
+function descriptorScriptArgs(args: readonly string[], script: ScriptEntry): readonly string[] {
+  const scriptArgs = [...args.slice(0, script.index), "/proc/self/fd/4", ...args.slice(script.index + 1)];
+  // Node otherwise resolves its main script symlink and opens that pathname again.
+  if (!script.node) return scriptArgs;
+  const moduleFlag = script.file.pin.path.endsWith(".mjs") ? ["--experimental-default-type=module"] : [];
+  return ["--preserve-symlinks-main", ...moduleFlag, ...scriptArgs];
+}
+
 /** The callback must start the process synchronously, even when it returns a promise for the spawn event. */
 export function withVerifiedMcpExecutable<T>(launch: McpExecutableLaunch, pin: McpExecutablePin | undefined,
-  start: (checked: { readonly command: string; readonly fd?: number }) => T, onRefusal?: (error: McpExecutableRefused) => void): T {
-  if (pin === undefined) return start({ command: launch.command });
+  start: (checked: { readonly command: string; readonly args: readonly string[]; readonly fd?: number; readonly scriptFd?: number }) => T,
+  onRefusal?: (error: McpExecutableRefused) => void): T {
+  if (pin === undefined) return start({ command: launch.command, args: launch.args });
   const descriptors: number[] = [];
   try {
     let captured: Capture;
@@ -176,9 +213,13 @@ export function withVerifiedMcpExecutable<T>(launch: McpExecutableLaunch, pin: M
       onRefusal?.(refusal);
       throw refusal;
     }
-    const executable = captured.executable;
-    // Linux can execute the opened ELF descriptor. Executing scripts by descriptor changes path-sensitive semantics.
-    const fd = executable?.elf && process.platform === "linux" && existsSync("/proc/self/fd") ? executable.fd : undefined;
-    return start({ command: executable?.pin.path ?? launch.command, ...(fd === undefined ? {} : { fd }) });
+    const command = captured.executable?.pin.path ?? launch.command;
+    if (captured.executable?.nativeFormat === "elf" && process.platform === "linux" && existsSync("/proc/self/fd")) {
+      const fd = captured.executable.fd;
+      const script = captured.script;
+      return start(script ? { command, fd, scriptFd: script.file.fd, args: descriptorScriptArgs(launch.args, script) }
+        : { command, fd, args: launch.args });
+    }
+    return start({ command, args: launch.args });
   } finally { for (const fd of descriptors) closeSync(fd); }
 }

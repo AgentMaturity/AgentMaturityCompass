@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createNativeMcpStdioTransport } from "./nativeMcpStdioLaunch.js";
 import { mcpCanonicalJson as canonical } from "./nativeMcpCatalogPin.js";
-import { admitMcpCatalog, McpCatalogPinRefused, mcpMountCatalogMatches, noteMcpMountPin, rememberMcpInstructions } from "./nativeMcpReviewPin.js";
+import { admitMcpCatalog, McpCatalogPinRefused, mcpMountCatalogMatches, noteMcpMountPin, rememberMcpInstructions, reportMcpMountPin } from "./nativeMcpReviewPin.js";
 import { McpExecutableRefused } from "./mcpExecutablePin.js";
 import { Protocol } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import {
@@ -768,6 +768,7 @@ export async function mountNativeMcpServerForSession(options: Parameters<typeof 
       ? "MCP grant is no longer valid in this execution scope" : undefined, agentId));
     const receipt: NativeMcpMountReceipt = { serverId: server.id, catalogDigest: initial.digest, protocol,
       auth: server.transport === "streamable-http" ? server.auth ?? null : null };
+    reportMcpMountPin(server);
     mounted = true;
     if (protocol.mode === "legacy" && transport instanceof NativeMcpStdioTransport) transport.activateSampling();
     return { catalog: initial, toolNames: names, receipt, close, diagnostics: () => diagnostics.read(), untrustedFindings,

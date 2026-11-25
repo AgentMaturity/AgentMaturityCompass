@@ -2,6 +2,8 @@
 "agent-maturity-compass": patch
 ---
 
-Bind new MCP reviews to the reported server identity, reviewed tool definitions and, for local launchers, the executable entry files. Report catalog changes, keep unchanged granted tools available by default, and record pin decisions in signed evidence. Package launchers require explicit acknowledgement. Earlier reviews remain usable with a notice.
+Bind new MCP reviews to the reported server identity, reviewed tool definitions and, for local launchers, the executable entry files. Refuse catalog drift by default, with signed opt-in for unchanged granted tools. Apply honest launcher labels, bind the reviewed config hash to signed grants, and check the machine-local project review generation. Indirect launchers require explicit acknowledgement. Earlier reviews retain their harness digest. Re-reviewing changes it as a config change.
 
 freeze-exception: SH-EXT — `amc mcp add --allow-unpinned` records specific consent before a launcher can fetch or select unpinned executable code.
+
+freeze-exception: SH-EXT — `amc mcp add --allow-unchanged-subset` signs an explicit choice to retain eligible tools after catalog drift.

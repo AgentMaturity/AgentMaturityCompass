@@ -49,7 +49,8 @@ export const toolContextSchema = z.discriminatedUnion("kind", [
       id: stableServerIdSchema,
       name: z.string().trim().min(1).max(160),
       version: z.string().trim().min(1).max(120).optional(),
-      transport: z.enum(["stdio", "streamable-http", "sse", "http"]).optional()
+      transport: z.enum(["stdio", "streamable-http", "sse", "http"]).optional(),
+      configSha256: z.string().regex(/^[a-f0-9]{64}$/).optional()
     }).strict()
   }).strict()
 ]);

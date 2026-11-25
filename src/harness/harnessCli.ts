@@ -11,6 +11,7 @@ import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import { boundedFile } from "../standard/externalEvidenceFiles.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { openLedger } from "../ledger/ledger.js";
+import { nativeMcpPinLabel } from "../mcp/nativeMcpReviewPin.js";
 import { buildHarnessRecord, diffHarnessRecords, harnessDigest, harnessRecordSchema, workspaceHarnessDigest, type HarnessDiff, type HarnessRecord, type WorkspaceHarness } from "./harnessRecord.js";
 import { harnessRowsOf, type HarnessRow } from "./harnessRows.js";
 import { readWorkspaceHarness, type HarnessSources, type WorkspaceHarnessContext } from "./harnessWorkspace.js";
@@ -31,13 +32,18 @@ const names = (list: readonly string[]): string => list.map(label).join(", ");
 
 export class HarnessCliError extends Error {}
 
-export interface ShownHarness { readonly workspaceDigest: string; readonly record: HarnessRecord; readonly context: WorkspaceHarnessContext }
+export interface ShownHarness {
+  readonly workspaceDigest: string;
+  readonly record: HarnessRecord;
+  readonly context: WorkspaceHarnessContext;
+  readonly mcpReviewedBeforePinning?: readonly string[];
+}
 
 /** The record for this workspace and agent as a session composed now would see it; the run part is fixed only when a session starts. */
 export function showHarness(workspace: string, agentId: string, sources: HarnessSources = {}): ShownHarness {
-  const { workspace: parts, context } = readWorkspaceHarness(workspace, agentId, sources);
+  const { workspace: parts, context, mcpReviewedBeforePinning } = readWorkspaceHarness(workspace, agentId, sources);
   const record = buildHarnessRecord({ agentId, workspace: parts, run: null });
-  return { workspaceDigest: workspaceHarnessDigest(record), record, context };
+  return { workspaceDigest: workspaceHarnessDigest(record), record, context, ...(mcpReviewedBeforePinning && { mcpReviewedBeforePinning }) };
 }
 
 function summary(value: unknown): string {
@@ -59,15 +65,18 @@ function summary(value: unknown): string {
 export function renderShownHarness(shown: ShownHarness): string[] {
   return [`Harness of agent ${shown.record.agentId} in this workspace, as a session started now would see it.`,
     `Workspace part digest: ${shown.workspaceDigest}`,
-    ...Object.entries(shown.record.workspace).map(([name, value]) => `  ${label(name).padEnd(24)} ${name === "mcpServers" ? mcpSummary(shown.record.workspace.mcpServers) : summary(value)}`),
+    ...Object.entries(shown.record.workspace).map(([name, value]) => `  ${label(name).padEnd(24)} ${name === "mcpServers" ? mcpSummary(shown.record.workspace.mcpServers, shown.mcpReviewedBeforePinning) : summary(value)}`),
     "The model, prompt, tools offered and run settings are fixed when a session starts, so the full harness digest is in",
     "that session's record: see amc session show <id> or amc harness verify <id>."];
 }
 
-function mcpSummary(value: WorkspaceHarness["mcpServers"]): string {
+function mcpSummary(value: WorkspaceHarness["mcpServers"], reviewedBeforePinning?: readonly string[]): string {
   if (!Array.isArray(value) || value.length === 0) return summary(value);
-  const stateLabels = { pinned: "pinned", "acknowledged-unpinned": "not pinned, acknowledged", "reviewed-before-pinning": "reviewed before pinning" };
-  return `${value.length}: ${value.map(({ scope, id, pinState }) => `${scope}:${id}${pinState === undefined ? "" : ` (${stateLabels[pinState]})`}`).join(", ")}`;
+  return `${value.length}: ${value.map(({ scope, id, pinState }) => {
+    const name = `${scope}:${id}`;
+    const state = pinState ?? (reviewedBeforePinning?.includes(name) ? "reviewed-before-pinning" : undefined);
+    return state === undefined ? name : `${name} (${nativeMcpPinLabel(state)})`;
+  }).join(", ")}`;
 }
 
 export interface ResolvedRecord { readonly label: string; readonly record: HarnessRecord; readonly digest: string; readonly rows: number;
@@ -141,14 +150,6 @@ export function renderDiff(a: ResolvedRecord, b: ResolvedRecord, diff: HarnessDi
 
 export interface HarnessVerification { readonly sessionId: string; readonly digest: string; readonly matches: boolean; readonly changed: readonly string[]; readonly notRecomputed: readonly string[] }
 
-/** Keep the signed historical digest. Compare legacy entries using the fields available when they were recorded. */
-function compareMcpServers(recorded: WorkspaceHarness["mcpServers"], current: WorkspaceHarness["mcpServers"]): WorkspaceHarness["mcpServers"] {
-  if (!Array.isArray(recorded) || !Array.isArray(current)) return current;
-  const legacy = new Set(recorded.filter(server => server.pinState === undefined).map(server => `${server.scope}\0${server.id}`));
-  return current.map(server => server.pinState === "reviewed-before-pinning" && legacy.has(`${server.scope}\0${server.id}`)
-    ? { scope: server.scope, id: server.id, sha256: server.sha256 } : server);
-}
-
 /** Recompute the workspace part now and compare it with the session's record. */
 export async function verifyHarness(workspace: string, sessionId: string): Promise<HarnessVerification> {
   const recorded = await sessionRecord(workspace, sessionId);
@@ -156,8 +157,7 @@ export async function verifyHarness(workspace: string, sessionId: string): Promi
   const inputs = recorded.inputs;
   const now = showHarness(workspace, recorded.record.agentId, { ...(inputs === null ? {} : { skillRoots: inputs.skillRoots }),
     ...(inputs?.amcHome == null ? {} : { amcHome: inputs.amcHome }) }).record;
-  const diff = diffHarnessRecords(recorded.record, { ...now, workspace: { ...now.workspace,
-    mcpServers: compareMcpServers(recorded.record.workspace.mcpServers, now.workspace.mcpServers) } });
+  const diff = diffHarnessRecords(recorded.record, now);
   return { sessionId, digest: recorded.digest, matches: diff.changed.length === 0, changed: diff.changed, notRecomputed: diff.notCompared };
 }
 

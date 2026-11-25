@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -11,15 +11,17 @@ import { verifyAgentRun } from "../src/agent/runReport.js";
 import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL, stubProviderRoute, stubProviderTransport } from "../src/agent/stubProvider.js";
 import { EMPTY_TOOL_SEAM } from "../src/agent/toolSeam.js";
 import { HarnessCliError, renderDiff, renderShownHarness, resolveHarnessRef, showHarness, verifyHarness } from "../src/harness/harnessCli.js";
-import { diffHarnessRecords, harnessDigest, workspaceHarnessDigest } from "../src/harness/harnessRecord.js";
+import { diffHarnessRecords, harnessDigest, workspaceHarnessDigest, type HarnessRecord } from "../src/harness/harnessRecord.js";
 import { HARNESS_AUDIT } from "../src/harness/harnessRows.js";
 import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
-import { recordNativeMcpPinAudit } from "../src/mcp/nativeMcpAudit.js";
+import { describeNativeMcpEvidence, recordNativeMcpPinAudit } from "../src/mcp/nativeMcpAudit.js";
 import { LlmRuntime } from "../src/llm/adapter/llmRuntime.js";
 import { agentPromptProfile } from "../src/prompt/agentPromptProfile.js";
+import * as nativeShellGate from "../src/sandbox/nativeShellGate.js";
 import { SessionService } from "../src/session/sessionService.js";
+import * as version from "../src/version.js";
 import { initWorkspace } from "../src/workspace.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
@@ -113,13 +115,42 @@ describe("amc harness show | diff | verify (HP-35)", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("keeps the digests of a record captured by the pre-pinning build", async () => {
+    // Captured with showHarness and harnessDigest at e80c714ec from a bare workspace with this config and no skill roots.
+    const fixture = JSON.parse(readFileSync(new URL("./fixtures/harness/pre-mcp-pin-record.json", import.meta.url), "utf8")) as {
+      record: HarnessRecord; workspaceDigest: string; harnessDigest: string;
+    };
+    vi.spyOn(version, "amcVersion", "get").mockReturnValue(fixture.record.workspace.amcVersion);
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-pre-mcp-pin-")));
+    const home = join(dir, "amc-home");
+    dirs.push(dir);
+    vi.stubEnv("HOME", dir);
+    vi.stubEnv("AMC_HOME", home);
+    mkdirSync(join(home, "mcp"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(home, "mcp", "demo.json"), JSON.stringify({ schemaVersion: 1,
+      server: { id: "demo", command: "demo" }, expectedCatalogDigest: "d".repeat(64),
+      grants: [{ name: "look", actionClass: "READ_ONLY" }] }), { mode: 0o600 });
+    // Match the captured machine's confined shell input on CI hosts where the shell is refused.
+    vi.spyOn(nativeShellGate, "nativeShellReadiness").mockReturnValue({
+      offered: true, decision: "confined", enforcement: "enforced", boundary: "macos-seatbelt", reason: null, optInSource: null,
+    });
+    const shown = showHarness(dir, "default", { skillRoots: [], amcHome: home });
+    expect(shown.workspaceDigest).toBe(fixture.workspaceDigest);
+    expect(harnessDigest(shown.record)).toBe(fixture.harnessDigest);
+    expect(shown.record).toEqual(fixture.record);
+    expect(renderShownHarness(shown).join("\n")).toContain("user:demo (reviewed before pinning)");
+  });
+
   it("verifies a signed pre-pinning record while showing the current legacy MCP state", async () => {
     const dir = workspace();
     const mcpDir = join(dir, ".amc", "mcp");
     mkdirSync(mcpDir, { recursive: true });
     const config = { schemaVersion: 1, server: { id: "demo", command: "demo" }, expectedCatalogDigest: "d".repeat(64),
       grants: [{ name: "look", actionClass: "READ_ONLY" }] };
-    writeFileSync(join(mcpDir, "demo.json"), JSON.stringify(config));
+    const path = join(mcpDir, "demo.json"), bytes = Buffer.from(JSON.stringify(config));
+    writeFileSync(path, bytes);
+    const signature = await prepareFileSignatureWithAuditor(dir, path, bytes, "BUNDLE");
+    writeFileSync(`${path}.sig`, signature.signatureBytes);
     const shown = showHarness(dir, "default");
     const current = shown.record.workspace.mcpServers;
     if (!Array.isArray(current)) throw new Error("MCP fixture unreadable");
@@ -131,7 +162,7 @@ describe("amc harness show | diff | verify (HP-35)", () => {
       harnessDigest: harnessDigest(historic), workspaceDigest: workspaceHarnessDigest(historic), context: shown.context } });
     service.close({ reason: "completed" });
     expect(JSON.parse(await cli(dir, "verify", service.sessionId, "--json"))).toMatchObject({ matches: true, changed: [] });
-    expect(current).toEqual([expect.objectContaining({ id: "demo", pinState: "reviewed-before-pinning" })]);
+    expect(current).toEqual(historic.workspace.mcpServers);
     expect(await cli(dir, "show")).toContain("demo (reviewed before pinning)");
     writeFileSync(join(mcpDir, "demo.json"), JSON.stringify({ ...config, server: { id: "demo", command: "different" } }));
     expect(JSON.parse(await cli(dir, "verify", service.sessionId, "--json"))).toMatchObject({ matches: false, changed: ["mcpServers"] });
@@ -143,30 +174,43 @@ describe("amc harness show | diff | verify (HP-35)", () => {
     mkdirSync(mcpDir, { recursive: true, mode: 0o700 });
     const sha = "d".repeat(64);
     const catalog = { identitySha256: sha, resourcesSha256: sha, instructionsSha256: null, tools: [{ name: "look", sha256: sha }] };
-    const write = async (id: string, command: string, launch?: object) => {
-      const path = join(mcpDir, `${id}.json`);
-      const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, server: { id, command, args: ["private fixture argument"] },
-        expectedCatalogDigest: sha, grants: [{ name: "look", actionClass: "READ_ONLY" }],
-        ...(launch === undefined ? {} : { pin: { catalog, launch } }) }));
+    const write = async (server: { id: string; command: string; args: string[] } | { id: string; transport: "streamable-http"; url: string; origin: string }, launch?: object) => {
+      const path = join(mcpDir, `${server.id}.json`);
+      const pin = "transport" in server || launch !== undefined ? { catalog, ...(launch === undefined ? {} : { launch }) } : undefined;
+      const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, server,
+        expectedCatalogDigest: sha, grants: [{ name: "look", actionClass: "READ_ONLY" }], ...(pin === undefined ? {} : { pin }) }));
       writeFileSync(path, bytes, { mode: 0o600 });
-      if (launch !== undefined) {
+      if (pin !== undefined) {
         const signature = await prepareFileSignatureWithAuditor(dir, path, bytes, "BUNDLE");
         writeFileSync(`${path}.sig`, signature.signatureBytes, { mode: 0o600 });
       }
     };
-    await write("legacy", "legacy");
-    await write("local", "local", { kind: "files", executable: { path: join(dir, "private executable"), sha256: sha } });
-    await write("runner", "npx", { kind: "acknowledged-unpinned", launcher: "npx" });
+    const executable = { path: join(dir, "private executable"), sha256: sha };
+    const args = ["private fixture argument"];
+    await write({ id: "legacy", command: "legacy", args });
+    await write({ id: "local", command: "local", args }, { kind: "files", classification: "native-v2", executable });
+    await write({ id: "script", command: "node", args }, { kind: "files", classification: "native-v2", executable, script: { path: join(dir, "private script"), sha256: sha } });
+    await write({ id: "runner", command: "npx", args }, { kind: "acknowledged-unpinned", launcher: "npx" });
+    await write({ id: "remote", transport: "streamable-http", url: "https://example.test/mcp", origin: "https://example.test" });
     const json = await cli(dir, "show", "--json");
-    expect(JSON.parse(json).record.workspace.mcpServers).toEqual([
-      expect.objectContaining({ scope: "user", id: "legacy", pinState: "reviewed-before-pinning" }),
-      expect.objectContaining({ scope: "user", id: "local", pinState: "pinned" }),
-      expect.objectContaining({ scope: "user", id: "runner", pinState: "acknowledged-unpinned" })
+    const { record, mcpReviewedBeforePinning } = JSON.parse(json);
+    expect(record.workspace.mcpServers).toEqual([
+      { scope: "user", id: "legacy", sha256: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      expect.objectContaining({ scope: "user", id: "local", pinState: "binary-pinned" }),
+      expect.objectContaining({ scope: "user", id: "remote", pinState: "catalog-pinned" }),
+      expect.objectContaining({ scope: "user", id: "runner", pinState: "acknowledged-unpinned" }),
+      expect.objectContaining({ scope: "user", id: "script", pinState: "entry-file-pinned" }),
     ]);
-    expect(json).not.toMatch(/private fixture argument|private executable/);
-    expect(await cli(dir, "show")).toContain("user:runner (not pinned, acknowledged)");
+    expect(mcpReviewedBeforePinning).toEqual(["user:legacy"]);
+    expect(json).not.toMatch(/private fixture argument|private executable|private script/);
+    const text = await cli(dir, "show");
+    expect(text).toContain("user:runner (not pinned (acknowledged))");
+    expect(text).toContain("user:remote (catalog pinned; server code not pinned)");
+    expect(text).toContain("user:local (binary pinned");
+    expect(text).toMatch(/user:script \(entry file pinned; imports not pinned[^\n]*workspace/);
+    if (process.platform === "darwin") expect(text).toContain("checked before launch, not at launch");
     writeFileSync(join(mcpDir, "local.json.sig"), "invalid sidecar");
-    expect(await cli(dir, "show")).not.toContain("user:local (pinned)");
+    expect(await cli(dir, "show")).not.toContain("user:local (binary pinned");
   });
 
   it("refuses a session that does not verify, one with no record and an unknown digest, in words", async () => {
@@ -233,6 +277,12 @@ describe("amc harness show | diff | verify (HP-35)", () => {
     out.length = 0;
     await run("--json");
     expect(JSON.parse(out.join("\n")).harness).toEqual([expect.objectContaining({ harnessDigest: digest, problem: null })]);
+  });
+
+  it("renders an exact MCP pin label once", () => {
+    const label = "catalog pinned; server code not pinned";
+    expect(describeNativeMcpEvidence([{ eventId: "fixture", kind: "pin", serverId: "demo", status: "catalog-pinned", pinLabel: label }]))
+      .toEqual([`MCP server demo · ${label}`]);
   });
 
   it("session show presents signed MCP pin changes without interpreting tool names as terminal controls", async () => {

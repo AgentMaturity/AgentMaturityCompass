@@ -47,10 +47,12 @@ export class NativeMcpStdioTransport implements Transport {
   start(): Promise<void> {
     if (this.child) return Promise.reject(new Error("MCP stdio transport already started"));
     return new Promise((resolve, reject) => {
-      const child = withVerifiedMcpExecutable(this.launch, this.launch.executablePin, ({ command, fd }) =>
-        spawn(fd === undefined ? command : "/proc/self/fd/3", [...this.launch.args], { cwd: this.launch.cwd, env: { ...this.launch.env },
-          argv0: this.launch.command, stdio: fd === undefined ? ["pipe", "pipe", "pipe"] : ["pipe", "pipe", "pipe", fd],
-          shell: false, detached: true, windowsHide: true }), this.launch.onExecutableRefusal);
+      const child = withVerifiedMcpExecutable(this.launch, this.launch.executablePin, ({ command, args, fd, scriptFd }) => {
+        const descriptors = [fd, scriptFd].filter(descriptor => descriptor !== undefined);
+        return spawn(fd === undefined ? command : "/proc/self/fd/3", [...args], { cwd: this.launch.cwd, env: { ...this.launch.env },
+          argv0: this.launch.command, stdio: ["pipe", "pipe", "pipe", ...descriptors],
+          shell: false, detached: true, windowsHide: true });
+      }, this.launch.onExecutableRefusal);
       this.child = child;
       child.once("error", error => { reject(error); this.onerror?.(error); });
       child.once("spawn", () => resolve());

@@ -1,4 +1,4 @@
-import { copyFileSync, chmodSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -61,14 +61,15 @@ describe.skipIf(process.platform === "win32")("native MCP stdio executable admis
     writeFileSync(script, "process.stdout.write('reviewed');");
     const launch = { command: "node", args: ["--", "server.mjs"], cwd, env: { PATH: "." } };
     const pin = reviewMcpExecutable(launch, false);
-    expect(pin).toEqual({ kind: "files", executable: pinFile(command), script: pinFile(script) });
+    expect(pin).toEqual({ kind: "files", classification: "native-v2", executable: pinFile(command), script: pinFile(script) });
     expect(mcpExecutablePinSchema.parse(pin)).toEqual(pin);
     expect(withVerifiedMcpExecutable(launch, pin, checked => checked.command)).toBe(realpathSync(command));
   });
 
-  it("pins the interpreter for signed inline Node source", () => {
+  it("flags inline Node source even when its arguments are signed", () => {
     const launch = { command: process.execPath, args: ["-e", "process.exit(0)"], cwd, env: {} };
-    expect(reviewMcpExecutable(launch, false)).toEqual({ kind: "files", executable: pinFile(process.execPath) });
+    expect(() => reviewMcpExecutable(launch, false)).toThrow("explicit acknowledgement");
+    expect(reviewMcpExecutable(launch, true)).toEqual({ kind: "acknowledged-unpinned", launcher: "indirect launcher" });
   });
 
   it("starts the reviewed executable and serves an unchanged script", async () => {
@@ -125,6 +126,123 @@ it.each([
   const pin = reviewMcpExecutable(launch, true);
   expect(mcpExecutablePinSchema.parse(pin)).toEqual({ kind: "acknowledged-unpinned", launcher: command });
   expect(withVerifiedMcpExecutable(launch, pin, checked => checked.command)).toBe(command);
+});
+
+describe.skipIf(process.platform === "win32")("stdio executable pin classifications", () => {
+  it.each([
+    ["npx", ["pkg"]], ["npm", ["exec", "pkg"]], ["pnpm", ["dlx", "pkg"]], ["yarn", ["dlx", "pkg"]],
+    ["bunx", ["pkg"]], ["uvx", ["pkg"]], ["uv", ["run", "app"]], ["pipx", ["run", "pkg"]],
+    ["docker", ["run", "image"]], ["docker", ["compose", "up"]], ["podman", ["run", "image"]],
+    ["deno", ["run", "app.ts"]], ["go", ["run", "app.go"]], ["cargo", ["run"]],
+    ["java", ["-jar", "app.jar"]], ["php", ["app.php"]], ["dotnet", ["app.dll"]],
+    ["make", ["serve"]], ["conda", ["run", "app"]], ["poetry", ["run", "app"]], ["pipenv", ["run", "app"]],
+    ["rye", ["run", "app"]], ["hatch", ["run", "app"]], ["tsx", ["app.ts"]], ["ts-node", ["app.ts"]],
+    ["env", ["npx", "pkg"]], ["nice", ["npx", "pkg"]], ["timeout", ["1", "npx", "pkg"]],
+    ["nohup", ["npx", "pkg"]], ["stdbuf", ["-o0", "npx"]], ["xargs", ["npx"]], ["time", ["npx"]],
+    ["doas", ["npx"]], ["sudo", ["npx"]], ["arch", ["-arm64", "npx"]], ["ssh", ["host", "app"]],
+    ["kubectl", ["run", "app"]], ["nerdctl", ["run", "image"]], ["Rscript", ["app.R"]],
+    ["pypy3", ["app.py"]], ["awk", ["-f", "app.awk"]], ["bun", ["x", "pkg"]],
+    ["sh", ["app.sh"]], ["sh", ["-c", "exit 0"]],
+    ["node", ["-r", "preload.js", "app.js"]], ["node", ["--import", "preload.js", "app.js"]],
+    ["node", ["-e", "process.exit(0)"]], ["python3", ["-m", "app"]], ["python3", ["-c", "pass"]],
+  ] as const)("requires acknowledgement for %s %j even with native magic", (command, args) => {
+    fixtureBinary(command);
+    writeFileSync(join(cwd, "app.sh"), "exit 0\n");
+    const launch = { command, args, cwd, env: { PATH: cwd } };
+    expect(() => reviewMcpExecutable(launch, false)).toThrow("explicit acknowledgement");
+    expect(reviewMcpExecutable(launch, true)).toMatchObject({ kind: "acknowledged-unpinned" });
+  });
+
+  it.each(["wrapper.sh", "myrunner", "python3", "node", "not-native"])("requires acknowledgement for the non-native file %s", name => {
+    writeFileSync(join(cwd, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    writeFileSync(join(cwd, "app.py"), "pass\n");
+    const launch = { command: name, args: ["app.py"], cwd, env: { PATH: cwd } };
+    expect(() => reviewMcpExecutable(launch, false)).toThrow("explicit acknowledgement");
+    expect(reviewMcpExecutable(launch, true)).toEqual({ kind: "acknowledged-unpinned", launcher: "indirect launcher" });
+  });
+
+  it("classifies the resolved name of a native runner alias", () => {
+    symlinkSync(fixtureBinary("go"), join(cwd, "launcher"));
+    const launch = { command: "launcher", args: ["run", "app.go"], cwd, env: { PATH: cwd } };
+    expect(() => reviewMcpExecutable(launch, false)).toThrow("explicit acknowledgement");
+  });
+
+  it.each(["NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "PYTHONSTARTUP", "RUBYOPT", "PERL5OPT",
+    "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "BASH_ENV", "ENV"] as const)("uses the presence of %s without inspecting its value", name => {
+    const launch = { command: fixtureBinary("server"), args: [], cwd, env: { [name]: "" } };
+    expect(() => reviewMcpExecutable(launch, false)).toThrow("explicit acknowledgement");
+    expect(reviewMcpExecutable(launch, true)).toEqual({ kind: "acknowledged-unpinned", launcher: "indirect launcher" });
+    const start = vi.fn();
+    expect(() => withVerifiedMcpExecutable(launch, { kind: "files", executable: pinFile(launch.command) }, start)).toThrow("changed since review");
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it.each([["node", "app.js"], ["python3", "app.py"], ["bun", "./app.ts"]] as const)
+    ("admits %s only with a native executable and an explicit script", (command, file) => {
+      const executable = fixtureBinary(command), script = join(cwd, file);
+      writeFileSync(script, "entry");
+      const launch = { command, args: [file, "--server-option"], cwd, env: { PATH: cwd } };
+      expect(reviewMcpExecutable(launch, false)).toMatchObject({ kind: "files", executable: pinFile(executable), script: pinFile(script) });
+    });
+
+  it("does not mistake a Java class file for universal Mach-O", () => {
+    const command = join(cwd, "binary");
+    writeFileSync(command, Buffer.from("cafebabe0000003400140a00", "hex"), { mode: 0o755 });
+    expect(reviewMcpExecutable({ command, args: [], cwd, env: {} }, true))
+      .toEqual({ kind: "acknowledged-unpinned", launcher: "indirect launcher" });
+  });
+
+  it("keeps the workspace as cwd for an entry file in a subdirectory", async () => {
+    const directory = join(cwd, "server");
+    mkdirSync(directory);
+    writeFileSync(join(directory, "app.cjs"),
+      'console.log(JSON.stringify({jsonrpc:"2.0",id:1,result:{workspace:process.cwd()}}));');
+    const launch = { command: process.execPath, args: ["server/app.cjs"], cwd, env: {}, maxBufferSize: 65536, onStderr: () => undefined };
+    const transport = new NativeMcpStdioTransport({ ...launch, executablePin: reviewMcpExecutable(launch, false) });
+    try {
+      const message = new Promise(resolve => { transport.onmessage = resolve; });
+      await transport.start();
+      expect(await message).toEqual({ jsonrpc: "2.0", id: 1, result: { workspace: cwd } });
+    } finally { await transport.close(); }
+  });
+
+  it("admits native entry bytes and preserves server arguments", () => {
+    const command = fixtureBinary("server");
+    const launch = { command, args: ["--mode", "stdio"], cwd, env: {} };
+    const pin = reviewMcpExecutable(launch, false);
+    expect(pin).toMatchObject({ kind: "files", executable: pinFile(command) });
+    expect(withVerifiedMcpExecutable(launch, pin, checked => checked)).toMatchObject({ command: realpathSync(command), args: launch.args });
+  });
+});
+
+it.skipIf(process.platform === "win32")("passes the exact open executable and script descriptors to a Linux launch", async () => {
+  const command = join(cwd, "node"), file = join(cwd, "entry.mjs");
+  const binary = Buffer.from("7f454c4600000000", "hex"), script = "export {};\n";
+  writeFileSync(command, binary, { mode: 0o755 });
+  writeFileSync(file, script);
+  const launch = { command, args: ["entry.mjs", "--server-argument"], cwd, env: {} };
+  const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  vi.resetModules();
+  vi.doMock("node:fs", async importOriginal => {
+    const real = await importOriginal<typeof import("node:fs")>();
+    return { ...real, existsSync: (path: Parameters<typeof real.existsSync>[0]) => path === "/proc/self/fd" || real.existsSync(path) };
+  });
+  Object.defineProperty(process, "platform", { ...originalPlatform, value: "linux" });
+  try {
+    const helper = await import("../src/mcp/mcpExecutablePin.js");
+    const pin = helper.reviewMcpExecutable(launch, false);
+    helper.withVerifiedMcpExecutable(launch, pin, checked => {
+      expect(checked.args).toEqual(["--preserve-symlinks-main", "--experimental-default-type=module", "/proc/self/fd/4", "--server-argument"]);
+      expect(checked.fd).toBeTypeOf("number");
+      expect(checked.scriptFd).toBeTypeOf("number");
+      expect(readFileSync(checked.fd!)).toEqual(binary);
+      expect(readFileSync(checked.scriptFd!, "utf8")).toBe(script);
+    });
+  } finally {
+    Object.defineProperty(process, "platform", originalPlatform);
+    vi.doUnmock("node:fs");
+    vi.resetModules();
+  }
 });
 
 it.skipIf(process.platform === "win32")("checks the executable before the Windows SDK adapter starts a process", async () => {

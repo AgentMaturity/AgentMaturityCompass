@@ -1,0 +1,45 @@
+{
+  "record": {
+    "schema": "amc.harness-record/v1",
+    "agentId": "default",
+    "workspace": {
+      "amcVersion": "1.2.0",
+      "folderTrust": {
+        "trusted": false
+      },
+      "instructionFiles": [],
+      "hooks": {
+        "active": false,
+        "status": "folder-not-trusted",
+        "trustMark": null
+      },
+      "skills": [],
+      "toolsConfig": {
+        "sha256": null,
+        "signed": false
+      },
+      "actionPolicy": null,
+      "approvalPolicy": "511a2272b1a2fd746c289b0c0508db466b8e7e97084b7a5f5bd19747942be189",
+      "budgets": null,
+      "compiledPolicy": null,
+      "managedFloor": {
+        "state": "none",
+        "policyId": null,
+        "rulesSha256": null
+      },
+      "mcpServers": [
+        {
+          "scope": "user",
+          "id": "demo",
+          "sha256": "14ed182aca6d30876269766c839e5cc90b9e33b9089cee9a29343e8ebf29b6b2"
+        }
+      ],
+      "subagents": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "agentResources": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "sandbox": "confined"
+    },
+    "run": null
+  },
+  "workspaceDigest": "56e43ef7aa279f348bb1868367d571b358d3f6ed2572dc61a2235906ecf06509",
+  "harnessDigest": "734c11c2374758fc594809001490fd17365184bd3961bd9d78fdb6d01ffc380b"
+}

@@ -5,8 +5,10 @@ import { credentialRef } from "../credentials/credentialRef.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { freezeToolArguments } from "../tools/toolArguments.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
+import { checkHighWater, readHighWater, recordHighWater, workspaceScope } from "../keys/highWater.js";
+import { sha256Hex } from "../utils/hash.js";
 import { isActionClass } from "../governor/actionCatalog.js";
-import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
+import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { selectSupportedNativeTools, type NativeToolCapability } from "../agent/nativeToolCapabilities.js";
 import { NATIVE_MCP_MAX_TOTAL_LIMIT_MS, validateNativeMcpToolAliases, discoverNativeMcpCatalog, nativeMcpToolName, type NativeMcpCatalog, type NativeMcpGrant, type NativeMcpServer } from "../mcp/nativeMcpClient.js";
 import type { ActionClass } from "../types.js";
@@ -17,6 +19,7 @@ import { isEgressRefusal } from "../residency/checkEgress.js";
 import { managedExtensionRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { folderContentVerdict } from "../security/workspaceTrust.js";
+import { recordNativeMcpPinAudit } from "../mcp/nativeMcpAudit.js";
 import { bindMcpReview, nativeMcpReviewPinSchema, type NativeMcpReviewPin } from "../mcp/nativeMcpReviewPin.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { isWithin } from "../utils/pathSafety.js";
@@ -63,6 +66,7 @@ export interface NativeMcpConfiguration {
   readonly expectedCatalogDigest?: string;
   readonly grants?: readonly NativeMcpGrant[];
   readonly pin?: NativeMcpReviewPin;
+  readonly reviewGeneration?: number;
 }
 export interface LoadedNativeMcpConfiguration {
   readonly path: string;
@@ -91,8 +95,8 @@ export function nativeMcpConfigurationBytes(loaded: LoadedNativeMcpConfiguration
 }
 const CONFIGURATION_BYTES = 256 * 1024;
 
-/** A growing file stays bounded; a FIFO cannot block operator-config admission. Exported for the scoped `.sig` read. */
-export function readNativeMcpConfigurationBytes(path: string, noFollow = false): Buffer {
+/** A growing file stays bounded; a FIFO cannot block operator-config admission. */
+function readNativeMcpConfigurationBytes(path: string, noFollow = false): Buffer {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | (noFollow ? constants.O_NOFOLLOW : 0));
   try {
     const stat = fstatSync(fd);
@@ -127,7 +131,7 @@ export function loadNativeMcpConfiguration(path: string, expectedSha256?: string
   const text = bytes.toString("utf8");
   try { value = JSON.parse(text); }
   catch { return refuse("MCP config is not valid JSON. File content is withheld."); }
-  if (!object(value) || (value.schemaVersion !== 1 && value.schemaVersion !== 2) || !onlyKeys(value, ["schemaVersion", "server", "expectedCatalogDigest", "grants", "pin"]) || !object(value.server)) {
+  if (!object(value) || (value.schemaVersion !== 1 && value.schemaVersion !== 2) || !onlyKeys(value, ["schemaVersion", "server", "expectedCatalogDigest", "grants", "pin", "reviewGeneration"]) || !object(value.server)) {
     return refuse("MCP config requires schemaVersion 1 or 2 and one explicit server; unsupported fields are refused.");
   }
   const server = value.server;
@@ -198,6 +202,10 @@ export function loadNativeMcpConfiguration(path: string, expectedSha256?: string
     }
     try { validateNativeMcpToolAliases(value.grants as unknown as NativeMcpGrant[], value.grants.map(grant => nativeMcpToolName(server.id as string, (grant as NativeMcpGrant).name))); }
     catch { return refuse("MCP tool alias is invalid, reserved or collides with another capability."); }
+  }
+  if (value.reviewGeneration !== undefined && (typeof value.reviewGeneration !== "number" || !Number.isSafeInteger(value.reviewGeneration)
+    || value.reviewGeneration < 1 || value.pin === undefined)) {
+    return refuse("A project MCP review generation must be a positive safe integer on a pinned review.");
   }
   if (value.pin !== undefined) {
     try { assertNoDuplicateJsonKeys(text); }
@@ -277,6 +285,85 @@ function validateOAuthConfiguration(auth: unknown, headerRefs: unknown): void {
     || oauth.redirectPort < 1024 || oauth.redirectPort > 65_535)) refuse("MCP OAuth redirectPort must be an integer from 1024 through 65535.");
 }
 
+/** The sidecar is checked against the bounded bytes already parsed into this exact configuration. */
+export function nativeMcpConfigSignatureStatus(workspace: string, loaded: LoadedNativeMcpConfiguration): boolean | null {
+  let signature: Buffer;
+  try { signature = readNativeMcpConfigurationBytes(`${loaded.path}.sig`, true); }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : false; }
+  const bytes = configurationBytes.get(loaded);
+  return bytes !== undefined && sha256Hex(bytes) === loaded.sha256 && verifyAuditorSignatureBytes(workspace, "BUNDLE", bytes, signature).valid;
+}
+
+export function mcpReviewRefusalMessage(workspace: string, serverId: string, configDigest: string,
+  reason: "config-binding-mismatch" | "config-signature-invalid" | "config-rollback-refused", message: string): string {
+  try {
+    const session = recordNativeMcpPinAudit(workspace, { serverId, configDigest, reason, status: "launch-refused" });
+    return `${message} Evidence session ${session}.`;
+  } catch {
+    return `${message} Signed evidence could not be recorded.`;
+  }
+}
+
+/** Match the server-wide binding even if the config now names no grants or only older grants. */
+export function nativeMcpGrantBindingStatus(loaded: LoadedNativeMcpConfiguration, snapshot: VerifiedToolsConfigSnapshot): boolean | null {
+  if (!snapshot.signatureValid || !snapshot.config) return snapshot.signatureExists ? false : null;
+  const bindings = snapshot.config.tools.allowedTools.flatMap(tool => tool.context?.kind === "mcp"
+    && tool.context.server.id === loaded.config.server.id && tool.context.server.configSha256 !== undefined
+    ? [tool.context.server.configSha256] : []);
+  return bindings.length ? bindings.every(digest => digest === loaded.sha256) : null;
+}
+
+// Separate namespace within the existing high-water store. The scope is the actual workspace path, never a config claim.
+const projectMcpReviewKey = (workspace: string, serverId: string) => `native-mcp-project-review:${workspaceScope(workspace)}:${serverId}`;
+
+export function nextProjectMcpReviewGeneration(workspace: string, serverId: string): number {
+  const generation = (readHighWater(projectMcpReviewKey(workspace, serverId))?.sequence ?? 0) + 1;
+  if (!Number.isSafeInteger(generation)) return refuse("The MCP review generation is exhausted.");
+  return generation;
+}
+
+export function projectMcpRollbackStatus(workspace: string, loaded: LoadedNativeMcpConfiguration): "checked" | "not-checkable" | "refused" {
+  try {
+    return checkHighWater(projectMcpReviewKey(workspace, loaded.config.server.id), loaded.config.reviewGeneration ?? 0, loaded.sha256)
+      ? "checked" : "not-checkable";
+  } catch { return "refused"; } // An unreadable state is also a refusal.
+}
+
+export function recordProjectMcpReview(workspace: string, loaded: LoadedNativeMcpConfiguration): void {
+  const generation = loaded.config.reviewGeneration;
+  if (generation === undefined || nativeMcpConfigSignatureStatus(workspace, loaded) !== true) {
+    return refuse("An authenticated project MCP review with a generation is required to record rollback protection.", "mcp-config-unreviewed");
+  }
+  try { recordHighWater(projectMcpReviewKey(workspace, loaded.config.server.id), generation, loaded.sha256); }
+  catch { return refuse("Project MCP review rollback protection refused this generation. Review the server again.", "mcp-config-tampered"); }
+}
+
+function loadedMcpProjectRoot(loaded: LoadedNativeMcpConfiguration): string | null {
+  const named = projectRootForMcpConfig(loaded.path);
+  if (named !== null) return named;
+  try { return projectRootForMcpConfig(realpathSync.native(loaded.path)); }
+  catch { return null; } // An explicit file outside project scope has no project generation to check.
+}
+
+function assertMcpConfigReview(loaded: LoadedNativeMcpConfiguration, workspace: string, snapshot: VerifiedToolsConfigSnapshot): void {
+  const message = (reason: Parameters<typeof mcpReviewRefusalMessage>[3], text: string) =>
+    mcpReviewRefusalMessage(workspace, loaded.config.server.id, loaded.sha256, reason, text);
+  const binding = nativeMcpGrantBindingStatus(loaded, snapshot);
+  if (binding === false) return refuse(message("config-binding-mismatch",
+    "The signed MCP grants do not match this configuration or could not be verified. Review the server again."), "mcp-config-tampered");
+  const signature = nativeMcpConfigSignatureStatus(workspace, loaded);
+  const aliases = loaded.config.grants?.some(grant => grant.alias !== undefined) === true;
+  if (signature !== true && (aliases || binding === true || loaded.config.pin !== undefined || signature === false)) {
+    const refusal = aliases ? "MCP aliases require a valid BUNDLE signature over the exact config bytes in <config>.sig."
+      : "The MCP config needs a valid BUNDLE signature over the exact config bytes. Review the server again.";
+    return refuse(signature === false && !aliases ? message("config-signature-invalid", refusal) : refusal, "mcp-config-unreviewed");
+  }
+  const project = loadedMcpProjectRoot(loaded);
+  if (project !== null && projectMcpRollbackStatus(project, loaded) === "refused") {
+    return refuse(message("config-rollback-refused", "Project MCP review rollback protection refused this configuration. Review the server again."), "mcp-config-tampered");
+  }
+}
+
 /** Run preflight; the signed allowlist remains an independent permission boundary. */
 export function requireReviewedNativeMcpGrants(loaded: LoadedNativeMcpConfiguration, workspace: string, _approvalClass: ActionClass): {
   readonly expectedCatalogDigest: string;
@@ -285,14 +372,8 @@ export function requireReviewedNativeMcpGrants(loaded: LoadedNativeMcpConfigurat
 } {
   const { expectedCatalogDigest, grants } = loaded.config;
   if (!expectedCatalogDigest || !grants?.length) return refuse("Discover and review the MCP catalog, then add its expectedCatalogDigest and explicit grants before running tools.", "mcp-config-unreviewed");
-  if (grants.some(grant => grant.alias !== undefined)) {
-    try {
-      const bytes = configurationBytes.get(loaded);
-      const signature = readNativeMcpConfigurationBytes(`${loaded.path}.sig`);
-      if (!bytes || !verifyAuditorSignatureBytes(workspace, "BUNDLE", bytes, signature).valid) throw new Error("Invalid alias configuration signature");
-    } catch { return refuse("MCP aliases require a valid BUNDLE signature over the exact config bytes in <config>.sig; review and sign with the existing AMC signing provider.", "mcp-config-unreviewed"); }
-  }
-  const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
+  const snapshot = loadVerifiedToolsConfigSnapshot(workspace, undefined, { contained: true });
+  assertMcpConfigReview(loaded, workspace, snapshot);
   if (!snapshot.signatureValid || !snapshot.config) return refuse("MCP mounting requires a verifiable signed tool allowlist; no policy was changed.", "mcp-config-unreviewed");
   try { validateNativeMcpToolAliases(grants, snapshot.config.tools.allowedTools.map(tool => tool.name)); }
   catch { return refuse("MCP tool alias is invalid, reserved or collides with another capability."); }
@@ -347,15 +428,12 @@ export function reviewedNativeMcpApprovalOptions(servers: readonly ReviewedNativ
 export async function resolveNativeMcpServer(config: NativeMcpConfiguration,
   options: Parameters<typeof resolveNativeMcpServerValues>[1]): Promise<NativeMcpServer> {
   const loaded = loadedConfigurations.get(config);
-  if (config.pin) {
-    try {
-      if (!loaded) throw new Error("MCP pin configuration was not loaded from a file");
-      const bytes = configurationBytes.get(loaded);
-      const signature = readNativeMcpConfigurationBytes(`${loaded.path}.sig`, true);
-      if (!bytes || !verifyAuditorSignatureBytes(options.workspace, "BUNDLE", bytes, signature).valid) throw new Error("MCP pin signature is invalid");
-    } catch {
-      return refuse("MCP pins require a valid BUNDLE signature over the exact config bytes. Review again with amc mcp add --force.", "mcp-config-unreviewed");
-    }
+  if (loaded) {
+    assertMcpConfigReview(loaded, options.workspace, loadVerifiedToolsConfigSnapshot(options.workspace, undefined, { contained: true }));
+    const project = loadedMcpProjectRoot(loaded);
+    if (project !== null && config.reviewGeneration !== undefined) recordProjectMcpReview(project, loaded);
+  } else if (config.pin) {
+    return refuse("MCP pins require a valid BUNDLE signature over the exact loaded config bytes. Review the server again.", "mcp-config-unreviewed");
   }
   const server = await resolveNativeMcpServerValues(config, options);
   return loaded && config.expectedCatalogDigest && config.grants?.length
@@ -433,6 +511,8 @@ export async function authorizeNativeMcpCatalog(config: NativeMcpConfiguration, 
   readonly onAuthorizationUrl: (url: string) => void;
   readonly signal?: AbortSignal;
 }): Promise<{ readonly server: NativeMcpServer; readonly catalog: NativeMcpCatalog }> {
+  const loaded = loadedConfigurations.get(config);
+  if (loaded) assertMcpConfigReview(loaded, options.workspace, loadVerifiedToolsConfigSnapshot(options.workspace, undefined, { contained: true }));
   const source = config.server;
   if (source.transport !== "streamable-http" || !source.auth) return refuse("--authorize requires a streamable-http server with auth.kind \"oauth2\".");
   const { auth, timeoutMs = 30_000 } = source;
