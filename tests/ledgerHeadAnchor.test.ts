@@ -10,11 +10,10 @@ import { getPublicKeyPem } from "../src/crypto/keys.js";
 import { readHighWater, workspaceScope } from "../src/keys/highWater.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { setMode } from "../src/mode/mode.js";
-import { rotateMonitorKeyInVault } from "../src/keys/purposeKeys.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { jsonlEventsPath } from "../src/persistence/jsonl/jsonlEventLog.js";
 import { acceptOlderLedgerHead } from "../src/session/ledgerHeadAcceptance.js";
-import { acceptanceSessionId, moveHeadMark, readHeadMark, readPathIdentity, readStoreHead, recordLedgerHead, workspaceIdentity } from "../src/session/ledgerHeadAnchor.js";
+import { acceptanceSessionId, transitionChain, transitionSessionId, moveHeadMark, readHeadMark, readPathIdentity, readStoreHead, recordLedgerHead, workspaceIdentity } from "../src/session/ledgerHeadAnchor.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
 import { canonicalize } from "../src/utils/json.js";
@@ -25,6 +24,7 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
+import { rotateWithoutCarry } from "./helpers/acceptHeadAsPerson.js";
 import { cli } from "./helpers/sessionOrphanCliFixtures.js";
 import { readTypedLine } from "../src/setup/codingAdoption.js";
 
@@ -296,9 +296,9 @@ describe("workspace identity at an anchored path", () => {
   it("a rotated monitor key is an identity change: exit 3 whatever the flags, until a person accepts it", async () => {
     session("sqlite", "old-evidence");
     const anchored = readPathIdentity(workspace)!;
-    rotateMonitorKeyInVault(workspace, "head anchor fixture");
+    rotateWithoutCarry(workspace, "head anchor fixture");
     session("sqlite", "new-evidence");
-    expect(readPathIdentity(workspace)).toEqual(anchored);
+    expect(readPathIdentity(workspace)?.sha256).toBe(anchored.sha256);
     const { report, trust } = verify();
     expect(report).toMatchObject({ ok: true, errors: [], headAnchor: { checked: true, status: "identity-changed" } });
     expect(ledgerExitCode({ ...report, status: "head-anchor-identity-changed" }, trust)).toBe(3);
@@ -320,7 +320,9 @@ describe("workspace identity at an anchored path", () => {
   it("a cut made together with a key rotation is still reported, shown to the person, and cleared by acceptance", async () => {
     session("sqlite", "kept");
     session("sqlite", "newest");
-    rotateMonitorKeyInVault(workspace, "head anchor fixture");
+    rotateWithoutCarry(workspace, "head anchor fixture");
+    // An older copy put back: the newest session and the rotation's own record after it are gone (a cut of the tail).
+    cut("sqlite", transitionSessionId(transitionChain(workspace, workspaceIdentity(workspace))[0]!.transition), { drop: "all" });
     cut("sqlite", "newest", { drop: "all" });
     const { report, trust } = verify();
     expect(report.headAnchor).toMatchObject({ checked: true, status: "store-shorter" });
@@ -351,7 +353,7 @@ describe("verification paths beyond amc verify apply the anchor", () => {
 
   it("harness verify refuses a session under a changed workspace identity", async () => {
     session("sqlite", "old-evidence");
-    rotateMonitorKeyInVault(workspace, "head anchor fixture");
+    rotateWithoutCarry(workspace, "head anchor fixture");
     session("sqlite", "new-evidence");
     await expect(resolveHarnessRef(workspace, "new-evidence")).rejects.toThrow("This machine anchored a different workspace identity at this path");
   });
@@ -582,11 +584,12 @@ it("the live verifier Studio uses (allowLiveLegacySessions) fails a cut store an
   const trust = trustFromFlags({ expectMonitor: monitor() }, ["ledger-row"]);
   // A generic (non-native) session never verifies in the native continuation scope; only the anchor is read here.
   expect((await verifyAgentRun(workspace, "kept", trust, { allowLiveLegacySessions: true })).headAnchor).toMatchObject({ checked: true, status: "matched" });
-  rotateMonitorKeyInVault(workspace, "head anchor fixture");
+  rotateWithoutCarry(workspace, "head anchor fixture");
   const rotated = await verifyAgentRun(workspace, "kept", trustFromFlags({ expectMonitor: monitor() }, ["ledger-row"]), { allowLiveLegacySessions: true });
   expect(rotated).toMatchObject({ ok: false, prefixVerified: false, headAnchor: { status: "identity-changed" } });
   cut("sqlite", "newest", { drop: "all" });
   const cutRun = await verifyAgentRun(workspace, "kept", trust, { allowLiveLegacySessions: true });
   expect(cutRun).toMatchObject({ integrityOk: false, headAnchor: { status: "store-shorter" } });
-  expect(cutRun.ledgerErrors.filter(error => error.includes("was removed or the store was replaced by an older copy"))).toHaveLength(1);
+  // Both the record under the new key (the rotation's own row) and the one under the identity it left are past the cut.
+  expect(cutRun.ledgerErrors.filter(error => error.includes("was removed or the store was replaced by an older copy"))).toHaveLength(2);
 });

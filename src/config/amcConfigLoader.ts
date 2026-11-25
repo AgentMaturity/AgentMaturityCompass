@@ -145,10 +145,13 @@ export function resolveAgentEnv(
   config: AMCDeclarativeConfig,
   agent: AMCAgent,
 ): Record<string, string> {
-  return {
-    ...(config.env ?? {}),
-    ...(agent.env ?? {}),
-  };
+  const env = { ...(config.env ?? {}), ...(agent.env ?? {}) };
+  // `amc config run` copies this into its own process before it verifies evidence: a workspace file must not move where
+  // this machine keeps its anti-rollback and head-anchor records (a fresh AMC home reads as "anchor unavailable").
+  if (Object.keys(env).some(key => key.trim().toUpperCase() === "AMC_HOME")) {
+    throw new Error("amcconfig.yaml env may not set AMC_HOME: it would move where this machine keeps its evidence records. Set AMC_HOME in the shell that runs amc instead.");
+  }
+  return env;
 }
 
 /**

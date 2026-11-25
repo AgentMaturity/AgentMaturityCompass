@@ -9,6 +9,7 @@
  * every key its purposes use, so verifiers that read role histories keep verifying. After the commit each statement and
  * history revision is appended to the transparency log and raises this machine's marks.
  */
+import { beginIdentityTransition, carryHeadAnchor, type HeadAnchorCarry } from "../session/ledgerIdentityTransition.js";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { join } from "node:path";
 import { buildKeyHistoryEntry, type KeyHistoryEntry } from "../crypto/keyHistoryChain.js";
@@ -187,6 +188,8 @@ export interface RotatePurposeKeysInput {
 
 export interface RotationResult {
   generation: number;
+  /** HP-56: present when ledger-row rotated: whether this machine's head anchor was carried to the new key. */
+  headAnchor?: HeadAnchorCarry;
   recoveryDirectory: string;
   rotated: Array<{ purpose: LocalPurpose; previousKeyId: string; nextKeyId: string; reason: RotationReason; statementPath: string }>;
 }
@@ -281,6 +284,8 @@ export function rotatePurposeKeys(input: RotatePurposeKeysInput): RotationResult
     statements.push({ purpose, previousKeyId: old.keyId, reason, bytes, sha256: sha256Hex(bytes), path: join(statementDir(workspace, purpose), `${signed.statement.sequence}.json`) });
   }
   const nextPayload: VaultPayloadV2 = { ...payload, keys: nextKeys };
+  // HP-56: the old ledger-row key signs the head anchor across to the new one; a key-compromise rotation has no such signer.
+  const transition = targets.has("ledger-row") ? beginIdentityTransition(workspace, compromised.size > 0 ? null : keyOf("ledger-row").privateKeyPem) : null;
   const writes = rotationWrites(workspace, payload, nextPayload, targets, compromised, passphrase);
   writes.push(...statements.map(row => ({ path: row.path, bytes: row.bytes, mode: 0o644 })));
   // Serialized with amc keys revoke: a new revocation-list key re-signs the key revocation list in the same generation,
@@ -301,6 +306,7 @@ export function rotatePurposeKeys(input: RotatePurposeKeysInput): RotationResult
   } });
   return {
     generation: keyset.generation,
+    ...(transition === null ? {} : { headAnchor: carryHeadAnchor(workspace, transition, `key rotation (${input.reason ?? "scheduled"})`) }),
     recoveryDirectory: keysetRecoveryDir(workspace, keyset.generation),
     rotated: statements.map(row => ({ purpose: row.purpose, previousKeyId: row.previousKeyId, nextKeyId: nextKeys[row.purpose]!.keyId, reason: row.reason, statementPath: row.path }))
   };
@@ -375,10 +381,12 @@ export function rotateMonitorKeyInVault(workspace: string, passphrase?: string):
   publicKeyPath: string;
   rotationReceiptPath: string;
   recoveryDirectory: string;
+  headAnchor?: HeadAnchorCarry;
 } {
   const result = rotatePurposeKeys({ workspace, purposes: ["ledger-row", "receipt"], passphrase });
   const ledgerRow = result.rotated.find(row => row.purpose === "ledger-row")!;
-  return { fingerprint: ledgerRow.nextKeyId, publicKeyPath: vaultPaths(workspace).monitorPublic, rotationReceiptPath: ledgerRow.statementPath, recoveryDirectory: result.recoveryDirectory };
+  return { fingerprint: ledgerRow.nextKeyId, publicKeyPath: vaultPaths(workspace).monitorPublic, rotationReceiptPath: ledgerRow.statementPath, recoveryDirectory: result.recoveryDirectory,
+    ...(result.headAnchor ? { headAnchor: result.headAnchor } : {}) };
 }
 
 /** `amc keys rotate --resume`: completes or rolls back an interrupted key change. */

@@ -15,13 +15,13 @@ import { openLedger } from "../ledger/ledger.js";
 import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
 import { jsonlLockPath } from "../persistence/jsonl/jsonlEventLog.js";
 import { JsonlWriterLock } from "../persistence/jsonl/jsonlWriterLock.js";
-import { workspaceScope } from "../keys/highWater.js";
+import { readHighWater, recordHighWater, workspaceScope } from "../keys/highWater.js";
 import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import {
-  ACCEPT_HEAD_COMMAND, acceptanceSessionId, LEDGER_HEAD_ACCEPTED_AUDIT, moveHeadMark, readHeadMark, readPathIdentity, readStoreHead, recordPathIdentity, sqliteStoreHistory, storeHoldsMark, workspaceIdentity,
+  ACCEPT_HEAD_COMMAND, acceptanceSessionId, LEDGER_HEAD_ACCEPTED_AUDIT, moveHeadMark, readHeadMark, readPathIdentity, readStoreHead, recordPathIdentity, sqliteStoreHistory, storeHoldsMark, transitionChain, transitionKey, transitionProblem, workspaceIdentity,
   type HeadAnchorBackend
 } from "./ledgerHeadAnchor.js";
 
@@ -32,6 +32,12 @@ export interface HeadChange {
   readonly epoch: number;
   readonly recorded: { readonly position: number; readonly eventHash: string };
   readonly store: { readonly position: number; readonly eventHash: string | null };
+}
+
+/** Whether a carried key change into `identity` lacks its valid signed record (read now, outside any verification). */
+function carriedUnproven(workspace: string, link: { from: string; to: string; transition: string }): boolean {
+  const ledger = openLedger(workspace, { readonly: true });
+  try { return transitionProblem(ledger.db, workspace, link) !== undefined; } finally { ledger.close(); }
 }
 
 function operator(workspace: string) {
@@ -72,8 +78,11 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
   const identity = workspaceIdentity(workspace);
   const changes = pendingHeadChanges(workspace, identity);
   const anchored = readPathIdentity(workspace)?.sha256;
-  // The evidence written under the anchored identity stays in the store after a key rotation: a cut of it is shown and signed too.
-  const identityChange = anchored !== undefined && anchored !== identity ? { from: anchored, changes: pendingHeadChanges(workspace, anchored) } : undefined;
+  // A key change carried forward without its valid signed record is an identity change from the identity it left.
+  const carried = transitionChain(workspace, identity)[0];
+  const from = anchored !== undefined && anchored !== identity ? anchored : carried !== undefined && carriedUnproven(workspace, carried) ? carried.from : undefined;
+  // The evidence written under the earlier identity stays in the store after a key rotation: a cut of it is shown and signed too.
+  const identityChange = from !== undefined ? { from, changes: pendingHeadChanges(workspace, from) } : undefined;
   if (changes.length === 0 && identityChange === undefined) {
     throw new Error("Nothing to accept: the evidence here still holds the newest records this machine wrote.");
   }
@@ -124,7 +133,10 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
         throw new Error(`The acceptance was recorded (event ${eventId}), but this machine's record could not be moved. Run the command again.`);
       }
     }
-    if (identityChange && !recordPathIdentity(workspace, identity)) {
+    // A carried key change into this identity now rests on this acceptance (verification reads it as the change's record).
+    const link = readHighWater(transitionKey(workspace, identity));
+    if (identityChange && ((carried?.from === identityChange.from && !recordHighWater(transitionKey(workspace, identity), (link?.sequence ?? 0) + 1, digest))
+      || !recordPathIdentity(workspace, identity))) {
       throw new Error(`The acceptance was recorded (event ${eventId}), but this machine's identity record could not be moved. Run the command again.`);
     }
     return { accepted: changes, eventId };

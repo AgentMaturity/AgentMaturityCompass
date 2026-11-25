@@ -1,4 +1,3 @@
-import { acceptHeadAsPerson } from "../helpers/acceptHeadAsPerson.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,7 +68,7 @@ test("actual provider-bound JSONL run still refuses empty external context and r
   const configPath = join(f.workspace, ".amc", "amc.config.yaml"), config = YAML.parse(readFileSync(configPath, "utf8"));
   config.keys = { refs: { "ledger-row": { provider: "aws-kms", id: arn } } }; writeFileSync(configPath, YAML.stringify(config)); signAmcConfig(f.workspace);
   const binding = await bindPurposeProviderKey(f.workspace, "ledger-row", { passphrase: PASS, provider: awsKmsProvider(fake.call), delegation: { maxEvents: 10_000 } });
-  await acceptHeadAsPerson(f.workspace, "bound the ledger-row key to the provider on purpose"); // HP-56: a new key is a new identity
+  expect(binding.headAnchor).toEqual({ carried: true }); // HP-56: the vault ledger key signs the anchor across to the provider key
   const recorded = recordJsonl(f.workspace);
   expect(readEventRows(f.workspace).some(row => JSON.parse(row.meta_json).amcKeyDelegation?.sha256 === binding.delegationSha256)).toBe(true);
   const empty = pinnedTrust([]), rootErrors: string[] = [];

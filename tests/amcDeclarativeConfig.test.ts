@@ -399,6 +399,16 @@ describe("loadDeclarativeConfig", () => {
 // ---------------------------------------------------------------------------
 
 describe("resolveAgentEnv", () => {
+  it("refuses AMC_HOME: a workspace file never chooses where this machine keeps its records (HP-56 head anchor)", () => {
+    const config: AMCDeclarativeConfig = {
+      ...defaultDeclarativeConfig(),
+      agents: [{ id: "x", runtime: "any", riskTier: "med", env: { AMC_HOME: "/tmp/fresh" } }],
+    };
+    expect(() => resolveAgentEnv(config, config.agents[0])).toThrow("amcconfig.yaml env may not set AMC_HOME");
+    expect(() => resolveAgentEnv({ ...config, agents: [{ id: "x", runtime: "any", riskTier: "med" }], env: { AMC_HOME: "/tmp/x" } }, { id: "x", runtime: "any", riskTier: "med" }))
+      .toThrow("amcconfig.yaml env may not set AMC_HOME");
+  });
+
   it("merges global and agent env", () => {
     const config: AMCDeclarativeConfig = {
       ...defaultDeclarativeConfig(),

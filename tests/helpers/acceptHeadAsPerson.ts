@@ -1,4 +1,7 @@
+import { readHighWater, recordHighWater, workspaceScope } from "../../src/keys/highWater.js";
+import { rotateMonitorKeyInVault } from "../../src/keys/purposeKeys.js";
 import { acceptOlderLedgerHead } from "../../src/session/ledgerHeadAcceptance.js";
+import { workspaceIdentity } from "../../src/session/ledgerHeadAnchor.js";
 import { clearAgentMarkersForTest } from "./agentMarkers.js";
 
 /**
@@ -14,4 +17,16 @@ export async function acceptHeadAsPerson(workspace: string, reason: string): Pro
   finally {
     if (isTty) Object.defineProperty(process.stdin, "isTTY", isTty); else delete (process.stdin as { isTTY?: boolean }).isTTY;
   }
+}
+
+/**
+ * A ledger-row rotation whose head anchor was not carried: the rotation completes, then this machine's path record is put
+ * back to the identity it left, which is the state a crash before the last step of the carry leaves (and the state a
+ * rotation without the old key's signature reaches). Verification then reads `head-anchor-identity-changed`.
+ */
+export function rotateWithoutCarry(workspace: string, passphrase: string): void {
+  const from = workspaceIdentity(workspace);
+  rotateMonitorKeyInVault(workspace, passphrase);
+  const key = `ledger-head-path:${workspaceScope(workspace)}`;
+  if (!recordHighWater(key, (readHighWater(key)?.sequence ?? 0) + 1, from)) throw new Error("fixture: the path record could not be put back");
 }

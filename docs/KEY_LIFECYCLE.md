@@ -85,6 +85,20 @@ A statement never changes a verifier's pins by itself. To move a pinned key, the
 
 `amc vault rotate-keys` remains, as an alias that rotates `ledger-row` and `receipt` to one new key.
 
+### Ledger-row rotation and the head anchor
+
+The ledger-row key is the workspace identity that this machine's head anchor is recorded under (see
+[Session resume: Head anchor](SESSION_RESUME.md#head-anchor-removal-of-the-newest-evidence)). There are two paths:
+
+- A rotation the old key signs (`scheduled`, `superseded`, `purpose-split`, `amc vault rotate-keys`, or the first bind
+  of a provider key for ledger-row): the old key also signs a transition record naming the new key, the current end
+  of each store and this machine's current record. It is added to the evidence ledger, then this machine moves its
+  record to the new key. Verification continues unchanged; the command prints "Head anchor: carried to the new key".
+- A rotation the old key does not sign (`key-compromise`, a lost key, a change from one provider key to another):
+  no transition record can be written. The rotation still completes, the command prints "Head anchor: not carried"
+  with the reason, and verification on this machine exits 3 (`head-anchor-identity-changed`) until you run
+  `amc session accept-head --reason "<why>"` yourself in a terminal.
+
 ### Explicit digest signatures for large lists and statements
 
 The v1 examples on this page preserve their original bytes when the envelope omits `signatureVersion`. An explicit envelope `signatureVersion: 2` supports large payloads within provider message limits. The signed bytes are the format's v2 tag, NUL and the 32-byte SHA-256 of the complete v1 tagged payload (including its v1 tag and NUL). The inner statement/list still has `version: 1`.

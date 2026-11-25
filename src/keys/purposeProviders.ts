@@ -10,6 +10,7 @@
  * rolled back. The ledger-row purpose is the exception for its hot path: the vault's ledger-row key keeps signing rows
  * as a delegate, while the provider key signs a delegation for it of at most 24 hours (renewed by the same command).
  */
+import { beginIdentityTransition, carryHeadAnchor, type HeadAnchorCarry } from "../session/ledgerIdentityTransition.js";
 import { join } from "node:path";
 import { assertOwnerMode } from "../mode/mode.js";
 import { publicKeyFromPrivate, sealKeyHistory } from "../crypto/keyHistoryEnvelope.js";
@@ -217,6 +218,8 @@ export interface BindResult extends ProviderBinding {
   purpose: LocalPurpose;
   generation: number;
   delegation: { notBefore: string; notAfter: string; maxEvents: number } | null;
+  /** HP-56: for ledger-row, whether this machine's head anchor was carried to the provider key. */
+  headAnchor?: HeadAnchorCarry;
 }
 
 type ProviderOwnerOptions = NonNullable<Parameters<typeof bindPurposeProviderKey>[2]>;
@@ -427,6 +430,8 @@ export async function bindPurposeProviderKey(workspace: string, purpose: KeyPurp
   }
   const previous = current?.delegationSha256 ? readOperationalDelegationState(workspace)!.current : null;
   const delegatePublicKeyPem = publicKeyFromPrivate(payload.keys["ledger-row"]!.privateKeyPem);
+  // HP-56: the vault ledger key signs the head anchor across to the provider key (a provider-to-provider change has no such signer).
+  const transition = beginIdentityTransition(workspace, oldProvider === null ? payload.keys["ledger-row"]!.privateKeyPem : null);
   const scope = captureDelegationScope(workspace, previous, delegatePublicKeyPem);
   const signed = await issueDelegation(provider, description, { delegatePublicKeyPem, notBefore: now, hours, maxEvents, scope });
   const bytes = encodeDelegation(signed);
@@ -454,6 +459,6 @@ export async function bindPurposeProviderKey(workspace: string, purpose: KeyPurp
     return commitKeyset(workspace, { expectedGeneration: keyset.generation, keys: keyset.keys, writes, statements: rotationDigests, providers: { ...keyset.providers, [local]: binding } }).generation;
   }, delegatePublicKeyPem));
   anchorProviderPurposeRotation(workspace, rotation);
-  return { purpose: local, generation, ...binding,
+  return { purpose: local, generation, ...binding, headAnchor: carryHeadAnchor(workspace, transition, "provider key bind"),
     delegation: { notBefore: signed.delegation.notBefore, notAfter: signed.delegation.notAfter, maxEvents: signed.delegation.maxEvents } };
 }

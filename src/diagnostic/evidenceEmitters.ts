@@ -64,6 +64,8 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/session/sessionSpine.ts", why: "Native inbox and steering refusal bookkeeping, never maturity evidence." },
   { module: "src/session/sessionOrphanRepair.ts", why: "Owner acknowledgement of missing session lifecycle evidence." },
   { module: "src/session/ledgerHeadAcceptance.ts", why: "Owner acceptance of an older evidence head on this machine; never maturity evidence." },
+  { module: "src/session/ledgerHeadAnchor.ts", why: "Names the key-rotation head-anchor record it verifies; bookkeeping, never maturity evidence." },
+  { module: "src/session/ledgerIdentityTransition.ts", why: "A key rotation's signed head-anchor transition record; key bookkeeping, never maturity evidence." },
   { module: "src/session/sessionNativeStart.ts", why: "A refused native session start and its integrity code; start bookkeeping, never maturity evidence." },
   { module: "src/vault/dsarWorkflowRecords.ts", why: "data subject request decisions and reports, operational bookkeeping and never maturity evidence" },
   { module: "src/esign/esignLedger.ts", why: "electronic signature records and failed password re-entries (HP-40); a person's signing act, never maturity evidence" },

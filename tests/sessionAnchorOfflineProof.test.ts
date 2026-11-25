@@ -1,4 +1,4 @@
-import { rotateMonitorKeyInVault } from "../src/keys/purposeKeys.js";
+import { acceptHeadAsPerson, rotateWithoutCarry } from "./helpers/acceptHeadAsPerson.js";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -447,14 +447,16 @@ describe("session anchor proof — offline verification", () => {
     ).toThrow(/refusing to issue a proof: .*was removed or the store was replaced by an older copy/);
   });
 
-  test("refuses a proof when the workspace identity at this path changed, naming the status (HP-56)", () => {
+  test("refuses a proof when the workspace identity at this path changed, naming the status (HP-56)", async () => {
     const workspace = newWorkspace();
     const sessionId = runSession(workspace);
     anchorSessionRoot({ workspace, sessionId });
-    rotateMonitorKeyInVault(workspace, PASS);
+    rotateWithoutCarry(workspace, PASS);
     expect(() =>
       exportSessionAnchorProof({ workspace, sessionId, outFile: join(workspace, "id.amcproof.json") })
     ).toThrow(/refusing to issue a proof: .*Not clean enough to rely on \(head-anchor-identity-changed\)/);
+    await acceptHeadAsPerson(workspace, "rotated the monitor key without carrying the anchor; checked by hand");
+    expect(exportSessionAnchorProof({ workspace, sessionId, outFile: join(workspace, "id2.amcproof.json") }).auditorKeyFingerprint).toMatch(/^[0-9a-f]{64}$/);
   });
 
   test("auditorKeyFingerprint is the sha256 of the exported PEM", () => {
