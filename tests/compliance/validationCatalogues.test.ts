@@ -10,7 +10,7 @@ const packageMappingSchema = complianceMappingSchema.extend({
 describe("validation evidence catalogues", () => {
   test("use the compliance mapping format with unique control ids and named requirements", () => {
     expect(validationTypes).toEqual(["iq-oq-pq", "sr-11-7", "annex-iv"]);
-    const rows = validationTypes.flatMap(getValidationCatalogue);
+    const rows = validationTypes.flatMap((type) => getValidationCatalogue(type));
     expect(new Set(rows.map((row) => row.mapping.id)).size).toBe(rows.length);
     for (const row of rows) {
       expect(packageMappingSchema.parse(row.mapping)).toEqual(row.mapping);
@@ -22,8 +22,8 @@ describe("validation evidence catalogues", () => {
   test("keeps installation, controls in use and workload evidence separate", () => {
     const rows = new Map(getValidationCatalogue("iq-oq-pq").map((row) => [row.mapping.id, row.requirements]));
     expect(rows.get("iq-installation")).toEqual([
-      { label: "Installed AMC build identity", kinds: ["installed-version"] },
-      { label: "Release verification tied to the bytes installed on this host" }
+      { label: "Installed AMC build identity", kinds: ["installed-version", "installed-release"] },
+      { label: "Release verification tied to the bytes installed on this host", kinds: ["installed-release"] }
     ]);
     expect(rows.get("iq-configuration")?.flatMap((requirement) => requirement.kinds ?? [])).toEqual([
       "signed-config", "floor"

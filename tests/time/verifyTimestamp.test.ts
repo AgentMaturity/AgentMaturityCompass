@@ -106,7 +106,7 @@ function validAttestation(token = fixture.valid) {
 
 // The container supplies configured anchors at this seam; it does not claim signed trust-list verification.
 function trust(anchors: TimestampAuthority[]) {
-  return { lists: [trustList([], { timestampAuthorities: anchors })] };
+  return { lists: [trustList([], { timestampAuthorities: anchors })], asOf: new Date() };
 }
 
 function claimedAt(): string {
@@ -181,14 +181,16 @@ it("keeps claimed time separate from the genuine attested upper bound", () => {
   const result = artifactTime({ token: fixture.valid, digestHex: fixture.provenance.input.digestHex,
     claimedAt: claimed, trust: trust([anchor()]) });
   expect(result).toEqual({ time: { evidence: { claimedAt: claimed, attested, basis: "attested-upper-bound",
-    window: { notBefore: null, notAfter: fixture.provenance.input.genTimeIso } }, findings: [] }, integrityError: null, warning: null });
+    window: { notBefore: null, notAfter: fixture.provenance.input.genTimeIso } }, findings: [] }, integrityError: null, warning: null,
+    revocation: { status: "not-checked", required: false, revokedAfterToken: [],
+      detail: "the trust list that pins anchor p125-root carries no timestampRevocations" } });
 });
 
 it("keeps an artifact without a timestamp at claimed time", () => {
   const claimed = claimedAt();
   expect(artifactTime({ token: null, digestHex: fixture.provenance.input.digestHex, claimedAt: claimed,
     trust: trust([anchor()]) })).toEqual({ time: { evidence: { claimedAt: claimed, attested: null, basis: "claimed" }, findings: [] },
-    integrityError: null, warning: null });
+    integrityError: null, warning: null, revocation: null });
 });
 
 it("reports an untrusted TSA as a warning while the artifact time stays claimed", () => {
