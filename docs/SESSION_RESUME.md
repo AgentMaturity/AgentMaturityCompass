@@ -148,6 +148,15 @@ was replaced by an older copy. JSON output reports `headAnchor: { checked, posit
 machine's records, not the workspace's own files: a store this machine recorded must still be present and verified,
 so deleting the evidence ledger or switching the workspace to another storage backend also fails.
 
+The record belongs to one workspace identity: the fingerprint of the monitor key that verification checks the
+evidence against (the value `--expect-monitor` pins). A workspace deleted and created again at the same path has
+a new key, so it is a new workspace with no record yet (`checked: false`), not removed evidence. The same holds for
+a store replaced by one signed with a new key, and after the monitor key is rotated. In those cases, when this
+machine has records for another identity at the same path, verification adds the line "This machine has head
+marks for a different workspace identity at this path." and reports `headAnchor.otherIdentityAtPath: true`. Pin the
+monitor key with `--expect-monitor` to turn a replaced key into a failure, and use `--require-head-anchor` to make
+an unchecked result exit 3.
+
 What it detects: the end of the evidence cut off, or the store replaced by an older copy, on the machine that
 wrote the evidence. Records written after the last session seal or turn end are not yet covered: a session that is
 still open, or that stopped without a seal, can lose its newest rows unnoticed until something on this machine is
@@ -179,7 +188,9 @@ agent mode, an agent marker or a session without a terminal), shows what will be
 which older end and why. The ends it accepts, and the place its own record takes in the evidence ledger, are part of
 the signed record and are checked again while AMC holds the writer locks. Only after that record is saved does AMC
 move this machine's record, to exactly those ends, and only if the evidence still holds them. Verification then
-requires every such move on this machine to have its signed acceptance in the evidence ledger.
+requires every such move on this machine to have its signed acceptance in the evidence ledger: the owner signature
+must verify, the record must name this workspace and its identity, and for the evidence ledger the record must sit
+at the position it signed. A record that fails any of these is ignored, and verification fails.
 
 Any new JSONL session can start when the signed chain verifies and every remaining lifecycle finding is an eligible
 orphan. A strict history read of an intact session isolates eligible orphan findings from other sessions. Reading

@@ -78,7 +78,10 @@ Keys are stable; lanes cite them.
   session seal and per native turn seal, detects the end cut off or an older copy restored on the machine that
   wrote the evidence (exit 1); with no record on the machine the result says so and keeps its exit code, or
   exits 3 under `--require-head-anchor`; `amc session accept-head --reason` is the signed, person-run way to
-  accept an older copy. Still undetected: records after the last seal or turn end, another machine, and a
+  accept an older copy. Marks are keyed by path and monitor-key identity: a workspace re-created at the same
+  path, a store re-signed with a new key, or a rotated monitor key reads as a new workspace (`checked: false`,
+  `otherIdentityAtPath`), which `--expect-monitor` or `--require-head-anchor` turns into a failure or exit 3.
+  Still undetected: records after the last seal or turn end, another machine, and a
   same-user attacker who also edits the AMC home (only an outside witness, `time.tsa` with
   `transparency.anchors`, covers that).
 - HP-24 No LLM approval reviewer. Kept out on purpose as an approver; see "Not building".
