@@ -1,3 +1,4 @@
+import Database from "better-sqlite3";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,6 +66,47 @@ it("refuses a new generic SQLite session when the shared prefix verifier detects
     expect(check).toHaveBeenCalledTimes(1);
     expect(store.readSessionRecord(sessionId)).toBeNull();
     expect(store.readSessionEvents(sessionId)).toEqual([]);
+  } finally { service.disposeWithoutClosing(); }
+});
+
+function sealedCheckpoint(store: ReturnType<typeof openSessionEventStore>) {
+  store.startSession(start("checkpoint"));
+  store.appendSessionEvent(audit("checkpoint"));
+  store.sealSession("checkpoint");
+  expect(boundary("sqlite", store.readAllEvents()).status).toBe("checked");
+}
+
+it("refuses a generic SQLite start past the mark that reuses the id of orphaned signed rows", () => {
+  const store = openSessionEventStore(workspace, "sqlite");
+  const service = new SessionService(workspace, store);
+  try {
+    sealedCheckpoint(store);
+    const sessionId = "reused-orphan-id";
+    store.appendSessionEvent(audit(sessionId));
+    expect(() => service.open({ sessionId, agentId: "default", harnessVersion: "fixture",
+      compositionDigest: fixtureDigest, policyDigest: fixtureDigest })).toThrow(/already belongs to persisted history/);
+    expect(store.readSessionRecord(sessionId)).toBeNull();
+  } finally { service.disposeWithoutClosing(); }
+});
+
+it("authenticates a generic SQLite start past the mark while holding the write lock", () => {
+  const store = openSessionEventStore(workspace, "sqlite");
+  const service = new SessionService(workspace, store);
+  try {
+    sealedCheckpoint(store);
+    const verify = ledgerVerification.verifyNativeSessionStart;
+    let competingWriter: unknown = null;
+    vi.spyOn(ledgerVerification, "verifyNativeSessionStart").mockImplementation((...args) => {
+      const other = new Database(join(workspace, ".amc", "evidence.sqlite"), { timeout: 0 });
+      try { other.exec("BEGIN IMMEDIATE"); other.exec("ROLLBACK"); }
+      catch (error) { competingWriter = error; }
+      finally { other.close(); }
+      return verify(...args);
+    });
+    service.open({ sessionId: "fenced-start", agentId: "default", harnessVersion: "fixture",
+      compositionDigest: fixtureDigest, policyDigest: fixtureDigest });
+    expect(String(competingWriter)).toMatch(/SQLITE_BUSY|database is locked/i);
+    expect(store.readSessionRecord("fenced-start")).not.toBeNull();
   } finally { service.disposeWithoutClosing(); }
 });
 

@@ -33,15 +33,17 @@ export function openNativeStartStore(workspace: string, backend: NativeStart["ba
   return { store, readNotice: () => binding.notice };
 }
 
-/** A generic SQLite start refuses the same authenticated history the native start refuses. */
+/** Use the SQLite adapter's fenced start when generic service callers can check for a downgrade. */
 export function startSessionServiceStore(store: SessionEventStore, params: SessionStoreStartParams): void {
-  // ponytail: checked just before this store's own insert, not under its write lock; the native start binds both.
-  if (store instanceof SqliteSessionEventStore && !store.readOnly && !nativeStores.has(store)
-    && openSessionSealBoundary(store.workspace, "sqlite").cutoverEventCount !== null
-    && !verifyNativeSessionStart(realpathSync(store.workspace)).chain.ok) {
-    throw new Error("Native session start refused: existing history failed authentication.");
+  if (!(store instanceof SqliteSessionEventStore) || store.readOnly || nativeStores.has(store)
+    || openSessionSealBoundary(store.workspace, "sqlite").cutoverEventCount === null) {
+    store.startSession(params);
+    return;
   }
-  store.startSession(params);
+  // The native adapter takes an IMMEDIATE lock before authenticating its prefix and inserting this exact start.
+  const { store: starter } = openNativeStartStore(store.workspace, "sqlite", params.sessionId);
+  try { starter.startSession(params); }
+  finally { starter.close(); }
 }
 
 function preflightFor(workspace: string, backend: NativeStart["backend"], callback: (() => void) | undefined): NativeStart | undefined {

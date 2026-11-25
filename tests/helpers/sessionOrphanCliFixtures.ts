@@ -45,14 +45,11 @@ export function inject(backend: Backend, stage: Stage): void {
       return;
     }
     if (stage === "record-only") {
-      const start = store.startSession.bind(store);
-      vi.spyOn(store, "startSession").mockImplementationOnce(params => {
-        const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() - 61_000);
-        try { start(params); }
-        finally { clock.mockRestore(); }
-      });
+      // Age the start record wherever the service writes it; a generic SQLite start past the mark uses a fenced store.
       vi.spyOn(store, "appendSessionEvent").mockImplementationOnce(() => { throw injected; });
-      expect(() => service.open(openInput())).toThrow(injected);
+      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() - 61_000);
+      try { expect(() => service.open(openInput())).toThrow(injected); }
+      finally { clock.mockRestore(); }
       return;
     }
     service.open(openInput());
