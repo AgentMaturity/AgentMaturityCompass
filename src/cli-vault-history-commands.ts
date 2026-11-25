@@ -3,6 +3,7 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import type { KeyHistoryRole } from "./crypto/keyHistoryEnvelope.js";
 import { rotateVaultKeysInteractive } from "./vault/vaultCli.js";
+import { headAnchorCarryLines } from "./session/ledgerIdentityTransition.js";
 
 export { registerKeysCommands } from "./keys/keysCli.js";
 
@@ -42,5 +43,6 @@ export function registerVaultRotationCommand(vault: Command): void {
       console.log(`Public key path: ${rotated.publicKeyPath}`);
       console.log(`Rotation statement: ${rotated.rotationReceiptPath}`);
       console.log(`Recovery files: ${rotated.recoveryDirectory}`);
+      for (const line of headAnchorCarryLines(rotated.headAnchor)) console.log(line);
     });
 }

@@ -18,6 +18,7 @@ import { resumeArtifactBlobAnchors } from "./artifactBlobAnchors.js";
 import { CONFIG_REL } from "./keysConfig.js";
 import { join, resolve } from "node:path";
 import { vaultPassphraseFromEnv } from "../vault/passphraseFile.js";
+import { headAnchorCarryLines, type HeadAnchorCarry } from "../session/ledgerIdentityTransition.js";
 
 function purposeOption(value: string | undefined): LocalPurpose {
   if (value === undefined || !isLocalPurpose(value)) {
@@ -133,7 +134,9 @@ export function registerKeysCommands(program: Command): void {
     .option("--allow-gap <reason>", "with --accept: accept a generation that skips others, stating why (20+ characters)")
     .option("--quarantine-unbound-pub", "owner mode, with no keyset.json: move purpose key files no key set binds to .amc/quarantine/keys/")
     .action(async (opts: RotateOptions) => {
-      console.log(JSON.stringify(await rotateKeysForCli(process.cwd(), opts), null, 2));
+      const result = await rotateKeysForCli(process.cwd(), opts);
+      console.log(JSON.stringify(result, null, 2));
+      for (const line of headAnchorCarryLines((result as { headAnchor?: HeadAnchorCarry }).headAnchor)) console.error(line);
     });
   keys.command("revoke")
     .description("Record a retired key's revocation in the workspace's signed, anchored key revocation list; with --passport, a passport's revocation in the signed passport revocation list others can check")

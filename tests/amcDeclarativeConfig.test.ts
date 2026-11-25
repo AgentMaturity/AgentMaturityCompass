@@ -33,6 +33,7 @@ import {
 } from "../src/config/amcConfigLoader.js";
 
 import { configInit } from "../src/config/amcConfigCli.js";
+import { MACHINE_STATE_ROOT_ENV } from "../src/utils/machineStateRoots.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -399,6 +400,21 @@ describe("loadDeclarativeConfig", () => {
 // ---------------------------------------------------------------------------
 
 describe("resolveAgentEnv", () => {
+  it.each([...MACHINE_STATE_ROOT_ENV, "amc_home", "Home", " UserProfile "])("refuses %s: a workspace file never moves where this machine keeps its records", name => {
+    const config: AMCDeclarativeConfig = { ...defaultDeclarativeConfig(), agents: [{ id: "x", runtime: "any", riskTier: "med", env: { [name]: "/tmp/elsewhere", OK_VAR: "1" } }] };
+    expect(() => resolveAgentEnv(config, config.agents[0])).toThrow(`amcconfig.yaml env may not set ${name}: a workspace file is not where AMC's own settings`);
+  });
+
+  it("refuses AMC_HOME: a workspace file never chooses where this machine keeps its records (HP-56 head anchor)", () => {
+    const config: AMCDeclarativeConfig = {
+      ...defaultDeclarativeConfig(),
+      agents: [{ id: "x", runtime: "any", riskTier: "med", env: { AMC_HOME: "/tmp/fresh" } }],
+    };
+    expect(() => resolveAgentEnv(config, config.agents[0])).toThrow("amcconfig.yaml env may not set AMC_HOME: a workspace file is not where");
+    expect(() => resolveAgentEnv({ ...config, agents: [{ id: "x", runtime: "any", riskTier: "med" }], env: { AMC_HOME: "/tmp/x" } }, { id: "x", runtime: "any", riskTier: "med" }))
+      .toThrow("amcconfig.yaml env may not set AMC_HOME: a workspace file is not where");
+  });
+
   it("merges global and agent env", () => {
     const config: AMCDeclarativeConfig = {
       ...defaultDeclarativeConfig(),

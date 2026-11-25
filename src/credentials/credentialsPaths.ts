@@ -10,6 +10,7 @@
  */
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { stateRootEnv, stateRootHome } from "../utils/machineStateRoots.js";
 
 /** The AMC-owned store's filename, dotted so it does not clutter the home. */
 export const CREDENTIALS_FILENAME = ".credentials.yaml";
@@ -74,9 +75,9 @@ function trimmedOrNull(raw: string | undefined): string | null {
 export function resolveAmcHome(input: CredentialsPathsInput = {}): string {
   const explicit = trimmedOrNull(input.homeDir);
   if (explicit !== null) return resolve(explicit);
-  const fromEnv = trimmedOrNull((input.env ?? process.env)[AMC_HOME_ENV]);
+  const fromEnv = trimmedOrNull(stateRootEnv(input.env)[AMC_HOME_ENV]);
   if (fromEnv !== null) return resolve(fromEnv);
-  return join(homedir(), ".config", "amc");
+  return join(stateRootHome(), ".config", "amc");
 }
 
 /**

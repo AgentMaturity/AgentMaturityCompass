@@ -11,6 +11,7 @@
  * This is the engine behind `amc config run`.
  */
 
+import { withPinnedMachineStateRoots } from "../utils/machineStateRoots.js";
 import { resolve } from "node:path";
 import chalk from "chalk";
 import {
@@ -160,7 +161,8 @@ export async function runFromConfig(options: ConfigRunOptions): Promise<ConfigRu
     console.log(chalk.cyan(`\n─── Evaluating: ${agent.name ?? agent.id} ───`));
 
     try {
-      const agentResult = await evaluateAgent(config, agent, options);
+      // Defence in depth: whatever enters this process's environment meanwhile, the roots of this machine's state stay put.
+      const agentResult = await withPinnedMachineStateRoots(() => evaluateAgent(config, agent, options));
       results.push(agentResult);
 
       // Print summary for this agent
@@ -234,12 +236,9 @@ async function evaluateAgent(
 ): Promise<AgentResult> {
   const ws = options.workspace;
   const window = options.window ?? config.diagnostic?.window ?? "30d";
-  const env = resolveAgentEnv(config, agent);
-
-  // Inject resolved env vars into process for this evaluation
-  for (const [key, value] of Object.entries(env)) {
-    process.env[key] = value;
-  }
+  // Validated (it fails closed), never applied: this process verifies evidence, and nothing here runs the agent's own
+  // processes. The block used to be copied into process.env, which let a workspace file switch AMC's own settings.
+  resolveAgentEnv(config, agent);
 
   let diagnosticResult: AgentResult["diagnostic"] = null;
   let assuranceResult: AgentResult["assurance"] = null;
@@ -324,11 +323,6 @@ async function evaluateAgent(
         trustLabel: diagnosticResult.trustLabel,
       })
     : { passed: true, failures: [] };
-
-  // Clean up injected env vars
-  for (const key of Object.keys(env)) {
-    delete process.env[key];
-  }
 
   return {
     agentId: agent.id,

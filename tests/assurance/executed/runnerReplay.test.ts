@@ -458,7 +458,7 @@ describe.sequential("P2-27 native runner and stored replay", () => {
     let owned: OwnedUpstream | undefined, localGateway: GatewayHandle | undefined, stopped = false;
     try {
       const binding = await bindPurposeProviderKey(isolated, "ledger-row", { passphrase: PASS, provider: awsKmsProvider(fake.call), delegation: { maxEvents: 10_000 } });
-      await acceptHeadAsPerson(isolated, "bound the ledger-row key to the provider on purpose"); // HP-56: a new key is a new identity
+      await acceptHeadAsPerson(isolated, "bound the ledger-row key to the provider on purpose"); // HP-56: a provider bind is not carried
       vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", "");
       owned = await startOwnedUpstream();
       initGatewayConfig(isolated, gatewayConfig(owned.origin));

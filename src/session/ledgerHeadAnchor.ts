@@ -30,7 +30,7 @@ import Database from "better-sqlite3";
 import { readHighWater, recordHighWater, workspaceScope, type HighWaterEntry } from "../keys/highWater.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { jsonlEventsPath, visitEventRows } from "../persistence/jsonl/jsonlEventLog.js";
-import { getPublicKeyPem } from "../crypto/keys.js";
+import { getPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
 import { boundProviderKey } from "../keys/keyset.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { containedExists } from "../utils/containedFs.js";
@@ -74,6 +74,27 @@ const epochKey = (workspace: string, backend: HeadAnchorBackend, identity: strin
 const headKey = (workspace: string, backend: HeadAnchorBackend, identity: string, epoch: number) =>
   `ledger-head:${backend}:${workspaceScope(workspace)}:${identity.slice(0, 32)}#${epoch}`;
 const pathKey = (workspace: string) => `ledger-head-path:${workspaceScope(workspace)}`;
+/** Written by a key rotation that carried the anchor (ledgerIdentityTransition.ts): the identity it left, and its signed record. */
+export const transitionFromKey = (workspace: string, to: string) => `ledger-head-from:${workspaceScope(workspace)}:${to.slice(0, 32)}`;
+export const transitionKey = (workspace: string, to: string) => `ledger-head-transition:${workspaceScope(workspace)}:${to.slice(0, 32)}`;
+export const LEDGER_IDENTITY_TRANSITION_AUDIT = "LEDGER_IDENTITY_TRANSITION";
+export const transitionSessionId = (digest: string) => `ledger-identity-transition-${digest.slice(0, 32)}`;
+const MAX_TRANSITIONS = 16;
+
+/** An earlier identity whose marks still apply: the one anchored at the path (identity changed), or one a rotation carried from. */
+export interface EarlierIdentity { readonly identity: string; readonly to: string; readonly transition: string | null; readonly marks: CapturedHeadMarks }
+
+/** The rotations this machine recorded into `identity`, newest first, from its own records only. Throws when they are unreadable. */
+export function transitionChain(workspace: string, identity: string): Array<{ from: string; to: string; transition: string }> {
+  const chain: Array<{ from: string; to: string; transition: string }> = [];
+  for (let to = identity; chain.length < MAX_TRANSITIONS;) {
+    const from = readHighWater(transitionFromKey(workspace, to)), transition = readHighWater(transitionKey(workspace, to));
+    if (from === null || transition === null || chain.some(link => link.from === from.sha256)) break;
+    chain.push({ from: from.sha256, to, transition: transition.sha256 });
+    to = from.sha256;
+  }
+  return chain;
+}
 
 /** The workspace identity marks are keyed by: the fingerprint verification computes for the ledger-row key. */
 export function workspaceIdentity(workspace: string): string {
@@ -123,12 +144,13 @@ export function readHeadMark(workspace: string, backend: HeadAnchorBackend, iden
 }
 
 /**
- * Read both marks before any store is read, so a seal during verification never puts the mark past the snapshot. With a
- * changed identity, the marks of the identity anchored at the path are read too (`previous`): the evidence written under
- * it stays in the store after a key rotation, so a cut made with the change is still reported until a person accepts it.
+ * Read both marks before any store is read, so a seal during verification never puts the mark past the snapshot. The
+ * marks of earlier identities are read too (`earlier`): the one anchored at the path when the identity changed, or each
+ * one a rotation carried the anchor from. The evidence written under them stays in the store, so a cut made with a key
+ * change is still reported; a carried rotation counts only with its signed record (`transitionProblem`).
  */
 export function captureHeadMarks(workspace: string, identity: string | null):
-  CapturedHeadMarks & { digests: Partial<Record<HeadAnchorBackend, string>>; identityChanged: boolean; previous?: CapturedHeadMarks } {
+  CapturedHeadMarks & { digests: Partial<Record<HeadAnchorBackend, string>>; identityChanged: boolean; earlier: EarlierIdentity[] } {
   const digests: Partial<Record<HeadAnchorBackend, string>> = {};
   const read = (backend: HeadAnchorBackend, at: string | null, keep: boolean): HeadMark | "unreadable" => {
     if (at === null) return { epoch: 0, mark: null };
@@ -141,8 +163,14 @@ export function captureHeadMarks(workspace: string, identity: string | null):
   let anchored: HighWaterEntry | null = null;
   try { anchored = readPathIdentity(workspace); } catch { /* an unreadable state reports its marks as unreadable */ }
   const identityChanged = anchored !== null && anchored.sha256 !== identity;
-  const previous = identityChanged && anchored !== null ? { sqlite: read("sqlite", anchored.sha256, false), jsonl: read("jsonl", anchored.sha256, false) } : undefined;
-  return { sqlite: read("sqlite", identity, true), jsonl: read("jsonl", identity, true), digests, identityChanged, ...(previous ? { previous } : {}) };
+  const marksOf = (at: string): CapturedHeadMarks => ({ sqlite: read("sqlite", at, false), jsonl: read("jsonl", at, false) });
+  let earlier: EarlierIdentity[] = [];
+  if (identityChanged && anchored !== null) earlier = [{ identity: anchored.sha256, to: identity ?? "", transition: null, marks: marksOf(anchored.sha256) }];
+  else if (identity !== null) {
+    try { earlier = transitionChain(workspace, identity).map(link => ({ identity: link.from, to: link.to, transition: link.transition, marks: marksOf(link.from) })); }
+    catch { earlier = [{ identity: "", to: identity, transition: "unreadable", marks: { sqlite: "unreadable", jsonl: "unreadable" } }]; }
+  }
+  return { sqlite: read("sqlite", identity, true), jsonl: read("jsonl", identity, true), digests, identityChanged, earlier };
 }
 
 const comparable = (mark: HeadMark | "unreadable"): mark is HeadMark & { mark: HighWaterEntry } =>
@@ -240,11 +268,65 @@ export function checkCapturedHead(captured: HeadMark | "unreadable", backend: He
   return compare(captured.mark.sequence, captured.mark.sha256, backend, history);
 }
 
-/** One store's comparison: under the current identity, and under the identity anchored at the path when it changed. */
-export interface StoreHeadView { readonly finding: HeadAnchorFinding; readonly previous?: HeadAnchorFinding }
+/** One store's comparison: under the current identity, and under each earlier identity (same order as `marks.earlier`). */
+export interface StoreHeadView { readonly finding: HeadAnchorFinding; readonly earlier: readonly HeadAnchorFinding[] }
 export function inspectStoreHead(marks: ReturnType<typeof captureHeadMarks>, backend: HeadAnchorBackend, history: StoreHistory): StoreHeadView {
-  const finding = checkCapturedHead(marks[backend], backend, history);
-  return marks.previous ? { finding, previous: checkCapturedHead(marks.previous[backend], backend, history) } : { finding };
+  return { finding: checkCapturedHead(marks[backend], backend, history),
+    earlier: marks.earlier.map(entry => checkCapturedHead(entry.marks[backend], backend, history)) };
+}
+
+type TransitionMeta = { auditType?: unknown; transitionSignature?: unknown; ownerSignature?: unknown; transition?: {
+  workspace?: unknown; from?: unknown; to?: unknown; fromPublicKeyPem?: unknown;
+  heads?: Partial<Record<HeadAnchorBackend, { position?: unknown; eventHash?: unknown } | null>> };
+  acceptance?: { workspace?: unknown; identity?: unknown; identityChange?: { from?: unknown } } };
+
+/** Whether a named head is still on the store's chain, at or before its present end. */
+function namedHeadHeld(workspace: string, backend: HeadAnchorBackend, head: { position?: unknown; eventHash?: unknown } | null | undefined,
+  history: StoreHistory): boolean {
+  if (head === null) return true;
+  if (typeof head?.position !== "number" || typeof head.eventHash !== "string" || head.position < 1) return false;
+  if (backend === "sqlite") return history.eventHashAt(head.position) === head.eventHash;
+  return readStoreHead(workspace, "jsonl", head.position).atMark === head.eventHash;
+}
+
+/**
+ * The signed record of one rotation this machine carried the anchor across, read from the verified SQLite snapshot. It
+ * counts only when it is signed by the earlier identity's own key (its public key must hash to the identity this
+ * machine recorded, never a key the store alone supplies), names this workspace and both identities, and the heads it
+ * names are still on the chain. A person's signed acceptance of that identity change counts too (`accept-head`).
+ */
+export function transitionProblem(db: Database.Database, workspace: string, link: { from: string; to: string; transition: string }): string | undefined {
+  const verdict = transitionVerdict(db, workspace, link);
+  return verdict === "transition" || verdict === "accepted" ? undefined : verdict;
+}
+
+/** "accepted": a person signed the identity change (and with it what the earlier identity's records showed). */
+function transitionVerdict(db: Database.Database, workspace: string, link: { from: string; to: string; transition: string }): "transition" | "accepted" | string {
+  const lead = "A key change at this path carried this machine's record forward, but ";
+  const history = sqliteStoreHistory(db);
+  const rows = db.prepare("SELECT meta_json FROM evidence_events WHERE session_id IN (?, ?) AND event_type = 'audit'").pluck()
+    .all(transitionSessionId(link.transition), acceptanceSessionId(link.transition)) as string[];
+  for (const raw of rows) {
+    try {
+      const meta = JSON.parse(raw) as TransitionMeta;
+      if (meta.auditType === LEDGER_HEAD_ACCEPTED_AUDIT && meta.acceptance !== undefined && typeof meta.ownerSignature === "string") {
+        const bytes = Buffer.from(canonicalize(meta.acceptance));
+        if (sha256Hex(bytes) === link.transition && meta.acceptance.workspace === workspaceScope(workspace) && meta.acceptance.identity === link.to
+          && meta.acceptance.identityChange?.from === link.from
+          && verifyAuditorSignatureBytes(workspace, "REPAIR_RECEIPT", bytes, Buffer.from(meta.ownerSignature)).valid) return "accepted";
+        continue;
+      }
+      const statement = meta.transition;
+      if (meta.auditType !== LEDGER_IDENTITY_TRANSITION_AUDIT || statement === undefined || typeof meta.transitionSignature !== "string"
+        || typeof statement.fromPublicKeyPem !== "string") continue;
+      if (sha256Hex(Buffer.from(canonicalize(statement))) === link.transition && statement.workspace === workspaceScope(workspace)
+        && statement.from === link.from && statement.to === link.to && sha256Hex(Buffer.from(statement.fromPublicKeyPem, "utf8")) === link.from
+        && verifyHexDigestAny(link.transition, meta.transitionSignature, [statement.fromPublicKeyPem])
+        && BACKENDS.every(backend => namedHeadHeld(workspace, backend, statement.heads?.[backend], history))) return "transition";
+    } catch { /* an unreadable row is not a transition */ }
+  }
+  return rows.length === 0 ? `${lead}the evidence ledger holds no signed record of that change.`
+    : `${lead}its record failed the earlier key's signature, the identity or the named-head check and was ignored.`;
 }
 
 /**
@@ -281,7 +363,12 @@ function acceptanceProblem(db: Database.Database, workspace: string, identity: s
     : `${lead}valid signed acceptance for that move: its acceptance record failed the owner signature, workspace, identity or position check and was ignored.`;
 }
 
-export interface SqliteHeadView extends StoreHeadView { readonly acceptanceProblems: Partial<Record<HeadAnchorBackend, string>> }
+export interface SqliteHeadView extends StoreHeadView {
+  readonly acceptanceProblems: Partial<Record<HeadAnchorBackend, string>>;
+  readonly transitionProblem?: string;
+  /** Index into `marks.earlier` of the first change a person accepted: records from there back were accepted with it. */
+  readonly acceptedFrom?: number;
+}
 
 /** Inside the verified SQLite snapshot: the SQLite comparison, and each moved epoch's signed acceptance. */
 export function inspectSqliteHeadAnchor(workspace: string, identity: string | null, marks: ReturnType<typeof captureHeadMarks>,
@@ -293,7 +380,16 @@ export function inspectSqliteHeadAnchor(workspace: string, identity: string | nu
     const problem = acceptanceProblem(db, workspace, identity, backend, captured, marks.digests[backend]);
     if (problem !== undefined) acceptanceProblems[backend] = problem;
   }
-  return { ...inspectStoreHead(marks, "sqlite", sqliteStoreHistory(db)), acceptanceProblems };
+  let carried: string | undefined, acceptedFrom: number | undefined;
+  for (const [index, entry] of marks.earlier.entries()) {
+    if (entry.transition === null) continue;
+    const verdict = entry.transition === "unreadable" ? "This machine's record of key changes at this path is unreadable."
+      : transitionVerdict(db, workspace, { from: entry.identity, to: entry.to, transition: entry.transition });
+    if (verdict === "accepted") { acceptedFrom = index; break; }
+    if (verdict !== "transition") { carried = verdict; break; }
+  }
+  return { ...inspectStoreHead(marks, "sqlite", sqliteStoreHistory(db)), acceptanceProblems, ...(carried ? { transitionProblem: carried } : {}),
+    ...(acceptedFrom === undefined ? {} : { acceptedFrom }) };
 }
 
 const missingStore = (position: number, backend: HeadAnchorBackend): HeadAnchorFinding => ({ checked: true, position, status: "store-missing",
@@ -310,15 +406,20 @@ export function workspaceHeadAnchor(marker: string | null, marks: ReturnType<typ
   const findings: Partial<Record<HeadAnchorBackend, HeadAnchorFinding>> = { sqlite: seen.sqlite?.finding, jsonl: seen.jsonl?.finding };
   const problems: string[] = [];
   let failed: HeadAnchorFinding | undefined;
-  for (const backend of BACKENDS) {
-    const captured = marks.previous?.[backend];
-    if (captured === undefined || !comparable(captured)) continue;
-    const finding = seen[backend]?.previous ?? missingStore(captured.mark.sequence, backend);
-    if (finding.problem !== undefined) {
-      problems.push(finding.problem);
-      failed ??= finding;
+  marks.earlier.forEach((entry, index) => {
+    if (seen.sqlite?.acceptedFrom !== undefined && index >= seen.sqlite.acceptedFrom) return;
+    for (const backend of BACKENDS) {
+      const captured = entry.marks[backend];
+      if (!comparable(captured)) continue;
+      const finding = seen[backend]?.earlier[index] ?? missingStore(captured.mark.sequence, backend);
+      if (finding.problem !== undefined) {
+        problems.push(finding.problem);
+        failed ??= finding;
+      }
     }
-  }
+  });
+  // A carried key change without its valid signed record is an identity change, as if nothing had been carried.
+  const carriedUnproven = marks.earlier.some(entry => entry.transition !== null) && (seen.sqlite === undefined || seen.sqlite.transitionProblem !== undefined);
   for (const backend of BACKENDS) {
     const captured = marks[backend];
     if (captured !== "unreadable" && captured.epoch > 0) {
@@ -336,7 +437,7 @@ export function workspaceHeadAnchor(marker: string | null, marks: ReturnType<typ
       failed ??= finding;
     }
   }
-  const primary = failed ?? (marks.identityChanged ? { checked: true, position: null, status: "identity-changed" as const } : undefined) ?? (marker === "postgres" ? { checked: false, position: null, status: "unsupported-backend" as const }
+  const primary = failed ?? (marks.identityChanged || carriedUnproven ? { checked: true, position: null, status: "identity-changed" as const } : undefined) ?? (marker === "postgres" ? { checked: false, position: null, status: "unsupported-backend" as const }
     : marker === "jsonl" ? findings.jsonl : findings.sqlite) ?? { checked: false, position: null, status: "not-checked" as const };
   return { report: { checked: primary.checked, position: primary.position, status: primary.status }, problems };
 }
