@@ -57,6 +57,18 @@ export interface RemoteContainmentReceipt {
   readonly detail: string;
 }
 
+/**
+ * The receipt AMC records (`remote` on the NATIVE_SHELL_CONFINEMENT row). AMC adds `outcome` itself, for every backend:
+ * the exit code, timeout, cancellation, output and refusal came from the host and AMC did not observe them, so they
+ * are reported by the host, not proven. The type has no proven value, so no backend can record a claimed outcome as one.
+ */
+export interface RecordedRemoteReceipt extends RemoteContainmentReceipt {
+  readonly outcome: "reported-by-host-not-proven";
+}
+
+const recorded = (receipt: RemoteContainmentReceipt): RecordedRemoteReceipt =>
+  ({ ...receipt, provenByAmc: false, outcome: "reported-by-host-not-proven" });
+
 /** What a backend returns. A refusal never ran anything; a result carries the command's own facts. */
 export type RemoteExecutionResult =
   | { readonly kind: "refused"; readonly reason: string; readonly receipt: RemoteContainmentReceipt }
@@ -96,7 +108,7 @@ const MAX_OUTPUT_BYTES = 64_000;
 
 function refusedOutcome(reason: string, cancelled: boolean, receipt?: RemoteContainmentReceipt): SandboxOutcome {
   return { confined: false, backend: "none", failure: { kind: "unavailable", reason }, exitCode: null, timedOut: false, cancelled,
-    stdout: "", stderr: "", writableRoots: [], treeExitProven: false, ...(receipt ? { remote: receipt } : {}) };
+    stdout: "", stderr: "", writableRoots: [], treeExitProven: false, ...(receipt ? { remote: recorded(receipt) } : {}) };
 }
 
 /**
@@ -136,5 +148,5 @@ export async function runRemoteShell(backendName: string, input: {
   // claim, with the claim and `provenByAmc: false` in the receipt; a real backend needs that split in the outcome type.
   return { confined: result.receipt.claimed.isolation !== "none", backend: "none", failure: null, exitCode: result.exitCode,
     timedOut: result.timedOut, cancelled: result.cancelled, stdout: scrub(result.stdout), stderr: scrub(result.stderr),
-    writableRoots: policy.writableRoots, treeExitProven: result.treeExitProven, droppedBytes: result.droppedBytes, remote: result.receipt };
+    writableRoots: policy.writableRoots, treeExitProven: result.treeExitProven, droppedBytes: result.droppedBytes, remote: recorded(result.receipt) };
 }

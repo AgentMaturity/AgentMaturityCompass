@@ -96,7 +96,7 @@ export interface SandboxOutcome {
   readonly cancelled?: boolean;
   readonly droppedBytes?: number;
   /** HP-17: present only when a remote execution backend was selected; its isolation claim, never proven by AMC. */
-  readonly remote?: import("./remoteExecution.js").RemoteContainmentReceipt;
+  readonly remote?: import("./remoteExecution.js").RecordedRemoteReceipt;
   readonly enforcement?: {
     readonly boundary: "linux-bwrap" | "macos-seatbelt";
     readonly hostWrites: "declared-roots-only";

@@ -64,6 +64,10 @@ about writes, and what it did about the network. AMC cannot check a boundary on 
 says `provenByAmc: false`. This follows the same honesty rule as the local sandbox records: AMC reports what it
 established, and a claim stays labelled as a claim.
 
+The outcome is a claim too. AMC did not watch the command run, so the exit status, timeout, cancellation, output and
+any refusal are what the host reported. AMC adds `outcome: "reported-by-host-not-proven"` to the recorded receipt for
+every backend, whatever the backend returns, and the record type has no value that says proven.
+
 On timeout and cancellation, the backend must stop the whole command, not just its first process, and say so in the
 result. A backend that throws is recorded as a runner failure, and whether the command ran is reported as unknown.
 
