@@ -178,10 +178,18 @@ Keys are stable; lanes cite them.
   `release` purpose), reviewed (person, exact tree digest), unreviewed; new roots and marked skills (agent-written,
   changed in session, imported, plugin) load only signed or reviewed; scan findings quarantine; same-session changes
   never load; `paths` activation; `amc skills list|inbox|review|sign`; floor `extensions.unreviewedSkills`.
+  Lane `plugin-git` (2026-11-25): a fetched plugin's skills carry their source (URL and commit) in `amc skills list`
+  and the signed discovery row. Implemented, NOT TESTED; never fetched from a real remote. `paths` activation across
+  turns not changed: the session's existing touched-path reader (createSessionTouchedPaths) reduces each file to its
+  folder for instruction discovery, so a file-level reader would be new code.
 - HP-30 Plugins: `.claude-plugin` not read; no git or URL marketplace add.
   Lane `skills` (2026-11-24): `amc skills add-plugin <local folder>` reads the manifest; skills held as
   `<plugin>:<skill>` until reviewed; hooks, MCP servers, commands, agents listed only. Git/URL add not built
   (follow-up: pin by commit, no install scripts, quarantine until reviewed).
+  Lane `plugin-git` (2026-11-25): `amc skills add-plugin --git <https url> --commit <40-hex>`: person at a terminal types
+  the host, https only, full commit pinned and checked against `FETCH_HEAD`, hardened git (no hooks, filters, LFS, links,
+  submodules, credentials, redirects), tree checked before checkout, no install step, then the local-folder path; source
+  shown in `amc skills list` and the signed discovery row. Implemented, NOT TESTED; never fetched from a real remote.
 - HP-31 MCP: bounded prompt listing and explicit operator use, plus signed opt-in sampling through the approved session model on POSIX initialize-era stdio. The organisation floor can disable sampling. Signed prompt and sampling decisions are visible in `amc session show`. C22 adds signed executable entry-file and catalog review pins, explicit acknowledgement for indirect launchers, and a pin state in the harness record. An organisation floor for unpinned launchers is a managed-policy follow-up.
 - HP-32 No agent-as-model endpoint; no TypeScript SDK. Checked 2026-11-25 (Codex task C21): `/api/v1/chat/completions`
   is not handler-less; it answers 308 to the model bridge (`/bridge/openai/v1/chat/completions`), which existing model

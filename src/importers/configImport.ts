@@ -16,7 +16,7 @@ const lstatOrNull = (path: string): Stats | null => lstatSync(path, { throwIfNoE
  * permission allow-lists are reported and dropped (AMC never widens from another tool's settings); deny rules are
  * printed as candidates for stricter AMC policy, for a person to add. Nothing follows a symbolic link or runs anything.
  */
-const LIMITS = Object.freeze({ files: 256, bytes: 2 * 1024 * 1024, settingsBytes: 256 * 1024 });
+export const IMPORT_LIMITS = Object.freeze({ files: 256, bytes: 2 * 1024 * 1024, settingsBytes: 256 * 1024 });
 
 export interface ConfigImportReport {
   readonly source: string;
@@ -31,7 +31,7 @@ export interface ConfigImportReport {
  * the bounds. Every write goes through writeContained under the AMC home (each folder on the way checked, an exclusive
  * no-follow temporary, a rename over nothing), so a link planted in AMC's home cannot redirect it.
  */
-function copyTree(from: string, home: string, toRel: string): void {
+export function copyTree(from: string, home: string, toRel: string): void {
   let files = 0, bytes = 0;
   const walk = (rel: string, depth: number): void => {
     if (depth > 6) throw new Error("folder too deep");
@@ -40,8 +40,8 @@ function copyTree(from: string, home: string, toRel: string): void {
       const stat = lstatSync(join(from, path));
       if (stat.isSymbolicLink() || !(stat.isFile() || stat.isDirectory())) throw new Error(`${path} is a link or special file`);
       if (stat.isDirectory()) { ensureContainedDir(home, `${toRel}/${path}`); walk(path, depth + 1); continue; }
-      if (++files > LIMITS.files || (bytes += stat.size) > LIMITS.bytes) throw new Error("folder too large");
-      const content = readContainedOrNull(from, path, LIMITS.bytes);
+      if (++files > IMPORT_LIMITS.files || (bytes += stat.size) > IMPORT_LIMITS.bytes) throw new Error("folder too large");
+      const content = readContainedOrNull(from, path, IMPORT_LIMITS.bytes);
       if (content === null) throw new Error(`${path} vanished`);
       if (lstatOrNull(join(home, toRel, path)) !== null) throw new Error(`${path} already exists in the target`);
       writeContained(home, `${toRel}/${path}`, content, 0o644);
@@ -97,7 +97,7 @@ function readSettings(source: string): { settings: ConfigImportReport["settings"
   const settings: { file: string; finding: string }[] = [], deny: string[] = [];
   for (const file of ["settings.json", "settings.local.json"]) {
     let bytes: Buffer | null;
-    try { bytes = readContainedOrNull(source, file, LIMITS.settingsBytes); }
+    try { bytes = readContainedOrNull(source, file, IMPORT_LIMITS.settingsBytes); }
     catch (error) { settings.push({ file, finding: `not read: ${error instanceof Error ? error.message : String(error)}` }); continue; }
     if (bytes === null) continue;
     let parsed: Record<string, unknown>;

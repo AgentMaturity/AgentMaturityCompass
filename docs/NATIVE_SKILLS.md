@@ -114,8 +114,36 @@ climbs out with `..`, or breaks a limit, makes the skill a listed problem. Files
 `amc skills add-plugin <folder>` adds a plugin from a folder on this machine that holds `.claude-plugin/plugin.json`.
 AMC reads `name` and `skills` (default: the `skills` folder; each path must stay inside the plugin folder). The plugin's
 skills appear as `<plugin>:<skill>` and load only once reviewed or signed. Its hooks, MCP servers, commands and agents are
-listed, never started. If the manifest changes, AMC stops reading the plugin until you add it again. Adding from git or a
-web address is not built: nothing is fetched or installed.
+listed, never started. If the manifest changes, AMC stops reading the plugin until you add it again.
+
+`amc skills add-plugin --git <url> --commit <sha>` fetches a plugin from git at one commit. This is implemented but NOT
+TESTED, and it has never fetched from a real remote. The rules:
+
+- You run it at an interactive terminal; an AI agent's process, or a workspace in agent mode, is refused before anything
+  is fetched. AMC has no signed host allow-list for skills or extensions, so you confirm the host by typing it (for
+  example `github.com`), and then type `add` once the plugin's manifest has been read.
+- The commit must be the full 40-character lowercase id. Branches, tags and short ids are refused. A SHA-256 repository
+  (64-character ids) is not supported. The server must allow fetching a commit by its id, as GitHub does.
+- Only `https://` URLs are accepted. `ssh://`, `git@host:path`, `file://`, `ext::`, a URL with a user name or password, a
+  URL that starts with `-`, and one with spaces, control or non-ASCII characters are refused.
+- AMC runs the system `git` with an argument list (no shell) and a fresh environment (`GIT_CONFIG_NOSYSTEM=1`,
+  `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_TERMINAL_PROMPT=0`, empty `GIT_ASKPASS`, `GIT_LFS_SKIP_SMUDGE=1`,
+  `GIT_ALLOW_PROTOCOL=https`, `HOME` set to the empty temporary folder so no `~/.gitconfig` or `~/.netrc` is read), and
+  with hooks, filters, LFS, symbolic links, fsmonitor, submodules, credential helpers, redirects and every protocol but
+  https turned off. It runs `git init`, `git fetch --depth=1 --no-tags --no-recurse-submodules -- <url> <sha>`, checks
+  that `FETCH_HEAD` is exactly that commit, and lists the tree before checkout: a symbolic link, a submodule or any entry
+  that is not a regular file is refused, as is a tree of more than 256 files or 2 MiB. Each git step has a timeout (120
+  seconds for the fetch, 30 for the rest) and a 1 MiB output bound. The fetch's download size is bounded only by its
+  timeout.
+- No install or build step ever runs, and nothing from the fetched tree is executed.
+- The work happens in a new folder under `<AMC home>/state` (refused when AMC's home is inside the workspace), which is
+  removed on every path, Ctrl-C included. The tree, without `.git`, is copied (links and special files refused again) and
+  then read like a local folder. After you type `add` it moves to `<AMC home>/claude-plugins/<name>-<commit>`; when that
+  folder already exists the add is refused before you are asked.
+- The plugin's record keeps the URL and the commit. `amc skills list` and `inbox` show "fetched from <url> at <commit>"
+  beside each of its skills, and the session's signed skill discovery row names the same source. The record itself lives
+  in `<AMC home>/state/skill-trust.json`, which is not signed. Adding the same plugin at another commit lands in another
+  folder, so each of its skills needs a new review. The folder of the earlier commit is left in place.
 
 ### Importing from Claude Code or Codex
 

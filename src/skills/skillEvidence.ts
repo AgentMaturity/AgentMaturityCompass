@@ -12,13 +12,16 @@ const SKILL_DISCOVERY_AUDIT = "NATIVE_SKILL_DISCOVERY";
 const SKILL_LOAD_AUDIT = "NATIVE_SKILL_LOAD";
 const MAX_ROWS = 128;
 
+/** HP-30: a fetched plugin's "<url> at <commit>", so the signed row names where its skills came from. */
+const source = (governance: GovernedSkill["governance"]): { source?: string } => governance.source === undefined ? {} : { source: governance.source };
+
 export function skillDiscoveryRow(catalog: GovernedSkillCatalog, sessionId: string): Record<string, unknown> {
   return { schemaVersion: "2026-11-24", auditType: SKILL_DISCOVERY_AUDIT, sessionId,
     loadable: catalog.skills.slice(0, MAX_ROWS).map(skill => ({ name: skill.name, tier: skill.governance.tier, scope: skill.governance.scope,
       origin: skill.governance.origin, digest: skill.digest, treeSha256: skill.governance.treeSha256, sourcePath: skill.sourcePath,
-      shadows: skill.governance.shadows })),
+      shadows: skill.governance.shadows, ...source(skill.governance) })),
     held: catalog.held.slice(0, MAX_ROWS).map(held => ({ name: held.name, state: held.state, scope: held.governance.scope,
-      treeSha256: held.governance.treeSha256, sourcePath: held.sourcePath, shadows: held.governance.shadows })),
+      treeSha256: held.governance.treeSha256, sourcePath: held.sourcePath, shadows: held.governance.shadows, ...source(held.governance) })),
     truncated: catalog.skills.length > MAX_ROWS || catalog.held.length > MAX_ROWS };
 }
 

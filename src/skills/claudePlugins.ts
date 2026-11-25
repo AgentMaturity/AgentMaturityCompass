@@ -11,7 +11,8 @@ import type { AddedPlugin } from "./skillTrustStore.js";
  *
  * Reading is bounded (64 KiB manifest, 16 skill paths) and contained: the manifest is read without following a link, a
  * skill path must be relative and stay inside the plugin folder, and the catalog itself refuses a symbolic-link root.
- * Nothing in the folder is executed. Only a local folder can be added; fetching a plugin from git or a URL is not built.
+ * Nothing in the folder is executed. A plugin is added from a local folder, or fetched at one pinned commit over https
+ * (src/skills/pluginGitFetch.ts) into AMC's home and then read here like a local folder.
  */
 const PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
 const PLUGIN_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -54,7 +55,7 @@ export function readClaudePluginManifest(root: string): ClaudePluginManifest {
 }
 
 /** The skill roots of the added plugins, each with its plugin's name as the namespace. A plugin whose manifest changed or vanished contributes none. */
-export function pluginSkillLayers(plugins: readonly AddedPlugin[]): { readonly root: string; readonly namespace: string }[] {
+export function pluginSkillLayers(plugins: readonly AddedPlugin[]): { readonly root: string; readonly namespace: string; readonly source?: string }[] {
   return plugins.flatMap(plugin => {
     let manifest: ClaudePluginManifest;
     try { manifest = readClaudePluginManifest(plugin.root); }
@@ -66,6 +67,7 @@ export function pluginSkillLayers(plugins: readonly AddedPlugin[]): { readonly r
       process.stderr.write(`AMC did not read plugin ${plugin.name}: its manifest changed since it was added; a person adds it again with amc skills add-plugin\n`);
       return [];
     }
-    return manifest.skillPaths.map(rel => ({ root: join(plugin.root, rel), namespace: plugin.name }));
+    const source = plugin.source === undefined ? {} : { source: `${plugin.source.url} at ${plugin.source.commit}` };
+    return manifest.skillPaths.map(rel => ({ root: join(plugin.root, rel), namespace: plugin.name, ...source }));
   });
 }
