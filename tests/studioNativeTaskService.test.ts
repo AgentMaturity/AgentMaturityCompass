@@ -265,7 +265,7 @@ function movingLedger(ledger: string) {
     return Object.assign(Object.create(Object.getPrototypeOf(stats)), stats, { mtimeMs: stats.mtimeMs + ++bump });
   }) as typeof fs.lstatSync;
   syncBuiltinESMExports();
-  return { move(reads: number) { calls = 3 * reads; }, get pending() { return calls; }, get seen() { return seen; },
+  return { move(reads: number) { calls = 4 * reads; }, get pending() { return calls; }, get seen() { return seen; },
     appendOnCall(n: number, append: () => void) { appendAt = seen + n; write = append; }, get appended() { return write === undefined && appendAt > 0; },
     restore() { fs.lstatSync = real; syncBuiltinESMExports(); } };
 }
@@ -305,8 +305,9 @@ test("a writer appending between Studio's pre-verify read and the verifier makes
   const task = await idle(s, (await s.start(actor, input("Synthetic moved verify."))).taskId);
   const ledger = movingLedger(join(fs.realpathSync(root), ".amc", "evidence.sqlite"));
   try {
-    // Verify reads after close (lstat 1-3), then the pre-verify head (4-6): append as that read finishes.
-    ledger.appendOnCall(6, () => appendForeignSession(root));
+    // Each history read lstats the ledger four times (HP-52 added the lifecycle-record read). Verify reads after close
+    // (lstat 1-4), then the pre-verify head (5-8): append as that read finishes.
+    ledger.appendOnCall(8, () => appendForeignSession(root));
     const verified = await s.verify(actor, task.taskId, 1);
     expect(ledger.appended).toBe(true);
     expect(verified).toMatchObject({ verification: "failed", error: expect.stringContaining("Recorded history changed during verification") });
