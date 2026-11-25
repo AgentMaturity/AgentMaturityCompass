@@ -113,6 +113,10 @@ const REVIEWED_RUNTIME_OR_NON_EVIDENCE = new Set([
   // HP-22: src/managed/managedReport.ts labels where an effective setting came from (organisation floor or workspace)
   // in `amc managed show`; a report label, never a ledger meta.source. ("default" is already listed above.)
   "managed", "workspace",
+  // HP-26: src/eval/crossVendorReview.ts ReviewRoute.source says whether a model route was read from a session's recorded
+  // request headers or declared by the operator (--author-provider, an ACP delegate's hosts entry, the judge's own route).
+  // It sits inside meta.authorRoutes / meta.reviewerRoute of CROSS_VENDOR_REVIEW rows, never as a ledger meta.source.
+  "declared", "session-record",
 ]);
 
 function sourceFiles(dir: string): string[] {
