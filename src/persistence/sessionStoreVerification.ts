@@ -35,6 +35,7 @@ import { join } from "node:path";
 import { validateSurfaceCompactions } from "../session/surfaceCompaction.js";
 import { overflowRetryProblems } from "../session/overflowRetryRule.js";
 import { routeFailoverProblems } from "../session/routeFailoverRule.js";
+import { historyRuleProblems } from "../session/historyRule.js";
 import { legacyLedgerRowKeys, operationalSessionProblems } from "../keys/operationalLedgerReader.js";
 import { boundProviderKey, keysetAnchoring } from "../keys/keyset.js";
 import { isLegacyEmptySeal, verifySessionRecords } from "./sessionRecordVerification.js";
@@ -401,5 +402,6 @@ function verifyFullHistory(workspace: string, rows: readonly EvidenceEvent[], tr
   catch (error) { errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`); }
   for (const problem of overflowRetryProblems(rows)) errors.push(`Session overflow retry invalid: ${problem}`);
   for (const problem of routeFailoverProblems(rows)) errors.push(`Session route switch invalid: ${problem}`);
+  for (const problem of historyRuleProblems(rows)) errors.push(`Session history rule invalid: ${problem}`); // HP-53/HP-54
   return errors;
 }

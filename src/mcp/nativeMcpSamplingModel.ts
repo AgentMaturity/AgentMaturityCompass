@@ -29,8 +29,12 @@ function sampledSession(parent: SessionService, redact: (text: string) => string
   const service = redactingSessionFor(new SessionService(parent.workspace));
   return new Proxy(service, {
     get(target, key, receiver) {
-      if (key === "recordAssistantBlock") return (block: Parameters<SessionService["recordAssistantBlock"]>[0]) =>
-        target.recordAssistantBlock({ ...block, content: redact(typeof block.content === "string" ? block.content : block.content.toString("utf8")) });
+      if (key === "recordAssistantBlock") return (block: Parameters<SessionService["recordAssistantBlock"]>[0]) => {
+        const text = typeof block.content === "string" ? block.content : block.content.toString("utf8"), content = redact(text);
+        // HP-53: a signature covers the original text; redacted text keeps none, so it is never sent back as signed.
+        const { anthropic, ...rest } = block;
+        return target.recordAssistantBlock(content === text && anthropic !== undefined ? { ...rest, anthropic, content } : { ...rest, content });
+      };
       return Reflect.get(target, key, receiver);
     }
   });

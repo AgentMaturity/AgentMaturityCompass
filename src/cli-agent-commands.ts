@@ -141,7 +141,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--trust-workspace", "trust this workspace's signed configuration (key set, tools policy and presets) on this machine, recording the consent in the AMC home; otherwise a workspace this machine never trusted is refused (AMC_TRUST_WORKSPACE=1 for headless hosts)")
     .option("--web-search-searxng <origin>", WEB_SEARCH_SEARXNG_HELP)
     .option("--max-tokens <n>", "output-token limit per request (default 512)"),
-    "enabled or disabled: DeepSeek (tools-free chat requires disabled), Gemini (includeThoughts) and Ollama (think); Anthropic thinking cannot continue a chat")
+    "enabled or disabled: DeepSeek (tools-free chat requires disabled), Anthropic, Gemini (includeThoughts) and Ollama (think)")
     .option("--max-steps <n>", "model steps per turn (default 8, or 2 for stub)")
     .option("--context-window <tokens>", "override the reviewed model context window for automatic compaction")
     .option("--compact-threshold <fraction>", "use ratio trigger instead of the catalog token reserve (0.5-0.95; requires --context-window)")
@@ -183,7 +183,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--mcp-config-sha256 <digest>", "refuse an MCP config changed from these exact reviewed bytes; one per --mcp-config, in the same order", collectOption)
     .option("--mcp <id>", "mount a scoped server from .amc/mcp or <AMC home>/mcp by id (project:<id> or user:<id> when both exist); repeatable", collectOption)
     .option("--max-tokens <n>", "provider max_tokens for each request"),
-    "enabled or disabled: DeepSeek, Anthropic (tools-free: adaptive, or manual with --thinking-budget), Gemini (includeThoughts) and Ollama (think)")
+    "enabled or disabled: DeepSeek, Anthropic (adaptive, or manual with --thinking-budget), Gemini (includeThoughts) and Ollama (think)")
     .option("--max-steps <n>", "how many model steps one turn may take")
     .option("--context-window <tokens>", "override the reviewed model context window for automatic compaction")
     .option("--compact-threshold <fraction>", "use ratio trigger instead of the catalog token reserve (0.5-0.95; requires --context-window)")

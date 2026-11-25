@@ -54,6 +54,7 @@ import { projectNativeRunUsage, renderNativeRunUsage, type NativeRunUsage } from
 import { projectNativeRunDiagnostics, renderNativeRunDiagnostics, type NativeRunDiagnostic } from "./nativeFailureGuidance.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "../session/sessionOrphanDisposition.js";
 import { compactionSummaryRows } from "./compaction/summaryPrompt.js";
+import { failedRequestBlocks } from "../session/historyRule.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 import { findSubjectErasureCandidates, findSubjectErasureHistory, SubjectErasureLookupIncomplete } from "../vault/dsarErasure.js";
 
@@ -116,8 +117,9 @@ function sessionEvents(workspace: string, sessionId: string): EvidenceEvent[] {
 function assistantTextOf(workspace: string, events: readonly EvidenceEvent[]): string[] {
   const out: string[] = [];
   const inSummaryStep = compactionSummaryRows(events);
+  const failed = failedRequestBlocks(events); // HP-54: a cut-off reply the loop asked again is not the answer
   for (const event of events) {
-    if (event.event_type !== "assistant/block") continue;
+    if (event.event_type !== "assistant/block" || failed.get(event.id) === true) continue;
     const meta = JSON.parse(event.meta_json) as { blockKind?: unknown };
     if (meta.blockKind !== "text" || inSummaryStep(event)) continue;
     const payload = readEventPayload(workspace, event);

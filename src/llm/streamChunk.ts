@@ -28,6 +28,7 @@
  */
 import type { SurfaceKind } from "../session/sessionTypes.js";
 import type { GeminiPartMeta } from "../session/geminiPartMeta.js";
+import type { AnthropicThinkingMeta } from "../session/anthropicThinkingMeta.js";
 import { assertNever } from "./exhaustive.js";
 import type { LlmFailure } from "./llmFailure.js";
 
@@ -83,6 +84,8 @@ export interface ThinkingContentBlock {
   readonly kind: "thinking";
   readonly text: string;
   readonly gemini?: GeminiPartMeta;
+  /** HP-53: an Anthropic block's signature, or a `redacted_thinking` block's data (empty text), exactly as received. */
+  readonly anthropic?: AnthropicThinkingMeta;
 }
 
 /** A tool invocation requested by the model. */

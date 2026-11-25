@@ -7,6 +7,7 @@ import { UNSIGNED_EVIDENCE_STORE } from "../ledger/ledgerConnection.js";
 import { deriveRequestsFromEvents } from "../llm/request/deriveRequest.js";
 import { overflowRetryProblems } from "../session/overflowRetryRule.js";
 import { routeFailoverProblems } from "../session/routeFailoverRule.js";
+import { historyRuleProblems } from "../session/historyRule.js";
 import { REWIND_FINISHED_AUDIT, REWIND_INTENDED_AUDIT } from "../session/sessionRewind.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { FORK_AFTER_REWIND_AUDIT } from "../session/sessionRewindEvidence.js";
@@ -159,7 +160,8 @@ function needsWorkspaceProof({ id, rows }: NativeEvidence, subjects: ReadonlySet
 }
 
 async function verifyWithoutWorkspaceProof(workspace: string, rows: readonly EvidenceEvent[]): Promise<boolean> {
-  if (turnVerificationErrors(rows).length || overflowRetryProblems(rows).length || routeFailoverProblems(rows).length) return false;
+  if (turnVerificationErrors(rows).length || overflowRetryProblems(rows).length || routeFailoverProblems(rows).length
+    || historyRuleProblems(rows).length) return false;
   return withBoundedVerificationReads(workspace, async () => {
     // Loaded lazily, as in runReport: a native route must never evaluate the optional pi modules.
     const { piAiEncodersFromEvents } = await import("../llm/providers/piAi/piAiAdapter.js");

@@ -343,9 +343,6 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (provider === "deepseek" && tools === "none" && options.thinking !== "disabled" && options.effort !== "off") {
         throw new Error("Tools-free DeepSeek chat requires --thinking disabled from its first turn. Signed reasoning is never discarded; select tools explicitly for thinking replay.");
       }
-      if (provider === "anthropic" && options.thinking === "enabled") {
-        throw new Error("Anthropic thinking cannot continue a chat: anthropic-messages@4 cannot replay a signed thinking block, so the second turn would be refused before spend (D-01). Use agent-loop run --tools none for one thinking turn.");
-      }
     } catch (error) { io.error(error instanceof Error ? error.message : "Invalid reasoning or route options."); io.fail(); return; }
     const approvalMode = options.approvalMode === undefined ? undefined : parseApprovalMode(options.approvalMode);
     if (approvalMode !== undefined && !approvalMode.ok) { io.error(approvalMode.reason); io.fail(); return; }

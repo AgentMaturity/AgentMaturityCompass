@@ -8,8 +8,8 @@
  *   only "at effort `high` or below".
  * - Anthropic, "Effort" (platform.claude.com/docs/en/build-with-claude/effort): the models that take
  *   `output_config.effort`; `max` is listed for all of them except Claude Opus 4.5.
- * Models that think by default are otherwise left as they are: AMC omits their thinking blocks when it sends history
- * back (D-01), which is not verified against the API for tool use (RESULT.md, "Needs a lane").
+ * Models that think by default are otherwise left as they are. Their thinking blocks are recorded with their signature
+ * and sent back unchanged within a tool-use turn (HP-53); earlier turns' blocks are omitted. Not verified against the API.
  */
 import { LlmCapabilityError } from "../adapter/providerCapabilities.js";
 

@@ -7,18 +7,18 @@
  *
  *   - OpenAI Chat / Responses and every OpenAI-compatible route: `reasoning_effort` would be sent, but both decoders
  *     refuse reasoning output and admission marks `thinking-output` unsupported (deferred, D-05).
- *   - Anthropic: thinking blocks are recorded but `anthropic-messages@4` cannot replay them with a signature, so a
- *     thinking request (`adaptive`, or manual `enabled` with `budget_tokens`) is admitted only for a tools-free,
- *     single-turn run. A resumed or multi-turn session is refused at prepare by capability admission
- *     (`thinking-replay`), before spend (deferred signed replay, D-01). `--reasoning-effort` alone is
+ *   - Anthropic: thinking blocks are recorded with their signature (HP-53), and `anthropic-messages@6` sends the
+ *     current turn's blocks back unchanged within a tool-use turn under history rule 2; earlier turns' blocks are
+ *     omitted. A session recorded before that (history rule 1) is still refused at prepare when its history holds
+ *     thinking. Not verified against the live API. `--reasoning-effort` alone is
  *     `output_config.effort`; whether the model then thinks depends on the model (src/llm/providers/
  *     anthropicThinkingDefaults.ts refuses the settings Anthropic documents as a 400, per model).
  *
  * HP-10 adds `--effort` (off, low, medium, high, max) as one scale over the same rule: each level becomes the provider's
  * own flag through {@link EFFORT_TABLE}, only where the provider has a value of that name, so the table is one-to-one per
  * provider and the signed header's wire value names the level asked for. A level a provider lacks is refused in words
- * before any row exists; nothing is dropped or moved to a neighbouring level. The two refusals above stand: their
- * recorded reasons (no reasoning decoder for OpenAI; no signed thinking replay for Anthropic) are still true.
+ * before any row exists; nothing is dropped or moved to a neighbouring level. The OpenAI refusal above stands: its
+ * recorded reason (no reasoning decoder) is still true.
  *
  * The caller validates the result through the provider contract (`deepseekParams`, `geminiParams`, `ollamaParams`).
  */
@@ -135,9 +135,6 @@ export function reasoningParamsFor(providerId: string, requested: ReasoningOptio
       if (tokens !== undefined && (tokens < ANTHROPIC_MIN_BUDGET || tokens >= context.maxTokens)) {
         throw new Error(`--thinking-budget must be at least ${ANTHROPIC_MIN_BUDGET} and below --max-tokens (${context.maxTokens}).`);
       }
-      if (context.tools !== "none") {
-        throw new Error("Anthropic thinking is admitted only with --tools none: anthropic-messages@4 cannot replay a signed thinking block beside tool calls (signed replay is deferred, D-01). A resumed session is refused at prepare for the same reason.");
-      }
       return { thinking: tokens === undefined ? { type: "adaptive" } : { type: "enabled", budget_tokens: tokens }, ...outputConfig };
     }
     case "gemini": case "gemini-audio": {
@@ -166,6 +163,6 @@ export function reasoningParamsFor(providerId: string, requested: ReasoningOptio
     }
     default:
       throw new Error(`--thinking, --reasoning-effort and --thinking-budget are not admitted for provider ${JSON.stringify(providerId)}: `
-        + "native reasoning controls reach deepseek, anthropic (tools-free), gemini and ollama; OpenAI reasoning output is not decoded yet (D-05).");
+        + "native reasoning controls reach deepseek, anthropic, gemini and ollama; OpenAI reasoning output is not decoded yet (D-05).");
   }
 }
