@@ -63,6 +63,7 @@ export const EVIDENCE_EMITTERS: readonly EmitterEntry[] = [
 export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: string }> = [
   { module: "src/session/sessionSpine.ts", why: "Native inbox and steering refusal bookkeeping, never maturity evidence." },
   { module: "src/session/sessionOrphanRepair.ts", why: "Owner acknowledgement of missing session lifecycle evidence." },
+  { module: "src/session/ledgerHeadAcceptance.ts", why: "Owner acceptance of an older evidence head on this machine; never maturity evidence." },
   { module: "src/vault/dsarWorkflowRecords.ts", why: "data subject request decisions and reports, operational bookkeeping and never maturity evidence" },
   { module: "src/session/sessionReplayReceipt.ts", why: "offline replay comparison bookkeeping, never new agent performance evidence" },
   { module: "src/prompt/context/nativeCompositionContext.ts", why: "native composition and context source commitments; configuration bookkeeping, never maturity evidence" },

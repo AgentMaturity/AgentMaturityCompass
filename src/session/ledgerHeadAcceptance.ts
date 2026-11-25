@@ -1,0 +1,105 @@
+/**
+ * `amc session accept-head --reason <why>`: a person accepts that this workspace's evidence now ends earlier than this
+ * machine last recorded (an older copy restored on purpose, or a store moved aside by `amc verify --repair --apply`).
+ *
+ * A person's act: it needs an interactive terminal, no agent marker and a workspace not in agent mode (the same gate as
+ * `amc session verify --quarantine`), an owner signature with the auditor key, and the typed word `accept`. It writes
+ * one signed row (LEDGER_HEAD_ACCEPTED) naming who accepted which older head and why, and only after that row commits
+ * does it start a new epoch of the machine mark at the store's current head (`ledgerHeadAnchor.ts`).
+ */
+import { realpathSync } from "node:fs";
+import { hostname, userInfo } from "node:os";
+import { openLedger } from "../ledger/ledger.js";
+import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
+import { readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
+import { jsonlLockPath } from "../persistence/jsonl/jsonlEventLog.js";
+import { JsonlWriterLock } from "../persistence/jsonl/jsonlWriterLock.js";
+import { workspaceScope } from "../keys/highWater.js";
+import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
+import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
+import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
+import { ACCEPT_HEAD_COMMAND, moveHeadMark, readHeadMark, readStoreHead, storeHoldsMark, type HeadAnchorBackend } from "./ledgerHeadAnchor.js";
+
+export const LEDGER_HEAD_ACCEPTED_AUDIT = "LEDGER_HEAD_ACCEPTED";
+const MAX_REASON = 512;
+
+export interface HeadChange {
+  readonly backend: HeadAnchorBackend;
+  readonly epoch: number;
+  readonly recorded: { readonly position: number; readonly eventHash: string };
+  readonly store: { readonly position: number; readonly eventHash: string | null };
+}
+
+function operator(workspace: string) {
+  const gate = interactiveOperator({ workspace });
+  if (!gate.ok) throw new Error(`A person must run ${ACCEPT_HEAD_COMMAND} in a terminal. Refused because ${operatorRefusalText(gate)}.`);
+  return { user: userInfo().username, host: hostname(), how: "terminal-no-sign-in" as const };
+}
+
+/** The stores whose evidence no longer holds this machine's mark. Throws when the machine-local state is unreadable. */
+export function pendingHeadChanges(workspace: string): HeadChange[] {
+  const backends: HeadAnchorBackend[] = readSessionStoreMarker(workspace) === "jsonl" ? ["sqlite", "jsonl"] : ["sqlite"];
+  const changes: HeadChange[] = [];
+  for (const backend of backends) {
+    const { epoch, mark } = readHeadMark(workspace, backend);
+    if (mark === null) continue;
+    const head = readStoreHead(workspace, backend, mark.sequence);
+    if (storeHoldsMark(head, mark)) continue;
+    changes.push({ backend, epoch, recorded: { position: mark.sequence, eventHash: mark.sha256 }, store: { position: head.count, eventHash: head.last ?? null } });
+  }
+  return changes;
+}
+
+/** Shown to the person before they confirm. */
+export function describeHeadChanges(changes: readonly HeadChange[]): string[] {
+  return changes.map(change => `${change.backend === "jsonl" ? "Session log" : "Evidence ledger"}: this machine recorded evidence up to position `
+    + `${change.recorded.position}; the store now ends at ${change.store.position}.`);
+}
+
+/** Sign and record the acceptance, then move the mark. `confirm` sees the changes and returns false to stop. */
+export async function acceptOlderLedgerHead(inputWorkspace: string, reason: string,
+  confirm: (changes: readonly HeadChange[]) => Promise<boolean>): Promise<{ accepted: readonly HeadChange[]; eventId: string } | null> {
+  const workspace = realpathSync(inputWorkspace);
+  const actor = operator(workspace);
+  const why = reason.trim();
+  if (why.length === 0 || why.length > MAX_REASON) throw new Error(`--reason must say why, in 1 to ${MAX_REASON} characters.`);
+  const changes = pendingHeadChanges(workspace);
+  if (changes.length === 0) throw new Error("Nothing to accept: the evidence here still holds the newest records this machine wrote.");
+  if (!await confirm(changes)) return null;
+  const body = { schema: "amc.ledger-head-acceptance/v1", workspace: workspaceScope(workspace), changes, reason: why, at: Date.now(), actor };
+  const bytes = Buffer.from(canonicalize(body));
+  const digest = sha256Hex(bytes);
+  const assertOperator = () => {
+    if (canonicalize(operator(workspace)) !== canonicalize(actor)) throw new Error("The operator changed while signing.");
+  };
+  const signed = await prepareFileSignatureWithAuditor(workspace, "ledger-head-acceptance", bytes, "REPAIR_RECEIPT", assertOperator);
+  const lock = changes.some(change => change.backend === "jsonl") ? new JsonlWriterLock(jsonlLockPath(workspace)) : null;
+  try {
+    let eventId = "";
+    const ledger = openLedger(workspace);
+    try {
+      runImmediateTransaction(ledger.db, () => {
+        lock?.assertHeld();
+        if (canonicalize(pendingHeadChanges(workspace)) !== canonicalize(changes)) {
+          throw new Error("The evidence or this machine's record changed while you were confirming. Nothing was written; run the command again.");
+        }
+        assertOperator();
+        signed.assertCurrent();
+        const auditSessionId = `ledger-head-acceptance-${digest.slice(0, 32)}`;
+        const producer = "amc-ledger-head-acceptance";
+        ledger.startSession({ sessionId: auditSessionId, runtime: "unknown", binaryPath: producer, binarySha256: sha256Hex(producer) });
+        eventId = ledger.appendEvidenceDetailed({ sessionId: auditSessionId, runtime: "unknown", eventType: "audit",
+          meta: { auditType: LEDGER_HEAD_ACCEPTED_AUDIT, agentId: "@workspace", acceptance: body, ownerSignature: signed.signatureBytes, trustTier: "OBSERVED" } }).id;
+        ledger.sealSession(auditSessionId);
+      });
+    } finally { ledger.close(); }
+    // After the signed row commits, so the mark never names evidence that was rolled back.
+    for (const change of changes) {
+      if (!moveHeadMark(workspace, change.backend, change.epoch + 1, digest)) {
+        throw new Error(`The acceptance was recorded (event ${eventId}), but this machine's record could not be moved. Run the command again.`);
+      }
+    }
+    return { accepted: changes, eventId };
+  } finally { lock?.release(); }
+}
