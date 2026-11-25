@@ -133,7 +133,9 @@ export function managedFirewallBlockNote(): string {
 }
 
 /** Path shapes where the upstream takes the model from the address: Gemini and Vertex, Bedrock, Azure deployments. */
-const PATH_MODEL = [/\/models\/([^/:]+)(?::[A-Za-z]+)?(?:\/|$)/, /\/model\/([^/]+)\//, /\/deployments\/([^/]+)(?:\/|$)/];
+const PATH_MODEL = [/\/(?:models|tunedModels|endpoints)\/([^/:]+)(?::[A-Za-z]+)?(?:\/|$)/, /\/model\/([^/]+)\//, /\/deployments\/([^/]+)(?:\/|$)/];
+/** A segment that makes the upstream pick the model from the address; when one is present and no model parsed, the request is refused. */
+const PATH_MODEL_SEGMENT = /\/(?:models|tunedModels|endpoints|cachedContents|model|deployments)(?:\/|$)/;
 
 /** Every model the request address names (decoded), or null when the address cannot be decoded. */
 function pathModels(url: string): string[] | null {
@@ -145,6 +147,7 @@ function pathModels(url: string): string[] | null {
     if (hit === undefined) continue;
     try { found.add(decodeURIComponent(hit)); } catch { return null; }
   }
+  if (found.size === 0 && PATH_MODEL_SEGMENT.test(path)) return null;
   return [...found];
 }
 
