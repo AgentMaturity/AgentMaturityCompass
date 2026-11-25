@@ -152,9 +152,10 @@ Keys are stable; lanes cite them.
   `createAMCClient`, the TypeScript counterpart of the Python and Go bridge clients. What is true: there is no separately
   published, separately versioned client package. The SDK ships inside the full `agent-maturity-compass` package at its
   version, and whether it gets its own npm name is an open decision for Sid (`docs/sdk/TYPESCRIPT_SDK.md`, "Open
-  decision"). Compared with the Python native SDK (`sdk/python/amc_sdk`), TypeScript lacks the session proof helpers
-  (`anchor_session`, `export_proof`, `verify_proof`) and the industry pack helper (`AmcIndustry`); Python lacks
-  steering. Compared with the Go bridge client, the TypeScript bridge client has no lease or diagnostic calls. Part c adds workspace-trusted VS Code commands and an evidence-gated suite mode to `amc-action/`.
+  decision"). Compared with the Python native SDK (`sdk/python/amc_sdk`), the TypeScript entry has no wrappers for
+  the session proof commands (`anchor_session`, `export_proof`, `verify_proof` run `amc session anchor|proof`) or for
+  the industry pack commands (`AmcIndustry`; the package root exports only the deep industry question library); Python
+  has no steering. Compared with the Go bridge client, the TypeScript bridge client has no lease or diagnostic calls. Part c adds workspace-trusted VS Code commands and an evidence-gated suite mode to `amc-action/`.
 - HP-33 Importers bring transcripts only, not settings, skills or config.
   Lane `skills` (2026-11-24): `amc import <folder> --skills-and-settings` reports by default; `--write` copies skills
   as imported (unreviewed); settings never applied (allow rules reported, deny rules printed as candidates).
