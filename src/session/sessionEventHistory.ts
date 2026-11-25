@@ -360,8 +360,16 @@ interface HistoryReadLimits {
 }
 
 /** Limit the rows read from SQLite and the bytes read from JSONL before verifying search evidence. */
-export function loadBoundedSessionEventHistory(options: SessionEventHistoryOptions, readLimits: HistoryReadLimits): SessionEventHistory {
-  return loadHistory(options, { readLimits }).history;
+export function loadBoundedSessionEventHistory(options: SessionEventHistoryOptions, readLimits: HistoryReadLimits,
+  quarantinedSessions?: readonly string[]): SessionEventHistory {
+  if (!quarantinedSessions?.length) return loadHistory(options, { readLimits }).history;
+  if (options.sessionId === undefined) historyRefuse("INVALID_INPUT", "A bounded quarantine read needs the exact target session.");
+  const { history, findings } = loadHistory(options, { readLimits, scope: "export", target: options.sessionId });
+  const isolated = findings.filter(finding => finding.disposition === "quarantined");
+  if (isolated.length !== quarantinedSessions.length || isolated.some(finding => !quarantinedSessions.includes(finding.sessionId))) {
+    historyRefuse("TAMPERED", "The isolated sessions differ from the signed quarantine already verified.");
+  }
+  return history;
 }
 
 function readLimitedSqliteHistory(workspace: string, limits: SqliteReadLimit) {
@@ -455,7 +463,7 @@ export function inspectSessionOrphans(options: SessionEventHistoryOptions, trust
 type HistoryScope = "strict" | "list" | "export" | "continuation";
 type HistoryLoadOptions = { readonly trust?: TrustContext } & (
   | { readonly scope?: "strict"; readonly readLimits?: HistoryReadLimits; readonly target?: never }
-  | { readonly scope: Exclude<HistoryScope, "strict">; readonly target?: string; readonly readLimits?: never }
+  | { readonly scope: Exclude<HistoryScope, "strict">; readonly target?: string; readonly readLimits?: HistoryReadLimits }
 );
 const ORPHAN_CODES = { "empty-start": "MISSING", "missing-lifecycle": "MISSING", "missing-open": "TAMPERED", "missing-seal": "UNSEALED" } as const;
 
@@ -550,13 +558,15 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
     if (scope === "strict" && (readLimits !== undefined || trust !== undefined)) {
       return strictRowHistory(options, reader, all, boundedRecords, pin);
     }
-    const records = readRecords(reader);
+    const records = boundedRecords ?? readRecords(reader);
     const result = (options.verifyPayloads ? verifyStoredSessionEvents : verifyStoredSessionEventMetadata)(reader.workspace, all, pin);
     if (!result.ok || result.trustRoot.monitorFingerprint === null) {
       historyRefuse("TAMPERED", "Persisted evidence failed native signature, chain or requested payload verification; no rows were returned.");
     }
+    // Bounded scoped rereads are for a signed quarantine. Ordinary scoped exports may isolate an orphan without one.
+    const dispositionScope = readLimits !== undefined && scope === "export" ? "workspace" : scope;
     const resolved = resolveSessionOrphanDispositions({ workspace: reader.workspace, backend: reader.backend, events: all,
-      sessionRecords: records, scope, ...(target === undefined ? {} : { targetSessionId: target }) });
+      sessionRecords: records, scope: dispositionScope, ...(target === undefined ? {} : { targetSessionId: target }) });
     // Strict history has always projected sessions backed by rows. A workspace verdict checks expired record-only starts separately.
     const findings = scope === "strict" ? resolved.findings.filter(finding => finding.reasonCode !== "empty-start") : resolved.findings;
     const { checked, unreadable } = lifecycleView(reader.workspace, all, records, scope, target, findings);

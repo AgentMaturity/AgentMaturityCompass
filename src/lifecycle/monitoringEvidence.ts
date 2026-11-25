@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { verifyAgentRuns } from "../agent/runReport.js";
+import { runErasureRefusal, verifyAgentRuns } from "../agent/runReport.js";
 import { turnVerificationErrors } from "../agent/turnVerification.js";
 import { UNSIGNED_EVIDENCE_STORE } from "../ledger/ledgerConnection.js";
 import { deriveRequestsFromEvents } from "../llm/request/deriveRequest.js";
@@ -170,16 +170,21 @@ async function verifyWithoutWorkspaceProof(workspace: string, rows: readonly Evi
 
 async function verifyWorkspaceCandidates(scope: MonitoringScope, reader: Reader, candidates: Map<string, NativeEvidence>, gaps: MonitoringGap[]) {
   const accepted = new Set<string>();
-  if (!candidates.size) return accepted;
+  const erasureReasons = new Map<string, string>();
+  if (!candidates.size) return { accepted, erasureReasons };
   try {
     checkBatchScope(scope.workspace, reader);
-    await withBoundedVerificationReads(scope.workspace, () => verifyAgentRuns(scope.workspace, [...candidates.keys()], undefined, (id, rows) => {
+    const proofs = await withBoundedVerificationReads(scope.workspace, () => verifyAgentRuns(scope.workspace, [...candidates.keys()], undefined, (id, rows) => {
       if (isDeepStrictEqual(candidates.get(id)?.rows, rows)) accepted.add(id);
     }));
+    for (const proof of proofs) {
+      const reason = runErasureRefusal(proof);
+      if (reason !== undefined) erasureReasons.set(proof.sessionId, reason);
+    }
   } catch {
     gaps.push({ evidenceKind: "ledger", id: null, reason: "the workspace-wide verification could not be completed" });
   }
-  return accepted;
+  return { accepted, erasureReasons };
 }
 
 async function verifyNativeCandidates(scope: MonitoringScope, reader: Reader, candidates: Map<string, NativeEvidence>, gaps: MonitoringGap[]) {
@@ -191,7 +196,7 @@ async function verifyNativeCandidates(scope: MonitoringScope, reader: Reader, ca
     return [];
   }
   const needsProof = new Map([...candidates].filter(([, candidate]) => needsWorkspaceProof(candidate, subjects)));
-  const accepted = await verifyWorkspaceCandidates(scope, reader, needsProof, gaps);
+  const { accepted, erasureReasons } = await verifyWorkspaceCandidates(scope, reader, needsProof, gaps);
   const verified: NativeEvidence[] = [];
   for (const candidate of candidates.values()) {
     try {
@@ -201,7 +206,8 @@ async function verifyNativeCandidates(scope: MonitoringScope, reader: Reader, ca
         continue;
       }
     } catch { /* Report the incomplete proof below. */ }
-    gaps.push({ evidenceKind: "session", id: candidate.id, reason: "session changed or native requests or related rewind or compaction evidence did not verify" });
+    gaps.push({ evidenceKind: "session", id: candidate.id,
+      reason: erasureReasons.get(candidate.id) ?? "session changed or native requests or related rewind or compaction evidence did not verify" });
   }
   return verified;
 }

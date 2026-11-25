@@ -6,7 +6,7 @@ import { stripVTControlCharacters } from "node:util";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  finishVerify, ledgerExitCode, trustFromFlags, verifyAllExit, withTrustFlags, type TrustFlags
+  agentRunExitCode, finishVerify, ledgerExitCode, trustFromFlags, verifyAllExit, withTrustFlags, type TrustFlags
 } from "../src/cli-trust-flags.js";
 import {
   buildVerifierReport, ed25519KeyId, signTrustList, type IssuerAdmission, type KeyPurpose, type TrustContext, type VerifierReportV1
@@ -122,6 +122,12 @@ describe("withTrustFlags", () => {
     expect(() => parseFlags(["--allow-unpinned"], { ledgerOnly: true })).toThrow("unknown option '--allow-unpinned'");
     expect(parseFlags(["--allow-unanchored"], { ledgerOnly: true })).toEqual({ allowUnanchored: true });
     expect(parseFlags(["--allow-unpinned"])).toEqual({ allowUnpinned: true });
+  });
+
+  it("offers erasure acceptance only to commands that check request reconstruction", () => {
+    expect(() => parseFlags(["--accept-erasure"], { ledgerOnly: true, quarantine: true })).toThrow("unknown option '--accept-erasure'");
+    expect(parseFlags([], { erasure: true })).toEqual({});
+    expect(parseFlags(["--accept-erasure"], { erasure: true })).toEqual({ acceptErasure: true });
   });
 });
 
@@ -390,6 +396,32 @@ describe("ledgerExitCode", () => {
       expect(ledgerExitCode({ ok: true, trustRoot: trustRoot({ monitorAdmission: monitor(status) }) }, context({ allowUnanchored: true }))).toBe(1);
     });
     expect(result.err).toEqual([]);
+  });
+});
+
+describe("agentRunExitCode", () => {
+  const erased = { ok: false, integrityOk: true, status: "verified-with-erasure", scope: "complete-ledger",
+    trustRoot: { anchored: true, monitorFingerprint: FINGERPRINT, expectedFingerprint: FINGERPRINT } } as const;
+
+  it("gives an anchored erasure its own exit and applies acceptance only to the exit", () => {
+    expect(agentRunExitCode(erased, context())).toBe(3);
+    expect(agentRunExitCode(erased, context(), { acceptErasure: true })).toBe(0);
+    expect(erased.ok).toBe(false);
+  });
+
+  it("refuses an erasure status that falsely claims ordinary verification", () => {
+    expect(agentRunExitCode({ ...erased, ok: true }, context(), { acceptErasure: true })).toBe(1);
+  });
+
+  it("never accepts an unanchored erasure, a mixed failure, or a quarantine", () => {
+    const trust = context({ allowUnanchored: true });
+    const flags = { acceptErasure: true };
+    expect(agentRunExitCode({ ...erased, trustRoot: { ...erased.trustRoot, anchored: false } }, trust, flags)).toBe(1);
+    expect(agentRunExitCode({ ...erased, integrityOk: false }, trust, flags)).toBe(1);
+    expect(agentRunExitCode({ ...erased, payloadsNotEvaluated: ["missing-key-fixture"] }, trust, flags)).toBe(1);
+    expect(agentRunExitCode({ ...erased, status: undefined, integrityOk: false }, trust, flags)).toBe(1);
+    expect(agentRunExitCode({ ...erased, status: "verified-with-quarantine", scope: "ledger-with-quarantined-sessions",
+      quarantinedSessions: ["quarantined-fixture"], rollbackChecked: true }, trust, flags)).toBe(3);
   });
 });
 

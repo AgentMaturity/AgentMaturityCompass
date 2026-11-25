@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { verifyAgentRuns } from "../agent/runReport.js";
+import { runErasureRefusal, verifyAgentRuns } from "../agent/runReport.js";
 import { eventMeta, evidenceProducer } from "../claims/evidenceProvenance.js";
 import { harnessRowsOf } from "../harness/harnessRows.js";
 import type { Ledger } from "../ledger/ledger.js";
@@ -300,7 +300,7 @@ function nativeRefusal(proof: Awaited<ReturnType<typeof verifyAgentRuns>>[number
     return `Open or interrupted native sessions block full verification: ${blockers.map(id => oneLineText(id)).join(", ")}. Close or seal them before rebuilding.`;
   }
   if (proof.payloadsNotEvaluated?.length) return "A session payload could not be checked because its key was unavailable.";
-  return "The full agent run verifier did not accept this session.";
+  return runErasureRefusal(proof) ?? "The full agent run verifier did not accept this session.";
 }
 
 export async function collectValidationSessions(input: ValidationInput, captured?: Ledger | null): Promise<ValidationCollection> {

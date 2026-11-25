@@ -4,18 +4,24 @@
  * client resolves and re-verifies them. Scripted HTTP only; no live provider is probed.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
+import { Command } from "commander";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { renderVerifyReport, verifyAgentRun } from "../src/agent/runReport.js";
+import { renderVerifyReport, verifyAgentRun, verifyAgentRuns } from "../src/agent/runReport.js";
+import { decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
+import { addUser, createSession, initUsersConfig, listUsers } from "../src/auth/authApi.js";
+import { getPublicKeyPem } from "../src/crypto/keys.js";
 import { initWorkspace } from "../src/workspace.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import type { SessionStoreAppendInput, SessionStoreAppendResult } from "../src/persistence/sessionEventStore.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
+import { loadBoundedSessionEventHistory } from "../src/session/sessionEventHistory.js";
+import { publishSessionQuarantine } from "../src/session/sessionOrphanRepair.js";
 import { extractEnvelope } from "../src/session/sessionTypes.js";
 import { SessionSpillCapError, sessionPayloadCap, sessionSpillCap } from "../src/session/sessionPayloadCap.js";
 import { decodeSpilledInputDescriptor, resolveSpilledInputPayload, SPILL_COMMITMENT_EVENT_TYPE, SPILL_SUBJECT_META_KEY,
@@ -33,6 +39,9 @@ import { LlmRuntime, type LlmCallSpec } from "../src/llm/adapter/llmRuntime.js";
 import { anthropicAdapter } from "../src/llm/providers/anthropicAdapter.js";
 import type { HttpRequest, HttpResponse } from "../src/llm/adapter/transport.js";
 import { lockVault } from "../src/vault/vault.js";
+import { eraseSubjectRequest, openSubjectRequest, requestSubjectErasureApproval, reviewSubjectRequest } from "../src/vault/dsarWorkflow.js";
+import { appendDsarWorkflowStep, readDsarWorkflowSteps } from "../src/vault/dsarWorkflowRecords.js";
+import * as operatorContext from "../src/vault/operatorContext.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { wavBytes } from "./fixtures/nativeSignedAudio.js";
@@ -40,6 +49,9 @@ import { initProcessorRegistry } from "../src/dataflow/processorRegistry.js";
 import { redactingSessionFor } from "../src/dataflow/redactingSession.js";
 import { RedactionRefused } from "../src/dataflow/tokenizer.js";
 import { paddedPng } from "./helpers/paddedPng.js";
+import { pinnedTrust } from "./helpers/trustContext.js";
+import { captureValidationEvidenceKeys } from "../src/compliance/validationEvidenceKeys.js";
+import { collectValidationSessions } from "../src/compliance/validationSessions.js";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1sAAAAASUVORK5CYII=", "base64");
 const PASSPHRASE = "disposable-attachment-spill-fixture-passphrase";
@@ -55,8 +67,9 @@ afterEach(async () => {
 /** A well-formed PNG padded inside its container with a deterministic non-repeating body, sized exactly as asked. */
 function png(bytes: number): Buffer { return paddedPng(PNG, bytes, i => i * 7919 + (i >> 8)); }
 type Admission = (input: SessionStoreAppendInput, commit: () => SessionStoreAppendResult) => SessionStoreAppendResult;
-function opened(options: { provision?: boolean; admission?: Admission } = {}) {
+function opened(options: { provision?: boolean; admission?: Admission; backend?: "sqlite" | "jsonl" } = {}) {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", PASSPHRASE);
+  if (options.backend !== undefined) vi.stubEnv("AMC_SESSION_STORE", options.backend);
   const root = mkdtempSync(join(tmpdir(), "amc-attachment-spill-")); roots.push(root);
   initWorkspace({ workspacePath: root, agentId: "default", trustBoundaryMode: "isolated" });
   const inner = openSessionEventStore(root);
@@ -98,6 +111,90 @@ function sseResponse(): HttpResponse {
   return { status: 200, headers: { "content-type": "text/event-stream" }, body: (async function* () { yield bytes; })() };
 }
 async function drain(stream: AsyncIterable<unknown>) { for await (const _ of stream) { /* consume */ } }
+async function recordedSpillRequest(backend?: "sqlite" | "jsonl", attachmentCount = 1, requestBeforeLast = false) {
+  const { root, writer, cap, system } = opened({ backend });
+  const store = new LocalCredentialsService({ env: {}, homeDir: join(root, "empty-credentials"), projectDir: null, includeDotenv: false, watch: false });
+  credentials.push(store);
+  const registry = new AdapterRegistry();
+  registry.register({ providerId: "spill-fixture", adapter: anthropicAdapter, baseUrl: "https://spill.invalid", credentialRef: null, models: ["fixture-model"] });
+  const runtime = new LlmRuntime({ session: writer, credentials: store, registry, transport: async () => sseResponse() });
+  const finishTurn = async () => {
+    await drain(runtime.prepare({ providerId: "spill-fixture", model: "fixture-model", params: { stream: true, max_tokens: 64 }, systemPromptEventId: system.eventId, tools: null }).stream());
+    writer.endStep({ stopReason: "complete", usage: null }); writer.endTurn({ reason: "complete" }); writer.sealTurn();
+  };
+  for (let index = 0; index < attachmentCount; index++) {
+    if (requestBeforeLast && index === attachmentCount - 1) {
+      await finishTurn();
+      writer.startTurn({ trigger: "user" }); writer.startStep(); writer.recordUserMessage("Then look at both attachments.");
+    }
+    writer.recordUserAttachment({ filename: `large-${index}.png`, content: png(cap + 1 + index), mimeType: "image/png", kind: "image" });
+  }
+  await finishTurn();
+  writer.close({ reason: "fixture-completed" }); writers.delete(writer);
+  const sessionId = writer.sessionId, events = coldRows(root, sessionId);
+  const { commitment, attachment } = attachmentRows(events);
+  const ref = extractSpillRef(attachment.meta_json)!;
+  const path = resolveSpillPath(root, ref.locator!)!, encoded = readFileSync(path);
+  return { root, cap, sessionId, events, commitment, attachment, ref, path, encoded };
+}
+
+function approveRecordedSpill(fixture: Awaited<ReturnType<typeof recordedSpillRequest>>, extra: readonly EvidenceEvent[] = []) {
+  const { root: workspace, sessionId, commitment, attachment } = fixture;
+  const identifiers = ["synthetic-spilled-attachment-subject"];
+  const { requestId } = openSubjectRequest(workspace, "erasure", identifiers);
+  // Binary attachment content is outside the text-search surface. This fixture gives the real signed
+  // review, approval, executor and lifecycle writer both exact references as the operator's selected hits.
+  appendDsarWorkflowStep(workspace, requestId, readDsarWorkflowSteps(workspace, requestId), { action: "search", complete: true, omissions: [],
+    coverageFailures: [], contentOmissions: [], hits: [commitment, attachment, ...extra].map(row => ({ sessionId, eventId: row.id,
+      eventHash: row.event_hash, field: "spill", identifierIndex: 0, matchKind: "exact", wholeField: true })) });
+  reviewSubjectRequest(workspace, requestId, []);
+  const existing = existsSync(join(workspace, "requester.session")) ? listUsers(workspace) : [];
+  const owner = existing.find(user => user.username === "spill-requester")
+    ?? initUsersConfig({ workspace, username: "spill-requester", password: "test-spill-requester-password" }).owner;
+  const tokenFile = join(workspace, "requester.session");
+  writeFileSync(tokenFile, createSession({ workspace, user: owner }).token, { mode: 0o600 });
+  const { approval } = requestSubjectErasureApproval(workspace, requestId, "default", tokenFile);
+  if (!approval) throw new Error("Fixture approval was not created.");
+  for (const username of ["reviewer-one", "reviewer-two"]) {
+    const user = existing.find(user => user.username === username)
+      ?? addUser({ workspace, username, roles: ["APPROVER"], password: "test-spill-reviewer-password" });
+    decideApprovalForIntent({ workspace, agentId: "default", approvalId: approval.approvalId, decision: "APPROVED", mode: "EXECUTE",
+      reason: "Reviewed attachment reference", username: user.username, userId: user.userId, userRoles: user.roles,
+      reviewerAuthentication: "authenticated", expectedRequestDigestSha256: approval.requestBindingDigest });
+  }
+  return requestId;
+}
+
+function eraseRecordedSpill(fixture: Awaited<ReturnType<typeof recordedSpillRequest>>, extra: readonly EvidenceEvent[] = []): string {
+  const operator = vi.spyOn(operatorContext, "interactiveOperator").mockReturnValue({ ok: true });
+  try {
+    const requestId = approveRecordedSpill(fixture, extra);
+    expect(eraseSubjectRequest(fixture.root, requestId).erasure?.entries).toMatchObject(
+      [fixture.commitment, fixture.attachment, ...extra].map(row => ({ eventId: row.id, status: "removed" })));
+    return requestId;
+  } finally { operator.mockRestore(); }
+}
+
+async function verifyFixtureCli(workspace: string, sessionId: string, fingerprint: string | undefined, acceptErasure = false,
+  flags: readonly string[] = []) {
+  const { registerAgentCommands } = await import("../src/cli-agent-commands.js");
+  const output: string[] = [], errors: string[] = [];
+  let failed = false;
+  const program = new Command().exitOverride();
+  registerAgentCommands(program, { log: line => output.push(line), error: line => errors.push(line), fail: () => { failed = true; } });
+  const previousDirectory = process.cwd(), previousExitCode = process.exitCode;
+  try {
+    process.chdir(workspace);
+    process.exitCode = undefined;
+    await program.parseAsync(["agent-loop", "verify", sessionId, ...(fingerprint ? ["--expect-monitor", fingerprint] : []), "--json",
+      ...(acceptErasure ? ["--accept-erasure"] : []), ...flags], { from: "user" });
+    return { exitCode: failed ? 1 : Number(process.exitCode ?? 0), report: JSON.parse(output.join("\n")) as unknown, errors };
+  } finally {
+    process.exitCode = previousExitCode;
+    process.chdir(previousDirectory);
+  }
+}
+
 function dropTriggers(db: Database.Database) {
   for (const trigger of ["protect_evidence_immutable", "no_delete_evidence", "no_update_evidence"]) db.exec(`DROP TRIGGER IF EXISTS ${trigger}`);
 }
@@ -266,21 +363,8 @@ describe("user attachments above the per-event cap are retained through the sign
     expect(deriveSessionRequests({ workspace: h.root, sessionId })[0]).toMatchObject({ status: "evidence-inconsistent", bytes: null });
   });
 
-  test("agent-loop verify cannot reconstruct a request after its spilled input is erased and reports it as missing", async () => {
-    const { root, writer, cap, system } = opened();
-    writer.recordUserAttachment({ filename: "large.png", content: png(cap + 1), mimeType: "image/png", kind: "image" });
-    const store = new LocalCredentialsService({ env: {}, homeDir: join(root, "empty-credentials"), projectDir: null, includeDotenv: false, watch: false });
-    credentials.push(store);
-    const registry = new AdapterRegistry();
-    registry.register({ providerId: "spill-fixture", adapter: anthropicAdapter, baseUrl: "https://spill.invalid", credentialRef: null, models: ["fixture-model"] });
-    const runtime = new LlmRuntime({ session: writer, credentials: store, registry, transport: async () => sseResponse() });
-    await drain(runtime.prepare({ providerId: "spill-fixture", model: "fixture-model", params: { stream: true, max_tokens: 64 }, systemPromptEventId: system.eventId, tools: null }).stream());
-    writer.endStep({ stopReason: "complete", usage: null }); writer.endTurn({ reason: "complete" }); writer.sealTurn();
-    writer.close({ reason: "fixture-completed" }); writers.delete(writer);
-    const sessionId = writer.sessionId, events = coldRows(root, sessionId);
-    const { commitment, attachment } = attachmentRows(events);
-    const ref = extractSpillRef(attachment.meta_json)!;
-    const path = resolveSpillPath(root, ref.locator!)!, encoded = readFileSync(path);
+  test("a signed lifecycle erasure without a signed subject approval still reports payload missing", async () => {
+    const { root, cap, sessionId, events, commitment, attachment, ref, path, encoded } = await recordedSpillRequest();
     const before = await verifyAgentRun(root, sessionId);
     expect(before.ledgerOk).toBe(true);
     expect(before.requests).toMatchObject([{ status: "reconstructed" }]);
@@ -295,6 +379,234 @@ describe("user attachments above the per-event cap are retained through the sign
     expect(rendered).toContain("requests derived    0/1");
     expect(rendered).toContain("payload-missing");
     expect(rendered).not.toContain("payload erased under request");
+  });
+
+  test.each(["sqlite", "jsonl"] as const)("%s reports signed subject erasure separately from silent loss", async backend => {
+    const fixture = await recordedSpillRequest(backend);
+    const { root, sessionId, commitment, attachment, ref, path, encoded } = fixture;
+    const publicKeyPem = getPublicKeyPem(root, "monitor"), fingerprint = sha256Hex(publicKeyPem);
+    const trust = pinnedTrust([{ publicKeyPem, purposes: ["ledger-row"] }]);
+    expect(await verifyAgentRun(root, sessionId, trust)).toMatchObject({ ok: true, requests: [{ status: "reconstructed" }] });
+
+    rmSync(path);
+    const missing = await verifyAgentRun(root, sessionId, trust, { reportSubjectErasures: true });
+    expect(missing).toMatchObject({ ok: false, ledgerOk: true, integrityOk: false, requests: [{ status: "payload-missing" }] });
+    expect(missing).not.toHaveProperty("erasedReferences");
+    expect(await verifyFixtureCli(root, sessionId, fingerprint, true)).toMatchObject({ exitCode: 1, errors: [],
+      report: { ok: false, requests: [{ status: "payload-missing" }] } });
+
+    restoreSpillObject(root, ref, encoded);
+    const operator = vi.spyOn(operatorContext, "interactiveOperator").mockReturnValue({ ok: true });
+    let requestId: string;
+    try {
+      requestId = approveRecordedSpill(fixture);
+      expect(eraseSubjectRequest(root, requestId).erasure?.entries).toMatchObject([
+        { eventId: commitment.id, status: "removed" }, { eventId: attachment.id, status: "removed" }
+      ]);
+    } finally { operator.mockRestore(); }
+    expect(existsSync(path)).toBe(false);
+
+    const erased = await verifyAgentRun(root, sessionId, trust, { reportSubjectErasures: true });
+    expect(erased).toMatchObject({ ok: false, status: "verified-with-erasure", ledgerOk: true, integrityOk: true,
+      requests: [{ status: "payload-erased" }], erasedReferences: [{ requestId, erasedTs: expect.any(Number),
+        carrierEventId: attachment.id, commitmentEventId: commitment.id }] });
+    expect(deriveSessionRequests({ workspace: root, sessionId })[0]).toMatchObject({ bytes: null, derivedDigest: null });
+    const rendered = renderVerifyReport(erased);
+    expect(rendered).toContain(`payload erased under signed request ${requestId}`);
+    expect(rendered.split("\n")[0]).not.toMatch(/\bVERIFIED\b/);
+    expect(rendered).toContain("requests derived    0/1");
+    expect(rendered).toMatch(/on \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/);
+    expect(JSON.stringify(erased)).not.toContain(ref.locator!);
+    const admittedRows = vi.fn();
+    expect(await verifyAgentRuns(root, [sessionId], trust, admittedRows)).toEqual([erased]);
+    expect(admittedRows).not.toHaveBeenCalled();
+    expect(await verifyAgentRun(root, sessionId, trust)).toMatchObject({ ok: false, integrityOk: false, requests: [{ status: "payload-missing" }] });
+    const defaultCli = await verifyFixtureCli(root, sessionId, fingerprint);
+    expect(defaultCli).toMatchObject({ exitCode: 3, errors: [], report: { ok: false, status: "verified-with-erasure", erasedReferences: [{ requestId }] } });
+    const accepted = await verifyFixtureCli(root, sessionId, fingerprint, true);
+    expect(accepted).toEqual({ ...defaultCli, exitCode: 0 });
+
+  });
+
+  test.each(["sqlite", "jsonl"] as const)("%s reports a signed erasure even after restoring valid input", async backend => {
+    const fixture = await recordedSpillRequest(backend);
+    const { root, sessionId, ref, encoded, attachment } = fixture;
+    const fingerprint = sha256Hex(getPublicKeyPem(root, "monitor"));
+    const requestId = eraseRecordedSpill(fixture);
+    restoreSpillObject(root, ref, encoded);
+
+    const normal = await verifyFixtureCli(root, sessionId, fingerprint);
+    expect(normal).toMatchObject({ exitCode: 3, errors: [], report: { ok: false, ledgerOk: true, integrityOk: true,
+      status: "restored-after-erasure", requests: [{ status: "reconstructed" }],
+      restoredAfterErasure: [{ reference: attachment.id, requestId, erasedAt: expect.stringMatching(/^\d{4}-/) }] } });
+    expect(await verifyFixtureCli(root, sessionId, fingerprint, true)).toEqual(normal);
+    const trust = pinnedTrust([{ publicKeyPem: getPublicKeyPem(root, "monitor"), purposes: ["ledger-row"] }]);
+    const report = await verifyAgentRun(root, sessionId, trust, { reportSubjectErasures: true });
+    const admittedRows = vi.fn();
+    expect(await verifyAgentRuns(root, [sessionId], trust, admittedRows)).toEqual([report]);
+    expect(admittedRows).not.toHaveBeenCalled();
+    const text = renderVerifyReport(report);
+    expect(text).toContain(`this input was erased under signed request ${requestId}`);
+    expect(text).toContain("is present again");
+    expect(text.split("\n")[0]).not.toMatch(/\bVERIFIED\b/);
+    expect(text).toContain("requests derived    1/1");
+  });
+
+  test.each(["sqlite", "jsonl"] as const)("%s reports two genuine removals of the same spill, with the last one current", async backend => {
+    const fixture = await recordedSpillRequest(backend);
+    const { root, sessionId, ref, encoded, attachment } = fixture;
+    const fingerprint = sha256Hex(getPublicKeyPem(root, "monitor"));
+    const first = eraseRecordedSpill(fixture);
+    restoreSpillObject(root, ref, encoded);
+    const second = eraseRecordedSpill(fixture);
+
+    const result = await verifyFixtureCli(root, sessionId, fingerprint);
+    expect(result).toMatchObject({ exitCode: 3, report: { ok: false, status: "verified-with-erasure",
+      requests: [{ status: "payload-erased" }], erasedReferences: [
+        { requestId: first, carrierEventId: attachment.id, latest: false }, { requestId: second, carrierEventId: attachment.id, latest: true }
+      ] } });
+  });
+
+  test.each(["sqlite", "jsonl"] as const)("%s names the signed erasure when the monitor has no pin", async backend => {
+    const fixture = await recordedSpillRequest(backend);
+    const { root, sessionId } = fixture;
+    const requestId = eraseRecordedSpill(fixture);
+    vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
+    const result = await verifyFixtureCli(root, sessionId, undefined, true, ["--allow-unanchored"]);
+    expect(result).toMatchObject({ exitCode: 1, report: { ok: false, ledgerOk: true, integrityOk: false,
+      unanchoredErasureRecords: [{ requestId }], requests: [{ status: "payload-missing",
+        detail: "A signed erasure record exists for this input. It cannot be relied on without the monitor pin." }] } });
+    expect(result.report).not.toHaveProperty("status");
+    expect(result.report).not.toHaveProperty("erasedReferences");
+    expect(renderVerifyReport(result.report as Parameters<typeof renderVerifyReport>[0]).split("\n")[0])
+      .toBe(`session ${sessionId}: INCOMPLETE RUN: signed erasure record has no monitor pin`);
+    expect(await verifyFixtureCli(root, sessionId, undefined)).toEqual(result);
+  });
+
+  test.each(["sqlite", "jsonl"] as const)("%s reports erasure alongside a different quarantined session", async backend => {
+    const fixture = await recordedSpillRequest(backend);
+    const { root, sessionId } = fixture;
+    const fingerprint = sha256Hex(getPublicKeyPem(root, "monitor"));
+    const requestId = eraseRecordedSpill(fixture);
+    const orphan = "separate-orphan-fixture";
+    const store = openSessionEventStore(root);
+    try { store.appendSessionEvent({ sessionId: orphan, runtime: "unknown", eventType: "audit", meta: {} }); }
+    finally { store.close(); }
+    const operator = vi.spyOn(operatorContext, "interactiveOperator").mockReturnValue({ ok: true });
+    try { await publishSessionQuarantine(root, orphan, "quarantine", { expectedMonitorFingerprint: fingerprint }); }
+    finally { operator.mockRestore(); }
+
+    const result = await verifyFixtureCli(root, sessionId, fingerprint);
+    expect(result).toMatchObject({ exitCode: 3, report: { ok: false, integrityOk: true, status: "verified-with-quarantine",
+      quarantinedSessions: [orphan], erasedReferences: [{ requestId }], requests: [{ status: "payload-erased" }] } });
+    const both = await verifyFixtureCli(root, sessionId, fingerprint, true, ["--accept-quarantined", "--accept-unanchored-quarantine"]);
+    expect(both).toEqual(result);
+    expect(renderVerifyReport(result.report as Parameters<typeof renderVerifyReport>[0]).split("\n")[0])
+      .toBe(`session ${sessionId}: INCOMPLETE RUN: signed erasure and quarantined sessions`);
+  });
+
+  test("a scoped reread refuses a changed orphan behind the same quarantined session ID", async () => {
+    const { root, sessionId } = await recordedSpillRequest("sqlite");
+    const fingerprint = sha256Hex(getPublicKeyPem(root, "monitor"));
+    const orphan = "changed-quarantine-fixture";
+    const appendOrphan = () => {
+      const store = openSessionEventStore(root);
+      try { store.appendSessionEvent({ sessionId: orphan, runtime: "unknown", eventType: "audit", meta: {} }); }
+      finally { store.close(); }
+    };
+    appendOrphan();
+    const operator = vi.spyOn(operatorContext, "interactiveOperator").mockReturnValue({ ok: true });
+    try { await publishSessionQuarantine(root, orphan, "quarantine", { expectedMonitorFingerprint: fingerprint }); }
+    finally { operator.mockRestore(); }
+    appendOrphan();
+
+    const limits = { rows: 2000, sessions: 100, fileBytes: 16 * 1024 * 1024 };
+    expect(() => loadBoundedSessionEventHistory({ workspace: realpathSync(root), sessionId, requireSealed: true,
+      expectedMonitorFingerprint: fingerprint }, { sqlite: limits, jsonl: limits }, [orphan])).toThrow();
+  });
+
+  test("reports a restored input alongside another missing input in the same request", async () => {
+    const fixture = await recordedSpillRequest("sqlite", 2);
+    const { root, sessionId, events, attachment, path, ref, encoded } = fixture;
+    const fingerprint = sha256Hex(getPublicKeyPem(root, "monitor"));
+    const other = events.find(row => row.event_type === "user/attachment" && row.id !== attachment.id)!;
+    const otherRef = extractSpillRef(other.meta_json)!;
+    const otherCommitment = events.find(row => row.event_type === SPILL_COMMITMENT_EVENT_TYPE
+      && extractSpillRef(row.meta_json)?.locator === otherRef.locator)!;
+    const otherPath = resolveSpillPath(root, otherRef.locator!)!;
+    const otherEncoded = readFileSync(otherPath);
+    const restoredId = eraseRecordedSpill({ ...fixture, commitment: otherCommitment, attachment: other, path: otherPath,
+      ref: otherRef, encoded: otherEncoded });
+    restoreSpillObject(root, otherRef, otherEncoded);
+
+    rmSync(path);
+    const failure = await verifyFixtureCli(root, sessionId, fingerprint, true);
+    expect(failure).toMatchObject({ exitCode: 1, report: { ok: false, requests: [{ status: "payload-missing" }],
+      restoredAfterErasure: [{ reference: other.id, requestId: restoredId }] } });
+    expect(failure.report).not.toHaveProperty("status");
+
+    restoreSpillObject(root, ref, encoded);
+    const erasedId = eraseRecordedSpill(fixture);
+    const report = await verifyFixtureCli(root, sessionId, fingerprint, true);
+    expect(report).toMatchObject({ exitCode: 3, report: { ok: false, status: "restored-after-erasure",
+      erasedReferences: [{ requestId: erasedId }], restoredAfterErasure: [{ reference: other.id, requestId: restoredId }],
+      requests: [{ status: "payload-erased" }] } });
+  });
+
+  test("one signed request that erases two inputs of the same model request explains both", async () => {
+    const fixture = await recordedSpillRequest("sqlite", 2);
+    const { root, sessionId, events, attachment } = fixture;
+    const other = events.find(row => row.event_type === "user/attachment" && row.id !== attachment.id)!;
+    const otherCommitment = events.find(row => row.event_type === SPILL_COMMITMENT_EVENT_TYPE
+      && extractSpillRef(row.meta_json)?.locator === extractSpillRef(other.meta_json)?.locator)!;
+    const requestId = eraseRecordedSpill(fixture, [otherCommitment, other]);
+    const result = await verifyFixtureCli(root, sessionId, sha256Hex(getPublicKeyPem(root, "monitor")));
+    expect(result).toMatchObject({ exitCode: 3, report: { ok: false, status: "verified-with-erasure", requests: [{ status: "payload-erased" }] } });
+    expect((result.report as { erasedReferences: { carrierEventId: string; requestId: string }[] }).erasedReferences
+      .map(item => [item.carrierEventId, item.requestId]).sort()).toEqual([[attachment.id, requestId], [other.id, requestId]].sort());
+  });
+
+  test("validation names a real signed erasure and a restored erased input when it leaves the session out", async () => {
+    const fixture = await recordedSpillRequest("sqlite");
+    const { root, sessionId, ref, encoded } = fixture;
+    eraseRecordedSpill(fixture);
+    const collect = async () => (await collectValidationSessions({ workspace: root, agentId: "default", since: 0, now: Date.now(),
+      validationAuthority: captureValidationEvidenceKeys(root) })).unverifiable.filter(entry => entry.id === sessionId);
+    expect(await collect()).toEqual([{ kind: "session-chain", id: sessionId,
+      reason: "A model input was erased under a signed request. AMC could not rebuild the recorded model request." }]);
+    restoreSpillObject(root, ref, encoded);
+    expect(await collect()).toEqual([{ kind: "session-chain", id: sessionId, reason: "A model input erased under a signed request is present again." }]);
+  });
+
+  test("an erased request and an unexplained second request leave the session status absent", async () => {
+    const fixture = await recordedSpillRequest("sqlite", 2, true);
+    const { root, sessionId, events, attachment } = fixture;
+    const other = events.find(row => row.event_type === "user/attachment" && row.id !== attachment.id)!;
+    rmSync(resolveSpillPath(root, extractSpillRef(other.meta_json)!.locator!)!);
+    const requestId = eraseRecordedSpill(fixture);
+    const result = await verifyFixtureCli(root, sessionId, sha256Hex(getPublicKeyPem(root, "monitor")), true);
+    expect(result).toMatchObject({ exitCode: 1, report: { ok: false, ledgerOk: true, integrityOk: false,
+      erasedReferences: [{ requestId }], requests: [{ status: "payload-erased" }, { status: "payload-missing" }] } });
+    expect(result.report).not.toHaveProperty("status");
+  });
+
+  test("one approved erasure cannot account for an unexplained absence in the same request", async () => {
+    const fixture = await recordedSpillRequest("sqlite", 2);
+    const { root, sessionId, events, attachment, path } = fixture;
+    const other = events.find(row => row.event_type === "user/attachment" && row.id !== attachment.id)!;
+    const otherPath = resolveSpillPath(root, extractSpillRef(other.meta_json)!.locator!)!;
+    expect(otherPath).not.toBe(path);
+    const trust = pinnedTrust([{ publicKeyPem: getPublicKeyPem(root, "monitor"), purposes: ["ledger-row"] }]);
+    const operator = vi.spyOn(operatorContext, "interactiveOperator").mockReturnValue({ ok: true });
+    try { eraseSubjectRequest(root, approveRecordedSpill(fixture)); }
+    finally { operator.mockRestore(); }
+    expect(existsSync(path)).toBe(false);
+    rmSync(otherPath);
+
+    const report = await verifyAgentRun(root, sessionId, trust, { reportSubjectErasures: true });
+    expect(report).toMatchObject({ ok: false, integrityOk: false, ledgerOk: true, requests: [{ status: "payload-missing" }] });
+    expect(report).not.toHaveProperty("status");
+    expect(report).not.toHaveProperty("erasedReferences");
   });
 
   test("retention, erasure and export already cover the spilled attachment through its signed references", () => {
