@@ -194,7 +194,8 @@ describe("native replay", () => {
     expect(await replayNativeSession(options)).toMatchObject({ result: "cannot replay", reason: "missing-payload", requests: 0, calls: 0 });
   });
 
-  it("reports an expired spill as missing while a retained spill remains unsupported", async () => {
+  // HP-43: a retained spill replays from the recorded preview through the verified spill reader.
+  it("replays a retained spill and reports an expired spill as missing", async () => {
     const tool = { name: "large_result", id: "call-1", args: "{}" };
     const { run, input } = scriptedFixture({ tools: new StubToolSeam({ large_result: async () => ok("x".repeat(40_000)) }),
       scripts: [toolStepMulti([tool]), textStep("done")] });
@@ -207,7 +208,7 @@ describe("native replay", () => {
     const ref = extractSpillRef(commitment!.meta_json);
     const path = ref?.locator && resolveSpillPath(options.workspace, ref.locator);
     expect(path && existsSync(path)).toBe(true);
-    await expect(replayNativeSession(options)).resolves.toMatchObject({ result: "cannot replay", reason: "unsupported-spill", requests: 0 });
+    await expect(replayNativeSession(options)).resolves.toMatchObject({ result: "reproduced", reason: null, requests: 2 });
     unlinkSync(path!);
     await expect(replayNativeSession(options)).resolves.toMatchObject({ result: "cannot replay", reason: "missing-payload", requests: 0 });
   });
@@ -318,7 +319,8 @@ describe("native replay", () => {
     expectTargetEmpty(options.replayWorkspace);
   });
 
-  it("refuses a source that retried before a successful response", async () => {
+  // HP-43: a same-route request-boundary retry replays every attempt and checks the retry decision.
+  it("replays a source that retried before a successful response", async () => {
     let attempts = 0;
     const transport: HttpTransport = async () => {
       attempts += 1;
@@ -333,7 +335,7 @@ describe("native replay", () => {
     expect(types.filter(type => type === "request/header")).toHaveLength(2);
     expect(types).toContain("loop/retry");
     run.finish();
-    expect(await replayNativeSession(input())).toMatchObject({ result: "cannot replay", reason: "unsupported-history", requests: 0 });
+    expect(await replayNativeSession(input())).toMatchObject({ result: "reproduced", reason: null, requests: 2, retries: 1 });
   });
 
   it("refuses modified encrypted payload bytes before creating a replay session", async () => {

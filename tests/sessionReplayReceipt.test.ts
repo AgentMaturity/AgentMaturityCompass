@@ -138,7 +138,9 @@ test("verification rejects a reproduced receipt signed without matching child re
 });
 
 test.each([
-  [["--run", "--live-model"], "Live model comparison is unavailable"],
+  // HP-43: --live-model is not offered and refuses before the --run check.
+  [["--run", "--live-model"], "Live model comparison is not offered"],
+  [["--live-model"], "Live model comparison is not offered"],
   [["--run", "--out", "path"], "--out only applies to request reconstruction"],
   [["--run"], "Run in a separate, initialized replay workspace"],
   [["--run", "--source-workspace", "path", "--expect-monitor", "fake"], "Provide the source monitor fingerprint"],

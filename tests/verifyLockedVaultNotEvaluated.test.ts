@@ -142,7 +142,10 @@ describe("verification with the vault locked", () => {
       expect(unlocked.ok).toBe(false);
       expect(unlocked.errors.join("\n")).toMatch(/payload authentication failed/);
       expect(ledgerExitCode(unlocked, trust)).toBe(1);
-      expect(render(unlocked)).toBe("Ledger verification FAILED");
+      // The seal-check note line follows every verdict (seal cutover lane); the verdict line itself is FAILED.
+      expect(render(unlocked).split("\n")[0]).toBe("Ledger verification FAILED");
+      expect(render(unlocked)).not.toMatch(/NOT EVALUATED/);
+      expect(render(unlocked)).not.toMatch(HELD);
       lockedShell(root);
       const locked = verifyLedgerIntegrity(root, { trust, blobKeyOptional: true });
       expect(ledgerExitCode(locked, trust)).toBe(1);

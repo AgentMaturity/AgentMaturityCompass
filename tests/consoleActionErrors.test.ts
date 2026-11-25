@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 const app = readFileSync("src/console/assets/app.js", "utf8");
 
 test("every app.js click handler outside the approvals view is bound through onAction", () => {
-  const outsideApprovals = app.slice(0, app.indexOf("async function renderApprovals()")) + app.slice(app.indexOf("async function renderUsers()"));
+  const outsideApprovals = app.slice(0, app.indexOf("async function renderApprovals(")) + app.slice(app.indexOf("async function renderUsers()"));
   expect(outsideApprovals.match(/addEventListener\("click"/g) ?? []).toHaveLength(0);
   expect(app).toContain("function onAction(target, type, handler)");
 });

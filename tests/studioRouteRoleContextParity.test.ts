@@ -107,6 +107,18 @@ function currentGuardCalls(source: string): string[] {
       }
       rows.push('requireRouteRoles(["VIEWER", "OPERATOR", "AUDITOR", "OWNER"])');
     }
+    // HP-40 moved the approve/decide route into studioEsignRoutes.ts with the same three roles through Studio's own
+    // requireRouteRoles (passed in). Count it at its route position; its new signing-statement route uses the same roles.
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "handleStudioEsignRoutes") {
+      const esign = readFileSync(resolve("src/studio/studioEsignRoutes.ts"), "utf8");
+      if (!/\bauth, requireRouteRoles,/.test(node.getText(ast))
+        || !esign.includes('const DECIDER_ROLES: UserRole[] = ["APPROVER", "OWNER", "AUDITOR"];')
+        || esign.split("if (!ctx.requireRouteRoles(DECIDER_ROLES)) return;").length !== 3
+        || !/async function decideRoute\([^)]*\): Promise<void> \{\n  if \(!ctx\.requireRouteRoles\(DECIDER_ROLES\)\) return;/.test(esign)) {
+        throw new Error("Actual Studio approval decision role guard changed");
+      }
+      rows.push('requireRouteRoles(["APPROVER", "OWNER", "AUDITOR"])');
+    }
     ts.forEachChild(node, walk);
   }
   walk(ast);

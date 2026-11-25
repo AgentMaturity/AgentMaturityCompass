@@ -32,13 +32,16 @@ export function agentParam(req: IncomingMessage, res: ServerResponse): string | 
 
 const binderName = (name: string): string => `${name.slice(0, -5)}.html`;
 
-/** A package checked against this workspace's own keys (a self-check), with its binder when one sits beside it. */
+/**
+ * A package checked under the server operator's trust (P0-09, P0-51: never this workspace's own keys, which would make
+ * the verdict a self-check), with its binder when one sits beside it. A package whose signer nobody pinned does not verify.
+ */
 async function checkPackage(workspace: string, name: string) {
   const { readValidationFile, verifyValidationPackage } = await import("../audit/validationPackage.js");
-  const { workspaceSelfTrust } = await import("../trust/trustContext.js");
+  const { loadTrustContext } = await import("../trust/index.js");
   const binder = existsSync(join(workspace, binderName(name))) ? readValidationFile(join(workspace, binderName(name))) : undefined;
   const bytes = readValidationFile(join(workspace, name));
-  return { bytes, binder, result: verifyValidationPackage(bytes, workspaceSelfTrust(workspace), binder) };
+  return { bytes, binder, result: verifyValidationPackage(bytes, loadTrustContext(), binder) };
 }
 
 async function validationList(workspace: string, res: ServerResponse): Promise<void> {

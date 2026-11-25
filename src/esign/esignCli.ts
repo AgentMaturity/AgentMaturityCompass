@@ -3,7 +3,7 @@ import { basename, resolve } from "node:path";
 import type { Command } from "commander";
 import { listVerifiedUsers } from "../auth/authApi.js";
 import type { ApprovalDecisionRecord } from "../approvals/approvalSchemas.js";
-import { workspaceSelfTrust } from "../trust/trustContext.js";
+import { loadTrustContext } from "../trust/trustContext.js";
 import { sha256Hex } from "../utils/hash.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { readEsignatureRow } from "./esignLedger.js";
@@ -52,10 +52,13 @@ function printReport(report: EsignReport & { policy?: string }, json?: boolean):
   process.exitCode = report.exitCode;
 }
 
-/** Reads a validation package after it verifies against this workspace's own keys (a self-check). */
-async function verifiedPackageBody(workspace: string, file: string) {
+/**
+ * Reads a validation package after it verifies under the operator's pinned trust (AMC home trust list and roots), as
+ * `amc audit binder validation verify` does; never this workspace's own keys, which would only be a self-check (P0-09).
+ */
+async function verifiedPackageBody(file: string) {
   const { readValidationFile, verifyValidationPackage } = await import("../audit/validationPackage.js");
-  const result = verifyValidationPackage(readValidationFile(file), workspaceSelfTrust(workspace));
+  const result = verifyValidationPackage(readValidationFile(file), loadTrustContext());
   if (!result.ok) throw new Error(`The validation package does not verify: ${result.reason}`);
   return result.body;
 }
@@ -68,7 +71,7 @@ async function recordFor(workspace: string, opts: { file?: string; validationPac
     const bytes = readFileSync(path);
     return { kind: "record-digest", fileName: basename(path), sizeBytes: bytes.length, sha256: sha256Hex(bytes), label: (opts.label ?? "").slice(0, 200) };
   }
-  const body = await verifiedPackageBody(workspace, opts.validationPackage!);
+  const body = await verifiedPackageBody(opts.validationPackage!);
   return { kind: "validation-package", agentId: body.agentId, type: body.type, packageDigestSha256: body.packageDigestSha256,
     binderSha256: body.binderSha256, workspaceSignerId: body.workspaceSignerId };
 }
@@ -131,7 +134,7 @@ export function registerEsignCommands(program: Command): void {
   const esign = program.command("esign").description("Electronic signatures: user name at sign-in and password re-entry at every signing");
   esign.command("sign").description("Sign an exported file or a validation package (password prompt on this terminal only)")
     .option("--file <path>", "an exported file to sign by its sha256")
-    .option("--validation-package <file>", "a validation package that verifies against this workspace")
+    .option("--validation-package <file>", "a validation package that verifies under your pinned trust")
     .requiredOption("--meaning <id>", "authorship, review, approval, responsibility, or an org: meaning from the policy")
     .requiredOption("--session-token-file <path>", "your session from amc approvals login")
     .option("--label <text>", "your own note for a file signature (at most 200 characters)")
@@ -168,7 +171,7 @@ export function registerEsignCommands(program: Command): void {
           return printReport(esignReport([checkApprovalSignatures(workspace, opts.agent, opts.approval)]), opts.json);
         }
         if (opts.file !== undefined) return printReport(esignReport([checkFileSignatures(workspace, resolve(opts.file))]), opts.json);
-        return printReport(esignReport([checkPackageSignatures(workspace, await verifiedPackageBody(workspace, opts.validationPackage!))]), opts.json);
+        return printReport(esignReport([checkPackageSignatures(workspace, await verifiedPackageBody(opts.validationPackage!))]), opts.json);
       } catch (error) { fail(error, opts.json); }
     });
   esign.command("manifest").description("Write the machine-readable amc.esign-manifest/v1 for a record set (a derived index, not a signature)")

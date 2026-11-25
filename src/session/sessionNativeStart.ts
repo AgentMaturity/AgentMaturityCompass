@@ -5,6 +5,7 @@ import type { SessionEventStore, SessionStoreStartParams } from "../persistence/
 import { SqliteSessionEventStore } from "../persistence/sqliteSessionEventStore.js";
 import { sessionResumeNotice, type SessionOrphanFinding, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
 import { openSessionSealBoundary } from "./sessionSealBoundary.js";
+import { workspaceSelfTrust } from "../trust/trustContext.js";
 
 interface NativeStart {
   readonly workspace: string;
@@ -22,7 +23,8 @@ export function openNativeStartStore(workspace: string, backend: NativeStart["ba
   const beforeWriterOpen = () => {
     // JSONL checks the authenticated snapshot passed by its writer under lock.
     if (backend !== "sqlite") return;
-    const { chain, sessions } = verifyNativeSessionStart(binding.workspace);
+    // The writer's own admission, like the JSONL writer's: this workspace's key history, a bound provider key included.
+    const { chain, sessions } = verifyNativeSessionStart(binding.workspace, { trust: workspaceSelfTrust(binding.workspace) });
     if (!chain.ok) throw new Error("Native session start refused: existing history failed authentication.");
     const notice = sessionResumeNotice(sessions.orphans ?? []);
     if (notice !== undefined) binding.notice = notice;

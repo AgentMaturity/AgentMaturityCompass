@@ -12,7 +12,6 @@
  * own signatures, so the deployment side cannot re-check the journal chain or re-run the results check against the
  * evaluator's rows; it trusts the evaluator key for those, which is why that key must be pinned by an owner first.
  */
-import { createPublicKey } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -24,6 +23,7 @@ import { canonicalize } from "../utils/json.js";
 import { receiptSignedBy, type EvolveReceipt } from "./evolveReceipt.js";
 import { readJournal, readRunJson, type JournalRun } from "./evolveRuns.js";
 import { claimRow } from "./evolveSpent.js";
+import { evaluatorKeyFingerprint } from "./evolveTrust.js";
 import { LOOP_ID, receiptRuns, reconcileReceipt, verifyEvolveReceipt } from "./evolveVerify.js";
 
 const BUNDLE_SCHEMA = "amc.evolve-bundle/v1";
@@ -60,12 +60,6 @@ const bundleDigest = (body: Omit<EvolveBundle, "signature">): string => sha256He
 
 const isLink = (file: string): boolean => { try { return lstatSync(file).isSymbolicLink(); } catch { return false; } };
 
-/** A public key's fingerprint: the SHA-256 of its DER encoding, so PEM whitespace does not change it. Throws on anything but an Ed25519 public key. */
-export function evaluatorKeyFingerprint(pem: string): string {
-  const key = createPublicKey(pem);
-  if (key.asymmetricKeyType !== "ed25519") throw new Error("an evaluator key is an Ed25519 public key in PEM form");
-  return sha256Hex(key.export({ type: "spki", format: "der" }));
-}
 
 /** Writes the signed bundle of a loop whose receipt reconciles with this workspace's evidence, and the evaluator's public key beside it. */
 export function exportBundle(workspace: string, loopId: string, out?: string): { path: string; keyPath: string; personaPath: string | null; fingerprint: string; receipt: EvolveReceipt } {

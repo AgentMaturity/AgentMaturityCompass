@@ -26,6 +26,7 @@ import { formatSpillLocator, type SpillRef, type SpillRefV2 } from "../src/sessi
 import { sha256Hex } from "../src/utils/hash.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { nativeMeta } from "./helpers/nativeEnvelope.js";
+import { buildSessionOpenMeta } from "../src/session/sessionOpenMeta.js";
 
 // AUTHORED, NOT EXECUTED in the implementation session. These are synthetic local
 // signed-store/CLI controls, not human observations, model runs or release receipts.
@@ -68,7 +69,13 @@ function rows(path: string): readonly EvidenceEvent[] {
 function append(path: string, sessionId: string, ref?: SpillRef, eventType: EvidenceEvent["event_type"] = "tool/spill-commitment") {
   const store = stores.openSessionEventStore(path);
   try {
-    if (!store.readSessionRecord(sessionId)) store.startSession({ sessionId, runtime: "unknown", binaryPath: "synthetic-cli-spill", binarySha256: sha256Hex("fixture") });
+    if (!store.readSessionRecord(sessionId)) {
+      // HP-52: a native stream must begin with its signed opening, or the next writer isolates it as `missing-open`.
+      const opening = { runtime: "unknown" as const, agentId: "synthetic-cli-spill", harnessVersion: "spill-fixture",
+        compositionDigest: sha256Hex("fixture"), policyDigest: sha256Hex("policy") };
+      store.startSession({ sessionId, runtime: opening.runtime, binaryPath: opening.agentId, binarySha256: opening.compositionDigest });
+      store.appendSessionEvent({ sessionId, runtime: opening.runtime, eventType: "session/open", meta: nativeMeta([], sessionId, buildSessionOpenMeta(opening)) });
+    }
     return store.appendSessionEvent({ sessionId, runtime: "unknown", eventType,
       meta: nativeMeta(store.readAllEvents(), sessionId, { fixtureKind: "SYNTHETIC_CLI_LIFECYCLE_CONTROL", ...(ref ? { spilled: ref } : {}) }) });
   } finally { store.close(); }
