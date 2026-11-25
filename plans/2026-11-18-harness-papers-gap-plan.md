@@ -80,8 +80,8 @@ Keys are stable; lanes cite them.
   exits 3 under `--require-head-anchor`; `amc session accept-head --reason` is the signed, person-run way to
   accept an older copy. Marks are keyed by path and monitor-key identity; evidence that verifies under another
   identity than this machine anchored at the path (replaced store, new key, rotated key, re-created over old
-  evidence) exits 3 (`head-anchor-identity-changed`) whatever the flags, until `amc init` over no evidence store or
-  a signed `accept-head` moves the path record.
+  evidence, re-created with `amc init`) exits 3 (`head-anchor-identity-changed`) whatever the flags, until a
+  signed `accept-head` moves the path record; init writes the record only for a first workspace at a path.
   Still undetected: records after the last seal or turn end, another machine, and a
   same-user attacker who also edits the AMC home (only an outside witness, `time.tsa` with
   `transparency.anchors`, covers that).

@@ -17,8 +17,8 @@
  * verification authenticates the store against, the value `--expect-monitor` pins. A per-path record names the
  * identity this machine anchored at the path. A store that verifies under another identity (replaced, re-signed with
  * a new key, or a workspace re-created over old evidence) is its own outcome, `head-anchor-identity-changed` (exit 3),
- * whatever the flags. Only two things move the path record: `amc init` creating a workspace where no evidence store
- * exists, and the person-run signed `amc session accept-head`. Seals record it only where none exists yet.
+ * whatever the flags. Only the person-run signed `amc session accept-head` moves an existing path record; `amc init`
+ * (on a folder with no evidence store) and seals write it only where none exists yet.
  *
  * Writing a mark never fails a write: any error records nothing and verification reports the anchor as not checked.
  * The anchor never makes a reader or writer refuse; it affects verification verdicts only. A mark only rises, so an
@@ -91,10 +91,23 @@ export function recordPathIdentity(workspace: string, identity: string): boolean
   return seen?.sha256 === identity || recordHighWater(pathKey(workspace), (seen?.sequence ?? 0) + 1, identity);
 }
 
-/** `amc init` of a new workspace: the path record follows, only when no evidence store exists here. Never throws. */
-export function recordCreatedWorkspaceIdentity(workspace: string): void {
+/** Whether either evidence store exists at `workspace`; `amc init` asks before it creates the SQLite file. */
+export function evidenceStoreExists(workspace: string): boolean {
+  return pathExists(join(workspace, SQLITE_PATH)) || pathExists(jsonlEventsPath(workspace));
+}
+
+/**
+ * `amc init` created a workspace. The path record is written only for the first workspace this machine sees at the
+ * path, and only when no evidence store existed before init; an existing record is never overwritten, because deleting
+ * `.amc` and running init again is open to anyone who can write the folder. Never throws.
+ */
+export function recordCreatedWorkspaceIdentity(workspace: string, storeExistedBefore: boolean): void {
   try {
-    if (!pathExists(jsonlEventsPath(workspace))) recordPathIdentity(workspace, workspaceIdentity(workspace));
+    const identity = workspaceIdentity(workspace), anchored = readPathIdentity(workspace);
+    if (anchored === null && !storeExistedBefore) recordPathIdentity(workspace, identity);
+    else if (anchored !== null && anchored.sha256 !== identity) {
+      process.stderr.write(`This machine anchored a different workspace at this folder: verification will report an identity change until you run ${ACCEPT_HEAD_COMMAND}.\n`);
+    }
   } catch { /* availability first: verification reports what it finds */ }
 }
 /** The audit session of one acceptance, named by the digest its epoch mark carries. */

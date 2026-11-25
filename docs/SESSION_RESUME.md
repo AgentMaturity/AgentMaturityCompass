@@ -154,11 +154,12 @@ path. When the evidence at a path now verifies under a different identity (the s
 another key, the workspace was re-created over old evidence, or the monitor key was rotated), verification exits 3
 with `ok: false` and `status: "head-anchor-identity-changed"`, and says: this machine anchored a different
 workspace identity at this path; the store was replaced or the workspace was re-created. No flag on the verify
-commands changes this. Two things clear it. `amc init` creating a workspace where no evidence store exists records
-the new identity for the path, because that is the normal way to start over. Otherwise run
-`amc session accept-head --reason "<why>"` yourself in a terminal: it adds a signed record, under the new identity,
-naming the old identity and your reason, and then moves this machine's record. Running `amc init` again over an
-existing evidence store leaves the record alone.
+commands changes this. Only `amc session accept-head --reason "<why>"`, run yourself in a terminal, clears it: it
+adds a signed record, under the new identity, naming the old identity and your reason, and then moves this
+machine's record. `amc init` records the identity only for the first workspace this machine sees at a folder with
+no evidence store. Deleting `.amc` and running `amc init` again is open to anyone who can write the folder, so it
+does not clear the outcome; init prints a line saying verification will report an identity change until you run
+`amc session accept-head`.
 
 What it detects: the end of the evidence cut off, or the store replaced by an older copy, on the machine that
 wrote the evidence. Records written after the last session seal or turn end are not yet covered: a session that is
