@@ -3,10 +3,28 @@
 // the signed record (no message text); an auditor checks it with amc-verify or amc session verify-export.
 import { apiDownload, apiGet, applyRoleGates, getCurrentUser } from "./api.js";
 import { esc, moreInfo } from "./pageKit.js";
+import { el } from "./hpKit.js";
 
 const OUTCOMES = { "no result recorded": "not finished, or no result recorded yet", OK: "ran", DENIED: "refused, did not run", ERROR: "failed", CANCELLED: "cancelled", TOOL_OUTCOME_UNKNOWN: "may have run (outcome unknown)" };
 const ABOUT = "Every chat or run of the agent, from a terminal or this console. Each action is listed with its result and who approved it. \"Export for auditor\" saves the signed record of one session; an auditor can check it with amc-verify, without AMC.";
 const EXPORT_ROLES = "Only an auditor or an owner can export a session: the signed record can include what the agent wrote and the arguments it used.";
+
+const HOOK_DECISIONS = { deny: "refused", abstain: "let it go on", ask: "asked for a person's decision", "not-run": "did not run" };
+const HOOK_CODES = { HOOKS_UNTRUSTED: "the hooks file is not trusted on this machine, or a file it runs changed", HOOKS_INVALID: "the hooks file is not valid",
+  INPUT_TOO_LARGE: "the call's arguments were too large for the hook" };
+
+/** HP-28: the session's hook runs, built as text nodes; refusals of a permission request are said first, outside the fold. */
+function hooksNode(session) {
+  const hooks = Array.isArray(session.hooks) ? session.hooks : [];
+  const refusals = hooks.filter((run) => run.event === "PermissionRequest" && run.decision === "deny").length;
+  const items = hooks.map((run) => el("li", { text: `${run.event} hook${run.toolName ? ` for ${run.toolName}` : ""}${run.preApproval ? " (before the approval question)" : ""} `
+    + `${HOOK_DECISIONS[run.decision] ?? run.decision}${run.code ? ` (${HOOK_CODES[run.code] ?? run.code})` : ""}`
+    + `${run.ignored?.length ? `; its "${run.ignored.join("\", \"")}" answer was ignored, because a hook cannot allow anything` : ""}${run.durationMs === null ? "" : `, ${run.durationMs} ms`}.` }));
+  return el("div", { class: "agent-session-hooks" },
+    refusals ? el("p", { class: "status-bad", text: `Hooks refused ${refusals} permission request(s) in this session.` }) : null,
+    el("details", { class: "more-info" }, el("summary", { text: `Hooks that ran (${hooks.length}${session.moreHooks ? "+" : ""})` }),
+      el("div", { class: "more-info-body" }, el("ul", {}, items), session.moreHooks ? el("p", { class: "muted", text: `${session.moreHooks} earlier hook run(s) are in the export.` }) : null)));
+}
 
 function when(ts) {
   const date = new Date(ts);
@@ -92,6 +110,11 @@ export async function renderAgentSessionsInto(root, agentId, limit = 10, { after
     ${data && data.total > sessions.length ? `<p class="muted">${data.total - sessions.length} older session(s) not shown.</p>` : ""}
     ${mayExport() ? "" : `<p class="muted">${EXPORT_ROLES}</p>`}
     ${moreInfo("What is a session?", `<p>${esc(ABOUT)}</p>`)}`;
+  for (const session of sessions) {
+    if (!session.hooks?.length) continue;
+    const item = [...section.querySelectorAll("li.agent-session")].find((li) => li.dataset.session === session.sessionId);
+    item?.querySelector(".agent-session-buttons")?.before(hooksNode(session));
+  }
   applyRoleGates(section);
   section.addEventListener("click", async (event) => {
     const button = event.target.closest("button[data-export]");
