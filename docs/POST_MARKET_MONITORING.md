@@ -67,9 +67,45 @@ The candidate session cap counts earlier admitted candidate assignments in the e
 
 ## Shadow runs
 
-A shadow run would execute the candidate version on the same input as a real baseline session, with no side effects: tools that are not read-only would not run, nothing would be shown to the user, and spending would count against a separate shadow budget in the canary plan. A shadow sends the user's input to a model a second time, which is a data-handling consequence you must be entitled to accept. Shadow runs are off by default and must be allowed per canary with `--shadow` and non-zero `--shadow-max-runs` and `--shadow-max-tokens`.
+A shadow run sends the input a person gave a real baseline session to the canary's candidate version a second time, so that you can compare what the candidate would have done. It is a real model call with real cost: the recorded input is sent to the provider again, and the provider may keep or process it under its own terms. That is a data-handling consequence you must be entitled to accept before you allow shadow runs. Shadow runs are off by default and must be allowed per canary with `--shadow` and non-zero `--shadow-max-runs` and `--shadow-max-tokens`.
 
-Shadow execution is not available in this release. `shadow run` checks the owner, the canary, the shadow settings and budget, and that the named session verifies and ran the baseline version, and then refuses without calling a model. The reason is that a shadow must run exactly the candidate version, and a version digest covers the full composition of the deployed run (routes, prompt sections, approval gate, context sources and tool schemas). AMC cannot yet rebuild that composition outside the deployed run path, and running a different configuration would resend the user's input under a version nobody approved. `shadow status` shows the shadow settings and reports no shadow spend. The organisation floor has no switch that forbids shadowing. This release does not separate shadow spending from the agent's normal budget accounting; that separation is part of the missing shadow execution.
+```bash
+amc audit monitoring shadow run --agent claims-review --session <baseline session id> \
+  --session-token-file owner.token -- --provider anthropic --model <model> --preset claims --tools workspace
+```
+
+Everything after `--` is the candidate's own `agent-loop run` options, parsed by the `agent-loop run` command itself, so the run is built exactly as a deployed run is built. Give no prompt there: the prompt is the baseline session's recorded input. When the session opens, AMC computes its version digest and refuses the run unless it equals the canary's candidate digest. A run with other options therefore never reaches a model. The refusal names the version the options composed.
+
+What `shadow run` checks before any model call:
+
+- The person is an owner, AMC home is outside the workspace, the agent has an active canary, and that canary allows shadow runs.
+- The baseline session verifies, belongs to the agent, ran the baseline version, and is not a fork. The input is read through the verified session reader, and verification reads every stored payload. A session with an erased, pruned or altered payload is refused.
+- The baseline's first turn holds exactly one plain text input, with no image, audio, attachment or steering message. A shadow run covers only the first turn, because a later turn would lack its history.
+- The shadow run cap and token budget have room left.
+- The candidate's options use none of the following, because their effects happen outside the tool guard: `--image`, `--audio-input`, `--validate` and the validation options, `--extension`, `--mcp-config`, `--mcp`, `--mcp-prompt`, delegation (also through a preset), goal rounds, workflow plans, `--session`, `--fork-from`, `--keep-open`, `--continue`, steering, interactive approvals or questions, an approval exception, `--unsafe-unconfined-shell` and `--web-search-searxng`.
+- The workspace has no hooks file (`.amc/hooks.json`), because hook commands run at session start and end, at each turn's end and around tool calls, outside the tool guard.
+- The tools mode is `workspace` or `none`. The `echo` mode is refused, because its tool does not go through the tool pipeline.
+
+What a shadow run denies:
+
+- Every tool call is denied with one fixed refusal, except `fs.read`, `ls`, `glob` and `grep`. These four read inside the workspace and were checked in source to make no network call, start no process, and write no file or memory. Any other tool is denied, whatever its action class, so every action class other than READ_ONLY is denied. READ_ONLY tools with effects are denied too: `delegate`, `workflow`, `run_code`, `job_kill`, `ask_user`, `todo`, `plan` and `skill.load`.
+- A read that the candidate's approval gate would put to a person is also denied, so a shadow run never asks anyone.
+- The refusal is decided before the approval gate asks anyone and before the tool pipeline runs a guard or hook. The tool pipeline records it as the call's guard denial, labelled `canary-shadow`. A registry guard with the same rule also covers any call dispatched from inside a program. Tools are not hidden, because hiding them would change the offered tool schemas and therefore the version digest.
+- The workspace checks after edits are turned off for the run. The run is limited to one turn and to the remaining shadow token budget.
+
+The shadow session is an ordinary signed native session of the agent. Its update policy decision is recorded as usual. In place of a canary assignment it holds a signed shadow admission row, shown by `amc session show`. Because it has no assignment row, it never counts toward the candidate session cap. Drift reports leave shadow sessions out of both arms, so their denials cannot trip a stop condition. The monitoring report's per-version session counts still include them.
+
+Shadow spend is kept in a signed journal in the evidence ledger, with an anti-rollback mark in AMC home. Before the model call, a start row reserves one run and the whole remaining token budget. After the run, an end row replaces the reservation with the tokens the shadow session reported. The end row links the runs by digests and identifiers only: the baseline session ID and turn, the input's `payloadSha256`, the shadow session ID, its final event hash, and the SHA-256 of its seal. If the run crashes before the end row, or its spend cannot be measured or verified, the whole reservation stays charged. The budget can only be used up this way, never reset. `shadow status` shows the runs and tokens charged under the current canary.
+
+Limits:
+
+- Shadow spend is also counted against the agent's normal budget. Budget accounting attributes every model request to the agent that owns the session, and a shadow session is one of the agent's sessions. A shadow run can therefore use up the agent's daily budget, and the agent's budget can refuse a shadow run.
+- The token limit is checked between model requests, so one request can go past the remaining budget by up to its output limit. The excess is charged.
+- The shadow session stores a second copy of the input and of the candidate's output in the evidence ledger. A subject erasure must cover the shadow session as well as the baseline.
+- Repeated denials can end the turn early through the turn guards. A shadow of a candidate that relies on writing tools mostly shows how it handles refusals.
+- Nothing is shown to the person who wrote the original input. The run's own summary is printed to the owner who started it.
+- If an automatic check fails with an error while deciding about a tool call, under a policy that requires approval for that call's class, AMC may still put the call to a person before the shadow refusal denies it.
+- The organisation floor has no switch that forbids shadowing.
 
 ## Traffic drift reports
 

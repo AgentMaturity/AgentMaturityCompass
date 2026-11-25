@@ -1,0 +1,7 @@
+---
+"agent-maturity-compass": minor
+---
+
+`amc audit monitoring shadow run` now runs the canary candidate on a baseline session's recorded first input instead of refusing (HP-42 seam 1). The candidate's own `agent-loop run` options follow `--` and are parsed by that command, and the session is refused at admission unless its version digest equals the candidate digest. Every tool call except the workspace reads `fs.read`, `ls`, `glob` and `grep` is denied with a fixed refusal that the tool pipeline records as a guard denial, and options whose effects happen outside the tool guard (hooks, extensions, MCP, delegation, workflows, validation, resume, fork, steering, images, audio) are refused before anything runs. The shadow session holds a signed shadow admission row instead of a canary assignment, so it never counts toward the candidate cap and drift reports leave it out of both arms. Shadow spend is a signed journal: a start row reserves the remaining budget before the model call and an end row records the measured tokens with digests that link the shadow session to its baseline. `shadow status` reports the spend. A shadow run makes a real model call with real cost and sends the recorded input to the provider again; its spend also counts against the agent's normal budget. Not tested.
+
+freeze-exception: SH-OBS — the existing `shadow run` subcommand gains a trailing argument list for the candidate's run options, so a shadow can run exactly the candidate version.
