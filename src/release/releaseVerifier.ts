@@ -1,4 +1,4 @@
-import { existsSync as pathExists, readFileSync } from "node:fs";
+import { copyFileSync, existsSync as pathExists, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { releaseManifestSchema } from "./releaseSchema.js";
 import { verifyReleaseManifest } from "./releaseSigner.js";
@@ -65,11 +65,19 @@ export function verifyReleaseBundle(bundleFile: string, trust: TrustContext, pub
   const tmp = mkTmp("amc-release-verify-");
   const errors: string[] = [];
   const signatures: IssuerAdmission[] = [];
-  const report = () => buildVerifierReport({ artifact: { kind: "release", path: bundleFile, sha256: artifactSha256(resolve(bundleFile)) },
+  // The digest the report names is of the very bytes extracted and checked: a private copy, so a bundle file replaced
+  // while it is verified cannot lend its name to a result it did not earn (HP-41 binds an installation to this digest).
+  const local = join(tmp, "bundle.amcrelease");
+  let sha256: string | null = null;
+  const report = () => buildVerifierReport({ artifact: { kind: "release", path: bundleFile, sha256: sha256 ?? artifactSha256(resolve(bundleFile)) },
     context: trust, integrityErrors: errors, signatures, anchoring: { status: "not-applicable", detail: null } });
   try {
-    runTarExtract(resolve(bundleFile), tmp);
-    const root = resolveBundleRoot(tmp);
+    copyFileSync(resolve(bundleFile), local);
+    sha256 = artifactSha256(local);
+    const extracted = join(tmp, "extracted");
+    mkdirSync(extracted);
+    runTarExtract(local, extracted);
+    const root = resolveBundleRoot(extracted);
     const manifestPath = join(root, "manifest.json");
     const sigPath = join(root, "manifest.sig");
     const embeddedPath = join(root, "keys", "release-signing.pub");
@@ -92,8 +100,9 @@ export function verifyReleaseBundle(bundleFile: string, trust: TrustContext, pub
       { path: "artifacts/docker/image.json", expected: manifest.artifacts.dockerImageSha256, label: "docker metadata" }
     ];
     for (const check of checks) {
-      const full = join(root, check.path);
-      const actual = fileSha256(full);
+      // A signed artifact the bundle lacks is an integrity failure, never an unreadable bundle (HP-41 reads the two apart).
+      let actual: string;
+      try { actual = fileSha256(join(root, check.path)); } catch { actual = "missing or unreadable"; }
       if (actual !== check.expected) {
         errors.push(`${check.label} sha mismatch: expected ${check.expected}, got ${actual}`);
       }
