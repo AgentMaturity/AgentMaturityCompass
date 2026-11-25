@@ -48,7 +48,6 @@ import type {
 import { sseEvents } from "../adapter/sse.js";
 import type { HttpRequest, HttpResponse } from "../adapter/transport.js";
 import { ANTHROPIC_MESSAGES_ENCODER_ID } from "../request/anthropicMessagesEncoder.js";
-import { integer, record, text } from "../adapter/wireValues.js";
 
 export const ANTHROPIC_ADAPTER_ID = "anthropic-messages";
 
@@ -85,6 +84,20 @@ interface OpenBlock {
   /** HP-53: a thinking block's `signature`, or a `redacted_thinking` block's `data`, exactly as received. */
   signature: string;
   redactedData: string;
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function integer(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
 }
 
 /** A wire frame this adapter cannot interpret. Never guessed past. */

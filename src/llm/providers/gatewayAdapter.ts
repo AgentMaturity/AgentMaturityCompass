@@ -39,7 +39,6 @@ import type {
   LlmAdapter
 } from "../adapter/adapterTypes.js";
 import type { HttpRequest, HttpResponse } from "../adapter/transport.js";
-import { record } from "../adapter/wireValues.js";
 
 /** Header the gateway reads the agent identity from. */
 const AGENT_ID_HEADER = "x-amc-agent-id";
@@ -63,6 +62,12 @@ export interface GatewayAdapterOptions {
   readonly prefix: string;
   /** The agent identity the gateway attributes this traffic to. */
   readonly agentId: string;
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 /**
