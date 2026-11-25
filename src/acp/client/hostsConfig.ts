@@ -90,12 +90,12 @@ function parseHosts(bytes: Buffer): HostsConfig {
  * hosts file. Every delegation still needs a person (an approval, or the person running the command) and a program that
  * matches its pin; binding this digest in the trust record or the tools policy needs a change there.
  */
-export function loadVerifiedHosts(workspace: string, opts: { readonly reviewRulesOnly?: boolean } = {}): LoadedHosts {
+export function loadVerifiedHosts(workspace: string): LoadedHosts {
   const path = hostsConfigPath(workspace);
   const refuse = (reason: string): LoadedHosts => ({ ok: false, reason, path });
-  // HP-19: a folder nobody trusted on this machine does not get its delegates loaded, like its project MCP servers.
-  // `reviewRulesOnly` is for readers of the cross-vendor rule, which can only stop a step; they never start a delegate.
-  if (opts.reviewRulesOnly !== true && !admitFolderContent(workspace).loaded) return refuse(`.amc/hosts.yaml was ignored. ${FOLDER_NOT_TRUSTED_WORDS}`);
+  // HP-19: a folder nobody trusted on this machine does not get its hosts file loaded, like its project MCP servers.
+  // Every reader then sees no file: no delegate starts, and no cross-vendor rule can turn a suite judge into not-run.
+  if (!admitFolderContent(workspace).loaded) return refuse(`.amc/hosts.yaml was ignored. ${FOLDER_NOT_TRUSTED_WORDS}`);
   let bytes: Buffer, sigBytes: Buffer;
   try { bytes = readFileSync(path); } catch { return refuse("there is no .amc/hosts.yaml, so no delegate is configured"); }
   try { sigBytes = readFileSync(`${path}.sig`); } catch { return refuse(".amc/hosts.yaml is not signed; review and sign it with: amc acp sign-hosts"); }

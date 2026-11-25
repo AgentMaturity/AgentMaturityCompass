@@ -84,7 +84,7 @@ async function judgeCheck(check: EvalJudgeCheck, ctx: EvaluationContext): Promis
  * gates). Without that rule nothing changes. Only tightens: it can stop a judge, never add a pass.
  */
 function suiteJudgeVendorRefusal(ctx: EvaluationContext): string | null {
-  const hosts = loadVerifiedHosts(ctx.workspace, { reviewRulesOnly: true });
+  const hosts = loadVerifiedHosts(ctx.workspace);
   if (!hosts.ok || !crossVendorRequired(hosts.config.hosts.review?.crossVendor, { step: "suite-judge" })) return null;
   const route = { providerId: ctx.provider.providerId, model: ctx.provider.model ?? null, family: providerFamily(ctx.provider.providerId), source: "declared" as const };
   const decision = crossVendorDecision([route], route);
