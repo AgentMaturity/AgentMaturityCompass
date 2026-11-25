@@ -81,7 +81,7 @@ describe("native MCP catalog admission against the review pin", () => {
   const live = (value: Partial<typeof catalog> = {}, instructions: string | null = null, digest = "1".repeat(64)) =>
     rememberMcpInstructions({ serverId: "fixture", instructions: null, digest, ...catalog, ...value } as unknown as NativeMcpCatalog, instructions);
   const grants = [{ name: "stable", actionClass: "READ_ONLY" as const }, { name: "schema", actionClass: "READ_ONLY" as const }];
-  const changedSchema = { tools: catalog.tools.map(t => t.name === "schema" ? { ...t, inputSchema: { type: "object" } } : t) };
+  const changedSchema = { tools: catalog.tools.map(t => t.name === "schema" ? { ...t, inputSchema: { type: "object" } } as unknown as typeof t : t) };
   const evidence = (workspace: string, message: string) => {
     const session = /Evidence session (mcp-pin-[a-f0-9-]+)/.exec(message)?.[1];
     expect(session).toMatch(/^mcp-pin-/);

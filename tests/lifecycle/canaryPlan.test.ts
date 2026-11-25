@@ -194,7 +194,7 @@ describe("drift from verified sessions", () => {
     expect(start(workspace, baseline, { turns: 48, error: true }).result).toBe("admitted");
     expect(start(workspace, baseline, { turns: 32 }).result).toBe("admitted");
     const { report, state } = await canaryDriftReport(workspace, AGENT, "when-tripped");
-    const signal = (report.body.signals as { signal: string; subject: number[]; reference: number[]; difference: number; lower: number; upper: number }[])
+    const signal = (report.body.signals as { signal: string; subject: readonly number[]; reference: readonly number[]; difference: number; lower: number; upper: number }[])
       .find(row => row.signal === "turnErrorRate")!;
     expect([signal.subject, signal.reference, signal.difference]).toEqual([[56, 70], [48, 80], 0.2]);
     expect(signal.lower).toBeCloseTo(0.0524, 4);
@@ -234,7 +234,7 @@ describe("tool signals", () => {
     start(workspace, candidate, { turns: 30, tools: [...tools("TOOL_CALL_DENIED", "WRITE", 20), ...tools("TOOL_CALL_FAILED", "WRITE", 10)] });
     start(workspace, baseline, { turns: 30, tools: tools("TOOL_CALL_ALLOWED", "READ_ONLY", 30) });
     const { report, state } = await canaryDriftReport(workspace, AGENT, "when-tripped");
-    const signals = report.body.signals as { signal: string; subject: number[]; reference: number[]; difference: number | null }[];
+    const signals = report.body.signals as { signal: string; subject: readonly number[]; reference: readonly number[]; difference: number | null }[];
     const pick = (name: string) => signals.find(row => row.signal === name);
     expect(pick("guardDenialRate")).toMatchObject({ subject: [20, 30], reference: [0, 30] });
     expect(pick("toolFailureRate")).toMatchObject({ subject: [10, 30], reference: [0, 30] });
