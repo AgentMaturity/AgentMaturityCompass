@@ -159,16 +159,43 @@ function registerCanary(monitoring: Command): void {
     .option("--version <digest>", "only sessions of this version").option("--json", "print JSON").action(run(driftCommand));
 }
 
+interface ShadowRunOptions extends AgentOptions { session: string; sessionTokenFile: string }
+
+/**
+ * HP-42: the shadow run parses the trailing arguments with the agent-loop run command itself, so the candidate's options
+ * build the run exactly as a deployed run builds it; admission then refuses unless the composition is the candidate.
+ */
+async function shadowRunCommand(runArgs: string[], opts: ShadowRunOptions): Promise<void> {
+  const workspace = process.cwd();
+  const agentId = safeIdSchema.parse(opts.agent);
+  const { prepareShadowRun, finishShadowRun } = await import("./lifecycle/canaryShadow.js");
+  const { shadowRunFor } = await import("./cli/agentShadowRun.js");
+  const prepared = prepareShadowRun({ workspace, agentId, sessionId: opts.session, sessionTokenFile: opts.sessionTokenFile });
+  const shadow = shadowRunFor(prepared);
+  let failure: unknown = null;
+  try {
+    const { Command } = await import("commander");
+    const { registerAgentCommands } = await import("./cli-agent-commands.js");
+    const program = new Command().exitOverride();
+    registerAgentCommands(program, undefined, shadow);
+    await program.parseAsync(["agent-loop", "run", "--agent", agentId, ...runArgs], { from: "user" });
+  } catch (error) { failure = error; }
+  // The end row is written whatever happened: measured spend, or the whole reservation when it cannot be measured.
+  const link = finishShadowRun(prepared, shadow.composed());
+  print(opts.json, { shadowSessionId: link.shadowSessionId, link }, [
+    `Shadow session ${link.shadowSessionId} for baseline session ${link.baselineSessionId} turn ${link.baselineTurn} (input sha256 ${link.inputPayloadSha256}).`,
+    `Charged ${link.shadowTokens ?? 0} tokens; shadow use under this canary: ${link.runsUsed} of ${prepared.plan.shadow.maxRuns} runs, ${link.tokensUsed} of ${prepared.plan.shadow.maxTokens} tokens.`]);
+  if (failure !== null) throw failure;
+}
+
 function registerShadow(monitoring: Command): void {
   const shadow = monitoring.command("shadow").description("Shadow runs of a canary candidate (off by default)");
-  shadow.command("run").description("Run the candidate on a baseline session's first input without side effects (owner)")
+  shadow.command("run").description("Send a baseline session's first input to the candidate version again, with every tool but workspace reads denied (owner)")
     .requiredOption("--agent <id>", "agent ID").requiredOption("--session <id>", "verified baseline session")
     .requiredOption("--session-token-file <file>", "owner session token from amc approvals login").option("--json", "print JSON")
-    .action(async (opts: AgentOptions & { session: string; sessionTokenFile: string }) => {
-      try {
-        const { shadowPreflight } = await import("./lifecycle/canaryShadow.js");
-        shadowPreflight({ workspace: process.cwd(), agentId: safeIdSchema.parse(opts.agent), sessionId: opts.session, sessionTokenFile: opts.sessionTokenFile });
-      } catch (error) { fail(error); }
+    .argument("[runArgs...]", "after --: the candidate's exact agent-loop run options (provider, model, preset, tools, approvals)")
+    .action(async (runArgs: string[], opts: ShadowRunOptions) => {
+      try { await shadowRunCommand(runArgs, opts); } catch (error) { fail(error); }
     });
   shadow.command("status").description("Show the canary's shadow settings and shadow spend")
     .requiredOption("--agent <id>", "agent ID").option("--json", "print JSON")
@@ -176,10 +203,13 @@ function registerShadow(monitoring: Command): void {
       try {
         const agentId = safeIdSchema.parse(opts.agent);
         const { readCanaryState } = await import("./lifecycle/canaryPlan.js");
-        const shadowSettings = readCanaryState(process.cwd(), agentId)?.change.plan.shadow ?? null;
-        const value = { agentId, shadow: shadowSettings, runs: 0, tokens: 0, available: false };
-        print(opts.json, value, [shadowSettings === null ? `No canary for ${agentId}.` : `Shadow runs ${shadowSettings.enabled ? "allowed" : "off"} (caps ${shadowSettings.maxRuns} runs, ${shadowSettings.maxTokens} tokens).`,
-          "Shadow runs used 0, tokens 0. Shadow execution is not available in this build; see docs/POST_MARKET_MONITORING.md."]);
+        const plan = readCanaryState(process.cwd(), agentId)?.change.plan ?? null;
+        const { shadowSpend } = await import("./lifecycle/canaryShadow.js");
+        const spend = plan === null ? { runs: 0, tokens: 0, unfinished: false } : shadowSpend(process.cwd(), agentId, plan.planId);
+        const settings = plan?.shadow ?? null;
+        print(opts.json, { agentId, shadow: settings, ...spend }, [settings === null ? `No canary for ${agentId}.`
+          : `Shadow runs ${settings.enabled ? "allowed" : "off"} (caps ${settings.maxRuns} runs, ${settings.maxTokens} tokens).`,
+        `Shadow runs used ${spend.runs}, tokens charged ${spend.tokens}${spend.unfinished ? " (an unfinished run keeps its whole reservation)" : ""}.`]);
       } catch (error) { fail(error); }
     });
 }
