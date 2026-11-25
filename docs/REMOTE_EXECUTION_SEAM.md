@@ -114,12 +114,27 @@ no container service socket.
 
 **Mounts.** The workspace appears at `/workspace`. Only the working folder (read-only) and the signed writable folders
 (read-write) are mounted, each resolved with the workspace path helper that refuses a path escaping the workspace or
-passing through a symbolic link. Paths the local shell may not read that lie inside a mount (AMC's `.amc` folder, the
-shell secret paths and the signed `readDeny`) are covered with an empty read-only folder or file; a mount that would
-expose one any other way is refused. A path with a comma, quote, colon, equals sign or control character is refused,
-because the container program's mount syntax would read it. A symbolic link inside a mounted folder is resolved inside
-the container, so it cannot reach host files outside the mounts. The script is written to a private temporary file
-and mounted read-only; it is never placed in a shell string.
+passing through a symbolic link. A mounted folder that holds a symbolic link pointing out of the workspace, or one that
+cannot be resolved, is refused; AMC walks each mounted folder for this on every call (up to 200,000 entries, then it
+refuses), so a large working folder costs time, and a link created during a run is caught only on the next call. Each
+writable folder also passes the same check the local sandboxes use: no file with a second hard link, no device, socket
+or named pipe (up to 20,000 entries). A writable folder inside another writable folder is not mounted apart.
+
+Paths the local shell may not read (AMC's `.amc` folder, the shell secret paths and the signed `readDeny`):
+
+- a mount that is one of them, or lies inside one of them, is refused;
+- inside a writable mount, any of them refuses the call, because a script could rename a parent folder or create the
+  path later and so sidestep a mask by name. The one exception is `.amc` directly in the workspace root when the root
+  is the writable mount: its parent is the mount point and it is itself a mount point, so neither can be renamed;
+- on a case-insensitive file system (macOS and Windows hosts), any of them inside any mount refuses, because a mask by
+  name cannot hide every spelling. In practice this means that on macOS the workspace root cannot be mounted: give the
+  shell a `workdir` and writable folders that do not contain `.amc` or a denied path;
+- otherwise (a read-only mount on a case-sensitive host) the path is covered with an empty read-only folder or file;
+- a denied path that cannot be checked for a reason other than "does not exist" refuses.
+
+A path with a comma, quote, colon, equals sign or control character is refused, because the container program's mount
+syntax would read it. The script is written to a private temporary file and mounted read-only; it is never placed in a
+shell string.
 
 **Environment.** The container program is started with exactly the shell's allow-listed environment, and each variable
 reaches the container by name (`--env=NAME`), so no value is ever on the command line. Variables that name host paths
@@ -145,8 +160,21 @@ container name and the exact argument list AMC built, with `provenByAmc: false` 
   sharing, and the isolation claims are about that machine's kernel.
 - The program's own configuration still applies: a docker context or `DOCKER_HOST` set in its configuration can send
   the container to another machine. AMC passes no such variable, but it does not read the program's configuration.
-- The folders are checked and then mounted by a separate program, so a folder replaced in between is not caught.
-- A socket file inside a mounted folder can be reached from the container.
+- The folders are checked and then mounted by a separate program, the container service, which resolves the paths
+  itself. A folder swapped for a link between AMC's check and the mount is not caught: passing an open folder handle
+  does not work through a container service, and AMC does not re-inspect the container's mounts after it starts. The
+  window is open only to a process that can write the parent folders of a mount source while the call starts. The
+  container cannot use it, because no mount source lies inside another writable mount; a separate process on the host
+  (another tool, a background job of the local shell, the user) can. Keep mount sources in folders such processes
+  cannot write.
+- A socket file inside a read-only mounted folder can be reached from the container (writable folders refuse sockets).
+- Exit codes 125, 126 and 127 may come from the container program (it could not start the container) rather than from
+  the script.
+- The image must be present under its digest reference; an image built locally and never pushed has no digest and is
+  refused.
+- The script runs as a file (`/bin/sh /amc-run/script.sh`), not with `-c`.
+- The `--version` and `image inspect` checks (up to 15 seconds each) and the final removal run outside the command's
+  time limit.
 - The flag spellings follow the docker and podman documentation and have never been run against either program.
 
 ## Known limits of the seam
