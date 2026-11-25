@@ -11,7 +11,7 @@
  * folder is there but cannot be trusted or read; actions are blocked until it is fixed, reading still works).
  */
 import { closeSync, constants, fstatSync, lstatSync, openSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, normalize } from "node:path";
 import { createPublicKey, sign } from "node:crypto";
 import { z } from "zod";
 import { esignSelectorSchema } from "../esign/esignSchemas.js";
@@ -233,12 +233,25 @@ function readRootOwnedFile(path: string): Buffer | null {
  */
 export function rootOwnedProgramRefusal(path: string): string | undefined {
   try {
-    const real = realpathSync(path), info = lstatSync(real);
-    if (info.isFile() && trustedOwner(info.uid) && (info.mode & 0o022) === 0 && !writableByThisProcess(real) && trustedChain(dirname(real))) return undefined;
+    // The configured path itself, never its resolved target: every folder on it is a real folder (lstat, so a symbolic
+    // link anywhere fails) owned by root and not writable by anyone else, and the program is a plain file, not a link.
+    // With no link on the way, the path AMC spawns is exactly the path checked here.
+    if (!isAbsolute(path) || normalize(path) !== path) return `${path} must be an absolute path with no . or .. parts`;
+    const info = lstatSync(path);
+    if (info.isFile() && trustedOwner(info.uid) && (info.mode & 0o022) === 0 && !writableByThisProcess(path) && unlinkedRootChain(dirname(path))) return undefined;
   } catch (error) {
     return `${path} cannot be checked (${(error as NodeJS.ErrnoException).code ?? "error"})`;
   }
-  return `${path} must be a program owned by root, in folders only root can change, and not writable by group, others or this user`;
+  return `${path} must be a plain program file owned by root, reached through real folders (no symbolic links) only root can change, and not writable by group, others or this user`;
+}
+
+/** Like trustedChain, but on the path as written: a symbolic link in any part fails (rootOwnedDirectories uses lstat). */
+function unlinkedRootChain(dir: string): boolean {
+  if (!rootOwnedDirectories(dir, trustedOwner)) return false;
+  for (let current = dir; ; current = dirname(current)) {
+    if (writableByThisProcess(current)) return false;
+    if (current === dirname(current)) return true;
+  }
 }
 
 /**

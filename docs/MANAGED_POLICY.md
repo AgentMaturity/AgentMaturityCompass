@@ -138,7 +138,8 @@ Notes on each:
 floor rule's id appears as `managed-floor:<ruleId>` in a block, so the refusal names the organisation floor.
 
 Where each destination is and which data classes and jurisdictions a session handles are still the workspace's own
-signed declarations; the floor cannot check them. With no registry, the floor's rules apply to every destination and
+signed declarations; the floor cannot check them. With a compiled plan, the workspace's declared data classes and
+jurisdictions choose which floor rules apply, so this part of residency also rests on the workspace's honesty. With no registry, the floor's rules apply to every destination and
 every destination is unregistered, so every model request and other checked egress is blocked, and a new session is
 refused because its storage destination is not declared. A workspace on such a machine needs a signed destination
 registry that declares its destinations and storage. A refused floor blocks every checked egress.
@@ -150,8 +151,11 @@ registry that declares its destinations and storage. A refused floor blocks ever
 can never allow or change a call. They run in every native session, in sub-agents too, before the folder's own hooks,
 whatever folder trust or `extensions.workspaceCommandHooks` say; a workspace cannot turn them off.
 
-Each command is one absolute program path, with no arguments. Before every run AMC checks that the program is a plain
-file owned by root, in folders only root can change, and not writable by group, others or the person running AMC. If
+Each command is one absolute program path, with no arguments. Before every run AMC checks the path exactly as written:
+every folder on it must be a real folder (no symbolic links, so `/tmp`, `/var` and `/etc` on macOS do not qualify)
+owned by root and not writable by group, others or the person running AMC, and the program must be a plain file (not a
+link) with the same owner and mode rules. AMC then runs that same path. Between the check and the start only root can
+change anything on that path. If
 the check fails, or the program fails or times out, the event is denied. The decision and the evidence row name the
 organisation floor. A refused floor denies every one of these events.
 
@@ -255,7 +259,9 @@ still work, so a person can see what is wrong and keep their records: `amc manag
 The floor is read again at every decision, so a floor installed, changed or removed while a session is open applies
 from the next tool call or model request. Two things are decided when a session starts: which shell it has (a floor
 that forbids the unconfined shell also stops an already-offered unconfined shell at its next call) and which command
-hooks and MCP servers it composed (a floor that turns them off applies to the next session).
+hooks and MCP servers it composed (a floor that turns them off applies to the next session), and which of the
+organisation's required hooks it runs (the list is read when the session's tools are put together; whether each
+program is still root's is checked before every run).
 
 ## What the floor covers
 
@@ -279,7 +285,11 @@ Bound:
   the evaluation API client (the hallucination judge, the red-team attacker);
 - the gateway's HTTP forwarding (`models.allow` is checked on the provider, the upstream origin and the body's `model`;
   a body that is not JSON, repeats a key or names no model is refused while `models.allow` is set, so model listing
-  through the gateway and providers that put the model in the address are refused);
+  through the gateway is refused). The model checked is the one the upstream will use: where the request address names
+  it (Gemini and Vertex `models/<id>`, Bedrock `model/<id>/`, Azure `deployments/<id>`) that one, else the body's
+  `model`. An address and body that name different models, or an address that names two, is refused. An Azure
+  deployment name is the name the operator gave it, not necessarily the model behind it, so list such patterns with
+  care;
 - the native shell's network hosts, residency, the runtime firewall mode and required hooks;
 - honest-workspace only: Action Policy floors, approval quorum and time limit, and retention minimums.
 
