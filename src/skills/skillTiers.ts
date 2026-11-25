@@ -41,6 +41,8 @@ interface SkillGovernance {
   readonly origin: "agent-authored" | "imported" | "plugin" | null;
   /** Source paths of skills of the same name this one shadows. */
   readonly shadows: readonly string[];
+  /** HP-30: for a plugin fetched with `--git`, "<url> at <commit>". */
+  readonly source?: string;
 }
 export interface GovernedSkill extends Skill { readonly governance: SkillGovernance }
 export interface HeldSkill {
@@ -63,7 +65,7 @@ export interface GovernOptions extends SkillTrustOptions {
   readonly claudeHome?: string;
 }
 
-interface Layer { readonly root: string; readonly scope: SkillScope; readonly namespace?: string }
+interface Layer { readonly root: string; readonly scope: SkillScope; readonly namespace?: string; readonly source?: string }
 
 export function defaultClaudeHome(env: NodeJS.ProcessEnv = process.env): string {
   const set = env.AMC_CLAUDE_HOME?.trim();
@@ -124,7 +126,7 @@ const named = (skill: Skill, namespace: string | undefined): Skill => namespace 
 
 interface Entry { readonly winner: GovernedSkill | HeldSkill; readonly shadows: string[]; readonly alsoHeld: readonly HeldSkill[] }
 
-function govern(skill: Skill, scope: SkillScope, ctx: Context): GovernedSkill | HeldSkill {
+function govern(skill: Skill, scope: SkillScope, ctx: Context, source?: string): GovernedSkill | HeldSkill {
   const tree = skillTreeDigest(skill);
   if (tree === TREE_CHANGED) {
     return { name: skill.name, kind: skill.kind, sourcePath: skill.sourcePath, state: "changed-this-session", skill,
@@ -134,7 +136,7 @@ function govern(skill: Skill, scope: SkillScope, ctx: Context): GovernedSkill | 
   const store = ctx.store === "corrupt" ? undefined : ctx.store;
   const origin = store?.marks[realSkillPath(skill.directory ?? skill.sourcePath)]?.origin ?? (scope === "plugin" ? "plugin" : null);
   const decision = decide(skill, scope, tree, scope === "amc" && origin === null, ctx);
-  const governance: SkillGovernance = { tier: decision.tier, scope, treeSha256: tree, origin, shadows: [] };
+  const governance: SkillGovernance = { tier: decision.tier, scope, treeSha256: tree, origin, shadows: [], ...(source === undefined ? {} : { source }) };
   return decision.load ? { ...skill, governance }
     : { name: skill.name, kind: skill.kind, sourcePath: skill.sourcePath, state: decision.state, reason: decision.reason, governance, skill };
 }
@@ -165,7 +167,7 @@ export function governedSkillCatalog(roots: readonly string[], opts: GovernOptio
   const entries = new Map<string, Entry>();
   for (const layer of newLayers(roots, store, opts)) {
     const catalog = buildSkillCatalog([layer.root], undefined, { commands: false });
-    for (const skill of catalog.skills) place(entries, govern(named(skill, layer.namespace), layer.scope, ctx));
+    for (const skill of catalog.skills) place(entries, govern(named(skill, layer.namespace), layer.scope, ctx, layer.source));
     for (const problem of catalog.problems) {
       place(entries, unreadable(layer.namespace === undefined ? problem.name : `${layer.namespace}:${problem.name}`, problem.sourcePath, layer.scope, problem.reason));
     }

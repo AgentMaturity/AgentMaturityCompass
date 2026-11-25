@@ -17,7 +17,9 @@ import { agentMarker } from "../vault/operatorContext.js";
  *   so the old decision no longer applies.
  * - marks: skills that need a person's review even in a root whose skills otherwise load as they did before HP-29: one
  *   an agent wrote or changed, one `amc import` copied in, one a plugin brought.
- * - plugins: plugin folders a person added from a local path (HP-30), with the manifest digest at the time.
+ * - plugins: plugin folders a person added from a local path or fetched with `--git` (HP-30), with the manifest digest
+ *   at the time and, for a fetched one, its URL and commit. This store is not signed (0600, written under a lock); the
+ *   signed copy of a plugin skill's source is the session's NATIVE_SKILL_DISCOVERY row.
  *
  * Only a person records a review: a process with an agent marker, or a workspace in agent mode, is refused, as
  * `recordFolderConsent` does (HP-49 is the known limit: a same-user program that hides the markers). Anyone may add a
@@ -30,7 +32,10 @@ const reviewSchema = z.strictObject({ name: z.string().min(1).max(200), sourcePa
   decision: z.enum(["accepted", "rejected"]), at: z.iso.datetime(), by: z.literal("command") });
 const markSchema = z.strictObject({ origin: z.enum(["agent-authored", "imported", "plugin"]), at: z.iso.datetime(),
   from: z.string().max(4096).optional() });
-const pluginSchema = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/), root: z.string().min(1), manifestSha256: sha, addedAt: z.iso.datetime() });
+// HP-30: a plugin fetched with `--git` keeps where it came from: an https URL (never with credentials) and the full commit.
+const gitSourceSchema = z.strictObject({ url: z.string().max(2048).regex(/^https:\/\/[a-z0-9.:[\]-]+(?:[/?#][\x21-\x7e]*)?$/), commit: z.string().regex(/^[0-9a-f]{40}$/) });
+const pluginSchema = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/), root: z.string().min(1), manifestSha256: sha,
+  source: gitSourceSchema.optional(), addedAt: z.iso.datetime() });
 const storeSchema = z.strictObject({ type: z.literal("amc.skill-trust"), version: z.literal(1),
   reviews: z.record(z.string(), reviewSchema), marks: z.record(z.string(), markSchema), plugins: z.array(pluginSchema).max(256) });
 

@@ -5,6 +5,7 @@ import type { Command } from "commander";
 import { resolveAmcHome } from "./credentials/credentialsPaths.js";
 import { describeUntrustedFindings } from "./shield/injection/untrustedTextScan.js";
 import { readClaudePluginManifest } from "./skills/claudePlugins.js";
+import { checkGitPluginSource, withFetchedPlugin, type GitPluginSource } from "./skills/pluginGitFetch.js";
 import { scanSkill } from "./skills/skillPrompt.js";
 import { scanSkillTree } from "./skills/skillTreeScan.js";
 import { skillSignatureText } from "./skills/skillSignature.js";
@@ -17,7 +18,7 @@ import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { interactiveOperator, operatorRefusalText } from "./vault/operatorContext.js";
 
 /**
- * HP-29 / HP-30: `amc skills list | inbox | review | sign | add-plugin`. Reading commands work anywhere; the three that
+ * HP-29 / HP-30: `amc skills list | inbox | review | sign | add-plugin [--git <url> --commit <sha>]`. Reading commands work anywhere; the three that
  * record a decision (review, sign, add-plugin) are refused in an agent's process. The skill's own text is printed only
  * by `review`, to the person at the terminal, with control characters escaped.
  */
@@ -49,7 +50,8 @@ function line(entry: GovernedSkill | HeldSkill, overBudget: ReadonlySet<string> 
   const budget = overBudget.has(entry.name) ? "; its paths globs are past the catalog's size budget, so the model is never offered it by paths" : "";
   const state = "state" in entry ? `not loaded (${entry.state}): ${entry.reason}` : `loads (${g.tier})`;
   const shadows = g.shadows.length === 0 ? "" : `; shadows ${g.shadows.map(clean).join(", ")}`;
-  return `${clean(entry.name)}: ${state} [${g.scope}${g.origin === null ? "" : `, ${g.origin}`}; ${clean(entry.sourcePath)}${shadows}${budget}]`;
+  const fetched = g.source === undefined ? "" : `; fetched from ${clean(g.source)}`;
+  return `${clean(entry.name)}: ${state} [${g.scope}${g.origin === null ? "" : `, ${g.origin}`}; ${clean(entry.sourcePath)}${fetched}${shadows}${budget}]`;
 }
 
 const summary = (entry: GovernedSkill | HeldSkill): Record<string, unknown> => ({ name: entry.name, sourcePath: entry.sourcePath,
@@ -120,19 +122,45 @@ async function sign(name: string, opts: { key: string; pubkey: string }, person:
   console.log(`Wrote ${SKILL_SIGNATURE_FILE} for ${clean(name)}. It counts only on machines whose trust list admits the key for the release purpose.`);
 }
 
-async function addPlugin(path: string, opts: { json?: boolean }, person: PersonCheck): Promise<void> {
-  const root = resolve(path);
-  const manifest = readClaudePluginManifest(root);
-  const refused = await person(process.cwd(), "add", `add plugin ${manifest.name}`);
+interface AddPluginOptions { readonly json?: boolean; readonly git?: string; readonly commit?: string }
+interface FetchedFrom { readonly source: GitPluginSource; readonly place: (name: string) => string }
+
+/** The local-folder path. For a fetched plugin, the checked copy is moved into AMC's home only once the person typed add. */
+async function addFrom(folder: string, opts: AddPluginOptions, person: PersonCheck, fetched?: FetchedFrom): Promise<void> {
+  const manifest = readClaudePluginManifest(folder);
+  const from = fetched === undefined ? "" : ` from ${clean(fetched.source.url)} at ${fetched.source.commit}`;
+  const refused = await person(process.cwd(), "add", `add plugin ${manifest.name}${from}`);
   if (refused !== null) throw new Error(refused);
-  const record = recordAddedPlugin({ name: manifest.name, root, manifestSha256: manifest.manifestSha256 }, process.cwd());
+  const root = fetched === undefined ? folder : fetched.place(manifest.name);
+  if (fetched !== undefined && readClaudePluginManifest(root).manifestSha256 !== manifest.manifestSha256) throw new Error("The plugin changed while it was moved into place; nothing was recorded.");
+  const record = recordAddedPlugin({ name: manifest.name, root, manifestSha256: manifest.manifestSha256, ...(fetched === undefined ? {} : { source: fetched.source }) }, process.cwd());
   if (opts.json) { console.log(JSON.stringify({ ok: true, plugin: record, notActivated: manifest.notActivated }, null, 2)); return; }
-  console.log(`Added plugin ${manifest.name} from ${clean(record.root)} (manifest sha256 ${manifest.manifestSha256}). Its skills are listed as ${manifest.name}:<skill> and load only once reviewed.`);
+  console.log(`Added plugin ${manifest.name}${from} at ${clean(record.root)} (manifest sha256 ${manifest.manifestSha256}). Its skills are listed as ${manifest.name}:<skill> and load only once reviewed.`);
   for (const part of manifest.notActivated) console.log(`Not activated: ${part.count} ${part.kind} entr${part.count === 1 ? "y" : "ies"} (AMC does not start a plugin's hooks, MCP servers, commands or agents).`);
 }
 
+/**
+ * HP-30 `--git`: refused for an agent's process before anything else; the URL and commit are checked; the person types
+ * the host (no signed host allow-list exists for skills or extensions); only then is anything fetched. NOT TESTED.
+ */
+async function addPlugin(path: string | undefined, opts: AddPluginOptions, person: PersonCheck): Promise<void> {
+  if (opts.git === undefined) {
+    if (opts.commit !== undefined) throw new Error("--commit goes with --git.");
+    if (path === undefined) throw new Error("Give a local plugin folder, or --git <https url> --commit <40-character commit id>.");
+    await addFrom(resolve(path), opts, person);
+    return;
+  }
+  if (path !== undefined) throw new Error("Give a local folder or --git, not both.");
+  const refusal = agentDecisionRefusal(process.cwd());
+  if (refusal !== null) throw new Error(refusal.replace("review, accept or un-quarantine a skill", "add a plugin").replace("amc skills review", "amc skills add-plugin"));
+  const { host, ...source } = checkGitPluginSource(opts.git, opts.commit);
+  const refused = await person(process.cwd(), host, `fetch plugin ${clean(source.url)} at ${source.commit} from host ${clean(host)} (git runs with hooks, filters, links and submodules off; nothing is installed or run)`);
+  if (refused !== null) throw new Error(refused);
+  await withFetchedPlugin(source, resolveAmcHome(), process.cwd(), fetched => addFrom(fetched.tree, opts, person, { source, place: fetched.place }));
+}
+
 export function registerSkillsCommands(program: Command, person: PersonCheck = personConfirms): void {
-  const skills = program.command("skills").description("List skills with their tier and source, review the ones waiting, sign them, add a local Claude Code plugin");
+  const skills = program.command("skills").description("List skills with their tier and source, review the ones waiting, sign them, add a Claude Code plugin");
   skills.command("list").description("Every skill AMC found here: loaded ones with their tier, the rest with why not").option("--json", "JSON output")
     .action((opts: { json?: boolean }) => { try { list(opts); } catch (error) { fail(error); } });
   skills.command("inbox").description("Skills waiting for a person's review (new, imported, written by an agent, quarantined)").option("--json", "JSON output")
@@ -143,7 +171,8 @@ export function registerSkillsCommands(program: Command, person: PersonCheck = p
   skills.command("sign <name>").description("Write SKILL.sig.json over the skill's tree digest with your signing key")
     .requiredOption("--key <file>", "private key (PEM)").requiredOption("--pubkey <file>", "the matching public key (PEM)")
     .action(async (name: string, opts: { key: string; pubkey: string }) => { await sign(name, opts, person).catch(fail); });
-  skills.command("add-plugin <path>").description("Add a Claude Code plugin from a local folder; its skills need a review, its hooks and servers are not started")
+  skills.command("add-plugin [path]").description("Add a Claude Code plugin from a local folder or from git at one commit; its skills need a review, its hooks and servers are not started")
+    .option("--git <url>", "fetch the plugin from this https URL (no credentials, ssh or file URLs)").option("--commit <sha>", "with --git: the full 40-character commit id to fetch")
     .option("--json", "JSON output")
-    .action(async (path: string, opts: { json?: boolean }) => { await addPlugin(path, opts, person).catch(fail); });
+    .action(async (path: string | undefined, opts: AddPluginOptions) => { await addPlugin(path, opts, person).catch(fail); });
 }
