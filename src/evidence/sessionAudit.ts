@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { listApprovalDecisions, type ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import { loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { projectHookRuns, type HookRunView } from "../extensions/nativeCommandHookEvidence.js";
 import { buildSessionExport } from "../observability/sessionExport.js";
 import { renderSessionExportHtml } from "../observability/sessionExportHtml.js";
 import { readEventPayload } from "../session/eventPayload.js";
@@ -29,6 +30,7 @@ import { canonicalize } from "../utils/json.js";
 export const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
 const MAX_SESSIONS = 50;
 const MAX_ACTIONS = 20;
+const MAX_HOOKS = 20;
 
 export interface AuditAction {
   readonly tool: string;
@@ -46,6 +48,9 @@ export interface AuditSession {
   readonly turns: number;
   readonly actions: readonly AuditAction[];
   readonly moreActions: number;
+  /** HP-28 hook runs of this session, newest MAX_HOOKS, as plain fields; a PermissionRequest refusal is event PermissionRequest, decision deny. */
+  readonly hooks?: readonly HookRunView[];
+  readonly moreHooks?: number;
   /**
    * Present when this session's own record cannot be read (its lifecycle record is missing or does not match its
    * rows): the row is listed under every agent, never sealed, with no actions, so an auditor sees it is broken.
@@ -122,8 +127,10 @@ function buildAuditSessions(workspace: string): readonly AuditSession[] {
   const readable: AuditSession[] = summarizeNativeSessions(workspace, "", history).filter((summary) => summary.source === "native").map((summary) => {
     const rows = rowsBy.get(summary.sessionId) ?? [];
     const actions = actionsOf(workspace, summary.agentId, rows);
+    const hooks = projectHookRuns(rows);
     return { sessionId: summary.sessionId, agentId: summary.agentId, sealed: summary.state === "sealed", startedAt: rows[0]?.ts ?? summary.updatedAt,
-      updatedAt: summary.updatedAt, turns: summary.turns, actions: actions.slice(-MAX_ACTIONS), moreActions: Math.max(0, actions.length - MAX_ACTIONS) };
+      updatedAt: summary.updatedAt, turns: summary.turns, actions: actions.slice(-MAX_ACTIONS), moreActions: Math.max(0, actions.length - MAX_ACTIONS),
+      hooks: hooks.slice(-MAX_HOOKS), moreHooks: Math.max(0, hooks.length - MAX_HOOKS) };
   });
   // Broken sessions first: they are what an auditor must see, and their own times cannot be trusted for ordering.
   const broken: AuditSession[] = unreadable.map((entry) => ({ sessionId: entry.sessionId, agentId: null, sealed: false, startedAt: 0, updatedAt: 0, turns: 0,

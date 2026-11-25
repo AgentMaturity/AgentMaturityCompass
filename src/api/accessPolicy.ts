@@ -186,6 +186,14 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
     if (/^\/api\/v1\/evidence\/sessions\/[^/]+\/export$/.test(pathname)) {
       return { access: "attest", roles: [...ATTESTER_ROLES] };
     }
+    // HP-47: a validation package carries the evidence references of every control; it goes where a session export goes.
+    if (/^\/api\/v1\/console\/validation\/packages\/[^/]+$/.test(pathname)) {
+      return { access: "attest", roles: [...ATTESTER_ROLES] };
+    }
+    // HP-47: a rewind plan names the files a session changed and reads them now; the roles that verify, not every reader.
+    if (/^\/api\/v1\/console\/rewind\//.test(pathname)) {
+      return { access: "verify", roles: [...VERIFIER_ROLES] };
+    }
     return { access: "read", roles: [...HUMAN_READ_ROLES] };
   }
 

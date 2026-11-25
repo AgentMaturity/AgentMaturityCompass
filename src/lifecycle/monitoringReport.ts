@@ -69,6 +69,17 @@ function missingPeriods(scope: MonitoringScope, seen: readonly number[]) {
 
 /** A report counts only independently checked receipts and rows from the accepted verification snapshot. */
 export async function createMonitoringReport(input: MonitoringScope): Promise<SignedMonitoringReport> {
+  const report = await buildMonitoringReport(input);
+  const canonical = canonicalize(report);
+  if (Buffer.byteLength(canonical) > REPORT_LIMIT - 16_384) throw new Error("Monitoring report exceeds the 64 MiB limit. Use a shorter period.");
+  const signed = await signSerializedPayloadWithAuditorAsync(resolve(input.workspace), canonical);
+  if (signed.envelope === undefined) throw new Error("The report signing key was not returned.");
+  const { alg, fingerprint, pubkeyB64 } = signed.envelope;
+  return { report, signature: signatureSchema.parse({ digestSha256: signed.digestSha256, signature: signed.signature, key: { alg, fingerprint, pubkeyB64 } }) };
+}
+
+/** The report body exactly as createMonitoringReport signs it, unsigned and written nowhere (the console reads it). */
+export async function buildMonitoringReport(input: MonitoringScope): Promise<SignedMonitoringReport["report"]> {
   const scope = { ...input, workspace: resolve(input.workspace) };
   if (!bodySchema.shape.agentId.safeParse(scope.agentId).success || !period.safeParse({ since: scope.since, until: scope.until }).success || scope.since >= scope.until) {
     throw new Error("Supply a valid agent id and a start time before the end time.");
@@ -92,15 +103,9 @@ export async function createMonitoringReport(input: MonitoringScope): Promise<Si
   ];
   if (activity.sessions.records.some(row => row.ran && row.versionDigest === null)) limitations.push("Some sessions that ran did not record their lifecycle version digest.");
   if (activity.suites.some(row => row.versionDigest === null)) limitations.push("Some suite result digests could not be linked to a single lifecycle version.");
-  const report = bodySchema.parse({ schema: SCHEMA, agentId: scope.agentId, period: { since: scope.since, until: scope.until }, createdAt,
+  return bodySchema.parse({ schema: SCHEMA, agentId: scope.agentId, period: { since: scope.since, until: scope.until }, createdAt,
     trust: { anchored: evidence.trustRoot?.anchored ?? false, monitorFingerprint: evidence.trustRoot?.monitorFingerprint ?? null },
     ...activity, approvals, incidents, gaps: { unverified: gaps, noData: missingPeriods(scope, seenAt), limitations } });
-  const canonical = canonicalize(report);
-  if (Buffer.byteLength(canonical) > REPORT_LIMIT - 16_384) throw new Error("Monitoring report exceeds the 64 MiB limit. Use a shorter period.");
-  const signed = await signSerializedPayloadWithAuditorAsync(scope.workspace, canonical);
-  if (signed.envelope === undefined) throw new Error("The report signing key was not returned.");
-  const { alg, fingerprint, pubkeyB64 } = signed.envelope;
-  return { report, signature: signatureSchema.parse({ digestSha256: signed.digestSha256, signature: signed.signature, key: { alg, fingerprint, pubkeyB64 } }) };
 }
 
 export function verifyMonitoringReport(workspace: string, input: unknown): boolean {
