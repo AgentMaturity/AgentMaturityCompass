@@ -49,7 +49,7 @@ Run `amc agent-loop verify <session-id>` with the monitor fingerprint saved outs
 
 If a backup restores the input, AMC checks the bytes. The request can be rebuilt when the bytes match. When the other checks pass, the report has `restored-after-erasure` and `ok: false` and exits 3 even with `--accept-erasure`. If another session was quarantined, the report shows both findings and exits 3 regardless of the acceptance flags, provided the other checks pass. An erasure record without an independently trusted monitor key triggers a warning and exit 1. Unexplained absences and failed or interrupted removals also exit 1.
 
-Validation packages and monitoring exclude sessions whose requests cannot be rebuilt after erasure. Validation and the monitoring path that checks the full ledger state the reason when the verifier finds the signed erasure. See [recorded run verification](NATIVE_HEADLESS.md#verify-a-recorded-run).
+Validation packages leave out a session with an erased input or an erased input that is present again and say so. Monitoring leaves out a session whose request cannot be rebuilt after erasure; it names the erasure only for sessions it checks against the full ledger, and it counts a restored input as ordinary evidence. See [recorded run verification](NATIVE_HEADLESS.md#verify-a-recorded-run).
 
 Run `amc vault dsar close <request-id> --json` to sign the record of work done and outstanding actions. Closing records the AMC workflow state.
 
