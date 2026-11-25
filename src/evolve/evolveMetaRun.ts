@@ -62,10 +62,15 @@ function preflight(options: MetaRunOptions): MetaPlan {
   refuseOverlap(search, heldOut);
   const given = options.candidates === undefined ? null : [...options.candidates];
   // A pack loop that already started (a rerun) was checked when it started; its own test claim now reads as spent.
-  const check = (spec: PackSpec) => { if (journalState(options.workspace, spec.loopId) === "absent") checkEvolveInputs(packOptions(options, spec)); };
+  // `role` is the one the check runs under: a held-out pack is checked on its own suite, as a loop without candidates.
+  const check = (spec: PackSpec, role: PackSpec["role"] = spec.role) => {
+    if (journalState(options.workspace, spec.loopId) !== "absent") return;
+    const loop = packOptions(options, spec);
+    checkEvolveInputs({ ...loop, meta: { ...loop.meta!, role } });
+  };
   for (const pack of search.keys()) check({ loopId: `${options.metaId}-b${pack + 1}`, phase: "measure", pack, role: "search", ...(given === null ? {} : { candidates: given }) });
   // The frozen candidate is not known yet: the held-out packs get every check that does not depend on it.
-  for (const pack of heldOut.keys()) check({ loopId: `${options.metaId}-h${pack + 1}`, phase: "test", pack, role: "search" });
+  for (const pack of heldOut.keys()) check({ loopId: `${options.metaId}-h${pack + 1}`, phase: "test", pack, role: "held-out" }, "search");
   const pack = (loaded: LoadedSuite): MetaPack => ({ suiteId: loaded.suite.suiteId, packDigest: suitePin(loaded) });
   const provider = { ...options.provider, maxSteps: options.provider.maxSteps ?? search[0]!.suite.defaults.maxSteps };
   return { metaId: options.metaId, searchPacks: search.map(pack), heldOutPacks: heldOut.map(pack), baseline: { personaDigest: personaDigest(options.baselinePersona), preset: options.basePreset ?? null },
