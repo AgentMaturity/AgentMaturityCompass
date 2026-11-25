@@ -37,7 +37,7 @@ export function esignProblem(requirement: EsignRequirement | null, request: Appr
   return null;
 }
 
-export function esignSatisfies(requirement: EsignRequirement, request: ApprovalRequestRecord, decision: EsignDecisionView & { esign?: EsignAttachment }): boolean {
+function esignSatisfies(requirement: EsignRequirement, request: ApprovalRequestRecord, decision: EsignDecisionView & { esign?: EsignAttachment }): boolean {
   return esignProblem(requirement, request, decision, decision.esign) === null;
 }
 

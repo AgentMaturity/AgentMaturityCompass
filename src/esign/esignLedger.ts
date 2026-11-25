@@ -19,7 +19,7 @@ const AGENT = "@workspace";
 const BINARY = "amc-esign";
 const SESSION_PREFIX = "esignature-";
 
-export const esignSessionId = (signatureId: string): string => `${SESSION_PREFIX}${signatureId}`;
+const esignSessionId = (signatureId: string): string => `${SESSION_PREFIX}${signatureId}`;
 
 function appendSealedAudit(workspace: string, sessionId: string, meta: Record<string, unknown>): { eventId: string; eventHash: string } {
   if (process.env.AMC_NO_SIGN === "1") throw new Error("Electronic signatures require signed evidence; unset AMC_NO_SIGN.");

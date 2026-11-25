@@ -7,8 +7,8 @@ import { USER_ROLES } from "../auth/roles.js";
  * process (docs/ELECTRONIC_SIGNATURES.md).
  */
 
-export const ESIGNATURE_SCHEMA = "amc.esignature/v1";
-export const ESIGN_POLICY_SCHEMA = "amc.esign-policy/v1";
+const ESIGNATURE_SCHEMA = "amc.esignature/v1";
+const ESIGN_POLICY_SCHEMA = "amc.esign-policy/v1";
 export const ESIGN_MANIFEST_SCHEMA = "amc.esign-manifest/v1";
 
 /** The closed set of meanings and their fixed labels; an organisation adds `org:<slug>` meanings in its signed policy. */
@@ -22,18 +22,18 @@ export type ClosedMeaning = keyof typeof ESIGN_MEANING_LABELS;
 export const CLOSED_MEANINGS = Object.keys(ESIGN_MEANING_LABELS) as ClosedMeaning[];
 
 const ACTION_CLASS_NAMES = ["READ_ONLY", "WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "NETWORK_EXTERNAL", "DATA_EXPORT", "IDENTITY"] as const;
-export const FIXED_SELECTORS = ["approval:version", "approval:subject-erasure", "validation-package", "record-digest"] as const;
+const FIXED_SELECTORS = ["approval:version", "approval:subject-erasure", "validation-package", "record-digest"] as const;
 
 export const hexDigestSchema = z.string().regex(/^[a-f0-9]{64}$/);
-export const meaningIdSchema = z.union([z.enum(CLOSED_MEANINGS as [ClosedMeaning, ...ClosedMeaning[]]), z.string().regex(/^org:[a-z0-9][a-z0-9-]{0,62}$/)]);
-export const meaningSchema = z.strictObject({ id: meaningIdSchema, label: z.string().min(1).max(200) });
+const meaningIdSchema = z.union([z.enum(CLOSED_MEANINGS as [ClosedMeaning, ...ClosedMeaning[]]), z.string().regex(/^org:[a-z0-9][a-z0-9-]{0,62}$/)]);
+const meaningSchema = z.strictObject({ id: meaningIdSchema, label: z.string().min(1).max(200) });
 export const esignSelectorSchema = z.union([
   z.enum(FIXED_SELECTORS),
   z.string().regex(new RegExp(`^approval:class:(?:${ACTION_CLASS_NAMES.join("|")})$`))
 ]);
 export type EsignSelector = z.infer<typeof esignSelectorSchema>;
 /** An agent can never sign: AGENT is refused wherever a signer role is named. */
-export const signerRoleSchema = z.enum(USER_ROLES).refine(role => role !== "AGENT", "AGENT can never sign");
+const signerRoleSchema = z.enum(USER_ROLES).refine(role => role !== "AGENT", "AGENT can never sign");
 const decisionKindSchema = z.enum(["APPROVE_EXECUTE", "APPROVE_SIMULATE", "DENY"]);
 const policyRefSchema = z.strictObject({ sequence: z.number().int().positive().safe(), policySha256: hexDigestSchema });
 
@@ -49,7 +49,7 @@ export const esignRequirementSchema = z.strictObject({
 export type EsignRequirement = z.infer<typeof esignRequirementSchema>;
 
 const id = z.string().min(1).max(256);
-export const signedRecordSchema = z.discriminatedUnion("kind", [
+const signedRecordSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("approval-decision"), agentId: id, approvalRequestId: id, requestBindingDigest: hexDigestSchema,
     decision: decisionKindSchema, mode: z.enum(["SIMULATE", "EXECUTE"]), reasonSha256: hexDigestSchema

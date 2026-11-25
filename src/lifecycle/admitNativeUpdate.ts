@@ -46,7 +46,7 @@ export function admitNativeUpdate(input: { workspace: string; agentId: string; m
 }
 
 /** A canary refusal travels as an update policy refusal, so Studio and ACP report it the same way. */
-export class CanaryRefused extends NativeUpdatePolicyRefused {
+class CanaryRefused extends NativeUpdatePolicyRefused {
   constructor(reason: string) {
     super(reason);
     this.message = `Canary refused this session. ${reason}`;
@@ -66,7 +66,7 @@ function liveDigest(agentId: string, manifest: () => AgentVersionManifest): stri
  * that presents the candidate version outside the candidate arm or after a hold, rollback, expiry or cap, and a session
  * whose version cannot be identified. It never refuses the baseline.
  */
-export function admitCanary(input: { workspace: string; agentId: string; sessionId: string; manifest: () => AgentVersionManifest; nowTs: number;
+function admitCanary(input: { workspace: string; agentId: string; sessionId: string; manifest: () => AgentVersionManifest; nowTs: number;
   record?: SessionService["recordProjectedEvidence"]; priorRows?: () => readonly EvidenceEvent[] }): void {
   const { workspace, agentId, sessionId } = input;
   let state: CanaryState | null;

@@ -44,9 +44,9 @@ export class AcpDelegateRefused extends Error {
 }
 
 /** One row of evidence; the caller writes it to the signed session or ledger before anything it describes happens. */
-export type AcpDelegateRow = { readonly auditType: string } & Readonly<Record<string, unknown>>;
+type AcpDelegateRow = { readonly auditType: string } & Readonly<Record<string, unknown>>;
 
-export interface AcpPermissionAsk {
+interface AcpPermissionAsk {
   readonly toolCallId: string;
   readonly title: string | null;
   readonly kind: string | null;

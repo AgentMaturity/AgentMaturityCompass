@@ -6,7 +6,7 @@ import { appendNativeUpdateJournal, readNativeUpdateJournal } from "./nativeUpda
 
 /** HP-42 traffic drift reports: one signed, metadata-only journal row per report (SQLite ledger only). */
 export const TRAFFIC_DRIFT_AUDIT = "AGENT_TRAFFIC_DRIFT_REPORT";
-export const TRAFFIC_DRIFT_SCHEMA = "amc.traffic-drift-report/v1";
+const TRAFFIC_DRIFT_SCHEMA = "amc.traffic-drift-report/v1";
 /** The monitoring report reads audit metadata up to 16 KiB; a larger row would be invisible there. */
 const MAX_ROW_BYTES = 15 * 1024;
 

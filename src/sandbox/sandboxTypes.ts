@@ -18,6 +18,8 @@
  * shape of false-green this project keeps finding.
  */
 
+import type { RecordedRemoteReceipt } from "./remoteExecution.js";
+
 /** Where confinement came from, or why there is none. */
 export type SandboxBackendKind = "seatbelt" | "landlock" | "bwrap" | "none";
 
@@ -96,7 +98,7 @@ export interface SandboxOutcome {
   readonly cancelled?: boolean;
   readonly droppedBytes?: number;
   /** HP-17: present only when a remote execution backend was selected; its isolation claim, never proven by AMC. */
-  readonly remote?: import("./remoteExecution.js").RecordedRemoteReceipt;
+  readonly remote?: RecordedRemoteReceipt;
   readonly enforcement?: {
     readonly boundary: "linux-bwrap" | "macos-seatbelt";
     readonly hostWrites: "declared-roots-only";
