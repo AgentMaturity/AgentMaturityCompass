@@ -249,8 +249,11 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .action((promptParts: string[], opts: ContinuityOptions, command: Command) => runWithOutput(io, process.cwd(), opts, (runIo, output) => runAction(runIo, output, promptParts, opts, command)));
 
   const runAction = async (io: AgentLoopCliIo, output: RunOutput, promptParts: string[], opts: ContinuityOptions, command: Command): Promise<void> => {
-      if (showSkillCatalogSelection(opts, io) || showAgentDefinitionSelection(opts, io)) return;
       const agentId = resolveAgentId(process.cwd(), selectedAgentOption(command));
+      // HP-42: the invocation's own options first, before anything is listed, read, or recorded (--trust-workspace writes a
+      // trust record); admit runs again below once a signed preset may have added delegation.
+      shadow?.admit(opts, promptParts, agentId, process.cwd());
+      if (showSkillCatalogSelection(opts, io) || showAgentDefinitionSelection(opts, io)) return;
       let validation: ReturnType<typeof resolveNativeValidationSelection>;
       try { validation = resolveNativeValidationSelection(opts); }
       catch (error) { io.error(error instanceof Error ? error.message : "Validation selection could not be read."); io.fail(); return; }

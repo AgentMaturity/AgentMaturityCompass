@@ -1,3 +1,4 @@
+import { activeUserRecord } from "../auth/authApi.js";
 import type { UserRole } from "../auth/roles.js";
 import type { ApprovalDecisionKind, ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
 import { managedEsignRefusal, managedEsignSelectors } from "../managed/managedFloor.js";
@@ -95,7 +96,7 @@ const SIGN_COMMAND = "Sign it from your own terminal: amc approvals approve <id>
  * approvals included). An unsigned DENY is always written. An invalid policy refuses approvals, never denials.
  */
 export function esignDecisionFields(workspace: string, request: ApprovalRequestRecord, decision: {
-  userId: string; roles: UserRole[]; decision: ApprovalDecisionKind; reason: string; expectedRequestDigestSha256?: string;
+  userId: string; username: string; roles: UserRole[]; decision: ApprovalDecisionKind; reason: string; expectedRequestDigestSha256?: string;
   authentication: "authenticated" | "self-asserted" | "terminal"; esign?: EsignAttachment;
 }): { esign?: EsignAttachment } {
   if (decision.decision !== "DENY") {
@@ -109,6 +110,12 @@ export function esignDecisionFields(workspace: string, request: ApprovalRequestR
       throw new EsignRequiredError(`this request needs an electronic signature for ${decision.decision}. No decision was recorded. ${SIGN_COMMAND}`);
     }
     return {};
+  }
+  // The password was checked before a TSA call and a ledger write: a signer revoked, renamed or stripped of a role in
+  // that gap leaves an orphan signature row and no decision.
+  const signer = activeUserRecord(workspace, decision.userId);
+  if (signer === null || signer.username !== decision.username || decision.roles.some(role => !signer.roles.includes(role))) {
+    throw new EsignRequiredError("the signer is no longer an active user with these roles. No decision was recorded.");
   }
   const view = { approvalRequestId: request.approvalRequestId, agentId: request.agentId, userId: decision.userId, roles: decision.roles,
     decision: decision.decision, reason: decision.reason, requestDigestSha256: decision.expectedRequestDigestSha256, authentication: decision.authentication };

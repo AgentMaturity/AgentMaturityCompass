@@ -10,7 +10,8 @@ import { checkAllSignatures, esignInUse, esignReport, type EsignReport } from ".
 export const ESIGN_REQUIRED_MISSING = "esign-required-missing";
 
 export function requestsOf(workspace: string, agentId?: string): ApprovalRequestRecord[] {
-  const agents = agentId !== undefined ? [agentId] : listAgents(workspace).map(agent => agent.id);
+  // The default agent is not under the fleet directory: without it, `verify --all` would miss its unsigned requests.
+  const agents = agentId !== undefined ? [agentId] : [...new Set(["default", ...listAgents(workspace).map(agent => agent.id)])];
   return agents.flatMap(id => {
     try { return listApprovalRequests({ workspace, agentId: id }); } catch { return []; }
   });

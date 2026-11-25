@@ -33,7 +33,8 @@ const withReasons = (check: SignatureCheck, extra: readonly string[]): Signature
 };
 type RecordStatus = "complete" | "missing" | "invalid" | "not-required";
 export interface RecordCheck {
-  record: { kind: SignedRecord["kind"]; id: string; recordDigest: string | null };
+  /** `unreadable-signature`: a signature row that is missing, unsealed, edited or malformed; its id is the signature id. */
+  record: { kind: SignedRecord["kind"] | "unreadable-signature"; id: string; recordDigest: string | null };
   required: unknown;
   signatures: SignatureCheck[];
   missing: string[];
@@ -114,11 +115,15 @@ export function checkApprovalSignatures(workspace: string, agentId: string, appr
     signatures, missing, status: recordStatus(signatures, missing, request.esignRequirement !== undefined) };
 }
 
-function allRows(workspace: string): EsignatureRow[] {
-  return listEsignatureIds(workspace).flatMap(id => {
-    try { return [readEsignatureRow(workspace, id)]; } catch { return []; }
-  });
+function readRows(workspace: string): { rows: EsignatureRow[]; unreadable: string[] } {
+  const rows: EsignatureRow[] = [];
+  const unreadable: string[] = [];
+  for (const id of listEsignatureIds(workspace)) {
+    try { rows.push(readEsignatureRow(workspace, id)); } catch { unreadable.push(id); }
+  }
+  return { rows, unreadable };
 }
+const allRows = (workspace: string): EsignatureRow[] => readRows(workspace).rows;
 
 function requiredFor(workspace: string, selector: EsignSelector): boolean {
   return applicableEsignRule([selector], readEsignPolicy(workspace), floorEsignSelectors()) !== null;
@@ -158,7 +163,8 @@ export function checkPackageSignatures(workspace: string, body: { agentId: strin
 export function checkAllSignatures(workspace: string, opts: { agentId?: string; since?: number; requests: readonly ApprovalRequestRecord[] }): {
   records: RecordCheck[]; orphans: SignatureCheck[];
 } {
-  const rows = allRows(workspace).filter(row => opts.since === undefined || Date.parse(row.record.signedAt) >= opts.since);
+  const read = readRows(workspace);
+  const rows = read.rows.filter(row => opts.since === undefined || Date.parse(row.record.signedAt) >= opts.since);
   const requestKeys = new Map<string, { agentId: string; approvalId: string }>();
   for (const request of opts.requests) {
     if (request.esignRequirement !== undefined && (opts.since === undefined || request.createdTs >= opts.since)) {
@@ -171,7 +177,9 @@ export function checkAllSignatures(workspace: string, opts: { agentId?: string; 
       requestKeys.set(`${signed.agentId}/${signed.approvalRequestId}`, { agentId: signed.agentId, approvalId: signed.approvalRequestId });
     }
   }
-  const records: RecordCheck[] = [];
+  // A row that no longer reads cannot be filtered by agent or date; it fails every --all report rather than vanish from it.
+  const records: RecordCheck[] = read.unreadable.map(id => ({ record: { kind: "unreadable-signature" as const, id, recordDigest: null }, required: null,
+    signatures: [], missing: [], status: "invalid" as const }));
   const embedded = new Set<string>();
   for (const { agentId, approvalId } of requestKeys.values()) {
     try {
