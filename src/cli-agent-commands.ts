@@ -326,7 +326,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         io.fail();
         return;
       }
-      const prompt = skillTurn.prompt;
+      const prompt = skillTurn.prompt; shadow?.assertInput(prompt, skillTurn.loaded); // HP-42: the recorded text, exactly
       // Keep screening the typed line when the operator supplied one.
       const promptDenied = selectedMcpPrompt !== undefined && rawPrompt === "" ? undefined
         : await denyPromptByCommandHooks({ workspace: process.cwd(), prompt: rawPrompt, ...(skillTurn.loaded === undefined ? {} : { skill: skillTurn.loaded.name }) });

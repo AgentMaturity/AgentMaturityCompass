@@ -180,8 +180,11 @@ async function shadowRunCommand(runArgs: string[], opts: ShadowRunOptions): Prom
     registerAgentCommands(program, undefined, shadow);
     await program.parseAsync(["agent-loop", "run", "--agent", agentId, ...runArgs], { from: "user" });
   } catch (error) { failure = error; }
+  // Stopped before composition: nothing was reserved and no model was called.
+  const reservation = shadow.reservation();
+  if (reservation === null) throw failure ?? new Error("The run ended before composition. No model was called and nothing was charged.");
   // The end row is written whatever happened: measured spend, or the whole reservation when it cannot be measured.
-  const link = finishShadowRun(prepared, shadow.composed());
+  const link = finishShadowRun(prepared, reservation);
   print(opts.json, { shadowSessionId: link.shadowSessionId, link }, [
     `Shadow session ${link.shadowSessionId} for baseline session ${link.baselineSessionId} turn ${link.baselineTurn} (input sha256 ${link.inputPayloadSha256}).`,
     `Charged ${link.shadowTokens ?? 0} tokens; shadow use under this canary: ${link.runsUsed} of ${prepared.plan.shadow.maxRuns} runs, ${link.tokensUsed} of ${prepared.plan.shadow.maxTokens} tokens.`]);

@@ -78,12 +78,14 @@ Everything after `--` is the candidate's own `agent-loop run` options, parsed by
 
 What `shadow run` checks before any model call:
 
-- The person is an owner, AMC home is outside the workspace, the agent has an active canary, and that canary allows shadow runs.
+- The person is an owner, AMC home is outside the workspace, the agent has an active canary inside its start and end times, and that canary allows shadow runs. Admission checks the canary, its window and the candidate digest again when the session opens.
 - The baseline session verifies, belongs to the agent, ran the baseline version, and is not a fork. The input is read through the verified session reader, and verification reads every stored payload. A session with an erased, pruned or altered payload is refused.
 - The baseline's first turn holds exactly one plain text input, with no image, audio, attachment or steering message. A shadow run covers only the first turn, because a later turn would lack its history.
 - The shadow run cap and token budget have room left.
 - The candidate's options use none of the following, because their effects happen outside the tool guard: `--image`, `--audio-input`, `--validate` and the validation options, `--extension`, `--mcp-config`, `--mcp`, `--mcp-prompt`, delegation (also through a preset), goal rounds, workflow plans, `--session`, `--fork-from`, `--keep-open`, `--continue`, steering, interactive approvals or questions, an approval exception, `--unsafe-unconfined-shell` and `--web-search-searxng`.
 - The workspace has no hooks file (`.amc/hooks.json`), because hook commands run at session start and end, at each turn's end and around tool calls, outside the tool guard.
+- The workspace has no connectors file (`.amc/integrations.yaml`), because guard denials are published to configured connectors.
+- The text the run would send is exactly the recorded input. If the recorded text starts with a skill or command name that would load a skill or expand, the run is refused, because the skill would change what is sent while leaving the version digest unchanged.
 - The tools mode is `workspace` or `none`. The `echo` mode is refused, because its tool does not go through the tool pipeline.
 
 What a shadow run denies:
@@ -93,9 +95,9 @@ What a shadow run denies:
 - The refusal is decided before the approval gate asks anyone and before the tool pipeline runs a guard or hook. The tool pipeline records it as the call's guard denial, labelled `canary-shadow`. A registry guard with the same rule also covers any call dispatched from inside a program. Tools are not hidden, because hiding them would change the offered tool schemas and therefore the version digest.
 - The workspace checks after edits are turned off for the run. The run is limited to one turn and to the remaining shadow token budget.
 
-The shadow session is an ordinary signed native session of the agent. Its update policy decision is recorded as usual. In place of a canary assignment it holds a signed shadow admission row, shown by `amc session show`. Because it has no assignment row, it never counts toward the candidate session cap. Drift reports leave shadow sessions out of both arms, so their denials cannot trip a stop condition. The monitoring report's per-version session counts still include them.
+The shadow session is an ordinary signed native session of the agent. Its update policy decision is recorded as usual. In place of a canary assignment it holds a signed shadow admission row, shown by `amc session show`. Because it has no assignment row, it never counts toward the candidate session cap. Drift reports leave a session out of both arms only when it holds an admitted shadow admission row, matched by its parsed audit type and decision, and is also named by a signed row of the shadow journal. A session that only claims to be a shadow stays counted, and an unreadable shadow journal names no session, so every session stays counted. Shadow denials therefore cannot trip a stop condition. The monitoring report's per-version session counts still include them.
 
-Shadow spend is kept in a signed journal in the evidence ledger, with an anti-rollback mark in AMC home. Before the model call, a start row reserves one run and the whole remaining token budget. After the run, an end row replaces the reservation with the tokens the shadow session reported. The end row links the runs by digests and identifiers only: the baseline session ID and turn, the input's `payloadSha256`, the shadow session ID, its final event hash, and the SHA-256 of its seal. If the run crashes before the end row, or its spend cannot be measured or verified, the whole reservation stays charged. The budget can only be used up this way, never reset. `shadow status` shows the runs and tokens charged under the current canary.
+Shadow spend is kept in a signed journal in the evidence ledger, with an anti-rollback mark in AMC home. After the run options are parsed and admitted, and just before the session is composed, a start row reserves one run and the whole remaining token budget. A run refused before that point writes nothing and is not charged. After the run, an end row replaces the reservation with the tokens the shadow session reported. The end row links the runs by digests and identifiers only: the baseline session ID and turn, the input's `payloadSha256`, the shadow session ID, its final event hash, and the SHA-256 of its seal. If the run crashes before the end row, or its spend cannot be measured or verified, the whole reservation stays charged. The budget can only be used up this way, never reset. `shadow status` shows the runs and tokens charged under the current canary.
 
 Limits:
 
@@ -105,6 +107,9 @@ Limits:
 - Repeated denials can end the turn early through the turn guards. A shadow of a candidate that relies on writing tools mostly shows how it handles refusals.
 - Nothing is shown to the person who wrote the original input. The run's own summary is printed to the owner who started it.
 - If an automatic check fails with an error while deciding about a tool call, under a policy that requires approval for that call's class, AMC may still put the call to a person before the shadow refusal denies it.
+- A run refused at admission (for example a digest mismatch) still uses one run of the cap, with no tokens charged. A run that fails during composition before its session can be read is charged its whole reservation.
+- The four allowed reads send the current content of workspace files to the provider, not the content the baseline saw.
+- With `--json`, standard output carries the run's own summary and then the shadow JSON. Put `--output-format json` after `--` as well if you parse it.
 - The organisation floor has no switch that forbids shadowing.
 
 ## Traffic drift reports

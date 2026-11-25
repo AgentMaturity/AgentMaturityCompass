@@ -5,7 +5,8 @@ import type { AgentToolSeam, ToolCallRequest } from "../agent/toolSeam.js";
 import type { ApprovalGateChoice } from "../cli-agent-options.js";
 import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js";
 import type { ShadowAdmission } from "../lifecycle/admitNativeUpdate.js";
-import type { PreparedShadow } from "../lifecycle/canaryShadow.js";
+import { reserveShadowRun, type PreparedShadow, type ShadowReservation } from "../lifecycle/canaryShadow.js";
+import { containedExists } from "../utils/containedFs.js";
 import type { ToolDenial } from "../tools/toolTypes.js";
 import type { ActionClass } from "../types.js";
 
@@ -42,15 +43,18 @@ export interface ShadowRun {
   readonly input: string;
   /** Throws when these run options could have an effect a shadow run cannot deny. */
   admit(opts: object, promptParts: readonly string[], agentId: string, workspace: string): void;
+  /** Throws unless the text the run will send is exactly the recorded input, with no skill or command expansion. */
+  assertInput(prompt: string, loadedSkill: unknown): void;
   /** Places the deny guard on the toolset before any dispatch; throws for a tool mode the guard cannot govern. */
   guardTools(toolMode: string, toolset: AgentToolset | null, seam: AgentToolSeam | null, gate: ApprovalGateChoice | undefined): AgentToolSeam | null;
-  /** The composed turn's shadow options; calling it records that composition started. */
+  /** Writes the start row (the reservation) and returns the composed turn's shadow options; runs just before composition. */
   turn(runLimits: RunLimits | undefined): { shadow: ShadowAdmission; runLimits: RunLimits; verifyOnStop: false };
-  composed(): boolean;
+  /** The reservation `turn` wrote, or null when the run stopped before composition and nothing was reserved. */
+  reservation(): ShadowReservation | null;
 }
 
 export function shadowRunFor(prepared: PreparedShadow): ShadowRun {
-  let started = false;
+  let reserved: ShadowReservation | null = null;
   return {
     sessionId: prepared.shadowSessionId,
     input: prepared.input,
@@ -62,6 +66,15 @@ export function shadowRunFor(prepared: PreparedShadow): ShadowRun {
       if (refused.length > 0) throw new Error(`A shadow run cannot use ${refused.join(", ")}: no tool guard can keep its effects out. Nothing was run.`);
       if (loadNativeCommandHooks(workspace).status !== "absent") {
         throw new Error("A shadow run cannot run in a workspace with a hooks file (.amc/hooks.json): hook commands run outside the tool guard. Nothing was run.");
+      }
+      // Guard denials are published to configured connectors, which sends shadow events out of the workspace.
+      if (containedExists(workspace, ".amc/integrations.yaml")) {
+        throw new Error("A shadow run cannot run in a workspace with connectors (.amc/integrations.yaml): its denials would be sent to them. Nothing was run.");
+      }
+    },
+    assertInput(prompt, loadedSkill) {
+      if (prompt !== prepared.input || loadedSkill !== undefined) {
+        throw new Error("The recorded input would load a skill or expand a command, so it would not be sent exactly. Nothing was run.");
       }
     },
     guardTools(toolMode, toolset, seam, gate) {
@@ -86,11 +99,12 @@ export function shadowRunFor(prepared: PreparedShadow): ShadowRun {
         } };
     },
     turn(runLimits) {
-      started = true;
-      const maxTotalTokens = Math.min(runLimits?.maxTotalTokens ?? prepared.reservedTokens, prepared.reservedTokens);
+      if (reserved !== null) throw new Error("A shadow run composes one turn.");
+      reserved = reserveShadowRun(prepared);
+      const maxTotalTokens = Math.min(runLimits?.maxTotalTokens ?? reserved.reservedTokens, reserved.reservedTokens);
       return { shadow: { planId: prepared.plan.planId, candidateVersionDigest: prepared.plan.candidateVersionDigest, baselineSessionId: prepared.baselineSessionId },
         runLimits: { ...runLimits, maxTurns: Math.min(runLimits?.maxTurns ?? 1, 1), maxTotalTokens }, verifyOnStop: false };
     },
-    composed: () => started
+    reservation: () => reserved
   };
 }

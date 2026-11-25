@@ -95,9 +95,18 @@ export function admittedEarlier(rows: readonly Pick<EvidenceEvent, "event_type" 
   });
 }
 
-/** Whether these session rows hold a shadow admission row (any decision): a shadow session is never canary traffic. */
+/**
+ * Whether these session rows hold an admitted shadow admission row, matched by its parsed audit type and decision, never
+ * by a substring. A row that does not parse is not a shadow. Callers also require the session to be named by a signed
+ * shadow link row (canaryShadow.ts `signedShadowSessionIds`) before treating it as a shadow.
+ */
 export function isShadowSession(rows: readonly Pick<EvidenceEvent, "event_type" | "meta_json">[]): boolean {
-  return rows.some(row => row.event_type === "audit" && row.meta_json.includes(CANARY_SHADOW_AUDIT));
+  return rows.some(row => {
+    if (row.event_type !== "audit") return false;
+    let meta: unknown;
+    try { meta = JSON.parse(row.meta_json); } catch { return false; }
+    return shadowSchema.safeParse(meta).data?.decision === "admit";
+  });
 }
 
 /** A signed change row's fields, or null when the row is not a canary change. The caller establishes provenance. */

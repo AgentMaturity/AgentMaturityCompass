@@ -103,7 +103,7 @@ export interface ShadowAdmission { readonly planId: string; readonly candidateVe
  * the candidate cap, and drift reports leave it out of both arms.
  */
 function admitShadow(input: { workspace: string; agentId: string; manifest: () => AgentVersionManifest; shadow: ShadowAdmission;
-  record: SessionService["recordProjectedEvidence"] }): void {
+  nowTs: number; record: SessionService["recordProjectedEvidence"] }): void {
   const { workspace, agentId, shadow } = input;
   if (process.env.AMC_NO_SIGN === "1") throw new CanaryRefused("A shadow run needs a session that can sign its admission.");
   let state: CanaryState | null;
@@ -114,6 +114,7 @@ function admitShadow(input: { workspace: string; agentId: string; manifest: () =
   const reason = state === null || plan === undefined || state.change.status !== "active" || plan.planId !== shadow.planId
     ? "The canary this shadow run was planned under is no longer active."
     : !plan.shadow.enabled || plan.candidateVersionDigest !== shadow.candidateVersionDigest ? "The canary no longer allows this shadow run."
+      : input.nowTs < plan.startAt || input.nowTs >= plan.endAt ? "The canary is outside its window, so it takes no shadow runs."
       : versionDigest !== plan.candidateVersionDigest
         ? `The run options did not compose the candidate version: they composed ${versionDigest ?? "an unidentified version"}. Give the candidate's exact agent-loop run options after --.`
         : null;
@@ -138,6 +139,6 @@ export function admitNativeSessionAtOpen(input: Parameters<typeof admitSessionAt
   const manifest = () => (live ??= input.manifest());
   admitNativeUpdate({ workspace, agentId, manifest, nowTs: now, record: recordUpdate, harnessDigest });
   if (shadow === undefined) admitCanary({ workspace, agentId, sessionId, manifest, nowTs: now, record: recordUpdate, priorRows });
-  else admitShadow({ workspace, agentId, manifest, shadow, record: recordUpdate });
+  else admitShadow({ workspace, agentId, manifest, shadow, nowTs: now, record: recordUpdate });
   return admitSessionAtOpen({ workspace, agentId, manifest, now });
 }
