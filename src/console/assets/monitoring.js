@@ -1,7 +1,7 @@
 // Monitoring (HP-42): the canary of a new agent version and its state, shadow runs and their budget, the newest signed
 // traffic drift report, and the post-market report over a period, built unsigned. Read-only: this page does not check
 // the canary's stop conditions (a check that trips records a drift report and a hold), so it names the command that does.
-import { agentFromUrl, agentPicker, bars, bootPage, card, commandLine, el, empty, note, pill, problem, readApi, short, steps, table, timeline, when } from "./hpKit.js";
+import { agentFromUrl, agentPicker, bars, bootPage, card, commandLine, el, empty, note, pill, problem, readApi, short, steps, table, timeline, when, words } from "./hpKit.js";
 
 const STATUS = { active: ["Running", "ok"], held: ["Held", "wait"], promoted: ["Promoted", "ok"], "rolled-back": ["Rolled back", "stop"] };
 const SIGNALS = { guardDenialRate: "Guard refusals", toolFailureRate: "Tool failures", approvalRequestRate: "Approval requests", approvalRefusalRate: "Approval refusals",
@@ -17,7 +17,7 @@ function canaryCard(agentId, canary) {
       `amc audit monitoring canary plan --agent ${agentId} --candidate <digest> --baseline <digest> --max-duration-hours <n> --session-token-file <owner token>`));
   }
   const { plan, status, change, automatic, actor, reason } = state.change;
-  const [label, tone] = STATUS[status] ?? [status, "none"];
+  const [label, tone] = STATUS[status] ?? [words(status), "none"];
   const ended = status !== "active";
   return card("Canary",
     steps([{ label: "Planned", tone: "ok" }, { label: "Running", tone: "ok", hint: `${plan.percent}% of new sessions` },

@@ -11,8 +11,8 @@ const RECEIPTS = { signed: ["Signature verifies", "ok"], "signature-does-not-ver
 const APPROVAL = { PENDING: ["Waiting for approval", "wait"], QUORUM_MET: ["Approved", "ok"], DENIED: ["Denied", "stop"], EXPIRED: ["Expired", "none"], CANCELLED: ["Cancelled", "none"], CONSUMED: ["Used", "ok"] };
 const START = "amc evolve run --suite <suite> --safety-suite <safety-suite> --persona-file <file>";
 
-const verdictOf = (run) => (run.verdict ? VERDICTS[run.verdict] ?? [run.verdict, "none"] : [STATES[run.state] ?? "Not finished", "wait"]);
-const approvalPill = (status) => pill(...(APPROVAL[status] ?? [String(status ?? "unknown").toLowerCase(), "none"]));
+const verdictOf = (run) => (run.verdict ? VERDICTS[run.verdict] ?? [words(run.verdict), "none"] : [STATES[run.state] ?? "Not finished", "wait"]);
+const approvalPill = (status) => pill(...(APPROVAL[status] ?? [words(status ?? "unknown"), "none"]));
 
 function proposalsCard(proposals) {
   if (proposals.length === 0) return card("Waiting for version approval", note("No improved persona has been proposed for landing. An owner proposes one with amc evolve propose."));
@@ -38,7 +38,7 @@ async function renderList(app) {
       data.rollbackCheck === "anchored" ? null : note("This machine cannot tell whether an older copy of the evolve records was restored (no local record of them yet).")),
     card("Runs", table(runs.map((run) => {
       const [label, tone] = verdictOf(run);
-      const [receipt, receiptTone] = RECEIPTS[run.receipt] ?? [run.receipt, "none"];
+      const [receipt, receiptTone] = RECEIPTS[run.receipt] ?? [words(run.receipt), "none"];
       return [run.createdAt ? when(run.createdAt) : "not finished", el("a", { href: `./evolve?loop=${encodeURIComponent(run.loopId)}`, text: run.loopId }),
         pill(label, tone), run.agentId ?? "unknown", run.model ? `${run.providerId} ${run.model}` : "unknown", pill(receipt, receiptTone)];
     }), { head: ["When", "Run", "Verdict", "Agent", "Model", "Receipt"] }),
@@ -60,12 +60,12 @@ async function renderRun(app, loopId) {
   const data = await readApi(`/api/v1/console/evolve/runs/${encodeURIComponent(loopId)}`);
   const back = el("p", {}, el("a", { href: "./evolve", text: "All runs" }));
   if (data.receipt === null) {
-    app.replaceChildren(back, card(`Run ${loopId}`, note(`${STATES[data.state] ?? data.state}. It has no signed receipt yet.`, ""),
+    app.replaceChildren(back, card(`Run ${loopId}`, note(`${STATES[data.state] ?? words(data.state)}. It has no signed receipt yet.`, ""),
       commandLine("Complete it with ", `amc evolve run --loop-id ${loopId} --suite <suite> --safety-suite <safety-suite> --persona-file <file>`, ".")));
     return;
   }
   const receipt = data.receipt;
-  const [label, tone] = VERDICTS[receipt.verdict] ?? [receipt.verdict, "none"];
+  const [label, tone] = VERDICTS[receipt.verdict] ?? [words(receipt.verdict), "none"];
   const split = receipt.corpus?.digests ?? {};
   const problems = Array.isArray(data.problems) ? data.problems : [];
   const n = receipt.numbers;
