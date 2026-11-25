@@ -82,6 +82,13 @@ const managedFloorSchema = z.strictObject({
   // HP-22 phase 2: the runtime firewall's least strict mode (observe < warn < block); the stricter of this and the
   // workspace's mode wins, and a workspace that turned its firewall off has it on.
   firewall: z.strictObject({ mode: z.enum(["observe", "warn", "block"]) }).optional(),
+  // HP-22 phase 2: hooks every native session runs whatever the folder says, on the three events that can refuse. Each is
+  // one absolute program, owned by root, that can only deny; a workspace cannot turn them off or answer for them.
+  requiredHooks: z.partialRecord(z.enum(["PreToolUse", "UserPromptSubmit", "PermissionRequest"]), z.array(z.strictObject({
+    matcher: z.string().max(256).regex(/^(?:\*|[A-Za-z0-9_.-]{1,64}\*?(?:\|[A-Za-z0-9_.-]{1,64}\*?)*)?$/, "an exact tool name, a |-list of names, or a name* prefix").optional(),
+    command: z.string().min(2).max(4096).regex(/^\/[^\s\0]+$/, "one absolute program path, without arguments"),
+    timeout: z.number().int().min(1).max(60).optional()
+  })).min(1).max(16)).optional(),
   // HP-22 phase 2, honest-workspace only: each raises a value the workspace signs with its own key, so it binds only a
   // workspace that has not been re-signed by whoever holds that key. The stricter value wins at each decision.
   actionPolicy: z.strictObject({
@@ -218,6 +225,20 @@ function readRootOwnedFile(path: string): Buffer | null {
   } finally {
     closeSync(fd);
   }
+}
+
+/**
+ * HP-22 phase 2: why an organisation hook program cannot be run, or undefined. It must resolve to a plain file owned by
+ * root, not writable by group, others or this user, in folders only root can change, so nobody else can swap it.
+ */
+export function rootOwnedProgramRefusal(path: string): string | undefined {
+  try {
+    const real = realpathSync(path), info = lstatSync(real);
+    if (info.isFile() && trustedOwner(info.uid) && (info.mode & 0o022) === 0 && !writableByThisProcess(real) && trustedChain(dirname(real))) return undefined;
+  } catch (error) {
+    return `${path} cannot be checked (${(error as NodeJS.ErrnoException).code ?? "error"})`;
+  }
+  return `${path} must be a program owned by root, in folders only root can change, and not writable by group, others or this user`;
 }
 
 /**
