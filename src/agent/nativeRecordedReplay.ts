@@ -9,6 +9,8 @@ import { nativeToolDefinition } from "../tools/builtin/nativeToolSchemas.js";
 import type { LlmCallSpec } from "../llm/adapter/llmRuntime.js";
 import type { ToolSchema } from "../llm/request/requestSpec.js";
 import { resolveRetryPolicy } from "../llm/retryPolicy.js";
+import { DEFAULT_REQUEST_ENCODERS } from "../llm/request/deriveRequest.js";
+import { sessionHistoryRule } from "../session/historyRule.js";
 import { readLoopRetryMeta } from "../session/loopEventMeta.js";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -128,6 +130,23 @@ function compareReplayHarness(workspace: string, original: HarnessRecord | null,
   const replay = buildHarnessRecord({ agentId: REPLAY_AGENT, workspace: target.workspace, run });
   return { replayHarness: harnessDigest(replay),
     harnessDifferences: diffHarnessRecords(original, replay).changed.filter(part => REPLAY_HARNESS_COMPONENTS.has(part)) };
+}
+
+/**
+ * HP-43: the parts of the recorded composition this build cannot reproduce, by name. Model, provider settings, plan
+ * mode, turn guards and AMC version come from comparing every recorded run record with the offline replay record; the
+ * history rule and the request encoder come from the recorded request headers. Any part refuses the replay before the
+ * loop runs. Composition inputs recorded only inside the composition digest (adapter, base URL, plugins, approval gate,
+ * composition sources) cannot be recomputed offline and are named as unchecked in the guide, never claimed.
+ */
+function compositionDifferences(workspace: string, tape: ReplayTape, config: { maxStepsPerTurn: number }): string[] {
+  const parts = new Set<string>();
+  const records = new Map(tape.steps.map(step => [step.harnessDigest, step.harness]));
+  for (const record of records.values()) compareReplayHarness(workspace, record, tape, config).harnessDifferences?.forEach(part => parts.add(part));
+  if ((tape.steps[0]!.header.historyRule ?? 1) !== sessionHistoryRule([])) parts.add("historyRule");
+  const headers = tape.steps.flatMap(step => [step.header, ...step.failures.map(failure => failure.header)]);
+  if (headers.some(header => DEFAULT_REQUEST_ENCODERS.get(header.encoderId, header.encoderVersion) === null)) parts.add("encoder");
+  return [...parts];
 }
 
 function safeAgentId(agentId: string): boolean {
@@ -396,7 +415,9 @@ async function replayVerifiedSource(source: ReturnType<typeof prepareSource>, so
     const cursor = tape === null || harness === null ? null : new ReplayCursor(harness, tape.steps);
     let status: Pick<SessionReplayReceipt, "result" | "divergence" | "reason">;
     let decisions = { approvals: 0, hooks: 0, subagents: 0, humanAnswers: 0 };
+    const composition = tape === null || config === null ? [] : compositionDifferences(replayWorkspace, tape, config);
     if (tape === null || cursor === null || config === null) status = failure!;
+    else if (composition.length > 0) status = { result: "cannot replay", divergence: null, reason: "composition-differs" };
     else {
       try {
         await runTape(session, tape, cursor, config);
@@ -408,7 +429,8 @@ async function replayVerifiedSource(source: ReturnType<typeof prepareSource>, so
     const harnesses = harnessRowsOf(history.events);
     const archived = cursor?.sourceHarness ? harnesses.find(row => row.harnessDigest === cursor.sourceHarness) : harnesses.at(-1);
     const receipt: SessionReplayReceipt = {
-      ...status, ...compareReplayHarness(replayWorkspace, archived?.record ?? null, tape, config), decisions,
+      ...status, ...compareReplayHarness(replayWorkspace, archived?.record ?? null, tape, config),
+      ...(composition.length > 0 ? { harnessDifferences: composition } : {}), decisions,
       sessionId: session.sessionId, sourceSessionId, sourceHead: history.headEventHash, sourceStoreHead: history.storeHeadEventHash,
       sourceAuthority: authority, requests: cursor?.requests ?? 0, calls: cursor?.calls ?? 0,
       ...(cursor?.retries ? { retries: cursor.retries } : {}),

@@ -21,9 +21,9 @@ const fields = {
 const unavailable = ["missing-harness", "unsupported-history", "missing-payload", "expired-spill", "unsupported-spill", "unreadable-harness",
   "request-preparation", "incomplete-replay", "unsafe-payload", "payload-too-large", "payload-key-unavailable", "payload-unreadable",
   "inconsistent-record", "unrecognised-decision", "over-row-limit", "over-step-limit", "over-tape-limit",
-  "unsupported-failover", "unsupported-overflow-retry", "unsupported-partial-reply", "unsupported-retry-policy"] as const;
+  "unsupported-failover", "unsupported-overflow-retry", "unsupported-partial-reply", "unsupported-retry-policy", "composition-differs"] as const;
 const harnessParts = [...fields.harness, "model", "fallbackRoutes", "providerParams", "loopSettings", "systemPrompt", "offeredTools",
-  "composition", ...RUN_SETTING_NAMES];
+  "composition", "historyRule", "encoder", ...RUN_SETTING_NAMES];
 const sourceAuthority = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("explicit-pin"), fingerprint: digest, trustListId: z.null() }),
   z.strictObject({ kind: z.literal("trust-list"), fingerprint: digest, trustListId: sessionId }),
