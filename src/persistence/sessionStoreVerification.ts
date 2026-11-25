@@ -38,7 +38,7 @@ import { routeFailoverProblems } from "../session/routeFailoverRule.js";
 import { legacyLedgerRowKeys, operationalSessionProblems } from "../keys/operationalLedgerReader.js";
 import { boundProviderKey, keysetAnchoring } from "../keys/keyset.js";
 import { isLegacyEmptySeal, verifySessionRecords } from "./sessionRecordVerification.js";
-import { sealDowngradeUnchecked, SessionSealVerification, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
+import { SessionSealVerification, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 import { admitKey } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { monitorPinFromEnv } from "../trust/monitorPinEnv.js";
@@ -62,8 +62,6 @@ export interface StoredSessionVerifyOptions {
   readonly sessionRecords?: readonly SessionRecord[];
   /** The physical store for a full, globally ordered snapshot. */
   readonly sealBackend?: "sqlite" | "jsonl";
-  /** Availability reads and writer preflight authenticate the history without evaluating its local cutover. */
-  readonly ignoreSealCutover?: true;
   /** Bounded local evidence snapshots cannot admit foreign history or reread delegated streams. */
   readonly localAuthorityOnly?: true;
 }
@@ -266,7 +264,7 @@ class StoredSessionVerifier {
   constructor(private readonly workspace: string, private readonly options: StreamOptions, private readonly seenEventId: SeenEventId,
     private readonly authority: ReturnType<typeof verificationAuthority>, private readonly errors: string[], private readonly full: boolean) {
     const backend = options.sealBackend;
-    if (backend !== undefined && options.requireSessionRecords && authority.active && !options.ignoreSealCutover) {
+    if (backend !== undefined && options.requireSessionRecords && authority.active) {
       this.cutover = new SessionSealVerification(workspace, backend);
     }
   }
@@ -314,7 +312,7 @@ class StoredSessionVerifier {
     // Preserve the array verifier's finding order even though each event is visited only once on a clean snapshot.
     const errors = [...this.errors, ...this.envelopeErrors, ...fullErrors, ...lifecycleErrors, ...this.sealErrors];
     const sealStatus = this.cutover?.finish(errors, this.sqliteEmptyRecords);
-    return { ok: this.active && errors.length === 0 && !sealDowngradeUnchecked(sealStatus ?? {}), errors, trustRoot: this.authority.trustRoot,
+    return { ok: this.active && errors.length === 0, errors, trustRoot: this.authority.trustRoot,
       ...sealStatus,
       ...(this.options.localAuthorityOnly && this.active ? { localRowKeys: this.authority.keys } : {}) };
   }

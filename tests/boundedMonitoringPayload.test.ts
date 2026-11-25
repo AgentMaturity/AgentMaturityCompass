@@ -67,7 +67,7 @@ it("refuses a scoped payload that would require reading a retention archive", ()
   } finally { reader.close(); }
 });
 
-it("checks live audit trust and permits crypto-only reads of the availability journal", () => {
+it("checks the live seal policy before trusting metadata-only audit evidence", () => {
   const { workspace } = sample();
   vi.stubEnv("AMC_HOME", join(workspace, "amc-home"));
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
@@ -83,7 +83,6 @@ it("checks live audit trust and permits crypto-only reads of the availability jo
     expect(() => readUpdateAuditInSession(workspace, sessionId, auditType, agentId)).toThrow("seal signature invalid");
     expect(sealCheck).toHaveBeenCalledWith(expect.objectContaining({ session_id: sessionId }), expect.any(String), expect.any(Array),
       { workspace, backend: "sqlite" });
-    expect(readUpdateAuditInSession(workspace, sessionId, auditType, agentId, "availability").meta).toMatchObject({ auditType, agentId });
   } finally { sealCheck.mockRestore(); }
 });
 

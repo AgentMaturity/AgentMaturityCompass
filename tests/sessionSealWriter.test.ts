@@ -52,6 +52,7 @@ it("publishes only the durable SQLite prefix after outer commit and leaves a rol
     ledger.startSession(start("durable"));
     ledger.appendEvidence(audit("durable"));
     const before = ledger.getAllEvents();
+    const recordMark = vi.spyOn(highWater, "recordHighWater");
     const rolledBack = ledger.db.transaction(() => {
       ledger.startSession(start("test-seal"));
       ledger.appendEvidence(audit("test-seal"));
@@ -62,6 +63,9 @@ it("publishes only the durable SQLite prefix after outer commit and leaves a rol
     expect(() => rolledBack.immediate()).toThrow(interrupted);
     expect(boundary("sqlite", before)).toEqual({ status: "unchecked" });
     expect(ledger.getAllEvents()).toEqual(before);
+    await Promise.resolve();
+    expect(recordMark.mock.calls.filter(([key]) => key.startsWith("session-seal-origin:"))).toEqual([]);
+    recordMark.mockRestore();
     ledger.db.transaction(() => {
       ledger.startSession(start("test-seal"));
       ledger.appendEvidence(audit("test-seal"));
@@ -75,11 +79,11 @@ it("publishes only the durable SQLite prefix after outer commit and leaves a rol
       getPublicKeyPem(workspace, "monitor"))).toBe(true);
     expect(boundary("sqlite", ledger.getAllEvents())).toEqual({ status: "unchecked" });
     await Promise.resolve();
-    expect(boundary("sqlite", ledger.getAllEvents())).toEqual({ status: "checked", cutoverEventCount: before.length + 1, cutoverPosition: before.length + 1 });
+    expect(boundary("sqlite", ledger.getAllEvents())).toEqual({ status: "checked", cutoverEventCount: before.length, cutoverPosition: before.length + 1 });
   } finally { ledger.close(); }
 });
 
-it("keeps the first committed SQLite tail across two synchronous outer transactions", async () => {
+it("keeps the first committed SQLite origin across two synchronous outer transactions", async () => {
   const ledger = openLedger(workspace);
   const commit = ledger.db.transaction((sessionId: string) => {
     ledger.startSession(start(sessionId));
@@ -91,7 +95,7 @@ it("keeps the first committed SQLite tail across two synchronous outer transacti
     commit.immediate("second-commit");
     expect(ledger.getAllSessions().map(record => decodeSessionSeal(record.session_seal_sig ?? "")?.version)).toEqual([2, 2]);
     await Promise.resolve();
-    expect(boundary("sqlite", ledger.getAllEvents())).toEqual({ status: "checked", cutoverEventCount: 1, cutoverPosition: 1 });
+    expect(boundary("sqlite", ledger.getAllEvents())).toEqual({ status: "checked", cutoverEventCount: 0, cutoverPosition: 1 });
   } finally { ledger.close(); }
 });
 
@@ -109,7 +113,7 @@ it("verifies a selected SQLite event against its later signed tail and cutover",
   } finally { ledger.close(); }
 });
 
-it.each(["sqlite", "jsonl"] as const)("adopts authenticated rowless history on the first writer use of %s", backend => {
+it.each(["sqlite", "jsonl"] as const)("marks the current prefix when first sealing rowless history on %s", backend => {
   let store = openSessionEventStore(workspace, backend);
   try {
     store.startSession(start("empty"));
@@ -125,28 +129,67 @@ it.each(["sqlite", "jsonl"] as const)("adopts authenticated rowless history on t
     expect(boundary(backend, store.readAllEvents())).toEqual({ status: "unchecked" });
     store.startSession(start("next"));
     expect(decodeSessionSeal(store.sealSession("next").sealSig)?.version).toBe(2);
-    expect(boundary(backend, store.readAllEvents())).toEqual({ status: "checked", cutoverEventCount: 0, cutoverPosition: 1, sealCutover: "first-use" });
+    expect(boundary(backend, store.readAllEvents())).toEqual({ status: "checked", cutoverEventCount: 0, cutoverPosition: 1 });
   } finally { store.close(); }
 });
 
-it.each(["sqlite", "jsonl"] as const)("adopts the earliest authenticated v2 tail on %s", backend => {
+it.each(["sqlite", "jsonl"] as const)("uses the first event this machine wrote on %s after a restart", backend => {
   let store = openSessionEventStore(workspace, backend);
   try {
-    for (const sessionId of ["same-day", "later-in-day"]) {
-      store.startSession(start(sessionId));
-      store.appendSessionEvent(audit(sessionId));
-      store.sealSession(sessionId);
-    }
+    store.startSession(start("old"));
+    store.appendSessionEvent(audit("old"));
+    store.sealSession("old");
     store.close();
     vi.stubEnv("AMC_HOME", join(root, "different-amc-home"));
     store = openSessionEventStore(workspace, backend);
     expect(boundary(backend, store.readAllEvents())).toEqual({ status: "unchecked" });
     store.startSession(start("next"));
     store.appendSessionEvent(audit("next"));
+    store.appendSessionEvent(audit("next"));
+    store.close();
+    store = openSessionEventStore(workspace, backend);
+    expect(boundary(backend, store.readAllEvents())).toEqual({ status: "unchecked" });
     expect(decodeSessionSeal(store.sealSession("next").sealSig)?.version).toBe(2);
     const rows = store.readAllEvents();
-    expect(boundary(backend, rows)).toEqual({ status: "checked", cutoverEventCount: 1, cutoverPosition: 1, sealCutover: "first-use" });
+    expect(boundary(backend, rows)).toEqual({ status: "checked", cutoverEventCount: 1, cutoverPosition: 2 });
     expect(() => boundary(backend, rows.slice(0, 0))).toThrow("ROLLBACK_DETECTED");
+  } finally { store.close(); }
+});
+
+it.each(["sqlite", "jsonl"] as const)("anchors the completed tail on %s if the first event was written on a different machine", backend => {
+  let store = openSessionEventStore(workspace, backend);
+  try {
+    store.startSession(start("origin-on-another-machine"));
+    store.appendSessionEvent(audit("origin-on-another-machine"));
+    store.close();
+    vi.stubEnv("AMC_HOME", join(root, "different-amc-home"));
+    store = openSessionEventStore(workspace, backend);
+    store.appendSessionEvent(audit("origin-on-another-machine"));
+    expect(decodeSessionSeal(store.sealSession("origin-on-another-machine").sealSig)?.version).toBe(2);
+    const rows = store.readAllEvents();
+    expect(boundary(backend, rows)).toEqual({ status: "checked", cutoverEventCount: rows.length, cutoverPosition: rows.length + 1 });
+    expect(() => boundary(backend, rows.slice(0, -1))).toThrow("ROLLBACK_DETECTED");
+  } finally { store.close(); }
+});
+
+it.each(["sqlite", "jsonl"] as const)("recognizes a rowless local start on %s after reopening the writer", backend => {
+  let store = openSessionEventStore(workspace, backend);
+  try {
+    store.startSession(start("older"));
+    store.appendSessionEvent(audit("older"));
+    store.startSession(start("paused-before-first-event"));
+    store.startSession(start("start-in-different-home"));
+    store.close();
+    store = openSessionEventStore(workspace, backend);
+    store.appendSessionEvent(audit("paused-before-first-event"));
+    store.sealSession("paused-before-first-event");
+    expect(boundary(backend, store.readAllEvents())).toEqual({ status: "checked", cutoverEventCount: 1, cutoverPosition: 2 });
+    store.close();
+    vi.stubEnv("AMC_HOME", join(root, "different-amc-home"));
+    store = openSessionEventStore(workspace, backend);
+    store.appendSessionEvent(audit("start-in-different-home"));
+    store.sealSession("start-in-different-home");
+    expect(boundary(backend, store.readAllEvents())).toEqual({ status: "checked", cutoverEventCount: 3, cutoverPosition: 4 });
   } finally { store.close(); }
 });
 
@@ -167,12 +210,13 @@ it.each(["sqlite", "jsonl"] as const)("seals on %s when the local cutover mark c
 });
 
 it.each(["sqlite", "jsonl"] as const)("seals on %s when the local cutover mark cannot be read", backend => {
+  // Open authenticates existing state independently. Fail the checkpoint access after that preflight succeeds.
+  const store = openSessionEventStore(workspace, backend);
   const original = highWater.readHighWater;
   vi.spyOn(highWater, "readHighWater").mockImplementation((key, ...args) => {
     if (key.startsWith("session-seal-boundary:")) throw new Error("fixture checkpoint is unreadable");
     return original(key, ...args);
   });
-  const store = openSessionEventStore(workspace, backend);
   try {
     store.startSession(start("unreadable-mark"));
     const sealed = store.sealSession("unreadable-mark");

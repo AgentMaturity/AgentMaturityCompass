@@ -86,8 +86,8 @@ function verifyJsonlEvidence(workspace: string, expectedMonitorFingerprint: stri
         verifySessionRecords(rows, records, legacyLedgerRowKeys(workspace), errors, missing, { rejectLegacyEmpty: true, isolatedLegacyEmpty, cutover });
         onSeals?.(cutover.finish(errors));
       } else if (stored.sealDowngradeChecked !== undefined) {
-        onSeals?.({ sealDowngradeChecked: stored.sealDowngradeChecked, sealDowngradeRequired: stored.sealDowngradeRequired === true,
-          ...(stored.sealCutover === "first-use" ? { sealCutover: stored.sealCutover } : {}) });
+        onSeals?.({ sealDowngradeChecked: stored.sealDowngradeChecked, legacySeals: stored.legacySeals ?? 0,
+          ...(stored.legacySealsWithoutPosition ? { legacySealsWithoutPosition: stored.legacySealsWithoutPosition } : {}) });
       }
       const orphans = findSessionLifecycleOrphans(rows, records, liveness.now, liveness.legacyStaleAfterMs);
       errors.push(...orphans.filter(orphan => orphan.reasonCode !== "missing-lifecycle" && !accepted.has(orphan.sessionId)).map(describeSessionOrphan));
@@ -123,8 +123,8 @@ function verifyPostgresEvidence(workspace: string, expectedMonitorFingerprint: s
           trust, sessionRecords: snapshot.sessions, ...(expectedMonitorFingerprint ? { expectedMonitorFingerprint } : {})
         }).errors
       ];
-      if (errors.length === 0) onSeals?.({ sealDowngradeChecked: false, sealDowngradeRequired: snapshot.sessions
-        .some(record => decodeSessionSeal(record.session_seal_sig ?? "")?.version === 1) });
+      if (errors.length === 0) onSeals?.({ sealDowngradeChecked: false, legacySeals: snapshot.sessions
+        .filter(record => decodeSessionSeal(record.session_seal_sig ?? "")?.version === 1).length });
       return errors;
     } finally {
       store.close();

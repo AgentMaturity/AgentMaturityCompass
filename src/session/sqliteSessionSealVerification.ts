@@ -3,7 +3,7 @@ import { EMPTY_SESSION_SEAL_DIGEST } from "../persistence/sessionEventRows.js";
 import { verifySessionSealSignature } from "../persistence/sessionRecordVerification.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { oneLineText } from "../utils/terminalEscape.js";
-import { SEAL_DOWNGRADE_UNCHECKED, sealDowngradeUnchecked, sessionSealVerification, type SessionSealVerification } from "./sessionSealVerification.js";
+import { sessionSealVerification, type SessionSealVerification } from "./sessionSealVerification.js";
 
 type PersistedSeal = Pick<SessionRecord, "session_id" | "session_final_event_hash" | "session_seal_sig">;
 
@@ -39,9 +39,7 @@ export function selectSqliteSealPrefix(ledger: EvidenceLedgerReader, event: Evid
       }
       const emptyRecords = ledger.db.prepare("SELECT * FROM sessions WHERE session_final_event_hash = ?")
         .all(EMPTY_SESSION_SEAL_DIGEST) as SessionRecord[];
-      const status = cutover.finish(errors, emptyRecords);
-      if (sealDowngradeUnchecked(status)) errors.push(SEAL_DOWNGRADE_UNCHECKED);
-      return status;
+      return cutover.finish(errors, emptyRecords);
     }
   };
 }

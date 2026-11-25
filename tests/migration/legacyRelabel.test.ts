@@ -19,7 +19,6 @@ import { RELABEL_LOG, verifyRelabelLog } from "../../src/migration/legacy/relabe
 import { relabelLegacyArtifacts } from "../../src/migration/legacy/scan.js";
 import { extractValidatedTarGzipArchive, inspectTarGzipArchive } from "../../src/security/safeTarArchive.js";
 import { closeSqlitePool, sqlitePoolStats } from "../../src/storage/sqlitePool.js";
-import { SEAL_DOWNGRADE_UNCHECKED } from "../../src/session/sessionSealVerification.js";
 import { SESSION_SEAL_V2_PREFIX, sessionSealDigest } from "../../src/trust/sessionSealFormat.js";
 import { loadTrustContext, withPins } from "../../src/trust/trustContext.js";
 import { ed25519KeyId } from "../../src/trust/trustList.js";
@@ -562,7 +561,8 @@ describe("P1-35 genuine v1.1.1 generated originals", () => {
       const afterBundle = await verifyEvidenceBundle(corpus.path("run.amcbundle"), trust);
       const checked = verifyRelabelLog(f.root);
       const hashedFiles = [corpus.path("diagnostic-report.json"), corpus.path("assurance-report.json"), ...explicit];
-      const expectedOriginalsDigest = digest(hashedFiles.map(path => digest(readFileSync(path))).sort().join("\n"));
+      const expectedOriginalsDigest = digest([...hashedFiles.map(path => digest(readFileSync(path))),
+        ...sessionHashes].sort().join("\n"));
       Object.assign(f.facts, { fixtureTimestampSource: "injected public now callback", initializedPoolClosedBeforeCopy: true,
         actualLedgerVerification: verification, beforeBundle: bundleProjection(beforeBundle), afterBundle: bundleProjection(afterBundle),
         automaticDomainRecords: automaticDry.records.filter(row => row.rule === "R3-domain-report").length,
@@ -592,17 +592,11 @@ describe("P1-35 genuine v1.1.1 generated originals", () => {
       expect(signatureValid).toBe(true); expect(first.receipt.relabelLogHead).toBe(checked.head); expect(f.facts.originalsDigestMatches).toBe(true);
       expect(repeat.records).toHaveLength(0); expect(f.facts.repeatLogUnchanged).toBe(true);
       expect(receiptNames(f.root).length).toBe(receiptCount + 1); expect(f.facts.repeatedLogVerified).toBe(true);
-      // Imported historical seals are readable, but no local cutover has authenticated their format.
-      expect(verification).toMatchObject({ ok: false, trustRoot: { anchored: true }, errors: [SEAL_DOWNGRADE_UNCHECKED] });
-      expect(first.records.some(row => row.rule === "R1-assurance-canned-reply" && row.artifact.kind === "assurance_report"
+      expect(verification).toMatchObject({ ok: true, trustRoot: { anchored: true }, sealDowngradeChecked: false });
+      expect(verification.legacySeals).toBeGreaterThan(0);
+      expect(first.records.some(row => row.rule === "R2-dogfood-seeded" && row.integrity.status === "verified")).toBe(true);
+      expect(first.records.some(row => row.rule === "R4-operator-tier" && row.artifact.kind === "ledger_session"
         && row.integrity.status === "verified")).toBe(true);
-      expect(first.records.some(row => row.rule === "R5-no-claim-envelope" && row.artifact.kind === "diagnostic_report"
-        && row.integrity.status === "verified")).toBe(true);
-      const skippedLedger = first.receipt.skipped.filter(row => row.locator.startsWith("ledger-session:"));
-      expect(skippedLedger).toHaveLength(sessionHashes.length);
-      expect(skippedLedger).toContainEqual({ locator: "ledger-session:legacy-seeded-maturity-session-1",
-        reason: `integrity check failed: ${SEAL_DOWNGRADE_UNCHECKED}` });
-      expect(first.records.some(row => row.artifact.kind === "ledger_session")).toBe(false);
     });
   });
 });

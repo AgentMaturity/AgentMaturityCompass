@@ -128,7 +128,7 @@ function assertAccounting(workspace: string, rows: readonly EvidenceEvent[], age
     const stat = lstatSync(path);
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error();
     ledger = openLedger(workspace, { readonly: true });
-    const budgetRows = readBudgetEvents(workspace, ledger, { trust: workspaceSelfTrust(workspace) }, "availability");
+    const budgetRows = readBudgetEvents(workspace, ledger, { trust: workspaceSelfTrust(workspace) });
     projectBudgetUsage(budgetRows, agentId, Date.now()); // Existing verifier/projection; no new counters or reservations.
     const reservations = budgetRows.filter(row => row.event_type === "audit" && budgetMeta(row).auditType === NATIVE_BUDGET_RESERVATION)
       .map(budgetMeta).filter(value => value.nativeSessionId === rows[0]!.session_id && value.agentId === agentId);

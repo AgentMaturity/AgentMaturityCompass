@@ -22,9 +22,12 @@ interface Snapshot {
   readonly events: readonly EvidenceEvent[];
   readonly records: readonly SessionRecord[];
 }
-interface Scope {
+export interface SessionSealLocation {
   readonly workspace: string;
-  readonly backend?: Backend;
+  readonly backend: Backend;
+}
+
+interface Scope extends SessionSealLocation {
   /** Supply only after authenticating this complete physical store's ordered events. */
   readonly snapshot?: Snapshot;
   readonly cutover?: Admission;
@@ -37,10 +40,9 @@ function sameSeal(stored: SessionRecord | null | undefined, record: SessionRecor
 
 /** Reuse trusted lifecycle rows and their authenticated global order for a batch of verdicts. */
 export function liveSessionSealCutover(workspace: string, backend: Backend,
-  events: readonly EvidenceEvent[], records: readonly SessionRecord[], mode: "verify" | "availability" = "verify"): Admission {
-  if (backend === "postgres") return () => false;
-  const cutover = mode === "availability"
-    ? (_record: SessionRecord, hasEvents: boolean) => hasEvents || backend === "sqlite"
+  events: readonly EvidenceEvent[], records: readonly SessionRecord[]): Admission {
+  const cutover = backend === "postgres"
+    ? (_record: SessionRecord, hasEvents: boolean) => hasEvents
     : sessionSealVerification(workspace, backend, events).verifiedLegacyAdmission(records);
   const lifecycle = new Map(records.map(record => [record.session_id, record]));
   const tails = new Map(events.map(event => [event.session_id, event.event_hash]));
@@ -49,7 +51,7 @@ export function liveSessionSealCutover(workspace: string, backend: Backend,
     && tails.has(record.session_id) === hasEvents && cutover(record, hasEvents);
 }
 
-function verifySelectedSqliteSeal(workspace: string, record: SessionRecord): boolean {
+function verifySelectedSqliteSeal(workspace: string, record: SessionRecord, hasEvents: boolean): boolean {
   if (!containedExists(workspace, SQLITE_PATH)) return false;
   for (const suffix of ["-wal", "-shm", "-journal"]) containedExists(workspace, SQLITE_PATH + suffix);
   const ledger = openLedger(workspace, { readonly: true });
@@ -62,7 +64,7 @@ function verifySelectedSqliteSeal(workspace: string, record: SessionRecord): boo
       }
       const events = ledger.getAllEvents();
       return verifyStoredSessionEventMetadata(workspace, events).ok
-        && liveSessionSealCutover(workspace, "sqlite", events, ledger.getAllSessions())(record, true);
+        && liveSessionSealCutover(workspace, "sqlite", events, ledger.getAllSessions())(record, hasEvents);
     })();
   } finally { ledger.close(); }
 }
@@ -82,22 +84,24 @@ function verifySelectedJsonlSeal(workspace: string, record: SessionRecord): bool
   } finally { reader.store.close(); }
 }
 
-/** A live trust verdict authenticates a seal and requires a checked local admission for legacy seals. */
+/** Authenticate the seal and enforce the cutover when this physical store has a local mark. */
 export function verifyLiveSessionSeal(record: SessionRecord, tailHash: string | undefined, keys: readonly string[], scope: Scope): boolean {
   const { session_id: id, session_final_event_hash: hash, session_seal_sig: signature } = record;
   if (record.ended_ts === null || !hash || !signature || hash !== (tailHash ?? EMPTY_SESSION_SEAL_DIGEST)
     || !verifySessionSealSignature(id, hash, signature, keys, tailHash === undefined)) return false;
   if (decodeSessionSeal(signature)?.version === 2) return true;
   try {
-    const backend = scope.backend ?? "sqlite";
+    const { backend, workspace } = scope;
     if (scope.cutover) return scope.cutover(record, tailHash !== undefined);
-    if (scope.snapshot) return liveSessionSealCutover(scope.workspace, backend, scope.snapshot.events, scope.snapshot.records)(record, tailHash !== undefined);
-    if (tailHash === undefined) return false;
-    if (backend === "sqlite") return verifySelectedSqliteSeal(scope.workspace, record);
-    if (backend === "jsonl") return verifySelectedJsonlSeal(scope.workspace, record);
-    return false;
+    if (scope.snapshot) return liveSessionSealCutover(workspace, backend, scope.snapshot.events, scope.snapshot.records)(record, tailHash !== undefined);
+    if (backend === "postgres") return tailHash !== undefined;
+    const cutover = sessionSealVerification(workspace, backend);
+    // A missing mark retains the existing selected-session check. An unreadable mark still fails admission.
+    if (cutover.cutoverEventCount === null) return cutover.verifiedLegacyAdmission([])(record, tailHash !== undefined);
+    return backend === "sqlite" ? verifySelectedSqliteSeal(workspace, record, tailHash !== undefined)
+      : tailHash !== undefined && verifySelectedJsonlSeal(workspace, record);
   } catch {
-    // An unavailable or unauthenticated checkpoint cannot admit a legacy seal.
+    // A present checkpoint must authenticate against the physical store.
     return false;
   }
 }

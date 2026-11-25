@@ -21,7 +21,7 @@ import { registerSessionExportCommands } from "./cli-session-export-commands.js"
 import { registerSessionRewindCommand } from "./cli-session-rewind-command.js";
 import { registerSessionSearchCommand } from "./cli-subject-rights-commands.js";
 import type { ReplayRequestOptions } from "./cli-session-replay-run.js";
-import { finishVerify, ledgerExitCode, sealVerificationNotes, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
+import { finishVerify, ledgerExitCode, sealCheckVerdict, sealVerificationNotes, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
 import type { SessionStoreBackendId } from "./persistence/sessionEventStore.js";
 import { admitKey, buildVerifierReport, withPins } from "./trust/index.js";
 import { fileSha256 } from "./trust/signatureCheck.js";
@@ -128,16 +128,17 @@ export function registerSessionCommands(program: Command): void {
     .option("--orphans", "List sessions whose recorded events or lifecycle are incomplete")
     .option("--quarantine <id>", "Sign an acknowledgment of one session's missing records (requires a person at a terminal)")
     .option("--unquarantine <id>", "Lift one session's quarantine with a second signed record")
-    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, quarantine: true })
+    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, quarantine: true, sealCheck: true })
     .action(async (opts: VerifySessionOptions) => {
       if (opts.orphans || opts.quarantine !== undefined || opts.unquarantine !== undefined) return runOrphanCommand(process.cwd(), opts);
       const { verifyLedgerIntegrity } = await import("./ledger/ledger.js");
       const { renderLedgerVerdict } = await import("./cli-evidence-store-commands.js");
       const trust = trustFromFlags(opts, ["ledger-row"]);
       // B1: payloads a locked vault keeps closed are NOT EVALUATED (renderLedgerVerdict, exit 1), never tampering.
-      const result = await verifyLedgerIntegrity(process.cwd(), {
+      const checked = await verifyLedgerIntegrity(process.cwd(), {
         trust, blobKeyOptional: true, sessionQuarantine: true, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {})
       });
+      const result = { ...checked, ...sealCheckVerdict(checked, opts) };
       // An intact ledger proves its rows are unchanged, not that what they record is true: self-reported.
       const { open: openIds, released: releasedIds, interrupted: interruptedIds, closed: closedIds } = result.sessions;
       const claim = artifactClaim("ledger:sessions", { recordCount: openIds.length + releasedIds.length + interruptedIds.length + closedIds.length });
@@ -149,14 +150,14 @@ export function registerSessionCommands(program: Command): void {
         process.exitCode = ledgerExitCode(result, trust, opts);
         return;
       }
-      console.log(renderLedgerVerdict({ ...result, sealDowngradeChecked: undefined, sealCutover: undefined }, trust.allowUnanchored));
+      console.log(renderLedgerVerdict({ ...result, sealDowngradeChecked: undefined }, trust.allowUnanchored));
       // Say why, as amc verify does: a bare FAILED left the cause untraced (HP-51).
       const displayedErrors = result.errors.slice(0, 10);
       if (result.errors.length > 0) {
         for (const error of displayedErrors) console.log(`- ${oneLineText(error, 1024)}`);
         if (result.errors.length > 10) console.log(chalk.gray(`  ... and ${result.errors.length - 10} more`));
       }
-      for (const note of sealVerificationNotes(result, displayedErrors)) console.log(note);
+      for (const note of sealVerificationNotes(result)) console.log(note);
       printClaimResult(claim, {});
       const { open, released, interrupted, closed } = result.sessions;
       const quarantined = result.sessions.orphans?.filter(finding => finding.disposition === "quarantined") ?? [];

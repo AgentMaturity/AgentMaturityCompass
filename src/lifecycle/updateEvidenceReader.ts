@@ -118,7 +118,7 @@ function jsonlSnapshot(workspace: string) {
 }
 
 function verifyScopedSession(workspace: string, keys: readonly string[], id: string, session: VerifiedUpdateSession,
-  options: { native: boolean; backend: "sqlite" | "jsonl"; payloads?: false; mode?: "verify" | "availability" }): void {
+  options: { native: boolean; backend: "sqlite" | "jsonl"; payloads?: false }): void {
   const { record, rows } = session;
   const { native, backend } = options;
   const errors: string[] = [];
@@ -135,7 +135,7 @@ function verifyScopedSession(workspace: string, keys: readonly string[], id: str
       if (index > 0 && row.prev_event_hash !== rows[index - 1]?.event_hash) errors.push("Noncontiguous operations evidence");
     }
   }
-  verifySeal(keys, record, rows, id, errors, options.mode === "availability" ? undefined : { workspace, backend });
+  verifySeal(keys, record, rows, id, errors, { workspace, backend });
   if (errors.length) throw new Error(errors[0]);
   if (options.payloads === false) return;
   let payloadBytes = 0;
@@ -223,8 +223,7 @@ export function readVerifiedUpdateSession(workspace: string, sessionId: string, 
   try { return reader.verifySession(sessionId); } finally { reader.close(); }
 }
 
-export function readUpdateAuditInSession(workspace: string, sessionId: string, auditType: string, agentId: string,
-  mode: "verify" | "availability" = "verify") {
+export function readUpdateAuditInSession(workspace: string, sessionId: string, auditType: string, agentId: string) {
   const { keys } = updateTrust(workspace);
   const ledger = openUpdateSqliteLedger(workspace);
   if (ledger === null) throw new Error("Missing signed update journal");
@@ -236,7 +235,7 @@ export function readUpdateAuditInSession(workspace: string, sessionId: string, a
         throw new Error("Missing signed metadata-only update audit");
       }
       // The authorization lives entirely in signed metadata. Payload retention cannot expire a durable grant.
-      verifyScopedSession(workspace, keys, sessionId, session, { native: false, backend: "sqlite", payloads: false, mode });
+      verifyScopedSession(workspace, keys, sessionId, session, { native: false, backend: "sqlite", payloads: false });
       const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
       if (meta.auditType !== auditType || meta.agentId !== agentId) throw new Error("Unexpected signed update audit identity");
       return { row, meta };

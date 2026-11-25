@@ -155,11 +155,10 @@ function verifyRecordSeal(record: SessionRecord, last: string | undefined, keys:
     return;
   }
   if (hash !== (last ?? EMPTY_SESSION_SEAL_DIGEST)) return;
+  policy?.cutover?.admit(record, last !== undefined);
   if (last === undefined && policy?.rejectLegacyEmpty && isLegacyEmptySeal(record)) {
     if (!policy.isolatedLegacyEmpty?.has(record.session_id)) {
       errors.push(`${session} cannot verify because ${LEGACY_EMPTY_SEAL_REASON}. Run amc session verify --orphans.`);
     }
-    return;
   }
-  policy?.cutover?.admit(record, last !== undefined);
 }

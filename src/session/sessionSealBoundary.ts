@@ -6,7 +6,7 @@ import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { verifySessionSealSignature } from "../persistence/sessionRecordVerification.js";
 import { verifyStoredSessionEventMetadata } from "../persistence/sessionStoreVerification.js";
-import { decodeSessionSeal, SESSION_SEAL_V2_PREFIX } from "../trust/sessionSealFormat.js";
+import { decodeSessionSeal } from "../trust/sessionSealFormat.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { containedExists, ensureContainedDir } from "../utils/containedFs.js";
@@ -37,20 +37,8 @@ type CheckedBoundary = {
   readonly status: "checked";
   readonly cutoverEventCount: number;
   readonly cutoverPosition: number;
-  readonly sealCutover?: "first-use";
 };
 export type SessionSealBoundary = CheckedBoundary | { readonly status: "unchecked" };
-
-interface Cutover {
-  readonly eventCount: number;
-  readonly placement: "tail" | "after-prefix";
-  readonly firstUse?: true;
-}
-
-const cutoverKinds = [
-  { placement: "tail" }, { placement: "after-prefix" },
-  { placement: "tail", firstUse: true }, { placement: "after-prefix", firstUse: true }
-] satisfies readonly Omit<Cutover, "eventCount">[];
 
 function boundaryKey(workspace: string, backend: Backend): string {
   return `session-seal-boundary:${backend}:${sha256Hex(realpathSync(workspace))}`;
@@ -74,14 +62,21 @@ function prefixIdentity(key: string, backend: Backend, history: AuthenticatedSes
   return { key, position, head, legacyEmptySealDigest };
 }
 
-function cutoverDigest(prefix: ReturnType<typeof prefixIdentity>, cutover: Omit<Cutover, "eventCount">): string {
-  return sha256Hex(canonicalize({ domain: "amc.session-seal-boundary/v2", ...prefix,
-    placement: cutover.placement, firstUse: cutover.firstUse === true }));
-}
-
-function checkedBoundary(eventCount: number, kind: Omit<Cutover, "eventCount">): CheckedBoundary {
-  return { status: "checked", cutoverEventCount: eventCount, cutoverPosition: eventCount + (kind.placement === "tail" ? 0 : 1),
-    ...(kind.firstUse ? { sealCutover: "first-use" } : {}) };
+function checkedBoundary(mark: HighWaterEntry, prefix: ReturnType<typeof prefixIdentity>): CheckedBoundary {
+  const count = mark.sequence;
+  const boundary = (cutoverPosition: number): CheckedBoundary => ({ status: "checked", cutoverEventCount: count, cutoverPosition });
+  for (const version of ["v3", "v1"]) {
+    if (mark.sha256 === sha256Hex(canonicalize({ domain: `amc.session-seal-boundary/${version}`, ...prefix }))) return boundary(count + 1);
+  }
+  // Existing v2 receipts keep their original inclusive position, without their old origin label.
+  for (const placement of ["tail", "after-prefix"] as const) {
+    for (const firstUse of [false, true]) {
+      if (mark.sha256 === sha256Hex(canonicalize({ domain: "amc.session-seal-boundary/v2", ...prefix, placement, firstUse }))) {
+        return boundary(placement === "tail" ? count : count + 1);
+      }
+    }
+  }
+  throw new AntiRollbackError("FORK_DETECTED", "The session history does not match this machine's seal format cutover.");
 }
 
 function checkBoundary(key: string, backend: Backend, history: AuthenticatedSessionSealHistory, mark: HighWaterEntry | null): SessionSealBoundary {
@@ -90,15 +85,7 @@ function checkBoundary(key: string, backend: Backend, history: AuthenticatedSess
   if (history.eventCount < mark.sequence) {
     throw new AntiRollbackError("ROLLBACK_DETECTED", "The session history ends before this machine's seal format cutover.");
   }
-  const prefix = prefixIdentity(key, backend, history, mark.sequence);
-  // Preserve the previous mark's prefix and treat the next row as its first position requiring a v2 seal.
-  if (mark.sha256 === sha256Hex(canonicalize({ domain: "amc.session-seal-boundary/v1", ...prefix }))) {
-    return checkedBoundary(mark.sequence, { placement: "after-prefix" });
-  }
-  for (const kind of cutoverKinds) {
-    if (mark.sha256 === cutoverDigest(prefix, kind)) return checkedBoundary(mark.sequence, kind);
-  }
-  throw new AntiRollbackError("FORK_DETECTED", "The session history does not match this machine's seal format cutover.");
+  return checkedBoundary(mark, prefixIdentity(key, backend, history, mark.sequence));
 }
 
 /** Capture the expected position before a streamed pass; its caller authenticates the complete snapshot. */
@@ -120,13 +107,13 @@ export function readSessionSealBoundary(workspace: string, backend: Backend,
 
 /** Save an authenticated first floor. An unavailable checkpoint never affects a committed seal. */
 export function recordSessionSealBoundary(workspace: string, backend: Backend,
-  history: AuthenticatedSessionSealHistory, cutover: Cutover): boolean {
+  history: AuthenticatedSessionSealHistory, eventCount: number): boolean {
   try {
     const key = boundaryKey(workspace, backend);
     if (readHighWater(key) !== null) return true;
-    const { eventCount, placement } = cutover;
-    if (!Number.isSafeInteger(eventCount) || eventCount < (placement === "tail" ? 1 : 0) || eventCount > history.eventCount) return false;
-    const digest = cutoverDigest(prefixIdentity(key, backend, history, eventCount), cutover);
+    if (!Number.isSafeInteger(history.eventCount) || !Number.isSafeInteger(eventCount) || eventCount < 0 || eventCount > history.eventCount) return false;
+    const prefix = prefixIdentity(key, backend, history, eventCount);
+    const digest = sha256Hex(canonicalize({ domain: "amc.session-seal-boundary/v3", ...prefix }));
     const state = dirname(highWaterPath());
     mkdirSync(dirname(state), { recursive: true, mode: 0o700 });
     ensureContainedDir(dirname(state), "state");
@@ -137,40 +124,123 @@ export function recordSessionSealBoundary(workspace: string, backend: Backend,
 
 type WrittenSeal = Pick<SessionRecord, "session_id" | "session_seal_sig" | "ended_ts">;
 
+type OriginRow = Pick<EvidenceEvent, "session_id" | "id" | "event_hash">;
+const pendingOrigins = new Map<string, string>();
+
+function originKey(workspace: string, backend: Backend, sessionId: string): string {
+  return `session-seal-origin:${backend}:${sha256Hex(canonicalize([realpathSync(workspace), sessionId]))}`;
+}
+
+function originDigest(key: string, startedTs: number, row?: OriginRow): string {
+  return row === undefined ? sha256Hex(canonicalize(["amc.session-seal-start/v1", key, startedTs]))
+    : sha256Hex(canonicalize(["amc.session-seal-origin/v1", key, startedTs, row.id, row.event_hash]));
+}
+
+function sqliteOriginStart(db: Database.Database, row: OriginRow): number | undefined {
+  const first = db.prepare(`SELECT e.id, e.event_hash, s.started_ts FROM evidence_events e JOIN sessions s ON s.session_id = e.session_id
+    WHERE e.session_id = ? ORDER BY e.rowid LIMIT 1`).get(row.session_id) as (Pick<OriginRow, "id" | "event_hash"> & { started_ts: number }) | undefined;
+  return first?.id === row.id && first.event_hash === row.event_hash ? first.started_ts : undefined;
+}
+
+/** Record local start and first-event provenance at separate durable stages. */
+export class SessionSealOrigins {
+  private markedHome: string | undefined;
+
+  constructor(private readonly workspace: string, private readonly backend: Backend) {}
+
+  started(sessionId: string, startedTs: number, writer?: Database.Database): void {
+    try {
+      const scope = this.openScope();
+      if (!scope) return;
+      const key = originKey(scope.workspace, this.backend, sessionId);
+      this.save(scope, key, 0, originDigest(key, startedTs), writer?.inTransaction ? db =>
+        db.prepare("SELECT started_ts FROM sessions WHERE session_id = ?").pluck().get(sessionId) === startedTs : undefined);
+    } catch { reportCheckpointUnavailable(); }
+  }
+
+  appended(row: OriginRow, source: number | Database.Database | undefined): void {
+    try {
+      const scope = this.openScope();
+      if (!scope || source === undefined) return;
+      const startedTs = typeof source === "number" ? source : sqliteOriginStart(source, row);
+      if (startedTs === undefined) return;
+      const key = originKey(scope.workspace, this.backend, row.session_id);
+      const start = originDigest(key, startedTs);
+      const recorded = readHighWater(key);
+      if (!(recorded?.sequence === 0 && recorded.sha256 === start) && pendingOrigins.get(`${key}\0${scope.home}\0${0}`) !== start) return;
+      this.save(scope, key, 1, originDigest(key, startedTs, row), typeof source !== "number" && source.inTransaction ? db =>
+        sqliteOriginStart(db, row) === startedTs : undefined);
+    } catch { reportCheckpointUnavailable(); }
+  }
+
+  private openScope(): { workspace: string; home: string } | undefined {
+    const home = highWaterPath();
+    if (home === this.markedHome) return undefined;
+    const workspace = realpathSync(this.workspace);
+    if (readHighWater(boundaryKey(workspace, this.backend)) === null) return { workspace, home };
+    this.markedHome = home;
+    return undefined;
+  }
+
+  private save(scope: { workspace: string; home: string }, key: string, sequence: 0 | 1, digest: string,
+    committed?: (db: Database.Database) => boolean): void {
+    const persist = () => {
+      if (highWaterPath() !== scope.home || readHighWater(boundaryKey(scope.workspace, this.backend)) !== null) return;
+      if ((readHighWater(key)?.sequence ?? 0) > sequence) return;
+      if (!recordHighWater(key, sequence, digest)) reportCheckpointUnavailable();
+    };
+    if (!committed) { persist(); return; }
+    const pending = `${key}\0${scope.home}\0${sequence}`;
+    pendingOrigins.set(pending, digest);
+    queueMicrotask(() => {
+      if (pendingOrigins.get(pending) !== digest) return;
+      pendingOrigins.delete(pending);
+      try {
+        if (highWaterPath() === scope.home && committedSqlite(scope.workspace, committed)) persist();
+      } catch { reportCheckpointUnavailable(); }
+    });
+  }
+}
+
+function locallyWrittenPrefix(workspace: string, backend: Backend, events: readonly EvidenceEvent[], record: SessionRecord): number | undefined {
+  const firstIndex = events.findIndex(row => row.session_id === record.session_id);
+  if (firstIndex < 0) return undefined;
+  const key = originKey(workspace, backend, record.session_id);
+  const expected = originDigest(key, record.started_ts, events[firstIndex]!);
+  try {
+    const origin = readHighWater(key);
+    if (origin?.sha256 === expected || pendingOrigins.get(`${key}\0${highWaterPath()}\0${1}`) === expected) return firstIndex;
+  } catch { reportCheckpointUnavailable(); }
+  return undefined;
+}
+
 /** Use only the writer's physical snapshot, after its new seal is durable. */
 export function publishSessionSealBoundary(workspace: string, backend: Backend, events: readonly EvidenceEvent[], lifecycle: Iterable<SessionRecord>,
-  written: WrittenSeal, priorV2?: ReadonlySet<string>, eventCountAtSeal = events.length): void {
+  written: WrittenSeal, eventCountAtSeal = events.length): void {
   try {
     if (readHighWater(boundaryKey(workspace, backend)) !== null) return;
     if (!verifyStoredSessionEventMetadata(workspace, events, { trust: workspaceSelfTrust(workspace) }).ok) {
       reportCheckpointUnavailable();
       return;
     }
-    const tails = new Map<string, number>();
-    for (const [index, event] of events.entries()) tails.set(event.session_id, index + 1);
     const records = [...lifecycle];
-    const keys = legacyLedgerRowKeys(workspace);
-    let earliestTail: number | undefined;
-    let sawCurrent = false;
-    let firstUse: true | undefined;
-    for (const record of records) {
-      const current = record.session_id === written.session_id;
-      if (current && (record.session_seal_sig !== written.session_seal_sig || record.ended_ts !== written.ended_ts)) continue;
-      if (!current && priorV2 && !priorV2.has(record.session_id)) continue;
-      const signature = record.session_seal_sig;
-      if (!signature || decodeSessionSeal(signature)?.version !== 2 || record.ended_ts === null) continue;
-      const position = tails.get(record.session_id);
-      const hash = position === undefined ? EMPTY_HASH : events[position - 1]!.event_hash;
-      if (record.session_final_event_hash !== hash || !verifySessionSealSignature(record.session_id, hash, signature, keys, position === undefined)) continue;
-      if (current) sawCurrent = true;
-      else firstUse = true;
-      if (position !== undefined && (earliestTail === undefined || position < earliestTail)) earliestTail = position;
+    const record = records.find(value => value.session_id === written.session_id);
+    const signature = record?.session_seal_sig;
+    if (!record || !signature || signature !== written.session_seal_sig || record.ended_ts !== written.ended_ts
+      || decodeSessionSeal(signature)?.version !== 2) return;
+    let tail: EvidenceEvent | undefined;
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i]!;
+      if (event.session_id === written.session_id) { tail = event; break; }
     }
-    if (!sawCurrent) return;
+    const hash = tail?.event_hash ?? EMPTY_HASH;
+    if (record.session_final_event_hash !== hash
+      || !verifySessionSealSignature(record.session_id, hash, signature, legacyLedgerRowKeys(workspace), tail === undefined)) return;
+    const prefix = locallyWrittenPrefix(workspace, backend, events, record) ?? eventCountAtSeal;
     const saved = recordSessionSealBoundary(workspace, backend, {
       eventCount: events.length, eventHashAt: position => events[position - 1]?.event_hash,
       ...(backend === "sqlite" ? { legacyEmptySealDigest: sqliteLegacyEmptySealDigest(records) } : {})
-    }, { eventCount: earliestTail ?? eventCountAtSeal, placement: earliestTail === undefined ? "after-prefix" : "tail", firstUse });
+    }, prefix);
     if (!saved) reportCheckpointUnavailable();
   } catch { reportCheckpointUnavailable(); }
 }
@@ -181,7 +251,6 @@ interface PendingSqliteCutover {
   writer: Database.Database;
   written: WrittenSeal;
   eventCount: number;
-  priorV2: ReadonlySet<string>;
 }
 const pendingSqlite = new Map<string, PendingSqliteCutover[]>();
 
@@ -216,7 +285,7 @@ export function completeSqliteSessionSealBoundary(workspace: string): void {
       });
       if (!candidate) return;
       const events = db.prepare("SELECT * FROM evidence_events ORDER BY rowid").all() as EvidenceEvent[];
-      publishSessionSealBoundary(workspace, "sqlite", events, records, candidate.written, candidate.priorV2, candidate.eventCount);
+      publishSessionSealBoundary(workspace, "sqlite", events, records, candidate.written, candidate.eventCount);
     });
   } catch { reportCheckpointUnavailable(); }
 }
@@ -228,11 +297,9 @@ export function stageSqliteSessionSealBoundary(workspace: string, writer: Databa
     workspace = realpathSync(workspace);
     if (readHighWater(boundaryKey(workspace, "sqlite")) !== null) return;
     const key = pendingKey(workspace);
-    const priorV2 = new Set(writer.prepare("SELECT session_id FROM sessions WHERE session_id <> ? AND substr(session_seal_sig, 1, ?) = ?")
-      .pluck().all(written.session_id, SESSION_SEAL_V2_PREFIX.length, SESSION_SEAL_V2_PREFIX) as string[]);
     const eventCount = writer.prepare("SELECT count(*) FROM evidence_events").pluck().get() as number;
     const pending = pendingSqlite.get(key);
-    const candidate = { writer, written, eventCount, priorV2 };
+    const candidate = { writer, written, eventCount };
     if (pending) { pending.push(candidate); return; }
     pendingSqlite.set(key, [candidate]);
     queueMicrotask(() => {

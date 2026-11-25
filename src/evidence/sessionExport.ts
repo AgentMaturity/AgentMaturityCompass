@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getPublicKeyHistory } from "../crypto/keys.js";
 import { openSessionEventStore, resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
+import type { SessionSealLocation } from "../session/liveSessionSealVerification.js";
 import { sessionRootDescriptorSchema } from "../transparency/sessionAnchorSchema.js";
 import { buildSessionRootDescriptor, describeSessionRows, verifySeal, verifySessionRows } from "../transparency/sessionRootDescriptor.js";
 import { decodeSessionSeal, LEGACY_SESSION_SEAL_WARNING } from "../trust/sessionSealFormat.js";
@@ -72,7 +73,7 @@ export function exportSessionBundle(params: { workspace: string; sessionId: stri
       + `amc session export ${sessionId} --out session-${sessionId.slice(0, 8)}.html`]);
   }
   // The descriptor builder runs every per-row, envelope and seal rule against the workspace's keys and throws otherwise.
-  const descriptor = buildSessionRootDescriptor({ workspace, sessionId, rows, record, sealScope: "export",
+  const descriptor = buildSessionRootDescriptor({ workspace, sessionId, rows, record, backend: store.backendId,
     options: { ...(params.trust === undefined ? {} : { trust: params.trust }),
       ...(params.expectedMonitorFingerprint === undefined ? {} : { expectedMonitorFingerprint: params.expectedMonitorFingerprint }) } });
   return sessionExportSchema.parse({
@@ -102,7 +103,7 @@ export interface SessionExportVerification {
  * name the last row and verify; and the carried descriptor must equal, field for field, the one derived from the signed
  * rows alone (`describeSessionRows`). The record's lifecycle columns other than the seal are not signed and feed nothing.
  */
-export function verifySessionExport(params: { bundle: unknown; expectedMonitorFingerprint: string }): SessionExportVerification {
+export function verifySessionExport(params: { bundle: unknown; expectedMonitorFingerprint: string; sessionStore?: SessionSealLocation }): SessionExportVerification {
   const errors: string[] = [];
   const parsed = sessionExportSchema.safeParse(params.bundle);
   if (!parsed.success) {
@@ -120,7 +121,7 @@ export function verifySessionExport(params: { bundle: unknown; expectedMonitorFi
   if (rows.some((row) => row.session_id !== bundle.sessionId)) errors.push("a row belongs to another session");
   verifySessionRows(keys, rows, errors);
   const record = { session_id: bundle.sessionId, ...bundle.record } as SessionRecord;
-  verifySeal(keys, record, rows, bundle.sessionId, errors);
+  verifySeal(keys, record, rows, bundle.sessionId, errors, params.sessionStore);
   // The descriptor is derived from the signed rows alone, never read from the bundle's own claim (fix3 S21).
   if (bundle.descriptor.sessionId !== bundle.sessionId) errors.push("descriptor names another session than the bundle");
   let recomputed: unknown = null;

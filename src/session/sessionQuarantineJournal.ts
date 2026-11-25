@@ -65,7 +65,7 @@ export function readSessionQuarantineJournal(workspace: string, backend: Backend
     for (const id of ids) {
       const number = ++sequence;
       if (id !== quarantineJournalSessionId(number)) throw new Error("The disposition journal has a missing entry.");
-      const { meta } = readUpdateAuditInSession(workspace, id, SESSION_QUARANTINE_AUDIT, "@workspace", "availability");
+      const { meta } = readUpdateAuditInSession(workspace, id, SESSION_QUARANTINE_AUDIT, "@workspace");
       const body = journalStatement.parse(meta.disposition);
       const bytes = Buffer.from(canonicalize(body));
       if (body.backend !== backend || body.workspace !== workspaceDigest || body.sequence !== number

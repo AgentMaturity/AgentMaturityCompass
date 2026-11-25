@@ -2,8 +2,10 @@ import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, rmSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
+import { Command } from "commander";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ledgerExitCode, trustFromFlags } from "../src/cli-trust-flags.js";
+import { registerSessionCommands } from "../src/cli-session-commands.js";
+import { ledgerExitCode, sealCheckVerdict, trustFromFlags } from "../src/cli-trust-flags.js";
 import { getPublicKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { getSigningKey } from "../src/keys/signingKeys.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -12,7 +14,6 @@ import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { liveSessionSealCutover, verifyLiveSessionSeal } from "../src/session/liveSessionSealVerification.js";
 import { quarantineJournalIdentity, quarantineJournalSessionId, readSessionQuarantineJournal, SESSION_QUARANTINE_AUDIT } from "../src/session/sessionQuarantineJournal.js";
-import { SEAL_DOWNGRADE_UNCHECKED } from "../src/session/sessionSealVerification.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { closeAllSqlitePools } from "../src/storage/sqlitePool.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -77,30 +78,55 @@ function verifyWorkspace() {
   return { trust, report: verifyLedgerIntegrity(workspace, { sessionQuarantine: true, trust, expectedMonitorFingerprint: expectMonitor }) };
 }
 
-it.each(["sqlite", "jsonl"] as const)("marks a legacy-only %s verdict unchecked with no local checkpoint", backend => {
+async function sessionVerify(...args: string[]) {
+  const before = { cwd: process.cwd(), exit: process.exitCode };
+  const output: string[] = [];
+  const log = vi.spyOn(console, "log").mockImplementation(line => { output.push(String(line)); });
+  const cli = new Command().exitOverride();
+  registerSessionCommands(cli);
+  try {
+    const expectMonitor = sha256Hex(getPublicKeyPem(workspace, "monitor"));
+    process.chdir(workspace);
+    process.exitCode = 0;
+    await cli.parseAsync(["session", "verify", "--expect-monitor", expectMonitor, "--json", ...args], { from: "user" });
+    return { code: process.exitCode, report: JSON.parse(output.join("\n")) };
+  } finally {
+    log.mockRestore();
+    process.chdir(before.cwd);
+    process.exitCode = before.exit;
+  }
+}
+
+it.each(["sqlite", "jsonl"] as const)("accepts a legacy-only %s history by default and applies --require-seal-check", async backend => {
   vi.stubEnv("AMC_SESSION_STORE", backend);
   const tail = appendFixture(backend, "old-session");
   finishWithLegacyFormat(backend, "old-session", tail);
   const { report, trust } = verifyWorkspace();
-  expect(report).toMatchObject({ ok: false, sealDowngradeChecked: false, sealDowngradeRequired: true });
-  expect(report.errors).toEqual([SEAL_DOWNGRADE_UNCHECKED]);
-  expect(ledgerExitCode(report, trust)).toBe(3);
-  expect(ledgerExitCode(report, trust, { acceptUnanchoredQuarantine: true })).toBe(0);
+  expect(report).toMatchObject({ ok: true, sealDowngradeChecked: false, legacySeals: 1, errors: [] });
+  expect(ledgerExitCode(report, trust)).toBe(0);
+  expect(await sessionVerify("--require-seal-check")).toMatchObject({ code: 3,
+    report: { ok: false, status: "seal-check-unavailable", legacySeals: 1, sealDowngradeChecked: false } });
+  appendFixture(backend, "new-bound-session", true, true);
+  expect(await sessionVerify("--require-seal-check")).toMatchObject({ code: 0,
+    report: { ok: true, legacySeals: 1, sealDowngradeChecked: true } });
 });
 
-it.each(["sqlite", "jsonl"] as const)("uses the last authenticated event for a session spanning the %s cutover", backend => {
+it.each(["sqlite", "jsonl"] as const)("uses the last authenticated event for a session spanning the %s cutover", async backend => {
   vi.stubEnv("AMC_SESSION_STORE", backend);
   appendFixture(backend, "spanning-session");
   appendFixture(backend, "first-bound-session", true, true);
   const last = appendFixture(backend, "spanning-session", false);
   finishWithLegacyFormat(backend, "spanning-session", last);
   const { report, trust } = verifyWorkspace();
-  expect(report).toMatchObject({ ok: false, sealDowngradeChecked: true, sealDowngradeRequired: true });
+  expect(report).toMatchObject({ ok: false, sealDowngradeChecked: true, legacySeals: 1 });
   expect(report.errors).toEqual(["Session spanning-session has a legacy seal after the session seal format cutover."]);
   expect(ledgerExitCode(report, trust, { acceptUnanchoredQuarantine: true })).toBe(1);
+  expect(await sessionVerify("--require-seal-check", "--accept-unanchored-quarantine")).toMatchObject({ code: 1,
+    report: { ok: false, sealDowngradeChecked: true, errors: report.errors } });
+  if (backend === "sqlite") expect(verifyNativeSessionStart(workspace).chain).toMatchObject({ ok: false, errors: report.errors });
 });
 
-it.each(["sqlite", "jsonl"] as const)("requires a checked cutover for a scoped %s legacy seal verdict", backend => {
+it.each(["sqlite", "jsonl"] as const)("accepts scoped %s legacy seals without a mark and before the mark", backend => {
   vi.stubEnv("AMC_SESSION_STORE", backend);
   const sessionId = "scoped-legacy-fixture";
   const tail = appendFixture(backend, sessionId);
@@ -113,9 +139,9 @@ it.each(["sqlite", "jsonl"] as const)("requires a checked cutover for a scoped %
   const [record] = snapshot.records;
   const keys = [getPublicKeyPem(workspace, "monitor")];
   const scope = { workspace, backend };
-  expect(verifyLiveSessionSeal(record!, tail, keys, scope)).toBe(false);
-  expect(verifyLiveSessionSeal(record!, tail, keys, { ...scope, snapshot })).toBe(false);
-  const operational = liveSessionSealCutover(workspace, backend, snapshot.events, snapshot.records, "availability");
+  expect(verifyLiveSessionSeal(record!, tail, keys, scope)).toBe(true);
+  expect(verifyLiveSessionSeal(record!, tail, keys, { ...scope, snapshot })).toBe(true);
+  const operational = liveSessionSealCutover(workspace, backend, snapshot.events, snapshot.records);
   expect(verifyLiveSessionSeal(record!, tail, keys, { ...scope, cutover: operational })).toBe(true);
 
   appendFixture(backend, "scoped-bound-fixture", true, true);
@@ -135,6 +161,8 @@ it("refuses a stale SQLite backup with its checkpoint and reports unchecked on a
   try { db.prepare("VACUUM INTO ?").run(backup); }
   finally { db.close(); }
 
+  const earlierTail = appendFixture("sqlite", "old-signed-prefix");
+  finishWithLegacyFormat("sqlite", "old-signed-prefix", earlierTail);
   appendFixture("sqlite", "new-bound-session", true, true);
   expect(verifyWorkspace().report).toMatchObject({ ok: true, sealDowngradeChecked: true });
   closeAllSqlitePools();
@@ -146,9 +174,33 @@ it("refuses a stale SQLite backup with its checkpoint and reports unchecked on a
 
   vi.stubEnv("AMC_HOME", join(root, "fresh-observer"));
   const observer = verifyWorkspace();
-  expect(observer.report).toMatchObject({ ok: false, sealDowngradeChecked: false, sealDowngradeRequired: true });
-  expect(observer.report.errors).toEqual([SEAL_DOWNGRADE_UNCHECKED]);
-  expect(ledgerExitCode(observer.report, observer.trust)).toBe(3);
+  expect(observer.report).toMatchObject({ ok: true, sealDowngradeChecked: false, legacySeals: 1, errors: [] });
+  expect(ledgerExitCode(observer.report, observer.trust)).toBe(0);
+});
+
+it("requires a mark even when no legacy seals are present", async () => {
+  appendFixture("sqlite", "bound-only", true, true);
+  vi.stubEnv("AMC_HOME", join(root, "fresh-observer"));
+  const unpinned = verifyLedgerIntegrity(workspace, { trust: trustFromFlags({}, ["ledger-row"]) });
+  expect(sealCheckVerdict(unpinned, { requireSealCheck: true })).toEqual({});
+  expect(await sessionVerify()).toMatchObject({ code: 0, report: { ok: true, legacySeals: 0, sealDowngradeChecked: false } });
+  expect(await sessionVerify("--require-seal-check")).toMatchObject({ code: 3,
+    report: { ok: false, status: "seal-check-unavailable", legacySeals: 0, sealDowngradeChecked: false } });
+});
+
+it("requires a legacy seal's authenticated position for strict SQLite verification", async () => {
+  const writer = openSessionEventStore(workspace, "sqlite");
+  try { writer.startSession(startFixture("historical-empty")); }
+  finally { writer.close(); }
+  finishWithLegacyFormat("sqlite", "historical-empty", sha256Hex("EMPTY_SESSION"));
+  appendFixture("sqlite", "new-bound", true, true);
+  const reader = openSessionEventStore(workspace, "sqlite", { readOnly: true });
+  try {
+    expect(verifyLiveSessionSeal(reader.readSessionRecord("historical-empty")!, undefined,
+      [getPublicKeyPem(workspace, "monitor")], { workspace, backend: "sqlite" })).toBe(true);
+  } finally { reader.close(); }
+  expect(await sessionVerify()).toMatchObject({ code: 0, report: { ok: true, legacySeals: 1, sealDowngradeChecked: true } });
+  expect(await sessionVerify("--require-seal-check")).toMatchObject({ code: 3, report: { ok: false, status: "seal-check-unavailable" } });
 });
 
 it("authenticates a signed quarantine record with a future reason and ignores only its disposition", async () => {

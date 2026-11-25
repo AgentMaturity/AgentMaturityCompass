@@ -43,7 +43,7 @@ import { describeSessionOrphan, findSessionLifecycleOrphans, sessionLifecycleIde
 import { resolveSessionOrphanDispositions, VERIFIED_WITH_QUARANTINE, type QuarantineVerification, type SessionOrphanFinding } from "../session/sessionOrphanDisposition.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 import { selectSqliteSealPrefix, verifySqliteSessionSeal } from "../session/sqliteSessionSealVerification.js";
-import { combinedSealDowngradeStatus, recordSessionSealStatus, sealDowngradeUnchecked, SEAL_DOWNGRADE_UNCHECKED, sessionSealVerification, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
+import { combinedSealDowngradeStatus, recordSessionSealStatus, sessionSealVerification, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 import { quarantineJournalProblems } from "../session/sessionQuarantineJournal.js";
 import type { EvidenceEvent } from "../types.js";
 import { admitKey, type IssuerAdmission } from "../trust/admission.js";
@@ -416,7 +416,7 @@ function verifySessions(
   const monitorKeys = legacyLedgerRowKeys(workspace);
   const sessions = ledger.getAllSessions();
   const events = ledger.getAllEvents();
-  const cutover = continuation ? undefined : sessionSealVerification(workspace, "sqlite", events);
+  const cutover = sessionSealVerification(workspace, "sqlite", events);
 
   // One pass gathers the per-session facts. lastEvent* take the final value
   // because events arrive in rowid (append) order, so the last write wins.
@@ -543,8 +543,8 @@ function verifySessions(
       : row.session_final_event_hash !== witness.finalHash ? "changed" : null;
     if (seal) errors.push(`Session ${id} was sealed (witnessed by gateway start ${witness.eventId}) but its seal is ${seal}`);
   }
-  const sealStatus = cutover?.finish(errors, sessions);
-  return cutover?.hasObservation ? { ...lifecycle, sealStatus } : lifecycle;
+  const sealStatus = cutover.finish(errors, sessions);
+  return cutover.hasObservation ? { ...lifecycle, sealStatus } : lifecycle;
 }
 
 function verifyRuns(ledger: Ledger, workspace: string, errors: string[]): void {
@@ -753,12 +753,11 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
 
   const { rollbackChecked, sealStatus: sqliteSealStatus, ...sessions } = sessionLifecycle;
   const sealStatus = combinedSealDowngradeStatus(sqliteSealStatus, alternateSealStatus)
-    ?? (ledger ? { sealDowngradeChecked: false, sealDowngradeRequired: false } : undefined);
-  if (sealStatus) recordSessionSealStatus(workspacePath, options.targetSessionId, sealStatus);
+    ?? { sealDowngradeChecked: false, legacySeals: 0 };
+  recordSessionSealStatus(workspacePath, options.targetSessionId ?? continuation?.targetSessionId, sealStatus);
   const quarantined = sessions.orphans?.filter(finding => finding.disposition === "quarantined") ?? [];
   const subject = quarantined.find(finding => finding.sessionId === options.targetSessionId);
   if (subject) chainErrors.push(`Session ${oneLineText(subject.sessionId)} is quarantined because ${subject.reason}.`);
-  if (sealStatus && sealDowngradeUnchecked(sealStatus)) chainErrors.push(SEAL_DOWNGRADE_UNCHECKED);
   const errors = [...chainErrors, ...governanceErrors];
   const monitorAdmission = options.trust
     ? admitKey({ publicKeyPem: monitorPem, purpose: "ledger-row", signature: "ledger monitor key", context: options.trust })

@@ -5,13 +5,10 @@ import { decodeSessionSeal } from "../trust/sessionSealFormat.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 
-export const SEAL_DOWNGRADE_UNCHECKED = "Session seal downgrade check is unchecked on this machine.";
-export const SEAL_CUTOVER_FIRST_USE = "This machine established its session seal checkpoint on first use.";
-
 export interface SessionSealDowngradeStatus {
   readonly sealDowngradeChecked: boolean;
-  readonly sealDowngradeRequired: boolean;
-  readonly sealCutover?: "first-use";
+  readonly legacySeals: number;
+  readonly legacySealsWithoutPosition?: number;
 }
 
 type Backend = "sqlite" | "jsonl";
@@ -63,54 +60,47 @@ export class SessionSealVerification {
     try {
       const boundary = this.verifyBoundary(records);
       if (boundary.status === "checked") return (record, hasEvents) => this.legacyAdmitted(boundary, record.session_id, hasEvents);
+      return (_record, hasEvents) => hasEvents || this.backend === "sqlite";
     } catch {
       // A seal depending on an unauthenticated checkpoint has no verified admission.
       return () => false;
     }
-    return () => false;
   }
 
   finish(errors: string[], records: readonly SessionRecord[] = []): SessionSealDowngradeStatus {
-    const sealDowngradeRequired = this.legacy.size !== 0;
+    const legacySeals = this.legacy.size;
+    const unpositioned = [...this.legacy.values()].filter(hasEvents => !hasEvents).length;
+    const legacy = { legacySeals, ...(unpositioned ? { legacySealsWithoutPosition: unpositioned } : {}) };
     try {
       const boundary = this.verifyBoundary(records);
       if (boundary.status === "checked") {
         for (const [sessionId, hasEvents] of this.legacy) {
-          if (!this.legacyAdmitted(boundary, sessionId, hasEvents)) {
+          if (hasEvents && !this.legacyAdmitted(boundary, sessionId, hasEvents)) {
             errors.push(`Session ${oneLineText(sessionId)} has a legacy seal after the session seal format cutover.`);
           }
         }
-        return { sealDowngradeChecked: true, sealDowngradeRequired,
-          ...(boundary.sealCutover === "first-use" ? { sealCutover: boundary.sealCutover } : {}) };
+        return { sealDowngradeChecked: true, ...legacy };
       }
     } catch {
       errors.push("Session seal format cutover could not be authenticated against this store's recorded history.");
     }
-    return { sealDowngradeChecked: false, sealDowngradeRequired };
+    return { sealDowngradeChecked: false, ...legacy };
   }
 }
 
 export function combinedSealDowngradeStatus(...statuses: (SessionSealDowngradeStatus | undefined)[]): SessionSealDowngradeStatus | undefined {
   const active = statuses.filter(status => status !== undefined);
   if (!active.length) return undefined;
-  const required = active.filter(status => status.sealDowngradeRequired);
-  return { sealDowngradeChecked: (required.length ? required : active).every(status => status.sealDowngradeChecked),
-    sealDowngradeRequired: required.length !== 0,
-    ...(active.some(status => status.sealCutover === "first-use") ? { sealCutover: "first-use" } : {}) };
+  const unpositioned = active.reduce((sum, status) => sum + (status.legacySealsWithoutPosition ?? 0), 0);
+  return { sealDowngradeChecked: active.every(status => status.sealDowngradeChecked),
+    legacySeals: active.reduce((sum, status) => sum + status.legacySeals, 0),
+    ...(unpositioned ? { legacySealsWithoutPosition: unpositioned } : {}) };
 }
 
 export function sessionSealVerification(workspace: string, backend: Backend, events: readonly EvidenceEvent[] = []): SessionSealVerification {
   const verification = new SessionSealVerification(workspace, backend);
   for (const event of events) verification.observe(event);
   return verification;
-}
-
-export function sealDowngradeUnchecked(status: Partial<SessionSealDowngradeStatus>): boolean {
-  return status.sealDowngradeRequired === true && status.sealDowngradeChecked !== true;
-}
-
-export function onlyUncheckedSealDowngrade(errors?: readonly string[]): boolean {
-  return errors?.length === 1 && errors[0] === SEAL_DOWNGRADE_UNCHECKED;
 }
 
 // Agent-run verification already consumes the authoritative ledger verdict. Carry its seal status to

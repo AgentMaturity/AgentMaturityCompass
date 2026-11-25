@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -7,6 +7,7 @@ import { initWorkspace } from "../src/workspace.js";
 import { getPublicKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { getSigningKey } from "../src/keys/signingKeys.js";
 import { openLedger } from "../src/ledger/ledger.js";
+import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { BudgetEvidenceIntegrityError, readBudgetEvents } from "../src/budgets/nativeBudgetUsage.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
@@ -58,16 +59,22 @@ afterAll(() => {
   writeFileSync(join(evidence, "budget-observations.json"), JSON.stringify(observations, null, 2) + "\n", { mode: 0o600 });
 });
 
-function controlRow() {
+function controlRow(format: "legacy" | "bound" = "bound") {
   const ledger = openLedger(workspace);
   try {
     const sessionId = "p0-27-signed-budget-control";
     ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "p0-27-owned-fixture", binarySha256: hash("p0-27-owned-fixture") });
     const id = ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "audit",
       payload: "P0-27 owned signed control", payloadExt: "txt", inline: true, meta: { auditType: "P0_27_SIGNED_CONTROL" } });
-    ledger.sealSession(sessionId);
     const row = ledger.getAllEvents().find(value => value.id === id)!;
     expect(row.writer_sig).not.toBe("unsigned");
+    if (format === "bound") ledger.sealSession(sessionId);
+    else {
+      // Produce one genuine historic seal before ever creating a format checkpoint.
+      const signature = signHexDigest(row.event_hash, getSigningKey(workspace, "ledger-row"));
+      expect(ledger.db.prepare("UPDATE sessions SET ended_ts = ?, session_final_event_hash = ?, session_seal_sig = ? WHERE session_id = ?")
+        .run(Date.now(), row.event_hash, signature, sessionId).changes).toBe(1);
+    }
     return row;
   } finally { ledger.close(); }
 }
@@ -108,6 +115,15 @@ const response = () => okStream(anthropicTextStream({ text: ["fixture complete"]
 async function drain(stream: AsyncIterable<unknown>) { for await (const _ of stream) { /* Actual runtime stream, canned local wire bytes. */ } }
 
 describe("P0-27 signed budget evidence integrity and native failure projection", () => {
+  test("reads historically signed budget evidence and admits a request without a local seal checkpoint", async () => {
+    const row = controlRow("legacy");
+    expect(readBudgetEvents(workspace).map(event => event.id)).toEqual([row.id]);
+    const upstream = stubUpstream([response]);
+    const run = request(upstream);
+    await drain(run.runtime.stream(run.spec));
+    expect(upstream.sent).toHaveLength(1);
+  });
+
   test("a genuine sealed row is readable and the injected wire transport is reached", async () => {
     const row = controlRow();
     expect(readBudgetEvents(workspace).map(value => value.id)).toEqual([row.id]);
@@ -118,7 +134,7 @@ describe("P0-27 signed budget evidence integrity and native failure projection",
     observations.push({ phase: "healthy-runtime", sessionId: run.session.sessionId, transmitted: upstream.sent.length });
   });
 
-  test("signed budget evidence requires a successful live session seal check", () => {
+  test("budget reads and request admission require a successful live session seal check", async () => {
     const row = controlRow();
     const ledger = openLedger(workspace);
     try {
@@ -133,8 +149,37 @@ describe("P0-27 signed budget evidence integrity and native failure projection",
         expect(() => readBudgetEvents(workspace, ledger)).toThrow(BudgetEvidenceIntegrityError);
         expect(sealCheck).toHaveBeenLastCalledWith(expect.objectContaining({ session_id: row.session_id }), row.event_hash, expect.any(Array),
           expect.objectContaining({ workspace, backend: "sqlite", cutover: expect.any(Function) }));
+        const upstream = stubUpstream([response]);
+        const run = request(upstream);
+        await expect(drain(run.runtime.stream(run.spec))).rejects.toSatisfy(error => liveNativeFailureGuidance(error).code === "AMC_EVIDENCE_INTEGRITY");
+        expect(upstream.sent).toEqual([]);
       } finally { sealCheck.mockRestore(); read.mockRestore(); }
     } finally { ledger.close(); }
+  });
+
+  test("checks JSONL budget seals while isolating a genuine legacy empty session", () => {
+    vi.stubEnv("AMC_SESSION_STORE", "jsonl");
+    const sessionId = "jsonl-budget-control", emptyId = "old-empty-jsonl-session";
+    const start = { runtime: "unknown" as const, binaryPath: "owned-jsonl-budget-fixture", binarySha256: hash("owned-jsonl-budget-fixture") };
+    const historic = openSessionEventStore(workspace, "jsonl");
+    try { historic.startSession({ ...start, sessionId: emptyId }); }
+    finally { historic.close(); }
+    const emptyHash = hash("EMPTY_SESSION");
+    appendFileSync(join(workspace, ".amc", "jsonl", "sessions.jsonl"), `${JSON.stringify({ op: "seal", session_id: emptyId,
+      ended_ts: Date.now(), session_final_event_hash: emptyHash, session_seal_sig: signHexDigest(emptyHash, getSigningKey(workspace, "ledger-row")) })}\n`);
+    const store = openSessionEventStore(workspace, "jsonl");
+    try {
+      store.startSession({ ...start, sessionId });
+      const row = store.appendSessionEvent({ sessionId, runtime: "unknown", eventType: "audit", meta: {} });
+      store.sealSession(sessionId);
+      expect(readBudgetEvents(workspace).map(event => event.id)).toEqual([row.id]);
+      const sealCheck = vi.spyOn(liveSeals, "verifyLiveSessionSeal").mockReturnValue(false);
+      try {
+        expect(() => readBudgetEvents(workspace)).toThrow(BudgetEvidenceIntegrityError);
+        expect(sealCheck).toHaveBeenCalledWith(expect.objectContaining({ session_id: sessionId }), row.eventHash, expect.any(Array),
+          expect.objectContaining({ workspace, backend: "jsonl", cutover: expect.any(Function) }));
+      } finally { sealCheck.mockRestore(); }
+    } finally { store.close(); }
   });
 
   test.each([

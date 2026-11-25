@@ -14,8 +14,8 @@ import { describeOpenSessions } from "./ledger/sessionLiveness.js";
 import { isKeyRefused } from "./trust/signatureCheck.js";
 import { describePayloadsNotEvaluated } from "./verify/payloadsNotEvaluated.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
-import { onlyUncheckedSealDowngrade, type SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
-import { sealVerificationNotes } from "./cli-trust-flags.js";
+import type { SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
+import { SEAL_CHECK_UNAVAILABLE, sealVerificationNotes } from "./cli-trust-flags.js";
 
 export function registerEvidenceStoreCommands(program: Command): void {
   program
@@ -237,16 +237,19 @@ export function registerEvidenceStoreCommands(program: Command): void {
  * held names the open sessions it found (a running Studio's gateway, an in-flight request): observed facts, not errors.
  * Payloads this process could not open (B1: a locked vault) make it NOT EVALUATED: never PASSED, never FAILED.
  */
-export function renderLedgerVerdict(result: Pick<VerifyResult, "ok" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "status" | "quarantinedSessions" | "rollbackChecked"> & Partial<SessionSealDowngradeStatus>
+export function renderLedgerVerdict(result: Pick<VerifyResult, "ok" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "quarantinedSessions" | "rollbackChecked">
+  & { status?: string } & Partial<SessionSealDowngradeStatus>
   & Partial<Pick<VerifyResult, "errors">>, allowUnanchored = false): string {
   const open = result.sessions.liveLegacy, notEvaluated = result.payloadsNotEvaluated ?? [];
   const rollback = (result.rollbackChecked === false ? `\n  ${QUARANTINE_ROLLBACK_UNCHECKED}` : "")
     + sealVerificationNotes(result).map(note => `\n  ${note}`).join("");
-  if (!result.ok && !result.status && (result.errors?.length !== 0 || notEvaluated.length === 0)) {
-    if (!onlyUncheckedSealDowngrade(result.errors)) return chalk.red("Ledger verification FAILED") + rollback;
-    const headline = chalk.yellow("Ledger verification NOT EVALUATED");
+  if (result.status === SEAL_CHECK_UNAVAILABLE) {
+    const headline = chalk.yellow("Ledger verification NOT EVALUATED (seal check unavailable)");
     const unanchored = result.trustRoot.anchored ? "" : `\n${renderHeldVerdict(result.trustRoot, false, false)}`;
     return headline + unanchored + rollback;
+  }
+  if (!result.ok && !result.status && (result.errors?.length !== 0 || notEvaluated.length === 0)) {
+    return chalk.red("Ledger verification FAILED") + rollback;
   }
   const quarantined = result.quarantinedSessions?.length ?? 0;
   return (notEvaluated.length > 0

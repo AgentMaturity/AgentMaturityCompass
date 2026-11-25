@@ -77,7 +77,7 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
   try {
     ledger.db.transaction(() => {
       const config = loadVerifiedBudgetsConfig(workspace);
-      const rows = readBudgetEvents(workspace, ledger, { trust: workspaceSelfTrust(workspace) }, "availability");
+      const rows = readBudgetEvents(workspace, ledger, { trust: workspaceSelfTrust(workspace) });
       const owner = spend.kind === "llm" ? budgetSessionAgent(rows, spend.nativeSessionId) : agentId;
       if (!owner) throw new NativeBudgetRefusal("native budget identity is missing");
       // Toolset identity is inherited from the root. When a native session

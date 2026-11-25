@@ -1,9 +1,6 @@
 import { realpathSync } from "node:fs";
 import { verifyNativeSessionStart } from "../ledger/ledgerVerification.js";
-import { workspaceSelfTrust } from "../trust/trustContext.js";
-import type { EvidenceEvent, SessionRecord } from "../types.js";
-import { verifyJsonlNativeStartHistory } from "./sessionEventHistory.js";
-import { sessionResumeNotice, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
+import { sessionResumeNotice, type SessionOrphanFinding, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
 
 interface NativeStart {
   readonly workspace: string;
@@ -41,14 +38,11 @@ export function nativeStartTarget(workspace: string, backend: NativeStart["backe
   return preflightFor(workspace, backend, callback)?.sessionId;
 }
 
-export function authenticateJsonlNativeStart(workspace: string, callback: (() => void) | undefined,
-  events: readonly EvidenceEvent[], records: readonly SessionRecord[]): boolean {
+export function reportJsonlNativeStart(workspace: string, callback: (() => void) | undefined,
+  findings: readonly SessionOrphanFinding[]): void {
   const binding = preflightFor(workspace, "jsonl", callback);
-  if (binding === undefined) return false;
-  if (events.length === 0 && records.length === 0) return true;
-  const findings = verifyJsonlNativeStartHistory(workspace, binding.sessionId, events, records, workspaceSelfTrust(workspace));
+  if (binding === undefined) return;
   const notice = sessionResumeNotice(findings);
   if (notice !== undefined) binding.notice = notice;
-  return true;
 }
 

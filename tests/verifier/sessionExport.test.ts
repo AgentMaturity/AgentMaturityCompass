@@ -10,6 +10,7 @@ import { buildSessionExport, verifySessionExport } from "../../src/observability
 import { extractSessionExportJson, renderSessionExportHtml } from "../../src/observability/sessionExportHtml.js";
 import { openSessionEventStore } from "../../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../../src/session/sessionService.js";
+import * as liveSeals from "../../src/session/liveSessionSealVerification.js";
 import { signTrustList } from "../../src/trust/index.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
@@ -115,6 +116,22 @@ describe("amc-verify reads a session export", () => {
     }
   });
 
+  it("requires successful live seal admission before exporting either format", () => {
+    const sessionId = session(true);
+    const bundle = exportSessionBundle({ workspace, sessionId });
+    const doc = buildSessionExport({ workspace, sessionId, includeContent: false });
+    const sealCheck = vi.spyOn(liveSeals, "verifyLiveSessionSeal").mockReturnValue(false);
+    try {
+      expect(() => exportSessionBundle({ workspace, sessionId })).toThrow("seal signature invalid");
+      expect(() => buildSessionExport({ workspace, sessionId, includeContent: false })).toThrow("seal signature invalid");
+      expect(verifyBundle(bundle, doc.monitorKeyFingerprint)).toBe(true);
+      expect(verifySessionExport(doc, { expectedFingerprint: doc.monitorKeyFingerprint }).ok).toBe(true);
+      const sessionStore = { workspace, backend: "sqlite" as const };
+      expect(verifyBundleExport({ bundle, expectedMonitorFingerprint: doc.monitorKeyFingerprint, sessionStore }).ok).toBe(false);
+      expect(verifySessionExport(doc, { expectedFingerprint: doc.monitorKeyFingerprint, sessionStore }).ok).toBe(false);
+    } finally { sealCheck.mockRestore(); }
+  });
+
   it("requires a viewer's lifecycle record to name the exported session", () => {
     const doc = buildSessionExport({ workspace, sessionId: session(true), includeContent: false });
     const unrelatedRecord = { ...doc, record: { ...doc.record!, session_id: "other-session" } };
@@ -147,6 +164,22 @@ describe("amc-verify reads a session export", () => {
           else { expect(text).toContain("Session export integrity INCOMPLETE"); expect(text).toContain(warning); }
         }
       }
+    } finally { exit.mockRestore(); output.mockRestore(); }
+  });
+
+  it("reports the optional checkpoint check as unavailable for a valid portable v2 bundle", async () => {
+    const bundle = exportSessionBundle({ workspace, sessionId: session(true) });
+    const path = join(workspace, "portable-v2.json");
+    writeFileSync(path, JSON.stringify(bundle));
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    const exit = vi.spyOn(process, "exit").mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
+    try {
+      const program = new Command();
+      registerSessionExportCommands(program.command("session"));
+      await expect(program.parseAsync(["session", "verify-export", path, "--expect-monitor", bundle.descriptor.monitorKeyFingerprint,
+        "--require-seal-check", "--json"], { from: "user" })).rejects.toThrow("exit 3");
+      expect(JSON.parse(String(output.mock.lastCall?.[0]))).toMatchObject({ ok: false, status: "seal-check-unavailable", legacySeals: 0,
+        sealDowngradeChecked: false, report: { integrity: { status: "not-evaluated" }, trusted: false } });
     } finally { exit.mockRestore(); output.mockRestore(); }
   });
 

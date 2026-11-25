@@ -210,9 +210,8 @@ export function describeSessionRows(sessionId: string, rows: readonly EvidenceEv
 /**
  * Builds the descriptor for a session from rows already read out of a store.
  *
- * Separated from `readSessionRootDescriptor` so a caller that already holds the
- * rows (a test, a batch anchoring pass) pays for one store open, and so the
- * derivation itself is exercisable without a workspace on disk beyond the keys.
+ * A caller can supply already-read session rows. With a local mark, a legacy
+ * seal also needs its position in the authenticated physical store.
  */
 export function buildSessionRootDescriptor(params: {
   workspace: string;
@@ -220,7 +219,7 @@ export function buildSessionRootDescriptor(params: {
   rows: readonly EvidenceEvent[];
   record: SessionRecord | null;
   options?: SessionRootDescriptorOptions;
-  sealScope?: SessionStoreBackendId | "export";
+  backend?: SessionStoreBackendId;
 }): SessionRootDescriptor {
   const { workspace, sessionId, rows, record } = params;
   const errors: string[] = [];
@@ -239,8 +238,7 @@ export function buildSessionRootDescriptor(params: {
   // against the keys an export carries (SH-TRUST-06); here they are the workspace's own monitor key history.
   const monitorKeys = getPublicKeyHistory(workspace, "monitor");
   verifySessionRows(monitorKeys, rows, errors);
-  verifySeal(monitorKeys, record, rows, sessionId, errors, params.sealScope === "export" ? undefined
-    : { workspace, backend: params.sealScope ?? resolveSessionStoreBackend(workspace) });
+  verifySeal(monitorKeys, record, rows, sessionId, errors, { workspace, backend: params.backend ?? resolveSessionStoreBackend(workspace) });
 
   const openEvent = rows[0]!;
   const closeEvent = rows[rows.length - 1]!;
@@ -288,7 +286,7 @@ export function readSessionRootDescriptor(
       rows: store.readSessionEvents(sessionId),
       record: store.readSessionRecord(sessionId),
       options,
-      sealScope: store.backendId
+      backend: store.backendId
     });
   } finally {
     store.close();

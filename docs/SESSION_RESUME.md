@@ -116,25 +116,24 @@ only the event hash, using the same signature as the event row. SQLite may accep
 when its global chain and local checkpoint verify. Links in the chain detect missing rows before later rows.
 Detecting removal of the newest rows requires a checkpoint or another anchor that covers them.
 
-AMC saves the seal checkpoint in the operator's local AMC home. Session sealing and ordinary history reads
-continue if the checkpoint is missing or unavailable. When a writer first seals on a machine that has no checkpoint
-but reads existing session-bound seals, it records the earliest authenticated last-event position it can observe.
-If those seals have no events, it anchors the authenticated prefix it sees. The verdict shows
-`sealCutover: "first-use"` to identify a checkpoint established this way. This reflects the history available on
-this machine at first use.
+The first successful new-format seal on this machine establishes a local seal checkpoint in the operator's AMC
+home. If this machine wrote the session from its start, AMC marks the position immediately before its first event.
+Otherwise AMC marks the current durable tail. Failure to save the mark never prevents sealing.
 
-The last authenticated event of a sealed session at or after the checkpoint position requires a session-bound
-seal. A quarantined JSONL legacy empty seal still lacks verification. A verifier that accepts a legacy seal without
-a checkpoint reports `sealDowngradeChecked: false` and exits 3 with `ok: false`, including when every seal is
-legacy. The `--accept-unanchored-quarantine` flag permits exit 0 for this unchecked result. Use
-`--accept-quarantined` as well when also accepting quarantined sessions. The verification result still shows the
-unchecked state. Without a checkpoint AMC cannot detect a seal downgrade, just as it cannot detect removal of the
-newest session without an anchor.
+On the machine that has the mark, replacing a new seal with an old-format one is detected. AMC refuses a legacy seal
+in verification, history reads, writer preflight, and workspace exports when the session has an authenticated event
+at or after the mark. On any other machine, and for sessions older than the mark, old-format seals are accepted as
+before and cannot be told from forged ones. Verify reports the legacy count as `legacySeals` and whether it checked
+the mark as `sealDowngradeChecked`. This is informational and leaves the default exit code unchanged. Use
+`amc session verify --require-seal-check` where this guarantee matters. It exits 3 with `ok: false` and
+`status: "seal-check-unavailable"` if the local mark is missing or an accepted legacy seal has no authenticated
+position before the mark. Evidence that fails verification still exits 1.
 
-A workspace with only eligible orphan findings can start a new native session once the signed chain verifies.
-AMC shows the same notice when starting, exporting, or continuing an intact session. Other damage still blocks a
-native start. PostgreSQL writes session-bound seals, with no first-use seal checkpoint for PostgreSQL in this
-release.
+Any new JSONL session can start when the signed chain verifies and every remaining lifecycle finding is an eligible
+orphan. A strict history read of an intact session isolates eligible orphan findings from other sessions. Reading
+the session with the legacy empty seal still reports that finding. AMC shows the existing orphan notice when native
+start, export, or continuation can proceed. PostgreSQL writes session-bound seals with no local seal checkpoint in
+this release.
 
 JSONL has one writer per workspace, not one per session. All current JSONL writers
 hold a process-lifetime exclusive kernel mutex. AMC uses its existing SQLite

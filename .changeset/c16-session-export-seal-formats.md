@@ -6,9 +6,11 @@ Write versioned, session-bound seals in SQLite, JSONL, and PostgreSQL. Existing 
 seals stay readable and report weaker integrity. An older verifier can print `SIGNATURE_INVALID` for a bundle with
 a newer seal format. Use an updated verifier to check that bundle.
 
-SQLite and JSONL keep a local seal checkpoint for verification. A writer can establish it on first use on another
-machine. Ordinary reads and sealing work without a checkpoint. A verdict relying on a legacy seal reports an
-unchecked result when the checkpoint is missing.
+SQLite and JSONL record a local checkpoint on the first new-format seal. With that checkpoint, workspace
+verification and session readers refuse legacy seals from sessions with authenticated events at or after the mark.
+Legacy seals before the mark and on machines with no mark remain accepted and appear in verification output. Use
+`--require-seal-check` when verification must have a local checkpoint and authenticate that any accepted legacy seal
+predates it.
 
 After upgrading, JSONL verification flags older sealed sessions that have no events. Review them with
 `amc session verify --orphans`. Workspace owners can acknowledge an eligible finding with

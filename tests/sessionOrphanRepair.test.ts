@@ -406,6 +406,9 @@ describe.each(["sqlite", "jsonl"] as const)("%s signed lifecycle dispositions", 
     const accepted = await verifyWorkspace("--json", "--accept-quarantined", "--accept-unanchored-quarantine");
     expect(accepted.status, output(accepted)).toBe(0);
     expect(JSON.parse(accepted.out)).toMatchObject(unanchored);
+    const strict = await verifyWorkspace("--json", "--accept-quarantined", "--accept-unanchored-quarantine", "--require-seal-check");
+    expect(strict.status, output(strict)).toBe(3);
+    expect(JSON.parse(strict.out)).toMatchObject({ ...unanchored, status: "seal-check-unavailable", sealDowngradeChecked: false });
   });
 
   it("refuses a disposition copied from a different workspace", async () => {
@@ -525,8 +528,8 @@ describe("seal-format upgrade", () => {
     alternateHome = mkdtempSync(join(tmpdir(), "amc-unchecked-history-"));
     vi.stubEnv("AMC_HOME", alternateHome);
     const verification = await verifyWorkspace("--json");
-    expect(verification.status, output(verification)).toBe(3);
-    expect(JSON.parse(verification.out)).toMatchObject({ ok: false, sealDowngradeChecked: false });
+    expect(verification.status, output(verification)).toBe(0);
+    expect(JSON.parse(verification.out)).toMatchObject({ ok: true, legacySeals: 1, sealDowngradeChecked: false });
 
     const show = await cli("session", "show", intact, "--json");
     expect.soft(show.status, output(show)).toBe(0);
@@ -567,11 +570,11 @@ describe("seal-format upgrade", () => {
 
     expect(decodeSessionSeal(stored(backend, sealed).lifecycle?.session_seal_sig ?? "")?.version).toBe(1);
     const checked = await verify(sealed, "--json");
-    expect(checked.status, output(checked)).toBe(3);
-    expect(JSON.parse(checked.out)).toMatchObject({ ok: false, sealDowngradeChecked: false });
-    const accepted = await verify(sealed, "--json", "--accept-unanchored-quarantine");
-    expect(accepted.status, output(accepted)).toBe(0);
-    expect(JSON.parse(accepted.out)).toMatchObject({ ok: false, sealDowngradeChecked: false });
+    expect(checked.status, output(checked)).toBe(0);
+    expect(JSON.parse(checked.out)).toMatchObject({ ok: true, legacySeals: 1, sealDowngradeChecked: false });
+    const strict = await verify(sealed, "--json", "--require-seal-check");
+    expect(strict.status, output(strict)).toBe(3);
+    expect(JSON.parse(strict.out)).toMatchObject({ ok: false, status: "seal-check-unavailable", legacySeals: 1, sealDowngradeChecked: false });
     const intact = await start(backend);
     const file = join(workspace, "legacy-sealed.json");
     const exported = await cli("session", "export", sealed, "--out", file);
@@ -651,7 +654,7 @@ describe("seal-format upgrade", () => {
     const rows = stored("sqlite", auditId).rows;
     writeLegacySealFixture("sqlite", auditId, rows[1]!.event_hash);
     const before = await verify(legacyEmpty);
-    expect(before.status, output(before)).toBe(3);
+    expect(before.status, output(before)).toBe(0);
     damageSignedRow("sqlite", rows[0]!, "delete");
     const selected = await verify(legacyEmpty);
     expect(selected.status, output(selected)).toBe(1);
@@ -659,7 +662,7 @@ describe("seal-format upgrade", () => {
     expect(selected.out).toContain(`Event ${rows[1]!.id} previous hash mismatch`);
   });
 
-  it.each(["sqlite", "jsonl"] as const)("requires a checkpoint for a mixed seal verdict in %s", async backend => {
+  it.each(["sqlite", "jsonl"] as const)("reports a missing checkpoint and enforces it on request in %s", async backend => {
     vi.stubEnv("AMC_SESSION_STORE", backend);
     const oldId = "legacy-nonempty-session";
     const store = openSessionEventStore(workspace, backend);
@@ -670,8 +673,8 @@ describe("seal-format upgrade", () => {
     } finally { store.close(); }
     writeLegacySealFixture(backend, oldId, tail);
     const oldOnly = await verifyWorkspace("--json");
-    expect(oldOnly.status, output(oldOnly)).toBe(3);
-    expect.soft(JSON.parse(oldOnly.out)).toMatchObject({ ok: false, sealDowngradeChecked: false });
+    expect(oldOnly.status, output(oldOnly)).toBe(0);
+    expect.soft(JSON.parse(oldOnly.out)).toMatchObject({ ok: true, legacySeals: 1, sealDowngradeChecked: false });
     writeNewEmptyFixture(backend);
     const marked = await verifyWorkspace("--json");
     expect(marked.status, output(marked)).toBe(0);
@@ -681,14 +684,14 @@ describe("seal-format upgrade", () => {
     alternateHome = mkdtempSync(join(tmpdir(), "amc-missing-seal-checkpoint-"));
     vi.stubEnv("AMC_HOME", alternateHome);
     const unchecked = await verifyWorkspace("--json");
-    expect(unchecked.status, output(unchecked)).toBe(3);
-    expect(JSON.parse(unchecked.out)).toMatchObject({ ok: false, sealDowngradeChecked: false });
-    const selected = await verify(oldId, "--json");
+    expect(unchecked.status, output(unchecked)).toBe(0);
+    expect(JSON.parse(unchecked.out)).toMatchObject({ ok: true, legacySeals: 1, sealDowngradeChecked: false });
+    const selected = await verify(oldId, "--json", "--require-seal-check");
     expect(selected.status, output(selected)).toBe(3);
-    expect(JSON.parse(selected.out)).toMatchObject({ ok: false, sealDowngradeChecked: false });
+    expect(JSON.parse(selected.out)).toMatchObject({ ok: false, status: "seal-check-unavailable", legacySeals: 1, sealDowngradeChecked: false });
     const human = await verifyWorkspace();
-    expect(human.status, output(human)).toBe(3);
-    expect(output(human)).toMatch(/seal downgrade/i);
+    expect(human.status, output(human)).toBe(0);
+    expect(output(human)).toMatch(/old-format|legacy seal/i);
 
     vi.stubEnv("AMC_HOME", originalHome);
     const lateId = "legacy-format-after-cutover";
@@ -764,12 +767,12 @@ it("keeps a damaged parent's signed control evidence during selection", async ()
   expect(output(result)).toContain("DELEGATED_SESSION");
 });
 
-it("JSONL rejects missing lifecycle before running native writer preflight", async () => {
+it("JSONL refuses a bad signature before running a custom writer preflight", async () => {
   initializeWorkspace();
   vi.stubEnv("AMC_SESSION_STORE", "jsonl");
   const first = await run("Start the intact session.", "--keep-open");
   expect(first.status, `${first.out}\n${first.err}`).toBe(0);
-  inject("jsonl", "rows-only");
+  injectIneligible("jsonl", "bad-signature");
   const beforeWriterOpen = vi.fn();
   expect(() => openSessionEventStore(workspace, "jsonl", { beforeWriterOpen })).toThrow("JSONL writer refused: existing history failed authentication");
   expect(beforeWriterOpen).not.toHaveBeenCalled();

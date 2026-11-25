@@ -2,7 +2,7 @@ import type { Command } from "commander";
 import { readFileSync, writeFileSync } from "node:fs";
 import { extname, resolve } from "node:path";
 import chalk from "chalk";
-import { finishVerify, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
+import { finishVerify, sealCheckVerdict, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
 import { artifactClaim, printClaimResult, withClaimFields } from "./cli/claimOutput.js";
 import { envelopeForFailedVerification } from "./claims/eligibility/adapters/results.js";
 import { extractSessionExportJson, type ExtractedSessionExport } from "./observability/sessionExportHtml.js";
@@ -147,7 +147,7 @@ export function registerSessionExportCommands(session: Command): void {
     .description("Verify an exported session offline against a pinned monitor key fingerprint")
     .argument("<file>", "an .html or .htm viewer, a sealed .json bundle, or the .json written by --json-out")
     .option("--accept-unverifiable-content", "Accept redacted, truncated or spilled viewer content as display-only")
-    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true })
+    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, sealCheck: true })
     .action(async (file: string, opts: TrustFlags & { acceptUnverifiableContent?: boolean }) => {
       const pin = opts.expectMonitor?.trim().toLowerCase();
       if (pin === undefined || !/^[0-9a-f]{64}$/.test(pin)) {
@@ -170,16 +170,19 @@ export function registerSessionExportCommands(session: Command): void {
         integrityErrors: verdict.errors, anchoring: { status: "not-applicable", detail: null }, warnings,
         signatures: [admitKey({ publicKeyPem: pem, purpose: "ledger-row", signature: "session rows and seal", context })] });
       const legacy = verdict.integrity === "legacy-seal";
-      const report = legacy ? { ...checked, integrity: { status: "not-evaluated" as const, errors: [...warnings] }, trusted: false } : checked;
-      const result = { ...verdict, ok: report.trusted, report };
+      const strict = sealCheckVerdict({ ok: (verdict.ok || legacy) && checked.issuerAdmission.status === "pass", sealDowngradeChecked: false }, opts);
+      const notes = strict.status === undefined ? warnings : [...warnings, "A portable export does not contain the workspace's seal checkpoint."];
+      const report = legacy || strict.status !== undefined ? { ...checked, integrity: { status: "not-evaluated" as const, errors: [...notes] },
+        warnings: [...notes], trusted: false } : checked;
+      const result = { ...verdict, ...strict, ok: report.trusted, legacySeals: legacy ? 1 : 0, sealDowngradeChecked: false, report };
       const claim = artifactClaim("session:verify-export");
-      if (legacy && report.issuerAdmission.status === "pass") {
+      if ((legacy || strict.status !== undefined) && report.issuerAdmission.status === "pass") {
         const incomplete = envelopeForFailedVerification(claim, false);
         if (opts.json) console.log(escapeTerminalControls(JSON.stringify(withClaimFields(result, incomplete), null, 2)));
         else {
           console.log(chalk.yellow("Session export integrity INCOMPLETE"));
           printClaimResult(incomplete, {});
-          for (const warning of warnings) console.log(warning);
+          for (const warning of notes) console.log(warning);
         }
         process.exit(3);
       }

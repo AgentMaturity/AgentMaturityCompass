@@ -36,7 +36,7 @@ function observation(...hashes: string[]): AuthenticatedSessionSealHistory {
 }
 
 function record(backend: Backend, history: ReturnType<typeof observation>, eventCount = history.eventCount) {
-  return recordSessionSealBoundary(workspace, backend, history, { eventCount, placement: "after-prefix" });
+  return recordSessionSealBoundary(workspace, backend, history, eventCount);
 }
 
 it("reports an unchecked boundary on a machine with no mark and leaves its state unchanged", () => {
@@ -57,14 +57,23 @@ it("records genesis without a row witness and refuses a subsequent legacy seal",
 
 it("admits only legacy seals ending strictly before the inclusive cutover position and does not advance it", () => {
   const history = observation(first, second, third);
-  expect(recordSessionSealBoundary(workspace, "sqlite", history, { eventCount: 2, placement: "tail" })).toBe(true);
-  expect(recordSessionSealBoundary(workspace, "sqlite", history, { eventCount: 3, placement: "tail", firstUse: true })).toBe(true);
+  expect(record("sqlite", history, 1)).toBe(true);
+  expect(record("sqlite", history)).toBe(true);
   const advanced = readSessionSealBoundary(workspace, "sqlite", history);
-  expect(advanced).toEqual({ status: "checked", cutoverEventCount: 2, cutoverPosition: 2 });
+  expect(advanced).toEqual({ status: "checked", cutoverEventCount: 1, cutoverPosition: 2 });
   expect(legacySessionSealAdmission(advanced, 1)).toBe("admitted");
   expect(legacySessionSealAdmission(advanced, 2)).toBe("refused");
   expect(legacySessionSealAdmission(advanced, 3)).toBe("refused");
   expect(() => legacySessionSealAdmission(advanced, 0)).toThrow(/positive.*position/i);
+});
+
+it.each(["tail", "after-prefix"] as const)("preserves the earlier %s placement without the first-use label", placement => {
+  const key = `session-seal-boundary:jsonl:${sha256Hex(realpathSync(workspace))}`;
+  const old = sha256Hex(canonicalize({ domain: "amc.session-seal-boundary/v2", key, position: 2, head: second,
+    legacyEmptySealDigest: null, placement, firstUse: true }));
+  highWater.recordHighWater(key, 2, old);
+  const boundary = readSessionSealBoundary(workspace, "jsonl", observation(first, second, third));
+  expect(boundary).toEqual({ status: "checked", cutoverEventCount: 2, cutoverPosition: placement === "tail" ? 2 : 3 });
 });
 
 it("uses the following row for an older checkpoint without explicit inclusive placement", () => {

@@ -770,6 +770,6 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .command("verify")
     .description("Re-derive every model request in a session from the log and check the chains")
     .argument("<sessionId>", "session id, as reported by `agent-loop run`")
-    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, quarantine: true })
+    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, quarantine: true, sealCheck: true })
     .action((sessionId: string, opts: TrustFlags) => runAgentLoopVerification(sessionId, opts, io));
 }

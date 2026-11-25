@@ -17,6 +17,7 @@ import { isEncryptedField } from "../ledger/encryption/ledgerCipher.js";
 import { loadOpsPolicy } from "../ops/policy.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { loadScopedSessionEventHistory } from "../session/sessionEventHistory.js";
+import type { SessionSealLocation } from "../session/liveSessionSealVerification.js";
 import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { extractSpillRef, SPILL_META_KEY } from "../session/spill/spillTypes.js";
@@ -72,6 +73,8 @@ interface SessionExportVerdict {
 
 export interface SessionExportVerifyOptions {
   readonly expectedFingerprint: string;
+  /** Optional source workspace and physical backend for the local cutover check. */
+  readonly sessionStore?: SessionSealLocation;
   /** Redacted, truncated or spilled content cannot be checked against its digest; without this it fails the verdict (S15). */
   readonly acceptUnverifiableContent?: boolean;
 }
@@ -163,7 +166,7 @@ export function buildSessionExport(options: { workspace: string; sessionId: stri
   const pem = ledgerRowKeyPem(options.workspace);
   const errors: string[] = [];
   verifySessionRows([pem], rows, errors);
-  if (record?.ended_ts !== null && record?.ended_ts !== undefined) verifySeal([pem], record, rows, options.sessionId, errors);
+  if (record?.ended_ts != null) verifySeal([pem], record, rows, options.sessionId, errors, { workspace: history.workspace, backend: history.backend });
   if (errors.length > 0) throw new Error(`session ${options.sessionId} cannot be exported under the current ledger-row key: ${errors.slice(0, 3).join("; ")}`);
   const encrypted = options.includeContent ? underLedgerEncryption(options.workspace, rows) : null;
   if (encrypted !== null) {
@@ -254,7 +257,7 @@ function verifyDocument(value: SessionExportDocument, options: SessionExportVeri
   if (rows.some((row) => extractEnvelope(row.meta_json) === null)) errors.push("a row carries no session envelope");
   verifySessionRows([value.monitorPublicKeyPem], rows, errors);
   const sealed = value.record !== null && value.record.ended_ts !== null;
-  if (sealed) verifySeal([value.monitorPublicKeyPem], value.record, rows, value.sessionId, errors);
+  if (sealed) verifySeal([value.monitorPublicKeyPem], value.record, rows, value.sessionId, errors, options.sessionStore);
   else {
     if (value.record !== null && value.record.session_id !== value.sessionId) errors.push("the lifecycle row belongs to another session");
     // A signed close with no carried seal is a downgrade to "open".

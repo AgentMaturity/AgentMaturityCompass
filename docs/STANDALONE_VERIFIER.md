@@ -156,6 +156,9 @@ session; equal to a row signature`. AMC's `session verify-export` reports `integ
 standalone verifier reports `integrity.status: "not-evaluated"`. Both return exit 3 when the applicable checks
 find no other problem. The row signatures and issuer are still checked.
 
+`amc session verify-export --require-seal-check` exits 3 for an otherwise valid export because the file does not
+contain the source workspace's checkpoint. The JSON result reports `ok: false` and `status: "seal-check-unavailable"`.
+
 A version 2 seal signs a digest of a canonical payload containing the seal version, the exact session ID and the
 final event digest. The format has a separate value for an empty session. A legacy empty seal cannot establish
 that a particular session had no events. A session export requires authenticated event rows, so a seal alone
@@ -167,8 +170,12 @@ An older verifier reads the version 2 seal as a legacy signature and can report 
 new-format bundle. In that case the old verifier does not understand the seal format. Use a verifier that supports
 version 2 to check the artifact.
 
-For live checks of a single legacy seal, AMC uses the reader's authenticated workspace history when available.
-If the reader holds only one session, AMC checks stored row metadata and the local checkpoint. That fallback
+On the machine that has the mark, replacing a new seal with an old-format one is detected. On any other machine,
+and for sessions older than the mark, old-format seals are accepted as before and cannot be told from forged ones.
+Use `amc session verify --require-seal-check` where that matters.
+
+For live checks of a single legacy seal when the source machine has a mark, AMC uses the reader's authenticated
+workspace history when available. If the reader holds only one session, AMC checks stored row metadata. That fallback
 checks at most 10,000 SQLite records per table and 64 MiB of SQLite database pages, or 64 MiB per JSONL log.
 If it cannot complete the check, AMC withholds the live seal verdict.
 
