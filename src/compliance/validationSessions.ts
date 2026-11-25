@@ -300,6 +300,9 @@ function nativeRefusal(proof: Awaited<ReturnType<typeof verifyAgentRuns>>[number
     return `Open or interrupted native sessions block full verification: ${blockers.map(id => oneLineText(id)).join(", ")}. Close or seal them before rebuilding.`;
   }
   if (proof.payloadsNotEvaluated?.length) return "A session payload could not be checked because its key was unavailable.";
+  if (proof.restoredAfterErasure?.length) return "A model input erased under a signed request is present again.";
+  if (proof.erasedReferences?.length) return "A model input was erased under a signed request. AMC could not rebuild the recorded model request.";
+  if (proof.unanchoredErasureRecords?.length) return "A signed erasure record names a model input. Its monitor key needs an independent pin.";
   return "The full agent run verifier did not accept this session.";
 }
 

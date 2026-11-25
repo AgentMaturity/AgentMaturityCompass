@@ -170,16 +170,22 @@ async function verifyWithoutWorkspaceProof(workspace: string, rows: readonly Evi
 
 async function verifyWorkspaceCandidates(scope: MonitoringScope, reader: Reader, candidates: Map<string, NativeEvidence>, gaps: MonitoringGap[]) {
   const accepted = new Set<string>();
-  if (!candidates.size) return accepted;
+  const erasureReasons = new Map<string, string>();
+  if (!candidates.size) return { accepted, erasureReasons };
   try {
     checkBatchScope(scope.workspace, reader);
-    await withBoundedVerificationReads(scope.workspace, () => verifyAgentRuns(scope.workspace, [...candidates.keys()], undefined, (id, rows) => {
+    const proofs = await withBoundedVerificationReads(scope.workspace, () => verifyAgentRuns(scope.workspace, [...candidates.keys()], undefined, (id, rows) => {
       if (isDeepStrictEqual(candidates.get(id)?.rows, rows)) accepted.add(id);
     }));
+    for (const proof of proofs) {
+      if (proof.restoredAfterErasure?.length) erasureReasons.set(proof.sessionId, "A model input erased under a signed request is present again.");
+      else if (proof.erasedReferences?.length) erasureReasons.set(proof.sessionId, "A model input was erased under a signed request. AMC could not rebuild the recorded model request.");
+      else if (proof.unanchoredErasureRecords?.length) erasureReasons.set(proof.sessionId, "A signed erasure record names a model input. Its monitor key needs an independent pin.");
+    }
   } catch {
     gaps.push({ evidenceKind: "ledger", id: null, reason: "the workspace-wide verification could not be completed" });
   }
-  return accepted;
+  return { accepted, erasureReasons };
 }
 
 async function verifyNativeCandidates(scope: MonitoringScope, reader: Reader, candidates: Map<string, NativeEvidence>, gaps: MonitoringGap[]) {
@@ -191,7 +197,7 @@ async function verifyNativeCandidates(scope: MonitoringScope, reader: Reader, ca
     return [];
   }
   const needsProof = new Map([...candidates].filter(([, candidate]) => needsWorkspaceProof(candidate, subjects)));
-  const accepted = await verifyWorkspaceCandidates(scope, reader, needsProof, gaps);
+  const { accepted, erasureReasons } = await verifyWorkspaceCandidates(scope, reader, needsProof, gaps);
   const verified: NativeEvidence[] = [];
   for (const candidate of candidates.values()) {
     try {
@@ -201,7 +207,8 @@ async function verifyNativeCandidates(scope: MonitoringScope, reader: Reader, ca
         continue;
       }
     } catch { /* Report the incomplete proof below. */ }
-    gaps.push({ evidenceKind: "session", id: candidate.id, reason: "session changed or native requests or related rewind or compaction evidence did not verify" });
+    gaps.push({ evidenceKind: "session", id: candidate.id,
+      reason: erasureReasons.get(candidate.id) ?? "session changed or native requests or related rewind or compaction evidence did not verify" });
   }
   return verified;
 }
