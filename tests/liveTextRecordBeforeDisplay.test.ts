@@ -142,3 +142,68 @@ describe("a failed commitment displays nothing", () => {
     expect(log).toEqual(["record:LIVE_TEXT_COMMITTED", "display:text", "record:LIVE_TEXT_COMMITTED", "display:end"]);
   });
 });
+
+describe("flush timing, settlement and bounds of the live preview", () => {
+  function preview(secret: string | null = null) {
+    const events: LiveTextPreviewEvent[] = [];
+    const rows: Record<string, unknown>[] = [];
+    let clock = 0;
+    const instance = new LiveTextPreview({ sessionId: "s", headerEventId: "h", secret, now: () => clock, notify: event => { events.push(event); },
+      record: meta => { rows.push(meta); } });
+    return { instance, events, rows, advance: (ms: number) => { clock += ms; } };
+  }
+  const shown = (events: readonly LiveTextPreviewEvent[]) => events.flatMap(event => event.kind === "text" ? [event.text] : []).join("");
+
+  it("flushes again once the flush interval has passed, and only then", () => {
+    const f = preview();
+    f.instance.push({ type: "block-start", index: 0, blockKind: "text" });
+    f.instance.push({ type: "text-delta", index: 0, text: "one " });
+    f.advance(100);
+    f.instance.push({ type: "text-delta", index: 0, text: "two " });
+    expect(shown(f.events)).toBe("one ");
+    f.advance(500);
+    f.instance.push({ type: "text-delta", index: 0, text: "three" });
+    expect(shown(f.events)).toBe("one two three");
+    expect(f.rows.map(row => (row.blocks as { bytes: number }[])[0]!.bytes)).toEqual([4, 13]);
+  });
+
+  it("settles prefix for a partial block and mismatch for text that differs, naming the differing block", () => {
+    const f = preview();
+    f.instance.push({ type: "block-start", index: 0, blockKind: "text" });
+    f.instance.push({ type: "text-delta", index: 0, text: "Hello" });
+    f.instance.settled({ outcomeEventId: "o", failed: true, blocks: [{ ordinal: 0, eventId: "b0", status: "partial" }],
+      assembly: { blocks: [{ ordinal: 0, block: null, partial: { kind: "text", text: "Hello wor" } }] } } as never);
+    expect(f.rows.at(-1)).toMatchObject({ auditType: "LIVE_TEXT_SETTLED", verdict: "prefix", blocks: [{ ordinal: 0, bytes: 5, eventId: "b0" }] });
+    const g = preview();
+    g.instance.push({ type: "block-start", index: 0, blockKind: "text" });
+    g.instance.push({ type: "text-delta", index: 0, text: "Hello" });
+    g.instance.settled({ outcomeEventId: "o", failed: false, blocks: [],
+      assembly: { blocks: [{ ordinal: 0, block: { kind: "text", text: "Goodbye" }, partial: null }] } } as never);
+    expect(g.rows.slice(-2)).toEqual([expect.objectContaining({ verdict: "mismatch", blocks: [expect.objectContaining({ eventId: null })] }),
+      expect.objectContaining({ auditType: "LIVE_TEXT_MISMATCH", ordinals: [0] })]);
+    g.instance.finish();
+    expect(g.events.at(-1)).toMatchObject({ kind: "end", mismatch: true });
+    const none = preview();
+    none.instance.settled({ outcomeEventId: "o", failed: false, blocks: [], assembly: { blocks: [] } } as never);
+    expect(none.rows).toEqual([]);
+  });
+
+  it("drops a credential that is part of the redaction word itself, and stops at the display bound", () => {
+    const f = preview("red");
+    f.instance.push({ type: "block-start", index: 0, blockKind: "text" });
+    f.instance.push({ type: "text-delta", index: 0, text: "a red b re" });
+    f.instance.push({ type: "text-delta", index: 0, text: "d" });
+    f.instance.push({ type: "finish", reason: { kind: "stop" } });
+    f.instance.finish();
+    expect(shown(f.events)).toBe("a  b ");
+    const g = preview();
+    g.instance.push({ type: "block-start", index: 0, blockKind: "text" });
+    g.instance.push({ type: "text-delta", index: 0, text: "x".repeat(1024 * 1024) });
+    g.instance.push({ type: "block-end", index: 0, block: { kind: "text", text: "x" } });
+    g.instance.push({ type: "text-delta", index: 0, text: "more" });
+    g.instance.push({ type: "finish", reason: { kind: "stop" } });
+    g.instance.finish();
+    expect(Buffer.byteLength(shown(g.events))).toBe(1024 * 1024);
+    expect(g.events.at(-1)).toMatchObject({ kind: "end", truncated: true });
+  });
+});
