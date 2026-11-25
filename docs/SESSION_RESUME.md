@@ -157,8 +157,8 @@ above cover that.
 What it does not detect: anything on another machine, in CI, for an auditor, or after the AMC home was restored or
 replaced, because none of those holds this machine's record. A person or program running as the same user who
 also edits the AMC home can remove or change the record together with the evidence. The head anchor gives no
-protection against that. Only a witness outside the machine does: configure signed ledger checkpoints with an
-RFC 3161 timestamp authority (`time.tsa`, see [Trusted time](TRUSTED_TIME.md)) and publish them to a public log
+protection against that. Only a record kept outside the machine gives you something to compare with: configure
+signed ledger checkpoints with an RFC 3161 timestamp authority (`time.tsa`, see [Trusted time](TRUSTED_TIME.md)) and publish them to a public log
 (`transparency.anchors`, see [Public anchoring](PUBLIC_ANCHORING.md)).
 
 When this machine has no record (a new machine, CI, an auditor, a restored AMC home), verification says that
