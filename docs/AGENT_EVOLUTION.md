@@ -173,8 +173,9 @@ In the evaluation workspace:
 2. Export the evidence: `amc evolve export spring --out spring.json`. Export checks the receipt against its evidence
    first, as `show` does, and refuses on any problem. It then writes a bundle that the evaluation workspace's key signs.
    The bundle holds the receipt, the journal's record of every run the receipt names, those runs' results, and the
-   test claim. Export also writes the workspace's public key next to the bundle (`spring.json.evaluator-key.pem`) and
-   prints its fingerprint.
+   test claim. Export also writes the workspace's public key next to the bundle (`spring.json.evaluator-key.pem`),
+   prints its fingerprint, and writes the candidate persona exactly as measured (`spring.json.persona.txt`) so you can
+   read it before you land it.
 
 In the deployment workspace, each step by a person signed in with `amc approvals login`:
 
@@ -188,9 +189,9 @@ In the deployment workspace, each step by a person signed in with `amc approvals
    `--safety-suite <pin>` removes an entry.
 5. The workspace needs a signed update policy with `enforcement: block` (`amc lifecycle update-policy`). Without it the
    new preset could run before anyone approved it, so `propose` refuses.
-6. An owner proposes: `amc evolve propose --receipt spring.json --persona candidate.txt --agent support
-   --session-token-file owner.token`. `--persona` is the candidate persona as the loop measured it (`amc evolve show
-   spring` prints it). `--preset` names the base preset when it differs from the one the receipt names. `propose`
+6. An owner proposes: `amc evolve propose --receipt spring.json --persona spring.json.persona.txt --agent support
+   --session-token-file owner.token`. `--persona` is the candidate persona as the loop measured it (the
+   `spring.json.persona.txt` export wrote). `--preset` names the base preset when it differs from the one the receipt names. `propose`
    checks the following, in order:
    - both signatures are made by a pinned evaluator key;
    - the verdict is `IMPROVED`;
@@ -202,8 +203,9 @@ In the deployment workspace, each step by a person signed in with `amc approvals
 
    It then records the proposal and writes a new preset, `evolve-spring`: the base preset with only the persona
    replaced. The preset is written only if the presets file is still the one `propose` read, and never over an existing
-   preset. `propose` approves nothing and starts nothing. In a workspace whose folder trust has a consent record, the
-   changed presets need `amc trust workspace` again before any session starts ([Workspace trust](WORKSPACE_TRUST.md)).
+   preset. `propose` approves nothing and starts nothing. A workspace whose keys were made on this machine needs nothing
+   more. A workspace trusted through a consent record (keys made elsewhere) refuses sessions after the presets change
+   until a person runs `amc trust workspace` again ([Workspace trust](WORKSPACE_TRUST.md)).
 7. Start the new preset once: `amc --agent support agent-loop run --preset evolve-spring "a short task"`. The update
    policy refuses it and records the new version.
 8. The owner raises the approval for that session: `amc lifecycle update-status --agent support --request <session id>

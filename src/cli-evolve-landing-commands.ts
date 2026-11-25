@@ -14,6 +14,7 @@ async function exportAction(loopId: string, opts: { out?: string }): Promise<voi
   const out = exportBundle(process.cwd(), loopId, opts.out);
   console.log(`Exported loop ${t(loopId)} (verdict ${t(out.receipt.verdict)}, signature and evidence verified) to ${t(out.path)}.`);
   console.log(`Evaluator key: ${t(out.keyPath)} (fingerprint ${out.fingerprint}).`);
+  if (out.personaPath !== null) console.log(`Candidate persona, exactly as measured (for amc evolve propose --persona): ${t(out.personaPath)}`);
   console.log("In the deployment workspace an owner pins that key once (amc evolve trust add --evaluator-key <file>), after comparing its fingerprint over a channel they trust; a key that travels with the bundle proves nothing by itself.");
 }
 

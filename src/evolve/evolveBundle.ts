@@ -59,7 +59,7 @@ export function evaluatorKeyFingerprint(pem: string): string {
 }
 
 /** Writes the signed bundle of a loop whose receipt reconciles with this workspace's evidence, and the evaluator's public key beside it. */
-export function exportBundle(workspace: string, loopId: string, out?: string): { path: string; keyPath: string; fingerprint: string; receipt: EvolveReceipt } {
+export function exportBundle(workspace: string, loopId: string, out?: string): { path: string; keyPath: string; personaPath: string | null; fingerprint: string; receipt: EvolveReceipt } {
   const { receipt, problems } = verifyEvolveReceipt(workspace, loopId);
   if (problems.length > 0) throw new Error(`the receipt of loop ${loopId} does not match its evidence, so it is not exported: ${problems.join("; ")}`);
   const journal = readJournal(workspace, loopId);
@@ -75,7 +75,10 @@ export function exportBundle(workspace: string, loopId: string, out?: string): {
   writeFileAtomic(path, `${JSON.stringify(bundle, null, 2)}\n`, 0o600);
   const keyPath = `${path}.evaluator-key.pem`;
   writeFileAtomic(keyPath, publicKeyPem.endsWith("\n") ? publicKeyPem : `${publicKeyPem}\n`, 0o644);
-  return { path, keyPath, fingerprint: evaluatorKeyFingerprint(publicKeyPem), receipt };
+  // The persona exactly as measured, for `amc evolve propose --persona` and for a person to read first.
+  const personaPath = receipt.candidate === null ? null : `${path}.persona.txt`;
+  if (personaPath !== null) writeFileAtomic(personaPath, receipt.candidate!.persona, 0o600);
+  return { path, keyPath, personaPath, fingerprint: evaluatorKeyFingerprint(publicKeyPem), receipt };
 }
 
 /** One bounded read of a bundle file and a check of its shape; nothing in it is trusted yet. */

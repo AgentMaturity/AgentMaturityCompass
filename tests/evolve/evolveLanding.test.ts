@@ -54,8 +54,8 @@ beforeAll(async () => {
   shared = realpathSync(mkdtempSync(join(tmpdir(), "amc-evolve-landing-")));
   bundlePath = exportBundle(evalWs, "land", join(shared, "land.json")).path;
   spentPath = exportBundle(evalWs, "spent", join(shared, "spent.json")).path;
-  candidatePath = join(shared, "candidate.txt");
-  writeFileSync(candidatePath, improved.receipt.candidate!.persona);
+  candidatePath = `${bundlePath}.persona.txt`;
+  expect(readFileSync(candidatePath, "utf8")).toBe(improved.receipt.candidate!.persona);
   evalKey = getSigningKey(evalWs, "config-signature");
 });
 afterAll(() => { removeWorkspace(evalWs); rmSync(shared, { recursive: true, force: true }); });
@@ -288,7 +288,7 @@ describe("propose refuses", () => {
   it("export from the CLI and its refusal, trust list and remove, a file that is no bundle, and a rerun that completes a proposal whose preset was not written", async () => {
     process.chdir(evalWs);
     const exported = await amc("evolve", "export", "land", "--out", join(shared, "cli.json"));
-    expect(exported.out).toMatch(/Exported loop land \(verdict IMPROVED, signature and evidence verified\)[\s\S]*fingerprint [0-9a-f]{64}/);
+    expect(exported.out).toMatch(/Exported loop land \(verdict IMPROVED, signature and evidence verified\)[\s\S]*fingerprint [0-9a-f]{64}[\s\S]*exactly as measured .*cli\.json\.persona\.txt/);
     const receiptFile = receiptPath(evalWs, "land"), bytes = readFileSync(receiptFile, "utf8");
     writeFileSync(receiptFile, bytes.replace('"verdict": "IMPROVED"', '"verdict": "INCONCLUSIVE"'));
     try { expect((await amc("evolve", "export", "land", "--out", join(shared, "bad.json"))).err).toMatch(/does not match its evidence, so it is not exported/); }
