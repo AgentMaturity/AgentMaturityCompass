@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import type { EvidenceEvent } from "../types.js";
-import { findSessionLifecycleOrphans } from "../persistence/sessionRecordVerification.js";
 import { beginStoredSessionMetadataVerification } from "../persistence/sessionStoreVerification.js";
 import { loadBoundedSessionEventHistory, sessionHistoryMonitorPin, SessionHistoryLimit, SessionHistoryRefused,
   withSessionHistorySnapshot, WorkspaceHistoryOrphanRefused, WORKSPACE_ORPHAN_REMEDIATION, type SessionHistorySnapshot } from "./sessionEventHistory.js";
@@ -78,11 +77,8 @@ function verifySnapshot(snapshot: SessionHistorySnapshot, expectedMonitorFingerp
       visit?.(snapshot.workspace, row);
     });
     progress.peakEventRows = measured.peakEventRows;
-    const sessionIds = verifier.sessionIds();
-    const now = Date.now();
     snapshot.visitSessionRecords(record => {
       progress.sessionsChecked++;
-      if (!sessionIds.has(record.session_id) && findSessionLifecycleOrphans([], [record], now).length) refuse();
       if (!verifier.visitSessionRecord(record)) refuse();
     });
     if (progress.rowsChecked === 0) refuse();
@@ -227,7 +223,7 @@ function readBoundedSubjectSnapshot(workspacePath: string, deadline: number, exp
     sqliteLimits(workspace);
     jsonlLimits(workspace);
     if (performance.now() > deadline) throw new SubjectHistoryRefused("time-limit");
-    const history = loadBoundedSessionEventHistory({ workspace,
+    const { history, checkedStoreSessionCount } = loadBoundedSessionEventHistory({ workspace,
       ...(expectedMonitorFingerprint === undefined ? {} : { expectedMonitorFingerprint }) }, {
       sqlite: { rows: MAX_EVENTS, sessions: MAX_SESSIONS, fileBytes: MAX_SQLITE_BYTES },
       jsonl: { rows: MAX_EVENTS, sessions: MAX_SESSIONS, fileBytes: MAX_JSONL_BYTES }
@@ -240,7 +236,7 @@ function readBoundedSubjectSnapshot(workspacePath: string, deadline: number, exp
     }
     const { quarantinedSessions, checkedStoreEventCount } = history.verification;
     return { workspace, rows: history.events, storeHeadEventHash: history.storeHeadEventHash, quarantinedSessions,
-      rowsChecked: checkedStoreEventCount, sessionsChecked: history.sessions.length,
+      rowsChecked: checkedStoreEventCount, sessionsChecked: checkedStoreSessionCount,
       sealedSessionIds: new Set(history.sessions.filter(row => row.ended_ts !== null).map(row => row.session_id)), monitorFingerprint, anchored };
   } catch (error) {
     if (error instanceof SubjectHistoryRefused) throw error;

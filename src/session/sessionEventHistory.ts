@@ -656,7 +656,8 @@ function strictRowHistory(options: SessionEventHistoryOptions, reader: ReturnTyp
     ? resolveSessionOrphanDispositions({ workspace: reader.workspace, backend: reader.backend, events: all, sessionRecords: records, scope })
     : undefined;
   const candidates = resolved?.findings ?? [];
-  const findings = scope === "workspace" ? candidates : candidates.filter(finding => finding.reasonCode === "legacy-empty-seal");
+  // Workspace reads have always passed expired record-only starts; a workspace verdict reports them separately.
+  const findings = candidates.filter(finding => scope === "workspace" ? finding.reasonCode !== "empty-start" : finding.reasonCode === "legacy-empty-seal");
   const { checked, unreadable } = lifecycleView(reader, all, records, scope, options.sessionId, findings);
   requireRequestedEvents(options.sessionId, all);
   const quarantinedSessions = scope === "workspace" ? unreadable.map(entry => entry.sessionId).sort() : [];

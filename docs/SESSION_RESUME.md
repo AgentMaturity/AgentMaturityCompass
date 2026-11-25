@@ -133,7 +133,8 @@ position before the mark. Evidence that fails verification still exits 1.
 Any new JSONL session can start when the signed chain verifies and every remaining lifecycle finding is an eligible
 orphan. A strict history read of an intact session isolates eligible orphan findings from other sessions. Reading
 the session with the legacy empty seal still reports that finding. Workspace-wide history skips an eligible finding
-only while its signed quarantine matches the evidence. Review unresolved findings with `amc session verify --orphans`
+only while its signed quarantine matches the evidence. Operations that need the complete history, such as
+continuation outside a scoped native resume, rewind and schedule recovery, still refuse a quarantined session. Review unresolved findings with `amc session verify --orphans`
 and use `amc session verify --quarantine SESSION_ID` to acknowledge one. AMC shows the existing orphan notice when native
 start, export, or continuation can proceed. PostgreSQL writes session-bound seals with no local seal checkpoint in
 this release.

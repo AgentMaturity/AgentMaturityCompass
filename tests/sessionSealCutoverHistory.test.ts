@@ -8,6 +8,7 @@ import { jsonlSessionsPath } from "../src/persistence/jsonl/jsonlEventLog.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { loadCompleteSessionEventHistory, loadListableSessionHistory, loadScopedSessionEventHistory, loadSessionEventHistory,
   loadSessionEventHistoryWithTrust } from "../src/session/sessionEventHistory.js";
+import { authenticateJsonlContinuation, inspectJsonlSessionRecovery } from "../src/session/jsonlContinuation.js";
 import { publishSessionQuarantine } from "../src/session/sessionOrphanRepair.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
@@ -102,6 +103,20 @@ test("requires a current quarantine to read workspace history beside a genuine l
 
   await publishSessionQuarantine(workspace, emptySessionId, "unquarantine");
   expect(() => loadSessionEventHistory(options)).toThrow(refusal);
+});
+
+test("a quarantine isolates nothing for callers that need complete history", async () => {
+  writeLegacyHistory(true);
+  openAndCloseNewSession("native-continuation");
+  const recovery = () => inspectJsonlSessionRecovery({ workspace, sessionId: "native-continuation", agentId: identity.agentId });
+  const before = recovery();
+  expect(before).toMatchObject({ eligible: false, reasonCode: "TAMPERED" });
+
+  await publishSessionQuarantine(workspace, emptySessionId, "quarantine");
+  expect(recovery()).toMatchObject({ eligible: false, reasonCode: before.reasonCode });
+  expect(() => loadCompleteSessionEventHistory({ workspace })).toThrow(/TAMPERED: .*legacy empty seal.*requires complete workspace history/);
+  expect(authenticateJsonlContinuation({ workspace, sessionId: "native-continuation", allowSealed: true, isolateOrphans: true })
+    .history.events.some(row => row.session_id === emptySessionId)).toBe(false);
 });
 
 test("opens a generic new JSONL session alongside a genuine legacy-empty session", () => {

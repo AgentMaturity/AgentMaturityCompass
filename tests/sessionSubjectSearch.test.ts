@@ -9,7 +9,9 @@ import { getPrivateKeyPem, getPublicKeyPem, signHexDigest } from "../src/crypto/
 import { openLedger } from "../src/ledger/ledger.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import * as jsonlEvents from "../src/persistence/jsonl/jsonlEventLog.js";
+import { loadSessionEventHistory, loadSessionEventHistoryWithTrust } from "../src/session/sessionEventHistory.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { publishSessionQuarantine } from "../src/session/sessionOrphanRepair.js";
 import { embedEnvelope, SESSION_GENESIS } from "../src/session/sessionTypes.js";
 import { readBoundedSubjectEvidence, readVerifiedSubjectMatches, searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
@@ -121,6 +123,21 @@ test("authenticates quarantine for a row-bearing session without searching its c
     expect(result.rowsChecked).toBe(result.rowsScanned + 2);
     expect(JSON.stringify(result)).not.toContain(marker);
   } finally { read.mockRestore(); }
+});
+
+test.each(["sqlite", "jsonl"] as const)("an expired %s start record without events still allows workspace reads and search", backend => {
+  const eventId = record(backend);
+  const raw = openSessionEventStore(workspace, backend);
+  try { raw.startSession({ sessionId: "start-without-events", runtime: "amc", binaryPath: "default", binarySha256: sha256Hex("fixture executable") }); }
+  finally { raw.close(); }
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10 * 60_000);
+  try {
+    expect(loadSessionEventHistory({ workspace }).verification.quarantinedSessions).toBeUndefined();
+    const canonical = realpathSync(workspace);
+    expect(loadSessionEventHistoryWithTrust({ workspace: canonical }, workspaceSelfTrust(canonical)).history.events.some(row => row.id === eventId)).toBe(true);
+    expect(readBoundedSubjectEvidence(workspace).rows.some(row => row.id === eventId)).toBe(true);
+    expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ complete: true, coverageFailures: [], hits: [{ eventId }] });
+  } finally { vi.mocked(Date.now).mockRestore(); }
 });
 
 function simulateLostRowsWithSeal(backend: "sqlite" | "jsonl"): void {
