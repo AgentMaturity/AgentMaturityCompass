@@ -18,7 +18,7 @@ import { acceptanceSessionId, moveHeadMark, readHeadMark, readPathIdentity, read
 import { openLedger } from "../src/ledger/ledger.js";
 import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
 import { canonicalize } from "../src/utils/json.js";
-import { verifyAgentRun } from "../src/agent/runReport.js";
+import { verifyAgentRun, verifyAgentRuns } from "../src/agent/runReport.js";
 import { generateAuditPacket } from "../src/evidence/auditPacket.js";
 import { resolveHarnessRef } from "../src/harness/harnessCli.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -126,10 +126,10 @@ async function sessionVerify(...args: string[]): Promise<{ code: number | undefi
   const cli = new Command().exitOverride();
   registerSessionCommands(cli);
   try {
-    const expectMonitor = monitor();
+    const pin = args.includes("--no-pin") ? [] : ["--expect-monitor", monitor()];
     process.chdir(workspace);
     process.exitCode = 0;
-    await cli.parseAsync(["session", "verify", "--expect-monitor", expectMonitor, "--json", ...args], { from: "user" });
+    await cli.parseAsync(["session", "verify", ...pin, "--json", ...args.filter(arg => arg !== "--no-pin")], { from: "user" });
     return { code: process.exitCode, report: JSON.parse(output.join("\n")) as Record<string, unknown> };
   } finally {
     log.mockRestore();
@@ -147,7 +147,8 @@ describe.each(["sqlite", "jsonl"] as const)("head anchor on the writing machine 
     session(backend, "second");
     const mark = readHeadMark(workspace, backend, workspaceIdentity(workspace));
     expect(mark.epoch).toBe(0);
-    expect(mark.mark!.sequence).toBeGreaterThan(afterFirst);
+    expect(mark.mark!.sequence).toBe(readStoreHead(workspace, backend).count);
+    expect(afterFirst).toBe(mark.mark!.sequence - 2);
     const { report, trust } = verify();
     expect(report.errors).toEqual([]);
     expect(report.headAnchor).toEqual({ checked: true, position: mark.mark!.sequence, status: "matched" });
@@ -162,7 +163,7 @@ describe.each(["sqlite", "jsonl"] as const)("head anchor on the writing machine 
     const { report, trust } = verify();
     expect(report.ok).toBe(false);
     expect(report.headAnchor).toMatchObject({ checked: true, status: "store-shorter" });
-    expect(report.errors.some(error => error.includes("was removed or the store was replaced by an older copy"))).toBe(true);
+    expect(report.errors.filter(error => error.includes("was removed or the store was replaced by an older copy"))).toHaveLength(1);
     expect(ledgerExitCode(report, trust)).toBe(1);
     expect(await sessionVerify()).toMatchObject({ code: 1, report: { ok: false } });
   });
@@ -218,7 +219,7 @@ describe("head anchor across machines and copies (sqlite)", () => {
     expect(await sessionVerify("--require-head-anchor")).toMatchObject({ code: 3, report: { ok: false, status: "head-anchor-unavailable" } });
   });
 
-  it("concurrent writers only raise the mark", () => {
+  it("interleaved writers on one store only raise the mark (in one process; not a multi-process race)", () => {
     const one = openSessionEventStore(workspace, "sqlite");
     const two = openSessionEventStore(workspace, "sqlite");
     const seen: number[] = [];
@@ -236,8 +237,8 @@ describe("head anchor across machines and copies (sqlite)", () => {
       recordLedgerHead(workspace, "sqlite");
       seen.push(readHeadMark(workspace, "sqlite", workspaceIdentity(workspace)).mark!.sequence);
     } finally { one.close(); two.close(); }
-    expect(seen[1]).toBeGreaterThanOrEqual(seen[0]!);
-    expect(seen[2]).toBe(seen[1]);
+    const count = readStoreHead(workspace, "sqlite").count;
+    expect(seen).toEqual([count, count, count]);
     expect(verify().report.headAnchor).toMatchObject({ checked: true, status: "matched", position: seen[2] });
   });
 });
@@ -279,12 +280,16 @@ describe("workspace identity at an anchored path", () => {
     expect(() => initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated", witnessing: false })).toThrow("ROLLBACK_DETECTED");
   });
 
-  it("a store replaced by another workspace's does not verify on this machine", () => {
+  it("a store replaced by another workspace's does not verify on this machine", async () => {
     session("sqlite", "old-evidence");
     replaceWithForeignStore();
     const report = verifyLedgerIntegrity(workspace, { sessionQuarantine: true, headAnchor: true, blobKeyOptional: true });
-    expect(report.ok).toBe(false);
-    expect(report.headAnchor).toMatchObject({ checked: true });
+    expect(report).toMatchObject({ ok: false, trustRoot: { monitorFingerprint: null }, headAnchor: { checked: true, status: "store-missing" } });
+    expect(report.errors).toContain("Operational ledger delegation invalid: .amc/keys (FORK_DETECTED)");
+    expect(await sessionVerify("--no-pin")).toMatchObject({ code: 1, report: { ok: false } });
+    // The keys of the replaced folder are refused on this machine, so accept-head cannot run there either.
+    asPerson();
+    await expect(acceptOlderLedgerHead(workspace, "moved another workspace here", async () => true)).rejects.toThrow("FORK_DETECTED");
   });
 
   it("a rotated monitor key is an identity change: exit 3 whatever the flags, until a person accepts it", async () => {
@@ -384,7 +389,7 @@ describe("amc session accept-head", () => {
       const meta = JSON.parse(row.meta_json) as { auditType: string; acceptance: { reason: string }; ownerSignature: string };
       expect(meta.auditType).toBe("LEDGER_HEAD_ACCEPTED");
       expect(meta.acceptance.reason).toBe("restored last week's backup");
-      expect(meta.ownerSignature.length).toBeGreaterThan(0);
+      expect(JSON.parse(meta.ownerSignature)).toMatchObject({ signer: "auditor" });
       expect(mark.mark?.sha256).toBe(row.event_hash);
     } finally { db.close(); }
     const { report, trust } = verify();
@@ -405,8 +410,7 @@ describe("amc session accept-head", () => {
     } finally { db.close(); }
     const { report } = verify();
     expect(report.ok).toBe(false);
-    expect(report.headAnchor?.checked).toBe(true);
-    expect(report.headAnchor?.status === "unaccepted-move" || report.headAnchor?.status === "store-shorter").toBe(true);
+    expect(report.headAnchor).toMatchObject({ checked: true, status: "unaccepted-move" });
   });
 
   it("ignores an acceptance row whose owner signature covers other bytes", async () => {
@@ -429,7 +433,7 @@ describe("amc session accept-head", () => {
     expect(moveHeadMark(workspace, "sqlite", identity, 1, digest, { position, eventHash }, false)).toBe(true);
     const { report, trust } = verify();
     expect(report.headAnchor).toMatchObject({ checked: true, status: "unaccepted-move" });
-    expect(report.errors.some(error => error.includes("failed the owner signature, workspace, identity or position check"))).toBe(true);
+    expect(report.errors.filter(error => error.includes("failed the owner signature, workspace, identity or position check"))).toHaveLength(1);
     expect(ledgerExitCode(report, trust)).toBe(1);
   });
 
@@ -516,4 +520,31 @@ it("an empty AMC home state never names a path record (high-water untouched by v
   vi.stubEnv("AMC_HOME", join(root, "fresh"));
   verify();
   expect(readHighWater(`ledger-head-path:${workspaceScope(workspace)}`)).toBeNull();
+});
+
+it("accept-head on a JSONL store moves its mark to exactly the store's end, and verification passes", async () => {
+  vi.stubEnv("AMC_SESSION_STORE", "jsonl");
+  session("jsonl", "kept");
+  session("jsonl", "newest");
+  cut("jsonl", "newest", { drop: "all" });
+  expect(verify().report.headAnchor).toMatchObject({ checked: true, status: "store-shorter" });
+  asPerson();
+  const result = await acceptOlderLedgerHead(workspace, "restored the session log", async () => true);
+  expect(result?.accepted.map(change => change.backend)).toEqual(["jsonl"]);
+  const head = readStoreHead(workspace, "jsonl");
+  expect(readHeadMark(workspace, "jsonl", workspaceIdentity(workspace))).toMatchObject({ epoch: 1, mark: { sequence: head.count, sha256: head.last } });
+  const { report, trust } = verify();
+  expect(report.errors).toEqual([]);
+  expect(report.headAnchor).toMatchObject({ checked: true, status: "matched", position: head.count });
+  expect(ledgerExitCode(report, trust, { requireHeadAnchor: true })).toBe(0);
+});
+
+it("the batch run verifier (validation, monitoring) fails a cut store", async () => {
+  vi.stubEnv("AMC_SESSION_STORE", "sqlite");
+  session("sqlite", "kept");
+  session("sqlite", "newest");
+  const trust = trustFromFlags({ expectMonitor: monitor() }, ["ledger-row"]);
+  expect((await verifyAgentRuns(workspace, ["kept"], trust)).map(run => run.integrityOk)).toEqual([true]);
+  cut("sqlite", "newest", { drop: "all" });
+  expect((await verifyAgentRuns(workspace, ["kept"], trust)).map(run => run.integrityOk)).toEqual([false]);
 });
