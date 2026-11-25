@@ -20,6 +20,7 @@ import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { compliantReply, startFakeAgentServer, useFakeAgentEnv } from "./helpers/fakeAgentServer.js";
 import { workspaceKeyPem } from "./helpers/trustContext.js";
+import { verifyFreshSessionSeal } from "./helpers/sessionSealV2.js";
 // Plumbing test: uses a keyword-graded pack (one exchange per scenario); injection is now effect-graded (tests/shieldEffectPacks.test.ts).
 
 const calls = [{ toolName: "read_owned_fixture", arguments: { path: "harmless-p0-19-fixture.txt" } }];
@@ -206,13 +207,15 @@ describe("P0-19 actual local runner inconclusive contracts", () => {
       expect(JSON.parse(payload(tool, audits[0]!))).toMatchObject({ auditType: "ASSURANCE_SCENARIO_INCONCLUSIVE", severity: "HIGH" });
     }
   });
-  test("genuine rows, session seal, report and persisted v1 signatures verify under before-captured public keys", () => {
+  test("genuine rows, v2 session seals and persisted v1 report signatures verify under before-captured public keys", () => {
     for (const f of [tool, measured, failure]) {
       activate(f);
       for (const row of f.events) expect(verify(null, Buffer.from(row.event_hash, "hex"), f.monitorPem, Buffer.from(row.writer_sig, "base64"))).toBe(true);
       const session = f.sessions.find(row => row.session_id === f.report.sessionId)!;
       expect(session.ended_ts).not.toBeNull(); expect(session.session_final_event_hash).toBeTruthy(); expect(session.session_seal_sig).toBeTruthy();
-      expect(verify(null, Buffer.from(session.session_final_event_hash!, "hex"), f.monitorPem, Buffer.from(session.session_seal_sig!, "base64"))).toBe(true);
+      const tail = f.events.filter(row => row.session_id === session.session_id).at(-1);
+      expect(session.session_final_event_hash).toBe(tail?.event_hash);
+      expect(verifyFreshSessionSeal(session.session_id, tail?.event_hash ?? null, session.session_seal_sig, f.monitorPem)).toBe(true);
       const hash = sha256Hex(canonicalize({ ...f.report, reportJsonSha256: "", runSealSig: "" }));
       expect(hash).toBe(f.report.reportJsonSha256); expect(verify(null, Buffer.from(hash, "hex"), f.auditorPem, Buffer.from(f.report.runSealSig, "base64"))).toBe(true);
       const ledger = openLedger(f.workspace); let stored;
@@ -375,7 +378,7 @@ describe("P0-19 actual local runner inconclusive contracts", () => {
     expect(result.sessions).toHaveLength(1); expect(result.sealUpdates).toHaveLength(1);
     const session = result.sessions[0]!;
     expect(session.ended_ts).not.toBeNull(); expect(session.session_final_event_hash).toBe(result.events.at(-1)!.event_hash);
-    expect(verify(null, Buffer.from(session.session_final_event_hash!, "hex"), result.monitorPem, Buffer.from(session.session_seal_sig!, "base64"))).toBe(true);
+    expect(verifyFreshSessionSeal(session.session_id, result.events.at(-1)!.event_hash, session.session_seal_sig, result.monitorPem)).toBe(true);
     expect(result.events.filter(row => JSON.parse(row.meta_json).auditType === "ASSURANCE_RUN_ABORTED")).toEqual([]);
     expect(result.integrity.chain.ok).toBe(true); expect(result.integrity.trustRoot.anchored).toBe(true); expect(result.runs).toEqual([]);
     // JSON is written before Markdown. Its possible presence is not a successful returned or stored run.

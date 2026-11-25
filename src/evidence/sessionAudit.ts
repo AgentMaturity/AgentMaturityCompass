@@ -14,7 +14,7 @@ import { loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { buildSessionExport } from "../observability/sessionExport.js";
 import { renderSessionExportHtml } from "../observability/sessionExportHtml.js";
 import { readEventPayload } from "../session/eventPayload.js";
-import { loadListableSessionHistory, loadSessionEventHistory, SessionHistoryRefused, type SessionHistoryRefusal } from "../session/sessionEventHistory.js";
+import { loadCompleteSessionEventHistory, loadListableSessionHistory, SessionHistoryRefused, type SessionHistoryRefusal } from "../session/sessionEventHistory.js";
 import { summarizeNativeSessions } from "../session/latestSession.js";
 import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { callMatchesRequest, describeReportedCall } from "../setup/nativeApprovalPreview.js";
@@ -219,7 +219,7 @@ function coercedCall(workspace: string, call: { toolName: string; rawArguments: 
 
 /** The approval's own session row, then the tool call it asked about; null when no session recorded it. */
 function recordedCall(workspace: string, request: ApprovalRequestRecord): { toolName: string; rawArguments: string; adjusted?: Coercions } | { unavailable: string } {
-  const events = loadSessionEventHistory({ workspace }).events;
+  const events = loadCompleteSessionEventHistory({ workspace }).events;
   const asked = events.find((row) => row.event_type === "approval/request" && meta(row).approvalId === request.intentId);
   const callId = asked === undefined ? null : text(meta(asked).toolCallId);
   const call = callId === null ? undefined

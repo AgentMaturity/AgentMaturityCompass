@@ -10,19 +10,21 @@
  * the ledger encryption regime). Nothing in the document is ever executed by the verifier.
  */
 import { projectNativeRunUsage, type NativeRunUsage } from "../agent/nativeRunUsage.js";
-import { getPublicKeyPem, verifyHexDigest } from "../crypto/keys.js";
+import { getPublicKeyPem } from "../crypto/keys.js";
 import { boundProviderKey } from "../keys/keyset.js";
 import { loadBlobMetadata } from "../storage/blobs/blobStore.js";
 import { isEncryptedField } from "../ledger/encryption/ledgerCipher.js";
 import { loadOpsPolicy } from "../ops/policy.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { loadScopedSessionEventHistory } from "../session/sessionEventHistory.js";
+import type { SessionSealLocation } from "../session/liveSessionSealVerification.js";
 import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { extractSpillRef, SPILL_META_KEY } from "../session/spill/spillTypes.js";
 import { readSessionSpillRange } from "../session/spill/spillRead.js";
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { verifySeal, verifySessionRows } from "../transparency/sessionRootDescriptor.js";
+import { decodeSessionSeal, LEGACY_SESSION_SEAL_WARNING } from "../trust/sessionSealFormat.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 
@@ -58,9 +60,11 @@ export interface SessionExportDocument {
 
 interface SessionExportVerdict {
   readonly ok: boolean;
+  readonly integrity: "pass" | "fail" | "legacy-seal";
+  readonly warnings: readonly string[];
   readonly fingerprint: string;
   readonly rowsChecked: number;
-  readonly tail: "sealed" | "unproven";
+  readonly tail: "sealed" | "unproven" | "legacy-seal";
   readonly content: { readonly verified: number; readonly unverifiable: number; readonly unavailable: number };
   /** The usage summary recomputed from the document's rows at the recorded export instant (the embedded copy is checked against it, cost included). */
   readonly usage: NativeRunUsage | null;
@@ -69,6 +73,8 @@ interface SessionExportVerdict {
 
 export interface SessionExportVerifyOptions {
   readonly expectedFingerprint: string;
+  /** Optional source workspace and physical backend for the local cutover check. */
+  readonly sessionStore?: SessionSealLocation;
   /** Redacted, truncated or spilled content cannot be checked against its digest; without this it fails the verdict (S15). */
   readonly acceptUnverifiableContent?: boolean;
 }
@@ -160,7 +166,7 @@ export function buildSessionExport(options: { workspace: string; sessionId: stri
   const pem = ledgerRowKeyPem(options.workspace);
   const errors: string[] = [];
   verifySessionRows([pem], rows, errors);
-  if (record?.ended_ts !== null && record?.ended_ts !== undefined) verifySeal([pem], record, rows, options.sessionId, errors);
+  if (record?.ended_ts != null) verifySeal([pem], record, rows, options.sessionId, errors, { workspace: history.workspace, backend: history.backend });
   if (errors.length > 0) throw new Error(`session ${options.sessionId} cannot be exported under the current ledger-row key: ${errors.slice(0, 3).join("; ")}`);
   const encrypted = options.includeContent ? underLedgerEncryption(options.workspace, rows) : null;
   if (encrypted !== null) {
@@ -217,7 +223,8 @@ function contentEntryProblem(entry: unknown, row: EvidenceEvent): string | null 
   return e.sha256 === committed ? null : "names a digest that is not its row's committed digest";
 }
 
-const EMPTY_VERDICT = { fingerprint: "", rowsChecked: 0, tail: "unproven" as const, content: { verified: 0, unverifiable: 0, unavailable: 0 }, usage: null };
+const EMPTY_VERDICT = { integrity: "fail" as const, warnings: [], fingerprint: "", rowsChecked: 0, tail: "unproven" as const,
+  content: { verified: 0, unverifiable: 0, unavailable: 0 }, usage: null };
 
 /**
  * Offline verification of a document: the embedded key must match the operator's pin, every row must hash and verify
@@ -250,9 +257,12 @@ function verifyDocument(value: SessionExportDocument, options: SessionExportVeri
   if (rows.some((row) => extractEnvelope(row.meta_json) === null)) errors.push("a row carries no session envelope");
   verifySessionRows([value.monitorPublicKeyPem], rows, errors);
   const sealed = value.record !== null && value.record.ended_ts !== null;
-  if (sealed) verifySeal([value.monitorPublicKeyPem], value.record, rows, value.sessionId, errors);
-  // The signed rows show a close: a document that carries no seal for it had the seal removed (a downgrade to "open").
-  else if (rows.at(-1)?.event_type === "session/close") errors.push("the rows show the session was closed, but the export carries no seal: the seal was removed");
+  if (sealed) verifySeal([value.monitorPublicKeyPem], value.record, rows, value.sessionId, errors, options.sessionStore);
+  else {
+    if (value.record !== null && value.record.session_id !== value.sessionId) errors.push("the lifecycle row belongs to another session");
+    // A signed close with no carried seal is a downgrade to "open".
+    if (rows.at(-1)?.event_type === "session/close") errors.push("the rows show the session was closed, but the export carries no seal: the seal was removed");
+  }
   const content = { verified: 0, unverifiable: 0, unavailable: 0 };
   if (value.content !== null) {
     const byId = new Map(rows.map((row) => [row.id, row]));
@@ -275,8 +285,8 @@ function verifyDocument(value: SessionExportDocument, options: SessionExportVeri
   // Recomputed at the recorded export instant, so the catalog cost freshness labels match and the whole summary, cost included, must agree (S15b).
   const usage = projectNativeRunUsage(rows, value.sessionId, value.exportedAt);
   if (JSON.stringify(usage) !== JSON.stringify(value.usage)) errors.push("the embedded usage summary (cost included) does not match the usage recomputed from the rows at the recorded export time");
-  // Belt and braces: the seal signature over the final hash is also checked with the single-key verifier.
-  if (sealed && value.record?.session_seal_sig && value.record.session_final_event_hash
-      && !verifyHexDigest(value.record.session_final_event_hash, value.record.session_seal_sig, value.monitorPublicKeyPem)) errors.push("seal signature does not verify under the embedded key");
-  return { ok: errors.length === 0, fingerprint, rowsChecked: rows.length, tail: sealed ? "sealed" : "unproven", content, usage, errors };
+  const legacy = errors.length === 0 && sealed && decodeSessionSeal(value.record?.session_seal_sig ?? "")?.version === 1;
+  const integrity = errors.length > 0 ? "fail" : legacy ? "legacy-seal" : "pass";
+  return { ok: integrity === "pass", integrity, warnings: legacy ? [LEGACY_SESSION_SEAL_WARNING] : [],
+    fingerprint, rowsChecked: rows.length, tail: legacy ? "legacy-seal" : sealed ? "sealed" : "unproven", content, usage, errors };
 }

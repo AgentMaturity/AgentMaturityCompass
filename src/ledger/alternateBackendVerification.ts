@@ -25,18 +25,22 @@ import { hasCompleteJsonlRecords } from "../session/jsonlAppendBoundary.js";
 import { openHistoryReader } from "../session/sessionHistoryReader.js";
 import { containedExists } from "../utils/containedFs.js";
 import type { TrustContext } from "../trust/trustContext.js";
+import { sessionSealVerification, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
+import { quarantineJournalProblems } from "../session/sessionQuarantineJournal.js";
+import { decodeSessionSeal } from "../trust/sessionSealFormat.js";
 
 type ReportQuarantine = (report: ReturnType<typeof resolveSessionOrphanDispositions>) => void;
+type ReportSeals = (report: SessionSealDowngradeStatus) => void;
 
 export function verifyAlternateBackendEvidence(
   workspace: string,
   expectedMonitorFingerprint: string | null,
   trust?: TrustContext,
   liveness: { readonly now: number; readonly legacyStaleAfterMs?: number } = { now: Date.now() },
-  onQuarantine?: ReportQuarantine
+  onQuarantine?: ReportQuarantine, onSeals?: ReportSeals
 ): string[] {
   const marker = readSessionStoreMarker(workspace);
-  if (marker === "postgres") return verifyPostgresEvidence(workspace, expectedMonitorFingerprint, trust);
+  if (marker === "postgres") return verifyPostgresEvidence(workspace, expectedMonitorFingerprint, trust, onSeals);
   if (marker !== "jsonl") {
     return [];
   }
@@ -47,7 +51,7 @@ export function verifyAlternateBackendEvidence(
     if (!containedExists(workspace, ".amc/jsonl/sessions.jsonl")) {
       return ["jsonl session lifecycle log is missing; restore the original session records"];
     }
-    return verifyJsonlEvidence(workspace, expectedMonitorFingerprint, trust, liveness, onQuarantine);
+    return verifyJsonlEvidence(workspace, expectedMonitorFingerprint, trust, liveness, onQuarantine, onSeals);
   } catch {
     // Native diagnostics may include private filesystem paths or key/provider details.
     return ["jsonl session store could not be read: unreadable or unauthenticated evidence"];
@@ -56,7 +60,7 @@ export function verifyAlternateBackendEvidence(
 
 function verifyJsonlEvidence(workspace: string, expectedMonitorFingerprint: string | null, trust: TrustContext | undefined,
   liveness: { readonly now: number; readonly legacyStaleAfterMs?: number },
-  onQuarantine?: ReportQuarantine): string[] {
+  onQuarantine?: ReportQuarantine, onSeals?: ReportSeals): string[] {
   const root = realpathSync(workspace);
   const reader = openHistoryReader(root, root);
   try {
@@ -67,7 +71,7 @@ function verifyJsonlEvidence(workspace: string, expectedMonitorFingerprint: stri
       const rows = reader.store.readAllEvents();
       const records = [...readSessionRecords(workspace).values()];
       const stored = verifyStoredSessionEvents(workspace, rows, {
-        trust, ...(onQuarantine === undefined ? { sessionRecords: records } : {}),
+        trust, ...(onQuarantine === undefined ? { sessionRecords: records, sealBackend: "jsonl" as const } : {}),
         ...(expectedMonitorFingerprint ? { expectedMonitorFingerprint } : {})
       });
       const errors = [...stored.errors, ...sessionLifecycleIdentityErrors(rows, records)];
@@ -76,13 +80,20 @@ function verifyJsonlEvidence(workspace: string, expectedMonitorFingerprint: stri
       const accepted = new Set(resolved?.findings.filter(row => row.disposition === "quarantined").map(row => row.sessionId));
       if (onQuarantine) {
         const missing = new Set(resolved?.findings.filter(row => row.reasonCode === "missing-lifecycle" && row.disposition === "quarantined").map(row => row.sessionId));
-        verifySessionRecords(rows, records, legacyLedgerRowKeys(workspace), errors, missing);
+        const isolatedLegacyEmpty = new Set(resolved?.findings
+          .filter(row => row.reasonCode === "legacy-empty-seal" && row.disposition === "quarantined").map(row => row.sessionId));
+        const cutover = sessionSealVerification(workspace, "jsonl", rows);
+        verifySessionRecords(rows, records, legacyLedgerRowKeys(workspace), errors, missing, { rejectLegacyEmpty: true, isolatedLegacyEmpty, cutover });
+        onSeals?.(cutover.finish(errors));
+      } else if (stored.sealDowngradeChecked !== undefined) {
+        onSeals?.({ sealDowngradeChecked: stored.sealDowngradeChecked, legacySeals: stored.legacySeals ?? 0,
+          ...(stored.legacySealsWithoutPosition ? { legacySealsWithoutPosition: stored.legacySealsWithoutPosition } : {}) });
       }
       const orphans = findSessionLifecycleOrphans(rows, records, liveness.now, liveness.legacyStaleAfterMs);
       errors.push(...orphans.filter(orphan => orphan.reasonCode !== "missing-lifecycle" && !accepted.has(orphan.sessionId)).map(describeSessionOrphan));
       reader.assertUnchanged();
       if (resolved) {
-        errors.push(...resolved.warnings);
+        errors.push(...quarantineJournalProblems(resolved.warnings));
         onQuarantine?.(resolved);
       }
       return errors;
@@ -96,7 +107,8 @@ function verifyJsonlEvidence(workspace: string, expectedMonitorFingerprint: stri
  * chain must end at the database head and still contain the head the workspace
  * signed, so a database-side writer cannot truncate the tail unnoticed.
  */
-function verifyPostgresEvidence(workspace: string, expectedMonitorFingerprint: string | null, trust?: TrustContext): string[] {
+function verifyPostgresEvidence(workspace: string, expectedMonitorFingerprint: string | null, trust?: TrustContext,
+  onSeals?: ReportSeals): string[] {
   try {
     if (readPostgresChainId(workspace) === null) return ["postgres session store has no chain id for this workspace; a backend marker is not evidence"];
     const signed = readSignedPostgresHeadForCheck(workspace);
@@ -105,12 +117,15 @@ function verifyPostgresEvidence(workspace: string, expectedMonitorFingerprint: s
       const snapshot = store.readChainSnapshot();
       if (snapshot === null) return ["postgres session store has no chain id for this workspace; a backend marker is not evidence"];
       const rows = snapshot.events.map((entry) => entry.event);
-      return [
+      const errors = [
         ...postgresChainProblems(workspace, snapshot, signed),
         ...verifyStoredSessionEvents(workspace, rows, {
           trust, sessionRecords: snapshot.sessions, ...(expectedMonitorFingerprint ? { expectedMonitorFingerprint } : {})
         }).errors
       ];
+      if (errors.length === 0) onSeals?.({ sealDowngradeChecked: false, legacySeals: snapshot.sessions
+        .filter(record => decodeSessionSeal(record.session_seal_sig ?? "")?.version === 1).length });
+      return errors;
     } finally {
       store.close();
     }

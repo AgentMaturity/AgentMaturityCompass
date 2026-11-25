@@ -12,8 +12,8 @@ import type { Ledger } from "../ledger/ledger.js";
 import { managedFloorReport } from "../managed/managedReport.js";
 import { opsPolicySchema } from "../ops/policy.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
-import { verifySessionRecords } from "../persistence/sessionRecordVerification.js";
 import { verifyRowIntegrity } from "../persistence/sessionStoreVerification.js";
+import { verifyLiveSessionSeal } from "../session/liveSessionSealVerification.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -150,7 +150,7 @@ function readDiagnostics(input: ValidationInput, result: ValidationCollection, f
   }
 }
 
-function diagnosticReceiptVerifies(row: EvidenceEvent, ledger: Ledger, reportSha256: string, key: string): boolean {
+function diagnosticReceiptVerifies(workspace: string, row: EvidenceEvent, ledger: Ledger, reportSha256: string, key: string): boolean {
   const session = ledger.db.prepare("SELECT * FROM sessions WHERE session_id = ?").get(row.session_id) as SessionRecord | undefined;
   if (session?.binary_path !== diagnosticVerdictBinary || session.runtime !== "amc" || row.runtime !== "amc" ||
     session.binary_sha256 !== reportSha256 || session.session_final_event_hash !== row.event_hash ||
@@ -159,8 +159,7 @@ function diagnosticReceiptVerifies(row: EvidenceEvent, ledger: Ledger, reportSha
   if (rows.length !== 1) return false;
   const errors: string[] = [];
   verifyRowIntegrity([key], row, errors);
-  verifySessionRecords([row], [session], [key], errors);
-  return errors.length === 0;
+  return errors.length === 0 && verifyLiveSessionSeal(session, row.event_hash, [key], { workspace, backend: "sqlite" });
 }
 
 function readDiagnosticReceipts(input: ValidationInput, result: ValidationCollection, ledger: Ledger, authority: ValidationEvidenceAuthority): Set<string> {
@@ -175,7 +174,8 @@ function readDiagnosticReceipts(input: ValidationInput, result: ValidationCollec
     if (meta.agentId !== input.agentId) continue;
     const failure = diagnosticFailureReceipt.safeParse(meta).data;
     const candidateId = row.session_id.slice(diagnosticVerdictPrefix.length);
-    if (!failure || failure.runId !== candidateId || !Number.isSafeInteger(row.ts) || !diagnosticReceiptVerifies(row, ledger, failure.reportSha256, key)) {
+    if (!failure || failure.runId !== candidateId || !Number.isSafeInteger(row.ts)
+      || !diagnosticReceiptVerifies(input.workspace, row, ledger, failure.reportSha256, key)) {
       result.unverifiable.push({ kind: DIAGNOSTIC, id: candidateId, reason: "The diagnostic failure receipt did not verify." });
       continue;
     }

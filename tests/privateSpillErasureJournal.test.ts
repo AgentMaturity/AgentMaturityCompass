@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openLedger } from "../src/ledger/ledger.js";
 import { appendOpsAuditEvent } from "../src/ops/audit.js";
 import { findPrivateSpillErasureProof } from "../src/session/privateSpillErasureJournal.js";
+import * as liveSeals from "../src/session/liveSessionSealVerification.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -41,6 +42,11 @@ function appendIntent(selection = expected) {
 test("rejects an invalid journal writer signature even with the original signed session seal and intact payload", () => {
   const intentionId = appendIntent();
   expect(findPrivateSpillErasureProof({ workspace, ...expected })).toEqual({ intentionId });
+  const sealCheck = vi.spyOn(liveSeals, "verifyLiveSessionSeal").mockReturnValue(false);
+  try {
+    expect(() => findPrivateSpillErasureProof({ workspace, ...expected })).toThrow("The signed spill erasure journal could not be verified.");
+    expect(sealCheck).toHaveBeenCalledWith(expect.any(Object), expect.any(String), expect.any(Array), { workspace, backend: "sqlite" });
+  } finally { sealCheck.mockRestore(); }
   const ledger = openLedger(workspace);
   try {
     // Simulate damaged bytes in this disposable database while leaving the session seal and payload intact.

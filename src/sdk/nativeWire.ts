@@ -6,14 +6,16 @@ export type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js
 export type JsonObject = Record<string, unknown>;
 export const object = (value: unknown): value is JsonObject => value !== null && typeof value === "object" && !Array.isArray(value);
 
-export function readResumeOrphanSessions(result: unknown): SessionResumeNotice | undefined {
+export function readSessionOrphanNotice(result: unknown, fail?: (error: AMCNativeProtocolError) => void): SessionResumeNotice | undefined {
   const meta = object(result) && object(result._meta) ? result._meta["dev.agentmaturity.amc"] : undefined;
   const notice = object(meta) ? meta.orphanSessions : undefined;
   if (notice === undefined) return undefined;
   if (!object(notice) || !Array.isArray(notice.sessionIds) || notice.sessionIds.length === 0
       || notice.count !== notice.sessionIds.length || notice.sessionIds.some(id => typeof id !== "string" || !id)
       || new Set(notice.sessionIds).size !== notice.count) {
-    throw new AMCNativeProtocolError("The resume response carries an invalid workspace session notice");
+    const error = new AMCNativeProtocolError("The session response carries an invalid workspace session notice");
+    fail?.(error);
+    throw error;
   }
   return Object.freeze({ count: notice.sessionIds.length, sessionIds: Object.freeze([...notice.sessionIds] as string[]) });
 }

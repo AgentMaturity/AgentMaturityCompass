@@ -9,6 +9,7 @@ import type { SessionLifecycleLine } from "../src/persistence/jsonl/sessionRecor
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { buildSessionEventRow } from "../src/persistence/sessionEventRows.js";
 import { searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
+import { SESSION_SEAL_V2_PREFIX, sessionSealDigest } from "../src/trust/sessionSealFormat.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
@@ -38,7 +39,12 @@ afterEach(() => {
 function seed(backend: Backend): readonly EvidenceEvent[] {
   const store = openSessionEventStore(workspace, backend);
   try {
-    store.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: sha256Hex("fixture") });
+    const params = { sessionId, runtime: "unknown" as const, binaryPath: "fixture", binarySha256: sha256Hex("fixture") };
+    const checkpointSession = "before-duplicate-fixture";
+    // Set the seal cutover before the rows under test so the synthetic change does not also break the checkpoint.
+    store.startSession({ ...params, sessionId: checkpointSession });
+    store.sealSession(checkpointSession);
+    store.startSession(params);
     store.appendSessionEvent({ sessionId, runtime: "unknown", eventType: "audit", meta: { note: marker } });
     store.appendSessionEvent({ sessionId, runtime: "unknown", eventType: "audit", meta: { note: "unrelated fixture note" } });
     store.sealSession(sessionId);
@@ -88,7 +94,7 @@ test.each(["sqlite", "jsonl"] as const)("subject search refuses a re-signed dupl
     metaJson: tail.meta_json, stored: { path: null, sha: tail.payload_sha256, blobRef: null },
     prevHash: tail.prev_event_hash, sign
   });
-  const seal = sign(duplicate.event_hash);
+  const seal = SESSION_SEAL_V2_PREFIX + sign(sessionSealDigest(sessionId, duplicate.event_hash));
   if (backend === "sqlite") replaceSqliteTail(tail.id, duplicate, seal);
   else replaceJsonlTail(first, duplicate, seal);
 

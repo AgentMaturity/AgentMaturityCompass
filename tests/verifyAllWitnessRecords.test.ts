@@ -329,7 +329,15 @@ describe("verify all configuration witnesses", () => {
     ["the log rolled back", (records: ReturnType<typeof snapshot>) => records.restoreLog(), "evidence ledger records WITNESSING_ENABLED"],
     ["the ledger rolled back", (records: ReturnType<typeof snapshot>) => records.restoreLedger(), "transparency log records WITNESSING_ENABLED"]
   ])("the marker in one record only fails the transparency log (%s)", async (_how, rollBack, detail) => {
-    const ws = preMarker(), before = snapshot(ws);
+    const ws = preMarker();
+    // Keep the seal cutover in both snapshots so this case isolates witness disagreement.
+    const ledger = openLedger(ws);
+    try {
+      const sessionId = "pre-witness-cutover";
+      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: "0".repeat(64) });
+      ledger.sealSession(sessionId);
+    } finally { ledger.close(); }
+    const before = snapshot(ws);
     witnessingEnabled(ws, true);
     expect(check(await run(ws), "transparency-log")?.status).toBe("PASS");
     rollBack(before);

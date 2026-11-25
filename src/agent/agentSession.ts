@@ -24,7 +24,8 @@ import type { LoopLlm, LoopRoute } from "./stepRunner.js";
 import type { SessionOpenParams } from "../session/sessionApiTypes.js";
 import type { TurnCancelCause, TurnEndReason } from "../session/sessionTypes.js";
 import type { EvidenceEvent } from "../types.js";
-import { SessionService } from "../session/sessionService.js";
+import type { SessionService } from "../session/sessionService.js";
+import { createNativeSessionService, nativeStartNotice } from "../session/nativeSessionService.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { resumeSession } from "../session/sessionResume.js";
 import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
@@ -174,7 +175,7 @@ export interface AgentSessionShutdownResult extends AgentShutdownResult {
 
 export interface AgentSession {
   readonly sessionId: string;
-  /** Unrelated sessions isolated during this handle's explicit resume. */
+  /** Unrelated sessions isolated when this handle's writer was opened or resumed. */
   readonly orphanSessions?: SessionResumeNotice;
   /** Process-local observations; unbound hosts and unmeasured execution remain explicitly unknown. */
   resourceStatus?(): NativeResourceStatus;
@@ -248,7 +249,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       harnessVersion: init.harnessVersion, compositionDigest: init.compositionDigest,
       policyDigest: init.policyDigest, claimant
     });
-    const raw = resumed?.service ?? new SessionService(workspace);
+    const raw = resumed?.service ?? createNativeSessionService(workspace, sessionId);
     if (init.rowStamp !== undefined) raw.stampEveryRow(init.rowStamp);
     const session = redactingSessionFor(raw);
     // The toolset writes its tool evidence into THIS session rather than into
@@ -471,7 +472,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
 
     return {
       sessionId,
-      ...(resumed?.report.orphanSessions === undefined ? {} : { orphanSessions: resumed.report.orphanSessions }),
+      ...(resumed?.report.orphanSessions === undefined ? nativeStartNotice(raw) : { orphanSessions: resumed.report.orphanSessions }),
       resourceStatus: () => composed!.resourceStatus(),
       prompt: (text, images, options) => runPrompt(() => queueSkill(text, prompt => driver.followup(prompt, images, options?.clientRequestId)), options?.clientRequestId),
       promptParts: (parts, options) => runPrompt(async () => {

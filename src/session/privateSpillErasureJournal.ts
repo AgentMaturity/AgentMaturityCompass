@@ -53,7 +53,7 @@ function journalIds(db: ReturnType<typeof openLedger>["db"], requestId: string):
 function verifiedProof(ledger: ReturnType<typeof openLedger>, row: EvidenceEvent, input: ProofContext, keys: readonly string[]) {
   const errors: string[] = [];
   const record = ledger.db.prepare("SELECT * FROM sessions WHERE session_id = ?").get(row.session_id) as SessionRecord | undefined;
-  verifySeal(keys, record ?? null, [row], row.session_id, errors);
+  verifySeal(keys, record ?? null, [row], row.session_id, errors, { workspace: input.workspace, backend: "sqlite" });
   const meta = JSON.parse(row.meta_json) as { source?: unknown; auditType?: unknown; subjectId?: unknown };
   if (errors.length || meta.source !== "ops" || meta.subjectId !== input.requestId
       || spillLifecycleEventAuthenticityError(input.workspace, row, input.options) !== null) {

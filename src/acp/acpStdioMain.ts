@@ -30,6 +30,7 @@ import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import type { AcpForkSessionFactory, AcpForkSessionParams } from "./acpRuntimeContracts.js";
 import { forkSession } from "../session/sessionResume.js";
+import { nativeStartNotice } from "../session/nativeSessionService.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { ACP_MAX_TURN_UPDATE_BYTES } from "./acpCommittedUpdates.js";
 import type { AcpSink } from "./acpConnection.js";
@@ -332,8 +333,10 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     const { service } = forkSession({ workspace: params.workspace, parentSessionId: params.parentSessionId, claimant, agentId: params.agentId, inheritConversation,
       harnessVersion: identity.harnessVersion, compositionDigest: identity.compositionDigest, policyDigest: identity.policyDigest });
     const forked = redactingSessionFor(service);
+    const { orphanSessions } = nativeStartNotice(service);
     try { forked.releaseWithoutClosing(); } catch (error) { forked.disposeWithoutClosing(); throw error; }
-    return nativeSession(sessionOptions({ ...params, sessionId: service.sessionId }, lease), params.signal, true, params.approvalRaised);
+    const resumed = nativeSession(sessionOptions({ ...params, sessionId: service.sessionId }, lease), params.signal, true, params.approvalRaised);
+    return orphanSessions === undefined ? resumed : resumed.then(session => ({ ...session, orphanSessions: session.orphanSessions ?? orphanSessions }));
   };
 
   const agent = createAcpAgent({

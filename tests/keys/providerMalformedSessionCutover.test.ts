@@ -10,6 +10,7 @@ import { getSigningPublicKeyPem } from "../../src/keys/signingKeys.js";
 import { bindPurposeProviderKey } from "../../src/keys/purposeProviders.js";
 import { keysetPaths } from "../../src/keys/keyset.js";
 import { awsKmsProvider } from "../../src/keys/providers/awsKms.js";
+import { decodeSessionSeal } from "../../src/trust/sessionSealFormat.js";
 import { lockVault } from "../../src/vault/vault.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { workspaceKeyTrust } from "../helpers/trustContext.js";
@@ -34,7 +35,9 @@ describe("first provider binding refuses malformed actual SQL session seal state
       ledger.appendEvidence({ sessionId: id, runtime: "unknown", eventType: "audit", payload: "owned sealed record", inline: true });
       ledger.sealSession(id); original = ledger.getAllSessions().find(value => value.session_id === id)!;
       expect(verifyLedgerIntegrity(root, { trust }).ok).toBe(true);
-      expect(verifyHexDigestAny(original.session_final_event_hash!, original.session_seal_sig!, [getSigningPublicKeyPem(root, "ledger-row")])).toBe(true);
+      const seal = decodeSessionSeal(original.session_seal_sig!);
+      const digest = sha256Hex(JSON.stringify(["amc.session-seal", 2, id, original.session_final_event_hash]));
+      expect(seal?.version === 2 && verifyHexDigestAny(digest, seal.signature, [getSigningPublicKeyPem(root, "ledger-row")])).toBe(true);
       const ref = AWS_ARN("owned-malformed-seal-" + malformed), fake = awsFake({ [ref]: fakeKey("p256") }), provider = awsKmsProvider(fake.call);
       const configPath = join(root, ".amc/amc.config.yaml"), config = YAML.parse(readFileSync(configPath, "utf8"));
       config.keys = { refs: { "ledger-row": { provider: "aws-kms", id: ref } } }; writeFileSync(configPath, YAML.stringify(config)); signAmcConfig(root);

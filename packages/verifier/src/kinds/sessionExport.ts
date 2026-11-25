@@ -14,6 +14,7 @@
  * Not checked here, and said so: the workspace-wide chain across sessions, payloads the export does not carry, the
  * viewer's usage summary, and the page around an HTML viewer's embedded data (`amc session verify-export` checks that).
  */
+import { decodeSessionSeal, LEGACY_SESSION_SEAL_WARNING, sessionSealDigest } from "../../../../src/trust/sessionSealFormat.js";
 import { canonicalize, same, sha256Hex, verifySignature } from "../bytes.js";
 import type { Finding } from "../codes.js";
 import { notRecomputable, result, scopeResult, type Env, type Evaluation } from "../evaluation.js";
@@ -82,6 +83,7 @@ function parse(value: Record<string, unknown>): Parsed {
   if (value.kind === BUNDLE_KIND) {
     const record = value.record;
     if (!isRecord(record) || !str(record.session_final_event_hash) || !str(record.session_seal_sig)) throw new Error("the bundle's record carries no seal");
+    if (Object.hasOwn(record, "session_id") && record.session_id !== value.sessionId) throw new Error("the lifecycle row belongs to another session");
     const keys = Array.isArray(value.monitorPublicKeys) ? value.monitorPublicKeys.filter(str) : [];
     return { sessionId: value.sessionId, rows, carriedKeys: keys, content: null, exportedAt: Number.isSafeInteger(value.exportedTs) ? value.exportedTs as number : null,
       descriptor: isRecord(value.descriptor) ? value.descriptor : null,
@@ -89,6 +91,7 @@ function parse(value: Record<string, unknown>): Parsed {
   }
   const record = value.record;
   if (record !== null && !isRecord(record)) throw new Error("record is not an object");
+  if (isRecord(record) && record.session_id !== value.sessionId) throw new Error("the lifecycle row belongs to another session");
   const ended = isRecord(record) && record.ended_ts !== null && record.ended_ts !== undefined;
   const content = value.content === null || value.content === undefined ? null : isRecord(value.content) ? value.content : null;
   if (value.content !== null && value.content !== undefined && content === null) throw new Error("content is not an object");
@@ -196,8 +199,15 @@ function checkRows(parsed: Parsed, env: Env, integrity: Finding<"integrity">[]):
     const last = rows[rows.length - 1]!;
     if (last.event_type !== "session/close") integrity.push({ code: "MALFORMED", detail: "a sealed session's export does not end with its closing event" });
     if (parsed.seal.finalHash === null || !same(parsed.seal.finalHash, last.event_hash)) integrity.push({ code: "DIGEST_MISMATCH", detail: "the seal does not name the last event" });
-    else if (signer !== null && (parsed.seal.signature === null || !signs(signer.publicKeyPem, parsed.seal.finalHash, parsed.seal.signature))) {
-      integrity.push({ code: "SIGNATURE_INVALID", detail: "the seal is not signed by the key that signed the events" });
+    else {
+      const seal = parsed.seal.signature === null ? null : decodeSessionSeal(parsed.seal.signature);
+      if (seal === null) integrity.push({ code: "MALFORMED", detail: "the session seal encoding is invalid or unsupported" });
+      else if (signer !== null) {
+        const digest = seal.version === 2 ? sessionSealDigest(sessionId, last.event_hash) : last.event_hash;
+        if (!signs(signer.publicKeyPem, digest, seal.signature)) {
+          integrity.push({ code: "SIGNATURE_INVALID", detail: "the seal is not signed by the key that signed the events" });
+        }
+      }
     }
   }
   if (parsed.descriptor !== null && signer !== null && canonicalize(descriptorFor(parsed, signer.keyId)) !== canonicalize(parsed.descriptor)) {
@@ -282,17 +292,22 @@ export function evaluateSessionExport(value: Record<string, unknown>, env: Env, 
     integrity.push({ code: "MALFORMED", detail: "the rows show the session was closed, but the export carries no seal: the seal was removed" });
   }
   const notEstablished: string[] = [];
+  const legacySeal = integrity.length === 0 && signer !== null && parsed.seal.ended && parsed.seal.signature !== null
+    && decodeSessionSeal(parsed.seal.signature)?.version === 1;
+  if (legacySeal) notEstablished.push(LEGACY_SESSION_SEAL_WARNING);
   if (!parsed.seal.ended) notEstablished.push("the session is not sealed (a chat closed with /exit stays open so it can be continued), so this may be a cut-off copy: events after the last one shown would not be noticed");
   if (unchecked.length > 0) notEstablished.push(`the shown text of ${unchecked.length} event${unchecked.length === 1 ? "" : "s"} (${unchecked.slice(0, 5).join(", ")}${unchecked.length > 5 ? ", …" : ""}) was shortened, had secrets removed or was stored apart, so it was not checked against the record`);
   if (fromHtml) notEstablished.push("the readable page was not checked against the record: only the signed data inside it was (amc session verify-export checks the page)");
   const admission = admit({ signature: "session events and seal", keyId: signer?.keyId ?? null, purpose: "ledger-row" }, env.ctx);
   if (value.schema === VIEWER_SCHEMA) warnings.push("the usage and cost summary in this export was not checked");
   if (hasNotice) warnings.push("the workspace notice is unsigned context from export time and was not checked against the signed session");
+  if (legacySeal) warnings.push(LEGACY_SESSION_SEAL_WARNING);
   warnings.push("not checked: the workspace's chain across other sessions, and any public log anchoring");
   const last = parsed.rows[parsed.rows.length - 1]!;
   return {
     kind: "session-export", integrity, admissions: [admission],
     unverifiable: signer === null ? ["session events: no key in the supplied trust lists made these signatures"] : [],
+    ...(legacySeal ? { integrityLimit: LEGACY_SESSION_SEAL_WARNING } : {}),
     admissionFindings: [], anchoring: { status: "not-applicable", detail: null },
     claimedAt: new Date(last.ts).toISOString(), warnings,
     scope: () => scopeResult({ subject: agentOf(parsed.rows[0]!) }, env.expect),

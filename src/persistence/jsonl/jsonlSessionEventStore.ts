@@ -40,16 +40,15 @@ import { randomUUID, type KeyObject } from "node:crypto";
 import { join } from "node:path";
 import type { EvidenceEvent, SessionRecord } from "../../types.js";
 import { assertSessionWriteAllowed } from "../../session/sessionOwnership.js";
-import { verifyStoredSessionEventMetadata } from "../sessionStoreVerification.js";
-import { sessionLifecycleIdentityErrors, verifySessionRecords } from "../sessionRecordVerification.js";
 import { nativeContinuationTarget } from "../../session/jsonlContinuation.js";
-import { resolveSessionOrphanDispositions } from "../../session/sessionOrphanDisposition.js";
-import { legacyLedgerRowKeys } from "../../keys/operationalLedgerReader.js";
+import { verifyJsonlWriterHistory } from "../../session/sessionEventHistory.js";
+import { nativeStartTarget, reportJsonlNativeStart } from "../../session/sessionNativeStart.js";
+import { publishSessionSealBoundary, SessionSealOrigins } from "../../session/sessionSealBoundary.js";
+import { SESSION_SEAL_V2_PREFIX, sessionSealDigest } from "../../trust/sessionSealFormat.js";
 import { withContainedJsonlReads } from "./containedJsonl.js";
 import { ensureSigningKeys, signHexDigestWith } from "../../crypto/keys.js";
 import { cachedSigningKey } from "../../keys/cachedSigningKey.js";
 import { withOperationalLedgerRow } from "../../keys/operationalLedgerWriter.js";
-import { workspaceSelfTrust } from "../../trust/trustContext.js";
 import { loadOpsPolicy } from "../../ops/policy.js";
 import { queueEvidenceEventSpan } from "../../observability/otelExporter.js";
 import { ensureDir } from "../../utils/fs.js";
@@ -78,17 +77,12 @@ import {
   serializeEventRow
 } from "./jsonlEventLog.js";
 
-function authenticatesWriterHistory(workspace: string, prior: readonly EvidenceEvent[], records: readonly SessionRecord[], target?: string): boolean {
-  const trust = workspaceSelfTrust(workspace);
-  if (target === undefined) return verifyStoredSessionEventMetadata(workspace, prior, { sessionRecords: records, trust }).ok;
-  if (!verifyStoredSessionEventMetadata(workspace, prior, { trust }).ok || sessionLifecycleIdentityErrors(prior, records).length) return false;
-  const { findings } = resolveSessionOrphanDispositions({ workspace, backend: "jsonl", events: prior,
-    sessionRecords: records, scope: "continuation", targetSessionId: target });
-  if (findings.some(finding => finding.sessionId === target)) return false;
-  const missing = new Set(findings.filter(finding => finding.reasonCode === "missing-lifecycle").map(finding => finding.sessionId));
-  const errors: string[] = [];
-  verifySessionRecords(prior, records, legacyLedgerRowKeys(workspace), errors, missing);
-  return errors.length === 0;
+function authenticateWriterHistory(workspace: string, prior: readonly EvidenceEvent[], records: readonly SessionRecord[],
+  target: string | undefined, genericWriter: boolean) {
+  try { return verifyJsonlWriterHistory(workspace, prior, records, target, genericWriter); }
+  catch (error) {
+    throw new Error("JSONL writer refused: existing history failed authentication; restore the original evidence before appending", { cause: error });
+  }
 }
 
 export class JsonlSessionEventStore implements SessionEventStore {
@@ -106,7 +100,11 @@ export class JsonlSessionEventStore implements SessionEventStore {
   private readonly events: AppendOnlyFile | null;
   private readonly sessions: AppendOnlyFile | null;
   private readonly unsignedSignatures: boolean;
+  private readonly sealOrigins: SessionSealOrigins;
   private readonly continuationSessionId: string | undefined;
+  private readonly newSessionId: string | undefined;
+  private readonly isolatedSessionIds: ReadonlySet<string>;
+  private readonly startRefusal: Error | undefined;
 
   /**
    * Every event id already in the log, seeded once at open.
@@ -126,6 +124,7 @@ export class JsonlSessionEventStore implements SessionEventStore {
 
   constructor(workspace: string, options: SessionStoreOpenOptions = {}) {
     this.workspace = workspace;
+    this.sealOrigins = new SessionSealOrigins(workspace, "jsonl");
     this.monitorSigningKey = cachedSigningKey(workspace, "ledger-row");
     this.readOnly = options.readOnly ?? false;
     this.unsignedSignatures = process.env.AMC_NO_SIGN === "1";
@@ -136,6 +135,8 @@ export class JsonlSessionEventStore implements SessionEventStore {
     let head: string = GLOBAL_GENESIS;
     let ids = new Set<string>();
     let target: string | undefined;
+    let newSessionId: string | undefined;
+    let admission: ReturnType<typeof verifyJsonlWriterHistory> = { findings: [] };
 
     // A read-only open creates nothing and locks nothing: a verifier that had
     // to mkdir, ensure keys, or take a lock before inspecting a workspace would
@@ -155,9 +156,12 @@ export class JsonlSessionEventStore implements SessionEventStore {
         const prior = withContainedJsonlReads(() => readEventRows(workspace));
         const records = [...withContainedJsonlReads(() => readSessionRecords(workspace)).values()];
         target = nativeContinuationTarget(workspace, options.beforeWriterOpen);
-        if (prior.length && !authenticatesWriterHistory(workspace, prior, records, target)) {
-          throw new Error("JSONL writer refused: existing history failed authentication; restore the original evidence before appending");
+        newSessionId = nativeStartTarget(workspace, "jsonl", options.beforeWriterOpen);
+        admission = authenticateWriterHistory(workspace, prior, records, target, target === undefined && newSessionId === undefined);
+        if (newSessionId !== undefined && (prior.some(row => row.session_id === newSessionId) || records.some(record => record.session_id === newSessionId))) {
+          throw new Error("The new native session identity already belongs to persisted history.");
         }
+        reportJsonlNativeStart(workspace, options.beforeWriterOpen, admission.findings);
         options.beforeWriterOpen?.();
         lock.assertHeld();
         if (!this.unsignedSignatures) ensureSigningKeys(workspace);
@@ -181,10 +185,14 @@ export class JsonlSessionEventStore implements SessionEventStore {
     this.headHash = head;
     this.knownEventIds = ids;
     this.continuationSessionId = target;
+    this.newSessionId = newSessionId;
+    this.isolatedSessionIds = new Set(admission.findings.map(finding => finding.sessionId));
+    this.startRefusal = admission.startRefusal;
   }
 
   startSession(params: SessionStoreStartParams): void {
     this.assertWritable(params.sessionId);
+    if (this.startRefusal) throw this.startRefusal;
     if (readSessionRecords(this.workspace).has(params.sessionId)) {
       throw new Error(`session already started: ${params.sessionId}`);
     }
@@ -197,13 +205,16 @@ export class JsonlSessionEventStore implements SessionEventStore {
       binary_sha256: params.binarySha256
     };
     this.writeSessionLine(line);
+    if (!this.unsignedSignatures) this.sealOrigins.started(params.sessionId, line.started_ts);
   }
 
   appendSessionEvent(input: SessionStoreAppendInput): SessionStoreAppendResult {
     this.assertWritable(input.sessionId);
     assertAdmittedSessionRow(input);
     const sessionRows = this.readSessionEvents(input.sessionId);
-    assertSessionWriteAllowed(input, sessionRows[sessionRows.length - 1] ?? null, this.readSessionRecord(input.sessionId));
+    const record = this.readSessionRecord(input.sessionId);
+    if (record === null && this.startRefusal) throw this.startRefusal;
+    assertSessionWriteAllowed(input, sessionRows[sessionRows.length - 1] ?? null, record);
     const id = input.id ?? randomUUID();
     if (this.knownEventIds.has(id)) {
       throw new Error(`duplicate event id: ${id}`);
@@ -225,6 +236,7 @@ export class JsonlSessionEventStore implements SessionEventStore {
       // at the last durable row so a retry re-chains from the truth.
       this.headHash = eventHash;
       this.knownEventIds.add(id);
+      if (!this.unsignedSignatures && sessionRows.length === 0) this.sealOrigins.appended(row, record?.started_ts);
       queueEvidenceEventSpan(row, this.workspace);
 
       return { id, ts, payloadSha256: stored.sha, eventHash, writerSig };
@@ -248,19 +260,20 @@ export class JsonlSessionEventStore implements SessionEventStore {
 
   sealSession(sessionId: string): SessionStoreSeal {
     this.assertWritable(sessionId);
-    const record = readSessionRecords(this.workspace).get(sessionId);
+    const records = withContainedJsonlReads(() => readSessionRecords(this.workspace));
+    const record = records.get(sessionId);
     if (record === undefined) {
       throw new Error(`cannot seal unknown session: ${sessionId}`);
     }
     if (record.session_final_event_hash !== null || record.session_seal_sig !== null) {
       throw new Error(SESSION_STORE_SEALED);
     }
-    const events = this.readSessionEvents(sessionId);
-    // Mirrors the ledger: a session with no events seals to a fixed sentinel
-    // digest rather than to nothing, so the sealed/unsealed distinction never
-    // depends on an empty string.
-    const finalEventHash = events[events.length - 1]?.event_hash ?? EMPTY_SESSION_SEAL_DIGEST;
-    const sealSig = this.signMonitorDigest(finalEventHash);
+    const events = withContainedJsonlReads(() => readEventRows(this.workspace));
+    let tail: string | null = null;
+    for (const event of events) if (event.session_id === sessionId) tail = event.event_hash;
+    const finalEventHash = tail ?? EMPTY_SESSION_SEAL_DIGEST;
+    const sealSig = this.unsignedSignatures ? "unsigned"
+      : SESSION_SEAL_V2_PREFIX + this.signMonitorDigest(sessionSealDigest(sessionId, tail));
     const endedTs = Date.now();
     const line: SessionLifecycleLine = {
       op: "seal",
@@ -270,6 +283,10 @@ export class JsonlSessionEventStore implements SessionEventStore {
       session_seal_sig: sealSig
     };
     this.writeSessionLine(line);
+    if (!this.unsignedSignatures) {
+      records.set(sessionId, { ...record, ended_ts: endedTs, session_final_event_hash: finalEventHash, session_seal_sig: sealSig });
+      publishSessionSealBoundary(this.workspace, "jsonl", events, records.values(), line);
+    }
     return { sessionId, endedTs, finalEventHash, sealSig };
   }
 
@@ -323,6 +340,8 @@ export class JsonlSessionEventStore implements SessionEventStore {
     if (this.continuationSessionId !== undefined && sessionId !== this.continuationSessionId) {
       throw new Error("This JSONL continuation writer may only write its authenticated session.");
     }
+    if (this.newSessionId !== undefined && sessionId !== this.newSessionId) throw new Error("The native writer is bound to a different session.");
+    if (this.isolatedSessionIds.has(sessionId)) throw new Error("The JSONL writer cannot write a session whose evidence failed verification.");
     this.lock?.assertHeld();
     if (process.env.AMC_EVALUATED_AGENT === "1") {
       throw new Error("untrusted evaluated agent process cannot write to AMC ledger");

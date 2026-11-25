@@ -12,6 +12,7 @@ import { canonicalize } from "../../src/utils/json.js";
 import { FAULT_POINTS, PAYMENT_TOOL, PAYMENT_ADAPTER, DELETION_TOOL, breakAuthorityStore,
   crashInChild, failingJournal, revoke, type FaultPoint, type FaultTool } from "../helpers/actionFaults.js";
 import { checkedChain, createP104Fixture, oracleCounts, settleByOperator, type P104Fixture } from "../helpers/p104Qualification.js";
+import { verifyFreshSessionSeal } from "../helpers/sessionSealV2.js";
 
 /* Sixteen nominal cells. The independent JSON log is the effect oracle, not the journal's claimed effect.
  * Actual default P1-02 authorization remains enabled. These local signed decisions do not authenticate a human.
@@ -77,12 +78,12 @@ function retainPublicRows(f: P104Fixture): unknown[] {
   const records = f.ledger.db.prepare(`SELECT t.execution_id, t.seq, t.receipt_json, t.receipt_digest, e.*,
     s.started_ts, s.ended_ts, s.session_final_event_hash, s.session_seal_sig FROM action_transitions t
     JOIN evidence_events e ON e.id = t.evidence_event_id JOIN sessions s ON s.session_id = e.session_id
-    ORDER BY t.execution_id, t.seq`).all() as Array<{ event_hash: string; writer_sig: string;
+    ORDER BY t.execution_id, t.seq`).all() as Array<{ session_id: string; event_hash: string; writer_sig: string;
       session_final_event_hash: string; session_seal_sig: string; ended_ts: number | null }>;
   for (const row of records) {
     expect(row.ended_ts).not.toBeNull(); expect(row.session_final_event_hash).toBe(row.event_hash);
     expect(verify(null, Buffer.from(row.event_hash, "hex"), f.monitor, Buffer.from(row.writer_sig, "base64"))).toBe(true);
-    expect(verify(null, Buffer.from(row.session_final_event_hash, "hex"), f.monitor, Buffer.from(row.session_seal_sig, "base64"))).toBe(true);
+    expect(verifyFreshSessionSeal(row.session_id, row.event_hash, row.session_seal_sig, f.monitor)).toBe(true);
   }
   return records;
 }

@@ -18,6 +18,8 @@ import { admitNativeUpdate, NativeUpdatePolicyRefused } from "../src/lifecycle/a
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { writeStudioAuditEvent } from "../src/studio/studioAudit.js";
+import * as liveSeals from "../src/session/liveSessionSealVerification.js";
+import { SESSION_SEAL_V2_PREFIX } from "../src/trust/sessionSealFormat.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
@@ -166,25 +168,36 @@ test("committed native update refusals queue once and a queue failure leaves the
   await checkEnqueueFailure(workspace, "UPDATE_POLICY_REFUSED", () => refuseUpdate(workspace));
 });
 
-test("Studio passport failures queue only signed audit references for connectors and preserve the legacy webhook", async () => {
+test.each([true, false])("Studio passport connector uses the live session verdict (admitted: %s)", async admitted => {
   const workspace = await fixture();
   const post = vi.spyOn(defaultWebhookHttpClient, "post").mockResolvedValue({ status: 200, body: "" });
+  const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+  const sealCheck = vi.spyOn(liveSeals, "verifyLiveSessionSeal");
+  if (!admitted) sealCheck.mockReturnValue(false);
   const result = writeStudioAuditEvent({ workspace, auditType: passportFailure, payload: { file: marker, ok: false, errors: [marker] } });
   const ledger = openLedger(workspace);
   const source = ledger.getEventById(result.eventId);
   try {
     expect(source).toMatchObject({ event_type: "audit", writer_sig: expect.stringMatching(/^[A-Za-z0-9+/]+=*$/) });
-    expect(ledger.getSessionById(source!.session_id)?.session_final_event_hash).toBe(source!.event_hash);
+    expect(ledger.getSessionById(source!.session_id)).toMatchObject({ session_final_event_hash: source!.event_hash,
+      session_seal_sig: expect.stringContaining(SESSION_SEAL_V2_PREFIX) });
+    expect(sealCheck).toHaveBeenCalledWith(expect.objectContaining({ session_id: source!.session_id }), source!.event_hash, expect.any(Array),
+      { workspace, backend: "sqlite" });
   } finally { ledger.close(); }
 
   await vi.waitFor(() => {
     const rows = queued(workspace);
     const vendor = rows.filter(row => row.channel_id === "security-sink");
-    expect(vendor).toHaveLength(1);
-    expect(vendor[0]).toMatchObject({ event_name: passportFailure, state: "PENDING" });
-    expect(JSON.parse(vendor[0]!.payload_body).metadata).toMatchObject({ eventName: passportFailure,
-      eventId: result.eventId, digest: source!.event_hash, status: "FAILED" });
-    expect(vendor[0]!.payload_body).not.toContain(marker);
+    if (admitted) {
+      expect(vendor).toHaveLength(1);
+      expect(vendor[0]).toMatchObject({ event_name: passportFailure, state: "PENDING" });
+      expect(JSON.parse(vendor[0]!.payload_body).metadata).toMatchObject({ eventName: passportFailure,
+        eventId: result.eventId, digest: source!.event_hash, status: "FAILED" });
+      expect(vendor[0]!.payload_body).not.toContain(marker);
+    } else {
+      expect(vendor).toEqual([]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(passportFailure), "AmcConnectorPublicationWarning");
+    }
     const webhook = rows.find(row => row.channel_id === "ops-webhook");
     expect(webhook).toMatchObject({ event_name: passportFailure, state: "DELIVERED" });
     expect(JSON.parse(webhook!.payload_body).details).toEqual({ source: "studio-audit", auditEventId: result.eventId });

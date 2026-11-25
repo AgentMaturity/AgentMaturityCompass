@@ -165,6 +165,42 @@ test("requires explicit acknowledgement and carries every manual omission into t
   expect(openSubjectAccessPackage(workspace, exported.package, applicationPassphrase)).toMatchObject({ complete: false, manualContent });
 });
 
+test("binds quarantined coverage to the signed review and rechecked access index", () => {
+  const { requestId } = openSubjectRequest(workspace, "access", [marker]);
+  const quarantinedSessions = ["quarantined-one", "quarantined-two"];
+  const contentOmissions = [{ code: "quarantined-sessions", count: 2, rows: [] }];
+  harness.search.mockReturnValueOnce({ complete: false, hits: [firstHit], omissions: ["quarantined-sessions"],
+    coverageFailures: [], contentOmissions, quarantinedSessions, rowsScanned: 3, rowsChecked: 4, sessionsScanned: 1, sessionsChecked: 3 });
+  const searched = searchSubjectRequest(workspace, requestId, [marker]);
+  expect(searched.search).toMatchObject({ complete: false, contentOmissions,
+    coverage: { quarantinedSessionCount: 2, quarantinedSessions } });
+  expect(() => reviewSubjectRequest(workspace, requestId, [])).toThrow(/quarantined sessions.*--acknowledge-omissions/);
+  expect(readDsarWorkflowSteps(workspace, requestId).at(-1)?.body.action).toBe("search");
+  const reviewed = reviewSubjectRequest(workspace, requestId, [], true);
+  const manualContent = { message: "not searched by AMC; check by hand", omissions: contentOmissions, quarantinedSessions };
+  expect(reviewed).toMatchObject({ review: { contentOmissions, quarantinedSessions, omissionDigest: sha256Hex(canonicalize(contentOmissions)) }, manualContent });
+  expect(readDsarWorkflowSteps(workspace, requestId).at(-1)?.body).toMatchObject({ action: "review", quarantinedSessions });
+  harness.readMatches.mockReturnValueOnce({ complete: false, matches: [{ ...firstHit, value: marker }],
+    omissions: ["quarantined-sessions"], coverageFailures: [], contentOmissions, quarantinedSessions });
+  const exported = exportSubjectRequest(workspace, requestId, [marker], applicationPassphrase);
+  expect(exported.report).toMatchObject({ access: { complete: false, contentOmissions, quarantinedSessions }, recheckManualContent: manualContent });
+  expect(openSubjectAccessPackage(workspace, exported.package, applicationPassphrase)).toMatchObject({ complete: false, manualContent,
+    recheckManualContent: manualContent, quarantinedSessions });
+});
+
+test("a quarantine coverage list beyond the signed limit records the count and blocks review", () => {
+  const { requestId } = openSubjectRequest(workspace, "access", [marker]);
+  const quarantinedSessions = Array.from({ length: 600 }, (_, index) => `quarantined-${"x".repeat(109)}-${index}`);
+  const contentOmissions = [{ code: "quarantined-sessions", count: quarantinedSessions.length, rows: [] }];
+  harness.search.mockReturnValueOnce({ complete: false, hits: [], omissions: ["quarantined-sessions"], coverageFailures: [],
+    contentOmissions, quarantinedSessions, rowsScanned: 0, rowsChecked: 0, sessionsScanned: 0, sessionsChecked: quarantinedSessions.length });
+  const search = searchSubjectRequest(workspace, requestId, [marker]).search;
+  expect(search).toMatchObject({ complete: false, coverage: { quarantinedSessionCount: quarantinedSessions.length }, contentOmissions,
+    coverageFailures: ["omission-address-limit"] });
+  expect(search?.coverage?.quarantinedSessions).toBeUndefined();
+  expect(() => reviewSubjectRequest(workspace, requestId, [], true)).toThrow("signed record limit");
+});
+
 test.each(["time-limit", "history-limit", "history-unverified"])("refuses %s coverage even with explicit acknowledgement", failure => {
   const { requestId } = openSubjectRequest(workspace, "access", [marker]);
   harness.search.mockReturnValueOnce({ complete: false, hits: [], omissions: [failure], coverageFailures: [failure],

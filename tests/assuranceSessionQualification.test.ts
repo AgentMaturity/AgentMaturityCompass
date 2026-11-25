@@ -51,7 +51,11 @@ function verifyRows(ledger,sessionId){const events=ledger.getAllEvents().filter(
  assert(events.length>0);for(const event of events){assert.notEqual(event.writer_sig,'unsigned');
   assert(verify(null,Buffer.from(event.event_hash,'hex'),monitorPem,Buffer.from(event.writer_sig,'base64')));}
  assert(session.ended_ts!==null);assert.equal(session.session_final_event_hash,events.at(-1).event_hash);
- assert(verify(null,Buffer.from(session.session_final_event_hash,'hex'),monitorPem,Buffer.from(session.session_seal_sig,'base64')));
+ const prefix='amc.session-seal/v2:';assert(session.session_seal_sig.startsWith(prefix));
+ const encoded=session.session_seal_sig.slice(prefix.length),signature=Buffer.from(encoded,'base64');
+ assert.equal(signature.length,64);assert.equal(signature.toString('base64'),encoded);
+ const message=Buffer.from(sha(JSON.stringify(['amc.session-seal',2,sessionId,events.at(-1).event_hash])),'hex');
+ assert(verify(null,message,monitorPem,signature));
  return{session,events};}
 function operational(ledger,label){const sessionId='p0-27-operational-'+label;
  ledger.startSession({sessionId,runtime:'unknown',binaryPath:'p0-27-owned-operational-control',binarySha256:hashBinaryOrPath('p0-27-owned-operational-control','1')});

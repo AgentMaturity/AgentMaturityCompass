@@ -38,7 +38,10 @@ export function erasureEntrySettled({ status }: z.infer<typeof erasureEntry>): b
 }
 const approvalId = z.string().regex(/^apprreq_[a-f0-9]{32}$/);
 const count = z.number().int().nonnegative();
-const searchCoverage = z.strictObject({ rowsScanned: count, sessionsScanned: count, rowsChecked: count, sessionsChecked: count });
+const quarantinedSessions = z.array(id).optional();
+const historyRefusal = z.string().min(1).max(4096).optional();
+const searchCoverage = z.strictObject({ rowsScanned: count, sessionsScanned: count, rowsChecked: count, sessionsChecked: count,
+  quarantinedSessionCount: count.positive().optional(), quarantinedSessions });
 const coverageFailures = z.array(z.enum(COVERAGE_FAILURE_CODES)).max(COVERAGE_FAILURE_CODES.length);
 const contentOmissions = z.array(z.strictObject({ code: z.enum(CONTENT_OMISSION_CODES), count: count.positive(),
   rows: z.array(z.strictObject({ sessionId: id, eventId: id })) })).max(CONTENT_OMISSION_CODES.length);
@@ -47,13 +50,13 @@ const stepSchema = z.discriminatedUnion("action", [
     identifiers: z.array(hex).min(1).max(8) }),
   z.strictObject({ action: z.literal("search"), hits: z.array(hitSchema).max(200), complete: z.boolean(),
     omissions: z.array(omission).max(omission.options.length), coverage: searchCoverage.optional(),
-    coverageFailures: coverageFailures.optional(), contentOmissions: contentOmissions.optional() }),
+    coverageFailures: coverageFailures.optional(), contentOmissions: contentOmissions.optional(), historyRefusal }),
   z.strictObject({ action: z.literal("review"), exclusions: z.array(exclusion).max(256), reviewSha256: hex,
-    contentOmissions: contentOmissions.optional(), omissionDigest: hex.optional() }),
+    contentOmissions: contentOmissions.optional(), omissionDigest: hex.optional(), quarantinedSessions }),
   z.strictObject({ action: z.literal("approval"), approvalId, agentId: id, requestBindingDigest: hex, requesterUserId: id.optional() }),
   z.strictObject({ action: z.literal("access"), packageSha256: hex, fragments: z.number().int().min(0).max(256),
     complete: z.boolean(), omissions: z.array(omission).max(omission.options.length),
-    coverageFailures: coverageFailures.optional(), contentOmissions: contentOmissions.optional() }),
+    coverageFailures: coverageFailures.optional(), contentOmissions: contentOmissions.optional(), quarantinedSessions, historyRefusal }),
   z.strictObject({ action: z.literal("erase-started"), approvalId, reviewSha256: hex, pendingSha256: hex }),
   z.strictObject({ action: z.literal("erase-interrupted") }),
   z.strictObject({ action: z.literal("erasure"), entries: z.array(erasureEntry).max(256), auditEventIds: z.array(id).max(MAX_ERASURE_RECEIPTS) }),
@@ -66,21 +69,38 @@ export type DsarStep = z.infer<typeof stepSchema>;
 export type VerifiedDsarStep = { body: DsarStep; eventId: string; eventHash: string };
 type SearchStep = Extract<DsarStep, { action: "search" }>;
 type ReviewStep = Extract<DsarStep, { action: "review" }>;
-type OmissionAcknowledgement = { contentOmissions: z.infer<typeof contentOmissions>; omissionDigest: string };
+type AccessStep = Extract<DsarStep, { action: "access" }>;
+type OmissionAcknowledgement = { contentOmissions: z.infer<typeof contentOmissions>; omissionDigest: string; quarantinedSessions?: string[] };
+
+const fitsStep = (step: DsarStep) => Buffer.byteLength(JSON.stringify(step)) <= MAX_STEP_BYTES / 2;
 
 export function fitDsarSearchStep(step: SearchStep): SearchStep {
-  if (Buffer.byteLength(JSON.stringify(step)) <= MAX_STEP_BYTES / 2) return step;
+  if (fitsStep(step)) return step;
   const reduced: SearchStep = { ...step, complete: false,
     omissions: [...new Set([...step.omissions, "omission-address-limit" as const])],
     coverageFailures: [...new Set([...(step.coverageFailures ?? []), "omission-address-limit" as const])],
+    coverage: step.coverage && { ...step.coverage, quarantinedSessions: undefined },
     contentOmissions: step.contentOmissions?.map(entry => ({ ...entry, rows: [] })) };
-  return Buffer.byteLength(JSON.stringify(reduced)) <= MAX_STEP_BYTES / 2 ? reduced : { ...reduced, hits: [] };
+  return fitsStep(reduced) ? reduced : { ...reduced, hits: [] };
+}
+
+/** The encrypted package carries all recheck IDs that fit the package. Bound its summary before writing that package. */
+export function fitDsarAccessStep(step: AccessStep): AccessStep {
+  if (fitsStep(step)) return step;
+  const reduced: AccessStep = { ...step, quarantinedSessions: undefined, complete: false,
+    omissions: [...new Set([...step.omissions, "omission-address-limit" as const])],
+    coverageFailures: [...new Set([...(step.coverageFailures ?? []), "omission-address-limit" as const])] };
+  if (!fitsStep(reduced)) throw new Error("The access index exceeds the limits for its signed summary.");
+  return reduced;
 }
 
 /** Verify that the signed review acknowledged exactly the omission list in the signed search. */
 export function boundReviewOmissions(search: SearchStep, review: ReviewStep): OmissionAcknowledgement | undefined {
   const expected = search.contentOmissions;
   if (searchCoverageFailed(search)) throw new Error("Search coverage must be complete before this review can be used.");
+  if (canonicalize(search.coverage?.quarantinedSessions ?? []) !== canonicalize(review.quarantinedSessions ?? [])) {
+    throw new Error("The review does not bind the quarantined session list.");
+  }
   if (!expected?.length && review.contentOmissions === undefined && review.omissionDigest === undefined) return undefined;
   if (!expected?.length || review.contentOmissions === undefined) throw new Error("The review does not bind the search omissions.");
   const preimage = canonicalize(expected);
@@ -88,7 +108,8 @@ export function boundReviewOmissions(search: SearchStep, review: ReviewStep): Om
   if (canonicalize(review.contentOmissions) !== preimage || review.omissionDigest !== omissionDigest) {
     throw new Error("The review does not bind the search omissions.");
   }
-  return { contentOmissions: review.contentOmissions, omissionDigest };
+  return { contentOmissions: review.contentOmissions, omissionDigest,
+    ...(review.quarantinedSessions?.length ? { quarantinedSessions: review.quarantinedSessions } : {}) };
 }
 
 export function searchCoverageFailed(search: SearchStep): boolean {
@@ -141,7 +162,7 @@ export function appendDsarWorkflowStep(workspace: string, requestId: string, pri
     throw new Error("Cannot sign another step for this request.");
   }
   const step = stepSchema.safeParse(body);
-  if (!step.success || Buffer.byteLength(JSON.stringify(step.data)) > MAX_STEP_BYTES / 2) {
+  if (!step.success || !fitsStep(step.data)) {
     throw new Error("The request step exceeds the signed record limits.");
   }
   const ledger = openLedger(workspace);

@@ -62,6 +62,11 @@ import type { SteeringOwner, SteeringResult } from "../agent/steering.js";
 
 export type { AcpApprovalRaisedHook } from "./acpRuntimeContracts.js";
 
+function orphanNoticeMetadata(session: AgentSession) {
+  const { orphanSessions } = session;
+  return orphanSessions === undefined ? {} : { _meta: { [ACP_RUNTIME_META_KEY]: { orphanSessions } } };
+}
+
 /** What the launcher fixes, and a client cannot change. */
 export interface AcpAgentInit {
   readonly workspace: string;
@@ -363,7 +368,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
     }
     sessions.set(sessionId, { session, projected: 0, projectedHash: null, updateBytes: 0, projectionFailed: false, running: false, releasing: false });
     announceCommands(sessionId);
-    return { sessionId };
+    return { sessionId, ...orphanNoticeMetadata(session) };
   }
 
   /** Up front, before any factory runs: JSONL admits one session writer per workspace (P0-58). */
@@ -425,7 +430,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       // history, not output attributed to a newly submitted prompt.
       for (const update of history.updates) sendUpdate(entry, request.sessionId, update);
       announceCommands(request.sessionId);
-      return session.orphanSessions === undefined ? {} : { _meta: { "dev.agentmaturity.amc": { orphanSessions: session.orphanSessions } } };
+      return orphanNoticeMetadata(session);
     } catch (error) {
       if (loadedEntry && sessions.get(request.sessionId) === loadedEntry) sessions.delete(request.sessionId);
       try {
@@ -490,7 +495,8 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       sessions.set(child.sessionId, { session: child, projected: rows.length, projectedHash: history.head,
         updateBytes: 0, projectionFailed: false, running: false, releasing: false });
       announceCommands(child.sessionId);
-      return { sessionId: child.sessionId, _meta: { "dev.agentmaturity.amc": { parentSession: lineage.parent,
+      return { sessionId: child.sessionId, _meta: { [ACP_RUNTIME_META_KEY]: { parentSession: lineage.parent,
+        ...(child.orphanSessions === undefined ? {} : { orphanSessions: child.orphanSessions }),
         ...(lineageOnly ? { forkContext: "lineage-only" } : {}) } } };
     } catch (error) {
       // Never close a parent or another registered writer returned by a bad factory.

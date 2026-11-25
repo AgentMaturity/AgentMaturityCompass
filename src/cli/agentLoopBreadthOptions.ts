@@ -32,7 +32,7 @@ import { escapeTerminalControls } from "../utils/terminalEscape.js";
  * them. Kept here so the run command composes them without carrying their rules.
  */
 
-interface RunOutcome { readonly sessionId: string; readonly status: AgentStatus; readonly goalRounds?: GoalRoundsResult; readonly workflow?: WorkflowRunResult; readonly runLimit?: RunLimitBreach; readonly guardStop?: RunLimitBreach; readonly resumed?: Pick<ResumeReport, "orphanSessions"> | null }
+interface RunOutcome { readonly sessionId: string; readonly status: AgentStatus; readonly goalRounds?: GoalRoundsResult; readonly workflow?: WorkflowRunResult; readonly runLimit?: RunLimitBreach; readonly guardStop?: RunLimitBreach; readonly resumed?: Pick<ResumeReport, "orphanSessions"> | null; readonly orphanSessions?: ResumeReport["orphanSessions"] }
 
 export const WEB_SEARCH_SEARXNG_HELP = "opt-in web_search provider for workspace tools: a SearXNG JSON origin, also granted under web_search in the signed tools policy";
 
@@ -123,7 +123,7 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
     },
     dispose: () => { process.removeListener("SIGINT", onSigint); if (cancelTimer !== undefined) clearTimeout(cancelTimer); },
     reportRun: (outcome, priorTurnEndings, validationRequested) => {
-      const orphanSessions = outcome.resumed?.orphanSessions;
+      const orphanSessions = outcome.orphanSessions ?? outcome.resumed?.orphanSessions;
       const orphanNotice = orphanSessions === undefined ? {} : { orphanSessions };
       const warning = sessionOrphanWarning(orphanSessions?.count ?? 0);
       if (warning !== null) io.error(chalk.yellow(warning));

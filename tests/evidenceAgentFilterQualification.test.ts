@@ -12,6 +12,7 @@ import { lockVault } from "../src/vault/vault.js";
 import { workspaceKeyPem } from "./helpers/trustContext.js";
 import type { EvidenceEventType } from "../src/types.js";
 import { nativeMeta } from "./helpers/nativeEnvelope.js";
+import { verifyFreshSessionSeal } from "./helpers/sessionSealV2.js";
 
 const roots: string[] = [], records: Array<Record<string, unknown>> = [];
 let evidence: string;
@@ -86,14 +87,17 @@ function createFixture(name: string, tagged = false): Fixture {
     const events = ledger.getAllEvents(); expect(events.map(row => row.id)).toEqual(f.all);
     for (const row of events) expect(verify(null, Buffer.from(row.event_hash, "hex"), monitorPem, Buffer.from(row.writer_sig, "base64"))).toBe(true);
     const sessions = ledger.getAllSessions();
-    for (const session of sessions) expect(verify(null, Buffer.from(session.session_final_event_hash!, "hex"), monitorPem,
-      Buffer.from(session.session_seal_sig!, "base64"))).toBe(true);
+    for (const session of sessions) {
+      const tail = events.filter(event => event.session_id === session.session_id).at(-1);
+      expect(session.session_final_event_hash).toBe(tail?.event_hash);
+      expect(verifyFreshSessionSeal(session.session_id, tail?.event_hash ?? null, session.session_seal_sig, monitorPem)).toBe(true);
+    }
     records.push({ kind: "genuine-fixture", name, monitorId, pinCapturedBeforeRows: true, events, sessions,
       expectedIds: f.expected, allIds: f.all, independentEd25519RowsAndSeals: true });
   } finally { ledger.close(); }
   const integrity = verifyLedgerIntegrity(workspace, { expectedMonitorFingerprint: monitorId, trust });
   records.push({ kind: "pinned-integrity", name, integrity });
-  expect(integrity.chain.ok).toBe(true); expect(integrity.trustRoot.anchored).toBe(true);
+  expect(integrity.chain.ok, integrity.chain.errors.join("\n")).toBe(true); expect(integrity.trustRoot.anchored).toBe(true);
   return f;
 }
 

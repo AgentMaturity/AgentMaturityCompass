@@ -8,7 +8,7 @@ import { jsonlLockPath } from "../persistence/jsonl/jsonlEventLog.js";
 import type { SessionEventStore } from "../persistence/sessionEventStore.js";
 import type { EvidenceEvent, RuntimeName } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
-import { loadScopedSessionEventHistory, loadSessionEventHistory, SessionHistoryRefused, type SessionEventHistory } from "./sessionEventHistory.js";
+import { loadCompleteSessionEventHistory, loadScopedSessionEventHistory, SessionHistoryRefused, type SessionEventHistory } from "./sessionEventHistory.js";
 import { sessionResumeNotice, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
 import { hasCompleteJsonlRecords } from "./jsonlAppendBoundary.js";
 import { exactHistoryId } from "./sessionHistoryReader.js";
@@ -155,9 +155,9 @@ export function authenticateJsonlContinuation(options: JsonlContinuationOptions)
   if (options.agentId !== undefined) exactHistoryId(options.agentId, "agentId");
   const historyOptions = { workspace: options.workspace, verifyPayloads: options.verifyPayloads ?? true,
     ...(options.expectedMonitorFingerprint === undefined ? {} : { expectedMonitorFingerprint: options.expectedMonitorFingerprint }) };
-  const scoped = options.isolateOrphans && !options.allowSealed
+  const scoped = options.isolateOrphans
     ? loadScopedSessionEventHistory(historyOptions, "continuation", options.sessionId) : null;
-  const history = scoped?.history ?? loadSessionEventHistory(historyOptions);
+  const history = scoped?.history ?? loadCompleteSessionEventHistory(historyOptions);
   if (history.backend !== "jsonl") refuse("BACKEND_MISMATCH", "This recovery requires the original JSONL backend, not replacement history.");
   const rows = history.events.filter(row => row.session_id === options.sessionId).map(row => ({ ...row }));
   const record = history.sessions.find(value => value.session_id === options.sessionId);
@@ -175,9 +175,11 @@ export function authenticateJsonlContinuation(options: JsonlContinuationOptions)
   if (!hasCompleteJsonlRecords(history.workspace)) {
     refuse("INCOMPLETE_TAIL", "The history ends in an incomplete record. Restore complete original evidence; resume will not trim or rewrite it.");
   }
+  const orphanSessions = scoped === null ? undefined : sessionResumeNotice(scoped.findings);
   if (record.ended_ts !== null) {
     if (!options.allowSealed) refuse("SEALED", "This session is closed or archived. Its sealed history cannot be resumed; use an explicit fork where supported.");
-    return { history, rows, needsRecovery: false, pendingInputIds: [], unknownToolCallIds: [], unsettledRequestIds: [] };
+    return { history, rows, needsRecovery: false, pendingInputIds: [], unknownToolCallIds: [], unsettledRequestIds: [],
+      ...(orphanSessions === undefined ? {} : { orphanSessions }) };
   }
   const state = recoveryState(history, rows, options.sessionId);
   try { assertSessionOwnerAvailable(rows.at(-1)!); }
@@ -186,7 +188,6 @@ export function authenticateJsonlContinuation(options: JsonlContinuationOptions)
     throw error;
   }
   assertAccounting(history.workspace, rows, opening.agentId, state);
-  const orphanSessions = scoped === null ? undefined : sessionResumeNotice(scoped.findings);
   return { history, rows, ...state, ...(orphanSessions === undefined ? {} : { orphanSessions }) };
 }
 

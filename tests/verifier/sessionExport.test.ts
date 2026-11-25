@@ -1,13 +1,16 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getPublicKeyPem } from "../../src/crypto/keys.js";
+import { getPrivateKeyPem, getPublicKeyPem, signHexDigest } from "../../src/crypto/keys.js";
+import { registerSessionExportCommands } from "../../src/cli-session-export-commands.js";
 import { exportSessionBundle, verifySessionExport as verifyBundleExport } from "../../src/evidence/sessionExport.js";
 import { buildSessionExport, verifySessionExport } from "../../src/observability/sessionExport.js";
-import { renderSessionExportHtml } from "../../src/observability/sessionExportHtml.js";
+import { extractSessionExportJson, renderSessionExportHtml } from "../../src/observability/sessionExportHtml.js";
 import { openSessionEventStore } from "../../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../../src/session/sessionService.js";
+import * as liveSeals from "../../src/session/liveSessionSealVerification.js";
 import { signTrustList } from "../../src/trust/index.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
@@ -64,6 +67,120 @@ describe("amc-verify reads a session export", () => {
     expect(exitCode(report), "complete and sealed").toBe(4);
     expect(plainSummary(report)).toContain("unchanged, and every signature checks out");
     expect(plainSummary(report)).toContain("whether what it says is true was not checked");
+  });
+
+  it("reports legacy nonempty seals as weaker than identity-bound seals in both export formats", () => {
+    const sessionId = session(true);
+    const bundle = exportSessionBundle({ workspace, sessionId });
+    const doc = buildSessionExport({ workspace, sessionId, includeContent: false });
+    const trustOptions = trust();
+    const tail = bundle.rows.at(-1)!.event_hash;
+    const key = getPrivateKeyPem(workspace, "ledger-row");
+    const legacySeal = signHexDigest(tail, key);
+    const boundSeal = (id: string) =>
+      `amc.session-seal/v2:${signHexDigest(sha256Hex(JSON.stringify(["amc.session-seal", 2, id, tail])), key)}`;
+    const cases = [
+      ["identity-bound", boundSeal(sessionId), true],
+      ["legacy", legacySeal, true],
+      ["different identity", boundSeal("other-session"), false],
+      ["legacy signature tagged as v2", `amc.session-seal/v2:${legacySeal}`, false],
+      ["unknown seal version", boundSeal(sessionId).replace("/v2:", "/v3:"), false],
+    ] as const;
+    const legacyWarning = "legacy seal: not bound to its session; equal to a row signature";
+    for (const [label, signature, expected] of cases) {
+      const sealedBundle = { ...bundle, record: { ...bundle.record, session_seal_sig: signature } };
+      const sealedDoc = { ...doc, record: { ...doc.record!, session_seal_sig: signature } };
+      const html = renderSessionExportHtml(sealedDoc);
+      const embedded = extractSessionExportJson(html);
+      const legacy = label === "legacy";
+      const expectedStatus = legacy ? "not-evaluated" : expected ? "pass" : "fail";
+      expect(embedded.error, label).toBeNull();
+      const exportVerdicts = [verifyBundleExport({ bundle: sealedBundle, expectedMonitorFingerprint: doc.monitorKeyFingerprint }),
+        verifySessionExport(sealedDoc, { expectedFingerprint: doc.monitorKeyFingerprint }),
+        verifySessionExport(embedded.doc, { expectedFingerprint: doc.monitorKeyFingerprint })];
+      for (const verdict of exportVerdicts) {
+        expect(verdict.ok, label).toBe(expected && !legacy);
+        if (legacy) expect(verdict).toMatchObject({ integrity: "legacy-seal", errors: [], warnings: [legacyWarning] });
+      }
+      for (const artifact of [bytes(sealedBundle), bytes(sealedDoc), Buffer.from(html)]) {
+        const checked = verifyArtifact(artifact, trustOptions);
+        expect(checked.integrity.status, label).toBe(expectedStatus);
+        if (legacy) {
+          expect(checked).toMatchObject({ trusted: false, issuerAdmission: { status: "pass" } });
+          expect(checked.warnings).toContain(legacyWarning);
+          expect(plainSummary(checked)).toContain(legacyWarning);
+          expect(exitCode(checked)).toBe(3);
+          expect(verifyArtifact(artifact, { ...trustOptions, expectScope: { subject: "other-agent" } }).scope.status).toBe("fail");
+        }
+      }
+    }
+  });
+
+  it("requires successful live seal admission before exporting either format", () => {
+    const sessionId = session(true);
+    const bundle = exportSessionBundle({ workspace, sessionId });
+    const doc = buildSessionExport({ workspace, sessionId, includeContent: false });
+    const sealCheck = vi.spyOn(liveSeals, "verifyLiveSessionSeal").mockReturnValue(false);
+    try {
+      expect(() => exportSessionBundle({ workspace, sessionId })).toThrow("seal signature invalid");
+      expect(() => buildSessionExport({ workspace, sessionId, includeContent: false })).toThrow("seal signature invalid");
+      expect(verifyBundle(bundle, doc.monitorKeyFingerprint)).toBe(true);
+      expect(verifySessionExport(doc, { expectedFingerprint: doc.monitorKeyFingerprint }).ok).toBe(true);
+      const sessionStore = { workspace, backend: "sqlite" as const };
+      expect(verifyBundleExport({ bundle, expectedMonitorFingerprint: doc.monitorKeyFingerprint, sessionStore }).ok).toBe(false);
+      expect(verifySessionExport(doc, { expectedFingerprint: doc.monitorKeyFingerprint, sessionStore }).ok).toBe(false);
+    } finally { sealCheck.mockRestore(); }
+  });
+
+  it("requires a viewer's lifecycle record to name the exported session", () => {
+    const doc = buildSessionExport({ workspace, sessionId: session(true), includeContent: false });
+    const unrelatedRecord = { ...doc, record: { ...doc.record!, session_id: "other-session" } };
+    expect(verifySessionExport(unrelatedRecord, { expectedFingerprint: doc.monitorKeyFingerprint }).ok).toBe(false);
+    expect(verifyArtifact(bytes(unrelatedRecord), trust()).integrity.status).toBe("fail");
+  });
+
+  it("prints the legacy seal limitation and exits 3 in AMC verify-export", async () => {
+    const sessionId = session(true);
+    const bundle = exportSessionBundle({ workspace, sessionId });
+    const doc = buildSessionExport({ workspace, sessionId, includeContent: false });
+    const signature = signHexDigest(bundle.rows.at(-1)!.event_hash, getPrivateKeyPem(workspace, "ledger-row"));
+    const paths = [join(workspace, "legacy-bundle.json"), join(workspace, "legacy-viewer.html")];
+    writeFileSync(paths[0]!, JSON.stringify({ ...bundle, record: { ...bundle.record, session_seal_sig: signature } }));
+    writeFileSync(paths[1]!, renderSessionExportHtml({ ...doc, record: { ...doc.record!, session_seal_sig: signature } }));
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    const exit = vi.spyOn(process, "exit").mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
+    try {
+      for (const path of paths) {
+        for (const json of [false, true]) {
+          output.mockClear();
+          const program = new Command();
+          registerSessionExportCommands(program.command("session"));
+          await expect(program.parseAsync(["session", "verify-export", path, "--expect-monitor", doc.monitorKeyFingerprint,
+            ...(json ? ["--json"] : [])], { from: "user" })).rejects.toThrow("exit 3");
+          const text = output.mock.calls.map(args => args.join(" ")).join("\n");
+          const warning = "legacy seal: not bound to its session; equal to a row signature";
+          if (json) expect(JSON.parse(text)).toMatchObject({ ok: false, integrity: "legacy-seal", warnings: [warning],
+            report: { integrity: { status: "not-evaluated" }, trusted: false } });
+          else { expect(text).toContain("Session export integrity INCOMPLETE"); expect(text).toContain(warning); }
+        }
+      }
+    } finally { exit.mockRestore(); output.mockRestore(); }
+  });
+
+  it("reports the optional checkpoint check as unavailable for a valid portable v2 bundle", async () => {
+    const bundle = exportSessionBundle({ workspace, sessionId: session(true) });
+    const path = join(workspace, "portable-v2.json");
+    writeFileSync(path, JSON.stringify(bundle));
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    const exit = vi.spyOn(process, "exit").mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
+    try {
+      const program = new Command();
+      registerSessionExportCommands(program.command("session"));
+      await expect(program.parseAsync(["session", "verify-export", path, "--expect-monitor", bundle.descriptor.monitorKeyFingerprint,
+        "--require-seal-check", "--json"], { from: "user" })).rejects.toThrow("exit 3");
+      expect(JSON.parse(String(output.mock.lastCall?.[0]))).toMatchObject({ ok: false, status: "seal-check-unavailable", legacySeals: 0,
+        sealDowngradeChecked: false, report: { integrity: { status: "not-evaluated" }, trusted: false } });
+    } finally { exit.mockRestore(); output.mockRestore(); }
   });
 
   it("reads a session left open by /exit and says it is not sealed", () => {

@@ -16,6 +16,7 @@
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { openLedger, type AppendEvidenceInput, type Ledger } from "../ledger/ledger.js";
 import { ledgerFullFsync } from "../ledger/ledgerDurability.js";
+import { nativeStartTarget } from "../session/sessionNativeStart.js";
 import {
   SESSION_STORE_READ_ONLY,
   SESSION_STORE_SEALED,
@@ -39,11 +40,14 @@ export class SqliteSessionEventStore implements SessionEventStore {
   readonly readOnly: boolean;
 
   private readonly ledger: Ledger;
+  private readonly nativeStart?: { readonly target: string; readonly check: () => void };
   private closed = false;
 
   constructor(workspace: string, options: SessionStoreOpenOptions = {}) {
     this.workspace = workspace;
     this.readOnly = options.readOnly ?? false;
+    const target = this.readOnly ? undefined : nativeStartTarget(workspace, "sqlite", options.beforeWriterOpen);
+    if (target !== undefined && options.beforeWriterOpen) this.nativeStart = { target, check: options.beforeWriterOpen };
     this.ledger = openLedger(workspace, { readonly: this.readOnly });
     this.capabilities = {
       // Resolved at open, from the same knob the ledger's own pragma reads, so
@@ -58,6 +62,21 @@ export class SqliteSessionEventStore implements SessionEventStore {
 
   startSession(params: SessionStoreStartParams): void {
     this.assertWritable();
+    const start = this.nativeStart;
+    if (start === undefined) return this.writeStart(params);
+    if (params.sessionId !== start.target) throw new Error("The native writer is bound to a different session.");
+    // Reserve the write lock before the read-only preflight so no other writer
+    // can change the committed history between verification and the start record.
+    this.ledger.db.transaction(() => {
+      start.check();
+      if (this.ledger.db.prepare("SELECT 1 FROM evidence_events WHERE session_id = ? LIMIT 1").get(start.target)) {
+        throw new Error("The new native session identity already belongs to persisted history.");
+      }
+      this.writeStart(params);
+    }).immediate();
+  }
+
+  private writeStart(params: SessionStoreStartParams): void {
     if (this.readSessionRecord(params.sessionId) !== null) {
       throw new Error(`session already started: ${params.sessionId}`);
     }

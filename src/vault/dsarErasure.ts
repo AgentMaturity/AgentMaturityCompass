@@ -224,9 +224,13 @@ function assessHit(input: Input, hit: SessionSubjectHit, history: History, rows:
 export function executeSubjectErasure(input: Input): SubjectErasureResult {
   assertErasureAuthorization(input);
   const entry = (hit: SessionSubjectHit, outcome: Disposition) => ({ eventId: hit.eventId, field: hit.field, ...outcome });
-  let history: History;
+  let history: History | undefined;
   try { history = readBoundedSubjectEvidence(input.workspace, input.expectedMonitorFingerprint); }
-  catch { return { entries: input.hits.map(hit => entry(hit, { status: "manual-action", reason: "history-unavailable" })), auditEventIds: [] }; }
+  catch { /* No reference inventory is available. */ }
+  // Quarantined sessions are absent from these rows and may still reference the same spill.
+  if (!history || history.quarantinedSessions?.length) {
+    return { entries: input.hits.map(hit => entry(hit, { status: "manual-action", reason: "history-unavailable" })), auditEventIds: [] };
+  }
   const rows = new Map(history.rows.map(row => [row.id, row]));
   const inventory = inventorySessionSpillReferences({ workspace: history.workspace, events: history.rows,
     options: { expectedMonitorFingerprint: history.monitorFingerprint } });

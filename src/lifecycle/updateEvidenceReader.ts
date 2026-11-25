@@ -117,8 +117,10 @@ function jsonlSnapshot(workspace: string) {
   return { records, rowsById };
 }
 
-function verifyScopedSession(workspace: string, keys: readonly string[], id: string, session: VerifiedUpdateSession, native: boolean, checkPayloads = true): void {
+function verifyScopedSession(workspace: string, keys: readonly string[], id: string, session: VerifiedUpdateSession,
+  options: { native: boolean; backend: "sqlite" | "jsonl"; payloads?: false }): void {
   const { record, rows } = session;
+  const { native, backend } = options;
   const errors: string[] = [];
   if (!rows.length || rows.length > MAX_SESSION_ROWS || rows.some(row => row.session_id !== id)
     || new Set(rows.map(row => row.id)).size !== rows.length) throw new Error("Missing, duplicate or excessive session evidence");
@@ -133,9 +135,9 @@ function verifyScopedSession(workspace: string, keys: readonly string[], id: str
       if (index > 0 && row.prev_event_hash !== rows[index - 1]?.event_hash) errors.push("Noncontiguous operations evidence");
     }
   }
-  verifySeal(keys, record, rows, id, errors);
+  verifySeal(keys, record, rows, id, errors, { workspace, backend });
   if (errors.length) throw new Error(errors[0]);
-  if (!checkPayloads) return;
+  if (options.payloads === false) return;
   let payloadBytes = 0;
   for (const row of rows) {
     payloadBytes += readPayload(workspace, row)?.byteLength ?? 0;
@@ -193,12 +195,13 @@ export function openUpdateEvidence(workspace: string, trust?: TrustContext): Upd
     db, backend, trustRoot,
     verifySession(id, channel = "native") {
       if (channel === "native" && backend === "postgres") throw new Error("Scoped PostgreSQL session evidence is unavailable");
-      const session = channel === "native" && backend === "jsonl"
+      const source = channel === "native" && backend === "jsonl" ? "jsonl" : "sqlite";
+      const session = source === "jsonl"
         ? { record: (jsonl ??= jsonlSnapshot(workspace)).records.get(id), rows: jsonl.rowsById.get(id) ?? [] }
         : sqliteSession(db, id);
       if (!session?.record) return null;
       const verified = { record: session.record, rows: session.rows };
-      verifyScopedSession(workspace, keys, id, verified, channel === "native");
+      verifyScopedSession(workspace, keys, id, verified, { native: channel === "native", backend: source });
       return verified;
     },
     nativeSessionIdsInPeriod(since, until) {
@@ -232,7 +235,7 @@ export function readUpdateAuditInSession(workspace: string, sessionId: string, a
         throw new Error("Missing signed metadata-only update audit");
       }
       // The authorization lives entirely in signed metadata. Payload retention cannot expire a durable grant.
-      verifyScopedSession(workspace, keys, sessionId, session, false, false);
+      verifyScopedSession(workspace, keys, sessionId, session, { native: false, backend: "sqlite", payloads: false });
       const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
       if (meta.auditType !== auditType || meta.agentId !== agentId) throw new Error("Unexpected signed update audit identity");
       return { row, meta };

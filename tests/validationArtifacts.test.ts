@@ -12,6 +12,7 @@ import * as signingKeys from "../src/keys/signingKeys.js";
 import { verifyAuditorSignatureBytes } from "../src/org/orgSignatureBytes.js";
 import { getAgentPaths } from "../src/fleet/paths.js";
 import { openLedger } from "../src/ledger/ledger.js";
+import * as liveSeals from "../src/session/liveSessionSealVerification.js";
 import type { DiagnosticReport } from "../src/types.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -194,6 +195,14 @@ describe("validation evidence from workspace artifacts", () => {
     expect(original).toEqual([expect.objectContaining({ kind: "diagnostic", outcome: "violation" })]);
     rmSync(join(runsDir, `${body.runId}.json`));
     expect(references(collect(workspace)).filter(row => row.id === body.runId)).toEqual(original);
+    const seal = vi.spyOn(liveSeals, "verifyLiveSessionSeal").mockReturnValue(false);
+    try {
+      const rejected = collect(workspace);
+      expect(seal).toHaveBeenCalledWith(expect.objectContaining({ session_id: "diagnostic-verdict-run-violation" }),
+        expect.stringMatching(/^[a-f0-9]{64}$/), expect.any(Array), { workspace, backend: "sqlite" });
+      expect(references(rejected).map(row => row.id)).not.toContain(body.runId);
+      expect(rejected.unverifiable).toContainEqual(expect.objectContaining({ kind: "diagnostic", id: body.runId }));
+    } finally { seal.mockRestore(); }
     expect(references(collectValidationArtifacts({ workspace, agentId: "other", since: 0, now: Date.now() })).map(row => row.id)).not.toContain(body.runId);
   });
 

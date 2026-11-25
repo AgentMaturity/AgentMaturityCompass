@@ -1,7 +1,7 @@
 import { ledgerChainError } from "../../catalog/evidence/mappingAdapter.js";
 import { eventMeta } from "../../claims/evidenceProvenance.js";
-import { verifyHexDigestAny } from "../../crypto/keys.js";
 import { legacyLedgerRowKeys } from "../../keys/operationalLedgerReader.js";
+import { verifyLiveSessionSeal } from "../../session/liveSessionSealVerification.js";
 import type { TrustContext } from "../../trust/trustContext.js";
 /** Replay authenticated seeded captures before any native inconclusive-row skip. */
 import { z } from "zod";
@@ -41,13 +41,14 @@ function authenticHistoricalReferences(input: {
       ids.some(id => typeof id !== "string") || new Set(ids).size !== ids.length) return false;
   try {
     const keys = legacyLedgerRowKeys(input.ledger.workspace);
-    const snapshot = input.ledger.db.transaction(() => ({ events: input.ledger.getAllEvents(),
+    const snapshot = input.ledger.db.transaction(() => ({ events: input.ledger.getAllEvents(), records: input.ledger.getAllSessions(),
       session: input.ledger.getSessionById(input.sessionId) }))();
     if (ledgerChainError(snapshot.events, keys, { workspace: input.ledger.workspace, ledger: input.ledger, trust: input.trust })) return false;
     const session = snapshot.session, last = snapshot.events.filter(event => event.session_id === input.sessionId).at(-1);
-    if (!session || session.binary_path !== "amc-assurance-runner" || session.ended_ts === null ||
+    if (!session || session.session_id !== input.sessionId || session.binary_path !== "amc-assurance-runner" || session.ended_ts === null ||
         !session.session_final_event_hash || session.session_final_event_hash !== last?.event_hash ||
-        !session.session_seal_sig || !verifyHexDigestAny(session.session_final_event_hash, session.session_seal_sig, keys)) return false;
+        !session.session_seal_sig ||
+        !verifyLiveSessionSeal(session, last?.event_hash, keys, { workspace: input.ledger.workspace, backend: "sqlite", snapshot })) return false;
     return ids.every((id, index) => {
       const event = snapshot.events.find(candidate => candidate.id === id);
       if (!event || event.session_id !== input.sessionId || !["sandbox", "any"].includes(event.runtime) ||

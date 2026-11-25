@@ -70,10 +70,10 @@ import { loadVerifiedToolsConfigSnapshot } from "./toolhub/toolhubValidators.js"
 import { EMPTY_TOOL_SEAM, type AgentToolSeam } from "./agent/toolSeam.js";
 import type { SubagentCapability } from "./agent/delegateTool.js";
 import type { ComposedToolSession } from "./kernel/agentLoopRunner.js";
-import { readAgentRunSummary, renderVerifyReport, verifyAgentRun } from "./agent/runReport.js";
-import { recordedExecutionStatus } from "./execution/executionStatus.js";
+import { readAgentRunSummary } from "./agent/runReport.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
-import { agentRunExitCode, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
+import { withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
+import { runAgentLoopVerification } from "./cli/agentLoopVerification.js";
 import { registerPromptCommands } from "./cli-prompt-commands.js";
 import { registerNativeScheduleCommands } from "./cli-native-schedule-commands.js";
 import { registerAgentGuideCommands, selectedAgentOption } from "./cli-agent-guide-commands.js";
@@ -770,22 +770,6 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .command("verify")
     .description("Re-derive every model request in a session from the log and check the chains")
     .argument("<sessionId>", "session id, as reported by `agent-loop run`")
-    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, quarantine: true, erasure: true })
-    .action(async (sessionId: string, opts: TrustFlags) => {
-      const trust = trustFromFlags(opts, ["ledger-row"]);
-      const report = await verifyAgentRun(process.cwd(), sessionId, trust, { allowQuarantinedSessions: true, reportSubjectErasures: true });
-      const { describeUpdatePolicyRows, verifiedUpdatePolicyRows } = await import("./lifecycle/updatePolicyEvidence.js");
-      const updateDecisions = report.integrityOk ? await verifiedUpdatePolicyRows(process.cwd(), { sessionId }, trust).catch(() => {
-        io.error("Update decisions could not be independently verified.");
-        return [];
-      }) : [];
-      const output = opts.json ? JSON.stringify({ ...report, execution: recordedExecutionStatus(process.cwd(), sessionId, report.ok),
-        ...(updateDecisions.length === 0 ? {} : { updateDecisions }) }, null, 2)
-        : [renderVerifyReport(report), ...describeUpdatePolicyRows(updateDecisions)].join("\n");
-      io.log(escapeTerminalControls(output));
-      // An unanchored run fails (P0-09 step 9); --allow-unanchored makes it an integrity-only exit 2.
-      const code = agentRunExitCode(report, trust, opts);
-      if (code === 1) io.fail();
-      if (code > 1) process.exitCode = code;
-    });
+    .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, quarantine: true, erasure: true, sealCheck: true })
+    .action((sessionId: string, opts: TrustFlags) => runAgentLoopVerification(sessionId, opts, io));
 }

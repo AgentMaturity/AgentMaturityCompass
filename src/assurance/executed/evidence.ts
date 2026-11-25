@@ -4,9 +4,9 @@ import type { EvidenceItem } from "../../catalog/evidence/types.js";
 import { z } from "zod";
 import { ledgerChainError } from "../../catalog/evidence/mappingAdapter.js";
 import { effectiveTrustTier, eventMeta, readerTrustFor } from "../../claims/evidenceProvenance.js";
-import { verifyHexDigestAny } from "../../crypto/keys.js";
 import { getPurposeKeyHistory } from "../../keys/signingKeys.js";
 import { legacyLedgerRowKeys, type OperationalEvidenceOptions } from "../../keys/operationalLedgerReader.js";
+import { verifyLiveSessionSeal } from "../../session/liveSessionSealVerification.js";
 import { verifyReceipt } from "../../receipts/receipt.js";
 import { canonicalize } from "../../utils/json.js";
 import { sha256Hex } from "../../utils/hash.js";
@@ -85,7 +85,7 @@ export function loadExecutedEvidence(ledger: Ledger, ref: ExecutedEvidenceRefere
       const events = ledger.getAllEvents();
       const event = events.find(row => row.id === ref.eventId);
       const session = event ? ledger.getSessionById(event.session_id) : null;
-      return { events, event, session };
+      return { events, event, session, records: ledger.getAllSessions() };
     })();
     const { events, event, session } = snapshot;
     const chainError = ledgerChainError(events, keys, { ...options, workspace: ledger.workspace, ledger });
@@ -93,9 +93,11 @@ export function loadExecutedEvidence(ledger: Ledger, ref: ExecutedEvidenceRefere
     if (!event || event.session_id !== expected.sessionId || event.event_hash !== ref.eventSha256
       || event.event_type !== "test" || event.runtime !== "sandbox") return reject("Capture row does not match its reference or expected session");
     const last = events.filter(row => row.session_id === event.session_id).at(-1);
-    if (!session || session.binary_path !== "amc-assurance-runner" || session.ended_ts === null
+    if (!session || session.session_id !== event.session_id || session.binary_path !== "amc-assurance-runner" || session.ended_ts === null
       || !session.session_final_event_hash || !session.session_seal_sig || session.session_final_event_hash !== last?.event_hash
-      || !verifyHexDigestAny(session.session_final_event_hash, session.session_seal_sig, keys)) return reject("Capture session is not sealed");
+      || !verifyLiveSessionSeal(session, last?.event_hash, keys, { workspace: ledger.workspace, backend: "sqlite", snapshot })) {
+      return reject("Capture session is not sealed");
+    }
     if (![session.started_ts, session.ended_ts, event.ts, last?.ts].every(value => Number.isSafeInteger(value) && Number(value) >= 0)
       || event.ts < session.started_ts || event.ts > session.ended_ts || (last?.ts ?? -1) < session.started_ts
       || (last?.ts ?? Infinity) > session.ended_ts) return reject("Capture session time bounds are invalid");

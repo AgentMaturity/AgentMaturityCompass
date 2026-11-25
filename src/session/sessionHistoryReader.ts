@@ -10,6 +10,13 @@ export class SessionHistoryRefused extends Error {
     super(`${code}: ${message}`); this.name = "SessionHistoryRefused";
   }
 }
+export const WORKSPACE_ORPHAN_REMEDIATION = "Run amc session verify --orphans to review it. A workspace owner can acknowledge it with amc session verify --quarantine <id>.";
+
+export class WorkspaceHistoryOrphanRefused extends SessionHistoryRefused {
+  constructor(code: SessionHistoryRefusal, description: string, readonly reason: string) {
+    super(code, `${description} ${WORKSPACE_ORPHAN_REMEDIATION}`);
+  }
+}
 export class SessionHistoryLimit extends SessionHistoryRefused {
   constructor() { super("UNREADABLE", "The history exceeds the search limit."); }
 }

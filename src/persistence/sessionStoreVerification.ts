@@ -37,7 +37,8 @@ import { overflowRetryProblems } from "../session/overflowRetryRule.js";
 import { routeFailoverProblems } from "../session/routeFailoverRule.js";
 import { legacyLedgerRowKeys, operationalSessionProblems } from "../keys/operationalLedgerReader.js";
 import { boundProviderKey, keysetAnchoring } from "../keys/keyset.js";
-import { verifySessionRecords } from "./sessionRecordVerification.js";
+import { isLegacyEmptySeal, verifySessionRecords } from "./sessionRecordVerification.js";
+import { SessionSealVerification, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 import { admitKey } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { monitorPinFromEnv } from "../trust/monitorPinEnv.js";
@@ -59,6 +60,8 @@ export interface StoredSessionVerifyOptions {
   readonly expectedMonitorFingerprint?: string | null;
   /** Session lifecycle rows, when the caller can supply them. */
   readonly sessionRecords?: readonly SessionRecord[];
+  /** The physical store for a full, globally ordered snapshot. */
+  readonly sealBackend?: "sqlite" | "jsonl";
   /** Bounded local evidence snapshots cannot admit foreign history or reread delegated streams. */
   readonly localAuthorityOnly?: true;
 }
@@ -69,7 +72,7 @@ export interface StoredSessionTrustRoot {
   readonly expectedFingerprint: string | null;
 }
 
-export interface StoredSessionVerifyResult {
+export interface StoredSessionVerifyResult extends Partial<SessionSealDowngradeStatus> {
   readonly ok: boolean;
   readonly errors: readonly string[];
   readonly trustRoot: StoredSessionTrustRoot;
@@ -230,9 +233,10 @@ function verifySessionEnvelope(event: EvidenceEvent, tail: SessionTail, errors: 
   tail.envelopeHash = event.event_hash;
 }
 
-function verifyRecordTails(tails: readonly EventTail[], records: readonly SessionRecord[], keys: string[], errors: string[]): void {
+function verifyRecordTails(tails: readonly EventTail[], records: readonly SessionRecord[], keys: string[], errors: string[],
+  policy?: Parameters<typeof verifySessionRecords>[5]): void {
   // The shared lifecycle verifier reads only id, session_id and event_hash from these rows.
-  verifySessionRecords(tails as readonly EvidenceEvent[], records, keys, errors);
+  verifySessionRecords(tails as readonly EvidenceEvent[], records, keys, errors, undefined, policy);
 }
 
 function missingLifecycleFindings(tails: ReadonlyMap<string, SessionTail>, revisit?: RevisitEvents): string[] {
@@ -254,9 +258,16 @@ class StoredSessionVerifier {
   private readonly tails = new Map<string, SessionTail>();
   private readonly envelopeErrors: string[] = [];
   private readonly sealErrors: string[] = [];
+  private readonly cutover: SessionSealVerification | undefined;
+  private readonly sqliteEmptyRecords: SessionRecord[] = [];
 
   constructor(private readonly workspace: string, private readonly options: StreamOptions, private readonly seenEventId: SeenEventId,
-    private readonly authority: ReturnType<typeof verificationAuthority>, private readonly errors: string[], private readonly full: boolean) {}
+    private readonly authority: ReturnType<typeof verificationAuthority>, private readonly errors: string[], private readonly full: boolean) {
+    const backend = options.sealBackend;
+    if (backend !== undefined && options.requireSessionRecords && authority.active) {
+      this.cutover = new SessionSealVerification(workspace, backend);
+    }
+  }
 
   get active(): boolean { return this.authority.active; }
 
@@ -270,6 +281,7 @@ class StoredSessionVerifier {
     if (event.prev_event_hash !== this.globalHead) this.errors.push(`Event ${event.id} previous hash mismatch`);
     verifyRowIntegrity(this.authority.keys, event, this.errors);
     this.globalHead = event.event_hash;
+    this.cutover?.observe(event);
     const row = { id: event.id, session_id: event.session_id, event_hash: event.event_hash };
     const tail = this.tails.get(event.session_id) ?? { row, count: 0, expectedSeq: 0, envelopeHash: SESSION_GENESIS, hasRecord: false };
     tail.row = row;
@@ -287,7 +299,9 @@ class StoredSessionVerifier {
     this.phase = "records";
     const tail = this.tails.get(record.session_id);
     if (tail) tail.hasRecord = true;
-    verifyRecordTails(tail ? [tail.row] : [], [record], this.authority.keys, this.sealErrors);
+    if (this.cutover && this.options.sealBackend === "sqlite" && isLegacyEmptySeal(record)) this.sqliteEmptyRecords.push(record);
+    verifyRecordTails(tail ? [tail.row] : [], [record], this.authority.keys, this.sealErrors,
+      { rejectLegacyEmpty: this.options.sealBackend === "jsonl", cutover: this.cutover });
     return this.clean();
   }
 
@@ -297,7 +311,9 @@ class StoredSessionVerifier {
     const lifecycleErrors = this.options.requireSessionRecords ? missingLifecycleFindings(this.tails, revisit) : [];
     // Preserve the array verifier's finding order even though each event is visited only once on a clean snapshot.
     const errors = [...this.errors, ...this.envelopeErrors, ...fullErrors, ...lifecycleErrors, ...this.sealErrors];
+    const sealStatus = this.cutover?.finish(errors, this.sqliteEmptyRecords);
     return { ok: this.active && errors.length === 0, errors, trustRoot: this.authority.trustRoot,
+      ...sealStatus,
       ...(this.options.localAuthorityOnly && this.active ? { localRowKeys: this.authority.keys } : {}) };
   }
 }

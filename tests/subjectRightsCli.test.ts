@@ -90,6 +90,36 @@ test("a private search writes omissions to JSON without printing the query and e
   expect(process.exitCode).toBe(1);
 });
 
+test("human search coverage names quarantined sessions whose content was not searched", async () => {
+  const { cli } = program();
+  registerSessionCommands(cli);
+  const { output } = operator(["private-fixture-query"]);
+  vi.mocked(searchSessionSubjects).mockReturnValue({ rowsScanned: 3, sessionsScanned: 1, rowsChecked: 4, sessionsChecked: 3,
+    peakEventRows: null, complete: false, omissions: ["quarantined-sessions"], coverageFailures: [],
+    quarantinedSessions: ["archived-session-1", "archived-session-2"], contentOmissions: [{ code: "quarantined-sessions", count: 2, rows: [] }], hits: [], trustRoot: null });
+  await cli.parseAsync(["node", "amc", "session", "search", "-"]);
+  const printed = String(output.mock.calls[0]?.[0]);
+  expect(printed).toContain("2 quarantined sessions were skipped. AMC did not search their content.");
+  expect(printed).toContain("archived-session-1, archived-session-2");
+  expect(printed).not.toContain("private-fixture-query");
+  expect(process.exitCode).toBe(1);
+});
+
+test("a history refusal names the verification issue instead of a safety limit", async () => {
+  const { cli } = program();
+  registerSessionCommands(cli);
+  const { output } = operator(["private-fixture-query"]);
+  const historyRefusal = "TAMPERED: Session fixture has a legacy seal after the session seal format cutover.";
+  vi.mocked(searchSessionSubjects).mockReturnValue({ rowsScanned: 0, sessionsScanned: 0, rowsChecked: 4, sessionsChecked: 2,
+    peakEventRows: null, complete: false, omissions: ["history-unverified"], coverageFailures: ["history-unverified"],
+    historyRefusal, contentOmissions: [], hits: [], trustRoot: null });
+  await cli.parseAsync(["node", "amc", "session", "search", "-"]);
+  const printed = String(output.mock.calls[0]?.[0]);
+  expect(printed).toContain(historyRefusal);
+  expect(printed).not.toContain("retry with --deadline-ms");
+  expect(process.exitCode).toBe(1);
+});
+
 test("passes a raised deadline through both search commands and exits incomplete", async () => {
   const { cli } = program();
   const { workspace, output } = operator(["deadline-fixture", "deadline-fixture"]);

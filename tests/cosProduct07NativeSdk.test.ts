@@ -49,6 +49,7 @@ class ControlledPeer extends EventEmitter {
   readonly kill = vi.fn((signal: NodeJS.Signals) => { queueMicrotask(() => this.finish(null, signal)); return true; });
   onPrompt: ((frame: Frame) => void) | undefined;
   onLoad: ((frame: Frame) => void) | undefined;
+  onNew: ((frame: Frame) => void) | undefined;
   onSteer: ((frame: Frame) => void) | undefined;
   capabilities: Record<string, unknown> = { loadSession: true, promptCapabilities: { image: false },
     _meta: { "dev.agentmaturity.amc": { releaseSession: true, executionApi: 1, lineageFork: "verified-parent-reference" } } };
@@ -66,7 +67,7 @@ class ControlledPeer extends EventEmitter {
     switch (frame.method) {
       case "initialize": this.reply(frame, { protocolVersion: 1,
         agentInfo: { name: "agent-maturity-compass" }, agentCapabilities: this.capabilities }); break;
-      case "session/new": this.reply(frame, { sessionId: `controlled-${++this.sequence}` }); break;
+      case "session/new": if (this.onNew) this.onNew(frame); else this.reply(frame, { sessionId: `controlled-${++this.sequence}` }); break;
       case "session/prompt": this.prompts.set(sessionId, frame); this.onPrompt?.(frame); break;
       case "session/cancel": {
         const active = this.prompts.get(sessionId);
@@ -279,6 +280,14 @@ describe("P07 controlled native lifecycle and transport", () => {
     const resumed = await client.resumeSession("resumed");
     expect(resumed.orphanSessions).toEqual({ count: 1, sessionIds: ["other-session"] });
     expect(Object.isFrozen(resumed.orphanSessions?.sessionIds)).toBe(true);
+  });
+  test("new session exposes the ACP workspace notice on the existing read-only field", async () => {
+    const { client, peer } = await connect();
+    const orphanSessions = { count: 1, sessionIds: ["older-session"] };
+    peer.onNew = frame => peer.reply(frame, { sessionId: "new-session", _meta: { "dev.agentmaturity.amc": { orphanSessions } } });
+    const session = await client.newSession();
+    expect(session.orphanSessions).toEqual(orphanSessions);
+    expect(Object.isFrozen(session.orphanSessions?.sessionIds)).toBe(true);
   });
   test("malformed resume notice fails the peer before publishing a live handle", async () => {
     const { client, peer } = await connect();

@@ -34,6 +34,7 @@ import { readOperationalDelegationState } from "../../keys/operationalDelegation
 import { loadOpsPolicy } from "../../ops/policy.js";
 import { queueEvidenceEventSpan } from "../../observability/otelExporter.js";
 import { assertSessionWriteAllowed } from "../../session/sessionOwnership.js";
+import { SESSION_SEAL_V2_PREFIX, sessionSealDigest } from "../../trust/sessionSealFormat.js";
 import { workspaceSelfTrust } from "../../trust/trustContext.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
 import { sha256Hex } from "../../utils/hash.js";
@@ -242,8 +243,10 @@ export class PostgresSessionEventStore implements SessionEventStore {
       if (record.session_final_event_hash !== null || record.session_seal_sig !== null) throw new Error(SESSION_STORE_SEALED);
       const last = this.client.query(`SELECT event_hash FROM evidence_events WHERE chain_id = $1 AND session_id = $2 ORDER BY chain_seq DESC LIMIT 1`,
         [this.chainId, sessionId]).rows[0];
-      const finalEventHash = last === undefined ? EMPTY_SESSION_SEAL_DIGEST : String(last.event_hash);
-      const sealSig = this.signMonitorDigest(finalEventHash);
+      const tail = last === undefined ? null : String(last.event_hash);
+      const finalEventHash = tail ?? EMPTY_SESSION_SEAL_DIGEST;
+      const sealSig = this.unsignedSignatures ? "unsigned"
+        : SESSION_SEAL_V2_PREFIX + this.signMonitorDigest(sessionSealDigest(sessionId, tail));
       const endedTs = Date.now();
       const sealed = this.client.query(
         `UPDATE sessions SET ended_ts = $3, session_final_event_hash = $4, session_seal_sig = $5

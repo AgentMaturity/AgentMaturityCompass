@@ -27,8 +27,9 @@
  * for a process that died and the wrong one for a command that finished.
  */
 import { Context } from "./amcRuntime.js";
-import { createHash } from "node:crypto";
-import { SessionService } from "../session/sessionService.js";
+import { createHash, randomUUID } from "node:crypto";
+import { nativeStartNotice, startNativeSessionService } from "../session/nativeSessionService.js";
+import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
 import { amcVersion } from "../version.js";
 import type { ApprovalAsk, ApprovalDecision } from "../approvals/seam/approvalSeamTypes.js";
 import { approvalServices, APPROVAL_SEAM } from "./services/approvalServices.js";
@@ -52,6 +53,7 @@ export interface ComposedApprovalOptions {
 export interface ComposedApprovalOutcome {
   readonly sessionId: string;
   readonly decision: ApprovalDecision;
+  readonly orphanSessions?: SessionResumeNotice;
 }
 
 /** Read a composed service off the tree by the name its seam declares. */
@@ -94,14 +96,14 @@ function compositionDigestOf(options: ComposedApprovalOptions): string {
 export async function runComposedApproval(
   options: ComposedApprovalOptions
 ): Promise<ComposedApprovalOutcome> {
-  const session = new SessionService(options.workspace);
-  session.open({
+  const sessionId = randomUUID();
+  const session = startNativeSessionService(options.workspace, {
+    sessionId,
     agentId: options.agentId,
     harnessVersion: amcVersion,
     compositionDigest: compositionDigestOf(options),
     policyDigest: createHash("sha256").update(options.ask.actionClass).digest("hex")
   });
-  const sessionId = session.sessionId;
   const ctx = new Context();
   const fibers: { dispose(): Promise<void> }[] = [];
   let turnOpen = false;
@@ -127,7 +129,7 @@ export async function runComposedApproval(
     session.endTurn({ reason: decision.proceed ? "complete" : "blocked" });
     session.sealTurn();
     turnOpen = false;
-    return { sessionId, decision };
+    return { sessionId, decision, ...nativeStartNotice(session) };
   } finally {
     for (const fiber of [...fibers].reverse()) {
       await fiber.dispose();

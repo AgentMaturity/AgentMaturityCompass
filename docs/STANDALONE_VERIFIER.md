@@ -80,8 +80,8 @@ same report. It does no I/O. Bad options (a root that is not 64 hex, an invalid 
 5. P1-08 statements are verified as records; none is applied to admission. Only a counted trust list changes what is
    admitted.
 
-AMC's own verifiers and `amc-verify` use one admission rule, `src/trust/admissionRule.ts` (distrust, validity window
-and revocation at the verification time); the package compiles that file, which imports only Node built-ins. The one
+AMC's own verifiers and `amc-verify` share `src/trust/admissionRule.ts` for distrust, validity and revocation,
+and `src/trust/sessionSealFormat.ts` for seal encoding. Both files import only Node built-ins. The one
 difference: AMC's reports have no freshness result for it, so AMC refuses a claim after the verification time or before
 `validFrom` as `not-yet-valid` in issuer admission, where `amc-verify` reports it under freshness
 (`NOT_YET_VALID`, `CLAIMED_TIME_BEFORE_KEY_VALIDITY`). Both refuse the record.
@@ -147,6 +147,37 @@ transparency entry and is not checked offline (a warning says so).
 `--known-sequence` ids: an attestation's `subjectId`, a trust or revocation list's `listId`, a key rotation's
 `<workspaceId>/<purpose>` and a root rotation's `rootSetId`. A lower sequence is `REPLAYED_OR_SUPERSEDED` for an
 attestation and `ROLLBACK_DETECTED` for the P1-08 records.
+
+### Session export seals
+
+The seal field selects the signature format. A legacy seal signs the final event digest. The verifier checks that
+digest against the last authenticated row for the exported session. It reports `legacy seal: not bound to its
+session; equal to a row signature`. AMC's `session verify-export` reports `integrity: "legacy-seal"` and the
+standalone verifier reports `integrity.status: "not-evaluated"`. Both return exit 3 when the applicable checks
+find no other problem. The row signatures and issuer are still checked.
+
+`amc session verify-export --require-seal-check` exits 3 for an otherwise valid export because the file does not
+contain the source workspace's checkpoint. The JSON result reports `ok: false` and `status: "seal-check-unavailable"`.
+
+A version 2 seal signs a digest of a canonical payload containing the seal version, the exact session ID and the
+final event digest. The format has a separate value for an empty session. A legacy empty seal cannot establish
+that a particular session had no events. A session export requires authenticated event rows, so a seal alone
+cannot establish the contents of an export. A portable export cannot carry the source machine's seal cutover
+checkpoint. Without that checkpoint, the verifier cannot detect a change to the legacy seal format. Without a
+separate anchor on the source history, it cannot detect removal of the newest whole session either.
+
+An older verifier reads the version 2 seal as a legacy signature and can report `SIGNATURE_INVALID` for a valid
+new-format bundle. In that case the old verifier does not understand the seal format. Use a verifier that supports
+version 2 to check the artifact.
+
+On the machine that has the mark, replacing a new seal with an old-format one is detected. On any other machine,
+and for sessions older than the mark, old-format seals are accepted as before and cannot be told from forged ones.
+Use `amc session verify --require-seal-check` where that matters.
+
+For live checks of a single legacy seal when the source machine has a mark, AMC uses the reader's authenticated
+workspace history when available. If the reader holds only one session, AMC checks stored row metadata. That fallback
+checks at most 10,000 SQLite records per table and 64 MiB of SQLite database pages, or 64 MiB per JSONL log.
+If it cannot complete the check, AMC withholds the live seal verdict.
 
 ### Scoped attestation evidence and satisfaction
 

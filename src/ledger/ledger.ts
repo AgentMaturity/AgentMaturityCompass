@@ -39,6 +39,8 @@ import { queueEvidenceEventSpan } from "../observability/otelExporter.js";
 import { buildRetentionProofIndex, type RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { verifyAmcConfigSignature } from "../config/amcConfigSignature.js";
 import type { SessionWriteFence } from "../session/sessionOwnership.js";
+import { completeSqliteSessionSealBoundary, SessionSealOrigins, stageSqliteSessionSealBoundary } from "../session/sessionSealBoundary.js";
+import { SESSION_SEAL_V2_PREFIX, sessionSealDigest } from "../trust/sessionSealFormat.js";
 import { assertLedgerSessionAppend, assertLedgerSessionBatch, assertSessionNamespace, runImmediateTransaction } from "./ledgerSessionTransactions.js";
 
 export interface AppendEvidenceInput {
@@ -183,6 +185,7 @@ export class Ledger {
   readonly db: Database.Database;
   private readonly dbLease: SqliteConnectionLease | null;
   private readonly unsignedSignatures: boolean;
+  private readonly sealOrigins: SessionSealOrigins;
   private incidentStoreInitialized = false;
 
   // Cache the validated ops policy for this connection. New connections pick up policy changes.
@@ -198,6 +201,7 @@ export class Ledger {
 
   constructor(workspace: string, options: { readonly?: boolean; store?: LedgerStore } = {}) {
     this.workspace = workspace;
+    this.sealOrigins = new SessionSealOrigins(workspace, "sqlite");
     this.receiptWriter = options.readonly ? null : prepareReceiptWriter(workspace);
     this.monitorSigningKey = cachedSigningKey(workspace, "ledger-row");
     this.unsignedSignatures = process.env.AMC_NO_SIGN === "1";
@@ -586,8 +590,8 @@ export class Ledger {
       this.db.prepare(EVIDENCE_EVENT_INSERT_SQL).run(candidate.row);
       return candidate;
     });
+    if (!this.unsignedSignatures) this.sealOrigins.appended({ session_id: input.sessionId, id: prepared.result.id, event_hash: prepared.result.eventHash }, this.db);
     queueEvidenceEventSpan(prepared.row as unknown as EvidenceEvent, this.workspace);
-
     this.autoLinkEvidenceToOpenIncidents({
       eventId: prepared.result.id,
       eventType: input.eventType,
@@ -647,15 +651,14 @@ export class Ledger {
       }
     });
     for (const row of spanRows) {
+      if (!this.unsignedSignatures) this.sealOrigins.appended(row, this.db);
       queueEvidenceEventSpan(row, this.workspace);
     }
-
     if (autoLink) {
       for (const row of autoLinkRows) {
         this.autoLinkEvidenceToOpenIncidents(row);
       }
     }
-
     return results;
   }
 
@@ -795,9 +798,8 @@ export class Ledger {
         };
       });
     });
-
+    if (!this.unsignedSignatures) this.sealOrigins.appended(prepared.row, this.db);
     queueEvidenceEventSpan(prepared.row as unknown as EvidenceEvent, this.workspace);
-
     this.autoLinkEvidenceToOpenIncidents({
       eventId: id,
       eventType: input.eventType,
@@ -928,49 +930,33 @@ export class Ledger {
     capability?: symbol; /* only the A4 store holds one: it opens the reserved `a4-` namespace */ }): void {
     this.assertTrustedWriter();
     assertSessionNamespace(this.db, params.sessionId, params.binaryPath, params.capability);
-    this.db
-      .prepare(
-        `INSERT INTO sessions
+    const startedTs = Date.now();
+    this.db.prepare(`INSERT INTO sessions
         (session_id, started_ts, ended_ts, runtime, binary_path, binary_sha256, session_final_event_hash, session_seal_sig)
-        VALUES (@session_id, @started_ts, NULL, @runtime, @binary_path, @binary_sha256, NULL, NULL)`
-      )
+        VALUES (@session_id, @started_ts, NULL, @runtime, @binary_path, @binary_sha256, NULL, NULL)`)
       .run({
         session_id: params.sessionId,
-        started_ts: Date.now(),
+        started_ts: startedTs,
         runtime: params.runtime,
         binary_path: params.binaryPath,
         binary_sha256: params.binarySha256
       });
+    if (!this.unsignedSignatures) this.sealOrigins.started(params.sessionId, startedTs, this.db);
   }
 
   sealSession(sessionId: string): void {
     this.assertTrustedWriter();
-    const row = this.db
-      .prepare(
-        `SELECT event_hash FROM evidence_events
-         WHERE session_id = ?
-         ORDER BY rowid DESC
-         LIMIT 1`
-      )
-      .get(sessionId) as { event_hash: string } | undefined;
-
-    const finalHash = row?.event_hash ?? sha256Hex("EMPTY_SESSION");
-    const sealSig = this.signMonitorDigest(finalHash);
-
-    this.db
-      .prepare(
-        `UPDATE sessions
-         SET ended_ts = @ended_ts,
-             session_final_event_hash = @session_final_event_hash,
-             session_seal_sig = @session_seal_sig
-         WHERE session_id = @session_id`
-      )
-      .run({
-        ended_ts: Date.now(),
-        session_final_event_hash: finalHash,
-        session_seal_sig: sealSig,
-        session_id: sessionId
-      });
+    this.runImmediateTransaction(() => {
+      const tail = (this.db.prepare(`SELECT event_hash FROM evidence_events
+        WHERE session_id = ? ORDER BY rowid DESC LIMIT 1`).get(sessionId) as { event_hash: string } | undefined)?.event_hash;
+      const sealSig = this.unsignedSignatures ? "unsigned"
+        : SESSION_SEAL_V2_PREFIX + this.signMonitorDigest(sessionSealDigest(sessionId, tail ?? null));
+      const endedTs = Date.now();
+      const changed = this.db.prepare(`UPDATE sessions SET ended_ts = ?, session_final_event_hash = ?, session_seal_sig = ?
+        WHERE session_id = ?`).run(endedTs, tail ?? sha256Hex("EMPTY_SESSION"), sealSig, sessionId).changes;
+      if (changed !== 0 && !this.unsignedSignatures) stageSqliteSessionSealBoundary(this.workspace, this.db, sessionId, sealSig, endedTs);
+    });
+    if (!this.unsignedSignatures) completeSqliteSessionSealBoundary(this.workspace);
   }
 
   insertRun(record: Omit<RunRecord, "ts"> & { ts?: number }): void {

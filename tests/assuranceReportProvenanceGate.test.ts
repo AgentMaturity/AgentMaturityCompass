@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { getAgentPaths } from "../src/fleet/paths.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -9,6 +9,7 @@ import { verifiedAssuranceByPack } from "../src/compliance/evidenceBinding.js";
 import { latestAssuranceByPack, latestAssuranceReports, loadAssuranceReport, scanVerifiedAssuranceByPack, verifiedGovernorAssuranceSummary } from "../src/assurance/assuranceRunner.js";
 import { assuranceReportProvenance } from "../src/assurance/reportProvenance.js";
 import { startAssuranceSession } from "../src/assurance/evidenceWriters.js";
+import * as liveSeals from "../src/session/liveSessionSealVerification.js";
 import { writeProvenancedAssuranceReport } from "./helpers/provenancedAssurance.js";
 import { writeSealedReport } from "./helpers/sealedRun.js";
 
@@ -53,6 +54,12 @@ describe("assurance report provenance gate", () => {
     expect(scanVerifiedAssuranceByPack(window(ws)).byPack.get("injection")?.passCount).toBe(1);
     expect(latestAssuranceByPack(window(ws)).get("injection")?.failCount).toBe(1);
     expect(verifiedGovernorAssuranceSummary(ws, "default", 0, Date.now() + 10_000).packs.injection?.score).toBe(50);
+    const sealCheck = vi.spyOn(liveSeals, "verifyLiveSessionSeal").mockReturnValue(false);
+    try {
+      expect(assuranceReportProvenance(ws, report)).toMatchObject({ ok: false, reason: "PROVENANCE_LEDGER_INVALID" });
+      expect(sealCheck).toHaveBeenCalledWith(expect.objectContaining({ session_id: report.sessionId }), expect.any(String), expect.any(Array),
+        { workspace: ws, backend: "sqlite" });
+    } finally { sealCheck.mockRestore(); }
   });
 
   test("a sealed report with a score but no graded rows, or no session, is refused by every reader", () => {

@@ -9,6 +9,7 @@ import { verifyLedgerIntegrity as verifySqliteLedger } from "../src/ledger/ledge
 import { GATEWAY_SESSION_STALE_AFTER_MS } from "../src/ledger/sessionLiveness.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { SESSION_ENVELOPE_META_KEY } from "../src/session/sessionTypes.js";
+import { SESSION_SEAL_V2_PREFIX, sessionSealDigest } from "../src/trust/sessionSealFormat.js";
 import { expectSqliteMetadataParity } from "./helpers/sessionVerificationParity.js";
 
 /**
@@ -318,6 +319,7 @@ describe("the per-session chain earns its place against a re-signed forgery", ()
       const last = db
         .prepare("SELECT rowid rid, * FROM evidence_events ORDER BY rowid DESC LIMIT 1")
         .get() as Record<string, string | number> & { rid: number };
+      const sessionId = last.session_id as string;
       const meta = JSON.parse(last.meta_json as string) as Record<string, { seq: number }>;
       meta[SESSION_ENVELOPE_META_KEY]!.seq += 5; // break the sequence
       const newMetaJson = JSON.stringify(meta);
@@ -325,7 +327,7 @@ describe("the per-session chain earns its place against a re-signed forgery", ()
       const canonical = canonicalMetadataForHash({
         id: last.id as string,
         ts: last.ts as number,
-        sessionId: last.session_id as string,
+        sessionId,
         runtime: last.runtime as never,
         eventType: last.event_type as never,
         payloadPath: (last.canonical_payload_path ?? last.payload_path) as string | null,
@@ -344,8 +346,8 @@ describe("the per-session chain earns its place against a re-signed forgery", ()
       // Re-point and re-sign the session seal so the SEAL check also passes.
       db.prepare("UPDATE sessions SET session_final_event_hash=?, session_seal_sig=? WHERE session_id=?").run(
         newHash,
-        signHexDigest(newHash, monitorPem),
-        last.session_id
+        SESSION_SEAL_V2_PREFIX + signHexDigest(sessionSealDigest(sessionId, newHash), monitorPem),
+        sessionId
       );
       db.close();
 
@@ -356,6 +358,7 @@ describe("the per-session chain earns its place against a re-signed forgery", ()
       expect(v.chain.ok, "a re-signed session-chain break must still be caught").toBe(false);
       expect(v.chain.errors.join(" ")).toMatch(/session sequence mismatch/);
       expect(v.chain.errors.join(" "), "and NOT via the event_hash backstop").not.toMatch(/event_hash mismatch/);
+      expect(v.chain.errors.join(" "), "the fixture's seal must verify").not.toMatch(/seal signature invalid|legacy seal after/);
     } finally {
       cleanup();
     }

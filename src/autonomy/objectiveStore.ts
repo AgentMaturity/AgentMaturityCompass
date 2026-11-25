@@ -7,7 +7,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { assertOrgPairsCurrent, captureOrgPairs, orgPairBytes, prepareOrgPairsAsync } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { budgetMeta, budgetSessionAgent, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
-import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
+import { loadCompleteSessionEventHistory } from "../session/sessionEventHistory.js";
 import { assertSessionOwnerAvailable, readSessionWriter } from "../session/sessionOwnership.js";
 import { SessionService } from "../session/sessionService.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
@@ -152,7 +152,7 @@ function assertNoClaim(workspace: string, id: string): void {
 function priorRoundClosure(workspace: string, record: ObjectiveRecord): string {
   const round = record.currentRound;
   if (round === null) return "no-unresolved-round";
-  const history = loadSessionEventHistory({ workspace });
+  const history = loadCompleteSessionEventHistory({ workspace });
   const rows = history.events, meta = (row: (typeof rows)[number]) => JSON.parse(row.meta_json) as Record<string, unknown>;
   const claims = rows.filter(row => row.event_type === "audit" && meta(row).type === "native_schedule_claimed"
     && meta(row).scheduleId === record.scheduleId && meta(row).claimId === round.claimId);

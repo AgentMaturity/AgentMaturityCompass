@@ -20,13 +20,16 @@
  * than as a quietly missing rule.
  */
 import { eventMeta } from "../claims/evidenceProvenance.js";
-import { getPublicKeyHistory, verifyHexDigestAny } from "../crypto/keys.js";
+import { getPublicKeyHistory } from "../crypto/keys.js";
 import { openSessionEventStore, resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { extractEnvelope, SESSION_GENESIS } from "../session/sessionTypes.js";
 import { merkleRoot } from "../session/sessionMerkle.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { sessionRootDescriptorSchema, type SessionRootDescriptor } from "./sessionAnchorSchema.js";
 import { operationalEvidenceProblems } from "../keys/operationalLedgerReader.js";
+import { verifySessionSealSignature } from "../persistence/sessionRecordVerification.js";
+import { verifyLiveSessionSeal } from "../session/liveSessionSealVerification.js";
+import type { SessionStoreBackendId } from "../persistence/sessionEventStore.js";
 import { verifyMonitorTrustRoot, verifyRowIntegrity } from "../persistence/sessionStoreVerification.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { monitorPinFromEnv } from "../trust/monitorPinEnv.js";
@@ -108,10 +111,15 @@ export function verifySeal(
   record: SessionRecord | null,
   rows: readonly EvidenceEvent[],
   sessionId: string,
-  errors: string[]
+  errors: string[],
+  scope?: Parameters<typeof verifyLiveSessionSeal>[3]
 ): void {
   if (record === null) {
     errors.push(`session ${sessionId} has no lifecycle row`);
+    return;
+  }
+  if (record.session_id !== sessionId) {
+    errors.push("the lifecycle row belongs to another session");
     return;
   }
   if (record.ended_ts === null || record.session_final_event_hash === null) {
@@ -119,20 +127,20 @@ export function verifySeal(
     return;
   }
   const last = rows[rows.length - 1];
-  if (last !== undefined && record.session_final_event_hash !== last.event_hash) {
+  if (last === undefined) {
+    errors.push(`session ${sessionId} has no events`);
+    return;
+  }
+  if (record.session_final_event_hash !== last.event_hash) {
     errors.push(
       `Session ${sessionId} seal names ${record.session_final_event_hash.slice(0, 16)}… ` +
         `but its last event is ${last.event_hash.slice(0, 16)}…`
     );
   }
-  // Checking only which hash the seal names would let anyone write a seal row;
-  // checking only the signature would let a sealer commit to a hash of its
-  // choosing. Both together are what make the seal mean "this monitor says this
-  // session ended here". Same pairing as `verifySessionRecords`.
-  if (
-    record.session_seal_sig === null ||
-    !verifyHexDigestAny(record.session_final_event_hash, record.session_seal_sig, [...monitorKeys])
-  ) {
+  const verified = typeof record.session_seal_sig === "string" && (scope === undefined
+    ? verifySessionSealSignature(sessionId, record.session_final_event_hash, record.session_seal_sig, monitorKeys)
+    : verifyLiveSessionSeal(record, last.event_hash, monitorKeys, scope));
+  if (!verified) {
     errors.push(`Session ${sessionId} seal signature invalid`);
   }
 }
@@ -202,9 +210,8 @@ export function describeSessionRows(sessionId: string, rows: readonly EvidenceEv
 /**
  * Builds the descriptor for a session from rows already read out of a store.
  *
- * Separated from `readSessionRootDescriptor` so a caller that already holds the
- * rows (a test, a batch anchoring pass) pays for one store open, and so the
- * derivation itself is exercisable without a workspace on disk beyond the keys.
+ * A caller can supply already-read session rows. With a local mark, a legacy
+ * seal also needs its position in the authenticated physical store.
  */
 export function buildSessionRootDescriptor(params: {
   workspace: string;
@@ -212,6 +219,7 @@ export function buildSessionRootDescriptor(params: {
   rows: readonly EvidenceEvent[];
   record: SessionRecord | null;
   options?: SessionRootDescriptorOptions;
+  backend?: SessionStoreBackendId;
 }): SessionRootDescriptor {
   const { workspace, sessionId, rows, record } = params;
   const errors: string[] = [];
@@ -225,11 +233,12 @@ export function buildSessionRootDescriptor(params: {
   if (rows.length === 0) {
     throw new SessionAnchorError(sessionId, [...errors, `session ${sessionId} has no events`]);
   }
+  if (rows.some((row) => row.session_id !== sessionId)) errors.push("a row belongs to another session");
   // The per-row and seal checks take the keys as a value so `src/evidence/sessionExport.ts` can run them offline
   // against the keys an export carries (SH-TRUST-06); here they are the workspace's own monitor key history.
   const monitorKeys = getPublicKeyHistory(workspace, "monitor");
   verifySessionRows(monitorKeys, rows, errors);
-  verifySeal(monitorKeys, record, rows, sessionId, errors);
+  verifySeal(monitorKeys, record, rows, sessionId, errors, { workspace, backend: params.backend ?? resolveSessionStoreBackend(workspace) });
 
   const openEvent = rows[0]!;
   const closeEvent = rows[rows.length - 1]!;
@@ -276,7 +285,8 @@ export function readSessionRootDescriptor(
       sessionId,
       rows: store.readSessionEvents(sessionId),
       record: store.readSessionRecord(sessionId),
-      options
+      options,
+      backend: store.backendId
     });
   } finally {
     store.close();

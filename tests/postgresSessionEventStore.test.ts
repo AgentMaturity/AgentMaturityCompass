@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
+import { getPublicKeyPem, verifyHexDigest } from "../src/crypto/keys.js";
 import { openSessionEventStore, readSessionStoreMarker } from "../src/persistence/openSessionEventStore.js";
 import { migrateSqliteToPostgres } from "../src/persistence/postgres/postgresMigration.js";
 import { verifySignedMigrationReceipt } from "../src/ledger/signedMigrationReceipt.js";
@@ -19,6 +20,7 @@ import { readBudgetEvents } from "../src/budgets/nativeBudgetUsage.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
 import { verifyStoredSessionEvents } from "../src/persistence/sessionStoreVerification.js";
 import { embedEnvelope, SESSION_GENESIS } from "../src/session/sessionTypes.js";
+import { decodeSessionSeal } from "../src/trust/sessionSealFormat.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import {
   compareBackendDeterminism,
@@ -76,6 +78,23 @@ function workspace(): string {
   writeUrl(created.workspace);
   return created.workspace;
 }
+
+it("Postgres writes session-bound seals for both nonempty and rowless sessions", () => {
+  const ws = workspace();
+  const store = openPg(ws);
+  try {
+    for (const [sessionId, empty] of [["seal-with-tail", false], ["seal-without-tail", true]] as const) {
+      store.startSession({ sessionId, runtime: "unknown", binaryPath: "pg-test", binarySha256: sha256Hex("seal-fixture") });
+      const tail = empty ? null : store.appendSessionEvent({ sessionId, runtime: "unknown", eventType: "audit", meta: {} }).eventHash;
+      const seal = store.sealSession(sessionId);
+      const decoded = decodeSessionSeal(seal.sealSig);
+      expect(decoded?.version).toBe(2);
+      expect(verifyHexDigest(sha256Hex(JSON.stringify(["amc.session-seal", 2, sessionId, tail])), decoded!.signature,
+        getPublicKeyPem(ws, "monitor"))).toBe(true);
+      expect(store.readSessionRecord(sessionId)?.session_seal_sig).toBe(seal.sealSig);
+    }
+  } finally { store.close(); }
+}, TIMEOUT_MS);
 
 function openPg(ws: string, options: { readOnly?: boolean; timeoutMs?: number } = {}): PostgresSessionEventStore {
   process.env[POSTGRES_URL_FILE_ENV] = join(pgDir(ws), "url");

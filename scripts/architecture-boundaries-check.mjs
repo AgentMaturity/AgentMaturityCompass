@@ -177,10 +177,11 @@ for (const file of walkSources("src")) {
 // ── The standalone verifier imports nothing but Node (P1-06) ─────────────
 //
 // packages/verifier ships with no dependencies so a third party can verify AMC records without AMC, a registry or a
-// workspace. Its source, bin and conformance runner may import only node: built-ins, modules inside the package and the
-// one admission rule AMC shares with it (src/trust/admissionRule.ts), which itself may import only node: built-ins.
+// workspace. Its source, bin and conformance runner may import only node: built-ins, modules inside the package and
+// the named shared files below. Each shared file may import only node: built-ins.
 const VERIFIER_ROOT = "packages/verifier";
-const SHARED_RULE = "src/trust/admissionRule.ts";
+const SHARED_VERIFIER_SOURCES = ["src/trust/admissionRule.ts", "src/trust/sessionSealFormat.ts"];
+const sharedVerifierTargets = new Set(SHARED_VERIFIER_SOURCES.map(file => join(root, file)));
 function verifierFiles(dir, out = []) {
   if (!existsSync(join(root, dir))) return out;
   for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
@@ -195,15 +196,17 @@ for (const file of ["src", "bin", "conformance"].flatMap(dir => verifierFiles(`$
   for (const [, specifier] of source.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'`]([^"'`]+)["'`]/g)) {
     const relative = specifier.startsWith("./") || specifier.startsWith("../");
     const target = join(root, file, "..", specifier);
-    const inside = relative && (target.startsWith(join(root, VERIFIER_ROOT) + "/") || target.replace(/\.js$/, ".ts") === join(root, SHARED_RULE));
+    const inside = relative && (target.startsWith(join(root, VERIFIER_ROOT) + "/") || sharedVerifierTargets.has(target.replace(/\.js$/, ".ts")));
     if (!specifier.startsWith("node:") && !inside) {
       fail(`${file} imports "${specifier}"; ${VERIFIER_ROOT} may import only node: built-ins and its own modules (P1-06).`);
     }
   }
 }
 
-for (const [, specifier] of readFileSync(join(root, SHARED_RULE), "utf8").matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'`]([^"'`]+)["'`]/g)) {
-  if (!specifier.startsWith("node:")) fail(`${SHARED_RULE} imports "${specifier}"; the admission rule the standalone verifier compiles may import only node: built-ins (P1-06).`);
+for (const file of SHARED_VERIFIER_SOURCES) {
+  for (const [, specifier] of readFileSync(join(root, file), "utf8").matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'`]([^"'`]+)["'`]/g)) {
+    if (!specifier.startsWith("node:")) fail(`${file} imports "${specifier}"; shared standalone verifier sources may import only node: built-ins (P1-06).`);
+  }
 }
 
 // ── Private signing keys are taken per purpose (P1-08) ───────────────────

@@ -36,6 +36,8 @@ interface SessionSubjectSearchResult extends Readonly<SubjectHistoryProgress> {
   readonly omissions: readonly SubjectSearchOmission[];
   readonly coverageFailures: readonly SearchCoverageFailure[];
   readonly contentOmissions: readonly ContentOmission[];
+  readonly quarantinedSessions?: readonly string[];
+  readonly historyRefusal?: string;
   readonly rowsScanned: number;
   readonly sessionsScanned: number;
   readonly trustRoot: { readonly monitorFingerprint: string; readonly anchored: boolean } | null;
@@ -73,11 +75,13 @@ function textMatch(text: string, normalized: string, id: string, detectorValues:
   return value === undefined ? null : { matchKind: "detector", wholeField: text.trim() === value, value };
 }
 
+function unsafeAddress(address: string, identifiers: readonly string[]): boolean {
+  if (!SAFE_ADDRESS.test(address) || identifiers.some(id => normal(address).includes(normal(id).trim()))) return true;
+  return !STANDARD_UUID.test(address) && findPIISpans(address).length > 0;
+}
+
 function hasUnsafeAddress(row: EvidenceEvent, identifiers: readonly string[]): boolean {
-  return [row.id, row.session_id].some(address => {
-    if (!SAFE_ADDRESS.test(address) || identifiers.some(id => normal(address).includes(normal(id).trim()))) return true;
-    return !STANDARD_UUID.test(address) && findPIISpans(address).length > 0;
-  });
+  return unsafeAddress(row.id, identifiers) || unsafeAddress(row.session_id, identifiers);
 }
 
 function scanRow(workspace: string, row: EvidenceEvent, identifiers: readonly string[], limits: {
@@ -132,13 +136,14 @@ function matchesFor(workspace: string, identifiers: readonly string[], fingerpri
   const matches: Array<SessionSubjectHit & { value: string }> = [];
   const progress: SubjectHistoryProgress = { rowsChecked: 0, sessionsChecked: 0, peakEventRows: null };
   let trustRoot: SessionSubjectSearchResult["trustRoot"] = null;
+  let quarantinedSessions: readonly string[] | undefined, historyRefusal: string | undefined;
   let rowsScanned = 0, bytes = 0;
   const done = () => {
     if (performance.now() >= deadline) failures.add("time-limit");
     return failures.has("time-limit") || failures.has("text-budget");
   };
   try {
-    trustRoot = visitSubjectEvidence(workspace, deadline, fingerprint, progress, (canonicalWorkspace, row) => {
+    const coverage = visitSubjectEvidence(workspace, deadline, fingerprint, progress, (canonicalWorkspace, row) => {
       if (done()) return;
       const rowOmissions = new Set<ContentOmissionCode>();
       const rowMatches = scanRow(canonicalWorkspace, row, identifiers, {
@@ -153,13 +158,20 @@ function matchesFor(workspace: string, identifiers: readonly string[], fingerpri
       if (rowMatches.length > slots) pending.add(row, "hit-limit", rowMatches.length - slots);
       matches.push(...rowMatches.slice(0, slots));
     });
+    const { monitorFingerprint, anchored } = coverage;
+    trustRoot = { monitorFingerprint, anchored };
+    quarantinedSessions = coverage.quarantinedSessions;
   } catch (error) {
     failures.add(error instanceof SubjectHistoryRefused ? error.code : "history-unverified");
+    if (error instanceof SubjectHistoryRefused) historyRefusal = error.detail;
   }
   const contentOmissions = trustRoot === null ? [] : [...pending.classes.values()];
+  if (quarantinedSessions?.length) contentOmissions.push({ code: "quarantined-sessions", count: quarantinedSessions.length, rows: [] });
   const coverageFailures = [...failures];
   const omissions: SubjectSearchOmission[] = [...coverageFailures, ...contentOmissions.map(entry => entry.code)];
   return { matches: trustRoot === null ? [] : matches, omissions, coverageFailures, contentOmissions, rowsScanned,
+    ...(quarantinedSessions?.length ? { quarantinedSessions: quarantinedSessions.filter(id => !unsafeAddress(id, identifiers)) } : {}),
+    ...(historyRefusal === undefined ? {} : { historyRefusal }),
     sessionsScanned: sessions.size, ...progress, trustRoot };
 }
 
@@ -177,9 +189,10 @@ function matchKey(hit: SessionSubjectHit): string {
 export function readVerifiedSubjectMatches(workspace: string, approved: readonly SessionSubjectHit[], identifiers: readonly string[], fingerprint?: string, deadlineMs?: number) {
   const input = subjectIdentifiers(workspace, identifiers);
   if (!Array.isArray(approved) || approved.length > MAX_HITS) throw new Error("The reviewed hit list exceeds the export limit.");
-  const { matches, omissions, coverageFailures, contentOmissions } = matchesFor(workspace, input, fingerprint, deadlineMs);
+  const { matches, omissions, coverageFailures, contentOmissions, quarantinedSessions, historyRefusal } = matchesFor(workspace, input, fingerprint, deadlineMs);
   const reviewed = new Set(approved.map(matchKey));
   const selected = matches.filter(match => reviewed.has(matchKey(match)));
   if (selected.length !== reviewed.size) { omissions.push("reviewed-hit-unavailable"); coverageFailures.push("reviewed-hit-unavailable"); }
-  return { matches: selected, complete: omissions.length === 0, omissions, coverageFailures, contentOmissions };
+  return { matches: selected, complete: omissions.length === 0, omissions, coverageFailures, contentOmissions,
+    ...(quarantinedSessions === undefined ? {} : { quarantinedSessions }), ...(historyRefusal === undefined ? {} : { historyRefusal }) };
 }

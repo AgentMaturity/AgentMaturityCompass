@@ -42,6 +42,9 @@ import { readSessionStoreMarker } from "../persistence/openSessionEventStore.js"
 import { describeSessionOrphan, findSessionLifecycleOrphans, sessionLifecycleIdentityErrors, verifySessionRecords } from "../persistence/sessionRecordVerification.js";
 import { resolveSessionOrphanDispositions, VERIFIED_WITH_QUARANTINE, type QuarantineVerification, type SessionOrphanFinding } from "../session/sessionOrphanDisposition.js";
 import { oneLineText } from "../utils/terminalEscape.js";
+import { selectSqliteSealPrefix, verifySqliteSessionSeal } from "../session/sqliteSessionSealVerification.js";
+import { combinedSealDowngradeStatus, recordSessionSealStatus, sessionSealVerification, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
+import { quarantineJournalProblems } from "../session/sessionQuarantineJournal.js";
 import type { EvidenceEvent } from "../types.js";
 import { admitKey, type IssuerAdmission } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
@@ -60,7 +63,7 @@ import { gatewaySealWitnesses } from "./interruptedSessions.js";
  */
 export const SESSION_STALE_AFTER_MS = 60_000;
 
-export interface VerifyResult extends Partial<QuarantineVerification> {
+export interface VerifyResult extends Partial<QuarantineVerification>, Partial<SessionSealDowngradeStatus> {
   /** Everything below, conjoined. Unchanged: no caller gets a weaker verdict. */
   ok: boolean;
   /** Every error, in one list. Unchanged: no caller loses information. */
@@ -223,9 +226,10 @@ export function verifyEvidenceEventIntegrity(input: {
   if (retentionProofs && !retentionProofs.ok) errors.push(...retentionProofs.errors);
   const notEvaluated: string[] = [];
   verifyEvidencePayload(event, input.ledger.workspace, errors, undefined, retentionProofs, notEvaluated, input.blobKeyOptional);
+  const sealPrefix = input.requireSealedSession ? selectSqliteSealPrefix(input.ledger, event) : undefined;
   const prefix = input.ledger.db.prepare(
     "SELECT * FROM evidence_events WHERE rowid <= ? ORDER BY rowid ASC"
-  ).all(event.row_id) as EvidenceEvent[];
+  ).all(sealPrefix?.lastRowId ?? event.row_id) as EvidenceEvent[];
   let previousHash = "GENESIS";
   for (const prefixEvent of prefix) {
     if (prefixEvent.prev_event_hash !== previousHash) {
@@ -268,24 +272,8 @@ export function verifyEvidenceEventIntegrity(input: {
     }
   }
 
-  if (input.requireSealedSession) {
-    const session = input.ledger.db.prepare(
-      "SELECT session_final_event_hash, session_seal_sig FROM sessions WHERE session_id = ? LIMIT 1"
-    ).get(event.session_id) as { session_final_event_hash: string | null; session_seal_sig: string | null } | undefined;
-    const last = input.ledger.db.prepare(
-      "SELECT event_hash FROM evidence_events WHERE session_id = ? ORDER BY rowid DESC LIMIT 1"
-    ).get(event.session_id) as { event_hash: string } | undefined;
-    if (!session || !session.session_final_event_hash || !session.session_seal_sig || !last) {
-      errors.push(`Session ${event.session_id} missing seal`);
-    } else {
-      if (session.session_final_event_hash !== last.event_hash) errors.push(`Session ${event.session_id} final hash mismatch`);
-      if (!verifyHexDigestAny(session.session_final_event_hash, session.session_seal_sig, monitorKeys)) {
-        errors.push(`Session ${event.session_id} seal signature invalid`);
-      }
-    }
-  }
-
-  return { ...chainOnlyResult(errors), ...(notEvaluated.length ? { payloadsNotEvaluated: notEvaluated } : {}) };
+  const sealStatus = sealPrefix?.verify(prefix, monitorKeys, errors);
+  return { ...chainOnlyResult(errors), ...sealStatus, ...(notEvaluated.length ? { payloadsNotEvaluated: notEvaluated } : {}) };
 }
 
 /**
@@ -410,10 +398,11 @@ interface SessionLifecycle {
   orphans?: readonly SessionOrphanFinding[];
   orphanWarnings?: readonly string[];
   rollbackChecked?: boolean;
+  sealStatus?: SessionSealDowngradeStatus;
 }
 
 /** P0-14: the native session a continuation resumes; every recorded row and every present seal is still checked. */
-interface LiveScope { readonly targetSessionId: string }
+interface LiveScope { readonly targetSessionId?: string }
 
 function verifySessions(
   ledger: Ledger,
@@ -427,6 +416,7 @@ function verifySessions(
   const monitorKeys = legacyLedgerRowKeys(workspace);
   const sessions = ledger.getAllSessions();
   const events = ledger.getAllEvents();
+  const cutover = sessionSealVerification(workspace, "sqlite", events);
 
   // One pass gathers the per-session facts. lastEvent* take the final value
   // because events arrive in rowid (append) order, so the last write wins.
@@ -453,7 +443,7 @@ function verifySessions(
   }
 
   const knownSessionIds = new Set(sessions.map((session) => session.session_id));
-  if (continuation) {
+  if (continuation?.targetSessionId !== undefined) {
     const opening = events.find(event => event.session_id === continuation.targetSessionId);
     const envelope = opening ? extractEnvelope(opening.meta_json) : null;
     if (!knownSessionIds.has(continuation.targetSessionId) || opening?.event_type !== "session/open"
@@ -472,7 +462,7 @@ function verifySessions(
     scope, ...liveness, ...(continuation ? { targetSessionId: continuation.targetSessionId } : {}) }) : undefined;
   const admitted = new Set(resolved?.findings.filter(finding => finding.sessionId !== continuation?.targetSessionId
     && (finding.disposition === "quarantined" || finding.disposition === "isolated")).map(finding => finding.sessionId));
-  errors.push(...(resolved?.warnings ?? []));
+  errors.push(...quarantineJournalProblems(resolved?.warnings ?? []));
   for (const event of events) {
     if (!knownSessionIds.has(event.session_id) && !admitted.has(event.session_id)) {
       errors.push(`Event ${event.id} references missing session ${event.session_id}`);
@@ -499,16 +489,11 @@ function verifySessions(
     const isAgentSession =
       openedSessions.has(session.session_id) || agentSessions.has(session.session_id);
     const isClosed = closedSessions.has(session.session_id);
-    const expectedFinalHash = lastEventHashBySession.get(session.session_id) ?? sha256Hex("EMPTY_SESSION");
-    // Continuation never treats a supplied seal as optional, including an
-    // inconsistent seal attached to a native session with no session/close.
-    if (continuation && isAgentSession && !isClosed
-      && (session.session_final_event_hash !== null || session.session_seal_sig !== null)) {
-      if (!session.session_final_event_hash || !session.session_seal_sig) errors.push(`Session ${session.session_id} missing seal`);
-      else {
-        if (session.session_final_event_hash !== expectedFinalHash) errors.push(`Session ${session.session_id} final hash mismatch`);
-        if (!verifyHexDigestAny(session.session_final_event_hash, session.session_seal_sig, monitorKeys)) errors.push(`Session ${session.session_id} seal signature invalid`);
-      }
+    const tailHash = lastEventHashBySession.get(session.session_id);
+    // A present seal still needs authentication on an unclosed native session.
+    if (isAgentSession && !isClosed
+      && (session.ended_ts !== null || session.session_final_event_hash !== null || session.session_seal_sig !== null)) {
+      verifySqliteSessionSeal(session, tailHash, monitorKeys, errors, cutover);
     }
 
     // An agent session with no chained, signed session/close is live, not broken.
@@ -545,15 +530,7 @@ function verifySessions(
       errors.push(`Session ${session.session_id} missing seal`);
       continue;
     }
-    let sealOk = true;
-    if (session.session_final_event_hash !== expectedFinalHash) {
-      errors.push(`Session ${session.session_id} final hash mismatch`);
-      sealOk = false;
-    }
-    if (!verifyHexDigestAny(session.session_final_event_hash, session.session_seal_sig, monitorKeys)) {
-      errors.push(`Session ${session.session_id} seal signature invalid`);
-      sealOk = false;
-    }
+    const sealOk = verifySqliteSessionSeal(session, tailHash, monitorKeys, errors, cutover);
     if (isAgentSession && isClosed && sealOk && !missingOpen.has(session.session_id)) lifecycle.closed.push(session.session_id);
   }
 
@@ -566,7 +543,8 @@ function verifySessions(
       : row.session_final_event_hash !== witness.finalHash ? "changed" : null;
     if (seal) errors.push(`Session ${id} was sealed (witnessed by gateway start ${witness.eventId}) but its seal is ${seal}`);
   }
-  return lifecycle;
+  const sealStatus = cutover.finish(errors, sessions);
+  return cutover.hasObservation ? { ...lifecycle, sealStatus } : lifecycle;
 }
 
 function verifyRuns(ledger: Ledger, workspace: string, errors: string[]): void {
@@ -680,6 +658,12 @@ export function verifyNativeSessionContinuation(workspacePath: string, targetSes
     incompleteLegacySessions: result.sessions.liveLegacy.map((session) => session.sessionId) };
 }
 
+/** Validate the existing prefix before opening a new native SQLite session. */
+export function verifyNativeSessionStart(workspacePath: string, options: LedgerVerifyOptions = {}): Pick<VerifyResult, "chain" | "sessions"> {
+  const { chain, sessions } = verifyLedger(workspacePath, { ...options, isolateSessionOrphans: true }, {});
+  return { chain, sessions };
+}
+
 function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, continuation?: LiveScope): VerifyResult {
   let ledger: Ledger | null = null;
   const chainErrors: string[] = [];
@@ -690,6 +674,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   let sessionLifecycle: SessionLifecycle = { open: [], released: [], interrupted: [], closed: [], liveLegacy: [] };
   const audits: AuditCollector | undefined = options.auditTypes ? { wanted: new Set(options.auditTypes), found: new Map() } : undefined;
   let auditsRead = false;
+  let alternateSealStatus: SessionSealDowngradeStatus | undefined;
   // An explicit monitor pin wins over the environment. Normalize both to lowercase hex.
   const expectedFingerprint =
     (options.expectedMonitorFingerprint ?? process.env["AMC_EXPECTED_MONITOR_FINGERPRINT"])?.trim().toLowerCase() || null;
@@ -728,7 +713,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     }
     let alternate: ReturnType<typeof resolveSessionOrphanDispositions> = { findings: [], warnings: [], rollbackChecked: false };
     chainErrors.push(...verifyAlternateBackendEvidence(workspacePath, expectedFingerprint, options.trust, liveness,
-      options.sessionQuarantine ? result => { alternate = result; } : undefined));
+      options.sessionQuarantine ? result => { alternate = result; } : undefined, status => { alternateSealStatus = status; }));
     if (ledger) {
       const scope = jsonlBackend ? undefined : continuation && options.isolateSessionOrphans ? "continuation" : options.sessionQuarantine ? "workspace" : undefined;
       const selected = ledger;
@@ -743,7 +728,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
         verifyOutcomeEvents(selected, workspacePath, chainErrors);
         options.onVerifiedLedger?.(selected);
       };
-      if (scope === undefined) verifySnapshot(); else selected.db.transaction(verifySnapshot)();
+      if (selected.db.inTransaction) verifySnapshot(); else selected.db.transaction(verifySnapshot)();
     }
     if (alternate.findings.length) sessionLifecycle.orphans = alternate.findings;
     if (jsonlBackend) sessionLifecycle.rollbackChecked = alternate.rollbackChecked;
@@ -766,7 +751,10 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     ledger?.close();
   }
 
-  const { rollbackChecked, ...sessions } = sessionLifecycle;
+  const { rollbackChecked, sealStatus: sqliteSealStatus, ...sessions } = sessionLifecycle;
+  const sealStatus = combinedSealDowngradeStatus(sqliteSealStatus, alternateSealStatus)
+    ?? { sealDowngradeChecked: false, legacySeals: 0 };
+  recordSessionSealStatus(workspacePath, options.targetSessionId ?? continuation?.targetSessionId, sealStatus);
   const quarantined = sessions.orphans?.filter(finding => finding.disposition === "quarantined") ?? [];
   const subject = quarantined.find(finding => finding.sessionId === options.targetSessionId);
   if (subject) chainErrors.push(`Session ${oneLineText(subject.sessionId)} is quarantined because ${subject.reason}.`);
@@ -776,6 +764,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     : undefined;
   return {
     ok: errors.length === 0 && quarantined.length === 0,
+    ...sealStatus,
     ...(quarantined.length ? { quarantinedSessions: quarantined.map(finding => finding.sessionId), rollbackChecked: rollbackChecked === true } : {}),
     ...(errors.length === 0 && payloadsNotEvaluated.length === 0 && quarantined.length ? { status: VERIFIED_WITH_QUARANTINE } : {}),
     errors,

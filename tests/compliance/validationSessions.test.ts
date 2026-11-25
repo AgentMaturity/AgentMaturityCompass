@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -13,6 +13,7 @@ import { buildHarnessRecord, harnessDigest, type WorkspaceHarness } from "../../
 import { getSigningPublicKeyPem } from "../../src/keys/signingKeys.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { openSessionEventStore } from "../../src/persistence/openSessionEventStore.js";
+import * as liveSeals from "../../src/session/liveSessionSealVerification.js";
 import { SessionService } from "../../src/session/sessionService.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
@@ -115,6 +116,14 @@ describe("validation session evidence", async () => {
       facts: { sessionId: "subject-session", firstSequence: 0, lastSequence: 9 }
     });
     expect(JSON.stringify(result.verified)).not.toMatch(/other-session/);
+    const seal = vi.spyOn(liveSeals, "verifyLiveSessionSeal").mockReturnValue(false);
+    try {
+      const rejected = await collect();
+      expect(seal).toHaveBeenCalledWith(expect.objectContaining({ session_id: "subject-session" }),
+        expect.stringMatching(/^[a-f0-9]{64}$/), expect.any(Array), { workspace: realpathSync(workspace), backend });
+      expect(rejected.verified).toEqual([]);
+      expect(rejected.unverifiable).toContainEqual(expect.objectContaining({ kind: "session-chain", id: "subject-session" }));
+    } finally { seal.mockRestore(); }
     nativeSession(workspace, backend, subject, "still-open", false);
     const interrupted = await collect();
     expect(JSON.stringify(interrupted.verified)).not.toMatch(/still-open/);

@@ -45,6 +45,7 @@ import { verifyPassportWorkspace } from "../passport/passportVerifier.js";
 import { verifyStandardSchemas } from "../standard/standardGenerator.js";
 import { verifyA4Projects } from "../a4/a4Verify.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "../session/sessionOrphanDisposition.js";
+import type { SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 
 /** NOT_CONFIGURED: an optional feature the workspace never set up, so there is nothing to verify; SKIP: something exists but was not verified. */
 type VerifyStatus = "PASS" | "FAIL" | "SKIP" | "WARN" | "NOT_CONFIGURED";
@@ -56,7 +57,7 @@ export interface VerifyAllCheck {
   details: string[];
 }
 
-export interface VerifyAllReport extends Partial<Omit<QuarantineVerification, "status">> {
+export interface VerifyAllReport extends Partial<Omit<QuarantineVerification, "status"> & SessionSealDowngradeStatus> {
   /** INCOMPLETE: nothing failed, but a critical check was skipped, so the headline is withheld rather than PASS (WP37). */
   status: "PASS" | "FAIL" | "INCOMPLETE" | typeof VERIFIED_WITH_QUARANTINE;
   ok: boolean;
@@ -446,6 +447,7 @@ export async function verifyAll(params: {
   } else {
     // Open sessions (a running Studio's gateway, an in-flight request) are named, never failed (sessionLiveness.ts).
     const live = ledger.sessions.liveLegacy, open = live.length ? [describeOpenSessions(live, Date.now())] : [];
+    open.push(...(ledger.sessions.orphanWarnings ?? []).filter(warning => !ledger.errors.includes(warning)));
     const notEvaluated = ledger.payloadsNotEvaluated ?? [];
     const count = ledger.quarantinedSessions?.length ?? 0;
     const quarantined = count ? [`${count} ${count === 1 ? "session remains" : "sessions remain"} quarantined. Run amc session verify --orphans to see them.`] : [];
@@ -641,6 +643,9 @@ export async function verifyAll(params: {
   return {
     status,
     ok: status === "PASS",
+    sealDowngradeChecked: ledger?.sealDowngradeChecked ?? false,
+    legacySeals: ledger?.legacySeals ?? 0,
+    ...(ledger?.legacySealsWithoutPosition ? { legacySealsWithoutPosition: ledger.legacySealsWithoutPosition } : {}),
     ...(ledger?.quarantinedSessions ? { quarantinedSessions: ledger.quarantinedSessions, rollbackChecked: ledger.rollbackChecked } : {}),
     criticalFail,
     skippedCritical,
@@ -650,7 +655,7 @@ export async function verifyAll(params: {
   };
 }
 
-export function verifyAllTopReasons(report: VerifyAllReport): string[] {
+export function verifyAllTopReasons(report: Pick<VerifyAllReport, "checks">): string[] {
   return report.checks
     .filter((check) => check.critical && check.status === "FAIL")
     .slice(0, 5)

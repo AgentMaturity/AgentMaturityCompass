@@ -7,20 +7,24 @@ import { jsonlEventsPath, jsonlSessionsPath, readEventRows, visitEventRows } fro
 import { readSessionRecords } from "../persistence/jsonl/sessionRecords.js";
 import { verifyStoredSessionEventMetadata, verifyStoredSessionEvents, type StoredSessionTrustRoot } from "../persistence/sessionStoreVerification.js";
 import { admitSessionEnvelope, extractEnvelope } from "./sessionTypes.js";
-import { exactHistoryId, historyRefuse, openHistoryReader, SessionHistoryLimit, SessionHistoryRefused, type SessionHistoryRefusal } from "./sessionHistoryReader.js";
+import { exactHistoryId, historyRefuse, openHistoryReader, SessionHistoryLimit, SessionHistoryRefused, WorkspaceHistoryOrphanRefused,
+  type SessionHistoryRefusal } from "./sessionHistoryReader.js";
 import { normalizeSha256, sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { monitorPinFromEnv } from "../trust/monitorPinEnv.js";
 import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { boundProviderKey, keysetPaths } from "../keys/keyset.js";
-import { verifySessionRecords } from "../persistence/sessionRecordVerification.js";
-import type { TrustContext } from "../trust/trustContext.js";
+import { describeSessionOrphan, verifySessionRecords } from "../persistence/sessionRecordVerification.js";
+import { workspaceSelfTrust, type TrustContext } from "../trust/trustContext.js";
 import { hasCompleteJsonlRecords } from "./jsonlAppendBoundary.js";
 import { openUpdateSqliteLedger } from "../lifecycle/updateEvidenceReader.js";
 import { visitContainedJsonl, withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { resolveSessionOrphanDispositions, type SessionOrphanFinding } from "./sessionOrphanDisposition.js";
+import { sessionSealVerification } from "./sessionSealVerification.js";
+import { hasSessionWriter } from "./sessionOwnership.js";
 
-export { SessionHistoryLimit, SessionHistoryRefused, type SessionHistoryRefusal } from "./sessionHistoryReader.js";
+export { SessionHistoryLimit, SessionHistoryRefused, type SessionHistoryRefusal, WorkspaceHistoryOrphanRefused,
+  WORKSPACE_ORPHAN_REMEDIATION } from "./sessionHistoryReader.js";
 export interface SessionEventHistoryOptions {
   readonly workspace: string;
   /** Omit for ALL selected-store events, as required by workspace spill lifecycle operations. */
@@ -55,6 +59,8 @@ export interface SessionEventHistory {
     readonly trustRoot: StoredSessionTrustRoot;
     readonly completeness: "all-available-events-in-requested-scope";
     readonly rollbackProtection: "expected-head-matched" | "no-external-head";
+    /** Workspace results omit the content of these sessions after checking the shared event chain. */
+    readonly quarantinedSessions?: readonly string[];
   };
 }
 
@@ -138,6 +144,15 @@ function assertHistoryRecord(record: SessionRecord | null, id: string, opening?:
  */
 export function loadSessionEventHistory(options: SessionEventHistoryOptions): SessionEventHistory {
   return loadHistory(options).history;
+}
+
+/** Decisions that rely on absence or uniqueness need the complete workspace history. */
+export function loadCompleteSessionEventHistory(options: Omit<SessionEventHistoryOptions, "sessionId">): SessionEventHistory {
+  const { history, findings } = loadHistory(options);
+  // A record-only start has no rows to omit; schedules and rewind have never refused it.
+  const omitted = findings.find(finding => finding.disposition === "quarantined" && finding.reasonCode !== "empty-start");
+  if (omitted) historyRefuse(ORPHAN_CODES[omitted.reasonCode], `${describeSessionOrphan(omitted)} This operation requires complete workspace history.`);
+  return history;
 }
 
 interface SnapshotLimits {
@@ -360,6 +375,16 @@ interface HistoryReadLimits {
 }
 
 /** Limit the rows read from SQLite and the bytes read from JSONL before verifying search evidence. */
+/** Subject search: the whole workspace within read limits; an unacknowledged orphan refuses, a quarantined one is isolated. */
+export function loadBoundedSubjectSearchHistory(options: SessionEventHistoryOptions, readLimits: HistoryReadLimits) {
+  const { history, checkedStoreSessionCount, findings } = loadHistory(options, { readLimits });
+  // Search cannot tell a record-only start from a session whose rows were deleted until its owner acknowledges it.
+  const open = findings.find(finding => finding.disposition !== "quarantined");
+  if (open) throw new WorkspaceHistoryOrphanRefused(ORPHAN_CODES[open.reasonCode], describeSessionOrphan(open), open.reason);
+  return { history, checkedStoreSessionCount };
+}
+
+/** Erasure verification: one exact session within read limits, isolating exactly the quarantine it already verified. */
 export function loadBoundedSessionEventHistory(options: SessionEventHistoryOptions, readLimits: HistoryReadLimits,
   quarantinedSessions?: readonly string[]): SessionEventHistory {
   if (!quarantinedSessions?.length) return loadHistory(options, { readLimits }).history;
@@ -460,12 +485,13 @@ export function inspectSessionOrphans(options: SessionEventHistoryOptions, trust
   return { backend: history.backend, findings: findings.filter(entry => eligible.has(entry.sessionId)), warnings, rollbackChecked };
 }
 
-type HistoryScope = "strict" | "list" | "export" | "continuation";
+type HistoryScope = "strict" | "workspace" | "list" | "export" | "continuation";
 type HistoryLoadOptions = { readonly trust?: TrustContext } & (
   | { readonly scope?: "strict"; readonly readLimits?: HistoryReadLimits; readonly target?: never }
-  | { readonly scope: Exclude<HistoryScope, "strict">; readonly target?: string; readonly readLimits?: HistoryReadLimits }
+  | { readonly scope: Exclude<HistoryScope, "strict" | "workspace">; readonly target?: string; readonly readLimits?: HistoryReadLimits }
 );
-const ORPHAN_CODES = { "empty-start": "MISSING", "missing-lifecycle": "MISSING", "missing-open": "TAMPERED", "missing-seal": "UNSEALED" } as const;
+const ORPHAN_CODES = { "empty-start": "MISSING", "missing-lifecycle": "MISSING", "missing-open": "TAMPERED",
+  "missing-seal": "UNSEALED", "legacy-empty-seal": "TAMPERED" } as const;
 
 function readRecords(reader: ReturnType<typeof openHistoryReader>): SessionRecord[] {
   if (reader.backend === "jsonl") return [...withContainedJsonlReads(() => readSessionRecords(reader.workspace)).values()];
@@ -474,8 +500,15 @@ function readRecords(reader: ReturnType<typeof openHistoryReader>): SessionRecor
   try { return ledger.getAllSessions(); } finally { ledger.close(); }
 }
 
-function lifecycleView(workspace: string, all: readonly EvidenceEvent[], records: readonly SessionRecord[],
-  scope: HistoryScope, target: string | undefined, findings: readonly SessionOrphanFinding[]) {
+function isolatesFinding(finding: SessionOrphanFinding | undefined, scope: HistoryScope, backend: string, target: string | undefined): boolean {
+  if (finding === undefined || finding.sessionId === target) return false;
+  if (scope === "workspace") return finding.disposition === "quarantined";
+  if (scope === "strict") return backend === "jsonl" && target !== undefined && finding.reasonCode === "legacy-empty-seal";
+  return finding.disposition === "isolated" || finding.disposition === "quarantined";
+}
+
+function lifecycleView({ workspace, backend }: Pick<ReturnType<typeof openHistoryReader>, "workspace" | "backend">, all: readonly EvidenceEvent[], records: readonly SessionRecord[],
+  scope: HistoryScope, target: string | undefined, findings: readonly SessionOrphanFinding[], genericWriter = false) {
   const grouped = new Map<string, EvidenceEvent[]>();
   const byId = new Map(records.map(record => [record.session_id, record]));
   const byFinding = new Map(findings.map(finding => [finding.sessionId, finding]));
@@ -484,33 +517,75 @@ function lifecycleView(workspace: string, all: readonly EvidenceEvent[], records
     if (rows) rows.push(row); else grouped.set(row.session_id, [row]);
   }
   const unreadable: UnreadableSession[] = [], checked: SessionRecord[] = [];
+  let startRefusal: SessionHistoryRefused | undefined;
   for (const id of new Set([...grouped.keys(), ...byFinding.keys()])) {
     const finding = byFinding.get(id);
     const record = byId.get(id) ?? null;
-    const canIsolate = scope !== "strict" && id !== target && (finding?.disposition === "isolated" || finding?.disposition === "quarantined");
+    const rows = grouped.get(id) ?? [];
+    const canIsolate = isolatesFinding(finding, scope, backend, target);
     try {
-      if (finding && !canIsolate && scope !== "list") historyRefuse(ORPHAN_CODES[finding.reasonCode], finding.reason + ".");
-      if (record || !finding) assertRecord(record, id, grouped.get(id) ?? [], scope === "list" || canIsolate ? finding?.reasonCode : undefined);
+      if (finding && !canIsolate && scope !== "list") {
+        if (scope === "workspace") {
+          throw new WorkspaceHistoryOrphanRefused(ORPHAN_CODES[finding.reasonCode], describeSessionOrphan(finding), finding.reason);
+        }
+        historyRefuse(ORPHAN_CODES[finding.reasonCode], finding.reason + ".");
+      }
+      if (record || !finding) assertRecord(record, id, rows, scope === "list" || canIsolate ? finding?.reasonCode : undefined);
       if (record) checked.push(record);
       if (finding) unreadable.push({ sessionId: id, code: ORPHAN_CODES[finding.reasonCode], reason: unreadableSessionReason(ORPHAN_CODES[finding.reasonCode], finding.reason), disposition: finding.disposition });
     } catch (error) {
-      if (scope !== "list" || !(error instanceof SessionHistoryRefused)) throw error;
+      if (!(error instanceof SessionHistoryRefused)) throw error;
+      // The generic store permits a distinct logical identity and executable name for existing unowned records.
+      if (genericWriter && error.code === "IDENTITY_MISMATCH" && !rows.some(hasSessionWriter)) {
+        startRefusal ??= error;
+        continue;
+      }
+      if (scope !== "list") throw error;
       unreadable.push({ sessionId: id, code: error.code, reason: unreadableSessionReason(error.code) });
     }
   }
   const keys = legacyLedgerRowKeys(workspace);
   const missing = new Set(unreadable.filter(entry => entry.code === "MISSING" && !byId.has(entry.sessionId)).map(entry => entry.sessionId));
+  const isolatedLegacyEmpty = new Set(findings.filter(finding => finding.reasonCode === "legacy-empty-seal"
+    && (scope === "list" || isolatesFinding(finding, scope, backend, target))).map(finding => finding.sessionId));
+  const cutover = sessionSealVerification(workspace, backend, all);
+  const sealPolicy = { rejectLegacyEmpty: backend === "jsonl", isolatedLegacyEmpty, cutover };
+  const errors: string[] = [];
   if (scope === "list") {
-    for (const issue of unverifiedSeals(workspace, all, checked)) {
+    for (const issue of unverifiedSeals(all, records, keys, sealPolicy)) {
       const previous = unreadable.findIndex(entry => entry.sessionId === issue.sessionId);
       if (previous >= 0) unreadable[previous] = issue; else unreadable.push(issue);
     }
-  } else {
+  } else verifySessionRecords(all, records, keys, errors, missing, sealPolicy);
+  const cutoverErrors: string[] = [];
+  cutover.finish(cutoverErrors, records);
+  if (cutoverErrors.length) historyRefuse("TAMPERED", cutoverErrors[0]!);
+  if (errors.length) historyRefuse("TAMPERED", "Persisted lifecycle seals failed verification; no rows were returned.");
+  return { unreadable, checked, startRefusal };
+}
+
+/** Every JSONL writer authenticates the same snapshot under its mutex before opening append descriptors. */
+export function verifyJsonlWriterHistory(workspace: string, all: readonly EvidenceEvent[], records: readonly SessionRecord[],
+  target: string | undefined, genericWriter: boolean): { findings: readonly SessionOrphanFinding[]; startRefusal?: Error } {
+  if (all.length === 0 && records.length === 0) {
     const errors: string[] = [];
-    verifySessionRecords(all, records, keys, errors, missing);
-    if (errors.length) historyRefuse("TAMPERED", "Persisted lifecycle seals failed verification; no rows were returned.");
+    sessionSealVerification(workspace, "jsonl").finish(errors);
+    if (errors.length) historyRefuse("TAMPERED", "The empty history does not match this machine's seal checkpoint.");
+    return { findings: [] };
   }
-  return { unreadable, checked };
+  if (!hasCompleteJsonlRecords(workspace)) historyRefuse("UNREADABLE", "The JSONL history has an incomplete record. Restore the original evidence.");
+  if (all.length) assertRows(all);
+  const result = verifyStoredSessionEventMetadata(workspace, all, { trust: workspaceSelfTrust(workspace) });
+  if (!result.ok) historyRefuse("TAMPERED", "Persisted evidence failed native signature or chain verification.");
+  const view = { workspace, backend: "jsonl" as const };
+  const { findings } = resolveSessionOrphanDispositions({ ...view, events: all, sessionRecords: records, scope: "continuation",
+    ...(target === undefined ? {} : { targetSessionId: target }) });
+  const { startRefusal } = lifecycleView(view, all, records, "continuation", target, findings, genericWriter);
+  if (!genericWriter) return { findings };
+  const owned = new Set(all.filter(hasSessionWriter).map(row => row.session_id));
+  // An unowned, otherwise authenticated record can be reopened to complete its low-level lifecycle.
+  const isolated = findings.filter(finding => finding.reasonCode !== "missing-seal" || owned.has(finding.sessionId));
+  return { findings: isolated, ...(startRefusal ? { startRefusal } : {}) };
 }
 
 function assertHistoryDigest(digest: string | undefined): void {
@@ -551,11 +626,8 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
       historyRefuse("UNREADABLE", "The JSONL history has an incomplete record. Restore the original evidence.");
     }
     const { rows: all, records: boundedRecords } = readHistoryRows(reader, readLimits);
-    if (all.length || scope !== "list") assertRows(all);
-    if (options.sessionId !== undefined && !all.some(row => row.session_id === options.sessionId)) {
-      historyRefuse("MISSING", "Requested session has no persisted events in the selected backend.");
-    }
-    if (scope === "strict" && (readLimits !== undefined || trust !== undefined)) {
+    if (all.length || (scope !== "list" && options.sessionId === undefined)) assertRows(all);
+    if (scope === "strict" && (options.sessionId === undefined || readLimits !== undefined || trust !== undefined)) {
       return strictRowHistory(options, reader, all, boundedRecords, pin);
     }
     const records = boundedRecords ?? readRecords(reader);
@@ -567,9 +639,10 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
     const dispositionScope = readLimits !== undefined && scope === "export" ? "workspace" : scope;
     const resolved = resolveSessionOrphanDispositions({ workspace: reader.workspace, backend: reader.backend, events: all,
       sessionRecords: records, scope: dispositionScope, ...(target === undefined ? {} : { targetSessionId: target }) });
-    // Strict history has always projected sessions backed by rows. A workspace verdict checks expired record-only starts separately.
+    // An exact history read projects sessions backed by rows.
     const findings = scope === "strict" ? resolved.findings.filter(finding => finding.reasonCode !== "empty-start") : resolved.findings;
-    const { checked, unreadable } = lifecycleView(reader.workspace, all, records, scope, target, findings);
+    const { checked, unreadable } = lifecycleView(reader, all, records, scope, target ?? options.sessionId, findings);
+    requireRequestedEvents(options.sessionId, all);
     const hidden = new Set(unreadable.map(entry => entry.sessionId));
     // Continuation controls still inspect signed parent and child rows, even for unreadable sessions.
     const readable = scope === "list" ? all.filter(row => !hidden.has(row.session_id)) : all;
@@ -579,7 +652,7 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
     const history = historyResult(options, reader, all, events, sessions, result.trustRoot);
     reader.assertUnchanged();
     return { history, unreadable: Object.freeze(unreadable), findings, warnings: resolved.warnings,
-      rollbackChecked: resolved.rollbackChecked, verifiedStore: { events: readable, sessions: kept } };
+      checkedStoreSessionCount: records.length, rollbackChecked: resolved.rollbackChecked, verifiedStore: { events: readable, sessions: kept } };
   } catch (error) {
     if (error instanceof SessionHistoryRefused) throw error;
     return historyRefuse("UNREADABLE", "Persisted history could not be decoded or verified; no partial rows or fallback history were returned.");
@@ -590,30 +663,44 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
 function strictRowHistory(options: SessionEventHistoryOptions, reader: ReturnType<typeof openHistoryReader>,
   all: readonly EvidenceEvent[], boundedRecords: readonly SessionRecord[] | undefined, pin: ReturnType<typeof verificationPin>) {
   const records = boundedRecords ?? readRecords(reader);
-  const byId = new Map(records.map(record => [record.session_id, record]));
   const eventSessionIds = new Set(all.map(row => row.session_id));
-  const rowRecords = [...eventSessionIds].map(id => {
-    const record = byId.get(id) ?? null;
-    assertRecord(record, id, all);
-    return record;
-  });
   for (const record of records) {
     if (!eventSessionIds.has(record.session_id)) assertHistoryRecord(record, record.session_id);
   }
-  const result = (options.verifyPayloads ? verifyStoredSessionEvents : verifyStoredSessionEventMetadata)(reader.workspace, all,
-    { sessionRecords: records, ...pin });
+  const result = (options.verifyPayloads ? verifyStoredSessionEvents : verifyStoredSessionEventMetadata)(reader.workspace, all, pin);
   if (!result.ok || result.trustRoot.monitorFingerprint === null) {
     historyRefuse("TAMPERED", "Persisted evidence failed native signature, chain, seal or requested payload verification; no rows were returned.");
   }
-  const events = options.sessionId === undefined ? all : all.filter(row => row.session_id === options.sessionId);
+  const scope = options.sessionId === undefined ? "workspace" : "strict";
+  const resolved = scope === "workspace" || reader.backend === "jsonl"
+    ? resolveSessionOrphanDispositions({ workspace: reader.workspace, backend: reader.backend, events: all, sessionRecords: records, scope })
+    : undefined;
+  const candidates = resolved?.findings ?? [];
+  const findings = scope === "workspace" ? candidates : candidates.filter(finding => finding.reasonCode === "legacy-empty-seal");
+  // An unacknowledged record-only start never blocked these reads; it stays in `findings` for callers that must refuse it.
+  const { checked, unreadable } = lifecycleView(reader, all, records, scope, options.sessionId,
+    findings.filter(finding => finding.reasonCode !== "empty-start" || finding.disposition === "quarantined"));
+  requireRequestedEvents(options.sessionId, all);
+  const quarantinedSessions = scope === "workspace" ? unreadable.map(entry => entry.sessionId).sort() : [];
+  const hidden = new Set(quarantinedSessions);
+  const readable = hidden.size === 0 ? all : all.filter(row => !hidden.has(row.session_id));
+  const rowRecords = checked.filter(record => eventSessionIds.has(record.session_id) && !hidden.has(record.session_id));
+  const events = options.sessionId === undefined ? readable : readable.filter(row => row.session_id === options.sessionId);
   const sessions = options.sessionId === undefined ? rowRecords : rowRecords.filter(record => record.session_id === options.sessionId);
-  const history = historyResult(options, reader, all, events, sessions, result.trustRoot);
+  const history = historyResult(options, reader, all, events, sessions, result.trustRoot, quarantinedSessions);
   reader.assertUnchanged();
-  return { history, unreadable: [], findings: [], warnings: [], rollbackChecked: false, verifiedStore: { events: all, sessions: rowRecords } };
+  return { history, unreadable, findings, warnings: resolved?.warnings ?? [], rollbackChecked: resolved?.rollbackChecked ?? false,
+    checkedStoreSessionCount: records.length, verifiedStore: { events: readable, sessions: rowRecords } };
+}
+
+function requireRequestedEvents(sessionId: string | undefined, events: readonly EvidenceEvent[]): void {
+  if (sessionId !== undefined && !events.some(row => row.session_id === sessionId)) {
+    historyRefuse("MISSING", "Requested session has no persisted events in the selected backend.");
+  }
 }
 
 function historyResult(options: SessionEventHistoryOptions, reader: ReturnType<typeof openHistoryReader>, all: readonly EvidenceEvent[],
-  events: readonly EvidenceEvent[], sessions: readonly SessionRecord[], trustRoot: StoredSessionTrustRoot): SessionEventHistory {
+  events: readonly EvidenceEvent[], sessions: readonly SessionRecord[], trustRoot: StoredSessionTrustRoot, quarantinedSessions: string[] = []): SessionEventHistory {
   if (options.agentId !== undefined) {
     const opened = events.find(row => row.event_type === "session/open");
     if (!opened || (JSON.parse(opened.meta_json) as Record<string, unknown>).agentId !== options.agentId) {
@@ -622,7 +709,7 @@ function historyResult(options: SessionEventHistoryOptions, reader: ReturnType<t
   }
   const sealed = sessions.every(record => record.ended_ts !== null);
   if (options.requireSealed && !sealed) historyRefuse("UNSEALED", "Requested history includes an unsealed session; release and seal its writer before requiring a closed history.");
-  const headEventHash = (events.at(-1) ?? all.at(-1))?.event_hash ?? "GENESIS";
+  const headEventHash = ((quarantinedSessions.length ? all : events).at(-1) ?? all.at(-1))?.event_hash ?? "GENESIS";
   if (options.expectedHeadEventHash !== undefined && options.expectedHeadEventHash !== headEventHash) {
     historyRefuse("TAMPERED", "Persisted history head differs from the independently saved head; rollback or a different snapshot is possible.");
   }
@@ -633,21 +720,22 @@ function historyResult(options: SessionEventHistoryOptions, reader: ReturnType<t
     storeHeadEventHash: all.at(-1)?.event_hash ?? "GENESIS", historySha256: sha256Hex(canonicalize({ events, records: sessions })), sealed,
     verification: Object.freeze({ metadata: "hashes-signatures-global-and-session-chains", checkedStoreEventCount: all.length,
       payloads: options.verifyPayloads ? "verified" : "not-read", retainedOutput: "not-read", trustRoot: Object.freeze(trustRoot),
-      completeness: "all-available-events-in-requested-scope", rollbackProtection: options.expectedHeadEventHash === undefined ? "no-external-head" : "expected-head-matched" }) });
+      completeness: "all-available-events-in-requested-scope", rollbackProtection: options.expectedHeadEventHash === undefined ? "no-external-head" : "expected-head-matched",
+      ...(quarantinedSessions.length ? { quarantinedSessions: Object.freeze(quarantinedSessions) } : {}) }) });
   return history;
 }
 
 /** Per session, the checks verifySessionRecords makes for the whole store: a seal must sign that session's last event. */
-function unverifiedSeals(workspace: string, all: readonly EvidenceEvent[], records: readonly SessionRecord[]): UnreadableSession[] {
+function unverifiedSeals(all: readonly EvidenceEvent[], records: readonly SessionRecord[], keys: string[],
+  policy: Parameters<typeof verifySessionRecords>[5]): UnreadableSession[] {
   const rowsBy = new Map<string, EvidenceEvent[]>();
   for (const row of all) {
     const rows = rowsBy.get(row.session_id);
     if (rows === undefined) rowsBy.set(row.session_id, [row]); else rows.push(row);
   }
-  const keys = legacyLedgerRowKeys(workspace);
   return records.flatMap(record => {
     const errors: string[] = [];
-    verifySessionRecords(rowsBy.get(record.session_id) ?? [], [record], keys, errors);
+    verifySessionRecords(rowsBy.get(record.session_id) ?? [], [record], keys, errors, undefined, policy);
     return errors.length === 0 ? [] : [{ sessionId: record.session_id, code: "TAMPERED" as const, reason: unreadableSessionReason("TAMPERED") }];
   });
 }

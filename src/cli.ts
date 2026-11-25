@@ -225,7 +225,7 @@ import { registerEvidenceStoreCommands, renderLedgerVerdict } from "./cli-eviden
 import { registerLifecycleGovernanceCommands } from "./cli-lifecycle-governance-commands.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
 import {
-  exitIfUntrusted, finishVerify, ledgerExitCode, trustFromFlags, unsignedArtifactReport, verifyAllExit, workspaceVerificationHeadline, withTrustFlags, type TrustFlags
+  exitIfUntrusted, finishVerify, ledgerExitCode, sealCheckVerdict, sealVerificationNotes, trustFromFlags, unsignedArtifactReport, verifyAllExit, workspaceVerificationHeadline, withTrustFlags, type TrustFlags
 } from "./cli-trust-flags.js";
 import { printArchivedStoreNote, runVerifyRepair } from "./cli-verify-repair.js";
 import { relabelLegacyArtifacts, type RelabelOptions } from "./migration/legacy/scan.js";
@@ -6131,7 +6131,7 @@ async function relabelLegacy(opts: { dryRun: boolean; path: string[] }, verified
   }
 }
 
-withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: true, json: true })
+withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: true, json: true, sealCheck: true })
   .option("--repair", "Diagnose a failed verification and print a recovery plan (changes nothing)", false)
   .option("--apply", "With --repair: move a failing evidence store to .amc/quarantine/ with a signed receipt", false)
   .option("--yes", "With --repair --apply: confirm without the typed prompt", false)
@@ -6146,22 +6146,21 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
     if (opts.repair) {
       const code = await runVerifyRepair({ apply: opts.apply, yes: opts.yes, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {}) });
       if (code !== 0) process.exit(code);
-      // Repaired what it could (or nothing needed it): end with plain verify's verdict and exit code, UNANCHORED included.
     } else if (opts.apply || opts.yes) { console.error("--apply and --yes only work with --repair"); process.exit(2); }
     const trust = trustFromFlags(opts, ["ledger-row"]);
     const result = await verifyLedgerIntegrity(process.cwd(), { trust, blobKeyOptional: true, sessionQuarantine: !opts.repair && !opts.relabelLegacy, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {}) });
-    if (opts.json && !opts.repair && !opts.relabelLegacy) { console.log(escapeTerminalControls(JSON.stringify(result, null, 2))); process.exitCode = ledgerExitCode(result, trust, opts); return; }
+    const seal = sealCheckVerdict(result, opts);
+    if (opts.json && !opts.repair && !opts.relabelLegacy) { console.log(escapeTerminalControls(JSON.stringify({ ...result, ...seal }, null, 2))); process.exitCode = ledgerExitCode(result, trust, opts); return; }
     if (result.errors.length === 0) {
-      console.log(renderLedgerVerdict(result, trust.allowUnanchored));
+      console.log([renderLedgerVerdict({ ...result, ...seal }, trust.allowUnanchored), ...(result.sessions.orphanWarnings ?? []).map(warning => oneLineText(warning, 1024))].join("\n"));
       printArchivedStoreNote(process.cwd());
       const code = ledgerExitCode(result, trust, opts);
-      if (opts.relabelLegacy && code === 1) console.log("Legacy relabel skipped: the integrity check failed. Nothing was written.");
+      if (opts.relabelLegacy && (code === 1 || seal.status || !result.chain.ok)) console.log("Legacy relabel skipped: the integrity check did not pass. Nothing was written.");
       else if (opts.relabelLegacy) await relabelLegacy(opts, { trust, ledgerCheck: result });
       if (code !== 0) process.exit(code);
       return;
     }
 
-    // Distinguish chain failures from configuration signature failures.
     if (!result.chain.ok) {
       console.log(chalk.red("Ledger verification FAILED — evidence chain"));
     } else {
@@ -6185,6 +6184,7 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
       }
     }
     if (result.rollbackChecked === false) console.log(QUARANTINE_ROLLBACK_UNCHECKED);
+    for (const note of sealVerificationNotes(result)) console.log(note);
     console.log(chalk.gray("\n  Tip: amc verify --repair explains the failure; it changes nothing without --apply."));
     printArchivedStoreNote(process.cwd());
     if (opts.relabelLegacy) console.log("Legacy relabel skipped: the integrity check failed. Nothing was written.");
@@ -6194,11 +6194,11 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
 withTrustFlags(verifyCmd
   .command("all")
   .description("Verify trust/policies/plugins/logs/ledger/artifacts in one pass")
-  .option("--json", "emit JSON", false), { expectMonitor: true, ledgerOnly: true, quarantine: true })
+  .option("--json", "emit JSON", false), { expectMonitor: true, ledgerOnly: true, quarantine: true, sealCheck: true })
   .action(async (opts: { json: boolean } & TrustFlags) => {
     const trust = trustFromFlags(opts, ["ledger-row"]);
-    const out = await verifyAll({ workspace: process.cwd(), trust, sessionQuarantine: true });
-    // Integrity checks prove the workspace records are unchanged, not that what they record is true.
+    const checked = await verifyAll({ workspace: process.cwd(), trust, sessionQuarantine: true });
+    const out = { ...checked, ...sealCheckVerdict(checked, opts) };
     const claim = artifactClaim("verify:workspace", { recordCount: out.checks.length });
     if (opts.json) {
       console.log(JSON.stringify(withClaimFields(out, claim), null, 2));
@@ -7381,10 +7381,11 @@ Use --dry-run to preview the exact capture command and next score step.
 withTrustFlags(evidence
   .command("verify")
   .description("Run full workspace verification suite")
-  .option("--json", "emit JSON output", false), { expectMonitor: true, ledgerOnly: true, quarantine: true })
+  .option("--json", "emit JSON output", false), { expectMonitor: true, ledgerOnly: true, quarantine: true, sealCheck: true })
   .action(async (opts: { json: boolean } & TrustFlags) => {
     const trust = trustFromFlags(opts, ["ledger-row"]);
-    const out = await verifyAll({ workspace: process.cwd(), trust, sessionQuarantine: true });
+    const checked = await verifyAll({ workspace: process.cwd(), trust, sessionQuarantine: true });
+    const out = { ...checked, ...sealCheckVerdict(checked, opts) };
     if (opts.json) {
       console.log(JSON.stringify(out, null, 2));
     } else {
@@ -7404,7 +7405,6 @@ withTrustFlags(evidence
     }
     verifyAllExit(out, trust, opts);
   });
-
 incidents
   .command("help")
   .description("Show incident-focused command groups")

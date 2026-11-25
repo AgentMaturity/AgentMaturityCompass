@@ -49,7 +49,7 @@ function stubSession(sessionId: string, cancels: string[], pending: { resolve?: 
   };
 }
 
-function harness(): Harness {
+function harness(orphanSessions?: AgentSession["orphanSessions"]): Harness {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "acp-protocol-fixture-passphrase");
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-acp-")));
   dirs.push(dir);
@@ -67,7 +67,7 @@ function harness(): Harness {
         if (line.length > 0) sent.push(JSON.parse(line) as Record<string, unknown>);
       }
     },
-    sessionFactory: ({ sessionId }) => stubSession(sessionId, cancels, pending)
+    sessionFactory: ({ sessionId }) => ({ ...stubSession(sessionId, cancels, pending), ...(orphanSessions === undefined ? {} : { orphanSessions }) })
   });
   agents.push(agent);
 
@@ -98,8 +98,8 @@ async function replied(h: Harness, id: number, timeoutMs = 5_000): Promise<void>
   }
 }
 
-async function initialized(): Promise<Harness> {
-  const h = harness();
+async function initialized(orphanSessions?: AgentSession["orphanSessions"]): Promise<Harness> {
+  const h = harness(orphanSessions);
   h.send({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: 1, clientCapabilities: {} } });
   await replied(h, 0);
   return h;
@@ -146,6 +146,15 @@ describe("the handshake", () => {
 });
 
 describe("session/new", () => {
+  it("returns an isolated workspace session notice with the new identity", async () => {
+    const orphanSessions = { count: 1, sessionIds: ["older-session"] };
+    const h = await initialized(orphanSessions);
+    h.send({ jsonrpc: "2.0", id: 1, method: "session/new", params: { cwd: h.workspace, mcpServers: [] } });
+    await replied(h, 1);
+    expect(resultOf(replyTo(h.sent, 1))).toMatchObject({ sessionId: expect.any(String),
+      _meta: { "dev.agentmaturity.amc": { orphanSessions } } });
+  });
+
   it("opens a session", async () => {
     const h = await initialized();
     h.send({ jsonrpc: "2.0", id: 1, method: "session/new", params: { cwd: h.workspace, mcpServers: [] } });

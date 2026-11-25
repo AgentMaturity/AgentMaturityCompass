@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "../../src/trust/admissionRule.ts"]
+  "include": ["src", "../../src/trust/admissionRule.ts", "../../src/trust/sessionSealFormat.ts"]
 }
