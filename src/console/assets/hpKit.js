@@ -77,11 +77,14 @@ export function empty(line, command = "") {
 }
 
 /**
- * The drawing width in SVG units: 600, or 340 where the viewport is under 600 px wide, so a 13-unit label is drawn near
- * 13 px on a phone instead of shrinking with the picture. Read once per draw; a page drawn wide and then narrowed keeps
- * its first layout until it draws again.
+ * The drawing width in SVG units: 600, or 340 where the page's content column (#app, else the viewport) is under 560 px,
+ * so a 13-unit label is drawn near 13 px on a phone or beside the open rail instead of shrinking with the picture. Read
+ * once per draw; a page drawn wide and then narrowed keeps its first layout until it draws again.
  */
-export const chartWidth = () => (globalThis.innerWidth > 0 && globalThis.innerWidth < 600 ? 340 : 600);
+export const chartWidth = () => {
+  const column = document.getElementById("app")?.clientWidth || globalThis.innerWidth || 0;
+  return column > 0 && column < 560 ? 340 : 600;
+};
 
 /**
  * Horizontal bars, one per item `{ label, value, tone, text? }`, scaled to `max` (default the largest value). An SVG with

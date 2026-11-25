@@ -1656,8 +1656,12 @@ async function renderEqualizer() {
 let approvalsRedrawHeld = false;
 const approvalFormOpen = () => Boolean(document.querySelector("#apprRows form.approval-sign, #apprRows form.ask-inline"));
 const redrawHeldApprovals = () => { if (approvalsRedrawHeld) void renderApprovals(); };
+const holdApprovalsRedraw = () => {
+  approvalsRedrawHeld = true;
+  setStatus("New approval activity arrived. The list refreshes when you close the open form.");
+};
 
-async function renderApprovals() {
+async function renderApprovals(fromEvent = false) {
   approvalsRedrawHeld = false;
   const agentId = currentAgent();
   const demoActor = !getAdminToken() && getCurrentUser()?.userId === "local-demo";
@@ -1707,6 +1711,8 @@ async function renderApprovals() {
   const statusOptions = ["", "PENDING", "QUORUM_MET", "DENIED", "EXPIRED", "CANCELLED", "CONSUMED"];
   const actionClasses = ["", "READ_ONLY", "WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "NETWORK_EXTERNAL", "DATA_EXPORT", "IDENTITY"];
   const showing = approvalActivityState.status;
+  // A form opened while the reads above ran is held too: the redraw waits for it to close.
+  if (fromEvent && approvalFormOpen()) return holdApprovalsRedraw();
   root.innerHTML = `
     ${pageIntroHtml(selectedApprovalId ? "One approval request" : "Decisions waiting for people", selectedApprovalId ? "Who decided, and what is left." : "Approve or deny a request, and see who decided.", { id: "approvalsIntro" })}
     ${demoActor ? '<p class="banner">Demo sessions cannot decide approvals. Sign in with an authorized identity to review and record a decision.</p>' : !approvalActorAllowed ? '<p class="banner">Your identity can review these requests but cannot record approval decisions. An authorized approver, owner or auditor must decide.</p>' : ""}
@@ -1908,12 +1914,8 @@ async function renderApprovals() {
   bindSignButtons(body, (done) => { void renderApprovals().then(() => setStatus(done)); }, redrawHeldApprovals); // HP-40: signing in the console (approvalSign.js)
   subscribeOrgSse((event) => {
     if (!String(event?.type || "").startsWith("APPROVAL_")) return;
-    if (approvalFormOpen()) {
-      approvalsRedrawHeld = true;
-      setStatus("New approval activity arrived. The list refreshes when you close the open form.");
-      return;
-    }
-    void renderApprovals();
+    if (approvalFormOpen()) return holdApprovalsRedraw();
+    void renderApprovals(true);
   });
 }
 

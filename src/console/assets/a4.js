@@ -20,7 +20,7 @@ import { syncWaiting } from "./homeView.js";
 import { approvalPeopleHtml } from "./dailyView.js";
 
 // A second request's people, read with the route that writes nothing; the last answer is drawn at once on each render.
-const secondPeople = new Map(), WAIT = '<p class="muted" role="status">Loading…</p>';
+const secondPeople = new Map(), WAIT = (error) => (error ? `<p class="status-bad" role="alert">${view.esc(error)} Reload the page to try again.</p>` : '<p class="muted" role="status">Loading…</p>');
 function showSecondPeople() {
   const holder = root?.querySelector("[data-a4-second]"), id = holder?.getAttribute("data-a4-second");
   if (!id) return;
@@ -223,7 +223,7 @@ function mountProject(projectId, options) {
     if (reviewed === null && pinnable(shown)) reviewed = shown;
     render();
     // HP-48: Studio serves each read in turn, so the page draws first; comments, members, diff and refs follow ("Loading…").
-    Object.assign(state, await readLater(state.project), { laterRead: true });
+    Object.assign(state, await readLater(state.project).then((later) => ({ ...later, laterRead: true, laterError: null }), (error) => (state.laterRead ? showError(error) : null, { laterError: errorText(error) })));
     render();
     void startFromPack();
     showClaims(claimSink); // a failed load leaves the previous load's labels beside the previous load's content
@@ -282,10 +282,10 @@ function mountProject(projectId, options) {
         <span title="revision ${view.esc(project.revisionNo)}, head ${view.esc(project.headSeq)}">version ${view.esc(project.revisionNo)}</span></p>${view.stageLinks(project, stage)}${view.movedNote(project, stage)}
         <p class="muted">${view.esc(readiness.claimBoundary)}</p><h4>The eight steps of a stage</h4><div id="a4Steps"></div></div></details>
       <div class="a4-cards">${stageCards(stage).map((card) => view.renderCard(card, ctx, state.comments)).join("")}</div>
-      <section class="card"><h4>What changed since the last version</h4>${!state.laterRead ? WAIT : state.diff?.error ? `<p class="status-bad">${view.esc(state.diff.error)}</p>`
+      <section class="card"><h4>What changed since the last version</h4>${!state.laterRead ? WAIT(state.laterError) : state.diff?.error ? `<p class="status-bad">${view.esc(state.diff.error)}</p>`
         : view.renderDifferences(state.diff, project)}</section>
       <section class="card" id="a4Missing" tabindex="-1"><h4>What this step still needs <small class="a4-code">(Missing requirements)</small></h4>${view.renderMissing(readiness, stage, (key) => view.nameOf(ctx, key))}</section>
-      ${state.laterRead ? view.renderLanes(readiness, state.refs, project.revisionNo) : `<section class="card">${WAIT}</section>`}${view.renderApprovalsBar(ctx)}${state.laterRead ? view.renderMembers(ctx) : ""}
+      ${state.laterRead ? view.renderLanes(readiness, state.refs, project.revisionNo) : `<section class="card">${WAIT(state.laterError)}</section>`}${view.renderApprovalsBar(ctx)}${state.laterRead ? view.renderMembers(ctx) : ""}
       <section class="card"><h4>Here now</h4><div id="a4Presence"></div></section>`;
     renderHandholdingSteps(root.querySelector("#a4Steps"), view.stepRows(project, stage));
     showSecondPeople();
