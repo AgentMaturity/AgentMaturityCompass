@@ -29,6 +29,8 @@ const recipes: Recipe[] = [
   {"path": "eval run", "args": ["--format", "json"], "json": true},
   {"path": "eval suite run", "args": ["@EVAL_SUITE@", "--provider", "stub", "--tasks", "echo-exact", "--json"], "json": true, "fixture": "native-results"},
   {"path": "eval suite compare", "args": ["@EVAL_BASELINE@", "@EVAL_RESULTS@", "--json"], "json": true, "fixture": "native-results"},
+  {"path": "evolve run", "args": ["--suite", "@EVOLVE_SUITE@", "--safety-suite", "@EVOLVE_SAFETY@", "--persona-file", "@EVOLVE_PERSONA@", "--provider", "stub", "--loop-id", "p0-22-evolve", "--generations", "1", "--population", "1", "--json"], "json": true, "fixture": "native-results"},
+  {"path": "evolve show", "args": ["p0-22-missing-loop", "--json"], "json": true, "refusal": {"reason": "This fixture deliberately has no external artifact, imported export, receipt, or named secondary run.", "pattern": "ENOENT|not found|No .*found|missing|unavailable|unknown.*run|does not exist"}},
   {"path": "bundle export", "args": ["--run", "@RUN@", "--out", "@OUT@"]},
   {"path": "bundle verify", "args": ["@MISSING@", "--json"], "json": true, "refusal": {"reason": "This fixture deliberately has no external artifact, imported export, receipt, or named secondary run.", "pattern": "ENOENT|not found|No .*found|missing|unavailable|unknown.*run|does not exist"}},
   {"path": "bundle inspect", "args": ["@MISSING@"], "refusal": {"reason": "This fixture deliberately has no external artifact, imported export, receipt, or named secondary run.", "pattern": "ENOENT|not found|No .*found|missing|unavailable|unknown.*run|does not exist"}},
@@ -209,6 +211,7 @@ const recipes: Recipe[] = [
 
 const cli = resolve(process.cwd(), "dist/cli.js");
 const evalSuite = resolve(process.cwd(), "examples/eval-suites/stub-smoke/suite.yaml");
+const evolveStub = resolve(process.cwd(), "examples/eval-suites/evolve-stub");
 const root = mkdtempSync(join(tmpdir(), "amc-p022-cli-labels-"));
 const workspace = join(root, "workspace");
 const nativeWorkspace = join(root, "native-workspace");
@@ -244,6 +247,7 @@ function materialize(value: string, path: string): string {
   return ({ "@RUN@": runId, "@EXPERIMENT@": experimentId, "@LAB_BASELINE@": labBaselineId, "@LAB_CANDIDATE@": labCandidateId, "@WORKSPACE@": workspace,
     "@NOTARY@": join(root, "uninitialized-notary"), "@SCENARIO@": join(root, "scenario.yaml"),
     "@EVAL_SUITE@": evalSuite, "@EVAL_RESULTS@": evalResults, "@EVAL_BASELINE@": evalBaseline,
+    "@EVOLVE_SUITE@": join(evolveStub, "suite.yaml"), "@EVOLVE_SAFETY@": join(evolveStub, "safety.yaml"), "@EVOLVE_PERSONA@": join(evolveStub, "baseline-persona.txt"),
     "@SESSION_EXPORT@": sessionExport, "@SESSION_MONITOR@": sessionMonitor,
     "@MISSING@": join(root, "deliberately-absent-fixture.json"), "@OUT@": join(root, "outputs", `${tag}.json`) } as Record<string, string>)[value] ?? value;
 }

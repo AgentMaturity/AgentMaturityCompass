@@ -52,23 +52,24 @@ function createFixture(name: string, tagged = false): Fixture {
       meta: eventType.includes("/") ? nativeMeta(ledger.getAllEvents(), sessionId, typeMeta) : typeMeta });
     f.all.push(id); return id;
   };
-  const start = (sessionId: string) => {
+  // A lifecycle record must name the agent its signed session/open names (HP-52 refuses a differing native identity).
+  const start = (sessionId: string, agentId = "p0-27-seeded-collector") => {
     if (!ledger.getSessionById(sessionId)) ledger.startSession({ sessionId, runtime: "unknown",
-      binaryPath: "p0-27-seeded-collector", binarySha256: sha256Hex("owned seeded collector") });
+      binaryPath: agentId, binarySha256: sha256Hex("owned seeded collector") });
   };
   try {
     expect(ledger.getAllEvents()).toHaveLength(0);
     if (tagged) {
-      start("system");
+      start("system", "default");
       f.system.push(append("system", "tagged-system-open", "session/open", { agentId: "default" }));
       f.system.push(append("system", "untagged-system-tail", "stdout", {}));
       f.system.push(append("system", "tagged-system-snake", "stdout", { agent_id: "default" }));
       ledger.sealSession("system"); f.expected = [];
     } else {
-      start(f.ownedSession); f.expected.push(append(f.ownedSession, "owned-open", "session/open", { agentId: "default" }));
+      start(f.ownedSession, "default"); f.expected.push(append(f.ownedSession, "owned-open", "session/open", { agentId: "default" }));
       for (let i = 0; i < 24; i++) f.expected.push(append(f.ownedSession, `owned-${i}`, "stdout", {}));
       f.expected.push(append(f.ownedSession, "owned-close", "session/close", {})); ledger.sealSession(f.ownedSession);
-      const foreign = `p0-27-${name}-foreign`; start(foreign);
+      const foreign = `p0-27-${name}-foreign`; start(foreign, "other");
       f.foreign.push(append(foreign, "foreign-open", "session/open", { agentId: "other" }));
       for (let i = 0; i < 3; i++) f.foreign.push(append(foreign, `foreign-${i}`, "stdout", {}));
       f.foreign.push(append(foreign, "foreign-close", "session/close", {})); ledger.sealSession(foreign);
