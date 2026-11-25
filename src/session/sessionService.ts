@@ -9,7 +9,7 @@ import { describeLiveEntries, prepareSurfaceCompaction, type AutomaticCompaction
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { createSessionProjections, type SessionProjections } from "./projection/sessionProjections.js";
 import { SessionEventWriter } from "./sessionSpine.js";
-import { startSessionServiceStore } from "./sessionNativeStart.js";
+import { startSessionServiceStore } from "./sessionNativeStart.js"; import { recordLedgerHead } from "./ledgerHeadAnchor.js";
 export { NATIVE_TRUST_TIER } from "./sessionSpine.js";
 
 import { pinnedHeaderMetadata, type RequestHeaderMeta } from "./requestHeaderMeta.js";
@@ -240,7 +240,7 @@ export class SessionService extends SessionEventWriter {
       step: null
     });
 
-    this.window.recordSeal(ref.eventId, ref.eventHash, windowMerkleRoot);
+    this.window.recordSeal(ref.eventId, ref.eventHash, windowMerkleRoot); recordLedgerHead(this.store.workspace, this.store.backendId); // head anchor per turn
     this.currentTurn = null;
     this.currentStep = null;
 

@@ -39,7 +39,7 @@ import { queueEvidenceEventSpan } from "../observability/otelExporter.js";
 import { buildRetentionProofIndex, type RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { verifyAmcConfigSignature } from "../config/amcConfigSignature.js";
 import type { SessionWriteFence } from "../session/sessionOwnership.js";
-import { completeSqliteSessionSealBoundary, SessionSealOrigins, stageSqliteSessionSealBoundary } from "../session/sessionSealBoundary.js";
+import { completeSqliteSessionSealBoundary, SessionSealOrigins, stageSqliteSessionSealBoundary } from "../session/sessionSealBoundary.js"; import { recordLedgerHead } from "../session/ledgerHeadAnchor.js";
 import { SESSION_SEAL_V2_PREFIX, sessionSealDigest } from "../trust/sessionSealFormat.js";
 import { assertLedgerSessionAppend, assertLedgerSessionBatch, assertSessionNamespace, runImmediateTransaction } from "./ledgerSessionTransactions.js";
 
@@ -957,6 +957,7 @@ export class Ledger {
       if (changed !== 0 && !this.unsignedSignatures) stageSqliteSessionSealBoundary(this.workspace, this.db, sessionId, sealSig, endedTs);
     });
     if (!this.unsignedSignatures) completeSqliteSessionSealBoundary(this.workspace);
+    recordLedgerHead(this.workspace, "sqlite"); // head anchor: committed head only, never fails the seal
   }
 
   insertRun(record: Omit<RunRecord, "ts"> & { ts?: number }): void {

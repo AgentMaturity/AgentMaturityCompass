@@ -43,7 +43,7 @@ import { assertSessionWriteAllowed } from "../../session/sessionOwnership.js";
 import { nativeContinuationTarget } from "../../session/jsonlContinuation.js";
 import { verifyJsonlWriterHistory } from "../../session/sessionEventHistory.js";
 import { nativeStartTarget, reportJsonlNativeStart } from "../../session/sessionNativeStart.js";
-import { publishSessionSealBoundary, SessionSealOrigins } from "../../session/sessionSealBoundary.js";
+import { publishSessionSealBoundary, SessionSealOrigins } from "../../session/sessionSealBoundary.js"; import { recordLedgerHead } from "../../session/ledgerHeadAnchor.js";
 import { SESSION_SEAL_V2_PREFIX, sessionSealDigest } from "../../trust/sessionSealFormat.js";
 import { withContainedJsonlReads } from "./containedJsonl.js";
 import { ensureSigningKeys, signHexDigestWith } from "../../crypto/keys.js";
@@ -287,6 +287,7 @@ export class JsonlSessionEventStore implements SessionEventStore {
       records.set(sessionId, { ...record, ended_ts: endedTs, session_final_event_hash: finalEventHash, session_seal_sig: sealSig });
       publishSessionSealBoundary(this.workspace, "jsonl", events, records.values(), line);
     }
+    recordLedgerHead(this.workspace, "jsonl"); // head anchor: never fails the seal
     return { sessionId, endedTs, finalEventHash, sealSig };
   }
 
