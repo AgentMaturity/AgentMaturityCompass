@@ -82,6 +82,30 @@ describe("amc managed show", () => {
     const result = await amc("show");
     expect(result.code).toBe(1);
     expect(result.out).toMatch(/cannot be used: the key pin .* names an organisation policy that is not installed/);
+    expect(result.out).toMatch(/The residency check, the runtime firewall and the gateway refuse, and no approval request, retention run or log rotation goes ahead\./);
+  });
+
+  it("shows the phase-2 rows, labelling the three that rest on the workspace's own signed files honest-workspace only", async () => {
+    installLayer({ tools: { shellEgressHosts: ["pypi.org"] }, firewall: { mode: "block" },
+      residency: { rules: [{ ruleId: "eu-only", controlId: "org-1", appliesTo: { dataClasses: ["personal"], jurisdictions: ["EU"] }, allowedJurisdictions: ["EU"], acceptsTransferBasis: false }] },
+      requiredHooks: { PreToolUse: [{ matcher: "bash", command: "/usr/local/libexec/acme-guard" }] },
+      actionPolicy: { requireRunIntegrityAtLeast: 0.8 }, approvalQuorum: { minApprovals: { DEPLOY: 2 }, maxTtlMinutes: 30 }, retention: { minimumDays: { logs: 183 } } });
+    const text = (await amc("show")).out;
+    const honest = "(honest-workspace only: it holds only while this workspace's own signed files are honest)";
+    expect(text).toContain("- tools.shellEgressHosts: organisation pypi.org; this workspace not set\n");
+    expect(text).toContain("- residency.rules: organisation eu-only; this workspace not set\n");
+    expect(text).toContain("- firewall.mode: organisation block; this workspace not set\n");
+    expect(text).toContain("- requiredHooks: organisation PreToolUse: /usr/local/libexec/acme-guard; this workspace not set\n");
+    expect(text).toContain(`- actionPolicy ${honest}: organisation {"requireRunIntegrityAtLeast":0.8}; this workspace not set\n`);
+    expect(text).toContain(`- approvalQuorum ${honest}: organisation {"minApprovals":{"DEPLOY":2},"maxTtlMinutes":30}; this workspace not set\n`);
+    expect(text.endsWith(`- retention.minimumDays ${honest}: organisation {"logs":183}; this workspace not set`)).toBe(true);
+    expect(text).not.toMatch(/- firewall\.mode \(honest-workspace only/);
+    const json = JSON.parse((await amc("show", "--json")).out) as { settings: Array<{ setting: string; floor: unknown; limit?: string }> };
+    const byName = Object.fromEntries(json.settings.map(row => [row.setting, row]));
+    expect(byName["firewall.mode"]).toEqual({ setting: "firewall.mode", floor: "block", workspace: null, source: "managed", clamped: false });
+    expect(byName["requiredHooks"]?.floor).toEqual(["PreToolUse: /usr/local/libexec/acme-guard"]);
+    for (const setting of ["actionPolicy", "approvalQuorum", "retention.minimumDays"]) expect(byName[setting]?.limit).toBe("honest-workspace only");
+    expect(json.settings.filter(row => row.limit !== undefined).map(row => row.setting)).toEqual(["actionPolicy", "approvalQuorum", "retention.minimumDays"]);
   });
 });
 

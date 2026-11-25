@@ -13,8 +13,8 @@ export interface OrganisationHooks {
 /**
  * HP-22 phase 2: the organisation floor's `requiredHooks`, as a hooks load for NativeCommandHooks. They run in every native
  * session whatever folder trust or `extensions.workspaceCommandHooks` say, before the folder's own hooks, and can only
- * deny (the command-hook authority model). A program that is not root's, in root's folders, denies every event it is
- * listed for. A refused floor is an invalid load, so every deny-capable event denies. Null with no floor or no section.
+ * deny (the command-hook authority model). While any listed program is not root's, in root's folders, every prompt and
+ * every tool call or permission question an organisation hook matches is denied. A refused floor is an invalid load, so every deny-capable event denies. Null with no floor or no section.
  */
 export function organisationHookSetup(): { readonly load: Exclude<NativeCommandHookLoad, { status: "absent" }>; readonly organisation: OrganisationHooks } | null {
   const state = loadManagedState();
@@ -34,7 +34,8 @@ export function organisationHookSetup(): { readonly load: Exclude<NativeCommandH
   const recheck = (): string | undefined => {
     for (const handler of handlers) {
       const refused = hookArgvRefusal(handler.event, handler.argv, ".amc/hooks") ?? rootOwnedProgramRefusal(handler.argv[0]!);
-      if (refused !== undefined) return `managed-floor: requiredHooks ${handler.event} #${handler.index} cannot run (${label}): ${refused}`;
+      // The caller prefixes the floor and its label (NativeCommandHooks.identity), so this names only the hook.
+      if (refused !== undefined) return `requiredHooks ${handler.event} #${handler.index} cannot run: ${refused}`;
     }
     return undefined;
   };

@@ -3,7 +3,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { ensureDir, pathExists } from "../../utils/fs.js";
 import { getWorkspaceScope } from "../../enforce/evidenceEmitter.js";
 import { withDeletionGate, resolveDeletionWorkspace, DeletionDenied } from "../../residency/deletionGate.js";
-import { RegimeRetentionRefused, regimeFloor } from "../retention/regimeRetention.js";
+import { RegimeRetentionRefused, regimeFloor, regimeFloorWords } from "../retention/regimeRetention.js";
 
 export function rotateLogs(params: {
   workspace?: string;
@@ -21,9 +21,10 @@ export function rotateLogs(params: {
   const removed: string[] = [];
   const kept: string[] = [];
   // P2-26: no log younger than an applicable regime's floor is deleted, by age or by size; an unreadable plan refuses.
-  const floor = workspace === undefined ? null : regimeFloor(workspace, "logs");
+  // HP-22: with no workspace there is no plan, but the machine-wide organisation floor still applies.
+  const floor = regimeFloor(workspace, "logs");
   if (floor !== null && params.maxDays < floor.days) {
-    throw new RegimeRetentionRefused([`maintenance.rotateLogsDays ${params.maxDays} days undercuts the ${floor.days}-day logs minimum of ${floor.regimeIds.join(", ")}`]);
+    throw new RegimeRetentionRefused([`maintenance.rotateLogsDays ${params.maxDays} days undercuts the ${floor.days}-day logs minimum of ${floor.regimeIds.join(", ")} (${regimeFloorWords(floor.regimeIds)})`]);
   }
   const cutoff = Date.now() - Math.max(1, params.maxDays) * 24 * 60 * 60 * 1000;
   const floorCutoff = floor === null ? Infinity : Date.now() - floor.days * 24 * 60 * 60 * 1000;
