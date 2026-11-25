@@ -33,6 +33,7 @@ import { isActionClass } from "./governor/actionCatalog.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import type { ActionClass } from "./types.js";
 import { LIVE_FRAME, LIVE_FRAME_ENV, type LiveTextPreviewEvent } from "./llm/adapter/liveTextPreview.js";
+import { LIVE_TEXT_MISMATCH_WORDS } from "./session/liveTextCommitRule.js";
 import type { ComposedTurnHandle } from "./kernel/agentLoopRunner.js";
 import type { ApprovalAnswerer, ApprovalRiskTier } from "./approvals/seam/approvalSeamTypes.js";
 import { approvalModeExemptTools, approvalModeGatedClasses, parseApprovalMode, type ApprovalMode } from "./approvals/approvalModes.js";
@@ -728,6 +729,7 @@ export function liveTextPreviewPrinter(): (event: LiveTextPreviewEvent) => void 
     } else if (previewRequest !== null) {
       process.stderr.write(event.truncated ? `\n${frame}[Live preview truncated; read the recorded result for the outcome.]\n`
         : `\n${frame}[Live preview ended; read the recorded result for the outcome.]\n`);
+      if (event.mismatch) process.stderr.write(`${LIVE_TEXT_MISMATCH_WORDS} See: amc session show ${event.sessionId}\n`);
       previewRequest = null;
     }
   };

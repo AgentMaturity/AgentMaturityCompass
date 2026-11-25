@@ -68,7 +68,10 @@ When the request settles, one `LIVE_TEXT_SETTLED` row compares the last commitme
 - `complete` means the request completed and every committed block was recorded exactly as committed.
 - `prefix` means the committed text is the start of the recorded block. This is what a cut-off or cancelled stream
   records; the cut-off reply itself stays in the signed record, labelled, as before.
-- `mismatch` means the recorded block does not start with the committed text.
+- `mismatch` means the recorded block does not start with the committed text. AMC then also writes a
+  `LIVE_TEXT_MISMATCH` audit row naming the request and the blocks that differ, and tells the person once that the
+  signed record is the authoritative text: a line after the end line on `--stream`, `mismatch: true` with a `notice`
+  on `text_end`, and a line in `amc session show`. Nothing is retried and the run does not stop.
 
 Text that arrived after the last flush of a stream that was then cut has no commitment. It is not shown, and
 `text_end` then says `truncated: true`. If AMC cannot write a commitment, it shows nothing more for that request. A

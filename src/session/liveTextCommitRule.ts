@@ -10,6 +10,8 @@
  *  - `complete`: the request completed and every committed block was recorded in full, as committed;
  *  - `prefix`: each commitment is a prefix of its recorded block (a cut-off stream, or text after the last flush);
  *  - `mismatch`: a recorded block does not start with the committed text.
+ * A `mismatch` also writes one `LIVE_TEXT_MISMATCH` row naming the request and the differing blocks, and the person who
+ * watched the text is told once that the signed record is the authoritative text. Nothing is retried or stopped.
  * The rows are audit rows with no surface entry, so they never become model history and request bytes do not change.
  * A session without a live preview (no `--stream`, the isolated sampling and evaluator sessions) has none of them, and
  * a session recorded before this change has none; the checks below apply only where the rows exist.
@@ -18,6 +20,9 @@ import type { EvidenceEvent } from "../types.js";
 
 export const LIVE_TEXT_COMMITTED_AUDIT = "LIVE_TEXT_COMMITTED";
 export const LIVE_TEXT_SETTLED_AUDIT = "LIVE_TEXT_SETTLED";
+const LIVE_TEXT_MISMATCH_AUDIT = "LIVE_TEXT_MISMATCH";
+/** The one line a person reads when the live text they saw differs from the signed record. */
+export const LIVE_TEXT_MISMATCH_WORDS = "The live text shown differs from the text in the signed record. The signed record is the authoritative text.";
 /**
  * A flush happens at the first text, at the end of each text block and of the reply, and otherwise when this much raw
  * text waits or this long has passed (checked when the next text arrives).
@@ -35,6 +40,10 @@ export function liveTextCommittedMeta(headerEventId: string, blocks: readonly Li
 export function liveTextSettledMeta(input: { headerEventId: string; outcomeEventId: string; verdict: LiveTextVerdict;
   blocks: readonly (LiveTextBlockCommit & { readonly eventId: string | null })[] }): Record<string, unknown> {
   return { auditType: LIVE_TEXT_SETTLED_AUDIT, version: 1, ...input };
+}
+
+export function liveTextMismatchMeta(input: { headerEventId: string; outcomeEventId: string; ordinals: readonly number[] }): Record<string, unknown> {
+  return { auditType: LIVE_TEXT_MISMATCH_AUDIT, version: 1, ...input };
 }
 
 type Meta = Record<string, unknown>;
@@ -115,4 +124,15 @@ function settlementProblems(row: EvidenceEvent, meta: Meta, blocks: readonly Liv
     return blockRow?.event_type === "assistant/block" && blockRow.payload_sha256.toLowerCase() === block.sha256;
   });
   return recorded ? [] : [`live text settlement ${row.id} says complete, but a recorded block differs from the text shown`];
+}
+
+/** `amc session show`: one line per request whose live text differed from its signed record. */
+export function describeLiveTextMismatches(events: readonly EvidenceEvent[]): string[] {
+  return events.flatMap(row => {
+    if (row.event_type !== "audit") return [];
+    const meta = metaOf(row);
+    if (meta.auditType !== LIVE_TEXT_MISMATCH_AUDIT) return [];
+    const request = typeof meta.headerEventId === "string" ? meta.headerEventId.replace(/[^\w.:-]/g, "?").slice(0, 80) : "unknown";
+    return [`Live text of request ${request}: ${LIVE_TEXT_MISMATCH_WORDS}`];
+  });
 }

@@ -200,6 +200,7 @@ export function registerSessionCommands(program: Command): void {
       const { describeHookRuns, projectHookRuns } = await import("./extensions/nativeCommandHookEvidence.js");
       const { describeSkillRows } = await import("./skills/skillEvidence.js");
       const { describeHarnessRows, harnessRowsOf } = await import("./harness/harnessRows.js");
+      const { describeLiveTextMismatches } = await import("./session/liveTextCommitRule.js");
       const { INBOX_TARGET_REFUSAL } = await import("./agent/inbox.js");
       const { INBOX_TARGET_REFUSED_AUDIT, STEERING_REFUSED_AUDIT, readLoopInboxMeta, suppressedInboxTargetRefusals } = await import("./session/loopEventMeta.js");
       const { describeNativeMcpEvidence, projectNativeMcpEvidence } = await import("./mcp/nativeMcpAudit.js");
@@ -270,13 +271,14 @@ export function registerSessionCommands(program: Command): void {
         const context = sessionContextAccounting(events);
         const { readSessionReplayReceipt, renderSessionReplayReceipt } = await import("./session/sessionReplayReceipt.js");
         const replay = readSessionReplayReceipt(events);
+        const liveTextMismatches = describeLiveTextMismatches(events);
         if (opts.json) {
           const { sessionTokenCounts } = await import("./session/sessionTokenCounts.js");
           const { describeRouteFailovers } = await import("./session/routeFailoverRule.js");
           const { describeUntrustedContent } = await import("./prompt/context/untrustedContentEvidence.js");
           const json = JSON.stringify({ sessionId: id, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks,
             routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(process.cwd(), events, id),
-            ...(mcpEvidence.length === 0 ? {} : { mcpEvidence }), toolCallReadings: describeToolCallReadings(events), hookRuns: projectHookRuns(events), skills: describeSkillRows(events),
+            ...(mcpEvidence.length === 0 ? {} : { mcpEvidence }), ...(liveTextMismatches.length === 0 ? {} : { liveTextMismatches }), toolCallReadings: describeToolCallReadings(events), hookRuns: projectHookRuns(events), skills: describeSkillRows(events),
             ...(updateDecisions.length === 0 ? {} : { updateDecisions: updateDecisions.map(row => ({ ...row, verification: "not-checked" })) }),
             harness: harnessRowsOf(events).map(({ eventId, harnessDigest, workspaceDigest, problem }) => ({ eventId, harnessDigest, workspaceDigest, problem })),
             ...(replay.receipt === null ? {} : { replay: replay.receipt, replayVerifiedHere: false }), ...(replay.problem === null ? {} : { replayProblem: replay.problem }) }, null, 2);
@@ -316,6 +318,7 @@ export function registerSessionCommands(program: Command): void {
         for (const stop of turnStops) console.log(chalk.yellow(`Turn ${stop.turn} stopped at a limit: ${escapeTerminalControls(stop.text)}`));
         for (const line of describeCompactionFollowUps(process.cwd(), events)) console.log(escapeTerminalControls(line));
         for (const row of turnChecks) console.log(describeTurnCheck(row)); // HP-04: every turn's recorded check status
+        for (const line of liveTextMismatches) console.log(chalk.yellow(line)); // HP-27
         const { describeUntrustedContent } = await import("./prompt/context/untrustedContentEvidence.js");
         for (const line of describeUntrustedContent(process.cwd(), events, id)) console.log(chalk.yellow(escapeTerminalControls(line))); // HP-20
         const { describeRouteFailovers } = await import("./session/routeFailoverRule.js");
