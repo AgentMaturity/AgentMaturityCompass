@@ -205,7 +205,7 @@ In the deployment workspace, each step by a person signed in with `amc approvals
    replaced. The preset is written only if the presets file is still the one `propose` read, and never over an existing
    preset. `propose` approves nothing and starts nothing. A workspace whose keys were made on this machine needs nothing
    more. A workspace trusted through a consent record (keys made elsewhere) refuses sessions after the presets change
-   until a person runs `amc trust workspace` again ([Workspace trust](WORKSPACE_TRUST.md)).
+   until a person runs `amc trust workspace` again (see the workspace trust guide, docs/WORKSPACE_TRUST.md).
 7. Start the new preset once: `amc --agent support agent-loop run --preset evolve-spring "a short task"`. The update
    policy refuses it and records the new version.
 8. The owner raises the approval for that session: `amc lifecycle update-status --agent support --request <session id>
