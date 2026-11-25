@@ -95,6 +95,8 @@ export interface SandboxOutcome {
   readonly leftoverCleanup?: import("../exec/processTypes.js").ShellProcessCleanup;
   readonly cancelled?: boolean;
   readonly droppedBytes?: number;
+  /** HP-17: present only when a remote execution backend was selected; its isolation claim, never proven by AMC. */
+  readonly remote?: import("./remoteExecution.js").RemoteContainmentReceipt;
   readonly enforcement?: {
     readonly boundary: "linux-bwrap" | "macos-seatbelt";
     readonly hostWrites: "declared-roots-only";

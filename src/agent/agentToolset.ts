@@ -481,7 +481,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       schemaVersion: "2026-09-08", auditType: "NATIVE_SHELL_CONFINEMENT", platform: process.platform,
       backend: outcome.backend, confined: outcome.confined, failure: outcome.failure,
       enforcementLevel: outcome.confined ? "enforced" : "none", boundary: shell.boundary,
-      writableRoots: outcome.confined ? outcome.writableRoots : [], enforcement: outcome.enforcement ?? null,
+      writableRoots: outcome.confined ? outcome.writableRoots : [], enforcement: outcome.enforcement ?? null, ...(outcome.remote ? { remote: outcome.remote } : {}),
       exitCode: outcome.exitCode, timedOut: outcome.timedOut, cancelled: outcome.cancelled ?? false,
       treeExitProven: outcome.treeExitProven ?? false,
       cleanupScope: namespace ? { ...cleanupScope, boundary: "linux-pid-namespace" } : cleanupScope, droppedBytes: outcome.droppedBytes ?? 0,

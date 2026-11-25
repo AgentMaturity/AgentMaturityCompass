@@ -10,6 +10,7 @@ import type { NativeTerminalHostOptions } from "../terminal/nativeTerminal.js";
 import type { SandboxOutcome } from "../sandbox/sandboxTypes.js";
 import type { ToolPipeline } from "../tools/toolPipeline.js";
 import { DefiniteFailureError, type ToolDefinition, type ToolExecution } from "../tools/toolTypes.js";
+import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 
 export function composeNativeBackground(options: {
   readonly workspace: string;
@@ -65,6 +66,10 @@ export function composeNativeBackground(options: {
       if (tool.name === "job_start" && !options.confinedShell()) {
         return { ok: false, effect: "not_applied", output: "Background jobs require the admitted confined bash binding; no unconfined fallback is available." };
       }
+      // HP-17: a terminal runs on this machine, so while the signed policy sends the shell to a remote backend it is refused.
+      if (tool.name === "terminal_open" && remoteShellSelected(options.workspace)) {
+        return { ok: false, effect: "not_applied", output: "Terminals are refused while the signed tools policy sends the shell to a remote execution backend: a terminal would run on this machine instead." };
+      }
       return tool.body(execution);
     }
   }));
@@ -87,4 +92,10 @@ export function composeNativeBackground(options: {
       return shutdown;
     }
   };
+}
+
+/** Whether the signed policy's bash entry names a remote execution backend (HP-17). An unreadable policy refuses elsewhere. */
+function remoteShellSelected(workspace: string): boolean {
+  const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
+  return snapshot.signatureValid && snapshot.config !== null && findToolDefinition(snapshot.config, "bash")?.nativeSandbox?.remote !== undefined;
 }
