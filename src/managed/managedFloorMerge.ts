@@ -11,7 +11,8 @@ import { runIntegrityAtLeast, type ActionPolicy, type ActionPolicyRule } from ".
 import type { RegimeRetentionRule } from "../ops/retention/regimeRetention.js";
 import type { ResidencyRuleV1 } from "../residency/types.js";
 import type { ActionClass } from "../types.js";
-import { managedApprovalRequirement, managedLabel, refusedFloorWords } from "./managedFloor.js";
+import { assertNoDuplicateJsonKeys } from "../utils/json.js";
+import { MANAGED_MODEL_REFUSED_AUDIT, managedApprovalRequirement, managedDirectModelRefusal, managedLabel, refusedFloorWords } from "./managedFloor.js";
 import { HONEST_WORKSPACE_ONLY, loadManagedState, type ManagedFloor, type ManagedState } from "./managedPolicy.js";
 
 const TIER_ORDER = ["SELF_REPORTED", "ATTESTED", "OBSERVED", "OBSERVED_HARDENED"] as const;
@@ -129,4 +130,27 @@ export function managedFirewallBlockNote(): string {
   const state = loadManagedState();
   const floor = state.state === "active" ? state.policy.floor.firewall?.mode : undefined;
   return floor === undefined || state.state !== "active" ? "" : `; managed-floor: firewall.mode is at least ${floor} (${managedLabel(state.policy)})`;
+}
+
+/**
+ * The gateway's forwarded model request under the floor's `models.allow` (phase 2): the body must be JSON with no repeated
+ * key and a `model` string, checked with the provider and the origin the gateway is about to send to. Returns the audit
+ * row to record and the refusal, or null. A refused floor refuses every forwarded request.
+ */
+export function managedGatewayModelRefusal(providerId: string, url: string, body: Buffer): { readonly reason: string; readonly row: Record<string, unknown> } | null {
+  const state = loadManagedState();
+  if (state.state === "none" || (state.state === "active" && state.policy.floor.models?.allow === undefined)) return null;
+  let reason: string | null;
+  if (state.state === "refused") reason = refusedFloorWords(state.reason);
+  else {
+    let model: string | null = null;
+    try {
+      const text = body.toString("utf8");
+      assertNoDuplicateJsonKeys(text);
+      const parsed = JSON.parse(text) as { model?: unknown } | null;
+      model = typeof parsed?.model === "string" ? parsed.model : null;
+    } catch { model = null; }
+    reason = managedDirectModelRefusal(state, { providerId, model, url });
+  }
+  return reason === null ? null : { reason, row: { auditType: MANAGED_MODEL_REFUSED_AUDIT, severity: "HIGH", providerId, reason } };
 }
