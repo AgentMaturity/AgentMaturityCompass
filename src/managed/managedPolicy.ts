@@ -14,6 +14,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, realpathSync } fr
 import { dirname, join } from "node:path";
 import { createPublicKey, sign } from "node:crypto";
 import { z } from "zod";
+import { esignSelectorSchema } from "../esign/esignSchemas.js";
 import { isoTimeSchema } from "../contracts/v1/common.js";
 import { verifyWithKey } from "../keys/algorithmPolicy.js";
 import { rootOwnedDirectories } from "../sandbox/rootOwnedPath.js";
@@ -59,7 +60,9 @@ const managedFloorSchema = z.strictObject({
   shell: z.strictObject({ allowUnconfined: z.boolean() }).optional(),
   extensions: z.strictObject({ workspaceCommandHooks: z.boolean().optional(), workspaceMcpServers: z.boolean().optional(), unreviewedSkills: z.boolean().optional(), mcpSampling: z.boolean().optional() }).optional(),
   signing: z.strictObject({ required: z.boolean() }).optional(),
-  folderTrust: z.strictObject({ requirePersonConsent: z.boolean() }).optional()
+  folderTrust: z.strictObject({ requirePersonConsent: z.boolean() }).optional(),
+  // HP-40: selectors that need an electronic signature whether or not the workspace esign policy names them; only adds.
+  esign: z.strictObject({ requireSelectors: z.array(esignSelectorSchema).max(32) }).optional()
 });
 
 const managedPolicySchema = z.strictObject({

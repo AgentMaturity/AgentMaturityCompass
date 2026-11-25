@@ -217,6 +217,8 @@ export function verifyAllExit(out: { status?: string; rollbackChecked?: boolean;
     const quarantineCode = quarantineExitCode(out.rollbackChecked, flags);
     if (quarantineCode !== 0) process.exit(quarantineCode);
   }
+  // HP-40: verified, but a required electronic signature is missing (esign-required-missing). The row exists only when signatures are in use.
+  if (out.checks.some((check) => check.id === "esign-signatures" && check.status === "WARN")) process.exit(3);
 }
 
 export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus>): string[] {

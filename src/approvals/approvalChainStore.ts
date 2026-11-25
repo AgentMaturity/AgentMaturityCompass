@@ -18,6 +18,7 @@ import {
 } from "./approvalSchemas.js";
 import { inCheckPass, readFileInPass } from "../utils/checkPass.js";
 import { admitSubjectErasureApprovalRecord, type SubjectErasureApprovalAuthority } from "../vault/dsarApprovalAuthority.js";
+import { esignDecisionFields, esignRequirementFor } from "../esign/esignEnforce.js";
 export { approvalRequestSchema, approvalDecisionSchema, approvalConsumedSchema, approvalRequestBindingDigest } from "./approvalSchemas.js";
 import type { ApprovalRequestRecord, ApprovalDecisionRecord, ApprovalConsumedRecord, ApprovalRequestStatus, ApprovalDecisionKind } from "./approvalSchemas.js";
 export type { ApprovalRequestRecord, ApprovalDecisionRecord, ApprovalConsumedRecord, ApprovalRequestStatus, ApprovalDecisionKind } from "./approvalSchemas.js";
@@ -217,7 +218,8 @@ export function prepareApprovalRequestRecord(input: ApprovalRequestRecordInput, 
       leaseConstraintsHash: input.boundHashes.leaseConstraintsHash
     },
     ...(input.authorizationIntent === undefined ? {} : { authorizationIntent: input.authorizationIntent }),
-    ...(input.initiator === undefined ? {} : { initiator: input.initiator })
+    ...(input.initiator === undefined ? {} : { initiator: input.initiator }),
+    ...esignRequirementFor(input.workspace, input) // HP-40: {} unless the signed esign policy or the floor names this request
   });
   const path = requestPath(input.workspace, agentId, request.approvalRequestId);
   return { request, path };
@@ -315,6 +317,7 @@ export function recordApprovalDecision(params: {
   reason: string;
   expectedRequestDigestSha256?: string;
   authentication: "authenticated" | "self-asserted" | "terminal";
+  esign?: ApprovalDecisionRecord["esign"];
 }): { decision: ApprovalDecisionRecord; path: string; sigPath: string } {
   const request = loadApprovalRequestRecord({
     workspace: params.workspace,
@@ -343,6 +346,7 @@ export function recordApprovalDecision(params: {
     reason: params.reason,
     ...(params.expectedRequestDigestSha256 === undefined ? {} : { requestDigestSha256: params.expectedRequestDigestSha256 }),
     authentication: params.authentication,
+    ...esignDecisionFields(params.workspace, request, params), // HP-40: throws before any write when a required signature is missing
     decisionTs: Date.now()
   });
   const path = decisionPath(params.workspace, agentId, decision.approvalDecisionId);

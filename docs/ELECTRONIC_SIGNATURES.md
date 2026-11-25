@@ -1,0 +1,105 @@
+# Electronic Signatures
+
+AMC supplies technical controls for electronic signatures: a signature with a stated meaning, password re-entry at the moment of signing, a record bound to what was signed, and a manifest an inspector can read. AMC does not make a system compliant. Compliance with 21 CFR Part 11 or EU Annex 11 is the customer's validated process: validating the system for its intended use, the written procedures for who may sign what, account issuance, password rules, training, periodic review, and the certification to the regulator that electronic signatures are the legally binding equivalent of handwritten ones all belong to the customer.
+
+Two limits apply to every signature, and AMC states them in the docs and in `amc esign verify` output:
+
+- Anyone who holds this workspace's signing keys can forge a signature record. Version 1 signatures are attested by the workspace keys (the record says `attestation: "workspace-key"`), not by a key only the signer holds.
+- AMC cannot tell that two accounts belong to two different people. Issuing one account to one person is the customer's procedure.
+
+Electronic signatures are implemented but not yet tested (HP-40).
+
+## How a signer is identified
+
+Signing uses the user name at sign-in and password re-entry at every signing. The signer first signs in with `amc approvals login`, which asks for the user name and password of an existing active local user and writes a private session file. At every signature AMC asks for the password again, on the signer's own terminal, and checks it against the signed users file for the user of that session. A session ends at its expiry (5 to 60 minutes), on logout or revocation, on a role change and on a password change.
+
+AMC has no second authentication factor. It never describes this mechanism as anything more than a user name at sign-in and a password at every signing. Whether that meets your reading of the regulations is your validation decision.
+
+The password is read only from a hidden prompt on an interactive terminal. There is no flag, environment variable or redirected-input path for it. Signing refuses when standard input is not a terminal, when the workspace is in agent mode, when the shell carries an agent marker, and when `AMC_NO_SIGN=1` is set. An account with the `AGENT` role can never sign, and the policy refuses `AGENT` as a signer role. Each command allows three password attempts, and each failed attempt is written to the ledger as an `ESIGN_REAUTH_FAILED` row with the user id and a reason code, never the password. Signing is not offered inside native chat: run the signing command in a separate terminal.
+
+## What a signature records
+
+Each signature is an `amc.esignature/v1` record, written once and never edited. It lives in the ledger's hash chain as an `audit` row with `auditType: "ESIGNATURE"` in its own sealed session `esignature-<signatureId>`. The record holds:
+
+- the signed record (`approval-decision`, `validation-package` or `record-digest`) and its digest;
+- the meaning, with its label: `authorship`, `review`, `approval`, `responsibility`, or an organisation meaning `org:<slug>` defined in the signed policy;
+- the signer's user id, user name, printed name, roles at signing, the digest of the users file checked, and whether the account was created by another signed-in person or self-provisioned;
+- the signing time from the host clock, and, when a time-stamping authority is configured, an RFC 3161 token over the record kept beside it;
+- the digest of the exact statement printed before the password prompt;
+- what was re-verified (never the secret): the method, the session digest, when the session was issued, the last password change, the failed attempts, and the terminal and operating-system account;
+- the esign policy in force, when there is one.
+
+The printed name is the user name until the user registry has a full-name field.
+
+## The esign policy
+
+Signatures are off until an owner installs a signed policy. With no policy and no organisation floor selector, approval requests, decisions, binding digests, quorum results and command output are exactly as before.
+
+```yaml
+schema: amc.esign-policy/v1
+meanings:
+  - { id: "org:qa-release", label: "QA release approval" }
+rules:
+  - select: approval:version
+    decisions: [APPROVE_EXECUTE]
+    meanings: [approval]
+    roles: [APPROVER, OWNER]
+  - select: approval:subject-erasure
+    meanings: [approval, responsibility]
+  - select: approval:class:DEPLOY
+  - select: validation-package
+    meanings: [review, approval]
+    roles: [AUDITOR]
+reauthentication: { method: password }
+```
+
+Selectors are a closed set: `approval:version` (version approvals and evolve landings), `approval:subject-erasure`, `approval:class:<ACTION_CLASS>`, `validation-package` and `record-digest`. Unknown keys, selectors or meanings refuse the whole policy. A4 gate decisions are outside version 1.
+
+```bash
+amc approvals login --username owner --token-file ./owner.session
+amc esign policy install --file ./esign-policy.yaml --session-token-file ./owner.session
+amc esign policy show
+amc esign policy remove --session-token-file ./owner.session
+```
+
+Installing and removing need an owner session at an interactive terminal. The policy is signed with the workspace policy key, each change is a sealed journal entry, and this machine keeps a high-water mark outside the workspace. A deleted policy file after a recorded install, an older sequence, or the same sequence with other bytes reads as invalid. While the policy is invalid, AMC refuses to create approval requests and to record approvals; denials are still recorded.
+
+An organisation floor can add `esign: { requireSelectors: [...] }`. A floor selector requires a signature whether or not the workspace policy names it; the workspace policy can narrow meanings and roles but cannot remove it.
+
+## Signing approval decisions
+
+The requirement is fixed on an approval request when it is created, inside the signed request and its binding digest. A request created before the policy keeps its old rules; one created while the policy was on keeps its requirement after removal. Installing the policy prints how many pending requests were created without one.
+
+```bash
+amc approvals show <approvalId> --agent my-agent
+amc approvals approve <approvalId> --agent my-agent --mode execute --reason "Reviewed" \
+  --username alice --roles APPROVER --session-token-file ./alice.session \
+  --expect-request-digest <sha256> --sign approval
+```
+
+`--sign` needs the session file and the reviewed request digest. An approval that the request requires to be signed is refused, and nothing is written, without a matching signature; this applies to terminal approvals in native chat and to Studio until Studio has a signing route (Studio answers HTTP 409 with `ESIGN_REQUIRED`). The quorum skips any such approval found on disk. An unsigned denial is always recorded and always denies, so a reviewer who cannot sign can still stop an action. A request that needs a signature also needs an AMC version that knows the field.
+
+`amc approvals show` prints one line per signature: the printed name and user name, the date and time in UTC, the meaning, the record, and whether the time is the host clock or attested by a time-stamping authority. A user renamed or revoked since keeps the recorded name, followed by the current name or "account revoked since".
+
+## Signing files and validation packages
+
+```bash
+amc esign sign --file ./export.csv --meaning review --session-token-file ./alice.session
+amc esign sign --validation-package ./review.json --meaning approval --session-token-file ./auditor.session
+```
+
+A file is signed by its name, size and SHA-256; a validation package by its package digest, binder digest and signer, and only when it verifies against this workspace. AMC shows these digests, not the content: reviewing the content is the signer's procedure. The package is never changed. `amc audit binder validation verify <package> --against <workspace>` prints the signatures over the package beside the package result.
+
+## Verifying and the manifest
+
+```bash
+amc esign verify --agent my-agent --approval <approvalId>
+amc esign verify --file ./export.csv
+amc esign verify --validation-package ./review.json
+amc esign verify --all --since 2026-11-01
+amc esign manifest --agent my-agent --out ./esign-manifest.json
+```
+
+Each signature is checked: its sealed ledger row, the embedded copy against the row, the chain link, the record digest, the recomputed statement, the policy journal entry, the signing time against the decision time, and any attested time. `amc esign verify` exits 0 when every required signature is present and valid, 1 when any present signature is invalid (invalid wins over missing), and 3 with `status: "esign-required-missing"` when everything present verifies but a required signature is missing. A signature row that no decision embeds is reported as an orphan and counts toward nothing.
+
+`amc.esign-manifest/v1` lists every record that has or needs a signature, with its requirement, its signatures and their status. It is a derived index, not a signature. A sealed signature session cannot be exported with `amc session export`, which needs a session that begins with session/open, so each manifest entry carries the stored ledger row instead. The audit packet adds `esign/esign-manifest.json` when the workspace uses signatures, and `amc verify` adds an `esign-signatures` check, which exits 3 when a required signature is missing; with no policy, floor selector or signature, neither changes.

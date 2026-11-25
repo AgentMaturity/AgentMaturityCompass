@@ -184,6 +184,11 @@ Keys are stable; lanes cite them.
 
 ### Regulated depth
 - HP-40 No 21 CFR Part 11 / EU Annex 11 electronic signature (meaning, re-authentication, manifest).
+  Lane `esign` parts A and B: implemented, NOT TESTED. Opt-in signed `.amc/esign-policy.yaml` (journal and anti-rollback
+  mark); `amc.esignature/v1` ESIGNATURE rows in sealed sessions; requirement fixed on the request; unsigned required
+  approvals refused at write and skipped by the quorum, unsigned DENY always recorded; `approvals approve|deny --sign`;
+  `amc esign sign|verify|manifest|policy`; manifest in the audit packet, package signatures beside `validation verify
+  --against`, an `esign-signatures` check in `amc verify`. See docs/ELECTRONIC_SIGNATURES.md.
 - HP-41 Source adds signed evidence packages for IQ/OQ/PQ, historical SR 11-7 and EU AI Act Annex IV,
   per-control GRC evidence and a printable HTML binder. Provider records and installed-release binding remain open.
 - HP-42 Production monitoring: C12 adds signed native update-policy admission and a signed post-market

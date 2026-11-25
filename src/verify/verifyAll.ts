@@ -44,6 +44,7 @@ import { listPassportExportFiles, passportPolicySigPath, verifyPassportPolicySig
 import { verifyPassportWorkspace } from "../passport/passportVerifier.js";
 import { verifyStandardSchemas } from "../standard/standardGenerator.js";
 import { verifyA4Projects } from "../a4/a4Verify.js";
+import { esignVerifyCheck } from "../esign/esignManifest.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "../session/sessionOrphanDisposition.js";
 import type { SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 
@@ -634,6 +635,9 @@ export async function verifyAll(params: {
         : fail("release-bundles", false, releaseErrors)
     );
   }
+
+  const esign = esignVerifyCheck(workspace); // HP-40: no row unless the workspace uses electronic signatures
+  if (esign !== null) checks.push(esign);
 
   const criticalFail = checks.some((check) => check.critical && check.status === "FAIL");
   const anyFail = checks.some((check) => check.status === "FAIL");

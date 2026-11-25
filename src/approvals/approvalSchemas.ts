@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { USER_ROLES } from "../auth/roles.js";
 import { signatureEnvelopeSchema } from "../crypto/signing/signatureEnvelope.js";
+import { esignAttachmentSchema, esignRequirementSchema } from "../esign/esignSchemas.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
@@ -71,7 +72,9 @@ export const approvalRequestSchema = z.object({
   // Who raised the request (P1-78): a principal key as A4 keys one (`<plane>:<userId>`) or a user id, supplied by the
   // server-side caller from its authenticated principal. The engine refuses that principal's approval and the quorum never
   // counts it. Absent on records written before P1-78 and by callers that name no initiator.
-  initiator: z.string().min(1).optional()
+  initiator: z.string().min(1).optional(),
+  // HP-40: absent unless a signed esign policy or the organisation floor asked for a signature when the request was made.
+  esignRequirement: esignRequirementSchema.optional()
 });
 
 export const approvalDecisionSchema = z.object({
@@ -90,6 +93,7 @@ export const approvalDecisionSchema = z.object({
   // count as self-asserted: only an authenticated approval attests to an identity or role (countedApprovalDecisions).
   // "terminal": y or n typed at the interactive terminal that runs the chat; the OS account is named, nobody signed in.
   authentication: z.enum(["authenticated", "self-asserted", "terminal"]).optional(),
+  esign: esignAttachmentSchema.optional(), // HP-40: an electronic signature with its ledger row; absent when none was made
   decisionTs: z.number().int()
 });
 

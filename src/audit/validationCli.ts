@@ -62,8 +62,12 @@ async function verify(file: string, options: TrustFlags & { binder?: string; aga
     const { body, ...receipt } = result;
     const comparison = options.against === undefined ? undefined : await compareValidationWorkspace(body, options.against, trust);
     if (comparison && !comparison.matches) process.exitCode = 1;
-    if (options.json) console.log(JSON.stringify({ ...receipt, ok: comparison?.matches ?? true, comparison }));
+    // HP-40: signatures over this package live in the --against workspace; null (nothing added) unless signatures are in use there.
+    const esign = options.against === undefined ? null : await (await import("../esign/esignPackageReport.js")).packageEsignReport(options.against, body);
+    if (esign !== null && esign.exitCode !== 0 && process.exitCode !== 1) process.exitCode = esign.exitCode;
+    if (options.json) console.log(JSON.stringify({ ...receipt, ok: comparison?.matches ?? true, comparison, ...(esign === null ? {} : { esign }) }));
     else {
+      for (const line of esign?.lines ?? []) console.log(escapeTerminalControls(line));
       console.log(receipt.binderChecked ? "Package signature, control states and binder verified." : "Package signature and control states verified.");
       if (comparison?.matches) console.log("The workspace control evidence matches.");
       for (const change of comparison?.differences ?? []) {
