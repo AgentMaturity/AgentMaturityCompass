@@ -110,8 +110,13 @@ Keys are stable; lanes cite them.
   stricter, composed on the parent's gate), `skills` (narrows `skill.load`), `fork: fresh` only; home/project scope,
   project wins a clash and records the home file it shadows.
 - HP-26 No ACP client/host role; only `claude-cli` as a foreign delegate; no cross-vendor review rule.
-- HP-27 Conformance bench checks hook payloads only, not live turn, tool call, stream, interrupt,
-  model override, policy denial.
+- HP-27 C23 adds scripted live turn, tool call, stream, interrupt, model override and policy denial probes.
+  Claude Code 2.1.296 and 2.1.325 doubles each pass seven turn, tool and policy cases. Pi 1.0.2, 1.0.4 and
+  1.5.2 doubles each pass five tool, guard and floor cases. Pi has no turn pair or AMC approval round trip.
+  Both integrations lack stream, active-work cancellation and model-switch observation. The native reference
+  with a scripted provider passes 10 cases and fails the stream check because it emits labelled provisional
+  text before the signed record. Installed foreign host probes are `not-run` by default. The existing hook
+  qualification is separate.
 
 ### Extensibility and platform (D7, R14, Obs. 12)
 - HP-28 Hooks: 4 of 9 parsed events fire; deny only; no PermissionRequest, SubagentStart/Stop, PostCompact.
