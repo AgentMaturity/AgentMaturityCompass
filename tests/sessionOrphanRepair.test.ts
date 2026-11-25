@@ -22,6 +22,10 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
+import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
+import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
+import { quarantineJournalIdentity, quarantineJournalSessionId, SESSION_QUARANTINE_AUDIT } from "../src/session/sessionQuarantineJournal.js";
+import { readBoundedSubjectEvidence, SubjectHistoryRefused } from "../src/session/subjectSearchHistory.js";
 import { cli, inject, nativeEnvelope, openInput, orphan, orphanListCommand, orphanNotice, output, run, stages, stored, type Backend, type Stage } from "./helpers/sessionOrphanCliFixtures.js";
 
 const neverEligible = ["bad-signature", "global-chain-gap", "session-chain-gap", "bad-seal", "wrong-identity", "nonzero-opening"] as const;
@@ -357,6 +361,34 @@ describe.each(["sqlite", "jsonl"] as const)("%s signed lifecycle dispositions", 
       expect(acknowledged.status, output(acknowledged)).toBe(0);
       expect(JSON.parse(acknowledged.out)).toMatchObject(expected);
     }
+  });
+
+  it("a quarantined orphan never blocks an exact read of an intact session; a damaged journal makes every read refuse again", async () => {
+    const intact = await start(backend);
+    inject(backend, "rows-only");
+    await acknowledge();
+    expect(loadSessionEventHistory({ workspace }).verification.quarantinedSessions).toEqual([orphan]);
+    expect(loadSessionEventHistory({ workspace, sessionId: intact }).sessionId).toBe(intact);
+    expect(new Set(readBoundedSubjectEvidence(workspace).rows.map(row => row.session_id)).has(intact)).toBe(true);
+    // A second journal entry whose owner signature covers other bytes: the row itself is validly signed by the ledger writer.
+    const { workspaceDigest } = quarantineJournalIdentity(workspace, backend);
+    const body = { schema: "amc.session-orphan-disposition/v1", workspace: workspaceDigest, backend, sequence: 2, sessionId: orphan,
+      action: "unquarantine", reasonCode: "rows-without-start", reason: "forged", snapshotDigest: sha256Hex("x"), at: Date.now(),
+      actor: { user: "agent", host: "agent", how: "terminal-no-sign-in" } };
+    const other = await prepareFileSignatureWithAuditor(workspace, "session-orphan-disposition", Buffer.from("other bytes"), "REPAIR_RECEIPT");
+    const ledger = openLedger(workspace);
+    try {
+      ledger.startSession({ sessionId: quarantineJournalSessionId(2), runtime: "unknown", binaryPath: "x", binarySha256: sha256Hex("x") });
+      ledger.appendEvidenceDetailed({ sessionId: quarantineJournalSessionId(2), runtime: "unknown", eventType: "audit", meta: {
+        auditType: SESSION_QUARANTINE_AUDIT, agentId: "@workspace", sequence: 2, disposition: body, ownerSignature: other.signatureBytes } });
+      ledger.sealSession(quarantineJournalSessionId(2));
+    } finally { ledger.close(); }
+    // Every quarantine record is then ignored, so the orphan is unresolved again and the workspace read refuses on it.
+    expect(() => loadSessionEventHistory({ workspace })).toThrow(expect.objectContaining({ code: "MISSING",
+      reason: "its lifecycle start record is missing although signed events remain" }));
+    expect(() => readBoundedSubjectEvidence(workspace)).toThrow(SubjectHistoryRefused);
+    // With the acknowledgement ignored, the orphan is unacknowledged again, and an exact read refuses as it did before it.
+    expect(() => loadSessionEventHistory({ workspace, sessionId: intact })).toThrow(expect.objectContaining({ code: "MISSING" }));
   });
 
   it.each(stages)("refuses a quarantined %s in the shared subject verdict", async stage => {
