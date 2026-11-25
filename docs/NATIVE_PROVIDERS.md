@@ -99,7 +99,7 @@ Every model request is rebuilt from signed rows, and `agent-loop verify` rebuild
 
 Rule 2 differs from rule 1 in two ways:
 
-- A reply that a failed request left behind (cut off by a transport error, a cancel or a timeout) is not sent as history when the loop asks the same request again (a signed `loop/retry` row with decision `retry`, or a context-window recovery decision `retry`, naming that failure). The retry is built from the history before the failed attempt (HP-54). The partial reply stays in the signed record, and `amc session show` labels it as cut off and not sent back. Under rule 1 it was sent back as history, which is why the change is versioned.
+- A reply that a failed request left behind (cut off by a transport error, a cancel or a timeout) is not sent as history when the loop asks the same request again (a signed `loop/retry` row with decision `retry`, or a context-window recovery decision `retry`, naming that failure). The retry is built from the history before the failed attempt (HP-54). The partial reply stays in the signed record, and `amc session show` labels it as cut off and not sent back. Under rule 1 it was sent back as history, which is why the change is versioned. A tool call that a failed request left behind is never sent as history, whether or not the loop asks again: it never ran, so it has no result, and a request holding a tool call without its result is refused by the provider.
 - A thinking block from an Anthropic request is history only within the current turn, where it goes back with its recorded signature; thinking blocks of earlier turns are omitted (HP-53, above).
 
 ## Fallback routes

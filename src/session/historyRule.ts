@@ -11,7 +11,8 @@
  * Rule 2, over rule 1:
  *  - HP-54: an assistant block or tool call recorded by a failed request that the loop then asked again (a signed
  *    `loop/retry` with decision `retry`, or a HP-05 overflow recovery decision `retry`, naming that failure) is not
- *    history: the retry is built from the history before that attempt. The partial stays in the signed record.
+ *    history: the retry is built from the history before that attempt. The partial stays in the signed record. A tool
+ *    call recorded by a failed request is never history, retried or not: it never ran, so it has no result.
  *  - HP-53: a thinking block from an `anthropic-messages` request is history only within the current turn, and goes
  *    back with its recorded signature (or redacted data); thinking from earlier turns is omitted.
  */

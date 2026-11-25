@@ -38,11 +38,14 @@ export function historyRuleTwo(prefix: readonly EvidenceEvent[]): HistoryRuleTwo
 }
 
 /**
- * Whether rule 2 keeps this row out of the request: a partial reply the loop asked again (HP-54), or an Anthropic
- * thinking block of an earlier turn (HP-53; Anthropic needs thinking back only within the current tool-use turn).
+ * Whether rule 2 keeps this row out of the request: a partial reply the loop asked again (HP-54), a tool call recorded
+ * by any failed request (it never ran, so it has no result and would go out as a dangling tool_use, which providers
+ * refuse), or an Anthropic thinking block of an earlier turn (HP-53; Anthropic needs thinking back only within the
+ * current tool-use turn).
  */
 export function skippedByRuleTwo(rule: HistoryRuleTwo, row: EvidenceEvent, kind: string): boolean {
-  if (rule.failed.get(row.id) === true) return true;
+  const failed = rule.failed.get(row.id);
+  if (failed === true || (failed === false && kind === "tool_use")) return true;
   if (kind !== "thinking" || !rule.anthropicBlocks.has(row.id)) return false;
   return rule.turn === null || extractEnvelope(row.meta_json)?.turn !== rule.turn;
 }
