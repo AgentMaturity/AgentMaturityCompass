@@ -229,7 +229,7 @@ row id when a row failed) and tells you to run `amc verify` to see every finding
 same code. Each distinct first finding is recorded at most once per hour per workspace, as a `SESSION_START_REFUSED`
 ops audit row, so a retry loop does not grow the ledger without bound. A key the operator distrusts, and an AMC home
 trust list that has expired or cannot be read, also refuse the start (see "Keep the AMC home trust list current" in
-[TRUST_LIST.md](TRUST_LIST.md)).
+[TRUST_LIST.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/TRUST_LIST.md)).
 
 After a SQLite start authenticates the history, this machine records how far it got in its high-water store
 (`session-start-verified:...` in `<AMC home>/state/high-water.json`). The record holds three things: the row count with
