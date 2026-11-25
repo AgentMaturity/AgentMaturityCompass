@@ -12,14 +12,14 @@ const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const sessionId = z.string().regex(/^[a-zA-Z0-9._-]{1,128}$/);
 const count = z.number().int().nonnegative();
 const fields = {
-  model: ["requestDigest"], tool: ["callId", "toolName", "arguments", "callCount"],
+  model: ["requestDigest"], tool: ["callId", "toolName", "arguments", "callCount", "spillDecision", "spillPreview"],
   harness: ["agentId", "amcVersion", "folderTrust", "instructionFiles", "hooks", "skills", "toolsConfig", "actionPolicy",
     "approvalPolicy", "budgets", "compiledPolicy", "managedFloor", "mcpServers", "subagents", "agentResources", "sandbox", "toolSchema"],
   loop: ["turnEnding", "stepCount", "toolResults"]
 };
 const unavailable = ["missing-harness", "unsupported-history", "missing-payload", "expired-spill", "unsupported-spill", "unreadable-harness",
   "request-preparation", "incomplete-replay", "unsafe-payload", "payload-too-large", "payload-key-unavailable", "payload-unreadable",
-  "inconsistent-record", "unrecognised-decision"] as const;
+  "inconsistent-record", "unrecognised-decision", "over-row-limit", "over-step-limit", "over-tape-limit"] as const;
 const harnessParts = [...fields.harness, "model", "fallbackRoutes", "providerParams", "loopSettings", "systemPrompt", "offeredTools",
   "composition", ...RUN_SETTING_NAMES];
 const sourceAuthority = z.discriminatedUnion("kind", [

@@ -1,4 +1,3 @@
-import { relative } from "node:path";
 import { z } from "zod";
 import { NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOK_LIMITS } from "../extensions/nativeCommandHookConfig.js";
 import { AUTHZ_DECISION_AUDIT_TYPE, authzDecisionLogEntrySchema } from "../governor/decisionLog.js";
@@ -12,16 +11,14 @@ import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import type { RequestResponseMeta } from "../session/requestOutcomeMeta.js";
 import type { SessionEventHistory } from "../session/sessionEventHistory.js";
 import { extractEnvelope, type SessionEnvelope } from "../session/sessionTypes.js";
-import { resolveSpillPath } from "../session/spill/spillStore.js";
-import { extractSpillRef, type SpillRef } from "../session/spill/spillTypes.js";
 import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
 import type { EvidenceEvent } from "../types.js";
-import { containedExists } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { compactionSummaryRows } from "./compaction/summaryPrompt.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "./nativeToolCapabilities.js";
 import type { RecordedReplayResponse } from "./recordedReplayModel.js";
+import { checkSpilledResult, isToolResultSpillCommitment, type SpillDifference } from "./recordedReplaySpill.js";
 import type { ToolCallOutcome } from "./toolSeam.js";
 
 const MAX_PAYLOAD_BYTES = 512 * 1024;
@@ -33,15 +30,20 @@ export class ReplayUnavailable extends Error {
   constructor(readonly reason: string) { super(reason); }
 }
 
-function payloadReader(workspace: string): (row: EvidenceEvent) => Buffer {
+type Read = ((row: EvidenceEvent) => Buffer) & { readonly workspace: string; account(bytes: number): void };
+
+function payloadReader(workspace: string): Read {
   let total = 0;
-  return (row) => {
+  const account = (bytes: number): void => {
+    total += bytes;
+    if (total > MAX_TAPE_BYTES) throw new ReplayUnavailable("over-tape-limit");
+  };
+  return Object.assign((row: EvidenceEvent) => {
     const loaded = readEventPayload(workspace, row, { maxBytes: MAX_PAYLOAD_BYTES });
     if (loaded.status !== "ok") throw new ReplayUnavailable(loaded.status === "pruned" ? "missing-payload" : loaded.reason);
-    total += loaded.bytes.length;
-    if (total > MAX_TAPE_BYTES) throw new ReplayUnavailable("unsupported-history");
+    account(loaded.bytes.length);
     return loaded.bytes;
-  };
+  }, { workspace, account });
 }
 
 function textPayload(bytes: Buffer): string {
@@ -73,7 +75,7 @@ const callSchema = z.object({
 });
 const resultSchema = z.object({
   toolCallId: shortString, outcome: z.enum(["OK", "ERROR", "DENIED"]),
-  exitCode: z.number().int().nullable(), timedOut: z.literal(false), denied: z.boolean(), spilled: z.null()
+  exitCode: z.number().int().nullable(), timedOut: z.literal(false), denied: z.boolean(), spilled: z.unknown()
 });
 const hookSchema = z.object({
   schemaVersion: z.literal("2026-11-24"), event: z.enum(NATIVE_COMMAND_HOOK_EVENTS), hooksSha256: sha.nullable(),
@@ -96,7 +98,6 @@ const delegationLinkSchema = z.object({ childRunAs: shortString, childSessionId:
 const delegationTools = new Set(NATIVE_DELEGATION_CAPABILITIES.map(tool => tool.name));
 
 type StepKey = `${number}:${number}`;
-type Read = ReturnType<typeof payloadReader>;
 type Span = { rows: EvidenceEvent[]; harness: HarnessRow | null };
 type VerifiedStore = Pick<SessionEventHistory, "events" | "sessions">;
 
@@ -109,6 +110,8 @@ interface RecordedReplayTool {
   readonly resultSha: string;
   readonly result: ToolCallOutcome;
   readonly delegationRunAs: string | null;
+  /** Set when this build's spill policy would not reproduce the recorded preview. */
+  readonly spill: SpillDifference | null;
 }
 
 export interface RecordedReplayStep extends RecordedReplayResponse {
@@ -149,23 +152,12 @@ function parse<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
   return parsed.data;
 }
 
-function spillRefusal(workspace: string, ref: SpillRef): string {
-  if (ref.locator === null) return "missing-payload";
-  const path = resolveSpillPath(workspace, ref.locator);
-  if (path === null) return "unsafe-payload";
-  try {
-    return containedExists(workspace, relative(workspace, path)) ? "unsupported-spill" : "missing-payload";
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    return code === undefined || code === "ELOOP" || code === "ENOTDIR" ? "unsafe-payload" : "payload-unreadable";
-  }
-}
-
 function addHistoryRow(spans: Map<StepKey, Span>, endings: number[], row: EvidenceEvent, harness: HarnessRow | null): void {
   const envelope = extractEnvelope(row.meta_json);
+  if (row.event_type === "tool/spill-commitment" && !isToolResultSpillCommitment(row)) throw new ReplayUnavailable("unsupported-spill");
   if (envelope === null || envelope.synthetic || ["loop/compact", "loop/retry", "loop/cancel", "loop/veto", "request/failure",
-    "user/attachment", "tool/spill-commitment", "session/recovered", "session/migration"].includes(row.event_type)) {
-    throw new ReplayUnavailable(row.event_type === "tool/spill-commitment" ? "unsupported-spill" : "unsupported-history");
+    "user/attachment", "session/recovered", "session/migration"].includes(row.event_type)) {
+    throw new ReplayUnavailable("unsupported-history");
   }
   if (envelope.surface.op !== "none" && !["system/prompt", "user/message", "assistant/block", "tool/call", "tool/result"].includes(row.event_type)) {
     throw new ReplayUnavailable("unsupported-history");
@@ -202,7 +194,7 @@ function stepSchemas(rows: readonly EvidenceEvent[], header: RecordedReplayRespo
 }
 
 function recordedTool(call: EvidenceEvent, result: EvidenceEvent | undefined, schemas: readonly ToolSchema[] | null,
-  text: string, read: Read, previous: RecordedReplayTool | undefined): RecordedReplayTool {
+  text: string, read: Read, previous: RecordedReplayTool | undefined, commitments: readonly EvidenceEvent[]): RecordedReplayTool {
   const callMeta = parse(callSchema, JSON.parse(call.meta_json));
   if (!result || !schemas?.some(schema => schema.name === callMeta.toolName) || callMeta.argsSha256 !== call.payload_sha256) {
     throw new ReplayUnavailable("unsupported-history");
@@ -214,14 +206,22 @@ function recordedTool(call: EvidenceEvent, result: EvidenceEvent | undefined, sc
   const runAs: unknown = callMeta.toolName === "delegate" ? JSON.parse(text)?.runAs : null;
   // Call rows are written as a batch. The previous result is the next unambiguous execution boundary.
   const decisionAfterSeq = Math.max(extractEnvelope(call.meta_json)!.seq, previous?.resultSeq ?? 0);
+  const content = read(result);
+  const committed = commitments.filter(row => JSON.parse(row.meta_json).toolCallId === callMeta.toolCallId);
+  const spilled = checkSpilledResult(read.workspace, result, committed[0], content);
+  if (spilled.status === "refused") throw new ReplayUnavailable(spilled.reason);
+  if (committed.length > (spilled.status === "checked" ? 1 : 0)) throw new ReplayUnavailable("inconsistent-record");
+  if (spilled.status === "checked") read.account(spilled.bytes);
   return { id: callMeta.toolCallId, name: callMeta.toolName, argsDigest, decisionAfterSeq, resultSeq: extractEnvelope(result.meta_json)!.seq,
     resultSha: result.payload_sha256, result: { outcome: resultMeta.outcome, exitCode: resultMeta.exitCode, timedOut: false,
-      denied: resultMeta.denied, content: read(result) }, delegationRunAs: typeof runAs === "string" ? runAs.trim() : null };
+      denied: resultMeta.denied, content }, delegationRunAs: typeof runAs === "string" ? runAs.trim() : null,
+    spill: spilled.status === "checked" ? spilled.difference : null };
 }
 
 function recordedBlocks(rows: readonly EvidenceEvent[], response: RequestResponseMeta, schemas: readonly ToolSchema[] | null, read: Read) {
   const blockRows = rows.filter(row => row.event_type === "assistant/block" || row.event_type === "tool/call");
   const resultRows = rows.filter(row => row.event_type === "tool/result");
+  const commitments = rows.filter(row => row.event_type === "tool/spill-commitment");
   const chunks: StreamChunk[] = [];
   const tools: RecordedReplayTool[] = [];
   if (blockRows.length !== response.blocks.length) throw new ReplayUnavailable("unsupported-history");
@@ -233,7 +233,7 @@ function recordedBlocks(rows: readonly EvidenceEvent[], response: RequestRespons
     if (ref.kind === "text" && row.event_type === "assistant/block" && !("gemini" in JSON.parse(row.meta_json))) {
       chunks.push({ type: "text-delta", index, text }, { type: "block-end", index, block: { kind: "text", text } });
     } else if (ref.kind === "tool_use" && row.event_type === "tool/call") {
-      const tool = recordedTool(row, resultRows[tools.length], schemas, text, read, tools.at(-1));
+      const tool = recordedTool(row, resultRows[tools.length], schemas, text, read, tools.at(-1), commitments);
       tools.push(tool);
       const id = toolCallId(tool.id);
       chunks.push({ type: "tool-call-delta", index, id, name: tool.name, argumentsDelta: text },
@@ -241,6 +241,9 @@ function recordedBlocks(rows: readonly EvidenceEvent[], response: RequestRespons
     } else throw new ReplayUnavailable("unsupported-history");
   }
   if (tools.length !== resultRows.length) throw new ReplayUnavailable("unsupported-history");
+  if (commitments.some(row => !tools.some(tool => tool.id === JSON.parse(row.meta_json).toolCallId))) {
+    throw new ReplayUnavailable("inconsistent-record");
+  }
   const u = response.usage;
   if (u.reported && u.complete) chunks.push({ type: "usage", usage: { inputTokens: u.inputTokens, outputTokens: u.outputTokens,
     ...(u.cacheReadTokens === null ? {} : { cacheReadTokens: u.cacheReadTokens }),
@@ -481,7 +484,8 @@ function recordedDecisions(rows: readonly EvidenceEvent[], steps: readonly Recor
 }
 
 export function readRecordedReplayTape(workspace: string, rows: readonly EvidenceEvent[], verifiedStore: VerifiedStore): RecordedReplayTape {
-  if (rows.length > MAX_ROWS || !rows.some(row => row.event_type === "request/header")) throw new ReplayUnavailable("unsupported-history");
+  if (rows.length > MAX_ROWS) throw new ReplayUnavailable("over-row-limit");
+  if (!rows.some(row => row.event_type === "request/header")) throw new ReplayUnavailable("unsupported-history");
   const read = payloadReader(workspace);
   const prompts = rows.filter(row => row.event_type === "system/prompt");
   if (!prompts.length) throw new ReplayUnavailable("unsupported-history");
@@ -496,13 +500,9 @@ export function readRecordedReplayTape(workspace: string, rows: readonly Evidenc
   let harness: HarnessRow | null = null;
   for (const row of rows) {
     harness = harnessRows.get(row.id) ?? harness;
-    if (row.event_type === "tool/spill-commitment" || row.event_type === "tool/result") {
-      const ref = extractSpillRef(row.meta_json);
-      if (ref !== null) throw new ReplayUnavailable(spillRefusal(workspace, ref));
-    }
     addHistoryRow(spans, endings, row, harness);
   }
-  if (spans.size > MAX_STEPS) throw new ReplayUnavailable("unsupported-history");
+  if (spans.size > MAX_STEPS) throw new ReplayUnavailable("over-step-limit");
   const steps = [...spans.values()].map((span, index) => loadStep(span, index + 1, promptIds, read));
   const turns: RecordedReplayStep[][] = [];
   for (const step of steps) {

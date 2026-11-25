@@ -224,6 +224,7 @@ class ReplayCursor {
       actualArgs === expected.argsDigest ? null : "arguments"].filter(field => field !== null);
     if (fields.length) this.toolDifference(fields, sha256Hex(canonicalize([expected.id, expected.name, expected.argsDigest])),
       sha256Hex(canonicalize([request.callId, request.toolName, actualArgs])));
+    if (expected.spill) this.toolDifference(expected.spill.fields, expected.spill.expected, expected.spill.actual);
     this.toolIndex += 1;
     this.calls += 1;
     return expected.result;
