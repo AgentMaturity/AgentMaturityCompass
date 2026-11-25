@@ -51,3 +51,19 @@ test("JSON page inspection rejects a limit outside the bound", async () => {
   const { log, error } = await show(["--json", "--limit", "257"]);
   expect(log).not.toHaveBeenCalled(); expect(error.mock.calls.flat().join(" ")).toContain("Choose a page limit"); expect(process.exitCode).toBe(1);
 });
+
+test("session show renders signed steering disposition and escapes terminal controls", async () => {
+  writer.startTurn({ trigger: "user" });
+  writer.recordUserMessage("Check the \u001b[31mshort listing.");
+  writer.recordLoopEvent({ kind: "inbox", op: "cancel", target: "next-step", start: 0, removedCount: 0, messageIds: [],
+    origin: null, text: null, wake: false, demotedFrom: null, steering: { surface: "sdk", principalRef: "client:owner", targetTurn: 1,
+      disposition: { messageId: "late", status: "not-consumed", turn: 1, reason: "complete\u009b" } } });
+  writer.endTurn({ reason: "complete" });
+  writer.sealTurn();
+  const { log } = await show([]);
+  const output = log.mock.calls.flat().join("\n");
+  expect(output).toContain("Steering from sdk (client:owner), turn 1. Not consumed");
+  expect(output).toContain("complete\\u009b");
+  expect(output).toContain("\\u001b[31m");
+  expect(output).not.toMatch(/[\u001b\u009b]/);
+});

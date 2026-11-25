@@ -25,6 +25,10 @@ export interface AcpAvailableCommand { readonly name: string; readonly descripti
  */
 export const NATIVE_TASK_LEASE_FD_ENV = "AMC_NATIVE_TASK_LEASE_FD";
 export const NATIVE_TASK_LEASE_FD = 3;
+export const NATIVE_TASK_STEERING_FD_ENV = "AMC_NATIVE_TASK_STEERING_FD";
+export const NATIVE_TASK_STEERING_FD = 4;
+/** SDK launch annotation only. The private ACP connection is the credential. */
+export const NATIVE_SDK_LAUNCH_ENV = "AMC_NATIVE_SDK_LAUNCH";
 /** The Studio principal a native task belongs to (P1-78), recorded as the initiator of the approvals its runtime raises. */
 export const NATIVE_TASK_INITIATOR_ENV = "AMC_NATIVE_TASK_INITIATOR";
 /** The system prompt Studio composed for a native task's agent (P2-37, src/studio/nativeTaskContext.ts); read and unset at startup. */
@@ -69,6 +73,7 @@ export function nativeAcpCapabilities(options: {
     readonly reviewedMcpConfigured: boolean; readonly taskValidation?: boolean };
   readonly availableCommands?: boolean;
   readonly permissionRequests?: boolean;
+  readonly steerTurn?: boolean;
 }) {
   const image = acpSupportsImageInput(options.route);
   const audio = acpSupportsAudioInput(options.route) && options.audioInput === true;
@@ -89,6 +94,7 @@ export function nativeAcpCapabilities(options: {
       ...(options.permissionRequests ? { permissionRequests: "amc-permission-v1" as const } : {}),
       sessionEventPage: "amc-session-event-page-v1" as const,
       ...(options.nativeExecution ? { clientRequestIds: true, withdrawSubmission: true, mcpStatus: NATIVE_MCP_STATUS_FORMAT } : {}),
+      ...(options.steerTurn ? { steerTurn: true } : {}),
       verification: "not-verified" as const,
       cancellation: "prompt-scoped" as const,
       limits: ACP_RUNTIME_LIMITS,

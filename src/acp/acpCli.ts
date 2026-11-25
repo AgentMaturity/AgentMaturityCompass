@@ -1,8 +1,9 @@
 import type { Command } from "commander";
 import { startAcpStdio } from "./acpStdioMain.js";
 import { serveAcpStartupRefusal } from "./acpStartupRefusal.js";
-import { NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "./acpRuntimeContracts.js";
+import { NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "./acpRuntimeContracts.js";
 import { takeNativeTaskLease } from "./nativeTaskLease.js";
+import { takeNativeTaskSteeringId } from "./acpSteering.js";
 import { compactionFromFlags } from "../agent/compaction/promptPressure.js";
 import type { RunOptions } from "../cli-agent-options.js";
 
@@ -98,12 +99,17 @@ export function registerAcpCommands(program: Command): void {
       // P2-37: the agent's verified prompt pack and A4 context plugin, as Studio composed them; unset before anything runs.
       const composedPrompt = process.env[NATIVE_TASK_SYSTEM_PROMPT_ENV];
       delete process.env[NATIVE_TASK_SYSTEM_PROMPT_ENV];
+      const sdk = process.env[NATIVE_SDK_LAUNCH_ENV];
+      delete process.env[NATIVE_SDK_LAUNCH_ENV];
       try {
         // P1-67: Studio hands a native task's lease to this process alone, over a pipe (never the environment); the
         // toolset also scrubs it from tool output.
         const leaseToken = takeNativeTaskLease();
+        const taskId = takeNativeTaskSteeringId();
         const compaction = compactionFromFlags(opts);
         handle = startAcpStdio({
+          ...(taskId === undefined ? {} : { steeringTaskId: taskId }),
+          ...(sdk === "sdk" || sdk === "denied" ? { sdkSteering: sdk } : {}),
           ...(leaseToken ? { leaseToken } : {}),
           ...(initiator ? { initiator } : {}),
           ...(compaction === undefined ? {} : { compaction }),

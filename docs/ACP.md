@@ -24,6 +24,12 @@ is validated. Outbound frames are checked against the same schema in tests.
 | `session/set_mode`, `session/set_config_option`, `session/list`, `session/resume`, `session/close` | not implemented | `-32601`. No stub returns success for something the server does not do. `session/list` is deferred until it can be agent-scoped, bounded and honest about truncation |
 | client `fs/*`, `terminal/*` | never called | AMC runs its own governed tools under the signed allowlist and OS sandbox; delegating edits or commands to the editor would bypass the tool pipeline |
 | `_amc/session/release`, `_amc/session/events`, `_amc/session/withdraw`, `_amc/session/mcp`, `_amc/ask_user` | AMC extensions | release a writer, paged authenticated history, withdraw a queued submission, MCP status, `ask_user` to the client (`--ask-user`) |
+| `_amc/session/steer` | AMC extension | add plain text to the running prompt owned by this connection |
+
+When `agentCapabilities._meta["dev.agentmaturity.amc"].steerTurn` is `true`, send `_amc/session/steer` as a request with `sessionId` and `text`.
+Use the same private stdio connection that started the active prompt. A second ACP client cannot use a session ID to act through the first client's writer. The request takes plain text up to 16 KiB in UTF-8. AMC admits up to four submissions per turn and runs the same prompt-submit hooks used for typed prompts.
+
+The response is `consumed` with `turn` and `requestEventId` once AMC records a signed model request that includes the text. `not-consumed` or `refused` returns `turn` and `reason`. The turn is `null` when there is no active prompt to identify. Text can only reach the targeted turn and remains subject to its existing approval and tool policies. Cancellation still uses `session/cancel`.
 
 ## `session/update` kinds
 

@@ -35,6 +35,7 @@ import { ACP_MAX_TURN_UPDATE_BYTES } from "./acpCommittedUpdates.js";
 import type { AcpSink } from "./acpConnection.js";
 import { acpAskUserAnswerer } from "./acpAskUser.js";
 import { searxngSearchProvider } from "../tools/builtin/webSearchProviders.js";
+import { bindAcpSteering } from "./acpSteering.js";
 
 /**
  * Running the ACP agent on stdio (plan P7.1a).
@@ -130,6 +131,9 @@ export interface AcpStdioInit {
   readonly leaseToken?: string;
   /** Who started this runtime (P1-78): Studio's task principal; absent, the OS user running it, self-reported. */
   readonly initiator?: string;
+  /** Trusted launcher bindings for the private ACP connection. */
+  readonly steeringTaskId?: string;
+  readonly sdkSteering?: "sdk" | "denied";
   readonly validationConfig?: string;
   readonly validationConfigSha256?: string;
   readonly validationRepair?: string;
@@ -261,11 +265,15 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     try { return runLease({ workspace: init.workspace, agentId: init.agentId, model: route.models?.[0] ?? route.providerId, tools, ...(init.leaseToken === undefined ? {} : { leaseToken: init.leaseToken }) }); }
     catch (error) { throw error instanceof LeasePrincipalRefused ? new AcpFailure(ACP_ERROR.invalidParams, error.message, { reason: error.code }) : error; }
   };
+  const steering = init.sdkSteering === "denied" && init.steeringTaskId === undefined ? {} : bindAcpSteering({
+    workspace: init.workspace, agentId: init.agentId, ...(init.sdkSteering === "sdk" ? { sdk: true } : {}),
+    ...(init.steeringTaskId === undefined ? {} : { taskId: init.steeringTaskId }) });
   const sessionOptions = (params: { sessionId: string; workspace: string; agentId: string }, lease = sessionLease()): AgentSessionInit & { sessionId: string } =>
     ({
       workspace: params.workspace,
       sessionId: params.sessionId,
       agentId: params.agentId,
+      ...(steering.steeringOwner === undefined ? {} : { steeringOwner: steering.steeringOwner }),
       makeLlm: (session) => new LlmRuntime({
         session,
         credentials,
@@ -329,6 +337,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   };
 
   const agent = createAcpAgent({
+    ...steering,
     workspace: init.workspace,
     agentId: init.agentId,
     nativeExecution: { tools, signedApprovalGate: approval !== undefined, reviewedMcpConfigured: mcp.length > 0, taskValidation: true },

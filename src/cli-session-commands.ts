@@ -1,3 +1,4 @@
+import type { InboxSteeringMeta } from "./session/loopEventMeta.js";
 /**
  * CLI surface for the turn-sealed session spine (P2.2): verify a workspace's
  * per-session lifecycle, inspect a single session's projected conversation and
@@ -98,6 +99,15 @@ async function runOrphanCommand(workspace: string, opts: VerifySessionOptions): 
   }
 }
 
+function describeSteering({ surface, principalRef, targetTurn, disposition }: InboxSteeringMeta): string {
+  const label = `Steering from ${surface} (${principalRef})${targetTurn === null ? "" : `, turn ${targetTurn}`}.`;
+  if (!disposition) return `${label} Queued.`;
+  if (disposition.status === "consumed") return `${label} Included in request ${disposition.requestEventId} in turn ${disposition.turn}. Repeat-tool counters reset.`;
+  if (disposition.status === "carried") return `${label} Carried to turn ${disposition.turn}.`;
+  const status = disposition.status === "not-consumed" ? "Not consumed" : disposition.status === "refused" ? "Refused" : "Dropped";
+  return `${label} ${status} (${oneLineText(disposition.reason, 512)}).`;
+}
+
 export function registerSessionCommands(program: Command): void {
   const session = program
     .command("session")
@@ -186,7 +196,7 @@ export function registerSessionCommands(program: Command): void {
       const { describeSkillRows } = await import("./skills/skillEvidence.js");
       const { describeHarnessRows, harnessRowsOf } = await import("./harness/harnessRows.js");
       const { INBOX_TARGET_REFUSAL } = await import("./agent/inbox.js");
-      const { INBOX_TARGET_REFUSED_AUDIT, suppressedInboxTargetRefusals } = await import("./session/loopEventMeta.js");
+      const { INBOX_TARGET_REFUSED_AUDIT, readLoopInboxMeta, suppressedInboxTargetRefusals } = await import("./session/loopEventMeta.js");
       const { describeNativeMcpEvidence, projectNativeMcpEvidence } = await import("./mcp/nativeMcpAudit.js");
       const { metaOf } = await import("./session/sessionRewind.js");
       const { projectSurface } = await import("./session/surfaceProjection.js");
@@ -225,6 +235,7 @@ export function registerSessionCommands(program: Command): void {
             ? (meta.furtherRefusalsNotRecordedIndividually === true ? "Inbox target refusals reached the recording limit. Further refusals not recorded individually." : INBOX_TARGET_REFUSAL)
             : null;
           const suppressed = event.event_type === "session/close" ? suppressedInboxTargetRefusals(meta) : 0;
+          const steering = event.event_type === "loop/inbox" ? readLoopInboxMeta(event.meta_json)?.steering : undefined;
           const shellCleanup = meta.auditType === "NATIVE_SHELL_PROCESS_CLEANUP" ? {
             groupExitProven: meta.groupExitProven === true, stopRequested: meta.stopRequested === true,
             count: typeof meta.count === "number" && Number.isSafeInteger(meta.count) && meta.count > 0 ? meta.count : null,
@@ -237,6 +248,7 @@ export function registerSessionCommands(program: Command): void {
             step: envelope?.step ?? null,
             eventType: event.event_type,
             eventId: event.id,
+            ...(steering === undefined ? {} : { steering }),
             ...(refusal === null ? {} : { refusal }),
             ...(suppressed === 0 ? {} : { inboxTargetRefusalsSuppressed: suppressed }),
             ...(shellCleanup === null ? {} : { shellCleanup }),
@@ -257,7 +269,7 @@ export function registerSessionCommands(program: Command): void {
             ...(updateDecisions.length === 0 ? {} : { updateDecisions: updateDecisions.map(row => ({ ...row, verification: "not-checked" })) }),
             harness: harnessRowsOf(events).map(({ eventId, harnessDigest, workspaceDigest, problem }) => ({ eventId, harnessDigest, workspaceDigest, problem })),
             ...(replay.receipt === null ? {} : { replay: replay.receipt, replayVerifiedHere: false }), ...(replay.problem === null ? {} : { replayProblem: replay.problem }) }, null, 2);
-          console.log(updateDecisions.length === 0 ? json : escapeTerminalControls(json));
+          console.log(updateDecisions.length || spine.some(row => row.steering) ? escapeTerminalControls(json) : json);
           return;
         }
         console.log(chalk.bold(`Session ${id}`) + chalk.gray(` · ${events.length} events`));
@@ -275,6 +287,7 @@ export function registerSessionCommands(program: Command): void {
         console.log(renderNativeRunDiagnostics(diagnostics));
         for (const row of spine) {
           if (row.refusal) console.log(row.refusal);
+          if (row.steering) console.log(escapeTerminalControls(describeSteering(row.steering)));
           if (row.inboxTargetRefusalsSuppressed) console.log(`Further inbox target refusals not recorded individually: ${row.inboxTargetRefusalsSuppressed}.`);
           if (row.shellCleanup) {
             const { phase, count, stopRequested, groupExitProven, outsideGroupUndetected } = row.shellCleanup;

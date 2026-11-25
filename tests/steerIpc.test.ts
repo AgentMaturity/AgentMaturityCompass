@@ -2,8 +2,8 @@ import { fork, type ChildProcess } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { answerSteerFrame, INBOX_RECEIPT_FRAME, listenForSteerFrames, parseSteerFrame, parseWithdrawFrame, STEER_FRAME, WITHDRAW_FRAME, type InboxReceiptFrame } from "../src/agent/steerIpc.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHAT_STEER_FRAME, CHAT_STEER_READY_FRAME, CHAT_STEER_RESULT_FRAME, listenForChatSteerFrames, answerSteerFrame, INBOX_RECEIPT_FRAME, listenForSteerFrames, parseSteerFrame, parseWithdrawFrame, STEER_FRAME, WITHDRAW_FRAME, type InboxReceiptFrame } from "../src/agent/steerIpc.js";
 import { runComposedTurn, type ComposedTurnHandle } from "../src/kernel/agentLoopRunner.js";
 import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL, stubProviderRoute, stubProviderTransport } from "../src/agent/stubProvider.js";
 import { echoToolSeam } from "../src/agent/echoTool.js";
@@ -48,6 +48,33 @@ describe("frame validation", () => {
     dispose();
     expect(listeners).toHaveLength(0);
   });
+});
+
+it("uses the bound chat capability and reports async IPC delivery failure", async () => {
+  const listeners: ((value: unknown) => void)[] = [];
+  const sent: unknown[] = [];
+  const reportFailure = vi.fn();
+  const steer = vi.fn(async (text: string) => ({ status: "not-consumed" as const, turn: 1, reason: text }));
+  const dispose = listenForChatSteerFrames(steer, {
+    send(frame, callback) {
+      sent.push(frame);
+      if (frame.type === CHAT_STEER_RESULT_FRAME && frame.clientRequestId === "allowed") queueMicrotask(() => callback(new Error("closed")));
+    },
+    on: (_event, listener) => listeners.push(listener),
+    removeListener: (_event, listener) => listeners.splice(listeners.indexOf(listener), 1)
+  }, reportFailure);
+  expect(sent).toEqual([{ type: CHAT_STEER_READY_FRAME, v: 1 }]);
+  listeners[0]!({ type: CHAT_STEER_FRAME, v: 1, clientRequestId: "forged", text: "hello", principalRef: "operator" });
+  expect(steer).not.toHaveBeenCalled();
+  expect(sent.at(-1)).toMatchObject({ type: CHAT_STEER_RESULT_FRAME, clientRequestId: "forged", result: { status: "refused" } });
+  listeners[0]!({ type: CHAT_STEER_FRAME, v: 1, clientRequestId: "allowed", text: "finished" });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(steer).toHaveBeenCalledExactlyOnceWith("finished");
+  expect(sent.at(-1)).toMatchObject({ type: CHAT_STEER_RESULT_FRAME, clientRequestId: "allowed", result: { status: "not-consumed", turn: 1 } });
+  expect(reportFailure).toHaveBeenCalledTimes(1);
+  dispose();
+  expect(listeners).toEqual([]);
 });
 
 describe("the composed handle", () => {

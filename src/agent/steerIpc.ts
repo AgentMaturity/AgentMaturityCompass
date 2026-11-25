@@ -16,6 +16,7 @@
  * `process.connected`, matching `--interactive-approvals`, and it is removed when
  * the turn ends so an IPC channel never keeps the child alive.
  */
+import type { SteeringResult } from "./steering.js";
 import type { InboxReceipt } from "./loopTypes.js";
 import { ipcFrame as record } from "../setup/nativeInteractiveAskUser.js";
 
@@ -38,6 +39,7 @@ export type InboxReceiptFrame =
 
 /** What a listener needs from the composed turn handle. */
 export interface SteerTarget {
+  steerChat?(text: string): Promise<SteeringResult>;
   steer(text: string, clientRequestId?: string): InboxReceipt;
   queue(text: string, clientRequestId?: string): InboxReceipt;
   withdraw(messageId: string): boolean;
@@ -91,5 +93,37 @@ export function listenForSteerFrames(target: SteerTarget, channel: { send(frame:
     try { channel.send(answer); } catch { /* the parent is gone; the inbox row, if any, stands */ }
   };
   channel.on("message", onMessage);
+  return () => { channel.removeListener("message", onMessage); };
+}
+
+export const CHAT_STEER_FRAME = "amc/native-chat-steer";
+export const CHAT_STEER_READY_FRAME = "amc/native-chat-steer-ready";
+export const CHAT_STEER_RESULT_FRAME = "amc/native-chat-steer-result";
+
+type ChatReply = { readonly type: typeof CHAT_STEER_READY_FRAME; readonly v: 1 }
+  | { readonly type: typeof CHAT_STEER_RESULT_FRAME; readonly v: 1; readonly clientRequestId: string; readonly result: SteeringResult };
+
+export function listenForChatSteerFrames(steer: (text: string) => Promise<SteeringResult>, channel: {
+  send(frame: ChatReply, callback: (error: Error | null) => void): void;
+  on(event: "message", listener: (value: unknown) => void): unknown;
+  removeListener(event: "message", listener: (value: unknown) => void): unknown;
+}, reportFailure: () => void): () => void {
+  const send = (frame: ChatReply) => {
+    try { channel.send(frame, error => { if (error) reportFailure(); }); }
+    catch { reportFailure(); }
+  };
+  const onMessage = (value: unknown) => {
+    const raw = record(value, CHAT_STEER_FRAME);
+    if (!raw || typeof raw.clientRequestId !== "string" || !CLIENT_REQUEST_ID.test(raw.clientRequestId)) return;
+    const clientRequestId = raw.clientRequestId;
+    const reply = (result: SteeringResult) => send({ type: CHAT_STEER_RESULT_FRAME, v: 1, clientRequestId, result });
+    if (typeof raw.text !== "string" || Object.keys(raw).some(key => !["type", "v", "clientRequestId", "text"].includes(key))) {
+      reply({ status: "refused", turn: null, reason: "Send steering as text only." });
+      return;
+    }
+    void steer(raw.text).then(reply, () => reply({ status: "refused", turn: null, reason: "The session could not confirm steering. Inspect its recorded events." }));
+  };
+  channel.on("message", onMessage);
+  send({ type: CHAT_STEER_READY_FRAME, v: 1 });
   return () => { channel.removeListener("message", onMessage); };
 }

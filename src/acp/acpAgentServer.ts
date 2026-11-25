@@ -24,6 +24,7 @@ import { projectAcpTurnState, type AcpCommittedTurn } from "./acpSessionPageStat
 import { executionStatusFor } from "../execution/executionStatus.js";
 import { projectNativeMcpStatus } from "../mcp/nativeMcpStatus.js";
 import type { TurnEndReason } from "../session/sessionTypes.js";
+import type { SteeringOwner, SteeringResult } from "../agent/steering.js";
 
 /**
  * An ACP agent, over one connection (plan P7.1a).
@@ -90,6 +91,9 @@ export interface AcpAgentInit {
   /** Native factory attestation, in addition to exact selected route support. */
   readonly audioInput?: boolean;
   readonly nativeExecution?: { readonly tools: "none" | "workspace"; readonly signedApprovalGate: boolean; readonly reviewedMcpConfigured: boolean; readonly taskValidation?: boolean };
+  /** Bound by the stdio launcher. RPC requests cannot provide either value. */
+  readonly steeringOwner?: SteeringOwner;
+  readonly steeringSessionAllowed?: (sessionId: string) => boolean;
   readonly onUnusable?: () => void;
   readonly log?: (message: string) => void;
 }
@@ -213,6 +217,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       case "_amc/session/release": return releaseSession(params);
       case "_amc/session/events": return sessionEvents(params);
       case "_amc/session/withdraw": return withdrawSubmission(params);
+      case "_amc/session/steer": return steerTurn(params);
       case "_amc/session/mcp": return mcpStatus(params);
       case "session/prompt": return prompt(params, signal);
       default:
@@ -253,6 +258,23 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       throw new AcpFailure(ACP_ERROR.invalidParams, "Submission withdrawal requires an owned usable native session.");
     }
     return { withdrawn: entry.session.withdraw(request.messageId) };
+  }
+
+  async function steerTurn(params: unknown): Promise<SteeringResult> {
+    if (!init.steeringOwner) throw new AcpFailure(ACP_ERROR.methodNotFound, "This ACP launch does not offer steering.");
+    if (!params || typeof params !== "object" || Array.isArray(params)
+      || Object.keys(params).some(key => key !== "sessionId" && key !== "text")) {
+      throw new AcpFailure(ACP_ERROR.invalidParams, "Steering requires a sessionId and text only.");
+    }
+    const { text } = params as { text?: unknown };
+    if (typeof text !== "string") throw new AcpFailure(ACP_ERROR.invalidParams, "Steering accepts plain text only.");
+    const entry = entryFor(params), slot = entry?.active;
+    if (!entry || entry.releasing || entry.forking || entry.projectionFailed || !entry.session.steer) {
+      throw new AcpFailure(ACP_ERROR.invalidParams, "Steering requires an owned usable native session.");
+    }
+    if (!slot?.started || slot.cancelled) return { status: "not-consumed", turn: null, reason: "No active prompt can receive steering." };
+    return entry.session.steer(text, init.steeringOwner, () => entry.active === slot && !slot.cancelled
+      && (!init.steeringSessionAllowed || init.steeringSessionAllowed(entry.session.sessionId)));
   }
 
   /** Read-only: the bound per-mount status through the `/mcp` projection; never probes, admits or closes a server. */
@@ -298,6 +320,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       agentCapabilities: nativeAcpCapabilities({ route: init.promptRoute, orderedImageInput, audioInput,
         loadSession: init.resumeSessionFactory !== undefined, forkSession: init.forkSessionFactory !== undefined,
         lineageFork: init.lineageForkFactory !== undefined, nativeExecution: init.nativeExecution,
+        steerTurn: init.steeringOwner !== undefined,
         availableCommands: init.availableCommands !== undefined, permissionRequests: init.onApprovalRaised !== undefined })
     };
   }

@@ -238,6 +238,7 @@ export interface LoopHarnessOptions {
   readonly scripts: readonly ScriptedStream[];
   readonly tools?: StubToolSeam;
   readonly hooks?: Partial<LoopHooks>;
+  readonly steeringOwner?: AgentDriverInit["steeringOwner"];
   readonly config?: Partial<AgentLoopConfig>;
   /** Replaces the default transport, e.g. to force a dispatch failure. */
   readonly transport?: HttpTransport;
@@ -327,6 +328,7 @@ export function loopHarness(options: LoopHarnessOptions): LoopHarness {
     route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: { max_tokens: 256 } },
     systemPromptEventId: systemPrompt.eventId,
     hooks: { ...NO_HOOKS, ...options.hooks },
+    ...(options.steeringOwner === undefined ? {} : { steeringOwner: options.steeringOwner }),
     ...(options.config === undefined ? {} : { config: options.config }),
     ...(options.retryRuntime === undefined ? {} : { retryRuntime: options.retryRuntime }),
     ...(options.runLimits === undefined ? {} : { runLimits: options.runLimits })

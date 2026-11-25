@@ -1,52 +1,14 @@
 import type { NativeExtensionHookEvent } from "../extensions/nativeExtensionHookSchema.js";
 import { recordDeliveredContext } from "../prompt/context/nativeCompositionContext.js";
 import { cancelCauseOf, contextNotification, fenceToolContext, observedToolSeam, originFor, triggerForNextTurn, withResolvers } from "./agentDriverSupport.js";
-/**
- * The turn/step machine — AMC running an agent (plan P3.2).
- *
- * Ported from dsh's `ReactLoopAgent` (`packages/core/agent-loop/src/agent.ts`),
- * driven entirely through `SessionService` so that every fact the loop produces
- * is a signed, hash-chained evidence row rather than a log line.
- *
- * THE SHAPE, AND WHY IT IS THIS SHAPE.
- *
- *   A TURN is a bracket around ONE claim from the inbox. It opens with
- *   `turn/start` and closes with `turn/end` IN A FINALLY — on every exit path,
- *   including a throw and including a cancellation. That finally is not
- *   defensive tidiness: it is the entire mechanism by which a cancelled turn is
- *   BALANCED rather than truncated. A truncated turn is indistinguishable from a
- *   crashed one, and this project's whole position is that "someone stopped this
- *   agent" and "this agent died" are different facts that a log must keep apart.
- *
- *   A STEP is one model request plus the tool calls it asked for. It opens with
- *   `step/start` and closes with `step/end`, also in a finally, so the same
- *   balance holds one level down — crash repair synthesises a `step/end` before
- *   a `turn/end` for exactly this reason, and a live loop that skipped it would
- *   produce a shape recovery never produces.
- *
- * EVERY ENDING IS ASSIGNED AT A DEFINITE SITE. `complete` when the model asked
- * for nothing more or a tool concluded the turn; `max_tokens` when a response
- * hit the output ceiling (and it is STICKY — a later clean step must not erase
- * the fact that output was truncated); `max_steps` at the loop's own cap;
- * `blocked` when a pre-step listener vetoed; `error` on any non-abort throw;
- * `cancelled` when the signal aborted, carrying the cause the canceller named.
- * `interrupted` is unreachable from here by construction: the spine's writer
- * refuses it from a live origin.
- *
- * AN UNWRITABLE `turn/end` IS FATAL. If the spine cannot commit the closer, the
- * evidence is already incomplete, and continuing would layer a second turn onto
- * a log whose first turn is open. The driver enters a terminal `failed` state
- * and does NOT seal — sealing a window with no `turn/end` is the one shape that
- * reads as tidy while hiding a gap. The open turn is left exactly as a crash
- * would leave it, for `recoverSession` to close as `interrupted`, which is what
- * it in fact is from the log's point of view: this process stopped being able to
- * write.
- */
+// Each turn and step closes in a finally block. The session spine signs every
+// boundary and seal. An unwritable turn/end is terminal and left for recovery.
 import type { SessionEventRef, SessionService } from "../session/sessionService.js";
 import type { TokenUsage, TurnCancelCause } from "../session/sessionTypes.js";
 import { isTurnCancelCause } from "../session/sessionTypes.js";
 import { canonicalTurnCancelCause } from "../session/turnLifecycleMeta.js";
 import { LoopInbox } from "./inbox.js";
+import { TurnSteering, type SteeringOwner, type SteeringResult } from "./steering.js";
 import type { NativeImageInput } from "../attachments/nativeImageInput.js";
 import { recordNativeImageMessage } from "./nativeImageMessage.js";
 import type { NativeInputPart } from "../attachments/nativeOrderedInput.js";
@@ -87,6 +49,7 @@ import { shutdownResult, shutdownTimeoutMs, type AgentShutdownResult } from "./a
 export type { AgentShutdownResult } from "./agentShutdown.js";
 
 export interface AgentDriverInit {
+  readonly steeringOwner?: SteeringOwner;
   readonly session: SessionService;
   readonly llm: LoopLlm;
   readonly route: LoopRoute;
@@ -125,6 +88,7 @@ type Phase =
 
 export class AgentDriver {
   readonly inbox: LoopInbox;
+  private readonly steering: TurnSteering;
 
   private readonly session: SessionService;
 
@@ -177,6 +141,7 @@ export class AgentDriver {
     this.inbox = new LoopInbox(init.session, (notification) => {
       this.hooks.notify(notification);
     });
+    this.steering = new TurnSteering(init.session, this.inbox, init.steeringOwner);
     const tools = init.tools ?? EMPTY_TOOL_SEAM;
     this.sessionHooks = new SessionHookEvents(tools.extensionHooks);
     this.stepInit = {
@@ -302,6 +267,7 @@ export class AgentDriver {
     const receipt = this.inbox.insert(resolved, text, originFor(target, wakeup), {
       wake: wakeup,
       demotedFrom: wakingAfterAbort ? target : null,
+      ...(target === "next-step" && wakeup && images === undefined && parts === undefined && audioParts === undefined ? { steering: this.steering.legacy(this.phase.kind === "running" ? this.phase.turn || null : null) } : {}),
       ...(images === undefined ? {} : { images }),
       ...(parts === undefined ? {} : { parts }),
       ...(audioParts === undefined ? {} : { audioParts }),
@@ -334,6 +300,14 @@ export class AgentDriver {
   /** Steer the nearest step boundary. An idle driver starts a turn for it. */
   steer(text: string): InboxReceipt {
     return this.send(text, "next-step", true);
+  }
+
+  bindSteeringOwner(owner: SteeringOwner): void { this.steering.bindOwner(owner); }
+
+  /** Host surfaces hold the active writer and can address only its current turn. */
+  async steerOwned(text: string, owner: SteeringOwner, revalidate?: () => boolean): Promise<SteeringResult> {
+    this.assertUsable();
+    return this.steering.admit(text, owner, revalidate);
   }
 
   /** Queue model-facing context for the nearest step boundary WITHOUT waking. */
@@ -560,6 +534,7 @@ export class AgentDriver {
     const turnRef = this.session.startTurn({ trigger: triggerForNextTurn(this.inbox, phase.turn), ...this.turnChecks.marker });
     this.head = turnRef;
     phase.turn = turnRef.turn;
+    this.steering.open(turnRef.turn, signal);
     this.guards.reset();
     let ending: TurnEnding | null = null;
     let target: InboxTarget = "next-turn";
@@ -609,7 +584,7 @@ export class AgentDriver {
         }
 
         // A person's message reaching the turn is a reason to repeat a call: the repeat counts start again.
-        if (decision.messages.some(sentByPerson)) this.guards.clearRepeats();
+        if (decision.messages.some(message => sentByPerson(message) && !this.inbox.steeringOf(message.messageId))) this.guards.clearRepeats();
         signal.throwIfAborted();
         this.head = this.session.startStep();
         phase.step = step;
@@ -635,11 +610,13 @@ export class AgentDriver {
             if (message.text.length > 0 || !message.images?.length) {
               // Context a tool supplied reaches the model as the tool's data, never with the user's authority.
               this.head = this.session.recordUserMessage(message.origin === "tool" ? fenceToolContext(message.text) : message.text);
+              this.steering.projectedUser(message.messageId, this.head.eventId);
               if (message.contextSnapshot === true) recordDeliveredContext(this.session, this.head, { turn: turnRef.turn, step });
             }
             this.head = recordNativeImageMessage(this.session, message) ?? this.head;
           }
-          const outcome = await runStep(repair?.active ? { ...repair.stepInit(this.stepInit), acceptContext: acceptRepairContext } : this.stepInit,
+          const init = repair?.active ? { ...repair.stepInit(this.stepInit), acceptContext: acceptRepairContext } : this.stepInit;
+          const outcome = await runStep(this.steering.bindRequest(init, () => this.guards.clearRepeats()),
             turnRef.turn, step, repair?.active ? repair.signal : signal);
           stopReason = outcome.stopReason;
           usage = outcome.usage;
@@ -681,13 +658,13 @@ export class AgentDriver {
         // A listener that objects to the turn stopping says so by steering; the
         // inbox is re-read after it runs, so listener ORDER cannot change the
         // outcome.
-        if (ending !== null && this.inbox.nextStep.length === 0) {
+        if (ending !== null && !this.inbox.hasContinuingInput) {
           const stopping = () => this.hooks.turnStopping({ turn: turnRef.turn, signal: repair?.active ? repair.signal : signal });
           await (repair?.active ? repair.waitForHook(stopping) : stopping());
           signal.throwIfAborted();
         }
         if (repair?.active) repair.assertReady();
-        if (ending !== null && this.inbox.nextStep.length === 0) {
+        if (ending !== null && !this.inbox.hasContinuingInput) {
           if (ending.reason === "complete" && this.validation) {
             validation ??= new NativeValidationTurn({ session: this.session,
               tools: repair?.active ? repair.validationTools(this.stepInit.tools) : this.stepInit.tools, plan: this.validation,
@@ -736,6 +713,8 @@ export class AgentDriver {
       catch (error) { finishErrored = true; ending = { reason: "error", error }; this.notifyError(error); }
       try { await this.stepInit.tools.recheckShellCleanup?.(turnRef.turn); }
       catch (error) { cleanupFailure = { error }; ending = { reason: "error", error }; this.notifyError(error); }
+      try { this.steering.close(ending?.reason ?? "incomplete"); }
+      catch (error) { cleanupFailure = { error }; ending = { reason: "error", error }; this.notifyError(error); }
       // HP-04: always the last row before turn/end, so the turn's seal covers it; a failed finish above reads check-errored.
       try { this.turnChecks.record(turnRef.turn, this.stepInit.tools, finishErrored); }
       catch (error) { ending = { reason: "error", error }; this.notifyError(error); }
@@ -745,7 +724,7 @@ export class AgentDriver {
       }
     }
 
-    if (!this.inbox.hasPending) return false;
+    if (this.status === "failed" || !this.inbox.hasPending) return false;
     // A fresh controller makes any latch on the old one stale: the live driver
     // claims the queue itself rather than replaying a wake for work it can see.
     phase.abort = new AbortController();

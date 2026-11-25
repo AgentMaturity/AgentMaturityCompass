@@ -24,7 +24,7 @@ export { createA4Client, type A4Client, type A4Session, type A4ApiResponse, type
 export {
   AMCNativeClient, AMCNativeSession, AMCNativeTurn, AMCNativeProtocolError, AMCNativeRefusedError, AMCNativeResyncRequiredError,
   type AMCNativeClientOptions, type AMCNativeRunResult, type AMCNativeUpdate, type AMCNativeReceipt,
-  type AMCNativeSessionPage, type AMCNativeReadPageOptions
+  type AMCNativeSessionPage, type AMCNativeReadPageOptions, type AMCNativeSteeringResult
 } from "./nativeAgentClient.js";
 export { loadSessionEventPage, type SessionEventPage, type SessionEventPageOptions } from "./nativeAgentClient.js";
 export { previewNativePrompt, type AMCNativePromptPreview, type AMCNativePromptPreviewInput,

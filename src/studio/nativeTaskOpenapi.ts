@@ -39,7 +39,7 @@ function operation(summary: string, responseSchema: string, write = false, reque
     parameters: [...parameters, ...(write ? mutationHeaders : [])],
     ...(requestSchema ? { requestBody: body(requestSchema) } : {}),
     responses: {
-      [status]: json(status === "202" ? "Admission recorded; inspect the task for its actual outcome." : "Current owned task state; no-store.", ref(responseSchema)),
+      [status]: json(status === "202" ? "Admission recorded; inspect the task for its actual outcome." : "Current owned task state or operation outcome; no-store.", ref(responseSchema)),
       "400": json("Invalid request, unknown or repeated query fields, or bounds exceeded.", ref("NativeTaskError")),
       "401": json("A verified human session or bootstrap admin token is required.", ref("NativeTaskError")),
       "403": json("Identity, role, origin, CSRF, demo or read-only policy refused the operation.", ref("NativeTaskError")),
@@ -72,6 +72,7 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
         description: "Opaque verified-store position bound to session, agent and authenticated owner. nextCursor continues the fixed snapshot; resumeCursor follows after delivered rows. Omit for the first page. Cursor forgery, a chain gap or tampering fails the whole page. No control or tool is replayed." }
     ]) },
     [`${prefix}/{taskId}/turn`]: { post: operation("Admit a follow-up with an explicit revision and unique request ID", "NativeTaskResponse", true, "NativeTaskTurn", "202", [taskParameter, agentParameter]) },
+    [`${prefix}/{taskId}/steer`]: { post: operation("Steer an owned running turn at its next safe point and return the disposition", "NativeTaskSteerResponse", true, "NativeTaskSteer", "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/fork`]: { post: operation("Fork this task's session into a new owned task: a child whose signed open row names the verified parent (P2-13)", "NativeTaskResponse", true, "NativeTaskFork", "202", [taskParameter, agentParameter]) }
   };
   for (const [action, summary] of [
@@ -108,6 +109,12 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       ] } } }),
       description: "Exact ordered text/original canonical-base64 parts; empty and adjacent text are preserved. At most eight images and eight audio parts, aggregate text 16 KiB UTF-8, serialized parts 260096 bytes and complete ACP frame 262144 bytes. Image format requires an image and forbids audio; audio format requires audio and literal gemini-audio. Gemini refuses GIF. No URLs, filenames, paths, annotations, transcoding or client commitments. Native header checks and runtime negotiation still apply; no remote model support is claimed." },
     NativeTaskControl: object({ expectedRevision: { type: "integer", minimum: 1, maximum: 32 } }),
+    NativeTaskSteer: { ...object({ expectedRevision: { type: "integer", minimum: 1, maximum: 32 }, text: prompt }),
+      description: "Text only, up to four submissions per turn. The current task revision identifies the turn and steering does not advance it." },
+    NativeTaskSteerResponse: envelope({ oneOf: [
+      object({ status: { type: "string", const: "consumed" }, turn: { ...integer, minimum: 1 }, requestEventId: string }),
+      object({ status: { type: "string", enum: ["not-consumed", "refused"] }, turn: { type: ["integer", "null"], minimum: 1 }, reason: string })
+    ] }),
     NativeTaskFork: { ...object({ clientRequestId: uuid, expectedRevision: { type: "integer", minimum: 1, maximum: 32 } }),
       description: "A new owner-scoped request ID for the child task, and the parent's current revision. The child keeps the parent's pinned provider, model, tools digest, checks and limits, with its own lease; it starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
     ExecutionStatus: { ...object({ sessionId: string, receiptStates: strings, recheckFailures: strings,

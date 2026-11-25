@@ -93,6 +93,10 @@ Use **Close and verify**, then **Archive closed task** to free a current-history
 
 The typed API is `/api/v1/native-tasks`; Studio's `/openapi.yaml` reference documents options, listing, committed updates, submissions and revision-bound controls. See [API surfaces](API_SURFACES.md) for the public reference. Responses use `{ok: true, data: ...}` and `Cache-Control: no-store`. A `202` means admission or cancellation was recorded, not that a task succeeded.
 
+Use `POST /api/v1/native-tasks/:taskId/steer?agentId=...` with `{expectedRevision, text}` while a task is running. The authenticated task owner can send up to four steering messages per turn. Each message uses the normal task text rules and fits within 16 KiB of UTF-8. AMC applies an accepted message after the current tool call and before the next model request. The task keeps the same revision and approval rules.
+
+A `200` response describes the outcome in `data.status`. A `consumed` response gives the turn number and the signed `requestEventId` that included the text. A `refused` or `not-consumed` response gives a reason and the turn number when known. A message left over when its turn ends cannot carry into another turn. After a transport error, inspect the session evidence before sending again.
+
 Options includes the public `validation` catalogue. Creation may include `validation: {configSha256, checkIds}`; follow-up and control requests cannot change it. Task views expose `validationSelection`, the authenticated `validation` result and bounded `validationOutputs` separately. An absent selection is not an empty passing check set.
 
 `POST /api/v1/native-tasks/:taskId/archive?agentId=...` accepts only `{expectedRevision}` through the same owner, origin and CSRF controls as other mutations. `GET /api/v1/native-tasks?agentId=...&includeArchived=true` includes archived tasks; omitting the flag or using `false` returns the current list. Task views expose `archived` separately from the closed lifecycle state. Exact previously admitted submissions still resolve to their retained task without executing again, including after a Studio restart.

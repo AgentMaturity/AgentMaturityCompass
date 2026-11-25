@@ -45,7 +45,7 @@ Limits, stated:
 
 ## Steer, queue and withdraw from a live surface
 
-The composed turn handle (`onReady` in `runComposedTurn`) now exposes `steer(text, clientRequestId?)`, `queue(text, clientRequestId?)` and `withdraw(messageId)`. Each goes through the same durable inbox a `--steer` flag or a chat line uses: a steer is a signed `loop/inbox` insert with origin `steer`, claimed by the nearest step boundary of the running turn; a queued message gets its own turn; a withdrawal is a signed splice. The `clientRequestId` makes a retried send idempotent.
+The composed turn handle (`onReady` in `runComposedTurn`) now exposes `steer(text, clientRequestId?)`, `queue(text, clientRequestId?)` and `withdraw(messageId)`. The same durable inbox serves the CLI flags and the turn-owned surfaces. It records steering as a signed `loop/inbox` insert. A queued follow-up gets its own turn, and a withdrawal writes a signed removal. The `clientRequestId` makes a retried send idempotent.
 
 ```
 amc agent-loop run --interactive-steer "…"   # under a parent that forked it with an IPC channel
@@ -61,8 +61,10 @@ Like `--interactive-approvals`, the flag is refused without an IPC channel (and 
 
 Limits, stated:
 
-- Native chat does not yet open a steering prompt while a task runs; its `/withdraw` works between tasks as before. The chat half is a UI change (the terminal's single question slot is shared with approvals and `ask_user`) and is handed to the UI owner with this frame contract. Scripts can use `--steer`/`--steer-after` or fork the run with IPC.
-- SDK, ACP and Studio have no steer method: ACP and Studio start a later turn with a new prompt, and the SDK accepts no second prompt while one is active (it can withdraw a queued submission). A steer on those surfaces is a later item.
+- The terminal operator can type `/steer MESSAGE` while a chat task is running. Chat sends that line through the task's private IPC connection. Approval and agent questions use the terminal while they are open. Each steering message has a 16 KiB UTF-8 limit and each turn accepts up to four. Chat reports whether the message reached a model request in that turn. Scripts can use `--steer` and `--steer-after` or fork the run with legacy IPC.
+- The [SDK](NATIVE_SDK.md), [ACP](ACP.md) and [Studio API](NATIVE_STUDIO_TASKS.md) accept text from the owner of the active turn. They use the same 16 KiB text and four-submission limits as chat. The workspace's prompt-submit hooks can refuse it.
+- Turn-owned steering can enter the next scheduled model request at a step boundary. If the turn finishes before that happens, the caller receives a not-consumed result and the text expires. Legacy CLI steering can still wake an idle driver or carry into another turn.
+- `amc session show` reports the surface, principal reference and signed steering outcome. Repeat-tool counts reset when a signed request includes the steering text.
 
 ## Run limits
 

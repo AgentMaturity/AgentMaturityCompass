@@ -24,13 +24,15 @@ const capabilities = { promptCapabilities: { image: true, audio: true }, _meta: 
 } } };
 let root: string, home: string, current: projection.NativeTaskProjection, serial = 0;
 const services: NativeTaskService[] = [];
-const pending: Array<{ resolve(): void; reject(error: Error): void; cancel: ReturnType<typeof vi.fn>; settled: boolean }> = [];
+const pending: Array<{ resolve(): void; reject(error: Error): void; cancel: ReturnType<typeof vi.fn>;
+  steer: ReturnType<typeof vi.fn<AMCNativeTurn["steer"]>>; settled: boolean }> = [];
 let runtimeCapabilities: Readonly<Record<string, unknown>>;
 function turn(): AMCNativeTurn {
   let resolve!: () => void, reject!: (error: Error) => void;
   const result = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
-  const cancel = vi.fn(); pending.push({ resolve, reject, cancel, settled: false });
-  return { result, cancel } as unknown as AMCNativeTurn;
+  const cancel = vi.fn(), steer = vi.fn<AMCNativeTurn["steer"]>(async () => ({ status: "consumed", turn: 1, requestEventId: "request-1" }));
+  pending.push({ resolve, reject, cancel, steer, settled: false });
+  return { result, cancel, steer } as unknown as AMCNativeTurn;
 }
 function client() {
   const session = { sessionId: "p10-synthetic-session", prompt: vi.fn<AMCNativeSession["prompt"]>(() => turn()),
@@ -79,6 +81,34 @@ afterEach(async () => {
 });
 
 describe("P10 native task media lifecycle", () => {
+
+  test("C20 steers only the current turn owned by this Studio user and agent", async () => {
+    const s = service(), started = await s.start(actor, input());
+    const request = { expectedRevision: started.revision, text: "Update the ongoing task." };
+    await expect(s.steer({ ...actor, principalId: "other-user" }, started.taskId, request)).rejects.toMatchObject({ code: "NATIVE_TASK_NOT_FOUND" });
+    await expect(s.steer({ ...actor, agentId: "other-agent" }, started.taskId, request)).rejects.toMatchObject({ code: "NATIVE_TASK_NOT_FOUND" });
+    await expect(s.steer(actor, started.taskId, { ...request, expectedRevision: 2 })).rejects.toMatchObject({ code: "NATIVE_STALE_REVISION" });
+    expect(pending[0]!.steer).not.toHaveBeenCalled();
+    await expect(s.steer(actor, started.taskId, request)).resolves.toEqual({ status: "consumed", turn: 1, requestEventId: "request-1" });
+    expect(pending[0]!.steer).toHaveBeenCalledExactlyOnceWith(request.text);
+    expect(AMCNativeClient.start).toHaveBeenCalledWith(expect.objectContaining({ studioSteeringTaskId: started.taskId }));
+    await finish();
+    await expect(s.steer(actor, started.taskId, request)).resolves.toMatchObject({ status: "not-consumed", turn: null });
+    expect(pending[0]!.steer).toHaveBeenCalledTimes(1);
+  });
+
+  test("C20 cancel still targets the exact turn while a steering receipt is pending", async () => {
+    const s = service(), started = await s.start(actor, input());
+    type Receipt = Awaited<ReturnType<AMCNativeTurn["steer"]>>;
+    let resolveReceipt!: (receipt: Receipt) => void;
+    const receipt = new Promise<Receipt>(resolve => { resolveReceipt = resolve; });
+    pending[0]!.steer.mockReturnValueOnce(receipt);
+    const result = s.steer(actor, started.taskId, { expectedRevision: started.revision, text: "Update the ongoing task." });
+    expect(s.cancel(actor, started.taskId, started.revision).state).toBe("cancel-requested");
+    expect(pending[0]!.cancel).toHaveBeenCalledTimes(1);
+    resolveReceipt({ status: "not-consumed", turn: 1, reason: "cancelled" });
+    await expect(result).resolves.toEqual({ status: "not-consumed", turn: 1, reason: "cancelled" });
+  });
 
   test.each(["legacy", "parent AMC_HOME", "service AMC_HOME", "same authority", "explicit checkpoint"])(
     "pins the operator checkpoint root across the Studio child credential override: %s", async source => {
