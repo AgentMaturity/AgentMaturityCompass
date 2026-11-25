@@ -7,8 +7,9 @@
  * it can never approve, allow, or stand in for a person's approval. The result type has no "approved" value. This keeps
  * the rule that no model reviewer can approve (ToolGuard has no allow value by design).
  *
- * WHAT IS PROVEN AND WHAT IS DECLARED. A session author's routes come from the session's signed `request/header` rows.
- * A native reviewer's route comes from its own session's signed header rows, and it must match the route asked for. A
+ * WHAT IS RECORDED AND WHAT IS DECLARED. A session author's routes come from the session's recorded `request/header`
+ * rows (`readNativeSessionEvents`: recorded rows, not a seal verdict; this module does not verify the seal). A native
+ * reviewer's route comes from its own session's header rows, and it must match the route asked for. A
  * diff file's author and an ACP delegate's vendor are declared by a person (a flag, the signed hosts file) and are
  * recorded as declared. The family is a fixed table of provider ids; a route through an aggregator or a local server
  * (OpenRouter, Together, Ollama, ...) has no known family, and an unknown family can prove nothing: such a review is
@@ -28,7 +29,8 @@ import { judgeSystemPrompt, judgeUserPrompt, parseJudgeReply, runJudge } from ".
 
 /** Provider id to vendor family. Only first-party routes; everything else is unknown (null). */
 const FAMILIES: Readonly<Record<string, string>> = Object.freeze({
-  anthropic: "anthropic", openai: "openai", "openai-responses": "openai", "azure-openai": "openai",
+  // Not azure-openai: it takes any base URL, so the model behind it is not known to be OpenAI's.
+  anthropic: "anthropic", openai: "openai", "openai-responses": "openai",
   gemini: "google", deepseek: "deepseek", mistral: "mistral", xai: "xai"
 });
 
@@ -40,7 +42,7 @@ export interface ReviewRoute {
   readonly providerId: string;
   readonly model: string | null;
   readonly family: string | null;
-  readonly source: "signed-header" | "declared";
+  readonly source: "session-record" | "declared";
 }
 
 export type CrossVendorDecision =
@@ -65,7 +67,7 @@ export function crossVendorRequired(rule: CrossVendorRule | undefined, at: { rea
     || (at.actionClass !== undefined && (rule.actionClasses as readonly string[]).includes(at.actionClass));
 }
 
-/** Every model route a session's signed request headers name, in first-seen order. A failed-over session has several. */
+/** Every model route a session's recorded request headers name, in first-seen order. A failed-over session has several. */
 export function sessionRoutes(workspace: string, sessionId: string): ReviewRoute[] {
   const routes = new Map<string, ReviewRoute>();
   for (const row of readNativeSessionEvents(workspace, sessionId)) {
@@ -74,7 +76,7 @@ export function sessionRoutes(workspace: string, sessionId: string): ReviewRoute
     try { meta = JSON.parse(row.meta_json) as typeof meta; } catch { continue; }
     if (typeof meta.providerId !== "string") continue;
     const model = typeof meta.model === "string" ? meta.model : null;
-    routes.set(`${meta.providerId}\u0000${model ?? ""}`, { providerId: meta.providerId, model, family: providerFamily(meta.providerId), source: "signed-header" });
+    routes.set(`${meta.providerId}\u0000${model ?? ""}`, { providerId: meta.providerId, model, family: providerFamily(meta.providerId), source: "session-record" });
   }
   return [...routes.values()];
 }
@@ -157,7 +159,7 @@ async function reviewInto(log: AuditLog, input: { readonly workspace: string; re
   let reviewerRoute: ReviewRoute;
   if (input.reviewer.kind === "native") {
     const route = resolvedTrialRoute(input.reviewer.selection);
-    reviewerRoute = { providerId: route.providerId, model: route.model || null, family: providerFamily(route.providerId), source: "signed-header" };
+    reviewerRoute = { providerId: route.providerId, model: route.model || null, family: providerFamily(route.providerId), source: "session-record" };
   } else {
     const id = input.reviewer.delegateId;
     const delegate = hosts.ok ? hosts.config.hosts.delegates.find(candidate => candidate.id === id) : undefined;
@@ -174,7 +176,7 @@ async function reviewInto(log: AuditLog, input: { readonly workspace: string; re
   if (!decision.ok) return refuse(decision.reason);
   if (input.reviewer.kind === "native") {
     const review = await nativeReview(workspace, input.reviewer.selection, text);
-    // The route asked for is a selection; the signed header is what ran. Both must agree, or nothing is recorded as cross-vendor.
+    // The route asked for is a selection; the recorded header is what ran. Both must agree, or nothing is recorded as cross-vendor.
     const actual = review.actual.length === 1 ? review.actual[0]! : null;
     const ran = actual === null ? null : crossVendorDecision(authors, actual);
     if (actual === null || actual.providerId !== reviewerRoute.providerId || ran === null || !ran.ok) {

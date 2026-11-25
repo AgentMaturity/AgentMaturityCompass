@@ -134,8 +134,12 @@ Keys are stable; lanes cite them.
   the body) and `amc acp delegate`. Refused under any managed floor, with `.amc/hooks.json`, in an untrusted folder,
   on Windows. Cross-vendor review: `src/eval/crossVendorReview.ts` (provider family table, refusal on same or unknown
   family, reviewer via `runJudge` or an ACP delegate, advisory rows that cannot approve) and `amc eval cross-review`.
-  The signed `review.crossVendor` rule is read only by that command; the suite evaluator is unchanged and nothing
-  reviews tool calls of named action classes as they happen. Docs: docs/ACP_DELEGATES.md. Tests owed.
+  The signed `review.crossVendor` rule is read by that command and by the suite evaluator (step `suite-judge`: the
+  judge runs on the attempt's own route, so it is `not-run: judge-not-cross-vendor`; only tightens); nothing reviews
+  tool calls of named action classes as they happen. `acp_delegate` declares its effect (applied once the prompt was
+  sent) and refuses with a definite failure before that, so the action journal never blocks the agent on it; its signed
+  entry needs `bindingFields: { destination: delegate }`. Seam left: `.amc/hosts.yaml` is signed with the workspace's
+  own key and the folder trust record does not bind its digest. Docs: docs/ACP_DELEGATES.md. Tests owed.
 - HP-27 C23 adds scripted live turn, tool call, stream, interrupt, model override and policy denial probes.
   Claude Code 2.1.296 and 2.1.325 doubles each pass seven turn, tool and policy cases. Pi 1.0.2, 1.0.4 and
   1.5.2 doubles each pass five tool, guard and floor cases. Pi has no turn pair or AMC approval round trip.
@@ -256,6 +260,10 @@ first, then either keeps the decision or writes here why it changes.
   trust-list signature); a judge-only criterion is advisory and cannot be required; without a
   calibration the check is `not-run: judge-uncalibrated`. The repo holds D-12's uses, not its own text (no decision
   record defines it); the reason above is the one the code and docs give.
+  Lane `hosts` (HP-26, 2026-11-25) keeps D-12 for suites and adds one uncalibrated use outside them: the
+  cross-vendor reviewer (`amc eval cross-review`) runs through `runJudge` with no calibration record. It is allowed
+  because its result is advisory evidence only (`advisory: true`, `canApprove: false`), never a gate, a score or an
+  approval, and the docs say it is one model's uncalibrated opinion.
 - Sub-agent `model` must be `inherit`; "auto" and "on-failure" approval modes are refused; OpenAI
   reasoning output is refused; `scimAdapter` is unmounted. HP-10 and HP-25 read each reason first.
   Lane `hooks` (HP-25, 2026-11-24) keeps the reason (a child runs on its parent's pinned route; route policy,

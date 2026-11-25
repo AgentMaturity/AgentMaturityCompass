@@ -82,7 +82,7 @@ function registerCrossReview(program: Command): void {
   const evalGroup = program.commands.find(command => command.name() === "eval") ?? program.command("eval").description("Eval interop import and coverage status");
   evalGroup.command("cross-review")
     .description("Review a session's final reply or a diff with a model from another vendor; advice only, it never approves anything")
-    .option("--session <id>", "review this native session's final reply; its author routes come from its signed rows")
+    .option("--session <id>", "review this native session's final reply; its author routes come from its recorded request rows")
     .option("--diff <file>", "review this diff file instead; name its author with --author-provider")
     .option("--author-provider <id>", "with --diff: the provider route that wrote the diff (recorded as declared, not proven)")
     .option("--author-model <model>", "with --diff: the model that wrote it")

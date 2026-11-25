@@ -6,8 +6,7 @@ import { sha256Hex } from "../../utils/hash.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
 import { defineTool } from "../toolRegistry.js";
 import type { ToolCallInput } from "../toolPipelineTypes.js";
-import type { ToolDefinition, ToolExecution, ToolOutcome } from "../toolTypes.js";
-import { NativeToolRefusal } from "./nativeToolBreadth/originPolicy.js";
+import { DefiniteFailureError, type ToolDefinition, type ToolExecution, type ToolOutcome } from "../toolTypes.js";
 import { receiptedBody, type NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
 
 /**
@@ -17,8 +16,9 @@ import { receiptedBody, type NativeReceiptRecorder } from "./nativeToolBreadth/n
  *
  * DATA_EXPORT, on purpose: the prompt leaves AMC for another program and, usually, another vendor. The class is asked
  * about by the approval gate in the default modes, binds an authorization record, is not an exclusive write (so the
- * agent's file and permission requests can run as sub-calls without waiting on this call), and its effect is declared
- * `unknown`: AMC cannot see what the agent's own tools did.
+ * agent's file and permission requests can run as sub-calls without waiting on this call). Its signed tools entry must
+ * name `bindingFields: { destination: delegate }`, so an approval binds to the delegate it was given for. Its declared
+ * effect is the export (applied once the prompt was sent); what the agent's own tools did is not observed.
  *
  * NEVER WITHOUT A PERSON. Both bodies refuse unless the call's authorization record carries a signed approval, so a
  * composition with no approval gate cannot run a delegate or say yes to one of its requests. Like every built-in, both
@@ -46,7 +46,10 @@ const refusedByAmc = (what: string, outcome: ToolOutcome): AcpFailure =>
 
 /** Every request the agent makes of AMC as its client goes through the pipeline: guards, approvals, evidence. */
 function governedHooks(execution: ToolExecution, options: AcpDelegateToolOptions, delegateId: string): AcpDelegateHooks {
-  const record: AcpDelegateHooks["record"] = row => options.record(execution, { ...row, decision: "allow" });
+  // A refused permission is a "deny" row and a stop other than a finished turn a "fail" row; the rest describe what ran.
+  const record: AcpDelegateHooks["record"] = row => options.record(execution, { ...row,
+    decision: row.auditType === "ACP_DELEGATE_PERMISSION" ? (row.answer === "allow_once" ? "allow" : "deny")
+      : row.auditType === "ACP_DELEGATE_STOPPED" && row.stopReason !== "end_turn" ? "fail" : "allow" });
   if (options.dispatch === undefined) return { record };
   const call = subCalls(execution, options.dispatch);
   return {
@@ -91,26 +94,33 @@ export function acpDelegateTool(options: AcpDelegateToolOptions): ToolDefinition
       additionalProperties: false
     },
     body: receiptedBody("ACP_DELEGATE", options.record, async (execution, allow) => {
-      const args = argsSchema.parse(execution.arguments);
+      // Every refusal before the prompt is sent started nothing: a definite failure, so the journal settles it as not
+      // applied instead of leaving an unknown outcome that would block this agent's next consequential call.
+      const refuse = (reason: string): never => { throw new DefiniteFailureError(`acp_delegate refused: ${reason}`); };
+      const parsed = argsSchema.safeParse(execution.arguments);
+      if (!parsed.success) return refuse("the arguments must be a delegate id and a prompt");
+      const args = parsed.data;
       const hosts = loadVerifiedHosts(execution.workspace);
-      if (!hosts.ok) throw new NativeToolRefusal("acp_delegate", hosts.reason);
+      if (!hosts.ok) return refuse(hosts.reason);
       const delegate = hosts.config.hosts.delegates.find(candidate => candidate.id === args.delegate);
-      if (delegate === undefined) throw new NativeToolRefusal("acp_delegate", `no delegate named ${JSON.stringify(args.delegate)} in .amc/hosts.yaml`);
+      if (delegate === undefined) return refuse(`no delegate named ${JSON.stringify(args.delegate)} in .amc/hosts.yaml`);
       if (execution.effectiveMode === "SIMULATE") return { ok: true, output: `[amc: SIMULATE acp_delegate ${delegate.id}; nothing was started]`, effect: "not_applied" };
-      if (!personApproved(execution)) throw new NativeToolRefusal("acp_delegate", "a delegation runs only on a person's signed approval, and this call carries none. Turn on AMC's approval gate for this session (docs/ACP_DELEGATES.md).");
+      if (!personApproved(execution)) return refuse("a delegation runs only on a person's signed approval, and this call carries none. Turn on AMC's approval gate for this session (docs/ACP_DELEGATES.md).");
       const refusal = delegateRefusal(execution.workspace, delegate);
-      if (refusal !== null) throw new NativeToolRefusal("acp_delegate", refusal);
+      if (refusal !== null) return refuse(refusal);
       allow({ delegateId: delegate.id, hostsDigest: hosts.digest, promptSha256: sha256Hex(args.prompt) });
       let result;
       try {
         result = await runAcpDelegate({ workspace: execution.workspace, hostsDigest: hosts.digest, delegate, prompt: args.prompt,
           hooks: governedHooks(execution, options, delegate.id), ...(execution.signal ? { signal: execution.signal } : {}) });
       } catch (error) {
-        if (error instanceof AcpDelegateRefused) throw new NativeToolRefusal("acp_delegate", error.message);
+        if (error instanceof AcpDelegateRefused) return refuse(error.message);
         throw error;
       }
       const shown = presentDelegateResult(delegate.id, result);
-      return { ok: result.stopReason === "end_turn", output: shown.output, effect: "unknown" };
+      // The effect this call declares is the export: applied once the prompt was sent. What the delegate's own tools did
+      // is not observed by AMC and is not claimed either way (docs/ACP_DELEGATES.md).
+      return { ok: result.stopReason === "end_turn", output: shown.output, effect: result.promptSent ? "applied" : "not_applied" };
     })
   });
 }
@@ -125,7 +135,7 @@ export function acpDelegatePermissionTool(): ToolDefinition {
     name: "acp_delegate_permission",
     actionClass: "WRITE_HIGH",
     description: "An external ACP agent asks to take an action with its own tools. Approving lets it act once, outside AMC's guards.",
-    body: (execution) => personApproved(execution) && execution.parentToken !== null
+    body: (execution) => personApproved(execution) && execution.parentToken !== null && execution.effectiveMode === "EXECUTE"
       ? { ok: true, output: "[amc: a person allowed this request once]", effect: "not_applied" }
       : { ok: false, output: "[amc: no person approved this request; the agent was told no]", effect: "not_applied" }
   });

@@ -69,6 +69,8 @@ export interface AcpDelegateResult {
   readonly text: string;
   readonly droppedBytes: number;
   readonly protocolError: string | null;
+  /** Whether the prompt was written to the agent: from then on the export happened, whatever followed. */
+  readonly promptSent: boolean;
 }
 
 /** Refusals that apply before anything starts: the same ones a foreign child meets elsewhere in AMC. */
@@ -138,6 +140,7 @@ async function drive(input: Parameters<typeof runAcpDelegate>[0], cwd: string,
   let sessionId: string | null = null;
   let protocolError: string | null = null;
   let collected = 0, dropped = 0, wire = 0, toolUpdates = 0;
+  let promptSent = false;
   const chunks: Buffer[] = [];
   const terminals = new Map<string, Terminal>();
   let child: ChildProcess | undefined;
@@ -277,6 +280,7 @@ async function drive(input: Parameters<typeof runAcpDelegate>[0], cwd: string,
     if (initialized.protocolVersion !== protocolVersion) throw new Error(`the agent speaks ACP version ${initialized.protocolVersion}; AMC speaks ${protocolVersion}`);
     const created = await checked<{ sessionId: string }>("NewSessionResponse", await conn.request("session/new", { cwd, mcpServers: [] }, stop.signal));
     sessionId = created.sessionId;
+    promptSent = true;
     // No signal: a cancelled turn still answers with `stopReason: "cancelled"`; the grace timer closes it otherwise.
     const response = await checked<{ stopReason: string }>("PromptResponse", await conn.request("session/prompt",
       { sessionId, prompt: [{ type: "text", text: input.prompt }] }));
@@ -297,8 +301,8 @@ async function drive(input: Parameters<typeof runAcpDelegate>[0], cwd: string,
   }
   const text = Buffer.concat(chunks).toString("utf8");
   hooks.record({ auditType: "ACP_DELEGATE_STOPPED", delegateId: delegate.id, stopReason, protocolError, outputBytes: collected,
-    droppedBytes: dropped, resultSha256: sha256Hex(text), toolCallUpdates: toolUpdates });
-  return { stopReason, text, droppedBytes: dropped, protocolError };
+    droppedBytes: dropped, resultSha256: sha256Hex(text), toolCallUpdates: toolUpdates, promptSent });
+  return { stopReason, text, droppedBytes: dropped, protocolError, promptSent };
 }
 
 /**

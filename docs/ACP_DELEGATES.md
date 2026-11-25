@@ -12,8 +12,8 @@ For AMC as an ACP *agent* that an editor starts, see [ACP](ACP.md).
 
 AMC controls what it hands the delegate:
 
-- **The program.** Only a program named in the signed hosts file starts, and only if it still matches the copy a person
-  reviewed (the same check AMC uses for MCP servers).
+- **The program.** Only a program named in the signed hosts file starts, and only if it still matches the copy that was
+  hashed when the file was signed (the same check AMC uses for MCP servers).
 - **The environment.** The delegate gets the short list of variables the native shell gets, plus any extra variables the
   signed file names. AMC credentials (`AMC_*`) and provider API keys are never passed, and the file cannot add them.
 - **The working folder.** By default a fresh, empty scratch folder outside the workspace, removed afterwards. The signed
@@ -26,7 +26,8 @@ AMC controls what it hands the delegate:
 
 AMC does **not** control the delegate's own tools. A delegate is a separate program that runs with your user rights.
 Whatever it does with its own tools happens outside AMC's rules, sandbox and records, which is why every delegation
-needs a person's approval and why its effect is recorded as unknown.
+needs a person's approval. The tool call's record says the export happened once the prompt was sent; it says nothing
+either way about what the delegate's own tools did.
 
 The delegate's reply is untrusted text. AMC removes secrets it recognises, keeps it inside AMC's fence (a marked block
 that tells the model it is data, not instructions), notes lines that read like instructions to a model, and escapes it
@@ -63,6 +64,10 @@ into the file before signing it. A delegate started through a launcher that can 
 a shell script) is refused unless you accept that with `amc acp sign-hosts --allow-unpinned`. Edit the file later and you
 must sign it again; a changed program refuses to start until you do.
 
+The hosts file is signed with this workspace's own key, like the tools policy. The record of which folders this machine
+trusts covers the keys, the tools policy and presets, but not the hosts file itself, so a repository can ship a signed
+hosts file of its own. Read `.amc/hosts.yaml` before you trust a folder you did not set up.
+
 Delegates are also refused when:
 
 - an organisation floor is installed (a delegate's own tools are outside it);
@@ -74,7 +79,17 @@ Delegates are also refused when:
 
 **From the agent.** The native tool `acp_delegate` (arguments: `delegate`, `prompt`) hands one prompt to a delegate.
 Like every built-in tool it is refused until your signed tools policy (`.amc/tools.yaml`) lists it, with action class
-`DATA_EXPORT`, because the prompt leaves AMC. It runs only with a person's signed approval. To let a delegate's
+`DATA_EXPORT`, because the prompt leaves AMC. Its entry must name the delegate as the export's destination, so an
+approval is bound to the delegate it was given for:
+
+```yaml
+- name: acp_delegate
+  actionClass: DATA_EXPORT
+  bindingFields: { destination: delegate }
+```
+
+It runs only with a person's signed approval (an approval through AMC's approval engine; a plain yes with no signed
+approval behind it is not enough). To let a delegate's
 permission requests reach a person, also list `acp_delegate_permission` with class `WRITE_HIGH`; without it every
 request is answered no. To use file or terminal access, list `fs.read`, `fs.write` or `bash` as well.
 
@@ -119,21 +134,26 @@ amc eval cross-review --diff change.diff --author-provider anthropic --reviewer 
 
 How the vendors are known:
 
-- A session's author is read from the session's signed request records. A session that switched routes has every
-  route it used, and the reviewer must differ from all of them.
+- A session's author is read from the session's recorded request rows. This command does not check the session's seal
+  first; check it with the session commands if that matters. A session that switched routes has every route it used,
+  and the reviewer must differ from all of them.
 - A model reviewer runs as its own short, signed session with no tools (the same way AMC's suite judge runs). AMC checks
   that this session used exactly the route that was asked for.
 - A diff's author (`--author-provider`) and a delegate's vendor (`vendor:` in the hosts file) are declared by a person,
   and the record says so.
-- Vendors come from a fixed list of first-party routes: Anthropic, OpenAI (including Azure OpenAI), Google Gemini,
-  DeepSeek, Mistral and xAI. A route through an aggregator or a local server (OpenRouter, Together, Fireworks, Groq,
-  Ollama, LM Studio, vLLM, llama.cpp, the stand-in model) has no known vendor.
+- Vendors come from a fixed list of first-party routes: Anthropic, OpenAI, Google Gemini, DeepSeek, Mistral and xAI. A
+  route that can point anywhere or through an aggregator or a local server (Azure OpenAI, OpenRouter, Together,
+  Fireworks, Groq, Ollama, LM Studio, vLLM, llama.cpp, the stand-in model) has no known vendor.
+- The reviewer is not calibrated. Unlike a suite judge, it has no signed record of how often it agrees with people, so
+  its verdict is one model's opinion.
 
 The review is refused, and the refusal recorded (`CROSS_VENDOR_REVIEW_REFUSED`), when the reviewer is from the same
 vendor as an author, or when either vendor is unknown. A completed review writes `CROSS_VENDOR_REVIEW` with the
 verdict: `finding`, `no-finding`, or `no-verdict` when the reply had no readable verdict line.
 
-The `review.crossVendor` rule in the hosts file names the review steps (`final-output`, `diff`) and action classes for
-which a review must be cross-vendor; each review record says whether the rule asked for it. Today only the
-`amc eval cross-review` command reads the rule. Nothing reviews tool calls of the named action classes as they happen,
-and the suite evaluator's judge is unchanged.
+The `review.crossVendor` rule in the hosts file names the review steps (`final-output`, `diff`, `suite-judge`) and
+action classes for which a review must be cross-vendor; each review record says whether the rule asked for it.
+`amc eval cross-review` reads the rule for its two steps. The suite evaluator reads it for `suite-judge`: its judge runs
+on the attempt's own route, which is never another vendor, so with that step named the judge check is not run (reason
+`judge-not-cross-vendor`) and, like an uncalibrated judge, does not count. Nothing reviews tool calls of the named
+action classes as they happen.

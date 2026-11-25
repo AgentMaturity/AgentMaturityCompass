@@ -23,8 +23,8 @@ nativeSandbox:
 
 Then sign the file again (`amc tools sign`). Without the `remote` key nothing changes: the local sandbox runs exactly as
 before. A backend name this build does not have refuses every shell command with a plain message; it never falls back
-to running the command locally. An older AMC build that does not know the `remote` key refuses the whole tools policy,
-so it cannot ignore the setting and run commands locally either.
+to running the command locally. An older AMC build that reads `nativeSandbox` but not `remote` refuses the whole tools
+policy, because that block accepts no keys it does not know, so it cannot ignore the setting and run commands locally.
 
 While a remote backend is selected, background jobs reach it through the same shell, and terminals
 (`terminal_open`) are refused, because a terminal would still run on this machine.

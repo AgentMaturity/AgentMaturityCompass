@@ -53,7 +53,8 @@ const hostsSchema = z.strictObject({
     review: z.strictObject({
       // Review steps and action classes for which a review must come from another vendor (src/eval/crossVendorReview.ts).
       crossVendor: z.strictObject({
-        steps: z.array(z.enum(["final-output", "diff"])).max(8).default([]),
+        // "suite-judge": the suite evaluator's judge runs on the attempt's own route, so naming it keeps that judge from running.
+        steps: z.array(z.enum(["final-output", "diff", "suite-judge"])).max(8).default([]),
         actionClasses: z.array(z.enum(ACTION_CLASSES as [ActionClass, ...ActionClass[]])).max(16).default([])
       }).optional()
     }).optional()
@@ -81,7 +82,13 @@ function parseHosts(bytes: Buffer): HostsConfig {
   return hostsSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown);
 }
 
-/** One read of the file and its signature; the bytes verified are the bytes parsed. */
+/**
+ * One read of the file and its signature; the bytes verified are the bytes parsed.
+ * lane-hosts: seam needed. The file is signed with the workspace's own config key, and the machine-side folder trust
+ * record binds the key set, tools policy and presets, not this file's digest, so a repository can ship its own signed
+ * hosts file. Every delegation still needs a person (an approval, or the person running the command) and a program that
+ * matches its pin; binding this digest in the trust record or the tools policy needs a change there.
+ */
 export function loadVerifiedHosts(workspace: string): LoadedHosts {
   const path = hostsConfigPath(workspace);
   const refuse = (reason: string): LoadedHosts => ({ ok: false, reason, path });
