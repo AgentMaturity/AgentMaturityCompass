@@ -12,6 +12,7 @@ import { SessionService } from "../../src/session/sessionService.js";
 import { closeSqlitePool } from "../../src/storage/sqlitePool.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { AGENT, cleanupGovernanceFixtures, loginAs } from "../governor/governanceFixture.js";
+import { acceptHeadAsPerson } from "../helpers/acceptHeadAsPerson.js";
 import { audits, baseline, candidate, owner, planInput, resume, start } from "./canaryFixture.js";
 import { manifest } from "./lifecycleFixture.js";
 
@@ -117,6 +118,10 @@ describe("anti-rollback mark", () => {
     expect(start(workspace, baseline).result).toBe(refused);
     expect(attempt(() => change(workspace, tokenFile, "rollback"))).not.toBe("ok");
     empty();
+    // HP-56: the sessions above moved this machine's head mark, so the emptier ledger is behind it and session start
+    // refuses before canary admission runs. A person accepting the older head clears that; the canary's own mark must still refuse.
+    expect(() => start(workspace, candidate)).toThrow("Native session start refused: existing history failed authentication.");
+    await acceptHeadAsPerson(workspace, "canary fixture: restored the ledger from before the plan on purpose");
     expect(() => readCanaryState(workspace, AGENT)).toThrow(AntiRollbackError);
     expect(start(workspace, candidate).result).toBe(refused);
   });

@@ -36,6 +36,9 @@ export class NativeMcpStdioTransport implements Transport {
   private readonly parts: Buffer[] = [];
   private bufferedBytes = 0;
   private closing?: Promise<void>;
+  // An orderly close keeps reading until the child closes, so a result the server already sent is still
+  // received (and reported as executed and discarded); only a stream failure stops reading at once.
+  private failed = false;
 
   constructor(private readonly launch: NativeMcpStdioLaunch) {
     this.sampling = new NativeMcpServerSampling(launch.sampling, message => this.sendSampling(message));
@@ -66,12 +69,12 @@ export class NativeMcpStdioTransport implements Transport {
   }
 
   private receiveChunk(chunk: Buffer): void {
-    if (this.closing) return;
+    if (this.failed) return;
     if (this.bufferedBytes + chunk.length > this.launch.maxBufferSize) {
       this.fail(new Error(`MCP stdio buffer exceeds ${this.launch.maxBufferSize} bytes`));
       return;
     }
-    for (let start = 0; start < chunk.length && !this.closing;) {
+    for (let start = 0; start < chunk.length && !this.failed;) {
       const end = chunk.indexOf(0x0a, start);
       const part = chunk.subarray(start, end < 0 ? chunk.length : end);
       if (end < 0) { this.parts.push(part); this.bufferedBytes += part.length; return; }
@@ -120,6 +123,8 @@ export class NativeMcpStdioTransport implements Transport {
   private clearFrame(): void { this.parts.length = 0; this.bufferedBytes = 0; }
 
   private fail(error: Error): void {
+    this.failed = true;
+    this.clearFrame();
     this.onerror?.(error);
     void this.close().catch(closeError => this.onerror?.(closeError as Error));
   }
@@ -143,7 +148,6 @@ export class NativeMcpStdioTransport implements Transport {
   close(): Promise<void> {
     this.sampling.close();
     this.closing ??= (async () => {
-      this.clearFrame();
       const child = this.child;
       if (!child) return;
       try { child.stdin?.end(); } catch { /* Already closed. */ }

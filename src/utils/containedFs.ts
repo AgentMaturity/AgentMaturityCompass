@@ -139,7 +139,11 @@ export function writeContained(root: string, rel: string, data: string | Buffer,
     try {
       fchmodSync(fd, mode);
       const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data, "utf8");
-      for (let written = 0; written < bytes.length;) written += writeSync(fd, bytes, written, bytes.length - written);
+      for (let written = 0; written < bytes.length;) {
+        const count = writeSync(fd, bytes, written, bytes.length - written);
+        if (count === 0) throw new Error(`${path}: write made no progress`);
+        written += count;
+      }
       fsyncSync(fd);
     } finally {
       closeSync(fd);

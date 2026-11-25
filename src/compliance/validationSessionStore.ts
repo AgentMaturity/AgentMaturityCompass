@@ -81,7 +81,11 @@ function copyLedgerFile(workspace: string, file: string, snapshot: string, remai
       for (let copied = 0; copied < opened.size;) {
         const bytes = readSync(source, buffer, 0, Math.min(buffer.length, opened.size - copied), null);
         if (bytes === 0) throw new Error("Evidence database shrank during its capture");
-        for (let written = 0; written < bytes;) written += writeSync(destination, buffer, written, bytes - written);
+        for (let written = 0; written < bytes;) {
+          const count = writeSync(destination, buffer, written, bytes - written);
+          if (count === 0) throw new Error("Evidence database capture write made no progress");
+          written += count;
+        }
         copied += bytes;
       }
     } finally {

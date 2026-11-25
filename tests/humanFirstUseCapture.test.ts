@@ -99,7 +99,7 @@ beforeEach(async () => {
   await mkdir(evidence);
   Object.assign(race, { path: null, openCount: 0, mutateOnOpen: 0, mutateAfterRead: false });
 });
-afterEach(async () => { race.path = null; if (root) await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { race.path = null; if (root) await rm(root, { recursive: true, force: true }); }, 60_000); // rm under a loaded full run
 
 describe("pure preregistration and explicit observer transitions", () => {
   it("imports without running a command or emitting an observation", () => {

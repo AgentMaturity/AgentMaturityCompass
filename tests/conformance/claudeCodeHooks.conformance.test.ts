@@ -86,7 +86,7 @@ function toolResult(requests: Array<Record<string, unknown>>, id: string): strin
 
 const percentile = (values: number[], p: number) => [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.ceil((p / 100) * values.length) - 1)]!;
 
-describe.runIf(enabled)(`Claude Code ${version} hook conformance (P1-23)`, { timeout: 300_000 }, () => {
+describe.runIf(enabled)(`Claude Code ${version} hook conformance (P1-23) (opt-in: AMC_CLAUDE_CODE_CONFORMANCE=1 installs and runs the real Claude Code CLI)`, { timeout: 300_000 }, () => {
   const cases: Record<string, unknown> = {};
   let binary = "";
   let workspace = "";

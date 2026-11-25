@@ -232,9 +232,10 @@ describe.skipIf(process.platform === "win32")("one-shot shell process cleanup", 
   });
 });
 
-const realSeatbelt = process.platform === "darwin" && process.env.AMC_HP50_REAL_SEATBELT === "1";
+// Runs wherever Seatbelt can confine (as tests/containment/escapeSuite.test.ts does); it was opt-in and so never ran.
+const realSeatbelt = process.platform === "darwin" && seatbeltNativeShell().available().ok;
 
-describe.skipIf(!realSeatbelt)("one-shot shell cleanup in real Seatbelt", () => {
+describe.skipIf(!realSeatbelt)("one-shot shell cleanup in real Seatbelt (macOS with sandbox-exec only)", () => {
   it("keeps AMC outside the confined launcher group and reaps it by the deadline", async () => {
     const cwd = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp50-seatbelt-")));
     const marker = join(cwd, "child.pid");

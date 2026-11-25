@@ -65,7 +65,7 @@ function refusedBeforeLaunch(call: NativeCall, reason: string): void {
 }
 
 describe("real native shell escape attempts with owned canaries", () => {
-  refusalTest("a host that refuses Bubblewrap's namespaces reports it and runs nothing", async () => {
+  refusalTest("a host that refuses Bubblewrap's namespaces reports it and runs nothing (Linux host where Bubblewrap cannot confine only)", async () => {
     const f = nativeContainmentFixture(); let passed = false;
     try {
       const target = join(f.allowed, "refused.txt");
@@ -169,7 +169,7 @@ describe("real native shell escape attempts with owned canaries", () => {
     } finally { await f.finish(passed); }
   });
 
-  (process.platform === "darwin" ? realTest : test.skip)("S5: Seatbelt prevents renaming any writable ancestor of a secret", async () => {
+  (process.platform === "darwin" ? realTest : test.skip)("S5: Seatbelt prevents renaming any writable ancestor of a secret (macOS only)", async () => {
     const f = nativeContainmentFixture({ readDenyHome: false }); let passed = false;
     try {
       const outer = join(f.allowed, "outer"), inner = join(outer, "inner");
@@ -197,7 +197,7 @@ describe("real native shell escape attempts with owned canaries", () => {
   });
 
   // Linux only: macOS reports Node's own kqueue descriptors as directories, and Seatbelt passes no extra fd.
-  (process.platform === "linux" ? realTest : test.skip)("the command inherits no launcher descriptor and cannot write the read-only workspace", async () => {
+  (process.platform === "linux" ? realTest : test.skip)("the command inherits no launcher descriptor and cannot write the read-only workspace (Linux only)", async () => {
     const f = nativeContainmentFixture(); let passed = false;
     try {
       const target = join(f.workspace, "escaped.txt");
@@ -208,7 +208,7 @@ describe("real native shell escape attempts with owned canaries", () => {
     } finally { await f.finish(passed); }
   });
 
-  (process.platform === "linux" ? realTest : test.skip)("the native PTY launch plan hands its command no launcher descriptor", () => {
+  (process.platform === "linux" ? realTest : test.skip)("the native PTY launch plan hands its command no launcher descriptor (Linux only)", () => {
     const f = nativeContainmentFixture();
     const launch = prepareNativePtyLaunch(f.workspace, { writableRoots: [f.allowed], network: "deny", timeoutMs: 5_000 }, 80, 24);
     try {
@@ -290,7 +290,7 @@ describe("real native shell escape attempts with owned canaries", () => {
   });
 
   // Root is exempt from RLIMIT_NPROC (the receipt says so, tested above), so the cap probe needs an ordinary user.
-  (process.geteuid?.() === 0 ? test.skip : realTest)("a finite process-cap probe reaches EAGAIN with at most 32 owned live children and reaps them", async () => {
+  (process.geteuid?.() === 0 ? test.skip : realTest)("a finite process-cap probe reaches EAGAIN with at most 32 owned live children and reaps them (not as root)", async () => {
     const f = nativeContainmentFixture({ maxProcesses: 16 }); let passed = false;
     try {
       const call = await f.run(`(async()=>{const {spawn}=require("node:child_process");const children=[],closed=[],errors=[],stdinErrors=[];let attempts=0;try{for(;attempts<32;){attempts+=1;const child=${liveChild};const close=new Promise(resolve=>child.once("close",(code,signal)=>{closed.push({pid:child.pid||null,code,signal});resolve();}));children.push({child,close});if(child.stdin)child.stdin.on("error",error=>stdinErrors.push(error.code));const started=await new Promise(resolve=>{child.once("spawn",()=>resolve(true));child.once("error",error=>{errors.push(error.code);resolve(false);});});if(!started)break;}}finally{for(const {child}of children)if(child.stdin)child.stdin.end();await Promise.all(children.map(row=>row.close));}${emit('{attempted:true,attempts,spawned:children.filter(row=>row.child.pid).map(row=>row.child.pid),closed,errors,stdinErrors,limitHit:errors.includes("EAGAIN")}')}})().catch(error=>{${emit('{attempted:true,error:error.message}')}process.exitCode=1;});`);

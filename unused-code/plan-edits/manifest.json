@@ -1004,6 +1004,13 @@
       "sha256": "fe4094ba31e9b451e459e0516b3a174bef21d016945aa0eac5342c6ae6cbe2c4"
     },
     {
+      "path": "src/transparency/sessionAnchorProof.ts",
+      "issue": "HP-56",
+      "baseCommit": "2fca05ea159e1565357a64a3193a0d50d0ec4ec8",
+      "archivePath": "unused-code/plan-edits/HP-56/src/transparency/sessionAnchorProof.ts.landed",
+      "sha256": "019e69af567f0314e334373aa7d5ece17fbecab005686c0a47dfca7cf13b215d"
+    },
+    {
       "path": "src/trust/temporalDecay.ts",
       "issue": "HP-55",
       "baseCommit": "e49faf8c8475619746cc675e8b4f7a397d29402c",

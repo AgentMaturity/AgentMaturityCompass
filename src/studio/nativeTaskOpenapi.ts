@@ -114,7 +114,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     NativeTaskSteerResponse: envelope({ oneOf: [
       object({ status: { type: "string", const: "consumed" }, turn: { ...integer, minimum: 1 }, requestEventId: string }),
       object({ status: { type: "string", enum: ["not-consumed", "refused"] }, turn: { type: ["integer", "null"], minimum: 1 }, reason: string }),
-      { ...object({ status: { type: "string", const: "pending" }, turn: { type: "null" }, reason: string }),
+      { ...object({ status: { type: "string", const: "pending" }, turn: { type: ["integer", "null"], enum: [null] }, reason: string }),
         description: "Sent, and not read by the agent within Studio's 10 s answer window (it is on a tool call or an approval wait). The session record shows when it is read." }
     ] }),
     NativeTaskFork: { ...object({ clientRequestId: uuid, expectedRevision: { type: "integer", minimum: 1, maximum: 32 } }),

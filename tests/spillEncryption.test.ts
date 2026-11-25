@@ -119,7 +119,7 @@ describe("retained spill encryption and publication", () => {
   it("removes its partial file when a write makes no progress", () => {
     const prepared = store.prepare("failed-write", Buffer.from("payload"));
     vi.mocked(writeSync).mockImplementation((() => 0) as typeof writeSync);
-    expect(() => prepared.persist()).toThrow("no progress");
+    expect(() => prepared.persist()).toThrow("spill object write made no progress");
     expect(existsSync(prepared.object.path)).toBe(false);
   });
 
