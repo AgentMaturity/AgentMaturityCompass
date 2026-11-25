@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { actionEvidenceCoverage } from "../actions/actionEvidenceCoverage.js";
-import { runErasureRefusal, verifyAgentRun } from "../agent/runReport.js";
+import { runErasureRefusal, runErasureStatusName, verifyAgentRun } from "../agent/runReport.js";
 import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import { readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { EXECUTION_PHASES, type ExecutionPhase, type ExecutionStatus } from "../execution/executionContract.js";
@@ -239,7 +239,7 @@ async function sessionIntegrity(workspace: string, sessionId: string, headEventH
   // Review has no way to accept one, so it reads as not verified, with the status named.
   const verification = await verifyAgentRun(workspace, sessionId, trust, { reportSubjectErasures: true });
   const erasureReason = runErasureRefusal(verification);
-  const erasure = erasureReason === undefined ? null : { status: verification.status ?? "erasure-finding", reason: erasureReason };
+  const erasure = erasureReason === undefined ? null : { status: runErasureStatusName(verification), reason: erasureReason };
   const anchored = verification.trustRoot.anchored;
   const report = buildVerifierReport({ artifact: { kind: "agent-run", path: `session:${sessionId}`, sha256: headEventHash }, context: trust,
     integrityErrors: [...(erasure === null ? [] : [`${erasure.status}: ${erasure.reason}`]), ...verification.ledgerErrors, ...verification.sessionChainErrors,

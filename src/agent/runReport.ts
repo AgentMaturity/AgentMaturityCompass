@@ -662,6 +662,14 @@ function runVerificationHeadline(report: AgentRunVerification): string {
   return report.integrityOk && !report.trustRoot.anchored ? "NOT VERIFIED: UNANCHORED (integrity verified, authorship not)" : "NOT VERIFIED";
 }
 
+/**
+ * The status a caller that refuses an erasure finding names. An unanchored erasure record and a request counted as erased
+ * carry no verifier status of their own, so each gets a name here and is never reported under a plain one.
+ */
+export function runErasureStatusName(report: RunErasureFindings & { readonly status?: string }): string {
+  return report.status ?? (report.unanchoredErasureRecords?.length ? "unanchored-erasure-record" : "erasure-finding");
+}
+
 /** Why a caller that needs a fully verified run leaves this session out because of an erasure finding. */
 export function runErasureRefusal(report: RunErasureFindings & { readonly requests?: readonly RequestDerivationRow[] }): string | undefined {
   if (report.restoredAfterErasure?.length) return "A model input erased under a signed request is present again.";
