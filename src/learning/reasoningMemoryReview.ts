@@ -7,7 +7,7 @@ import { canonicalize } from "../utils/json.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import { listReasoningMemoryEntries, reasoningMemoryItemFile, reviewedReasoningMemoryItem, saveReviewedReasoningMemoryItem,
   type ReasoningMemoryItem } from "./reasoningMemory.js";
-import { BASELINE_AUDIT_TYPE, BASELINE_SESSION_PREFIX, gateReasoningMemory, hasVerifyingSignature, itemIntegrityProblem, readMemoryApprovals, REVIEW_AUDIT_TYPE,
+import { BASELINE_AUDIT_TYPE, BASELINE_SESSION_PREFIX, approvalKey, gateReasoningMemory, hasVerifyingSignature, itemIntegrityProblem, readMemoryApprovals, REVIEW_AUDIT_TYPE,
   REVIEW_SESSION_PREFIX, type HeldReasoningMemory } from "./reasoningMemoryGate.js";
 
 /**
@@ -55,7 +55,8 @@ export interface ExistingMemoryList {
   agentId: string;
   /** sha256 of the canonical [{ memoryId, itemSha256 }] list: what the person passes back to sign. */
   listSha256: string;
-  items: Array<{ memoryId: string; itemSha256: string; createdAt: string; summary: string }>;
+  /** The listed items in full: `itemSha256` covers every field, so the list digest binds exactly what is shown. */
+  items: ReasoningMemoryItem[];
   /** Active items left off the list, with why; each needs its own accept. */
   excluded: Array<{ memoryId: string; itemSha256: string; reason: string }>;
 }
@@ -68,13 +69,16 @@ export function previewExistingReasoningMemory(workspace: string, agentId?: stri
   const agent = resolveAgentId(workspace, agentId ?? "default");
   const items: ExistingMemoryList["items"] = [];
   const excluded: ExistingMemoryList["excluded"] = [];
+  const { reviewed } = readMemoryApprovals(workspace); // unverifiable records refuse the listing
   for (const { file, item } of listReasoningMemoryEntries(workspace, agent)) {
     if (!item || item.status !== "active") continue;
     const problem = !/^mem_[a-f0-9]{16}$/.test(String(item.memoryId)) ? "the item ID is not one AMC writes"
-      : item.agentId !== agent ? "the item names another agent" : itemIntegrityProblem(workspace, file, item)
+      : item.agentId !== agent ? "the item names another agent"
+      : reviewed.has(approvalKey(agent, item.memoryId)) ? "a person already decided this item; the list never overrides that decision"
+      : itemIntegrityProblem(workspace, file, item)
       ?? (hasVerifyingSignature(workspace, file) ? null : "the item has no verifying artifact signature; accept it on its own");
     if (problem) excluded.push({ memoryId: item.memoryId, itemSha256: item.itemSha256, reason: problem });
-    else items.push({ memoryId: item.memoryId, itemSha256: item.itemSha256, createdAt: item.createdAt, summary: item.summary });
+    else items.push(item);
   }
   items.sort((a, b) => a.memoryId.localeCompare(b.memoryId));
   const listSha256 = sha256Hex(canonicalize(items.map(({ memoryId, itemSha256 }) => ({ memoryId, itemSha256 }))));

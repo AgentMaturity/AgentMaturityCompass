@@ -12,12 +12,15 @@ import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
  * (accept) or loses its text (reject). `retrieve --record-existing` signs the one-time list of pre-gate items.
  */
 // HP-18: every field below comes from an item file someone may have planted, so IDs and digests print only in the
-// shape AMC writes and every other string goes through the terminal escaping helpers. --json output needs neither:
-// JSON.stringify writes control characters as \u escapes.
+// shape AMC writes and every other string goes through the terminal escaping helpers. --json output goes through
+// `json`: JSON.stringify escapes C0 controls but not DEL, C1 or bidi marks, and escapeTerminalControls writes those as
+// \uXXXX, which is a valid escape inside a JSON string (they never occur outside one), so the JSON stays valid.
 const INVALID = "(invalid)";
 const id = (value: unknown) => typeof value === "string" && /^mem_[a-f0-9]{16}$/.test(value) ? value : INVALID;
 const digest = (value: unknown) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value) ? value : INVALID;
 const text = (value: unknown, max = 256) => oneLineText(typeof value === "string" ? value : JSON.stringify(value ?? null) ?? "", max);
+const json = (value: unknown) => escapeTerminalControls(JSON.stringify(value, null, 2));
+const full = (value: unknown) => escapeTerminalControls(typeof value === "string" ? value : JSON.stringify(value ?? null) ?? "");
 const failWith = (error: unknown): never => { console.error(chalk.red(text(toErrorMessage(error), 2000))); process.exit(1); };
 
 export function registerMemoryCommands(program: Command, activeAgent: () => string | undefined): void {
@@ -26,7 +29,7 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
     const { assessAgentMemory, formatAgentMemory } = await import("./score/agentMemory.js");
     const result = assessAgentMemory(process.cwd(), agentId); if (result.outcome !== "measured") process.exitCode = 1;
     const claim = result.outcome === "measured" ? unverifiedClaim("score:memoryMaturity", result.sampleSize, { evidenceRefs: [result.runId] }) : unverifiedClaim("score:memoryMaturity", 0);
-    if (opts.json) console.log(escapeTerminalControls(JSON.stringify(withClaimFields(result, claim), null, 2))); else printTitledResult(formatAgentMemory(result), claim);
+    if (opts.json) console.log(json(withClaimFields(result, claim))); else printTitledResult(formatAgentMemory(result), claim);
   });
   memory
     .command("writeback <episode>")
@@ -52,7 +55,7 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
         summaryOverride: opts.summary
       });
       if (opts.json) {
-        console.log(JSON.stringify(result, null, 2));
+        console.log(json(result));
         return;
       }
       for (const receipt of result.receipts) {
@@ -77,8 +80,14 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
           const signing = typeof opts.recordExisting === "string";
           const out = typeof opts.recordExisting === "string"
             ? recordExistingReasoningMemory(process.cwd(), agentId, opts.recordExisting) : previewExistingReasoningMemory(process.cwd(), agentId);
-          if (opts.json) { console.log(JSON.stringify(out, null, 2)); return; }
-          for (const item of out.items) console.log(`${id(item.memoryId)} digest ${digest(item.itemSha256)} written ${text(item.createdAt, 64)} signature verifies\n  ${text(item.summary, 200)}`);
+          if (opts.json) { console.log(json(out)); return; }
+          // Signing vouches the person read each item, so every field a consumer loads is printed in full (escaped).
+          for (const item of out.items) {
+            console.log(`${id(item.memoryId)} digest ${digest(item.itemSha256)} written ${text(item.createdAt, 64)} signature verifies`);
+            console.log(`  lesson type: ${full(item.lessonType)}; consumers: ${full(item.allowedConsumers)}; resource: ${full(item.affectedResource)}`);
+            console.log(`  evidence: ${full(item.evidenceRefs)}`);
+            console.log(`  summary:\n${full(item.summary)}`);
+          }
           for (const item of out.excluded) console.log(chalk.yellow(`not listed: ${id(item.memoryId)} digest ${digest(item.itemSha256)}: ${text(item.reason, 500)}`));
           console.log(signing ? chalk.green(`Signed the list of ${out.items.length} pre-gate memory item(s), digest ${out.listSha256}.`)
             : `List digest ${out.listSha256} (${out.items.length} item(s)). Signing it vouches that you read each item above and want it to load. `
@@ -91,7 +100,7 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
       if (opts.pending) {
         const { listHeldReasoningMemory } = await import("./learning/reasoningMemoryReview.js");
         const held = listHeldReasoningMemory(process.cwd(), opts.agent ?? activeAgent());
-        if (opts.json) { console.log(JSON.stringify({ held }, null, 2)); return; }
+        if (opts.json) { console.log(json({ held })); return; }
         if (held.length === 0) console.log("No memory items are held from loading.");
         for (const row of held) {
           console.log(`${row.memoryId === null ? text(row.file, 512) : id(row.memoryId)}: ${text(row.status, 64)}: ${text(row.reason, 1000)}`);
@@ -108,7 +117,7 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
         limit: Math.max(1, Number.parseInt(opts.limit ?? "20", 10) || 20)
       });
       if (opts.json) {
-        console.log(JSON.stringify(result, null, 2));
+        console.log(json(result));
         return;
       }
       for (const item of result.items) {
@@ -131,7 +140,7 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
           if (opts.accept !== undefined && opts.reject !== undefined) throw new Error("Choose --accept or --reject, not both.");
           const out = reviewReasoningMemory({ workspace: process.cwd(), agentId: opts.agent ?? activeAgent(), memoryId: selector,
             reviewedSha256: reviewed, decision: opts.accept !== undefined ? "accept" : "reject" });
-          if (opts.json) console.log(JSON.stringify(out, null, 2));
+          if (opts.json) console.log(json(out));
           else console.log(chalk.green(`${id(out.item.memoryId)}: ${text(out.item.status, 64)} (signed record ${text(out.auditEventId, 128)})`));
         } catch (error) {
           failWith(error);
@@ -145,12 +154,12 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
         selector
       });
       if (opts.json) {
-        console.log(JSON.stringify(item, null, 2));
+        console.log(json(item));
         return;
       }
       console.log(`${id(item.memoryId)}: ${text(item.lessonType, 64)} ${text(item.status, 64)}`);
       console.log(`Digest: ${digest(item.itemSha256)}`);
-      console.log(escapeTerminalControls(typeof item.summary === "string" ? item.summary : text(item.summary, 2000)));
+      console.log(full(item.summary));
       console.log(`Evidence: ${Array.isArray(item.evidenceRefs) ? item.evidenceRefs.map((ref) => text(ref?.ref, 512)).join(", ") : INVALID}`);
     });
 }
