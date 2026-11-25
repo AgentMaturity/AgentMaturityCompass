@@ -55,9 +55,10 @@ export class LiveTextPreview {
       this.pending.push(chunk.text);
       this.pendingBytes += Buffer.byteLength(chunk.text);
     }
-    if (chunk.type !== "text-delta" && chunk.type !== "finish") return;
+    const closes = chunk.type === "finish" || (chunk.type === "block-end" && chunk.block.kind === "text");
+    if (chunk.type !== "text-delta" && !closes) return;
     const now = this.input.now();
-    if (chunk.type === "finish" || this.lastFlushAt === null || this.pendingBytes >= LIVE_TEXT_FLUSH_BYTES
+    if (closes || this.lastFlushAt === null || this.pendingBytes >= LIVE_TEXT_FLUSH_BYTES
       || now - this.lastFlushAt >= LIVE_TEXT_FLUSH_MS) this.flush(now);
   }
 
@@ -73,6 +74,8 @@ export class LiveTextPreview {
       const prefix = bytes.length >= commit.bytes && sha256Hex(bytes.subarray(0, commit.bytes)) === commit.sha256;
       return { commit, eventId: ref?.eventId ?? null, prefix, full: prefix && bytes.length === commit.bytes && ref?.status !== "dropped" };
     });
+    // `complete` relies on the block row holding the assembled text unchanged; the verifier rechecks it against the row.
+    // Only the isolated sampling session rewrites assistant text, and it has no live channel, so it writes no rows here.
     const verdict: LiveTextVerdict = blocks.some(block => !block.prefix) ? "mismatch"
       : !settlement.failed && blocks.every(block => block.full) ? "complete" : "prefix";
     try {

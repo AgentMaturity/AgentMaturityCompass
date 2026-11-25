@@ -18,7 +18,10 @@ import type { EvidenceEvent } from "../types.js";
 
 export const LIVE_TEXT_COMMITTED_AUDIT = "LIVE_TEXT_COMMITTED";
 export const LIVE_TEXT_SETTLED_AUDIT = "LIVE_TEXT_SETTLED";
-/** A flush happens at the first text, at the finish, and otherwise when this much raw text waits or this long passed. */
+/**
+ * A flush happens at the first text, at the end of each text block and of the reply, and otherwise when this much raw
+ * text waits or this long has passed (checked when the next text arrives).
+ */
 export const LIVE_TEXT_FLUSH_BYTES = 2048;
 export const LIVE_TEXT_FLUSH_MS = 500;
 

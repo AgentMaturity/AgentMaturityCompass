@@ -57,8 +57,9 @@ The stream is not a verification verdict. `amc agent-loop verify <sessionId>` is
 Live text (`text_delta` here, `--stream` on stderr, and the reply chat shows while it streams) is released in flushes,
 and AMC writes a signed record before each flush (HP-27). The record is an audit row, `LIVE_TEXT_COMMITTED`, that
 carries the byte count and SHA-256 of the provider's text received so far for each text block. It does not carry the
-text a second time. A flush happens at the first text, at the end of the reply, and otherwise once 2,048 bytes are
-waiting or 500 ms have passed since the last flush. Text is checked for a new flush only when the next piece arrives.
+text a second time. A flush happens at the first text, at the end of each text block and of the reply, and otherwise
+once 2,048 bytes are waiting or 500 ms have passed since the last flush. The size and time limits are checked only
+when the next piece of text arrives.
 The text shown has control characters removed and any resolved credential replaced with `<redacted>`. Display stops
 at 1 MiB per request.
 
