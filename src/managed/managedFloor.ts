@@ -211,6 +211,11 @@ export function managedRequiresPersonConsent(state: ManagedState): boolean {
   return state.state === "refused" || (state.state === "active" && state.policy.floor.folderTrust?.requirePersonConsent === true);
 }
 
+/** HP-40: the selectors the floor requires an electronic signature for; none without an active floor. */
+export function managedEsignSelectors(state: ManagedState): string[] {
+  return state.state === "active" ? [...state.policy.floor.esign?.requireSelectors ?? []] : [];
+}
+
 export interface ManagedFloorEvidence {
   readonly policyId: string;
   readonly sequence: number;

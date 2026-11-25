@@ -280,6 +280,8 @@ export async function decideApprovalInStudio(params: {
     }
     // P1-78 through Studio (P2-13): the initiator's own approval is a refusal, not a server error.
     if (/^initiator cannot approve their own request/.test(message)) throw new ApprovalStudioError(403, message);
+    // HP-40: Studio has no signing route yet (design 5.2), so a request that needs a signature is refused here.
+    if (/^ESIGN_REQUIRED:/.test(message)) throw new ApprovalStudioError(409, message);
     throw error;
   }
 

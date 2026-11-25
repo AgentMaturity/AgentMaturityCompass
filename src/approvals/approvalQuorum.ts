@@ -2,6 +2,7 @@ import type { UserRole } from "../auth/roles.js";
 import type { ApprovalPolicy } from "./approvalPolicySchema.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "./approvalSchemas.js";
 import { sha256Hex } from "../utils/hash.js";
+import { esignCountable } from "../esign/esignQuorum.js";
 
 export interface QuorumState {
   status: "PENDING" | "QUORUM_MET" | "DENIED" | "EXPIRED" | "CONSUMED" | "CANCELLED";
@@ -137,6 +138,7 @@ export function evaluateApprovalQuorum(params: {
       duplicateApproverRejected.push(decision.userId);
       continue;
     }
+    if (!esignCountable(request, decision)) continue; // HP-40: only where the request carries an esignRequirement
     approverUserIds.push(decision.userId);
     received += 1;
   }

@@ -430,6 +430,7 @@ export function decideApprovalForIntent(params: {
    * lets one local person decide (terminalApproverAllowed). No CLI flag selects it.
    */
   reviewerAuthentication: "authenticated" | "self-asserted" | "terminal";
+  esign?: Parameters<typeof recordApprovalDecision>[0]["esign"]; // HP-40: made by `amc approvals approve|deny --sign`
 }): {
   approval: {
     approvalId: string;
@@ -530,7 +531,8 @@ export function decideApprovalForIntent(params: {
     decision: modeDecision,
     reason: subjectErasure ? (params.decision === "DENIED" ? "Erasure review denied." : "Erasure review approved.") : params.reason,
     authentication: params.reviewerAuthentication === "authenticated" || params.reviewerAuthentication === "terminal" ? params.reviewerAuthentication : "self-asserted",
-    ...(params.expectedRequestDigestSha256 === undefined ? {} : { expectedRequestDigestSha256: params.expectedRequestDigestSha256 })
+    ...(params.expectedRequestDigestSha256 === undefined ? {} : { expectedRequestDigestSha256: params.expectedRequestDigestSha256 }),
+    ...(params.esign === undefined ? {} : { esign: params.esign })
   }).decision;
   const policy = loadApprovalPolicy(params.workspace);
   const quorum = evaluateApprovalQuorum({
