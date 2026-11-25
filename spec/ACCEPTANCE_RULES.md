@@ -307,6 +307,11 @@ the named `suiteVersion` and `fixtureSetDigest`, never a certificate. Rules the 
 5. `signature` is optional and the runner does not sign. Until a signer defines what the envelope covers, a reader
    treats a results file as unsigned: it proves nothing about who ran it.
 
+Agent host probe runs carry an additional `probeSubject` identifying the host, host version and any named double.
+Every probe case names the same host version. `summary.probeOutcomes` counts the cases by `pass`, `fail`,
+`not-observable` and `not-run`. These cases are informative and `conformant` is false. A named double has claim kind
+`synthetic_example`. The runner labels other runs `self_reported`. Earlier results without probe fields still parse.
+
 ## signature-envelope
 
 The Ed25519 envelope AMC artifacts carry. AMC parses it without refusing unknown members, so the schema does not

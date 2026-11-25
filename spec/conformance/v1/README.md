@@ -69,6 +69,9 @@ the first rule naming the payload's `tool_name` decides, otherwise `default`.
 The `enforcement` vocabulary is the one every AMC record uses: `none`, `advisory`, `observed`, or `enforced` with a
 `boundary`. The Pi and Claude Code adapters (P1-22, P1-23) add their own cases in a later MINOR.
 
+The adapter runner also offers informative host probes. They leave the four normative payload cases and their claim
+rules in effect. See [Agent host probes](../../../docs/CONFORMANCE_SUITE.md#agent-host-probes).
+
 ### A4 record (`a4-record`)
 
 A class of its own (P3-24), so that conformance to the `verifier` class never needs the A4 chain, binding and readiness

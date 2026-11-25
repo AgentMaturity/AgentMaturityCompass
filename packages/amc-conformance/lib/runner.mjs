@@ -7,10 +7,11 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync } from "node:fs";
 import { release, tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { CLASS_RULES } from "./classes.mjs";
+import { HOST_PROBE_IDS, HOSTS, judgeHostProbe } from "./hostProbes.mjs";
 
 /** MAJOR and MINOR follow the spec's; a new normative case needs a new MINOR, a correction a PATCH. */
 export const SUITE_VERSION = "1.0.0";
@@ -147,5 +148,114 @@ export function runSuite(options) {
     runAt: new Date().toISOString(),
     cases,
     ...summarize(cases)
+  };
+}
+
+/** A command-backed probe uses the same subprocess timeout and isolation as the fixture runner. */
+function probeDriver(impl, timeoutMs) {
+  if (!impl.includes("{probe}")) throw new UsageError("a host probe --impl must use {probe}");
+  expandTemplate(impl, { probe: "turn" });
+  return id => {
+    const run = invoke(expandTemplate(impl, { probe: id }), timeoutMs);
+    if (run.error?.code === "ETIMEDOUT") throw new Error("host probe driver timed out");
+    if (run.error || run.signal || run.status !== 0) throw new Error("host probe driver did not exit cleanly");
+    return JSON.parse(run.stdout);
+  };
+}
+
+async function runProbeCase(item, subject, selected, observe) {
+  const base = { id: item.id, normative: false, hostVersion: subject.hostVersion, durationMs: 0 };
+  if (!observe || (selected && !selected.test(item.id))) {
+    const reason = !observe ? "no host observation driver was supplied" : "not selected by --cases";
+    return { ...base, outcome: "not-run", diff: { reason } };
+  }
+  if (item.unobservable.includes(subject.host)) {
+    const reason = item.id === "stream" ? "not governed: stream" : "not observable through this AMC host integration";
+    return { ...base, outcome: "not-observable", diff: { reason } };
+  }
+  const started = process.hrtime.bigint();
+  let outcome;
+  let reason;
+  try {
+    const transcript = await observe(item.id);
+    if (typeof transcript?.notRun === "string" && /^[ -~]{1,200}$/.test(transcript.notRun) && transcript.notRun.trim()) {
+      outcome = "not-run";
+      reason = transcript.notRun;
+    } else {
+      reason = judgeHostProbe(item.id, transcript);
+      outcome = reason === null ? "pass" : "fail";
+    }
+  } catch {
+    // The driver may handle private host payloads. Its exception text does not belong in results.
+    outcome = "fail";
+    reason = "host observation driver did not return a usable transcript";
+  }
+  const durationMs = Number((process.hrtime.bigint() - started) / 1_000_000n);
+  return { ...base, durationMs, outcome, diff: reason === null ? null : { reason } };
+}
+
+const PROBE_MANIFEST = "spec/conformance/v1/host-probes.json";
+
+function loadProbeManifest(root) {
+  const maxBytes = 16 * 1024;
+  let fd;
+  try {
+    fd = openSync(resolve(root, PROBE_MANIFEST), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    if (!fstatSync(fd).isFile()) throw new Error("expected a file");
+    const buffer = Buffer.alloc(maxBytes + 1);
+    const count = readSync(fd, buffer, 0, buffer.length, 0);
+    if (count > maxBytes) throw new Error("manifest is too large");
+    const bytes = buffer.subarray(0, count);
+    const { cases } = JSON.parse(bytes.toString("utf8"));
+    if (!Array.isArray(cases) || cases.length !== HOST_PROBE_IDS.length || cases.some(item =>
+      !HOST_PROBE_IDS.includes(item?.id) || !Array.isArray(item.unobservable) || item.unobservable.some(host => !HOSTS.includes(host))) ||
+      new Set(cases.map(item => item.id)).size !== cases.length) throw new Error("manifest cases do not match the probe protocol");
+    return { fixtures: cases, digest: sha256(`${sha256(bytes)}  ${PROBE_MANIFEST}\n`) };
+  } catch {
+    throw new UsageError("invalid host probe manifest");
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/**
+ * Runs informative host probes within the adapter class, using trusted observation drivers.
+ * @param {{ root?: string; host: string; hostVersion: string; double?: string | null; cases?: string;
+ *   impl?: string; timeoutMs?: number }} options
+ * @param {((id: string) => unknown) | undefined} [observe]
+ */
+export async function runHostProbes(options, observe) {
+  const { host, hostVersion, double = null } = options;
+  if (!HOSTS.includes(host)) throw new UsageError(`--probe-host must be one of ${HOSTS.join(", ")}`);
+  if (!hostVersion?.trim()) throw new UsageError("--host-version is required for host probes");
+  if (double !== null && !double.trim()) throw new UsageError("--probe-double must name the double");
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) throw new UsageError("--timeout must be a positive number of milliseconds");
+  const driver = observe ?? (options.impl ? probeDriver(options.impl, timeoutMs) : undefined);
+  if (double !== null && !driver) throw new UsageError("--probe-double requires an observation driver");
+  const { fixtures, digest } = loadProbeManifest(resolve(options.root ?? "."));
+  const selected = options.cases ? globMatcher(options.cases) : null;
+  const probeSubject = { host, hostVersion, double };
+  const claimKind = double === null ? "self_reported" : "synthetic_example";
+  const cases = [];
+  const probeOutcomes = { pass: 0, fail: 0, "not-observable": 0, "not-run": 0 };
+  for (const item of fixtures) {
+    const result = await runProbeCase(item, probeSubject, selected, driver);
+    cases.push(result);
+    probeOutcomes[result.outcome]++;
+  }
+  return {
+    suiteVersion: SUITE_VERSION,
+    specVersion: SPEC_VERSION,
+    class: "adapter",
+    fixtureSetDigest: digest,
+    implementation: { name: host, version: hostVersion, vendor: null, repository: null, language: null },
+    environment: { os: `${process.platform} ${release()}`, runtime: `node ${process.version}` },
+    runAt: new Date().toISOString(),
+    cases,
+    probeSubject,
+    claimKind,
+    summary: { normativePassed: 0, normativeTotal: 0, probeOutcomes },
+    conformant: false
   };
 }

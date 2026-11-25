@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -24,6 +24,18 @@ export function runConformance(cls: string, impl: string, extra: string[] = []):
 }
 
 export const outcomeOf = (results: Results | null, id: string): string | undefined => results?.cases.find(item => item.id === id)?.outcome;
+
+/** Optional artifacts from the offline host probes. A normal test run writes no results files. */
+export function writeHostProbeResults(results: { probeSubject?: { host: string; hostVersion: string } }): void {
+  const out = process.env.AMC_HOST_PROBE_OUT_DIR;
+  if (!out) return;
+  const subject = results.probeSubject;
+  if (!subject) throw new Error("host probe results need a subject");
+  const stem = `${subject.host}-${subject.hostVersion}`;
+  if (!/^[a-zA-Z0-9._+-]+$/.test(stem)) throw new Error("invalid host probe result filename");
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, `${stem}.json`), `${JSON.stringify(results, null, 2)}\n`);
+}
 
 /** The verifier case id for a fixture directory name, from the committed manifest. */
 export function verifierCaseId(fixture: string): string {

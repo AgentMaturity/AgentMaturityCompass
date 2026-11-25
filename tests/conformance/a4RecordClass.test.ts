@@ -1,7 +1,15 @@
-import { readFileSync } from "node:fs";
-import { describe, expect, test } from "vitest";
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, test, vi } from "vitest";
+import { runHostProbes } from "../../packages/amc-conformance/lib/runner.mjs";
 import { conformanceResultsV1Schema } from "../../src/contracts/index.js";
-import { DOUBLES, outcomeOf, runConformance } from "./runConformance.js";
+import { amcVersion } from "../../src/version.js";
+import { DOUBLES, outcomeOf, runConformance, writeHostProbeResults } from "./runConformance.js";
+import { observeNativeProbe } from "./nativeHostProbe.js";
+
+vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
 
 const double = (mode: string) => `${process.execPath} ${DOUBLES}/a4RecordDouble.mjs ${mode} {record} --trust-list {trustList} --trust-root {trustRoot}`;
 const FIXTURES = ["valid", "second-vote-lands", "builder-approved-own-revision", "stale-approval", "dangling-evidence-ref",
@@ -48,3 +56,25 @@ describe("a4-record class (P3-24)", () => {
     expect(committed.fixtureSetDigest).toBe((raw as { fixtureSetDigest: string }).fixtureSetDigest);
   }, 300_000);
 });
+
+test("the native reference runs local turns through the same probe judge", async () => {
+  const home = mkdtempSync(join(tmpdir(), "amc-c23-native-home-"));
+  vi.stubEnv("AMC_HOME", home);
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(home, "checkpoints"));
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", randomUUID());
+  try {
+    const result = conformanceResultsV1Schema.parse(await runHostProbes({ host: "amc-native", hostVersion: amcVersion,
+      double: "amc-stub-echo@1 and c23-scripted-stream@1 with local tool, agent identity and organisation fixtures" }, observeNativeProbe));
+    writeHostProbeResults(result);
+    expect(result.cases.map(item => [item.id, item.outcome, item.diff])).toEqual([
+      ["turn", "pass", null], ["tool-allow", "pass", null], ["tool-deny", "pass", null], ["tool-timeout", "pass", null],
+      ["stream", "fail", { reason: "each displayed partial needs a prior authenticated AMC record" }], ["interrupt-tool", "pass", null], ["interrupt-model", "pass", null],
+      ["model-override", "pass", null], ["policy-guard", "pass", null], ["policy-floor", "pass", null], ["policy-approval", "pass", null]
+    ]);
+    expect(result.summary.probeOutcomes).toEqual({ pass: 10, fail: 1, "not-observable": 0, "not-run": 0 });
+    expect(result.conformant).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 120_000);
