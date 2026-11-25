@@ -2,11 +2,12 @@
  * HP-37 part B: what reviewers of an evolved persona see, bound into the version approval they decide.
  *
  * When an owner raises the version approval for a session that ran a preset `amc evolve propose` wrote (the existing
- * `amc lifecycle update-status --request <session>`), the request builder calls `bindEvolveReview`. It checks the links
- * (the session's signed composition record names exactly the proposed preset, with no flag overriding it, for the
- * proposed agent; both presets are still the ones the proposal recorded), builds the review content, and appends its
- * digest as the last line of the request's harness diff. The request digest every approver passes to
- * `amc approvals approve --expect-request-digest` covers that line, so approving the request approves that content.
+ * `amc lifecycle update-status --request <session>`), the request builder calls `bindEvolveReview`. It checks the links:
+ * the session's signed composition record names exactly the proposed preset, with no flag overriding it, for the
+ * proposed agent; both presets are still the ones the proposal recorded; the agent's latest granted version still ran
+ * the base preset. It builds the review content and binds its digest into the request's review as `contentDigest`, with
+ * `contentSchema: "amc.evolve-review/v1"`. The request digest every approver passes to
+ * `amc approvals approve --expect-request-digest` covers both fields, so approving the request approves that content.
  *
  * The review content is a list of lines, each already escaped for the terminal: the full candidate persona, its line
  * diff against the persona production runs today, and the production harness diff the request carries. Its digest is
@@ -17,18 +18,16 @@ import { approvalRequestBindingDigest } from "../approvals/approvalChainStore.js
 import { getApprovalInboxItem } from "../approvals/approvalInbox.js";
 import { nativeUpdateApprovalIntentSchema } from "../approvals/nativeUpdateGrant.js";
 import { manifestDigest, type AgentVersionManifest } from "../contracts/v1/agentVersionManifest.js";
-import { readVerifiedUpdateSession } from "../lifecycle/updateEvidenceReader.js";
+import { readNativeUpdatePolicy } from "../approvals/nativeUpdatePolicyRecord.js";
+import type { ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
 import { presetCompositionDigest, resolvePreset } from "../presets/agentPresets.js";
-import { compositionSource, type CompositionSource } from "../prompt/context/compositionProvenance.js";
 import { unifiedDiff } from "../tools/builtin/lineDiff.js";
 import { sha256Hex } from "../utils/hash.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { assertProductionBase, composedPresets } from "./evolveProduction.js";
 import { proposals, type ProposalRecord } from "./evolveTrust.js";
 
 const REVIEW_SCHEMA = "amc.evolve-review/v1";
-const REVIEW_LINE = /^evolve review content sha256:([0-9a-f]{64});/;
-/** The version review's harness diff holds at most 64 lines (src/approvals/nativeUpdateGrant.ts `reviewSchema`). */
-const MAX_HARNESS_LINES = 64;
 
 /** The review content: every line escaped for the terminal, so what is shown is what is digested. */
 function reviewLines(input: { proposal: ProposalRecord; versionDigest: string; basePersona: string; candidatePersona: string; harnessDiff: readonly string[] }): string[] {
@@ -40,7 +39,7 @@ function reviewLines(input: { proposal: ProposalRecord; versionDigest: string; b
     `Agent ${p.agentId}, version ${input.versionDigest}, preset ${p.derivedPreset.id} (from ${p.basePreset.id}), loop ${p.loopId}.`,
     `Receipt ${p.receiptDigest}, evaluator key ${p.evaluatorKey}, safety suite ${p.safetySuitePin}.`,
     `Verdict IMPROVED: ${n.families} test families, ${n.wins} better, ${n.losses} worse, ${n.ties} the same; sign test p ${n.pValue === null ? "n/a" : n.pValue.toFixed(4)} against ${n.alpha}.`,
-    `Isolation: same-user. ${p.note}`,
+    `Isolation: ${p.isolation}. ${p.note}`,
     "Full candidate persona (model-written text; control and bidi characters are shown as \\uXXXX):",
     ...input.candidatePersona.split("\n").map((line) => `| ${line}`),
     `Change against the persona production runs today (preset ${p.basePreset.id}):`,
@@ -56,21 +55,9 @@ const reviewDigest = (lines: readonly string[]): string => sha256Hex(lines.join(
 function recordedPersona(workspace: string, preset: { id: string; digest: string }): string {
   const resolved = resolvePreset(workspace, preset.id);
   if (!resolved.ok || presetCompositionDigest(resolved.preset) !== preset.digest || resolved.preset.persona === undefined) {
-    throw new Error(`preset ${preset.id} changed since the evolved persona was proposed; propose again`);
+    throw new Error(`preset ${preset.id} changed since the evolved persona was proposed. A loop id lands once: measure a new loop against the preset as it is now and propose that`);
   }
   return resolved.preset.persona;
-}
-
-/** The preset and override sources of the session's composition record whose declared composition is this version's. */
-function composedPresets(workspace: string, sessionId: string, compositionDigest: string): { presets: CompositionSource[]; overrides: CompositionSource[] } {
-  const declared = compositionSource("policy", "declared-composition", compositionDigest).digest;
-  const rows = readVerifiedUpdateSession(workspace, sessionId)?.rows ?? [];
-  const sources = rows.flatMap((row) => {
-    const meta = JSON.parse(row.meta_json) as { auditType?: string; phase?: string; sources?: CompositionSource[] };
-    if (meta.auditType !== "NATIVE_COMPOSITION_PROVENANCE" || meta.phase !== "compose" || !Array.isArray(meta.sources)) return [];
-    return meta.sources.some((one) => one.id === "declared-composition" && one.digest === declared) ? meta.sources : [];
-  });
-  return { presets: sources.filter((one) => one.kind === "preset"), overrides: sources.filter((one) => one.kind === "override") };
 }
 
 /** The proposal a session's composition ran, refused when the session ran a proposed preset in any way but as proposed. */
@@ -88,34 +75,59 @@ function proposalRun(workspace: string, manifest: AgentVersionManifest, sessionI
   return p;
 }
 
-/** For the version approval request builder: the review with the evolve review digest bound, or unchanged when the session ran no proposed preset. */
-export function bindEvolveReview<R extends { sessionId: string; harnessDiff?: readonly string[] }>(workspace: string, manifest: AgentVersionManifest, review: R): R {
+/** For the version approval request builder: the review with the evolve review content digest bound, or unchanged when the session ran no proposed preset. */
+export function bindEvolveReview<R extends { sessionId: string; harnessDiff?: readonly string[] }>(workspace: string, manifest: AgentVersionManifest, review: R):
+  R & { contentDigest?: string; contentSchema?: typeof REVIEW_SCHEMA } {
   const p = proposalRun(workspace, manifest, review.sessionId);
   if (p === null) return review;
-  const harnessDiff = review.harnessDiff ?? [];
-  if (harnessDiff.some((line) => REVIEW_LINE.test(line))) throw new Error("the harness diff already names an evolve review");
-  if (harnessDiff.length >= MAX_HARNESS_LINES) throw new Error(`the harness diff has ${harnessDiff.length} lines and leaves no room for the evolve review line; the request is refused rather than shortened`);
+  assertProductionBase(workspace, p.agentId, p.basePreset);
   const lines = reviewLines({ proposal: p, versionDigest: manifestDigest(manifest),
-    basePersona: recordedPersona(workspace, p.basePreset), candidatePersona: recordedPersona(workspace, p.derivedPreset), harnessDiff });
-  return { ...review, harnessDiff: [...harnessDiff, `evolve review content sha256:${reviewDigest(lines)}; show it with amc evolve show ${p.loopId} --approval <this approval id>`] };
+    basePersona: recordedPersona(workspace, p.basePreset), candidatePersona: recordedPersona(workspace, p.derivedPreset), harnessDiff: review.harnessDiff ?? [] });
+  return { ...review, contentDigest: reviewDigest(lines), contentSchema: REVIEW_SCHEMA };
+}
+
+/** The evolve landing a version approval request is, read from its review: the loop and the bound content digest; null for any other request. */
+export function evolveLandingOf(workspace: string, request: ApprovalRequestRecord): { loopId: string; contentDigest: string } | null {
+  const intent = nativeUpdateApprovalIntentSchema.safeParse(request.authorizationIntent);
+  const review = intent.success ? intent.data.review : null;
+  if (!intent.success || review === null || review.contentSchema !== REVIEW_SCHEMA || review.contentDigest === undefined) return null;
+  const preset = composedPresets(workspace, review.sessionId, intent.data.manifest.compositionDigest).presets.find((one) => one.id.startsWith("evolve-"));
+  return preset === undefined ? null : { loopId: preset.id.slice("evolve-".length), contentDigest: review.contentDigest };
+}
+
+export interface EvolveReview {
+  readonly lines: string[];
+  readonly digest: string;
+  readonly agentId: string;
+  readonly requestDigest: string;
+  /** Null when the request can be decided now; otherwise why it cannot (and no approve command is shown). */
+  readonly notApprovable: string | null;
+  /** The update policy as it is now: `block`, `notify`, `require-suite`, `absent` or `invalid`. */
+  readonly policy: string;
 }
 
 /**
  * What reviewers of an evolve version approval see: the review content rebuilt from this workspace (the proposal, both
- * presets, the request's version and harness diff), refused unless its digest is the one the request binds.
+ * presets, the request's version and harness diff), refused unless the request binds it (`contentSchema` and
+ * `contentDigest`, both required for an evolve landing) with exactly this digest.
  */
-export function evolveReviewFor(workspace: string, loopId: string, approvalId: string): { lines: string[]; digest: string; agentId: string; status: string; requestDigest: string } {
+export function evolveReviewFor(workspace: string, loopId: string, approvalId: string): EvolveReview {
   const p = proposals(workspace).filter((one) => one.loopId === loopId).at(-1);
   if (p === undefined) throw new Error(`no evolved persona of loop ${loopId} was proposed in this workspace`);
   const item = getApprovalInboxItem({ workspace, agentId: p.agentId, approvalRequestId: approvalId });
-  if (!item.requestIntegrity.valid || !item.chainIntegrity.valid) throw new Error(`approval ${approvalId} does not verify; do not decide it`);
+  if (!item.requestIntegrity.valid || !item.chainIntegrity.valid) throw new Error(`approval ${approvalId} does not verify (${item.requestIntegrity.reasonCode ?? item.chainIntegrity.reasonCode ?? "unknown"}); do not decide it`);
   const intent = nativeUpdateApprovalIntentSchema.safeParse(item.request.authorizationIntent);
-  const harness = intent.success ? intent.data.review?.harnessDiff ?? [] : [];
-  const bound = REVIEW_LINE.exec(harness.at(-1) ?? "")?.[1];
-  if (!intent.success || bound === undefined) throw new Error(`approval ${approvalId} is not a version approval that binds an evolve review; do not approve it as the evolved persona`);
+  const review = intent.success ? intent.data.review : null;
+  if (!intent.success || review === null || review.contentSchema !== REVIEW_SCHEMA || review.contentDigest === undefined) {
+    throw new Error(`approval ${approvalId} does not bind an evolve review (contentSchema and contentDigest); do not approve it as the evolved persona`);
+  }
   const lines = reviewLines({ proposal: p, versionDigest: intent.data.versionDigest, basePersona: recordedPersona(workspace, p.basePreset),
-    candidatePersona: recordedPersona(workspace, p.derivedPreset), harnessDiff: harness.slice(0, -1) });
+    candidatePersona: recordedPersona(workspace, p.derivedPreset), harnessDiff: review.harnessDiff ?? [] });
   const digest = reviewDigest(lines);
-  if (digest !== bound) throw new Error(`the review content of loop ${loopId} is not what approval ${approvalId} binds; do not approve it`);
-  return { lines, digest, agentId: p.agentId, status: item.status, requestDigest: approvalRequestBindingDigest(item.request) };
+  if (digest !== review.contentDigest) throw new Error(`the review content of loop ${loopId} is not what approval ${approvalId} binds; do not approve it`);
+  const policy = readNativeUpdatePolicy(workspace);
+  const notApprovable = !item.contextIntegrity.valid ? `its context does not verify (${item.contextIntegrity.reasonCode ?? "unknown"})`
+    : item.status !== "PENDING" ? `its status is ${item.status}, not PENDING` : null;
+  return { lines, digest, agentId: p.agentId, requestDigest: approvalRequestBindingDigest(item.request), notApprovable,
+    policy: policy.state === "verified" ? policy.outcome : policy.state };
 }

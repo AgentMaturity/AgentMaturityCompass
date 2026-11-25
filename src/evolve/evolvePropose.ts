@@ -7,8 +7,10 @@
  * 2. the evidence bundle and its receipt are signed by an evaluator key an owner pinned here;
  * 3. the verdict is IMPROVED; the receipt reconciles with the bundle's evidence (`reconcileReceipt`);
  * 4. the safety suite it ran is on this workspace's approved list;
- * 5. the persona file is the measured bytes; the base preset here is the measured baseline (its digest); the workspace
- *    has a signed `block` update policy, so the new version cannot run before it is approved;
+ * 5. the persona file is the measured bytes; the base preset here is the measured baseline (its digest) and is the
+ *    preset the agent's latest granted version ran; the workspace has a signed `block` update policy, so while that
+ *    policy stays `block` the new version cannot run before it is approved;
+ *    the evolve records are anchored on this machine (or the person accepted that they are not);
  * 6. none of its test case or prompt digests was used by an earlier proposal here; the proposal is recorded (spending
  *    them) before the preset is written, so a crash in between leaves them spent and a rerun of the same receipt
  *    completes the publication;
@@ -27,16 +29,19 @@ import { sha256Hex } from "../utils/hash.js";
 import { bundleSignedBy, evaluatorKeyFingerprint, readBundle, reconcileBundle, type EvolveBundle } from "./evolveBundle.js";
 import { personaDigest } from "./evolvePatch.js";
 import type { EvolveReceipt } from "./evolveReceipt.js";
-import { ownerActor, proposals, recordProposal, recordRefusal, trustState, type ProposalRecord } from "./evolveTrust.js";
+import { assertProductionBase } from "./evolveProduction.js";
+import { recordRefusal, UNANCHORED } from "./evolveRows.js";
+import { evolveState, ownerActor, recordProposal, type ProposalRecord } from "./evolveTrust.js";
 
 const MAX_PERSONA_BYTES = 16 * 1024;
 
-export interface ProposeInput { readonly workspace: string; readonly bundlePath: string; readonly personaPath: string; readonly agentId: string; readonly presetId?: string; readonly sessionTokenFile: string }
+export interface ProposeInput { readonly workspace: string; readonly bundlePath: string; readonly personaPath: string; readonly agentId: string; readonly presetId?: string; readonly sessionTokenFile: string;
+  /** The person accepts evolve rows this machine cannot check for rollback (`--accept-unanchored-trust`). */
+  readonly acceptUnanchored?: boolean }
 export interface ProposeResult { readonly record: ProposalRecord; readonly resumed: boolean; readonly receipt: EvolveReceipt }
 
 /** The receipt, once its signatures, verdict, evidence and safety suite are accepted here. */
-function admitReceipt(workspace: string, bundle: EvolveBundle): { receipt: EvolveReceipt; key: string } {
-  const trust = trustState(workspace);
+function admitReceipt(trust: ReturnType<typeof evolveState>, bundle: EvolveBundle): { receipt: EvolveReceipt; key: string } {
   const pinned = [...trust.keys.values()].map((entry) => entry.value);
   const key = pinned.find((pem) => bundleSignedBy(bundle, [pem]));
   if (key === undefined) throw new Error("the evidence bundle or its receipt is not signed by an evaluator key this workspace pinned. A key that comes with a bundle authenticates nothing; an owner pins the evaluation workspace's key with amc evolve trust add --evaluator-key <file>");
@@ -62,7 +67,7 @@ function measuredPersona(path: string, digest: string): string {
 }
 
 /** The deployment's base preset, which must be the preset the loop measured as its baseline. */
-function measuredBase(workspace: string, receipt: EvolveReceipt, presetId: string | undefined): AgentPreset {
+function measuredBase(workspace: string, agentId: string, receipt: EvolveReceipt, presetId: string | undefined): AgentPreset {
   const measured = receipt.baseline.preset;
   if (measured === null) throw new Error("the loop measured a persona file, not a preset, so nothing shows its baseline is what production runs; run the loop with --preset <the production preset>");
   const resolved = resolvePreset(workspace, presetId ?? measured.id);
@@ -70,6 +75,7 @@ function measuredBase(workspace: string, receipt: EvolveReceipt, presetId: strin
   if (presetCompositionDigest(resolved.preset) !== measured.digest || personaDigest(resolved.preset.persona ?? "") !== receipt.baseline.personaDigest) {
     throw new Error(`preset ${resolved.preset.id} here is not the preset the loop measured (its digest differs), so the measured baseline is not what production runs`);
   }
+  assertProductionBase(workspace, agentId, { id: resolved.preset.id, digest: measured.digest });
   return resolved.preset;
 }
 
@@ -96,8 +102,7 @@ async function publish(workspace: string, derived: AgentPreset): Promise<void> {
 }
 
 /** Whether the proposal is new, a rerun after a crash before publication (same receipt, preset absent), or refused. */
-function priorState(workspace: string, record: ProposalRecord, receipt: EvolveReceipt): "new" | "resume" {
-  const prior = proposals(workspace);
+function priorState(workspace: string, prior: readonly ProposalRecord[], record: ProposalRecord, receipt: EvolveReceipt): "new" | "resume" {
   const same = prior.find((one) => one.receiptDigest === record.receiptDigest);
   if (same !== undefined) {
     if (same.agentId !== record.agentId || same.derivedPreset.digest !== record.derivedPreset.digest) throw new Error(`this receipt was already proposed here for agent ${same.agentId} as preset ${same.derivedPreset.id}`);
@@ -116,25 +121,29 @@ function priorState(workspace: string, record: ProposalRecord, receipt: EvolveRe
 
 async function proposeLocked(input: ProposeInput, actor: string, seen: (loopId: string) => void): Promise<ProposeResult> {
   const { workspace } = input;
+  const trust = evolveState(workspace);
+  if (trust.anchor.state === "rolled-back") throw new Error(`the evolve records here cannot be trusted: ${trust.anchor.reason}`);
+  if (trust.anchor.state === "unanchored" && input.acceptUnanchored !== true) throw new Error(UNANCHORED);
   const bundle = readBundle(input.bundlePath);
   seen(bundle.loopId);
-  const { receipt, key } = admitReceipt(workspace, bundle);
+  const { receipt, key } = admitReceipt(trust, bundle);
+  const agentId = resolveAgentId(workspace, input.agentId);
   const persona = measuredPersona(input.personaPath, receipt.candidate!.personaDigest);
-  const base = measuredBase(workspace, receipt, input.presetId);
   const policy = readNativeUpdatePolicy(workspace);
   if (policy.state !== "verified" || policy.outcome !== "block") throw new Error("this workspace needs a signed update policy with enforcement block first (amc lifecycle update-policy); without it the new preset could run before anyone approved it");
+  const base = measuredBase(workspace, agentId, receipt, input.presetId);
   const derived = derivedPreset(base, receipt.loopId, persona);
-  const record: ProposalRecord = { loopId: receipt.loopId, agentId: resolveAgentId(workspace, input.agentId), receiptDigest: receipt.signature.digestSha256,
-    evaluatorKey: evaluatorKeyFingerprint(key), note: receipt.note, numbers: receipt.numbers!, basePreset: { id: base.id, digest: presetCompositionDigest(base) },
+  const record: ProposalRecord = { loopId: receipt.loopId, agentId, receiptDigest: receipt.signature.digestSha256,
+    evaluatorKey: evaluatorKeyFingerprint(key), note: receipt.note, isolation: receipt.isolation, numbers: receipt.numbers!, basePreset: { id: base.id, digest: presetCompositionDigest(base) },
     baselinePersonaDigest: receipt.baseline.personaDigest, derivedPreset: { id: derived.id, digest: presetCompositionDigest(derived) }, candidatePersonaDigest: personaDigest(persona),
     safetySuitePin: receipt.safety.suitePin, testDigests: receipt.corpus.digests.test, testPromptDigests: receipt.corpus.promptDigests.test, actor };
-  const state = priorState(workspace, record, receipt);
-  if (state === "new") recordProposal(workspace, record);
+  const state = priorState(workspace, trust.proposals, record, receipt);
+  if (state === "new") recordProposal(workspace, record, { acceptUnanchored: input.acceptUnanchored === true });
   await publish(workspace, derived);
   return { record, resumed: state === "resume", receipt };
 }
 
-/** Lands an evolved persona as a new preset that runs only after version approval; every refusal is recorded. */
+/** Lands an evolved persona as a new preset that, under a `block` update policy, runs only after version approval; every refusal is recorded. */
 export async function proposeEvolved(input: ProposeInput): Promise<ProposeResult> {
   let actor: string | null = null, loopId: string | null = null;
   try {

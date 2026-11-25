@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import type { Command } from "commander";
 import { deliverApprovalLifecycle } from "./approvalDelivery.js";
 import { approvalRequestBindingDigest } from "./approvalChainStore.js";
@@ -125,13 +126,16 @@ export function registerApprovalCliCommands(program: Command): void {
     .command("show")
     .requiredOption("--agent <agentId>", "agent ID")
     .argument("<approvalId>")
-    .action((approvalId: string, opts: { agent: string }) => {
+    .action(async (approvalId: string, opts: { agent: string }) => {
       const approval = getApprovalInboxItem({
         workspace: process.cwd(),
         agentId: opts.agent,
         approvalRequestId: approvalId
       });
       console.log(JSON.stringify(approval, null, 2));
+      // HP-37: an evolve landing leads the reviewer to the persona (on stderr, so stdout stays one JSON document).
+      const { evolveLanding } = await import("../cli-update-policy-commands.js");
+      for (const line of (await evolveLanding(process.cwd(), opts.agent, approvalId))?.lines ?? []) console.error(escapeTerminalControls(line));
     });
 
   approvals

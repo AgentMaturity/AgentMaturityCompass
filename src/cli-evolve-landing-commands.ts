@@ -8,6 +8,7 @@ import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 
 const t = (value: unknown): string => oneLineText(String(value), 400);
 type Failed = (command: string, error: unknown) => void;
+const ACCEPT_HELP = "accept evolve pins and proposals this machine has no rollback record of (see amc evolve trust list)";
 
 async function exportAction(loopId: string, opts: { out?: string }): Promise<void> {
   const { exportBundle } = await import("./evolve/evolveBundle.js");
@@ -18,34 +19,40 @@ async function exportAction(loopId: string, opts: { out?: string }): Promise<voi
   console.log("In the deployment workspace an owner pins that key once (amc evolve trust add --evaluator-key <file>), after comparing its fingerprint over a channel they trust; a key that travels with the bundle proves nothing by itself.");
 }
 
-async function trustAction(change: "add" | "remove", opts: { evaluatorKey?: string; safetySuite?: string; sessionTokenFile: string }): Promise<void> {
+interface TrustOptions { evaluatorKey?: string; safetySuite?: string; sessionTokenFile: string; acceptUnanchoredTrust?: boolean }
+
+async function trustAction(change: "add" | "remove", opts: TrustOptions): Promise<void> {
   if ((opts.evaluatorKey === undefined) === (opts.safetySuite === undefined)) throw new Error("give exactly one of --evaluator-key and --safety-suite");
   const kind = opts.evaluatorKey !== undefined ? "evaluator-key" as const : "safety-suite" as const;
   const value = (opts.evaluatorKey ?? opts.safetySuite)!;
   const { changeTrust } = await import("./evolve/evolveTrust.js");
-  const id = changeTrust(process.cwd(), opts.sessionTokenFile, change === "add" ? { change, kind, file: value } : { change, kind, id: value });
+  const id = changeTrust(process.cwd(), opts.sessionTokenFile, change === "add" ? { change, kind, file: value } : { change, kind, id: value }, { acceptUnanchored: opts.acceptUnanchoredTrust === true });
   console.log(`${change === "add" ? "Pinned" : "Removed"} ${kind} ${id}.`);
 }
 
+const ANCHOR_TEXT = { anchored: "Rollback check: this machine's record matches these entries.", unanchored: "Rollback not checkable here: this machine has no record of this workspace's evolve entries." } as const;
+
 async function listAction(opts: { json?: boolean }): Promise<void> {
-  const { trustState } = await import("./evolve/evolveTrust.js");
-  const state = trustState(process.cwd());
+  const { evolveState } = await import("./evolve/evolveTrust.js");
+  const state = evolveState(process.cwd());
   const entries = [...state.keys.values(), ...state.suites.values()].map(({ value: _value, ...entry }) => entry);
-  if (opts.json) { console.log(escapeTerminalControls(JSON.stringify(entries, null, 2))); return; }
+  if (opts.json) { console.log(escapeTerminalControls(JSON.stringify({ entries, anchor: state.anchor, ignored: state.ignored }, null, 2))); return; }
+  console.log(state.anchor.state === "rolled-back" ? chalk.red(`Rollback detected: ${t(state.anchor.reason)}`) : ANCHOR_TEXT[state.anchor.state]);
+  for (const line of state.ignored) console.log(chalk.yellow(t(line)));
   if (entries.length === 0) { console.log("Nothing pinned: no evaluator key and no safety suite. amc evolve propose refuses every receipt until an owner pins both."); return; }
   for (const entry of entries) console.log(`${entry.kind.padEnd(13)} ${entry.id}  added by ${t(entry.addedBy)} at ${new Date(entry.at).toISOString()}`);
 }
 
-interface ProposeOptions { receipt: string; persona: string; agent: string; preset?: string; sessionTokenFile: string }
+interface ProposeOptions { receipt: string; persona: string; agent: string; preset?: string; sessionTokenFile: string; acceptUnanchoredTrust?: boolean }
 
 async function proposeAction(opts: ProposeOptions): Promise<void> {
   const { proposeEvolved } = await import("./evolve/evolvePropose.js");
   const { record, resumed, receipt } = await proposeEvolved({ workspace: process.cwd(), bundlePath: opts.receipt, personaPath: opts.persona, agentId: opts.agent,
-    ...(opts.preset === undefined ? {} : { presetId: opts.preset }), sessionTokenFile: opts.sessionTokenFile });
+    ...(opts.preset === undefined ? {} : { presetId: opts.preset }), sessionTokenFile: opts.sessionTokenFile, acceptUnanchored: opts.acceptUnanchoredTrust === true });
   const agent = t(record.agentId), preset = t(record.derivedPreset.id);
-  console.log(`${resumed ? "Completed the earlier proposal" : "Proposed"}: preset ${preset} carries the persona loop ${t(record.loopId)} measured (verdict ${receipt.verdict}, isolation ${receipt.isolation}).`);
+  console.log(`${resumed ? "Completed the earlier proposal" : "Proposed"}: preset ${preset} carries the persona loop ${t(record.loopId)} measured (verdict ${receipt.verdict}, isolation ${t(receipt.isolation)}).`);
   console.log(chalk.yellow(t(receipt.note)));
-  console.log("It is a new version: the update policy refuses it until a quorum approves it. Next:");
+  console.log("It is a new version. While the update policy stays block, it is refused until a quorum approves it (under notify it would run with only a notice). Next:");
   console.log(`  1. amc --agent ${agent} agent-loop run --preset ${preset} "<a short task>"   (refused; this records the new version)`);
   console.log(`  2. amc lifecycle update-status --agent ${agent} --request <session id from step 1> --session-token-file <owner token>`);
   console.log(`  3. amc evolve show ${t(record.loopId)} --approval <approval id from step 2>   (what reviewers approve)`);
@@ -62,13 +69,15 @@ export function registerEvolveLandingCommands(evolve: Command, failed: Failed): 
       .option(change === "add" ? "--evaluator-key <file>" : "--evaluator-key <id>", change === "add" ? "evaluator public key PEM file (from amc evolve export)" : "fingerprint shown by amc evolve trust list")
       .option(change === "add" ? "--safety-suite <file>" : "--safety-suite <id>", change === "add" ? "safety suite file; its pin is recorded" : "pin shown by amc evolve trust list")
       .requiredOption("--session-token-file <file>", "owner session token from amc approvals login")
-      .action(async (opts: { evaluatorKey?: string; safetySuite?: string; sessionTokenFile: string }) => { try { await trustAction(change, opts); } catch (error) { failed(`trust ${change}`, error); } });
+      .option("--accept-unanchored-trust", ACCEPT_HELP)
+      .action(async (opts: TrustOptions) => { try { await trustAction(change, opts); } catch (error) { failed(`trust ${change}`, error); } });
   }
   trust.command("list").description("List the pinned evaluator keys and approved safety suites").option("--json", "print JSON")
     .action(async (opts: { json?: boolean }) => { try { await listAction(opts); } catch (error) { failed("trust list", error); } });
-  evolve.command("propose").description("In a deployment workspace: land an IMPROVED persona as a new preset that runs only after version approval (owner)")
+  evolve.command("propose").description("In a deployment workspace: land an IMPROVED persona as a new preset that a block update policy runs only after version approval (owner)")
     .requiredOption("--receipt <file>", "evidence bundle from amc evolve export").requiredOption("--persona <file>", "the candidate persona the loop measured")
     .requiredOption("--agent <id>", "the agent whose version is approved").option("--preset <name>", "the production preset the loop measured as its baseline (default: the receipt's)")
     .requiredOption("--session-token-file <file>", "owner session token from amc approvals login")
+    .option("--accept-unanchored-trust", ACCEPT_HELP)
     .action(async (opts: ProposeOptions) => { try { await proposeAction(opts); } catch (error) { failed("propose", error); } });
 }

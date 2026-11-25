@@ -13,12 +13,12 @@
  * evaluator's rows; it trusts the evaluator key for those, which is why that key must be pinned by an owner first.
  */
 import { createPublicKey } from "node:crypto";
-import { join, resolve } from "node:path";
+import { existsSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { getSigningKey, getSigningPublicKeyPem, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import type { EvalResults } from "../eval/suiteRunner.js";
 import { readFileBounded } from "../utils/boundedRead.js";
-import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { receiptSignedBy, type EvolveReceipt } from "./evolveReceipt.js";
@@ -51,6 +51,15 @@ export interface EvolveBundle {
   readonly signature: { readonly digestSha256: string; readonly signature: string; readonly publicKeyPem: string };
 }
 
+/**
+ * The digest the evaluator signs: domain-separated by the bundle schema, so a signature the same key made over any other
+ * canonical document (a receipt, a config file) is never a bundle signature. Receipts keep part A's undecorated digest:
+ * changing it would invalidate receipts already written (docs/AGENT_EVOLUTION.md, limits).
+ */
+const bundleDigest = (body: Omit<EvolveBundle, "signature">): string => sha256Hex(`${BUNDLE_SCHEMA}\n${canonicalize(body)}`);
+
+const isLink = (file: string): boolean => { try { return lstatSync(file).isSymbolicLink(); } catch { return false; } };
+
 /** A public key's fingerprint: the SHA-256 of its DER encoding, so PEM whitespace does not change it. Throws on anything but an Ed25519 public key. */
 export function evaluatorKeyFingerprint(pem: string): string {
   const key = createPublicKey(pem);
@@ -68,16 +77,19 @@ export function exportBundle(workspace: string, loopId: string, out?: string): {
     journal: { sessionId: journal.sessionId, sealed: journal.sealed, eventHashes: [...journal.eventHashes], runs: refs.map((ref) => [ref.runId, journal.runs.get(ref.runId)!] as const), final: journal.final },
     results: refs.map((ref) => [ref.runId, readRunJson(workspace, loopId, ref)] as const),
     claim: receipt.testClaim === null ? null : claimRow(workspace, receipt.testClaim.claimDigest) };
-  const digestSha256 = sha256Hex(canonicalize(body));
+  const digestSha256 = bundleDigest(body);
   const publicKeyPem = getSigningPublicKeyPem(workspace, "config-signature");
   const bundle: EvolveBundle = { ...body, signature: { digestSha256, signature: signHexDigest(digestSha256, getSigningKey(workspace, "config-signature")), publicKeyPem } };
   const path = resolve(out ?? join(workspace, ".amc", "evolve", loopId, "bundle.json"));
-  writeFileAtomic(path, `${JSON.stringify(bundle, null, 2)}\n`, 0o600);
   const keyPath = `${path}.evaluator-key.pem`;
-  writeFileAtomic(keyPath, publicKeyPem.endsWith("\n") ? publicKeyPem : `${publicKeyPem}\n`, 0o644);
   // The persona exactly as measured, for `amc evolve propose --persona` and for a person to read first.
   const personaPath = receipt.candidate === null ? null : `${path}.persona.txt`;
-  if (personaPath !== null) writeFileAtomic(personaPath, receipt.candidate!.persona, 0o600);
+  const files: Array<[string, string, number]> = [[path, `${JSON.stringify(bundle, null, 2)}\n`, 0o600],
+    [keyPath, publicKeyPem.endsWith("\n") ? publicKeyPem : `${publicKeyPem}\n`, 0o644], ...(personaPath === null ? [] : [[personaPath, receipt.candidate!.persona, 0o600] as [string, string, number]])];
+  const taken = files.find(([file]) => existsSync(file) || isLink(file));
+  if (taken !== undefined) throw new Error(`${taken[0]} already exists; export never overwrites a file, so choose another --out`);
+  mkdirSync(dirname(path), { recursive: true });
+  for (const [file, text, mode] of files) writeFileSync(file, text, { flag: "wx", mode });
   return { path, keyPath, personaPath, fingerprint: evaluatorKeyFingerprint(publicKeyPem), receipt };
 }
 
@@ -96,7 +108,7 @@ export function readBundle(path: string): EvolveBundle {
 /** Whether one of these pinned keys signed both the bundle and its receipt. The key the bundle carries is never consulted. */
 export function bundleSignedBy(bundle: EvolveBundle, pinnedKeys: readonly string[]): boolean {
   const { signature, ...body } = bundle;
-  const digest = sha256Hex(canonicalize(body));
+  const digest = bundleDigest(body);
   return pinnedKeys.length > 0 && digest === signature.digestSha256 && verifyHexDigestAny(digest, signature.signature, [...pinnedKeys])
     && receiptSignedBy(bundle.receipt, pinnedKeys);
 }

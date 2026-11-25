@@ -111,12 +111,19 @@ async function unfinishedState(loopId: string): Promise<string | null> {
   return state === "open" ? `loop ${loopId} has not finished. Run ${again} to continue it.` : null;
 }
 
-/** The review content of an evolve version approval, exactly as its digest covers it, then how to decide it. */
+/** The review content of an evolve version approval, exactly as its digest covers it, then whether and how to decide it. */
 async function showReview(loopId: string, approvalId: string): Promise<void> {
   const { evolveReviewFor } = await import("./evolve/evolveReview.js");
   const review = evolveReviewFor(process.cwd(), loopId, approvalId);
   console.log(review.lines.join("\n"));
-  console.log(chalk.gray(`Review content sha256 ${review.digest} is what approval ${t(approvalId)} binds (status ${t(review.status)}).`));
+  console.log(chalk.gray(`Review content sha256 ${review.digest} is what approval ${t(approvalId)} binds.`));
+  console.log(review.policy === "block" ? "Update policy: block. The new version runs only after this approval."
+    : chalk.yellow(`Update policy: ${t(review.policy)}, not block. Under it a version can run without this approval (notify only records a notice); an owner reinstalls a block policy with amc lifecycle update-policy.`));
+  if (review.notApprovable !== null) {
+    console.log(chalk.red(`This request cannot be approved: ${t(review.notApprovable)}.`));
+    process.exitCode = 1;
+    return;
+  }
   console.log(`Each reviewer decides with: amc approvals approve --agent ${t(review.agentId)} --mode execute --expect-request-digest ${review.requestDigest} --session-token-file <your token> --username <you> --roles <your roles> --reason <why> ${t(approvalId)}`);
 }
 
