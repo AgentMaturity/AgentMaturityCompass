@@ -9,7 +9,8 @@ import { registerLateStageCliCommands } from "../src/cli-late-stage-commands.js"
 import { registerSessionCommands } from "../src/cli-session-commands.js";
 import { trustFromFlags, verifyAllExit } from "../src/cli-trust-flags.js";
 import { verifyAll } from "../src/verify/verifyAll.js";
-import { getPublicKeyPem } from "../src/crypto/keys.js";
+import { getPublicKeyPem, signHexDigest } from "../src/crypto/keys.js";
+import { getSigningKey } from "../src/keys/signingKeys.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { closeSqlitePool } from "../src/storage/sqlitePool.js";
@@ -18,6 +19,7 @@ import { openSessionEventStore } from "../src/persistence/openSessionEventStore.
 import { buildSessionOpenMeta } from "../src/session/sessionOpenMeta.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { SESSION_GENESIS } from "../src/session/sessionTypes.js";
+import { decodeSessionSeal } from "../src/trust/sessionSealFormat.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
@@ -41,7 +43,6 @@ beforeEach(() => {
   vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-orphan-repair-fixture");
   workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-orphan-repair-")));
-  initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
   process.chdir(workspace);
 });
 afterEach(() => {
@@ -55,6 +56,10 @@ afterEach(() => {
   if (alternateHome) rmSync(alternateHome, { force: true, recursive: true });
   alternateHome = undefined;
 });
+
+function initializeWorkspace(witnessing?: false): void {
+  initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated", witnessing });
+}
 
 function openInput() {
   return { sessionId: orphan, agentId: "default", harnessVersion: "fault-injection",
@@ -247,6 +252,8 @@ async function inspectIntact(backend: Backend, id: string, suffix: string) {
 }
 
 describe.each(["sqlite", "jsonl"] as const)("%s damaged target verification", backend => {
+  beforeEach(() => initializeWorkspace());
+
   it.each(stages)("agent-loop verify fails for a damaged target (%s)", async stage => {
     vi.stubEnv("AMC_SESSION_STORE", backend);
     inject(backend, stage);
@@ -258,6 +265,8 @@ describe.each(["sqlite", "jsonl"] as const)("%s damaged target verification", ba
 });
 
 describe.each(["sqlite", "jsonl"] as const)("%s orphan isolation", backend => {
+  beforeEach(() => initializeWorkspace());
+
   it.each(stages)("isolates %s before and after owner acknowledgement", async stage => {
     const intact = await start(backend);
     inject(backend, stage);
@@ -382,6 +391,8 @@ function closeOpsPool(root = workspace) {
 }
 
 describe.each(["sqlite", "jsonl"] as const)("%s signed lifecycle dispositions", backend => {
+  beforeEach(() => initializeWorkspace());
+
   it("requires an explicit exit override and reports quarantine even when accepted", async () => {
     const intact = await start(backend);
     inject(backend, "record-only");
@@ -494,6 +505,7 @@ describe.each(["sqlite", "jsonl"] as const)("%s signed lifecycle dispositions", 
 });
 
 it("lists a start-only JSONL orphan before any native event exists", async () => {
+  initializeWorkspace();
   vi.stubEnv("AMC_SESSION_STORE", "jsonl");
   inject("jsonl", "record-only");
   const result = await cli("session", "verify", "--orphans", "--json");
@@ -501,7 +513,260 @@ it("lists a start-only JSONL orphan before any native event exists", async () =>
   expect(JSON.parse(result.out)).toMatchObject({ findings: [{ sessionId: orphan, reasonCode: "empty-start" }] });
 });
 
+const legacyEmpty = "legacy-empty-session";
+const newEmpty = "new-empty-session";
+const legacyEmptyAcknowledgment = "AMC cannot tell an always-empty session from one whose rows were deleted before this version.";
+const legacyParams = { runtime: "unknown" as const, binaryPath: "legacy-fixture", binarySha256: sha256Hex("legacy-fixture") };
+
+/** A synthetic old writer in this test's throwaway workspace. Each signature is generated in place. */
+function writeLegacySealFixture(backend: Backend, sessionId: string, digest: string, validSignature = true): void {
+  const key = getSigningKey(workspace, "ledger-row");
+  const signature = signHexDigest(validSignature ? digest : sha256Hex("unrelated fixture digest"), key);
+  const endedTs = Date.now();
+  if (backend === "sqlite") {
+    const db = new Database(opsFile());
+    try {
+      expect(db.prepare("UPDATE sessions SET ended_ts = ?, session_final_event_hash = ?, session_seal_sig = ? WHERE session_id = ?")
+        .run(endedTs, digest, signature, sessionId).changes).toBe(1);
+    } finally { db.close(); }
+  } else {
+    const seal = { op: "seal", session_id: sessionId, ended_ts: endedTs, session_final_event_hash: digest, session_seal_sig: signature };
+    appendFileSync(join(workspace, ".amc", "jsonl", "sessions.jsonl"), `${JSON.stringify(seal)}\n`);
+  }
+}
+
+function writeLegacyEmptyFixture(backend: Backend, sessionId: string, validSignature = true): void {
+  vi.stubEnv("AMC_SESSION_STORE", backend);
+  const store = openSessionEventStore(workspace, backend);
+  try { store.startSession({ ...legacyParams, sessionId }); } finally { store.close(); }
+  writeLegacySealFixture(backend, sessionId, sha256Hex("EMPTY_SESSION"), validSignature);
+}
+
+function writeNewEmptyFixture(backend: Backend): void {
+  vi.stubEnv("AMC_SESSION_STORE", backend);
+  const store = openSessionEventStore(workspace, backend);
+  try {
+    store.startSession({ ...legacyParams, sessionId: newEmpty });
+    const seal = store.sealSession(newEmpty);
+    expect.soft(decodeSessionSeal(seal.sealSig)?.version).toBe(2);
+  } finally { store.close(); }
+}
+
+describe("seal-format upgrade", () => {
+  // Model pre-upgrade stores without current writers sealing configuration witnesses at creation.
+  beforeEach(() => initializeWorkspace(false));
+
+  it("reports unavailable update evidence for a verified session", async () => {
+    writeNewEmptyFixture("sqlite");
+    const evidence = await import("../src/lifecycle/updatePolicyEvidence.js");
+    vi.spyOn(evidence, "verifiedUpdatePolicyRows").mockRejectedValueOnce(new Error("fixture unavailable"));
+    const result = await verify(newEmpty, "--json");
+    expect(result.status, output(result)).toBe(0);
+    expect(result.err).toContain("Update decisions could not be independently verified.");
+    expect(JSON.parse(result.out)).toMatchObject({ ok: true, sealDowngradeChecked: true });
+  });
+
+  it.each(["sqlite", "jsonl"] as const)("opens, verifies, exports, and continues legacy history in %s", async backend => {
+    vi.stubEnv("AMC_SESSION_STORE", backend);
+    const sealed = "legacy-sealed-native-session";
+    const store = openSessionEventStore(workspace, backend);
+    const service = new SessionService(workspace, store);
+    try {
+      vi.spyOn(store, "sealSession").mockImplementationOnce(sessionId => {
+        const tail = store.readSessionEvents(sessionId).at(-1)!.event_hash;
+        writeLegacySealFixture(backend, sessionId, tail);
+        const record = store.readSessionRecord(sessionId)!;
+        return { sessionId, finalEventHash: tail, sealSig: record.session_seal_sig!, endedTs: record.ended_ts! };
+      });
+      service.open({ ...openInput(), sessionId: sealed });
+      service.close({ reason: "completed" });
+    } finally { service.disposeWithoutClosing(); }
+
+    expect(decodeSessionSeal(stored(backend, sealed).lifecycle?.session_seal_sig ?? "")?.version).toBe(1);
+    const intact = await start(backend);
+    const checked = await verify(sealed, "--json");
+    expect(checked.status, output(checked)).toBe(0);
+    expect(JSON.parse(checked.out)).toMatchObject({ ok: true });
+    const file = join(workspace, "legacy-sealed.json");
+    const exported = await cli("session", "export", sealed, "--out", file);
+    expect(exported.status, output(exported)).toBe(0);
+    expect(existsSync(file)).toBe(true);
+
+    const continued = await run("Continue the pre-upgrade ledger.", "--continue", "--keep-open");
+    expect(continued.status, output(continued)).toBe(0);
+    expect(JSON.parse(continued.out)).toMatchObject({ sessionId: intact });
+    expect(stored(backend, intact).rows.some(row => row.event_type === "session/resume")).toBe(true);
+  });
+
+  it.each(["sqlite", "jsonl"] as const)("verifies a new rowless seal in %s", async backend => {
+    writeNewEmptyFixture(backend);
+    expect(stored(backend, newEmpty).rows).toEqual([]);
+    const result = await verifyWorkspace("--json");
+    expect(result.status, output(result)).toBe(0);
+    expect(JSON.parse(result.out)).toMatchObject({ ok: true, chain: { ok: true }, sealDowngradeChecked: true });
+    const selected = await verify(newEmpty);
+    expect(selected.status, output(selected)).toBe(0);
+    expect(selected.out).toMatch(/^session new-empty-session: VERIFIED$/m);
+  });
+
+  it.each(["sqlite", "jsonl"] as const)("refuses mismatched v2 signing inputs in %s", async backend => {
+    vi.stubEnv("AMC_SESSION_STORE", backend);
+    const writer = backend === "sqlite" ? openLedger(workspace) : openSessionEventStore(workspace, backend);
+    const key = getSigningKey(workspace, "ledger-row");
+    try {
+      for (const sessionId of ["wrong-seal-identity", "empty-seal-with-events", "nonempty-seal-without-events"]) {
+        writer.startSession({ ...legacyParams, sessionId });
+        if (sessionId === "empty-seal-with-events") {
+          const row = { sessionId, runtime: "unknown" as const, eventType: "audit" as const, meta: {} };
+          if ("appendSessionEvent" in writer) writer.appendSessionEvent(row);
+          else writer.appendEvidenceDetailed(row);
+        }
+        const signedId = sessionId === "wrong-seal-identity" ? "different-synthetic-identity" : sessionId;
+        const signedTail = sessionId === "nonempty-seal-without-events" ? sha256Hex("independent fixture digest") : null;
+        const fixtureSignature = signHexDigest(sha256Hex(JSON.stringify(["amc.session-seal", 2, signedId, signedTail])), key);
+        // Simulate a signing input error at the ordinary writer boundary. All verifier code is real.
+        const signer = vi.spyOn(writer as unknown as { signMonitorDigest(digest: string): string }, "signMonitorDigest");
+        try {
+          signer.mockReturnValueOnce(fixtureSignature);
+          writer.sealSession(sessionId);
+          expect(signer).toHaveBeenCalledOnce();
+        } finally { signer.mockRestore(); }
+      }
+    } finally { writer.close(); }
+    const result = await verifyWorkspace("--json");
+    expect(result.status, output(result)).toBe(1);
+    expect(JSON.parse(result.out)).toMatchObject({ ok: false, errors: [
+      "Session wrong-seal-identity seal signature invalid",
+      "Session empty-seal-with-events seal signature invalid",
+      "Session nonempty-seal-without-events seal signature invalid"
+    ] });
+  });
+
+  it("verifies a genuine legacy empty SQLite session with an intact global chain", async () => {
+    writeLegacyEmptyFixture("sqlite", legacyEmpty);
+    expect(stored("sqlite", legacyEmpty).rows).toEqual([]);
+    const result = await verifyWorkspace("--json");
+    expect(result.status, output(result)).toBe(0);
+    expect(JSON.parse(result.out)).toMatchObject({ ok: true, chain: { ok: true } });
+    const selected = await verify(legacyEmpty);
+    expect(selected.status, output(selected)).toBe(0);
+    expect(selected.out).toMatch(/^session legacy-empty-session: VERIFIED$/m);
+  });
+
+  it("refuses a legacy empty SQLite verdict when the global chain is incomplete", async () => {
+    writeLegacyEmptyFixture("sqlite", legacyEmpty);
+    const store = openSessionEventStore(workspace, "sqlite");
+    const auditId = "chain-fixture";
+    try {
+      store.startSession({ ...legacyParams, sessionId: auditId });
+      for (const seq of [0, 1]) store.appendSessionEvent({ sessionId: auditId, runtime: "unknown", eventType: "audit", meta: { seq } });
+    } finally { store.close(); }
+    const rows = stored("sqlite", auditId).rows;
+    writeLegacySealFixture("sqlite", auditId, rows[1]!.event_hash);
+    const before = await verify(legacyEmpty);
+    expect(before.status, output(before)).toBe(0);
+    damageSignedRow("sqlite", rows[0]!, "delete");
+    const selected = await verify(legacyEmpty);
+    expect(selected.status, output(selected)).toBe(1);
+    expect(selected.out).toMatch(/^session legacy-empty-session: NOT VERIFIED$/m);
+    expect(selected.out).toContain(`Event ${rows[1]!.id} previous hash mismatch`);
+  });
+
+  it.each(["sqlite", "jsonl"] as const)("requires a checkpoint for a mixed seal verdict in %s", async backend => {
+    vi.stubEnv("AMC_SESSION_STORE", backend);
+    const oldId = "legacy-nonempty-session";
+    const store = openSessionEventStore(workspace, backend);
+    let tail: string;
+    try {
+      store.startSession({ ...legacyParams, sessionId: oldId });
+      tail = store.appendSessionEvent({ sessionId: oldId, runtime: "unknown", eventType: "audit", meta: { syntheticFixture: true } }).eventHash;
+    } finally { store.close(); }
+    writeLegacySealFixture(backend, oldId, tail);
+    const oldOnly = await verifyWorkspace("--json");
+    expect(oldOnly.status, output(oldOnly)).toBe(0);
+    expect.soft(JSON.parse(oldOnly.out)).toMatchObject({ ok: true, sealDowngradeChecked: false });
+    writeNewEmptyFixture(backend);
+    const marked = await verifyWorkspace("--json");
+    expect(marked.status, output(marked)).toBe(0);
+    expect.soft(JSON.parse(marked.out)).toMatchObject({ ok: true, sealDowngradeChecked: true });
+
+    const originalHome = process.env.AMC_HOME;
+    alternateHome = mkdtempSync(join(tmpdir(), "amc-missing-seal-checkpoint-"));
+    vi.stubEnv("AMC_HOME", alternateHome);
+    const unchecked = await verifyWorkspace("--json");
+    expect(unchecked.status, output(unchecked)).toBe(3);
+    expect(JSON.parse(unchecked.out)).toMatchObject({ ok: false, sealDowngradeChecked: false });
+    const selected = await verify(oldId, "--json");
+    expect(selected.status, output(selected)).toBe(3);
+    expect(JSON.parse(selected.out)).toMatchObject({ ok: false, sealDowngradeChecked: false });
+    const human = await verifyWorkspace();
+    expect(human.status, output(human)).toBe(3);
+    expect(output(human)).toMatch(/seal downgrade/i);
+
+    vi.stubEnv("AMC_HOME", originalHome);
+    const lateId = "legacy-format-after-cutover";
+    const upgraded = openSessionEventStore(workspace, backend);
+    let lateTail: string;
+    try {
+      upgraded.startSession({ ...legacyParams, sessionId: lateId });
+      lateTail = upgraded.appendSessionEvent({ sessionId: lateId, runtime: "unknown", eventType: "audit",
+        meta: { syntheticFixture: true } }).eventHash;
+    } finally { upgraded.close(); }
+    writeLegacySealFixture(backend, lateId, lateTail);
+    const refused = await verifyWorkspace("--json");
+    expect(refused.status, output(refused)).toBe(1);
+    expect(JSON.parse(refused.out)).toMatchObject({ ok: false, sealDowngradeChecked: true,
+      errors: [`Session ${lateId} has a legacy seal after the session seal format cutover.`] });
+  });
+
+  it("isolates and quarantines a genuine legacy empty JSONL session without verifying it", async () => {
+    const intact = await start("jsonl");
+    writeLegacyEmptyFixture("jsonl", orphan);
+    const original = stored("jsonl", orphan);
+    const listed = await cli("session", "verify", "--orphans", "--json");
+    expect(listed.status, output(listed)).toBe(0);
+    expect(JSON.parse(listed.out)).toMatchObject({ acknowledgment: legacyEmptyAcknowledgment,
+      findings: [{ sessionId: orphan, reasonCode: "legacy-empty-seal",
+      reason: "legacy empty seal: emptiness is not bound to this session", disposition: "unresolved" }] });
+    const subject = await verify(orphan);
+    expect(subject.status, output(subject)).toBe(1);
+    expect(subject.out).toContain("NOT VERIFIED");
+    const workspaceBefore = await verifyWorkspace();
+    expect(workspaceBefore.status, output(workspaceBefore)).toBe(1);
+    expect(output(workspaceBefore)).toMatch(orphanListCommand);
+    await inspectIntact("jsonl", intact, "legacy-empty");
+
+    operator();
+    const quarantine = await cli("session", "verify", "--quarantine", orphan);
+    expect(quarantine.status, output(quarantine)).toBe(0);
+    expect(output(quarantine)).toContain(legacyEmptyAcknowledgment);
+    const retained = await verifyWorkspace("--json");
+    expect(retained.status, output(retained)).toBe(3);
+    const accepted = await verifyWorkspace("--json", "--accept-quarantined");
+    expect(accepted.status, output(accepted)).toBe(0);
+    for (const result of [retained, accepted]) expect(JSON.parse(result.out)).toMatchObject({
+      ok: false, status: "verified-with-quarantine", quarantinedSessions: [orphan], rollbackChecked: true
+    });
+    expect((await verify(orphan, "--accept-quarantined")).status).toBe(1);
+    expect(stored("jsonl", orphan)).toEqual(original);
+  });
+
+  it("refuses to quarantine a rowless JSONL record with an invalid legacy seal", async () => {
+    await start("jsonl");
+    writeLegacyEmptyFixture("jsonl", orphan, false);
+    const listed = await cli("session", "verify", "--orphans", "--json");
+    expect(listed.status, output(listed)).toBe(0);
+    expect(JSON.parse(listed.out)).toMatchObject({ findings: [] });
+    operator();
+    const quarantine = await cli("session", "verify", "--quarantine", orphan);
+    expect(quarantine.status, output(quarantine)).toBe(1);
+    expect(output(quarantine)).toContain("not an eligible orphan");
+    expect((await verifyWorkspace()).status).toBe(1);
+  });
+});
+
 it("keeps a damaged parent's signed control evidence during selection", async () => {
+  initializeWorkspace();
   const intact = await start("jsonl");
   const store = openSessionEventStore(workspace, "jsonl");
   try {
@@ -513,6 +778,7 @@ it("keeps a damaged parent's signed control evidence during selection", async ()
 });
 
 it("JSONL rejects missing lifecycle before running native writer preflight", async () => {
+  initializeWorkspace();
   vi.stubEnv("AMC_SESSION_STORE", "jsonl");
   const first = await run("Start the intact session.", "--keep-open");
   expect(first.status, `${first.out}\n${first.err}`).toBe(0);

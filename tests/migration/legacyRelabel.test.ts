@@ -19,6 +19,7 @@ import { RELABEL_LOG, verifyRelabelLog } from "../../src/migration/legacy/relabe
 import { relabelLegacyArtifacts } from "../../src/migration/legacy/scan.js";
 import { extractValidatedTarGzipArchive, inspectTarGzipArchive } from "../../src/security/safeTarArchive.js";
 import { closeSqlitePool, sqlitePoolStats } from "../../src/storage/sqlitePool.js";
+import { SESSION_SEAL_V2_PREFIX, sessionSealDigest } from "../../src/trust/sessionSealFormat.js";
 import { loadTrustContext, withPins } from "../../src/trust/trustContext.js";
 import { ed25519KeyId } from "../../src/trust/trustList.js";
 import type { AssuranceReport } from "../../src/types.js";
@@ -55,7 +56,7 @@ function snapshot(root: string, paths: readonly string[]): Snapshot {
 function changed(before: Snapshot, after: Snapshot): string[] {
   return before.filter((row, index) => JSON.stringify(row) !== JSON.stringify(after[index])).map(row => row.relative);
 }
-async function owned(label: string, initialize: boolean, body: (f: Owned) => Promise<void> | void): Promise<void> {
+async function owned(label: string, initialize: boolean | { witnessing: false }, body: (f: Owned) => Promise<void> | void): Promise<void> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-p135-legacy-")));
   const f: Owned = { root, facts: {}, checks: [] }, beforeEnvironment = environmentDigest();
   const cleanupErrors: unknown[] = [];
@@ -63,7 +64,10 @@ async function owned(label: string, initialize: boolean, body: (f: Owned) => Pro
   let beforeNative: ReturnType<typeof nativeIdentity> | null = null, afterNative: ReturnType<typeof nativeIdentity> | null = null;
   try {
     beforeNative = nativeIdentity();
-    if (initialize) { initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" }); initialized = true; }
+    if (initialize) {
+      initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated", ...(initialize === true ? {} : initialize) });
+      initialized = true;
+    }
     await body(f);
   } catch (error) { bodyFailed = true; bodyError = error; }
   finally {
@@ -425,8 +429,9 @@ describe("P2-08 unbound legacy monitor compatibility boundaries", () => {
         const receiptRawValid = verifyHexDigestAny(row.event_hash, receiptSignature, [receiptPem]); expect(receiptRawValid).toBe(true);
         const tail = ledger.db.prepare("SELECT event_hash FROM evidence_events WHERE session_id = ? ORDER BY rowid DESC LIMIT 1").get(sessionId) as { event_hash: string };
         expect(session.session_final_event_hash).toBe(tail.event_hash);
-        const receiptSealSignature = signHexDigest(tail.event_hash, receiptKey);
-        const receiptSealRawValid = verifyHexDigestAny(tail.event_hash, receiptSealSignature, [receiptPem]); expect(receiptSealRawValid).toBe(true);
+        const sealDigest = sessionSealDigest(sessionId, tail.event_hash);
+        const receiptSealSignature = signHexDigest(sealDigest, receiptKey);
+        const receiptSealRawValid = verifyHexDigestAny(sealDigest, receiptSealSignature, [receiptPem]); expect(receiptSealRawValid).toBe(true);
         const rolePath = join(f.root, ".amc/keys/monitor_history.json"), aliasPath = join(f.root, ".amc/keys/monitor_ed25519.pub");
         const roleBefore = readFileSync(rolePath), aliasBefore = readFileSync(aliasPath);
         // Manufacture only this owned adversarial database; normal writers retain their immutable trigger.
@@ -435,7 +440,7 @@ describe("P2-08 unbound legacy monitor compatibility boundaries", () => {
         const setWriter = ledger.db.prepare("UPDATE evidence_events SET writer_sig = ? WHERE id = ?");
         const setSeal = ledger.db.prepare("UPDATE sessions SET session_seal_sig = ? WHERE session_id = ?");
         try {
-          setWriter.run(receiptSignature, row.id); setSeal.run(receiptSealSignature, sessionId);
+          setWriter.run(receiptSignature, row.id); setSeal.run(SESSION_SEAL_V2_PREFIX + receiptSealSignature, sessionId);
           const wrongPurpose = verifyLedgerIntegrity(f.root, { trust });
           expect(wrongPurpose.ok).toBe(false);
           expect(wrongPurpose.errors).toContain(`Event ${row.id} writer signature invalid`);
@@ -510,7 +515,8 @@ describe("P1-35 genuine v1.1.1 generated originals", () => {
   });
 
   test("real relabelling preserves every decoded file and old SQLite bytes with explicit owned trust enrollment", async () => {
-    await owned("genuine-persistent-roundtrip", true, async f => {
+    // Installing a historical ledger starts without a local session seal cutover checkpoint.
+    await owned("genuine-persistent-roundtrip", { witnessing: false }, async f => {
       const corpus = decodeCorpus(f), trust = fixtureTrust(f, corpus), now = receiptClock();
       const poolKey = `ledger:${f.root}:${join(f.root, ".amc/evidence.sqlite")}`, pool = sqlitePoolStats(poolKey);
       if (pool && pool.active !== 0) throw new Error("Owned initialized ledger is not idle before legacy-copy installation");

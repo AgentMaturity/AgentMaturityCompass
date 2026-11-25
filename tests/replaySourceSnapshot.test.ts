@@ -7,7 +7,7 @@ import { replayNativeSession } from "../src/agent/nativeRecordedReplay.js";
 import { withReplaySource } from "../src/agent/replaySourceSnapshot.js";
 import { getPublicKeyPem } from "../src/crypto/keys.js";
 import { recordHarnessRecord } from "../src/harness/harnessEvidence.js";
-import { workspaceScope } from "../src/keys/highWater.js";
+import { readHighWater, recordHighWater, workspaceScope } from "../src/keys/highWater.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
 import { SessionService } from "../src/session/sessionService.js";
@@ -70,7 +70,7 @@ function fixture(keepWal = false) {
   const amcHome = join(sandbox, "replay-home");
   mkdirSync(amcHome);
   vi.stubEnv("AMC_HOME", amcHome);
-  return { input: { workspace: workspacePath, replayWorkspace, sessionId, expectedMonitorFingerprint }, amcHome, db, pem };
+  return { input: { workspace: workspacePath, replayWorkspace, sessionId, expectedMonitorFingerprint }, amcHome, ownerHome, db, pem };
 }
 
 function snapshot(path: string): string[] {
@@ -103,13 +103,19 @@ it("leaves the cold source untouched and records the destination's normal marks 
   const input = { workspace: realpathSync(run.dir), sessionId: run.sessionId, replayWorkspace,
     expectedMonitorFingerprint: sha256Hex(getPublicKeyPem(run.dir, "monitor")) };
   const amcHome = root();
-  // Preserve the operator's source folder consent but start replay with an empty high-water journal.
+  // Preserve source folder consent without importing the source's high-water marks.
   mkdirSync(join(amcHome, "state"));
   writeFileSync(join(amcHome, "state", "workspace-trust.json"),
     readFileSync(join(sourceHome, "state", "workspace-trust.json")), { mode: 0o600 });
   const amc = join(input.workspace, ".amc");
   const mode = statSync(amc).mode & 0o777;
   const normalHome = root();
+  // Both runs will write to the destination initialized under sourceHome. Carry only that store's cutover.
+  const destinationCutover = `session-seal-boundary:sqlite:${sha256Hex(realpathSync(replayWorkspace))}`;
+  const mark = readHighWater(destinationCutover, { amcHome: sourceHome });
+  expect(mark).not.toBeNull();
+  for (const home of [normalHome, amcHome]) expect(recordHighWater(destinationCutover, mark!.sequence, mark!.sha256, { amcHome: home })).toBe(true);
+  expect(markKeys(amcHome)).toEqual([destinationCutover]);
   vi.stubEnv("AMC_HOME", normalHome);
   const normalSession = record(input.replayWorkspace);
   const normalJournal = sessionJournalMarkKey(input.replayWorkspace, normalSession);
@@ -218,8 +224,9 @@ it("refuses a hard-linked source marker before preparing recorded replay", async
 });
 
 it("includes a sealed session still in committed WAL frames without touching either SQLite sidecar", async () => {
-  const { input, db } = fixture(true);
+  const { input, db, ownerHome, amcHome } = fixture(true);
   // Force the live connection to retain committed frames instead of a final close checkpoint.
+  vi.stubEnv("AMC_HOME", ownerHome);
   const ledger = openLedger(input.workspace);
   try {
     ledger.db.pragma("wal_checkpoint(TRUNCATE)");
@@ -229,6 +236,7 @@ it("includes a sealed session still in committed WAL frames without touching eit
     expect(sha256Hex(readFileSync(db))).toBe(checkpoint);
     expect(readFileSync(`${db}-wal`).byteLength > 32).toBe(true);
     const before = snapshot(input.workspace);
+    vi.stubEnv("AMC_HOME", amcHome);
     await withReplaySource({ ...input, sessionId }, ({ history }) => {
       expect(history.sessionId).toBe(sessionId);
       expect(history.events.map(row => row.event_type)).toEqual(["session/open", "system/prompt", "session/close"]);

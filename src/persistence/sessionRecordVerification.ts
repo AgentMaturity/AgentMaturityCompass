@@ -1,11 +1,15 @@
 /** Internal shared session-record core. Call sites select candidate keys; this is not a trust-admission verdict. */
 import type { EvidenceEvent, SessionRecord } from "../types.js";
-import { verifyHexDigestAny } from "../crypto/keys.js";
+import { verifyHexDigest } from "../crypto/keys.js";
 import { GATEWAY_SESSION_STALE_AFTER_MS, LEGACY_START_GRACE_MS } from "../ledger/sessionLiveness.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
-import { normalizeSha256 } from "../utils/hash.js";
+import type { SessionSealVerification } from "../session/sessionSealVerification.js";
+import { decodeSessionSeal, sessionSealDigest } from "../trust/sessionSealFormat.js";
+import { isSha256HexDigest, normalizeSha256 } from "../utils/hash.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 import { EMPTY_SESSION_SEAL_DIGEST } from "./sessionEventRows.js";
+
+export const LEGACY_EMPTY_SEAL_REASON = "legacy empty seal: emptiness is not bound to this session";
 
 const ORPHAN_REASONS = {
   "empty-start": "its lifecycle start record has no signed events",
@@ -90,13 +94,35 @@ export function describeSessionOrphan(finding: { readonly sessionId: string; rea
   return `Session ${oneLineText(finding.sessionId)} cannot verify because ${finding.reason}.`;
 }
 
+/** Checks the signature against an independently determined lifecycle state. */
+export function verifySessionSealSignature(sessionId: string, finalEventHash: string, signature: string,
+  keys: readonly string[], empty = false): boolean {
+  if (!sessionId || !isSha256HexDigest(finalEventHash) || (empty && finalEventHash !== EMPTY_SESSION_SEAL_DIGEST)) return false;
+  const parsed = decodeSessionSeal(signature);
+  if (parsed === null) return false;
+  const digest = parsed.version === 1 ? finalEventHash : sessionSealDigest(sessionId, empty ? null : finalEventHash);
+  return keys.some(key => verifyHexDigest(digest, parsed.signature, key));
+}
+
+export function isLegacyEmptySeal(record: SessionRecord): boolean {
+  return record.ended_ts !== null && record.session_final_event_hash === EMPTY_SESSION_SEAL_DIGEST
+    && typeof record.session_seal_sig === "string" && decodeSessionSeal(record.session_seal_sig)?.version === 1;
+}
+
+interface SessionRecordSealPolicy {
+  readonly rejectLegacyEmpty?: boolean;
+  readonly isolatedLegacyEmpty?: ReadonlySet<string>;
+  readonly cutover?: SessionSealVerification;
+}
+
 export function verifySessionRecords(
   rows: readonly EvidenceEvent[],
   records: readonly SessionRecord[],
   monitorKeys: string[],
   errors: string[],
   // Only the verified resolver can supply missing-record exceptions. The seal loop always receives every record.
-  isolatedMissingRecords?: ReadonlySet<string>
+  isolatedMissingRecords?: ReadonlySet<string>,
+  sealPolicy?: SessionRecordSealPolicy
 ): void {
   const byId = new Map(records.map((record) => [record.session_id, record]));
   const lastHashBySession = new Map<string, string>();
@@ -107,27 +133,33 @@ export function verifySessionRecords(
     }
   }
   for (const record of records) {
-    if (record.session_final_event_hash === null) {
-      continue;
-    }
-    // The seal must name the session's ACTUAL last event. Checking only the
-    // signature would let a sealer commit to any hash it liked and still
-    // produce a valid-looking seal over it.
-    const last = lastHashBySession.get(record.session_id);
-    if (last === undefined && record.session_final_event_hash !== EMPTY_SESSION_SEAL_DIGEST) {
-      errors.push(`Session ${oneLineText(record.session_id)} seal names an event hash but it has no stored events`);
-    }
-    if (last !== undefined && last !== record.session_final_event_hash) {
-      errors.push(
-        `Session ${record.session_id} seal names ${record.session_final_event_hash.slice(0, 16)}… ` +
-          `but its last event is ${last.slice(0, 16)}…`
-      );
-    }
-    if (
-      record.session_seal_sig === null ||
-      !verifyHexDigestAny(record.session_final_event_hash, record.session_seal_sig, monitorKeys)
-    ) {
-      errors.push(`Session ${record.session_id} seal signature invalid`);
-    }
+    verifyRecordSeal(record, lastHashBySession.get(record.session_id), monitorKeys, errors, sealPolicy);
   }
+}
+
+function verifyRecordSeal(record: SessionRecord, last: string | undefined, keys: readonly string[], errors: string[],
+  policy?: SessionRecordSealPolicy): void {
+  const { session_final_event_hash: hash, session_seal_sig: signature } = record;
+  if (hash === null) return;
+  const session = `Session ${oneLineText(record.session_id)}`;
+  if (last === undefined && hash !== EMPTY_SESSION_SEAL_DIGEST) {
+    errors.push(`${session} seal names an event hash but it has no stored events`);
+  }
+  if (last !== undefined && last !== hash) {
+    errors.push(`${session} seal names ${hash.slice(0, 16)}… but its last event is ${last.slice(0, 16)}…`);
+  }
+  // A legacy signature can still authenticate its digest when the observed tail is missing.
+  const v2 = signature !== null && decodeSessionSeal(signature)?.version === 2;
+  if (signature === null || !verifySessionSealSignature(record.session_id, hash, signature, keys, v2 && last === undefined)) {
+    errors.push(`${session} seal signature invalid`);
+    return;
+  }
+  if (hash !== (last ?? EMPTY_SESSION_SEAL_DIGEST)) return;
+  if (last === undefined && policy?.rejectLegacyEmpty && isLegacyEmptySeal(record)) {
+    if (!policy.isolatedLegacyEmpty?.has(record.session_id)) {
+      errors.push(`${session} cannot verify because ${LEGACY_EMPTY_SEAL_REASON}. Run amc session verify --orphans.`);
+    }
+    return;
+  }
+  policy?.cutover?.admit(record, last !== undefined, errors);
 }

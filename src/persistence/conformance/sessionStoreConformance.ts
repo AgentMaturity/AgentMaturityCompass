@@ -29,6 +29,7 @@ import { randomUUID } from "node:crypto";
 import type { EvidenceEvent, SessionRecord } from "../../types.js";
 import { canonicalMetadataForHash } from "../../ledger/eventHash.js";
 import { getPublicKeyHistory, verifyHexDigestAny } from "../../crypto/keys.js";
+import { verifySessionSealSignature } from "../sessionRecordVerification.js";
 import { loadOpsPolicy } from "../../ops/policy.js";
 import {
   embedEnvelope,
@@ -408,7 +409,7 @@ export const SESSION_STORE_CONFORMANCE_CASES: readonly ConformanceCase[] = [
       assert(record !== null, "session record missing after seal");
       assertEqual(record.session_final_event_hash, last.event_hash, "recorded final event hash");
       assert(
-        verifyHexDigestAny(seal.finalEventHash, seal.sealSig, getPublicKeyHistory(ctx.workspace, "monitor")),
+        verifySessionSealSignature(sessionId, seal.finalEventHash, seal.sealSig, getPublicKeyHistory(ctx.workspace, "monitor")),
         "seal signature does not verify"
       );
     }

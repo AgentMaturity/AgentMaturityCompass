@@ -26,6 +26,7 @@ import { openSessionEventStore } from "../../src/persistence/openSessionEventSto
 import { openLedger, verifyEvidenceEventIntegrity, verifyLedgerIntegrity, canonicalMetadataForHash } from "../../src/ledger/ledger.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { verifyStoredSessionEventMetadata } from "../../src/persistence/sessionStoreVerification.js";
+import { SESSION_SEAL_V2_PREFIX, sessionSealDigest } from "../../src/trust/sessionSealFormat.js";
 import { jsonlEventsPath, serializeEventRow } from "../../src/persistence/jsonl/jsonlEventLog.js";
 import { loadTrustContext, withPins, workspaceSelfTrust } from "../../src/trust/trustContext.js";
 import { workspaceKeyTrust } from "../helpers/trustContext.js";
@@ -94,9 +95,11 @@ function importedLedgerFixture(root: string) {
   const row = ledger.getEventById(id)!, session = ledger.getAllSessions().find(value => value.session_id === sessionId)!;
   const tail = ledger.db.prepare("SELECT event_hash FROM evidence_events WHERE session_id = ? ORDER BY rowid DESC LIMIT 1").get(sessionId) as { event_hash: string };
   expect(session.session_final_event_hash).toBe(tail.event_hash);
-  const writer = signHexDigest(row.event_hash, privatePem), seal = signHexDigest(tail.event_hash, privatePem);
+  const writer = signHexDigest(row.event_hash, privatePem);
+  const sealDigest = sessionSealDigest(sessionId, tail.event_hash), signature = signHexDigest(sealDigest, privatePem);
+  const seal = SESSION_SEAL_V2_PREFIX + signature;
   expect(verifyHexDigestAny(row.event_hash, writer, [pem])).toBe(true);
-  expect(verifyHexDigestAny(tail.event_hash, seal, [pem])).toBe(true);
+  expect(verifyHexDigestAny(sealDigest, signature, [pem])).toBe(true);
   ledger.db.exec("DROP TRIGGER protect_evidence_immutable"); // Only this owned imported-prefix fixture permits replacement.
   ledger.db.exec("DROP TRIGGER protect_sessions_sealed_immutable");
   const setWriter = ledger.db.prepare("UPDATE evidence_events SET writer_sig = ? WHERE id = ?");

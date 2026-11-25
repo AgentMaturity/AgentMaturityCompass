@@ -2,6 +2,7 @@ import { getPublicKeyHistory, verifyHexDigestAny } from "../crypto/keys.js";
 import { canonicalMetadataForHash } from "../ledger/eventHash.js";
 import { openLedger, type Ledger } from "../ledger/ledger.js";
 import { openSessionEventStore, readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
+import { verifySessionSealSignature } from "../persistence/sessionRecordVerification.js";
 import { extractEnvelope, SESSION_ENVELOPE_META_KEY, SESSION_GENESIS } from "../session/sessionTypes.js";
 import type { ActionClass, EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -83,10 +84,13 @@ export function readBudgetEvents(workspace: string, existing?: Ledger, options: 
     for (const session of ledger.getAllSessions()) {
       const journal = journalSessions.has(session.session_id) || session.session_id.startsWith("native-budget-") || session.binary_path === "amc-native-budget-admission";
       if (!journal && !session.session_seal_sig && !session.session_final_event_hash) continue;
-      const finalHash = finalHashes.get(session.session_id) ?? (journal ? null : sha256Hex("EMPTY_SESSION"));
+      const tail = finalHashes.get(session.session_id);
+      const finalHash = tail ?? (journal ? null : sha256Hex("EMPTY_SESSION"));
       if (!session.session_seal_sig || !session.session_final_event_hash ||
           session.session_final_event_hash !== finalHash ||
-          !verifyHexDigestAny(session.session_final_event_hash, session.session_seal_sig, keys)) throw new BudgetEvidenceIntegrityError("Budget evidence session seal is missing or does not match its final event", `session ${session.session_id}`, session.session_seal_sig);
+          !verifySessionSealSignature(session.session_id, finalHash, session.session_seal_sig, keys, tail === undefined)) {
+        throw new BudgetEvidenceIntegrityError("Budget evidence session seal is missing or does not match its final event", `session ${session.session_id}`, session.session_seal_sig);
+      }
       journalSessions.delete(session.session_id);
     }
     if (journalSessions.size) throw new BudgetEvidenceIntegrityError("Budget evidence reservation has no sealed journal session", `session ${[...journalSessions][0]}`);

@@ -14,6 +14,7 @@ import { describeOpenSessions } from "./ledger/sessionLiveness.js";
 import { isKeyRefused } from "./trust/signatureCheck.js";
 import { describePayloadsNotEvaluated } from "./verify/payloadsNotEvaluated.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
+import { onlyUncheckedSealDowngrade, SEAL_DOWNGRADE_UNCHECKED } from "./session/sessionSealVerification.js";
 
 export function registerEvidenceStoreCommands(program: Command): void {
   program
@@ -235,11 +236,14 @@ export function registerEvidenceStoreCommands(program: Command): void {
  * held names the open sessions it found (a running Studio's gateway, an in-flight request): observed facts, not errors.
  * Payloads this process could not open (B1: a locked vault) make it NOT EVALUATED: never PASSED, never FAILED.
  */
-export function renderLedgerVerdict(result: Pick<VerifyResult, "ok" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "status" | "quarantinedSessions" | "rollbackChecked">
+export function renderLedgerVerdict(result: Pick<VerifyResult, "ok" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "status" | "quarantinedSessions" | "rollbackChecked" | "sealDowngradeChecked">
   & Partial<Pick<VerifyResult, "errors">>, allowUnanchored = false): string {
   const open = result.sessions.liveLegacy, notEvaluated = result.payloadsNotEvaluated ?? [];
-  const rollback = result.rollbackChecked === false ? `\n  ${QUARANTINE_ROLLBACK_UNCHECKED}` : "";
-  if (!result.ok && !result.status && (result.errors?.length !== 0 || notEvaluated.length === 0)) return chalk.red("Ledger verification FAILED") + rollback;
+  const rollback = (result.rollbackChecked === false ? `\n  ${QUARANTINE_ROLLBACK_UNCHECKED}` : "")
+    + (result.sealDowngradeChecked === false ? `\n  ${SEAL_DOWNGRADE_UNCHECKED}` : "");
+  if (!result.ok && !result.status && (result.errors?.length !== 0 || notEvaluated.length === 0)) {
+    return (onlyUncheckedSealDowngrade(result.errors) ? chalk.yellow("Ledger verification NOT EVALUATED") : chalk.red("Ledger verification FAILED")) + rollback;
+  }
   const quarantined = result.quarantinedSessions?.length ?? 0;
   return (notEvaluated.length > 0
     ? `${chalk.yellow("Ledger verification NOT EVALUATED")}\n${chalk.gray(`  ${describePayloadsNotEvaluated(notEvaluated)}`)}`

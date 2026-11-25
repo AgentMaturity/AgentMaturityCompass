@@ -45,6 +45,7 @@ import { verifyPassportWorkspace } from "../passport/passportVerifier.js";
 import { verifyStandardSchemas } from "../standard/standardGenerator.js";
 import { verifyA4Projects } from "../a4/a4Verify.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "../session/sessionOrphanDisposition.js";
+import { onlyUncheckedSealDowngrade, SEAL_DOWNGRADE_UNCHECKED, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 
 /** NOT_CONFIGURED: an optional feature the workspace never set up, so there is nothing to verify; SKIP: something exists but was not verified. */
 type VerifyStatus = "PASS" | "FAIL" | "SKIP" | "WARN" | "NOT_CONFIGURED";
@@ -56,9 +57,9 @@ export interface VerifyAllCheck {
   details: string[];
 }
 
-export interface VerifyAllReport extends Partial<Omit<QuarantineVerification, "status">> {
+export interface VerifyAllReport extends Partial<Omit<QuarantineVerification, "status"> & SessionSealDowngradeStatus> {
   /** INCOMPLETE: nothing failed, but a critical check was skipped, so the headline is withheld rather than PASS (WP37). */
-  status: "PASS" | "FAIL" | "INCOMPLETE" | typeof VERIFIED_WITH_QUARANTINE;
+  status: "PASS" | "FAIL" | "INCOMPLETE" | "seal-downgrade-unchecked" | typeof VERIFIED_WITH_QUARANTINE;
   ok: boolean;
   criticalFail: boolean;
   /** Ids of critical checks recorded as SKIP (never performed). */
@@ -451,7 +452,9 @@ export async function verifyAll(params: {
     const quarantined = count ? [`${count} ${count === 1 ? "session remains" : "sessions remain"} quarantined. Run amc session verify --orphans to see them.`] : [];
     if (count && ledger.rollbackChecked === false) quarantined.push(QUARANTINE_ROLLBACK_UNCHECKED);
     checks.push(
-      ledger.errors.length > 0 ? fail("ledger-hash-chain", true, [...ledger.errors, ...quarantined])
+      onlyUncheckedSealDowngrade(ledger.errors) && notEvaluated.length === 0
+        ? { id: "ledger-hash-chain", status: "WARN", critical: true, details: [SEAL_DOWNGRADE_UNCHECKED, ...quarantined, ...open] }
+        : ledger.errors.length > 0 ? fail("ledger-hash-chain", true, [...ledger.errors, ...quarantined])
         // B1: not performed in full, so SKIP (the headline becomes INCOMPLETE), worded apart from a failure.
         : notEvaluated.length > 0 ? skip("ledger-hash-chain", true, [describePayloadsNotEvaluated(notEvaluated), ...open, ...quarantined])
         : ledger.status === VERIFIED_WITH_QUARANTINE
@@ -636,11 +639,14 @@ export async function verifyAll(params: {
   const criticalFail = checks.some((check) => check.critical && check.status === "FAIL");
   const anyFail = checks.some((check) => check.status === "FAIL");
   const skippedCritical = checks.filter((check) => check.critical && check.status === "SKIP").map((check) => check.id);
-  const status = anyFail ? "FAIL" : skippedCritical.length > 0 ? "INCOMPLETE" : ledger?.status ?? "PASS";
+  const status = anyFail ? "FAIL" : skippedCritical.length > 0 ? "INCOMPLETE"
+    : onlyUncheckedSealDowngrade(ledger?.errors) ? "seal-downgrade-unchecked" : ledger?.status ?? "PASS";
 
   return {
     status,
     ok: status === "PASS",
+    ...(ledger?.sealDowngradeChecked !== undefined
+      ? { sealDowngradeChecked: ledger.sealDowngradeChecked, sealDowngradeRequired: ledger.sealDowngradeRequired } : {}),
     ...(ledger?.quarantinedSessions ? { quarantinedSessions: ledger.quarantinedSessions, rollbackChecked: ledger.rollbackChecked } : {}),
     criticalFail,
     skippedCritical,

@@ -10,7 +10,7 @@
  * the ledger encryption regime). Nothing in the document is ever executed by the verifier.
  */
 import { projectNativeRunUsage, type NativeRunUsage } from "../agent/nativeRunUsage.js";
-import { getPublicKeyPem, verifyHexDigest } from "../crypto/keys.js";
+import { getPublicKeyPem } from "../crypto/keys.js";
 import { boundProviderKey } from "../keys/keyset.js";
 import { loadBlobMetadata } from "../storage/blobs/blobStore.js";
 import { isEncryptedField } from "../ledger/encryption/ledgerCipher.js";
@@ -251,8 +251,11 @@ function verifyDocument(value: SessionExportDocument, options: SessionExportVeri
   verifySessionRows([value.monitorPublicKeyPem], rows, errors);
   const sealed = value.record !== null && value.record.ended_ts !== null;
   if (sealed) verifySeal([value.monitorPublicKeyPem], value.record, rows, value.sessionId, errors);
-  // The signed rows show a close: a document that carries no seal for it had the seal removed (a downgrade to "open").
-  else if (rows.at(-1)?.event_type === "session/close") errors.push("the rows show the session was closed, but the export carries no seal: the seal was removed");
+  else {
+    if (value.record !== null && value.record.session_id !== value.sessionId) errors.push("the lifecycle row belongs to another session");
+    // A signed close with no carried seal is a downgrade to "open".
+    if (rows.at(-1)?.event_type === "session/close") errors.push("the rows show the session was closed, but the export carries no seal: the seal was removed");
+  }
   const content = { verified: 0, unverifiable: 0, unavailable: 0 };
   if (value.content !== null) {
     const byId = new Map(rows.map((row) => [row.id, row]));
@@ -275,8 +278,5 @@ function verifyDocument(value: SessionExportDocument, options: SessionExportVeri
   // Recomputed at the recorded export instant, so the catalog cost freshness labels match and the whole summary, cost included, must agree (S15b).
   const usage = projectNativeRunUsage(rows, value.sessionId, value.exportedAt);
   if (JSON.stringify(usage) !== JSON.stringify(value.usage)) errors.push("the embedded usage summary (cost included) does not match the usage recomputed from the rows at the recorded export time");
-  // Belt and braces: the seal signature over the final hash is also checked with the single-key verifier.
-  if (sealed && value.record?.session_seal_sig && value.record.session_final_event_hash
-      && !verifyHexDigest(value.record.session_final_event_hash, value.record.session_seal_sig, value.monitorPublicKeyPem)) errors.push("seal signature does not verify under the embedded key");
   return { ok: errors.length === 0, fingerprint, rowsChecked: rows.length, tail: sealed ? "sealed" : "unproven", content, usage, errors };
 }

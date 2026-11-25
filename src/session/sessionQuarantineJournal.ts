@@ -17,7 +17,7 @@ export const quarantineStatement = z.strictObject({
   sequence: z.number().int().positive().safe(),
   sessionId: z.string().min(1),
   action: z.enum(["quarantine", "unquarantine"]),
-  reasonCode: z.enum(["missing-lifecycle", "missing-open", "missing-seal", "empty-start"]),
+  reasonCode: z.enum(["missing-lifecycle", "missing-open", "missing-seal", "empty-start", "legacy-empty-seal"]),
   reason: z.string().min(1).max(256),
   snapshotDigest: z.string().regex(/^[a-f0-9]{64}$/),
   at: z.number().int().nonnegative().safe(),

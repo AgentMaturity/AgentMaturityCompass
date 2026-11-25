@@ -148,6 +148,17 @@ transparency entry and is not checked offline (a warning says so).
 `<workspaceId>/<purpose>` and a root rotation's `rootSetId`. A lower sequence is `REPLAYED_OR_SUPERSEDED` for an
 attestation and `ROLLBACK_DETECTED` for the P1-08 records.
 
+### Session export seals
+
+The seal field selects the signature format. A legacy seal signs the final event digest. The verifier checks that
+digest against the last authenticated row for the exported session.
+
+A version 2 seal signs a digest of a canonical payload containing the seal version, the exact session ID and the
+final event digest. The format has a separate value for an empty session. A legacy empty seal cannot establish
+that a particular session had no events. A session export requires authenticated event rows, so a seal alone
+cannot establish the contents of an export. A portable export also leaves the source store's downgrade boundary
+outside the offline check.
+
 ### Scoped attestation evidence and satisfaction
 
 `controlResultsDigest` is the sha256 of a JSON array of control results (spec/schemas/v1/control-result). Each control

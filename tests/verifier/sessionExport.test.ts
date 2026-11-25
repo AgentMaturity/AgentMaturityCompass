@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getPublicKeyPem } from "../../src/crypto/keys.js";
+import { getPrivateKeyPem, getPublicKeyPem, signHexDigest } from "../../src/crypto/keys.js";
 import { exportSessionBundle, verifySessionExport as verifyBundleExport } from "../../src/evidence/sessionExport.js";
 import { buildSessionExport, verifySessionExport } from "../../src/observability/sessionExport.js";
-import { renderSessionExportHtml } from "../../src/observability/sessionExportHtml.js";
+import { extractSessionExportJson, renderSessionExportHtml } from "../../src/observability/sessionExportHtml.js";
 import { openSessionEventStore } from "../../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../../src/session/sessionService.js";
 import { signTrustList } from "../../src/trust/index.js";
@@ -64,6 +64,46 @@ describe("amc-verify reads a session export", () => {
     expect(exitCode(report), "complete and sealed").toBe(4);
     expect(plainSummary(report)).toContain("unchanged, and every signature checks out");
     expect(plainSummary(report)).toContain("whether what it says is true was not checked");
+  });
+
+  it("verifies identity-bound seals and legacy nonempty seals in both export formats", () => {
+    const sessionId = session(true);
+    const bundle = exportSessionBundle({ workspace, sessionId });
+    const doc = buildSessionExport({ workspace, sessionId, includeContent: false });
+    const trustOptions = trust();
+    const tail = bundle.rows.at(-1)!.event_hash;
+    const key = getPrivateKeyPem(workspace, "ledger-row");
+    const legacySeal = signHexDigest(tail, key);
+    const boundSeal = (id: string) =>
+      `amc.session-seal/v2:${signHexDigest(sha256Hex(JSON.stringify(["amc.session-seal", 2, id, tail])), key)}`;
+    const cases = [
+      ["identity-bound", boundSeal(sessionId), true],
+      ["legacy", legacySeal, true],
+      ["different identity", boundSeal("other-session"), false],
+      ["legacy signature tagged as v2", `amc.session-seal/v2:${legacySeal}`, false],
+      ["unknown seal version", boundSeal(sessionId).replace("/v2:", "/v3:"), false],
+    ] as const;
+    for (const [label, signature, expected] of cases) {
+      const sealedBundle = { ...bundle, record: { ...bundle.record, session_seal_sig: signature } };
+      const sealedDoc = { ...doc, record: { ...doc.record!, session_seal_sig: signature } };
+      const html = renderSessionExportHtml(sealedDoc);
+      const embedded = extractSessionExportJson(html);
+      const expectedStatus = expected ? "pass" : "fail";
+      expect(verifyBundle(sealedBundle, doc.monitorKeyFingerprint), label).toBe(expected);
+      expect(verifySessionExport(sealedDoc, { expectedFingerprint: doc.monitorKeyFingerprint }).ok, label).toBe(expected);
+      expect(embedded.error, label).toBeNull();
+      expect(verifySessionExport(embedded.doc, { expectedFingerprint: doc.monitorKeyFingerprint }).ok, label).toBe(expected);
+      expect(verifyArtifact(bytes(sealedBundle), trustOptions).integrity.status, label).toBe(expectedStatus);
+      expect(verifyArtifact(bytes(sealedDoc), trustOptions).integrity.status, label).toBe(expectedStatus);
+      expect(verifyArtifact(Buffer.from(html), trustOptions).integrity.status, label).toBe(expectedStatus);
+    }
+  });
+
+  it("requires a viewer's lifecycle record to name the exported session", () => {
+    const doc = buildSessionExport({ workspace, sessionId: session(true), includeContent: false });
+    const unrelatedRecord = { ...doc, record: { ...doc.record!, session_id: "other-session" } };
+    expect(verifySessionExport(unrelatedRecord, { expectedFingerprint: doc.monitorKeyFingerprint }).ok).toBe(false);
+    expect(verifyArtifact(bytes(unrelatedRecord), trust()).integrity.status).toBe("fail");
   });
 
   it("reads a session left open by /exit and says it is not sealed", () => {

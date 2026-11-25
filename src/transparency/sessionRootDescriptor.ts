@@ -20,13 +20,14 @@
  * than as a quietly missing rule.
  */
 import { eventMeta } from "../claims/evidenceProvenance.js";
-import { getPublicKeyHistory, verifyHexDigestAny } from "../crypto/keys.js";
+import { getPublicKeyHistory } from "../crypto/keys.js";
 import { openSessionEventStore, resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { extractEnvelope, SESSION_GENESIS } from "../session/sessionTypes.js";
 import { merkleRoot } from "../session/sessionMerkle.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { sessionRootDescriptorSchema, type SessionRootDescriptor } from "./sessionAnchorSchema.js";
 import { operationalEvidenceProblems } from "../keys/operationalLedgerReader.js";
+import { verifySessionSealSignature } from "../persistence/sessionRecordVerification.js";
 import { verifyMonitorTrustRoot, verifyRowIntegrity } from "../persistence/sessionStoreVerification.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { monitorPinFromEnv } from "../trust/monitorPinEnv.js";
@@ -114,25 +115,27 @@ export function verifySeal(
     errors.push(`session ${sessionId} has no lifecycle row`);
     return;
   }
+  if (record.session_id !== sessionId) {
+    errors.push("the lifecycle row belongs to another session");
+    return;
+  }
   if (record.ended_ts === null || record.session_final_event_hash === null) {
     errors.push(`session ${sessionId} is not sealed`);
     return;
   }
   const last = rows[rows.length - 1];
-  if (last !== undefined && record.session_final_event_hash !== last.event_hash) {
+  if (last === undefined) {
+    errors.push(`session ${sessionId} has no events`);
+    return;
+  }
+  if (record.session_final_event_hash !== last.event_hash) {
     errors.push(
       `Session ${sessionId} seal names ${record.session_final_event_hash.slice(0, 16)}… ` +
         `but its last event is ${last.event_hash.slice(0, 16)}…`
     );
   }
-  // Checking only which hash the seal names would let anyone write a seal row;
-  // checking only the signature would let a sealer commit to a hash of its
-  // choosing. Both together are what make the seal mean "this monitor says this
-  // session ended here". Same pairing as `verifySessionRecords`.
-  if (
-    record.session_seal_sig === null ||
-    !verifyHexDigestAny(record.session_final_event_hash, record.session_seal_sig, [...monitorKeys])
-  ) {
+  if (typeof record.session_seal_sig !== "string" ||
+      !verifySessionSealSignature(sessionId, record.session_final_event_hash, record.session_seal_sig, monitorKeys)) {
     errors.push(`Session ${sessionId} seal signature invalid`);
   }
 }
@@ -225,6 +228,7 @@ export function buildSessionRootDescriptor(params: {
   if (rows.length === 0) {
     throw new SessionAnchorError(sessionId, [...errors, `session ${sessionId} has no events`]);
   }
+  if (rows.some((row) => row.session_id !== sessionId)) errors.push("a row belongs to another session");
   // The per-row and seal checks take the keys as a value so `src/evidence/sessionExport.ts` can run them offline
   // against the keys an export carries (SH-TRUST-06); here they are the workspace's own monitor key history.
   const monitorKeys = getPublicKeyHistory(workspace, "monitor");

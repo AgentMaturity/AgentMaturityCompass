@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
-import { getPublicKeyPem } from "../src/crypto/keys.js";
+import { getPublicKeyPem, signHexDigest } from "../src/crypto/keys.js";
+import { getSigningKey } from "../src/keys/signingKeys.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { BudgetEvidenceIntegrityError, readBudgetEvents } from "../src/budgets/nativeBudgetUsage.js";
 import { SessionService } from "../src/session/sessionService.js";
@@ -14,6 +15,7 @@ import { anthropicAdapter } from "../src/llm/providers/anthropicAdapter.js";
 import type { CredentialsService } from "../src/credentials/credentialsService.js";
 import { liveNativeFailureGuidance, projectNativeRunDiagnostics } from "../src/agent/nativeFailureGuidance.js";
 import { anthropicTextStream, errorResponse, okStream, stubUpstream } from "./helpers/llmStubUpstream.js";
+import { sessionSealDigest, SESSION_SEAL_V2_PREFIX } from "../src/trust/sessionSealFormat.js";
 
 const evidence = process.env.AMC_P0_27_BUDGET_EVIDENCE_DIR ?? mkdtempSync(join(tmpdir(), "amc-p0-27-budget-evidence-"));
 mkdirSync(evidence, { recursive: true });
@@ -113,6 +115,20 @@ describe("P0-27 signed budget evidence integrity and native failure projection",
     await drain(run.runtime.stream(run.spec));
     expect(upstream.sent).toHaveLength(1);
     observations.push({ phase: "healthy-runtime", sessionId: run.session.sessionId, transmitted: upstream.sent.length });
+  });
+
+  test("a signed v2 session seal preserves budget evidence admission", () => {
+    const row = controlRow();
+    const ledger = openLedger(workspace);
+    try {
+      const records = ledger.getAllSessions();
+      const signature = signHexDigest(sessionSealDigest(row.session_id, row.event_hash), getSigningKey(workspace, "ledger-row"));
+      const read = vi.spyOn(ledger, "getAllSessions").mockReturnValue(records.map(record => record.session_id === row.session_id
+        ? { ...record, session_seal_sig: SESSION_SEAL_V2_PREFIX + signature } : record));
+      try {
+        expect(readBudgetEvents(workspace, ledger).map(event => event.id)).toEqual([row.id]);
+      } finally { read.mockRestore(); }
+    } finally { ledger.close(); }
   });
 
   test.each([

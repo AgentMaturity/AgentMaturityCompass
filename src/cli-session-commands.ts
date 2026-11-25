@@ -25,6 +25,7 @@ import type { SessionStoreBackendId } from "./persistence/sessionEventStore.js";
 import { admitKey, buildVerifierReport, withPins } from "./trust/index.js";
 import { fileSha256 } from "./trust/signatureCheck.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, type SessionOrphanFinding } from "./session/sessionOrphanDisposition.js";
+import { SEAL_DOWNGRADE_UNCHECKED } from "./session/sessionSealVerification.js";
 
 interface VerifySessionOptions extends TrustFlags {
   orphans?: boolean;
@@ -36,6 +37,7 @@ type OrphanReason = SessionOrphanFinding["reasonCode"];
 
 const ORPHAN_ACKNOWLEDGEMENTS: Record<OrphanReason, string> = {
   "empty-start": "The start record has no signed events. AMC cannot tell whether any events were signed.",
+  "legacy-empty-seal": "AMC cannot tell an always-empty session from one whose rows were deleted before this version.",
   "missing-lifecycle": "AMC cannot tell whether a missing lifecycle record was lost, removed, or already damaged before removal.",
   "missing-open": "The signed history starts with a different event. AMC cannot tell why the signed session opening is missing.",
   "missing-seal": "The signed close is present. AMC cannot tell whether the closing seal was never saved, was lost, or was removed."
@@ -137,12 +139,14 @@ export function registerSessionCommands(program: Command): void {
         process.exitCode = ledgerExitCode(result, trust, opts);
         return;
       }
-      console.log(renderLedgerVerdict(result, trust.allowUnanchored));
+      console.log(renderLedgerVerdict({ ...result, sealDowngradeChecked: undefined }, trust.allowUnanchored));
       // Say why, as amc verify does: a bare FAILED left the cause untraced (HP-51).
+      const displayedErrors = result.errors.slice(0, 10);
       if (result.errors.length > 0) {
-        for (const error of result.errors.slice(0, 10)) console.log(`- ${oneLineText(error, 1024)}`);
+        for (const error of displayedErrors) console.log(`- ${oneLineText(error, 1024)}`);
         if (result.errors.length > 10) console.log(chalk.gray(`  ... and ${result.errors.length - 10} more`));
       }
+      if (result.sealDowngradeChecked === false && !displayedErrors.includes(SEAL_DOWNGRADE_UNCHECKED)) console.log(SEAL_DOWNGRADE_UNCHECKED);
       printClaimResult(claim, {});
       const { open, released, interrupted, closed } = result.sessions;
       const quarantined = result.sessions.orphans?.filter(finding => finding.disposition === "quarantined") ?? [];

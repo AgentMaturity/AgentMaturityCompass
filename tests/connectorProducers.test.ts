@@ -18,6 +18,7 @@ import { admitNativeUpdate, NativeUpdatePolicyRefused } from "../src/lifecycle/a
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { writeStudioAuditEvent } from "../src/studio/studioAudit.js";
+import { sessionSealDigest, SESSION_SEAL_V2_PREFIX } from "../src/trust/sessionSealFormat.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
@@ -166,10 +167,20 @@ test("committed native update refusals queue once and a queue failure leaves the
   await checkEnqueueFailure(workspace, "UPDATE_POLICY_REFUSED", () => refuseUpdate(workspace));
 });
 
-test("Studio passport failures queue only signed audit references for connectors and preserve the legacy webhook", async () => {
+test.each([1, 2] as const)("Studio passport failures queue only v%i signed audit references and preserve the legacy webhook", async version => {
   const workspace = await fixture();
   const post = vi.spyOn(defaultWebhookHttpClient, "post").mockResolvedValue({ status: 200, body: "" });
+  const read = Ledger.prototype.getSessionById;
+  const snapshot = vi.spyOn(Ledger.prototype, "getSessionById").mockImplementation(function (this: Ledger, id: string) {
+    const record = read.call(this, id);
+    if (!id.startsWith("studio-audit-") || !record?.session_final_event_hash) return record;
+    const tail = record.session_final_event_hash;
+    const sealDigest = version === 2 ? sessionSealDigest(id, tail) : tail;
+    const signature = signHexDigest(sealDigest, getSigningKey(workspace, "ledger-row"));
+    return { ...record, session_seal_sig: (version === 2 ? SESSION_SEAL_V2_PREFIX : "") + signature };
+  });
   const result = writeStudioAuditEvent({ workspace, auditType: passportFailure, payload: { file: marker, ok: false, errors: [marker] } });
+  snapshot.mockRestore();
   const ledger = openLedger(workspace);
   const source = ledger.getEventById(result.eventId);
   try {

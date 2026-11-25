@@ -8,6 +8,7 @@ import type { Incident, IncidentTransition } from "../incidents/incidentTypes.js
 import { getPurposeKeyHistory, getSigningPublicKeyPem } from "../keys/signingKeys.js";
 import { recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import type { AppendEvidenceResult, Ledger } from "../ledger/ledger.js";
+import { verifySessionSealSignature } from "../persistence/sessionRecordVerification.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
@@ -77,7 +78,8 @@ export function publishStudioPassportFailure(ledger: Ledger, sessionId: string, 
       throw new Error("Studio passport audit commitment does not match the sealed record.");
     }
     const key = getSigningPublicKeyPem(workspace, "ledger-row");
-    if (!verifyHexDigest(row.event_hash, row.writer_sig, key) || !verifyHexDigest(row.event_hash, session.session_seal_sig, key)) {
+    if (!verifyHexDigest(row.event_hash, row.writer_sig, key) ||
+        !verifySessionSealSignature(sessionId, row.event_hash, session.session_seal_sig, [key])) {
       throw new Error("Studio passport audit signature refused.");
     }
     const meta = JSON.parse(row.meta_json);

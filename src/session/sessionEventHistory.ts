@@ -19,6 +19,7 @@ import { hasCompleteJsonlRecords } from "./jsonlAppendBoundary.js";
 import { openUpdateSqliteLedger } from "../lifecycle/updateEvidenceReader.js";
 import { visitContainedJsonl, withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { resolveSessionOrphanDispositions, type SessionOrphanFinding } from "./sessionOrphanDisposition.js";
+import { sealDowngradeUnchecked, sessionSealVerification } from "./sessionSealVerification.js";
 
 export { SessionHistoryLimit, SessionHistoryRefused, type SessionHistoryRefusal } from "./sessionHistoryReader.js";
 export interface SessionEventHistoryOptions {
@@ -457,7 +458,8 @@ type HistoryLoadOptions = { readonly trust?: TrustContext } & (
   | { readonly scope?: "strict"; readonly readLimits?: HistoryReadLimits; readonly target?: never }
   | { readonly scope: Exclude<HistoryScope, "strict">; readonly target?: string; readonly readLimits?: never }
 );
-const ORPHAN_CODES = { "empty-start": "MISSING", "missing-lifecycle": "MISSING", "missing-open": "TAMPERED", "missing-seal": "UNSEALED" } as const;
+const ORPHAN_CODES = { "empty-start": "MISSING", "missing-lifecycle": "MISSING", "missing-open": "TAMPERED",
+  "missing-seal": "UNSEALED", "legacy-empty-seal": "TAMPERED" } as const;
 
 function readRecords(reader: ReturnType<typeof openHistoryReader>): SessionRecord[] {
   if (reader.backend === "jsonl") return [...withContainedJsonlReads(() => readSessionRecords(reader.workspace)).values()];
@@ -466,7 +468,7 @@ function readRecords(reader: ReturnType<typeof openHistoryReader>): SessionRecor
   try { return ledger.getAllSessions(); } finally { ledger.close(); }
 }
 
-function lifecycleView(workspace: string, all: readonly EvidenceEvent[], records: readonly SessionRecord[],
+function lifecycleView({ workspace, backend }: ReturnType<typeof openHistoryReader>, all: readonly EvidenceEvent[], records: readonly SessionRecord[],
   scope: HistoryScope, target: string | undefined, findings: readonly SessionOrphanFinding[]) {
   const grouped = new Map<string, EvidenceEvent[]>();
   const byId = new Map(records.map(record => [record.session_id, record]));
@@ -492,15 +494,21 @@ function lifecycleView(workspace: string, all: readonly EvidenceEvent[], records
   }
   const keys = legacyLedgerRowKeys(workspace);
   const missing = new Set(unreadable.filter(entry => entry.code === "MISSING" && !byId.has(entry.sessionId)).map(entry => entry.sessionId));
+  const isolatedLegacyEmpty = new Set(findings.filter(finding => finding.reasonCode === "legacy-empty-seal"
+    && (scope === "list" || finding.disposition === "isolated")).map(finding => finding.sessionId));
+  const cutover = sessionSealVerification(workspace, backend, all);
+  const sealPolicy = { rejectLegacyEmpty: backend === "jsonl", isolatedLegacyEmpty, cutover };
+  const errors: string[] = [];
   if (scope === "list") {
-    for (const issue of unverifiedSeals(workspace, all, checked)) {
+    for (const issue of unverifiedSeals(all, records, keys, sealPolicy)) {
       const previous = unreadable.findIndex(entry => entry.sessionId === issue.sessionId);
       if (previous >= 0) unreadable[previous] = issue; else unreadable.push(issue);
     }
-  } else {
-    const errors: string[] = [];
-    verifySessionRecords(all, records, keys, errors, missing);
-    if (errors.length) historyRefuse("TAMPERED", "Persisted lifecycle seals failed verification; no rows were returned.");
+  } else verifySessionRecords(all, records, keys, errors, missing, sealPolicy);
+  const downgrade = cutover.finish(errors, records);
+  if (errors.length) historyRefuse("TAMPERED", "Persisted lifecycle seals failed verification; no rows were returned.");
+  if (sealDowngradeUnchecked(downgrade)) {
+    historyRefuse("UNREADABLE", "The seal downgrade check could not be completed on this machine; no rows were returned.");
   }
   return { unreadable, checked };
 }
@@ -559,7 +567,7 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
       sessionRecords: records, scope, ...(target === undefined ? {} : { targetSessionId: target }) });
     // Strict history has always projected sessions backed by rows. A workspace verdict checks expired record-only starts separately.
     const findings = scope === "strict" ? resolved.findings.filter(finding => finding.reasonCode !== "empty-start") : resolved.findings;
-    const { checked, unreadable } = lifecycleView(reader.workspace, all, records, scope, target, findings);
+    const { checked, unreadable } = lifecycleView(reader, all, records, scope, target, findings);
     const hidden = new Set(unreadable.map(entry => entry.sessionId));
     // Continuation controls still inspect signed parent and child rows, even for unreadable sessions.
     const readable = scope === "list" ? all.filter(row => !hidden.has(row.session_id)) : all;
@@ -591,7 +599,7 @@ function strictRowHistory(options: SessionEventHistoryOptions, reader: ReturnTyp
     if (!eventSessionIds.has(record.session_id)) assertHistoryRecord(record, record.session_id);
   }
   const result = (options.verifyPayloads ? verifyStoredSessionEvents : verifyStoredSessionEventMetadata)(reader.workspace, all,
-    { sessionRecords: records, ...pin });
+    { sessionRecords: records, sealBackend: reader.backend, ...pin });
   if (!result.ok || result.trustRoot.monitorFingerprint === null) {
     historyRefuse("TAMPERED", "Persisted evidence failed native signature, chain, seal or requested payload verification; no rows were returned.");
   }
@@ -628,16 +636,16 @@ function historyResult(options: SessionEventHistoryOptions, reader: ReturnType<t
 }
 
 /** Per session, the checks verifySessionRecords makes for the whole store: a seal must sign that session's last event. */
-function unverifiedSeals(workspace: string, all: readonly EvidenceEvent[], records: readonly SessionRecord[]): UnreadableSession[] {
+function unverifiedSeals(all: readonly EvidenceEvent[], records: readonly SessionRecord[], keys: string[],
+  policy: Parameters<typeof verifySessionRecords>[5]): UnreadableSession[] {
   const rowsBy = new Map<string, EvidenceEvent[]>();
   for (const row of all) {
     const rows = rowsBy.get(row.session_id);
     if (rows === undefined) rowsBy.set(row.session_id, [row]); else rows.push(row);
   }
-  const keys = legacyLedgerRowKeys(workspace);
   return records.flatMap(record => {
     const errors: string[] = [];
-    verifySessionRecords(rowsBy.get(record.session_id) ?? [], [record], keys, errors);
+    verifySessionRecords(rowsBy.get(record.session_id) ?? [], [record], keys, errors, undefined, policy);
     return errors.length === 0 ? [] : [{ sessionId: record.session_id, code: "TAMPERED" as const, reason: unreadableSessionReason("TAMPERED") }];
   });
 }

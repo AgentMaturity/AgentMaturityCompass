@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { gatewayConfigSchema, type GatewayConfig } from "../src/gateway/config.js";
 import { checkUpstreamEgress, pinnedLookup, prepareFieldGuard, requestFieldRefusal } from "../src/gateway/requestFieldGuard.js";
+import { verifyFreshSessionSeal } from "./helpers/sessionSealV2.js";
 
 const FIELD = "dsh_session_log";
 const SOURCE = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
@@ -314,7 +315,9 @@ test("a signed leased real gateway forwards safe bodies and refuses top-level fi
     }
     const session = sessions.find(row => row.session_id === observed.gatewaySessionId);
     expect(session).toBeDefined();
-    expect(verify(null, Buffer.from(String(session!.session_final_event_hash), "hex"), String(keys.monitor), Buffer.from(String(session!.session_seal_sig), "base64"))).toBe(true);
+    const tail = events.filter(row => row.session_id === observed.gatewaySessionId).at(-1);
+    expect(session!.session_final_event_hash).toBe(tail?.event_hash);
+    expect(verifyFreshSessionSeal(String(observed.gatewaySessionId), String(tail?.event_hash), String(session!.session_seal_sig), String(keys.monitor))).toBe(true);
     expect(JSON.stringify(cold)).not.toContain(String(cfg.secret));
     for (const row of selected) expect(sha(readFileSync(row.path))).toBe(row.sha256);
     write(join(root, "public-observation.json"), { sourceRoot: SOURCE, selected, children, keys, observed, cold });

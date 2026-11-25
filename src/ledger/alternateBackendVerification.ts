@@ -25,15 +25,17 @@ import { hasCompleteJsonlRecords } from "../session/jsonlAppendBoundary.js";
 import { openHistoryReader } from "../session/sessionHistoryReader.js";
 import { containedExists } from "../utils/containedFs.js";
 import type { TrustContext } from "../trust/trustContext.js";
+import { sessionSealVerification, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 
 type ReportQuarantine = (report: ReturnType<typeof resolveSessionOrphanDispositions>) => void;
+type ReportSeals = (report: SessionSealDowngradeStatus) => void;
 
 export function verifyAlternateBackendEvidence(
   workspace: string,
   expectedMonitorFingerprint: string | null,
   trust?: TrustContext,
   liveness: { readonly now: number; readonly legacyStaleAfterMs?: number } = { now: Date.now() },
-  onQuarantine?: ReportQuarantine
+  onQuarantine?: ReportQuarantine, onSeals?: ReportSeals
 ): string[] {
   const marker = readSessionStoreMarker(workspace);
   if (marker === "postgres") return verifyPostgresEvidence(workspace, expectedMonitorFingerprint, trust);
@@ -47,7 +49,7 @@ export function verifyAlternateBackendEvidence(
     if (!containedExists(workspace, ".amc/jsonl/sessions.jsonl")) {
       return ["jsonl session lifecycle log is missing; restore the original session records"];
     }
-    return verifyJsonlEvidence(workspace, expectedMonitorFingerprint, trust, liveness, onQuarantine);
+    return verifyJsonlEvidence(workspace, expectedMonitorFingerprint, trust, liveness, onQuarantine, onSeals);
   } catch {
     // Native diagnostics may include private filesystem paths or key/provider details.
     return ["jsonl session store could not be read: unreadable or unauthenticated evidence"];
@@ -56,7 +58,7 @@ export function verifyAlternateBackendEvidence(
 
 function verifyJsonlEvidence(workspace: string, expectedMonitorFingerprint: string | null, trust: TrustContext | undefined,
   liveness: { readonly now: number; readonly legacyStaleAfterMs?: number },
-  onQuarantine?: ReportQuarantine): string[] {
+  onQuarantine?: ReportQuarantine, onSeals?: ReportSeals): string[] {
   const root = realpathSync(workspace);
   const reader = openHistoryReader(root, root);
   try {
@@ -67,7 +69,7 @@ function verifyJsonlEvidence(workspace: string, expectedMonitorFingerprint: stri
       const rows = reader.store.readAllEvents();
       const records = [...readSessionRecords(workspace).values()];
       const stored = verifyStoredSessionEvents(workspace, rows, {
-        trust, ...(onQuarantine === undefined ? { sessionRecords: records } : {}),
+        trust, ...(onQuarantine === undefined ? { sessionRecords: records, sealBackend: "jsonl" as const } : {}),
         ...(expectedMonitorFingerprint ? { expectedMonitorFingerprint } : {})
       });
       const errors = [...stored.errors, ...sessionLifecycleIdentityErrors(rows, records)];
@@ -76,7 +78,13 @@ function verifyJsonlEvidence(workspace: string, expectedMonitorFingerprint: stri
       const accepted = new Set(resolved?.findings.filter(row => row.disposition === "quarantined").map(row => row.sessionId));
       if (onQuarantine) {
         const missing = new Set(resolved?.findings.filter(row => row.reasonCode === "missing-lifecycle" && row.disposition === "quarantined").map(row => row.sessionId));
-        verifySessionRecords(rows, records, legacyLedgerRowKeys(workspace), errors, missing);
+        const isolatedLegacyEmpty = new Set(resolved?.findings
+          .filter(row => row.reasonCode === "legacy-empty-seal" && row.disposition === "quarantined").map(row => row.sessionId));
+        const cutover = sessionSealVerification(workspace, "jsonl", rows);
+        verifySessionRecords(rows, records, legacyLedgerRowKeys(workspace), errors, missing, { rejectLegacyEmpty: true, isolatedLegacyEmpty, cutover });
+        onSeals?.(cutover.finish(errors));
+      } else if (stored.sealDowngradeChecked !== undefined) {
+        onSeals?.({ sealDowngradeChecked: stored.sealDowngradeChecked, sealDowngradeRequired: stored.sealDowngradeRequired === true });
       }
       const orphans = findSessionLifecycleOrphans(rows, records, liveness.now, liveness.legacyStaleAfterMs);
       errors.push(...orphans.filter(orphan => orphan.reasonCode !== "missing-lifecycle" && !accepted.has(orphan.sessionId)).map(describeSessionOrphan));

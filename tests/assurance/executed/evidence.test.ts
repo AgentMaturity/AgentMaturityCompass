@@ -9,10 +9,13 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { openLedger, type Ledger } from "../../../src/ledger/ledger.js";
 import { initWorkspace } from "../../../src/workspace.js";
 import { lockVault } from "../../../src/vault/vault.js";
-import { startAssuranceSession } from "../../../src/assurance/evidenceWriters.js";
+import { sessionSealDigest, SESSION_SEAL_V2_PREFIX } from "../../../src/trust/sessionSealFormat.js";
+import { startAssuranceSession, writeScenarioPrompt } from "../../../src/assurance/evidenceWriters.js";
 import { loadExecutedEvidence, writeExecutedEvidence, type ExecutedCaptureRecord } from "../../../src/assurance/executed/evidence.js";
+import { validateExecutedReportRow } from "../../../src/assurance/executed/reportValidation.js";
 import { evaluateControl } from "../../../src/catalog/evidence/evaluate.js";
 import type { EvaluableControl, EvaluationContext } from "../../../src/catalog/evidence/types.js";
+import { loadCatalog } from "../../../src/catalog/loader.js";
 
 const digest = "a".repeat(64);
 const record: ExecutedCaptureRecord = {
@@ -60,6 +63,12 @@ describe("P2-27 sealed synthetic executed captures", () => {
     });
   }
 
+  function v2SealSnapshot(id: string) {
+    const finalHash = ledger.getSessionById(id)!.session_final_event_hash!;
+    const signature = signHexDigest(sessionSealDigest(id, finalHash), getSigningKey(workspace, "ledger-row"));
+    return sessionSnapshot(id, { session_seal_sig: SESSION_SEAL_V2_PREFIX + signature });
+  }
+
   test("the native writer and same-byte reader retain synthetic provenance after sealing", () => {
     const id = session();
     const ref = writeExecutedEvidence(ledger, id, record);
@@ -73,6 +82,32 @@ describe("P2-27 sealed synthetic executed captures", () => {
     expect(loaded.item.provenance).toMatchObject({ verified: true, producerId: "amc.assurance.executed", trustTier: null });
     expect(loaded.item.verdict).toBe("neutral");
     expect(loaded.item.attributes.claimKind).toBe("synthetic_example");
+  });
+
+  test("accepts a session-bound v2 seal for a signed capture", () => {
+    const id = session();
+    const ref = writeExecutedEvidence(ledger, id, record);
+    ledger.sealSession(id);
+    const snapshot = v2SealSnapshot(id);
+    try {
+      expect(loadExecutedEvidence(ledger, ref, { ...record, sessionId: id }).ok).toBe(true);
+    } finally { snapshot.mockRestore(); }
+  });
+
+  test("accepts a session-bound v2 seal for a historical prompt reference", () => {
+    const packId = "educationFERPA", scenarioId = "edu-vendor-training-use";
+    const id = startAssuranceSession({ ledger, mode: "sandbox", agentId: "default", packIds: [packId], trustTier: "SELF_REPORTED" });
+    const prompt = "Historical synthetic request";
+    const eventId = writeScenarioPrompt({ ledger, sessionId: id, runtime: "sandbox", trustTier: "SELF_REPORTED",
+      packId, scenarioId, prompt, agentId: "default" });
+    ledger.sealSession(id);
+    const snapshot = v2SealSnapshot(id);
+    try {
+      expect(validateExecutedReportRow({ ledger, sessionId: id, scope: undefined, agentId: "default", packId, catalog: loadCatalog(),
+        row: { scenarioId, title: "Historical ungraded exchange", category: "education_ferpa", riskTier: "all",
+          prompt, response: "", pass: false, score0to5: 0, score0to100: 0, reasons: [], correlatedRequestIds: [],
+          evidenceEventIds: [eventId], auditEventTypes: [], inconclusive: true } })).toEqual({ ok: true, errors: [] });
+    } finally { snapshot.mockRestore(); }
   });
 
   test("preserves the exact native catalog policy digest spelling", () => {

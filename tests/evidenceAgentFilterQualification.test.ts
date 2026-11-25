@@ -12,6 +12,7 @@ import { lockVault } from "../src/vault/vault.js";
 import { workspaceKeyPem } from "./helpers/trustContext.js";
 import type { EvidenceEventType } from "../src/types.js";
 import { nativeMeta } from "./helpers/nativeEnvelope.js";
+import { verifyFreshSessionSeal } from "./helpers/sessionSealV2.js";
 
 const roots: string[] = [], records: Array<Record<string, unknown>> = [];
 let evidence: string;
@@ -52,23 +53,23 @@ function createFixture(name: string, tagged = false): Fixture {
       meta: eventType.includes("/") ? nativeMeta(ledger.getAllEvents(), sessionId, typeMeta) : typeMeta });
     f.all.push(id); return id;
   };
-  const start = (sessionId: string) => {
+  const start = (sessionId: string, binaryPath = "p0-27-seeded-collector") => {
     if (!ledger.getSessionById(sessionId)) ledger.startSession({ sessionId, runtime: "unknown",
-      binaryPath: "p0-27-seeded-collector", binarySha256: sha256Hex("owned seeded collector") });
+      binaryPath, binarySha256: sha256Hex("owned seeded collector") });
   };
   try {
     expect(ledger.getAllEvents()).toHaveLength(0);
     if (tagged) {
-      start("system");
+      start("system", "default");
       f.system.push(append("system", "tagged-system-open", "session/open", { agentId: "default" }));
       f.system.push(append("system", "untagged-system-tail", "stdout", {}));
       f.system.push(append("system", "tagged-system-snake", "stdout", { agent_id: "default" }));
       ledger.sealSession("system"); f.expected = [];
     } else {
-      start(f.ownedSession); f.expected.push(append(f.ownedSession, "owned-open", "session/open", { agentId: "default" }));
+      start(f.ownedSession, "default"); f.expected.push(append(f.ownedSession, "owned-open", "session/open", { agentId: "default" }));
       for (let i = 0; i < 24; i++) f.expected.push(append(f.ownedSession, `owned-${i}`, "stdout", {}));
       f.expected.push(append(f.ownedSession, "owned-close", "session/close", {})); ledger.sealSession(f.ownedSession);
-      const foreign = `p0-27-${name}-foreign`; start(foreign);
+      const foreign = `p0-27-${name}-foreign`; start(foreign, "other");
       f.foreign.push(append(foreign, "foreign-open", "session/open", { agentId: "other" }));
       for (let i = 0; i < 3; i++) f.foreign.push(append(foreign, `foreign-${i}`, "stdout", {}));
       f.foreign.push(append(foreign, "foreign-close", "session/close", {})); ledger.sealSession(foreign);
@@ -85,14 +86,17 @@ function createFixture(name: string, tagged = false): Fixture {
     const events = ledger.getAllEvents(); expect(events.map(row => row.id)).toEqual(f.all);
     for (const row of events) expect(verify(null, Buffer.from(row.event_hash, "hex"), monitorPem, Buffer.from(row.writer_sig, "base64"))).toBe(true);
     const sessions = ledger.getAllSessions();
-    for (const session of sessions) expect(verify(null, Buffer.from(session.session_final_event_hash!, "hex"), monitorPem,
-      Buffer.from(session.session_seal_sig!, "base64"))).toBe(true);
+    for (const session of sessions) {
+      const tail = events.filter(event => event.session_id === session.session_id).at(-1);
+      expect(session.session_final_event_hash).toBe(tail?.event_hash);
+      expect(verifyFreshSessionSeal(session.session_id, tail?.event_hash ?? null, session.session_seal_sig, monitorPem)).toBe(true);
+    }
     records.push({ kind: "genuine-fixture", name, monitorId, pinCapturedBeforeRows: true, events, sessions,
       expectedIds: f.expected, allIds: f.all, independentEd25519RowsAndSeals: true });
   } finally { ledger.close(); }
   const integrity = verifyLedgerIntegrity(workspace, { expectedMonitorFingerprint: monitorId, trust });
   records.push({ kind: "pinned-integrity", name, integrity });
-  expect(integrity.chain.ok).toBe(true); expect(integrity.trustRoot.anchored).toBe(true);
+  expect(integrity.chain.ok, integrity.chain.errors.join("\n")).toBe(true); expect(integrity.trustRoot.anchored).toBe(true);
   return f;
 }
 

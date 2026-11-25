@@ -1,11 +1,11 @@
 import type { EvidenceEvent, SessionRecord } from "../types.js";
-import { findSessionLifecycleOrphans, verifySessionRecords } from "../persistence/sessionRecordVerification.js";
+import { findSessionLifecycleOrphans, isLegacyEmptySeal, LEGACY_EMPTY_SEAL_REASON, verifySessionRecords } from "../persistence/sessionRecordVerification.js";
 import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { gatewaySealWitnesses } from "../ledger/interruptedSessions.js";
 import type { SessionStoreBackendId } from "../persistence/sessionEventStore.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
-import { readSessionQuarantineJournal } from "./sessionQuarantineJournal.js";
+import { readSessionQuarantineJournal, type SessionQuarantineStatement } from "./sessionQuarantineJournal.js";
 
 export const VERIFIED_WITH_QUARANTINE = "verified-with-quarantine";
 export const QUARANTINE_ROLLBACK_UNCHECKED = "Quarantine is present. Rollback of a later reversal cannot be checked on this machine.";
@@ -18,7 +18,7 @@ export interface QuarantineVerification {
 
 export interface SessionOrphanFinding {
   readonly sessionId: string;
-  readonly reasonCode: "missing-lifecycle" | "missing-open" | "missing-seal" | "empty-start";
+  readonly reasonCode: SessionQuarantineStatement["reasonCode"];
   readonly reason: string;
   readonly snapshotDigest: string;
   readonly disposition: "unresolved" | "isolated" | "quarantined" | "changed";
@@ -35,6 +35,18 @@ interface DispositionInput {
   readonly legacyStaleAfterMs?: number;
 }
 
+function legacyEmptyFindings(input: DispositionInput) {
+  if (input.backend !== "jsonl") return [];
+  const candidates = input.sessionRecords.filter(isLegacyEmptySeal);
+  if (candidates.length === 0) return [];
+  const rowless = new Set(candidates.map(record => record.session_id));
+  for (const event of input.events) rowless.delete(event.session_id);
+  return candidates.filter(record => rowless.has(record.session_id)).map(record => ({
+    sessionId: record.session_id, reasonCode: "legacy-empty-seal" as const, reason: LEGACY_EMPTY_SEAL_REASON,
+    events: [], record
+  }));
+}
+
 /** The caller must authenticate the complete event snapshot before resolving its lifecycle. */
 export function resolveSessionOrphanDispositions(input: DispositionInput): {
   findings: readonly SessionOrphanFinding[];
@@ -48,7 +60,8 @@ export function resolveSessionOrphanDispositions(input: DispositionInput): {
     : { latest: new Map<string, never>(), warnings: [] as string[], rollbackChecked: false };
   const seen = new Set<string>();
   const witnesses = gatewaySealWitnesses(input.events);
-  const findings = findSessionLifecycleOrphans(input.events, input.sessionRecords, input.now ?? Date.now(), input.legacyStaleAfterMs)
+  const incomplete = findSessionLifecycleOrphans(input.events, input.sessionRecords, input.now ?? Date.now(), input.legacyStaleAfterMs);
+  const findings = [...incomplete, ...legacyEmptyFindings(input)]
     .filter(orphan => {
       const witnessed = witnesses.get(orphan.sessionId);
       if (witnessed && orphan.record?.session_final_event_hash !== witnessed.finalHash) return false;

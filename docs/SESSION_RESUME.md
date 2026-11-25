@@ -103,6 +103,30 @@ signed record and reports any remaining damage in the workspace check.
 
 ## JSONL recovery boundary
 
+After upgrading, JSONL verification may flag an older sealed session with no events. The old seal attests to a fixed
+empty value shared by all sessions. AMC cannot tell an always-empty session from one whose rows were deleted before
+this version. Verification fails for that session. Export and `--continue` still work on intact sessions and show a notice.
+Run `amc session verify --orphans` to review the finding. If you choose to acknowledge it, run
+`amc session verify --quarantine SESSION_ID` from the owner's terminal. Quarantine preserves the original evidence
+and leaves that session's verification failed. The workspace reports the quarantined session using the exit codes
+described above.
+
+The new seal signs the session ID and either its last event hash or an explicit empty value. An older seal on a
+nonempty session can still be checked against its authenticated last event. SQLite continues to accept older empty
+seals when its global chain verifies.
+
+AMC keeps the first seal-format checkpoint in the operator's local AMC home for each store. SQLite records it after
+the first new seal commits. JSONL records it under the writer lock. When a workspace verifier sees both formats in
+one store, a verdict that relies on accepting a legacy seal for that store needs the checkpoint. A legacy session
+with events needs its first signed event in the checkpointed prefix. For a rowless legacy SQLite session, the
+checkpoint records which exact lifecycle records were already present. A quarantined JSONL empty seal remains a
+finding and does not supply verified legacy evidence.
+
+A verifier without the checkpoint prints that the seal downgrade check is unchecked and reports
+`sealDowngradeChecked: false` in JSON. Legacy-only history and checks that rely solely on session-bound seals can
+still pass their signature and chain checks. A mixed-format verdict that needs the missing checkpoint exits 3 with
+`ok: false`. Restore the original checkpoint before sealing new sessions in an already upgraded store.
+
 JSONL has one writer per workspace, not one per session. All current JSONL writers
 hold a process-lifetime exclusive kernel mutex. AMC uses its existing SQLite
 binding for the separate `writer.lock.coordination.sqlite` mutex file beside the

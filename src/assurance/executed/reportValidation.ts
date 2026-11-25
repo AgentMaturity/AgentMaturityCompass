@@ -1,7 +1,7 @@
 import { ledgerChainError } from "../../catalog/evidence/mappingAdapter.js";
 import { eventMeta } from "../../claims/evidenceProvenance.js";
-import { verifyHexDigestAny } from "../../crypto/keys.js";
 import { legacyLedgerRowKeys } from "../../keys/operationalLedgerReader.js";
+import { verifySessionSealSignature } from "../../persistence/sessionRecordVerification.js";
 import type { TrustContext } from "../../trust/trustContext.js";
 /** Replay authenticated seeded captures before any native inconclusive-row skip. */
 import { z } from "zod";
@@ -47,7 +47,8 @@ function authenticHistoricalReferences(input: {
     const session = snapshot.session, last = snapshot.events.filter(event => event.session_id === input.sessionId).at(-1);
     if (!session || session.binary_path !== "amc-assurance-runner" || session.ended_ts === null ||
         !session.session_final_event_hash || session.session_final_event_hash !== last?.event_hash ||
-        !session.session_seal_sig || !verifyHexDigestAny(session.session_final_event_hash, session.session_seal_sig, keys)) return false;
+        !session.session_seal_sig ||
+        !verifySessionSealSignature(input.sessionId, session.session_final_event_hash, session.session_seal_sig, keys)) return false;
     return ids.every((id, index) => {
       const event = snapshot.events.find(candidate => candidate.id === id);
       if (!event || event.session_id !== input.sessionId || !["sandbox", "any"].includes(event.runtime) ||

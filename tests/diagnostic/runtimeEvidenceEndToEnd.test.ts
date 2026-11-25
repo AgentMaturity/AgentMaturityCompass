@@ -26,6 +26,7 @@ import { blobCurrentKeyPath, blobCurrentKeySigPath, ensureBlobKey, verifyBlobCur
 import { defaultToolsConfig } from "../../src/toolhub/toolsSchema.js";
 import { initToolsConfig, loadVerifiedToolsConfigSnapshot } from "../../src/toolhub/toolhubValidators.js";
 import { readSessionRootDescriptor } from "../../src/transparency/sessionRootDescriptor.js";
+import { decodeSessionSeal } from "../../src/trust/sessionSealFormat.js";
 import { loadTrustContext } from "../../src/trust/trustContext.js";
 import type { EvidenceEvent, SessionRecord } from "../../src/types.js";
 import { dayKey } from "../../src/utils/time.js";
@@ -34,6 +35,13 @@ import { initWorkspace } from "../../src/workspace.js";
 
 const CHECKOUT = realpathSync(fileURLToPath(new URL("../../", import.meta.url)));
 const hash = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
+
+function verifiesNewSeal(session: SessionRecord, monitorPem: string): boolean {
+  const tail = session.session_final_event_hash;
+  const seal = decodeSessionSeal(session.session_seal_sig ?? "");
+  return tail !== null && seal?.version === 2
+    && verifyHexDigest(hash(JSON.stringify(["amc.session-seal", 2, session.session_id, tail])), seal.signature, monitorPem);
+}
 
 function filePin(path: string) {
   const physicalPath = realpathSync(path);
@@ -296,8 +304,7 @@ it("binds real allowed and denied native reads from two sealed sessions to the s
       facts.roots = roots;
       facts.sessions = sessions.map((session) => ({ sessionId: session.session_id, ended: session.ended_ts !== null,
         sealPresent: session.session_final_event_hash !== null && session.session_seal_sig !== null,
-        sealSignatureValid: session.session_final_event_hash !== null && session.session_seal_sig !== null
-          && verifyHexDigest(session.session_final_event_hash, session.session_seal_sig, monitorPem) }));
+        sealSignatureValid: verifiesNewSeal(session, monitorPem) }));
       const parsed = events.map((event) => parseEvidenceEventWith(event, () => ({ trustList: trust })));
       const callIds = new Set(calls.map((call) => call.callId));
       const audits = parsed.filter((event) => event.event_type === "audit" && callIds.has(String(event.meta.callId))
@@ -348,8 +355,7 @@ it("binds real allowed and denied native reads from two sealed sessions to the s
       expect([...verified.sessions.closed].sort()).toEqual([...sessionIds].sort());
       expect(verified.sessions.open.length + verified.sessions.released.length + verified.sessions.interrupted.length).toBe(0);
       expect(sessions.length).toBe(2);
-      expect(sessions.every((session) => session.ended_ts !== null && session.session_final_event_hash !== null && session.session_seal_sig !== null
-        && verifyHexDigest(session.session_final_event_hash, session.session_seal_sig, monitorPem))).toBe(true);
+      expect(sessions.every((session) => session.ended_ts !== null && verifiesNewSeal(session, monitorPem))).toBe(true);
       expect(facts.allWriterSignaturesValid).toBe(true);
       expect(roots.every((root) => root.lifecycle === "closed" && root.monitorKeyFingerprint === monitorFingerprint && root.turnCount === 1 && root.sealCount === 1
         && root.eventCount === events.filter((event) => event.session_id === root.sessionId).length)).toBe(true);

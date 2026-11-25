@@ -4,9 +4,9 @@ import type { EvidenceItem } from "../../catalog/evidence/types.js";
 import { z } from "zod";
 import { ledgerChainError } from "../../catalog/evidence/mappingAdapter.js";
 import { effectiveTrustTier, eventMeta, readerTrustFor } from "../../claims/evidenceProvenance.js";
-import { verifyHexDigestAny } from "../../crypto/keys.js";
 import { getPurposeKeyHistory } from "../../keys/signingKeys.js";
 import { legacyLedgerRowKeys, type OperationalEvidenceOptions } from "../../keys/operationalLedgerReader.js";
+import { verifySessionSealSignature } from "../../persistence/sessionRecordVerification.js";
 import { verifyReceipt } from "../../receipts/receipt.js";
 import { canonicalize } from "../../utils/json.js";
 import { sha256Hex } from "../../utils/hash.js";
@@ -95,7 +95,9 @@ export function loadExecutedEvidence(ledger: Ledger, ref: ExecutedEvidenceRefere
     const last = events.filter(row => row.session_id === event.session_id).at(-1);
     if (!session || session.binary_path !== "amc-assurance-runner" || session.ended_ts === null
       || !session.session_final_event_hash || !session.session_seal_sig || session.session_final_event_hash !== last?.event_hash
-      || !verifyHexDigestAny(session.session_final_event_hash, session.session_seal_sig, keys)) return reject("Capture session is not sealed");
+      || !verifySessionSealSignature(event.session_id, session.session_final_event_hash, session.session_seal_sig, keys)) {
+      return reject("Capture session is not sealed");
+    }
     if (![session.started_ts, session.ended_ts, event.ts, last?.ts].every(value => Number.isSafeInteger(value) && Number(value) >= 0)
       || event.ts < session.started_ts || event.ts > session.ended_ts || (last?.ts ?? -1) < session.started_ts
       || (last?.ts ?? Infinity) > session.ended_ts) return reject("Capture session time bounds are invalid");

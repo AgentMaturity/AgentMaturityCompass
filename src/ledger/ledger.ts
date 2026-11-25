@@ -39,6 +39,8 @@ import { queueEvidenceEventSpan } from "../observability/otelExporter.js";
 import { buildRetentionProofIndex, type RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { verifyAmcConfigSignature } from "../config/amcConfigSignature.js";
 import type { SessionWriteFence } from "../session/sessionOwnership.js";
+import { completeSqliteSessionSealBoundary, stageSqliteSessionSealBoundary } from "../session/sessionSealBoundary.js";
+import { SESSION_SEAL_V2_PREFIX, sessionSealDigest } from "../trust/sessionSealFormat.js";
 import { assertLedgerSessionAppend, assertLedgerSessionBatch, assertSessionNamespace, runImmediateTransaction } from "./ledgerSessionTransactions.js";
 
 export interface AppendEvidenceInput {
@@ -945,32 +947,17 @@ export class Ledger {
 
   sealSession(sessionId: string): void {
     this.assertTrustedWriter();
-    const row = this.db
-      .prepare(
-        `SELECT event_hash FROM evidence_events
-         WHERE session_id = ?
-         ORDER BY rowid DESC
-         LIMIT 1`
-      )
-      .get(sessionId) as { event_hash: string } | undefined;
-
-    const finalHash = row?.event_hash ?? sha256Hex("EMPTY_SESSION");
-    const sealSig = this.signMonitorDigest(finalHash);
-
-    this.db
-      .prepare(
-        `UPDATE sessions
-         SET ended_ts = @ended_ts,
-             session_final_event_hash = @session_final_event_hash,
-             session_seal_sig = @session_seal_sig
-         WHERE session_id = @session_id`
-      )
-      .run({
-        ended_ts: Date.now(),
-        session_final_event_hash: finalHash,
-        session_seal_sig: sealSig,
-        session_id: sessionId
-      });
+    this.runImmediateTransaction(() => {
+      const row = this.db.prepare(`SELECT event_hash FROM evidence_events
+        WHERE session_id = ? ORDER BY rowid DESC LIMIT 1`).get(sessionId) as { event_hash: string } | undefined;
+      const finalHash = row?.event_hash ?? sha256Hex("EMPTY_SESSION");
+      const sealSig = this.unsignedSignatures ? "unsigned"
+        : SESSION_SEAL_V2_PREFIX + this.signMonitorDigest(sessionSealDigest(sessionId, row?.event_hash ?? null));
+      const changed = this.db.prepare(`UPDATE sessions SET ended_ts = ?, session_final_event_hash = ?, session_seal_sig = ?
+        WHERE session_id = ?`).run(Date.now(), finalHash, sealSig, sessionId).changes;
+      if (changed !== 0 && !this.unsignedSignatures) stageSqliteSessionSealBoundary(this.workspace, this.db, sessionId, sealSig);
+    });
+    if (!this.unsignedSignatures) completeSqliteSessionSealBoundary(this.workspace);
   }
 
   insertRun(record: Omit<RunRecord, "ts"> & { ts?: number }): void {

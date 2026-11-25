@@ -44,6 +44,9 @@ import { verifyStoredSessionEventMetadata } from "../sessionStoreVerification.js
 import { sessionLifecycleIdentityErrors, verifySessionRecords } from "../sessionRecordVerification.js";
 import { nativeContinuationTarget } from "../../session/jsonlContinuation.js";
 import { resolveSessionOrphanDispositions } from "../../session/sessionOrphanDisposition.js";
+import { recordSessionSealBoundary } from "../../session/sessionSealBoundary.js";
+import { sealDowngradeUnchecked, sessionSealVerification } from "../../session/sessionSealVerification.js";
+import { SESSION_SEAL_V2_PREFIX, sessionSealDigest } from "../../trust/sessionSealFormat.js";
 import { legacyLedgerRowKeys } from "../../keys/operationalLedgerReader.js";
 import { withContainedJsonlReads } from "./containedJsonl.js";
 import { ensureSigningKeys, signHexDigestWith } from "../../crypto/keys.js";
@@ -80,15 +83,20 @@ import {
 
 function authenticatesWriterHistory(workspace: string, prior: readonly EvidenceEvent[], records: readonly SessionRecord[], target?: string): boolean {
   const trust = workspaceSelfTrust(workspace);
-  if (target === undefined) return verifyStoredSessionEventMetadata(workspace, prior, { sessionRecords: records, trust }).ok;
+  if (target === undefined) {
+    const verification = verifyStoredSessionEventMetadata(workspace, prior, { sessionRecords: records, sealBackend: "jsonl", trust });
+    return verification.ok && !sealDowngradeUnchecked(verification);
+  }
   if (!verifyStoredSessionEventMetadata(workspace, prior, { trust }).ok || sessionLifecycleIdentityErrors(prior, records).length) return false;
   const { findings } = resolveSessionOrphanDispositions({ workspace, backend: "jsonl", events: prior,
     sessionRecords: records, scope: "continuation", targetSessionId: target });
   if (findings.some(finding => finding.sessionId === target)) return false;
   const missing = new Set(findings.filter(finding => finding.reasonCode === "missing-lifecycle").map(finding => finding.sessionId));
+  const isolatedLegacyEmpty = new Set(findings.filter(finding => finding.reasonCode === "legacy-empty-seal").map(finding => finding.sessionId));
+  const cutover = sessionSealVerification(workspace, "jsonl", prior);
   const errors: string[] = [];
-  verifySessionRecords(prior, records, legacyLedgerRowKeys(workspace), errors, missing);
-  return errors.length === 0;
+  verifySessionRecords(prior, records, legacyLedgerRowKeys(workspace), errors, missing, { rejectLegacyEmpty: true, isolatedLegacyEmpty, cutover });
+  return !sealDowngradeUnchecked(cutover.finish(errors)) && errors.length === 0;
 }
 
 export class JsonlSessionEventStore implements SessionEventStore {
@@ -155,7 +163,7 @@ export class JsonlSessionEventStore implements SessionEventStore {
         const prior = withContainedJsonlReads(() => readEventRows(workspace));
         const records = [...withContainedJsonlReads(() => readSessionRecords(workspace)).values()];
         target = nativeContinuationTarget(workspace, options.beforeWriterOpen);
-        if (prior.length && !authenticatesWriterHistory(workspace, prior, records, target)) {
+        if ((prior.length > 0 || records.some(record => record.ended_ts !== null)) && !authenticatesWriterHistory(workspace, prior, records, target)) {
           throw new Error("JSONL writer refused: existing history failed authentication; restore the original evidence before appending");
         }
         options.beforeWriterOpen?.();
@@ -248,19 +256,23 @@ export class JsonlSessionEventStore implements SessionEventStore {
 
   sealSession(sessionId: string): SessionStoreSeal {
     this.assertWritable(sessionId);
-    const record = readSessionRecords(this.workspace).get(sessionId);
+    const records = withContainedJsonlReads(() => readSessionRecords(this.workspace));
+    const record = records.get(sessionId);
     if (record === undefined) {
       throw new Error(`cannot seal unknown session: ${sessionId}`);
     }
     if (record.session_final_event_hash !== null || record.session_seal_sig !== null) {
       throw new Error(SESSION_STORE_SEALED);
     }
-    const events = this.readSessionEvents(sessionId);
-    // Mirrors the ledger: a session with no events seals to a fixed sentinel
-    // digest rather than to nothing, so the sealed/unsealed distinction never
-    // depends on an empty string.
-    const finalEventHash = events[events.length - 1]?.event_hash ?? EMPTY_SESSION_SEAL_DIGEST;
-    const sealSig = this.signMonitorDigest(finalEventHash);
+    const events = withContainedJsonlReads(() => readEventRows(this.workspace));
+    let tail: string | null = null;
+    for (const event of events) if (event.session_id === sessionId) tail = event.event_hash;
+    const finalEventHash = tail ?? EMPTY_SESSION_SEAL_DIGEST;
+    const sealSig = this.unsignedSignatures ? "unsigned"
+      : SESSION_SEAL_V2_PREFIX + this.signMonitorDigest(sessionSealDigest(sessionId, tail));
+    if (!this.unsignedSignatures) recordSessionSealBoundary(this.workspace, "jsonl", {
+      eventCount: events.length, eventHashAt: position => events[position - 1]?.event_hash
+    }, [...records.values()].some(value => value.session_seal_sig?.startsWith(SESSION_SEAL_V2_PREFIX)));
     const endedTs = Date.now();
     const line: SessionLifecycleLine = {
       op: "seal",

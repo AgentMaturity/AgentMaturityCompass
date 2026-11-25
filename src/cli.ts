@@ -225,7 +225,7 @@ import { registerEvidenceStoreCommands, renderLedgerVerdict } from "./cli-eviden
 import { registerLifecycleGovernanceCommands } from "./cli-lifecycle-governance-commands.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
 import {
-  exitIfUntrusted, finishVerify, ledgerExitCode, trustFromFlags, unsignedArtifactReport, verifyAllExit, workspaceVerificationHeadline, withTrustFlags, type TrustFlags
+  exitIfUntrusted, finishVerify, ledgerExitCode, onlyUncheckedSealDowngrade, SEAL_DOWNGRADE_UNCHECKED, trustFromFlags, unsignedArtifactReport, verifyAllExit, workspaceVerificationHeadline, withTrustFlags, type TrustFlags
 } from "./cli-trust-flags.js";
 import { printArchivedStoreNote, runVerifyRepair } from "./cli-verify-repair.js";
 import { relabelLegacyArtifacts, type RelabelOptions } from "./migration/legacy/scan.js";
@@ -6151,17 +6151,16 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
     const trust = trustFromFlags(opts, ["ledger-row"]);
     const result = await verifyLedgerIntegrity(process.cwd(), { trust, blobKeyOptional: true, sessionQuarantine: !opts.repair && !opts.relabelLegacy, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {}) });
     if (opts.json && !opts.repair && !opts.relabelLegacy) { console.log(escapeTerminalControls(JSON.stringify(result, null, 2))); process.exitCode = ledgerExitCode(result, trust, opts); return; }
-    if (result.errors.length === 0) {
+    if (result.errors.length === 0 || onlyUncheckedSealDowngrade(result.errors)) {
       console.log(renderLedgerVerdict(result, trust.allowUnanchored));
       printArchivedStoreNote(process.cwd());
       const code = ledgerExitCode(result, trust, opts);
-      if (opts.relabelLegacy && code === 1) console.log("Legacy relabel skipped: the integrity check failed. Nothing was written.");
+      if (opts.relabelLegacy && (code === 1 || !result.chain.ok)) console.log("Legacy relabel skipped: the integrity check did not pass. Nothing was written.");
       else if (opts.relabelLegacy) await relabelLegacy(opts, { trust, ledgerCheck: result });
       if (code !== 0) process.exit(code);
       return;
     }
 
-    // Distinguish chain failures from configuration signature failures.
     if (!result.chain.ok) {
       console.log(chalk.red("Ledger verification FAILED — evidence chain"));
     } else {
@@ -6185,6 +6184,7 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
       }
     }
     if (result.rollbackChecked === false) console.log(QUARANTINE_ROLLBACK_UNCHECKED);
+    if (result.sealDowngradeChecked === false && !result.errors.slice(0, 10).includes(SEAL_DOWNGRADE_UNCHECKED)) console.log(SEAL_DOWNGRADE_UNCHECKED);
     console.log(chalk.gray("\n  Tip: amc verify --repair explains the failure; it changes nothing without --apply."));
     printArchivedStoreNote(process.cwd());
     if (opts.relabelLegacy) console.log("Legacy relabel skipped: the integrity check failed. Nothing was written.");
