@@ -75,7 +75,7 @@ result. A backend that throws is recorded as a runner failure, and whether the c
 
 - The local sandbox must still be available on the AMC machine for the shell to be offered at all; the remote backend
   replaces only where the admitted command runs.
-- The shell's internal outcome has one "confined" flag. A remote result is reported as confined only on the backend's
-  claim, with the claim and `provenByAmc: false` in the record. A real backend needs that split added to the outcome
-  first.
+- The shell's internal outcome has one "confined" flag, and a remote result sets it on the backend's claim, so the
+  shell runs. The record keeps the claim apart: `enforcementLevel: "claimed-by-host"`, `treeExitProven: false`, and
+  the receipt's `provenByAmc: false` and `outcome: "reported-by-host-not-proven"`.
 - The Studio task API lists a tool's sandbox settings, but its schema does not yet describe the `remote` key.

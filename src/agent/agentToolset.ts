@@ -481,10 +481,11 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       return recordAudit({
       schemaVersion: "2026-09-08", auditType: "NATIVE_SHELL_CONFINEMENT", platform: process.platform,
       backend: outcome.backend, confined: outcome.confined, failure: outcome.failure,
-      enforcementLevel: outcome.confined ? "enforced" : "none", boundary: shell.boundary,
+      // A remote host's isolation and outcome are its own report (remote.outcome); the row never reads them as AMC-observed.
+      enforcementLevel: outcome.remote ? "claimed-by-host" : outcome.confined ? "enforced" : "none", boundary: shell.boundary,
       writableRoots: outcome.confined ? outcome.writableRoots : [], enforcement: outcome.enforcement ?? null, ...(outcome.remote ? { remote: outcome.remote } : {}),
       exitCode: outcome.exitCode, timedOut: outcome.timedOut, cancelled: outcome.cancelled ?? false,
-      treeExitProven: outcome.treeExitProven ?? false,
+      treeExitProven: outcome.remote ? false : outcome.treeExitProven ?? false,
       cleanupScope: namespace ? { ...cleanupScope, boundary: "linux-pid-namespace" } : cleanupScope, droppedBytes: outcome.droppedBytes ?? 0,
       agentSuppliedDescription: bashDescription(execution.arguments), callId: execution.callId, rootCallId: execution.rootCallId, token: execution.token
       });

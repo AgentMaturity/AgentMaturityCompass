@@ -143,9 +143,9 @@ export async function runRemoteShell(backendName: string, input: {
   if (result.kind === "refused") return refusedOutcome(`${result.reason}; the command was not run.`, policy.signal?.aborted ?? false, result.receipt);
   // Secrets are scrubbed here, on this machine, whatever the backend did.
   const scrub = (text: string): string => (policy.scrubValues ?? []).reduce((out, value) => value ? out.split(value).join("[AMC_REDACTED]") : out, text);
-  // lane-hosts: seam needed. SandboxOutcome has one `confined` flag and no claimed/proven split, and the bash body
-  // refuses any outcome that is not `confined`. A remote result is therefore reported as confined only on the backend's
-  // claim, with the claim and `provenByAmc: false` in the receipt; a real backend needs that split in the outcome type.
+  // `confined` is the backend's claim: the bash body refuses any outcome that is not confined, so it carries the claim.
+  // The recorded receipt says the outcome is reported by the host, and the NATIVE_SHELL_CONFINEMENT row records
+  // `enforcementLevel: "claimed-by-host"` and `treeExitProven: false` for any remote outcome (src/agent/agentToolset.ts).
   return { confined: result.receipt.claimed.isolation !== "none", backend: "none", failure: null, exitCode: result.exitCode,
     timedOut: result.timedOut, cancelled: result.cancelled, stdout: scrub(result.stdout), stderr: scrub(result.stderr),
     writableRoots: policy.writableRoots, treeExitProven: result.treeExitProven, droppedBytes: result.droppedBytes, remote: recorded(result.receipt) };
