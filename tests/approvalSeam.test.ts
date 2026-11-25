@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
@@ -420,7 +420,34 @@ describe("P3.3 — a genuine quorum grant survives the seam", () => {
     const decision = await seam.request({ ...ASK, toolCallId: "call-partial" });
     expect(decision.answer).toBe("unavailable");
     expect(decision.proceed).toBe(false);
-    expect(decision.reason).toMatch(/expired|1\/2/);
+    expect(decision.reason).toBe("approval expired with 1/2 approvals");
+    fixture.finish();
+  });
+
+  test("when the engine itself reports the request EXPIRED, the reason is the same named expiry", async () => {
+    const fixture = newFixture();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // The engine's own clock (Date) passes the signed TTL, so its status flips first; the seam must still say "expired".
+      const seam = new ApprovalSeam({ session: fixture.session, workspace: fixture.workspace, agentId: "default",
+        runtime: { now: () => 0, sleep: async (ms: number) => { vi.setSystemTime(Date.now() + Math.max(ms, 3_600_000)); } } });
+      const decision = await seam.request({ ...ASK, toolCallId: "call-engine-expired" });
+      expect(decision.answer).toBe("unavailable");
+      expect(decision.reason).toBe("approval expired with 0/2 approvals");
+    } finally { vi.useRealTimers(); fixture.finish(); }
+  });
+
+  test("a question withdrawn because the runtime shut down says so in the signed answer", async () => {
+    const fixture = newFixture();
+    const stop = new AbortController();
+    const seam = new ApprovalSeam({ session: fixture.session, workspace: fixture.workspace, agentId: "default",
+      runtime: { now: () => 0, sleep: async () => { stop.abort({ kind: "disposed" }); } } });
+    const decision = await seam.request({ ...ASK, toolCallId: "call-shutdown", signal: stop.signal });
+    expect(decision.reason).toBe("withdrawn because the runtime shut down before an answer arrived");
+    const cancelled = new AbortController();
+    const other = new ApprovalSeam({ session: fixture.session, workspace: fixture.workspace, agentId: "default",
+      runtime: { now: () => 0, sleep: async () => { cancelled.abort({ kind: "user" }); } } });
+    expect((await other.request({ ...ASK, toolCallId: "call-cancelled", signal: cancelled.signal })).reason).toBe("withdrawn by the asker before an answer arrived");
     fixture.finish();
   });
 

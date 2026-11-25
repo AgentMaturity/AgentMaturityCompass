@@ -31,6 +31,19 @@ export class AMCNativeCancelledError extends AMCNativeProtocolError {
   }
 }
 
+/**
+ * The runtime stopped answering, so the client stopped it: its turn used up `timeoutMs` of work (time the turn spent
+ * waiting on a person is not counted), or, while it waited on a person, its repeated wait notice stopped arriving. @public
+ */
+export class AMCNativeUnresponsiveError extends AMCNativeProtocolError {
+  constructor(readonly during: "work" | "person-wait", readonly limitMs: number) {
+    super(during === "work"
+      ? `The native turn used its ${Math.ceil(limitMs / 1000)}-second work limit without finishing (time waiting on a person is not counted), so the client stopped the runtime.`
+      : `The native runtime stopped confirming its wait on a person (no notice for ${Math.ceil(limitMs / 1000)} second${Math.ceil(limitMs / 1000) === 1 ? "" : "s"}), so the client stopped it as unresponsive.`);
+    this.name = "AMCNativeUnresponsiveError";
+  }
+}
+
 /** @public */ export class AMCNativeRefusedError extends Error {
   constructor(readonly code: number, message: string, readonly data?: unknown) {
     super(message); this.name = "AMCNativeRefusedError";

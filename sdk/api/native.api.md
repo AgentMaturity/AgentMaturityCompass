@@ -339,6 +339,16 @@ export declare class AMCNativeTurn implements AsyncIterable<AMCNativeUpdate> {
 }
 ```
 
+## AMCNativeUnresponsiveError (public)
+
+```ts
+export declare class AMCNativeUnresponsiveError extends AMCNativeProtocolError {
+    readonly during: "work" | "person-wait";
+    readonly limitMs: number;
+    constructor(during: "work" | "person-wait", limitMs: number);
+}
+```
+
 ## AMCNativeUpdate (public)
 
 ```ts
@@ -387,6 +397,11 @@ export interface AgentSession {
         readonly timeoutMs?: number;
     }): Promise<AgentSessionShutdownResult>;
     release?(): void | Promise<void>;
+    personWait?(): {
+        readonly kind: "approval";
+        readonly approvalRequestId: string;
+        readonly expiresTs: number;
+    } | null;
 }
 ```
 

@@ -134,7 +134,8 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
         if (item.status !== "PENDING") continue;
         approvals.push({ approvalRequestId: item.request.approvalRequestId, requestDigestSha256: item.requestDigestSha256,
           toolName: item.request.toolName, actionClass: item.request.actionClass, riskTier: item.request.riskTier,
-          status: item.status, required: item.quorum.required, received: item.quorum.received, expiresTs: item.request.expiresTs });
+          status: item.status, required: item.quorum.required, received: item.quorum.received, expiresTs: item.request.expiresTs,
+          rolesAllowed: [...item.request.rolesAllowed] });
       }
     } catch { approvals.length = 0; approvalError = "Pending approval records could not be authenticated; use the signed approval inbox before deciding."; }
   }

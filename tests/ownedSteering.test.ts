@@ -15,13 +15,13 @@ import { DEFAULT_AGENT_LOOP_CONFIG } from "../src/agent/loopTypes.js";
 import { DEFAULT_RETRY_RUNTIME } from "../src/agent/requestRetry.js";
 import { extractEnvelope } from "../src/session/sessionTypes.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
-import { denyPromptByCommandHooks } from "../src/extensions/nativeCommandHooks.js";
+import { promptHookRefusal } from "../src/extensions/nativeCommandHooks.js";
 import { hookRunRow } from "../src/extensions/nativeCommandHookEvidence.js";
 import { FixedCredentials, loopHarness, ok, scriptedAdapter, silentTransport, StubToolSeam, textStep, toolStep, type LoopHarness, type LoopHarnessOptions } from "./helpers/agentLoopHarness.js";
 
 vi.mock("../src/extensions/nativeCommandHooks.js", async importOriginal => ({
   ...await importOriginal<typeof import("../src/extensions/nativeCommandHooks.js")>(),
-  denyPromptByCommandHooks: vi.fn(async () => undefined)
+  promptHookRefusal: vi.fn(async () => undefined)
 }));
 
 function deferred<T = void>(): { promise: Promise<T>; resolve: (value: T) => void } {
@@ -148,7 +148,7 @@ describe("turn-owned steering", () => {
     finishTool();
     expect((await Promise.all([foreign, oversized])).map(value => value.status)).toEqual(["refused", "refused"]);
     await driver.whenIdle();
-    expect(denyPromptByCommandHooks).not.toHaveBeenCalled();
+    expect(promptHookRefusal).not.toHaveBeenCalled();
     expect(dispositions(harness)).toEqual([]);
     expect(refusals(harness)).toMatchObject([
       { meta: { reasonClass: "wrong-owner", surface: "sdk" } },
@@ -163,13 +163,13 @@ describe("turn-owned steering", () => {
   it("reserves exactly four steering slots including in-flight prompt hooks", async () => {
     const { harness, finishTool, driver } = await duringTool();
     const screen = deferred<undefined>();
-    vi.mocked(denyPromptByCommandHooks).mockReturnValue(screen.promise);
+    vi.mocked(promptHookRefusal).mockReturnValue(screen.promise);
     const submissions = ["😀".repeat(4096), "Second", "Third", "Fourth", "Fifth"].map(text => driver.steerOwned(text, owner));
     screen.resolve(undefined);
     await Promise.resolve();
     finishTool();
     expect((await Promise.all(submissions)).map(value => value.status)).toEqual(["consumed", "consumed", "consumed", "consumed", "refused"]);
-    expect(denyPromptByCommandHooks).toHaveBeenCalledTimes(4);
+    expect(promptHookRefusal).toHaveBeenCalledTimes(4);
     expect(dispositions(harness).map(value => value.status)).toEqual(Array(4).fill("consumed"));
     expect(refusals(harness)).toMatchObject([{ meta: { reasonClass: "turn-limit", surface: "sdk" } }]);
   });
@@ -187,10 +187,11 @@ describe("turn-owned steering", () => {
 
   it("drops a hook refusal and does not count it as a guard reset", async () => {
     const { harness, finishTool, driver } = await duringTool();
-    vi.mocked(denyPromptByCommandHooks).mockResolvedValue("fixture rejected");
+    vi.mocked(promptHookRefusal).mockResolvedValue({ kind: "denied", text: "fixture rejected /Users/someone/.amc/hooks.json" });
     const pending = driver.steerOwned("Refused text", owner);
     finishTool();
-    await expect(pending).resolves.toMatchObject({ status: "refused", turn: 1, reason: "Prompt refused by hook: fixture rejected" });
+    await expect(pending).resolves.toMatchObject({ status: "refused", turn: 1, reason: "A prompt hook in this workspace refused the prompt before it was queued. Nothing was sent to the model." });
+    // The hook's own words name local paths; the answer reaches remote hosts, so it never carries them.
     await driver.whenIdle();
     expect(dispositions(harness)).toEqual([expect.objectContaining({ status: "refused", turn: 1, reason: "hook-denied" })]);
     expect(harness.events().filter(row => row.event_type === "user/message")).toHaveLength(1);
@@ -200,7 +201,7 @@ describe("turn-owned steering", () => {
   it("allows cancel with pending steering and refuses admission after the hook crosses the close boundary", async () => {
     const { harness, finishTool, driver } = await duringTool();
     const screen = deferred<undefined>();
-    vi.mocked(denyPromptByCommandHooks).mockResolvedValueOnce(undefined).mockImplementationOnce(async ({ record }) => {
+    vi.mocked(promptHookRefusal).mockResolvedValueOnce(undefined).mockImplementationOnce(async ({ record }) => {
       await screen.promise;
       record?.(hookRunRow("UserPromptSubmit", null, { code: "ABORTED", decision: "deny" }, { fixture: "late-hook" }));
       return undefined;
@@ -229,7 +230,7 @@ describe("turn-owned steering", () => {
     try {
       vi.stubEnv("AMC_EVALUATED_AGENT", "test-agent");
       await expect(driver.steerOwned("Agent guidance", owner)).resolves.toMatchObject({ status: "refused" });
-      expect(denyPromptByCommandHooks).not.toHaveBeenCalled();
+      expect(promptHookRefusal).not.toHaveBeenCalled();
     } finally { finishTool(); }
     await driver.whenIdle();
     expect(dispositions(harness)).toEqual([]);
@@ -242,7 +243,7 @@ describe("turn-owned steering", () => {
   it("revalidates the same owner's authority after asynchronous hook screening", async () => {
     const { harness, finishTool, driver } = await duringTool();
     const screen = deferred<undefined>();
-    vi.mocked(denyPromptByCommandHooks).mockReturnValue(screen.promise);
+    vi.mocked(promptHookRefusal).mockReturnValue(screen.promise);
     let authorized = true;
     try {
       const pending = driver.steerOwned("Revoked guidance", owner, () => authorized);

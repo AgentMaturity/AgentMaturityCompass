@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { denyPromptByCommandHooks } from "../extensions/nativeCommandHooks.js";
+import { promptHookRefusal } from "../extensions/nativeCommandHooks.js";
+import { nativeFailureGuidance } from "./nativeFailureGuidance.js";
 import { getMode } from "../mode/mode.js";
 import type { InboxSteeringMeta, SteeringRefusalReason } from "../session/loopEventMeta.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
@@ -98,14 +99,16 @@ export class TurnSteering {
 
   private async screen(turn: Turn, messageId: string, text: string, steering: InboxSteeringMeta, revalidate?: () => boolean): Promise<void> {
     const current = () => this.turn === turn && !turn.signal.aborted;
-    const denied = await denyPromptByCommandHooks({ workspace: this.session.workspace, prompt: text, sessionId: this.session.sessionId,
+    const denied = await promptHookRefusal({ workspace: this.session.workspace, prompt: text, sessionId: this.session.sessionId,
       signal: AbortSignal.any([turn.signal, turn.screening.signal]), record: row =>
         this.session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row }) });
     if (!current()) return; // The turn-close path owns its disposition.
     this.session.assertDispatchFence();
     if (denied !== undefined || !this.authorized(revalidate)) {
       const unsigned = process.env.AMC_NO_SIGN === "1";
-      const reason = unsigned ? UNSIGNED_REFUSAL : denied === undefined ? "Only the active turn owner can steer." : `Prompt refused by hook: ${denied}`;
+      // A hook's own text names local paths; the answer goes to remote hosts (Studio, ACP), so it carries fixed words.
+      const reason = unsigned ? UNSIGNED_REFUSAL : denied === undefined ? "Only the active turn owner can steer."
+        : nativeFailureGuidance(denied.kind === "untrusted" ? "AMC_PROMPT_HOOK_UNTRUSTED" : "AMC_PROMPT_HOOK_REFUSED").summary;
       if (!unsigned) this.inbox.recordSteering(steering, { messageId, status: "refused", turn: turn.turn, reason: denied === undefined ? "owner-authority-changed" : "hook-denied" });
       turn.pending.get(messageId)?.resolve({ status: "refused", turn: turn.turn, reason });
       turn.pending.delete(messageId);

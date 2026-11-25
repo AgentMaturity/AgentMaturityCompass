@@ -62,6 +62,16 @@ export type AcpForkSessionFactory = (params: AcpForkSessionParams) => AgentSessi
  * it starts with no inherited model context, so it is never advertised as the standard context-inheriting `session/fork`. */
 const ACP_LINEAGE_FORK = "verified-parent-reference";
 
+/**
+ * `_amc/session/person_wait` (amc-person-wait-v1), runtime to client, sent only to a client that opted in with
+ * `personWaits: { format, heartbeatMs }`: the turn waits on a person (a signed approval request), repeated every
+ * `heartbeatMs` while it does, then `wait: null`. A client stops its turn clock for the wait and treats missed notices as
+ * a runtime that stopped answering.
+ */
+export const PERSON_WAIT_METHOD = "_amc/session/person_wait";
+export const PERSON_WAIT_FORMAT = "amc-person-wait-v1";
+export interface PersonWait { readonly kind: "approval"; readonly approvalRequestId: string; readonly expiresTs: number }
+
 export function nativeAcpCapabilities(options: {
   readonly route?: AcpPromptRoute;
   readonly orderedImageInput?: boolean;
@@ -74,6 +84,7 @@ export function nativeAcpCapabilities(options: {
   readonly availableCommands?: boolean;
   readonly permissionRequests?: boolean;
   readonly steerTurn?: boolean;
+  readonly personWaits?: boolean;
 }) {
   const image = acpSupportsImageInput(options.route);
   const audio = acpSupportsAudioInput(options.route) && options.audioInput === true;
@@ -95,6 +106,7 @@ export function nativeAcpCapabilities(options: {
       sessionEventPage: "amc-session-event-page-v1" as const,
       ...(options.nativeExecution ? { clientRequestIds: true, withdrawSubmission: true, mcpStatus: NATIVE_MCP_STATUS_FORMAT } : {}),
       ...(options.steerTurn ? { steerTurn: true, steerPromptId: true } : {}),
+      ...(options.personWaits ? { personWaits: PERSON_WAIT_FORMAT } : {}),
       verification: "not-verified" as const,
       cancellation: "prompt-scoped" as const,
       limits: ACP_RUNTIME_LIMITS,

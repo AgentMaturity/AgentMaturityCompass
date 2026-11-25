@@ -15,7 +15,7 @@ import { agentToolset, type AgentToolset, type AgentToolsetOptions } from "./age
 import type { NativeToolCapability } from "./nativeToolCapabilities.js";
 import type { ExplicitShellOptIn } from "../sandbox/nativeShellGate.js";
 import type { NativeValidationPlan, NativeValidationResult } from "./nativeValidation.js";
-import type { NativeRunDiagnostic } from "./nativeFailureGuidance.js";
+import { nativeFailureGuidance, type NativeRunDiagnostic } from "./nativeFailureGuidance.js";
 import { EMPTY_TOOL_SEAM, type AgentToolSeam } from "./toolSeam.js";
 import type { AgentStatus, CompactionConfig, InboxReceipt } from "./loopTypes.js";
 import { resolveCompactionConfig } from "./compaction/promptPressure.js";
@@ -41,7 +41,7 @@ import { activeSkillGuard } from "../skills/skillSessionGuard.js";
 import type { GovernedSkill } from "../skills/skillTiers.js";
 import type { ContextPlugin } from "../prompt/context/contextTypes.js";
 import { SKILL_CONTEXT_ORDER } from "../skills/skillPrompt.js";
-import { denyPromptByCommandHooks } from "../extensions/nativeCommandHooks.js";
+import { promptHookRefusal } from "../extensions/nativeCommandHooks.js";
 import { consentedToolsDigest, requireWorkspaceTrust, suppliedTrustConsent, type TrustConsentSource } from "../security/workspaceTrust.js";
 
 /**
@@ -203,6 +203,8 @@ export interface AgentSession {
   shutdown?(options?: { readonly timeoutMs?: number }): Promise<AgentSessionShutdownResult>;
   /** Explicit signed handoff at an idle boundary; ordinary close still seals. */
   release?(): void | Promise<void>;
+  /** @internal ACP runtime: the signed approval request the running turn waits on now, or null (src/acp/acpPersonWait.ts). */
+  personWait?(): { readonly kind: "approval"; readonly approvalRequestId: string; readonly expiresTs: number } | null;
 }
 
 export interface OrderedAgentSession extends AgentSession {
@@ -210,6 +212,9 @@ export interface OrderedAgentSession extends AgentSession {
   promptParts(parts: readonly NativeInputPart[], options?: AgentPromptOptions): Promise<AgentPromptResult>;
   promptAudioParts(parts: readonly NativeAudioPart[], options?: AgentPromptOptions): Promise<AgentPromptResult>;
 }
+
+/** A prompt a UserPromptSubmit hook refused, by its fixed code (src/agent/nativeFailureGuidance.ts). */
+class PromptHookRefused { constructor(readonly code: "AMC_PROMPT_HOOK_UNTRUSTED" | "AMC_PROMPT_HOOK_REFUSED") {} }
 
 export function openAgentSession(init: AgentSessionInit): OrderedAgentSession {
   return composeAgentSession(init);
@@ -390,15 +395,15 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
      * SH-EXT-01 UserPromptSubmit on shared sessions (ACP, SDK, Studio), as on `agent-loop run`: the workspace's trusted
      * hooks see the submitted text (every text part, as typed) and the skill it names, and may refuse it before it is queued.
      */
-    const promptRefusal = async (submitted: string, skill?: string): Promise<string | undefined> => {
-      const denied = await denyPromptByCommandHooks({ workspace, prompt: submitted, ...(skill === undefined ? {} : { skill }), sessionId,
+    const promptRefusal = async (submitted: string, skill?: string): Promise<PromptHookRefused | undefined> => {
+      const refused = await promptHookRefusal({ workspace, prompt: submitted, ...(skill === undefined ? {} : { skill }), sessionId,
         record: row => session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row }) }); // HP-28 row
-      return denied === undefined ? undefined : `prompt refused by hook: ${denied}`;
+      return refused === undefined ? undefined : new PromptHookRefused(refused.kind === "untrusted" ? "AMC_PROMPT_HOOK_UNTRUSTED" : "AMC_PROMPT_HOOK_REFUSED");
     };
     const textOf = (parts: readonly { readonly type: string; readonly text?: string }[]): string => parts.flatMap(part => part.type === "text" && part.text !== undefined ? [part.text] : []).join("\n");
 
     /** A refused skill command is a string; an admitted prompt is the inbox receipt. */
-    const queueSkill = async (text: string, enqueue: (prompt: string) => InboxReceipt, submitted = text): Promise<InboxReceipt | string> => {
+    const queueSkill = async (text: string, enqueue: (prompt: string) => InboxReceipt, submitted = text): Promise<InboxReceipt | string | PromptHookRefused> => {
       // HP-29 review M1: checked against the session's skill baseline at use; a person's load is recorded with its tier.
       const guard = toolset?.skillGuard ?? activeSkillGuard(workspace);
       const prepared = prepareSkillTurn({ workspace, prompt: text, ...(guard === undefined ? {} : { guard }) });
@@ -413,7 +418,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       return enqueue(prepared.prompt);
     };
 
-    const runPrompt = (enqueue: () => Promise<InboxReceipt | string> | InboxReceipt | string, clientRequestId?: string): Promise<AgentPromptResult> =>
+    const runPrompt = (enqueue: () => Promise<InboxReceipt | string | PromptHookRefused> | InboxReceipt | string, clientRequestId?: string): Promise<AgentPromptResult> =>
       withWorkspaceScope(workspace, async (): Promise<AgentPromptResult> => {
         if (closed || shutdownPromise) return { ok: false, reason: "session is closed or shutting down" };
         // Claimed before any await. Checking after one would let two callers both
@@ -424,6 +429,10 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
           const previous = clientRequestId === undefined ? undefined : driver.inbox.requestReceipt(clientRequestId);
           const receipt = await enqueue();
           if (typeof receipt === "string") return { ok: false, reason: receipt };
+          if (receipt instanceof PromptHookRefused) { // fixed words and a code: the hook's text names local paths
+            const guidance = nativeFailureGuidance(receipt.code);
+            return { ok: false, reason: `${guidance.summary} ${guidance.nextAction}`, failureCodes: [receipt.code] };
+          }
           if (previous) return { ok: false, reason: "duplicate clientRequestId; the original submission is already admitted", submission: receipt };
           await driver.whenIdle();
 

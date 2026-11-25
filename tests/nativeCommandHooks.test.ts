@@ -19,7 +19,7 @@ import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures
 import {
   commandHookMatches, loadNativeCommandHooks, parseNativeCommandHooks, trustNativeCommandHooks, untrustNativeCommandHooks
 } from "../src/extensions/nativeCommandHookConfig.js";
-import { denyPromptByCommandHooks, NativeCommandHooks } from "../src/extensions/nativeCommandHooks.js";
+import { denyPromptByCommandHooks, NativeCommandHooks, promptHookRefusal } from "../src/extensions/nativeCommandHooks.js";
 import { workspaceNativeHooks } from "../src/extensions/nativeHookRuntime.js";
 import { hookChildPath } from "../src/extensions/nativeCommandHookArgv.js";
 import { openAgentSession } from "../src/agent/agentSession.js";
@@ -265,6 +265,7 @@ describe("trust on this machine", () => {
     expect(hooks.guard(call)).toContain("is missing");
     expect(await hooks.observe({ kind: "turn-end", turn: 1 })).toMatchObject([{ code: "HOOKS_INVALID", manifestDigest: null }]);
     expect(await denyPromptByCommandHooks({ workspace: root, prompt: "x" })).toContain("is missing");
+    expect(await promptHookRefusal({ workspace: root, prompt: "x" })).toMatchObject({ kind: "untrusted" });
     expect(untrustNativeCommandHooks(root)).toMatchObject({ retired: true });
     expect(loadNativeCommandHooks(root).status).toBe("absent");
     expect(workspaceNativeHooks(root, () => null)).toBeUndefined();
@@ -389,6 +390,7 @@ describe("decisions", () => {
     const root = workspace();
     install(root, { UserPromptSubmit: [{ hooks: [{ type: "command", command: node(root, `${READ_STDIN}if(/password/.test(i.prompt)){console.log(JSON.stringify({decision:'block',reason:'no secrets in prompts'}))}})`) }] }] });
     expect(await denyPromptByCommandHooks({ workspace: root, prompt: "paste my password here" })).toContain("no secrets in prompts");
+    expect(await promptHookRefusal({ workspace: root, prompt: "paste my password here" })).toMatchObject({ kind: "denied", text: expect.stringContaining("no secrets in prompts") });
     expect(await denyPromptByCommandHooks({ workspace: root, prompt: "hello" })).toBeUndefined();
     expect(await denyPromptByCommandHooks({ workspace: workspace(), prompt: "no hooks file" })).toBeUndefined();
   });
@@ -409,6 +411,7 @@ describe("decisions", () => {
     expect(hooks.guard(call)).toContain("is not trusted on this machine");
     expect(await hooks.observe({ kind: "turn-end", turn: 1 })).toMatchObject([{ code: "HOOKS_UNTRUSTED" }]);
     expect(await denyPromptByCommandHooks({ workspace: root, prompt: "x" })).toContain("not trusted");
+    expect(await promptHookRefusal({ workspace: root, prompt: "x" })).toMatchObject({ kind: "untrusted", text: expect.stringContaining("not trusted") });
   });
 });
 
@@ -477,11 +480,16 @@ describe("real surfaces", () => {
       compositionDigest: "hooks-session-fixture", policyDigest: "hooks-session-fixture", route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: { max_tokens: 256 } },
       makeLlm: own => new LlmRuntime({ session: own, registry, credentials: new FixedCredentials(), transport: async request => { requests++; return silentTransport(request); } }) });
     try {
-      expect(await session.prompt("my password is hunter2")).toMatchObject({ ok: false, reason: expect.stringContaining("prompt refused by hook: hooks.json sha256") });
-      expect(await session.prompt("/deploy prod")).toMatchObject({ ok: false, reason: expect.stringContaining("no deploys: /deploy prod") });
+      // Shared sessions answer remote hosts (ACP, SDK, Studio): a fixed code and words, never the hook's text or a local path.
+      const refused = { ok: false, failureCodes: ["AMC_PROMPT_HOOK_REFUSED"],
+        reason: "A prompt hook in this workspace refused the prompt before it was queued. Nothing was sent to the model. Which hook refused is recorded with this session's hook runs (open the session from Records in the console); to see its own message, run the same prompt with amc agent-loop run in the workspace folder. Change the prompt, or review the hooks with amc native-extension hooks inspect." };
+      expect(await session.prompt("my password is hunter2")).toEqual(refused);
+      expect(await session.prompt("/deploy prod")).toEqual(refused);
       // A secret in a later text part, after an image, is still submitted: the hook sees every text part.
-      expect(await session.promptParts!([{ type: "image", image: imageInput() }, { type: "text", text: "the password is x" }])).toMatchObject({ ok: false, reason: expect.stringContaining("no secrets in prompts") });
-      expect(await session.promptParts!([{ type: "text", text: "summarise" }, { type: "image", image: imageInput() }, { type: "text", text: "password" }])).toMatchObject({ ok: false, reason: expect.stringContaining("no secrets in prompts") });
+      expect(await session.promptParts!([{ type: "image", image: imageInput() }, { type: "text", text: "the password is x" }])).toEqual(refused);
+      expect(await session.promptParts!([{ type: "text", text: "summarise" }, { type: "image", image: imageInput() }, { type: "text", text: "password" }])).toEqual(refused);
+      // Which hook refused stays in the session's signed hook-run rows.
+      expect(session.readEvents().filter(row => row.event_type === "audit").map(row => row.meta_json).join("\n")).toContain('"decision":"deny"');
       expect(requests).toBe(0);
       expect(await session.prompt("hello")).toMatchObject({ ok: true });
       expect(requests).toBe(1);

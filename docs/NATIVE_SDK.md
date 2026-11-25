@@ -65,6 +65,8 @@ failure. This failure-boundary correction landed on 2026-09-10. Its source
 regressions (`tests/acpFailedTurnUpdates.test.ts`) were executed under the same
 boundary as above; installed-package qualification remains unexecuted.
 
+`timeoutMs` (default 120 seconds) bounds the work of each turn, not a wait for a person. While the turn waits on a signed approval request, the runtime sends `_amc/session/person_wait` notices (negotiated as `personWaits: amc-person-wait-v1`), and the client stops the turn's clock until the wait ends; the approval's own expiry bounds that wait. The runtime repeats the notice every quarter of `timeoutMs` (at most 15 seconds); three missed notices, or a turn that uses up `timeoutMs` of work, stop the runtime with `AMCNativeUnresponsiveError` (`during` is `person-wait` or `work`). A steer has no timer of its own: it is answered when the turn reads it or ends.
+
 Call `turn.cancel()` or pass an `AbortSignal` to `session.prompt()`. Cancellation is a request until the result confirms its outcome. Breaking out of the update iterator also requests cancellation. `close()` closes the pipe, waits for the child, and escalates termination if the process does not exit. Forced termination can leave incomplete evidence; the verifier must refuse it.
 
 Call `await turn.steer("Use the staging configuration.")` while that turn is running. Use the turn returned by your own SDK client, which holds the native session writer through its private ACP connection. The runtime screens the text with its prompt-submit hooks and admits up to four submissions per turn, each up to 16 KiB in UTF-8.
