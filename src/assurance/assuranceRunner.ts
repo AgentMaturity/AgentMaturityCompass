@@ -1,3 +1,4 @@
+import { ledgerIssuanceVerdict } from "../ledger/ledgerIssuanceVerdict.js";
 import { captureRunHashAuthority, runHashVerificationKeys, type RunHashPublicationOptions } from "../ledger/runHashSignature.js";
 import type { AdaptiveAttacker } from "../redteam/adaptiveRow.js";
 import { publishAssuranceReport } from "./runReportPublication.js";
@@ -352,7 +353,7 @@ export async function runAssurance(input: RunAssuranceInput, options: RunHashPub
     const runEndTs = Date.now();
     const verification = input.noSign
       ? { ok: false, errors: ["unsigned assurance run"] }
-      : await verifyLedgerIntegrity(workspace, { trust: workspaceSelfTrust(workspace) });
+      : ledgerIssuanceVerdict(await verifyLedgerIntegrity(workspace, { trust: workspaceSelfTrust(workspace), headAnchor: true }));
     const integrityIndex = Number(scoreIntegrity(packResults).toFixed(4));
     const trustLabel = trustLabelFromIntegrity(integrityIndex);
     const overallScore0to100 = aggregateOverallScore(packResults);
@@ -436,7 +437,7 @@ export async function verifyAssuranceRun(params: {
 }): Promise<VerifyAssuranceResult> {
   const report = loadAssuranceReport(params), agentId = resolveAgentId(params.workspace, params.agentId);
   const context = buildPromptContext(params.workspace, agentId), errors: string[] = [];
-  const verification = await verifyLedgerIntegrity(params.workspace, { trust: params.trust });
+  const verification = ledgerIssuanceVerdict(await verifyLedgerIntegrity(params.workspace, { trust: params.trust, headAnchor: true }));
   if (!verification.ok) errors.push(...verification.errors.map(error => `ledger verify: ${error}`));
   const hash = sha256Hex(canonicalize({ ...report, reportJsonSha256: "", runSealSig: "" }));
   if (hash !== report.reportJsonSha256) errors.push("reportJsonSha256 mismatch");

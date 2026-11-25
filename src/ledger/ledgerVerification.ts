@@ -656,11 +656,11 @@ export function verifyLedgerIntegrity(
  */
 export function verifyNativeSessionContinuation(workspacePath: string, targetSessionId: string, options: LedgerVerifyOptions = {}): {
   scope: "verified-prefix"; targetSessionId: string; chain: VerifyResult["chain"];
-  trustRoot: VerifyResult["trustRoot"]; sessions: VerifyResult["sessions"]; incompleteLegacySessions: readonly string[];
+  trustRoot: VerifyResult["trustRoot"]; sessions: VerifyResult["sessions"]; incompleteLegacySessions: readonly string[]; headAnchor?: HeadAnchorReport;
 } {
   const result = verifyLedger(workspacePath, options, { targetSessionId });
   return { scope: "verified-prefix", targetSessionId, chain: result.chain, trustRoot: result.trustRoot, sessions: result.sessions,
-    incompleteLegacySessions: result.sessions.liveLegacy.map((session) => session.sessionId) };
+    incompleteLegacySessions: result.sessions.liveLegacy.map((session) => session.sessionId), ...(result.headAnchor ? { headAnchor: result.headAnchor } : {}) };
 }
 
 /** Validate the existing prefix before opening a new native SQLite session. */
@@ -706,7 +706,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     }
   }
   // Head marks, keyed by the identity the store authenticates under, are read before any store and drive the comparison.
-  const marks = options.headAnchor === true && continuation === undefined ? captureHeadMarks(workspacePath, monitorFingerprint) : undefined;
+  const marks = options.headAnchor === true ? captureHeadMarks(workspacePath, monitorFingerprint) : undefined;
   const anchorSeen: { sqlite?: SqliteHeadView; jsonl?: StoreHeadView } = {};
   // Verify alternate stores separately; the SQLite operations table cannot vouch for their session rows.
   try {

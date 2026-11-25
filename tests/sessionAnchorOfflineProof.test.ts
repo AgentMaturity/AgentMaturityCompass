@@ -1,3 +1,4 @@
+import { rotateMonitorKeyInVault } from "../src/keys/purposeKeys.js";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -444,6 +445,16 @@ describe("session anchor proof — offline verification", () => {
     expect(() =>
       exportSessionAnchorProof({ workspace, sessionId, outFile: join(workspace, "cut.amcproof.json") })
     ).toThrow(/refusing to issue a proof: .*was removed or the store was replaced by an older copy/);
+  });
+
+  test("refuses a proof when the workspace identity at this path changed, naming the status (HP-56)", () => {
+    const workspace = newWorkspace();
+    const sessionId = runSession(workspace);
+    anchorSessionRoot({ workspace, sessionId });
+    rotateMonitorKeyInVault(workspace, PASS);
+    expect(() =>
+      exportSessionAnchorProof({ workspace, sessionId, outFile: join(workspace, "id.amcproof.json") })
+    ).toThrow(/refusing to issue a proof: .*Not clean enough to rely on \(head-anchor-identity-changed\)/);
   });
 
   test("auditorKeyFingerprint is the sha256 of the exported PEM", () => {

@@ -5,6 +5,7 @@
  * and every throw or unexpected shape is "failed".
  */
 import { verifyAgentRun } from "../agent/runReport.js";
+import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE } from "../session/ledgerHeadAnchor.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { NativeTaskView } from "./nativeTaskTypes.js";
 
@@ -39,6 +40,7 @@ export function nativeEvidenceVerdict(report: unknown): NativeEvidenceVerdict {
   }
   if (r.ok || r.prefixVerified) return failed(UNEXPECTED);
   if (!r.integrityOk) return failed(REFUSED);
+  if ((r.headAnchor as { status?: unknown } | undefined)?.status === "identity-changed") return failed(`${HEAD_ANCHOR_IDENTITY_CHANGED_NOTE} No verified result is claimed.`);
   const trustRoot = r.trustRoot as { monitorAdmission?: { status?: string; keyId?: string } } | undefined;
   const monitor = trustRoot?.monitorAdmission;
   return failed(`UNTRUSTED: the recorded evidence is internally consistent, but the operator's trust list and AMC_EXPECTED_MONITOR_FINGERPRINT do not admit its monitor key (${monitor?.status ?? "not-pinned"}${monitor?.keyId ? ` ${monitor.keyId}` : ""}), so authorship is not verified. No verified result is claimed.`);

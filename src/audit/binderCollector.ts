@@ -1,3 +1,4 @@
+import { ledgerIssuanceVerdict } from "../ledger/ledgerIssuanceVerdict.js";
 import { byDimensionFromRun, byDimensionFromOrgNode } from "./binderDimensions.js";
 import { readAuditAssurancePolicy, readAuditMechanicTuning, readAuditRetentionCount, readAuditWorkspaceRecord } from "./binderReadOnlyInputs.js";
 import { readFileSync } from "node:fs";
@@ -471,7 +472,7 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
   const pluginVerify = verifyPluginWorkspace({ workspace: params.workspace, readonly: readOnly });
   const tlogVerify = verifyTransparencyLog(params.workspace);
   const merkleVerify = verifyTransparencyMerkle(params.workspace);
-  const ledgerVerify = verifyLedgerIntegrity(params.workspace);
+  const ledgerVerify = ledgerIssuanceVerdict(verifyLedgerIntegrity(params.workspace, { headAnchor: true }));
 
   const retention = readOnly ? { segmentCount: readAuditRetentionCount(params.workspace) } : retentionStatusCli(params.workspace);
   const assuranceRun = latestAssuranceRun(params.workspace);

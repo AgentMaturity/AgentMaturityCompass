@@ -18,6 +18,7 @@
  * signed. That is the exact failure stage 1 made fail-loud on the append side;
  * this is the same hole on the export side.
  */
+import { ledgerIssuanceVerdict } from "../ledger/ledgerIssuanceVerdict.js";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { getPublicKeyHistory } from "../crypto/keys.js";
@@ -133,7 +134,8 @@ function buildSessionAnchorProof(params: SessionAnchorProofParams): SessionAncho
   // what it appears to mean. That is why an unrelated broken session refuses
   // this proof — a third party relying on it is relying on the whole record.
   // HP-56: on the machine that wrote it, the whole record includes its newest evidence (this machine's head mark).
-  const ledger = verifyLedgerIntegrity(params.workspace, { headAnchor: true });
+  // A verdict the CLI does not pass without an acceptance flag (identity changed, quarantine, locked payloads) issues nothing.
+  const ledger = ledgerIssuanceVerdict(verifyLedgerIntegrity(params.workspace, { headAnchor: true }));
   if (!ledger.ok) {
     throw new SessionAnchorProofError(
       "the evidence ledger does not verify, refusing to issue a proof: "

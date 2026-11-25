@@ -302,7 +302,7 @@ export async function verifyAgentRun(workspace: string, sessionId: string, trust
   options: AgentRunVerifyOptions = {}): Promise<AgentRunVerification> {
   // Only a positively SQLite workspace gets the live scope; an unknown or missing marker keeps the strict verifier.
   const live = options.allowLiveLegacySessions === true && readSessionStoreMarker(workspace) === "sqlite"
-    ? verifyNativeSessionContinuation(workspace, sessionId, trust ? { trust } : {}) : null;
+    ? verifyNativeSessionContinuation(workspace, sessionId, { ...(trust ? { trust } : {}), headAnchor: true }) : null;
   // HP-56: every caller (agent-loop verify, harness verify, A4 Review) compares this machine's head mark.
   const result = live ?? verifyLedgerIntegrity(workspace, { ...(trust ? { trust } : {}), headAnchor: true,
     ...(options.allowQuarantinedSessions ? { sessionQuarantine: true, targetSessionId: sessionId } : {}) });
@@ -561,7 +561,8 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
   const status = runErasureStatus(findings, integrityOk, anchored, quarantined.length > 0, result.status);
   const erasureFinding = findings.erasedReferences !== undefined || findings.restoredAfterErasure !== undefined || findings.unanchoredErasureRecords !== undefined;
   const intactUnlessUnfinalized = evidenceOk && sessionChainErrors.length === finalizationErrors;
-  const anchoredOk = trust === undefined || result.trustRoot.anchored;
+  // HP-56: evidence under a workspace identity this machine did not anchor at the path is never a plain pass.
+  const anchoredOk = (trust === undefined || result.trustRoot.anchored) && result.headAnchor?.status !== "identity-changed";
   const scope = live && unfinalizedSessions.length > 0 ? "verified-prefix"
     : quarantined.length > 0 ? "ledger-with-quarantined-sessions" : "complete-ledger";
   return {

@@ -306,7 +306,7 @@ describe("workspace identity at an anchored path", () => {
     expect(await sessionVerify("--accept-quarantined", "--accept-unanchored-quarantine", "--allow-unanchored"))
       .toMatchObject({ code: 3, report: { status: "head-anchor-identity-changed" } });
     const run = await verifyAgentRun(workspace, "new-evidence", trust, { allowQuarantinedSessions: true });
-    expect(run.headAnchor).toMatchObject({ status: "identity-changed" });
+    expect(run).toMatchObject({ ok: false, integrityOk: true, headAnchor: { status: "identity-changed" } });
     expect(agentRunExitCode(run, trust, { acceptErasure: true, acceptQuarantined: true, acceptUnanchoredQuarantine: true })).toBe(3);
 
     asPerson();
@@ -573,4 +573,20 @@ describe("amc agent-loop verify and the head anchor", () => {
     cut("sqlite", "newest", { drop: "all" });
     expect(await agentLoopVerify("--accept-quarantined", "--accept-unanchored-quarantine")).toMatchObject({ status: 1, report: { ok: false, headAnchor: { status: "store-shorter" } } });
   });
+});
+
+it("the live verifier Studio uses (allowLiveLegacySessions) fails a cut store and reports a changed identity", async () => {
+  vi.stubEnv("AMC_SESSION_STORE", "sqlite");
+  session("sqlite", "kept");
+  session("sqlite", "newest");
+  const trust = trustFromFlags({ expectMonitor: monitor() }, ["ledger-row"]);
+  // A generic (non-native) session never verifies in the native continuation scope; only the anchor is read here.
+  expect((await verifyAgentRun(workspace, "kept", trust, { allowLiveLegacySessions: true })).headAnchor).toMatchObject({ checked: true, status: "matched" });
+  rotateMonitorKeyInVault(workspace, "head anchor fixture");
+  const rotated = await verifyAgentRun(workspace, "kept", trustFromFlags({ expectMonitor: monitor() }, ["ledger-row"]), { allowLiveLegacySessions: true });
+  expect(rotated).toMatchObject({ ok: false, prefixVerified: false, headAnchor: { status: "identity-changed" } });
+  cut("sqlite", "newest", { drop: "all" });
+  const cutRun = await verifyAgentRun(workspace, "kept", trust, { allowLiveLegacySessions: true });
+  expect(cutRun).toMatchObject({ integrityOk: false, headAnchor: { status: "store-shorter" } });
+  expect(cutRun.ledgerErrors.filter(error => error.includes("was removed or the store was replaced by an older copy"))).toHaveLength(1);
 });
