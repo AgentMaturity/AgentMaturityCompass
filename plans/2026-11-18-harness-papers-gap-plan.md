@@ -67,6 +67,13 @@ Keys are stable; lanes cite them.
   no key leaves the local backend unchanged. Jobs reach it through bash; `terminal_open` is refused while it is set.
   No remote backend, no network code. Seam left: the shell outcome has no claimed/proven split
   (`// lane-hosts: seam needed`). Docs: docs/REMOTE_EXECUTION_SEAM.md. Tests owed.
+  Lane `hp-container` (2026-11-25), implemented, NOT TESTED; never run against a real container runtime: the first real
+  backend, `container` (`src/sandbox/containerBackend.ts`), selected only by `remote.backend: container` with a signed
+  `remote.container` block (absolute docker or podman path, checked like signed hook programs; image by digest). Fixed
+  flags (no network, read-only root, all capabilities dropped, no new privileges, non-root user, pids, memory and CPU
+  limits, `--pull=never`), workdir and writable folders mounted through the no-symlink workspace helper, denied paths
+  masked, script by read-only file, env by name only, kill by name then confirmed removal, receipt with program path,
+  version, image and argv. Refuses egress lists, root, unsafe mount paths and missing images. Tests owed.
 
 ### Memory and context (D4, R6, R7)
 - HP-18 C13 adds bounded, person-run native session search. Lane `hp-rights2` (2026-11-25), implemented, NOT TESTED (compiled only): new reasoning memory writebacks are held pending and never retrieved until a person accepts them (`amc memory show <id> --accept|--reject <digest>`, signed ledger row with the item digest); the status field is not trusted, and items written before load only after a person signs the one-time list (`amc memory retrieve --record-existing`). Correction lessons and agent-edited instruction files are not gated by it. Docs: docs/REVIEWED_MEMORY.md. Tests owed.
