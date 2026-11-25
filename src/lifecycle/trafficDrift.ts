@@ -3,7 +3,7 @@ import { projectTurnChecks } from "../agent/turnVerification.js";
 import { median, quantile, wilsonInterval } from "../experiments/stats.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import type { EvidenceEvent } from "../types.js";
-import { AUTOMATIC_ACTOR, changeCanary, isShadowSession, PROPORTION_SIGNALS, readCanaryState, type CanaryState } from "./canaryPlan.js";
+import { changeCanary, isShadowSession, PROPORTION_SIGNALS, readCanaryState, type CanaryState } from "./canaryPlan.js";
 import { inMonitoringPeriod, monitoringMeta, readMonitoringEvidence, type MonitoringGap, type MonitoringScope } from "./monitoringEvidence.js";
 import { sessionStartVersion } from "./monitoringProjection.js";
 import { signedShadowSessionIds } from "./canaryShadow.js";
@@ -169,7 +169,7 @@ export async function canaryDriftReport(workspace: string, agentId: string, reco
 
 /** The only automatic canary action: stop assigning the candidate, with the drift report that tripped it. */
 function holdOnTrip(workspace: string, agentId: string, state: CanaryState, recorded: RecordedDriftReport, tripped: DriftReport["tripped"]): CanaryState {
-  return changeCanary({ workspace, agentId, change: "hold", actor: AUTOMATIC_ACTOR, automatic: true, expectedSequence: state.sequence,
+  return changeCanary({ workspace, agentId, change: "hold", automatic: true, expectedSequence: state.sequence,
     reason: `A stop condition tripped: ${tripped.map(row => row.signal).join(", ")}.`,
     evidence: { driftReportSequence: recorded.sequence, reportSha256: recorded.reportSha256, tripped } });
 }

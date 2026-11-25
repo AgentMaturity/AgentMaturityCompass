@@ -91,7 +91,7 @@ describe("shadow admission at session open", () => {
   });
 
   it("refuses a composition that is not the candidate, another plan, an inactive canary, the window, AMC_NO_SIGN and a failed record", async () => {
-    const { workspace, plan } = await canary();
+    const { workspace, tokenFile, plan } = await canary();
     const open = (shadow: { planId: string; candidateVersionDigest: string }, version = candidate, now?: number, record?: () => never, noSign = false) => {
       const writer = new SessionService(workspace);
       writer.open({ agentId: AGENT, harnessVersion: version.harnessVersion, compositionDigest: version.compositionDigest, policyDigest: version.policyDigest });
@@ -110,7 +110,7 @@ describe("shadow admission at session open", () => {
     expect(open(plan, candidate, plan.startAt - 1)).toBe("Canary refused this session. The canary is outside its window, so it takes no shadow runs.");
     expect(open(plan, candidate, undefined, () => { throw new Error("disk full"); })).toBe("Update policy refused this session. AMC could not record the signed update decision.");
     expect(open(plan)).toBe("admitted");
-    changeCanary({ workspace, agentId: AGENT, change: "hold", actor: "owner", automatic: false, reason: "pause" });
+    changeCanary({ workspace, agentId: AGENT, change: "hold", automatic: false, sessionTokenFile: tokenFile, reason: "pause" });
     expect(open(plan)).toBe("Canary refused this session. The canary this shadow run was planned under is no longer active.");
     expect(open(plan, candidate, undefined, undefined, true)).toBe("Update policy refused this session. Start a session that can sign its update decision.");
   });

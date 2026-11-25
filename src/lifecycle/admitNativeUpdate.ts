@@ -77,11 +77,12 @@ function admitCanary(input: { workspace: string; agentId: string; sessionId: str
     throw new CanaryRefused("The signed canary record could not be verified. An owner can check it with amc audit monitoring canary status.");
   }
   if (state === null || state.change.status === "promoted") return;
-  // A resumed session keeps the admission it was given: a hold, expiry, cap or rollback stops new sessions only.
-  if (admittedEarlier(input.priorRows?.() ?? [], state.change.plan.planId)) return;
+  const versionDigest = liveDigest(agentId, input.manifest);
+  // A resumed session on the same version keeps the admission it was given: a hold, expiry, cap or rollback stops new
+  // sessions only. A session resumed on another version is gated again.
+  if (admittedEarlier(input.priorRows?.() ?? [], state.change.plan.planId, versionDigest)) return;
   if (process.env.AMC_NO_SIGN === "1" || input.record === undefined) throw new CanaryRefused("Start a session that can sign its canary assignment.");
   const { plan, status } = state.change;
-  const versionDigest = liveDigest(agentId, input.manifest);
   const assignedArm = canaryArm(plan, sessionId);
   const ranArm = versionDigest === null ? "unknown" : versionDigest === plan.candidateVersionDigest ? "candidate"
     : versionDigest === plan.baselineVersionDigest ? "baseline" : "other";

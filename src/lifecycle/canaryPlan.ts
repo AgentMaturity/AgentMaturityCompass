@@ -25,7 +25,7 @@ export const CANARY_ASSIGNMENT_AUDIT = "AGENT_CANARY_ASSIGNMENT";
 export const CANARY_SHADOW_AUDIT = "AGENT_CANARY_SHADOW_ADMISSION";
 const CHANGE_SCHEMA = "amc.native-canary-change/v1";
 const MAX_DURATION_MS = 90 * 86_400_000;
-export const AUTOMATIC_ACTOR = "amc-automatic";
+const AUTOMATIC_ACTOR = "amc-automatic";
 
 /** Proportion signals a stop condition can name, plus `toolShare:<ACTION_CLASS>`. Defined in trafficDrift.ts. */
 export const PROPORTION_SIGNALS = ["guardDenialRate", "toolFailureRate", "approvalRequestRate", "approvalRefusalRate",
@@ -84,13 +84,18 @@ export function canaryStreamExists(workspace: string, agentId: string): boolean 
   catch { return false; }
 }
 
-/** Whether these session rows already hold an admitted assignment under the plan (a resumed session). */
-export function admittedEarlier(rows: readonly Pick<EvidenceEvent, "event_type" | "meta_json">[], planId: string): boolean {
+/**
+ * Whether these session rows already hold an admitted assignment under the plan for the version the session runs now (a
+ * resumed session). A session admitted on one version and resumed on another is gated again, so a baseline admission
+ * never lets the candidate in off its arm.
+ */
+export function admittedEarlier(rows: readonly Pick<EvidenceEvent, "event_type" | "meta_json">[], planId: string, versionDigest: string | null): boolean {
+  if (versionDigest === null) return false;
   return rows.some(row => {
     if (row.event_type !== "audit" || !row.meta_json.includes(CANARY_ASSIGNMENT_AUDIT)) return false;
     try {
       const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
-      return meta.auditType === CANARY_ASSIGNMENT_AUDIT && meta.planId === planId && meta.decision === "admit";
+      return meta.auditType === CANARY_ASSIGNMENT_AUDIT && meta.planId === planId && meta.decision === "admit" && meta.versionDigest === versionDigest;
     } catch { return false; }
   });
 }
@@ -196,7 +201,7 @@ export function planCanary(input: CanaryPlanInput): CanaryState {
     throw new Error("This agent has an unfinished canary. Promote it or roll it back first.");
   }
   const now = Date.now();
-  const plan = planSchema.parse({
+  const plan = parsePlan({
     planId: `canary_${randomBytes(12).toString("hex")}`, agentId,
     candidateVersionDigest: input.candidateVersionDigest, baselineVersionDigest: input.baselineVersionDigest,
     candidateApprovalId: candidateApproval(workspace, agentId, input.candidateVersionDigest, now),
@@ -208,11 +213,29 @@ export function planCanary(input: CanaryPlanInput): CanaryState {
     { schema: CHANGE_SCHEMA, change: "plan", status: "active", actor, automatic: false, reason: null, evidence: null, plan });
 }
 
-export interface CanaryChangeInput {
-  workspace: string; agentId: string; change: "hold" | "promote" | "rollback";
-  actor: string; automatic: boolean; reason: string | null;
-  evidence?: CanaryChange["evidence"]; expectedSequence?: number;
+/** Which option a plan field comes from, so a value out of range is named in words, not as a schema dump. */
+const PLAN_FIELD_HINTS: Record<string, string> = {
+  percent: "--percent must be a whole number from 1 to 100.",
+  maxSessions: "--max-sessions must be a whole number from 1 to 1000000.",
+  startAt: "--start must be a time after 1970.",
+  endAt: "--start plus --max-duration-hours must be a time after 1970.",
+  stopConditions: `--stop names a signal AMC does not measure, or gives more than 32 conditions. Signals: ${PROPORTION_SIGNALS.join(", ")}, or toolShare:<ACTION_CLASS>.`,
+  shadow: "--shadow-max-runs must be at most 100000 and --shadow-max-tokens at most 1000000000."
+};
+
+function parsePlan(value: unknown): CanaryPlan {
+  const parsed = planSchema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  const field = String(parsed.error.issues[0]?.path[0] ?? "");
+  throw new Error(PLAN_FIELD_HINTS[field] ?? `The canary plan is not valid (${oneLineText(field, 64) || "plan"}).`);
 }
+
+/** A person's change names their session token; the only change without a person is an automatic hold with its drift evidence. */
+export type CanaryChangeInput = {
+  workspace: string; agentId: string; change: "hold" | "promote" | "rollback"; reason: string | null; expectedSequence?: number;
+} & ({ automatic: false; sessionTokenFile: string } | { automatic: true; evidence: NonNullable<CanaryChange["evidence"]> });
+
+const CHANGE_ACTIVITY = { hold: "Holding a canary", promote: "Promoting a canary", rollback: "Rolling back a canary" } as const;
 
 const NEXT_STATUS = { hold: "held", promote: "promoted", rollback: "rolled-back" } as const;
 const ALLOWED_FROM = { hold: ["active"], promote: ["active", "held"], rollback: ["active", "held"] } as const;
@@ -221,6 +244,7 @@ const ALLOWED_FROM = { hold: ["active"], promote: ["active", "held"], rollback: 
 export function changeCanary(input: CanaryChangeInput): CanaryState {
   const { workspace, agentId, change } = input;
   if (input.automatic && change !== "hold") throw new Error("Only a hold can be automatic.");
+  const actor = input.automatic ? AUTOMATIC_ACTOR : canaryOwner(workspace, input.sessionTokenFile, CHANGE_ACTIVITY[change]);
   const state = readCanaryState(workspace, agentId);
   if (state === null) throw new Error("This agent has no canary.");
   if (input.expectedSequence !== undefined && state.sequence !== input.expectedSequence) throw new Error("The canary changed after the drift report was read.");
@@ -229,8 +253,8 @@ export function changeCanary(input: CanaryChangeInput): CanaryState {
   }
   if (change === "promote") candidateApproval(workspace, agentId, state.change.plan.candidateVersionDigest, Date.now());
   return appendCanaryChange(workspace, agentId, state.sequence, { schema: CHANGE_SCHEMA, change, status: NEXT_STATUS[change],
-    actor: input.actor, automatic: input.automatic, reason: input.reason === null ? null : oneLineText(input.reason, 1000),
-    evidence: input.evidence ?? null, plan: state.change.plan });
+    actor, automatic: input.automatic, reason: input.reason === null ? null : oneLineText(input.reason, 1000),
+    evidence: input.automatic ? input.evidence : null, plan: state.change.plan });
 }
 
 /** Deterministic arm from the signed seed and the session id. */

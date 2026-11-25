@@ -106,9 +106,8 @@ async function statusCommand(opts: AgentOptions): Promise<void> {
 async function changeCommand(change: "hold" | "promote" | "rollback", opts: ChangeOptions): Promise<void> {
   const workspace = process.cwd();
   const agentId = safeIdSchema.parse(opts.agent);
-  const { canaryOwner, changeCanary } = await import("./lifecycle/canaryPlan.js");
-  const actor = canaryOwner(workspace, opts.sessionTokenFile, change === "hold" ? "Holding a canary" : change === "promote" ? "Promoting a canary" : "Rolling back a canary");
-  const state = changeCanary({ workspace, agentId, change, actor, automatic: false, reason: opts.reason ?? null });
+  const { changeCanary } = await import("./lifecycle/canaryPlan.js");
+  const state = changeCanary({ workspace, agentId, change, automatic: false, sessionTokenFile: opts.sessionTokenFile, reason: opts.reason ?? null });
   print(opts.json, state, stateLines(agentId, state));
 }
 
@@ -117,7 +116,7 @@ async function driftCommand(opts: DriftOptions): Promise<void> {
   const agentId = safeIdSchema.parse(opts.agent);
   const trafficDrift = await import("./lifecycle/trafficDrift.js");
   if (opts.canary) {
-    if (opts.since ?? opts.until ?? opts.referenceSince ?? opts.referenceUntil ?? opts.version) throw new Error("--canary takes its windows and versions from the plan.");
+    if ([opts.since, opts.until, opts.referenceSince, opts.referenceUntil, opts.version].some(value => value !== undefined)) throw new Error("--canary takes its windows and versions from the plan.");
     const { report } = await trafficDrift.canaryDriftReport(workspace, agentId, "always");
     print(opts.json, report, driftLines(report));
     return;
