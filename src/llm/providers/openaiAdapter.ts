@@ -47,6 +47,7 @@ import { sseEvents } from "../adapter/sse.js";
 import type { HttpRequest, HttpResponse } from "../adapter/transport.js";
 import { OPENAI_CHAT_ENCODER_ID } from "../request/openaiChatEncoder.js";
 import { OPENAI_CHAT_CAPABILITIES } from "../adapter/providerCapabilities.js";
+import { integer, record, text } from "../adapter/wireValues.js";
 
 export const OPENAI_ADAPTER_ID = "openai-chat";
 
@@ -78,20 +79,6 @@ interface ToolCallState {
   id: string;
   name: string;
   arguments: string;
-}
-
-function record(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function integer(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-}
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value : "";
 }
 
 function protocolFailure(detail: string): LlmError {
