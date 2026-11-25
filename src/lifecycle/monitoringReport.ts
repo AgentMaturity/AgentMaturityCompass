@@ -39,6 +39,12 @@ const bodySchema = z.object({
     attempts: count, passes: count, errors: count, failures: count }).strict()),
   driftChecks: z.array(event.extend({ outcome: id, ruleId: id.nullable(), incidentId: id.nullable(), currentRunId: id.nullable() }).strict()),
   budgetRefusals: z.array(event.extend({ source: id }).strict()),
+  // HP-42, optional so reports signed before it still verify.
+  canary: z.object({
+    changes: z.array(event.extend({ planId: id, change: id, status: id, automatic: z.boolean(), candidateVersionDigest: versionDigest,
+      actor: id, reason: z.string().max(1000).nullable() }).strict()),
+    driftReports: z.array(event.extend({ mode: id, planId: id.nullable(), reportSha256: sha256, tripped: z.string().max(4096) }).strict())
+  }).strict().optional(),
   gaps: z.object({ unverified: z.array(z.object({ evidenceKind: z.enum(["approval", "audit", "drift", "incident", "ledger", "session"]), id: id.nullable(), reason: id }).strict()),
     noData: z.array(period), limitations: z.array(id) }).strict()
 }).strict();
@@ -143,7 +149,7 @@ function reportTable(title: string, records: readonly Record<string, unknown>[],
 }
 
 export function renderMonitoringReportHtml({ report, signature }: SignedMonitoringReport): string {
-  const { sessions, versions, denials, approvals, incidents, killSwitches, suites, driftChecks, budgetRefusals, gaps } = report;
+  const { sessions, versions, denials, approvals, incidents, killSwitches, suites, driftChecks, budgetRefusals, gaps, canary } = report;
   const versionRows = versions.flatMap<Record<string, unknown>>(version => version.approvals.length === 0 ?
     [{ versionDigest: version.versionDigest, sessions: version.sessions, approvalId: null, approvedAt: null }] :
     version.approvals.map(approval => ({ versionDigest: version.versionDigest, sessions: version.sessions, ...approval })));
@@ -151,6 +157,8 @@ export function renderMonitoringReportHtml({ report, signature }: SignedMonitori
   reportTable("Verified sessions", sessions.records), reportTable("Denials by guard and class", denials), reportTable("Approvals", approvals.records),
   reportTable("Incidents opened", incidents), reportTable("Kill switch activations and releases", killSwitches), reportTable("Suite runs", suites),
   reportTable("Drift checks", driftChecks), reportTable("Budget refusals", budgetRefusals),
+  ...(canary === undefined ? [] : [reportTable("Canary plans, holds, promotions and rollbacks", canary.changes),
+    reportTable("Traffic drift reports", canary.driftReports)]),
   reportTable("Unverified evidence", gaps.unverified, "No unverified evidence listed."),
   reportTable("Periods with no verified data", gaps.noData, "Each day in the period has verified data.")];
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

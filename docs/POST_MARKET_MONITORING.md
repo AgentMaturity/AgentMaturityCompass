@@ -35,3 +35,52 @@ Approval totals come from verified ledger activity with a binding to the request
 **Sessions run** counts verified sessions with a turn that started in the period. **Verified sessions** also includes other verified session activity in the period, such as a start that the update policy refused and AMC sealed.
 
 The gaps list days in UTC, clipped to the report window, with zero qualifying records. It also identifies rows or sources AMC could not check. Choose a shorter period if the signed report would exceed 64 MiB. See [Evidence Trust](EVIDENCE_TRUST.md) for how to interpret a verification result, and [Continuous Monitoring](CONTINUOUS_MONITORING.md) for periodic scoring and drift checks.
+
+## Report sections for canaries and drift
+
+Reports built by this release also list canary plans, holds, promotions and rollbacks, and traffic drift reports, signed in the period. Reports signed before this section existed still verify; they simply have no such section.
+
+# Canary, shadow and traffic drift
+
+These commands are NOT TESTED in this release. They were added without automated tests, and their behaviour has not been checked on a running workspace. Treat them as a preview.
+
+## Canary for an approved new version
+
+A canary lets an owner open a new agent version to a limited share of new native sessions while the previous version keeps serving the rest. AMC does not switch the version a session runs: a session's version is whatever it was composed with, and AMC identifies it by its version digest when the session starts. The canary is therefore a gate on the candidate version, not a router.
+
+```bash
+amc audit monitoring canary plan --agent claims-review \
+  --candidate sha256:<candidate> --baseline sha256:<baseline> \
+  --percent 10 --max-duration-hours 72 --stop guardDenialRate=0.05 \
+  --session-token-file owner.token
+```
+
+The plan is signed by the owner who runs the command. It names the candidate and baseline version digests, the share of new sessions assigned to the candidate (`--percent`), an optional cap on candidate sessions (`--max-sessions`), a start time (`--start`, default now), a maximum duration, and stop conditions. The candidate must already hold a current version approval; a canary never bypasses approval. A canary needs a signed `notify` update policy, so that every session records its version. Under a `block` policy AMC refuses to plan a canary, because that policy admits only the version holding the latest approval and would refuse the baseline. Under a `require-suite` policy version approvals are not requested, so a canary cannot start either.
+
+When a native session starts while a canary is open, AMC computes its arm from the plan's signed random seed and the session ID, so the same session always gets the same arm. AMC records a signed assignment row in the session, shown by `amc session show`, with the assigned arm, the version the session actually presented, and the decision. AMC refuses a session that presents the candidate version when the session is assigned to the baseline, when the canary is on hold or rolled back, before its start or after its maximum duration, or when the candidate session cap is reached. AMC also refuses a session whose version cannot be identified while a canary is open. AMC never refuses a session on the baseline version because of the canary; such a session is recorded as "assigned candidate, ran baseline" when the dice chose the candidate. The share is therefore an upper bound on candidate sessions, not a guarantee that the candidate receives that share. Whoever starts sessions decides which version they run. The seed is signed, not secret, and a caller that chooses its own session IDs can choose the arm; use `--max-sessions` when you need a hard bound on candidate sessions. A resumed session keeps the admission it was given when it first started under the plan, so a hold, expiry, cap or rollback stops new candidate sessions but not resumed ones.
+
+The candidate session cap counts earlier admitted candidate assignments in the evidence index. That count is not itself verified: deleting rows could let more candidate sessions in. Sessions stored in JSONL or PostgreSQL cannot be counted, so with a cap set AMC refuses candidate sessions there.
+
+`canary status` shows the plan and evaluates the stop conditions against the evidence so far. A stop condition names a signal and the largest allowed increase of the candidate over the baseline, as a proportion between 0 and 1. If the candidate's rate exceeds the baseline's rate by more than that amount, and both groups have enough data, AMC records a signed drift report and then a signed automatic HOLD that cites the report's digest. A hold stops new candidate sessions. AMC never promotes automatically. Stop conditions are evaluated only when `canary status` or `drift report --canary` runs, not continuously; run one of them on a schedule if you rely on stop conditions.
+
+`canary hold`, `canary promote` and `canary rollback` are owner commands that write signed rows. Promotion checks that the candidate still holds its approval and ends the gate, so the candidate can take every new session. Rollback refuses the candidate in every new session until a new canary is planned; it does not revoke the version approval and does not stop sessions already running. Plans and changes are stored in the workspace's SQLite evidence ledger with an anti-rollback mark in AMC home, so AMC home must be outside the workspace.
+
+## Shadow runs
+
+A shadow run would execute the candidate version on the same input as a real baseline session, with no side effects: tools that are not read-only would not run, nothing would be shown to the user, and spending would count against a separate shadow budget in the canary plan. A shadow sends the user's input to a model a second time, which is a data-handling consequence you must be entitled to accept. Shadow runs are off by default and must be allowed per canary with `--shadow` and non-zero `--shadow-max-runs` and `--shadow-max-tokens`.
+
+Shadow execution is not available in this release. `shadow run` checks the owner, the canary, the shadow settings and budget, and that the named session verifies and ran the baseline version, and then refuses without calling a model. The reason is that a shadow must run exactly the candidate version, and a version digest covers the full composition of the deployed run (routes, prompt sections, approval gate, context sources and tool schemas). AMC cannot yet rebuild that composition outside the deployed run path, and running a different configuration would resend the user's input under a version nobody approved. `shadow status` shows the shadow settings and reports no shadow spend. The organisation floor has no switch that forbids shadowing. This release does not separate shadow spending from the agent's normal budget accounting; that separation is part of the missing shadow execution.
+
+## Traffic drift reports
+
+```bash
+amc audit monitoring drift report --agent claims-review --canary
+amc audit monitoring drift report --agent claims-review --since 2026-11-15 --until 2026-11-22 \
+  --reference-since 2026-11-01 --reference-until 2026-11-08 [--version sha256:<digest>]
+```
+
+A drift report compares a subject group with a reference group: the canary candidate with the baseline over the canary's elapsed window, or a current window with an earlier pinned reference window, optionally for one version. Signals come only from sessions whose signed evidence verifies, using the same checks and version attribution as the monitoring report; no conversation text leaves the ledger. Each report is a signed row in the evidence ledger and appears in the monitoring report for its period.
+
+The proportions and their denominators are as follows. Guard denial rate is denied tool calls over all governed tool calls. Tool failure rate is failed tool calls over all governed tool calls. Approval request rate is approval requests over governed tool calls. Approval refusal rate is approval answers other than allow over all approval answers. Verification failure rate is failed post-edit checks over turns whose changes were checked. Budget stop rate is native budget refusals over ended turns. Turn error rate is turns that ended other than complete over ended turns. Retry rate is ended turns with at least one retry over ended turns. Tool share for an action class is governed tool calls of that class over all governed tool calls. The report also gives session, turn and tool-call counts, the median steps per turn, and the median and 90th-percentile turn latency from signed row times. Steps and latency are descriptive only and have no interval.
+
+For each proportion the report gives the subject rate minus the reference rate, with a 95% interval by Newcombe's hybrid score method, built from the two groups' Wilson intervals. If either group has fewer than 30 in the denominator, the signal reads "insufficient data" and can never trip a stop condition. The statistics are descriptive. Turns and tool calls are counted as if independent although they cluster within sessions, so the intervals are narrower than a session-level analysis would give. The report makes no claim of statistical significance and no finding about safety.

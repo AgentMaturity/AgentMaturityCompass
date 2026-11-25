@@ -568,7 +568,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     const evidence = prepareCompositionEvidence(session, () => recordNativeComposition(session, promptAssembly, tools ?? EMPTY_TOOL_SEAM,
       options.route, options.compositionSources, options.fallbackRoutes, { settings: options, ...(options.harness === undefined ? {} : { caller: options.harness }) }));
     admitNativeSessionAtOpen({ workspace: options.workspace, agentId: options.agentId, manifest, harnessDigest: evidence.harnessDigest,
-      recordUpdate: row => session.recordProjectedEvidence(row) });
+      recordUpdate: row => session.recordProjectedEvidence(row), sessionId: session.sessionId, priorRows: () => session.readEvents() });
     evidence.record();
     const failover = (options.fallbackRoutes?.length ?? 0) === 0 ? undefined : new RouteFailover(options.route, options.fallbackRoutes!, session.readEvents());
     failover?.recordPlan(session);
