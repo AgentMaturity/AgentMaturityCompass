@@ -365,7 +365,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         hasOwnedWork: () => toolset?.hasOwnedWork() ?? false,
         // P2-23 reassessment triggers and P2-26 change envelopes run on the composed tool surface, before the first turn;
         // an out-of-envelope change throws here and the session is settled as a failed composition.
-        admit: ({ systemPrompt, tools, harnessDigest }) => admitNativeSessionAtOpen({ workspace, agentId: init.agentId, harnessDigest, sessionId: session.sessionId, recordUpdate: row => session.recordProjectedEvidence(row), manifest: () => nativeSessionManifest({ workspace, agentId: init.agentId,
+        admit: ({ systemPrompt, tools, harnessDigest }) => admitNativeSessionAtOpen({ workspace, agentId: init.agentId, harnessDigest, sessionId: session.sessionId, priorRows: () => session.readEvents(), recordUpdate: row => session.recordProjectedEvidence(row), manifest: () => nativeSessionManifest({ workspace, agentId: init.agentId,
           providerId: init.route.providerId, model: init.route.model, systemPrompt, harnessVersion: init.harnessVersion,
           compositionDigest: init.compositionDigest, tools: init.tools ?? "workspace", surface: tools,
           ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }) }) }),

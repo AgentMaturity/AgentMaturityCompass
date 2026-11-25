@@ -1,6 +1,7 @@
 import { projectNativeRunDiagnostics } from "../agent/nativeFailureGuidance.js";
 import { projectTurnChecks } from "../agent/turnVerification.js";
 import { median, quantile, wilsonInterval } from "../experiments/stats.js";
+import { extractEnvelope } from "../session/sessionTypes.js";
 import type { EvidenceEvent } from "../types.js";
 import { AUTOMATIC_ACTOR, changeCanary, PROPORTION_SIGNALS, readCanaryState, type CanaryState } from "./canaryPlan.js";
 import { inMonitoringPeriod, monitoringMeta, readMonitoringEvidence, type MonitoringGap, type MonitoringScope } from "./monitoringEvidence.js";
@@ -25,8 +26,9 @@ interface Tally {
 }
 const EMPTY: Tally = { sessions: 0, turns: 0, toolCalls: 0, ratios: {}, toolClasses: {}, steps: [], latencies: [] };
 
+/** The turn from the signed session envelope (loop/retry rows carry it only there), else the row's own field. */
 const turnOf = (row: EvidenceEvent): number | null => {
-  const turn = monitoringMeta(row).turn;
+  const turn = extractEnvelope(row.meta_json)?.turn ?? monitoringMeta(row).turn;
   return Number.isSafeInteger(turn) ? turn as number : null;
 };
 const count = (rows: readonly EvidenceEvent[], test: (row: EvidenceEvent) => boolean): number => rows.filter(test).length;

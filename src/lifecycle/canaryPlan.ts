@@ -10,7 +10,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { isWithin, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { oneLineText } from "../utils/terminalEscape.js";
-import { appendNativeUpdateJournal, readNativeUpdateJournal } from "./nativeUpdateJournal.js";
+import { appendNativeUpdateJournal, findNativeUpdateJournalHead, readNativeUpdateJournal } from "./nativeUpdateJournal.js";
 import { openUpdateSqliteLedger, readUpdateSessionStoreMarker } from "./updateEvidenceReader.js";
 
 /**
@@ -75,6 +75,23 @@ function canaryStream(agentId: string) {
 // A dedicated "native-canary" HighWaterKind needs a one-line union change in src/keys/highWater.ts.
 const markKey = (workspace: string, agentId: string) => highWaterKey("native-update-grant", `canary-${sha256Hex(agentId)}@${workspaceScope(workspace)}`);
 const changeDigest = (change: CanaryChange): string => sha256Hex(canonicalize(change));
+
+/** Whether the agent has a canary stream at all. An unreadable ledger reads as none. */
+export function canaryStreamExists(workspace: string, agentId: string): boolean {
+  try { return findNativeUpdateJournalHead(workspace, canaryStream(agentId)) !== null; }
+  catch { return false; }
+}
+
+/** Whether these session rows already hold an admitted assignment under the plan (a resumed session). */
+export function admittedEarlier(rows: readonly Pick<EvidenceEvent, "event_type" | "meta_json">[], planId: string): boolean {
+  return rows.some(row => {
+    if (row.event_type !== "audit" || !row.meta_json.includes(CANARY_ASSIGNMENT_AUDIT)) return false;
+    try {
+      const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+      return meta.auditType === CANARY_ASSIGNMENT_AUDIT && meta.planId === planId && meta.decision === "admit";
+    } catch { return false; }
+  });
+}
 
 /** A signed change row's fields, or null when the row is not a canary change. The caller establishes provenance. */
 export function canaryChangeOf(meta: unknown): CanaryChange | null {

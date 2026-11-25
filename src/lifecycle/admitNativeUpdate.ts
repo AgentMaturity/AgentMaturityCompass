@@ -2,7 +2,9 @@ import { publishNativeConnectorEvidence } from "../integrations/connectorPublica
 import { admitSessionAtOpen } from "../runtime/changeEnvelope.js";
 import type { SessionService } from "../session/sessionService.js";
 import { manifestDigest, type AgentVersionManifest } from "./versionManifest.js";
-import { CANARY_ASSIGNMENT_AUDIT, canaryArm, candidateRefusal, readCanaryState, type CanaryState } from "./canaryPlan.js";
+import { AntiRollbackError } from "../keys/highWater.js";
+import type { EvidenceEvent } from "../types.js";
+import { admittedEarlier, CANARY_ASSIGNMENT_AUDIT, canaryArm, canaryStreamExists, candidateRefusal, readCanaryState, type CanaryState } from "./canaryPlan.js";
 import { evaluateNativeUpdate, readNativeUpdatePolicy } from "./nativeUpdatePolicy.js";
 import { UPDATE_POLICY_DECISION_AUDIT, UPDATE_POLICY_REFUSED } from "./updatePolicyEvidence.js";
 
@@ -65,12 +67,18 @@ function liveDigest(agentId: string, manifest: () => AgentVersionManifest): stri
  * whose version cannot be identified. It never refuses the baseline.
  */
 export function admitCanary(input: { workspace: string; agentId: string; sessionId: string; manifest: () => AgentVersionManifest; nowTs: number;
-  record?: SessionService["recordProjectedEvidence"] }): void {
+  record?: SessionService["recordProjectedEvidence"]; priorRows?: () => readonly EvidenceEvent[] }): void {
   const { workspace, agentId, sessionId } = input;
   let state: CanaryState | null;
   try { state = readCanaryState(workspace, agentId); }
-  catch { throw new CanaryRefused("The signed canary record could not be verified. An owner can check it with amc audit monitoring canary status."); }
+  catch (error) {
+    // Inert for a workspace that never planned a canary; a missing or forked stream behind a recorded mark refuses.
+    if (!(error instanceof AntiRollbackError) && !canaryStreamExists(workspace, agentId)) return;
+    throw new CanaryRefused("The signed canary record could not be verified. An owner can check it with amc audit monitoring canary status.");
+  }
   if (state === null || state.change.status === "promoted") return;
+  // A resumed session keeps the admission it was given: a hold, expiry, cap or rollback stops new sessions only.
+  if (admittedEarlier(input.priorRows?.() ?? [], state.change.plan.planId)) return;
   if (process.env.AMC_NO_SIGN === "1" || input.record === undefined) throw new CanaryRefused("Start a session that can sign its canary assignment.");
   const { plan, status } = state.change;
   const versionDigest = liveDigest(agentId, input.manifest);
@@ -91,12 +99,13 @@ export function admitNativeSessionAtOpen(input: Parameters<typeof admitSessionAt
   recordUpdate: SessionService["recordProjectedEvidence"];
   harnessDigest: () => string | null;
   sessionId: string;
+  priorRows: () => readonly EvidenceEvent[];
 }): ReturnType<typeof admitSessionAtOpen> {
-  const { workspace, agentId, recordUpdate, harnessDigest, sessionId } = input;
+  const { workspace, agentId, recordUpdate, harnessDigest, sessionId, priorRows } = input;
   const now = input.now ?? Date.now();
   let live: AgentVersionManifest | undefined;
   const manifest = () => (live ??= input.manifest());
   admitNativeUpdate({ workspace, agentId, manifest, nowTs: now, record: recordUpdate, harnessDigest });
-  admitCanary({ workspace, agentId, sessionId, manifest, nowTs: now, record: recordUpdate });
+  admitCanary({ workspace, agentId, sessionId, manifest, nowTs: now, record: recordUpdate, priorRows });
   return admitSessionAtOpen({ workspace, agentId, manifest, now });
 }
