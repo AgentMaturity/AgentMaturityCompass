@@ -39,7 +39,7 @@ export const studioApprovalDenyInputSchema = z.object({
 export type StudioApprovalDecisionInput = Omit<z.infer<typeof studioApprovalDecisionInputSchema>, "esign">;
 
 export class ApprovalStudioError extends Error {
-  constructor(readonly statusCode: 400 | 401 | 403 | 409 | 429, message: string, readonly retryAfterSeconds?: number) {
+  constructor(readonly statusCode: 400 | 403 | 409 | 429, message: string, readonly retryAfterSeconds?: number) {
     super(message);
   }
 }

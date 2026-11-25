@@ -101,6 +101,7 @@ function makeSigner(ctx: StudioEsignContext, signer: Signer, esign: { meaning: s
     if (sha256Hex(signing.statement) !== esign.statementSha256) {
       throw new ApprovalStudioError(409, "The signing statement changed since it was shown; fetch it again and review it. Nothing was signed.");
     }
+    if (process.env.AMC_NO_SIGN === "1") throw new ApprovalStudioError(409, "Electronic signatures require signed evidence; unset AMC_NO_SIGN. Nothing was signed.");
     let throttled: ApprovalStudioError | null = null;
     const admitted = await admitLoginAttempt(ctx.throttle, { username: signer.username, clientIp: ctx.clientIp, addressTrusted: ctx.addressTrusted,
       refuse: (retryAfter, error) => { throttled = new ApprovalStudioError(429, `${error}. Nothing was signed.`, retryAfter); },
@@ -111,7 +112,8 @@ function makeSigner(ctx: StudioEsignContext, signer: Signer, esign: { meaning: s
     if (!result.ok || result.user?.userId !== signer.userId) {
       ctx.throttle.fail(signer.username, ctx.clientIp, ctx.addressTrusted);
       appendReauthFailure(workspace, { userId: signer.userId, reason: failureReason(result, signer.userId), attempt: 1, recordDigest: signing.draft.recordDigest });
-      throw new ApprovalStudioError(401, "The password was not accepted; the attempt was recorded. Nothing was signed.");
+      // 403, not 401: the console treats any 401 as an ended session and signs the user out.
+      throw new ApprovalStudioError(403, "The password was not accepted; the attempt was recorded. Nothing was signed.");
     }
     ctx.throttle.succeed(signer.username, ctx.clientIp);
     let done: Awaited<ReturnType<typeof finishEsignature>>;

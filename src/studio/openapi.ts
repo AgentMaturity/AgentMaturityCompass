@@ -327,7 +327,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           "200": okJson("Decision recorded", "#/components/schemas/DecisionResponse"),
           "400": errJson("Invalid decision"),
           "401": errJson("Unauthorized"),
-          "403": errJson("Reviewer role, browser check (CSRF token and Origin), demo or read-only policy refused the decision, or a signature without a signed-in user or over plain HTTP from a LAN address"),
+          "403": errJson("Reviewer role, browser check (CSRF token and Origin), demo or read-only policy refused the decision, or a signature without a signed-in user, with a wrong password, or over plain HTTP from a LAN address"),
           "409": errJson("Approval request is no longer pending, needs an electronic signature (ESIGN_REQUIRED), or the signing statement changed"), "429": errJson("Too many failed password checks (the login throttle)")
         },
       },
