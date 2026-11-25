@@ -57,6 +57,8 @@ const registerState = z.strictObject({ path: z.string(), state: z.enum(["verifie
 export const providerSectionSchema = z.strictObject({
   records: z.array(providerRecord).max(256),
   unattributedResponses: count,
+  /** Sessions in the window whose chain did not verify: anything they served is not in the records. */
+  unverifiedSessions: count,
   registers: z.strictObject({ processors: registerState, residency: registerState })
 });
 export type ProviderSection = z.infer<typeof providerSectionSchema>;
@@ -205,6 +207,7 @@ export function buildProviderSection(workspace: string, authority: ValidationEvi
       gaps };
   });
   return providerSectionSchema.parse({ records, unattributedResponses: evidence.servedUnattributed ?? 0,
+    unverifiedSessions: evidence.unverifiable.filter(item => item.kind === "session-chain").length,
     registers: { processors: register(PROCESSORS_REL, registers.processors), residency: register(DESTINATIONS_REL, registers.residency) } });
 }
 
@@ -220,6 +223,10 @@ export function providerObservations(section: ProviderSection | undefined): Pick
   if (section.unattributedResponses > 0) {
     unverifiable.push({ kind: KIND, id: "unattributed-responses", digestSha256: sha256Hex(canonicalize(section)),
       reason: `${section.unattributedResponses} completed responses could not be tied to a signed request header.` });
+  }
+  if (section.unverifiedSessions > 0) {
+    unverifiable.push({ kind: KIND, id: "unverified-sessions", digestSha256: sha256Hex(canonicalize(section)),
+      reason: `${section.unverifiedSessions} sessions in the window did not verify, so the providers they used may be missing.` });
   }
   if (serving.length === 0 || unverifiable.length > 0) return { verified: [], unverifiable };
   const reference: ValidationReference = { kind: KIND, id: "providers", digestSha256: sha256Hex(canonicalize(section)), ts: null,

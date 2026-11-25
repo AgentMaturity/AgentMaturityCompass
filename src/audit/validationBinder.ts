@@ -79,7 +79,8 @@ function providersHtml(providers: ProviderSection | undefined): string {
   return `<section><h2>Model providers</h2>${list([
     `Processor register · ${processors.path} · ${processors.state} · ${processors.digestSha256 ?? "no digest"} · declared by the workspace`,
     `Residency register · ${residency.path} · ${residency.state} · ${residency.digestSha256 ?? "no digest"} · declared by the workspace`,
-    ...(providers.unattributedResponses ? [`Gap · ${providers.unattributedResponses} completed responses could not be tied to a signed request header`] : [])
+    ...(providers.unattributedResponses ? [`Gap · ${providers.unattributedResponses} completed responses could not be tied to a signed request header`] : []),
+    ...(providers.unverifiedSessions ? [`Gap · ${providers.unverifiedSessions} sessions in the window did not verify; providers they used may be missing`] : [])
   ])}${records.join("\n") ||"<p>No model provider was declared or served requests in the window.</p>"}</section>`;
 }
 

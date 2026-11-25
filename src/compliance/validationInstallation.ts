@@ -52,10 +52,12 @@ type Tree = { files: Map<string, string>; digest: string } | null;
 const NOT_QUALIFIED = "Development or unverifiable build: not a qualified installation.";
 const COVERAGE = "Dependencies under node_modules are not covered.";
 
-/** The installed AMC package root, or null when this build has no on-disk package (single binary, source run). */
+/** The installed AMC package root, or null for a build with no on-disk npm package (single binary, source checkout). */
 function installedRoot(): string | null {
   try {
     const root = fileURLToPath(new URL("../../", import.meta.url));
+    // A published package carries neither; a checkout is never walked or called installed.
+    if (lstatSync(join(root, ".git"), { throwIfNoEntry: false }) || lstatSync(join(root, "src"), { throwIfNoEntry: false })) return null;
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { name?: unknown; version?: unknown };
     return pkg.name === "agent-maturity-compass" && pkg.version === amcVersion ? root : null;
   } catch {
@@ -128,11 +130,22 @@ function releaseTree(bundleRoot: string, version: string): Tree {
   }
 }
 
+const FIXED_ERRORS = new Set(["manifest signature verification failed", "secret scan report is invalid",
+  "secret scan report does not establish a passing scan", "bundle content secret scan failed"]);
+
+/** Verifier errors in fixed words: raw exception text can carry local paths into a shared package. */
+function fixedWording(error: string): string {
+  const mismatch = /^(npm tgz|sbom|licenses|provenance|secret scan|docker metadata) sha mismatch/.exec(error);
+  if (mismatch) return `${mismatch[1]} digest mismatch`;
+  return FIXED_ERRORS.has(error) ? error : "the bundle could not be read or parsed";
+}
+
 function record(outcome: InstallationRecord["outcome"], statement: string, tree: Tree, release: ReleaseFacts | null): InstallationRecord {
   return installationRecordSchema.parse({ outcome, statement: statement.slice(0, 2000), running: runningBuild(tree), release });
 }
 
 function verdict(facts: ReleaseFacts, ok: boolean, refused: boolean, installed: Tree, releaseFiles: Tree): [InstallationRecord["outcome"], string] {
+  if (facts.manifestSha256 === null) return ["not-qualified", `${NOT_QUALIFIED} The release bundle could not be read.`];
   if (facts.integrityErrors.length > 0) return ["failed", `Release verification failed: ${facts.integrityErrors[0]}`];
   if (refused) return ["failed", `Release verification failed: the release key is ${facts.admission}.`];
   if (facts.admission !== "admitted" || facts.admissionSource === "workspace-self") {
@@ -141,7 +154,7 @@ function verdict(facts: ReleaseFacts, ok: boolean, refused: boolean, installed: 
   if (!ok) return ["not-qualified", `${NOT_QUALIFIED} The release verifier did not report a trusted result.`];
   if (facts.version !== amcVersion) return ["failed", `Release verification failed: the release is version ${facts.version}, the running build is ${amcVersion}.`];
   if (installed === null) return ["not-qualified", `${NOT_QUALIFIED} The installed package files could not be read within the bounds.`];
-  if (releaseFiles === null) return ["failed", "Release verification failed: the release's npm package could not be extracted."];
+  if (releaseFiles === null) return ["not-qualified", `${NOT_QUALIFIED} The npm package inside the verified release could not be extracted for comparison.`];
   if (facts.missing + facts.changed + facts.extra > 0 || installed.digest !== releaseFiles.digest) {
     return ["failed", `Release verification failed: the installed bytes differ from the signed release (${facts.changed} changed, ${facts.missing} missing, ${facts.extra} extra).`];
   }
@@ -153,7 +166,7 @@ export function checkInstalledRelease(release?: { file: string; trust: TrustCont
   const root = installedRoot();
   const installed = root === null ? null : readTree(root);
   if (!release) return record("not-qualified", `${NOT_QUALIFIED} No signed release bundle was supplied (--release).`, installed, null);
-  if (root === null) return record("not-qualified", `${NOT_QUALIFIED} This build has no on-disk npm package to compare.`, null, null);
+  if (root === null) return record("not-qualified", `${NOT_QUALIFIED} This build runs from a source checkout or has no on-disk npm package to compare.`, null, null);
   const seen: { tree: Tree; manifestSha256: string | null } = { tree: null, manifestSha256: null };
   const result = verifyReleaseBundle(release.file, release.trust, release.pubkey, (bundleRoot, manifest) => {
     try {
@@ -173,7 +186,7 @@ export function checkInstalledRelease(release?: { file: string; trust: TrustCont
     commit: manifest?.package.git.commit ?? null, tag: manifest?.package.git.tag ?? null, dirty: manifest?.package.git.dirty ?? null,
     sbomSha256: manifest?.artifacts.sbomSha256 ?? null, npmTgzSha256: manifest?.artifacts.npmTgzSha256 ?? null,
     signerKeyId: signature?.keyId ?? null, admission: signature?.status ?? "not-evaluated", admissionSource: signature?.source ?? null,
-    integrityErrors: result.errors.slice(0, MAX_LISTED).map(error => error.slice(0, 2000) || "error"),
+    integrityErrors: [...new Set(result.errors.map(fixedWording))].slice(0, MAX_LISTED),
     releaseTreeSha256: releaseFiles?.digest ?? null, releaseFiles: releaseFiles?.files.size ?? null, ...compared
   };
   const [outcome, statement] = verdict(facts, result.ok, signature !== undefined && isKeyRefused(signature), installed, releaseFiles);
