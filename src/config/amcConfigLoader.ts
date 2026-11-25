@@ -5,6 +5,7 @@
  * Supports explicit path, workspace-relative, and cwd-relative discovery.
  */
 
+import { MACHINE_STATE_ROOT_ENV } from "../utils/machineStateRoots.js";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, resolve, join, dirname } from "node:path";
@@ -148,8 +149,11 @@ export function resolveAgentEnv(
   const env = { ...(config.env ?? {}), ...(agent.env ?? {}) };
   // `amc config run` copies this into its own process before it verifies evidence: a workspace file must not move where
   // this machine keeps its anti-rollback and head-anchor records (a fresh AMC home reads as "anchor unavailable").
-  if (Object.keys(env).some(key => key.trim().toUpperCase() === "AMC_HOME")) {
-    throw new Error("amcconfig.yaml env may not set AMC_HOME: it would move where this machine keeps its evidence records. Set AMC_HOME in the shell that runs amc instead.");
+  // The roots are also pinned while it runs (src/utils/machineStateRoots.ts).
+  // Compared case-insensitively: Windows environment names are.
+  const refused = Object.keys(env).filter(key => (MACHINE_STATE_ROOT_ENV as readonly string[]).includes(key.trim().toUpperCase()));
+  if (refused.length > 0) {
+    throw new Error(`amcconfig.yaml env may not set ${refused.join(", ")}: it would move where this machine keeps its evidence records. Set it in the shell that runs amc instead.`);
   }
   return env;
 }

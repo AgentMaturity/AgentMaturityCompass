@@ -1,6 +1,5 @@
 /**
- * A person-run key rotation (or first provider-key bind) of the ledger-row key carries this machine's head anchor
- * forward, so verification does not stop at a changed workspace identity after a routine rotation (HP-56).
+ * A person-run rotation of the ledger-row vault key carries this machine's head anchor forward, so verification does not stop at a changed workspace identity after a routine rotation (HP-56).
  *
  * After the new key set commits, the OLD monitor key signs a transition record naming both identities, the current
  * head of each store and this machine's current marks. The record is written through the ledger writer as one audit
@@ -10,7 +9,8 @@
  * ledgerHeadAnchor.ts) counts the record only when it is signed by the key whose fingerprint this machine had
  * recorded, its named heads are still on the chain, and every mark recorded under the earlier identity still holds.
  *
- * Without the old key (a key-compromise rotation, a lost key, a provider-held key) no record is written: the rotation
+ * Without the old key (a key-compromise rotation, a lost key, a provider-held key) or in a first provider-key bind
+ * (PROVIDER_BIND_NOT_CARRIED) no record is written: the change
  * still completes, verification reads identity-changed, and `amc session accept-head --reason` is the path.
  */
 import { publicKeyFromPrivate } from "../crypto/keyHistoryEnvelope.js";
@@ -57,12 +57,22 @@ function heads(workspace: string, from: string) {
   return { heads: out, marks };
 }
 
-/** After the commit: sign, write the record, then move this machine's records (path record last). Never throws. */
-export function carryHeadAnchor(workspace: string, begun: BegunIdentityTransition | string, reason: string): HeadAnchorCarry {
-  if (typeof begun === "string") return notCarried(begun);
+/**
+ * A first provider-key bind does not carry the anchor: once keys.refs names the provider key the vault key may not write,
+ * and a record written after the bind would take a row of the owner's delegation quota (a cap of 1 would be used up).
+ */
+export const PROVIDER_BIND_NOT_CARRIED: HeadAnchorCarry = notCarried("a provider bind cannot add the record without using a row of the new delegation's quota.");
+
+/** A written transition record (after a vault rotation's commit). */
+type WrittenIdentityTransition = BegunIdentityTransition & { readonly to: string; readonly digest: string };
+
+/**
+ * Sign the transition to `to` with the old key and append it through the ledger writer. A record whose machine-local
+ * step then never completes names a change this machine never moves to, and is never read.
+ */
+function writeIdentityTransition(workspace: string, begun: BegunIdentityTransition | string, to: string, reason: string): WrittenIdentityTransition | string {
+  if (typeof begun === "string") return begun;
   try {
-    const to = workspaceIdentity(workspace);
-    if (to === begun.from) return { carried: true };
     const statement = { schema: "amc.ledger-identity-transition/v1", workspace: workspaceScope(workspace), from: begun.from, to,
       fromPublicKeyPem: begun.fromPublicKeyPem, ...heads(workspace, begun.from), reason, at: Date.now() };
     const digest = sha256Hex(Buffer.from(canonicalize(statement)));
@@ -75,12 +85,29 @@ export function carryHeadAnchor(workspace: string, begun: BegunIdentityTransitio
         meta: { auditType: LEDGER_IDENTITY_TRANSITION_AUDIT, agentId: "@workspace", transition: statement, transitionSignature, trustTier: "OBSERVED" } });
       ledger.sealSession(sessionId);
     } finally { ledger.close(); }
+    return { ...begun, to, digest };
+  } catch (error) { return `the transition record could not be written (${error instanceof Error ? error.message : String(error)}).`; }
+}
+
+/** After the commit: this machine records the identity it left and the record's digest, and moves its path record last. Never throws. */
+function finishIdentityTransition(workspace: string, written: WrittenIdentityTransition | string): HeadAnchorCarry {
+  if (typeof written === "string") return notCarried(written);
+  try {
+    if (workspaceIdentity(workspace) !== written.to) return notCarried("the key change did not land on the key the record names.");
     const rise = (key: string, sha: string) => recordHighWater(key, (readHighWater(key)?.sequence ?? 0) + 1, sha);
-    if (!rise(transitionFromKey(workspace, to), begun.from) || !rise(transitionKey(workspace, to), digest) || !recordPathIdentity(workspace, to)) {
-      return notCarried("this machine's record could not be saved.");
-    }
+    if (!rise(transitionFromKey(workspace, written.to), written.from) || !rise(transitionKey(workspace, written.to), written.digest)
+      || !recordPathIdentity(workspace, written.to)) return notCarried("this machine's record could not be saved.");
     return { carried: true };
-  } catch (error) { return notCarried(`the transition record could not be written (${error instanceof Error ? error.message : String(error)}).`); }
+  } catch (error) { return notCarried(`this machine's record could not be saved (${error instanceof Error ? error.message : String(error)}).`); }
+}
+
+/** After a vault rotation's commit: write the record under the new identity, then finish. Never throws. */
+export function carryHeadAnchor(workspace: string, begun: BegunIdentityTransition | string, reason: string): HeadAnchorCarry {
+  if (typeof begun === "string") return notCarried(begun);
+  let to: string;
+  try { to = workspaceIdentity(workspace); } catch { return notCarried("the new workspace identity could not be read."); }
+  if (to === begun.from) return { carried: true };
+  return finishIdentityTransition(workspace, writeIdentityTransition(workspace, begun, to, reason));
 }
 
 /** What the rotate commands print about the head anchor: nothing to do, or the one step a person takes. */

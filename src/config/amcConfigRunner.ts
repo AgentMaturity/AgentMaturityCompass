@@ -11,6 +11,7 @@
  * This is the engine behind `amc config run`.
  */
 
+import { withPinnedMachineStateRoots } from "../utils/machineStateRoots.js";
 import { resolve } from "node:path";
 import chalk from "chalk";
 import {
@@ -160,7 +161,8 @@ export async function runFromConfig(options: ConfigRunOptions): Promise<ConfigRu
     console.log(chalk.cyan(`\n─── Evaluating: ${agent.name ?? agent.id} ───`));
 
     try {
-      const agentResult = await evaluateAgent(config, agent, options);
+      // The agent's env enters this process below; the roots of this machine's state stay where they were.
+      const agentResult = await withPinnedMachineStateRoots(() => evaluateAgent(config, agent, options));
       results.push(agentResult);
 
       // Print summary for this agent

@@ -23,6 +23,9 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
+import { resolveAmcHome } from "../src/credentials/credentialsPaths.js";
+import { controlCheckpointRoot } from "../src/lifecycle/controlCheckpointStorage.js";
+import { MACHINE_STATE_ROOT_ENV, withPinnedMachineStateRoots } from "../src/utils/machineStateRoots.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 
 /**
@@ -241,5 +244,22 @@ describe("a store replaced wholesale after a carried rotation", () => {
     // The key set behind the old folder is a rollback on this machine, and the store this machine anchored is not verified.
     expect(report).toMatchObject({ ok: false, headAnchor: { checked: true, status: "store-missing" } });
     expect(report.errors).toContain("Operational ledger delegation invalid: .amc/keys (ROLLBACK_DETECTED)");
+  });
+});
+
+describe("workspace-supplied environment cannot move this machine's state roots", () => {
+  it("while pinned, setting any root variable changes no root and an anchored store still reads matched", async () => {
+    session("before");
+    const home = resolveAmcHome(), checkpoints = controlCheckpointRoot(process.env, workspace);
+    await withPinnedMachineStateRoots(async () => {
+      for (const name of MACHINE_STATE_ROOT_ENV) vi.stubEnv(name, join(root, `moved-${name}`));
+      expect(resolveAmcHome()).toBe(home);
+      expect(controlCheckpointRoot(process.env, workspace)).toBe(checkpoints);
+      expect(readPathIdentity(workspace)?.sha256).toBe(workspaceIdentity(workspace));
+      expect(verify({ requireHeadAnchor: true })).toMatchObject({ code: 0, report: { headAnchor: { checked: true, status: "matched" } } });
+    });
+    // Outside the pin, a moved AMC home is another machine as far as the anchor knows (unchanged behaviour).
+    vi.stubEnv("AMC_HOME", join(root, "moved-after"));
+    expect(verify({ requireHeadAnchor: true }).code).toBe(3);
   });
 });

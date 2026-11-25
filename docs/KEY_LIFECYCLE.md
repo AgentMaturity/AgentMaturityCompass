@@ -90,12 +90,12 @@ A statement never changes a verifier's pins by itself. To move a pinned key, the
 The ledger-row key is the workspace identity that this machine's head anchor is recorded under (see
 [Session resume: Head anchor](SESSION_RESUME.md#head-anchor-removal-of-the-newest-evidence)). There are two paths:
 
-- A rotation the old key signs (`scheduled`, `superseded`, `purpose-split`, `amc vault rotate-keys`, or the first bind
-  of a provider key for ledger-row): the old key also signs a transition record naming the new key, the current end
+- A rotation the old key signs (`scheduled`, `superseded`, `purpose-split`, `amc vault rotate-keys`): the old key also signs a transition record naming the new key, the current end
   of each store and this machine's current record. It is added to the evidence ledger, then this machine moves its
   record to the new key. Verification continues unchanged; the command prints "Head anchor: carried to the new key".
-- A rotation the old key does not sign (`key-compromise`, a lost key, a change from one provider key to another):
-  no transition record can be written. The rotation still completes, the command prints "Head anchor: not carried"
+- A rotation the old key does not sign (`key-compromise`, a lost key, a change from one provider key to another), and
+  the first bind of a provider key for ledger-row (the record would use a row of the new delegation's quota): no
+  transition record is written. The rotation still completes, the command prints "Head anchor: not carried"
   with the reason, and verification on this machine exits 3 (`head-anchor-identity-changed`) until you run
   `amc session accept-head --reason "<why>"` yourself in a terminal.
 

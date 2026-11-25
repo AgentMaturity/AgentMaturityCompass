@@ -1,5 +1,5 @@
 import { lstatSync, mkdirSync, realpathSync, unlinkSync } from "node:fs";
-import { homedir } from "node:os";
+import { stateRootEnv, stateRootHome } from "../utils/machineStateRoots.js";
 import { basename, dirname, join, resolve } from "node:path";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { isWithin, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
@@ -29,13 +29,14 @@ export function resolvedWorkspacePath(workspace: string): string {
 }
 
 function accountHome(env: NodeJS.ProcessEnv): string {
-  const home = process.platform === "win32" ? homedir() : env.HOME ?? homedir();
+  const home = process.platform === "win32" ? stateRootHome() : env.HOME ?? stateRootHome();
   if (!home.trim()) throw new Error("Cannot identify the previous account home for control checkpoints. Set AMC_CONTROL_CHECKPOINT_DIR to the existing store.");
   return home;
 }
 
 /** Consult the current environment even if the journal was imported before AMC_HOME was set. */
-export function controlCheckpointRoot(env: NodeJS.ProcessEnv = process.env, workspace?: string): string {
+export function controlCheckpointRoot(given: NodeJS.ProcessEnv = process.env, workspace?: string): string {
+  const env = stateRootEnv(given);
   const explicit = env.AMC_CONTROL_CHECKPOINT_DIR?.trim();
   if (explicit) return physicalPathWithMissingSuffix(explicit);
   const prior = physicalPathWithMissingSuffix(join(accountHome(env), ".amc", "control-checkpoints"));

@@ -159,7 +159,7 @@ adds a signed record, under the new identity, naming the old identity and your r
 machine's record.
 
 A key rotation you run yourself carries the record forward without that step. `amc keys rotate --purpose
-ledger-row`, `amc vault rotate-keys` and the first bind of a provider key for ledger-row have the old ledger key sign
+ledger-row` and `amc vault rotate-keys` have the old ledger key sign
 a transition record naming the new key, the current end of each store and this machine's current record; the
 record is added to the evidence ledger, and only then does this machine move its record to the new identity. The
 command prints "Head anchor: carried to the new key". Verification accepts the change only when that record is in
@@ -167,8 +167,9 @@ the evidence ledger, is signed by the key this machine had recorded (never a key
 store ends that are still in the evidence, and every record this machine kept under the old identity still holds;
 a cut made together with the rotation is still reported. Anything else (no record, a record signed by the new key,
 a crash before this machine moved its record) stays `head-anchor-identity-changed`, exit 3. When the old key
-cannot sign (a `key-compromise` rotation, a lost key, a provider-held key), the rotation still completes, no
-record is written, the command says so, and `amc session accept-head --reason "<why>"` is the step to take.
+cannot sign (a `key-compromise` rotation, a lost key, a provider-held key), and for the first bind of a provider key
+for ledger-row (the record would use a row of the new delegation's quota), the change still completes, no record is
+written, the command says so, and `amc session accept-head --reason "<why>"` is the step to take.
 
 `amc init` records the identity only for the first workspace this machine sees at a folder with
 no evidence store. Deleting `.amc` and running `amc init` again is open to anyone who can write the folder, so it
