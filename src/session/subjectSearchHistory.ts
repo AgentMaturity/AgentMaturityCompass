@@ -6,7 +6,7 @@ import { readContainedOrNull } from "../utils/containedFs.js";
 import type { EvidenceEvent } from "../types.js";
 import { findSessionLifecycleOrphans } from "../persistence/sessionRecordVerification.js";
 import { beginStoredSessionMetadataVerification } from "../persistence/sessionStoreVerification.js";
-import { loadBoundedSessionEventHistory, sessionHistoryMonitorPin, SessionHistoryLimit, SessionHistoryRefused,
+import { loadBoundedSubjectSearchHistory, sessionHistoryMonitorPin, SessionHistoryLimit, SessionHistoryRefused,
   withSessionHistorySnapshot, WorkspaceHistoryOrphanRefused, WORKSPACE_ORPHAN_REMEDIATION, type SessionHistorySnapshot } from "./sessionEventHistory.js";
 import { readSessionQuarantineJournal } from "./sessionQuarantineJournal.js";
 import { checkSubjectVaultPath } from "./subjectSearchContent.js";
@@ -227,7 +227,7 @@ function readBoundedSubjectSnapshot(workspacePath: string, deadline: number, exp
     sqliteLimits(workspace);
     jsonlLimits(workspace);
     if (performance.now() > deadline) throw new SubjectHistoryRefused("time-limit");
-    const { history, checkedStoreSessionCount } = loadBoundedSessionEventHistory({ workspace,
+    const { history, checkedStoreSessionCount } = loadBoundedSubjectSearchHistory({ workspace,
       ...(expectedMonitorFingerprint === undefined ? {} : { expectedMonitorFingerprint }) }, {
       sqlite: { rows: MAX_EVENTS, sessions: MAX_SESSIONS, fileBytes: MAX_SQLITE_BYTES },
       jsonl: { rows: MAX_EVENTS, sessions: MAX_SESSIONS, fileBytes: MAX_JSONL_BYTES }

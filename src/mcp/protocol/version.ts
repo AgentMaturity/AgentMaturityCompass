@@ -16,7 +16,7 @@ export interface NativeMcpServerInfo { readonly name: string; readonly version: 
 export interface NativeMcpProtocolReceipt {
   readonly negotiatedVersion: string;
   readonly mode: NativeMcpProtocolMode;
-  /** Self-reported by the server and unverified (basic/index §_meta); recorded, never used for a decision. */
+  /** Self-reported by the server and unverified (basic/index §_meta); reviewed pins can detect a change in this report. */
   readonly serverInfo: NativeMcpServerInfo | null;
 }
 

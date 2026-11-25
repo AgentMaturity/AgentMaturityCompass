@@ -19,6 +19,7 @@ import type { ClaimEnvelope } from "./claims/eligibility/types.js";
 import { printClaimResult, withClaimFields } from "./cli/claimOutput.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "./session/sessionOrphanDisposition.js";
 import type { SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
+import type { AgentRunVerification } from "./agent/runReport.js";
 export const SEAL_CHECK_UNAVAILABLE = "seal-check-unavailable";
 
 export interface TrustFlags {
@@ -32,6 +33,7 @@ export interface TrustFlags {
   acceptQuarantined?: boolean;
   acceptUnanchoredQuarantine?: boolean;
   requireSealCheck?: boolean;
+  acceptErasure?: boolean;
 }
 
 const collect = (value: string, previous: string[] = []): string[] => [...previous, value];
@@ -41,7 +43,8 @@ const collect = (value: string, previous: string[] = []): string[] => [...previo
  * issuer-only actions that verify no ledger (backup restore) get no --allow-unanchored.
  */
 export function withTrustFlags(command: Command,
-  extra: { pubkey?: string; expectMonitor?: boolean; json?: boolean; ledgerOnly?: boolean; issuerOnly?: boolean; quarantine?: boolean; sealCheck?: boolean } = {}): Command {
+  extra: { pubkey?: string; expectMonitor?: boolean; json?: boolean; ledgerOnly?: boolean; issuerOnly?: boolean; quarantine?: boolean;
+    erasure?: boolean; sealCheck?: boolean } = {}): Command {
   if (extra.pubkey) command.option("--pubkey <path>", extra.pubkey);
   if (extra.expectMonitor) {
     command.option("--expect-monitor <sha256>", "pin the monitor key (ledger-row) by a fingerprint recorded outside what is verified");
@@ -55,6 +58,7 @@ export function withTrustFlags(command: Command,
   if (extra.quarantine) command
     .option("--accept-quarantined", "allow exit 0 for a verified workspace with quarantined sessions")
     .option("--accept-unanchored-quarantine", "also allow a quarantine whose rollback cannot be checked on this machine");
+  if (extra.erasure) command.option("--accept-erasure", "allow exit 0 for an otherwise verified run with signed erasure");
   if (extra.sealCheck) command.option("--require-seal-check", "require a local seal checkpoint and authenticated positions for legacy seals");
   return command;
 }
@@ -164,6 +168,31 @@ export function ledgerExitCode(result: { ok: boolean; trustRoot: { anchored: boo
   if (!trust.allowUnanchored || (result.trustRoot.monitorAdmission && isKeyRefused(result.trustRoot.monitorAdmission))) return 1;
   untrusted(["ledger UNANCHORED: the monitor key was read from the workspace being verified (internal consistency only)"], ["allow-unanchored"]);
   return unavailable ? 3 : 2;
+}
+
+type AgentRunExitInput = Pick<AgentRunVerification, "status" | "rollbackChecked" | "quarantinedSessions" | "ok" | "scope" | "integrityOk" | "trustRoot"
+  | "erasedReferences" | "restoredAfterErasure" | "unanchoredErasureRecords">
+  & { payloadsNotEvaluated?: readonly string[] } & Partial<SessionSealDowngradeStatus>;
+
+/**
+ * Acceptance applies only to an anchored, otherwise verified run with absent, erased input.
+ * Quarantine, erasure, restored-after-erasure and an unavailable seal check each exit 3 unless their own flag accepts it.
+ */
+export function agentRunExitCode(result: AgentRunExitInput, trust: TrustContext,
+  flags: QuarantineFlags & Pick<TrustFlags, "acceptErasure" | "requireSealCheck"> = {}): 0 | 1 | 2 | 3 {
+  const { status, ...proof } = result;
+  if (proof.unanchoredErasureRecords?.length) return 1;
+  const combined = status === VERIFIED_WITH_QUARANTINE && Boolean(proof.erasedReferences?.length || proof.restoredAfterErasure?.length);
+  if (status === "verified-with-erasure" || status === "restored-after-erasure" || combined) {
+    const monitor = proof.trustRoot.monitorAdmission;
+    const scope = combined ? "ledger-with-quarantined-sessions" : "complete-ledger";
+    if (proof.ok || !proof.integrityOk || proof.scope !== scope || (proof.quarantinedSessions !== undefined) !== combined
+      || !proof.trustRoot.anchored || (monitor && isKeyRefused(monitor)) || proof.payloadsNotEvaluated?.length) return 1;
+    if (sealCheckVerdict({ ...proof, ok: true }, flags).status === SEAL_CHECK_UNAVAILABLE) return 3;
+    return status === "verified-with-erasure" && flags.acceptErasure === true ? 0 : 3;
+  }
+  return ledgerExitCode({ ...proof, ...(status === VERIFIED_WITH_QUARANTINE ? { status } : {}),
+    ok: proof.integrityOk && proof.quarantinedSessions === undefined }, trust, flags);
 }
 
 /**

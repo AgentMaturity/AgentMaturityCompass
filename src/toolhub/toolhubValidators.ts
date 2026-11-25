@@ -190,13 +190,13 @@ export function signToolsConfigAsync(workspace: string, explicitPath?: string, o
   return publishToolsConfigAsync(workspace, file, undefined, false, options);
 }
 
-function verifyToolsConfigBytes(workspace: string, explicitPath?: string): VerifiedToolsConfigBytes {
+function verifyToolsConfigBytes(workspace: string, explicitPath?: string, contained = false): VerifiedToolsConfigBytes {
   const path = explicitPath ? resolve(workspace, explicitPath) : toolsConfigPath(workspace);
   const sigPath = `${path}.sig`;
   if (!pathExists(path)) {
     return {
       valid: false,
-      signatureExists: false,
+      signatureExists: contained && pathExists(sigPath),
       reason: "tools config missing",
       digestSha256: null,
       bytes: null
@@ -212,8 +212,11 @@ function verifyToolsConfigBytes(workspace: string, explicitPath?: string): Verif
     };
   }
   try {
-    const bytes = readFileSync(path);
-    const sig = JSON.parse(readUtf8(sigPath)) as SignedDigest;
+    const pair = contained ? captureOrgFiles([path, sigPath], workspace) : null;
+    const bytes = pair ? orgPairBytes(pair, path) : readFileSync(path);
+    const signature = pair ? orgPairBytes(pair, sigPath)?.toString("utf8") : readUtf8(sigPath);
+    if (bytes === null || signature === undefined) throw new Error("tools config pair changed while it was read");
+    const sig = JSON.parse(signature) as SignedDigest;
     const digest = sha256Hex(bytes);
     if (digest !== sig.digestSha256) {
       return {
@@ -294,8 +297,9 @@ export function toolsSchemaIssue(error: unknown): string | null {
   return (error instanceof ZodError ? error.issues.find(row => own(row.path))?.message : undefined) ?? null;
 }
 
-export function loadVerifiedToolsConfigSnapshot(workspace: string, explicitPath?: string): VerifiedToolsConfigSnapshot {
-  const verification = verifyToolsConfigBytes(workspace, explicitPath);
+export function loadVerifiedToolsConfigSnapshot(workspace: string, explicitPath?: string,
+  options?: { readonly contained?: boolean }): VerifiedToolsConfigSnapshot {
+  const verification = verifyToolsConfigBytes(workspace, explicitPath, options?.contained);
   if (!verification.valid || !verification.bytes) {
     return {
       signatureValid: false,

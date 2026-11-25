@@ -124,6 +124,40 @@ it("uses the complete ledger proof for an affected fork and checks only that for
   } finally { batch.mockRestore(); }
 });
 
+const erasureReference = { requestId: "fixture-request", erasedTs: 1, latest: true,
+  carrierEventId: "fixture-attachment", commitmentEventId: "fixture-commitment" };
+
+it.each([
+  { name: "signed erasure alongside quarantine", findings: { status: "verified-with-quarantine", erasedReferences: [erasureReference],
+    quarantinedSessions: ["quarantined-fixture"], rollbackChecked: true },
+    reason: "A model input was erased under a signed request. AMC could not rebuild the recorded model request." },
+  { name: "restored input", findings: { status: "restored-after-erasure", erasedReferences: [erasureReference],
+    restoredAfterErasure: [{ reference: erasureReference.carrierEventId, requestId: erasureReference.requestId, erasedAt: "1970-01-01T00:00:00.001Z" }] },
+    reason: "A model input erased under a signed request is present again." },
+  { name: "unanchored erasure record", findings: { unanchoredErasureRecords: [{ ...erasureReference, presence: "present" }] },
+    reason: "A signed erasure record names a model input. Its monitor key needs an independent pin." }
+] as const)("names a $name in a complete ledger proof without counting the session", async ({ findings, reason }) => {
+  const params = fixture();
+  const parent = open(params.workspace), fork = open(params.workspace);
+  const id = fork.sessionId;
+  fork.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: "NATIVE_FORK_AFTER_REWIND",
+    rewindEventId: "fixture-rewind", parentSessionId: parent.sessionId } });
+  denial(fork);
+  fork.close({ reason: "completed" });
+  parent.close({ reason: "completed" });
+  const [proof] = await agentRunReport.verifyAgentRuns(params.workspace, [id]);
+  const anchored = !("unanchoredErasureRecords" in findings);
+  const batch = vi.spyOn(agentRunReport, "verifyAgentRuns").mockResolvedValueOnce([{
+    ...proof!, ok: false, integrityOk: anchored, sessionChainErrors: [], trustRoot: { ...proof!.trustRoot, anchored }, ...findings
+  }]);
+  try {
+    const { report } = await createMonitoringReport(params);
+    expect(report.sessions.records.map(row => row.sessionId)).toEqual([parent.sessionId]);
+    expect(report.denials).toEqual([]);
+    expect(report.gaps.unverified).toContainEqual({ evidenceKind: "session", id, reason });
+  } finally { batch.mockRestore(); }
+});
+
 it("names an unverified session and excludes evidence after a signed row is edited", async () => {
   const params = fixture();
   const session = open(params.workspace);

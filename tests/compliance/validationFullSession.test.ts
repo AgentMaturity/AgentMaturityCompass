@@ -113,6 +113,34 @@ test("a signed rewind that cites a missing checkpoint blocks batch validation ev
   expect(rejected.unverifiable).toContainEqual(expect.objectContaining({ kind: "session-chain", id: sessionId }));
 });
 
+const erasureReference = { requestId: "fixture-request", erasedTs: 1, latest: true,
+  carrierEventId: "fixture-attachment", commitmentEventId: "fixture-commitment" };
+
+test.each([
+  { name: "signed erasure", findings: { status: "verified-with-erasure", erasedReferences: [erasureReference] },
+    reason: "A model input was erased under a signed request. AMC could not rebuild the recorded model request." },
+  { name: "restored input", findings: { status: "restored-after-erasure", erasedReferences: [erasureReference],
+    restoredAfterErasure: [{ reference: erasureReference.carrierEventId, requestId: erasureReference.requestId, erasedAt: "1970-01-01T00:00:00.001Z" }] },
+    reason: "A model input erased under a signed request is present again." },
+  { name: "unanchored erasure record", findings: { unanchoredErasureRecords: [{ ...erasureReference, presence: "present" }] },
+    reason: "A signed erasure record names a model input. Its monitor key needs an independent pin." }
+] as const)("names a $name without admitting the affected evidence to validation packages", async ({ findings, reason }) => {
+  const workspace = fixtureWorkspace(), sessionId = "erased-input";
+  recordSession(workspace, sessionId);
+  const authority = captureValidationEvidenceKeys(workspace);
+  const [proof] = await verifyAgentRuns(workspace, [sessionId], authority.ledgerTrust);
+  expect(proof?.ok).toBe(true);
+  const anchored = !("unanchoredErasureRecords" in findings);
+  const batch = vi.spyOn(await import("../../src/agent/runReport.js"), "verifyAgentRuns").mockResolvedValueOnce([{
+    ...proof!, ok: false, trustRoot: { ...proof!.trustRoot, anchored }, ...findings
+  }]);
+  try {
+    const rejected = await collectValidationSessions({ workspace, agentId: "fixture-agent", since: 0, now: Date.now(), validationAuthority: authority });
+    expect(rejected.verified.filter(({ reference }) => reference.facts.sessionId === sessionId)).toEqual([]);
+    expect(rejected.unverifiable).toContainEqual({ kind: "session-chain", id: sessionId, reason });
+  } finally { batch.mockRestore(); }
+});
+
 test("a locked vault leaves an otherwise valid signed inline payload unevaluated and blocks validation evidence", async () => {
   const workspace = fixtureWorkspace();
   const sessionId = "locked-inline-payload";

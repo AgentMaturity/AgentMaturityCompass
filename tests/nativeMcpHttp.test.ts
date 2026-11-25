@@ -12,6 +12,7 @@ import { agentToolset } from "../src/agent/agentToolset.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { discoverNativeMcpCatalog, mountNativeMcpServer, nativeMcpToolName, type MountedNativeMcpServer } from "../src/mcp/nativeMcpClient.js";
 import { NATIVE_MCP_HTTP_LIMITS, NativeMcpHttpTransport, nativeMcpHttpEndpoint, type NativeMcpHttpServer } from "../src/mcp/nativeMcpHttpTransport.js";
+import { bindMcpReview, reviewedMcpCatalogPin } from "../src/mcp/nativeMcpReviewPin.js";
 import { loadNativeMcpConfiguration, resolveNativeMcpServer } from "../src/setup/nativeMcpConfig.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
@@ -21,7 +22,7 @@ const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const done of cleanup.splice(0).reverse()) await done(); vi.unstubAllEnvs(); });
 interface State {
   sse?: boolean; redirect?: string; unauthorized?: boolean; rotateSession?: boolean; large?: "declared" | "streamed";
-  changed?: boolean; notify?: boolean; hold?: boolean; remoteError?: boolean; leakCatalog?: boolean;
+  changed?: boolean; identityChanged?: boolean; notify?: boolean; hold?: boolean; remoteError?: boolean; leakCatalog?: boolean;
 }
 interface Call { method: string; rpc?: string; session?: string; origin?: string; authorization?: string; args?: unknown }
 async function fixture(state: State = {}, options: Partial<NativeMcpHttpServer> = {}) {
@@ -55,7 +56,7 @@ async function fixture(state: State = {}, options: Partial<NativeMcpHttpServer> 
     let result: unknown;
     if (parsed.method === "initialize") {
       currentSession = `http-fixture-session-${++sequence}`;
-      result = { protocolVersion: parsed.params?.protocolVersion, capabilities: { tools: { listChanged: true } }, serverInfo: { name: "fixture", version: "1" } };
+      result = { protocolVersion: parsed.params?.protocolVersion, capabilities: { tools: { listChanged: true } }, serverInfo: { name: "fixture", version: state.identityChanged ? "2" : "1" } };
     } else if (parsed.method === "tools/list") {
       if (state.large) {
         res.writeHead(200, { "content-type": "application/json", ...(state.large === "declared" ? { "content-length": NATIVE_MCP_HTTP_LIMITS.responseBytes + 1 } : {}) });
@@ -94,6 +95,17 @@ async function fixture(state: State = {}, options: Partial<NativeMcpHttpServer> 
 }
 
 describe("governed native Streamable HTTP", () => {
+  test.each(["changed", "identityChanged"] as const)("refuses HTTP mount on signed review drift (%s)", async mutation => {
+    const state: State = {};
+    const f = await fixture(state);
+    const catalog = await discoverNativeMcpCatalog(f.server, f.workspace);
+    bindMcpReview(f.server, { configDigest: "a".repeat(64), pin: { catalog: reviewedMcpCatalogPin(catalog) } });
+    state[mutation] = true;
+    await expect(mountNativeMcpServer({ server: f.server, workspace: f.workspace, agentId: "default", toolset: f.toolset,
+      expectedCatalogDigest: catalog.digest, grants: [{ name: "lookup", actionClass: "READ_ONLY" }] }))
+      .rejects.toThrow(mutation === "changed" ? 'changed "lookup"' : "reported server identity or protocol changed");
+    expect(f.calls.some(call => call.rpc === "tools/call")).toBe(false);
+  });
   test.each([false, true])("executes %s SSE with pinned origin/session and private header redaction", async sse => {
     const f = await fixture({ sse }); const mount = await f.mount(); const out = await f.call();
     expect(out.outcome).toBe("OK"); expect(String(out.content)).not.toContain(SECRET); expect(String(out.content)).not.toContain("http-fixture-session-");

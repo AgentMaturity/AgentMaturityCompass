@@ -1,6 +1,6 @@
 import { renderVerifyReport, verifyAgentRun } from "../agent/runReport.js";
 import type { AgentLoopCliIo } from "../cli-agent-options.js";
-import { ledgerExitCode, sealCheckVerdict, sealVerificationNotes, trustFromFlags, type TrustFlags } from "../cli-trust-flags.js";
+import { agentRunExitCode, sealCheckVerdict, sealVerificationNotes, trustFromFlags, type TrustFlags } from "../cli-trust-flags.js";
 import { recordedExecutionStatus } from "../execution/executionStatus.js";
 import { captureSessionSealStatus } from "../session/sessionSealVerification.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
@@ -8,7 +8,7 @@ import { escapeTerminalControls } from "../utils/terminalEscape.js";
 export async function runAgentLoopVerification(sessionId: string, opts: TrustFlags, io: AgentLoopCliIo): Promise<void> {
   const trust = trustFromFlags(opts, ["ledger-row"]);
   const { result: report, sealStatus } = await captureSessionSealStatus(process.cwd(), sessionId,
-    () => verifyAgentRun(process.cwd(), sessionId, trust, { allowQuarantinedSessions: true }));
+    () => verifyAgentRun(process.cwd(), sessionId, trust, { allowQuarantinedSessions: true, reportSubjectErasures: true }));
   const { describeUpdatePolicyRows, verifiedUpdatePolicyRows } = await import("../lifecycle/updatePolicyEvidence.js");
   const updateDecisions = report.integrityOk ? await verifiedUpdatePolicyRows(process.cwd(), { sessionId }, trust).catch(() => {
     io.error("Update decisions could not be independently verified.");
@@ -16,7 +16,9 @@ export async function runAgentLoopVerification(sessionId: string, opts: TrustFla
   }) : [];
   const seals = sealStatus ?? { legacySeals: 0, sealDowngradeChecked: false };
   const strict = sealCheckVerdict({ ...report, ...seals, ok: report.integrityOk }, opts);
-  const rendered = strict.status ? { ...report, ok: false, status: undefined, prefixVerified: false } : report;
+  // An erasure headline already says the run is incomplete; otherwise the unavailable check withdraws the verified headline.
+  const erasure = Boolean(report.erasedReferences?.length || report.restoredAfterErasure?.length);
+  const rendered = strict.status ? { ...report, ok: false, prefixVerified: false, ...(erasure ? {} : { status: undefined }) } : report;
   const sealNote = [...sealVerificationNotes(seals), ...(strict.status ? ["Seal check unavailable."] : [])];
   const output = opts.json ? JSON.stringify({ ...report, ...seals, ...strict,
     ...(strict.status ? { prefixVerified: false } : {}), execution: recordedExecutionStatus(process.cwd(), sessionId, rendered.ok),
@@ -24,8 +26,8 @@ export async function runAgentLoopVerification(sessionId: string, opts: TrustFla
     : [renderVerifyReport(rendered), ...sealNote, ...describeUpdatePolicyRows(updateDecisions)].join("\n");
   io.log(escapeTerminalControls(output));
   // An unanchored run fails (P0-09 step 9); --allow-unanchored makes it an integrity-only exit 2.
-  const code = ledgerExitCode({ ...report, ...seals, ok: report.integrityOk && report.quarantinedSessions === undefined,
-    ...strict }, trust, opts);
+  // One exit rule for quarantine, erasure, restored-after-erasure and the seal check (cli-trust-flags.ts).
+  const code = agentRunExitCode({ ...report, ...seals }, trust, opts);
   if (code === 1) io.fail();
   if (code > 1) process.exitCode = code;
 }

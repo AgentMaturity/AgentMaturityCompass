@@ -138,12 +138,13 @@ describe("real surfaces", () => {
     trustFolderForTest(workspace); // HP-19: a person trusted this test folder
     initBudgets(workspace, "default"); writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
     const log = join(workspace, "fixture.log"); writeFileSync(log, "");
+    const script = join(workspace, "server.cjs"); writeFileSync(script, SERVER.replace("process.argv[1]", "process.argv[2]"));
     const secrets = temp("amc-mcp-scopes-secret-"); chmodSync(secrets, 0o700);
     const passFile = join(secrets, "pass"); writeFileSync(passFile, "mcp-scopes-fixture\n", { mode: 0o600 });
     const env = { ...process.env, AMC_HOME: home, HOME: home, AMC_VAULT_PASSPHRASE: "", AMC_VAULT_PASSPHRASE_FILE: passFile,
       AMC_CONTROL_CHECKPOINT_DIR: controls, AMC_NO_AUTO_REBUILD: "1", NO_COLOR: "1" };
     const amc = (...args: string[]) => spawnSync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "mcp", ...args], { cwd: workspace, encoding: "utf8", env });
-    const added = amc("add", "fixture", "--scope", "project", "--action-class", "READ_ONLY", "--yes", "--", process.execPath, "-e", SERVER, log);
+    const added = amc("add", "fixture", "--scope", "project", "--action-class", "READ_ONLY", "--yes", "--", process.execPath, script, log);
     expect(added.status, added.stderr + added.stdout).toBe(0);
     expect(added.stdout).toContain("the server's own words");
     expect(added.stdout).toContain("Use it: amc agent-loop chat --mcp fixture --tools workspace --approve-tools READ_ONLY");
@@ -161,12 +162,17 @@ describe("real surfaces", () => {
       registerAgentCommands(program, { log: line => out.push(line), error: line => errors.push(line), fail: () => failures.push(1) });
       await program.parseAsync(["node", "amc", "agent-loop", "run", "hello", "--tools", "workspace", "--approve-tools", "READ_ONLY", "--credentials-home", home, "--json", "--mcp", "fixture"]);
       expect(failures, errors.join("\n")).toEqual([]);
+      const sessionId = (JSON.parse(out.at(-1)!) as { sessionId: string }).sessionId;
+      const shown = spawnSync(process.execPath, [join(cwd, "dist", "cli.js"), "session", "show", sessionId, "--json"],
+        { cwd: workspace, encoding: "utf8", env });
+      expect(shown.status, shown.stderr).toBe(0);
+      expect(JSON.parse(shown.stdout).mcpEvidence).toMatchObject([{ kind: "pin", serverId: "fixture", status: "entry-file-pinned" }]);
     } finally { process.chdir(cwd); }
     // The allowlist entries name this server, so action records name the adapter mcp:fixture.
     expect(loadToolsConfig(workspace).tools.allowedTools.find((tool) => tool.name === nativeMcpToolName("fixture", "lookup"))?.context)
       .toMatchObject({ kind: "mcp", server: { id: "fixture" } });
     // An id the signed policy cannot carry is refused before anything is written.
-    const upper = amc("add", "Big", "--scope", "project", "--yes", "--", process.execPath, "-e", SERVER, log);
+    const upper = amc("add", "Big", "--scope", "project", "--yes", "--", process.execPath, script, log);
     expect(upper.status).toBe(1); expect(upper.stderr).toContain("use a lowercase id");
     expect(existsSync(join(dirs.project, "Big.json"))).toBe(false);
     // A --force re-add that fails leaves the reviewed, signed server as it was.
@@ -176,7 +182,7 @@ describe("real surfaces", () => {
     expect(readFileSync(join(dirs.project, "fixture.json"))).toEqual(before);
     expect(JSON.parse(amc("list", "--json").stdout).servers).toMatchObject([{ id: "fixture", reviewed: true, signatureValid: true, mountable: true }]);
     // Without a terminal and without --yes nothing is allowed: the file is written unreviewed, as before.
-    const plain = amc("add", "other", "--scope", "project", "--", process.execPath, "-e", SERVER, log);
+    const plain = amc("add", "other", "--scope", "project", "--", process.execPath, script, log);
     expect(plain.stdout).toContain("not yet reviewed");
     expect(existsSync(join(dirs.project, "other.json.sig"))).toBe(false);
   }, 120_000);
