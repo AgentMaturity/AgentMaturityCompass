@@ -95,9 +95,21 @@ function entryOf(kind: TrustKind, file: string): { id: string; value: string } {
   return { id: evaluatorKeyFingerprint(pem), value: pem };
 }
 
-/** An owner adds a pin from a file, or removes one by the id `amc evolve trust list` shows. Returns the id. */
-export function changeTrust(workspace: string, sessionTokenFile: string, change: { change: "add"; kind: TrustKind; file: string } | { change: "remove"; kind: TrustKind; id: string }): string {
-  const actor = ownerActor(workspace, sessionTokenFile, change.change === "add" ? "Pinning an evolve trust entry" : "Removing an evolve trust entry");
+type TrustChange = { change: "add"; kind: TrustKind; file: string } | { change: "remove"; kind: TrustKind; id: string };
+
+/** An owner adds a pin from a file, or removes one by the id `amc evolve trust list` shows; returns the id. A refusal is recorded. */
+export function changeTrust(workspace: string, sessionTokenFile: string, change: TrustChange): string {
+  let actor: string | null = null;
+  try {
+    actor = ownerActor(workspace, sessionTokenFile, change.change === "add" ? "Pinning an evolve trust entry" : "Removing an evolve trust entry");
+    return applyTrustChange(workspace, actor, change);
+  } catch (error) {
+    recordRefusal(workspace, { command: `evolve trust ${change.change}`, loopId: null, actor, error });
+    throw error;
+  }
+}
+
+function applyTrustChange(workspace: string, actor: string, change: TrustChange): string {
   const current = trustState(workspace)[change.kind === "evaluator-key" ? "keys" : "suites"];
   if (change.change === "remove") {
     if (!current.has(change.id)) throw new Error(`no ${change.kind} is pinned under ${change.id}; amc evolve trust list shows what is`);
@@ -118,6 +130,9 @@ export function recordProposal(workspace: string, record: ProposalRecord): void 
   appendRow(workspace, { auditType: PROPOSED_AUDIT, ...record });
 }
 
-export function recordRefusal(workspace: string, input: { loopId: string | null; actor: string; reason: string }): void {
-  appendRow(workspace, { auditType: REFUSED_AUDIT, ...input });
+/** Records a refusal as a signed row; when that write fails too, throws an error that names both. */
+export function recordRefusal(workspace: string, input: { command: string; loopId: string | null; actor: string | null; error: unknown }): void {
+  const reason = input.error instanceof Error ? input.error.message : String(input.error);
+  try { appendRow(workspace, { auditType: REFUSED_AUDIT, command: input.command, loopId: input.loopId, actor: input.actor, reason }); }
+  catch (recordError) { throw new Error(`${reason} (the refusal could not be recorded: ${recordError instanceof Error ? recordError.message : String(recordError)})`, { cause: input.error }); }
 }

@@ -76,6 +76,8 @@ function composedPresets(workspace: string, sessionId: string, compositionDigest
 /** The proposal a session's composition ran, refused when the session ran a proposed preset in any way but as proposed. */
 function proposalRun(workspace: string, manifest: AgentVersionManifest, sessionId: string): ProposalRecord | null {
   const { presets, overrides } = composedPresets(workspace, sessionId, manifest.compositionDigest);
+  // Every derived preset is named evolve-<loop> (and the source digest covers the id): any other request reads no proposals.
+  if (!presets.some((one) => one.id.startsWith("evolve-"))) return null;
   const matched = proposals(workspace).filter((p) => presets.some((one) => one.id === p.derivedPreset.id || one.digest === p.derivedPreset.digest));
   if (matched.length === 0) return null;
   const p = matched.at(-1)!;

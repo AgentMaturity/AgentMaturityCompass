@@ -104,6 +104,10 @@ function priorState(workspace: string, record: ProposalRecord, receipt: EvolveRe
     if (readPresets(workspace).ok && resolvePreset(workspace, record.derivedPreset.id).ok) throw new Error(`this receipt was already proposed here as preset ${record.derivedPreset.id}; its test cases are spent`);
     return "resume";
   }
+  if (prior.some((one) => one.derivedPreset.id === record.derivedPreset.id)) throw new Error(`loop ${record.loopId} was already proposed here from another receipt; a loop id lands once`);
+  const presets = readPresets(workspace);
+  if (!presets.ok) throw new Error(presets.reason);
+  if (presets.presets.some((one) => one.id === record.derivedPreset.id)) throw new Error(`a preset named ${record.derivedPreset.id} already exists; it is not replaced`);
   const spent = new Map(prior.flatMap((one) => [...one.testDigests, ...one.testPromptDigests].map((digest) => [digest, one.loopId] as const)));
   const reused = [...receipt.corpus.digests.test, ...receipt.corpus.promptDigests.test].find((digest) => spent.has(digest));
   if (reused !== undefined) throw new Error(`the receipt's test cases were already used by the proposal of loop ${spent.get(reused)} here (case ${reused.slice(0, 12)}); a result measured on spent test cases is not landed`);
@@ -132,15 +136,14 @@ async function proposeLocked(input: ProposeInput, actor: string, seen: (loopId: 
 
 /** Lands an evolved persona as a new preset that runs only after version approval; every refusal is recorded. */
 export async function proposeEvolved(input: ProposeInput): Promise<ProposeResult> {
-  const actor = ownerActor(input.workspace, input.sessionTokenFile, "Proposing an evolved persona");
-  let loopId: string | null = null;
+  let actor: string | null = null, loopId: string | null = null;
   try {
+    actor = ownerActor(input.workspace, input.sessionTokenFile, "Proposing an evolved persona");
+    const owner = actor;
     return await withControlFileLockAsync({ root: join(input.workspace, ".amc"), name: "evolve-propose", timeoutMs: 0,
-      operation: () => proposeLocked(input, actor, (id) => { loopId = id; }) });
+      operation: () => proposeLocked(input, owner, (id) => { loopId = id; }) });
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    try { recordRefusal(input.workspace, { loopId, actor, reason }); }
-    catch (recordError) { throw new Error(`${reason} (the refusal could not be recorded: ${recordError instanceof Error ? recordError.message : String(recordError)})`, { cause: error }); }
+    recordRefusal(input.workspace, { command: "evolve propose", loopId, actor, error });
     throw error;
   }
 }

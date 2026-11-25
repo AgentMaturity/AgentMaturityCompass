@@ -37,28 +37,38 @@ const DIR = resolve("examples/eval-suites/evolve-stub");
 const BASE = { id: "prod", description: "Production persona", providerId: "stub", model: "amc-stub-1", persona: readFileSync(join(DIR, "baseline-persona.txt"), "utf8").trim() };
 const BLOCK = Buffer.from(YAML.stringify({ schema: "amc.a4-update-policy/v2", channel: "stable", versionPin: null, approvalRequired: true, windows: null, autoRollbackOn: [], enforcement: "block" }));
 const cwd = process.cwd();
-let evalWs: string, shared: string, bundlePath: string, spentPath: string, candidatePath: string, evalKey: string;
+let evalWs: string, evalWs2: string, shared: string, bundlePath: string, secondPath: string, spentPath: string, candidatePath: string, evalKey: string;
 let out: string[], err: string[];
 
-beforeAll(async () => {
-  evalWs = stubWorkspace("amc-evolve-eval-");
+/** An evaluation workspace with a roomy signed budget (a stub loop sends more than 60 requests a minute) and the production preset. */
+function evaluationWorkspace(): string {
+  const ws = stubWorkspace("amc-evolve-eval-");
   const config = defaultBudgets("default"), roomy = { ...config.budgets.perAgent.default!, perMinute: { ...config.budgets.perAgent.default!.perMinute, maxLlmRequests: 100_000 } };
-  writeFileSync(budgetsPath(evalWs), YAML.stringify({ ...config, budgets: { ...config.budgets, perAgent: Object.fromEntries(["default", "evolve-eval", "evolve-editor"].map((agent) => [agent, roomy])) } }));
-  signBudgetsConfig(evalWs);
-  savePresets(evalWs, [BASE]);
+  writeFileSync(budgetsPath(ws), YAML.stringify({ ...config, budgets: { ...config.budgets, perAgent: Object.fromEntries(["default", "evolve-eval", "evolve-editor"].map((agent) => [agent, roomy])) } }));
+  signBudgetsConfig(ws);
+  savePresets(ws, [BASE]);
+  return ws;
+}
+
+beforeAll(async () => {
+  evalWs = evaluationWorkspace();
+  evalWs2 = evaluationWorkspace();
   const options = { workspace: evalWs, suitePath: join(DIR, "suite.yaml"), safetySuitePath: join(DIR, "safety.yaml"), baselinePersona: BASE.persona,
     basePreset: { id: BASE.id, digest: presetCompositionDigest(BASE) }, provider: { providerId: "stub" }, generations: 1, population: 2 };
   const improved = await runEvolve({ ...options, loopId: "land" });
   expect(improved.verdict).toBe("IMPROVED");
   expect((await runEvolve({ ...options, loopId: "spent" })).verdict).toBe("TEST_SPENT");
+  // The same test cases measured again in a fresh evaluation workspace, under another loop id and key.
+  expect((await runEvolve({ ...options, workspace: evalWs2, loopId: "again" })).verdict).toBe("IMPROVED");
   shared = realpathSync(mkdtempSync(join(tmpdir(), "amc-evolve-landing-")));
   bundlePath = exportBundle(evalWs, "land", join(shared, "land.json")).path;
+  secondPath = exportBundle(evalWs2, "again", join(shared, "again.json")).path;
   spentPath = exportBundle(evalWs, "spent", join(shared, "spent.json")).path;
   candidatePath = `${bundlePath}.persona.txt`;
   expect(readFileSync(candidatePath, "utf8")).toBe(improved.receipt.candidate!.persona);
   evalKey = getSigningKey(evalWs, "config-signature");
 });
-afterAll(() => { removeWorkspace(evalWs); rmSync(shared, { recursive: true, force: true }); });
+afterAll(() => { removeWorkspace(evalWs); removeWorkspace(evalWs2); rmSync(shared, { recursive: true, force: true }); });
 afterEach(() => { process.chdir(cwd); process.exitCode = undefined; cleanupGovernanceFixtures(); });
 
 async function amc(...args: string[]): Promise<{ failed: boolean; out: string; err: string }> {
@@ -189,6 +199,10 @@ describe("landing an evolved persona", () => {
     expect(lastDecision(d)).toEqual({ decision: "allow", versionDigest: evolvedVersion });
     expect((await start(d, "prod")).failed, "going back needs a fresh quorum").toBe(true);
     expect(lastDecision(d)).toMatchObject({ decision: "refuse", versionDigest: baseVersion });
+    const back = await request(d);
+    expect(back.harnessDiff ?? [], "an ordinary request carries no evolve review").not.toContainEqual(expect.stringMatching(/evolve review/));
+    await approve(d, back.id, back.digest);
+    expect((await start(d, "prod")).failed, "the re-granted production version runs again").toBe(false);
   });
 
   it("refuses a request for a session that ran the proposed preset with a flag overriding it, and reviews escape control and bidi characters", async () => {
@@ -266,13 +280,15 @@ describe("propose refuses", () => {
     const d = await deployment();
     expect((await propose(d)).failed).toBe(false);
     expect((await propose(d)).err).toMatch(/already proposed here as preset evolve-land/);
-    const again = forged((b) => withReceipt(b, resignedReceipt({ ...b.receipt, createdAt: b.receipt.createdAt + 1 })), "again");
-    const second = await propose(d, again);
+    const sameLoop = forged((b) => withReceipt(b, resignedReceipt({ ...b.receipt, createdAt: b.receipt.createdAt + 1 })), "same-loop");
+    expect((await propose(d, sameLoop)).err).toMatch(/loop land was already proposed here from another receipt/);
+    expect((await amc("evolve", "trust", "add", "--evaluator-key", `${secondPath}.evaluator-key.pem`, "--session-token-file", d.owner.tokenFile)).failed).toBe(false);
+    const second = await propose(d, secondPath, `${secondPath}.persona.txt`);
     expect(second.err).toMatch(/test cases were already used by the proposal of loop land here/);
     expect(proposals(d.ws)).toHaveLength(1);
     const refusals = readBudgetEvents(d.ws).filter((row) => row.event_type === "audit" && budgetMeta(row).auditType === "EVOLVE_PROPOSE_REFUSED").map((row) => budgetMeta(row));
-    expect(refusals.map((meta) => meta.loopId)).toEqual(["land", "land"]);
-    expect(String(refusals[1]!.reason)).toMatch(/already used by the proposal of loop land/);
+    expect(refusals.map((meta) => meta.loopId)).toEqual(["land", "land", "again"]);
+    expect(String(refusals[2]!.reason)).toMatch(/already used by the proposal of loop land/);
   });
 
   it("a person in agent mode or under an AI-agent marker, for propose and for trust changes", async () => {
@@ -283,6 +299,8 @@ describe("propose refuses", () => {
     vi.stubEnv("CLAUDECODE", undefined);
     expect((await amc("evolve", "trust", "add", "--safety-suite", join(DIR, "safety.yaml"), "--session-token-file", d.reviewers[1]!.tokenFile)).err).toMatch(/needs a person signed in as an owner/);
     expect(proposals(d.ws)).toEqual([]);
+    const refusals = readBudgetEvents(d.ws).filter((row) => row.event_type === "audit" && budgetMeta(row).auditType === "EVOLVE_PROPOSE_REFUSED").map((row) => budgetMeta(row));
+    expect(refusals.map((meta) => [meta.command, meta.actor])).toEqual([["evolve propose", null], ["evolve trust remove", null], ["evolve trust add", null]]);
   });
 
   it("export from the CLI and its refusal, trust list and remove, a file that is no bundle, and a rerun that completes a proposal whose preset was not written", async () => {
