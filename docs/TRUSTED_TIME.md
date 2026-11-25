@@ -58,7 +58,42 @@ The verifier (`verifyTimestampToken`) works offline, on Node's built-in crypto, 
 | `TST_EKU_MISSING` | the TSA certificate's extended key usage is not exactly one critical `id-kp-timeStamping` |
 | `TST_CERT_EXPIRED_AT_GENTIME` | `genTime` lies outside a validity period on the path |
 
-Path checks cover issuer signatures, the CA flag and validity at `genTime`. Name and policy constraints are not checked. **Revocation is not checked:** every attested time carries `revocationChecked: false`. Long-term validation with archived CRLs or OCSP responses, and eIDAS qualified timestamps, are out of scope.
+Path checks cover issuer signatures, the CA flag and validity at `genTime`. Name and policy constraints are not checked. Long-term validation with archived OCSP responses, and eIDAS qualified timestamps, are out of scope.
+
+## TSA certificate revocation (offline)
+
+AMC never fetches revocation data. The operator signs it into the trust list that pins the TSA, as a `timestampRevocations` block next to `timestampAuthorities`:
+
+```json
+"timestampRevocations": {
+  "issuedAt": "2026-11-25T00:00:00Z",
+  "nextUpdate": "2026-12-02T00:00:00Z",
+  "certificates": [
+    { "certSha256": "<sha256 of the certificate DER>", "revokedAt": "2026-11-20T09:00:00Z", "revocationReason": "key-compromise" }
+  ]
+}
+```
+
+`issuedAt` says as of when the list of revoked certificates is complete, `nextUpdate` when the block goes stale. A certificate is named by the SHA-256 of its DER, the same value a verified token reports as `tsa.certSha256`; any certificate on the token's path (the TSA certificate, an intermediate or the pinned anchor) can be named. Edit the list, then sign it again as usual ([TRUST_LIST.md](TRUST_LIST.md)); `scripts/trust-list.mjs` has no subcommand for this block.
+
+The verifier checks every certificate on the path from the TSA certificate to the pinned anchor and gives one of three outcomes. "The token time" below is `genTime` plus the token's stated accuracy.
+
+| Outcome | When | `amc cert verify` |
+|---|---|---|
+| not revoked | the list that pins the matched anchor carries a block that is current at the verification time and was issued at or after the token time, and no loaded list names a certificate on the path revoked at or before the token time | exit 0; `time.attested.revocationChecked: true`, `tsaRevocation.status: "not-revoked"` |
+| revoked before the token time | any loaded list names a certificate on the path with `revokedAt` at or before the token time, even in a stale block | exit 1; integrity error `timestamp TST_TSA_REVOKED: ...`, `tsaRevocation.status: "revoked-before-token"` |
+| not checked | the pinning list's block is stale, issued in the future, or issued before the token time | exit 3; `status: "tsa-revocation-not-checked"`, `ok: false`, the headline says INCOMPLETE and names the reason |
+
+A certificate revoked after the token time does not invalidate the token. The verdict says so in a warning ("was revoked at ..., after the token time; this does not invalidate the token"), and the token still counts. This is the rule for every revocation reason, `key-compromise` included: a block cannot say that a key was compromised before the date it gives as `revokedAt`, so set `revokedAt` to the earliest time the key may have been compromised.
+
+Limits, stated plainly:
+
+- When the list that pins the anchor carries no `timestampRevocations` block at all, nothing changes from before: the token counts, `revocationChecked` is false, `tsaRevocation.status` is `not-checked` and a warning says why, and the exit code stays what it was (rule: nothing that verified before stops verifying silently). Add a block, even one with an empty `certificates` list, to make a stale or too-old block exit 3.
+- Only a block in the list that pins the matched anchor can show a certificate not revoked. A revocation in any loaded list counts.
+- There is no acceptance flag: exit 3 means "renew the revocation data", and `amc cert verify` has no accept flag of its own.
+- Because the block must be issued at or after the token time, a token newer than the block reads as not checked until the operator signs a newer block.
+- X.509 CRLs and OCSP responses are not read. AMC's DER reader (`src/time/der.ts`) reads TLVs only, and CRL handling (issuer matching, partitioned and indirect CRLs, delta CRLs, critical extensions) would be a new parser on a trust path. Convert a CRL to a block by hand and sign it.
+- Exit 3 applies to `amc cert verify`, the only verify command with three outcomes for a timestamp. The Rekor v2 anchor check and ledger checkpoint windows (when they are given a trust context) refuse a token revoked before its time; a not-checked outcome there changes nothing, and the anchor detail says whether revocation was checked.
 
 ## Ledger checkpoints
 

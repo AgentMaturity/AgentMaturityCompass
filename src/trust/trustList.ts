@@ -101,6 +101,21 @@ export const timestampAuthoritySchema = z.strictObject({
 });
 
 /**
+ * HP-44: offline revocation data for the TSA certificates of this list's anchors, signed with the list. `issuedAt` says
+ * as of when the list of revoked certificates is complete, `nextUpdate` when it goes stale. A certificate is named by
+ * the sha256 of its DER (the `tsa.certSha256` a verified token reports), so an intermediate can be named too.
+ */
+const timestampRevocationsSchema = z.strictObject({
+  issuedAt: utcTimeSchema,
+  nextUpdate: utcTimeSchema,
+  certificates: z.array(z.strictObject({
+    certSha256: keyIdSchema,
+    revokedAt: utcTimeSchema,
+    revocationReason: z.enum(["superseded", "cessation", "key-compromise", "unspecified"])
+  })).max(4096).refine(rows => new Set(rows.map(row => row.certSha256)).size === rows.length, "duplicate certSha256")
+}).refine(block => Date.parse(block.nextUpdate) > Date.parse(block.issuedAt), "nextUpdate must be after issuedAt");
+
+/**
  * P1-26: a public transparency log the operator pins (for example a Rekor v2 shard). Its checkpoints count only when
  * a C2SP signed-note signature under `publicKeyPem` verifies with `origin` as key name and first line; a key a log
  * response carries never counts.
@@ -130,6 +145,7 @@ export const trustListSchema = z.strictObject({
   timestampAuthorities: z.array(timestampAuthoritySchema).max(64)
     .refine(authorities => new Set(authorities.map(authority => authority.anchorId)).size === authorities.length, "duplicate anchorId")
     .optional(),
+  timestampRevocations: timestampRevocationsSchema.optional(),
   transparencyLogs: z.array(transparencyLogSchema).max(64)
     .refine(logs => new Set(logs.map(log => log.logId)).size === logs.length, "duplicate logId")
     .optional(),

@@ -33,6 +33,7 @@ import { carriedLedgerAnchoring, claimedTime, fileSha256 } from "../trust/signat
 import { assertNotExample } from "../claims/eligibility/exampleMode.js";
 import { timestampDigest } from "../time/tsaClient.js";
 import { artifactTime } from "../time/verifyTimestamp.js";
+import { tsaRevocationVerdict, tsaRevocationWarnings, type TsaRevocation } from "../time/tsaRevocation.js";
 import { boundProviderKey, keysetIdentity } from "../keys/keyset.js";
 import { signWithPurposeKey } from "../keys/purposeProviders.js";
 import { assertSigningKeyUsable, assertVaultMaySign } from "../keys/signingKeys.js";
@@ -479,7 +480,7 @@ export function inspectCertificate(certFile: string): {
   }
 }
 
-type CertificateVerification = { ok: boolean; errors: string[]; certId: string | null; report: VerifierReportV1 };
+type CertificateVerification = { ok: boolean; errors: string[]; certId: string | null; report: VerifierReportV1 } & Omit<ReturnType<typeof tsaRevocationVerdict>, "ok">;
 
 /**
  * Verifies a .amccert offline. The keys it carries only locate the signer: the auditor signatures need a key the
@@ -497,12 +498,12 @@ export async function verifyCertificate(params: {
   const errors: string[] = [];
   const signatures: IssuerAdmission[] = [];
   let anchoring: VerifierReportV1["anchoring"] = { status: "unanchored", detail: "the certificate ledger was not verified" };
-  let time: VerifierReportInput["time"];
+  let time: VerifierReportInput["time"]; let revocation: TsaRevocation | null = null;
   const warnings: string[] = [];
   const finish = (certId: string | null): CertificateVerification => {
     const report = buildVerifierReport({ artifact: { kind: "certificate", path: params.certFile, sha256: sha256Hex(readFileSync(params.certFile)) },
       context: params.trust, integrityErrors: errors, signatures, anchoring, warnings, time });
-    return { ok: report.trusted, errors, certId, report };
+    return { ...tsaRevocationVerdict(report.trusted, revocation), errors, certId, report };
   };
   // Claimed signing times (step 6): the run seal's own claim, else the cert.sig claim for everything the cert seals.
   let certClaim: number | null = null;
@@ -548,7 +549,8 @@ export async function verifyCertificate(params: {
     const stamped = artifactTime({ token: pathExists(tokenFile) ? readFileSync(tokenFile) : null, digestHex: certSha, claimedAt: cert.issuedTs, trust: params.trust });
     time = stamped.time;
     if (stamped.integrityError) errors.push(stamped.integrityError);
-    if (stamped.warning) warnings.push(stamped.warning);
+    revocation = stamped.revocation;
+    warnings.push(...(stamped.warning ? [stamped.warning] : []), ...tsaRevocationWarnings(revocation));
 
     let run: DiagnosticReport | null = null;
     try {

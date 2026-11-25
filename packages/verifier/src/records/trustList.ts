@@ -82,6 +82,17 @@ const transparencyLog = refine(obj({
   publicKeyPem: str({ min: 1, max: 4096 })
 }), value => noteKey(value.publicKeyPem), "publicKeyPem must be an Ed25519 or ECDSA P-256, P-384 or P-521 SPKI public key");
 
+/** HP-44: offline TSA certificate revocations, signed with the list (AMC reads them; this verifier only accepts the shape). */
+const timestampRevocations = refine(obj({
+  issuedAt: isoTime,
+  nextUpdate: isoTime,
+  certificates: refine(arr(obj({
+    certSha256: sha256,
+    revokedAt: isoTime,
+    revocationReason: oneOf(["superseded", "cessation", "key-compromise", "unspecified"] as const)
+  }), { max: 4096 }), unique(item => item.certSha256), "duplicate certSha256")
+}), value => Date.parse(value.nextUpdate) > Date.parse(value.issuedAt), "nextUpdate must be after issuedAt");
+
 const list = obj({
   type: lit("amc.trust-list"),
   version: lit(1, "UNSUPPORTED_VERSION"),
@@ -92,6 +103,7 @@ const list = obj({
   entries: refine(arr(entry, { max: 4096 }), unique(item => item.keyId), "duplicate keyId"),
   distrust: arr(distrust),
   timestampAuthorities: opt(refine(arr(timestampAuthority, { max: 64 }), unique(item => item.anchorId), "duplicate anchorId")),
+  timestampRevocations: opt(timestampRevocations),
   transparencyLogs: opt(refine(arr(transparencyLog, { max: 64 }), unique(item => item.logId), "duplicate logId")),
   rootThreshold: opt(int({ min: 1, max: 64 }))
 });

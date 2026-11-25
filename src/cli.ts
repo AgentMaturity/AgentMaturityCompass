@@ -11445,7 +11445,7 @@ withTrustFlags(cert
     });
     // The run the verifier checked (not a second read of the file); its claim is the run's own, never raised by the signature.
     const claim = artifactClaim("certificate", { run: checked.run, sealVerified: result.ok });
-    finishVerify("Certificate", result.report, { json: opts.json, result, details: [`certId=${result.certId ?? "unknown"}`], claim });
+    finishVerify("Certificate", result.report, { json: opts.json, result, details: [`certId=${result.certId ?? "unknown"}`, ...result.report.warnings.filter((line) => line.startsWith("TSA certificate"))], claim, incomplete: result.incomplete });
   });
 
 cert
