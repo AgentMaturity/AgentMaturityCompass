@@ -467,9 +467,15 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc evidence-stores parity` | Compare the legacy guard-event store against the consolidated one | `--json` | - |
 | `amc evidence-stores worm-export` | Export signed retention segments to an object-lock (WORM) bucket under a retention lock that cannot be shortened (P2-09) | `--bucket <name>`<br>`--retain-days <n>`<br>`--prefix <prefix>`<br>`--region <region>`<br>`--json` | - |
 | `amc evidence-stores worm-verify` | Verify a downloaded WORM export offline against a trust list (P2-09) | `--index <file>`<br>`--objects <dir>`<br>`--trust-list <file>` | - |
-| `amc evolve` | Propose persona changes and measure them on held-out cases (no change lands; docs/AGENT_EVOLUTION.md) | - | - |
+| `amc evolve` | Measure persona changes on held-out cases, and land an improved one only through version approval (docs/AGENT_EVOLUTION.md) | - | - |
+| `amc evolve export` | In the evaluation workspace: write a loop's signed evidence bundle for amc evolve propose | `--out <file>` | - |
+| `amc evolve propose` | In a deployment workspace: land an IMPROVED persona as a new preset that a block update policy runs only after version approval (owner) | `--receipt <file>`<br>`--persona <file>`<br>`--agent <id>`<br>`--preset <name>`<br>`--session-token-file <file>`<br>`--accept-unanchored-trust` | - |
 | `amc evolve run` | Run an evolution loop in an evaluation workspace and write a signed verdict receipt | `--suite <file>`<br>`--safety-suite <file>`<br>`--persona-file <file>`<br>`--preset <id>`<br>`--loop-id <id>`<br>`--provider <id>`<br>`--model <model>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--max-tokens <n>`<br>`--max-steps <n>`<br>`--attempts <n>`<br>`--generations <n>`<br>`--population <n>`<br>`--json` | - |
-| `amc evolve show` | Show a loop's signed receipt: verdict, numbers, candidates and the persona change | `--baseline-file <file>`<br>`--json` | - |
+| `amc evolve show` | Show a loop's signed receipt: verdict, numbers, candidates and the persona change | `--baseline-file <file>`<br>`--json`<br>`--approval <approvalId>` | - |
+| `amc evolve trust` | In a deployment workspace: the evaluator keys and safety suites an owner accepts evolve receipts from | - | - |
+| `amc evolve trust add` | Pin an evaluator public key or approve a safety suite (owner) | `--evaluator-key <file>`<br>`--safety-suite <file>`<br>`--session-token-file <file>`<br>`--accept-unanchored-trust` | - |
+| `amc evolve trust list` | List the pinned evaluator keys and approved safety suites | `--json` | - |
+| `amc evolve trust remove` | Remove a pinned key or approved safety suite by its id (owner) | `--evaluator-key <id>`<br>`--safety-suite <id>`<br>`--session-token-file <file>`<br>`--accept-unanchored-trust` | - |
 | `amc executive` | Executive and board-ready AMC artifacts | - | - |
 | `amc executive brief` | Generate a board-ready one-page executive brief from a diagnostic run | `--agent <agentId>`<br>`--run <runId>`<br>`--out <path>`<br>`--format <format>`<br>`--title <title>` | - |
 | `amc experiment` | Deterministic baseline vs candidate experiments | - | - |

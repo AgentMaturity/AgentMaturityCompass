@@ -1,0 +1,62 @@
+{
+  "v": 1,
+  "approvalRequestId": "apprreq_e5faf5abdbd24bba9e4f467fd003152f",
+  "agentId": "default",
+  "intentId": "lifecycle-transition:version-638bbede1c7f110289a378e01370cc555cf8b9a889beae063a80a9a336adece7",
+  "toolName": "amc.governor.lifecycle-transition",
+  "actionClass": "SECURITY",
+  "workOrderId": null,
+  "requestedMode": "EXECUTE",
+  "effectiveMode": "EXECUTE",
+  "riskTier": "critical",
+  "createdTs": 1795565285098,
+  "expiresTs": 1795565885098,
+  "status": "QUORUM_MET",
+  "requiredApprovals": 2,
+  "requireDistinctUsers": true,
+  "rolesAllowed": [
+    "OWNER",
+    "AUDITOR"
+  ],
+  "boundHashes": {
+    "intentHash": "52c739d3ecd2d554177c12efb8aca91a5b59592642180695ee68fc4a84cc46d6",
+    "workOrderHash": null,
+    "policyHash": "9c8c51f1a6162459d67eb349abbbc3ac7e1253eea1ae7975a41bd4b2c87fa104",
+    "toolsHash": "0555fb03dc081f3a95fa290121ba44c8f71aa800dab1a02afa836c02f491a5ae",
+    "budgetsHash": "f2d8149b6400206b28187b6a5d57c4a41feed61a54981a7cec8face9572287ea",
+    "leaseConstraintsHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+  },
+  "authorizationIntent": {
+    "schema": "amc.native-update-approval/v2",
+    "agentId": "default",
+    "versionDigest": "sha256:638bbede1c7f110289a378e01370cc555cf8b9a889beae063a80a9a336adece7",
+    "manifest": {
+      "v": 1,
+      "agentId": "default",
+      "deploymentId": "not_bound",
+      "model": {
+        "providerId": "stub",
+        "model": "amc-stub-1",
+        "providerReportedVersion": null
+      },
+      "systemPromptSha256": "e1f0b4e36745e3ed44f551ceb6fcdb75e9c8fc3c600cc6d97592a07affa863df",
+      "toolsDigest": "3ba4301db9a3ecf9b14c1f757893fb706c4f33ab224dc4fa124a01446969724f",
+      "policyDigest": "none",
+      "compiledPlanDigest": "none",
+      "harnessVersion": "1.2.0",
+      "compositionDigest": "62a2b3af6a7a32464e487055df1aedf9e80ff050a6288bf06b6814fd551c3649",
+      "corpusDigests": []
+    },
+    "policy": {
+      "sequence": 1,
+      "policySha256": "2f02e25ab438e461e2091136032900a6e452e25d7073b51462370a2d6583893c"
+    },
+    "review": {
+      "sessionId": "c8fd29dd-7706-435a-bd8b-6731442eab0e",
+      "observedAt": 1795565281594,
+      "changedParts": null,
+      "lastApprovedVersionDigest": null
+    }
+  },
+  "initiator": "3357f34e-4782-48df-bf23-e801a793c97a"
+}
