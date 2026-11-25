@@ -92,22 +92,48 @@ function canonicalEncoding(algorithm: SigningAlgorithm, signature: Uint8Array): 
  * verifies. The caller names the algorithm it pinned for the key; it never comes from the signature.
  */
 export function verifyCanonical(algorithm: SigningAlgorithm, message: Uint8Array, publicKeyPem: string, signature: Uint8Array): boolean {
+  // Verification is a pure function of exactly these four inputs, and readers re-verify the same signed rows many
+  // times (a budget read, a ledger check at every session start). The answer is memoized by the inputs themselves.
+  const memoKey = message.byteLength <= MAX_MEMO_MESSAGE
+    ? `${algorithm}\0${publicKeyPem}\0${Buffer.from(message).toString("base64")}\0${Buffer.from(signature).toString("base64")}` : null;
+  const memo = memoKey === null ? undefined : verified.get(memoKey);
+  if (memo !== undefined) return memo;
+  let result: boolean;
   try {
-    const identity = signingKeyIdentity(publicKeyPem);
-    if (identity?.algorithm !== algorithm || !canonicalEncoding(algorithm, signature)) return false;
-    const key = createPublicKey({ key: identity.der, format: "der", type: "spki" });
-    return algorithm === "ed25519"
-      ? verify(null, message, key, signature)
-      : verify("sha256", message, { key, dsaEncoding: "ieee-p1363" }, signature);
+    const parsed = parsedKey(publicKeyPem);
+    result = parsed !== null && parsed.algorithm === algorithm && canonicalEncoding(algorithm, signature) && (algorithm === "ed25519"
+      ? verify(null, message, parsed.key, signature)
+      : verify("sha256", message, { key: parsed.key, dsaEncoding: "ieee-p1363" }, signature));
   } catch {
-    return false;
+    result = false;
   }
+  if (memoKey !== null) {
+    if (verified.size >= MAX_MEMO_ENTRIES) verified.clear();
+    verified.set(memoKey, result);
+  }
+  return result;
+}
+
+const MAX_MEMO_MESSAGE = 4096;
+const MAX_MEMO_ENTRIES = 100_000;
+const verified = new Map<string, boolean>();
+// ponytail: unbounded churn is cut by clearing at MAX entries; an LRU if a workload ever cycles past it.
+const parsedKeys = new Map<string, { algorithm: SigningAlgorithm; key: KeyObject } | null>();
+/** The key object for a PEM text, parsed once: identity and DER are pure functions of the text. */
+function parsedKey(publicKeyPem: string): { algorithm: SigningAlgorithm; key: KeyObject } | null {
+  const memo = parsedKeys.get(publicKeyPem);
+  if (memo !== undefined) return memo;
+  const identity = signingKeyIdentity(publicKeyPem);
+  const parsed = identity === null ? null : { algorithm: identity.algorithm, key: createPublicKey({ key: identity.der, format: "der", type: "spki" }) };
+  if (parsedKeys.size >= 256) parsedKeys.clear();
+  parsedKeys.set(publicKeyPem, parsed);
+  return parsed;
 }
 
 /** verifyCanonical in the key's own algorithm (Ed25519 or P-256); false for any other key. */
 export function verifyWithKey(message: Uint8Array, publicKeyPem: string, signature: Uint8Array): boolean {
-  const canonical = canonicalSigningKey(publicKeyPem);
-  return canonical !== null && verifyCanonical(canonical.algorithm, message, publicKeyPem, signature);
+  const parsed = parsedKey(publicKeyPem);
+  return parsed !== null && verifyCanonical(parsed.algorithm, message, publicKeyPem, signature);
 }
 
 /** An ECDSA P-256 P1363 signature with s replaced by n - s when s is high: the same signature in its canonical form. */
