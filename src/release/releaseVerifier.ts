@@ -57,8 +57,11 @@ export function printReleaseBundleSummary(bundleFile: string): {
 /**
  * Verifies a .amcrelease offline. keys/release-signing.pub and --pubkey only locate the signer; the manifest
  * signature needs a key the trust context admits for the release purpose (P0-09). ok equals report.trusted.
+ * `inspect` sees the extracted bundle after its artifact digests were checked (HP-41 installed-release binding);
+ * it must not throw, and it vouches for nothing: the caller still requires ok.
  */
-export function verifyReleaseBundle(bundleFile: string, trust: TrustContext, pubkeyPath?: string): ReleaseVerifyResult {
+export function verifyReleaseBundle(bundleFile: string, trust: TrustContext, pubkeyPath?: string,
+  inspect?: (root: string, manifest: ReturnType<typeof releaseManifestSchema.parse>) => void): ReleaseVerifyResult {
   const tmp = mkTmp("amc-release-verify-");
   const errors: string[] = [];
   const signatures: IssuerAdmission[] = [];
@@ -95,6 +98,7 @@ export function verifyReleaseBundle(bundleFile: string, trust: TrustContext, pub
         errors.push(`${check.label} sha mismatch: expected ${check.expected}, got ${actual}`);
       }
     }
+    inspect?.(root, manifest);
 
     const secretScan = secretScanSchema.safeParse(JSON.parse(readFileSync(join(root, "checks", "secret-scan.json"), "utf8")));
     if (!secretScan.success) {
