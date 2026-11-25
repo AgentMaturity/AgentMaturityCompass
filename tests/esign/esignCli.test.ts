@@ -117,6 +117,22 @@ describe("amc esign verify and manifest", () => {
     expect(approvalSignatureLines(fx.workspace, [])).toEqual([]);
   });
 
+  test("an edited signature row fails the amc verify row and names the reason", async () => {
+    const request = await signedApproval();
+    const { openLedger } = await import("../../src/ledger/ledger.js");
+    const ledger = openLedger(fx.workspace);
+    const triggers = ledger.db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'evidence_events'").pluck().all() as string[];
+    for (const name of triggers) ledger.db.exec(`DROP TRIGGER "${name}"`);
+    ledger.db.prepare("UPDATE evidence_events SET meta_json = replace(meta_json, 'Ada Approver', 'Eve Approver') WHERE session_id LIKE 'esignature-%'").run();
+    ledger.close();
+    const row = esignVerifyCheck(fx.workspace);
+    expect(row?.status).toBe("FAIL");
+    const [signatureId] = listEsignatureIds(fx.workspace);
+    expect(row?.details).toContain(`unreadable-signature ${signatureId}: invalid`);
+    expect((await amc("verify", "--all")).exitCode).toBe(1);
+    expect((await amc("verify", "--agent", "default", "--approval", request.approvalRequestId)).text).toContain("invalid: ledger-row-missing-or-unverified");
+  });
+
   test("a refused floor fails the amc verify row; no esign in use adds no row", () => {
     expect(esignVerifyCheck(fx.workspace)).toBeNull();
     expect(esignPacketManifest(fx.workspace)).toBeNull();

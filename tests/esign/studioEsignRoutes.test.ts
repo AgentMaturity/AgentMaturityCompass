@@ -3,7 +3,8 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { listApprovalDecisions } from "../../src/approvals/approvalChainStore.js";
-import { studioApprovalDecisionInputSchema, studioDecisionReason } from "../../src/approvals/approvalStudioService.js";
+import { cancelApprovalInStudio, observeApprovalStatusInStudio, studioApprovalDecisionInputSchema, studioDecisionReason }
+  from "../../src/approvals/approvalStudioService.js";
 import type { ApprovalRequestRecord } from "../../src/approvals/approvalSchemas.js";
 import type { UserRole } from "../../src/auth/roles.js";
 import { listEsignatureIds } from "../../src/esign/esignLedger.js";
@@ -320,5 +321,21 @@ describe("the password never leaves the request", () => {
       expect(printed.filter(text => text.includes(secret))).toEqual([]);
       expect(filesUnder(fx.root).filter(path => readFileSync(path).includes(secret))).toEqual([]);
     }
+  });
+});
+
+describe("Studio approval service around signing", () => {
+  test("status reads and cancellation keep working on a request that needs a signature; a cancelled request takes no decision", async () => {
+    const request = await requiredRequest();
+    const observed = await observeApprovalStatusInStudio({ workspace: fx.workspace, agentId: "default", approvalRequestId: request.approvalRequestId });
+    expect(observed.status.status).toBe("PENDING");
+    expect(observed).not.toHaveProperty("approvalEvent");
+    const cancelled = await cancelApprovalInStudio({ workspace: fx.workspace, agentId: "default", approvalRequestId: request.approvalRequestId });
+    expect(cancelled.request.status).toBe("CANCELLED");
+    await expect(cancelApprovalInStudio({ workspace: fx.workspace, agentId: "default", approvalRequestId: request.approvalRequestId }))
+      .rejects.toThrow("approval request is not pending: CANCELLED");
+    const got = await signedDecide(request);
+    expect(got.status).toBe(409);
+    expect(listEsignatureIds(fx.workspace)).toEqual([]);
   });
 });
