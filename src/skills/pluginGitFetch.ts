@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, realpathSync, renameSync, rmSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { copyTree, IMPORT_LIMITS } from "../importers/configImport.js";
 import { ensureContainedDir } from "../utils/containedFs.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
@@ -12,15 +12,19 @@ import { escapeTerminalControls } from "../utils/terminalEscape.js";
  * before checkout (regular files only, bounded count and bytes), checked out with hooks, filters, symbolic links,
  * submodules and every protocol but https off, then copied without `.git` (links and special files refused again) for
  * the unchanged local-folder path to read. Nothing from the fetched tree is executed; no install or build step exists.
- * The temporary folder is removed on every path. NOT TESTED against a real remote.
+ * The temporary folder is removed on every path. Tested against local repositories only (tests/pluginGitFetch.test.ts),
+ * never against a real https remote.
  */
 const COMMIT = /^[0-9a-f]{40}$/;
 const TIMEOUT_MS = Object.freeze({ fetch: 120_000, local: 30_000 });
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 
-/** Every git call gets these first: no hooks, only https, no links, no fsmonitor, no submodules, no credentials, no LFS, no redirects. */
-const GIT_CONFIG: readonly string[] = [
-  "core.hooksPath=/dev/null", "protocol.allow=never", "protocol.https.allow=always", "core.symlinks=false",
+/** The one protocol git may use: https, or (only through the tests' internal option) a local repository folder. */
+type Protocol = "https" | "file";
+
+/** Every git call gets these first: no hooks, one protocol, no links, no fsmonitor, no submodules, no credentials, no LFS, no redirects. */
+const gitConfig = (protocol: Protocol): readonly string[] => [
+  "core.hooksPath=/dev/null", "protocol.allow=never", `protocol.${protocol}.allow=always`, "core.symlinks=false",
   "core.fsmonitor=false", "submodule.recurse=false", "credential.helper=", "filter.lfs.smudge=", "filter.lfs.process=",
   "filter.lfs.required=false", "http.followRedirects=false", "transfer.fsckObjects=true", "gc.auto=0", "maintenance.auto=false"
 ].flatMap(setting => ["-c", setting]);
@@ -29,17 +33,15 @@ const GIT_CONFIG: readonly string[] = [
  * A fresh environment, never the caller's: an inherited GIT_DIR, GIT_CONFIG_COUNT or GIT_SSH_COMMAND would undo the
  * settings above. HOME is the empty temporary folder, so no `~/.gitconfig` or `~/.netrc` (credentials) is read.
  */
-function gitEnv(home: string): NodeJS.ProcessEnv {
+function gitEnv(home: string, protocol: Protocol): NodeJS.ProcessEnv {
   return { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "", GIT_LFS_SKIP_SMUDGE: "1", GIT_ALLOW_PROTOCOL: "https",
+    GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "", GIT_LFS_SKIP_SMUDGE: "1", GIT_ALLOW_PROTOCOL: protocol,
     GIT_NO_REPLACE_OBJECTS: "1", GIT_PROTOCOL_FROM_USER: "0" };
 }
 
 /** Runs one git command (argv only, no shell) and returns its stdout; throws on a non-zero exit, a timeout or output past the bound. */
-type GitRunner = (args: readonly string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number) => string;
-
-const runGit: GitRunner = (args, cwd, env, timeoutMs) => {
-  const out = spawnSync("git", [...GIT_CONFIG, ...args], { cwd, env, shell: false, encoding: "utf8", timeout: timeoutMs,
+const runGit = (protocol: Protocol) => (args: readonly string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number): string => {
+  const out = spawnSync("git", [...gitConfig(protocol), ...args], { cwd, env, shell: false, encoding: "utf8", timeout: timeoutMs,
     killSignal: "SIGKILL", maxBuffer: MAX_OUTPUT_BYTES, stdio: ["ignore", "pipe", "pipe"] });
   if (out.error !== undefined) throw new Error(`git ${args[0]} did not finish: ${out.error.message}`);
   if (out.status !== 0) throw new Error(`git ${args[0]} failed (${out.status ?? out.signal}): ${escapeTerminalControls(out.stderr.trim()).slice(0, 500)}`);
@@ -59,7 +61,9 @@ export function checkGitPluginSource(rawUrl: string, commit: string | undefined)
   try { url = new URL(rawUrl); } catch { throw new Error("the --git URL is not a valid URL"); }
   const authority = rawUrl.slice("https://".length).split(/[/?#]/)[0] ?? "";
   if (url.protocol !== "https:" || url.username !== "" || url.password !== "" || authority.includes("@")) throw new Error("the --git URL carries credentials (user@ or user:password@), which are refused; nothing was fetched");
-  if (url.hostname === "" || !/^[a-z0-9.:[\]-]+$/.test(url.host)) throw new Error("the --git URL names no host, or a host AMC cannot record as written");
+  // The host the person confirms is the one written: `https:///x` (read as host x) and `https://a\\b/` (read as host a) are refused.
+  const written = authority.toLowerCase();
+  if (url.hostname === "" || !/^[a-z0-9.:[\]-]+$/.test(url.host) || (written !== url.host && written !== `${url.host}:443`)) throw new Error("the --git URL names no host, or a host AMC cannot record as written");
   return { url: url.href, commit, host: url.host };
 }
 
@@ -84,8 +88,9 @@ function checkTree(entries: readonly TreeEntry[]): void {
 }
 
 function assertOutside(home: string, workspace: string): void {
-  const rel = relative(realpathSync(workspace), realpathSync(home));
-  if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) throw new Error("AMC's home is inside this workspace, and a fetched plugin must land outside it; nothing was fetched");
+  // native: one spelling on a case-insensitive volume; `..x` is a folder inside the workspace, not its parent.
+  const rel = relative(realpathSync.native(workspace), realpathSync.native(home));
+  if (rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))) throw new Error("AMC's home is inside this workspace, and a fetched plugin must land outside it; nothing was fetched");
 }
 
 /** What `use` gets: the checked-out copy (no `.git`), a check that its place is free, and the step that moves it to `<AMC home>/claude-plugins/<name>-<commit>`. */
@@ -93,16 +98,21 @@ interface FetchedPlugin { readonly tree: string; readonly check: (name: string) 
 
 /**
  * Fetch, check and copy the plugin, hand it to `use`, then remove the temporary folder whatever happened (only the one
- * this call created). The exact git argv: see the module comment and GIT_CONFIG / gitEnv above.
+ * this call created). The exact git argv: see the module comment and gitConfig / gitEnv above. The URL and commit are
+ * checked again here, so no caller can skip that. `internal.localRemoteForTests` lets a test fetch from a local
+ * repository folder (git's file protocol, and no other); the command line and the environment cannot set it.
  */
 export async function withFetchedPlugin<T>(source: GitPluginSource, home: string, workspace: string,
-  use: (fetched: FetchedPlugin) => Promise<T>, git: GitRunner = runGit): Promise<T> {
-  if (!COMMIT.test(source.commit)) throw new Error("the commit is not a 40-character commit id");
+  use: (fetched: FetchedPlugin) => Promise<T>, internal: { readonly localRemoteForTests?: true } = {}): Promise<T> {
+  const protocol: Protocol = internal.localRemoteForTests === true ? "file" : "https";
+  if (protocol === "https") checkGitPluginSource(source.url, source.commit);
+  else if (!isAbsolute(source.url) || /[^\x21-\x7e]/.test(source.url) || !COMMIT.test(source.commit)) throw new Error("the local repository must be an absolute path and the commit a 40-character commit id");
   mkdirSync(home, { recursive: true, mode: 0o700 });
   assertOutside(home, workspace);
   ensureContainedDir(home, "state");
   const tempRel = `state/plugin-git-${randomBytes(8).toString("hex")}`;
-  const temp = ensureContainedDir(home, tempRel), repo = join(temp, "repo"), env = gitEnv(temp);
+  const git = runGit(protocol);
+  const temp = ensureContainedDir(home, tempRel), repo = join(temp, "repo"), env = gitEnv(temp, protocol);
   // Ctrl-C at the person's prompt (or during git) would skip `finally`, so the folder is removed on SIGINT as well.
   const interrupted = (): void => { rmSync(temp, { recursive: true, force: true }); process.exit(130); };
   process.once("SIGINT", interrupted);
