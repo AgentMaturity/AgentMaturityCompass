@@ -577,6 +577,132 @@
           ],
           "type": "string"
         },
+        "esignRequirement": {
+          "additionalProperties": false,
+          "properties": {
+            "decisions": {
+              "items": {
+                "enum": [
+                  "APPROVE_EXECUTE",
+                  "APPROVE_SIMULATE",
+                  "DENY"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "minItems": 1,
+              "type": "array"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "meanings": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "authorship",
+                          "review",
+                          "approval",
+                          "responsibility"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "pattern": "^org:[a-z0-9][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "label": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "label"
+                ],
+                "type": "object"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "type": "array"
+            },
+            "policy": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "policySha256": {
+                      "pattern": "^[a-f0-9]{64}$",
+                      "type": "string"
+                    },
+                    "sequence": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "sequence",
+                    "policySha256"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "roles": {
+              "items": {
+                "enum": [
+                  "OWNER",
+                  "AUDITOR",
+                  "APPROVER",
+                  "OPERATOR",
+                  "VIEWER",
+                  "AGENT"
+                ],
+                "type": "string"
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "type": "array"
+            },
+            "selector": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "approval:version",
+                    "approval:subject-erasure",
+                    "validation-package",
+                    "record-digest"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "pattern": "^approval:class:(?:READ_ONLY|WRITE_LOW|WRITE_HIGH|DEPLOY|SECURITY|FINANCIAL|NETWORK_EXTERNAL|DATA_EXPORT|IDENTITY)$",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "required": [
+            "selector",
+            "decisions",
+            "meanings",
+            "roles",
+            "policy",
+            "floor"
+          ],
+          "type": "object"
+        },
         "expiresTs": {
           "maximum": 9007199254740991,
           "minimum": -9007199254740991,

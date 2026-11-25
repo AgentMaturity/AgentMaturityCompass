@@ -486,7 +486,6 @@
                   "type": "string"
                 },
                 "revocationChecked": {
-                  "const": false,
                   "type": "boolean"
                 },
                 "serialNumber": {

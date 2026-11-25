@@ -1444,7 +1444,6 @@
                                     "type": "string"
                                   },
                                   "revocationChecked": {
-                                    "const": false,
                                     "type": "boolean"
                                   },
                                   "serialNumber": {
@@ -2431,7 +2430,6 @@
                                     "type": "string"
                                   },
                                   "revocationChecked": {
-                                    "const": false,
                                     "type": "boolean"
                                   },
                                   "serialNumber": {

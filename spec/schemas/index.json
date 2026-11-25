@@ -23,7 +23,7 @@
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/a4-gate.schema.json",
       "name": "a4-gate.schema.json",
-      "sha256": "764a950fd251b076bd0300fa5f735e7a7ed76594e080c3ea908494f641ee5249"
+      "sha256": "3cd0746dd1906f16b9b373894b9e214aea911ccfb2fea7e0af4ee67aa08aca5d"
     },
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/a4-integration-claim.schema.json",
@@ -48,7 +48,7 @@
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/a4-readiness.schema.json",
       "name": "a4-readiness.schema.json",
-      "sha256": "0fc10acaf7f51d7d74079c6a00f0c56acf03a8818227d93abb427dc51a86926d"
+      "sha256": "d5738b07b2cdb0d965c782a99eaac344956aaf2725d7ae8becafcaf5756a7692"
     },
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/a4-record.schema.json",
@@ -218,7 +218,7 @@
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/trust-list.schema.json",
       "name": "trust-list.schema.json",
-      "sha256": "d3bab0847a8bc6502485821483ba386017eb247c0b3228fd1e120bda15d644a3"
+      "sha256": "0a9b64de98c7aa5a997a002f6c28341e2b9cce8d14e0eaf95fee7531c91c2f76"
     },
     {
       "$id": "https://agentmaturity.co/spec/schemas/v2/scoped-attestation.schema.json",
@@ -228,7 +228,7 @@
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/verifier-report.schema.json",
       "name": "verifier-report.schema.json",
-      "sha256": "69e5d75c7449d9c7a740f1ce7159e7fb190a6078172848e44450c4bdb82d60dc"
+      "sha256": "1b76e2cff5801e9994bfe105fd2b775b7dd9b06c40076b1130f1879a0322ca85"
     }
   ],
   "version": 1
