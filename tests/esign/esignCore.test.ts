@@ -155,6 +155,15 @@ describe("policy", () => {
     expect(() => approve(required)).toThrow(/^ESIGN_REQUIRED/);
   });
 
+  test("an organisation meaning defined in the policy can be signed with its label", async () => {
+    await installPolicy(fx, [{ select: "approval:class:WRITE_HIGH", meanings: ["org:qa-release"] }], [{ id: "org:qa-release", label: "QA release" }]);
+    const request = createRequest(fx);
+    expect(request.esignRequirement?.meanings).toEqual([{ id: "org:qa-release", label: "QA release" }]);
+    const esign = await sign(request, "approver", { meaning: "org:qa-release" });
+    expect(esign.record.meaning).toEqual({ id: "org:qa-release", label: "QA release" });
+    await expect(installPolicy(fx, [], [{ id: "org:a", label: "A" }, { id: "org:a", label: "B" }])).rejects.toThrow("must be unique");
+  });
+
   test("an AGENT role and an undefined organisation meaning refuse the whole policy", async () => {
     await expect(installPolicy(fx, [{ select: "approval:class:WRITE_HIGH", roles: ["AGENT"] }])).rejects.toThrow("AGENT can never sign");
     await expect(installPolicy(fx, [{ select: "approval:class:WRITE_HIGH", meanings: ["org:qa"] }])).rejects.toThrow("org:qa is not defined");
@@ -381,6 +390,13 @@ describe("validation packages", () => {
     const other = checkPackageSignatures(fx.workspace, { ...body, binderSha256: "f".repeat(64) });
     expect(other.signatures[0]!.reasons).toEqual(["record-source"]);
     expect(esignReport([other]).exitCode).toBe(1);
+    const { packageEsignReport } = await import("../../src/esign/esignPackageReport.js");
+    expect(packageEsignReport(fx.workspace, body)?.lines[0]).toBe("Electronic signatures over this package: not-required");
+    const changed = packageEsignReport(fx.workspace, { ...body, binderSha256: "f".repeat(64) });
+    expect(changed?.lines).toContain("  invalid: record-source");
+    await installPolicy(fx, [{ select: "validation-package" }]);
+    expect(packageEsignReport(fx.workspace, { ...body, packageDigestSha256: "e".repeat(64) })?.lines)
+      .toContain("  A signature is required by the esign policy and none is valid (esign-required-missing).");
     const all = checkAllSignatures(fx.workspace, { agentId: "default", requests: [] });
     expect(all.records.map(entry => [entry.record.kind, entry.status])).toEqual([["validation-package", "not-required"]]);
   });

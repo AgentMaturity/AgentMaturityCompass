@@ -108,7 +108,8 @@ describe("amc esign verify and manifest", () => {
     expect(manifest.schema).toBe("amc.esign-manifest/v1");
     expect(manifest.orphans).toHaveLength(1);
     expect((await amc("manifest", "--out", out)).exitCode).toBe(1);
-    expect(esignVerifyCheck(fx.workspace)).toMatchObject({ id: "esign-signatures", status: "PASS" });
+    expect(esignVerifyCheck(fx.workspace)).toMatchObject({ id: "esign-signatures", status: "PASS",
+      details: expect.arrayContaining([expect.stringMatching(/^orphan signature esig_/)]) });
     expect(esignPacketManifest(fx.workspace, "default")?.records.length).toBe(manifest.records.length);
     revokeUser({ workspace: fx.workspace, username: "approver" });
     const decisions = listApprovalDecisions({ workspace: fx.workspace, agentId: "default", approvalRequestId: request.approvalRequestId });
@@ -132,7 +133,11 @@ describe("amc esign verify and manifest", () => {
     expect(missing.exitCode).toBe(3);
     expect(JSON.parse(missing.text)).toMatchObject({ status: "esign-required-missing", ok: false });
     expect((await amc("verify", "--file", file)).text).toContain("missing signature: unsigned.txt");
-    expect(buildEsignManifest(fx.workspace).status).toBe("verified");
+    expect(buildEsignManifest(fx.workspace, { agentId: "default", since: 0 }).status).toBe("verified");
+    const policyFile = join(fx.workspace, ".amc", "esign-policy.yaml");
+    writeFileSync(policyFile, policyYaml([]));
+    writeFileSync(`${policyFile}.sig`, "{}");
+    expect(esignVerifyCheck(fx.workspace)).toMatchObject({ status: "FAIL", details: [expect.stringContaining("policy invalid")] });
   });
 
   test("esign sign without a terminal refuses and signs nothing", async () => {
