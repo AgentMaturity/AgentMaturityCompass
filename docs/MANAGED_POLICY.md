@@ -81,6 +81,79 @@ What each setting does:
 | `extensions.unreviewedSkills: false` | Only signed skills load (a skill signed by a key this machine's trust list admits). Reviewed skills and the skills in AMC's own folders that otherwise load unreviewed stay listed but do not load. An older AMC that does not know this setting refuses the whole floor. See NATIVE_SKILLS.md. |
 | `signing.required: true` | A native session cannot start with `AMC_NO_SIGN=1`. |
 | `folderTrust.requirePersonConsent: true` | Keys made on this machine no longer trust a folder by themselves. A person must trust it with `amc trust workspace` or `--trust-workspace`. `AMC_TRUST_WORKSPACE=1` does not count, and neither does a process that carries an AI-agent marker or a workspace in agent mode. |
+| `tools.shellEgressHosts` | The native shell may reach only these network hosts. A host the workspace's signed `bash` entry grants is kept only when this list names it in exactly the same spelling; the rest are dropped, and with none left the shell has no network. The unconfined-shell opt-in is refused while this list is set. |
+| `residency.rules` | Residency rules every egress check adds to the workspace's own (see "Residency" below). |
+| `firewall.mode` | The runtime firewall runs at least in this mode (`observe`, then `warn`, then `block`, from least to most strict). The stricter of this and the workspace's own mode wins, and a workspace that turned its firewall off has it on. A workspace with no firewall policy has every bridge request blocked until it signs one (a tool call is already blocked without one). |
+| `requiredHooks` | Hooks that run in every native session (see "Required hooks" below). |
+| `actionPolicy` | Honest-workspace only. Raises every Action Policy rule's run-integrity and trust-tier floors, and adds or raises its maturity and assurance gates. |
+| `approvalQuorum` | Honest-workspace only. A new approval request in a listed class needs at least `minApprovals` people, from distinct users for the classes in `requireDistinctUsersFor`, and stays open at most `maxTtlMinutes`. |
+| `retention.minimumDays` | Honest-workspace only. Records of each class (`logs`, `payloads`, `receipts`, `evidence_events`) are kept at least this many days before pruning or log rotation. |
+
+The settings added in the second version, as an example:
+
+```json
+"floor": {
+  "tools":          { "shellEgressHosts": ["registry.npmjs.org", "pypi.org"] },
+  "residency":      { "rules": [{ "ruleId": "eu-personal-data", "controlId": "org-res-1",
+                      "appliesTo": { "dataClasses": ["personal"], "jurisdictions": ["EU"] },
+                      "allowedJurisdictions": ["EU"], "acceptsTransferBasis": false }] },
+  "firewall":       { "mode": "block" },
+  "requiredHooks":  { "PreToolUse": [{ "matcher": "bash|web_fetch", "command": "/usr/local/libexec/acme-amc-guard", "timeout": 10 }] },
+  "actionPolicy":   { "requireRunIntegrityAtLeast": 0.8, "requireTrustTierAtLeast": "OBSERVED" },
+  "approvalQuorum": { "minApprovals": { "DEPLOY": 2 }, "requireDistinctUsersFor": ["DEPLOY"], "maxTtlMinutes": 30 },
+  "retention":      { "minimumDays": { "logs": 183, "receipts": 2190 } }
+}
+```
+
+### Honest-workspace only
+
+Some settings raise a value the workspace signs with its own key: `actionPolicy`, `approvalQuorum` and `retention`.
+They are labelled **honest-workspace only** here, in the schema and in `amc managed show`. The stricter of the
+organisation's value and the workspace's value wins at every decision, so a workspace that has not been tampered with
+cannot go below the floor by editing and re-signing a file. But the decision still reads the workspace's own signed
+files and records: someone who holds the workspace key, or can delete those files, can get around these settings in
+ways the floor cannot see. Treat them as a guard for honest teams, not as protection against a person or agent who
+controls the workspace. The other settings rest only on the root-owned floor and AMC's own code.
+
+Notes on each:
+
+- `actionPolicy`: merged into the policy every plane checks (native agent, ToolHub, governor reports). When the floor
+  is what makes a decision stricter, the decision's first reason starts `managed-floor:` and names the setting. When the
+  floor adds or raises maturity or assurance gates, every gate of that rule must pass (the rule's own evidence logic,
+  which can let one gate stand in for another, is set aside). A rule with `executeOnApproval` still lets a person's
+  approval stand in for this missing evidence, as it does for the workspace's own floors. A refused floor denies every
+  decision.
+- `approvalQuorum`: applied when an approval request is created, after A4's own floors; the TTL cap is applied last.
+  The signed request records the raised count and time limit, but a later "approvals missing" message does not say
+  the floor raised them. A4 gate requests and data-subject erasure approvals have their own rules and are not covered.
+  A refused floor stops new approval requests.
+- `retention.minimumDays`: joins the regime minimums from the compiled plan. Signing an ops policy that prunes sooner,
+  the retention run, log rotation and the A4 memory policy are refused, naming the organisation floor; data-subject
+  erasure keeps such records (a retention conflict). A refused floor refuses them all.
+
+### Residency
+
+`residency.rules` have the same shape as rules in the workspace's destination registry
+(`.amc/residency/destinations.yaml`). Rules are conjunctive, so adding the floor's rules can only add refusals. A
+floor rule's id appears as `managed-floor:<ruleId>` in a block, so the refusal names the organisation floor.
+
+Where each destination is and which data classes and jurisdictions a session handles are still the workspace's own
+signed declarations; the floor cannot check them. With no registry, the floor's rules apply to every destination and
+every destination is unregistered, so every model request and other checked egress is blocked, and a new session is
+refused because its storage destination is not declared. A workspace on such a machine needs a signed destination
+registry that declares its destinations and storage. A refused floor blocks every checked egress.
+
+### Required hooks
+
+`requiredHooks` lists commands for the three events that can refuse: `PreToolUse`, `UserPromptSubmit` and
+`PermissionRequest`. They follow AMC's command-hook rules: a hook sees the same JSON a folder hook sees, can deny, and
+can never allow or change a call. They run in every native session, in sub-agents too, before the folder's own hooks,
+whatever folder trust or `extensions.workspaceCommandHooks` say; a workspace cannot turn them off.
+
+Each command is one absolute program path, with no arguments. Before every run AMC checks that the program is a plain
+file owned by root, in folders only root can change, and not writable by group, others or the person running AMC. If
+the check fails, or the program fails or times out, the event is denied. The decision and the evidence row name the
+organisation floor. A refused floor denies every one of these events.
 
 How tools are named. A built-in tool is named by its built-in name (`fs.read`, `bash`, `web_fetch`). Its class is the
 one built into AMC, never the class a workspace's `tools.yaml` gives it. An MCP tool is named `mcp:<server id>/<tool
@@ -173,7 +246,9 @@ older file back.
 | Malformed JSON, a repeated key or `__proto__` | Refused. |
 
 While the floor is refused, AMC starts no native session, runs no governed tool call, starts no command hook or MCP
-server, and sends no model request from the native agent or the bound commands listed below. These
+server, and sends no model request from the native agent, the gateway or the bound commands listed below. The residency
+check blocks every checked egress, the runtime firewall blocks, and no approval request, retention run or log rotation
+goes ahead. These
 still work, so a person can see what is wrong and keep their records: `amc managed show`, `amc managed verify`,
 `amc session show`, `amc agent-loop verify`, `amc verify` and export.
 
@@ -201,12 +276,17 @@ Bound:
 - with `extensions` set to false: the folder's command hooks and every MCP server; and in any case a call the floor
   denies never reaches a hook, so no hook sees its arguments;
 - commands that call a model themselves: the faithfulness judge, the steer race, model listing, and everything built on
-  the evaluation API client (the hallucination judge, the red-team attacker).
+  the evaluation API client (the hallucination judge, the red-team attacker);
+- the gateway's HTTP forwarding (`models.allow` is checked on the provider, the upstream origin and the body's `model`;
+  a body that is not JSON, repeats a key or names no model is refused while `models.allow` is set, so model listing
+  through the gateway and providers that put the model in the address are refused);
+- the native shell's network hosts, residency, the runtime firewall mode and required hooks;
+- honest-workspace only: Action Policy floors, approval quorum and time limit, and retention minimums.
 
 Not bound in this version:
 
-- gateway model routing for foreign agents (leases), the bridge router, and the demo run (which talks to the local
-  gateway);
+- the gateway's forward proxy (it sees only the host of an encrypted connection), the bridge router, and the demo run
+  (which talks to the local gateway, where it meets the gateway check);
 - without an `extensions` section: the folder's command hooks and MCP servers. Both are code the workspace chooses and
   both run outside the floor (a hook as an ordinary process with the network; an MCP server as its own process from the
   moment it is mounted). Set `extensions` to false for a strict floor;
@@ -214,9 +294,15 @@ Not bound in this version:
 - a foreign harness's own tools outside AMC's hooks;
 - an SDK program that supplies its own approval answerer: AMC records which answerer approved, but cannot tell a
   person from a program there;
-- budgets, approval quorums and time limits, run-integrity, trust-tier and evidence floors, retention, residency,
-  required hooks and firewall mode. These read values the workspace signs with its own key, so a floor over them
-  would only hold for an honest workspace. They are planned for a later version and will be labelled that way.
+- budgets: their limits are read in three places (status, native admission and experiments), an agent with no budget
+  of its own would need a made-up one, and each refusal says its own words, so there is no single place to apply a
+  floor and name it. Not built;
+- an organisation evidence-logic expression: AMC evaluates one expression per rule, and combining two would need a new
+  evaluator. Not built (a floor that adds gates already requires every gate to pass);
+- when the floor drops a shell host, the shell's own "not allowed" message still tells the person to add the host to
+  `tools.yaml`; it does not say the organisation floor removed it. `amc managed show` lists the floor's hosts;
+- a runtime firewall decision lists only the rules that matched (its record format requires that); a tool call the
+  firewall blocks says the floor's mode is in force, but the bridge's own block does not.
 
 ## Evidence
 
@@ -248,6 +334,9 @@ hash the policy file they hold and compare it with the recorded SHA-256, then ru
   unmodified AMC started normally. MDM should control the installed binary and the environment it runs with.
 - **Same-user programs posing as a person**: folder consent under `requirePersonConsent` is only as strong as AMC's
   agent detection (environment markers and agent mode). A program that hides those markers passes as a person.
+- **Honest-workspace only** settings hold only while the workspace's own signed files and records are honest (see
+  above).
+- **Required hooks** are only as strong as the programs they run, and run with the person's rights.
 - The floor shows what AMC was told to enforce. It does not make any agent safe or correct.
 
 See also: [Enterprise rollout](ENTERPRISE.md), [Harness record](HARNESS_RECORD.md) (each session names the floor's rules it ran under), and in the repository `docs/WORKSPACE_TRUST.md` and `docs/TRUST_LIST.md`.

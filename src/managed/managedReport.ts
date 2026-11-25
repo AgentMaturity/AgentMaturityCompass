@@ -6,7 +6,7 @@
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { managedLabel } from "./managedFloor.js";
 import { MANAGED_DIR } from "./managedPaths.js";
-import { loadManagedState, type ManagedFloor } from "./managedPolicy.js";
+import { HONEST_WORKSPACE_ONLY, loadManagedState, type ManagedFloor } from "./managedPolicy.js";
 
 interface ManagedSettingRow {
   readonly setting: string;
@@ -17,6 +17,8 @@ interface ManagedSettingRow {
   readonly source: "managed" | "workspace" | "default";
   /** True when the floor is stricter than what this workspace signed. */
   readonly clamped: boolean;
+  /** "honest-workspace only" when the floor raises a value the workspace signs with its own key (phase 2). */
+  readonly limit?: typeof HONEST_WORKSPACE_ONLY;
 }
 
 interface ManagedFloorReport {
@@ -42,6 +44,8 @@ function workspaceView(workspace: string | undefined): WorkspaceView | null {
 const row = (setting: string, floor: unknown, workspace: unknown, clamped: boolean): ManagedSettingRow =>
   ({ setting, floor: floor ?? null, workspace: workspace ?? null, source: floor !== undefined ? "managed" : workspace !== undefined ? "workspace" : "default", clamped });
 
+const honest = (entry: ManagedSettingRow): ManagedSettingRow => ({ ...entry, limit: HONEST_WORKSPACE_ONLY });
+
 function settingRows(floor: ManagedFloor, view: WorkspaceView | null): ManagedSettingRow[] {
   const listed = view?.tools ?? [];
   const allowOnly = floor.tools?.allowOnly;
@@ -54,7 +58,14 @@ function settingRows(floor: ManagedFloor, view: WorkspaceView | null): ManagedSe
     row("models.allow", floor.models?.allow, undefined, false),
     row("shell.allowUnconfined", floor.shell?.allowUnconfined, undefined, false),
     row("signing.required", floor.signing?.required, undefined, false),
-    row("folderTrust.requirePersonConsent", floor.folderTrust?.requirePersonConsent, undefined, false)
+    row("folderTrust.requirePersonConsent", floor.folderTrust?.requirePersonConsent, undefined, false),
+    row("tools.shellEgressHosts", floor.tools?.shellEgressHosts, undefined, false),
+    row("residency.rules", floor.residency?.rules.map(rule => rule.ruleId), undefined, false),
+    row("firewall.mode", floor.firewall?.mode, undefined, false),
+    row("requiredHooks", floor.requiredHooks === undefined ? undefined : Object.entries(floor.requiredHooks).flatMap(([event, hooks]) => (hooks ?? []).map(hook => `${event}: ${hook.command}`)), undefined, false),
+    honest(row("actionPolicy", floor.actionPolicy, undefined, false)),
+    honest(row("approvalQuorum", floor.approvalQuorum, undefined, false)),
+    honest(row("retention.minimumDays", floor.retention?.minimumDays, undefined, false))
   ];
 }
 
@@ -71,7 +82,7 @@ export function managedFloorReport(workspace?: string): ManagedFloorReport {
 
 function words(value: unknown): string {
   if (value === null) return "not set";
-  if (!Array.isArray(value)) return String(value);
+  if (!Array.isArray(value)) return typeof value === "object" ? JSON.stringify(value) : String(value);
   if (value.length === 0) return "none";
   return value.map(entry => typeof entry === "object" && entry !== null && "provider" in entry
     ? `${String((entry as { provider: unknown }).provider)} at ${String((entry as { origins: unknown[] }).origins.join(" or "))}: ${String((entry as { models: unknown[] }).models.join(", "))}`
@@ -87,11 +98,12 @@ export function renderManagedFloorReport(report: ManagedFloorReport): string {
   if (report.state === "refused") {
     return [`The organisation floor at ${report.folder} cannot be used: ${report.reason}`,
       "Until an administrator fixes it, AMC starts no native session, runs no governed tool call and sends no model request.",
+      "The residency check, the runtime firewall and the gateway refuse, and no approval request, retention run or log rotation goes ahead.",
       "Reading still works: amc managed show, amc managed verify, amc session show, verify and export."].join("\n");
   }
   const policy = report.policy!;
   return [`Organisation floor ${policy.label}, issued ${policy.issuedAt}, ${policy.expiresAt === null ? "no expiry" : `expires ${policy.expiresAt}`}.`,
     `File: ${report.folder}; SHA-256 ${policy.sha256}; signed by ${policy.signerKeyIds.join(", ")}.`,
     "What the floor sets, beside this workspace's own signed values:",
-    ...report.settings.map(entry => `- ${entry.setting}: organisation ${words(entry.floor)}; this workspace ${words(entry.workspace)}${entry.clamped ? "; the floor is stricter here" : ""}`)].join("\n");
+    ...report.settings.map(entry => `- ${entry.setting}${entry.limit === undefined ? "" : ` (${entry.limit}: it holds only while this workspace's own signed files are honest)`}: organisation ${words(entry.floor)}; this workspace ${words(entry.workspace)}${entry.clamped ? "; the floor is stricter here" : ""}`)].join("\n");
 }
