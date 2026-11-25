@@ -1,6 +1,6 @@
 // Agent evolution (HP-37, HP-38): the evolve runs of this workspace and one run in full. Read-only: a run is started with
 // amc evolve run, and an improved persona lands only through version approval (amc evolve propose, then Approvals).
-import { bars, bootPage, card, commandLine, el, empty, note, pct, pill, rawRecord, readApi, short, steps, table, when } from "./hpKit.js";
+import { words, bars, bootPage, card, commandLine, el, empty, note, pct, pill, rawRecord, readApi, short, steps, table, when } from "./hpKit.js";
 
 const VERDICTS = {
   IMPROVED: ["Improved", "ok"], NOT_IMPROVED: ["Not improved", "none"], INCONCLUSIVE: ["Inconclusive", "wait"], ABSTAIN: ["No verdict", "none"],
@@ -9,7 +9,6 @@ const VERDICTS = {
 const STATES = { absent: "Not started", open: "Not finished", closed: "Closed, not sealed", sealed: "Finished" };
 const RECEIPTS = { signed: ["Signature verifies", "ok"], "signature-does-not-verify": ["Signature does not verify", "stop"], unreadable: ["Cannot be read", "stop"], none: ["No receipt yet", "wait"] };
 const APPROVAL = { PENDING: ["Waiting for approval", "wait"], QUORUM_MET: ["Approved", "ok"], DENIED: ["Denied", "stop"], EXPIRED: ["Expired", "none"], CANCELLED: ["Cancelled", "none"], CONSUMED: ["Used", "ok"] };
-const words = (text) => String(text ?? "").replaceAll("-", " ");
 const START = "amc evolve run --suite <suite> --safety-suite <safety-suite> --persona-file <file>";
 
 const verdictOf = (run) => (run.verdict ? VERDICTS[run.verdict] ?? [run.verdict, "none"] : [STATES[run.state] ?? "Not finished", "wait"]);
@@ -53,7 +52,7 @@ function variantsCard(variants) {
     ran.length ? bars(ran.map((variant) => ({ label: variant.id, value: variant.trainPassRate, text: `${pct(variant.trainPassRate)} on training cases`,
       tone: variant.safetyPassed === false ? "stop" : variant.excluded ? "none" : "ok" })), { label: "Pass rate on training cases per variant", max: 1 }) : null,
     table(variants.map((variant) => [variant.id, variant.parent ?? "none", words(variant.outcome), pct(variant.trainPassRate), `${pct(variant.selectPassRate)} (exploratory)`,
-      variant.safetyPassed === null ? "not run" : variant.safetyPassed ? "passed" : "failed", variant.excluded ?? variant.refusal ?? ""]),
+      variant.safetyPassed === null ? "not run" : variant.safetyPassed ? "passed" : "failed", words(variant.excluded ?? variant.refusal ?? "")]),
     { head: ["Variant", "Parent", "Outcome", "Training", "Selection", "Safety", "Set aside because"] }));
 }
 
@@ -80,7 +79,7 @@ async function renderRun(app, loopId) {
         : el("div", { role: "alert" }, note("Do not rely on this receipt: it does not match its evidence.", "status-bad"), el("ul", {}, problems.map((line) => el("li", { text: line })))),
       n ? table([["Test families", n.families], ["Better, worse, the same", `${n.wins}, ${n.losses}, ${n.ties}`], ["Sign test p", n.pValue === null ? "none" : `${n.pValue.toFixed(4)} against ${n.alpha}`],
         ["Pass rate on test", `baseline ${pct(n.baselinePassRate)}, candidate ${pct(n.candidatePassRate)}`]], { caption: "Test numbers" }) : null,
-      note(receipt.note), note(`Isolation: ${receipt.isolation}. Anyone with this computer account's file access can read the held-out cases.`)),
+      note(receipt.note), note(`Isolation: ${words(receipt.isolation).toLowerCase()}. Anyone with this computer account's file access can read the held-out cases.`)),
     variantsCard(Array.isArray(receipt.variants) ? receipt.variants : []),
     receipt.candidate ? card("Candidate persona", note("Text the editor model wrote. Read it as untrusted text; it runs only after version approval."),
       el("pre", { class: "scroll", tabindex: "0", text: receipt.candidate.persona })) : null,

@@ -28,7 +28,9 @@ export function bindNativeTaskSteer({ el, listen, getTask, post, endpoint }) {
       if (status === "consumed") input.value = "";
     } catch (error) {
       out.className = "status-bad";
-      out.textContent = `Not sent: ${error?.message ?? error}. The running turn goes on as before.`;
+      // A 4xx means Studio answered and refused; anything else (a timeout, a lost answer) leaves the outcome unknown.
+      out.textContent = error?.status >= 400 && error?.status < 500 ? `Not sent: ${error.message}. The running turn goes on as before.`
+        : "No answer arrived, so this page cannot tell whether the agent took it in. Refresh status to see the turn.";
     } finally { sending = false; button.disabled = false; }
   });
   /** Shown only while a turn runs; `blocked` greys the button while the page's view is out of date. */

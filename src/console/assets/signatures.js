@@ -1,7 +1,7 @@
 // Signatures (HP-40): every electronic signature on an approval decision or a record, each checked again now (sealed
 // row, embedded copy, chain link, digests, statement, policy entry, time), and the decisions that still need one.
 // Read-only: a decision is signed with "Sign..." on the Approvals page, or with --sign at a terminal.
-import { bars, bootPage, card, commandLine, el, empty, note, pill, readApi, table, when } from "./hpKit.js";
+import { bars, bootPage, card, commandLine, el, empty, note, pill, readApi, table, when, words } from "./hpKit.js";
 
 const RECORD = { complete: ["Signed", "ok"], missing: ["Signature missing", "wait"], invalid: ["Does not verify", "stop"], "not-required": ["Not required", "none"] };
 const OVERALL = { verified: ["Every signature verifies", "ok"], invalid: ["A signature does not verify", "stop"], "esign-required-missing": ["A required signature is missing", "wait"] };
@@ -12,7 +12,7 @@ const policyWords = (policy) => (policy === "absent" ? "No esign policy is insta
 function signatureList(signatures) {
   if (!signatures.length) return note("No signature.", "");
   return el("ul", {}, signatures.map((signature) => el("li", {}, pill(signature.status === "valid" ? "Verifies" : "Does not verify", signature.status === "valid" ? "ok" : "stop"), " ",
-    signature.manifestation, signature.reasons?.length ? el("span", { class: "muted", text: ` (${signature.reasons.join(", ")})` }) : null)));
+    signature.manifestation, signature.reasons?.length ? el("span", { class: "muted", text: ` (${signature.reasons.map(words).join("; ")})` }) : null)));
 }
 
 void bootPage(async (app) => {

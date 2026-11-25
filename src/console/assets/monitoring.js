@@ -7,6 +7,7 @@ const STATUS = { active: ["Running", "ok"], held: ["Held", "wait"], promoted: ["
 const SIGNALS = { guardDenialRate: "Guard refusals", toolFailureRate: "Tool failures", approvalRequestRate: "Approval requests", approvalRefusalRate: "Approval refusals",
   verificationFailureRate: "Failed checks", budgetStopRate: "Budget stops", turnErrorRate: "Turn errors", retryRate: "Retries" };
 const signalName = (signal) => SIGNALS[signal] ?? String(signal).replace(/^toolShare:/, "Share of tool class ");
+const CHANGES = { plan: "planned", hold: "held", promote: "promoted", rollback: "rolled back" };
 const failed = (part) => (part && "error" in part ? note(`Could not be read: ${part.error}`, "status-bad") : null);
 
 function canaryCard(agentId, canary) {
@@ -21,8 +22,8 @@ function canaryCard(agentId, canary) {
   return card("Canary",
     steps([{ label: "Planned", tone: "ok" }, { label: "Running", tone: "ok", hint: `${plan.percent}% of new sessions` },
       { label: ended ? label : "Promote or roll back", tone: ended ? tone : "none" }], { label: "Where the canary is" }),
-    timeline([{ ts: plan.startAt, tone: "ok", label: "Start" }, { ts: state.ts, tone, label: `Last change: ${change}` }, { ts: plan.endAt, tone: "none", label: "Window ends" }], { label: "Canary window" }),
-    el("p", {}, pill(label, tone), ` Last change ${change} by ${automatic ? "AMC automatically" : actor} on ${when(state.ts)}.`),
+    timeline([{ ts: plan.startAt, tone: "ok", label: "Start" }, { ts: state.ts, tone, label: `Last change: ${CHANGES[change] ?? change}` }, { ts: plan.endAt, tone: "none", label: "Window ends" }], { label: "Canary window" }),
+    el("p", {}, pill(label, tone), ` Last change: ${CHANGES[change] ?? change}, by ${automatic ? "AMC automatically" : actor} on ${when(state.ts)}.`),
     reason ? note(`Reason: ${reason}`, "") : null,
     table([["Candidate version", short(plan.candidateVersionDigest)], ["Baseline version", short(plan.baselineVersionDigest)], ["Candidate share", `${plan.percent}% of new sessions`],
       ["Most candidate sessions", plan.maxSessions ?? "no limit"], ["Window", `${when(plan.startAt)} to ${when(plan.endAt)}`],

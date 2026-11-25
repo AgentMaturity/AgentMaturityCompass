@@ -22,6 +22,8 @@ function select(name, options, label) {
 
 /** The step after the statement is shown: the password and the button that signs. */
 function passwordStep(form, choice, statement, onDone) {
+  // The digest the reviewer saw on the row when it has one (Studio accepts it or the binding digest the statement names).
+  const reviewedDigest = /^[0-9a-f]{64}$/.test(choice.reviewedDigest ?? "") ? choice.reviewedDigest : statement.requestBindingDigest;
   const status = form.querySelector("[data-sign-status]");
   const password = el("input", { type: "password", name: "esign-password", autocomplete: "current-password", maxlength: "1024", required: true });
   const submit = el("button", { type: "submit", text: "Sign and record the decision" });
@@ -38,7 +40,7 @@ function passwordStep(form, choice, statement, onDone) {
     status.textContent = "Signing…";
     try {
       const out = await apiPost(`/approvals/requests/${encodeURIComponent(choice.approvalId)}/decide`, {
-        decision: choice.decision, reason: choice.reason, expectedRequestDigestSha256: statement.requestBindingDigest,
+        decision: choice.decision, reason: choice.reason, expectedRequestDigestSha256: reviewedDigest,
         esign: { meaning: choice.meaning, statementSha256: statement.statementSha256, password: password.value }
       });
       status.className = "status-ok";
@@ -59,7 +61,7 @@ function passwordStep(form, choice, statement, onDone) {
  * Opens the signing form under `anchor` for approval `approvalId` of `agentId`. `onDone` runs after a recorded decision
  * (the inbox redraws itself). One form at a time.
  */
-export function openSignForm(anchor, { approvalId, agentId, onDone }) {
+function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffered, onDone }) {
   anchor.parentElement?.querySelector(":scope > .approval-sign")?.remove();
   const statementBox = el("div", { "data-sign-statement": "" });
   const status = el("p", { class: "muted", role: "status", "aria-live": "polite", "data-sign-status": "" });
@@ -68,13 +70,13 @@ export function openSignForm(anchor, { approvalId, agentId, onDone }) {
   const form = el("form", { class: "approval-sign card", "aria-label": "Sign this decision", novalidate: true },
     el("h3", { text: "Sign this decision" }),
     note("A signature records who decided, what the decision means, and the statement below, in the signed evidence. Your password is checked again; it is not kept."),
-    el("div", { class: "row wrap" }, select("decision", DECISIONS, "Decision"), select("meaning", MEANINGS, "What your signature means"),
+    el("div", { class: "row wrap" }, select("decision", approveOffered ? DECISIONS : DECISIONS.filter(([value]) => value === "DENY"), "Decision"), select("meaning", MEANINGS, "What your signature means"),
       el("label", {}, el("span", { class: "muted", text: "Or a meaning your organisation's policy names (org:…)" }), el("input", { name: "orgMeaning", maxlength: "70", placeholder: "org:qa-release" }))),
     el("label", {}, el("span", { class: "muted", text: "Reason (kept in the signed record)" }), el("input", { name: "reason", maxlength: "1000", required: true })),
     el("div", { class: "row wrap" }, show, cancel), statementBox, status);
   const choiceOf = () => {
     const org = form.elements.orgMeaning.value.trim();
-    return { approvalId, decision: form.elements.decision.value, reason: form.elements.reason.value.trim(), meaning: org || form.elements.meaning.value, org };
+    return { approvalId, reviewedDigest, decision: form.elements.decision.value, reason: form.elements.reason.value.trim(), meaning: org || form.elements.meaning.value, org };
   };
   // Changing any choice after the statement was shown takes the statement and the password step away: they no longer match.
   form.addEventListener("input", (event) => {
@@ -116,12 +118,13 @@ export function openSignForm(anchor, { approvalId, agentId, onDone }) {
   form.elements.reason.focus();
 }
 
-/** Binds every "Sign…" button (data-sign) in `root`; the row holder carries data-agent. */
+/** Binds every "Sign…" button (data-sign; data-sign-approve="1" where the row offers Approve) in `root`; the row holder carries data-agent and data-digest. */
 export function bindSignButtons(root, onDone) {
   root.querySelectorAll("button[data-sign]").forEach((button) => {
     button.addEventListener("click", () => {
       const holder = button.closest("[data-agent]") ?? button;
-      openSignForm(holder, { approvalId: button.getAttribute("data-sign"), agentId: holder.getAttribute("data-agent") || "default", onDone });
+      openSignForm(holder, { approvalId: button.getAttribute("data-sign"), agentId: holder.getAttribute("data-agent") || "default",
+        reviewedDigest: holder.getAttribute("data-digest") || "", approveOffered: button.getAttribute("data-sign-approve") === "1", onDone });
     });
   });
 }

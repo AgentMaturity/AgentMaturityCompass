@@ -1,6 +1,6 @@
 // Harness record (HP-35): every part that shapes how an agent behaves, as a session started now would see it, and the
 // parts that differ between two records of the agent (each a session or a harness digest; never a file). Read-only.
-import { agentFromUrl, agentPicker, bootPage, card, commandLine, el, empty, note, problem, readApi, short, svg, table, TONE } from "./hpKit.js";
+import { agentFromUrl, agentPicker, bootPage, card, commandLine, el, empty, note, problem, readApi, short, svg, table, TONE, words } from "./hpKit.js";
 
 const LABELS = {
   agentId: "Agent", amcVersion: "AMC version", folderTrust: "Folder trust", instructionFiles: "Instruction files", hooks: "Hooks", skills: "Skills",
@@ -20,11 +20,11 @@ function summary(value) {
   if (typeof value === "string") return /^[0-9a-f]{64}$/.test(value) ? short(value) : value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (Array.isArray(value)) return value.length === 0 ? "none" : `${value.length}: ${value.slice(0, 6).map((item) => item?.name ?? item?.path ?? item?.id ?? "?").join(", ")}${value.length > 6 ? ", …" : ""}`;
-  if ("unreadable" in value) return `could not be read (${value.unreadable})`;
+  if ("unreadable" in value) return `could not be read (${words(value.unreadable).toLowerCase()})`;
   if ("trusted" in value) return value.trusted ? "trusted" : "not trusted";
-  if ("active" in value) return value.active ? "active" : `not active (${value.status})`;
+  if ("active" in value) return value.active ? "active" : `not active (${words(value.status).toLowerCase()})`;
   if ("signed" in value) return value.sha256 === null ? "none" : `${short(value.sha256)}${value.signed ? " (signed)" : " (signature does not verify)"}`;
-  if ("state" in value) return String(value.state);
+  if ("state" in value) return words(value.state);
   return `${Object.keys(value).length} setting(s)`;
 }
 const toneOf = (value) => (value === null || value === undefined || (Array.isArray(value) && value.length === 0) ? "none"
