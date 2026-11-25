@@ -11,6 +11,8 @@ import { parseApprovalActivityQuery, searchApprovalActivity } from "./approvalAc
 import { registerApprovalAskCommand } from "./approvalAskCommand.js";
 import { readNativeApprovalActor } from "../setup/nativeApprovalIdentity.js";
 import { registerNativeApprovalLoginCommands } from "./nativeApprovalLoginCli.js";
+import { approvalSignatureLines, registerEsignCommands } from "../esign/esignCli.js";
+import { approvalEsignFields } from "../esign/esignApproval.js";
 import {
   parseApprovalMode,
   parseApprovalReviewerRoles
@@ -24,6 +26,7 @@ interface ApprovalReviewerOptions {
   userId?: string;
   sessionTokenFile?: string;
   expectRequestDigest?: string;
+  sign?: string;
 }
 
 function reviewerFor(workspace: string, approvalId: string, opts: ApprovalReviewerOptions) {
@@ -54,6 +57,7 @@ export function registerApprovalCliCommands(program: Command): void {
   // and its answer belong under one command group.
   registerApprovalAskCommand(approvals);
   registerNativeApprovalLoginCommands(approvals);
+  registerEsignCommands(program); // HP-40: `amc esign`, a sibling group registered here so src/cli.ts gains no line
 
   approvals
     .command("list")
@@ -132,7 +136,9 @@ export function registerApprovalCliCommands(program: Command): void {
         agentId: opts.agent,
         approvalRequestId: approvalId
       });
-      console.log(JSON.stringify(approval, null, 2));
+      const signatures = approvalSignatureLines(process.cwd(), approval.decisions); // HP-40: empty unless a decision was signed
+      console.log(JSON.stringify(signatures.length > 0 ? { ...approval, signatures } : approval, null, 2));
+      for (const line of signatures) console.error(line);
       // HP-37: an evolve landing leads the reviewer to the persona (on stderr, so stdout stays one JSON document).
       const { evolveLanding } = await import("../cli-update-policy-commands.js");
       for (const line of (await evolveLanding(process.cwd(), opts.agent, approvalId))?.lines ?? []) console.error(escapeTerminalControls(line));
@@ -148,6 +154,7 @@ export function registerApprovalCliCommands(program: Command): void {
     .option("--user-id <userId>", "stable reviewer user ID; defaults to username")
     .option("--session-token-file <path>", "existing private tracked-session token; verifies all reviewer fields")
     .option("--expect-request-digest <sha256>", "bind this decision to the exact request reviewed in a native prompt")
+    .option("--sign <meaning>", "electronically sign this decision; asks for your password on this terminal")
     .argument("<approvalId>")
     .action(async (approvalId: string, opts: ApprovalReviewerOptions & { mode: string }) => {
       const reviewer = reviewerFor(process.cwd(), approvalId, opts);
@@ -162,6 +169,8 @@ export function registerApprovalCliCommands(program: Command): void {
         userId: reviewer.userId,
         userRoles: reviewer.roles,
         reviewerAuthentication: reviewer.authentication,
+        ...await approvalEsignFields({ workspace: process.cwd(), agentId: opts.agent, approvalId, sign: opts.sign, sessionTokenFile: opts.sessionTokenFile,
+          decision: parseApprovalMode(opts.mode) === "EXECUTE" ? "APPROVE_EXECUTE" : "APPROVE_SIMULATE", reason: opts.reason, reviewer }),
         ...(reviewer.boundDigest === undefined ? {} : { expectedRequestDigestSha256: reviewer.boundDigest })
       });
       const delivery = await deliverApprovalLifecycle({
@@ -183,6 +192,7 @@ export function registerApprovalCliCommands(program: Command): void {
     .option("--user-id <userId>", "stable reviewer user ID; defaults to username")
     .option("--session-token-file <path>", "existing private tracked-session token; verifies all reviewer fields")
     .option("--expect-request-digest <sha256>", "bind this decision to the exact request reviewed in a native prompt")
+    .option("--sign <meaning>", "electronically sign this decision; asks for your password on this terminal")
     .argument("<approvalId>")
     .action(async (approvalId: string, opts: ApprovalReviewerOptions) => {
       const reviewer = reviewerFor(process.cwd(), approvalId, opts);
@@ -197,6 +207,8 @@ export function registerApprovalCliCommands(program: Command): void {
         userId: reviewer.userId,
         userRoles: reviewer.roles,
         reviewerAuthentication: reviewer.authentication,
+        ...await approvalEsignFields({ workspace: process.cwd(), agentId: opts.agent, approvalId, sign: opts.sign, sessionTokenFile: opts.sessionTokenFile,
+          decision: "DENY", reason: opts.reason, reviewer }),
         ...(reviewer.boundDigest === undefined ? {} : { expectedRequestDigestSha256: reviewer.boundDigest })
       });
       const delivery = await deliverApprovalLifecycle({
