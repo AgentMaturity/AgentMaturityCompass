@@ -6,7 +6,7 @@ import { agentToolset, type AgentToolset } from "../src/agent/agentToolset.js";
 import { composeNativeBackground } from "../src/agent/nativeBackground.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
-import type { SandboxOutcome } from "../src/sandbox/sandboxTypes.js";
+import type { SandboxOutcome, SandboxPolicy } from "../src/sandbox/sandboxTypes.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
 import type { ToolPipeline } from "../src/tools/toolPipeline.js";
@@ -58,7 +58,8 @@ function compose(ws: string) {
   const toolset = agentToolset({ workspace: ws, agentId: "default", sessionId: "remote-row-session",
     recorder: { recordProjectedEvidence: row => { rows.push(row); return null; } } });
   toolsets.push(toolset);
-  return { toolset, confinement: () => rows.map(row => row.meta).filter(meta => meta["auditType"] === "NATIVE_SHELL_CONFINEMENT") };
+  const audits = (type: string) => rows.map(row => row.meta).filter(meta => meta["auditType"] === type);
+  return { toolset, audits, confinement: () => audits("NATIVE_SHELL_CONFINEMENT") };
 }
 const bashCall = (args: Record<string, unknown>) => ({ callId: "c-remote", toolName: "bash", rawArguments: JSON.stringify(args),
   sessionId: "remote-row-session", turn: 1, step: 1, parentToken: null, dispatch: "native" as const, signal: new AbortController().signal });
@@ -104,14 +105,22 @@ describe("remote shell rows", () => {
     expect(confinement()[0]).not.toHaveProperty("remote");
   });
 
-  it("without the remote key the local launcher runs as before", async () => {
+  it("without the remote key the local launcher runs as before, with its output, egress and how-to-allow hooks", async () => {
     const { ws } = workspace(undefined);
-    local.run.mockResolvedValue({ confined: true, backend: "bwrap", failure: null, exitCode: 0, timedOut: false, stdout: "local", stderr: "",
-      writableRoots: [], treeExitProven: true });
-    const { toolset, confinement } = compose(ws);
+    let howTo = "";
+    local.run.mockImplementation(async (...args: unknown[]) => {
+      const policy = args[2] as SandboxPolicy;
+      howTo = policy.egressHowToAllow!(["api.example.test"]);
+      policy.onOutput!("stdout", "local");
+      policy.onEgress!({ host: "api.example.test", port: 443, decision: "deny", reason: "not listed" });
+      return { confined: true, backend: "bwrap", failure: null, exitCode: 0, timedOut: false, stdout: "local", stderr: "", writableRoots: [], treeExitProven: true };
+    });
+    const { toolset, confinement, audits } = compose(ws);
     expect((await toolset.seam.execute(bashCall({ command: "echo hi" }))).outcome).toBe("OK");
     expect(local.run).toHaveBeenCalledTimes(1);
     expect(confinement()[0]).toMatchObject({ enforcementLevel: "enforced", treeExitProven: true });
+    expect(howTo).toContain("under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign");
+    expect(audits("NATIVE_SHELL_EGRESS")).toEqual([expect.objectContaining({ host: "api.example.test", port: 443, decision: "deny", reason: "not listed" })]);
   });
 });
 
