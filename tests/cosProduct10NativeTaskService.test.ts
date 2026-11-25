@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -134,6 +134,45 @@ describe("P10 native task media lifecycle", () => {
     await expect(result).resolves.toEqual({ status: "not-consumed", turn: 1, reason: "cancelled" });
   });
 
+  test("a steer the turn has not read within the answer window answers pending, and its late failure is not the request's", async () => {
+    const s = service(), started = await s.start(actor, input());
+    type Receipt = Awaited<ReturnType<AMCNativeTurn["steer"]>>;
+    let failReceipt!: (error: Error) => void;
+    pending[0]!.steer.mockReturnValueOnce(new Promise<Receipt>((_, reject) => { failReceipt = reject; }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const result = s.steer(actor, started.taskId, { expectedRevision: started.revision, text: "Use the staging database." });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(result).resolves.toEqual({ status: "pending", turn: null,
+        reason: "The agent has not read it yet. It reads it at its next safe point, after the step it is on now (a tool call, or a wait for approval), and the conversation then shows it. If the turn ends first, it is not used." });
+      failReceipt(new Error("runtime request timed out")); // a later failure stays the runtime's record; nothing rejects unhandled
+      await vi.advanceTimersByTimeAsync(0);
+    } finally { vi.useRealTimers(); }
+    expect(pending[0]!.steer).toHaveBeenCalledExactlyOnceWith("Use the staging database.");
+  });
+
+  test("setup names each unmet workspace-tool condition instead of one generic sentence", async () => {
+    writeFileSync(join(root, ".amc", "budgets.yaml.sig"), "not a signature");
+    const config = await service().configuration(actor);
+    expect(config.scope.ready).toBe(false);
+    expect(config.scope.message).toContain("Workspace tools are unavailable: ");
+    expect(config.scope.message).toContain("the budgets signature does not verify");
+  });
+
+  test("a folder this machine never trusted is refused at start with the reason and the command, before any runtime starts", async () => {
+    vi.stubEnv("AMC_HOME", mkdtempSync(join(tmpdir(), "amc-p10-clone-home-"))); // the same workspace, read as a clone
+    const refused = await service().start(actor, input());
+    expect(refused.state).toBe("failed");
+    expect(refused.error).toContain("This machine has not trusted this workspace's configuration before.");
+    expect(refused.error).toContain("`amc trust workspace`");
+    expect(refused.execution).toMatchObject({ phases: { admission: "refused" } });
+    expect(AMCNativeClient.start).not.toHaveBeenCalled();
+    // The operator's consent at Studio start reaches the runtime, which records it; Studio does not refuse it first.
+    const consented = await service({ AMC_TRUST_WORKSPACE: "1" }).start(actor, input());
+    expect(consented.state).toBe("running");
+    expect(vi.mocked(AMCNativeClient.start).mock.calls[0]![0].env?.AMC_TRUST_WORKSPACE).toBe("1");
+  });
+
   test.each(["legacy", "parent AMC_HOME", "service AMC_HOME", "same authority", "explicit checkpoint"])(
     "pins the operator checkpoint root across the Studio child credential override: %s", async source => {
       const operator = process.env.HOME!;
@@ -144,7 +183,8 @@ describe("P10 native task media lifecycle", () => {
         : source === "service AMC_HOME" ? { AMC_HOME: serviceHome } : source === "same authority" ? { AMC_HOME: home } : {};
       const expected = source === "explicit checkpoint" ? dedicated
         : join(source === "legacy" ? join(operator, ".amc") : source === "service AMC_HOME" ? serviceHome : source === "same authority" ? home : amcHome, "control-checkpoints");
-      await service(override).start(actor, input());
+      // Another AMC home reads this workspace as a clone: the operator's consent at Studio start lets the task start.
+      await service({ ...override, AMC_TRUST_WORKSPACE: "1" }).start(actor, input());
       const env = vi.mocked(AMCNativeClient.start).mock.calls[0]![0].env;
       expect(physicalPathWithMissingSuffix(env?.AMC_CONTROL_CHECKPOINT_DIR ?? join(env!.AMC_HOME!, "control-checkpoints"))).toBe(physicalPathWithMissingSuffix(expected));
       if (source === "same authority") expect(env?.AMC_CONTROL_CHECKPOINT_DIR).toBeUndefined();

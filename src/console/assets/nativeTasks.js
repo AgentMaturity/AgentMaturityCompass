@@ -3,7 +3,7 @@ import { apiNativeRequest, getAdminToken } from "./api.js";
 import { nativeTasksShell, providerLabel, renderTaskScope, renderTaskIdentity, renderTaskApprovals,
   renderTaskVerification, renderTaskValidationSetup, renderTaskValidation, renderTaskList, taskStateLabel, appendTaskEvent,
   renderTaskAttachments, collectNativeTaskTools, renderTaskToolStatus, renderTaskUsage, renderTaskPlans, nativeTaskErrorText,
-  renderTaskRoute, renderOutcomeChips, renderTaskRecovery, answerShown, turnEndingWords } from "./nativeTasksView.js";
+  renderTaskRoute, renderOutcomeChips, renderTaskRecovery, answerShown, turnEndingWords, submitButtonLabel } from "./nativeTasksView.js";
 import { captureNativeSubmission, nativeSubmissionScopeMatches, nativeSubmissionAcknowledged,
   definiteNativeSubmissionRefusal, nativeSubmissionDraftMatches, readNativeTextAttachment,
   composeNativeTaskInput, nativeTaskMediaCapabilities, readNativeMediaAttachment,
@@ -261,7 +261,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
         && el("nativeTaskTools").value === "workspace" && config.scope.tools.some(tool => tool.name === "bash")));
     const canPrompt = !stale && setupReady && (!task || task.state === "idle" && task.history.status === "authenticated");
     el("nativeTaskSubmit").disabled = !draft() || readingAttachments || !canPrompt || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine;
-    el("nativeTaskSubmit").textContent = mutation && !operationAction ? "Awaiting admission…" : task ? "Send follow-up" : "Run task";
+    el("nativeTaskSubmit").textContent = submitButtonLabel({ mutation, operationAction, pending, task });
     el("nativeTaskRetry").hidden = !pending;
     el("nativeTaskRetry").disabled = !pending || !retryReady || mutation || inspecting || reconciling || polling
       || !navigator.onLine || !nativeSubmissionScopeMatches(pending, submissionScope());
@@ -372,7 +372,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     if (banner.dataset.count !== String(approvals)) {
       banner.replaceChildren();
       if (approvals) {
-        const message = document.createElement("strong"); message.textContent = `${approvals} signed approval request${approvals === 1 ? "" : "s"} require review. `;
+        const message = document.createElement("strong"); message.textContent = `${approvals} signed approval request${approvals === 1 ? " requires" : "s require"} review. `;
         const link = document.createElement("a"); link.href = "#nativeTaskApprovals"; link.textContent = "Review pending requests";
         banner.append(message, link);
       }

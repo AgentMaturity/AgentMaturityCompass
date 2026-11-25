@@ -95,7 +95,7 @@ The typed API is `/api/v1/native-tasks`; Studio's `/openapi.yaml` reference docu
 
 Use `POST /api/v1/native-tasks/:taskId/steer?agentId=...` with `{expectedRevision, text}` while a task is running. The authenticated task owner can send up to four steering messages per turn. Each message uses the normal task text rules and fits within 16 KiB of UTF-8. AMC applies an accepted message after the current tool call and before the next model request. The task keeps the same revision and approval rules.
 
-A `200` response describes the outcome in `data.status`. A `consumed` response gives the turn number and the signed `requestEventId` that included the text. A `refused` or `not-consumed` response gives a reason and the turn number when known. A message left over when its turn ends cannot carry into another turn. After a transport error, inspect the session evidence before sending again.
+A `200` response describes the outcome in `data.status`. A `consumed` response gives the turn number and the signed `requestEventId` that included the text. A `refused` or `not-consumed` response gives a reason and the turn number when known. A `pending` response (turn `null`) means the message was sent and the agent had not read it within 10 seconds, because the turn is on a tool call or waiting for an approval; the agent reads it at its next safe point, and the task's conversation shows it then. If the turn ends first, it is not used. A message left over when its turn ends cannot carry into another turn. After a transport error, inspect the session evidence before sending again.
 
 Signed steering rows store a stable SHA-256 reference for a task owner ID that contains spaces, non-ASCII characters or terminal controls.
 

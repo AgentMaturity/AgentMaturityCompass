@@ -1,4 +1,5 @@
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
+import { answerSteerWithin, assertFolderTrustedForRuntime, workspaceToolBlockers } from "./nativeTaskGuidance.js";
 import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
 import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, dispatchNativeTaskInput, nativeTaskInputCapabilities,
@@ -16,11 +17,8 @@ import { credentialRef } from "../credentials/credentialRef.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
-import { loadApprovalPolicy, verifyApprovalPolicySignature } from "../approvals/approvalPolicyEngine.js";
-import { verifyBudgetsConfigSignature } from "../budgets/budgets.js";
 import { verifyNativeTaskEvidence } from "./nativeTaskVerdict.js";
 import { loadTrustContext } from "../trust/trustContext.js";
-import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { ControlCheckpointRootInWorkspaceError, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { planRequiresAgentLease } from "../tools/guards/compiledPolicyGuard.js";
 import { isActionClass } from "../governor/actionCatalog.js";
@@ -359,11 +357,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     let ready = false;
     try {
       const readiness = checkToolsetReadiness(workspace, { snapshot: tools });
-      toolBlockers = readiness.blockers;
-      const policy = loadApprovalPolicy(workspace).approvalPolicy.actionClasses.WRITE_HIGH;
-      ready = tools.signatureValid && readiness.ready && verifyApprovalPolicySignature(workspace).valid
-        && inspectRuntimeFirewallPolicy(workspace).integrity === "trusted"
-        && verifyBudgetsConfigSignature(workspace).valid && !!policy && policy.requiredApprovals > 0;
+      const unmet = workspaceToolBlockers(workspace, readiness.blockers);
+      toolBlockers = unmet.blockers;
+      ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
     const providers: NativeTaskConfiguration["providers"][number][] = [{ id: "stub", local: true, model: "fixed", credential: null, input: inputCapabilities("stub") }];
       if (!actor.demo) for (const id of CREDENTIALED) {
@@ -405,8 +401,10 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     entry.runtimeStartedAt = Date.now();
     // P2-37: the agent's signed prompt pack and A4 context plugin; an unverified one refuses here in a regulated workspace.
     const agentContext = loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: regulatedLeaseProfile(workspace).regulated });
+    const childEnv = childEnvironment(d.provider);
+    assertFolderTrustedForRuntime(workspace, childEnv);
     const lease = runtimeLease(entry, config.scope);
-    entry.client = await AMCNativeClient.start(bindStudioSteeringLaunch({ workspace, command, ...(lease ? { leaseToken: lease.token } : {}), env: { ...childEnvironment(d.provider),
+    entry.client = await AMCNativeClient.start(bindStudioSteeringLaunch({ workspace, command, ...(lease ? { leaseToken: lease.token } : {}), env: { ...childEnv,
       ...(agentContext.systemPrompt === null ? {} : { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: agentContext.systemPrompt }),
       // P1-78: the task's Studio principal raises its runtime's approvals (`LOCAL_USER:<id>`, `WORKSPACE_ROUTER:<id>`, or the admin token).
       [NATIVE_TASK_INITIATOR_ENV]: d.principalId.startsWith("session:") ? d.principalId.slice("session:".length) : d.principalId }, provider: d.provider,
@@ -643,10 +641,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     async steer(actor, taskId, { expectedRevision, text }) {
       const entry = control(actor, taskId, expectedRevision);
       if (entry.state !== "running" || !entry.turn) return { status: "not-consumed", turn: null, reason: "No live native turn can receive this message." };
-      return entry.turn.steer(text).catch((error: unknown) => {
+      const answer = entry.turn.steer(text).catch((error: unknown) => {
         if (error instanceof AMCNativeRefusedError) throw new NativeTaskServiceError("STEERING_REFUSED", 409, "The native runtime refused steering for this turn.");
         throw error;
       });
+      return answerSteerWithin(answer);
     },
     cancel(actor, taskId, expectedRevision) { const entry = control(actor, taskId, expectedRevision);
       if (entry.preparation || entry.state === "starting" || (entry.state === "running" && !entry.turn)) { entry.startupCancelled = true; void stop(entry); }
