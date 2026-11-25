@@ -26,7 +26,7 @@ The JSON and binder show the fingerprints of the ledger-row, configuration and a
 
 | `--type` | Use it for | Records the organisation supplies |
 | --- | --- | --- |
-| `iq-oq-pq` | The common installation, operational and performance qualification structure for computerised systems. | Release verification tied to the installed bytes, any separate electronic-signature workflow and its tests, and the intended workload with acceptance criteria and a periodic review. |
+| `iq-oq-pq` | The common installation, operational and performance qualification structure for computerised systems. | The signed release bundle the host was installed from and its independently obtained release key (see "Bind the package to the installed release"), any separate electronic-signature workflow and its tests, and the intended workload with acceptance criteria and a periodic review. |
 | `sr-11-7` | Model-risk topics for SR 11-7 review. Check every topic reference against the source. | Model register, intended use and limits, development choices, independent review, monitoring responsibilities and official change history. |
 | `annex-iv` | Technical documentation evidence organised by the nine points of EU AI Act Annex IV. | The system description, development and data records, capability and oversight instructions, performance metric rationale, risk management, change records, standards and technical solutions, declaration of conformity and post-market monitoring plan. |
 
@@ -51,6 +51,38 @@ The selected window allows up to 4,000 event rows, 16 MiB of event rows and 256 
 A window with operations evidence alone checks the selected signatures and any required session seals. The package captures selected rows and diagnostic receipts in a private SQLite snapshot bounded to 64 MiB across the database and any journal or write-ahead log. A smaller `--since` reduces selected evidence while the snapshot still covers the entire database. The independent native agent-run verifier authenticates retained workspace history when native evidence is selected. The package matches that proof to the capture and refuses evidence if the input files changed during the build. If the verifier reports an open or interrupted session blocking native evidence, the package names it. Close or seal the named sessions and rebuild. That bound is on the whole evidence database, not on the window: a workspace whose `evidence.sqlite` is larger than 64 MiB cannot produce a package, whatever `--since` says, until the limit is raised in a later release or the ledger is archived under the retention policy.
 
 In an isolated synthetic SQLite build with a year of history, a 30-day window took about 1.2 seconds for 1,440 selected operations rows. With one 50-row native session per day in the same history, it took about 10.4 seconds for 2,940 selected rows. The native build also checked the full retained ledger. Record sizes, retention and the machine affect these timings.
+
+## Bind the package to the installed release
+
+An `iq-oq-pq` package always records the running build: the AMC version, Node version, platform, processor architecture, Node module ABI and, for an npm installation, a digest over every file of the installed AMC package outside its own `node_modules`. AMC computes no identity for native modules, and the package says so.
+
+To bind the package to a signed release, pass the `.amcrelease` bundle the host was installed from and the release public key obtained through a trusted channel.
+
+```bash
+amc audit binder validation build --type iq-oq-pq --agent my-agent --out ./iq.json \
+  --release ./agent-maturity-compass-1.2.0.amcrelease --release-pubkey ./amc-release-signing.pub
+```
+
+The build verifies the bundle offline with the same checks as `amc release verify`, then extracts the npm package from the verified bundle and compares every file in it with the installed bytes. The package records the bundle digest, the manifest digest, the release version, commit, tag and SBOM digest, the release key and its admission, and the counts and first paths of changed, missing and extra files. The installation section reaches one of three outcomes, and the `iq-installation` control follows it:
+
+| Outcome | When | Control |
+| --- | --- | --- |
+| Bound to a verified signed release | The release signature verifies under an admitted release key, every artifact digest matches, the release version is the running version and every installed file matches the signed npm package. | Evidenced, unless other requirements are missing |
+| Not a qualified installation | No bundle was supplied, the bundle or the npm package inside it could not be read, the build has no on-disk npm package (a single binary or a source checkout), the installed files could not be read within the bounds, or the release key was not admitted. The statement reads "Development or unverifiable build: not a qualified installation." | Not evidenced, with the reason listed |
+| Release verification failed | A check ran and disagreed: a bad signature, a revoked or distrusted key, an artifact digest mismatch, a different version, or installed bytes that differ from the release. | Failed |
+
+AMC never reports a qualified installation when the release signature could not be checked against an admitted key. The comparison covers the AMC package only. Dependencies installed under `node_modules` are not covered. No network is used. `--against` carries the installation record forward from the package and says so; it does not check the comparing machine's installation.
+
+## Model provider records
+
+Every new package records each model provider the agent used, in a **Model providers** section of the JSON and the binder. Each field group is labelled with where it came from.
+
+- **Observed in signed session evidence**: the models that completed requests in the window, taken from verified `request/response` rows joined to their signed `request/header` rows. For each model the record gives the endpoint origin and route configuration digest recorded in the request header, the number of completed requests, the first and last request times and the first and last header row identifiers.
+- **Declared by the workspace**: the route in the signed workspace configuration, the processor record from the signed register at `.amc/dataflow/processors.yaml` (processor, legal name, data-handling contracts with their effective and expiry dates) and the residency declaration from the signed register at `.amc/residency/destinations.yaml` (destination, jurisdiction, region and transfer basis). The processor register holds no review date, and the record says "not held in the signed register". Both registers must verify under the workspace configuration key the package captured.
+
+A provider that served requests without a matching signed processor record, without a contract in effect on the build date, or without a single residency declaration with a region is listed with a named gap. So is a completed response that cannot be tied to a signed request header, and so is any session in the window whose chain did not verify, because a provider it used would otherwise be missing from the records. The `sr-model-inventory` and `annex-iv-1` controls in new packages require a provider record for each provider that served requests. Any gap leaves that requirement unmet, so the control is at most partially evidenced, and the gap appears under the control and in the provider section. No credentials, request headers, API key names or request content enter the record.
+
+The content digest and signature cover both sections, and each control that asks for them must carry exactly what the section derives, so verification detects a section changed or removed after signing. Packages built before these sections existed still verify, which means a package signed without the sections reads as an earlier package. `--against` rebuilds the provider section from the named workspace and reports a change as `provider-records`.
 
 ## Include suite results
 

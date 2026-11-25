@@ -17,6 +17,9 @@ import { getValidationCatalogue, validationTypes, type ValidationType } from "..
 import { consistentValidationControl, evaluateValidationControl, validationControlEvidence, type ValidationInput } from "../compliance/validationControlEvidence.js";
 import { collectValidationEvidence } from "../compliance/validationEvidenceInputs.js";
 import { captureValidationEvidenceKeys, validationEvidenceKeySchema, validationKeyAnchorAttribution } from "../compliance/validationEvidenceKeys.js";
+import { checkInstalledRelease, installationObservations, installationRecordSchema, type InstallationRecord } from "../compliance/validationInstallation.js";
+import { buildProviderSection, providerObservations, providerSectionSchema } from "../compliance/validationProviders.js";
+import type { ValidationEvidenceAuthority } from "../compliance/validationEvidenceKeys.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { assertAuditCliOwnerMode } from "./auditCli.js";
 import { binderSignatureSchema } from "./binderSchema.js";
@@ -39,7 +42,10 @@ const contentSchema = z.strictObject({
   controls: z.array(validationControlEvidence).min(1),
   context: validationControlEvidence.shape.references,
   unverifiable: validationControlEvidence.shape.unverifiable,
-  evidenceKeys: z.array(validationEvidenceKeySchema).length(3)
+  evidenceKeys: z.array(validationEvidenceKeySchema).length(3),
+  // HP-41, optional so earlier v2 packages still verify; the content digest and signature cover them when present.
+  installation: installationRecordSchema.optional(),
+  providers: providerSectionSchema.optional()
 });
 const bodySchema = contentSchema.extend({
   packageDigestSha256: digest,
@@ -55,6 +61,8 @@ interface BuildInput extends ValidationInput {
   out?: string;
   trust?: TrustContext;
   notApplicable?: { controlId: string; reason: string; sessionTokenFile: string };
+  /** HP-41: the signed .amcrelease this host was installed from, checked against the installed package (IQ only). */
+  release?: { file: string; trust: TrustContext; pubkey?: string };
 }
 
 function applicabilityFor(input: BuildInput) {
@@ -104,13 +112,22 @@ function publish(workspace: string, names: ReturnType<typeof outputNames>, json:
   } });
 }
 
-async function collectContents(input: ValidationInput & { type: ValidationType }, decision?: ReturnType<typeof applicabilityFor>) {
+interface Sections { installation?: InstallationRecord; providerRecords: boolean }
+
+async function collectContents(input: ValidationInput & { type: ValidationType; validationAuthority: ValidationEvidenceAuthority },
+  decision: ReturnType<typeof applicabilityFor>, sections: Sections) {
   const evidence = await collectValidationEvidence(input);
+  const providers = sections.providerRecords ? buildProviderSection(input.workspace, input.validationAuthority, evidence, input.now) : undefined;
+  const derived = [installationObservations(sections.installation), providerObservations(providers)];
+  const scored = { ...evidence, verified: [...evidence.verified, ...derived.flatMap(item => item.verified)],
+    unverifiable: [...evidence.unverifiable, ...derived.flatMap(item => item.unverifiable)] };
   return {
-    controls: getValidationCatalogue(input.type).map(spec => evaluateValidationControl(spec, input.agentId, evidence, decision)),
+    controls: getValidationCatalogue(input.type, sections.providerRecords).map(spec => evaluateValidationControl(spec, input.agentId, scored, decision)),
     context: evidence.verified.filter(row => row.reference.outcome === "context")
       .map(row => ({ ...row.reference, verification: "verified" as const })),
-    unverifiable: evidence.unverifiable
+    unverifiable: evidence.unverifiable,
+    ...(sections.installation === undefined ? {} : { installation: sections.installation }),
+    ...(providers === undefined ? {} : { providers })
   };
 }
 
@@ -121,6 +138,7 @@ export async function buildValidationPackage(options: BuildInput) {
   if (normalizeAgentId(input.agentId) !== input.agentId || !agentExists(input.workspace, input.agentId)) throw new Error("Agent not found in this workspace.");
   if (time.parse(input.since) > time.parse(input.now)) throw new Error("The evidence window starts after the build time.");
   z.enum(validationTypes).parse(input.type);
+  if (input.release !== undefined && input.type !== "iq-oq-pq") throw new Error("--release applies to an iq-oq-pq package only.");
   const names = outputNames(input);
   const decision = applicabilityFor(input);
   const signer = describePolicySigner(input.workspace, "BUNDLE");
@@ -129,7 +147,8 @@ export async function buildValidationPackage(options: BuildInput) {
   if (signer.mode !== "VAULT" || !key || canonicalSigningKey(validationAuthority.publicKey("artifact-seal"))?.pem !== key.pem) {
     throw new Error("A validation package requires the assessed workspace's auditor key.");
   }
-  const content = contentSchema.parse({ ...await collectContents({ ...input, validationAuthority }, decision),
+  const installation = input.type === "iq-oq-pq" ? checkInstalledRelease(input.release) : undefined;
+  const content = contentSchema.parse({ ...await collectContents({ ...input, validationAuthority }, decision, { installation, providerRecords: true }),
     schemaVersion: "amc.validation-evidence.v2", type: input.type, agentId: input.agentId,
     workspaceId: workspaceIdFromDirectory(input.workspace), workspaceSignerId: sha256Hex(key.pem),
     issuance: "self-issued", generatedAt: input.now, since: input.since, notice: NOTICE,
@@ -159,7 +178,7 @@ export function readValidationFile(file: string): Buffer {
 
 function consistentPackage(body: z.infer<typeof bodySchema>): boolean {
   const { binderSha256, packageDigestSha256, ...content } = body;
-  const specs = getValidationCatalogue(body.type);
+  const specs = getValidationCatalogue(body.type, body.providers !== undefined);
   const decisions = body.controls.flatMap(control => control.applicability === null ? [] : [control.applicability]);
   const inWindow = (ref: { ts: number | null }) => ref.ts === null || (ref.ts >= body.since && ref.ts <= body.generatedAt);
   const key = body.evidenceKeys.find(record => record.purpose === "artifact-seal");
@@ -172,7 +191,22 @@ function consistentPackage(body: z.infer<typeof bodySchema>): boolean {
     body.context.every(ref => ref.outcome === "context" && inWindow(ref)) &&
     new Set(body.evidenceKeys.map(record => record.purpose)).size === body.evidenceKeys.length && attributionsAgree &&
     key?.fingerprint === body.workspaceSignerId && key.refusal === null &&
+    (body.installation === undefined || body.type === "iq-oq-pq") && sectionsAgree(body, specs) &&
     sha256Hex(canonicalize(content)) === packageDigestSha256 && sha256Hex(renderValidationBinder(body)) === binderSha256;
+}
+
+/** HP-41: each control that asks for an installation or provider record carries exactly what its section derives. */
+function sectionsAgree(body: z.infer<typeof bodySchema>, specs: ReturnType<typeof getValidationCatalogue>): boolean {
+  const derived = [["installed-release", installationObservations(body.installation)], ["provider-record", providerObservations(body.providers)]] as const;
+  return body.controls.every((control, index) => {
+    const kinds = new Set(specs[index]!.requirements.flatMap(requirement => requirement.kinds ?? []));
+    return derived.every(([kind, expected]) => {
+      const references = expected.verified.map(row => ({ ...row.reference, verification: "verified" as const }));
+      const want = kinds.has(kind) ? { references, unverifiable: expected.unverifiable } : { references: [], unverifiable: [] };
+      return canonicalize(control.references.filter(ref => ref.kind === kind)) === canonicalize(want.references) &&
+        canonicalize(control.unverifiable.filter(ref => ref.kind === kind)) === canonicalize(want.unverifiable);
+    });
+  });
 }
 
 export function verifyValidationPackage(bytes: Buffer, trust: TrustContext, binder?: Buffer) {
@@ -210,13 +244,17 @@ export async function compareValidationWorkspace(body: z.infer<typeof bodySchema
     throw new Error("The comparison workspace does not match the package's workspace, auditor key and agent.");
   }
   const decision = body.controls.find(control => control.applicability !== null)?.applicability ?? undefined;
+  // The installation record describes the build host at build time: it is carried forward, not re-checked here.
   const observed = await collectContents({ workspace, agentId: body.agentId, since: body.since, now: body.generatedAt,
-    type: body.type, validationAuthority }, decision);
+    type: body.type, validationAuthority }, decision, { installation: body.installation, providerRecords: body.providers !== undefined });
   const differences = body.controls.flatMap((expected, index) => {
     const actual = observed.controls[index]!;
     const fields = (["state", "references", "unmet", "unverifiable"] as const)
       .filter(field => canonicalize(expected[field]) !== canonicalize(actual[field]));
     return fields.length === 0 ? [] : [{ controlId: expected.controlId, expected: expected.state, actual: actual.state, fields }];
   });
-  return { matches: differences.length === 0, differences };
+  const providerChange = body.providers !== undefined && canonicalize(observed.providers) !== canonicalize(body.providers)
+    ? [{ controlId: "provider-records", expected: "recorded", actual: "changed", fields: ["providers"] }] : [];
+  const changes = [...differences, ...providerChange];
+  return { matches: changes.length === 0, differences: changes, installationCarriedForward: body.installation !== undefined };
 }

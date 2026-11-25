@@ -21,6 +21,7 @@ import { captureValidationEvidenceKeys } from "./validationEvidenceKeys.js";
 import { validationOperationsVerifier } from "./validationOperationsRows.js";
 import { captureValidationLedgerSnapshot, ensureValidationInputsStable, readValidationSessionRows, selectedValidationBackend, ValidationSnapshotLimitError, ValidationWindowLimitError } from "./validationSessionStore.js";
 import { collectSuiteResults, type SuiteSession } from "./validationSuiteResults.js";
+import { servedRequests } from "./validationProviders.js";
 import type { ValidationCollection, ValidationInput, ValidationObservation, ValidationReference } from "./validationControlEvidence.js";
 
 type Facts = ValidationReference["facts"];
@@ -96,6 +97,9 @@ function addNative(result: ValidationCollection, rows: readonly EvidenceEvent[],
   }
   addApprovalRows(result, rows, input, workspaceId);
   const windowRows = rows.filter(row => inWindow(row, input) && belongs(row, input, workspaceId, first));
+  const { served, unattributed } = servedRequests(windowRows, rows);
+  result.served = [...(result.served ?? []), ...served];
+  result.servedUnattributed = (result.servedUnattributed ?? 0) + unattributed;
   const indexed = new Map(windowRows.map(row => [row.id, row]));
   for (const harness of harnessRowsOf(windowRows)) {
     const row = indexed.get(harness.eventId)!;
@@ -341,6 +345,8 @@ async function collectSessionBackends(result: ValidationCollection, scoped: Vali
       suites.push(...backendSuites);
       result.verified.push(...projected.verified);
       result.unverifiable.push(...projected.unverifiable);
+      result.served = [...(result.served ?? []), ...(projected.served ?? [])];
+      result.servedUnattributed = (result.servedUnattributed ?? 0) + (projected.servedUnattributed ?? 0);
       for (const [key, value] of projectedAttempts) attempts.set(key, value);
     } catch (error) {
       if (error instanceof ValidationWindowLimitError || error instanceof ValidationSnapshotLimitError) throw error;
