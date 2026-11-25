@@ -161,7 +161,9 @@ describe("GAP-4203 Haystack memory mutation policy boundary", () => {
     const item = result.items[0]!;
     const receipt = result.receipts[0]!;
 
-    expect(receipt.decision).toBe("accepted");
+    // HP-18: a new item passes the gates but is held for a person's review before it loads.
+    expect(receipt.decision).toBe("held-for-review");
+    expect(item.status).toBe("pending");
     expect(receipt.policyDecision.status).toBe("allowed");
     expect(receipt.policyDecision.policyId).toBe("reasoning-memory-writeback-v1");
     expect(receipt.policyDecision.retentionTag).toBe(item.retentionTag);
@@ -202,8 +204,10 @@ describe("GAP-4203 Haystack memory mutation policy boundary", () => {
       episodeSelector: episode.episodeId
     });
 
-    expect(first.receipts[0]!.decision).toBe("accepted");
+    expect(first.receipts[0]!.decision).toBe("held-for-review");
     expect(second.receipts[0]!.decision).toBe("merged");
+    // HP-18: a merge keeps the review state, so it cannot promote the pending item.
+    expect(second.items[0]!.status).toBe("pending");
     expect(second.receipts[0]!.policyDecision.status).toBe("allowed");
     expect(second.receipts[0]!.policyDecision.rollbackPlan).toMatchObject({
       action: "restore-previous-item",

@@ -27,13 +27,13 @@ import { withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
 import { preparePresetsAsync, presetCompositionDigest, readPresets, resolvePreset, type AgentPreset } from "../presets/agentPresets.js";
 import { readFileBounded } from "../utils/boundedRead.js";
 import { sha256Hex } from "../utils/hash.js";
-import { bundleSignedBy, evaluatorKeyFingerprint, readBundle, reconcileBundle, type EvolveBundle } from "./evolveBundle.js";
+import { bundleSignedBy, readBundle, reconcileBundle, type EvolveBundle } from "./evolveBundle.js";
 import { personaDigest } from "./evolvePatch.js";
 import type { EvolveReceipt } from "./evolveReceipt.js";
 import { admitMetaLanding } from "./evolveMetaLanding.js";
 import { assertProductionBase } from "./evolveProduction.js";
 import { recordRefusal, UNANCHORED } from "./evolveRows.js";
-import { evolveState, ownerActor, recordProposal, type ProposalRecord } from "./evolveTrust.js";
+import { evaluatorKeyFingerprint, evolveState, ownerActor, recordProposal, type ProposalRecord } from "./evolveTrust.js";
 
 const MAX_PERSONA_BYTES = 16 * 1024;
 

@@ -12,19 +12,36 @@
  * admitted, anti-rollback-marked row (src/evolve/evolveRows.ts). Limit (same-user): a process with this OS user's access
  * to the workspace keys and AMC home can write such rows and marks itself.
  */
+import { createPublicKey } from "node:crypto";
 import { resolve } from "node:path";
 import { assertVersionApprovalPerson } from "../approvals/nativeUpdateGrant.js";
-import { loadEvalSuite } from "../eval/suiteLoader.js";
+import { fixtureManifest, loadEvalSuite, type LoadedSuite } from "../eval/suiteLoader.js";
 import { sessionPrincipal } from "../governor/boundRecords.js";
 import { readFileBounded } from "../utils/boundedRead.js";
-import { evaluatorKeyFingerprint } from "./evolveBundle.js";
+import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
 import type { TestNumbers } from "./evolveVerdict.js";
-import { suitePin } from "./evolveRuns.js";
 import { anchorOf, appendEvolveRow, evolveRows, PROPOSED_AUDIT, recordRefusal, TRUST_AUDIT, type Anchor } from "./evolveRows.js";
 
 const MAX_KEY_BYTES = 16 * 1024;
 
 type TrustKind = TrustEntry["kind"];
+
+/**
+ * A public key's fingerprint: the SHA-256 of its DER encoding, so PEM whitespace does not change it. Throws on anything but an Ed25519 public key.
+ * It lives here, not in evolveBundle, so the version review path reads trust without reaching the evaluator's judge (H2X-28).
+ */
+export function evaluatorKeyFingerprint(pem: string): string {
+  const key = createPublicKey(pem);
+  if (key.asymmetricKeyType !== "ed25519") throw new Error("an evaluator key is an Ed25519 public key in PEM form");
+  return sha256Hex(key.export({ type: "spki", format: "der" }));
+}
+
+/** The pin of a suite: its file bytes and the bytes and modes of every fixture, grader-only file and labelled set. Here for the same reason. */
+export function suitePin(loaded: LoadedSuite): string {
+  return sha256Hex(canonicalize({ suite: loaded.suiteSha256, fixtures: fixtureManifest(loaded, "fixtures"), graderFixtures: fixtureManifest(loaded, "graderFixtures"),
+    labels: [...loaded.labelSets.entries()].map(([path, set]) => [path, set.sha256, set.signature === null ? null : sha256Hex(set.signature)]).sort() }));
+}
 export interface TrustEntry { readonly kind: "evaluator-key" | "safety-suite"; readonly id: string; readonly value: string; readonly addedBy: string; readonly at: number }
 
 /** What one proposal recorded: the links `propose` checked, and the test digests it spent here. */

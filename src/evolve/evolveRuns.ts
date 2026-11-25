@@ -15,7 +15,8 @@ import { openSessionEventStore } from "../persistence/openSessionEventStore.js";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { verifyEvaluatedResults } from "../eval/evaluatorRecord.js";
-import { fixtureManifest, type LoadedSuite } from "../eval/suiteLoader.js";
+import type { LoadedSuite } from "../eval/suiteLoader.js";
+import { suitePin } from "./evolveTrust.js";
 import { runEvalSuite, type EvalResults } from "../eval/suiteRunner.js";
 import { improvementJournal, type ImprovementJournal } from "../experiments/improvementJournal.js";
 import type { TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
@@ -26,7 +27,7 @@ import { SessionService } from "../session/sessionService.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { readEventPayload } from "../session/eventPayload.js";
-import { canonicalize, parseCanonicalJson } from "../utils/json.js";
+import { parseCanonicalJson } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { amcVersion } from "../version.js";
 import { personaDigest } from "./evolvePatch.js";
@@ -56,11 +57,8 @@ export class LoopAbstain extends Error {
   constructor(reason: string) { super(reason); this.name = "LoopAbstain"; }
 }
 
-/** The pin of a suite: its file bytes and the bytes and modes of every fixture, grader-only file and labelled set. */
-export function suitePin(loaded: LoadedSuite): string {
-  return sha256Hex(canonicalize({ suite: loaded.suiteSha256, fixtures: fixtureManifest(loaded, "fixtures"), graderFixtures: fixtureManifest(loaded, "graderFixtures"),
-    labels: [...loaded.labelSets.entries()].map(([path, set]) => [path, set.sha256, set.signature === null ? null : sha256Hex(set.signature)]).sort() }));
-}
+// The pin lives in evolveTrust so trust can pin a suite without reaching the judge through this module (H2X-28).
+export { suitePin };
 
 export const journalSessionId = (loopId: string): string => `evolve-${loopId}`;
 const loopDir = (workspace: string, loopId: string): string => join(workspace, ".amc", "evolve", loopId);

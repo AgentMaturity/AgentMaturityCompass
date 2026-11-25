@@ -91,8 +91,13 @@ function injectIneligible(backend: Backend, kind: NeverEligible): void {
   const service = new SessionService(workspace, store);
   try {
     if (kind === "wrong-identity") {
-      const real = store.startSession.bind(store);
-      vi.spyOn(store, "startSession").mockImplementationOnce(params => real({ ...params, binaryPath: "wrong-agent" }));
+      // Past the seal cutover mark a SQLite generic start goes through a fresh fenced starter store, so the wrong
+      // identity is injected on the adapter's prototype, where that starter's call also lands.
+      const proto = Object.getPrototypeOf(store) as typeof store;
+      const real = proto.startSession;
+      vi.spyOn(proto, "startSession").mockImplementationOnce(function (this: typeof store, params) {
+        return real.call(this, { ...params, binaryPath: "wrong-agent" });
+      });
       service.open(openInput());
       return;
     }

@@ -83,9 +83,10 @@ test("omits structural harness differences from a clean offline replay", async (
   expect(replay.sourceAuthority).toEqual({ fingerprint: options.expectedMonitorFingerprint, kind: "explicit-pin", trustListId: null });
 });
 
-test("reports a meaningful harness difference when the archived route metadata differs from the replay input", async () => {
+// HP-43: a recorded route this build cannot reproduce is refused by name, never run under another composition.
+test("refuses with composition-differs when the archived route metadata differs from the replay input", async () => {
   const replay = await replayNativeSession(await admittedSource("different-archived-model"));
-  expect(replay.result).toBe("reproduced");
+  expect(replay).toMatchObject({ result: "cannot replay", reason: "composition-differs", requests: 0, calls: 0 });
   expect(replay.harnessDifferences).toEqual(["model", "providerParams"]);
 });
 

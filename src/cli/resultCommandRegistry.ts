@@ -282,6 +282,7 @@ export const NON_RESULT_COMMANDS: readonly NonResultCommand[] = [
   non("assurance waiver request", "requests a dual-control waiver approval; no result is evaluated"),
   non("audit", GROUP),
   non("audit map", GROUP),
+  non("audit monitoring drift", GROUP),
   non("backup create", "creates an encrypted backup; no result is evaluated"),
   non("backup verify", "verifies a backup's integrity; it carries no result of its own"),
   non("bench", GROUP),

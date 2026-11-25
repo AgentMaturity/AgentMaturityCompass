@@ -105,7 +105,7 @@ amc esign sign --file ./export.csv --meaning review --session-token-file ./alice
 amc esign sign --validation-package ./review.json --meaning approval --session-token-file ./auditor.session
 ```
 
-A file is signed by its name, size and SHA-256; a validation package by its package digest, binder digest and signer, and only when it verifies against this workspace. AMC shows these digests, not the content: reviewing the content is the signer's procedure. The package is never changed. `amc audit binder validation verify <package> --against <workspace>` prints the signatures over the package beside the package result.
+A file is signed by its name, size and SHA-256; a validation package by its package digest, binder digest and signer, and only when it verifies under the operator's pinned trust (the trust list and roots in AMC home), as `amc audit binder validation verify` checks it; the workspace's own keys alone are not accepted. AMC shows these digests, not the content: reviewing the content is the signer's procedure. The package is never changed. `amc audit binder validation verify <package> --against <workspace>` prints the signatures over the package beside the package result.
 
 ## Verifying and the manifest
 

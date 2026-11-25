@@ -109,8 +109,14 @@ describe("initShell", () => {
 
 describe("every console page with a nav reaches the shell", () => {
   const assets = "src/console/assets";
-  const reachesShell = (script: string): boolean => script === "app.js" || script === "api.js"
-    || /from\s+["']\.\/(?:api|shell)\.js["']|import\s+["']\.\/(?:api|shell)\.js["']/.test(readFileSync(`${assets}/${script}`, "utf8"));
+  // A page module reaches the shell directly or through a local module it imports (the HP-47 pages import hpKit.js, which imports api.js).
+  const reachesShell = (script: string, seen = new Set<string>()): boolean => {
+    if (script === "app.js" || script === "api.js" || script === "shell.js") return true;
+    if (seen.has(script)) return false;
+    seen.add(script);
+    const source = readFileSync(`${assets}/${script}`, "utf8");
+    return [...source.matchAll(/(?:from\s+|import\s+)["']\.\/([\w/-]+\.js)["']/g)].some((match) => reachesShell(match[1]!, seen));
+  };
 
   test("api.js imports the shell module first", () => {
     const api = readFileSync(`${assets}/api.js`, "utf8");
@@ -177,7 +183,7 @@ describe("canonical navigation", () => {
     // Sentence case: no label is all lowercase or all uppercase.
     for (const link of api.CANONICAL_NAV ?? []) expect(link.label[0], link.label).toBe(link.label[0]!.toUpperCase());
     expect(html).not.toContain("More pages");
-    expect(hrefs(html)).toHaveLength(43);
+    expect(hrefs(html)).toHaveLength(50);
     // The person is drawn at the foot of the rail, after the theme switch, and comes last for the keyboard too.
     expect(html.indexOf('href="./login"')).toBeGreaterThan(html.indexOf('class="rail-foot"'));
     expect(html).not.toMatch(/\son[a-z]+\s*=|javascript:/i);
@@ -210,7 +216,7 @@ describe("canonical navigation", () => {
     api.renderCanonicalNav?.(nav);
     expect(nav.querySelector("#a4NavLink")!.hasAttribute("hidden")).toBe(true);
     expect(nav.querySelectorAll("a")).toHaveLength(first);
-    expect(first).toBe(45);
+    expect(first).toBe(52);
     initShell(doc);
     expect(nav.querySelectorAll("a")).toHaveLength(first);
     expect(nav.querySelectorAll(".mobile-nav-toggle")).toHaveLength(1);
@@ -222,14 +228,14 @@ describe("canonical navigation", () => {
     const nav = pageWithNav(doc, ["./home", "./assuranceCert", "./assuranceRun"], "assuranceRun");
     initShell(doc);
     expect(nav.dataset.canonical).toBe("1");
-    expect(nav.querySelectorAll("a")).toHaveLength(45);
+    expect(nav.querySelectorAll("a")).toHaveLength(52);
     const section = nav.querySelectorAll("details").find((details) => details.textContent.startsWith("More pages"))!;
     expect(section.querySelectorAll("a").map((anchor) => anchor.getAttribute("href"))).toEqual(["./assuranceCert", "./assuranceRun"]);
     expect(section.open).toBe(true);
   });
 
   test("every canonical link names an existing console page", () => {
-    expect(api.CANONICAL_NAV?.length).toBe(43);
+    expect(api.CANONICAL_NAV?.length).toBe(50);
     for (const link of api.CANONICAL_NAV ?? []) {
       expect(existsSync(`src/console/pages/${link.href.replace(/^\.\//, "")}.html`), link.href).toBe(true);
     }
