@@ -21,6 +21,9 @@ const digest = (value: unknown) => typeof value === "string" && /^[a-f0-9]{64}$/
 const text = (value: unknown, max = 256) => oneLineText(typeof value === "string" ? value : JSON.stringify(value ?? null) ?? "", max);
 const json = (value: unknown) => escapeTerminalControls(JSON.stringify(value, null, 2));
 const full = (value: unknown) => escapeTerminalControls(typeof value === "string" ? value : JSON.stringify(value ?? null) ?? "");
+// Item text never starts a line of its own: one-line fields are JSON-encoded (no raw newline), and multi-line text is quoted under a fixed prefix.
+const field = (value: unknown) => escapeTerminalControls(JSON.stringify(value ?? null) ?? "null");
+const quoted = (value: unknown) => full(value).split(/\r\n|\r|\n/).map(line => `  | ${line}`).join("\n");
 const failWith = (error: unknown): never => { console.error(chalk.red(text(toErrorMessage(error), 2000))); process.exit(1); };
 
 export function registerMemoryCommands(program: Command, activeAgent: () => string | undefined): void {
@@ -84,9 +87,9 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
           // Signing vouches the person read each item, so every field a consumer loads is printed in full (escaped).
           for (const item of out.items) {
             console.log(`${id(item.memoryId)} digest ${digest(item.itemSha256)} written ${text(item.createdAt, 64)} signature verifies`);
-            console.log(`  lesson type: ${full(item.lessonType)}; consumers: ${full(item.allowedConsumers)}; resource: ${full(item.affectedResource)}`);
-            console.log(`  evidence: ${full(item.evidenceRefs)}`);
-            console.log(`  summary:\n${full(item.summary)}`);
+            console.log(`  lesson type: ${field(item.lessonType)}; consumers: ${field(item.allowedConsumers)}; resource: ${field(item.affectedResource)}`);
+            console.log(`  evidence: ${field(item.evidenceRefs)}`);
+            console.log(`  summary:\n${quoted(item.summary)}\n  end of ${id(item.memoryId)} digest ${digest(item.itemSha256)}`);
           }
           for (const item of out.excluded) console.log(chalk.yellow(`not listed: ${id(item.memoryId)} digest ${digest(item.itemSha256)}: ${text(item.reason, 500)}`));
           console.log(signing ? chalk.green(`Signed the list of ${out.items.length} pre-gate memory item(s), digest ${out.listSha256}.`)
@@ -159,7 +162,7 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
       }
       console.log(`${id(item.memoryId)}: ${text(item.lessonType, 64)} ${text(item.status, 64)}`);
       console.log(`Digest: ${digest(item.itemSha256)}`);
-      console.log(full(item.summary));
+      console.log(quoted(item.summary));
       console.log(`Evidence: ${Array.isArray(item.evidenceRefs) ? item.evidenceRefs.map((ref) => text(ref?.ref, 512)).join(", ") : INVALID}`);
     });
 }
