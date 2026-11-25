@@ -2,10 +2,21 @@
 // open the full notices.
 import { describe, expect, test } from "vitest";
 import { taskRouteSteps, renderTaskRoute, answerShown, turnEndingWords, renderTaskRecovery, renderTaskIdentity, renderOutcomeChips, nativeTasksShell, providerLabel, RUN_SUGGESTIONS,
-  STAND_IN_NOTICE, CORRECTNESS_NOTICE } from "../../src/console/assets/nativeTasksView.js";
+  STAND_IN_NOTICE, CORRECTNESS_NOTICE, submitButtonLabel } from "../../src/console/assets/nativeTasksView.js";
 
 const base = { state: "idle", turnEndReason: "complete", approvals: [], history: { status: "authenticated" }, verification: "not-verified" };
 const states = (task: unknown, options?: { stale?: boolean }) => taskRouteSteps(task, options).map((step: { state: string }) => step.state);
+
+describe("submitButtonLabel", () => {
+  test("says Awaiting admission only until Studio acknowledges the submission, then that status is loading", () => {
+    const idle = { mutation: false, operationAction: null, pending: null, task: null };
+    expect(submitButtonLabel(idle)).toBe("Run task");
+    expect(submitButtonLabel({ ...idle, task: {} })).toBe("Send follow-up");
+    expect(submitButtonLabel({ ...idle, mutation: true, pending: {} })).toBe("Awaiting admission…");
+    expect(submitButtonLabel({ ...idle, mutation: true, task: {} })).toBe("Loading status…");
+    expect(submitButtonLabel({ ...idle, mutation: true, operationAction: "cancel", task: {} })).toBe("Send follow-up");
+  });
+});
 
 describe("taskRouteSteps", () => {
   test("no task: you are at the first waypoint", () => {

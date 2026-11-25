@@ -177,6 +177,11 @@ function renderValidationOutput(check, outputs) {
     `<p class="muted">${output?.status === "pruned" ? "This output was pruned under retention policy." : "Output is unavailable, too large, or could not be authenticated for display. Inspect runtime records; no output text is inferred."}</p>`}
     <p>Event: <code>${esc(check.outputEventId)}</code></p>${output ? `<p>Original payload digest: <code>${esc(output.payloadSha256)}</code></p>` : ""}</details>`;
 }
+/** The Run task button: "Awaiting admission…" until Studio acknowledges the submission, then the status read that follows. */
+export function submitButtonLabel({ mutation, operationAction, pending, task }) {
+  if (mutation && !operationAction) return pending ? "Awaiting admission…" : "Loading status…";
+  return task ? "Send follow-up" : "Run task";
+}
 export function taskStateLabel(task) { return task ? task.archived ? "Archived" : labels[task.state] || "Unknown task state" : "No task selected"; }
 export function renderTaskApprovals(task) {
   if (!task) return '<p class="muted">No task selected.</p>';
