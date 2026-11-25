@@ -44,7 +44,7 @@ import { listPassportExportFiles, passportPolicySigPath, verifyPassportPolicySig
 import { verifyPassportWorkspace } from "../passport/passportVerifier.js";
 import { verifyStandardSchemas } from "../standard/standardGenerator.js";
 import { verifyA4Projects } from "../a4/a4Verify.js";
-import { esignVerifyCheck } from "../esign/esignManifest.js";
+import { ESIGN_REQUIRED_MISSING, esignVerifyCheck } from "../esign/esignManifest.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "../session/sessionOrphanDisposition.js";
 import type { SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 
@@ -60,7 +60,7 @@ export interface VerifyAllCheck {
 
 export interface VerifyAllReport extends Partial<Omit<QuarantineVerification, "status"> & SessionSealDowngradeStatus> {
   /** INCOMPLETE: nothing failed, but a critical check was skipped, so the headline is withheld rather than PASS (WP37). */
-  status: "PASS" | "FAIL" | "INCOMPLETE" | typeof VERIFIED_WITH_QUARANTINE;
+  status: "PASS" | "FAIL" | "INCOMPLETE" | typeof VERIFIED_WITH_QUARANTINE | typeof ESIGN_REQUIRED_MISSING;
   ok: boolean;
   criticalFail: boolean;
   /** Ids of critical checks recorded as SKIP (never performed). */
@@ -642,7 +642,9 @@ export async function verifyAll(params: {
   const criticalFail = checks.some((check) => check.critical && check.status === "FAIL");
   const anyFail = checks.some((check) => check.status === "FAIL");
   const skippedCritical = checks.filter((check) => check.critical && check.status === "SKIP").map((check) => check.id);
-  const status = anyFail ? "FAIL" : skippedCritical.length > 0 ? "INCOMPLETE" : ledger?.status ?? "PASS";
+  const verdict = anyFail ? "FAIL" : skippedCritical.length > 0 ? "INCOMPLETE" : ledger?.status ?? "PASS";
+  // HP-40: verified, but a required electronic signature is missing; the CLI exits 3 (verifyAllExit), so ok is false too.
+  const status = verdict === "PASS" && esign?.status === "WARN" ? ESIGN_REQUIRED_MISSING : verdict;
 
   return {
     status,

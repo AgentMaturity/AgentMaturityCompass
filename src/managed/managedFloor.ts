@@ -211,9 +211,19 @@ export function managedRequiresPersonConsent(state: ManagedState): boolean {
   return state.state === "refused" || (state.state === "active" && state.policy.floor.folderTrust?.requirePersonConsent === true);
 }
 
-/** HP-40: the selectors the floor requires an electronic signature for; none without an active floor. */
+/** HP-40: the selectors the floor requires an electronic signature for; none without an active floor (see managedEsignRefusal). */
 export function managedEsignSelectors(state: ManagedState): string[] {
   return state.state === "active" ? [...state.policy.floor.esign?.requireSelectors ?? []] : [];
+}
+
+/**
+ * HP-40: strict on a refused floor, as managedRequiresPersonConsent is: AMC cannot tell which approvals the floor makes
+ * need a signature, so approval requests and approvals are refused until the floor is repaired. No floor: null.
+ */
+export function managedEsignRefusal(state: ManagedState): string | null {
+  return state.state === "refused"
+    ? `${refusedFloorWords(state.reason)} AMC cannot tell which approvals need an electronic signature, so approval requests and approvals are refused until the organisation floor is repaired.`
+    : null;
 }
 
 export interface ManagedFloorEvidence {

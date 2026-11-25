@@ -6,6 +6,9 @@ import { readEsignPolicy } from "./esignPolicy.js";
 import { ESIGN_MANIFEST_SCHEMA } from "./esignSchemas.js";
 import { checkAllSignatures, esignInUse, esignReport, type EsignReport } from "./esignVerify.js";
 
+/** The `amc verify` status (exit 3) when everything verifies but a required signature is missing. */
+export const ESIGN_REQUIRED_MISSING = "esign-required-missing";
+
 export function requestsOf(workspace: string, agentId?: string): ApprovalRequestRecord[] {
   const agents = agentId !== undefined ? [agentId] : listAgents(workspace).map(agent => agent.id);
   return agents.flatMap(id => {

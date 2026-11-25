@@ -54,10 +54,12 @@ export function readEsignPolicy(workspace: string): EsignPolicyState {
     // Nothing on disk and no mark on this machine: only the journal head can still show a recorded install (a fresh
     // verifier has no mark). A workspace that never installed the policy has no head and reads as absent.
     if (mark === null && bytes === null && signature === null) {
-      // ponytail: a journal this lookup cannot read reads as absent here, so a workspace that never used esign keeps
-      // approving as before; the narrow case (files, mark and a readable journal all gone) is the cost.
+      // A journal that cannot be read could hide a recorded install, so it fails closed. A healthy ledger with no
+      // esign-policy session (or none at all) answers from the index lookup alone and reads as absent.
       let installed: ReturnType<typeof latestEsignPolicyChange>;
-      try { installed = latestEsignPolicyChange(workspace); } catch { return { state: "absent" }; }
+      try { installed = latestEsignPolicyChange(workspace); } catch {
+        return invalid(`The esign policy journal could not be read, so AMC cannot tell whether a policy was installed. ${ESIGN_POLICY_RECOVERY}`);
+      }
       if (installed === null || installed.change === "remove") return { state: "absent" };
       return invalid(`ROLLBACK_DETECTED: The recorded esign policy file is missing. ${ESIGN_POLICY_RECOVERY}`);
     }

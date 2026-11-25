@@ -1,6 +1,6 @@
 import type { UserRole } from "../auth/roles.js";
 import type { ApprovalDecisionKind, ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
-import { managedEsignSelectors } from "../managed/managedFloor.js";
+import { managedEsignRefusal, managedEsignSelectors } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { closedMeaningLabel } from "./esignRecord.js";
 import { esignProblem, esignRequiredFor } from "./esignQuorum.js";
@@ -51,13 +51,15 @@ export function applicableEsignRule(selectors: readonly EsignSelector[], policy:
   return null;
 }
 
-/** Organisation floor selectors; a refused floor yields none here (it already stops native sessions on its own). */
+/**
+ * Organisation floor selectors. A refused floor (a floor file that did not verify) throws: approval requests, approvals
+ * and signing are refused until it is repaired. No floor at all yields none.
+ */
 export function floorEsignSelectors(): string[] {
-  try {
-    return managedEsignSelectors(loadManagedState());
-  } catch {
-    return [];
-  }
+  const state = loadManagedState();
+  const refusal = managedEsignRefusal(state);
+  if (refusal !== null) throw new EsignRequiredError(refusal);
+  return managedEsignSelectors(state);
 }
 
 /**
@@ -99,6 +101,8 @@ export function esignDecisionFields(workspace: string, request: ApprovalRequestR
   if (decision.decision !== "DENY") {
     const policy = readEsignPolicy(workspace);
     if (policy.state === "invalid") throw new EsignRequiredError(`no decision was recorded: ${policy.missing}`);
+    const floorRefusal = managedEsignRefusal(loadManagedState());
+    if (floorRefusal !== null) throw new EsignRequiredError(`no decision was recorded: ${floorRefusal}`);
   }
   if (decision.esign === undefined) {
     if (decision.decision !== "DENY" && esignRequiredFor(request, decision.decision)) {
