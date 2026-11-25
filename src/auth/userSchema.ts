@@ -15,7 +15,9 @@ export const userRecordSchema = z.object({
   /** Who created this user, when an authenticated principal did (P1-56). Absent or null means self-provisioned. */
   createdBy: z.object({ principalKey: z.string().min(1), admission: z.enum(["browser_csrf", "native_login_token"]) }).strict().nullable().optional(),
   /** Set by `amc user password`: a session token carries the value it was minted under and stops verifying once it changes. */
-  passwordChangedTs: z.number().int().optional()
+  passwordChangedTs: z.number().int().optional(),
+  /** HP-40 (D3): the printed name on electronic signatures; absent means the username is printed. */
+  fullName: z.string().min(1).max(256).optional()
 });
 
 export const usersFileSchema = z.object({
@@ -47,6 +49,7 @@ export function createUserRecord(input: {
   username: string;
   roles: Array<z.infer<typeof userRoleSchema>>;
   passwordHash: string;
+  fullName?: string;
 }): UserRecord {
   const username = normalizeUsername(input.username);
   assertNewUsername(username);
@@ -56,6 +59,7 @@ export function createUserRecord(input: {
     roles: input.roles,
     passwordHash: input.passwordHash,
     createdTs: Date.now(),
-    status: "ACTIVE"
+    status: "ACTIVE",
+    ...(input.fullName === undefined ? {} : { fullName: input.fullName.trim() })
   });
 }

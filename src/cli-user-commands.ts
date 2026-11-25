@@ -77,11 +77,13 @@ export function registerUserCommands(program: Command): void {
     .requiredOption("--username <name>", "username")
     .requiredOption("--role <roles>", "comma-separated roles, e.g. APPROVER or OWNER,APPROVER")
     .option(...PASSWORD_FILE)
-    .action(async (opts: { username: string; role: string; passwordFile?: string }) => {
+    .option("--full-name <name>", "printed name shown on this user's electronic signatures (default: the username)")
+    .action(async (opts: { username: string; role: string; passwordFile?: string; fullName?: string }) => {
       const created = await userAddCli({
         workspace: process.cwd(),
         username: opts.username,
         roles: parseRolesCsv(opts.role),
+        ...(opts.fullName === undefined ? {} : { fullName: opts.fullName }),
         password: await accountPassword(opts.username, opts.passwordFile)
       });
       console.log(chalk.green(`User added: ${created.username}`));

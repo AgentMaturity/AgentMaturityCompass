@@ -94,7 +94,7 @@ export function draftEsignature(input: {
     recordDigest: recordDigestOf(input.record),
     meaning,
     signer: {
-      userId: principal.userId, username: principal.username, printedName: principal.username, rolesAtSigning: principal.roles as UserRole[],
+      userId: principal.userId, username: principal.username, printedName: user.fullName ?? principal.username, rolesAtSigning: principal.roles as UserRole[],
       usersFileSha256: sha256Hex(readContained(workspace, ".amc/users.yaml", 4 * 1024 * 1024)),
       provisioning: user.createdBy ? "created-by-principal" : "self-provisioned"
     },

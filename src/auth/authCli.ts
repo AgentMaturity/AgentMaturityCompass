@@ -34,6 +34,7 @@ export function userAddCli(params: {
   username: string;
   roles: UserRole[];
   password: string;
+  fullName?: string;
 }): { username: string; roles: UserRole[] } {
   const user = addUser(params);
   return {
