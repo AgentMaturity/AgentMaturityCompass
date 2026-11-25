@@ -205,6 +205,31 @@ and use `amc session verify --quarantine SESSION_ID` to acknowledge one. AMC sho
 start, export, or continuation can proceed. PostgreSQL writes session-bound seals with no local seal checkpoint in
 this release.
 
+## Session start authentication
+
+Before a new session starts, AMC authenticates the existing history under the workspace's own keys, as the JSONL and
+PostgreSQL writers do. On SQLite this covers the hash chain, the row signatures, receipts, session chains, seals and
+lifecycle. A start refuses with the code `AMC_EVIDENCE_INTEGRITY`. The message names the first finding (the failing
+row id when a row failed) and tells you to run `amc verify` to see every finding. The JSONL writer refuses with the
+same code. Each distinct first finding is recorded at most once per hour per workspace, as a `SESSION_START_REFUSED`
+ops audit row, so a retry loop does not grow the ledger without bound. A key the operator distrusts, and an AMC home
+trust list that has expired or cannot be read, also refuse the start (see "Keep the AMC home trust list current" in
+[TRUST_LIST.md](TRUST_LIST.md)).
+
+After a SQLite start authenticates the history, this machine records how far it got in its high-water store
+(`session-start-verified:...` in `<AMC home>/state/high-water.json`). The record holds the row count with a digest of
+the last row, and a digest of the session records sealed by then. The next start checks that the marked row is
+unchanged and that the sealed records are unchanged. It then authenticates only the rows written since, and judges
+again only the sessions that can have changed. On a 50,001-row store the first start took about 8.1 s and each later
+start about 40 ms. Anything uncertain takes the full check: no mark, an altered record of sealed sessions, a store
+with another first row, a new trust pin, distrust or revocation, `amc session accept-head`, a provider-bound
+`ledger-row` or receipt key, or an error on the fast path. If the marked row is gone or different, the start refuses
+and names that row.
+
+The limit is deliberate. A change to rows before the mark, or to a session record sealed before it, is not noticed at
+start. `amc verify` and `amc agent-loop verify` still check everything. The mark is per machine, so a store copied to
+another machine gets one full check there.
+
 JSONL has one writer per workspace, not one per session. All current JSONL writers
 hold a process-lifetime exclusive kernel mutex. AMC uses its existing SQLite
 binding for the separate `writer.lock.coordination.sqlite` mutex file beside the

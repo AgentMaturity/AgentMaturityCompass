@@ -10,6 +10,8 @@ import {
   AMC_NATIVE_EVENT_LIMITS, type AMCNativeUpdate, type AMCNativeClientOptions
 } from "../src/sdk/nativeAgentClient.js";
 import { AMCAgent } from "../src/sdk/amcAgent.js";
+import { createAcpConnection } from "../src/acp/acpConnection.js";
+import { LlmError } from "../src/llm/llmFailure.js";
 
 const processMock = vi.hoisted(() => ({ spawn: vi.fn() }));
 vi.mock("node:child_process", async original => ({
@@ -549,6 +551,22 @@ describe("P2-13 execution verbs on the TypeScript SDK", () => {
     const plain = new ControlledPeer(); plain.capabilities = { _meta: { "dev.agentmaturity.amc": { executionApi: 1 } } };
     const other = await connect(plain);
     await expect(other.client.forkSession(parent.sessionId)).rejects.toBeInstanceOf(AMCNativeRefusedError);
+  });
+
+  test("a session start refused for evidence integrity reaches the SDK caller with its code and next step, never its findings", async () => {
+    // The frame the real ACP server writes for that refusal (src/acp/acpConnection.ts), handed to the SDK's peer.
+    const written: Frame[] = [];
+    const acp = createAcpConnection({ write: frame => { written.push(JSON.parse(frame.toString("utf8")) as Frame); }, handlers: { notification: () => {},
+      request: async () => { throw new LlmError("Native session start refused: existing history failed authentication. First failure: Event private-row writer signature invalid.", "AMC_EVIDENCE_INTEGRITY"); } } });
+    acp.ingest(Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "session/new", params: {} }) + "\n"));
+    await new Promise<void>(resolve => setImmediate(resolve)); acp.close();
+    const { client, peer } = await connect();
+    peer.onNew = frame => peer.send({ jsonrpc: "2.0", id: frame.id, error: written[0]!.error });
+    const refused = client.newSession();
+    await expect(refused).rejects.toBeInstanceOf(AMCNativeRefusedError);
+    await expect(refused).rejects.toMatchObject({ code: -32603, data: { code: "AMC_EVIDENCE_INTEGRITY" },
+      message: "Workspace evidence failed verification, so AMC refused; run amc verify in the workspace to see every finding" });
+    expect(client.state).toBe("open");
   });
 
   test("dispose releases each idle writer before closing the process", async () => {

@@ -576,7 +576,8 @@ export function verifyJsonlWriterHistory(workspace: string, all: readonly Eviden
   if (!hasCompleteJsonlRecords(workspace)) historyRefuse("UNREADABLE", "The JSONL history has an incomplete record. Restore the original evidence.");
   if (all.length) assertRows(all);
   const result = verifyStoredSessionEventMetadata(workspace, all, { trust: workspaceSelfTrust(workspace) });
-  if (!result.ok) historyRefuse("TAMPERED", "Persisted evidence failed native signature or chain verification.");
+  // The writer's refusal names the first finding, as the SQLite start does (startRefusal.ts).
+  if (!result.ok) historyRefuse("TAMPERED", result.errors[0] ?? "Persisted evidence failed native signature or chain verification.");
   const view = { workspace, backend: "jsonl" as const };
   const { findings } = resolveSessionOrphanDispositions({ ...view, events: all, sessionRecords: records, scope: "continuation",
     ...(target === undefined ? {} : { targetSessionId: target }) });

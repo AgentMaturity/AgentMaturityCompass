@@ -123,6 +123,26 @@ The package exports the same operation as `signTrustList(list, rootPrivateKeyPem
 
 Lists are checked against `--trust-root <sha256>` (repeatable), else `<AMC home>/trust/trust-roots.json`. Since P1-08 that file may set `"threshold": <n>` (default 1, at most the number of roots): a list then needs valid signatures from `n` distinct pinned roots (m-of-n). `--trust-root` flags use a threshold of 1. A list with too few valid signatures by pinned roots fails with `TRUST_LIST_SIGNATURE_INVALID`; an expired list fails with `TRUST_LIST_EXPIRED`; a malformed or unreadable file fails with `TRUST_LIST_INVALID`. Each accepted list raises this machine's anti-rollback mark for its `listId` ([KEY_LIFECYCLE.md](KEY_LIFECYCLE.md)): a lower `sequence` fails with `ROLLBACK_DETECTED`, and the same sequence with other content fails with `FORK_DETECTED`, so publish every changed list with a higher sequence. A failing list is never skipped.
 
+## Keep the AMC home trust list current
+
+Session starts read the operator's distrust from `<AMC home>/trust/amc-trust-list.json`, because distrust beats every
+pin. A list that has expired or cannot be read is refused, never skipped, so every session start on this machine stops
+until it is fixed. The refusal names the list:
+
+```text
+TRUST_LIST_EXPIRED: list "<listId>" expired at <expiresAt>
+```
+
+`TRUST_LIST_SIGNATURE_INVALID` and `TRUST_LIST_INVALID` stop session starts in the same way. `scripts/trust-list.mjs`
+has no renew command. To fix an expired list, edit the file: raise `list.sequence` by one, set `list.expiresAt` to a
+later UTC time, and empty `signatures`. Then sign it again with the root key, as in the two-minute path above:
+
+```bash
+node scripts/trust-list.mjs sign --list ~/.config/amc/trust/amc-trust-list.json --key ~/amc-roots/root.key
+```
+
+Renew the list before `expiresAt`. A list with a higher `sequence` is accepted; a lower one fails with `ROLLBACK_DETECTED`.
+
 ## How a key is admitted
 
 `admitKey` checks one signature's key for one purpose. It identifies the key by the sha256 of its canonical PEM, so a re-encoded copy of a key (for example with CRLF line endings) matches the same pins and distrust entries, and a PEM that is not an Ed25519 public key is never admitted. Distrust, validity windows and revocations are judged at the verification time by one rule, `src/trust/admissionRule.ts`, which the standalone verifier (`amc-verify`) compiles too. The checks run in this order:

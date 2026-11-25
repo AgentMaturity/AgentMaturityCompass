@@ -10,6 +10,8 @@ import { resolveLatestSession } from "../session/latestSession.js";
 import { SessionResumeRefused } from "../session/sessionResume.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { AgentLoopCliIo, RunOptions } from "../cli-agent-options.js";
+import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
+import { startRefusalFinding } from "../session/startRefusal.js";
 
 /**
  * The `agent-loop run` and `chat` flags for session continuity and run bounds (SH-LOOP-01/02/04/06):
@@ -132,6 +134,20 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
 export function reportContinueRefusal(io: AgentLoopCliIo, error: unknown, continued: string | undefined): boolean {
   if (continued === undefined || !(error instanceof SessionResumeRefused) || error.code !== "CONFIGURATION_MISMATCH") return false;
   io.error(chalk.red(escapeTerminalControls(`CONTINUE_CONFIGURATION_MISMATCH: session ${continued} was recorded under different execution settings or signed policy. ${error.message} Restore the original flags (provider, model, tools, approval, max-steps, compaction) or name another session with --session <id>.`)));
+  io.fail();
+  return true;
+}
+
+/**
+ * A session start refused because the history failed authentication: the code, its fixed guidance and the first finding
+ * (already reduced to printable text, startRefusal.ts), as one JSON object under --json. Never a path or key material.
+ */
+export function reportEvidenceIntegrityRefusal(io: AgentLoopCliIo, error: unknown, json: boolean | undefined): boolean {
+  const finding = startRefusalFinding(error);
+  const guidance = liveNativeFailureGuidance(error);
+  if (finding === undefined || guidance.code !== "AMC_EVIDENCE_INTEGRITY") return false;
+  if (json) io.log(JSON.stringify({ ok: false, refused: { code: guidance.code, summary: guidance.summary, nextAction: guidance.nextAction, firstFailure: finding } }));
+  else io.error(chalk.red(escapeTerminalControls(`Session start refused. ${renderNativeFailureGuidance(guidance)}\n  First failure: ${finding}`)));
   io.fail();
   return true;
 }

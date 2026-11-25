@@ -1,0 +1,75 @@
+/**
+ * A session writer that finds damaged history refuses with one typed error and records it, whichever store it opens.
+ *
+ * The error is an `LlmError` coded AMC_EVIDENCE_INTEGRITY, the in-session budget integrity code, so guidance and run
+ * projections read one class. No session exists yet to hold a request/failure row, so the refusal is an ops audit row.
+ */
+import { LlmError } from "../llm/llmFailure.js";
+import { openLedger } from "../ledger/ledger.js";
+import { writerStore } from "../ledger/ledgerConnection.js";
+import { appendOpsAuditEvent } from "../ops/audit.js";
+import { pathExists } from "../utils/fs.js";
+import { join } from "node:path";
+
+const EVIDENCE_INTEGRITY = "AMC_EVIDENCE_INTEGRITY";
+const START_REFUSED_AUDIT = "SESSION_START_REFUSED";
+/** A retry loop on damaged history records one row per distinct first finding per hour, not one per attempt. */
+export const START_REFUSAL_RECORD_WINDOW_MS = 3_600_000;
+
+const firstFailures = new WeakMap<LlmError, string>();
+
+/** A finding that names a file path or carries non-printable text is withheld; `amc verify` shows it on the machine. */
+function printableFinding(finding: string | undefined): string {
+  if (finding === undefined) return "no finding was reported";
+  return /[\\/~]|[^\x20-\x7e]/.test(finding) || finding.length > 300 ? "a finding that amc verify shows in full" : finding;
+}
+
+/** Names the first finding (the row id when a row failed), how many more there are, and where to see them. */
+export function historyAuthenticationRefusal(prefix: string, errors: readonly string[], cause?: unknown): LlmError {
+  const first = printableFinding(errors[0]);
+  const more = errors.length > 1 ? ` (and ${errors.length - 1} more)` : "";
+  const error = new LlmError(`${prefix} First failure: ${first}${more}. Run amc verify (or amc agent-loop verify <session-id>) `
+    + "to see every finding, and restore the original evidence before starting a session.", EVIDENCE_INTEGRITY,
+  cause === undefined ? undefined : { cause });
+  firstFailures.set(error, first);
+  return error;
+}
+
+function recordedRecently(workspace: string, firstFailure: string, now: number): boolean {
+  const options = { readonly: true, ...writerStore() };
+  if (options.store === undefined && !pathExists(join(workspace, ".amc", "evidence.sqlite"))) return false;
+  const ledger = openLedger(workspace, options);
+  try {
+    const rows = ledger.db.prepare("SELECT payload_inline FROM evidence_events WHERE event_type = 'audit' AND ts >= ? "
+      + "AND json_extract(meta_json, '$.auditType') = ?").pluck().all(now - START_REFUSAL_RECORD_WINDOW_MS, START_REFUSED_AUDIT) as Array<string | null>;
+    return rows.some(payload => {
+      try { return (JSON.parse(payload ?? "{}") as { firstFailure?: unknown }).firstFailure === firstFailure; } catch { return false; }
+    });
+  } finally { ledger.close(); }
+}
+
+/**
+ * Records a refusal built by historyAuthenticationRefusal; any other error passes through unchanged. Call it after the
+ * refusing writer released its lock. A failed record is named on the refusal and never replaces it.
+ */
+export function recordStartRefusal(workspace: string, sessionId: string | null, error: unknown): unknown {
+  const firstFailure = error instanceof LlmError ? firstFailures.get(error) : undefined;
+  if (firstFailure === undefined) return error;
+  try {
+    if (!recordedRecently(workspace, firstFailure, Date.now())) {
+      appendOpsAuditEvent({ workspace, auditType: START_REFUSED_AUDIT, severity: "HIGH", payload: { sessionId, code: EVIDENCE_INTEGRITY, firstFailure } });
+    }
+    return error;
+  } catch (cause) {
+    // The write failure's own text can name host paths, so it stays on `cause`, not in the message.
+    const failed = new LlmError(`${(error as LlmError).message} The refusal could not be recorded in the workspace ledger.`,
+      EVIDENCE_INTEGRITY, { cause: new AggregateError([error, cause], "start refusal record failed") });
+    firstFailures.set(failed, firstFailure);
+    return failed;
+  }
+}
+
+/** The first finding a start refusal named, already reduced to printable text, or undefined for any other error. */
+export function startRefusalFinding(error: unknown): string | undefined {
+  return error instanceof LlmError ? firstFailures.get(error) : undefined;
+}

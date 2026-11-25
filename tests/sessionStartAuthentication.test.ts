@@ -21,6 +21,8 @@ import { liveNativeFailureGuidance } from "../src/agent/nativeFailureGuidance.js
 import { SessionService } from "../src/session/sessionService.js";
 import { startNativeSessionService } from "../src/session/nativeSessionService.js";
 import { lockVault } from "../src/vault/vault.js";
+import { START_REFUSAL_RECORD_WINDOW_MS } from "../src/session/startRefusal.js";
+import { jsonlEventsPath } from "../src/persistence/jsonl/jsonlEventLog.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { AWS_ARN, awsFake, fakeKey, publicPem } from "./keys/providerFakes.js";
 import { cleanupReceiptAuthorityFixtures, makeReceiptAuthorityFixture } from "./helpers/receiptAuthorityFixture.js";
@@ -67,6 +69,24 @@ function damageRow(workspace: string, id: string): void {
     ledger.db.exec("DROP TRIGGER protect_evidence_immutable");
     try { ledger.db.prepare("UPDATE evidence_events SET writer_sig = '00' WHERE id = ?").run(id); }
     finally { ledger.db.exec(trigger.sql); }
+  } finally { ledger.close(); }
+}
+
+function controlSession(workspace: string): string {
+  const ledger = openLedger(workspace);
+  try {
+    ledger.startSession({ sessionId: "start-auth-control", runtime: "unknown", binaryPath: "start-auth", binarySha256: sha256Hex("start-auth") });
+    const rowId = ledger.appendEvidence({ sessionId: "start-auth-control", runtime: "unknown", eventType: "audit", payload: "control", payloadExt: "txt", inline: true, meta: { auditType: "START_AUTH_CONTROL" } });
+    ledger.sealSession("start-auth-control");
+    return rowId;
+  } finally { ledger.close(); }
+}
+
+function refusalRows(workspace: string): Array<Record<string, unknown>> {
+  const ledger = openLedger(workspace);
+  try {
+    return ledger.getAllEvents().filter(event => JSON.parse(event.meta_json).auditType === "SESSION_START_REFUSED")
+      .map(event => JSON.parse(event.payload_inline ?? "{}") as Record<string, unknown>);
   } finally { ledger.close(); }
 }
 
@@ -138,36 +158,53 @@ describe("session start authentication", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  test("damaged history refuses the start with the integrity code, the first failing row and a recorded refusal", () => {
+  test("damaged history refuses the start with the integrity code, the first failing row and one recorded refusal per hour", () => {
     const workspace = plainWorkspace();
-    const ledger = openLedger(workspace);
-    let rowId: string;
-    try {
-      ledger.startSession({ sessionId: "start-auth-control", runtime: "unknown", binaryPath: "start-auth", binarySha256: sha256Hex("start-auth") });
-      rowId = ledger.appendEvidence({ sessionId: "start-auth-control", runtime: "unknown", eventType: "audit", payload: "control", payloadExt: "txt", inline: true, meta: { auditType: "START_AUTH_CONTROL" } });
-      ledger.sealSession("start-auth-control");
-    } finally { ledger.close(); }
     expect(startAndClose(workspace)).toMatch(/^[0-9a-f-]{36}$/);
+    // Written after this machine's verified mark, so the start authenticates it (sessionStartMark.ts).
+    const rowId = controlSession(workspace);
     damageRow(workspace, rowId);
-    for (const open of [() => startAndClose(workspace), () => startNativeSessionService(workspace, { ...OPEN, sessionId: "start-auth-native" })]) {
+    for (const open of [() => startAndClose(workspace), () => startNativeSessionService(workspace, { ...OPEN, sessionId: "start-auth-native" }),
+      () => startAndClose(workspace)]) {
       const error = refusal(open);
       expect(isLlmError(error) && error.code).toBe("AMC_EVIDENCE_INTEGRITY");
       expect(liveNativeFailureGuidance(error).code).toBe("AMC_EVIDENCE_INTEGRITY");
       expect(error.message).toContain("Native session start refused: existing history failed authentication.");
-      expect(error.message).toContain(`Event ${rowId} writer signature invalid`);
+      expect(error.message).toContain(`First failure: Event ${rowId} writer signature invalid`);
       expect(error.message).toContain("amc verify");
     }
-    const after = openLedger(workspace);
+    const first = refusalRows(workspace);
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({ code: "AMC_EVIDENCE_INTEGRITY", firstFailure: `Event ${rowId} writer signature invalid`, sessionId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    const ledger = openLedger(workspace);
+    try { expect(ledger.db.prepare("SELECT 1 FROM sessions WHERE session_id = ?").get("start-auth-native")).toBeUndefined(); }
+    finally { ledger.close(); }
+    // An hour later the same finding is recorded again, once.
+    vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      expect(after.db.prepare("SELECT 1 FROM sessions WHERE session_id = ?").get("start-auth-native")).toBeUndefined();
-      const refusals = after.getAllEvents().filter(event => JSON.parse(event.meta_json).auditType === "SESSION_START_REFUSED");
-      expect(refusals).toHaveLength(2);
-      const recorded = refusals.map(event => JSON.parse(event.payload_inline ?? "{}") as Record<string, unknown>);
-      expect(recorded.map(value => value.sessionId)).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/), "start-auth-native"]);
-      for (const value of recorded) {
-        expect(value.code).toBe("AMC_EVIDENCE_INTEGRITY");
-        expect(value.firstFailure).toBe(`Event ${rowId} writer signature invalid`);
-      }
-    } finally { after.close(); }
+      vi.setSystemTime(Date.now() + START_REFUSAL_RECORD_WINDOW_MS + 60_000);
+      refusal(() => startAndClose(workspace)); refusal(() => startAndClose(workspace));
+      expect(refusalRows(workspace)).toHaveLength(2);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test("a JSONL writer on damaged history refuses with the same code, names the first failing row and records it once", () => {
+    const workspace = plainWorkspace();
+    vi.stubEnv("AMC_SESSION_STORE", "jsonl");
+    const sessionId = startAndClose(workspace);
+    const path = jsonlEventsPath(workspace), lines = readFileSync(path, "utf8").split("\n").filter(Boolean);
+    const damaged = JSON.parse(lines[0]!) as { id: string; writer_sig: string };
+    writeFileSync(path, [JSON.stringify({ ...damaged, writer_sig: "00" }), ...lines.slice(1)].join("\n") + "\n");
+    for (const open of [() => startAndClose(workspace), () => startNativeSessionService(workspace, { ...OPEN, sessionId: "start-auth-jsonl" })]) {
+      const error = refusal(open);
+      expect(isLlmError(error) && error.code).toBe("AMC_EVIDENCE_INTEGRITY");
+      expect(liveNativeFailureGuidance(error).code).toBe("AMC_EVIDENCE_INTEGRITY");
+      expect(error.message).toContain("JSONL writer refused: existing history failed authentication.");
+      expect(error.message).toContain(`First failure: Event ${damaged.id}`);
+    }
+    const rows = refusalRows(workspace);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ code: "AMC_EVIDENCE_INTEGRITY", firstFailure: expect.stringContaining(`Event ${damaged.id}`) });
+    expect(sessionId).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
