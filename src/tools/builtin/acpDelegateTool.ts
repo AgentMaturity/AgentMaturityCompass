@@ -8,6 +8,7 @@ import { defineTool } from "../toolRegistry.js";
 import type { ToolCallInput } from "../toolPipelineTypes.js";
 import { DefiniteFailureError, type ToolDefinition, type ToolExecution, type ToolOutcome } from "../toolTypes.js";
 import { receiptedBody, type NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
+import { NativeToolRefusal } from "./nativeToolBreadth/originPolicy.js";
 
 /**
  * HP-26: `acp_delegate`, the governed native tool that hands one prompt to an external ACP agent named in the signed
@@ -96,7 +97,10 @@ export function acpDelegateTool(options: AcpDelegateToolOptions): ToolDefinition
     body: receiptedBody("ACP_DELEGATE", options.record, async (execution, allow) => {
       // Every refusal before the prompt is sent started nothing: a definite failure, so the journal settles it as not
       // applied instead of leaving an unknown outcome that would block this agent's next consequential call.
-      const refuse = (reason: string): never => { throw new DefiniteFailureError(`acp_delegate refused: ${reason}`); };
+      const refuse = (reason: string): never => {
+        const refusal = new NativeToolRefusal("acp_delegate", reason);
+        throw new DefiniteFailureError(refusal.message, { cause: refusal });
+      };
       const parsed = argsSchema.safeParse(execution.arguments);
       if (!parsed.success) return refuse("the arguments must be a delegate id and a prompt");
       const args = parsed.data;

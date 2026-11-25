@@ -17,7 +17,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { runAcpDelegate } from "../acp/client/acpDelegateClient.js";
+import { AcpDelegateRefused, runAcpDelegate } from "../acp/client/acpDelegateClient.js";
 import { openAuditLog, type AuditLog } from "../acp/client/auditLog.js";
 import { loadVerifiedHosts, type CrossVendorRule } from "../acp/client/hostsConfig.js";
 import { resolvedTrialRoute, type TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
@@ -135,9 +135,10 @@ async function acpReview(workspace: string, delegateId: string, text: string, lo
   // No hooks beyond the record: every permission request is answered no, and no file or terminal access is offered.
   const result = await runAcpDelegate({ workspace, hostsDigest: hosts.digest, delegate, hooks: { record: row => log.append(row) },
     prompt: `${judgeSystemPrompt(REVIEW_RUBRIC, nonce)}\n\n${judgeUserPrompt(text)}` });
-  const parsed = parseJudgeReply(result.text, nonce);
+  // A delegate that did not finish its turn gave no verdict, whatever its partial text says.
+  const parsed = result.stopReason === "end_turn" ? parseJudgeReply(result.text, nonce) : null;
   return { verdict: (parsed === "fail" ? "finding" : parsed === "pass" ? "no-finding" : "no-verdict") as ReviewVerdict,
-    resultSha256: sha256Hex(result.text), hostsDigest: hosts.digest };
+    resultSha256: sha256Hex(result.text), hostsDigest: hosts.digest, stopReason: result.stopReason };
 }
 
 /**
@@ -185,9 +186,13 @@ async function reviewInto(log: AuditLog, input: { readonly workspace: string; re
     log.append({ auditType: "CROSS_VENDOR_REVIEW", ...base, reviewerRoute: actual, verdict: review.verdict, reviewerSessionId: review.sessionId });
     return { recorded: "review", verdict: review.verdict, reason: review.detail, authorRoutes: authors, reviewerRoute: actual, reviewerSessionId: review.sessionId };
   }
-  const review = await acpReview(workspace, input.reviewer.delegateId, text, log);
-  log.append({ auditType: "CROSS_VENDOR_REVIEW", ...base, verdict: review.verdict, reviewerSessionId: null, reviewerResultSha256: review.resultSha256 });
+  let review: Awaited<ReturnType<typeof acpReview>>;
+  try { review = await acpReview(workspace, input.reviewer.delegateId, text, log); }
+  catch (error) { if (error instanceof AcpDelegateRefused) return refuse(error.message); throw error; }
+  log.append({ auditType: "CROSS_VENDOR_REVIEW", ...base, verdict: review.verdict, reviewerSessionId: null, reviewerResultSha256: review.resultSha256,
+    reviewerStopReason: review.stopReason });
   return { recorded: "review", verdict: review.verdict,
-    reason: review.verdict === "no-verdict" ? "the delegate's reply had no verdict line with this review's code" : `the delegate's reply said ${review.verdict}`,
+    reason: review.stopReason !== "end_turn" ? `the delegate stopped (${review.stopReason}) before it gave a verdict`
+      : review.verdict === "no-verdict" ? "the delegate's reply had no verdict line with this review's code" : `the delegate's reply said ${review.verdict}`,
     authorRoutes: authors, reviewerRoute, reviewerSessionId: null };
 }

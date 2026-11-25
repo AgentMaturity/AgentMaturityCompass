@@ -1,4 +1,4 @@
-import type { ToolBody, ToolBodyResult, ToolExecution } from "../../toolTypes.js";
+import { DefiniteFailureError, type ToolBody, type ToolBodyResult, type ToolExecution } from "../../toolTypes.js";
 import { EgressBlocked } from "../../../residency/checkEgress.js";
 import { NativeToolRefusal } from "./originPolicy.js";
 
@@ -36,7 +36,9 @@ export function receiptedBody(auditType: string, record: NativeReceiptRecorder,
       return await body(execution, allow);
     } catch (error: unknown) {
       if (!recorded && execution.effectiveMode !== "SIMULATE") {
-        record(execution, { auditType, decision: error instanceof NativeToolRefusal || error instanceof EgressBlocked ? "deny" : "fail",
+        // A refusal may be wrapped as a definite failure (nothing started), so the journal settles it as not applied.
+        const refusal = error instanceof DefiniteFailureError && error.cause instanceof NativeToolRefusal ? error.cause : error;
+        record(execution, { auditType, decision: refusal instanceof NativeToolRefusal || refusal instanceof EgressBlocked ? "deny" : "fail",
           reason: error instanceof Error ? error.message : String(error) });
       }
       throw error;

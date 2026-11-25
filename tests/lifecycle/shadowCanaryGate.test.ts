@@ -1,71 +1,28 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import YAML from "yaml";
 import { admitNativeSessionAtOpen } from "../../src/lifecycle/admitNativeUpdate.js";
 import {
   admittedEarlier, CANARY_ASSIGNMENT_AUDIT, CANARY_SHADOW_AUDIT, canaryArm, canaryChangeOf, canaryStreamExists, candidateRefusal, changeCanary,
   describeCanaryRows, isShadowSession, planCanary, readCanaryState
 } from "../../src/lifecycle/canaryPlan.js";
-import { installNativeUpdatePolicy, removeNativeUpdatePolicy, requestNativeUpdateApproval } from "../../src/lifecycle/nativeUpdatePolicy.js";
+import { removeNativeUpdatePolicy } from "../../src/lifecycle/nativeUpdatePolicy.js";
 import { canaryDriftReport, windowDriftReport } from "../../src/lifecycle/trafficDrift.js";
 import { readLatestDriftReport } from "../../src/lifecycle/trafficDriftRecord.js";
-import { manifestDigest, type AgentVersionManifest } from "../../src/lifecycle/versionManifest.js";
+import { manifestDigest } from "../../src/lifecycle/versionManifest.js";
 import { SessionService } from "../../src/session/sessionService.js";
-import { AGENT_ENV_MARKERS } from "../../src/vault/operatorContext.js";
-import { AGENT, AUDITOR, cleanupGovernanceFixtures, decideBound, governanceFixture, loginAs, OWNER } from "../governor/governanceFixture.js";
-import { manifest } from "./lifecycleFixture.js";
+import { AGENT, cleanupGovernanceFixtures, loginAs } from "../governor/governanceFixture.js";
+import { audits, baseline, candidate, owner, planInput, start } from "./canaryFixture.js";
 
 /**
  * HP-42 canary gate and drift around shadow runs: plan and change refusals, the candidate arm, assignment rows that
  * shadow sessions never write, the session lines `session show` prints, and the drift reports that can hold a canary.
  */
-const baseline = manifest();
-const candidate = manifest({ compositionDigest: "candidate-composition" });
-const policy = (enforcement: string) => Buffer.from(YAML.stringify({ schema: "amc.a4-update-policy/v2", channel: "stable", versionPin: null,
-  approvalRequired: true, windows: null, autoRollbackOn: [], enforcement }));
 
 afterEach(() => {
   cleanupGovernanceFixtures();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
-
-async function owner(enforcement: string | null = "notify", grant = true) {
-  for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, undefined);
-  const { workspace } = governanceFixture();
-  const { tokenFile } = loginAs(workspace, "canary-owner", ["OWNER"]);
-  if (enforcement !== null) await installNativeUpdatePolicy({ workspace, sessionTokenFile: tokenFile, bytes: policy(enforcement) });
-  if (grant && enforcement !== null) decideBound(workspace, await requestNativeUpdateApproval({ workspace, sessionTokenFile: tokenFile, manifest: candidate }), [OWNER, AUDITOR]);
-  return { workspace, tokenFile };
-}
-
-const planInput = (workspace: string, sessionTokenFile: string, overrides: Record<string, unknown> = {}) => ({
-  workspace, agentId: AGENT, sessionTokenFile, candidateVersionDigest: manifestDigest(candidate), baselineVersionDigest: manifestDigest(baseline),
-  percent: 100, startAt: Date.now() - 60_000, durationMs: 3_600_000, stopConditions: [], shadow: { enabled: false, maxRuns: 0, maxTokens: 0 }, ...overrides
-});
-
-/** Opens a session of `version`, runs canary admission, and returns the refusal text or "admitted" with the session's audit rows. */
-function start(workspace: string, version: AgentVersionManifest | null, options: { turns?: number; error?: boolean; record?: () => never } = {}) {
-  const live = version ?? baseline;
-  const writer = new SessionService(workspace);
-  writer.open({ agentId: AGENT, harnessVersion: live.harnessVersion, compositionDigest: live.compositionDigest, policyDigest: live.policyDigest });
-  let result = "admitted";
-  try {
-    admitNativeSessionAtOpen({ workspace, agentId: AGENT, manifest: () => { if (version === null) throw new Error("no manifest"); return live; },
-      recordUpdate: options.record ?? (row => writer.recordProjectedEvidence(row)), harnessDigest: () => null, sessionId: writer.sessionId,
-      priorRows: () => writer.readEvents() });
-    for (let turn = 0; turn < (options.turns ?? 0); turn += 1) {
-      writer.startTurn({ trigger: "user" }); writer.recordUserMessage("q"); writer.startStep();
-      writer.endStep({ stopReason: "end_turn", usage: null }); writer.endTurn({ reason: options.error ? "error" : "complete" } as never); writer.sealTurn();
-    }
-  } catch (error) { result = (error as Error).message; }
-  const rows = writer.readEvents();
-  writer.close({ reason: "complete" });
-  return { result, rows, sessionId: writer.sessionId };
-}
-
-const audits = (rows: readonly { event_type: string; meta_json: string }[], type: string) =>
-  rows.filter(row => row.event_type === "audit").map(row => JSON.parse(row.meta_json) as Record<string, unknown>).filter(meta => meta.auditType === type);
 
 describe("planning and changing a canary", () => {
   it("refuses plans that are incomplete, ungranted or under the wrong policy", async () => {
@@ -92,20 +49,20 @@ describe("planning and changing a canary", () => {
 
   it("holds, promotes and rolls back only from the allowed states", async () => {
     const { workspace, tokenFile } = await owner();
-    expect(() => changeCanary({ workspace, agentId: AGENT, change: "hold", actor: "o", automatic: false, reason: null })).toThrow("This agent has no canary.");
+    expect(() => changeCanary({ workspace, agentId: AGENT, change: "hold", automatic: false, sessionTokenFile: tokenFile, reason: null })).toThrow("This agent has no canary.");
     planCanary(planInput(workspace, tokenFile));
     expect(canaryStreamExists(workspace, AGENT)).toBe(true);
     expect(() => planCanary(planInput(workspace, tokenFile))).toThrow("This agent has an unfinished canary. Promote it or roll it back first.");
-    expect(() => changeCanary({ workspace, agentId: AGENT, change: "promote", actor: "o", automatic: true, reason: null })).toThrow("Only a hold can be automatic.");
-    expect(() => changeCanary({ workspace, agentId: AGENT, change: "hold", actor: "o", automatic: false, reason: null, expectedSequence: 99 }))
+    expect(() => changeCanary({ workspace, agentId: AGENT, change: "promote", automatic: true, reason: null, evidence: { driftReportSequence: 1, reportSha256: "a".repeat(64), tripped: [] } })).toThrow("Only a hold can be automatic.");
+    expect(() => changeCanary({ workspace, agentId: AGENT, change: "hold", automatic: false, sessionTokenFile: tokenFile, reason: null, expectedSequence: 99 }))
       .toThrow("The canary changed after the drift report was read.");
-    expect(changeCanary({ workspace, agentId: AGENT, change: "hold", actor: "o", automatic: false, reason: "look\nagain" }).change).toMatchObject({ status: "held", reason: "look\\nagain" });
-    expect(() => changeCanary({ workspace, agentId: AGENT, change: "hold", actor: "o", automatic: false, reason: null })).toThrow("A canary that is held cannot be changed with hold.");
-    const promoted = changeCanary({ workspace, agentId: AGENT, change: "promote", actor: "o", automatic: false, reason: null });
+    expect(changeCanary({ workspace, agentId: AGENT, change: "hold", automatic: false, sessionTokenFile: tokenFile, reason: "look\nagain" }).change).toMatchObject({ status: "held", reason: "look\\nagain" });
+    expect(() => changeCanary({ workspace, agentId: AGENT, change: "hold", automatic: false, sessionTokenFile: tokenFile, reason: null })).toThrow("A canary that is held cannot be changed with hold.");
+    const promoted = changeCanary({ workspace, agentId: AGENT, change: "promote", automatic: false, sessionTokenFile: tokenFile, reason: null });
     expect(promoted.change.status).toBe("promoted");
     expect(canaryChangeOf(promoted.change)).toEqual(promoted.change);
     expect(canaryChangeOf({ schema: "other" })).toBeNull();
-    expect(() => changeCanary({ workspace, agentId: AGENT, change: "rollback", actor: "o", automatic: false, reason: null })).toThrow(/promoted cannot be changed with rollback/);
+    expect(() => changeCanary({ workspace, agentId: AGENT, change: "rollback", automatic: false, sessionTokenFile: tokenFile, reason: null })).toThrow(/promoted cannot be changed with rollback/);
   });
 });
 
@@ -117,13 +74,13 @@ describe("the candidate gate at session open", () => {
     const first = start(workspace, candidate);
     expect(first.result).toBe("admitted");
     expect(audits(first.rows, CANARY_ASSIGNMENT_AUDIT).map(meta => [meta.assignedArm, meta.ranArm, meta.decision])).toEqual([["candidate", "candidate", "admit"]]);
-    expect(admittedEarlier(first.rows, readCanaryState(workspace, AGENT)!.change.plan.planId)).toBe(true);
+    expect(admittedEarlier(first.rows, readCanaryState(workspace, AGENT)!.change.plan.planId, manifestDigest(candidate))).toBe(true);
     expect(isShadowSession(first.rows)).toBe(false);
     expect(describeCanaryRows(first.rows)).toEqual([expect.stringMatching(/^Canary canary_[a-f0-9]{24}: assigned candidate, ran candidate version sha256:[a-f0-9]{64} · admitted$/)]);
     expect(start(workspace, candidate).result).toBe("Canary refused this session. The canary reached its candidate session cap.");
     expect(start(workspace, null).result).toBe("Update policy refused this session. The current agent version could not be verified.");
     expect(start(workspace, candidate, { record: () => { throw new Error("x"); } }).result).toBe("Update policy refused this session. AMC could not record the signed update decision.");
-    changeCanary({ workspace, agentId: AGENT, change: "hold", actor: "o", automatic: false, reason: null });
+    changeCanary({ workspace, agentId: AGENT, change: "hold", automatic: false, sessionTokenFile: tokenFile, reason: null });
     const held = start(workspace, candidate);
     expect(held.result).toBe("Canary refused this session. The canary is on hold, so the candidate version takes no new sessions.");
     expect(describeCanaryRows(held.rows)[0]).toMatch(/assigned candidate, ran candidate .* · refused · The canary is on hold/);

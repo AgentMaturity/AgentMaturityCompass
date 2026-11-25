@@ -93,8 +93,13 @@ function shellQuote(word: string): string {
 
 function workingFolder(workspace: string, delegate: HostsDelegate): { readonly path: string; readonly scratch: boolean } {
   if (delegate.workingDirectory === undefined) return { path: mkdtempSync(join(tmpdir(), "amc-acp-")), scratch: true };
-  const { full } = insideWorkspace(workspace, delegate.workingDirectory);
-  if (!statSync(full).isDirectory()) throw new AcpDelegateRefused(`delegate ${delegate.id}: workingDirectory is not a folder in the workspace`);
+  // A refusal, never a raw error: nothing has started, so the caller can settle the call as not applied.
+  let full: string;
+  try { full = insideWorkspace(workspace, delegate.workingDirectory).full; }
+  catch (error) { throw new AcpDelegateRefused(`delegate ${delegate.id}: workingDirectory is refused (${error instanceof Error ? error.message : String(error)})`); }
+  let folder = false;
+  try { folder = statSync(full).isDirectory(); } catch { /* missing: not a folder */ }
+  if (!folder) throw new AcpDelegateRefused(`delegate ${delegate.id}: workingDirectory is not a folder in the workspace`);
   return { path: full, scratch: false };
 }
 

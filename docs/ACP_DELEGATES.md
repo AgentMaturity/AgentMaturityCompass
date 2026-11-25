@@ -149,11 +149,15 @@ How the vendors are known:
 
 The review is refused, and the refusal recorded (`CROSS_VENDOR_REVIEW_REFUSED`), when the reviewer is from the same
 vendor as an author, or when either vendor is unknown. A completed review writes `CROSS_VENDOR_REVIEW` with the
-verdict: `finding`, `no-finding`, or `no-verdict` when the reply had no readable verdict line.
+verdict: `finding`, `no-finding`, or `no-verdict` when the reply had no readable verdict line or the reviewer delegate
+stopped before it finished its turn (its stop reason is recorded). A reviewer delegate whose program changed since it
+was signed is a refused review. `amc eval cross-review` exits with 1 for a refused review and for `no-verdict`, so a
+script never takes a review that did not happen for one that did.
 
 The `review.crossVendor` rule in the hosts file names the review steps (`final-output`, `diff`, `suite-judge`) and
 action classes for which a review must be cross-vendor; each review record says whether the rule asked for it.
 `amc eval cross-review` reads the rule for its two steps. The suite evaluator reads it for `suite-judge`: its judge runs
 on the attempt's own route, which is never another vendor, so with that step named the judge check is not run (reason
-`judge-not-cross-vendor`) and, like an uncalibrated judge, does not count. Nothing reviews tool calls of the named
+`judge-not-cross-vendor`). Unlike an uncalibrated judge it still counts as not run: a criterion that includes it is
+not run too, never passed, so naming the step can stop a pass and never add one. Nothing reviews tool calls of the named
 action classes as they happen.
