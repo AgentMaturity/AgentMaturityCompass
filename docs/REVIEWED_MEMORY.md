@@ -8,24 +8,29 @@ Reasoning memory (`amc memory writeback`, `POST /api/v1/memory/reasoning/writeba
 - The `status` field is not trusted: anyone who can write the agent's `.amc` folder can edit it. An item loads only when all of these hold:
   1. its fields hash to the `itemSha256` it stores;
   2. when it has an artifact signature (`<item>.json.sig`, written when the workspace has signing keys), the signature verifies against the workspace key;
-  3. a signed, sealed ledger row names this agent, memory ID and digest: a person's accept (audit type `REASONING_MEMORY_REVIEW`, decision `accept`) or the one-time list of pre-gate items (audit type `REASONING_MEMORY_BASELINE`, below). The rows are checked through the ledger chain up to the newest of them.
+  3. the newest signed, sealed ledger decision about this agent and memory ID approves exactly this digest: a person's accept (audit type `REASONING_MEMORY_REVIEW`, decision `accept`) or an entry in the one-time list of pre-gate items (audit type `REASONING_MEMORY_BASELINE`, below). Rows are applied in ledger order, so a later reject, or a later accept of another digest, cancels every earlier approval of that memory ID, a list entry included. The rows are checked through the ledger chain up to the newest of them, and a malformed row holds every active item.
 - Anything else is held, not loaded: a pending item, an active item no signed row names, an item whose digest or signature does not check out, a file that cannot be read or parsed, and every active item when the signed rows cannot be verified. `amc memory retrieve --pending` lists each held item with the reason, its digest and its text on one line. Rejected and expired items are never loaded and are not listed.
 - A writeback that repeats an existing lesson merges into it. A pending or rejected item keeps its status; an accepted item changes, so it goes back to pending and needs review again.
 - `amc memory show <id>` shows one item in full with its digest.
-- `amc memory show <id> --accept <digest>` makes the item active and signs the decision; `--reject <digest>` marks it rejected, removes its summary text and signs the decision. The digest is the one `show` printed, and is required. The fingerprint of a rejected item stays, so the same lesson written again merges into it and stays out of retrieval.
+- `amc memory show <id> --accept <digest>` makes the item active and signs the decision (it also accepts, one by one, an active item that does not load, such as an old item without a verifying signature); `--reject <digest>` marks it rejected, removes its summary text and signs the decision. The digest is the one `show` printed, and is required. The fingerprint of a rejected item stays, so the same lesson written again merges into it and stays out of retrieval.
 
-Accept and reject are person-only. They refuse in agent mode, in a shell that carries a coding agent's marker, without a terminal on stdin and with `AMC_NO_SIGN=1`. They refuse when the item on disk is not pending, its digest is not the one given, its fields do not match its digest, or its artifact signature does not verify. The signed row carries the decision, the agent and memory IDs, the digest reviewed, the digest of the resulting item, the fingerprint and the SHA-256 of the summary, never the text. It is written first; the item is then written only if the file still holds the reviewed item, so an item swapped after `show` is never accepted. There is no API route for accept or reject.
+Accept and reject are person-only. They refuse in agent mode, in a shell that carries a coding agent's marker, without a terminal on stdin and with `AMC_NO_SIGN=1`. They refuse when the item on disk is neither pending nor active, its digest is not the one given, its fields do not match its digest, or its artifact signature does not verify. The signed row carries the decision, the agent and memory IDs, the digest reviewed, the digest of the resulting item, the fingerprint and the SHA-256 of the summary, never the text. It is written first; the item is then written only if the file still holds the reviewed item, so an item swapped after `show` is never accepted. There is no API route for accept or reject.
 
 ## Existing memory
 
 Items written before this change were never reviewed, and an item planted by hand can claim to be old, so `status: "active"` alone no longer loads anything. Run once, as a person, right after upgrading:
 
 ```bash
-amc memory retrieve --pending            # read what is held, including the old active items
-amc memory retrieve --record-existing    # sign the list of active items whose digest and signature check out
+amc memory retrieve --pending                       # read what is held, including the old active items
+amc memory retrieve --record-existing               # print the list it would sign, and its list digest
+amc memory retrieve --record-existing <listSha256>  # sign exactly that list
 ```
 
-`--record-existing` signs one ledger row with each listed item's ID and digest, and refuses a second time for the same agent, so no later item can join the list. **Until a person runs it, items written before this change are held and do not load** (they are listed by `--pending` with the reason). This is a deliberate break from "nothing that loaded before stops loading": the moment the gate first applies cannot be made safe automatically, because an agent could have created items before any list existed. Read the list before signing it; the command lists every active item that checks out, including one planted before you ran it.
+Without a digest, `--record-existing` only prints: each item's ID, digest, written time and summary on one line, the items left off the list with the reason, and the SHA-256 of the list (the sorted IDs and digests). With the digest it signs one ledger row carrying the list and its digest, under the same person-at-a-terminal rules as accept, and only when the items on disk still give that digest. It refuses a second time for the same agent, so no later item can join the list.
+
+Only active items whose digest checks out and whose artifact signature verifies against the workspace key go on the list. An item without a verifying signature (for example one written while the workspace had no signing keys, or one planted by hand) is left off and needs its own `amc memory show <id> --accept <digest>`.
+
+**What signing vouches for:** that you read every listed item and want each to load for every consumer it names. The signature check shows that AMC's own writer, with this workspace's key, wrote the item; it does not show that the text is harmless, and someone who held the key could have signed a planted item. **Until a person signs the list, items written before this change are held and do not load** (they are listed by `--pending` with the reason). This is a deliberate break from "nothing that loaded before stops loading": the moment the gate first applies cannot be made safe automatically, because an agent could have created items before any list existed.
 
 ## Limits, stated plainly
 
@@ -33,6 +38,7 @@ amc memory retrieve --record-existing    # sign the list of active items whose d
 - AMC's native agent loop does not inject reasoning memory into model prompts. Its readers today are `amc memory retrieve`, the API and the Studio memory panel; the consumer names are labels a caller passes, and no scoring or fixer code reads the store itself.
 - Someone who holds the workspace signing keys can write rows and signatures that pass these checks. The gate stops an agent that can write item files, not a key holder.
 - Each retrieval verifies the ledger chain up to the newest review row, so it costs a ledger verification. Workspaces without signing keys write items without artifact signatures; those items rely on the digest and the signed row alone.
+- The review screens print an item ID only in the form AMC writes (`mem_` and 16 hex characters) and a digest only as 64 hex characters, otherwise `(invalid)`; every other text from an item file is shown with control and direction characters escaped. `--json` output is JSON, which escapes control characters.
 - Review records who reviewed only as "a person at a terminal"; it does not name a signed-in user and does not use the two-reviewer approval chain.
 - Pending items expire at their TTL like any other item. An expired pending item keeps its text until it is removed by hand.
 

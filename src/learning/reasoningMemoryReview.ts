@@ -3,10 +3,11 @@ import { openLedger } from "../ledger/ledger.js";
 import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import { listReasoningMemoryEntries, reasoningMemoryItemFile, reviewedReasoningMemoryItem, saveReviewedReasoningMemoryItem,
   type ReasoningMemoryItem } from "./reasoningMemory.js";
-import { BASELINE_AUDIT_TYPE, BASELINE_SESSION_PREFIX, gateReasoningMemory, itemIntegrityProblem, readMemoryApprovals, REVIEW_AUDIT_TYPE,
+import { BASELINE_AUDIT_TYPE, BASELINE_SESSION_PREFIX, gateReasoningMemory, hasVerifyingSignature, itemIntegrityProblem, readMemoryApprovals, REVIEW_AUDIT_TYPE,
   REVIEW_SESSION_PREFIX, type HeldReasoningMemory } from "./reasoningMemoryGate.js";
 
 /**
@@ -39,7 +40,8 @@ export function reviewReasoningMemory(input: { workspace: string; agentId?: stri
   const entry = listReasoningMemoryEntries(input.workspace, agentId).find((candidate) => candidate.file === file);
   const item = entry?.item;
   if (!item || item.memoryId !== input.memoryId || item.agentId !== agentId) throw new Error(`Memory item ${input.memoryId} was not found or cannot be read.`);
-  if (item.status !== "pending") throw new Error(`Memory item ${item.memoryId} is ${item.status}, not pending review.`);
+  // An active item that does not load (written before the gate, without a verifying signature) is accepted one by one too.
+  if (item.status !== "pending" && item.status !== "active") throw new Error(`Memory item ${item.memoryId} is ${item.status}, not pending or active.`);
   if (item.itemSha256 !== input.reviewedSha256) throw new Error(`Memory item ${item.memoryId} is not the item you reviewed (its digest is now ${item.itemSha256}). Show it again.`);
   const problem = itemIntegrityProblem(input.workspace, file, item);
   if (problem) throw new Error(`Memory item ${item.memoryId} cannot be reviewed: ${problem}.`);
@@ -49,20 +51,50 @@ export function reviewReasoningMemory(input: { workspace: string; agentId?: stri
   return { item: saveReviewedReasoningMemoryItem(input.workspace, item.itemSha256, updated), auditEventId };
 }
 
+export interface ExistingMemoryList {
+  agentId: string;
+  /** sha256 of the canonical [{ memoryId, itemSha256 }] list: what the person passes back to sign. */
+  listSha256: string;
+  items: Array<{ memoryId: string; itemSha256: string; createdAt: string; summary: string }>;
+  /** Active items left off the list, with why; each needs its own accept. */
+  excluded: Array<{ memoryId: string; itemSha256: string; reason: string }>;
+}
+
 /**
- * The one-time, person-run list of the items that were active before the gate. Only active items whose digest and
- * signature check out are listed; the person should read them first (amc memory retrieve --pending). Refuses when a
- * list for this agent already exists, so a later item can never join it.
+ * The list `--record-existing` would sign: active items of this agent whose digest checks out and whose artifact
+ * signature verifies. Items without a verifying signature are left off and need a per-item accept.
  */
-export function recordExistingReasoningMemory(workspace: string, agentId?: string): { items: Array<{ memoryId: string; itemSha256: string }>; auditEventId: string } {
-  assertPerson(workspace, "record the existing memory list");
+export function previewExistingReasoningMemory(workspace: string, agentId?: string): ExistingMemoryList {
   const agent = resolveAgentId(workspace, agentId ?? "default");
-  if (readMemoryApprovals(workspace).baselineAgents.has(agent)) throw new Error(`A list of pre-gate memory items for ${agent} was already recorded.`);
-  const items = listReasoningMemoryEntries(workspace, agent)
-    .flatMap(({ file, item }) => item && item.status === "active" && item.agentId === agent && !itemIntegrityProblem(workspace, file, item)
-      ? [{ memoryId: item.memoryId, itemSha256: item.itemSha256 }] : []);
-  if (items.length > MAX_BASELINE_ITEMS) throw new Error(`More than ${MAX_BASELINE_ITEMS} active items; review them one by one instead.`);
-  return { items, auditEventId: signRow(workspace, BASELINE_SESSION_PREFIX, { auditType: BASELINE_AUDIT_TYPE, subjectId: agent, agentId: agent, items }) };
+  const items: ExistingMemoryList["items"] = [];
+  const excluded: ExistingMemoryList["excluded"] = [];
+  for (const { file, item } of listReasoningMemoryEntries(workspace, agent)) {
+    if (!item || item.status !== "active") continue;
+    const problem = !/^mem_[a-f0-9]{16}$/.test(String(item.memoryId)) ? "the item ID is not one AMC writes"
+      : item.agentId !== agent ? "the item names another agent" : itemIntegrityProblem(workspace, file, item)
+      ?? (hasVerifyingSignature(workspace, file) ? null : "the item has no verifying artifact signature; accept it on its own");
+    if (problem) excluded.push({ memoryId: item.memoryId, itemSha256: item.itemSha256, reason: problem });
+    else items.push({ memoryId: item.memoryId, itemSha256: item.itemSha256, createdAt: item.createdAt, summary: item.summary });
+  }
+  items.sort((a, b) => a.memoryId.localeCompare(b.memoryId));
+  const listSha256 = sha256Hex(canonicalize(items.map(({ memoryId, itemSha256 }) => ({ memoryId, itemSha256 }))));
+  return { agentId: agent, listSha256, items, excluded };
+}
+
+/**
+ * Signs the one-time list of pre-gate items, only when the list on disk still hashes to `listSha256`, the digest the
+ * person read with the preview. Refuses when a list for this agent already exists, so a later item can never join it.
+ */
+export function recordExistingReasoningMemory(workspace: string, agentId: string | undefined, listSha256: string): ExistingMemoryList & { auditEventId: string } {
+  assertPerson(workspace, "record the existing memory list");
+  if (!/^[a-f0-9]{64}$/.test(listSha256)) throw new Error("Give the list digest that amc memory retrieve --record-existing printed (64 hex characters).");
+  const list = previewExistingReasoningMemory(workspace, agentId);
+  if (readMemoryApprovals(workspace).baselineAgents.has(list.agentId)) throw new Error(`A list of pre-gate memory items for ${list.agentId} was already recorded.`);
+  if (list.listSha256 !== listSha256) throw new Error(`The items on disk changed since you read the list (its digest is now ${list.listSha256}). Read it again.`);
+  if (list.items.length > MAX_BASELINE_ITEMS) throw new Error(`More than ${MAX_BASELINE_ITEMS} active items; review them one by one instead.`);
+  const items = list.items.map(({ memoryId, itemSha256 }) => ({ memoryId, itemSha256 }));
+  return { ...list, auditEventId: signRow(workspace, BASELINE_SESSION_PREFIX, { auditType: BASELINE_AUDIT_TYPE, subjectId: list.agentId,
+    agentId: list.agentId, listSha256, items }) };
 }
 
 function signRow(workspace: string, prefix: string, meta: Record<string, unknown>): string {

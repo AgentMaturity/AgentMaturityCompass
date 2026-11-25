@@ -698,13 +698,13 @@ export function reviewedReasoningMemoryItem(item: ReasoningMemoryItem, decision:
 }
 
 /**
- * HP-18: write the reviewed item after its decision was signed. The file must still hold the pending item whose digest
+ * HP-18: write the reviewed item after its decision was signed. The file must still hold the item whose digest
  * the person reviewed and the signed row names; anything else refuses.
  */
 export function saveReviewedReasoningMemoryItem(workspace: string, reviewedSha256: string, updated: ReasoningMemoryItem): ReasoningMemoryItem {
   const file = reasoningMemoryItemFile(workspace, updated.agentId, updated.memoryId);
   const current = loadItemFile(file);
-  if (!current || current.status !== "pending" || current.itemSha256 !== reviewedSha256 || itemIntegrityProblem(workspace, file, current)) {
+  if (!current || (current.status !== "pending" && current.status !== "active") || current.itemSha256 !== reviewedSha256 || itemIntegrityProblem(workspace, file, current)) {
     throw new Error(`Memory item ${updated.memoryId} changed after you reviewed it; nothing was changed. Show it again and review the new digest.`);
   }
   return saveItem(workspace, updated);

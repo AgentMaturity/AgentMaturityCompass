@@ -11,6 +11,15 @@ import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
  * `show <id> --accept|--reject <digest>` records a person's decision in a signed ledger row before the item loads
  * (accept) or loses its text (reject). `retrieve --record-existing` signs the one-time list of pre-gate items.
  */
+// HP-18: every field below comes from an item file someone may have planted, so IDs and digests print only in the
+// shape AMC writes and every other string goes through the terminal escaping helpers. --json output needs neither:
+// JSON.stringify writes control characters as \u escapes.
+const INVALID = "(invalid)";
+const id = (value: unknown) => typeof value === "string" && /^mem_[a-f0-9]{16}$/.test(value) ? value : INVALID;
+const digest = (value: unknown) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value) ? value : INVALID;
+const text = (value: unknown, max = 256) => oneLineText(typeof value === "string" ? value : JSON.stringify(value ?? null) ?? "", max);
+const failWith = (error: unknown): never => { console.error(chalk.red(text(toErrorMessage(error), 2000))); process.exit(1); };
+
 export function registerMemoryCommands(program: Command, activeAgent: () => string | undefined): void {
   const memory = program.command("memory").description("Memory maturity assessment and management");
   memory.command("assess <agentId>").description("Full memory maturity assessment").option("--json", "JSON output").action(async (agentId: string, opts: { json?: boolean }) => {
@@ -47,8 +56,7 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
         return;
       }
       for (const receipt of result.receipts) {
-        const memory = receipt.memoryId ?? "none";
-        console.log(`${receipt.decision}: ${memory} (${receipt.reason})`);
+        console.log(`${text(receipt.decision)}: ${receipt.memoryId === null ? "none" : id(receipt.memoryId)} (${text(receipt.reason, 1000)})`);
       }
     });
   memory
@@ -59,18 +67,24 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
     .option("--query <text>", "filter memory by text or evidence ref")
     .option("--limit <n>", "maximum items", "20")
     .option("--pending", "list items held from loading (waiting for review, unverified or unreadable), with the reason")
-    .option("--record-existing", "one time, as a person: sign the list of items that were active before review was required, so they keep loading")
+    .option("--record-existing [listSha256]", "one time, as a person: print the items written before review was required; with the list digest it printed, sign that list so they keep loading")
     .option("--json", "print JSON")
-    .action(async (opts: { agent?: string; consumer?: string; query?: string; limit?: string; pending?: boolean; recordExisting?: boolean; json?: boolean }) => {
-      if (opts.recordExisting) {
-        const { recordExistingReasoningMemory } = await import("./learning/reasoningMemoryReview.js");
+    .action(async (opts: { agent?: string; consumer?: string; query?: string; limit?: string; pending?: boolean; recordExisting?: boolean | string; json?: boolean }) => {
+      if (opts.recordExisting !== undefined) {
+        const { previewExistingReasoningMemory, recordExistingReasoningMemory } = await import("./learning/reasoningMemoryReview.js");
         try {
-          const out = recordExistingReasoningMemory(process.cwd(), opts.agent ?? activeAgent());
-          if (opts.json) console.log(JSON.stringify(out, null, 2));
-          else console.log(chalk.green(`Signed the list of ${out.items.length} pre-gate memory item(s) (record ${out.auditEventId}).`));
+          const agentId = opts.agent ?? activeAgent();
+          const signing = typeof opts.recordExisting === "string";
+          const out = typeof opts.recordExisting === "string"
+            ? recordExistingReasoningMemory(process.cwd(), agentId, opts.recordExisting) : previewExistingReasoningMemory(process.cwd(), agentId);
+          if (opts.json) { console.log(JSON.stringify(out, null, 2)); return; }
+          for (const item of out.items) console.log(`${id(item.memoryId)} digest ${digest(item.itemSha256)} written ${text(item.createdAt, 64)} signature verifies\n  ${text(item.summary, 200)}`);
+          for (const item of out.excluded) console.log(chalk.yellow(`not listed: ${id(item.memoryId)} digest ${digest(item.itemSha256)}: ${text(item.reason, 500)}`));
+          console.log(signing ? chalk.green(`Signed the list of ${out.items.length} pre-gate memory item(s), digest ${out.listSha256}.`)
+            : `List digest ${out.listSha256} (${out.items.length} item(s)). Signing it vouches that you read each item above and want it to load. `
+              + `To sign: amc memory retrieve --record-existing ${out.listSha256}`);
         } catch (error) {
-          console.error(chalk.red(toErrorMessage(error)));
-          process.exit(1);
+          failWith(error);
         }
         return;
       }
@@ -80,8 +94,8 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
         if (opts.json) { console.log(JSON.stringify({ held }, null, 2)); return; }
         if (held.length === 0) console.log("No memory items are held from loading.");
         for (const row of held) {
-          console.log(`${row.memoryId ?? row.file}: ${row.status}: ${row.reason}`);
-          if (row.item) console.log(`  digest ${row.item.itemSha256}\n  ${oneLineText(row.item.summary, 200)}`);
+          console.log(`${row.memoryId === null ? text(row.file, 512) : id(row.memoryId)}: ${text(row.status, 64)}: ${text(row.reason, 1000)}`);
+          if (row.item) console.log(`  digest ${digest(row.item.itemSha256)}\n  ${text(row.item.summary, 200)}`);
         }
         return;
       }
@@ -98,8 +112,8 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
         return;
       }
       for (const item of result.items) {
-        console.log(`${item.memoryId}: ${item.lessonType} confidence=${item.confidence.toFixed(2)} expires=${item.expiresAt}`);
-        console.log(`  ${item.summary}`);
+        console.log(`${id(item.memoryId)}: ${text(item.lessonType, 64)} confidence=${text(item.confidence, 32)} expires=${text(item.expiresAt, 64)}`);
+        console.log(`  ${text(item.summary, 1000)}`);
       }
     });
   memory
@@ -118,10 +132,9 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
           const out = reviewReasoningMemory({ workspace: process.cwd(), agentId: opts.agent ?? activeAgent(), memoryId: selector,
             reviewedSha256: reviewed, decision: opts.accept !== undefined ? "accept" : "reject" });
           if (opts.json) console.log(JSON.stringify(out, null, 2));
-          else console.log(chalk.green(`${out.item.memoryId}: ${out.item.status} (signed record ${out.auditEventId})`));
+          else console.log(chalk.green(`${id(out.item.memoryId)}: ${text(out.item.status, 64)} (signed record ${text(out.auditEventId, 128)})`));
         } catch (error) {
-          console.error(chalk.red(toErrorMessage(error)));
-          process.exit(1);
+          failWith(error);
         }
         return;
       }
@@ -135,9 +148,9 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
         console.log(JSON.stringify(item, null, 2));
         return;
       }
-      console.log(`${item.memoryId}: ${item.lessonType} ${item.status}`);
-      console.log(`Digest: ${item.itemSha256}`);
-      console.log(item.status === "pending" ? escapeTerminalControls(item.summary) : item.summary);
-      console.log(`Evidence: ${item.evidenceRefs.map((ref) => ref.ref).join(", ")}`);
+      console.log(`${id(item.memoryId)}: ${text(item.lessonType, 64)} ${text(item.status, 64)}`);
+      console.log(`Digest: ${digest(item.itemSha256)}`);
+      console.log(escapeTerminalControls(typeof item.summary === "string" ? item.summary : text(item.summary, 2000)));
+      console.log(`Evidence: ${Array.isArray(item.evidenceRefs) ? item.evidenceRefs.map((ref) => text(ref?.ref, 512)).join(", ") : INVALID}`);
     });
 }
