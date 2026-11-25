@@ -94,8 +94,12 @@ Keys are stable; lanes cite them.
   their signature (D-01). Anthropic requires them back within a tool-use turn. Behaviour of the
   always-on models (Fable, Mythos, Opus 5.5) with tools is not verified against the API. Needs a
   lane: record the signature, send blocks back unchanged within a tool-use turn (found in `routes`).
+  Status: implemented, NOT TESTED (lane `thinking`, branch `rtd/hp-thinking-1125`): signature and redacted data
+  recorded, `anthropic-messages@6`/`@7`, history rule 2; not verified against the live API.
 - HP-54 An aborted partial assistant reply is replayed as history on a same-route retry. The fix
   changes re-derived request bytes, so it needs a versioned projection rule (found in `routes`).
+  Status: implemented, NOT TESTED (lane `thinking`, branch `rtd/hp-thinking-1125`): history rule 2 leaves a
+  retried attempt's partial reply out of the retry; `amc session show` labels it as cut off.
 - HP-55 Session export returns 409 with verification guidance when the session store fails its checks and 404 when verified history has no such session.
   Oversight assessment uses the named agent's evidence-backed diagnostic scores, reports missing evidence explicitly, and returns 404 for an unknown agent in the API.
   The native agent refuses invalid inbox targets before queuing or waking any work. It records up to ten individual refusals, one overflow notice, and the suppressed count at session close.
