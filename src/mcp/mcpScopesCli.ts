@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import type { Command } from "commander";
 import { isActionClass } from "../governor/actionCatalog.js";
 import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
-import { loadNativeMcpConfiguration, NativeMcpConfigError, nativeMcpConfigurationBytes, recordProjectMcpReview, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
+import { loadNativeMcpConfiguration, NativeMcpConfigError, nativeMcpConfigurationBytes, recordAcceptedMcpBinding, recordProjectMcpReview, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import type { ActionClass } from "../types.js";
 import { jsonForTerminal, MCP_ADD_DEFAULT_CLASS, shownServerText } from "./mcpAddReview.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
@@ -164,6 +164,7 @@ export function registerMcpScopeCommands(mcp: Command): void {
         writeFileAtomic(`${path}.sig`, prepared.signatureBytes, 0o600);
         const [entry] = resolveScopedMcpSelection(process.cwd(), [`${scope}:${id}`], dirsFor({})).entries;
         if (scope === "project" && loaded.config.reviewGeneration !== undefined) recordProjectMcpReview(process.cwd(), loaded);
+        recordAcceptedMcpBinding(process.cwd(), loaded);
         const evidenceSession = loaded.config.pin ? recordNativeMcpPinAudit(process.cwd(), {
           serverId: id, configDigest: prepared.digestSha256, status: "created", pinLabel: nativeMcpPinLabel(nativeMcpPinState(loaded.config)),
         }) : null;

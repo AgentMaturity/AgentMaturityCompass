@@ -338,19 +338,29 @@ export function recordProjectMcpReview(workspace: string, loaded: LoadedNativeMc
   catch { return refuse("Project MCP review rollback protection refused this generation. Review the server again.", "mcp-config-tampered"); }
 }
 
-// Set once a review here binds the signed grants to the config bytes. From then on, on this machine, an unbound grant
-// or an unpinned config for that server is an older copy, never "reviewed before pinning". Same-user state: see docs.
-const mcpBindingSeenKey = (workspace: string, serverId: string) => `native-mcp-binding-seen:${workspaceScope(workspace)}:${serverId}`;
+// Set once a review binds the signed grants to the config bytes. From then on, on this machine, an unbound grant or
+// an unpinned config for that server is an older copy, never "reviewed before pinning". The key is the config's own
+// directory (user scope: the user MCP folder, shared by every workspace; project scope: the workspace's folder), so a
+// user-scope mark applies wherever that file can be mounted. Same-user state: see docs.
+const mcpBindingSeenKey = (loaded: LoadedNativeMcpConfiguration) =>
+  `native-mcp-binding-seen:${workspaceScope(dirname(loaded.path))}:${loaded.config.server.id}`;
 const MCP_BINDING_SEEN = sha256Hex("native-mcp-binding-seen");
 
-export function recordMcpBindingSeen(workspace: string, serverId: string): void {
-  recordHighWater(mcpBindingSeenKey(workspace, serverId), 1, MCP_BINDING_SEEN);
+export function recordMcpBindingSeen(loaded: LoadedNativeMcpConfiguration): void {
+  recordHighWater(mcpBindingSeenKey(loaded), 1, MCP_BINDING_SEEN);
+}
+
+/** Record the mark wherever a valid bound, pinned and signed review is accepted (sign, mount), not only at mcp add. */
+export function recordAcceptedMcpBinding(workspace: string, loaded: LoadedNativeMcpConfiguration,
+  snapshot: VerifiedToolsConfigSnapshot = loadVerifiedToolsConfigSnapshot(workspace, undefined, { contained: true })): void {
+  if (loaded.config.pin !== undefined && nativeMcpGrantBindingStatus(loaded, snapshot) === true
+    && nativeMcpConfigSignatureStatus(workspace, loaded) === true) recordMcpBindingSeen(loaded);
 }
 
 /** "refused" when this machine saw a bound review and this one is unbound; null when no mark exists here. */
-export function mcpBindingRollbackStatus(workspace: string, loaded: LoadedNativeMcpConfiguration, binding: boolean | null): "checked" | "refused" | null {
+export function mcpBindingRollbackStatus(loaded: LoadedNativeMcpConfiguration, binding: boolean | null): "checked" | "refused" | null {
   let seen: boolean;
-  try { seen = readHighWater(mcpBindingSeenKey(workspace, loaded.config.server.id)) !== null; }
+  try { seen = readHighWater(mcpBindingSeenKey(loaded)) !== null; }
   catch { return "refused"; } // An unreadable state is also a refusal.
   if (!seen) return null;
   return binding === true && loaded.config.pin !== undefined ? "checked" : "refused";
@@ -378,7 +388,7 @@ function assertMcpConfigReview(loaded: LoadedNativeMcpConfiguration, workspace: 
       : "The MCP config needs a valid BUNDLE signature over the exact config bytes. Review the server again.";
     return refuse(signature === false && !aliases ? message("config-signature-invalid", refusal) : refusal, "mcp-config-unreviewed");
   }
-  if (mcpBindingRollbackStatus(workspace, loaded, binding) === "refused") {
+  if (mcpBindingRollbackStatus(loaded, binding) === "refused") {
     return refuse(message("config-rollback-refused", MCP_ROLLBACK_WORDS), "mcp-config-tampered");
   }
   const project = loadedMcpProjectRoot(loaded);
@@ -452,7 +462,9 @@ export async function resolveNativeMcpServer(config: NativeMcpConfiguration,
   options: Parameters<typeof resolveNativeMcpServerValues>[1]): Promise<NativeMcpServer> {
   const loaded = loadedConfigurations.get(config);
   if (loaded) {
-    assertMcpConfigReview(loaded, options.workspace, loadVerifiedToolsConfigSnapshot(options.workspace, undefined, { contained: true }));
+    const snapshot = loadVerifiedToolsConfigSnapshot(options.workspace, undefined, { contained: true });
+    assertMcpConfigReview(loaded, options.workspace, snapshot);
+    recordAcceptedMcpBinding(options.workspace, loaded, snapshot);
     const project = loadedMcpProjectRoot(loaded);
     if (project !== null && config.reviewGeneration !== undefined) recordProjectMcpReview(project, loaded);
   } else if (config.pin) {

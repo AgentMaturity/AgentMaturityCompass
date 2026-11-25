@@ -83,7 +83,7 @@ export function scopedProjectSignatureValid(workspace: string, loaded: LoadedNat
 }
 
 function scopedRollbackStatus(workspace: string, scope: McpScope, loaded: LoadedNativeMcpConfiguration, binding: boolean | null): ScopedMcpConfig["rollbackStatus"] {
-  const bound = mcpBindingRollbackStatus(workspace, loaded, binding);
+  const bound = mcpBindingRollbackStatus(loaded, binding);
   if (bound === "refused") return "refused";
   if (scope === "project") return projectMcpRollbackStatus(workspace, loaded);
   return binding === true ? bound ?? "not-checkable" : null;

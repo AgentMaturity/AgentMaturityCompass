@@ -145,7 +145,7 @@ test("after a config-bound review, an unbound grant for that server is refused a
 
   const review = await f.publish("user", pinned);
   f.signTools(review.sha256);
-  recordMcpBindingSeen(f.workspace, "fixture"); // what amc mcp add records after it signs the bound grant
+  recordMcpBindingSeen(loadNativeMcpConfiguration(review.path)); // what amc mcp add records after it signs the bound grant
   expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ reviewBindingValid: true, rollbackStatus: "checked" });
 
   writeFileSync(toolsConfigPath(f.workspace), legacyTools.config);
@@ -167,13 +167,13 @@ test("a server never reviewed under pinning still mounts, and a machine without 
   const f = fixture();
   const earlier = await f.publish("project", config);
   f.signTools();
-  recordMcpBindingSeen(f.workspace, "other-server");
   expect(listScopedMcpConfigs(f.workspace, f.dirs).entries[0]).toMatchObject({ rollbackStatus: "not-checkable", reviewBindingValid: null });
   expect(resolveScopedMcpSelection(f.workspace, ["project:fixture"], f.dirs).entries).toHaveLength(1);
 
-  const current = await f.publish("project", { ...pinned, reviewGeneration: nextProjectMcpReviewGeneration(f.workspace, "fixture") });
+  const reviewedConfig = { ...pinned, reviewGeneration: nextProjectMcpReviewGeneration(f.workspace, "fixture") };
+  const current = await f.publish("project", reviewedConfig);
   f.signTools(current.sha256);
-  recordMcpBindingSeen(f.workspace, "fixture");
+  recordMcpBindingSeen(loadNativeMcpConfiguration(current.path));
   await resolveNativeMcpServer(loadNativeMcpConfiguration(current.path).config, { workspace: f.workspace });
   f.signTools();
   writeFileSync(earlier.path, earlier.bytes);

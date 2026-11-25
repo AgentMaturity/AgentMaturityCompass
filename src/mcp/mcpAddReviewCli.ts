@@ -96,8 +96,9 @@ function publishMcpReview(input: McpAddReviewInput, reviewed: NativeMcpConfigura
   const written = writeScopedMcpConfig(input.dirs, input.scope, reviewed, true);
   const signaturePath = `${written.path}.sig`;
   writeFileAtomic(signaturePath, signatureBytes, 0o600);
-  recordMcpBindingSeen(input.workspace, input.config.server.id);
-  if (input.scope === "project") recordProjectMcpReview(input.workspace, loadNativeMcpConfiguration(written.path, written.sha256, { noFollow: true }));
+  const loaded = loadNativeMcpConfiguration(written.path, written.sha256, { noFollow: true });
+  recordMcpBindingSeen(loaded);
+  if (input.scope === "project") recordProjectMcpReview(input.workspace, loaded);
   const pinState = nativeMcpPinState(reviewed);
   const pinLabel = nativeMcpPinLabel(pinState);
   const evidenceSession = recordNativeMcpPinAudit(input.workspace, {
