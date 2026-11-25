@@ -210,5 +210,7 @@ export function esignReport(records: RecordCheck[], orphans: SignatureCheck[] = 
 
 /** True when the workspace has anything to report: a policy (any state), a floor selector, or a signature row. */
 export function esignInUse(workspace: string): boolean {
-  return readEsignPolicy(workspace).state !== "absent" || floorEsignSelectors().length > 0 || listEsignatureIds(workspace).length > 0;
+  let floor: string[] = [];
+  try { floor = floorEsignSelectors(); } catch { /* a refused floor is reported by amc managed show; verification reads what is recorded */ }
+  return readEsignPolicy(workspace).state !== "absent" || floor.length > 0 || listEsignatureIds(workspace).length > 0;
 }
