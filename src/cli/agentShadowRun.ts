@@ -27,15 +27,19 @@ const REFUSAL = "not run: this is a shadow run of a canary candidate, which runs
  * including READ_ONLY tools with effects: delegate, workflow, run_code, job_kill, ask_user, todo, plan, skill.load.
  */
 const SHADOW_READS: ReadonlySet<string> = new Set(["fs.read", "ls", "glob", "grep"]);
-/** Run options whose effects happen outside the tool pipeline, or whose input is not the baseline's recorded text. */
-const REFUSED_OPTIONS: readonly [string, string][] = [["image", "--image"], ["audioInput", "--audio-input"], ["validationConfig", "--validation-config"],
-  ["validate", "--validate"], ["validationRepair", "--validation-repair"], ["extension", "--extension"], ["mcpConfig", "--mcp-config"], ["mcp", "--mcp"],
-  ["mcpPrompt", "--mcp-prompt"], ["delegate", "--delegate (or a preset that delegates)"], ["delegateProvider", "--delegate-provider"],
-  ["goalRounds", "--goal-rounds"], ["workflowPlan", "--workflow-plan"], ["workflowRunId", "--workflow-run-id"], ["session", "--session"],
-  ["forkFrom", "--fork-from"], ["keepOpen", "--keep-open"], ["takeoverExpiredWriter", "--takeover-expired-writer"], ["continue", "--continue"],
-  ["steer", "--steer"], ["interactiveSteer", "--interactive-steer"], ["interactiveApprovals", "--interactive-approvals"],
-  ["interactiveAskUser", "--interactive-ask-user"], ["approvalException", "--approval-exception"], ["unsafeUnconfinedShell", "--unsafe-unconfined-shell"],
-  ["webSearchSearxng", "--web-search-searxng"], ["listSkills", "--list-skills"], ["listAgents", "--list-agents"]];
+/**
+ * The only run options a shadow run accepts: route, budget, prompt-profile, tool-mode and approval-gate settings, none of
+ * which has an effect outside the tool pipeline. Every other option set to anything but false (images, audio, validation,
+ * extensions, MCP, delegation, goal rounds, workflows, resume, fork, steering, trust recording, shell opt-in, web search,
+ * listings, and any option added later) is refused, so a new option fails closed until it is reviewed and listed here.
+ */
+const SHADOW_SAFE_OPTIONS: ReadonlySet<string> = new Set(["agent", "stream", "provider", "model", "baseUrl", "credential", "credentialsHome",
+  "credentialsFile", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget", "cacheRetention", "maxRetries", "retryMaxDelay",
+  "retryMaxProviderDelay", "maxSteps", "contextWindow", "compactThreshold", "autoSummary", "autoCompact", "tools", "toolMode", "preset",
+  "presetCompositionSha256", "failFirst", "thinkMs", "cancelAfter", "persona", "missionContext", "approveTools", "approveRisk", "approvalMode",
+  "outputFormat", "verifyOnStop", "plan", "stop", "leaseFile", "json"]);
+const flagOf = (key: string): string => key === "delegate" ? "--delegate (or a preset that delegates)"
+  : `--${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`;
 
 export interface ShadowRun {
   readonly sessionId: string;
@@ -62,7 +66,7 @@ export function shadowRunFor(prepared: PreparedShadow): ShadowRun {
       if (agentId !== prepared.agentId) throw new Error(`The run options select agent ${agentId}; this shadow run is for ${prepared.agentId}.`);
       if (promptParts.length > 0) throw new Error("A shadow run sends the baseline session's recorded input; give no prompt after --.");
       const values = opts as Record<string, unknown>;
-      const refused = REFUSED_OPTIONS.filter(([key]) => values[key] !== undefined && values[key] !== false).map(([, flag]) => flag);
+      const refused = Object.keys(values).filter(key => values[key] !== undefined && values[key] !== false && !SHADOW_SAFE_OPTIONS.has(key)).map(flagOf);
       if (refused.length > 0) throw new Error(`A shadow run cannot use ${refused.join(", ")}: no tool guard can keep its effects out. Nothing was run.`);
       if (loadNativeCommandHooks(workspace).status !== "absent") {
         throw new Error("A shadow run cannot run in a workspace with a hooks file (.amc/hooks.json): hook commands run outside the tool guard. Nothing was run.");
