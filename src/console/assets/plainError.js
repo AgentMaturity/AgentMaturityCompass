@@ -57,6 +57,8 @@ const CODE_WORDS = {
   RISK_INDEX: "Risk level", VALUE_REGRESSION: "Value went down", STABLE: "Steady", WORSENING: "Getting worse", IMPROVING: "Getting better",
   LEGACY_MIGRATION: "Carried over from an older AMC", REASSESSMENT_REQUIRED: "Needs a new assessment", REVIEW_EXPIRED: "Its review ran out",
   SELF_REPORTED: "Self-reported",
+  // Approval decisions and modes (HP-48).
+  APPROVE_EXECUTE: "Approved", APPROVE_SIMULATE: "Approved as a dry run only", DENY: "Turned down", EXECUTE: "Runs for real", SIMULATE: "Dry run only",
   // Trace failure classes (src/watch/traceFailureIndex.ts) and typed-graph issues (src/fleet/typedGraph.ts).
   PROMPT_ERROR: "Prompt problem", TOOL_MISUSE: "Tool used wrongly", INVALID_SCHEMA: "Wrong format", REFUSAL_OVERREACH: "Refused too much",
   HALLUCINATED_CLAIM: "Made-up claim", UNSAFE_ACTION: "Risky action", LATENCY_TIMEOUT: "Too slow", COST_SPIKE: "Cost jumped",

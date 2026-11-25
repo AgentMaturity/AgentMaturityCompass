@@ -1,6 +1,6 @@
 // Harness record (HP-35): every part that shapes how an agent behaves, as a session started now would see it, and the
 // parts that differ between two records of the agent (each a session or a harness digest; never a file). Read-only.
-import { agentFromUrl, agentPicker, bootPage, card, commandLine, el, empty, note, problem, readApi, short, svg, table, TONE, words } from "./hpKit.js";
+import { agentFromUrl, agentPicker, bootPage, card, chartWidth, commandLine, el, empty, note, problem, readApi, short, svg, table, TONE, words } from "./hpKit.js";
 
 const LABELS = {
   agentId: "Agent", amcVersion: "AMC version", folderTrust: "Folder trust", instructionFiles: "Instruction files", hooks: "Hooks", skills: "Skills",
@@ -32,13 +32,13 @@ const toneOf = (value) => (value === null || value === undefined || (Array.isArr
 
 /** A grid of tiles, one per part, coloured by `toneFor(name)`; the table after it says the same in words. */
 function grid(names, toneFor, title) {
-  const cols = 3, w = 600, tileW = w / cols, tileH = 34;
+  const w = chartWidth(), cols = w < 600 ? 2 : 3, tileW = w / cols, tileH = 34;
   return el("figure", { style: "margin:0 0 12px;max-width:100%" }, svg("svg", { viewBox: `0 0 ${w} ${Math.ceil(names.length / cols) * tileH + 4}`, width: "100%", role: "img", "aria-label": title },
     svg("title", {}, title),
     names.map((name, at) => {
       const x = (at % cols) * tileW + 2, y = Math.floor(at / cols) * tileH + 2;
       return svg("g", {}, svg("rect", { x, y, width: tileW - 4, height: tileH - 4, rx: 6, style: { fill: "var(--surface-2)", stroke: TONE[toneFor(name)], strokeWidth: "3" } }),
-        svg("text", { x: x + 10, y: y + 20, style: { fill: TONE.ink, fontSize: "13px" } }, label(name).slice(0, 26)));
+        svg("text", { x: x + 10, y: y + 20, style: { fill: TONE.ink, fontSize: "13px" } }, label(name).slice(0, cols === 2 ? 22 : 26)));
     })));
 }
 

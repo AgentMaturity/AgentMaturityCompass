@@ -1,7 +1,7 @@
 import { renderLine } from "../charts.js";
 
-export function renderChartMini(canvas, values, color = "#4AEF79") {
+export function renderChartMini(canvas, values) {
   const safe = Array.isArray(values) ? values : [];
-  renderLine(canvas, safe.map((value) => Number(value || 0)), color);
+  renderLine(canvas, safe.map((value) => Number(value || 0)));
 }
 

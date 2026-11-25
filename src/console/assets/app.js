@@ -1651,7 +1651,18 @@ async function renderEqualizer() {
   });
 }
 
-async function renderApprovals() {
+// HP-48: approval activity that arrives while a person is signing or typing a reason waits; the list redraws when the
+// form closes, so a redraw never takes away an open form (or what is typed in it).
+let approvalsRedrawHeld = false;
+const approvalFormOpen = () => Boolean(document.querySelector("#apprRows form.approval-sign, #apprRows form.ask-inline"));
+const redrawHeldApprovals = () => { if (approvalsRedrawHeld) void renderApprovals(); };
+const holdApprovalsRedraw = () => {
+  approvalsRedrawHeld = true;
+  setStatus("New approval activity arrived. The list refreshes when you close the open form.");
+};
+
+async function renderApprovals(fromEvent = false) {
+  approvalsRedrawHeld = false;
   const agentId = currentAgent();
   const demoActor = !getAdminToken() && getCurrentUser()?.userId === "local-demo";
   const approvalActorAllowed = !demoActor && (Boolean(getAdminToken()) || (getCurrentUser()?.roles || []).some(role => ["APPROVER", "OWNER", "AUDITOR"].includes(role)));
@@ -1700,6 +1711,8 @@ async function renderApprovals() {
   const statusOptions = ["", "PENDING", "QUORUM_MET", "DENIED", "EXPIRED", "CANCELLED", "CONSUMED"];
   const actionClasses = ["", "READ_ONLY", "WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "NETWORK_EXTERNAL", "DATA_EXPORT", "IDENTITY"];
   const showing = approvalActivityState.status;
+  // A form opened while the reads above ran is held too: the redraw waits for it to close.
+  if (fromEvent && approvalFormOpen()) return holdApprovalsRedraw();
   root.innerHTML = `
     ${pageIntroHtml(selectedApprovalId ? "One approval request" : "Decisions waiting for people", selectedApprovalId ? "Who decided, and what is left." : "Approve or deny a request, and see who decided.", { id: "approvalsIntro" })}
     ${demoActor ? '<p class="banner">Demo sessions cannot decide approvals. Sign in with an authorized identity to review and record a decision.</p>' : !approvalActorAllowed ? '<p class="banner">Your identity can review these requests but cannot record approval decisions. An authorized approver, owner or auditor must decide.</p>' : ""}
@@ -1731,7 +1744,7 @@ async function renderApprovals() {
           <label>
             <span class="muted">Mode</span>
             <select id="approvalEffectiveMode">
-              ${["", "SIMULATE", "EXECUTE"].map((value) => `<option value="${value}"${approvalActivityState.effectiveMode === value ? " selected" : ""}>${value || "All"}</option>`).join("")}
+              ${[["", "All"], ["SIMULATE", "Dry run"], ["EXECUTE", "Run for real"]].map(([value, words]) => `<option value="${value}"${approvalActivityState.effectiveMode === value ? " selected" : ""}>${words}</option>`).join("")}
             </select>
           </label>
           <label>
@@ -1762,7 +1775,7 @@ async function renderApprovals() {
       <p id="approvalActivityIntegrity" class="${activity?.integrity?.valid ? "muted" : "status-bad"}">
         ${activity?.integrity?.valid
           ? `${Number(activity.returned || 0) + a4Rows.length} of ${matched} matching requests shown. The signed list checks out.`
-          : `Approval activity unavailable: ${htmlEscape((activity?.integrity?.reasonCodes || ["INTEGRITY_UNAVAILABLE"]).join(", "))}`}
+          : `The approval list cannot be shown: its signed record does not check out. <small class="code-note">${htmlEscape((activity?.integrity?.reasonCodes || ["INTEGRITY_UNAVAILABLE"]).join(", "))}</small>`}
       </p>
     `}
     <div id="apprRows" class="appr-list"></div>
@@ -1866,7 +1879,7 @@ async function renderApprovals() {
       button.addEventListener("click", async () => {
         const id = button.getAttribute(attribute);
         const reason = await askInline(button.closest("[data-agent]") ?? button, { label: `Reason for this ${label} (kept in the signed record)`, value: initialReason, submit: "Record decision" });
-        if (!reason) return;
+        if (!reason) return redrawHeldApprovals();
         button.disabled = true;
         try {
           // An agent project's engine request is decided through its project, bound to the digest it publishes; a
@@ -1898,11 +1911,11 @@ async function renderApprovals() {
       });
     });
   }
-  bindSignButtons(body, (done) => { void renderApprovals().then(() => setStatus(done)); }); // HP-40: signing in the console (approvalSign.js)
+  bindSignButtons(body, (done) => { void renderApprovals().then(() => setStatus(done)); }, redrawHeldApprovals); // HP-40: signing in the console (approvalSign.js)
   subscribeOrgSse((event) => {
-    if (String(event?.type || "").startsWith("APPROVAL_")) {
-      void renderApprovals();
-    }
+    if (!String(event?.type || "").startsWith("APPROVAL_")) return;
+    if (approvalFormOpen()) return holdApprovalsRedraw();
+    void renderApprovals(true);
   });
 }
 
@@ -2555,9 +2568,9 @@ async function renderCompliance() {
       <p>Mappings: <strong>${htmlEscape(report.familyReview?.status || "experimental")}</strong>: drafted and refuted by AI agents, not yet signed off by a named expert.</p>
       ${(report.familyReview?.flags || []).map((flag) => `<p class="muted">Flag: ${htmlEscape(flag)}</p>`).join("")}
       <p>Coverage score: <strong>${report.coverage?.score == null ? "not evaluated" : Number(report.coverage.score).toFixed(3)}</strong></p>
-      <p>Trust coverage (OBS/ATT/SELF): ${((report.trustTierCoverage?.observed || 0) * 100).toFixed(1)}% /
-      ${((report.trustTierCoverage?.attested || 0) * 100).toFixed(1)}% /
-      ${((report.trustTierCoverage?.selfReported || 0) * 100).toFixed(1)}%</p>
+      <p>Evidence by how it was gathered: ${((report.trustTierCoverage?.observed || 0) * 100).toFixed(1)}% seen by AMC,
+      ${((report.trustTierCoverage?.attested || 0) * 100).toFixed(1)}% signed by someone else,
+      ${((report.trustTierCoverage?.selfReported || 0) * 100).toFixed(1)}% self-reported</p>
       ${jsonDetails(`${(report.categories || []).length} categories: ${["SATISFIED", "MISSING", "NOT_EVALUATED"].map((status) =>
         `${(report.categories || []).filter((row) => row.status === status).length} ${status.toLowerCase().replace("_", " ")}`).join(", ")}.`, report.categories || [])}
     `)}
@@ -2652,12 +2665,12 @@ async function renderOutcomes() {
   root.innerHTML = `
     ${card("Outcome Contract + Value Summary", `
       <p class="muted">An outcome contract lists the results the agent is meant to deliver; this page shows how far the recorded evidence shows them.</p>
-      <p>Contract signature: <strong>${plainCodeHtml(verify.valid ? "VALID" : "INVALID")}</strong>${verify.reason ? ` (${verify.reason})` : ""}</p>
+      <p>Contract signature: <strong>${plainCodeHtml(verify.valid ? "VALID" : "INVALID")}</strong>${verify.reason ? ` (${htmlEscape(verify.reason)})` : ""}</p>
       <div class="grid">
-        <div><div class="muted">ValueScore</div><div class="tile-value">${Number(report.valueScore || 0).toFixed(2)}</div></div>
-        <div><div class="muted">EconomicSignificanceIndex</div><div class="tile-value">${Number(report.economicSignificanceIndex || 0).toFixed(2)}</div></div>
-        <div><div class="muted">ValueRegressionRisk</div><div class="tile-value">${Number(report.valueRegressionRisk || 0).toFixed(2)}</div></div>
-        <div><div class="muted">Observed Coverage</div><div class="tile-value">${(Number(report.observedCoverageRatio || 0) * 100).toFixed(1)}%</div></div>
+        <div><div class="muted" title="valueScore">Value score</div><div class="tile-value">${Number(report.valueScore || 0).toFixed(2)}</div></div>
+        <div><div class="muted" title="economicSignificanceIndex">Economic significance</div><div class="tile-value">${Number(report.economicSignificanceIndex || 0).toFixed(2)}</div></div>
+        <div><div class="muted" title="valueRegressionRisk">Risk of value going down</div><div class="tile-value">${Number(report.valueRegressionRisk || 0).toFixed(2)}</div></div>
+        <div><div class="muted">Seen by AMC</div><div class="tile-value">${(Number(report.observedCoverageRatio || 0) * 100).toFixed(1)}%</div></div>
       </div>
       <canvas id="outcomeTrend" width="640" height="160" role="img" aria-label="Outcome value trend chart for the selected agent."></canvas>
     `)}
@@ -2665,7 +2678,7 @@ async function renderOutcomes() {
       ? `<ul class="list">${Object.entries(report.categoryScores).map(([name, value]) => `<li>${htmlEscape(name)}: <strong>${htmlEscape(typeof value === "number" ? value.toFixed(2) : JSON.stringify(value))}</strong></li>`).join("")}</ul>`
       : "<p class='muted'>Nothing tracked yet.</p>")}
     ${card("Metric Status", `
-      <div class="scroll"><table><thead><tr><th>Metric</th><th>Category</th><th>Status</th><th>Value</th><th>Sample</th><th>Trust Coverage</th><th>Evidence Refs</th></tr></thead>
+      <div class="scroll"><table><thead><tr><th>Metric</th><th>Category</th><th>Status</th><th>Value</th><th>Sample</th><th>How it was gathered</th><th>Evidence</th></tr></thead>
       <tbody>
       ${metricRows
         .map(
@@ -2675,7 +2688,7 @@ async function renderOutcomes() {
             <td>${plainCodeHtml(row.status || "UNKNOWN")}</td>
             <td>${htmlEscape(String(row.measuredValue ?? "-"))}</td>
             <td>${Number(row.sampleSize || 0)}</td>
-            <td>obs=${Number(row.trustCoverage?.observed || 0).toFixed(2)} att=${Number(row.trustCoverage?.attested || 0).toFixed(2)} self=${Number(row.trustCoverage?.selfReported || 0).toFixed(2)}</td>
+            <td>seen ${Number(row.trustCoverage?.observed || 0).toFixed(2)}, signed ${Number(row.trustCoverage?.attested || 0).toFixed(2)}, self-reported ${Number(row.trustCoverage?.selfReported || 0).toFixed(2)}</td>
             <td>${htmlEscape((row.evidenceRefs || []).slice(0, 4).join(", ") || "-")}</td>
           </tr>`
         )

@@ -57,6 +57,7 @@ export function packPanelHtml(pack, filled) {
     <p>${filled > 0 ? `AMC filled ${filled} empty answer(s) under Ask from this pack: the sector (stations), the risk appetite, the governance and the constraints.
       They are suggestions and nothing is saved yet. Check each one, change what is wrong, then press Save answers.`
     : "The answers this pack suggests are already filled or saved. Check them under Ask."}</p>
+    <p class="muted">Only this browser remembers which pack the project started from; other people and browsers see it only in the page address.</p>
     ${noticeChip("AI-drafted, not legal advice", `The pack is a self-reported questionnaire with experimental content. ${QUESTIONNAIRE_NOTICE} Starting from it does not show the agent meets any rule.`)
       .replace('<details class="notice-chip"', '<details class="notice-chip" data-a4-open="pack:notice"')}
     <details class="more-info" data-a4-open="pack:more"><summary>What the pack says</summary><div class="more-info-body">

@@ -21,7 +21,7 @@ export function renderEqualizerSliders(container, rows) {
       return `
       <div class="card">
         <div class="row spaced">
-          <strong>${esc(row.qId)}</strong>
+          <strong>${esc(row.title || row.qId)}${row.title ? ` <small class="code-note">${esc(row.qId)}</small>` : ""}</strong>
           <span class="pill">${plainCodeHtml(row.status || "OK", { small: true })}</span>
         </div>
         <div class="row wrap">

@@ -19,7 +19,7 @@ void bootPage(async (app) => {
   const agent = new URLSearchParams(window.location.search).get("agent");
   const data = await readApi(`/api/v1/console/esign${agent && /^[a-z0-9][a-z0-9_-]{0,127}$/.test(agent) ? `?agentId=${encodeURIComponent(agent)}` : ""}`);
   const records = Array.isArray(data.records) ? data.records : [], orphans = Array.isArray(data.orphans) ? data.orphans : [];
-  const [overall, tone] = OVERALL[data.status] ?? [data.status, "none"];
+  const [overall, tone] = OVERALL[data.status] ?? [words(data.status), "none"];
   const intro = card(agent ? `Signatures of agent ${agent}` : "Signatures in this workspace", el("p", {}, pill(overall, tone)), note(policyWords(data.policy), ""),
     (data.notices ?? []).map((line) => note(line)), note("To sign a decision, use Sign… on a request in Approvals."));
   if (records.length === 0 && orphans.length === 0) {
@@ -31,7 +31,7 @@ void bootPage(async (app) => {
   app.replaceChildren(intro,
     card("At a glance", bars([...counts, { label: "Not part of any decision", tone: "wait", value: orphans.length }], { label: "Signed records by state" })),
     card("Signed records", table(records.map((record) => {
-      const [label, color] = RECORD[record.status] ?? [record.status, "none"];
+      const [label, color] = RECORD[record.status] ?? [words(record.status), "none"];
       return [KINDS[record.record.kind] ?? record.record.kind, record.record.id, pill(label, color), signatureList(record.signatures ?? []),
         record.missing?.length ? `Still needs: ${record.missing.join(", ")}` : ""];
     }), { head: ["Kind", "Record", "State", "Signatures", "Missing"] }),

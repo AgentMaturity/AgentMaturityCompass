@@ -11,23 +11,26 @@
   --surface: #FFFFFF;
   --surface-2: #E9EDF2;
   --ink: #0F172A;
-  --muted: #56637A;
+  --muted: #515E74;
   --line: #D5DBE4;
   --line-strong: #7A879C;
   --accent: #147A3B;
   --accent-ink: #FFFFFF;
-  --wait: #A84F08;
+  --wait: #964607;
   --wait-ink: #FFFFFF;
   --stop: #B91C1C;
   --stop-ink: #FFFFFF;
   --shadow-float: 0 12px 32px rgba(15, 23, 42, .16);
+  --scrim: rgba(15, 23, 42, .5);
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --rail-w: 232px;
   --radius: 10px;
   --radius-card: 14px;
-  /* Tints of the state colours (backgrounds behind a state, never a state on their own). */
-  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  /* Tints of the state colours (backgrounds behind a state, never a state on their own). Text contrast of every token
+     pair, tints composited over --bg, --surface and --surface-2, is at least 4.5:1 except light --accent on a tint
+     (3.9 to 4.3:1), as --accent is pinned to the brand value. */
+  --accent-soft: color-mix(in srgb, var(--accent) 6%, transparent);
   --wait-soft: color-mix(in srgb, var(--wait) 12%, transparent);
   --stop-soft: color-mix(in srgb, var(--stop) 10%, transparent);
   /* The names the older pages use, kept as aliases so every page follows both themes. */
@@ -57,9 +60,10 @@
     --accent-ink: #06130A;
     --wait: #FBBF24;
     --wait-ink: #1F1300;
-    --stop: #F87171;
+    --stop: #FB8B8B;
     --stop-ink: #1F0606;
     --shadow-float: 0 12px 32px rgba(0, 0, 0, .45);
+    --scrim: rgba(0, 0, 0, .6);
   }
 }
 
@@ -76,9 +80,10 @@
   --accent-ink: #06130A;
   --wait: #FBBF24;
   --wait-ink: #1F1300;
-  --stop: #F87171;
+  --stop: #FB8B8B;
   --stop-ink: #1F0606;
   --shadow-float: 0 12px 32px rgba(0, 0, 0, .45);
+  --scrim: rgba(0, 0, 0, .6);
 }
 
 :root[data-rail="collapsed"] {
@@ -984,7 +989,7 @@ legend {
 /* Checkboxes in a group sit beside their words and wrap as whole items on a phone. */
 fieldset.role-picker, fieldset.check-row { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 fieldset.role-picker legend, fieldset.check-row legend { width: auto; }
-fieldset.role-picker label, fieldset.check-row label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
+fieldset.role-picker label, fieldset.check-row label, label.check-row { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
 
 .pack-level {
   display: flex;
@@ -1990,7 +1995,8 @@ body[data-session="none"] .topbar-actions > :not(#guideOpenLink) { display: none
 }
 
 .welcome-guide::backdrop {
-  background: rgba(15, 23, 42, .5);
+  /* Older engines give ::backdrop no custom properties from :root: the light scrim stands in. */
+  background: var(--scrim, rgba(15, 23, 42, .5));
 }
 
 .welcome-guide-head {

@@ -77,40 +77,58 @@ export function empty(line, command = "") {
 }
 
 /**
+ * The drawing width in SVG units: 600, or 340 where the page's content column (#app, else the viewport) is under 560 px,
+ * so a 13-unit label is drawn near 13 px on a phone or beside the open rail instead of shrinking with the picture. Read
+ * once per draw; a page drawn wide and then narrowed keeps its first layout until it draws again.
+ */
+export const chartWidth = () => {
+  const column = document.getElementById("app")?.clientWidth || globalThis.innerWidth || 0;
+  return column > 0 && column < 560 ? 340 : 600;
+};
+
+/**
  * Horizontal bars, one per item `{ label, value, tone, text? }`, scaled to `max` (default the largest value). An SVG with
- * a title and the numbers written beside each bar, so the picture also reads as text.
+ * a title and the numbers written beside each bar, so the picture also reads as text. Narrow: the label and the number
+ * share a line above a full-width bar.
  */
 export function bars(items, { label, max = null, unit = "" } = {}) {
   const top = max ?? Math.max(1, ...items.map((item) => Number(item.value) || 0));
-  const rowH = 28, width = 600, labelW = 190, valueW = 70;
+  const width = chartWidth(), narrow = width < 600;
+  const rowH = narrow ? 40 : 28, labelW = narrow ? 0 : 190, valueW = narrow ? 0 : 70, track = width - labelW - valueW;
+  const text = (x, y, value, tone, attrs = {}) => svg("text", { x, y, ...attrs, style: { fill: TONE[tone], fontSize: "13px" } }, value);
   const chart = svg("svg", { viewBox: `0 0 ${width} ${Math.max(1, items.length) * rowH + 8}`, role: "img", "aria-label": label, width: "100%", preserveAspectRatio: "xMinYMin meet" },
     svg("title", {}, label),
     items.map((item, at) => {
-      const y = 4 + at * rowH, span = Math.max(0, (Number(item.value) || 0) / top) * (width - labelW - valueW);
+      const y = 4 + at * rowH, barY = narrow ? y + 20 : y + 4, span = Math.max(0, (Number(item.value) || 0) / top) * track;
+      const shown = item.text ?? `${item.value}${unit}`;
       return svg("g", {},
-        svg("text", { x: 0, y: y + 18, style: { fill: TONE.ink, fontSize: "13px" } }, String(item.label).slice(0, 28)),
-        svg("rect", { x: labelW, y: y + 4, width: width - labelW - valueW, height: 18, rx: 4, style: { fill: "var(--surface-2)" } }),
-        svg("rect", { x: labelW, y: y + 4, width: span, height: 18, rx: 4, style: { fill: TONE[item.tone] ?? TONE.ink } }),
-        svg("text", { x: width - valueW + 8, y: y + 18, style: { fill: TONE.muted, fontSize: "13px" } }, item.text ?? `${item.value}${unit}`));
+        text(0, y + (narrow ? 14 : 18), String(item.label).slice(0, narrow ? 24 : 28), "ink"),
+        svg("rect", { x: labelW, y: barY, width: track, height: narrow ? 14 : 18, rx: 4, style: { fill: "var(--surface-2)" } }),
+        svg("rect", { x: labelW, y: barY, width: span, height: narrow ? 14 : 18, rx: 4, style: { fill: TONE[item.tone] ?? TONE.ink } }),
+        narrow ? text(width, y + 14, shown, "muted", { "text-anchor": "end" }) : text(width - valueW + 8, y + 18, shown, "muted"));
     }));
   return el("figure", { class: "hp-figure", style: "margin:0 0 12px;max-width:100%" }, chart);
 }
 
-/** A row of steps joined by a line: `{ label, tone, hint? }`. An ordered list for assistive technology, an SVG for the eye. */
+/**
+ * A row of steps joined by a line: `{ label, tone, hint? }`. An ordered list for assistive technology, an SVG for the eye.
+ * Narrow: shorter labels on two staggered lines, so neighbours do not overlap.
+ */
 export function steps(list, { label }) {
-  const width = 600, gap = width / Math.max(1, list.length);
-  const chart = svg("svg", { viewBox: `0 0 ${width} 70`, width: "100%", "aria-hidden": "true", focusable: "false" },
+  const width = chartWidth(), narrow = width < 600, gap = width / Math.max(1, list.length);
+  const chart = svg("svg", { viewBox: `0 0 ${width} ${narrow ? 84 : 70}`, width: "100%", "aria-hidden": "true", focusable: "false" },
     svg("line", { x1: gap / 2, y1: 22, x2: width - gap / 2, y2: 22, style: { stroke: TONE.none, strokeWidth: "2" } }),
     list.map((step, at) => svg("g", {},
       svg("circle", { cx: gap / 2 + at * gap, cy: 22, r: 10, style: { fill: TONE[step.tone] ?? TONE.none } }),
-      svg("text", { x: gap / 2 + at * gap, y: 56, "text-anchor": "middle", style: { fill: TONE.ink, fontSize: "13px" } }, String(step.label).slice(0, 22)))));
+      svg("text", { x: gap / 2 + at * gap, y: narrow && at % 2 ? 74 : 56, "text-anchor": "middle", style: { fill: TONE.ink, fontSize: "13px" } },
+        String(step.label).slice(0, narrow ? 14 : 22)))));
   return el("figure", { class: "hp-figure", style: "margin:0 0 12px;max-width:100%" }, chart,
     el("ol", { class: "visually-hidden", "aria-label": label }, list.map((step) => el("li", { text: `${step.label}${step.hint ? `: ${step.hint}` : ""}` }))));
 }
 
 /** Dots on a time line, one per `{ ts, tone, label }`, oldest left. */
 export function timeline(points, { label }) {
-  const width = 600, times = points.map((point) => Number(point.ts)).filter(Number.isFinite);
+  const width = chartWidth(), times = points.map((point) => Number(point.ts)).filter(Number.isFinite);
   const lo = Math.min(...times), hi = Math.max(...times), span = Math.max(1, hi - lo);
   const x = (ts) => 16 + ((Number(ts) - lo) / span) * (width - 32);
   return el("figure", { class: "hp-figure", style: "margin:0 0 12px;max-width:100%" }, svg("svg", { viewBox: `0 0 ${width} 60`, width: "100%", role: "img", "aria-label": label },
