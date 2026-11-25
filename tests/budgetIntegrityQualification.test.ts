@@ -200,8 +200,12 @@ describe("P0-27 signed budget evidence integrity and native failure projection",
     expect((readerError as Error).message).toContain(row.id);
     if (value === "unsigned") expect((readerError as Error).message).toContain('literal "unsigned"');
     const late = new SessionService(workspace);
-    expect(() => late.open({ agentId: "default", harnessVersion: "p0-27-qualified-fixture", compositionDigest: "p0-27-fixture", policyDigest: "p0-27-fixture" }))
-      .toThrow("Native session start refused: existing history failed authentication.");
+    let startError: unknown;
+    try { late.open({ agentId: "default", harnessVersion: "p0-27-qualified-fixture", compositionDigest: "p0-27-fixture", policyDigest: "p0-27-fixture" }); }
+    catch (error) { startError = error; }
+    expect((startError as Error).message).toContain("Native session start refused: existing history failed authentication.");
+    expect((startError as Error).message).toContain(`First failure: Event ${row.id} `);
+    expect(liveNativeFailureGuidance(startError).code).toBe("AMC_EVIDENCE_INTEGRITY");
     late.disposeWithoutClosing();
     let runtimeError: unknown;
     try { await drain(run.runtime.stream(run.spec)); } catch (error) { runtimeError = error; }
@@ -209,7 +213,7 @@ describe("P0-27 signed budget evidence integrity and native failure projection",
     expect(upstream.sent).toHaveLength(0);
     const guidance = liveNativeFailureGuidance(runtimeError);
     expect(guidance.code).toBe("AMC_EVIDENCE_INTEGRITY");
-    expect(guidance.summary).toBe("Workspace evidence failed verification before budget admission.");
+    expect(guidance.summary).toBe("Workspace evidence failed verification before a session start or budget admission.");
     expect(guidance.nextAction).toContain("Do not reset budgets to bypass this.");
     const ledger = openLedger(workspace);
     try {

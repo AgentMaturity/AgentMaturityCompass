@@ -6,6 +6,21 @@ import { SqliteSessionEventStore } from "../persistence/sqliteSessionEventStore.
 import { sessionResumeNotice, type SessionOrphanFinding, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
 import { openSessionSealBoundary } from "./sessionSealBoundary.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
+import { LlmError } from "../llm/llmFailure.js";
+import { appendOpsAuditEvent } from "../ops/audit.js";
+
+/** The in-session integrity refusal's code (LlmRuntime budget admission), so guidance and projections read one class. */
+const EVIDENCE_INTEGRITY = "AMC_EVIDENCE_INTEGRITY";
+const START_REFUSED = "Native session start refused: existing history failed authentication.";
+
+/** Names the first finding, which carries the row id when a row failed, and where to see the rest. */
+function startRefusal(errors: readonly string[]): LlmError {
+  const first = errors[0] ?? "no finding was reported";
+  const more = errors.length > 1 ? ` (and ${errors.length - 1} more)` : "";
+  return new LlmError(`${START_REFUSED} First failure: ${first}${more}. Run amc verify (or amc agent-loop verify <session-id>) `
+    + "to see every finding, and restore the original evidence before starting a session.", EVIDENCE_INTEGRITY);
+}
+const refusalFailures = new WeakMap<LlmError, string>();
 
 interface NativeStart {
   readonly workspace: string;
@@ -25,7 +40,11 @@ export function openNativeStartStore(workspace: string, backend: NativeStart["ba
     if (backend !== "sqlite") return;
     // The writer's own admission, like the JSONL writer's: this workspace's key history, a bound provider key included.
     const { chain, sessions } = verifyNativeSessionStart(binding.workspace, { trust: workspaceSelfTrust(binding.workspace) });
-    if (!chain.ok) throw new Error("Native session start refused: existing history failed authentication.");
+    if (!chain.ok) {
+      const refusal = startRefusal(chain.errors);
+      refusalFailures.set(refusal, chain.errors[0] ?? "");
+      throw refusal;
+    }
     const notice = sessionResumeNotice(sessions.orphans ?? []);
     if (notice !== undefined) binding.notice = notice;
   };
@@ -37,6 +56,27 @@ export function openNativeStartStore(workspace: string, backend: NativeStart["ba
 
 /** Use the SQLite adapter's fenced start when generic service callers can check for a downgrade. */
 export function startSessionServiceStore(store: SessionEventStore, params: SessionStoreStartParams): void {
+  try { startThroughNativeCheck(store, params); }
+  catch (error) { throw recordStartRefusal(store.workspace, params.sessionId, error); }
+}
+
+/**
+ * No session exists to hold a request/failure row, so the refusal is an ops audit row, written after the start's
+ * IMMEDIATE transaction has unwound. A failed write is named on the refusal, never put in its place.
+ */
+function recordStartRefusal(workspace: string, sessionId: string, error: unknown): unknown {
+  const firstFailure = error instanceof LlmError ? refusalFailures.get(error) : undefined;
+  if (firstFailure === undefined) return error;
+  try {
+    appendOpsAuditEvent({ workspace, auditType: "SESSION_START_REFUSED", severity: "HIGH", payload: { sessionId, code: EVIDENCE_INTEGRITY, firstFailure } });
+    return error;
+  } catch (cause) {
+    return new LlmError(`${(error as LlmError).message} The refusal could not be recorded: ${cause instanceof Error ? cause.message : String(cause)}`,
+      EVIDENCE_INTEGRITY, { cause: error });
+  }
+}
+
+function startThroughNativeCheck(store: SessionEventStore, params: SessionStoreStartParams): void {
   if (!(store instanceof SqliteSessionEventStore) || store.readOnly || nativeStores.has(store)
     || openSessionSealBoundary(store.workspace, "sqlite").cutoverEventCount === null) {
     store.startSession(params);

@@ -2,7 +2,6 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canonicalSigningKey, signingKeyId, type SigningAlgorithm } from "../../src/keys/algorithmPolicy.js";
 import { ed25519KeyId, signTrustList, type DistrustEntry, type KeyPurpose, type TrustContext } from "../../src/trust/index.js";
 
 /**
@@ -53,14 +52,6 @@ export function keyHistoryTrust(auditorPem: string, monitorPem: string): TrustCo
   };
 }
 
-/** Ed25519 pins as before; an ECDSA P-256 pin (P2-08 provider-held keys) is listed in its canonical form. */
-function pinEntry(publicKeyPem: string): { keyId: string; algorithm: SigningAlgorithm; publicKeyPem: string } {
-  const ed25519 = ed25519KeyId(publicKeyPem);
-  if (ed25519 !== null) return { keyId: ed25519, algorithm: "ed25519", publicKeyPem };
-  const canonical = canonicalSigningKey(publicKeyPem)!;
-  return { keyId: signingKeyId(publicKeyPem)!, algorithm: canonical.algorithm, publicKeyPem: canonical.pem };
-}
-
 /**
  * An operator's AMC home with a signed trust list that pins these keys and distrusts those entries, for API routes and
  * workspace-self checks that read the AMC home (P0-09). The caller owns and removes the returned directory.
@@ -74,7 +65,7 @@ export function operatorTrustHome(pins: readonly TestPin[], distrust: readonly D
     type: "amc.trust-list", version: 1, listId: "test-operator", sequence: 1,
     issuedAt: new Date(now - 3_600_000).toISOString(), expiresAt: new Date(now + 86_400_000).toISOString(),
     entries: pins.map(pin => ({
-      ...pinEntry(pin.publicKeyPem), purposes: [...pin.purposes],
+      keyId: ed25519KeyId(pin.publicKeyPem)!, algorithm: "ed25519" as const, publicKeyPem: pin.publicKeyPem, purposes: [...pin.purposes],
       subject: "test operator pin", validFrom: new Date(now - 3_600_000).toISOString(), validTo: null, source: "operator"
     })),
     distrust: [...distrust]
