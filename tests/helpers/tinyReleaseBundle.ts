@@ -17,10 +17,10 @@ export interface TinyReleaseBundle {
  * A real signed .amcrelease of a one-file package, written under `root` (an empty directory the caller owns), in
  * the format `amc release pack` writes. A tiny package keeps it fast; it is not the repository's own bundle.
  */
-export function tinyReleaseBundle(root: string): TinyReleaseBundle {
+export function tinyReleaseBundle(root: string, version = "1.0.0"): TinyReleaseBundle {
   const source = join(root, "source");
   mkdirSync(join(source, "dist"), { recursive: true });
-  writeFileSync(join(source, "package.json"), JSON.stringify({ name: "agent-maturity-compass", version: "1.0.0", license: "MIT", files: ["dist"], scripts: {} }));
+  writeFileSync(join(source, "package.json"), JSON.stringify({ name: "agent-maturity-compass", version, license: "MIT", files: ["dist"], scripts: {} }));
   writeFileSync(join(source, "package-lock.json"), JSON.stringify({ lockfileVersion: 3, packages: {} }));
   writeFileSync(join(source, "dist", "index.js"), "export const clean = true;\n");
   const pair = generateKeyPairSync("ed25519");

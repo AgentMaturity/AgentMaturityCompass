@@ -48,6 +48,9 @@ export const installationRecordSchema = z.strictObject({
 export type InstallationRecord = z.infer<typeof installationRecordSchema>;
 type ReleaseFacts = NonNullable<InstallationRecord["release"]>;
 type Tree = { files: Map<string, string>; digest: string } | null;
+/** An installed tree over the bounds: more than a release can hold, so it is never read as "could not be checked". */
+const OVER_BOUNDS = "over-bounds";
+type Installed = Tree | typeof OVER_BOUNDS;
 
 const NOT_QUALIFIED = "Development or unverifiable build: not a qualified installation.";
 const COVERAGE = "Dependencies under node_modules are not covered.";
@@ -66,7 +69,7 @@ function installedRoot(): string | null {
 }
 
 /** Every entry under root except the package's own node_modules and .git. A link or special file is kept as a marker. */
-function readTree(root: string): Tree {
+function readTree(root: string): Installed {
   const files = new Map<string, string>();
   let bytes = 0;
   const walk = (dir: string, rel: string): boolean => {
@@ -88,7 +91,7 @@ function readTree(root: string): Tree {
     return true;
   };
   try {
-    if (!walk(root, "")) return null;
+    if (!walk(root, "")) return OVER_BOUNDS;
   } catch {
     return null;
   }
@@ -96,7 +99,8 @@ function readTree(root: string): Tree {
   return { files, digest: sha256Hex(lines.join("")) };
 }
 
-function runningBuild(tree: Tree): InstallationRecord["running"] {
+function runningBuild(installed: Installed): InstallationRecord["running"] {
+  const tree = installed === OVER_BOUNDS ? null : installed;
   return { version: amcVersion, node: versions.node, platform, arch, moduleAbi: versions.modules,
     installedTreeSha256: tree?.digest ?? null, installedFiles: tree?.files.size ?? null,
     nativeModules: "not recorded: AMC computes no native module identity" };
@@ -140,11 +144,11 @@ function fixedWording(error: string): string {
   return FIXED_ERRORS.has(error) ? error : "the bundle could not be read or parsed";
 }
 
-function record(outcome: InstallationRecord["outcome"], statement: string, tree: Tree, release: ReleaseFacts | null): InstallationRecord {
+function record(outcome: InstallationRecord["outcome"], statement: string, tree: Installed, release: ReleaseFacts | null): InstallationRecord {
   return installationRecordSchema.parse({ outcome, statement: statement.slice(0, 2000), running: runningBuild(tree), release });
 }
 
-function verdict(facts: ReleaseFacts, ok: boolean, refused: boolean, installed: Tree, releaseFiles: Tree): [InstallationRecord["outcome"], string] {
+function verdict(facts: ReleaseFacts, ok: boolean, refused: boolean, installed: Installed, releaseFiles: Tree): [InstallationRecord["outcome"], string] {
   if (facts.manifestSha256 === null) return ["not-qualified", `${NOT_QUALIFIED} The release bundle could not be read.`];
   if (facts.integrityErrors.length > 0) return ["failed", `Release verification failed: ${facts.integrityErrors[0]}`];
   if (refused) return ["failed", `Release verification failed: the release key is ${facts.admission}.`];
@@ -153,8 +157,11 @@ function verdict(facts: ReleaseFacts, ok: boolean, refused: boolean, installed: 
   }
   if (!ok) return ["not-qualified", `${NOT_QUALIFIED} The release verifier did not report a trusted result.`];
   if (facts.version !== amcVersion) return ["failed", `Release verification failed: the release is version ${facts.version}, the running build is ${amcVersion}.`];
-  if (installed === null) return ["not-qualified", `${NOT_QUALIFIED} The installed package files could not be read within the bounds.`];
+  if (installed === null) return ["not-qualified", `${NOT_QUALIFIED} The installed package files could not be read.`];
   if (releaseFiles === null) return ["not-qualified", `${NOT_QUALIFIED} The npm package inside the verified release could not be extracted for comparison.`];
+  if (installed === OVER_BOUNDS) {
+    return ["failed", `Release verification failed: the installed package holds more than ${MAX_ENTRIES} entries or ${MAX_BYTES / 1024 / 1024} MiB, so it is not the signed release.`];
+  }
   if (facts.missing + facts.changed + facts.extra > 0 || installed.digest !== releaseFiles.digest) {
     return ["failed", `Release verification failed: the installed bytes differ from the signed release (${facts.changed} changed, ${facts.missing} missing, ${facts.extra} extra).`];
   }
@@ -178,7 +185,7 @@ export function checkInstalledRelease(release?: { file: string; trust: TrustCont
   });
   const releaseFiles = seen.tree;
   const signature = result.report.issuerAdmission.signatures[0];
-  const compared = releaseFiles !== null && installed !== null ? compareTrees(releaseFiles, installed)
+  const compared = releaseFiles !== null && installed !== null && installed !== OVER_BOUNDS ? compareTrees(releaseFiles, installed)
     : { missing: 0, changed: 0, extra: 0, differingPaths: [] };
   const manifest = result.manifest;
   const facts: ReleaseFacts = {
