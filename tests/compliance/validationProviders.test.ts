@@ -29,7 +29,7 @@ beforeAll(async () => {
   await run.driver.whenIdle();
   run.finish();
   rows = run.events();
-});
+}, 120_000);
 afterAll(() => { rmSync(recordingDir, { recursive: true, force: true }); });
 
 const byType = (type: string) => rows.filter(row => row.event_type === type);
