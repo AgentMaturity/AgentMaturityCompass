@@ -95,11 +95,12 @@ export function reviewedMcpConfig(config: NativeMcpConfiguration, catalog: Nativ
  * The tool allowlist with this server's earlier entries replaced by the new grants, and tool_search (READ_ONLY) added when
  * missing: MCP tools are deferred, and the model loads them through tool_search. Returns the YAML to sign.
  */
-export function allowlistWithMcpGrants(tools: ToolsConfig, config: NativeMcpConfiguration, selection: McpAddSelection, actionClass: ActionClass): string {
+export function allowlistWithMcpGrants(tools: ToolsConfig, config: NativeMcpConfiguration, selection: McpAddSelection, actionClass: ActionClass, configSha256?: string): string {
   const id = config.server.id;
   const names = new Set(selection.granted.map((tool) => tool.amcName));
   // The signed context names this server and transport (`mcp add` takes only a lowercase id, which the schema needs).
-  const context = { kind: "mcp" as const, server: { id, name: id, transport: config.server.transport ?? "stdio" } };
+  const context = { kind: "mcp" as const, server: { id, name: id, transport: config.server.transport ?? "stdio",
+    ...(configSha256 === undefined ? {} : { configSha256 }) } };
   const kept = tools.tools.allowedTools.filter((tool) => !names.has(tool.name)
     && !(tool.context?.kind === "mcp" && tool.context.server.id === id));
   const added: ToolDefinition[] = selection.granted.map((tool) => ({ name: tool.amcName, actionClass, context }));

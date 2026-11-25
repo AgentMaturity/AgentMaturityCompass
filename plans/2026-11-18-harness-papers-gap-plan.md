@@ -132,7 +132,7 @@ Keys are stable; lanes cite them.
   Lane `skills` (2026-11-24): `amc skills add-plugin <local folder>` reads the manifest; skills held as
   `<plugin>:<skill>` until reviewed; hooks, MCP servers, commands, agents listed only. Git/URL add not built
   (follow-up: pin by commit, no install scripts, quarantine until reviewed).
-- HP-31 MCP: bounded prompt listing and explicit operator use, plus signed opt-in sampling through the approved session model on POSIX initialize-era stdio. The organisation floor can disable sampling. Signed prompt and sampling decisions are visible in `amc session show`.
+- HP-31 MCP: bounded prompt listing and explicit operator use, plus signed opt-in sampling through the approved session model on POSIX initialize-era stdio. The organisation floor can disable sampling. Signed prompt and sampling decisions are visible in `amc session show`. C22 adds signed executable entry-file and catalog review pins, explicit acknowledgement for indirect launchers, and a pin state in the harness record. An organisation floor for unpinned launchers is a managed-policy follow-up.
 - HP-32 No agent-as-model endpoint; no TypeScript SDK. Checked 2026-11-25 (Codex task C21): `/api/v1/chat/completions`
   is not handler-less; it answers 308 to the model bridge (`/bridge/openai/v1/chat/completions`), which existing model
   clients use, so it cannot be repurposed. Part a is blocked on two decisions: a per-person API credential (the native

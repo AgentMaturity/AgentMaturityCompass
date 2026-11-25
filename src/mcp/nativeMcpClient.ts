@@ -3,7 +3,10 @@ import { managedExtensionRefusal, noteMountedMcpTool } from "../managed/managedF
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { createNativeMcpStdioTransport } from "./nativeMcpStdioLaunch.js";
+import { mcpCanonicalJson as canonical } from "./nativeMcpCatalogPin.js";
+import { admitMcpCatalog, McpCatalogPinRefused, mcpMountCatalogMatches, noteMcpMountPin, rememberMcpInstructions, reportMcpMountPin } from "./nativeMcpReviewPin.js";
+import { McpExecutableRefused } from "./mcpExecutablePin.js";
 import { Protocol } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import {
   ToolListChangedNotificationSchema, ResourceListChangedNotificationSchema, LoggingMessageNotificationSchema, CallToolResultSchema, ReadResourceResultSchema, InitializeResultSchema, ListToolsResultSchema, ResultSchema,
@@ -20,7 +23,6 @@ import { NativeMcpHttpTransport, NativeMcpHttpRefused, nativeMcpHttpEndpoint, ty
 import { NATIVE_MCP_RECONNECT_LIMITS, nativeMcpWait } from "./nativeMcpReconnect.js";
 import { NativeMcpStdioTransport } from "./nativeMcpStdioTransport.js";
 import { refuseNativeMcpServerRequest, type NativeMcpSamplingHandler } from "./nativeMcpServerSampling.js";
-import { usesProcessGroups } from "../exec/processTree.js";
 import {
   MCP_CLIENT_INFO, MCP_LEGACY_PROTOCOL_VERSIONS, MCP_STATELESS_PROTOCOL_VERSION, NativeMcpProtocolRefused,
   classifyNativeMcpDiscover, nativeMcpResultType, nativeMcpServerInfo, statelessRequestMeta, type NativeMcpProtocolReceipt
@@ -110,14 +112,6 @@ export function validateNativeMcpToolAliases(grants: readonly NativeMcpGrant[], 
   }
 }
 
-function canonical(value: unknown, depth = 0): string {
-  if (depth > 64) throw new Error("MCP value nesting limit exceeded");
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(item => canonical(item, depth + 1)).join(",")}]`;
-  return `{${Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined)
-    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => `${JSON.stringify(k)}:${canonical(v, depth + 1)}`).join(",")}}`;
-}
-
 function scrubString(value: string, secrets: readonly string[], transport?: Transport): string {
   if (transport instanceof NativeMcpHttpTransport) value = transport.redactString(value);
   for (const secret of secrets) value = value.split(secret).join("[REDACTED]");
@@ -152,7 +146,7 @@ function connectionFailure(transport: Transport, error: unknown, fallback: strin
   if (transport instanceof NativeMcpHttpTransport && transport.failureMessage) {
     return new NativeMcpHttpRefused(transport.failureMessage, transport.failureCode, transport.requiredScopes);
   }
-  return error instanceof NativeMcpProtocolRefused ? error : new Error(fallback, { cause: error instanceof Error ? error.name : "unknown" });
+  return error instanceof NativeMcpProtocolRefused || error instanceof McpExecutableRefused || error instanceof McpCatalogPinRefused ? error : new Error(fallback, { cause: error instanceof Error ? error.name : "unknown" });
 }
 
 /** PXB-01: without maxTotalMs, progress may extend one call to this bound (never below timeoutMs). */
@@ -217,17 +211,9 @@ function parameters(server: NativeMcpServer, workspace: string, sampling?: Nativ
 }
 /** A fresh process for the reviewed stdio server; a restart launches exactly the same command. */
 function stdioTransport(server: NativeMcpStdioServer, workspace: string, diagnostics: DiagnosticsTail, sampling?: NativeMcpSamplingHandler): Transport {
-  if (!server.command || server.command.includes("\0")) throw new Error("MCP server requires an explicit executable");
-  const launch = { command: server.command, args: [...(server.args ?? [])], cwd: resolve(workspace),
-    env: { ...getDefaultEnvironment(), ...server.env }, maxBufferSize: 4 * 1024 * 1024 };
-  const onStderr = (chunk: Buffer) => diagnostics.push(chunk.toString("utf8"));
   const secrets = sampling === undefined ? [] : serverSecrets(server);
-  const guarded: NativeMcpSamplingHandler | undefined = sampling && { ...sampling, handle: (params, signal) => sampling.handle(params, signal, text => scrubString(text, secrets)) };
-  if (usesProcessGroups) return new NativeMcpStdioTransport({ ...launch, onStderr, ...(guarded ? { sampling: guarded } : {}) });
-  // Windows has no process groups; the SDK transport keeps its command resolution there.
-  const stdio = new StdioClientTransport({ ...launch, stderr: "pipe" });
-  stdio.stderr?.on("data", onStderr);
-  return stdio;
+  return createNativeMcpStdioTransport(server, workspace, chunk => diagnostics.push(chunk.toString("utf8")),
+    sampling && { ...sampling, handle: (params, signal) => sampling.handle(params, signal, text => scrubString(text, secrets)) });
 }
 const PROBE_TIMEOUT_MS = 5_000;
 /** The SDK types only the initialize-era methods; 2026-07-28 adds server/discover. */
@@ -349,10 +335,10 @@ async function readCatalog(client: Client, server: NativeMcpServer, timeout: num
   if (transport instanceof NativeMcpHttpTransport && transport.containsSensitiveMaterial(published)) {
     throw new Error("MCP catalog contains credential material");
   }
-  return { serverId: server.id, protocol, tools, ...resources,
+  return rememberMcpInstructions({ serverId: server.id, protocol, tools, ...resources,
     instructions: transport ? serverInstructions(server.id, negotiated?.instructions, serverSecrets(server, transport), transport) : null,
     ...(excludedTools.length ? { excludedTools } : {}),
-    digest: createHash("sha256").update(bytes).digest("hex") };
+    digest: createHash("sha256").update(bytes).digest("hex") }, instructionsSha256);
 }
 
 /** A notification gap invalidates an in-progress catalog snapshot, not the pin. */
@@ -517,6 +503,7 @@ export async function mountNativeMcpServerForSession(options: Parameters<typeof 
   if (canonicalNames.some(name => visible.some(tool => tool.modelAlias === name))) throw new Error("MCP tool identity collides with a mounted alias");
   const workspace = resolve(options.workspace);
   const connection = parameters(server, workspace, sampling);
+  noteMcpMountPin(server, workspace);
   const { client, timeout, maxTotal, diagnostics } = connection;
   let transport = connection.transport;
   const requestScoped = !(transport instanceof NativeMcpHttpTransport);
@@ -570,8 +557,8 @@ export async function mountNativeMcpServerForSession(options: Parameters<typeof 
         transport = stdioTransport(server as NativeMcpStdioServer, workspace, diagnostics, sampling);
         try {
           const again = await negotiate(client, transport, server, timeout, stopRestart.signal, capabilities);
+          if (!mcpMountCatalogMatches(server, workspace, initial, await catalog(client, server, timeout, again.protocol, stopRestart.signal, transport, again))) throw new Error("catalog changed");
           if (again.protocol.mode !== negotiated.protocol.mode || again.protocol.negotiatedVersion !== negotiated.protocol.negotiatedVersion) throw new Error("protocol changed");
-          if ((await catalog(client, server, timeout, again.protocol, stopRestart.signal, transport, again)).digest !== initial.digest) throw new Error("catalog changed");
           negotiated = again;
         } catch {
           audit("refused", attempt);
@@ -608,7 +595,8 @@ export async function mountNativeMcpServerForSession(options: Parameters<typeof 
     negotiated = await negotiate(client, transport, server, timeout, options.signal, capabilities);
     const { protocol } = negotiated;
     initial = await catalog(client, server, timeout, protocol, options.signal, transport, negotiated);
-    if (!active || initial.digest !== options.expectedCatalogDigest) throw new Error("MCP catalog differs from the reviewed digest");
+    if (!active) throw new Error("MCP mount closed during review check");
+    const admitted = admitMcpCatalog(server, workspace, initial, options.expectedCatalogDigest, options.grants);
     const secrets = serverSecrets(server, transport);
     const names: string[] = [];
     // HP-20: what the scan finds in the pinned descriptions; a person accepted these bytes when the digest was pinned.
@@ -616,7 +604,7 @@ export async function mountNativeMcpServerForSession(options: Parameters<typeof 
     const instructionsFound = initial.instructions === null ? [] : scanUntrustedText(initial.instructions.text, "mcp-description");
     if (instructionsFound.length) untrustedFindings.push({ kind: "mcp-description", location: `mcp_${server.id} server instructions`,
       sha256: createHash("sha256").update(initial.instructions!.text).digest("hex"), findings: instructionsFound, withheld: false });
-    for (const grant of options.grants) {
+    for (const grant of admitted) {
       const remote = initial.tools.find((tool) => tool.name === grant.name);
       if (!remote) throw new Error("MCP grant names a tool absent from the pinned catalog");
       if (remote.resourceOperation && grant.actionClass !== "READ_ONLY") throw new Error("MCP resource grants must be READ_ONLY");
@@ -670,7 +658,7 @@ export async function mountNativeMcpServerForSession(options: Parameters<typeof 
           let progressNotifications = 0;
           try {
             const current = await catalog(client, server, timeout, protocol, signal, transport, negotiated);
-            if (!active || current.digest !== initial.digest) { await close(); throw new Error("catalog changed"); }
+            if (!active || !mcpMountCatalogMatches(server, workspace, initial, current)) { await close(); throw new Error("catalog changed"); }
             if (signal?.aborted) throw new Error("MCP call cancelled before dispatch");
             // listTools() resets the SDK output-validator cache for EACH page.
             // Accept only AMC's pinned per-tool schema, independently of that
@@ -694,7 +682,7 @@ export async function mountNativeMcpServerForSession(options: Parameters<typeof 
                 ReadResourceResultSchema.parse(result);
                 if (nativeMcpResultType(result) !== "complete") throw new Error("Incomplete MCP resource result refused");
                 const after = await catalog(client, server, timeout, protocol, signal, transport, negotiated);
-                if (after.digest !== initial.digest || (transport instanceof NativeMcpHttpTransport && generation !== transport.recoveryGeneration)) throw new Error("MCP resource generation changed");
+                if (!mcpMountCatalogMatches(server, workspace, initial, after) || (transport instanceof NativeMcpHttpTransport && generation !== transport.recoveryGeneration)) throw new Error("MCP resource generation changed");
               }
               if (!active || signal?.aborted) throw new Error("MCP resource grant was disposed while receiving the response");
               const projected = sent.retokenize(JSON.stringify(scrubResult(project(result), secrets, 0, transport)));
@@ -717,7 +705,7 @@ export async function mountNativeMcpServerForSession(options: Parameters<typeof 
                 if (!(error instanceof NativeMcpElicitationDenied)) throw error;
                 return { ok: false, exitCode: 1, output: error.message };
               }
-              if (!active || signal?.aborted || (await catalog(client, server, timeout, protocol, signal, transport, negotiated)).digest !== initial.digest) {
+              if (!active || signal?.aborted || !mcpMountCatalogMatches(server, workspace, initial, await catalog(client, server, timeout, protocol, signal, transport, negotiated))) {
                 throw new Error("MCP mount changed while waiting for the human answer");
               }
               responseReceived = false;
@@ -780,6 +768,7 @@ export async function mountNativeMcpServerForSession(options: Parameters<typeof 
       ? "MCP grant is no longer valid in this execution scope" : undefined, agentId));
     const receipt: NativeMcpMountReceipt = { serverId: server.id, catalogDigest: initial.digest, protocol,
       auth: server.transport === "streamable-http" ? server.auth ?? null : null };
+    reportMcpMountPin(server);
     mounted = true;
     if (protocol.mode === "legacy" && transport instanceof NativeMcpStdioTransport) transport.activateSampling();
     return { catalog: initial, toolNames: names, receipt, close, diagnostics: () => diagnostics.read(), untrustedFindings,
