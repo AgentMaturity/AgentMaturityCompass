@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { openLedger } from "../ledger/ledger.js";
 import { claimMemoryReviewSessionCapability, MEMORY_REVIEW_BINARY, runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
 import { resolveAgentId } from "../fleet/paths.js";
+import { recordLedgerHead } from "../session/ledgerHeadAnchor.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
@@ -113,6 +114,9 @@ function signRow(workspace: string, prefix: string, meta: Record<string, unknown
       return entry.id;
     });
   } finally {
+    // The seal inside the transaction cannot raise this machine's head mark (the row was not committed yet); raise it
+    // now, so a decision cut off the end of the ledger later is seen by the gate.
+    recordLedgerHead(workspace, "sqlite");
     ledger.close();
   }
 }

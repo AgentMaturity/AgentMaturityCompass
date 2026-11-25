@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { vi } from "vitest";
 import { writeReasoningMemoryFromEpisode, type ReasoningMemoryItem } from "../../src/learning/reasoningMemory.js";
-import { writeEpisodeRecord, type EpisodeRecord } from "../../src/lifecycle/episodeRecord.js";
+import { episodeRecordPath, writeEpisodeRecord, type EpisodeRecord } from "../../src/lifecycle/episodeRecord.js";
 import type { DiagnosticReport } from "../../src/types.js";
 import { clearAgentMarkersForTest } from "./agentMarkers.js";
 
@@ -92,4 +92,38 @@ export function writeLesson(ws: string, runId: string, summary?: string, agentId
     ...(summary === undefined ? {} : { summaryOverride: summary }) });
   if (written.items.length !== 1) throw new Error(`writeback wrote ${written.items.length} items: ${written.receipts[0]?.reason}`);
   return written.items[0]!;
+}
+
+/** An episode with no evidence references: a writeback from it is rejected. */
+export function emptyEpisode(ws: string): EpisodeRecord {
+  const episode: EpisodeRecord = {
+    schemaVersion: "2026-05-22",
+    episodeId: "episode-empty-memory",
+    runId: "empty-memory",
+    lifecycleRunId: "lifecycle-empty-memory",
+    agentId: "default",
+    workspace: ws,
+    source: "cli",
+    command: "amc",
+    lifecycleStage: "score.generated",
+    startedAt: new Date(Date.UTC(2026, 4, 22, 11, 55, 0)).toISOString(),
+    endedAt: new Date(Date.UTC(2026, 4, 22, 12, 0, 0)).toISOString(),
+    rawTraceRefs: [],
+    distilledEvidenceRefs: [],
+    failureClassifications: [],
+    evaluations: {
+      diagnosticRunId: "empty-memory",
+      status: "VALID",
+      integrityIndex: 0.9,
+      evidenceCoverage: 0,
+      questionCount: 0
+    },
+    resourceManifestIds: [],
+    receipts: [],
+    observabilityRecords: []
+  };
+  const path = episodeRecordPath(ws, "default", episode.runId);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(episode, null, 2)}\n`);
+  return episode;
 }

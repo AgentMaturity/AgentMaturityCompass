@@ -12,7 +12,7 @@ import type { ReasoningMemoryItem } from "../src/learning/reasoningMemory.js";
 import { reviewReasoningMemory } from "../src/learning/reasoningMemoryReview.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
-import { asPerson, cleanupMemoryFixtures, episode, memoryWorkspace, writeLesson } from "./helpers/reasoningMemoryFixture.js";
+import { asPerson, cleanupMemoryFixtures, emptyEpisode, episode, memoryWorkspace, writeLesson } from "./helpers/reasoningMemoryFixture.js";
 
 /**
  * HP-18 output: every field of an item file may have been planted, so `amc memory` prints IDs and digests only in the
@@ -138,6 +138,30 @@ describe("amc memory prints item text escaped", () => {
     expectSafe(json);
     expect(JSON.parse(json.join("\n"))).toMatchObject({ listSha256: listSha, items: [item], excluded: [{ memoryId: HOSTILE, itemSha256: HOSTILE }] });
     expect((await amc(ws, "retrieve", "--record-existing", listSha)).at(-1)).toBe(`Signed the list of 1 pre-gate memory item(s), digest ${listSha}.`);
+  });
+
+  test("show prints an invalid digest as (invalid), and the quiet paths say so", async () => {
+    const ws = memoryWorkspace();
+    const item = writeLesson(ws, "invalid-digest");
+    put(ws, { ...item, itemSha256: HOSTILE }, join(itemsDir(ws), `${item.memoryId}.json`), false);
+    const shown = await amc(ws, "show", item.memoryId);
+    expectSafe(shown);
+    expect(shown[1]).toBe("Digest: (invalid)");
+    expect(await amc(ws, "retrieve")).toEqual([""]);
+    const empty = memoryWorkspace();
+    expect(await amc(empty, "retrieve", "--pending")).toEqual(["No memory items are held from loading."]);
+    expect(JSON.parse((await amc(empty, "retrieve", "--pending", "--json")).join("\n"))).toEqual({ held: [] });
+    expect(await amc(empty, "writeback", emptyEpisode(empty).episodeId)).toEqual(["rejected: none (Memory writeback requires source episode evidence.)"]);
+  });
+
+  test("memory assess prints its result in text and JSON", async () => {
+    const ws = memoryWorkspace();
+    try {
+      const json = JSON.parse((await amc(ws, "assess", "default", "--json")).join("\n")) as { outcome: string; message: string };
+      expect(json.outcome).not.toBe("measured"); // an empty workspace has nothing to measure
+      expect(process.exitCode).toBe(1);
+      expect((await amc(ws, "assess", "default"))[0]).toContain(json.message.split("\n")[0]);
+    } finally { process.exitCode = 0; }
   });
 
   test("a refused review exits 1 with the reason escaped", async () => {

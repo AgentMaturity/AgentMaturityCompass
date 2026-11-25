@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, test } from "vitest";
 import { handleApiRoute } from "../src/api/index.js";
@@ -14,7 +14,7 @@ import {
 } from "../src/learning/reasoningMemory.js";
 import { episodeRecordPath, writeEpisodeRecord, type EpisodeRecord } from "../src/lifecycle/episodeRecord.js";
 import { reviewReasoningMemory } from "../src/learning/reasoningMemoryReview.js";
-import { asPerson, cleanupMemoryFixtures, diagnosticReport } from "./helpers/reasoningMemoryFixture.js";
+import { asPerson, cleanupMemoryFixtures, diagnosticReport, emptyEpisode } from "./helpers/reasoningMemoryFixture.js";
 
 const roots: string[] = [];
 
@@ -60,39 +60,6 @@ async function callApi(params: {
   const handled = await handleApiRoute(params.pathname, method, req, res, params.workspace);
   expect(handled).toBe(true);
   return { status: state.statusCode, json: JSON.parse(state.body) as { ok: boolean; data?: any; error?: string } };
-}
-
-function writeEmptyEpisode(ws: string): EpisodeRecord {
-  const episode: EpisodeRecord = {
-    schemaVersion: "2026-05-22",
-    episodeId: "episode-empty-memory",
-    runId: "empty-memory",
-    lifecycleRunId: "lifecycle-empty-memory",
-    agentId: "default",
-    workspace: ws,
-    source: "cli",
-    command: "amc",
-    lifecycleStage: "score.generated",
-    startedAt: new Date(Date.UTC(2026, 4, 22, 11, 55, 0)).toISOString(),
-    endedAt: new Date(Date.UTC(2026, 4, 22, 12, 0, 0)).toISOString(),
-    rawTraceRefs: [],
-    distilledEvidenceRefs: [],
-    failureClassifications: [],
-    evaluations: {
-      diagnosticRunId: "empty-memory",
-      status: "VALID",
-      integrityIndex: 0.9,
-      evidenceCoverage: 0,
-      questionCount: 0
-    },
-    resourceManifestIds: [],
-    receipts: [],
-    observabilityRecords: []
-  };
-  const path = episodeRecordPath(ws, "default", episode.runId);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(episode, null, 2)}\n`);
-  return episode;
 }
 
 /** HP-18: new lessons wait for a person; the tests accept them as that person would before expecting them to load. */
@@ -187,7 +154,7 @@ describe("governed reasoning memory", () => {
 
   test("rejects unsupported writeback without durable evidence", () => {
     const ws = workspace();
-    const episode = writeEmptyEpisode(ws);
+    const episode = emptyEpisode(ws);
 
     const result = writeReasoningMemoryFromEpisode({
       workspace: ws,

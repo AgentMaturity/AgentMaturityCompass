@@ -35,12 +35,12 @@ function planted(item: ReasoningMemoryItem): string {
 beforeEach(() => { asPerson(); });
 afterEach(() => { hooks.beforeReviewedItem = null; hooks.beforeItemSign = null; cleanupMemoryFixtures(); });
 
-test("an item swapped after the checks and before the row is signed is never written or loaded", () => {
+test.each(["accept", "reject"] as const)("an item swapped after the checks and before the %s row is signed is never written or loaded", (decision) => {
   const ws = memoryWorkspace();
   const item = writeLesson(ws, "swap-after-sign");
   // The writer also removes the .sig, so only the signed row stands between the planted text and loading.
   hooks.beforeReviewedItem = () => { writeFileSync(fileOf(ws, item.memoryId), planted(item)); rmSync(`${fileOf(ws, item.memoryId)}.sig`); };
-  expect(() => reviewReasoningMemory({ workspace: ws, memoryId: item.memoryId, reviewedSha256: item.itemSha256, decision: "accept" }))
+  expect(() => reviewReasoningMemory({ workspace: ws, memoryId: item.memoryId, reviewedSha256: item.itemSha256, decision }))
     .toThrow(`Memory item ${item.memoryId} changed after you reviewed it; nothing was changed.`);
   const ledger = openLedger(ws, { readonly: true });
   try {
@@ -48,7 +48,8 @@ test("an item swapped after the checks and before the row is signed is never wri
   } finally { ledger.close(); }
   expect(readFileSync(fileOf(ws, item.memoryId), "utf8")).toBe(planted(item));
   expect(retrieveReasoningMemory({ workspace: ws, consumer: "studio" }).items).toEqual([]);
-  expect(listHeldReasoningMemory(ws).map((row) => row.reason)).toEqual(["the newest signed approval of this item names another digest"]);
+  expect(listHeldReasoningMemory(ws).map((row) => row.reason)).toEqual([decision === "accept" ? "the newest signed approval of this item names another digest"
+    : "the newest signed decision for this item is a reject"]);
 });
 
 test("the workspace key signs the bytes AMC wrote, not a file swapped in before signing", () => {

@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import { normalizeAgentId } from "../fleet/paths.js";
 import { openLedger, verifyEvidenceEventIntegrity } from "../ledger/ledger.js";
 import { MEMORY_REVIEW_BINARY } from "../ledger/ledgerSessionTransactions.js";
+import { captureHeadMarks, checkCapturedHead, sqliteStoreHistory, workspaceIdentity } from "../session/ledgerHeadAnchor.js";
 import { artifactSigPath, readAndVerifyArtifactFileSignature } from "../lifecycle/artifactSignature.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -71,6 +72,10 @@ export function readMemoryApprovals(workspace: string): Approvals {
     const head = rows.at(-1);
     if (!head) return out;
     if (!verifyEvidenceEventIntegrity({ ledger, eventId: head.id, requireSealedSession: true }).chain.ok) throw new Error("memory review records do not verify");
+    // The chain cannot show that rows after the newest one were cut off (a later reject removed, say); this machine's
+    // head mark can. A store that no longer holds what this machine recorded is not trusted for any decision.
+    const anchored = checkCapturedHead(captureHeadMarks(workspace, workspaceIdentity(workspace)).sqlite, "sqlite", sqliteStoreHistory(ledger.db));
+    if (anchored.status === "store-shorter" || anchored.status === "store-different") throw new Error("the ledger no longer holds evidence this machine recorded");
     for (const row of rows) {
       const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
       if (row.event_type !== "audit" || typeof meta.agentId !== "string") throw new Error("a memory review record is malformed");
