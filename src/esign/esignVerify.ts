@@ -210,7 +210,7 @@ export function esignReport(records: RecordCheck[], orphans: SignatureCheck[] = 
 
 /** True when the workspace has anything to report: a policy (any state), a floor selector, or a signature row. */
 export function esignInUse(workspace: string): boolean {
-  let floor: string[] = [];
-  try { floor = floorEsignSelectors(); } catch { /* a refused floor is reported by amc managed show; verification reads what is recorded */ }
+  // A refused organisation floor throws here: whether signatures are required cannot be known, so callers report it.
+  const floor = floorEsignSelectors();
   return readEsignPolicy(workspace).state !== "absent" || floor.length > 0 || listEsignatureIds(workspace).length > 0;
 }
