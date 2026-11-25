@@ -41,7 +41,8 @@ const workspaceSchema = z.strictObject({
   budgets: orUnreadable(hex.nullable()),
   compiledPolicy: orUnreadable(z.strictObject({ policyDigest: id, planDigest: id }).nullable()),
   managedFloor: orUnreadable(z.strictObject({ state: id, policyId: id.nullable(), rulesSha256: hex.nullable() })),
-  mcpServers: orUnreadable(z.array(z.strictObject({ scope: id, id, sha256: hex }))),
+  mcpServers: orUnreadable(z.array(z.strictObject({ scope: id, id, sha256: hex,
+    pinState: z.enum(["pinned", "acknowledged-unpinned", "reviewed-before-pinning"]).optional() }))),
   subagents: orUnreadable(hex),
   /** The Enforce resource manifest's digest, or the counts when the agent's folders pass the walk caps (M2). */
   agentResources: orUnreadable(z.union([hex, z.strictObject({ capped: z.strictObject({ files: z.number().int().nonnegative(), bytes: z.number().int().nonnegative() }) })])),

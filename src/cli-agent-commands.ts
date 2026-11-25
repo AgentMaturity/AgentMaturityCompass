@@ -50,6 +50,7 @@ import { runLease } from "./leases/runLease.js";
 import { NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools } from "./agent/nativeToolCapabilities.js";
 import type { MountedNativeMcpServer } from "./mcp/nativeMcpClient.js";
 import { resolveNativeValidationSelection } from "./setup/nativeValidationConfig.js";
+import { recordMountedMcpReview } from "./mcp/nativeMcpReviewPin.js";
 import { NativeMcpConfigError, reviewedNativeMcpApprovalOptions, type ReviewedNativeMcpServer } from "./setup/nativeMcpConfig.js";
 import { DEFAULT_MAX_DELEGATION_DEPTH } from "./agent/delegationIdentity.js";
 import { parseDelegationScope } from "./agent/delegationScope.js";
@@ -497,6 +498,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       };
       let toolSeam: AgentToolSeam | null = null;
       let workspaceToolset: AgentToolset | null = null;
+      const mcpMounts: MountedNativeMcpServer[] = [];
       const progress = opts.json ? io.error : io.log;
       let bindToolSession: ((session: ComposedToolSession) => void) | undefined;
       let grantDelegation: ((capability: SubagentCapability) => void) | null = null;
@@ -514,7 +516,6 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           workspace: process.cwd(), extensionHooks: extensionTurn.hooks,
           agentId,
           additionalCapabilities: [...mcpServers.flatMap(entry => entry.review.capabilities), ...(wantsDelegation ? NATIVE_DELEGATION_CAPABILITIES : [])],
-          // Fork chooses a different ID; resume chooses the existing writer.
           get sessionId() { return actualSession().sessionId; },
           recorder: { recordProjectedEvidence: (row) => actualSession().recordProjectedEvidence(row), assertWritable: () => actualSession().assertWritable(), retainFileCheckpoint: (bytes, callId, cap) => actualSession().retainFileCheckpoint(bytes, callId, cap), readEvents: () => actualSession().readEvents() },
           ...lease,
@@ -529,7 +530,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         const restricted = applySkillToolRestriction(toolset.registry, skillTurn, agentId);
         if (restricted !== undefined) { toolset.close(); io.error(chalk.red(restricted)); io.fail(); return; }
         if (skillTurn.loaded !== undefined) toolset.recordSkillLoad?.(skillTurn.loaded as GovernedSkill); // HP-29 M5: a person's /name load
-        bindToolSession = (session) => { boundSession = session; };
+        bindToolSession = (session) => { boundSession = session; mcpMounts.forEach((mount, index) => recordMountedMcpReview(process.cwd(), mcpServers[index]!.config, mount.receipt.catalogDigest, meta => session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }))); };
         if (wantsDelegation) {
           // Said up front, not discovered mid-run. The capability and the signed
           // allowlist are granted by different parties, so an operator who
@@ -618,7 +619,6 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       const timers: NodeJS.Timeout[] = [];
       let disarmSignals = (): void => undefined, disarmSteer = (): void => undefined;
       const mcpSampling = mcpServers.length ? nativeMcpSamplingRun(opts.interactiveApprovals === true, message => io.error(escapeTerminalControls(message))) : undefined;
-      const mcpMounts: MountedNativeMcpServer[] = [];
       const mcpStatus: NativeMcpResourceSource[] = [];
       const mcpAbort = new AbortController();
       const cancelMcp = () => mcpAbort.abort();

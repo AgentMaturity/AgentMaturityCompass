@@ -59,9 +59,11 @@ export function registerAgentGuideCommands(group: Command, io: AgentLoopCliIo): 
             const resolved = await resolveNativeMcpServer(loaded.config, { ...opts, workspace });
             return { server: resolved, catalog: await discoverNativeMcpCatalog(resolved, workspace, controller.signal) };
           })();
+        const { reviewedMcpCatalogPin } = await import("./mcp/nativeMcpReviewPin.js");
         const receipt = {
           schemaVersion: 1, serverStarted: true, configSha256: loaded.sha256,
           ...catalog,
+          ...(server.transport === "streamable-http" ? { pin: { catalog: reviewedMcpCatalogPin(catalog) } } : {}),
           auth: server.transport === "streamable-http" ? server.auth ?? null : null,
           allowlistNames: catalog.tools.map(tool => ({ remoteName: tool.name, amcToolName: nativeMcpToolName(catalog.serverId, tool.name) })),
           grantsCreated: false,

@@ -91,7 +91,7 @@ function describe(workspace: string, scope: McpScope, path: string, uid?: number
   if (loaded.config.server.id !== id) refuse(`${path} declares server id ${JSON.stringify(loaded.config.server.id)}; a scoped file must be named exactly <id>.json`);
   return { id, scope, path, sha256: loaded.sha256, transport: loaded.config.server.transport ?? "stdio",
     reviewed: typeof loaded.config.expectedCatalogDigest === "string" && (loaded.config.grants?.length ?? 0) > 0,
-    signatureValid: scope === "project" ? scopedProjectSignatureValid(workspace, loaded, options) : null, config: loaded.config };
+    signatureValid: scope === "project" || loaded.config.pin ? scopedProjectSignatureValid(workspace, loaded, loaded.config.pin ? { noFollow: true } : options) : null, config: loaded.config };
 }
 
 /** Every `<id>.json` in both scopes; a file that cannot be admitted is a problem, never a silent omission. */
@@ -135,6 +135,7 @@ export function resolveScopedMcpSelection(workspace: string, selection: readonly
     if (chosen === "project" && !admitFolderContent(workspace).loaded) return refuse(`--mcp ${id}: ${FOLDER_NOT_TRUSTED_WORDS}`, "mcp-scope-untrusted-folder");
     const entry = describe(workspace, chosen, join(dirs[chosen], `${id}.json`), uid, options);
     if (entry.scope === "project" && entry.signatureValid !== true) return refuse(`${entry.path} needs a valid BUNDLE signature in ${entry.path}.sig; review it, then run amc mcp sign ${id} --scope project --expect-digest ${entry.sha256}.`, "mcp-scope-unsigned");
+    if (entry.config.pin && entry.signatureValid !== true) return refuse("This MCP review needs this workspace's BUNDLE signature. Review again with amc mcp add --force.", "mcp-scope-unsigned");
     paths.push(entry.path); pins.push(entry.sha256); entries.push(entry);
   }
   return { paths, pins, entries };

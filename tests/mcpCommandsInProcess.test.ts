@@ -242,6 +242,33 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
     expect(readFileSync(join(dirs.project, "fixture.json"))).toEqual(before);
   }, 120_000);
 
+  it("persists review pins for the executable and tool definitions", async () => {
+    const { dirs, log } = workspaceFixture(true);
+    const result = await amc("add", "pinned", "--scope", "project", "--yes", "--json", "--", process.execPath, "-e", SERVER, log);
+    expect(result.code, result.err).toBe(0);
+    const config = JSON.parse(readFileSync(join(dirs.project, "pinned.json"), "utf8"));
+    expect(config.pin).toMatchObject({
+      launch: { kind: "files", executable: { path: realpathSync(process.execPath), sha256: expect.stringMatching(/^[a-f0-9]{64}$/) } },
+      catalog: { identitySha256: expect.stringMatching(/^[a-f0-9]{64}$/), tools: [{ name: "lookup", sha256: expect.stringMatching(/^[a-f0-9]{64}$/) }] }
+    });
+    expect(JSON.parse((await amc("list", "--json")).out).servers).toMatchObject([{ id: "pinned", pinState: "pinned" }]);
+  }, 60_000);
+
+  it("requires acknowledgement before starting a local stand-in for a package runner", async () => {
+    const { workspace, dirs, log } = workspaceFixture(true);
+    const runner = join(workspace, "npx");
+    writeFileSync(runner, `#!${process.execPath}\n${SERVER.replace("process.argv[1]", "process.argv[2]")}`, { mode: 0o700 });
+    const refused = await amc("add", "runner", "--scope", "project", "--yes", "--json", "--", runner, log);
+    expect(JSON.parse(refused.out)).toMatchObject({ ok: false, code: "mcp-executable-unpinned" });
+    expect(readFileSync(log, "utf8")).toBe("");
+    expect(existsSync(join(dirs.project, "runner.json"))).toBe(false);
+    const allowed = await amc("add", "runner", "--scope", "project", "--yes", "--allow-unpinned", "--json", "--", runner, log);
+    expect(allowed.code, allowed.err).toBe(0);
+    expect(JSON.parse(allowed.out)).toMatchObject({ ok: true, pinState: "acknowledged-unpinned" });
+    expect(readFileSync(log, "utf8")).toContain("tools/list");
+    expect((await amc("list")).out).toContain("not pinned (acknowledged)");
+  }, 60_000);
+
   it("a new id whose server does not start is saved unreviewed so the diagnostics can read it", async () => {
     const { workspace, dirs } = workspaceFixture(true);
     const result = await amc("add", "dead", "--scope", "project", "--yes", "--", join(workspace, "no-such-server"));
@@ -250,11 +277,11 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
     expect(JSON.parse(readFileSync(join(dirs.project, "dead.json"), "utf8"))).not.toHaveProperty("grants");
   }, 60_000);
 
-  it("--json on a user-scope server prints the result without a signature", async () => {
+  it("--json on a newly reviewed user-scope server shows its pin signature", async () => {
     const { dirs, log } = workspaceFixture(true);
     const result = await amc("add", "mine", "--scope", "user", "--yes", "--json", "--", process.execPath, "-e", SERVER, log);
     expect(result.code, result.err).toBe(0);
-    expect(JSON.parse(result.out)).toMatchObject({ ok: true, id: "mine", scope: "user", reviewed: true, signaturePath: null,
+    expect(JSON.parse(result.out)).toMatchObject({ ok: true, id: "mine", scope: "user", reviewed: true, pinState: "pinned", signaturePath: join(dirs.user, "mine.json.sig"),
       actionClass: "WRITE_HIGH", allowed: [{ name: "lookup" }], path: join(dirs.user, "mine.json") });
     expect(errStream.join("")).toContain("Starting the server once to read its tools");
   }, 60_000);

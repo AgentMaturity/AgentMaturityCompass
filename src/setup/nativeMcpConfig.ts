@@ -17,6 +17,7 @@ import { isEgressRefusal } from "../residency/checkEgress.js";
 import { managedExtensionRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { folderContentVerdict } from "../security/workspaceTrust.js";
+import { bindMcpReview, nativeMcpReviewPinSchema, type NativeMcpReviewPin } from "../mcp/nativeMcpReviewPin.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { isWithin } from "../utils/pathSafety.js";
 import { NativeMcpOAuthRefused, nativeMcpOAuthUrl, nativeMcpScopes } from "../mcp/oauth/discovery.js";
@@ -61,6 +62,7 @@ export interface NativeMcpConfiguration {
   readonly server: StdioConfiguration | HttpConfiguration;
   readonly expectedCatalogDigest?: string;
   readonly grants?: readonly NativeMcpGrant[];
+  readonly pin?: NativeMcpReviewPin;
 }
 export interface LoadedNativeMcpConfiguration {
   readonly path: string;
@@ -81,6 +83,7 @@ function onlyKeys(value: Record<string, unknown>, allowed: readonly string[]): b
   return Object.keys(value).every(key => allowed.includes(key));
 }
 
+const loadedConfigurations = new WeakMap<NativeMcpConfiguration, LoadedNativeMcpConfiguration>();
 const configurationBytes = new WeakMap<LoadedNativeMcpConfiguration, Buffer>();
 /** The exact bytes a loaded configuration was parsed and pinned from, so a signature check never re-reads the path (TOCTOU). */
 export function nativeMcpConfigurationBytes(loaded: LoadedNativeMcpConfiguration): Buffer | undefined {
@@ -124,7 +127,7 @@ export function loadNativeMcpConfiguration(path: string, expectedSha256?: string
   const text = bytes.toString("utf8");
   try { value = JSON.parse(text); }
   catch { return refuse("MCP config is not valid JSON. File content is withheld."); }
-  if (!object(value) || (value.schemaVersion !== 1 && value.schemaVersion !== 2) || !onlyKeys(value, ["schemaVersion", "server", "expectedCatalogDigest", "grants"]) || !object(value.server)) {
+  if (!object(value) || (value.schemaVersion !== 1 && value.schemaVersion !== 2) || !onlyKeys(value, ["schemaVersion", "server", "expectedCatalogDigest", "grants", "pin"]) || !object(value.server)) {
     return refuse("MCP config requires schemaVersion 1 or 2 and one explicit server; unsupported fields are refused.");
   }
   const server = value.server;
@@ -196,9 +199,20 @@ export function loadNativeMcpConfiguration(path: string, expectedSha256?: string
     try { validateNativeMcpToolAliases(value.grants as unknown as NativeMcpGrant[], value.grants.map(grant => nativeMcpToolName(server.id as string, (grant as NativeMcpGrant).name))); }
     catch { return refuse("MCP tool alias is invalid, reserved or collides with another capability."); }
   }
+  if (value.pin !== undefined) {
+    try { assertNoDuplicateJsonKeys(text); }
+    catch { return refuse("MCP pin configuration has duplicate or invalid JSON keys."); }
+    const result = nativeMcpReviewPinSchema.safeParse(value.pin);
+    if (!result.success || (http ? result.data.launch !== undefined : result.data.launch === undefined)
+      || typeof value.expectedCatalogDigest !== "string" || !Array.isArray(value.grants) || !value.grants.length
+      || value.grants.some(grant => !result.data.catalog.tools.some(tool => tool.name === grant.name))) {
+      return refuse("MCP pin configuration must match the transport and include a catalog pin for every granted tool.");
+    }
+  }
   const loaded = Object.freeze({ path: absolute, sha256,
     config: freezeToolArguments(value) as unknown as NativeMcpConfiguration });
   configurationBytes.set(loaded, bytes);
+  loadedConfigurations.set(loaded.config, loaded);
   return loaded;
 }
 
@@ -330,8 +344,26 @@ export function reviewedNativeMcpApprovalOptions(servers: readonly ReviewedNativ
     entry.review.capabilities.map(({ name, actionClass }) => [name, actionClass])))) } : {};
 }
 
+export async function resolveNativeMcpServer(config: NativeMcpConfiguration,
+  options: Parameters<typeof resolveNativeMcpServerValues>[1]): Promise<NativeMcpServer> {
+  const loaded = loadedConfigurations.get(config);
+  if (config.pin) {
+    try {
+      if (!loaded) throw new Error("MCP pin configuration was not loaded from a file");
+      const bytes = configurationBytes.get(loaded);
+      const signature = readNativeMcpConfigurationBytes(`${loaded.path}.sig`, true);
+      if (!bytes || !verifyAuditorSignatureBytes(options.workspace, "BUNDLE", bytes, signature).valid) throw new Error("MCP pin signature is invalid");
+    } catch {
+      return refuse("MCP pins require a valid BUNDLE signature over the exact config bytes. Review again with amc mcp add --force.", "mcp-config-unreviewed");
+    }
+  }
+  const server = await resolveNativeMcpServerValues(config, options);
+  return loaded && config.expectedCatalogDigest && config.grants?.length
+    ? bindMcpReview(server, { configDigest: loaded.sha256, ...(config.pin ? { pin: config.pin } : {}) }) : server;
+}
+
 /** Values exist only in the private server launch object, never the config/receipt. */
-export async function resolveNativeMcpServer(config: NativeMcpConfiguration, options: {
+async function resolveNativeMcpServerValues(config: NativeMcpConfiguration, options: {
   readonly workspace: string;
   readonly credentialsHome?: string;
   readonly credentialsFile?: string;

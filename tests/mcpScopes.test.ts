@@ -161,6 +161,11 @@ describe("real surfaces", () => {
       registerAgentCommands(program, { log: line => out.push(line), error: line => errors.push(line), fail: () => failures.push(1) });
       await program.parseAsync(["node", "amc", "agent-loop", "run", "hello", "--tools", "workspace", "--approve-tools", "READ_ONLY", "--credentials-home", home, "--json", "--mcp", "fixture"]);
       expect(failures, errors.join("\n")).toEqual([]);
+      const sessionId = (JSON.parse(out.at(-1)!) as { sessionId: string }).sessionId;
+      const shown = spawnSync(process.execPath, [join(cwd, "dist", "cli.js"), "session", "show", sessionId, "--json"],
+        { cwd: workspace, encoding: "utf8", env });
+      expect(shown.status, shown.stderr).toBe(0);
+      expect(JSON.parse(shown.stdout).mcpEvidence).toMatchObject([{ kind: "pin", serverId: "fixture", status: "pinned" }]);
     } finally { process.chdir(cwd); }
     // The allowlist entries name this server, so action records name the adapter mcp:fixture.
     expect(loadToolsConfig(workspace).tools.allowedTools.find((tool) => tool.name === nativeMcpToolName("fixture", "lookup"))?.context)

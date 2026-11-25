@@ -4,6 +4,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ErrorCode, JSONRPCMessageSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { terminateTree, waitForTreeExit } from "../exec/processTree.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
+import { withVerifiedMcpExecutable, type McpExecutablePin, type McpExecutableRefused } from "./mcpExecutablePin.js";
 import { NATIVE_MCP_SAMPLING_WIRE_BYTES, nativeMcpSamplingId, NativeMcpServerSampling, type NativeMcpSamplingHandler } from "./nativeMcpServerSampling.js";
 
 /** Orderly-exit wait after stdin closes, then the SIGTERM-to-SIGKILL grace for the whole group. */
@@ -17,6 +18,8 @@ export interface NativeMcpStdioLaunch {
   readonly maxBufferSize: number;
   readonly onStderr: (chunk: Buffer) => void;
   readonly sampling?: NativeMcpSamplingHandler;
+  readonly executablePin?: McpExecutablePin;
+  readonly onExecutableRefusal?: (error: McpExecutableRefused) => void;
 }
 
 /**
@@ -44,8 +47,10 @@ export class NativeMcpStdioTransport implements Transport {
   start(): Promise<void> {
     if (this.child) return Promise.reject(new Error("MCP stdio transport already started"));
     return new Promise((resolve, reject) => {
-      const child = spawn(this.launch.command, [...this.launch.args], { cwd: this.launch.cwd, env: { ...this.launch.env },
-        stdio: ["pipe", "pipe", "pipe"], shell: false, detached: true, windowsHide: true });
+      const child = withVerifiedMcpExecutable(this.launch, this.launch.executablePin, ({ command, fd }) =>
+        spawn(fd === undefined ? command : "/proc/self/fd/3", [...this.launch.args], { cwd: this.launch.cwd, env: { ...this.launch.env },
+          argv0: this.launch.command, stdio: fd === undefined ? ["pipe", "pipe", "pipe"] : ["pipe", "pipe", "pipe", fd],
+          shell: false, detached: true, windowsHide: true }), this.launch.onExecutableRefusal);
       this.child = child;
       child.once("error", error => { reject(error); this.onerror?.(error); });
       child.once("spawn", () => resolve());

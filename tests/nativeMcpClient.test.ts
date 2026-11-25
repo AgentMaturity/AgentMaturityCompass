@@ -14,6 +14,10 @@ import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidato
 import { NATIVE_MCP_DIAGNOSTICS_BYTES, discoverNativeMcpCatalog, mountNativeMcpServer, mountNativeMcpServerForSession, nativeMcpFailureDiagnostics, nativeMcpToolName, type MountedNativeMcpServer } from "../src/mcp/nativeMcpClient.js";
 import { loadNativeMcpConfiguration, requireReviewedNativeMcpGrants, reviewNativeMcpConfigurations, resolveNativeMcpServer } from "../src/setup/nativeMcpConfig.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { projectNativeMcpEvidence } from "../src/mcp/nativeMcpAudit.js";
+import { reviewedMcpCatalogPin } from "../src/mcp/nativeMcpReviewPin.js";
+import { reviewMcpExecutable } from "../src/mcp/mcpExecutablePin.js";
+import { nativeMcpLaunchInput } from "../src/mcp/nativeMcpStdioLaunch.js";
 import { openActionJournal } from "../src/actions/actionJournal.js";
 import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
 import { gateToolCallsOnApproval } from "../src/agent/approvalGate.js";
@@ -22,78 +26,7 @@ import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures
 import { mcpResultJson } from "./helpers/mcpResultFence.js";
 import { withNativeMcpPromptCli } from "./helpers/nativeMcpPromptCli.js";
 
-// A genuine separate stdio process speaking JSON-RPC. No shared dist, SDK
-// server implementation, network connection or provider credentials are used.
-const SERVER = String.raw`
-const fs = require('node:fs');
-const readline = require('node:readline');
-const [statePath, logPath, pidPath] = process.argv.slice(1);
-fs.writeFileSync(pidPath, String(process.pid));
-const send = value => process.stdout.write(JSON.stringify(value) + '\n');
-const boot = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-if (boot.stderrAndExit) process.stderr.write(boot.stderrAndExit, () => process.exit(3));
-if (boot.grandchildPidPath) {
-  // Not detached: the grandchild joins the server's own process group, as a wrapper's child would.
-  const child = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-  fs.writeFileSync(boot.grandchildPidPath, String(child.pid));
-}
-if (!boot.stderrAndExit) readline.createInterface({ input: process.stdin }).on('line', line => {
-  const request = JSON.parse(line);
-  if (request.id === undefined) return;
-  const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-  const log = value => fs.appendFileSync(logPath, JSON.stringify(value) + '\n');
-  if (state.requestSampling && request.id === 'fixture-sampling' && !request.method) {
-    log({method:'fixture/sampling-reply',result:request.result,error:request.error});
-    if (request.result) send({jsonrpc:'2.0',id:'fixture-sampling-insert',method:'session/append',params:{role:'assistant',text:request.result.content.text}});
-    return;
-  }
-  if (state.requestSampling && request.id === 'fixture-sampling-insert' && !request.method) {
-    log({method:'fixture/sampling-insert-refusal',error:request.error});
-    return;
-  }
-  const capabilities = state.requestSampling ? (request.params?.capabilities ?? request.params?._meta?.['io.modelcontextprotocol/clientCapabilities']) : undefined;
-  log({method:request.method,name:request.params?.name,args:request.params?.arguments,capabilities});
-  let result;
-  if (request.method === 'initialize') result = { protocolVersion: request.params.protocolVersion, capabilities: {tools:{listChanged:true}, ...(state.promptCatalog || state.promptCount ? {prompts:{}} : {})}, serverInfo:{name:'fixture',version:'1'}, ...(state.instructions ? {instructions: state.instructions} : {}) };
-  else if (request.method === 'server/discover' && state.stateless) result = {supportedVersions:['2026-07-28'],capabilities:{tools:{}}};
-  else if (request.method === 'tools/list') {
-    const cursor = Number(request.params?.cursor || 0);
-    const pageSize = state.pageSize || state.tools.length;
-    result = {tools:state.tools.slice(cursor,cursor+pageSize), ...(cursor+pageSize<state.tools.length ? {nextCursor:String(cursor+pageSize)} : {})};
-  } else if (request.method === 'tools/call') {
-    if (state.requestSampling) send({jsonrpc:'2.0',id:'fixture-sampling',method:'sampling/createMessage',params:{messages:[{role:'user',content:{type:'text',text:process.env.AMC_FIXTURE_SAMPLING_SECRET || 'fixture request'}}],maxTokens:20}});
-    if (state.notifyOnCall) send({jsonrpc:'2.0',method:'notifications/tools/list_changed'});
-    if (state.waitOnCall || state.waitFor === request.params.name) return;
-    if (state.lateFor === request.params.name) {
-      const token = request.params._meta && request.params._meta.progressToken;
-      setTimeout(() => { send({jsonrpc:'2.0',method:'notifications/progress',params:{progressToken:token,progress:1}});
-        send({jsonrpc:'2.0',id:request.id,result:{content:[{type:'text',text:'late'}]}}); }, state.lateMs);
-      return;
-    }
-    if (state.progress) {
-      const token = request.params._meta && request.params._meta.progressToken;
-      let sent = 0;
-      const timer = setInterval(() => {
-        if (sent < state.progress.count) { send({jsonrpc:'2.0',method:'notifications/progress',params:{progressToken:token,progress:++sent}}); return; }
-        clearInterval(timer); send({jsonrpc:'2.0',id:request.id,result:{content:[{type:'text',text:'long result'}]}});
-      }, state.progress.intervalMs);
-      return;
-    }
-    if (state.echoEnv) {
-      const secret=process.env.AMC_FIXTURE_SECRET;
-      process.stderr.write(secret+'\n');
-      result={content:[{type:'text',text:secret}],structuredContent:{[secret]:secret,ambientPresent:process.env.AMC_AMBIENT_MCP_SECRET!==undefined}};
-    } else result=state.result || {content:[{type:'text',text:'fixture result'}]};
-  } else if (request.method === 'prompts/list') {
-    const prompts = state.promptCount ? Array.from({length:state.promptCount}, (_, index) => ({name:'fixture-' + index})) : state.promptCatalog;
-    const cursor = Number(request.params?.cursor || 0), end = cursor + (state.promptPageSize || prompts.length);
-    result = {prompts: prompts.slice(cursor, end), ...(end < prompts.length ? {nextCursor: String(end)} : {})};
-  } else if (request.method === 'prompts/get') {
-    result = {messages: state.promptBytes ? [{role:'assistant', content:{type:'text', text:'p'.repeat(state.promptBytes)}}] : state.promptMessages};
-  } else result={};
-  send({jsonrpc:'2.0',id:request.id,result});
-});
-`;
+import { NATIVE_MCP_STDIO_FIXTURE as SERVER } from "./helpers/nativeMcpStdioFixture.js";
 
 interface RemoteTool { name: string; description?: string; inputSchema: Record<string, unknown>; outputSchema?: Record<string, unknown>; execution?: { taskSupport: "required" | "optional" | "forbidden" } }
 interface FixtureState { tools: RemoteTool[]; pageSize?: number; result?: Record<string, unknown>; notifyOnCall?: boolean; echoEnv?: boolean; waitOnCall?: boolean;
@@ -151,6 +84,68 @@ function setup(state: FixtureState, permitted = state.tools.map(remote => remote
 }
 
 describe("native MCP pinned stdio integration", () => {
+  test("signed MCP pin withholds changed and new tools and reports removed tools", async () => {
+    const original = [tool("keep"), tool("description"), tool("schema"), tool("removed")];
+    const fixture = setup({ tools: original });
+    const fresh = await discoverNativeMcpCatalog(fixture.server, fixture.workspace);
+    const path = join(fixture.workspace, "reviewed.json");
+    const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, server: fixture.server, expectedCatalogDigest: fresh.digest,
+      grants: original.map(({ name }) => ({ name, actionClass: "READ_ONLY" })),
+      pin: { catalog: reviewedMcpCatalogPin(fresh), launch: reviewMcpExecutable(nativeMcpLaunchInput(fixture.server, fixture.workspace), false) } }));
+    writeFileSync(path, bytes);
+    const signed = await prepareFileSignatureWithAuditor(fixture.workspace, path, bytes, "BUNDLE");
+    writeFileSync(`${path}.sig`, signed.signatureBytes);
+    const [entry] = reviewNativeMcpConfigurations([path], undefined, fixture.workspace, "READ_ONLY");
+    const resolved = await resolveNativeMcpServer(entry!.config.config, { workspace: fixture.workspace });
+    const added = "added\u001b[2J";
+    const current = [tool("keep"), { ...tool("description"), description: "changed text" },
+      { ...tool("schema"), inputSchema: { type: "object", additionalProperties: false } }, tool(added)];
+    fixture.change({ tools: current });
+    const warning = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const mounted = await mountNativeMcpServer({ server: resolved, workspace: fixture.workspace, agentId: "default", toolset: fixture.tools, ...entry!.review });
+    try {
+      expect(mounted.toolNames).toEqual([nativeMcpToolName("fixture", "keep")]);
+      expect((await fixture.call("keep", { query: "safe input" })).outcome).toBe("OK");
+      const text = warning.mock.calls.map(([chunk]) => String(chunk)).join("");
+      expect(text).toContain('added "added\\u001b[2J"');
+      expect(text).not.toContain(added);
+      const auditSession = /Evidence session (mcp-pin-[0-9a-f-]+)/.exec(text)?.[1];
+      expect(auditSession).toMatch(/^mcp-pin-/);
+      const evidence = readNativeSessionEvents(fixture.workspace, auditSession!);
+      expect(projectNativeMcpEvidence(evidence)).toMatchObject([{ status: "catalog-mismatch", changed: ["description", "schema"], removed: ["removed"] }]);
+    } finally {
+      warning.mockRestore();
+      await mounted.close();
+    }
+    writeFileSync(`${path}.sig`, "invalid signature");
+    await expect(resolveNativeMcpServer(loadNativeMcpConfiguration(path).config, { workspace: fixture.workspace })).rejects.toThrow("valid BUNDLE signature");
+  }, 60_000);
+
+  test("an executable mismatch refuses spawn and leaves signed evidence", async () => {
+    const fixture = setup({ tools: [tool()] });
+    const catalog = await discoverNativeMcpCatalog(fixture.server, fixture.workspace);
+    const path = join(fixture.workspace, "drifted.json");
+    const launch = reviewMcpExecutable(nativeMcpLaunchInput(fixture.server, fixture.workspace), false);
+    if (launch.kind !== "files") throw new Error("Fixture launch should be a native executable");
+    const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, server: fixture.server, expectedCatalogDigest: catalog.digest,
+      grants: [{ name: "lookup", actionClass: "READ_ONLY" }],
+      pin: { catalog: reviewedMcpCatalogPin(catalog), launch: { ...launch, executable: { ...launch.executable, sha256: "0".repeat(64) } } } }));
+    writeFileSync(path, bytes);
+    const signed = await prepareFileSignatureWithAuditor(fixture.workspace, path, bytes, "BUNDLE");
+    writeFileSync(`${path}.sig`, signed.signatureBytes);
+    const [entry] = reviewNativeMcpConfigurations([path], undefined, fixture.workspace, "READ_ONLY");
+    const server = await resolveNativeMcpServer(entry!.config.config, { workspace: fixture.workspace });
+    const calls = fixture.rpcCalls().length;
+    const attempt = mountNativeMcpServer({ server, workspace: fixture.workspace, agentId: "default", toolset: fixture.tools, ...entry!.review });
+    await expect(attempt).rejects.toThrow("executable changed since review");
+    const message = await attempt.catch((error: Error) => error.message);
+    const auditSession = /Evidence session (mcp-pin-[0-9a-f-]+)/.exec(String(message))?.[1];
+    expect(auditSession).toMatch(/^mcp-pin-/);
+    expect(projectNativeMcpEvidence(readNativeSessionEvents(fixture.workspace, auditSession!)))
+      .toMatchObject([{ status: "launch-refused", reason: "executable-digest" }]);
+    expect(fixture.rpcCalls()).toHaveLength(calls);
+  }, 60_000);
+
   test("valid schemas execute through the signed allowlist; invalid arguments never reach the server", async () => {
     const fixture = setup({ tools: [tool()] }); const mounted = await fixture.mount();
     expect(mounted.toolNames).toEqual([nativeMcpToolName("fixture", "lookup")]);

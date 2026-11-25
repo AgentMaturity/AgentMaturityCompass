@@ -15,6 +15,7 @@ import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js
 import { managedExtensionRefusal } from "../managed/managedFloor.js";
 import { loadManagedState, type ManagedState } from "../managed/managedPolicy.js";
 import { listScopedMcpConfigs, scopedMcpDirs } from "../mcp/mcpScopes.js";
+import { nativeMcpPinState } from "../mcp/nativeMcpReviewPin.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { folderContentVerdict } from "../security/workspaceTrust.js";
 import { governedSkillCatalog, type GovernedSkill } from "../skills/skillTiers.js";
@@ -76,8 +77,12 @@ function mcpComponent(workspace: string, trusted: boolean, floor: ManagedState, 
   // L7: a floor with workspaceMcpServers false starts no server at all. HP-19: no project server from an untrusted folder.
   if (managedExtensionRefusal(floor, "workspaceMcpServers") !== null) return [];
   const dirs = scopedMcpDirs(workspace, amcHome);
-  return listScopedMcpConfigs(workspace, dirs).entries.filter(entry => trusted || entry.scope === "user")
-    .map(entry => ({ scope: entry.scope, id: entry.id, sha256: structuredFileDigest(dirs[entry.scope], `${entry.id}.json`) ?? entry.sha256 }));
+  return listScopedMcpConfigs(workspace, dirs).entries.filter(entry => trusted || entry.scope === "user").map(entry => {
+    const digest = structuredFileDigest(dirs[entry.scope], `${entry.id}.json`);
+    const pinState = entry.config.pin && entry.signatureValid !== true ? "unreviewed" : nativeMcpPinState(entry.config);
+    if (pinState !== "unreviewed" && digest !== sha256Hex(canonicalize(entry.config))) throw new HarnessReadError("mcp-config-changed");
+    return { scope: entry.scope, id: entry.id, sha256: digest ?? entry.sha256, ...(pinState === "unreviewed" ? {} : { pinState }) };
+  });
 }
 
 function compiledPolicyComponent(workspace: string): WorkspaceHarness["compiledPolicy"] {

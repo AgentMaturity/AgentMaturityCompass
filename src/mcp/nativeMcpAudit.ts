@@ -1,18 +1,65 @@
+import { randomUUID } from "node:crypto";
 import { metaOf } from "../session/sessionRewind.js";
+import { SessionService } from "../session/sessionService.js";
 import type { EvidenceEvent } from "../types.js";
+import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
 import { oneLineText } from "../utils/terminalEscape.js";
+
+const pinAudit = { auditType: "NATIVE_MCP_PIN", schemaVersion: "2026-11-25" } as const;
+const pinStatuses = { created: "pin created", pinned: "pin verified", "catalog-mismatch": "catalog mismatch", "launch-refused": "launch refused",
+  "acknowledged-unpinned": "not pinned (acknowledged)", "reviewed-before-pinning": "reviewed before pinning" } as const;
+const changeKeys = ["added", "changed", "removed"] as const;
+
+type NativeMcpPinAudit = Readonly<{
+  serverId: string; status: keyof typeof pinStatuses; configDigest?: string; reason?: string;
+} & Partial<Record<(typeof changeKeys)[number], readonly string[]>>>;
+
+/** Use the owning session writer, or a short audit session on the workspace's own backend when there is none yet. */
+export function recordNativeMcpPinAudit(workspace: string, row: NativeMcpPinAudit,
+  record?: (receipt: Record<string, unknown>) => unknown): string | null {
+  if (process.env.AMC_NO_SIGN === "1") throw new Error("MCP pin decisions require signed evidence.");
+  const receipt = { ...row, ...pinAudit };
+  if (record !== undefined) { record(receipt); return null; }
+  const session = new SessionService(workspace);
+  try {
+    const digest = sha256Hex(canonicalize(receipt));
+    session.open({ sessionId: `mcp-pin-${randomUUID()}`, agentId: "mcp-pin", runtime: "unknown", harnessVersion: "amc-native-mcp-pin-v1",
+      compositionDigest: digest, policyDigest: row.configDigest ?? digest });
+    session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: receipt });
+    session.close({ reason: "MCP pin decision recorded" });
+    return session.sessionId;
+  } catch (error) { session.disposeWithoutClosing(); throw error; }
+}
 
 const stringKeys = ["serverId", "promptName", "status", "reason", "scan", "argumentsDigest", "configDigest", "textDigest", "rawDigest", "inputDigest", "outputDigest",
     "approvalId", "approvalRequestId", "approvalAnswerEventId", "callId", "headerEventId", "outcomeEventId", "modelSessionId"] as const;
 const numberKeys = ["rawBytes", "inputBytes", "outputBytes", "messageCount", "maxTokens"] as const;
-type McpEvidence = Readonly<{ eventId: string; kind: "prompt" | "sampling" } & Partial<Record<(typeof stringKeys)[number], string | null>>
+type McpEvidence = Readonly<{ eventId: string; kind: "prompt" | "sampling" | "pin" } & Partial<Record<(typeof stringKeys)[number], string | null>>
+  & Partial<Record<(typeof changeKeys)[number], readonly string[]>>
   & Partial<Record<(typeof numberKeys)[number], number>>>;
 
-/** Read only the documented digest-only fields, including rows from an older session or a failed attempt. */
+// The projection feeds both console text and JSON. Signed rows keep the original names.
+const terminalPinText = (value: string): string => oneLineText(value, value.length).replace(/[\u2028\u2029]/g, c => `\\u${c.charCodeAt(0).toString(16)}`);
+
+function readPinEvidence(eventId: string, meta: Record<string, unknown>): readonly McpEvidence[] {
+  if (typeof meta.status !== "string" || !Object.hasOwn(pinStatuses, meta.status) || typeof meta.serverId !== "string") return [];
+  const changes = Object.fromEntries(changeKeys.flatMap(key => {
+    const names = meta[key];
+    return Array.isArray(names) && names.length <= 258 && names.every((name): name is string => typeof name === "string")
+      ? [[key, names.map(terminalPinText)]] : [];
+  }));
+  return [{ eventId, kind: "pin", status: meta.status, serverId: terminalPinText(meta.serverId), ...changes,
+    ...(typeof meta.configDigest === "string" && /^[a-f0-9]{64}$/.test(meta.configDigest) ? { configDigest: meta.configDigest } : {}),
+    ...(typeof meta.reason === "string" ? { reason: terminalPinText(meta.reason) } : {}) }];
+}
+
+/** Read only the documented MCP evidence fields, including rows from an older session or a failed attempt. */
 export function projectNativeMcpEvidence(events: readonly EvidenceEvent[]): McpEvidence[] {
   return events.flatMap(event => {
     if (event.event_type !== "audit") return [];
     const meta = metaOf(event);
+    if (meta.auditType === pinAudit.auditType) return readPinEvidence(event.id, meta);
     const kind = meta.auditType === "NATIVE_MCP_PROMPT" ? "prompt" : meta.auditType === "NATIVE_MCP_SAMPLING" ? "sampling" : null;
     if (kind === null) return [];
     return [{ eventId: event.id, kind, ...Object.fromEntries(stringKeys.flatMap(key =>
@@ -23,6 +70,11 @@ export function projectNativeMcpEvidence(events: readonly EvidenceEvent[]): McpE
 
 export function describeNativeMcpEvidence(rows: readonly McpEvidence[]): string[] {
   return rows.map(row => {
+    if (row.kind === "pin") {
+      const status = pinStatuses[row.status as keyof typeof pinStatuses];
+      const changes = changeKeys.flatMap(key => row[key]?.length ? [`${key}: ${row[key].join(", ")}`] : []);
+      return [`MCP server ${row.serverId ?? "unknown"}`, status, ...changes, row.reason].filter(Boolean).join(" · ");
+    }
     const fields = [row.kind === "prompt" ? "MCP prompt" : "MCP sampling",
       row.kind === "prompt" ? `mcp:${row.serverId ?? "unknown"}/${row.promptName ?? "unknown"}` : row.serverId ?? "unknown",
       row.status, row.reason, typeof row.scan === "string" ? `scan ${row.scan}` : null,
