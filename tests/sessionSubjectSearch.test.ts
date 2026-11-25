@@ -9,7 +9,7 @@ import { getPrivateKeyPem, getPublicKeyPem, signHexDigest } from "../src/crypto/
 import { openLedger } from "../src/ledger/ledger.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import * as jsonlEvents from "../src/persistence/jsonl/jsonlEventLog.js";
-import { loadSessionEventHistory, loadSessionEventHistoryWithTrust } from "../src/session/sessionEventHistory.js";
+import { loadCompleteSessionEventHistory, loadSessionEventHistory, loadSessionEventHistoryWithTrust } from "../src/session/sessionEventHistory.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { publishSessionQuarantine } from "../src/session/sessionOrphanRepair.js";
@@ -125,19 +125,29 @@ test("authenticates quarantine for a row-bearing session without searching its c
   } finally { read.mockRestore(); }
 });
 
-test.each(["sqlite", "jsonl"] as const)("an expired %s start record without events still allows workspace reads and search", backend => {
+test.each(["sqlite", "jsonl"] as const)("an expired %s start record without events is read past but searched only after quarantine", async backend => {
   const eventId = record(backend);
+  const recordOnly = "start-without-events";
   const raw = openSessionEventStore(workspace, backend);
-  try { raw.startSession({ sessionId: "start-without-events", runtime: "amc", binaryPath: "default", binarySha256: sha256Hex("fixture executable") }); }
+  try { raw.startSession({ sessionId: recordOnly, runtime: "amc", binaryPath: "default", binarySha256: sha256Hex("fixture executable") }); }
   finally { raw.close(); }
-  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10 * 60_000);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10 * 60_000);
   try {
-    expect(loadSessionEventHistory({ workspace }).verification.quarantinedSessions).toBeUndefined();
     const canonical = realpathSync(workspace);
+    expect(loadSessionEventHistory({ workspace }).verification.quarantinedSessions).toBeUndefined();
     expect(loadSessionEventHistoryWithTrust({ workspace: canonical }, workspaceSelfTrust(canonical)).history.events.some(row => row.id === eventId)).toBe(true);
-    expect(readBoundedSubjectEvidence(workspace).rows.some(row => row.id === eventId)).toBe(true);
-    expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ complete: true, coverageFailures: [], hits: [{ eventId }] });
-  } finally { vi.mocked(Date.now).mockRestore(); }
+    expect(loadCompleteSessionEventHistory({ workspace }).events.some(row => row.id === eventId)).toBe(true);
+    const detail = /MISSING: .*start record has no signed events.*amc session verify --orphans.*amc session verify --quarantine/;
+    expect(() => readBoundedSubjectEvidence(workspace)).toThrow(detail);
+    expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ hits: [], coverageFailures: ["history-unverified"], historyRefusal: expect.stringMatching(detail) });
+
+    await publishSessionQuarantine(workspace, recordOnly, "quarantine");
+    expect(loadSessionEventHistory({ workspace }).verification.quarantinedSessions).toEqual([recordOnly]);
+    expect(loadCompleteSessionEventHistory({ workspace }).events.some(row => row.id === eventId)).toBe(true);
+    expect(readBoundedSubjectEvidence(workspace).quarantinedSessions).toEqual([recordOnly]);
+    expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ complete: false, coverageFailures: [], hits: [{ eventId }],
+      quarantinedSessions: [recordOnly], contentOmissions: [{ code: "quarantined-sessions", count: 1, rows: [] }] });
+  } finally { clock.mockRestore(); }
 });
 
 function simulateLostRowsWithSeal(backend: "sqlite" | "jsonl"): void {

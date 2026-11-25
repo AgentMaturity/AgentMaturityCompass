@@ -688,6 +688,7 @@ export interface SessionEventHistory {
         readonly trustRoot: StoredSessionTrustRoot;
         readonly completeness: "all-available-events-in-requested-scope";
         readonly rollbackProtection: "expected-head-matched" | "no-external-head";
+        readonly quarantinedSessions?: readonly string[];
     };
 }
 ```

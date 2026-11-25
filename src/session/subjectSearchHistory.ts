@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import type { EvidenceEvent } from "../types.js";
+import { findSessionLifecycleOrphans } from "../persistence/sessionRecordVerification.js";
 import { beginStoredSessionMetadataVerification } from "../persistence/sessionStoreVerification.js";
 import { loadBoundedSessionEventHistory, sessionHistoryMonitorPin, SessionHistoryLimit, SessionHistoryRefused,
   withSessionHistorySnapshot, WorkspaceHistoryOrphanRefused, WORKSPACE_ORPHAN_REMEDIATION, type SessionHistorySnapshot } from "./sessionEventHistory.js";
@@ -77,8 +78,11 @@ function verifySnapshot(snapshot: SessionHistorySnapshot, expectedMonitorFingerp
       visit?.(snapshot.workspace, row);
     });
     progress.peakEventRows = measured.peakEventRows;
+    const sessionIds = verifier.sessionIds(), now = Date.now();
     snapshot.visitSessionRecords(record => {
       progress.sessionsChecked++;
+      // A record-only start may hide deleted rows; the bounded reader names it or isolates its quarantine.
+      if (!sessionIds.has(record.session_id) && findSessionLifecycleOrphans([], [record], now).length) refuse();
       if (!verifier.visitSessionRecord(record)) refuse();
     });
     if (progress.rowsChecked === 0) refuse();

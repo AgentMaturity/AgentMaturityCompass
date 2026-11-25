@@ -149,7 +149,8 @@ export function loadSessionEventHistory(options: SessionEventHistoryOptions): Se
 /** Decisions that rely on absence or uniqueness need the complete workspace history. */
 export function loadCompleteSessionEventHistory(options: Omit<SessionEventHistoryOptions, "sessionId">): SessionEventHistory {
   const { history, findings } = loadHistory(options);
-  const omitted = findings.find(finding => finding.disposition === "quarantined");
+  // A record-only start has no rows to omit; schedules and rewind have never refused it.
+  const omitted = findings.find(finding => finding.disposition === "quarantined" && finding.reasonCode !== "empty-start");
   if (omitted) historyRefuse(ORPHAN_CODES[omitted.reasonCode], `${describeSessionOrphan(omitted)} This operation requires complete workspace history.`);
   return history;
 }
@@ -375,7 +376,10 @@ interface HistoryReadLimits {
 
 /** Limit the rows read from SQLite and the bytes read from JSONL before verifying search evidence. */
 export function loadBoundedSessionEventHistory(options: SessionEventHistoryOptions, readLimits: HistoryReadLimits) {
-  const { history, checkedStoreSessionCount } = loadHistory(options, { readLimits });
+  const { history, checkedStoreSessionCount, findings } = loadHistory(options, { readLimits });
+  // Search cannot tell a record-only start from a session whose rows were deleted until its owner acknowledges it.
+  const open = findings.find(finding => finding.disposition !== "quarantined");
+  if (open) throw new WorkspaceHistoryOrphanRefused(ORPHAN_CODES[open.reasonCode], describeSessionOrphan(open), open.reason);
   return { history, checkedStoreSessionCount };
 }
 
@@ -656,9 +660,10 @@ function strictRowHistory(options: SessionEventHistoryOptions, reader: ReturnTyp
     ? resolveSessionOrphanDispositions({ workspace: reader.workspace, backend: reader.backend, events: all, sessionRecords: records, scope })
     : undefined;
   const candidates = resolved?.findings ?? [];
-  // Workspace reads have always passed expired record-only starts; a workspace verdict reports them separately.
-  const findings = candidates.filter(finding => scope === "workspace" ? finding.reasonCode !== "empty-start" : finding.reasonCode === "legacy-empty-seal");
-  const { checked, unreadable } = lifecycleView(reader, all, records, scope, options.sessionId, findings);
+  const findings = scope === "workspace" ? candidates : candidates.filter(finding => finding.reasonCode === "legacy-empty-seal");
+  // An unacknowledged record-only start never blocked these reads; it stays in `findings` for callers that must refuse it.
+  const { checked, unreadable } = lifecycleView(reader, all, records, scope, options.sessionId,
+    findings.filter(finding => finding.reasonCode !== "empty-start" || finding.disposition === "quarantined"));
   requireRequestedEvents(options.sessionId, all);
   const quarantinedSessions = scope === "workspace" ? unreadable.map(entry => entry.sessionId).sort() : [];
   const hidden = new Set(quarantinedSessions);
