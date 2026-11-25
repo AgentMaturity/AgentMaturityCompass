@@ -24,6 +24,13 @@
       "sha256": "9aa3559ae0aa5ab9e73bd3f5f335e46bd2b249541dcfc326be2ac71ee8528b47"
     },
     {
+      "path": "dist/learning/reasoningMemory.d.ts",
+      "issue": "HP-18",
+      "baseCommit": "ed3bc5e8ce80963b2f50a9f31f250513d68a447b",
+      "archivePath": "unused-code/plan-edits/HP-18/dist/learning/reasoningMemory.d.ts.landed",
+      "sha256": "43966d6876bfac6d90aa2a3cd837c2aa0141b00f7ff1c53613088b24d3a7dc33"
+    },
+    {
       "path": "dist/mechanic/fixerRca.d.ts",
       "issue": "GAP-WP09",
       "baseCommit": "dff352a3e42eda65d11fd3127f91d036208b2687",
@@ -575,6 +582,13 @@
       "baseCommit": "2914b043abc56ff84ea81796fcc4faa4e1ccf4b2",
       "archivePath": "unused-code/plan-edits/P2-08/src/integrations/noCodeGovernanceStore.ts.landed",
       "sha256": "01b2d8f3aacfa89548c5bc00e789e2075134d7c3dca232051622dc18287fb7ab"
+    },
+    {
+      "path": "src/learning/reasoningMemory.ts",
+      "issue": "HP-18",
+      "baseCommit": "ed3bc5e8ce80963b2f50a9f31f250513d68a447b",
+      "archivePath": "unused-code/plan-edits/HP-18/src/learning/reasoningMemory.ts.landed",
+      "sha256": "13359fd81bbf5fd3c75ed08b8e973de978f60cfae3e10bc1c656b567b89b8a19"
     },
     {
       "path": "src/leases/leaseCli.ts",

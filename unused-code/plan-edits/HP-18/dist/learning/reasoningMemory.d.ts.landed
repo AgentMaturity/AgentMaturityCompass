@@ -1,0 +1,132 @@
+import { type EnforceResourceKind } from "../enforce/resourceManifest.js";
+export type ReasoningMemoryLessonType = "success_pattern" | "failure_lesson";
+export type ReasoningMemoryPrivacyClass = "public" | "internal" | "restricted";
+export type ReasoningMemoryConsumer = "score" | "recommendation" | "fixer" | "studio";
+export type ReasoningMemoryStatus = "active" | "merged" | "expired" | "rejected";
+export interface ReasoningMemoryEvidenceRef {
+    kind: "episode" | "trace-index" | "diagnostic" | "question" | "receipt";
+    ref: string;
+}
+export interface ReasoningMemoryAffectedResource {
+    kind: EnforceResourceKind | "unknown";
+    id: string | null;
+    path: string | null;
+}
+export interface ReasoningMemoryItem {
+    schemaVersion: "2026-05-22";
+    memoryId: string;
+    agentId: string;
+    sourceEpisodeId: string;
+    sourceEpisodeIds: string[];
+    sourceRunId: string;
+    lifecycleRunId: string;
+    lessonType: ReasoningMemoryLessonType;
+    summary: string;
+    evidenceRefs: ReasoningMemoryEvidenceRef[];
+    affectedResource: ReasoningMemoryAffectedResource;
+    confidence: number;
+    privacyClass: ReasoningMemoryPrivacyClass;
+    retentionTag: string;
+    allowedConsumers: ReasoningMemoryConsumer[];
+    createdAt: string;
+    updatedAt: string;
+    expiresAt: string;
+    reviewAfter: string;
+    status: ReasoningMemoryStatus;
+    occurrenceCount: number;
+    duplicateOf: string | null;
+    fingerprint: string;
+    itemSha256: string;
+    signaturePath: string | null;
+}
+export interface ReasoningMemoryGate {
+    id: string;
+    status: "passed" | "blocked";
+    reason: string;
+}
+export interface ReasoningMemoryRollbackPlan {
+    action: "delete-new-item" | "restore-previous-item" | "none";
+    targetMemoryId: string | null;
+    previousItemSha256: string | null;
+    reason: string;
+}
+export interface ReasoningMemoryPolicyDecision {
+    policyId: "reasoning-memory-writeback-v1";
+    status: "allowed" | "denied";
+    retentionTag: string | null;
+    evidenceRefCount: number;
+    deniedGateIds: string[];
+    rollbackPlan: ReasoningMemoryRollbackPlan;
+}
+export interface ReasoningMemoryWritebackReceipt {
+    schemaVersion: "2026-05-22";
+    receiptId: string;
+    receiptType: "reasoning-memory.writeback";
+    agentId: string;
+    sourceEpisodeId: string;
+    sourceRunId: string;
+    lifecycleRunId: string;
+    memoryId: string | null;
+    decision: "accepted" | "merged" | "rejected";
+    reason: string;
+    createdAt: string;
+    gates: ReasoningMemoryGate[];
+    policyDecision: ReasoningMemoryPolicyDecision;
+    signaturePath: string | null;
+}
+export interface ReasoningMemoryWritebackResult {
+    agentId: string;
+    sourceEpisodeId: string;
+    items: ReasoningMemoryItem[];
+    receipts: ReasoningMemoryWritebackReceipt[];
+}
+export interface ReasoningMemoryRetrievalResult {
+    agentId: string;
+    consumer: ReasoningMemoryConsumer;
+    query: string | null;
+    items: ReasoningMemoryItem[];
+    citations: Array<{
+        memoryId: string;
+        summary: string;
+        evidenceRefs: ReasoningMemoryEvidenceRef[];
+    }>;
+}
+export declare function writeReasoningMemoryFromEpisode(input: {
+    workspace: string;
+    agentId?: string;
+    episodeSelector: string;
+    allowedConsumers?: ReasoningMemoryConsumer[];
+    ttlDays?: number;
+    reviewDays?: number;
+    summaryOverride?: string;
+}): ReasoningMemoryWritebackResult;
+export declare function listReasoningMemoryItems(input: {
+    workspace: string;
+    agentId?: string;
+    includeExpired?: boolean;
+    limit?: number;
+}): ReasoningMemoryItem[];
+export declare function listReasoningMemoryReceipts(input: {
+    workspace: string;
+    agentId?: string;
+    limit?: number;
+}): ReasoningMemoryWritebackReceipt[];
+export declare function loadReasoningMemoryItem(input: {
+    workspace: string;
+    agentId?: string;
+    selector: string;
+}): ReasoningMemoryItem;
+export declare function expireReasoningMemory(input: {
+    workspace: string;
+    agentId?: string;
+    now?: string;
+}): string[];
+export declare function retrieveReasoningMemory(input: {
+    workspace: string;
+    agentId?: string;
+    consumer: ReasoningMemoryConsumer;
+    query?: string;
+    limit?: number;
+    now?: string;
+}): ReasoningMemoryRetrievalResult;
+export declare function redactReasoningMemoryItem(item: ReasoningMemoryItem, workspace: string): ReasoningMemoryItem;
