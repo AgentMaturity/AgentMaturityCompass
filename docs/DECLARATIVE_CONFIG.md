@@ -19,3 +19,17 @@ amc config provenance /version --json
 ```
 
 A leaf no layer set reports `default` and no history. A pointer that is not a resolved leaf is refused with the known pointers. `amc config explain` (runtime environment sources and signature checks) and `amc config print` are unchanged and cover the runtime config, not this file.
+
+## The `env` block
+
+`env` (for all agents) and `agents[].env` describe variables for the agent under evaluation. `amc config run` checks them
+and never copies them into its own process: it verifies evidence, and a workspace file must not change how it does
+that. Keys are compared without regard to case, and these are refused with a message that names the key:
+
+- every `AMC_*` key except `AMC_LOG_LEVEL` (log verbosity only);
+- the loader, linker and runtime: `NODE_*`, `LD_*`, `DYLD_*`, `PATH`;
+- where this machine keeps its own state: `HOME`, `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`, `XDG_*`, `TMPDIR`, `TEMP`, `TMP`;
+- network and tool trust: `*_PROXY`, `SSL_CERT_*`, `GIT_*`, `SSH_*`.
+
+Set such a value in the environment of the shell or CI job that runs `amc`, or, where AMC has a setting for it, in the
+signed workspace config (`.amc/amc.config.yaml`).

@@ -140,6 +140,24 @@ export function loadDeclarativeConfig(
 // ---------------------------------------------------------------------------
 
 /**
+ * The `env` block describes variables for the agent under evaluation; it is never applied to AMC's own process (see
+ * amcConfigRunner.ts). It fails closed all the same: every AMC_* key is refused except this list, and so are the
+ * loader, linker, runtime, network and state-root families, compared case-insensitively (Windows names are).
+ */
+const ALLOWED_AMC_ENV: Readonly<Record<string, string>> = {
+  // Documented in `amc config init` and examples/amcconfig.yaml; log verbosity changes no check, key, path or trust decision.
+  AMC_LOG_LEVEL: "log verbosity only",
+};
+const REFUSED_ENV_NAMES = new Set([...MACHINE_STATE_ROOT_ENV, "PATH", "TMPDIR", "TEMP", "TMP"]);
+const REFUSED_ENV_PREFIXES = ["AMC_", "NODE_", "LD_", "DYLD_", "XDG_", "SSL_CERT_", "GIT_", "SSH_"];
+
+function refusedAgentEnvKey(key: string): boolean {
+  const name = key.trim().toUpperCase();
+  if (Object.hasOwn(ALLOWED_AMC_ENV, name)) return false;
+  return REFUSED_ENV_NAMES.has(name) || name.endsWith("_PROXY") || REFUSED_ENV_PREFIXES.some(prefix => name.startsWith(prefix));
+}
+
+/**
  * Merge environment variables: config.env → agent.env → process.env
  */
 export function resolveAgentEnv(
@@ -147,13 +165,11 @@ export function resolveAgentEnv(
   agent: AMCAgent,
 ): Record<string, string> {
   const env = { ...(config.env ?? {}), ...(agent.env ?? {}) };
-  // `amc config run` copies this into its own process before it verifies evidence: a workspace file must not move where
-  // this machine keeps its anti-rollback and head-anchor records (a fresh AMC home reads as "anchor unavailable").
-  // The roots are also pinned while it runs (src/utils/machineStateRoots.ts).
-  // Compared case-insensitively: Windows environment names are.
-  const refused = Object.keys(env).filter(key => (MACHINE_STATE_ROOT_ENV as readonly string[]).includes(key.trim().toUpperCase()));
-  if (refused.length > 0) {
-    throw new Error(`amcconfig.yaml env may not set ${refused.join(", ")}: it would move where this machine keeps its evidence records. Set it in the shell that runs amc instead.`);
+  const refused = Object.keys(env).find(refusedAgentEnvKey);
+  if (refused !== undefined) {
+    throw new Error(`amcconfig.yaml env may not set ${refused}: a workspace file is not where AMC's own settings, the loader, the runtime or this `
+      + "machine's state roots are chosen. Set it in the environment of the shell or CI job that runs amc, or, where AMC has a setting for it, "
+      + "in the signed workspace config (.amc/amc.config.yaml).");
   }
   return env;
 }
