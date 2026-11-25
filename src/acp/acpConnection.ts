@@ -50,7 +50,7 @@ export type AcpSink = (frame: Buffer) => void;
 
 export interface AcpHandlers {
   /** Answers a request. Throwing produces an error response. */
-  readonly request: (method: string, params: unknown, signal: AbortSignal) => Promise<unknown>;
+  readonly request: (method: string, params: unknown, signal: AbortSignal, id: AcpId) => Promise<unknown>;
   /** Handles a notification. Must be synchronous and must not throw usefully. */
   readonly notification: (method: string, params: unknown) => void;
 }
@@ -292,7 +292,7 @@ export function createAcpConnection(init: AcpConnectionInit): AcpConnection {
         // Invoke synchronously so the server can reserve a prompt before a cancel
         // in this same read. Catch synchronous throws as well as promise rejection.
         try {
-          void Promise.resolve(init.handlers.request(message.method, message.params, entry.controller.signal))
+          void Promise.resolve(init.handlers.request(message.method, message.params, entry.controller.signal, message.id))
             .then(result => settle(message.id, { result }), failed);
         } catch (error) { failed(error); }
         return;

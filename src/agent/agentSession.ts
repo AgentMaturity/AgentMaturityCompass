@@ -1,3 +1,4 @@
+import type { SteeringOwner, SteeringResult } from "./steering.js";
 import { randomUUID } from "node:crypto";
 import type { FileBoundary } from "../tools/toolTypes.js";
 import type { UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
@@ -75,6 +76,8 @@ import { consentedToolsDigest, requireWorkspaceTrust, suppliedTrustConsent, type
  */
 
 export interface AgentSessionInit {
+  /** Bound by the transport that owns this writer. */
+  readonly steeringOwner?: SteeringOwner;
   readonly workspace: string;
   /** HP-36 third review: the file tools confine every path to this folder when they resolve it to open (an eval attempt). */
   readonly fileBoundary?: FileBoundary;
@@ -183,6 +186,7 @@ export interface AgentSession {
   /** Presence attests that prompt options are admitted through the durable inbox identity fold. */
   submissionReceipt?(clientRequestId: string): InboxReceipt | undefined;
   withdraw?(messageId: string): boolean;
+  steer?(text: string, owner: SteeringOwner, revalidate?: () => boolean): Promise<SteeringResult>;
   cancel(cause: TurnCancelCause, by: string): void;
   /**
    * This session's committed rows.
@@ -372,6 +376,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         }
       });
       driver = composed.driver;
+      if (init.steeringOwner) driver.bindSteeringOwner(init.steeringOwner);
     } catch (error) {
       // composeNativeAgent settled the session (never as `completed`); before it ran, nothing was opened here.
       closed = true;
@@ -483,6 +488,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         if (first?.type !== "text") return (await promptRefusal(textOf(stable))) ?? driver.followupAudioParts(stable, options?.clientRequestId);
         return queueSkill(first.text, text => driver.followupAudioParts([{ type: "text", text }, ...stable.slice(1)], options?.clientRequestId), textOf(stable));
       }, options?.clientRequestId),
+      steer: (text, owner, revalidate) => withWorkspaceScope(workspace, () => driver.steerOwned(text, owner, revalidate)),
       submissionReceipt: clientRequestId => withWorkspaceScope(workspace, () => driver.inbox.requestReceipt(clientRequestId)),
       withdraw: messageId => withWorkspaceScope(workspace, () => { if (closed) throw new Error("Session is closed."); return driver.withdraw(messageId); }),
       readEvents: () => withWorkspaceScope(workspace, () => session.readEvents()),

@@ -1,3 +1,4 @@
+import type { SteeringOwner, SteeringResult } from "../agent/steering.js";
 /**
  * One agent turn, run through the COMPOSED tree (plan P3.2, extended by P3.3).
  *
@@ -157,6 +158,7 @@ export interface ComposedTurnHandle {
   shutdown(): Promise<boolean>;
   /** Steer the nearest step boundary through the durable inbox (SH-LOOP-02). The receipt is the signed `loop/inbox` row. */
   steer(text: string, clientRequestId?: string): InboxReceipt;
+  steerChat?(text: string): Promise<SteeringResult>;
   /** Queue a follow-up that gets its own turn. */
   queue(text: string, clientRequestId?: string): InboxReceipt;
   /** Remove one pending submission; false when it was already claimed or unknown. */
@@ -325,13 +327,7 @@ export interface ComposedTurnOptions {
     /** Receives the composed capability. Called once, before the first turn. */
     grant(capability: SubagentCapability): void;
   };
-  /**
-   * A steering message to send mid-turn.
-   *
-   * Sent through `steer()` — the same durable inbox a human uses — rather than
-   * through some privileged path a flag gets: an operator demonstrating that
-   * steering works has to be demonstrating the mechanism users have.
-   */
+  readonly steeringOwner?: SteeringOwner;
   readonly onSteer?: { readonly afterMs: number; readonly text: string };
   /**
    * Run the prompt as a goal for bounded rounds (D45) instead of one turn: each round is one in-process delegated child
@@ -723,7 +719,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     fibers.push(loopFiber);
     composed = true;
 
-    const loop = loopOwner = serviceOn<AgentLoopSeamService>(ctx, AGENT_LOOP_SEAM.name);
+    const loop = loopOwner = serviceOn<AgentLoopSeamService>(ctx, AGENT_LOOP_SEAM.name), owner = options.steeringOwner;
+    if (owner) loop.agent.bindSteeringOwner(owner);
     let abandon!: (error: Error) => void;
     const shutdownFailure = new Promise<never>((_resolve, reject) => { abandon = reject; });
     void shutdownFailure.catch(() => undefined);
@@ -739,6 +736,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
         if (!confirmed) abandon(new Error("TOOL_OUTCOME_UNKNOWN: native driver did not drain within its shutdown grace."));
         return confirmed;
       },
+      ...(owner === undefined ? {} : { steerChat: (text: string) => loop.agent.steerOwned(text, owner) }),
       steer: (text, clientRequestId) => loop.agent.send(text, "next-step", true, undefined, clientRequestId),
       queue: (text, clientRequestId) => loop.followup(text, undefined, clientRequestId),
       withdraw: (messageId) => loop.agent.withdraw(messageId),

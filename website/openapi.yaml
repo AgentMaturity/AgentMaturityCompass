@@ -2606,6 +2606,71 @@ components:
           type: integer
           minimum: 1
           maximum: 32
+    NativeTaskSteer:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedRevision
+        - text
+      properties:
+        expectedRevision:
+          type: integer
+          minimum: 1
+          maximum: 32
+        text:
+          type: string
+          minLength: 1
+          maxLength: 16384
+          description: Nonblank task text, at most 16 KiB UTF-8. Control characters other than tabs/newlines are rejected.
+      description: Text only, up to four submissions per turn. The current task revision identifies the turn and
+        steering does not advance it.
+    NativeTaskSteerResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required:
+                - status
+                - turn
+                - requestEventId
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - consumed
+                turn:
+                  type: integer
+                  minimum: 1
+                requestEventId:
+                  type: string
+            - type: object
+              additionalProperties: false
+              required:
+                - status
+                - turn
+                - reason
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - not-consumed
+                    - refused
+                turn:
+                  type: integer
+                  minimum: 1
+                  nullable: true
+                reason:
+                  type: string
     NativeTaskFork:
       type: object
       additionalProperties: false
@@ -10822,7 +10887,7 @@ paths:
             and agent.
       responses:
         "200":
-          description: Current owned task state; no-store.
+          description: Current owned task state or operation outcome; no-store.
           content:
             application/json:
               schema:
@@ -10911,7 +10976,7 @@ paths:
             archived history keeps its request identities and cannot resume.
       responses:
         "200":
-          description: Current owned task state; no-store.
+          description: Current owned task state or operation outcome; no-store.
           content:
             application/json:
               schema:
@@ -11124,7 +11189,7 @@ paths:
             Cursor forgery, a chain gap or tampering fails the whole page. No control or tool is replayed.
       responses:
         "200":
-          description: Current owned task state; no-store.
+          description: Current owned task state or operation outcome; no-store.
           content:
             application/json:
               schema:
@@ -11243,6 +11308,120 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NativeTaskResponse"
+        "400":
+          description: Invalid request, unknown or repeated query fields, or bounds exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: A verified human session or bootstrap admin token is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Identity, role, origin, CSRF, demo or read-only policy refused the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Unknown task or task belongs to another owner/agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Revision, request ID, signed scope or task state conflict. Refresh; do not automatically replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Active task or retained task capacity reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "500":
+          description: Task status is uncertain. Inspect recorded state before another submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Native task service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/native-tasks/{taskId}/steer:
+    post:
+      summary: Steer an owned running turn at its next safe point and return the disposition
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcAdminToken: []
+        - amcSessionCookie: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: agentId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-z0-9][a-z0-9_-]*$
+          description: Selected agent; defaults to the workspace selection. A task remains pinned to its original owner
+            and agent.
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native task/approval mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+            Admin-token clients may omit it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NativeTaskSteer"
+      responses:
+        "200":
+          description: Current owned task state or operation outcome; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskSteerResponse"
         "400":
           description: Invalid request, unknown or repeated query fields, or bounds exceeded.
           content:
@@ -11582,7 +11761,7 @@ paths:
               $ref: "#/components/schemas/NativeTaskControl"
       responses:
         "200":
-          description: Current owned task state; no-store.
+          description: Current owned task state or operation outcome; no-store.
           content:
             application/json:
               schema:
@@ -11696,7 +11875,7 @@ paths:
               $ref: "#/components/schemas/NativeTaskControl"
       responses:
         "200":
-          description: Current owned task state; no-store.
+          description: Current owned task state or operation outcome; no-store.
           content:
             application/json:
               schema:
@@ -11810,7 +11989,7 @@ paths:
               $ref: "#/components/schemas/NativeTaskControl"
       responses:
         "200":
-          description: Current owned task state; no-store.
+          description: Current owned task state or operation outcome; no-store.
           content:
             application/json:
               schema:
@@ -11925,7 +12104,7 @@ paths:
               $ref: "#/components/schemas/NativeTaskControl"
       responses:
         "200":
-          description: Current owned task state; no-store.
+          description: Current owned task state or operation outcome; no-store.
           content:
             application/json:
               schema:

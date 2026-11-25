@@ -40,7 +40,7 @@ Keys are stable; lanes cite them.
 - HP-05 Context overflow is terminal; no compact-and-retry; summaries are not merged; no required
   sections; no file restore after compaction.
 - HP-06 No file checkpoint or rewind, although the log holds file hashes.
-- HP-07 Steering exists in the CLI only; chat, SDK, ACP and Studio cannot steer.
+- HP-07 Chat, SDK, ACP and the Studio API can steer the active turn through the signed inbox. The Console control is handed to its owner.
 - HP-08 Plan mode has no structural exit and is missing from native chat.
 
 ### Model integration (D2, R2)

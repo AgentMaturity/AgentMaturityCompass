@@ -54,6 +54,7 @@ import type { EvidenceEventType } from "../types.js";
 export type InboxTarget = "next-turn" | "next-step";
 
 export const INBOX_TARGET_REFUSED_AUDIT = "INBOX_TARGET_REFUSED";
+export const STEERING_REFUSED_AUDIT = "NATIVE_STEERING_REFUSED";
 
 export function suppressedInboxTargetRefusals(meta: Readonly<Record<string, unknown>>): number {
   const count = meta.inboxTargetRefusalsSuppressed;
@@ -91,7 +92,24 @@ export function validClientRequestId(value: unknown): value is string {
   return typeof value === "string" && /^[\x21-\x7e]{1,128}$/.test(value);
 }
 
+export type SteeringSurface = "cli" | "chat" | "sdk" | "acp" | "studio";
+export type SteeringRefusalReason = "no-active-turn" | "wrong-owner" | "agent-mode" | "oversize" | "invalid-text" | "turn-limit";
+
+export type SteeringDisposition =
+  | { readonly messageId: string; readonly status: "consumed"; readonly turn: number; readonly requestEventId: string; readonly repeatGuardReset: true | null }
+  | { readonly messageId: string; readonly status: "carried"; readonly turn: number }
+  | { readonly messageId: string; readonly status: "not-consumed" | "refused" | "dropped"; readonly turn: number | null; readonly reason: string };
+
+export interface InboxSteeringMeta {
+  readonly surface: SteeringSurface;
+  readonly principalRef: string;
+  readonly targetTurn: number | null;
+  readonly projection?: "identified";
+  readonly disposition?: SteeringDisposition;
+}
+
 export interface LoopInboxRecord {
+  readonly steering?: InboxSteeringMeta;
   readonly clientRequestId?: string;
   readonly clientRequestSha256?: string;
   readonly kind: "inbox";
@@ -362,6 +380,8 @@ function assertCause(cause: TurnCancelCause): TurnCancelCause {
 }
 
 function buildInboxRow(record: LoopInboxRecord): LoopEventRow {
+  if (record.steering !== undefined && !readInboxSteering(record.steering, record.op, record.start, record.removedCount,
+    record.messageIds, record.origin)) throw new Error("loop/inbox: malformed steering attribution or disposition");
   if ((record.clientRequestId !== undefined || record.clientRequestSha256 !== undefined)
     && (record.op !== "insert" || !validClientRequestId(record.clientRequestId)
       || typeof record.clientRequestSha256 !== "string" || !/^[a-f0-9]{64}$/.test(record.clientRequestSha256)
@@ -390,11 +410,12 @@ function buildInboxRow(record: LoopInboxRecord): LoopEventRow {
       // A claim and a cancellation are both pure deletions; this field is the
       // ONLY thing that separates "a turn consumed this" from "a cancel dropped
       // it" when folding the log, so it is never omitted.
-      outcome: record.op === "cancel" ? "cancelled" : null,
+      outcome: record.op === "cancel" && record.steering?.disposition === undefined ? "cancelled" : null,
       wake: record.wake,
       demotedFrom: record.demotedFrom,
       ...(record.payloadFormat === undefined ? {} : { payloadFormat: record.payloadFormat }),
-      ...(record.clientRequestId === undefined ? {} : { clientRequestId: record.clientRequestId, clientRequestSha256: record.clientRequestSha256 })
+      ...(record.clientRequestId === undefined ? {} : { clientRequestId: record.clientRequestId, clientRequestSha256: record.clientRequestSha256 }),
+      ...(record.steering === undefined ? {} : { steering: record.steering })
     },
     payload: record.text
   };
@@ -402,6 +423,7 @@ function buildInboxRow(record: LoopInboxRecord): LoopEventRow {
 
 /** A `loop/inbox` row's meta, as read back out of the log. */
 export interface LoopInboxMeta {
+  readonly steering?: InboxSteeringMeta;
   readonly clientRequestId?: string;
   readonly clientRequestSha256?: string;
   /** Retained for request identity admission only; older rows keep their existing read shape. */
@@ -414,6 +436,31 @@ export interface LoopInboxMeta {
   readonly removedCount: number;
   readonly messageIds: readonly string[];
   readonly origin: InboxOrigin | null;
+}
+
+const STEERING_SURFACES = new Set<unknown>(["cli", "chat", "sdk", "acp", "studio"]);
+const turnNumber = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+
+function readInboxSteering(value: unknown, op: unknown, start: unknown, removedCount: unknown,
+  ids: readonly unknown[], origin: unknown): InboxSteeringMeta | null {
+  if (!value || typeof value !== "object") return null;
+  const { surface, principalRef, targetTurn, disposition, projection } = value as Record<string, unknown>;
+  if (!STEERING_SURFACES.has(surface) || typeof principalRef !== "string" || !/^[\x21-\x7e]{1,256}$/.test(principalRef)
+    || (!turnNumber(targetTurn) && !(targetTurn === null && surface === "cli"))
+    || (projection !== undefined && (surface === "cli" || projection !== "identified"))) return null;
+  if (disposition === undefined) return op === "insert" && origin === "steer" ? value as InboxSteeringMeta : null;
+  if (op !== "cancel" || start !== 0 || removedCount !== 0 || ids.length !== 0 || origin !== null
+    || disposition === null || typeof disposition !== "object") return null;
+  const { messageId, status, turn, requestEventId, repeatGuardReset, reason } = disposition as Record<string, unknown>;
+  if (!validClientRequestId(messageId) || (surface !== "cli" && turn !== targetTurn)) return null;
+  if (status === "consumed") return turnNumber(turn) && validClientRequestId(requestEventId)
+    && (repeatGuardReset === true || (surface !== "cli" && repeatGuardReset === null))
+    ? value as InboxSteeringMeta : null;
+  if (status === "carried") return surface === "cli" && turnNumber(targetTurn) && turnNumber(turn) && turn > targetTurn
+    ? value as InboxSteeringMeta : null;
+  if ((status === "not-consumed" || status === "refused" || status === "dropped") &&
+      (turn === null || turnNumber(turn)) && typeof reason === "string" && reason.length > 0 && reason.length <= 512) return value as InboxSteeringMeta;
+  return null;
 }
 
 const INBOX_OPS: ReadonlySet<string> = new Set<InboxSpliceOp>(["insert", "claim", "cancel"]);
@@ -451,7 +498,10 @@ export function readLoopInboxMeta(metaJson: string): LoopInboxMeta | null {
   if (!Number.isSafeInteger(removedCount) || (removedCount as number) < 0) return null;
   if (!Array.isArray(messageIds) || messageIds.some((id) => typeof id !== "string")) return null;
   if (origin !== null && (typeof origin !== "string" || !INBOX_ORIGINS.has(origin))) return null;
+  const steering = meta.steering === undefined ? undefined : readInboxSteering(meta.steering, op, start, removedCount, messageIds, origin);
+  if (steering === null) return null;
   return {
+    ...(steering === undefined ? {} : { steering }),
     op: op as InboxSpliceOp,
     target: target as InboxTarget,
     start: start as number,

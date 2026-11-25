@@ -1,7 +1,9 @@
 import type { AMCNativeRunResult, AMCNativeUpdate } from "./nativeAgentClient.js";
+import type { SteeringResult } from "../agent/steering.js";
 import { parseNativeValidationResult } from "../agent/nativeValidationResult.js";
 import { parseExecutionStatus } from "../execution/executionContract.js";
-import { AMCNativeLimitError, AMCNativeProtocolError, AMCNativeResyncRequiredError } from "./nativeAgentErrors.js";
+import { validClientRequestId } from "../session/loopEventMeta.js";
+import { AMCNativeInputError, AMCNativeLimitError, AMCNativeProtocolError, AMCNativeResyncRequiredError } from "./nativeAgentErrors.js";
 import { asError, eventLimits, freezeJson, object, STOP_REASONS, type AMCNativeEventBufferOptions, type JsonObject } from "./nativeWire.js";
 
 /** One prompt in flight. Cancelling requests a stop; only the result establishes its outcome. @public */
@@ -21,7 +23,8 @@ export class AMCNativeTurn implements AsyncIterable<AMCNativeUpdate> {
   private readonly limits: Required<AMCNativeEventBufferOptions>;
   state: "submitted" | "receiving" | "resync-required" | "cancel-requested" | "completed" | "failed" = "submitted";
 
-  /** @internal */ constructor(readonly sessionId: string, private readonly requestCancel: () => void, options: AMCNativeEventBufferOptions = {}, private readonly allowResync = false) {
+  /** @internal */ constructor(readonly sessionId: string, private readonly requestCancel: () => void, options: AMCNativeEventBufferOptions = {},
+    private readonly allowResync = false, private readonly requestSteer?: (text: string) => Promise<JsonObject | null>) {
     this.limits = eventLimits(options);
     this.result = new Promise((resolve_, reject) => { this.resolveResult = resolve_; this.rejectResult = reject; });
     // Consumers may read the stream before awaiting result. Keep rejection handled until then.
@@ -34,6 +37,22 @@ export class AMCNativeTurn implements AsyncIterable<AMCNativeUpdate> {
     this.state = "cancel-requested";
     // AbortSignal listeners and iterator cleanup must not throw outside turn.result.
     try { this.requestCancel(); } catch (error) { this.fail(asError(error)); }
+  }
+
+  /** Offer text to this running turn and wait for its disposition. */
+  async steer(text: string): Promise<SteeringResult> {
+    if (typeof text !== "string") throw new AMCNativeInputError("Steering accepts plain text only.");
+    const receipt = this.done || this.cancelRequested ? null : await this.requestSteer?.(text);
+    if (receipt == null) return { status: "not-consumed", turn: null, reason: "No active prompt can receive steering." };
+    const { status, turn, requestEventId, reason } = receipt;
+    const turnNumber = typeof turn === "number" && Number.isSafeInteger(turn) && turn > 0;
+    if (status === "consumed" && turnNumber && validClientRequestId(requestEventId)) {
+      return { status, turn, requestEventId };
+    }
+    if ((status === "not-consumed" || status === "refused") && (turn === null || turnNumber) && typeof reason === "string" && reason.length > 0 && reason.length <= 4096) {
+      return { status, turn, reason };
+    }
+    throw new AMCNativeProtocolError("Native steering returned an invalid disposition.");
   }
 
   /** @internal */
