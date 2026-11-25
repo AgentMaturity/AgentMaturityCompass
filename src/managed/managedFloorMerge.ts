@@ -133,19 +133,20 @@ export function managedFirewallBlockNote(): string {
 }
 
 /** Path shapes where the upstream takes the model from the address: Gemini and Vertex, Bedrock, Azure deployments. */
-const PATH_MODEL = [/\/(?:models|tunedModels|endpoints)\/([^/:]+)(?::[A-Za-z]+)?(?:\/|$)/, /\/model\/([^/]+)\//, /\/deployments\/([^/]+)(?:\/|$)/];
+const PATH_MODEL = [/\/(?:models|tunedModels|endpoints)\/([^/:]+)(?::[A-Za-z]+)?(?:\/|$)/i, /\/model\/([^/]+)\//i, /\/deployments\/([^/]+)(?:\/|$)/i];
 /** A segment that makes the upstream pick the model from the address; when one is present and no model parsed, the request is refused. */
-const PATH_MODEL_SEGMENT = /\/(?:models|tunedModels|endpoints|cachedContents|model|deployments)(?:\/|$)/;
+const PATH_MODEL_SEGMENT = /\/(?:models|tunedModels|endpoints|cachedContents|model|deployments)(?:\/|$)/i;
 
 /** Every model the request address names (decoded), or null when the address cannot be decoded. */
 function pathModels(url: string): string[] | null {
   let path: string;
-  try { path = new URL(url).pathname; } catch { return null; }
+  // Matched on the decoded address, so an escaped or differently cased segment name cannot hide a model; an escaped slash is refused.
+  try { const raw = new URL(url).pathname; if (/%2f|%5c|%25/i.test(raw)) return null; path = decodeURIComponent(raw); } catch { return null; }
   const found = new Set<string>();
   for (const pattern of PATH_MODEL) {
     const hit = pattern.exec(path)?.[1];
     if (hit === undefined) continue;
-    try { found.add(decodeURIComponent(hit)); } catch { return null; }
+    found.add(hit);
   }
   if (found.size === 0 && PATH_MODEL_SEGMENT.test(path)) return null;
   return [...found];
