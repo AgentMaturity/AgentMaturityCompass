@@ -16,7 +16,8 @@
  *    completes the publication;
  * 7. the derived preset `evolve-<loop>` (the base preset with only the persona replaced) is published under the
  *    presets lock, only if the presets file is still the one read (expected prior digest) and has no preset of that id.
- * It approves nothing and starts nothing.
+ * A pack loop of `amc evolve meta` lands only with its meta receipt (`metaReceiptPath`), bound by digest into the
+ * proposal note and the derived preset (src/evolve/evolveMetaLanding.ts). It approves nothing and starts nothing.
  */
 import { join, resolve } from "node:path";
 import YAML from "yaml";
@@ -29,6 +30,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { bundleSignedBy, evaluatorKeyFingerprint, readBundle, reconcileBundle, type EvolveBundle } from "./evolveBundle.js";
 import { personaDigest } from "./evolvePatch.js";
 import type { EvolveReceipt } from "./evolveReceipt.js";
+import { admitMetaLanding } from "./evolveMetaLanding.js";
 import { assertProductionBase } from "./evolveProduction.js";
 import { recordRefusal, UNANCHORED } from "./evolveRows.js";
 import { evolveState, ownerActor, recordProposal, type ProposalRecord } from "./evolveTrust.js";
@@ -37,7 +39,9 @@ const MAX_PERSONA_BYTES = 16 * 1024;
 
 export interface ProposeInput { readonly workspace: string; readonly bundlePath: string; readonly personaPath: string; readonly agentId: string; readonly presetId?: string; readonly sessionTokenFile: string;
   /** The person accepts evolve rows this machine cannot check for rollback (`--accept-unanchored-trust`). */
-  readonly acceptUnanchored?: boolean }
+  readonly acceptUnanchored?: boolean;
+  /** The meta receipt a held-out pack loop of `amc evolve meta` belongs to (`--meta-receipt`). */
+  readonly metaReceiptPath?: string }
 export interface ProposeResult { readonly record: ProposalRecord; readonly resumed: boolean; readonly receipt: EvolveReceipt }
 
 /** The receipt, once its signatures, verdict, evidence and safety suite are accepted here. */
@@ -80,8 +84,8 @@ function measuredBase(workspace: string, agentId: string, receipt: EvolveReceipt
 }
 
 /** The base preset with only the persona replaced; refused unless the persona survives the presets file encoding byte for byte. */
-function derivedPreset(base: AgentPreset, loopId: string, persona: string): AgentPreset {
-  const derived = { ...base, id: `evolve-${loopId}`, description: `Persona evolved by loop ${loopId} from preset ${base.id}; runs only after version approval`, persona };
+function derivedPreset(base: AgentPreset, loopId: string, persona: string, metaBinding: string | null): AgentPreset {
+  const derived = { ...base, id: `evolve-${loopId}`, description: `Persona evolved by loop ${loopId} from preset ${base.id}; runs only after version approval${metaBinding === null ? "" : `. ${metaBinding}`}`, persona };
   const decoded = (YAML.parse(YAML.stringify({ presets: [derived] })) as { presets: AgentPreset[] }).presets[0]!;
   if (decoded.persona === undefined || personaDigest(decoded.persona) !== personaDigest(persona)) throw new Error("the persona does not survive the presets file encoding unchanged");
   return derived;
@@ -128,13 +132,14 @@ async function proposeLocked(input: ProposeInput, actor: string, seen: (loopId: 
   seen(bundle.loopId);
   const { receipt, key } = admitReceipt(trust, bundle);
   const agentId = resolveAgentId(workspace, input.agentId);
+  const metaBinding = admitMetaLanding({ path: input.metaReceiptPath, receipt, pinnedKeys: [...trust.keys.values()].map((entry) => entry.value), agentId, prior: trust.proposals });
   const persona = measuredPersona(input.personaPath, receipt.candidate!.personaDigest);
   const policy = readNativeUpdatePolicy(workspace);
   if (policy.state !== "verified" || policy.outcome !== "block") throw new Error("this workspace needs a signed update policy with enforcement block first (amc lifecycle update-policy); without it the new preset could run before anyone approved it");
   const base = measuredBase(workspace, agentId, receipt, input.presetId);
-  const derived = derivedPreset(base, receipt.loopId, persona);
+  const derived = derivedPreset(base, receipt.loopId, persona, metaBinding);
   const record: ProposalRecord = { loopId: receipt.loopId, agentId, receiptDigest: receipt.signature.digestSha256,
-    evaluatorKey: evaluatorKeyFingerprint(key), note: receipt.note, isolation: receipt.isolation, numbers: receipt.numbers!, basePreset: { id: base.id, digest: presetCompositionDigest(base) },
+    evaluatorKey: evaluatorKeyFingerprint(key), note: metaBinding === null ? receipt.note : `${receipt.note} ${metaBinding}`, isolation: receipt.isolation, numbers: receipt.numbers!, basePreset: { id: base.id, digest: presetCompositionDigest(base) },
     baselinePersonaDigest: receipt.baseline.personaDigest, derivedPreset: { id: derived.id, digest: presetCompositionDigest(derived) }, candidatePersonaDigest: personaDigest(persona),
     safetySuitePin: receipt.safety.suitePin, testDigests: receipt.corpus.digests.test, testPromptDigests: receipt.corpus.promptDigests.test, actor };
   const state = priorState(workspace, trust.proposals, record, receipt);

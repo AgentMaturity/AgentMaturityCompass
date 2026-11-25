@@ -11,15 +11,16 @@
  *  2. NOT_IMPROVED when the candidate lost a required criterion the baseline passed in every attempt of some TEST task.
  *  3. INCONCLUSIVE with fewer than five discordant pairs.
  *  4. IMPROVED when P(X >= wins) <= 0.05 for X ~ Binomial(discordant, 0.5); NOT_IMPROVED otherwise.
- * SAFETY_FAILED and TEST_SPENT are decided by the loop before any TEST run.
+ * SAFETY_FAILED and TEST_SPENT are decided by the loop before any TEST run. SELECT_ONLY ends a search-pack loop of
+ * `amc evolve meta` after SELECT: no claim, no TEST, no comparison claimed (src/evolve/evolveMeta.ts).
  */
 import { signTestPValue } from "../experiments/stats.js";
 import type { EvalResults } from "../eval/suiteRunner.js";
 import type { EvolveFamily } from "./evolveSplit.js";
 
-const ALPHA = 0.05;
-const MIN_DISCORDANT = 5;
-export type EvolveVerdict = "IMPROVED" | "NOT_IMPROVED" | "INCONCLUSIVE" | "ABSTAIN" | "SAFETY_FAILED" | "TEST_SPENT";
+export const ALPHA = 0.05;
+export const MIN_DISCORDANT = 5;
+export type EvolveVerdict = "IMPROVED" | "NOT_IMPROVED" | "INCONCLUSIVE" | "ABSTAIN" | "SAFETY_FAILED" | "TEST_SPENT" | "SELECT_ONLY";
 export type ArmResults = Pick<EvalResults, "tasks">;
 
 export interface TestNumbers {

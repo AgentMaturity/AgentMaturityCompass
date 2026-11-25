@@ -11,6 +11,8 @@ type Failed = (command: string, error: unknown) => void;
 const ACCEPT_HELP = "accept evolve pins and proposals this machine has no rollback record of (see amc evolve trust list)";
 
 async function exportAction(loopId: string, opts: { out?: string }): Promise<void> {
+  const { exportMeta } = await import("./cli-evolve-meta-commands.js");
+  if (await exportMeta(loopId, opts)) return;
   const { exportBundle } = await import("./evolve/evolveBundle.js");
   const out = exportBundle(process.cwd(), loopId, opts.out);
   console.log(`Exported loop ${t(loopId)} (verdict ${t(out.receipt.verdict)}, signature and evidence verified) to ${t(out.path)}.`);
@@ -43,12 +45,12 @@ async function listAction(opts: { json?: boolean }): Promise<void> {
   for (const entry of entries) console.log(`${entry.kind.padEnd(13)} ${entry.id}  added by ${t(entry.addedBy)} at ${new Date(entry.at).toISOString()}`);
 }
 
-interface ProposeOptions { receipt: string; persona: string; agent: string; preset?: string; sessionTokenFile: string; acceptUnanchoredTrust?: boolean }
+interface ProposeOptions { receipt: string; persona: string; agent: string; preset?: string; sessionTokenFile: string; acceptUnanchoredTrust?: boolean; metaReceipt?: string }
 
 async function proposeAction(opts: ProposeOptions): Promise<void> {
   const { proposeEvolved } = await import("./evolve/evolvePropose.js");
   const { record, resumed, receipt } = await proposeEvolved({ workspace: process.cwd(), bundlePath: opts.receipt, personaPath: opts.persona, agentId: opts.agent,
-    ...(opts.preset === undefined ? {} : { presetId: opts.preset }), sessionTokenFile: opts.sessionTokenFile, acceptUnanchored: opts.acceptUnanchoredTrust === true });
+    ...(opts.preset === undefined ? {} : { presetId: opts.preset }), ...(opts.metaReceipt === undefined ? {} : { metaReceiptPath: opts.metaReceipt }), sessionTokenFile: opts.sessionTokenFile, acceptUnanchored: opts.acceptUnanchoredTrust === true });
   const agent = t(record.agentId), preset = t(record.derivedPreset.id);
   console.log(`${resumed ? "Completed the earlier proposal" : "Proposed"}: preset ${preset} carries the persona loop ${t(record.loopId)} measured (verdict ${receipt.verdict}, isolation ${t(receipt.isolation)}).`);
   console.log(chalk.yellow(t(receipt.note)));
@@ -79,5 +81,6 @@ export function registerEvolveLandingCommands(evolve: Command, failed: Failed): 
     .requiredOption("--agent <id>", "the agent whose version is approved").option("--preset <name>", "the production preset the loop measured as its baseline (default: the receipt's)")
     .requiredOption("--session-token-file <file>", "owner session token from amc approvals login")
     .option("--accept-unanchored-trust", ACCEPT_HELP)
+    .option("--meta-receipt <file>", "the meta receipt (from amc evolve export <meta>) a held-out pack loop of amc evolve meta belongs to; experimental")
     .action(async (opts: ProposeOptions) => { try { await proposeAction(opts); } catch (error) { failed("propose", error); } });
 }
