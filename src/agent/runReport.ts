@@ -657,6 +657,14 @@ function runVerificationHeadline(report: AgentRunVerification): string {
   return report.integrityOk && !report.trustRoot.anchored ? "NOT VERIFIED: UNANCHORED (integrity verified, authorship not)" : "NOT VERIFIED";
 }
 
+/** Why a caller that needs a fully verified run leaves this session out because of an erasure finding. */
+export function runErasureRefusal(report: RunErasureFindings): string | undefined {
+  if (report.restoredAfterErasure?.length) return "A model input erased under a signed request is present again.";
+  if (report.erasedReferences?.length) return "A model input was erased under a signed request. AMC could not rebuild the recorded model request.";
+  if (report.unanchoredErasureRecords?.length) return "A signed erasure record names a model input. Its monitor key needs an independent pin.";
+  return undefined;
+}
+
 function describeRunErasureFindings(report: RunErasureFindings): string[] {
   const lines = (report.erasedReferences ?? []).map(erased =>
     `  ! ${oneLineText(erased.carrierEventId)}: ${erased.latest ? "payload erased" : "payload previously erased"} under signed request ${oneLineText(erased.requestId)} on ${new Date(erased.erasedTs).toISOString()}`);

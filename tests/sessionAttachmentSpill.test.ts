@@ -50,6 +50,8 @@ import { redactingSessionFor } from "../src/dataflow/redactingSession.js";
 import { RedactionRefused } from "../src/dataflow/tokenizer.js";
 import { paddedPng } from "./helpers/paddedPng.js";
 import { pinnedTrust } from "./helpers/trustContext.js";
+import { captureValidationEvidenceKeys } from "../src/compliance/validationEvidenceKeys.js";
+import { collectValidationSessions } from "../src/compliance/validationSessions.js";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1sAAAAASUVORK5CYII=", "base64");
 const PASSPHRASE = "disposable-attachment-spill-fixture-passphrase";
@@ -136,14 +138,14 @@ async function recordedSpillRequest(backend?: "sqlite" | "jsonl", attachmentCoun
   return { root, cap, sessionId, events, commitment, attachment, ref, path, encoded };
 }
 
-function approveRecordedSpill(fixture: Awaited<ReturnType<typeof recordedSpillRequest>>) {
+function approveRecordedSpill(fixture: Awaited<ReturnType<typeof recordedSpillRequest>>, extra: readonly EvidenceEvent[] = []) {
   const { root: workspace, sessionId, commitment, attachment } = fixture;
   const identifiers = ["synthetic-spilled-attachment-subject"];
   const { requestId } = openSubjectRequest(workspace, "erasure", identifiers);
   // Binary attachment content is outside the text-search surface. This fixture gives the real signed
   // review, approval, executor and lifecycle writer both exact references as the operator's selected hits.
   appendDsarWorkflowStep(workspace, requestId, readDsarWorkflowSteps(workspace, requestId), { action: "search", complete: true, omissions: [],
-    coverageFailures: [], contentOmissions: [], hits: [commitment, attachment].map(row => ({ sessionId, eventId: row.id,
+    coverageFailures: [], contentOmissions: [], hits: [commitment, attachment, ...extra].map(row => ({ sessionId, eventId: row.id,
       eventHash: row.event_hash, field: "spill", identifierIndex: 0, matchKind: "exact", wholeField: true })) });
   reviewSubjectRequest(workspace, requestId, []);
   const existing = existsSync(join(workspace, "requester.session")) ? listUsers(workspace) : [];
@@ -163,13 +165,12 @@ function approveRecordedSpill(fixture: Awaited<ReturnType<typeof recordedSpillRe
   return requestId;
 }
 
-function eraseRecordedSpill(fixture: Awaited<ReturnType<typeof recordedSpillRequest>>): string {
+function eraseRecordedSpill(fixture: Awaited<ReturnType<typeof recordedSpillRequest>>, extra: readonly EvidenceEvent[] = []): string {
   const operator = vi.spyOn(operatorContext, "interactiveOperator").mockReturnValue({ ok: true });
   try {
-    const requestId = approveRecordedSpill(fixture);
-    expect(eraseSubjectRequest(fixture.root, requestId).erasure?.entries).toMatchObject([
-      { eventId: fixture.commitment.id, status: "removed" }, { eventId: fixture.attachment.id, status: "removed" }
-    ]);
+    const requestId = approveRecordedSpill(fixture, extra);
+    expect(eraseSubjectRequest(fixture.root, requestId).erasure?.entries).toMatchObject(
+      [fixture.commitment, fixture.attachment, ...extra].map(row => ({ eventId: row.id, status: "removed" })));
     return requestId;
   } finally { operator.mockRestore(); }
 }
@@ -477,6 +478,8 @@ describe("user attachments above the per-event cap are retained through the sign
         detail: "A signed erasure record exists for this input. It cannot be relied on without the monitor pin." }] } });
     expect(result.report).not.toHaveProperty("status");
     expect(result.report).not.toHaveProperty("erasedReferences");
+    expect(renderVerifyReport(result.report as Parameters<typeof renderVerifyReport>[0]).split("\n")[0])
+      .toBe(`session ${sessionId}: INCOMPLETE RUN: signed erasure record has no monitor pin`);
     expect(await verifyFixtureCli(root, sessionId, undefined)).toEqual(result);
   });
 
@@ -498,6 +501,8 @@ describe("user attachments above the per-event cap are retained through the sign
       quarantinedSessions: [orphan], erasedReferences: [{ requestId }], requests: [{ status: "payload-erased" }] } });
     const both = await verifyFixtureCli(root, sessionId, fingerprint, true, ["--accept-quarantined", "--accept-unanchored-quarantine"]);
     expect(both).toEqual(result);
+    expect(renderVerifyReport(result.report as Parameters<typeof renderVerifyReport>[0]).split("\n")[0])
+      .toBe(`session ${sessionId}: INCOMPLETE RUN: signed erasure and quarantined sessions`);
   });
 
   test("a scoped reread refuses a changed orphan behind the same quarantined session ID", async () => {
@@ -546,6 +551,31 @@ describe("user attachments above the per-event cap are retained through the sign
     expect(report).toMatchObject({ exitCode: 3, report: { ok: false, status: "restored-after-erasure",
       erasedReferences: [{ requestId: erasedId }], restoredAfterErasure: [{ reference: other.id, requestId: restoredId }],
       requests: [{ status: "payload-erased" }] } });
+  });
+
+  test("one signed request that erases two inputs of the same model request explains both", async () => {
+    const fixture = await recordedSpillRequest("sqlite", 2);
+    const { root, sessionId, events, attachment } = fixture;
+    const other = events.find(row => row.event_type === "user/attachment" && row.id !== attachment.id)!;
+    const otherCommitment = events.find(row => row.event_type === SPILL_COMMITMENT_EVENT_TYPE
+      && extractSpillRef(row.meta_json)?.locator === extractSpillRef(other.meta_json)?.locator)!;
+    const requestId = eraseRecordedSpill(fixture, [otherCommitment, other]);
+    const result = await verifyFixtureCli(root, sessionId, sha256Hex(getPublicKeyPem(root, "monitor")));
+    expect(result).toMatchObject({ exitCode: 3, report: { ok: false, status: "verified-with-erasure", requests: [{ status: "payload-erased" }] } });
+    expect((result.report as { erasedReferences: { carrierEventId: string; requestId: string }[] }).erasedReferences
+      .map(item => [item.carrierEventId, item.requestId]).sort()).toEqual([[attachment.id, requestId], [other.id, requestId]].sort());
+  });
+
+  test("validation names a real signed erasure and a restored erased input when it leaves the session out", async () => {
+    const fixture = await recordedSpillRequest("sqlite");
+    const { root, sessionId, ref, encoded } = fixture;
+    eraseRecordedSpill(fixture);
+    const collect = async () => (await collectValidationSessions({ workspace: root, agentId: "default", since: 0, now: Date.now(),
+      validationAuthority: captureValidationEvidenceKeys(root) })).unverifiable.filter(entry => entry.id === sessionId);
+    expect(await collect()).toEqual([{ kind: "session-chain", id: sessionId,
+      reason: "A model input was erased under a signed request. AMC could not rebuild the recorded model request." }]);
+    restoreSpillObject(root, ref, encoded);
+    expect(await collect()).toEqual([{ kind: "session-chain", id: sessionId, reason: "A model input erased under a signed request is present again." }]);
   });
 
   test("an erased request and an unexplained second request leave the session status absent", async () => {

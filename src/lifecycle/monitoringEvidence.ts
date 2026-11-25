@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { verifyAgentRuns } from "../agent/runReport.js";
+import { runErasureRefusal, verifyAgentRuns } from "../agent/runReport.js";
 import { turnVerificationErrors } from "../agent/turnVerification.js";
 import { UNSIGNED_EVIDENCE_STORE } from "../ledger/ledgerConnection.js";
 import { deriveRequestsFromEvents } from "../llm/request/deriveRequest.js";
@@ -178,9 +178,8 @@ async function verifyWorkspaceCandidates(scope: MonitoringScope, reader: Reader,
       if (isDeepStrictEqual(candidates.get(id)?.rows, rows)) accepted.add(id);
     }));
     for (const proof of proofs) {
-      if (proof.restoredAfterErasure?.length) erasureReasons.set(proof.sessionId, "A model input erased under a signed request is present again.");
-      else if (proof.erasedReferences?.length) erasureReasons.set(proof.sessionId, "A model input was erased under a signed request. AMC could not rebuild the recorded model request.");
-      else if (proof.unanchoredErasureRecords?.length) erasureReasons.set(proof.sessionId, "A signed erasure record names a model input. Its monitor key needs an independent pin.");
+      const reason = runErasureRefusal(proof);
+      if (reason !== undefined) erasureReasons.set(proof.sessionId, reason);
     }
   } catch {
     gaps.push({ evidenceKind: "ledger", id: null, reason: "the workspace-wide verification could not be completed" });
