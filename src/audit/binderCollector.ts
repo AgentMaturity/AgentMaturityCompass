@@ -1,4 +1,3 @@
-import { ledgerIssuanceVerdict } from "../ledger/ledgerIssuanceVerdict.js";
 import { byDimensionFromRun, byDimensionFromOrgNode } from "./binderDimensions.js";
 import { readAuditAssurancePolicy, readAuditMechanicTuning, readAuditRetentionCount, readAuditWorkspaceRecord } from "./binderReadOnlyInputs.js";
 import { readFileSync } from "node:fs";
@@ -17,7 +16,7 @@ import { diagnosticBankPath } from "../diagnostic/bank/bankLoader.js";
 import { questionBank } from "../diagnostic/questionBank.js";
 import { latestTrustedRun } from "../governor/actionPolicyEngine.js";
 import { resolveAgentId } from "../fleet/paths.js";
-import { verifyLedgerIntegrity, openLedger } from "../ledger/ledger.js";
+import { verifyLedgerIntegrity, openLedger } from "../ledger/ledger.js"; import { ledgerIssuanceVerdict } from "../ledger/ledgerIssuanceVerdict.js";
 import { mechanicTargetsPath } from "../mechanic/targetsStore.js";
 import { loadMechanicTuning } from "../mechanic/tuningStore.js";
 import { loadOpsPolicy, opsPolicyPath, verifyOpsPolicySignature } from "../ops/policy.js";
