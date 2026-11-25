@@ -81,7 +81,7 @@ import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
 import { planRequiresAgentLease, planRequiresPrincipal } from "../tools/guards/compiledPolicyGuard.js";
 import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { refuseRetired } from "../lifecycle/reassessment.js";
-import { admitNativeSessionAtOpen } from "../lifecycle/admitNativeUpdate.js";
+import { admitNativeSessionAtOpen, type ShadowAdmission } from "../lifecycle/admitNativeUpdate.js";
 import { nativeSessionManifest } from "../lifecycle/versionManifest.js";
 import { runDueSchedules, type ScheduleRunResult } from "../autonomy/scheduleRunner.js";
 import { runGoalRounds, type GoalRoundsResult } from "../autonomy/goalRounds.js";
@@ -347,6 +347,8 @@ export interface ComposedTurnOptions {
   readonly runLimits?: RunLimits;
   /** HP-35: the caller's harness inputs (credentials home, dispatch and tool modes, a skill's tool filter). */
   readonly harness?: CallerHarnessInputs;
+  /** HP-42 shadow run: admission requires exactly the candidate version and writes a shadow row, not a canary assignment. */
+  readonly shadow?: ShadowAdmission;
 }
 
 export interface ComposedTurnOutcome {
@@ -568,7 +570,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     const evidence = prepareCompositionEvidence(session, () => recordNativeComposition(session, promptAssembly, tools ?? EMPTY_TOOL_SEAM,
       options.route, options.compositionSources, options.fallbackRoutes, { settings: options, ...(options.harness === undefined ? {} : { caller: options.harness }) }));
     admitNativeSessionAtOpen({ workspace: options.workspace, agentId: options.agentId, manifest, harnessDigest: evidence.harnessDigest,
-      recordUpdate: row => session.recordProjectedEvidence(row), sessionId: session.sessionId, priorRows: () => session.readEvents() });
+      recordUpdate: row => session.recordProjectedEvidence(row), sessionId: session.sessionId, priorRows: () => session.readEvents(), shadow: options.shadow });
     evidence.record();
     const failover = (options.fallbackRoutes?.length ?? 0) === 0 ? undefined : new RouteFailover(options.route, options.fallbackRoutes!, session.readEvents());
     failover?.recordPlan(session);

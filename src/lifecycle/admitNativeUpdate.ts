@@ -4,7 +4,7 @@ import type { SessionService } from "../session/sessionService.js";
 import { manifestDigest, type AgentVersionManifest } from "./versionManifest.js";
 import { AntiRollbackError } from "../keys/highWater.js";
 import type { EvidenceEvent } from "../types.js";
-import { admittedEarlier, CANARY_ASSIGNMENT_AUDIT, canaryArm, canaryStreamExists, candidateRefusal, readCanaryState, type CanaryState } from "./canaryPlan.js";
+import { admittedEarlier, CANARY_ASSIGNMENT_AUDIT, CANARY_SHADOW_AUDIT, canaryArm, canaryStreamExists, candidateRefusal, readCanaryState, type CanaryState } from "./canaryPlan.js";
 import { evaluateNativeUpdate, readNativeUpdatePolicy } from "./nativeUpdatePolicy.js";
 import { UPDATE_POLICY_DECISION_AUDIT, UPDATE_POLICY_REFUSED } from "./updatePolicyEvidence.js";
 
@@ -94,18 +94,50 @@ export function admitCanary(input: { workspace: string; agentId: string; session
   if (reason !== null) throw new CanaryRefused(reason);
 }
 
+/** HP-42 shadow run: what admission must hold the live composition to. Set only by `amc audit monitoring shadow run`. */
+export interface ShadowAdmission { readonly planId: string; readonly candidateVersionDigest: string; readonly baselineSessionId: string }
+
+/**
+ * A shadow session in place of a canary assignment: the live version must be exactly the planned candidate, under the
+ * same active canary that allows shadow runs. It writes a shadow row and no assignment row, so it never counts toward
+ * the candidate cap, and drift reports leave it out of both arms.
+ */
+function admitShadow(input: { workspace: string; agentId: string; manifest: () => AgentVersionManifest; shadow: ShadowAdmission;
+  record: SessionService["recordProjectedEvidence"] }): void {
+  const { workspace, agentId, shadow } = input;
+  if (process.env.AMC_NO_SIGN === "1") throw new CanaryRefused("A shadow run needs a session that can sign its admission.");
+  let state: CanaryState | null;
+  try { state = readCanaryState(workspace, agentId); }
+  catch { throw new CanaryRefused("The signed canary record could not be verified, so the shadow run was refused."); }
+  const plan = state?.change.plan;
+  const versionDigest = liveDigest(agentId, input.manifest);
+  const reason = state === null || plan === undefined || state.change.status !== "active" || plan.planId !== shadow.planId
+    ? "The canary this shadow run was planned under is no longer active."
+    : !plan.shadow.enabled || plan.candidateVersionDigest !== shadow.candidateVersionDigest ? "The canary no longer allows this shadow run."
+      : versionDigest !== plan.candidateVersionDigest
+        ? `The run options did not compose the candidate version: they composed ${versionDigest ?? "an unidentified version"}. Give the candidate's exact agent-loop run options after --.`
+        : null;
+  const meta = { auditType: CANARY_SHADOW_AUDIT, agentId, planId: shadow.planId, baselineSessionId: shadow.baselineSessionId,
+    candidateVersionDigest: shadow.candidateVersionDigest, versionDigest, decision: reason === null ? "admit" : "refuse", reason };
+  try { input.record({ eventType: "audit", payload: JSON.stringify(meta), meta }); }
+  catch { throw new CanaryRefused("AMC could not record the signed shadow admission."); }
+  if (reason !== null) throw new CanaryRefused(reason);
+}
+
 /** Apply the update policy before lifecycle admission, sharing one lazily resolved manifest and open time. */
 export function admitNativeSessionAtOpen(input: Parameters<typeof admitSessionAtOpen>[0] & {
   recordUpdate: SessionService["recordProjectedEvidence"];
   harnessDigest: () => string | null;
   sessionId: string;
   priorRows: () => readonly EvidenceEvent[];
+  shadow?: ShadowAdmission | undefined;
 }): ReturnType<typeof admitSessionAtOpen> {
-  const { workspace, agentId, recordUpdate, harnessDigest, sessionId, priorRows } = input;
+  const { workspace, agentId, recordUpdate, harnessDigest, sessionId, priorRows, shadow } = input;
   const now = input.now ?? Date.now();
   let live: AgentVersionManifest | undefined;
   const manifest = () => (live ??= input.manifest());
   admitNativeUpdate({ workspace, agentId, manifest, nowTs: now, record: recordUpdate, harnessDigest });
-  admitCanary({ workspace, agentId, sessionId, manifest, nowTs: now, record: recordUpdate, priorRows });
+  if (shadow === undefined) admitCanary({ workspace, agentId, sessionId, manifest, nowTs: now, record: recordUpdate, priorRows });
+  else admitShadow({ workspace, agentId, manifest, shadow, record: recordUpdate });
   return admitSessionAtOpen({ workspace, agentId, manifest, now });
 }

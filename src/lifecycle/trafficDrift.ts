@@ -3,7 +3,7 @@ import { projectTurnChecks } from "../agent/turnVerification.js";
 import { median, quantile, wilsonInterval } from "../experiments/stats.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import type { EvidenceEvent } from "../types.js";
-import { AUTOMATIC_ACTOR, changeCanary, PROPORTION_SIGNALS, readCanaryState, type CanaryState } from "./canaryPlan.js";
+import { AUTOMATIC_ACTOR, changeCanary, isShadowSession, PROPORTION_SIGNALS, readCanaryState, type CanaryState } from "./canaryPlan.js";
 import { inMonitoringPeriod, monitoringMeta, readMonitoringEvidence, type MonitoringGap, type MonitoringScope } from "./monitoringEvidence.js";
 import { sessionStartVersion } from "./monitoringProjection.js";
 import { recordDriftReport, type RecordedDriftReport } from "./trafficDriftRecord.js";
@@ -125,7 +125,9 @@ type VerifiedSession = { id: string; rows: readonly EvidenceEvent[] };
 
 async function verifiedSessions(scope: MonitoringScope, gaps: MonitoringGap[]) {
   const evidence = await readMonitoringEvidence(scope, gaps);
-  return evidence.verified.map(({ id, rows }) => ({ id, rows, version: sessionStartVersion(scope, rows).start?.versionDigest ?? null }));
+  // HP-42: a shadow session ran the candidate with tools denied; it is neither candidate nor baseline traffic.
+  return evidence.verified.filter(({ rows }) => !isShadowSession(rows))
+    .map(({ id, rows }) => ({ id, rows, version: sessionStartVersion(scope, rows).start?.versionDigest ?? null }));
 }
 
 const tallyOf = (scope: MonitoringScope, sessions: readonly VerifiedSession[]): Tally =>
