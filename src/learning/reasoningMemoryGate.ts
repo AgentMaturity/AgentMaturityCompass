@@ -1,0 +1,103 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { openLedger, verifyEvidenceEventIntegrity } from "../ledger/ledger.js";
+import { artifactSigPath, readAndVerifyArtifactFileSignature } from "../lifecycle/artifactSignature.js";
+import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
+import type { EvidenceEvent } from "../types.js";
+import type { ReasoningMemoryItem } from "./reasoningMemory.js";
+
+/**
+ * HP-18 load gate. An item file's `status` is not trusted: the agent's folder is writable by whoever can write `.amc`.
+ * An item loads only when (1) its fields hash to its `itemSha256`, (2) its artifact signature verifies when it has a
+ * `.sig` file, and (3) a signed, sealed ledger row names this agent, memory ID and digest: a person's accept
+ * (REVIEW_AUDIT_TYPE) or the one-time person-run list of items that existed before the gate (BASELINE_AUDIT_TYPE).
+ * Everything else, including an unreadable file or unverifiable records, is held and listed, never loaded.
+ */
+export const REVIEW_AUDIT_TYPE = "REASONING_MEMORY_REVIEW";
+export const BASELINE_AUDIT_TYPE = "REASONING_MEMORY_BASELINE";
+export const REVIEW_SESSION_PREFIX = "memory-review-";
+export const BASELINE_SESSION_PREFIX = "memory-baseline-";
+const MAX_ROWS = 20_000;
+const MAX_ROW_BYTES = 1024 * 1024;
+
+export interface HeldReasoningMemory { memoryId: string | null; file: string; status: string; reason: string; item: ReasoningMemoryItem | null }
+export interface ReasoningMemoryEntry { file: string; item: ReasoningMemoryItem | null }
+
+/** The digest the writer stores: every field but itemSha256 and signaturePath. */
+function reasoningMemoryDigest(item: ReasoningMemoryItem): string {
+  const { itemSha256: _digest, signaturePath: _sig, ...rest } = item;
+  return sha256Hex(canonicalize(rest));
+}
+
+type Approvals = { accepted: Set<string>; baseline: Set<string>; baselineAgents: Set<string> };
+const key = (agentId: string, memoryId: string, digest: string) => `${agentId}\0${memoryId}\0${digest}`;
+
+/** Signed memory rows, verified through the ledger chain up to the newest one. Throws when they cannot be verified. */
+export function readMemoryApprovals(workspace: string): Approvals {
+  const out: Approvals = { accepted: new Set(), baseline: new Set(), baselineAgents: new Set() };
+  if (!existsSync(join(workspace, ".amc"))) return out;
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    const rows = ledger.db.prepare(
+      "SELECT id, session_id, event_type, CASE WHEN length(CAST(meta_json AS BLOB)) <= ? THEN meta_json ELSE '' END AS meta_json FROM evidence_events "
+      + "WHERE session_id GLOB ? OR session_id GLOB ? ORDER BY rowid LIMIT ?"
+    ).all(MAX_ROW_BYTES, `${REVIEW_SESSION_PREFIX}*`, `${BASELINE_SESSION_PREFIX}*`, MAX_ROWS + 1) as EvidenceEvent[];
+    if (rows.length > MAX_ROWS) throw new Error("too many memory review records to check");
+    const head = rows.at(-1);
+    if (!head) return out;
+    if (!verifyEvidenceEventIntegrity({ ledger, eventId: head.id, requireSealedSession: true }).chain.ok) throw new Error("memory review records do not verify");
+    for (const row of rows) {
+      const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+      if (row.event_type !== "audit" || typeof meta.agentId !== "string") throw new Error("a memory review record is malformed");
+      if (meta.auditType === REVIEW_AUDIT_TYPE && row.session_id.startsWith(REVIEW_SESSION_PREFIX)) {
+        if (meta.decision === "accept" && typeof meta.subjectId === "string" && typeof meta.itemSha256 === "string") {
+          out.accepted.add(key(meta.agentId, meta.subjectId, meta.itemSha256));
+        }
+      } else if (meta.auditType === BASELINE_AUDIT_TYPE && row.session_id.startsWith(BASELINE_SESSION_PREFIX) && Array.isArray(meta.items)) {
+        out.baselineAgents.add(meta.agentId);
+        for (const entry of meta.items as Array<{ memoryId?: unknown; itemSha256?: unknown }>) {
+          if (typeof entry.memoryId === "string" && typeof entry.itemSha256 === "string") out.baseline.add(key(meta.agentId, entry.memoryId, entry.itemSha256));
+        }
+      } else {
+        throw new Error("a memory review record is malformed");
+      }
+    }
+    return out;
+  } finally {
+    ledger.close();
+  }
+}
+
+/** Why an active item's own bytes cannot be trusted, or null: digest and (when present) artifact signature. */
+export function itemIntegrityProblem(workspace: string, file: string, item: ReasoningMemoryItem): string | null {
+  if (reasoningMemoryDigest(item) !== item.itemSha256) return "the item does not match its own digest (edited after it was written)";
+  if (!existsSync(artifactSigPath(file))) return null;
+  const signature = readAndVerifyArtifactFileSignature({ workspace, path: file, artifactKind: "reasoning-memory-item" });
+  return signature.valid ? null : `the item's artifact signature does not verify (${signature.reason ?? "invalid"})`;
+}
+
+/** Split an agent's item files into the ones that may load and the ones held, with the reason for each. */
+export function gateReasoningMemory(workspace: string, agentId: string, entries: readonly ReasoningMemoryEntry[]):
+  { loadable: ReasoningMemoryItem[]; held: HeldReasoningMemory[] } {
+  const loadable: ReasoningMemoryItem[] = [];
+  const held: HeldReasoningMemory[] = [];
+  let approvals: Approvals | null = null;
+  let approvalError: string | null = null;
+  try { approvals = readMemoryApprovals(workspace); } catch (error) { approvalError = error instanceof Error ? error.message : String(error); }
+  for (const { file, item } of entries) {
+    if (!item) { held.push({ memoryId: null, file, status: "unreadable", reason: "the item file cannot be read or parsed", item: null }); continue; }
+    if (item.status === "pending") { held.push({ memoryId: item.memoryId, file, status: "pending", reason: "waiting for a person's review", item }); continue; }
+    if (item.status !== "active") continue; // rejected, expired and merged items never load and need no review.
+    const hold = (reason: string) => held.push({ memoryId: item.memoryId, file, status: "active-unverified", reason, item });
+    const problem = itemIntegrityProblem(workspace, file, item);
+    if (problem) { hold(problem); continue; }
+    if (!approvals) { hold(`the signed review records could not be checked: ${approvalError}`); continue; }
+    const id = key(agentId, item.memoryId, item.itemSha256);
+    if (approvals.accepted.has(id) || approvals.baseline.has(id)) { loadable.push(item); continue; }
+    hold(approvals.baselineAgents.has(agentId)
+      ? "no signed acceptance names this item and digest"
+      : "no signed acceptance names this item and digest, and no list of pre-gate items was recorded (amc memory retrieve --record-existing)");
+  }
+  return { loadable, held };
+}

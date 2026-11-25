@@ -69,7 +69,7 @@ Keys are stable; lanes cite them.
   (`// lane-hosts: seam needed`). Docs: docs/REMOTE_EXECUTION_SEAM.md. Tests owed.
 
 ### Memory and context (D4, R6, R7)
-- HP-18 C13 adds bounded, person-run native session search. Persistent agent memory with a review step remains open.
+- HP-18 C13 adds bounded, person-run native session search. Lane `hp-rights2` (2026-11-25), implemented, NOT TESTED (compiled only): new reasoning memory writebacks are held pending and never retrieved until a person accepts them (`amc memory show <id> --accept|--reject <digest>`, signed ledger row with the item digest); the status field is not trusted, and items written before load only after a person signs the one-time list (`amc memory retrieve --record-existing`). Correction lessons and agent-edited instruction files are not gated by it. Docs: docs/REVIEWED_MEMORY.md. Tests owed.
 - HP-19 `GEMINI.md` and `.cursorrules` not read; no folder-trust gate; context files not scanned.
 
 ### Safety (D5, R10, R11)
@@ -251,7 +251,7 @@ Keys are stable; lanes cite them.
   canary under a block update policy.
 - HP-43 Offline deterministic replay is implemented for supported sealed native traces through `session replay-request --run`. Full current run composition, spill and retry replay, live-model comparison and large-trace qualification remain open.
 - HP-44 C13 adds a signed data subject request workflow and eligible approved spill erasure.
-  Subject-selective erasure of primary ledger payloads and timestamp-authority certificate revocation remain open.
+  Subject-selective erasure of primary ledger payloads remains open. Lane `hp-rights2` (2026-11-25), implemented, NOT TESTED: offline TSA certificate revocation from a signed `timestampRevocations` block in the trust list (three outcomes, `amc cert verify` exit 0/1/3); no CRL or OCSP parser. Docs: docs/TRUSTED_TIME.md. Tests owed.
 
 ## What makes AMC the reference harness
 

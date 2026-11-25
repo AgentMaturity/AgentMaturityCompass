@@ -95,8 +95,9 @@ function untrusted(reasons: readonly string[], overrides: readonly string[]): vo
  * artifact that did not verify vouches for nothing, so its claim then reads untrusted evidence and no pass.
  */
 export function finishVerify(label: string, report: VerifierReportV1,
-  opts: { json?: boolean; result?: object; details?: string[]; claim?: ClaimEnvelope; passedHeadline?: string }): void {
-  const code = verdictExitCode(report);
+  opts: { json?: boolean; result?: object; details?: string[]; claim?: ClaimEnvelope; passedHeadline?: string; incomplete?: string }): void {
+  // HP-44: a check the operator asked for that could not be made (TSA revocation data stale or too old) is exit 3, never a pass.
+  const code = verdictExitCode(report) === 0 && opts.incomplete ? 3 : verdictExitCode(report);
   const reasons = untrustedReasons(report);
   const claim = opts.claim && code !== 0 ? envelopeForFailedVerification(opts.claim, code === 1) : opts.claim;
   if (opts.json) {
@@ -108,10 +109,11 @@ export function finishVerify(label: string, report: VerifierReportV1,
     const onlyUnpinned = code === 1 && report.integrity.status === "pass" && refused.length > 0 && refused.every((signature) => signature.status === "not-pinned");
     // UX-05: a command may say in words what it checked instead of a bare PASSED beside an unevaluated claim.
     console.log(code === 0 ? chalk.green(opts.passedHeadline ?? `${label} verification PASSED`)
+      : code === 3 ? chalk.yellow(`${label} integrity and signers verified, INCOMPLETE: ${opts.incomplete}`)
       : code === 2 ? chalk.yellow(`${label} integrity verified, UNTRUSTED`)
         : onlyUnpinned ? chalk.yellow(`${label} integrity verified, NOT TRUSTED: the signer's public key is not pinned`) : chalk.red(`${label} verification FAILED`));
     if (claim) printClaimResult(claim, {});
-    for (const line of code === 0 ? opts.details ?? [] : reasons.map((reason) => `- ${reason}`)) console.log(line);
+    for (const line of code === 0 || code === 3 ? opts.details ?? [] : reasons.map((reason) => `- ${reason}`)) console.log(line);
     if (onlyUnpinned && refused.some((signature) => signature.purpose === "artifact-seal")) for (const line of folderKeyHint(process.cwd())) console.log(chalk.gray(line));
   }
   if (code === 2) untrusted(reasons, report.overrides);

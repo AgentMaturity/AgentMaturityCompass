@@ -1,20 +1,21 @@
 import { createHash, verify, X509Certificate } from "node:crypto";
 import type { TrustContext } from "../trust/trustContext.js";
-import type { TimestampAuthority } from "../trust/trustList.js";
+import type { TimestampAuthority, TrustList } from "../trust/trustList.js";
+import { checkTsaRevocation, type TsaRevocation } from "./tsaRevocation.js";
 import { children, derTime, expectTag, oid, parseDer, uintHex, type Der } from "./der.js";
 import { evaluateTime, type AttestedTime, type TimeEvidence, type TimeFinding } from "./timeEvidence.js";
 
 /**
  * Offline RFC 3161 token verification (P1-25): CMS SignedData (RFC 5652), ESSCertID / ESSCertIDv2 (RFC 2634,
  * RFC 5035, RFC 5816) and an X.509 path to an operator-pinned TSA anchor, on Node's crypto alone. A certificate the
- * token carries only helps find the path; it never vouches for the token. Revocation is not checked
- * (revocationChecked: false), and path checks cover issuer signatures, CA flags and validity at genTime, not name or
- * policy constraints.
+ * token carries only helps find the path; it never vouches for the token. Revocation is checked only against the
+ * signed `timestampRevocations` of the caller's trust lists (HP-44, src/time/tsaRevocation.ts), and path checks cover
+ * issuer signatures, CA flags and validity at genTime, not name or policy constraints.
  */
 export type TstErrorCode = "TST_MALFORMED" | "TST_STATUS_REJECTED" | "TST_IMPRINT_MISMATCH" | "TST_NONCE_MISMATCH"
-  | "TST_SIGNATURE_INVALID" | "TST_UNTRUSTED_TSA" | "TST_EKU_MISSING" | "TST_CERT_EXPIRED_AT_GENTIME";
+  | "TST_SIGNATURE_INVALID" | "TST_UNTRUSTED_TSA" | "TST_EKU_MISSING" | "TST_CERT_EXPIRED_AT_GENTIME" | "TST_TSA_REVOKED";
 
-export type VerifyTimestampResult = { ok: true; attested: AttestedTime } | { ok: false; code: TstErrorCode; detail: string };
+export type VerifyTimestampResult = { ok: true; attested: AttestedTime; revocation?: TsaRevocation } | { ok: false; code: TstErrorCode; detail: string };
 
 export const TIMESTAMP_TOKEN_MAX_BYTES = 64 * 1024;
 const MAX_PATH_LENGTH = 6;
@@ -193,6 +194,8 @@ export function verifyTimestampToken(input: {
   /** The request nonce, hex, when this verifies a fresh response. */
   nonceHex?: string;
   anchors: readonly TimestampAuthority[];
+  /** HP-44: check the path against these lists' signed timestampRevocations, as of `asOf`. Absent: not checked. */
+  revocation?: { lists: readonly TrustList[]; asOf: Date };
 }): VerifyTimestampResult {
   try {
     if (input.token.length > TIMESTAMP_TOKEN_MAX_BYTES) fail("TST_MALFORMED", `the token exceeds ${TIMESTAMP_TOKEN_MAX_BYTES} bytes`);
@@ -220,14 +223,18 @@ export function verifyTimestampToken(input: {
     const at = info.genTime.getTime();
     const expired = path.find(cert => { const [from, to] = validity(cert); return at < from || at > to; });
     if (expired) fail("TST_CERT_EXPIRED_AT_GENTIME", `certificate "${expired.subject.replace(/\n/g, ", ")}" is not valid at genTime ${info.genTime.toISOString()}`);
+    const revocation = input.revocation
+      ? checkTsaRevocation({ path, anchor, lists: input.revocation.lists, genTime: info.genTime, accuracyMs: info.accuracyMs, asOf: input.revocation.asOf })
+      : undefined;
+    if (revocation?.status === "revoked-before-token") fail("TST_TSA_REVOKED", revocation.detail);
     return {
-      ok: true,
+      ok: true, ...(revocation ? { revocation } : {}),
       attested: {
         kind: "rfc3161",
         tsa: { subject: signer.subject.replace(/\n/g, ", "), certSha256: createHash("sha256").update(signer.raw).digest("hex"), anchorId: anchor.anchorId },
         genTime: info.genTime.toISOString(), accuracyMs: info.accuracyMs, policyOid: info.policy, serialNumber: info.serial,
         messageImprint: { hashAlgorithm: "sha256", digest: info.imprint }, tokenDerB64: parsed.token.bytes.toString("base64"),
-        revocationChecked: false
+        revocationChecked: revocation?.status === "not-revoked"
       }
     };
   } catch (error) {
@@ -239,20 +246,25 @@ export function verifyTimestampToken(input: {
 
 /**
  * The time dimension of an artifact verdict: basis "claimed" without a token, "attested-upper-bound" when the token
- * verifies against the trust context's TSA anchors. A token that is present but broken is an integrity error; one
- * whose TSA is not pinned leaves the basis "claimed" and says so as a warning.
+ * verifies against the trust context's TSA anchors. A token that is present but broken, or whose TSA certificate was
+ * revoked before its time (HP-44), is an integrity error; one whose TSA is not pinned leaves the basis "claimed" and
+ * says so as a warning. `revocation` is the HP-44 outcome for a token that verified or was refused as revoked.
  */
-export function artifactTime(input: { token: Buffer | null; digestHex: string; claimedAt: string | number; trust: Pick<TrustContext, "lists"> }): {
-  time: { evidence: TimeEvidence; findings: TimeFinding[] }; integrityError: string | null; warning: string | null;
+export function artifactTime(input: { token: Buffer | null; digestHex: string; claimedAt: string | number; trust: Pick<TrustContext, "lists" | "asOf"> }): {
+  time: { evidence: TimeEvidence; findings: TimeFinding[] }; integrityError: string | null; warning: string | null; revocation: TsaRevocation | null;
 } {
   const claimed = evaluateTime({ claimedAt: input.claimedAt, upper: null });
-  const simple = { time: { evidence: claimed.time, findings: claimed.findings }, integrityError: null, warning: null };
+  const simple = { time: { evidence: claimed.time, findings: claimed.findings }, integrityError: null, warning: null, revocation: null };
   if (!input.token) return simple;
-  const verified = verifyTimestampToken({ token: input.token, expectedDigestHex: input.digestHex, anchors: timestampAnchors(input.trust) });
+  const verified = verifyTimestampToken({ token: input.token, expectedDigestHex: input.digestHex, anchors: timestampAnchors(input.trust),
+    revocation: { lists: input.trust.lists, asOf: input.trust.asOf } });
   if (verified.ok) {
     const attested = evaluateTime({ claimedAt: input.claimedAt, upper: verified.attested });
-    return { ...simple, time: { evidence: attested.time, findings: attested.findings } };
+    return { ...simple, time: { evidence: attested.time, findings: attested.findings }, revocation: verified.revocation ?? null };
   }
   const message = `timestamp ${verified.code}: ${verified.detail}`;
+  if (verified.code === "TST_TSA_REVOKED") {
+    return { ...simple, integrityError: message, revocation: { status: "revoked-before-token", required: true, detail: verified.detail, revokedAfterToken: [] } };
+  }
   return verified.code === "TST_UNTRUSTED_TSA" ? { ...simple, warning: `${message}; time basis stays claimed` } : { ...simple, integrityError: message };
 }

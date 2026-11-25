@@ -20,8 +20,8 @@ export const attestedTimeSchema = z.strictObject({
   messageImprint: z.strictObject({ hashAlgorithm: z.literal("sha256"), digest: sha256Hex }),
   /** The TimeStampToken (CMS ContentInfo), DER, base64. */
   tokenDerB64: z.string(),
-  /** True only when CRLs were supplied and checked; AMC checks none today. */
-  revocationChecked: z.literal(false)
+  /** HP-44: true only when the operator's signed revocation data showed the path not revoked as of genTime. */
+  revocationChecked: z.boolean()
 });
 export type AttestedTime = z.infer<typeof attestedTimeSchema>;
 

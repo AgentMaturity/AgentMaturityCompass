@@ -83,6 +83,8 @@ Entry rules:
 
 Optional `timestampAuthorities` (P1-25) pins RFC 3161 timestamp authorities: at most 64 entries of `{ "anchorId", "name", "rootCertificatePem", "policyOids"? }`. `anchorId` matches the `listId` pattern and is unique in the list; `rootCertificatePem` is exactly one PEM X.509 certificate (a root, an intermediate or the TSA certificate itself); `policyOids`, when present, lists the TSA policies accepted under that anchor. A timestamp token verifies only through a path to one of these certificates, never through a certificate the token carries. See [TRUSTED_TIME.md](TRUSTED_TIME.md).
 
+Optional `timestampRevocations` (HP-44) is the offline revocation data for those TSAs: `{ "issuedAt", "nextUpdate", "certificates": [{ "certSha256", "revokedAt", "revocationReason" }] }`, `nextUpdate` after `issuedAt`, at most 4096 rows with unique `certSha256` (the SHA-256 of a certificate's DER). `revocationReason` takes the same four values as a key entry. The standalone verifier accepts the block and does not read it. See [TRUSTED_TIME.md](TRUSTED_TIME.md#tsa-certificate-revocation-offline).
+
 Optional `transparencyLogs` (P1-26) pins public transparency logs such as a Rekor v2 shard: at most 64 entries of `{ "logId", "name", "origin", "publicKeyPem" }`. `logId` matches the `listId` pattern and is unique in the list; `origin` is the log's checkpoint origin and signed-note key name (no spaces or `+`); `publicKeyPem` is the log's checkpoint key, an Ed25519 or ECDSA P-256, P-384 or P-521 SPKI public key. A log checkpoint counts only when a C2SP signed-note signature under this key verifies, never under a key a log reply carries. See [PUBLIC_ANCHORING.md](PUBLIC_ANCHORING.md).
 
 ### Signing

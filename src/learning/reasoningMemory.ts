@@ -13,11 +13,13 @@ import {
 import { canonicalize } from "../utils/json.js";
 import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { gateReasoningMemory, itemIntegrityProblem, type ReasoningMemoryEntry } from "./reasoningMemoryGate.js";
 
 export type ReasoningMemoryLessonType = "success_pattern" | "failure_lesson";
 export type ReasoningMemoryPrivacyClass = "public" | "internal" | "restricted";
 export type ReasoningMemoryConsumer = "score" | "recommendation" | "fixer" | "studio";
-export type ReasoningMemoryStatus = "active" | "merged" | "expired" | "rejected";
+/** HP-18: "pending" items wait for a person's review and are never retrieved; items written before the gate stay "active". */
+export type ReasoningMemoryStatus = "active" | "pending" | "merged" | "expired" | "rejected";
 
 export interface ReasoningMemoryEvidenceRef {
   kind: "episode" | "trace-index" | "diagnostic" | "question" | "receipt";
@@ -89,7 +91,7 @@ export interface ReasoningMemoryWritebackReceipt {
   sourceRunId: string;
   lifecycleRunId: string;
   memoryId: string | null;
-  decision: "accepted" | "merged" | "rejected";
+  decision: "accepted" | "held-for-review" | "merged" | "rejected";
   reason: string;
   createdAt: string;
   gates: ReasoningMemoryGate[];
@@ -287,7 +289,8 @@ function buildCandidate(input: {
     updatedAt: createdAt,
     expiresAt: addDays(createdAtDate, ttlDays),
     reviewAfter: addDays(createdAtDate, reviewDays),
-    status: "active",
+    // HP-18: the text comes from an agent's episode whoever runs the writeback, so a new item waits for review.
+    status: "pending",
     occurrenceCount: 1,
     duplicateOf: null,
     fingerprint
@@ -477,7 +480,8 @@ export function writeReasoningMemoryFromEpisode(input: {
       sourceRunId: episode.runId,
       lifecycleRunId: episode.lifecycleRunId,
       updatedAt: new Date().toISOString(),
-      status: "active",
+      // HP-18: a merge never promotes a pending or rejected item, and a merged accepted item changes, so it is reviewed again.
+      status: duplicate.status === "active" ? "pending" : duplicate.status,
       occurrenceCount: duplicate.occurrenceCount + 1,
       duplicateOf: duplicate.memoryId,
       itemSha256: "",
@@ -491,7 +495,7 @@ export function writeReasoningMemoryFromEpisode(input: {
       episode,
       memoryId: item.memoryId,
       decision: "merged",
-      reason: "Duplicate lesson merged into an existing active memory item.",
+      reason: `Duplicate lesson merged into an existing ${duplicate.status} memory item${duplicate.status === "active" ? ", which is held for review again" : ""}.`,
       gates,
       retentionTag: item.retentionTag,
       evidenceRefCount: item.evidenceRefs.length,
@@ -514,8 +518,8 @@ export function writeReasoningMemoryFromEpisode(input: {
   const receipt = saveReceipt(workspace, receiptFor({
     episode,
     memoryId: item.memoryId,
-    decision: "accepted",
-    reason: "Evidence-backed reasoning memory item accepted after redaction, expiry, and consumer gates.",
+    decision: "held-for-review",
+    reason: `Evidence-backed reasoning memory item passed the redaction, expiry, and consumer gates and is held for review; it is not retrieved until a person runs amc memory show ${item.memoryId} --accept.`,
     gates,
     retentionTag: item.retentionTag,
     evidenceRefCount: item.evidenceRefs.length,
@@ -631,7 +635,9 @@ export function retrieveReasoningMemory(input: {
   const agentId = resolveAgentId(input.workspace, input.agentId ?? "default");
   expireReasoningMemory({ workspace: input.workspace, agentId, now: input.now });
   const query = input.query?.trim().toLowerCase() ?? "";
-  const items = listReasoningMemoryItems({ workspace: input.workspace, agentId, limit: input.limit ?? 20 })
+  // HP-18: the status field is not trusted; only items a signed acceptance or the signed pre-gate list names load.
+  const items = gateReasoningMemory(input.workspace, agentId, listReasoningMemoryEntries(input.workspace, agentId)).loadable
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .filter((item) => item.allowedConsumers.includes(input.consumer))
     .filter((item) => Date.parse(item.expiresAt) > Date.parse(input.now ?? new Date().toISOString()))
     .filter((item) =>
@@ -670,4 +676,36 @@ export function redactReasoningMemoryItem(item: ReasoningMemoryItem, workspace: 
     },
     signaturePath: item.signaturePath ? redactPath(item.signaturePath, workspace) : null
   };
+}
+
+/** HP-18: every item file of an agent, with null for one that cannot be read or parsed (the gate lists it as held). */
+export function listReasoningMemoryEntries(workspace: string, agentId: string): ReasoningMemoryEntry[] {
+  const dir = itemsDir(workspace, agentId);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((entry) => entry.endsWith(".json")).map((entry) => ({ file: join(dir, entry), item: loadItemFile(join(dir, entry)) }));
+}
+
+export function reasoningMemoryItemFile(workspace: string, agentId: string, memoryId: string): string {
+  if (!/^mem_[a-f0-9]{16}$/.test(memoryId)) throw new Error("Name the memory item by its exact ID (mem_ and 16 hex characters).");
+  return itemPath(workspace, agentId, memoryId);
+}
+
+/** HP-18: the item a review produces, with its digest, computed before the decision is signed. Reject removes the text. */
+export function reviewedReasoningMemoryItem(item: ReasoningMemoryItem, decision: "accept" | "reject"): ReasoningMemoryItem {
+  const updated: ReasoningMemoryItem = { ...item, status: decision === "accept" ? "active" : "rejected",
+    summary: decision === "accept" ? item.summary : "", updatedAt: new Date().toISOString(), itemSha256: "" };
+  return { ...updated, itemSha256: itemSha256(itemHashInput(updated)) };
+}
+
+/**
+ * HP-18: write the reviewed item after its decision was signed. The file must still hold the pending item whose digest
+ * the person reviewed and the signed row names; anything else refuses.
+ */
+export function saveReviewedReasoningMemoryItem(workspace: string, reviewedSha256: string, updated: ReasoningMemoryItem): ReasoningMemoryItem {
+  const file = reasoningMemoryItemFile(workspace, updated.agentId, updated.memoryId);
+  const current = loadItemFile(file);
+  if (!current || current.status !== "pending" || current.itemSha256 !== reviewedSha256 || itemIntegrityProblem(workspace, file, current)) {
+    throw new Error(`Memory item ${updated.memoryId} changed after you reviewed it; nothing was changed. Show it again and review the new digest.`);
+  }
+  return saveItem(workspace, updated);
 }

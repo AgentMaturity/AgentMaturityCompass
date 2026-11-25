@@ -232,6 +232,7 @@ import { relabelLegacyArtifacts, type RelabelOptions } from "./migration/legacy/
 import { loadTrustContext } from "./trust/trustContext.js";
 import { registerSessionCommands } from "./cli-session-commands.js";
 import { registerDsarCommands } from "./cli-subject-rights-commands.js";
+import { registerMemoryCommands } from "./cli-memory-commands.js";
 import { registerSpillCommands } from "./cli-spill-commands.js";
 import { registerWireCommands } from "./wire/wireCli.js";
 import { registerAcpCommands } from "./acp/acpCli.js";
@@ -11445,7 +11446,7 @@ withTrustFlags(cert
     });
     // The run the verifier checked (not a second read of the file); its claim is the run's own, never raised by the signature.
     const claim = artifactClaim("certificate", { run: checked.run, sealVerified: result.ok });
-    finishVerify("Certificate", result.report, { json: opts.json, result, details: [`certId=${result.certId ?? "unknown"}`], claim });
+    finishVerify("Certificate", result.report, { json: opts.json, result, details: [`certId=${result.certId ?? "unknown"}`, ...result.report.warnings.filter((line) => line.startsWith("TSA certificate"))], claim, incomplete: result.incomplete });
   });
 
 cert
@@ -22490,92 +22491,7 @@ score
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
   });
 
-// Memory commands
-const memory = program.command("memory").description("Memory maturity assessment and management");
-memory.command("assess <agentId>").description("Full memory maturity assessment").option("--json", "JSON output").action(async (agentId: string, opts: { json?: boolean }) => {
-  const { assessAgentMemory, formatAgentMemory } = await import("./score/agentMemory.js");
-  const result = assessAgentMemory(process.cwd(), agentId); if (result.outcome !== "measured") process.exitCode = 1;
-  const claim = result.outcome === "measured" ? unverifiedClaim("score:memoryMaturity", result.sampleSize, { evidenceRefs: [result.runId] }) : unverifiedClaim("score:memoryMaturity", 0);
-  if (opts.json) console.log(escapeTerminalControls(JSON.stringify(withClaimFields(result, claim), null, 2))); else printTitledResult(formatAgentMemory(result), claim);
-});
-memory
-  .command("writeback <episode>")
-  .description("Write governed reasoning memory from an EpisodeRecord")
-  .option("--agent <agentId>", "agent ID (overrides global --agent)")
-  .option("--consumer <csv>", "allowed consumers", "score,recommendation,fixer,studio")
-  .option("--ttl-days <n>", "days until expiry", "90")
-  .option("--review-days <n>", "days until review", "30")
-  .option("--summary <text>", "override generated summary")
-  .option("--json", "print JSON")
-  .action(async (episode: string, opts: { agent?: string; consumer?: string; ttlDays?: string; reviewDays?: string; summary?: string; json?: boolean }) => {
-    const { writeReasoningMemoryFromEpisode } = await import("./learning/reasoningMemory.js");
-    const result = writeReasoningMemoryFromEpisode({
-      workspace: process.cwd(),
-      agentId: opts.agent ?? activeAgent(program),
-      episodeSelector: episode,
-      allowedConsumers: (opts.consumer ?? "score,recommendation,fixer,studio")
-        .split(",")
-        .map((value) => value.trim())
-        .filter((value) => value.length > 0) as import("./learning/reasoningMemory.js").ReasoningMemoryConsumer[],
-      ttlDays: Number.parseInt(opts.ttlDays ?? "90", 10) || 90,
-      reviewDays: Number.parseInt(opts.reviewDays ?? "30", 10) || 30,
-      summaryOverride: opts.summary
-    });
-    if (opts.json) {
-      console.log(JSON.stringify(result, null, 2));
-      return;
-    }
-    for (const receipt of result.receipts) {
-      const memory = receipt.memoryId ?? "none";
-      console.log(`${receipt.decision}: ${memory} (${receipt.reason})`);
-    }
-  });
-memory
-  .command("retrieve")
-  .description("Retrieve active reasoning memory for a consumer")
-  .option("--agent <agentId>", "agent ID (overrides global --agent)")
-  .option("--consumer <consumer>", "score|recommendation|fixer|studio", "studio")
-  .option("--query <text>", "filter memory by text or evidence ref")
-  .option("--limit <n>", "maximum items", "20")
-  .option("--json", "print JSON")
-  .action(async (opts: { agent?: string; consumer?: string; query?: string; limit?: string; json?: boolean }) => {
-    const { retrieveReasoningMemory } = await import("./learning/reasoningMemory.js");
-    const result = retrieveReasoningMemory({
-      workspace: process.cwd(),
-      agentId: opts.agent ?? activeAgent(program),
-      consumer: (opts.consumer ?? "studio") as import("./learning/reasoningMemory.js").ReasoningMemoryConsumer,
-      query: opts.query,
-      limit: Math.max(1, Number.parseInt(opts.limit ?? "20", 10) || 20)
-    });
-    if (opts.json) {
-      console.log(JSON.stringify(result, null, 2));
-      return;
-    }
-    for (const item of result.items) {
-      console.log(`${item.memoryId}: ${item.lessonType} confidence=${item.confidence.toFixed(2)} expires=${item.expiresAt}`);
-      console.log(`  ${item.summary}`);
-    }
-  });
-memory
-  .command("show <selector>")
-  .description("Show one reasoning memory item")
-  .option("--agent <agentId>", "agent ID (overrides global --agent)")
-  .option("--json", "print JSON")
-  .action(async (selector: string, opts: { agent?: string; json?: boolean }) => {
-    const { loadReasoningMemoryItem } = await import("./learning/reasoningMemory.js");
-    const item = loadReasoningMemoryItem({
-      workspace: process.cwd(),
-      agentId: opts.agent ?? activeAgent(program),
-      selector
-    });
-    if (opts.json) {
-      console.log(JSON.stringify(item, null, 2));
-      return;
-    }
-    console.log(`${item.memoryId}: ${item.lessonType} ${item.status}`);
-    console.log(item.summary);
-    console.log(`Evidence: ${item.evidenceRefs.map((ref) => ref.ref).join(", ")}`);
-  });
+registerMemoryCommands(program, () => activeAgent(program));
 
 // Oversight commands
 const oversight = program.command("oversight").description("Human oversight quality assessment");

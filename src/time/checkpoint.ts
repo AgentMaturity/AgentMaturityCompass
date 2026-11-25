@@ -482,7 +482,8 @@ export function ledgerTimeline(workspace: string, events: ReadonlyArray<Pick<Evi
     const row = { sequence: checkpoint.sequence, genTime: null as string | null, detail: null as string | null };
     if (!pathExists(tokenPath(workspace, checkpoint.sequence))) { checkpoints.push({ ...row, status: "pending" }); continue; }
     const token = boundedFile(tokenPath(workspace, checkpoint.sequence), TIMESTAMP_TOKEN_MAX_BYTES);
-    const verified = verifyTimestampToken({ token, expectedDigestHex: digest, anchors: opts.anchors });
+    const verified = verifyTimestampToken({ token, expectedDigestHex: digest, anchors: opts.anchors,
+      ...(opts.trust ? { revocation: { lists: opts.trust.lists, asOf: opts.trust.asOf } } : {}) });
     const headMismatch = events[checkpoint.ledger.eventCount - 1]?.event_hash !== checkpoint.ledger.headEventHash;
     if (!verified.ok || headMismatch) {
       checkpoints.push({ ...row, status: "invalid", detail: verified.ok ? "the checkpoint head is not this ledger's event" : `${verified.code}: ${verified.detail}` });

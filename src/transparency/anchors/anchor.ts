@@ -92,7 +92,8 @@ const invalid = (detail: string): PublicAnchoring => ({ status: "invalid", backe
  * anchors only. A receipt without a token, or whose log or TSA is not pinned, is "not-anchored"; one that fails a check
  * against pinned trust is "invalid". `logs` narrows the logs (the anchor's configured logIds) when given.
  */
-export function verifyAnchorReceipt(receiptBytes: Buffer, note: Buffer, trust: Pick<TrustContext, "lists">, logs?: readonly TransparencyLog[]): PublicAnchoring {
+export function verifyAnchorReceipt(receiptBytes: Buffer, note: Buffer, trust: Pick<TrustContext, "lists"> & Partial<Pick<TrustContext, "asOf">>,
+  logs?: readonly TransparencyLog[]): PublicAnchoring {
   let receipt: AnchorReceiptV1;
   try {
     receipt = anchorReceiptSchema.parse(JSON.parse(receiptBytes.toString("utf8")) as unknown);
@@ -103,13 +104,14 @@ export function verifyAnchorReceipt(receiptBytes: Buffer, note: Buffer, trust: P
   const log = verifyRekorV2Response(receipt.responseB64, receipt.checkpointSha256, logs ?? pinnedTransparencyLogs(trust));
   if (log.status !== "anchored") return log.status === "invalid" ? invalid(log.detail) : notAnchored(log.detail);
   if (receipt.timestampTokenB64 === null) return notAnchored("the Rekor v2 receipt carries no RFC 3161 token, so the anchor has no attested time");
-  const token = verifyTimestampToken({ token: Buffer.from(receipt.timestampTokenB64, "base64"), expectedDigestHex: receipt.checkpointSha256, anchors: timestampAnchors(trust) });
+  const token = verifyTimestampToken({ token: Buffer.from(receipt.timestampTokenB64, "base64"), expectedDigestHex: receipt.checkpointSha256, anchors: timestampAnchors(trust),
+    revocation: { lists: trust.lists, asOf: trust.asOf ?? new Date() } });
   if (!token.ok) {
     const detail = `the anchor's RFC 3161 token: ${token.code}: ${token.detail}`;
     return token.code === "TST_UNTRUSTED_TSA" ? notAnchored(detail) : invalid(detail);
   }
   return anchored(`${log.origin} (trust-list log ${log.logId}) holds the checkpoint at index ${log.logIndex} of ${log.treeSize}; `
-    + `RFC 3161 genTime ${token.attested.genTime} from ${token.attested.tsa.anchorId} (the time authority's certificate revocation was not checked)`, log.logIndex);
+    + `RFC 3161 genTime ${token.attested.genTime} from ${token.attested.tsa.anchorId} (the time authority's certificate revocation ${token.revocation?.status === "not-revoked" ? "was checked: not revoked then" : "was not checked"})`, log.logIndex);
 }
 
 /** The newest checkpoint note with a stored receipt, for a proof bundle; null when nothing was anchored yet. */

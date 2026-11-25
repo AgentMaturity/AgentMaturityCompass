@@ -463,7 +463,7 @@ amc adapters run --agent my-agent --adapter generic-cli -- your-agent-command
 | Inspect recommendation receipts | `amc evidence decisions list` / `amc evidence decisions inspect <id>` |
 | Observe receipt outcomes | `amc evidence decisions observe <run>` |
 | Inspect decision observability | `amc evidence observability list` / `amc evidence observability inspect <run>` |
-| Write governed reasoning memory | `amc memory writeback <episode>` / `amc memory retrieve --consumer studio` |
+| Write governed reasoning memory | `amc memory writeback <episode>` / `amc memory show <id> --accept <digest>` / `amc memory retrieve --consumer studio` |
 | Name a diagnostic run | `amc run-alias set q1-assessment latest` |
 | Review uncertainty gates | `amc report <run|alias|latest>` / Studio low-confidence filters |
 | Mine recurring trace failures | `amc trace index` / `amc trace failures` |

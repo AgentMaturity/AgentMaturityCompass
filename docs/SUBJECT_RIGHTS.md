@@ -57,7 +57,7 @@ Run `amc vault dsar close <request-id> --json` to sign the record of work done a
 
 ## Follow up outside this workflow
 
-Review workspace file contents and names, standalone checkpoints, memory stores, audit descriptions, receipts and other stores outside the search coverage. Inventory local exports and backups, and review any restore before it returns old data to use. Coordinate with anyone who received copies. Follow up on retention at model providers, MCP servers, terminal log collectors and other systems that received data.
+Review workspace file contents and names, standalone checkpoints, memory stores (including reasoning memory held for review; see [REVIEWED_MEMORY.md](REVIEWED_MEMORY.md#subject-requests)), audit descriptions, receipts and other stores outside the search coverage. Inventory local exports and backups, and review any restore before it returns old data to use. Coordinate with anyone who received copies. Follow up on retention at model providers, MCP servers, terminal log collectors and other systems that received data.
 
 Existing `vault dsar submit`, `status`, `list`, `complete` and `vault dsar-status` commands track older requests. They run without a terminal for people and owner scripts, including CI. They now refuse callers with known agent markers or workspaces in agent mode because their output can include plaintext identifiers. Use the signed workflow above for new requests.
 

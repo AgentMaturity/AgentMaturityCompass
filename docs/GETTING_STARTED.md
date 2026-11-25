@@ -574,7 +574,8 @@ amc ingest ./external-agent-logs/ --type generic_json --agent imported-agent
 | `amc evidence decisions observe <run>` | Update open decision receipts with observed outcomes from a later full-score run |
 | `amc evidence observability list` | List component attribution, experience signals, and decision-chain records |
 | `amc evidence observability inspect <run>` | Inspect one run-level observability lane record |
-| `amc memory writeback <episode>` | Store an evidence-backed, redacted reasoning lesson with expiry, allowed consumers, and a writeback receipt |
+| `amc memory writeback <episode>` | Store an evidence-backed, redacted reasoning lesson with expiry, allowed consumers, and a writeback receipt; it is held for review ([REVIEWED_MEMORY.md](REVIEWED_MEMORY.md)) |
+| `amc memory retrieve --pending` / `amc memory show <memory> --accept <digest>` or `--reject <digest>` / `amc memory retrieve --record-existing` | List lessons held from loading, accept or reject one with a signed record, and sign the one-time list of items written before review was required |
 | `amc memory retrieve --consumer fixer` / `amc memory show <memory>` | Retrieve active reasoning memory for score, recommendations, fixer, or Studio with citations |
 | `amc run-alias set <alias> <run>` | Name a diagnostic run for customer-success, report, and history workflows |
 | `amc report <run|alias|latest>` / Studio Diagnostic filters | Review confidence, uncertainty, low-evidence downgrades, and auto-fix review gates |
