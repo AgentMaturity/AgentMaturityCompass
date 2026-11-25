@@ -28,6 +28,7 @@ import { BLOCK_CONFIDENCE, matchInjection } from "../shield/injection/injectionM
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { appendRuntimeRunEvent } from "./runManager.js";
+import { managedFirewallFloor, managedFirewallOn } from "../managed/managedFloorMerge.js";
 
 export type RuntimeFirewallMode = "observe" | "warn" | "block";
 export type RuntimeFirewallDirection = "request" | "response";
@@ -786,9 +787,8 @@ export function loadRuntimeFirewallPolicy(workspace: string): RuntimeFirewallPol
 }
 
 export function runtimeFirewallEnabled(workspace: string): boolean {
-  if (process.env.AMC_FIREWALL_ENABLED === "1") {
-    return true;
-  }
+  // HP-22 phase 2: an organisation floor with a firewall section (or a refused floor) turns the firewall on.
+  if (process.env.AMC_FIREWALL_ENABLED === "1" || managedFirewallOn()) return true;
   const policy = inspectRuntimeFirewallPolicy(workspace);
   const control = inspectGuardrailControlState(workspace);
   if (policy.integrity === "invalid" || control.integrity === "invalid") {
@@ -819,12 +819,7 @@ function resolveEffectiveRuntimeFirewallPolicy(
     ? inspectGuardrailControlStateReadOnly(workspace)
     : inspectGuardrailControlState(workspace));
   const applied = (controlSnapshot.state?.requestedGuardrails ?? []) as BoundGuardrailName[];
-  const control: RuntimeFirewallDecision["guardrailControl"] = {
-    integrity: controlSnapshot.integrity,
-    revision: controlSnapshot.state?.revision ?? null,
-    applied,
-    reason: controlSnapshot.reason
-  };
+  const control: RuntimeFirewallDecision["guardrailControl"] = { integrity: controlSnapshot.integrity, revision: controlSnapshot.state?.revision ?? null, applied, reason: controlSnapshot.reason };
   if (controlSnapshot.integrity === "invalid") {
     return {
       policy: null,
@@ -886,6 +881,10 @@ function resolveEffectiveRuntimeFirewallPolicy(
       policy.rules[GUARDRAIL_RUNTIME_BINDINGS[guardrail]] = true;
     }
   }
+  // HP-22 phase 2: the organisation floor's mode (observe < warn < block), after the guardrail binding so it only raises.
+  const managed = managedFirewallFloor(policy);
+  if ("refusal" in managed) return { policy: null, policyIntegrity: "invalid", policyRevision: inspected.revision, policySha256: null, policyReason: managed.refusal, control, integrityFailure: "policy" };
+  policy = managed.policy;
   return {
     policy,
     policyIntegrity: inspected.integrity,
@@ -1156,12 +1155,7 @@ export function evaluateRuntimeFirewall(input: RuntimeFirewallEvaluateInput): Ru
     reasons,
     matches,
     redactedPreview: redactText(input.content, redaction.maxPreviewChars),
-    request: {
-      provider: input.provider ?? null,
-      model: input.model ?? null,
-      route: input.route ?? null,
-      method: input.method ?? null
-    },
+    request: { provider: input.provider ?? null, model: input.model ?? null, route: input.route ?? null, method: input.method ?? null },
     guardrailControl: resolvedPolicy.control,
     rollout,
   };

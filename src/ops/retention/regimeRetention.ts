@@ -12,6 +12,8 @@
 import { activeControlPlan } from "../../catalog/compiler/activate.js";
 import type { RequirementDecision } from "../../catalog/compiler/types.js";
 import type { OpsPolicy } from "../policy.js";
+import { MANAGED_RETENTION_PREFIX, managedRetentionRules } from "../../managed/managedFloorMerge.js";
+import { loadManagedState } from "../../managed/managedPolicy.js";
 
 type RetentionClass = "evidence_events" | "payloads" | "receipts" | "logs";
 
@@ -99,7 +101,7 @@ export function retentionFloorViolations(policy: OpsPolicy, rules: readonly Regi
     KNOBS[cls].flatMap((knob) => {
       const days = (policy.opsPolicy[knob.section] as Record<string, unknown>)[knob.key];
       return typeof days === "number" && days < floor.days
-        ? [`${knob.section}.${knob.key} ${days} days undercuts the ${floor.days}-day ${cls} minimum of ${floor.regimeIds.join(", ")} (experimental, pending D-08 review)`] : [];
+        ? [`${knob.section}.${knob.key} ${days} days undercuts the ${floor.days}-day ${cls} minimum of ${floor.regimeIds.join(", ")} (${floor.regimeIds.every((id) => id.startsWith(MANAGED_RETENTION_PREFIX)) ? "organisation floor, honest-workspace only" : "experimental, pending D-08 review"})`] : [];
     }));
 }
 
@@ -122,7 +124,10 @@ function workspaceRules(workspace: string): RegimeRetentionRule[] {
   } catch (error) {
     throw new RegimeRetentionRefused([`the active compiled plan could not be read, so regime floors are unknown (${error instanceof Error ? error.message : String(error)})`]);
   }
-  return regimeRetentionRules(requirements);
+  // HP-22 phase 2: the organisation floor's minimums join the plan's (larger wins); a refused floor refuses, as an unreadable plan does.
+  const managed = managedRetentionRules(loadManagedState());
+  if (typeof managed === "string") throw new RegimeRetentionRefused([managed]);
+  return [...regimeRetentionRules(requirements), ...managed];
 }
 
 /** The floor for one record class in this workspace, or null; refuses when the plan cannot be read (fail closed). */

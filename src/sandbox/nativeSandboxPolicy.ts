@@ -2,7 +2,7 @@ import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
-import { managedShellEgressForbidden } from "../managed/managedFloor.js";
+import { managedShellEgressHosts } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { DEFAULT_MAX_PROCESSES } from "./processCap.js";
 import type { SandboxPolicy } from "./sandboxTypes.js";
@@ -61,6 +61,16 @@ export function nativeShellSandboxPolicy(workspace: string, timeoutMs: number, s
     sourcePolicySha256: snapshot.digestSha256,
     readDeny: (sandbox?.readDeny ?? []).map(path => readDenyPath(root, path)),
     maxProcesses: sandbox?.maxProcesses ?? DEFAULT_MAX_PROCESSES,
-    // HP-22: the floor's shellEgress false is denied by its guard first; this keeps a raced call off the network too.
-    ...(sandbox?.egress && !managedShellEgressForbidden(loadManagedState()) ? { allowHosts: [...sandbox.egress.allowHosts] } : {}) };
+    ...shellAllowHosts(sandbox?.egress?.allowHosts) };
+}
+
+/**
+ * HP-22: the floor's shellEgress false is denied by its guard first, and this keeps a raced call off the network too.
+ * Phase 2: the effective host list is the intersection of the signed grant and the floor's `tools.shellEgressHosts`;
+ * a refused floor leaves none. An empty result omits the list, so the shell has no network at all.
+ */
+function shellAllowHosts(granted: readonly string[] | undefined): { allowHosts?: string[] } {
+  if (granted === undefined) return {};
+  const hosts = managedShellEgressHosts(loadManagedState(), granted);
+  return hosts.length === 0 ? {} : { allowHosts: [...hosts] };
 }

@@ -3,6 +3,8 @@ import { ControlCheckpointRootInWorkspaceError, loadActiveCompiledPolicy,
   type ActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { emitGuardEvent, getWorkspaceScope } from "../enforce/evidenceEmitter.js";
 import { assertEgressNotKilled, KillSwitchDenied } from "../runtime/killSwitch.js";
+import { managedResidencyRules } from "../managed/managedFloorMerge.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadDestinationRegistrySnapshot, loadPinnedResidencyProfile } from "./destinationRegistry.js";
 import { EGRESS_CHANNELS, type CheckEgressInput, type DestinationRecordV1, type DestinationRegistryV1, type EgressChannel,
@@ -68,7 +70,7 @@ function context(input: CheckEgressInput, cwdFallback: boolean): Context {
   if (snapshot.state === "invalid") return block(input, "registry_unverifiable", snapshot.reason);
   if (snapshot.state === "missing") {
     if (active) return block(input, "registry_unverifiable", "registry_missing");
-    return { active, registry: null, facts: null };
+    return withManagedRules(input, { active, registry: null, facts: null });
   }
   const registry = snapshot.registry;
   if (active && !registry.rules.length) return block(input, "registry_unverifiable", "rules_missing");
@@ -77,7 +79,20 @@ function context(input: CheckEgressInput, cwdFallback: boolean): Context {
     try { facts = loadPinnedResidencyProfile(input.workspace, registry, active.profileSha256); }
     catch { return block(input, "registry_unverifiable", "profile_unverifiable", registry.rules); }
   }
-  return { active, registry, facts };
+  return withManagedRules(input, { active, registry, facts });
+}
+/**
+ * HP-22 phase 2: the organisation floor's residency rules join the workspace's (conjunctive, so they only add refusals).
+ * With no registry the floor's rules still apply, so an unregistered destination is blocked. A refused floor blocks every
+ * egress; the cause is fixed text because this message leaves the process.
+ */
+function withManagedRules(input: CheckEgressInput, state: Context): Context {
+  const rules = managedResidencyRules(loadManagedState());
+  if (rules === "refused") return block(input, "registry_unverifiable", "managed_floor_refused", [], undefined,
+    "managed-floor: the organisation floor installed on this machine cannot be used; amc managed show explains");
+  if (rules.length === 0) return state;
+  const registry = state.registry ?? { schemaVersion: "amc.residency-destinations/v1" as const, profile: null, destinations: [], rules: [] };
+  return { ...state, registry: { ...registry, rules: [...registry.rules, ...rules] } };
 }
 function destinationUrl(input: CheckEgressInput): URL {
   try {

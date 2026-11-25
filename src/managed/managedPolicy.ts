@@ -33,6 +33,17 @@ const DOMAIN_TAG = "AMC_MANAGED_POLICY_V1";
 /** How far ahead of this machine's clock an issue time may be. Expiry has no tolerance. */
 const MANAGED_CLOCK_SKEW_MS = 300_000;
 
+/** The words every floor that rests on workspace-signed input carries, in the schema, `amc managed show` and the docs. */
+export const HONEST_WORKSPACE_ONLY = "honest-workspace only";
+const TRUST_TIERS = ["SELF_REPORTED", "ATTESTED", "OBSERVED", "OBSERVED_HARDENED"] as const;
+const MANAGED_RETENTION_CLASSES = ["evidence_events", "payloads", "receipts", "logs"] as const;
+
+const residencyTerm = z.string().min(1).max(128).regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/);
+const residencyTerms = z.array(residencyTerm).min(1).max(128);
+/** Same shape as a rule in the workspace's destination registry (src/residency/destinationRegistry.ts). */
+const residencyRuleSchema = z.strictObject({ ruleId: residencyTerm, controlId: residencyTerm,
+  appliesTo: z.strictObject({ dataClasses: residencyTerms, jurisdictions: residencyTerms }), allowedJurisdictions: residencyTerms, acceptsTransferBasis: z.boolean() });
+
 const keyIdSchema = z.string().regex(/^[0-9a-f]{64}$/, "must be 64 lowercase hex");
 const classSchema = z.enum(ACTION_CLASSES as [string, ...string[]]);
 /** A native tool name, `mcp:<serverId>/<name>`, or `toolhub:<name>` for any other declared tool. */
@@ -45,7 +56,9 @@ const managedFloorSchema = z.strictObject({
   tools: z.strictObject({
     deny: z.array(toolKeySchema).max(512).optional(),
     allowOnly: z.array(toolKeySchema).max(512).optional(),
-    shellEgress: z.boolean().optional()
+    shellEgress: z.boolean().optional(),
+    // HP-22 phase 2: the only network hosts the native shell may reach; a workspace grant is kept only when listed here verbatim.
+    shellEgressHosts: z.array(z.string().min(1).max(253).regex(/^[A-Za-z0-9.:[\]-]+$/)).max(256).optional()
   }).optional(),
   execute: z.strictObject({ denyClasses: z.array(classSchema).max(16).optional() }).optional(),
   approvals: z.strictObject({ requiredClasses: z.array(classSchema).max(16).optional() }).optional(),
@@ -62,7 +75,29 @@ const managedFloorSchema = z.strictObject({
   signing: z.strictObject({ required: z.boolean() }).optional(),
   folderTrust: z.strictObject({ requirePersonConsent: z.boolean() }).optional(),
   // HP-40: selectors that need an electronic signature whether or not the workspace esign policy names them; only adds.
-  esign: z.strictObject({ requireSelectors: z.array(esignSelectorSchema).max(32) }).optional()
+  esign: z.strictObject({ requireSelectors: z.array(esignSelectorSchema).max(32) }).optional(),
+  // HP-22 phase 2: residency rules every egress check adds to the workspace's own (rules are conjunctive, so this only adds
+  // refusals). Destinations and their regions stay the workspace's signed declarations.
+  residency: z.strictObject({ rules: z.array(residencyRuleSchema).min(1).max(64) }).optional(),
+  // HP-22 phase 2: the runtime firewall's least strict mode (observe < warn < block); the stricter of this and the
+  // workspace's mode wins, and a workspace that turned its firewall off has it on.
+  firewall: z.strictObject({ mode: z.enum(["observe", "warn", "block"]) }).optional(),
+  // HP-22 phase 2, honest-workspace only: each raises a value the workspace signs with its own key, so it binds only a
+  // workspace that has not been re-signed by whoever holds that key. The stricter value wins at each decision.
+  actionPolicy: z.strictObject({
+    requireRunIntegrityAtLeast: z.number().min(0).max(1).optional(),
+    requireTrustTierAtLeast: z.enum(TRUST_TIERS).optional(),
+    minEffectiveQuestionLevels: z.record(z.string().min(1).max(128), z.number().int().min(0).max(5)).optional(),
+    requireAssurancePacks: z.record(z.string().min(1).max(128), z.strictObject({ minScore: z.number().min(0).max(100), maxSucceeded: z.number().int().min(0) })).optional()
+  }).optional().describe(`${HONEST_WORKSPACE_ONLY}: raises every Action Policy rule's run-integrity, trust-tier, maturity and assurance floors`),
+  approvalQuorum: z.strictObject({
+    minApprovals: z.partialRecord(classSchema, z.number().int().min(1).max(10)).optional(),
+    requireDistinctUsersFor: z.array(classSchema).max(16).optional(),
+    maxTtlMinutes: z.number().int().min(1).max(525_600).optional()
+  }).optional().describe(`${HONEST_WORKSPACE_ONLY}: raises the approvals a request needs and caps how long it stays open`),
+  retention: z.strictObject({
+    minimumDays: z.partialRecord(z.enum(MANAGED_RETENTION_CLASSES), z.number().int().min(1).max(36_500))
+  }).optional().describe(`${HONEST_WORKSPACE_ONLY}: the fewest days each record class is kept before pruning`)
 });
 
 const managedPolicySchema = z.strictObject({
