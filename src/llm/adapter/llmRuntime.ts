@@ -418,7 +418,10 @@ export class LlmRuntime {
       // exits: a clean finish, a throw, and the consumer walking away mid-stream.
       let recorded = false;
       const preview = new LiveTextPreview({ sessionId: this.init.session.sessionId, headerEventId: prepared.headerEventId,
-        secret, notify: this.init.onLiveText });
+        secret, notify: this.init.onLiveText, now: this.now,
+        // HP-27: the signed commitment each release waits for; an audit row, so it never enters model history.
+        record: meta => { this.init.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }); } });
+      recorder.observeSettlement(settlement => preview.settled(settlement));
       const binding = toolNames === null ? null : new ProviderToolBinding(toolNames);
       try {
         for await (const decoded of route.adapter.decode(response)) {
@@ -428,6 +431,7 @@ export class LlmRuntime {
           const chunk = binding?.bind(decoded) ?? decoded;
           // Folded and grammar-checked BEFORE the consumer sees it: a chunk that
           // breaks the contract must not reach a caller who might act on it.
+          // The preview shows text only after a signed row commits to it (HP-27).
           recorder.push(chunk);
           response.assertActive();
           preview.push(chunk);
@@ -455,21 +459,25 @@ export class LlmRuntime {
         }
         throw settle(settled);
       } finally {
-        preview.finish();
-        if (!recorded) {
-          // The consumer stopped pulling — a `break`, a `return`, an outer throw.
-          // Generators are closed by injecting a return, which no `catch` sees, so
-          // without this the header would sit forever unsettled and the log would
-          // say a request was sent and never answered.
-          recorded = true;
-          onSettled(
-            recorder.fail({
-              failure: { message: "stream abandoned by the consumer", code: LLM_FAILURE_CODE.ABORTED },
-              kind: "aborted",
-              httpStatus: response.status,
-              cause: "abandoned"
-            })
-          );
+        try {
+          if (!recorded) {
+            // The consumer stopped pulling — a `break`, a `return`, an outer throw.
+            // Generators are closed by injecting a return, which no `catch` sees, so
+            // without this the header would sit forever unsettled and the log would
+            // say a request was sent and never answered.
+            recorded = true;
+            onSettled(
+              recorder.fail({
+                failure: { message: "stream abandoned by the consumer", code: LLM_FAILURE_CODE.ABORTED },
+                kind: "aborted",
+                httpStatus: response.status,
+                cause: "abandoned"
+              })
+            );
+          }
+        } finally {
+          // After every settlement, so the end line follows the recorded outcome on each exit.
+          preview.finish();
         }
       }
     } finally {

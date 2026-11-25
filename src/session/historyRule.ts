@@ -17,6 +17,7 @@
  */
 import type { EvidenceEvent } from "../types.js";
 import { OVERFLOW_DECISION_AUDIT } from "./overflowRetryRule.js";
+import { liveTextCommitProblems } from "./liveTextCommitRule.js";
 
 export type HistoryRule = 1 | 2;
 const CURRENT_HISTORY_RULE: HistoryRule = 2;
@@ -56,9 +57,13 @@ export function failedRequestBlocks(events: readonly EvidenceEvent[]): ReadonlyM
   return blocks;
 }
 
-/** Sessions whose request headers record more than one history rule, or a rule this build does not know. */
+/**
+ * Sessions whose request headers record more than one history rule, or a rule this build does not know.
+ * Also carries the HP-27 live text commitment check, which is not a history rule (those rows never become history) but
+ * needs the same three verifier call sites; see ./liveTextCommitRule.ts.
+ */
 export function historyRuleProblems(events: readonly EvidenceEvent[]): string[] {
-  const first = new Map<string, HistoryRule>(), problems: string[] = [];
+  const first = new Map<string, HistoryRule>(), problems: string[] = liveTextCommitProblems(events);
   for (const row of events) {
     if (row.event_type !== "request/header") continue;
     const meta = metaOf(row);

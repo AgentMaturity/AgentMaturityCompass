@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +15,7 @@ import type { LlmAdapter } from "../../src/llm/adapter/adapterTypes.js";
 import { MANAGED_MODEL_REFUSED_AUDIT } from "../../src/managed/managedFloor.js";
 import { writeRuntimeFirewallPolicy } from "../../src/runtime/firewall.js";
 import { readEventPayload } from "../../src/session/eventPayload.js";
+import { LIVE_TEXT_COMMITTED_AUDIT } from "../../src/session/liveTextCommitRule.js";
 import { readNativeSessionEvents } from "../../src/session/readNativeSessionEvents.js";
 import type { ToolExecution } from "../../src/tools/toolTypes.js";
 import type { EvidenceEvent } from "../../src/types.js";
@@ -35,7 +36,8 @@ const OVERRIDE_ROUTE = `${STUB_PROVIDER_ID}/${OVERRIDE_MODEL}`;
 type Fields = Record<string, unknown>;
 type Events = Array<{ kind: string } & Fields>;
 type VisibleRow = Pick<EvidenceEvent, "id" | "event_hash">;
-type OutputLine = Fields & { type: string; committedBlocks?: VisibleRow[];
+type TextCommit = VisibleRow & { blocks: { ordinal: number; bytes: number; sha256: string }[] };
+type OutputLine = Fields & { type: string; text?: string; commits?: TextCommit[];
   update?: { sessionUpdate: string; content?: { content: { text: string } }[] } };
 type Observe = (kind: string, fields?: Fields) => void;
 
@@ -121,29 +123,30 @@ function turnEvents(workspace: string, rows: EvidenceEvent[], output: OutputLine
   }
 }
 
-function streamEvents(workspace: string, rows: EvidenceEvent[], output: OutputLine[], observe: Observe, signed: boolean): void {
-  const seen = new Set<string>();
+/**
+ * A displayed partial counts as recorded when a signed LIVE_TEXT_COMMITTED row, present when it was displayed, commits to
+ * exactly the text shown so far (byte count and SHA-256). verifyAgentRun has already checked the rows, and that the
+ * final assistant block settles those commitments.
+ */
+function streamEvents(rows: EvidenceEvent[], output: OutputLine[], observe: Observe, signed: boolean): void {
+  const used = new Set<string>();
+  let shown = "";
   for (const line of output) {
-    const commitments = line.committedBlocks ?? (line.update?.sessionUpdate === "agent_message_chunk"
-      ? [{ id: line.eventId, event_hash: line.eventHash }] : []);
-    for (const commitment of commitments) {
-      const row = rows.find(row => row.id === commitment.id && row.event_hash === commitment.event_hash && row.event_type === "assistant/block");
-      if (!row || seen.has(row.id)) continue;
-      seen.add(row.id);
-      const text = payload(workspace, row);
-      // The sink projects the block as one signed update. Read back the two partials from its actual bytes.
-      observe("stream-record", { text: text.slice(0, CHUNKS[0]!.length), signed });
-      observe("stream-record", { text: text.slice(CHUNKS[0]!.length), signed });
-    }
-    if (line.type === "text_delta") observe("stream-display", { text: line.text });
+    if (line.type !== "text_delta" || typeof line.text !== "string") continue;
+    shown += line.text;
+    const digest = createHash("sha256").update(shown).digest("hex"), bytes = Buffer.byteLength(shown);
+    const commit = (line.commits ?? []).find(row => !used.has(row.id) && rows.some(item => item.id === row.id && item.event_hash === row.event_hash)
+      && row.blocks.some(block => block.bytes === bytes && block.sha256 === digest));
+    if (commit) { used.add(commit.id); observe("stream-record", { text: line.text, signed }); }
+    observe("stream-display", { text: line.text });
   }
 }
 
 function captureOutput(line: string, handle: ComposedTurnHandle | undefined, scenario: string): OutputLine {
   const frame = JSON.parse(line) as OutputLine;
   if (scenario !== "stream" || frame.type !== "text_delta" || handle === undefined) return frame;
-  return { ...frame, committedBlocks: handle.readEvents().filter(row => row.event_type === "assistant/block")
-    .map(({ id, event_hash }) => ({ id, event_hash })) };
+  return { ...frame, commits: handle.readEvents().filter(row => row.event_type === "audit" && meta(row).auditType === LIVE_TEXT_COMMITTED_AUDIT)
+    .map(row => ({ id: row.id, event_hash: row.event_hash, blocks: meta(row).blocks as TextCommit["blocks"] })) };
 }
 
 function approvalOptions(workspace: string): ComposedTurnOptions["approvalGate"] {
@@ -221,7 +224,7 @@ export async function observeNativeProbe(scenario: string): Promise<{ input: Fie
     }
     turnEvents(workspace, rows, output, observe, proof.ok);
     if (usingTool) toolEvents(workspace, rows, output, observe, scenario);
-    if (scenario === "stream") streamEvents(workspace, rows, output, observe, proof.ok);
+    if (scenario === "stream") streamEvents(rows, output, observe, proof.ok);
     const refusal = rows.find(row => meta(row).auditType === MANAGED_MODEL_REFUSED_AUDIT);
     if (refusal) observe("route-decision", { route: `${meta(refusal).providerId}/${meta(refusal).model}`, decision: "deny", signed: proof.ok });
     return { input: probeInput(scenario, sessionId, prompt), events };

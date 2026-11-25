@@ -38,7 +38,7 @@ Every event has `type` and `sessionId` (`null` before a session exists). The sch
 | `turn_start`, `turn_end`, `step_start`, `step_end`, `retry`, `compaction`, `inbox`, `status` | the loop's live notifications, as they happen | the notification's own fields, named per kind in `notificationEvent` (`turn`, `step`, `ending`, `attempt`, `decision`, `delayMs`, `message`, `eventIds`, `op`, `target`, `messageIds`, `status`). A `compaction` message is the loop's own fixed text; when the summary step failed it names the failure's code and HTTP status, never the provider's text |
 | `context` | after each step (SH-LOOP-07), live only; `amc session show` reads the same figures back from the signed rows | `turn`, `step`, `promptTokens` (input plus cache read and write tokens the step sent), `contextWindowTokens` (the effective window), `ratio`; each is null when the provider reported nothing or no window is configured, never a fabricated zero |
 | `error` (with `turn`/`step`) | a request or step failed inside the loop | `turn`, `step`, `code`, `httpStatus`, `summary`, `nextAction`: the fixed public guidance the text path prints, never the provider's or exception's own text (it can carry request details or credentials) |
-| `text_delta`, `text_end` | the provider's live text, as it streams | `trust: "provisional"`, `headerEventId`, `text` or `truncated`. Provisional means not yet recorded: the committed `agent_message_chunk` below is the reply of record. |
+| `text_delta`, `text_end` | the provider's live text, as it streams | `trust: "provisional"`, `headerEventId`, `text` or `truncated`. Provisional means the reply is not settled yet: each piece of text is shown only after a signed `LIVE_TEXT_COMMITTED` row commits to it (see [Live text](#live-text)), and the committed `agent_message_chunk` below is the reply of record. |
 | `update` | each row this run newly commits, authenticated, in commit order | `seq`, `eventId`, `eventHash`, and `update` in ACP's `session/update` shape: `agent_message_chunk`, `tool_call` (with `kind`, `title`, `locations` as absolute workspace paths), `tool_call_update`, `plan` (the signed current plan after each `todo` call) |
 | `result` | last, after a final flush of the rows written while the turn settled | the recorded summary, `execution` phases, `goalRounds` when present, `exitCode` |
 | `error` | last, instead of `result` | `message` (the last refusal line, a projection failure, or a fixed line for an unhandled exception whose text stays on stderr), `exitCode` |
@@ -51,6 +51,36 @@ as a faithful one. Tool output in `tool_call_update` is the recorded text; a res
 the projection rather than printing a placeholder.
 
 The stream is not a verification verdict. `amc agent-loop verify <sessionId>` is.
+
+### Live text
+
+Live text (`text_delta` here, `--stream` on stderr, and the reply chat shows while it streams) is released in flushes,
+and AMC writes a signed record before each flush (HP-27). The record is an audit row, `LIVE_TEXT_COMMITTED`, that
+carries the byte count and SHA-256 of the provider's text received so far for each text block. It does not carry the
+text a second time. A flush happens at the first text, at the end of each text block and of the reply, and otherwise
+once 2,048 bytes are waiting or 500 ms have passed since the last flush. The size and time limits are checked only
+when the next piece of text arrives.
+The text shown has control characters removed and any resolved credential replaced with `<redacted>`. Display stops
+at 1 MiB per request.
+
+When the request settles, one `LIVE_TEXT_SETTLED` row compares the last commitment with the recorded reply:
+
+- `complete` means the request completed and every committed block was recorded exactly as committed.
+- `prefix` means the committed text is the start of the recorded block. This is what a cut-off or cancelled stream
+  records; the cut-off reply itself stays in the signed record, labelled, as before.
+- `mismatch` means the recorded block does not start with the committed text.
+
+Text that arrived after the last flush of a stream that was then cut has no commitment. It is not shown, and
+`text_end` then says `truncated: true`. If AMC cannot write a commitment, it shows nothing more for that request. A
+process that stops between the recorded outcome and the settlement row leaves commitments with no settlement.
+
+`amc agent-loop verify` checks these rows where they exist. Each commitment must name an earlier request of its session
+and come before that request settles, and a block's committed length never shrinks. Each request has at most one
+settlement. The settlement must name that request's outcome and repeat the last commitment of each block. A `complete`
+settlement must belong to a completed request whose recorded blocks hash to the committed digests. Sessions recorded
+before this change, and runs without live text (no `--stream`, and the isolated sampling and evaluator sessions, which
+have no live channel), have no such rows and verify as before. The rows are not model history, so the bytes AMC sends
+to providers and the recorded reply are unchanged.
 
 Example:
 

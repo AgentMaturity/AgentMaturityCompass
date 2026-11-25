@@ -68,10 +68,10 @@ test("the native reference runs local turns through the same probe judge", async
     writeHostProbeResults(result);
     expect(result.cases.map(item => [item.id, item.outcome, item.diff])).toEqual([
       ["turn", "pass", null], ["tool-allow", "pass", null], ["tool-deny", "pass", null], ["tool-timeout", "pass", null],
-      ["stream", "fail", { reason: "each displayed partial needs a prior authenticated AMC record" }], ["interrupt-tool", "pass", null], ["interrupt-model", "pass", null],
+      ["stream", "pass", null], ["interrupt-tool", "pass", null], ["interrupt-model", "pass", null],
       ["model-override", "pass", null], ["policy-guard", "pass", null], ["policy-floor", "pass", null], ["policy-approval", "pass", null]
     ]);
-    expect(result.summary.probeOutcomes).toEqual({ pass: 10, fail: 1, "not-observable": 0, "not-run": 0 });
+    expect(result.summary.probeOutcomes).toEqual({ pass: 11, fail: 0, "not-observable": 0, "not-run": 0 });
     expect(result.conformant).toBe(false);
   } finally {
     vi.unstubAllEnvs();

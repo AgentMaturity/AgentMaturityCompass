@@ -44,6 +44,15 @@ amc wrap crewai-cli -- python examples/crewai/main.py
 amc wrap generic-cli -- python examples/python-amc-sdk/main.py
 ```
 
+## Native SDK Examples
+
+These run AMC's own governed runtime from an application, with no gateway in between:
+
+- [sdk/quickstart.mjs](./sdk/quickstart.mjs): TypeScript (`agent-maturity-compass/sdk/native`). Starts a native
+  session on the stub provider, makes one governed tool call and verifies the signed session. See
+  [TypeScript SDK](../docs/sdk/TYPESCRIPT_SDK.md) and [Native SDK](../docs/NATIVE_SDK.md).
+- [Python native SDK](../sdk/python/README.md): `amc_sdk.AmcAgent`, the Python counterpart.
+
 ## Starter Blueprint Examples
 
 These blueprint-oriented examples package a recommended adoption path on top of the framework examples above:
