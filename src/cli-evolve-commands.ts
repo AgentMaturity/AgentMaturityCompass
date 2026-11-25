@@ -15,6 +15,7 @@ import { unifiedDiff } from "./tools/builtin/lineDiff.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import type { EvolveReceiptBody } from "./evolve/evolveReceipt.js";
 import { registerEvolveLandingCommands } from "./cli-evolve-landing-commands.js";
+import { registerEvolveMetaCommand, showMeta } from "./cli-evolve-meta-commands.js";
 
 interface RunOptions { suite: string; safetySuite: string; personaFile?: string; preset?: string; loopId?: string; provider: string; model?: string; baseUrl?: string;
   credential?: string; maxTokens?: string; maxSteps?: string; attempts: string; generations: string; population: string; json?: boolean }
@@ -23,19 +24,26 @@ const t = (value: unknown): string => oneLineText(String(value), 400);
 /** A persona is at most 16 KiB (src/evolve/evolvePatch.ts), so a persona file is too. */
 const MAX_BASELINE_BYTES = 16 * 1024;
 
-function whole(flag: string, raw: string, min: number, max: number): number {
+export function whole(flag: string, raw: string, min: number, max: number): number {
   const value = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : Number.NaN;
   if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(`${flag} must be a whole number from ${min} to ${max}, got ${JSON.stringify(raw)}`);
   return value;
 }
 
-function claimFor(producer: string, providerId: string) {
+export function claimFor(producer: string, providerId: string) {
   const now = Date.now();
   return providerId === "stub" ? envelopeForSyntheticExample({ producer, now }) : envelopeForUnboundResult({ producer, method: "executed_test", now });
 }
 
+/** The provider route from the shared flags of `evolve run` and `evolve meta`. */
+export function providerOf(opts: Pick<RunOptions, "provider" | "model" | "baseUrl" | "credential" | "maxTokens" | "maxSteps">) {
+  return { providerId: opts.provider, ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }),
+    ...(opts.credential === undefined ? {} : { credential: opts.credential }), ...(opts.maxTokens === undefined ? {} : { maxTokens: whole("--max-tokens", opts.maxTokens, 1, 200_000) }),
+    ...(opts.maxSteps === undefined ? {} : { maxSteps: whole("--max-steps", opts.maxSteps, 1, 64) }) };
+}
+
 /** The baseline persona: a file, or the persona of a signed preset (whose digest the receipt binds). */
-async function baselineOf(opts: RunOptions): Promise<{ persona: string; preset: { id: string; digest: string } | null }> {
+export async function baselineOf(opts: Pick<RunOptions, "personaFile" | "preset">): Promise<{ persona: string; preset: { id: string; digest: string } | null }> {
   if ((opts.personaFile === undefined) === (opts.preset === undefined)) throw new Error("give exactly one of --persona-file <file> and --preset <id>");
   if (opts.personaFile !== undefined) {
     try { return { persona: readFileBounded(resolve(opts.personaFile), MAX_BASELINE_BYTES).toString("utf8"), preset: null }; }
@@ -77,9 +85,7 @@ async function runAction(opts: RunOptions): Promise<void> {
   }
   const baseline = await baselineOf(opts);
   const loopId = opts.loopId ?? `loop-${randomBytes(4).toString("hex")}`;
-  const provider = { providerId: opts.provider, ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }),
-    ...(opts.credential === undefined ? {} : { credential: opts.credential }), ...(opts.maxTokens === undefined ? {} : { maxTokens: whole("--max-tokens", opts.maxTokens, 1, 200_000) }),
-    ...(opts.maxSteps === undefined ? {} : { maxSteps: whole("--max-steps", opts.maxSteps, 1, 64) }) };
+  const provider = providerOf(opts);
   const result = await runEvolve({ workspace: process.cwd(), suitePath: resolve(opts.suite), safetySuitePath: resolve(opts.safetySuite), baselinePersona: baseline.persona, basePreset: baseline.preset,
     provider, loopId, attempts: whole("--attempts", opts.attempts, 1, 10), generations: whole("--generations", opts.generations, 1, 8), population: whole("--population", opts.population, 1, 8),
     onProgress: (line) => { if (!opts.json) console.error(chalk.gray(t(line))); } });
@@ -129,6 +135,7 @@ async function showReview(loopId: string, approvalId: string): Promise<void> {
 
 async function showAction(loopId: string, opts: { json?: boolean; baselineFile?: string; approval?: string }): Promise<void> {
   if (opts.approval !== undefined) return showReview(loopId, opts.approval);
+  if (await showMeta(loopId, opts)) return;
   const unfinished = await unfinishedState(loopId);
   if (unfinished !== null) throw new Error(unfinished);
   const { verifyEvolveReceipt } = await import("./evolve/evolveVerify.js");
@@ -167,6 +174,7 @@ export function registerEvolveCommands(program: Command): void {
     .action(async (loopId: string, opts: { json?: boolean; baselineFile?: string; approval?: string }) => {
       try { await showAction(loopId, opts); } catch (error) { failed("show", error); }
     });
+  registerEvolveMetaCommand(evolve, failed);
   registerEvolveLandingCommands(evolve, failed);
 }
 
