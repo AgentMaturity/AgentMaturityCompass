@@ -128,8 +128,12 @@ Keys are stable; lanes cite them.
   `<plugin>:<skill>` until reviewed; hooks, MCP servers, commands, agents listed only. Git/URL add not built
   (follow-up: pin by commit, no install scripts, quarantine until reviewed).
 - HP-31 MCP: bounded prompt listing and explicit operator use, plus signed opt-in sampling through the approved session model on POSIX initialize-era stdio. The organisation floor can disable sampling. Signed prompt and sampling decisions are visible in `amc session show`.
-- HP-32 No agent-as-model endpoint (`/api/v1/chat/completions` is allow-listed with no handler); no
-  TypeScript SDK. Part c adds workspace-trusted VS Code commands and an evidence-gated suite mode to `amc-action/`.
+- HP-32 No agent-as-model endpoint; no TypeScript SDK. Checked 2026-11-25 (Codex task C21): `/api/v1/chat/completions`
+  is not handler-less; it answers 308 to the model bridge (`/bridge/openai/v1/chat/completions`), which existing model
+  clients use, so it cannot be repurposed. Part a is blocked on two decisions: a per-person API credential (the native
+  task routes accept only a tracked person session with Origin, intent header and CSRF proof; an OpenAI-compatible tool
+  can carry only a bearer key), and a task-service operation that runs a named agent with its signed preset. Findings
+  and design: `work/lanes-1118/codex/c21-agent-endpoint/REPORT.md`. Part c adds workspace-trusted VS Code commands and an evidence-gated suite mode to `amc-action/`.
 - HP-33 Importers bring transcripts only, not settings, skills or config.
   Lane `skills` (2026-11-24): `amc import <folder> --skills-and-settings` reports by default; `--write` copies skills
   as imported (unreviewed); settings never applied (allow rules reported, deny rules printed as candidates).
