@@ -3,9 +3,10 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync,
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openLedger } from "../src/ledger/ledger.js";
-import { MEMORY_REVIEW_BINARY } from "../src/ledger/ledgerSessionTransactions.js";
+import { claimMemoryReviewSessionCapability, MEMORY_REVIEW_BINARY } from "../src/ledger/ledgerSessionTransactions.js";
 import { signArtifactFile } from "../src/lifecycle/artifactSignature.js";
-import { listReasoningMemoryItems, retrieveReasoningMemory, writeReasoningMemoryFromEpisode, type ReasoningMemoryItem } from "../src/learning/reasoningMemory.js";
+import { listReasoningMemoryItems, listReasoningMemoryReceipts, loadReasoningMemoryItem, retrieveReasoningMemory, writeReasoningMemoryFromEpisode,
+  type ReasoningMemoryItem } from "../src/learning/reasoningMemory.js";
 import { listHeldReasoningMemory, previewExistingReasoningMemory, recordExistingReasoningMemory, reviewReasoningMemory } from "../src/learning/reasoningMemoryReview.js";
 import { setMode } from "../src/mode/mode.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -457,6 +458,17 @@ describe("the review sessions are reserved for the review signer", () => {
     expect(loaded(ws)).toEqual([]);
   });
 
+  test("an ordinary session name is outside every reserved namespace", () => {
+    const ws = memoryWorkspace();
+    writeLesson(ws, "ordinary");
+    const ledger = openLedger(ws);
+    try {
+      expect(() => ledger.appendEvidence({ sessionId: "never-started", runtime: "unknown", eventType: "audit", meta: {} })).not.toThrow();
+      ledger.startSession({ sessionId: "memory-notes-1", runtime: "unknown", binaryPath: "amc-wrap", binarySha256: sha256Hex("amc-wrap") });
+      expect(ledger.db.prepare("SELECT count(*) AS n FROM sessions WHERE session_id = 'memory-notes-1'").get()).toEqual({ n: 1 });
+    } finally { ledger.close(); }
+  });
+
   test("a sealed review session cannot be appended to, even by its own binary", () => {
     const ws = memoryWorkspace();
     const item = writeLesson(ws, "sealed-append");
@@ -486,5 +498,44 @@ describe("the review sessions are reserved for the review signer", () => {
     expect(loaded(ws)).toEqual([approved.memoryId]);
     expect(held(ws)).toEqual([{ id: planted.memoryId, status: "active-unverified",
       reason: "no signed acceptance names this item and digest, and no list of pre-gate items was recorded (amc memory retrieve --record-existing)" }]);
+  });
+});
+
+describe("reading accepted items", () => {
+  test("show finds an item by ID, run or episode, and never by a path", () => {
+    const ws = memoryWorkspace();
+    const item = writeLesson(ws, "show-selector");
+    for (const selector of [item.memoryId, item.sourceRunId, item.sourceEpisodeId, item.lifecycleRunId]) {
+      expect(loadReasoningMemoryItem({ workspace: ws, selector }).memoryId).toBe(item.memoryId);
+    }
+    writeFileSync(join(ws, "outside.json"), JSON.stringify(item));
+    expect(() => loadReasoningMemoryItem({ workspace: ws, selector: "../../../outside" })).toThrow("Reasoning memory item not found: ../../../outside");
+    copyFileSync(fileOf(ws, item.memoryId), fileOf(ws, "mem_5555555555555555"));
+    // A copy under another file name is misplaced: show does not present it as that ID.
+    expect(() => loadReasoningMemoryItem({ workspace: ws, selector: "mem_5555555555555555" })).toThrow("Reasoning memory item not found: mem_5555555555555555");
+  });
+
+  test("retrieve filters accepted items by consumer, query and limit, and lists receipts newest first", () => {
+    const ws = memoryWorkspace();
+    const first = writeReasoningMemoryFromEpisode({ workspace: ws, agentId: "default", episodeSelector: episode(ws, "consumers-1").episodeId,
+      allowedConsumers: ["score"], summaryOverride: "Score lesson about citations." }).items[0]!;
+    const second = writeLesson(ws, "consumers-2", "Studio lesson about schemas.");
+    decide(ws, first, "accept");
+    decide(ws, second, "accept");
+    expect(retrieveReasoningMemory({ workspace: ws, consumer: "score" }).items.map((item) => item.memoryId).sort()).toEqual([first.memoryId, second.memoryId].sort());
+    expect(retrieveReasoningMemory({ workspace: ws, consumer: "fixer" }).items.map((item) => item.memoryId)).toEqual([second.memoryId]);
+    expect(retrieveReasoningMemory({ workspace: ws, consumer: "score", query: "CITATIONS" })).toMatchObject({ query: "citations",
+      items: [{ memoryId: first.memoryId }], citations: [{ memoryId: first.memoryId, summary: "Score lesson about citations." }] });
+    expect(retrieveReasoningMemory({ workspace: ws, consumer: "score", query: second.sourceEpisodeId }).items.map((item) => item.memoryId)).toEqual([second.memoryId]);
+    expect(retrieveReasoningMemory({ workspace: ws, consumer: "score", limit: 1 }).items).toHaveLength(1);
+    const receipts = listReasoningMemoryReceipts({ workspace: ws });
+    expect(receipts.map((receipt) => receipt.decision)).toEqual(["held-for-review", "held-for-review"]);
+    expect(listReasoningMemoryReceipts({ workspace: ws, limit: 1 })).toHaveLength(1);
+    writeFileSync(join(ws, ".amc", "memory", "reasoning", "receipts", "broken.json"), "{");
+    expect(listReasoningMemoryReceipts({ workspace: ws })).toHaveLength(2);
+  });
+
+  test("the review module's session capability cannot be claimed a second time", () => {
+    expect(() => claimMemoryReviewSessionCapability()).toThrow("MEMORY_REVIEW_SESSION_RESERVED: the session capability is already claimed");
   });
 });
