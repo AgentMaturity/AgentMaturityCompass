@@ -14,6 +14,8 @@ export class NativeTaskServiceError extends Error {
     super(message); this.name = "NativeTaskServiceError"; this.code = code.startsWith("NATIVE_") ? code : `NATIVE_${code}`;
   }
 }
+/** The runtime's steering answer, or "pending": sent, and not read by the agent within Studio's answer window. */
+export type NativeTaskSteerResult = SteeringResult | { readonly status: "pending"; readonly turn: null; readonly reason: string };
 export type NativeTaskState = "starting" | "idle" | "running" | "cancel-requested" | "releasing" | "released" | "failed" | "verifying" | "closed";
 export interface NativeTaskActor { readonly principalId: string; readonly agentId: string; readonly demo: boolean }
 export interface NativeTaskStart {
@@ -159,7 +161,7 @@ export interface NativeTaskService {
   start(actor: NativeTaskActor, input: NativeTaskStartRequest): Promise<NativeTaskView>;
   poll(actor: NativeTaskActor, taskId: string, cursor?: number | NativeTaskPageOptions): NativeTaskPoll;
   turn(actor: NativeTaskActor, taskId: string, input: NativeTaskTurn): Promise<NativeTaskView>;
-  steer(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly text: string }): Promise<SteeringResult>;
+  steer(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly text: string }): Promise<NativeTaskSteerResult>;
   cancel(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;
   release(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;
   resume(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;

@@ -113,7 +113,9 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       description: "Text only, up to four submissions per turn. The current task revision identifies the turn and steering does not advance it." },
     NativeTaskSteerResponse: envelope({ oneOf: [
       object({ status: { type: "string", const: "consumed" }, turn: { ...integer, minimum: 1 }, requestEventId: string }),
-      object({ status: { type: "string", enum: ["not-consumed", "refused"] }, turn: { type: ["integer", "null"], minimum: 1 }, reason: string })
+      object({ status: { type: "string", enum: ["not-consumed", "refused"] }, turn: { type: ["integer", "null"], minimum: 1 }, reason: string }),
+      { ...object({ status: { type: "string", const: "pending" }, turn: { type: "null" }, reason: string }),
+        description: "Sent, and not read by the agent within Studio's 10 s answer window (it is on a tool call or an approval wait). The session record shows when it is read." }
     ] }),
     NativeTaskFork: { ...object({ clientRequestId: uuid, expectedRevision: { type: "integer", minimum: 1, maximum: 32 } }),
       description: "A new owner-scoped request ID for the child task, and the parent's current revision. The child keeps the parent's pinned provider, model, tools digest, checks and limits, with its own lease; it starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
