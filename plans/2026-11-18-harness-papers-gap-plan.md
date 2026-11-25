@@ -233,6 +233,13 @@ Keys are stable; lanes cite them.
   (unsealed claims count); one-sided exact sign test; verdicts IMPROVED, NOT_IMPROVED, INCONCLUSIVE, ABSTAIN,
   SAFETY_FAILED, TEST_SPENT.
 - HP-39 Nothing meta-level.
+  Lane `meta-evolve` (2026-11-25): implemented, NOT TESTED. `amc evolve meta --packs <list> --holdout-packs <list>`
+  tunes one shared persona over search packs through ordinary pack loops (editor loops and given-candidate loops that
+  stop after SELECT with `SELECT_ONLY`), picks the winner by mean SELECT pass rate, and measures the frozen winner once
+  on held-out packs with the existing claim, TEST and sign test. Signed `amc.evolve-meta-receipt/v1` with
+  `experimental: true`; `evolve show | export` verify every pack receipt and recompute the outcome; landing only
+  through `evolve propose --meta-receipt`, per agent, bound to the meta receipt digest. Run although lane 13 has shown
+  no gain on real suites (none exists): experimental and unproven. See docs/AGENT_EVOLUTION.md, "Meta-evolve".
 
 ### Regulated depth
 - HP-40 No 21 CFR Part 11 / EU Annex 11 electronic signature (meaning, re-authentication, manifest).

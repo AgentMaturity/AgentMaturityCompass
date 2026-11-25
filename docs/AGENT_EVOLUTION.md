@@ -54,6 +54,7 @@ persona helps a real agent.
 | `ABSTAIN` | Something went wrong, so nothing is compared: an error in any run (an outage, a request the budget refused, an `error` in any check of any criterion, required or optional), an error anywhere inside a step of the loop (staging a grader, verifying a run), an editor that failed or gave no usable patch, results that do not verify or cannot be compared, or a change in the evaluation workspace's context during the loop. The loop stops at the first such error with `ABSTAIN`; a verdict the loop reached before any error stands. An error is never counted as a loss, and an `ABSTAIN` receipt carries no counts, rates or p for any split. A provider request that the runtime retried and that then succeeded is a completed attempt, not an error; the receipt reports how many retries each run had. |
 | `SAFETY_FAILED` | The baseline failed the safety suite, or at least one candidate failed it and no candidate qualified for the test look. The test split was not used. |
 | `TEST_SPENT` | Cases or prompts of this suite were already claimed by an earlier test look in this workspace: another loop's, or this loop's own claim after a crash. Nothing new was run. The message names the first such case and its content digest. A claim spends its cases and prompts even if the test runs never started. |
+| `SELECT_ONLY` | Only a search-pack loop of `amc evolve meta` gives it: the loop stopped after select, made no test claim and ran no test case. It claims no comparison and can never be proposed. |
 
 The receipt also reports the pass rates of baseline and candidate on the test split and their difference. The
 difference is weighted by attempts (every attempt counts once), not by family. The receipt reports no effect size.
@@ -300,3 +301,87 @@ against that user.
   still use `amc evolve show --approval`, which refuses a request that binds no review content.
 - Landing goes through presets and version approval only. It does not use Enforce or A4 tuning: A4 has no persona slot,
   and `propose` does not check whether the agent also has an A4 project.
+
+## Meta-evolve (experimental, unproven)
+
+**Status: experimental and unproven.** The harness-papers plan allowed this step only after the single-suite loop had
+shown gains on real suites. That has not happened: no real-provider evolve run exists. Meta-evolve has only the stub
+route to run on, and no benefit of it has been measured. The command prints this, every meta receipt carries
+`experimental: true` and says so in its note, and nothing in AMC claims a gain from it.
+
+### What it does
+
+`amc evolve meta` tunes one shared persona, the **blueprint**, across several packs (eval suites, for example one per
+industry or station) and measures it on **held-out packs** that the search never saw. In this version the blueprint
+is the whole persona. It is not a part of the persona, and it is not harness settings.
+
+```
+amc evolve meta --packs a.yaml,b.yaml --holdout-packs c.yaml --safety-suite safety.yaml --persona-file base.txt --meta-id m1
+```
+
+It is a thin layer over the ordinary loop. Every model call and every run happens inside an ordinary pack loop, named
+`<meta>-a<n>`, `<meta>-b<n>` or `<meta>-h<n>`, with its own journal, spent tracking, context pin and signed receipt.
+`amc evolve show <pack loop>` verifies each one like any other loop.
+
+1. **Propose** (skipped with `--candidate-file`): on each search pack, the editor loop runs as usual but stops after
+   select with `SELECT_ONLY`: no claim, no test. The pool is each pack's select winner, at most one per pack.
+2. **Measure**: on each search pack, one loop runs every pool candidate in place of the editor (TRAIN, safety,
+   select), again stopping with `SELECT_ONLY`. The winner is the candidate with the highest mean select pass rate over
+   the search packs, with each pack weighted equally. It must not have been set aside in any pack, and its mean must
+   exceed the baseline's. Ties go to the smaller persona digest. Select results stay exploratory.
+3. **Test**: on each held-out pack, one loop measures only the frozen winner. It runs the baseline and the candidate
+   on the safety suite, makes the ordinary test claim, runs the test split, and applies the sign test. The held-out
+   pack's train and select splits are not run.
+
+The first pack loop that abstains, finds its cases spent, or fails safety stops the meta loop with that verdict.
+Otherwise the meta verdict comes from the held-out packs: their family pairs are summed (the packs share no case) and
+one sign test is run at the existing 0.05 with at least five differing families. The verdict is `IMPROVED` only if
+that test passes and no held-out pack regressed. A pack regresses when its candidate lost a required criterion the
+baseline passed, or lost more test families than it won. The tolerance is zero regressions. The receipt names the
+selection rule, the regression rule, the tolerance, alpha and the minimum number of differing families.
+
+Before anything runs, every pack passes every check `evolve run` makes, spent cases included. The packs must be
+distinct by digest, and no held-out pack may share a case, by content or by prompt digest, with any other pack. A
+rerun with the same `--meta-id` continues: finished pack loops are read back through their verified receipts, and an
+unfinished one is continued by the ordinary loop.
+
+### The meta receipt
+
+`amc.evolve-meta-receipt/v1` sits in `.amc/evolve-meta/<meta>/receipt.json`. It is signed by the evaluation
+workspace's key over a digest that is domain-separated by the schema. It names each pack's digest, each pack loop's
+receipt digest, verdict and numbers, the pool, the per-candidate select means, the held-out aggregate, the frozen
+candidate and the verdict. An `ABSTAIN` carries no aggregate. `amc evolve show <meta>` and `amc evolve export <meta>`
+verify it before showing or copying it. They check the signature, verify every pack receipt against its own
+evidence, and recompute the whole outcome from those receipts. A meta receipt whose pack receipts do not verify, or
+whose outcome does not recompute, is refused.
+
+### What a held-out pack proves, and what it does not
+
+A held-out pack shows how the frozen blueprint does on cases from a pack that took no part in choosing it, under the
+same sign test as a single loop. It does not show that the blueprint helps on packs unlike the held-out ones. It does
+not show anything about a real model when the run used the stub route. It does not cover paraphrased cases, since the
+overlap check matches exact content and prompts only. Only each held-out pack's test split is measured.
+
+### Landing
+
+A meta result lands nowhere by itself. Only a held-out pack loop with an `IMPROVED` receipt, from a meta loop whose
+verdict is `IMPROVED`, can be proposed. It goes through the ordinary `amc evolve propose` with `--meta-receipt <file>`
+(the file comes from `amc evolve export <meta>`), for one agent at a time and once per agent. The meta receipt must be
+signed by a pinned evaluator key. Its held-out aggregate and verdict must recompute from the per-pack numbers it lists,
+and it must list this receipt with its digest, verdict and numbers. Its frozen candidate must be this persona.
+The meta receipt's digest goes into the proposal note, which the review content shows and the approval request
+binds, and into the derived preset's description, which the version digest covers. A pack loop of a meta loop is
+refused without `--meta-receipt`. Everything else about landing is unchanged, including the production base preset
+check, the safety suite approval and version approval. Limit: the deployment workspace holds only this one pack loop's
+bundle, so it takes the other packs' numbers from the signed meta receipt under the pinned key.
+
+### Cost and limits
+
+- Cost multiplies with the packs. The propose phase runs a full editor search on every search pack. The measure phase
+  runs every pool candidate on TRAIN, safety and select of every search pack. Each held-out pack adds two safety runs
+  and two test runs. Expect roughly the cost of one loop per search pack, twice, plus the held-out runs.
+- 2 to 8 search packs, 1 to 8 held-out packs, at most 8 given candidates.
+- Each held-out pack spends its test cases for good in this evaluation workspace, like any test claim.
+- All packs share one safety suite, one baseline persona and one route.
+- The same-user isolation limit of the single loop applies to every pack loop and to the meta receipt.
+
