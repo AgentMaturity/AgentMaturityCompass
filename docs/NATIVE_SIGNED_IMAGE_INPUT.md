@@ -14,7 +14,7 @@ UNCOMMITTED / UNEXECUTED / UNQUALIFIED; no old receipt is promoted by this note.
 
 ## Wire decision and version boundary
 
-The selected native protocol is Anthropic Messages, `anthropic-messages@4`.
+The selected native protocol is Anthropic Messages, `anthropic-messages@4` (versions 5 to 7 keep its image wire).
 The official primary vision reference, retrieved September 10, 2026, documents
 user content blocks of the following form:
 

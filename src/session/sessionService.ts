@@ -24,6 +24,7 @@ import { assertNativeImageBytes, snapshotNativeImages } from "../attachments/nat
 import { stripNativeImageMetadata } from "../attachments/imageMetadataStrip.js";
 import { assertNativeAudioBytes, snapshotNativeAudio, NATIVE_AUDIO_INPUT_FORMAT } from "../attachments/nativeAudioInput.js";
 import { snapshotRecordedGeminiPart } from "./geminiPartMeta.js";
+import { anthropicThinkingRowMeta } from "./anthropicThinkingMeta.js";
 import type { LoopEventRecord } from "./loopEventMeta.js";
 import { SessionSpillPolicy } from "./spill/spillPolicy.js";
 import { attachmentPayloadRoute } from "./sessionPayloadCap.js";
@@ -316,7 +317,7 @@ export class SessionService extends SessionEventWriter {
       projectionCutoffEventId: params.projectionCutoffEventId,
       projectionDigest: params.projectionDigest,
       sourceEventIds: [...params.sourceEventIds],
-      requestDigest, ...pinnedHeaderMetadata(params)
+      requestDigest, ...pinnedHeaderMetadata(params), ...(params.historyRule === 2 ? { historyRule: 2 as const } : {}) // last: rule 1 keeps its shape
     };
     const ref = this.appendSessionEvent({
       eventType: "request/header",
@@ -427,6 +428,7 @@ export class SessionService extends SessionEventWriter {
 
   recordAssistantBlock(block: AssistantBlockInput): SessionEventRef {
     const gemini = block.gemini === undefined ? undefined : snapshotRecordedGeminiPart(block.gemini, block.blockKind, block.content);
+    const anthropic = anthropicThinkingRowMeta(block); // HP-53
     const turn = this.currentTurn;
     const step = this.currentStep;
     return this.recordContent({
@@ -441,7 +443,7 @@ export class SessionService extends SessionEventWriter {
         blockIndex: block.blockIndex,
         blockKind: block.blockKind,
         stopReason: block.stopReason,
-        ...(gemini === undefined ? {} : { gemini })
+        ...(gemini === undefined ? {} : { gemini }), ...anthropic
       }),
       turn,
       step

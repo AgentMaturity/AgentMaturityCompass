@@ -54,8 +54,9 @@ export const OPENAI_COMPATIBLE_CAPABILITIES = provenContract("openai-chat-comple
     "tool-result-error-text": "supported", "tool-result-error-flag": "unsupported", "thinking-output": "unsupported", "thinking-replay": "unsupported",
     "audio-input": "unsupported", "audio-output": "unsupported", "image-output": "unsupported", "video-input": "unsupported", "prompt-cache-control": "unsupported" },
   { usage: "reported-required", cache: "none", thinking: "unsupported", toolErrorRepresentation: "amc-text-envelope-v1" });
-export const ANTHROPIC_CAPABILITIES = contract("anthropic-messages", [...BASE, "image-input", "thinking-output", "tool-result-error-flag", "cache-read-usage", "cache-write-usage", "prompt-cache-control"],
-  { usage: "reported-required", cache: "explicit-breakpoints", thinking: "output-text-only-no-replay", toolErrorRepresentation: "wire-error-flag" });
+/** HP-53: anthropic-messages@6 sends back a current-turn thinking block with its recorded signature (signed parts only). */
+export const ANTHROPIC_CAPABILITIES = contract("anthropic-messages", [...BASE, "image-input", "thinking-output", "thinking-replay", "tool-result-error-flag", "cache-read-usage", "cache-write-usage", "prompt-cache-control"],
+  { usage: "reported-required", cache: "explicit-breakpoints", thinking: "signed-parts-replay", toolErrorRepresentation: "wire-error-flag" });
 /** Historical openai-responses@1/@2 admission must not inherit new modalities. */
 export const OPENAI_RESPONSES_TEXT_CAPABILITIES = contract("openai-responses", [...BASE, "tool-result-error-text", "cache-read-usage", "cache-write-usage"],
   { usage: "reported-required", cache: "automatic", thinking: "unsupported", toolErrorRepresentation: "amc-text-envelope-v1" });
@@ -144,6 +145,9 @@ export function assertRequestCapabilities(capabilities: ProviderCapabilities | n
     for (const part of message.parts) {
       if ("gemini" in part && part.gemini !== undefined && capabilities?.protocol !== "gemini-generate-content") {
         throw new LlmCapabilityError("gemini-signed-part-protocol-replay", "unsupported");
+      }
+      if (part.kind === "thinking" && part.anthropic !== undefined && capabilities?.protocol !== "anthropic-messages") {
+        throw new LlmCapabilityError("anthropic-signed-thinking-protocol-replay", "unsupported");
       }
       switch (part.kind) {
         case "text":

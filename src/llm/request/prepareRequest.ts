@@ -33,6 +33,7 @@ import { canonicalToolSchemaBytes } from "./requestSpec.js";
 import { DEFAULT_REQUEST_ENCODERS } from "./deriveRequest.js";
 import type { RequestEncoderRegistry } from "./requestEncoder.js";
 import { resolveRequestSources } from "./requestSources.js";
+import { sessionHistoryRule } from "../../session/historyRule.js";
 import type { ModelMetadataSnapshot } from "../modelCatalog.js";
 import type { PhysicalRouteIdentity, VirtualRoutingDecision } from "./routeIdentity.js";
 
@@ -124,9 +125,12 @@ export function prepareRequest(session: SessionService, spec: PrepareRequestSpec
     throw new RequestPreparationError("cannot prepare a request for a session with no committed events");
   }
 
+  // HP-53/HP-54: the session's first header fixes its history rule; a session never mixes rules.
+  const historyRule = sessionHistoryRule(events);
   const resolution = resolveRequestSources({
     workspace: session.workspace,
     events,
+    historyRule,
     model: spec.model,
     params: spec.params,
     systemPromptEventId: spec.systemPromptEventId,
@@ -162,6 +166,7 @@ export function prepareRequest(session: SessionService, spec: PrepareRequestSpec
     projectionCutoffEventId: cutoff.id,
     projectionDigest: resolution.projectionDigest,
     sourceEventIds: resolution.sourceEventIds,
+    historyRule,
     requestBytes: encoder.encode(resolution.request)
   });
 }

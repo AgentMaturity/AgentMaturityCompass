@@ -106,8 +106,12 @@ Keys are stable; lanes cite them.
   their signature (D-01). Anthropic requires them back within a tool-use turn. Behaviour of the
   always-on models (Fable, Mythos, Opus 5.5) with tools is not verified against the API. Needs a
   lane: record the signature, send blocks back unchanged within a tool-use turn (found in `routes`).
+  Status: implemented, NOT TESTED (lane `thinking`, branch `rtd/hp-thinking-1125`): signature and redacted data
+  recorded, `anthropic-messages@6`/`@7`, history rule 2; not verified against the live API.
 - HP-54 An aborted partial assistant reply is replayed as history on a same-route retry. The fix
   changes re-derived request bytes, so it needs a versioned projection rule (found in `routes`).
+  Status: implemented, NOT TESTED (lane `thinking`, branch `rtd/hp-thinking-1125`): history rule 2 leaves a
+  retried attempt's partial reply out of the retry; `amc session show` labels it as cut off.
 - HP-55 Session export returns 409 with verification guidance when the session store fails its checks and 404 when verified history has no such session.
   Oversight assessment uses the named agent's evidence-backed diagnostic scores, reports missing evidence explicitly, and returns 404 for an unknown agent in the API.
   The native agent refuses invalid inbox targets before queuing or waking any work. It records up to ten individual refusals, one overflow notice, and the suppressed count at session close.
@@ -192,10 +196,19 @@ Keys are stable; lanes cite them.
 
 ### Regulated depth
 - HP-40 No 21 CFR Part 11 / EU Annex 11 electronic signature (meaning, re-authentication, manifest).
+  Lane `esign` parts A and B: implemented, NOT TESTED. Opt-in signed `.amc/esign-policy.yaml` (journal and anti-rollback
+  mark); `amc.esignature/v1` ESIGNATURE rows in sealed sessions; requirement fixed on the request; unsigned required
+  approvals refused at write and skipped by the quorum, unsigned DENY always recorded; `approvals approve|deny --sign`;
+  `amc esign sign|verify|manifest|policy`; manifest in the audit packet, package signatures beside `validation verify
+  --against`, an `esign-signatures` check in `amc verify`. See docs/ELECTRONIC_SIGNATURES.md.
 - HP-41 Source adds signed evidence packages for IQ/OQ/PQ, historical SR 11-7 and EU AI Act Annex IV,
   per-control GRC evidence and a printable HTML binder. Provider records and installed-release binding remain open.
 - HP-42 Production monitoring: C12 adds signed native update-policy admission and a signed post-market
-  monitoring report. Version canary, shadow routing, and traffic-level drift remain proposed.
+  monitoring report. Lane prod-monitor part 2 adds a signed version canary (owner plan, deterministic signed assignment
+  at session start that refuses only off-arm candidate sessions, automatic hold on a tripped stop condition, owner promote
+  and rollback), signed traffic-level drift reports from verified session evidence, and a shadow run preflight. NOT
+  TESTED. Shadow execution remains open (the candidate composition cannot be rebuilt outside its run path), as does a
+  canary under a block update policy.
 - HP-43 Offline deterministic replay is implemented for supported sealed native traces through `session replay-request --run`. Full current run composition, spill and retry replay, live-model comparison and large-trace qualification remain open.
 - HP-44 C13 adds a signed data subject request workflow and eligible approved spill erasure.
   Subject-selective erasure of primary ledger payloads and timestamp-authority certificate revocation remain open.

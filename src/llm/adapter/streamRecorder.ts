@@ -347,7 +347,8 @@ export class StreamRecorder {
           blockKind: block.kind,
           stopReason,
           content: block.text,
-          ...(block.gemini === undefined ? {} : { gemini: { ...block.gemini, headerEventId: this.init.headerEventId } })
+          ...(block.gemini === undefined ? {} : { gemini: { ...block.gemini, headerEventId: this.init.headerEventId } }),
+          ...(block.kind !== "thinking" || block.anthropic === undefined ? {} : { anthropic: { ...block.anthropic, headerEventId: this.init.headerEventId } })
         }).eventId;
       case "tool_use":
         return session.recordToolCall({

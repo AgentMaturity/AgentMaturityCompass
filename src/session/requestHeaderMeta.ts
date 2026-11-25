@@ -112,6 +112,8 @@ export interface RequestHeaderMeta {
   readonly sourceEventIds: readonly string[];
   /** sha256 of the exact transmitted bytes. The claim derivation checks. */
   readonly requestDigest: string;
+  /** HP-53/HP-54: the history rule this request was built under; absent on rule 1 (see ./historyRule.ts). */
+  readonly historyRule?: 2;
 }
 
 function isStringArray(value: unknown): value is readonly string[] {
@@ -162,7 +164,8 @@ export function parseRequestHeaderMeta(metaJson: string): RequestHeaderMeta | nu
     typeof candidate.projectionCutoffEventId !== "string" ||
     typeof candidate.projectionDigest !== "string" ||
     !isStringArray(candidate.sourceEventIds) ||
-    typeof candidate.requestDigest !== "string"
+    typeof candidate.requestDigest !== "string" ||
+    (candidate.historyRule !== undefined && candidate.historyRule !== 2)
   ) {
     return null;
   }
@@ -196,6 +199,7 @@ export function parseRequestHeaderMeta(metaJson: string): RequestHeaderMeta | nu
     projectionCutoffEventId: candidate.projectionCutoffEventId,
     projectionDigest: candidate.projectionDigest,
     sourceEventIds: [...candidate.sourceEventIds],
-    requestDigest: candidate.requestDigest
+    requestDigest: candidate.requestDigest,
+    ...(candidate.historyRule === 2 ? { historyRule: 2 as const } : {})
   };
 }

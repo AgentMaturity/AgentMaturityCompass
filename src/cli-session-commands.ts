@@ -326,6 +326,7 @@ export function registerSessionCommands(program: Command): void {
         for (const line of describeSkillRows(events)) console.log(escapeTerminalControls(line)); // HP-29
         if (replay.receipt === null) for (const line of describeHarnessRows(events)) console.log(escapeTerminalControls(line)); // HP-35
         for (const line of describeUpdatePolicyRows(updateDecisions)) console.log(escapeTerminalControls(`${line} (signature not checked)`));
+        for (const line of (await import("./lifecycle/canaryPlan.js")).describeCanaryRows(events)) console.log(escapeTerminalControls(`${line} (signature not checked)`)); // HP-42
         const { describeSessionRewinds } = await import("./session/sessionRewindEvidence.js");
         for (const line of describeSessionRewinds(process.cwd(), id, events)) console.log(line); // HP-06
         if (replay.problem !== null) console.log(replay.problem);

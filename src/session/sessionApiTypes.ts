@@ -18,6 +18,7 @@ import type { ModelMetadataSnapshot } from "../llm/modelCatalog.js";
 import type { PhysicalRouteIdentity, VirtualRoutingDecision } from "../llm/request/routeIdentity.js";
 import type { RuntimeName } from "../types.js";
 import type { RecordedGeminiPart } from "./geminiPartMeta.js";
+import type { RecordedAnthropicThinking } from "./anthropicThinkingMeta.js";
 import type { WriterTakeover } from "./sessionOwnership.js";
 import type {
   ApprovalAnswer,
@@ -171,6 +172,8 @@ export interface RequestHeaderParams {
   readonly projectionCutoffEventId: string;
   readonly projectionDigest: string;
   readonly sourceEventIds: readonly string[];
+  /** The session's history rule (./historyRule.ts); 1 or absent writes no field. */
+  readonly historyRule?: 1 | 2;
   /**
    * The EXACT bytes that will be transmitted to the model. recordRequestHeader
    * commits requestDigest = sha256(these) inside the signed request/header row
@@ -186,6 +189,8 @@ export interface AssistantBlockInput {
   readonly stopReason: string | null;
   readonly content: string | Buffer;
   readonly gemini?: RecordedGeminiPart;
+  /** HP-53: an Anthropic thinking block's signature or redacted data, exactly as received. */
+  readonly anthropic?: RecordedAnthropicThinking;
 }
 
 export interface ToolCallInput {

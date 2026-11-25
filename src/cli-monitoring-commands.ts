@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { mkdirSync, rmdirSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
+import { registerCanaryCommands } from "./cli-canary-commands.js";
 import { containedExists, ensureContainedDir, removeContained, writeContained } from "./utils/containedFs.js";
 import { canonicalize, isExactIsoTime } from "./utils/json.js";
 import { containedPath, safeIdSchema } from "./utils/pathSafety.js";
@@ -46,7 +47,7 @@ function publishReport(workspace: string, paths: ReportPaths, json: string, html
   }
 }
 
-async function parseWindow(since: string, until: string): Promise<{ since: number; until: number }> {
+export async function parseWindow(since: string, until: string): Promise<{ since: number; until: number }> {
   const { parseIsoTimestamp } = await import("./incidents/incidentClockEvents.js");
   function parse(value: string, option: string): number {
     const day = `${value.slice(0, 10)}T00:00:00.000Z`;
@@ -83,6 +84,7 @@ async function reportCommand(opts: ReportOptions): Promise<void> {
     `Denials ${denials.reduce((sum, row) => sum + row.count, 0)}. Budget refusals ${budgetRefusals.length}.`,
     `Approvals requested ${approvals.requested}, granted ${approvals.granted}, refused ${approvals.refused}, expired ${approvals.expired}.`,
     `Incidents ${incidents.length}. Kill switch activations ${killSwitches.length}. Suite runs ${suites.length}. Drift checks ${driftChecks.length}.`,
+    `Canary changes ${artifact.report.canary?.changes.length ?? 0}. Traffic drift reports ${artifact.report.canary?.driftReports.length ?? 0}.`,
     `Unverified evidence entries ${gaps.unverified.length}. Periods with no verified data ${gaps.noData.length}.`];
   if (paths) lines.push(`Wrote ${paths.json} and ${paths.html}.`);
   else lines.push("Use --json to see the signed report, or --out to save JSON and HTML.");
@@ -91,6 +93,7 @@ async function reportCommand(opts: ReportOptions): Promise<void> {
 
 export function registerMonitoringCommands(audit: Command): void {
   const monitoring = audit.command("monitoring").description("Build and check post-market monitoring reports from recorded evidence");
+  registerCanaryCommands(monitoring);
   monitoring.command("report")
     .description("Build a signed record of verified monitoring evidence for one agent and period")
     .requiredOption("--agent <id>", "agent ID to report on")

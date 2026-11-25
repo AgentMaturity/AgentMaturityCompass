@@ -81,6 +81,9 @@ interface OpenBlock {
   toolCallId: string;
   toolName: string;
   toolArguments: string;
+  /** HP-53: a thinking block's `signature`, or a `redacted_thinking` block's `data`, exactly as received. */
+  signature: string;
+  redactedData: string;
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -126,7 +129,10 @@ function closeBlock(open: OpenBlock, index: number): ContentBlock {
     case "text":
       return { kind: "text", text: open.text };
     case "thinking":
-      return { kind: "thinking", text: open.text };
+      // HP-53: the opaque field goes with the block, unchanged; a block with neither is recorded without one.
+      return open.redactedData.length > 0 ? { kind: "thinking", text: "", anthropic: { version: 1, redactedData: open.redactedData } }
+        : open.signature.length > 0 ? { kind: "thinking", text: open.text, anthropic: { version: 1, signature: open.signature } }
+        : { kind: "thinking", text: open.text };
     case "tool_use":
       if (open.toolCallId.length === 0) {
         throw protocolFailure(`tool_use block ${index} closed without a call id`);
@@ -221,8 +227,8 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
       if (index === undefined || block === null) throw protocolFailure("malformed content_block_start");
       const wireType = text(block.type);
       // A `redacted_thinking` block is a valid thinking-enabled response whose content the provider encrypted. It
-      // opens as a thinking block with no text: the assembler records it as a dropped (`empty`) thinking row, its
-      // `data` is never recorded, and thinking replay is unsupported on this adapter, so nothing is lost downstream.
+      // opens as a thinking block with no text; its `data` is kept on the closed block (HP-53) so it can be sent back
+      // unchanged within a tool-use turn. It never becomes thinking text.
       const blockType = wireType === "redacted_thinking" ? "thinking" : wireType;
       if (blockType !== "text" && blockType !== "thinking" && blockType !== "tool_use") {
         // Deterministic for this request and model, so not retried (a malformed frame stays a retryable TRANSPORT failure).
@@ -239,7 +245,9 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
         text: blockType === "text" ? text(block.text) : text(block.thinking),
         toolCallId: text(block.id),
         toolName: text(block.name),
-        toolArguments: ""
+        toolArguments: "",
+        signature: blockType === "thinking" ? text(block.signature) : "",
+        redactedData: wireType === "redacted_thinking" ? text(block.data) : ""
       });
       yield {
         type: "block-start",
@@ -287,10 +295,11 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
           id: toolCallId(entry.toolCallId),
           argumentsDelta: text(delta.partial_json)
         };
+      } else if (deltaType === "signature_delta" && entry.kind === "thinking") {
+        // HP-53: no model-visible content, so no chunk; kept for the closed block and sent back unchanged.
+        entry.signature += text(delta.signature);
       }
-      // `signature_delta` and any future delta type are skipped deliberately:
-      // they carry no model-visible content, and AMC does not yet record a
-      // thinking signature (see the encoder's declared v1 limits).
+      // Any other delta type is skipped deliberately.
       continue;
     }
 
@@ -350,9 +359,10 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
 export const anthropicAdapter: LlmAdapter = {
   capabilities: ANTHROPIC_CAPABILITIES,
   id: ANTHROPIC_ADAPTER_ID,
-  version: 4,
+  // 5: closed thinking blocks carry their signature or redacted data (HP-53). Encoder 6 sends them back in a tool-use turn.
+  version: 5,
   encoderId: ANTHROPIC_MESSAGES_ENCODER_ID,
-  encoderVersion: 4,
+  encoderVersion: 6,
 
   assertParams(params: Record<string, unknown>): void {
     // `anthropic-messages@1` does not own `stream` — bumping the encoder to take
