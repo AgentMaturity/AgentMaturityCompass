@@ -71,13 +71,13 @@ function sameHostNotice(ctx) {
   if (item?.status === "READY") return "";
   return `<div class="card banner"><p><strong>Activate needs a Compose- or Helm-hosted Studio.</strong> Version 1 releases an agent only by
     restarting the Compose- or Helm-hosted Studio that built it. On a Studio started any other way (for example with <code>amc up</code>),
-    the walk ends after Adapt: the release is refused (<code>deployment.same_host</code>). Installing a release into another workspace is
-    not possible yet.</p></div>`;
+    the walk ends after Adapt: the release is refused. Installing a release into another workspace is not possible yet.</p>
+    <details class="record"><summary>Show the check's name</summary><code>deployment.same_host</code></details></div>`;
 }
 
 function renderConversation(ctx) {
   return `${sameHostNotice(ctx)}${view.renderConversation(ctx).replaceAll(view.NO_PRODUCER, PRODUCED)}
-    <p class="muted">Understand carries <code>deploymentNeeds</code> from Adapt; change it there (reopen Adapt). AMC never asks for a credential: each lease
+    <p class="muted">Understand carries the deployment needs you answered in Adapt; change them there (reopen Adapt). AMC never asks for a credential: each lease
       token is delivered once by AMC.</p>
     ${["ask_complete", "understanding_confirmed", "release_proposed", "deployment.same_host", "deployment.topology", "deployment.image_pinned", "backup.include_paths"]
     .map((id) => status(ctx, id)).join("")}`;
@@ -87,14 +87,14 @@ function renderConversation(ctx) {
 function tokenBox(token) {
   if (!token) return "";
   if (typeof token.token !== "string") {
-    return `<p class="muted">The ${esc(token.scope)} lease token is not shown: <code>${esc(token.reasonCode ?? "TOKEN_ALREADY_DELIVERED")}</code>.</p>`;
+    return `<p class="muted">The ${esc(token.scope)} lease token is not shown: ${token.reasonCode && token.reasonCode !== "TOKEN_ALREADY_DELIVERED" ? `<code>${esc(token.reasonCode)}</code>` : "it was already shown once"}.</p>`;
   }
   return `<div class="card"><p><strong>${esc(token.scope)} lease <code>${esc(token.leaseId)}</code></strong> · expires ${esc(token.expiresAt)}</p>
     <p class="status-bad">${esc(TOKEN_NOTICE)}</p><pre class="scroll">${esc(token.token)}</pre>${copyButton(token.token, "Copy the token")}</div>`;
 }
 
-const decideForm = (ctx, request, name) => (request ? `<p class="muted">Engine request <code>${esc(request[0])}</code> (decided by project approvers or owners,
-  bound to its digest)</p><label>Decision reason <textarea name="${name}" rows="2" maxlength="1000"></textarea></label>
+const decideForm = (ctx, request, name) => (request ? `<p class="muted">The request waits for the project's approvers or owners; a decision binds what it shows now.
+  <small class="a4-code">(${esc(request[0])})</small></p><label>Decision reason <textarea name="${name}" rows="2" maxlength="1000"></textarea></label>
   <div class="row wrap">${["approve", "deny"].map((verb) => view.actionButton(verb === "approve" ? "Approve" : "Deny", "decide-engine",
     decidedByMe(ctx.me?.username, request[0]) ? view.held("You have already decided this request.") : ctx.allowed.requestChanges,
     `data-approval="${esc(request[0])}" data-digest="${esc(request[1])}" data-verb="${verb}" data-field="${name}"`)).join(" ")}</div>` : "");
@@ -163,16 +163,16 @@ function renderRelease(ctx) {
     ${proposal ? proposalSummary(proposal) : "<p class=\"muted\">Propose the release first: the draft comes from your answers.</p>"}
     ${["package.inputs", "signing.notary_route", "lineage.independent_approvals", "release_effect", "lease.scope", "lease.principal"].map((id) => status(ctx, id)).join("")}
     <h4>Release</h4>
-    <p class="muted">Once the release approval (direction gate) has its quorum, an owner opens <code>${RELEASE_EFFECT}</code>, a second DEPLOY request decided
-      separately; then an owner releases. The response carries the staging lease token (WRITE_LOW at most, the staging routes, 24 hours) once.</p>
+    <p class="muted">Once the release approval has enough approvals, an owner opens the release request, a second request decided separately; then an owner
+      releases. The answer carries the staging lease token once (small changes at most, the staging routes only, for 24 hours).</p>
     <div class="row wrap">${view.actionButton(request ? "Re-open the release request" : "Open the release request", "open-release",
       quorumMet(direction) ? ctx.allowed.openEffect : notMet, `data-gate="${esc(direction?.gateId ?? "")}"`)}
       ${view.actionButton("Release", "release", releaseOffer,
         `data-gate="${esc(direction?.gateId ?? "")}" ${project}`)}</div>
     ${released ? "" : decideForm(ctx, request, "release-reason")}
     <h4>Deployment approval</h4>
-    <p class="muted">Completing the deployment approval (completion gate) mints the production lease, whose token this page shows once, then moves the
-      lifecycle to production only with every production control evidenced; in v1 it stays at staging. A DENY of it revokes the staging lease.
+    <p class="muted">Completing the deployment approval issues the production lease, whose token this page shows once, then moves the
+      lifecycle to production only with every production control evidenced; in version 1 it stays at staging. Turning it down revokes the staging lease.
       On a regulated project an owner acknowledges the pending expert review before requesting it.</p>
     ${["package.transparency", "deployment.receipt", "deployment.amc_check", "monitoring.source", "regulatory_sources_status", "lifecycle.production_controls"].map((id) => status(ctx, id)).join("")}
     <div class="row wrap">${view.actionButton("Complete the deployment approval", "complete-activate", quorumMet(completion) ? ctx.allowed.progress
@@ -210,8 +210,8 @@ function receiptForm(ctx, release) {
   const staging = list(release.leases).filter((lease) => lease.scope === "staging").map((lease) => lease.leaseId);
   const offer = ctx.allowed.recordDeployment;
   return `<h4>Record the operator's receipt (${esc(target)})</h4>
-    <p class="muted">What the operator ran and saw; it lists what changed and nothing more. Studio refuses it unless this Studio runs under the target
-      (DEPLOYMENT_NOT_SAME_HOST), and it issues no lease and starts no run.</p>
+    <p class="muted">What the operator ran and saw; it lists what changed and nothing more. Studio refuses it unless this Studio runs under the target,
+      and it issues no lease and starts no run.</p>
     <div class="a4-form">
       <label>Kind <select name="receipt-kind"><option value="deploy">deploy</option><option value="rollback">rollback</option></select></label>
       <label>Environment <select name="receipt-environment"><option value="staging">staging</option><option value="production">production</option></select></label>
@@ -286,13 +286,13 @@ function renderMonitor(ctx) {
   const monitor = views(ctx)?.monitor;
   const doc = monitor?.status === "recorded" && isObject(monitor.monitor) ? monitor.monitor : null;
   const tiles = doc === null ? "" : `<ul class="a4-rows">${Object.entries(isObject(doc.fields) ? doc.fields : {}).map(([name, entry]) => `<li><strong>${esc(name)}</strong>
-    ${entry.value === null ? "<code>source_unavailable</code>" : `<code>${esc(brief(entry.value))}</code>`}<br><span class="muted">source <code>${esc(entry.source)}</code>
+    ${entry.value === null ? "source unavailable" : `<code>${esc(brief(entry.value))}</code>`}<br><span class="muted">source <code>${esc(entry.source)}</code>
     · tier <code>${esc(entry.trustTier ?? "none")}</code>${entry.window ? ` · ${esc(entry.window.from)} to ${esc(entry.window.to)}` : ""}${entry.reason ? ` · ${esc(entry.reason)}` : ""}</span></li>`)
     .join("")}</ul>`;
   const envelopes = doc === null ? [] : Object.entries(isObject(doc.envelopes) ? doc.envelopes : {}).map(([name, envelope]) => [`<code>${esc(name)}</code>`,
     `<code>${esc(doc.sources?.[name])}</code>`, `<code>${esc(envelope.claimKind)}</code>`, `<code>${esc(envelope.statusDimensions?.evidence)}</code>`, codes(envelope.reasons)]);
   return `<p class="muted">Review records one monitor record per review: lane implementation, self-reported, whatever its sources say. Each source has its own
-      claim envelope; a source that is missing is <code>source_unavailable</code> with no value. The SLO source is in-memory and unsigned.</p>
+      claim envelope; a source that is missing reads "source unavailable" with no value. The service-level source is held in memory and unsigned.</p>
     ${status(ctx, "monitoring.source")}
     ${monitor && !doc ? `<p class="muted"><code>${esc(monitor.status)}</code> ${codes(monitor.reasonCodes)}</p>` : ""}
     ${doc ? `<p class="muted">Recorded ${esc(doc.recordedAt)} · ${esc(doc.nonNullSources)} source(s) with a value · SLO measurements ${esc(doc.sloMeasurements)} ·

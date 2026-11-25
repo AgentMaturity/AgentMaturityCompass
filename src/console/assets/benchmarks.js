@@ -42,17 +42,17 @@ function render(root, data) {
       "Publish",
       `
       <div class="row wrap">
-        <input id="benchPubAgent" placeholder="agentId" />
-        <input id="benchPubFile" placeholder="path/to/file.amcbench" />
-        <input id="benchPubRegDir" placeholder="registry directory" />
-        <input id="benchPubRegKey" placeholder="registry key path" />
+        <label><span class="muted">Agent</span><input id="benchPubAgent" placeholder="default" /></label>
+        <label><span class="muted">Benchmark file</span><input id="benchPubFile" placeholder="path/to/file.amcbench" /></label>
+        <label><span class="muted">Registry folder</span><input id="benchPubRegDir" /></label>
+        <label><span class="muted">Registry key file</span><input id="benchPubRegKey" /></label>
       </div>
       <div class="row wrap">
-        <label><input id="benchPubAck" type="checkbox" /> irreversible sharing acknowledged</label>
+        <label class="check-row"><input id="benchPubAck" type="checkbox" /> I understand that publishing cannot be undone</label>
         <button id="benchPubReqBtn">Request publish</button>
       </div>
       <div class="row wrap">
-        <input id="benchPubApproval" placeholder="approvalRequestId" />
+        <label><span class="muted">Approval request (shown after Request publish)</span><input id="benchPubApproval" /></label>
         <button id="benchPubExecBtn">Publish</button>
       </div>
       <pre id="benchPubOut" class="scroll muted"></pre>

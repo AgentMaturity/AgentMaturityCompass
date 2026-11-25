@@ -989,7 +989,7 @@ legend {
 /* Checkboxes in a group sit beside their words and wrap as whole items on a phone. */
 fieldset.role-picker, fieldset.check-row { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 fieldset.role-picker legend, fieldset.check-row legend { width: auto; }
-fieldset.role-picker label, fieldset.check-row label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
+fieldset.role-picker label, fieldset.check-row label, label.check-row { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
 
 .pack-level {
   display: flex;

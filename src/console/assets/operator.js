@@ -40,11 +40,17 @@ const failure = (error, near = null) => {
 const get = async (path) => (await apiGet(`${API}${path}`)).data;
 const post = async (path, body) => (await apiPost(`${API}${path}`, body)).data;
 
+// The inbox's source names in words (blockerInbox.ts); the name stays on the title.
+const SOURCE_WORDS = { a4: "agent projects", assuranceWaivers: "assurance waivers", actionReceipts: "action receipts", incidentClocks: "incident clocks" };
+const sourceHtml = (name) => titled(name, SOURCE_WORDS[name] ?? String(name).replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase());
+/** A recorded time in the reader's own time, the ISO value on the title. */
+const timeHtml = (ts) => (Number.isFinite(Date.parse(ts)) ? titled(new Date(ts).toISOString(), new Date(ts).toLocaleString()) : esc(ts));
+
 function sourcesLine(sources) {
   const entries = Object.entries(sources ?? {});
   const down = entries.filter(([, state]) => state !== "ok").map(([name]) => name);
-  return down.length ? `<p class="status-bad" role="alert">Unavailable sources: ${down.map(code).join(", ")}. Nothing they hold is shown as clear.</p>`
-    : `<p class="muted">Sources read: ${entries.map(([name]) => code(name)).join(", ")}</p>`;
+  return down.length ? `<p class="status-bad" role="alert">Unavailable sources (they could not be read): ${down.map(sourceHtml).join(", ")}. Nothing they hold is shown as clear.</p>`
+    : `<p class="muted">Sources read: ${entries.map(([name]) => sourceHtml(name)).join(", ")}</p>`;
 }
 
 // ---- Plan diff and activation ----
@@ -112,12 +118,12 @@ async function inboxPage() {
   const items = list(inbox.items);
   const empty = Object.values(inbox.sources ?? {}).some((state) => state !== "ok")
     ? "Some sources could not be read, so this list is not complete."
-    : `No blocker was found in this evaluation (${inbox.evaluatedAt}). This lists only what these sources show; it does not mean nothing needs attention.`;
+    : `No blocker was found in this check (${new Date(inbox.evaluatedAt).toLocaleString()}). This lists only what these sources show; it does not mean nothing needs attention.`;
   root.innerHTML = `${sourcesLine(inbox.sources)}
     ${a4Off ? '<p class="muted">A4 agent projects are turned off in this workspace, so they are not checked here.</p>' : ""}
-    <p class="muted">Expiry window: ${esc(inbox.expiryWindowDays)} days. Evaluated ${esc(inbox.evaluatedAt)}.</p>
+    <p class="muted">Things ending within ${esc(inbox.expiryWindowDays)} days are listed. Checked ${timeHtml(inbox.evaluatedAt)}.</p>
     ${table(["Kind", "Severity", "Control", "Agent", "Due", "Next action"], items.map((item) => [kindHtml(item.kind), plainCodeHtml(item.severity, { small: true }),
-      item.controlId ? code(item.controlId) : "", esc(item.subject?.agentId ?? ""), item.dueTs ? esc(new Date(item.dueTs).toISOString()) : "",
+      item.controlId ? code(item.controlId) : "", esc(item.subject?.agentId ?? ""), item.dueTs ? timeHtml(item.dueTs) : "",
       `${nextActionHtml(item.nextAction)}${list(item.links).map((link) => ` <a href="${esc(link)}">open</a>`).join("")}`]), empty)}`;
 }
 
