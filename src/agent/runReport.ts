@@ -303,8 +303,9 @@ export async function verifyAgentRun(workspace: string, sessionId: string, trust
   // Only a positively SQLite workspace gets the live scope; an unknown or missing marker keeps the strict verifier.
   const live = options.allowLiveLegacySessions === true && readSessionStoreMarker(workspace) === "sqlite"
     ? verifyNativeSessionContinuation(workspace, sessionId, trust ? { trust } : {}) : null;
-  const result = live ?? verifyLedgerIntegrity(workspace, { ...(trust ? { trust } : {}),
-    ...(options.allowQuarantinedSessions ? { sessionQuarantine: true, targetSessionId: sessionId, headAnchor: true } : {}) });
+  // HP-56: every caller (agent-loop verify, harness verify, A4 Review) compares this machine's head mark.
+  const result = live ?? verifyLedgerIntegrity(workspace, { ...(trust ? { trust } : {}), headAnchor: true,
+    ...(options.allowQuarantinedSessions ? { sessionQuarantine: true, targetSessionId: sessionId } : {}) });
   return verifyAgentRunSession(workspace, sessionId, result, live !== null, trust, options.reportSubjectErasures === true);
 }
 
@@ -355,7 +356,7 @@ function readAgentRunInputs(workspace: string, ids: ReadonlySet<string>, batch: 
 export async function verifyAgentRuns(workspace: string, ids: readonly string[], trust?: TrustContext,
   onVerifiedRows?: (sessionId: string, rows: readonly EvidenceEvent[]) => void): Promise<readonly BatchAgentRunVerification[]> {
   if (ids.length === 0) return [];
-  const ledger = verifyLedgerIntegrity(workspace, trust ? { trust } : {});
+  const ledger = verifyLedgerIntegrity(workspace, { ...(trust ? { trust } : {}), headAnchor: true });
   const inputs = readAgentRunInputs(workspace, new Set(ids), true);
   const rewind = readRewindVerifier(workspace);
   const verifications: BatchAgentRunVerification[] = [];

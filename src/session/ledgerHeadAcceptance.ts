@@ -72,12 +72,14 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
   const identity = workspaceIdentity(workspace);
   const changes = pendingHeadChanges(workspace, identity);
   const anchored = readPathIdentity(workspace)?.sha256;
-  const identityChange = anchored !== undefined && anchored !== identity ? { from: anchored } : undefined;
+  // The evidence written under the anchored identity stays in the store after a key rotation: a cut of it is shown and signed too.
+  const identityChange = anchored !== undefined && anchored !== identity ? { from: anchored, changes: pendingHeadChanges(workspace, anchored) } : undefined;
   if (changes.length === 0 && identityChange === undefined) {
     throw new Error("Nothing to accept: the evidence here still holds the newest records this machine wrote.");
   }
   const lines = [...(identityChange ? [`Workspace identity: this machine anchored ${identityChange.from.slice(0, 16)}… at this path; the evidence `
-    + `here is signed by ${identity.slice(0, 16)}….`] : []), ...describeHeadChanges(changes)];
+    + `here is signed by ${identity.slice(0, 16)}….`, ...describeHeadChanges(identityChange.changes).map(line => `Under the earlier identity: ${line}`)] : []),
+  ...describeHeadChanges(changes)];
   if (!await confirm(lines)) return null;
   // The acceptance row is the next event of the evidence ledger; its position is signed, then checked under the lock.
   const acceptanceRowPosition = readStoreHead(workspace, "sqlite").count + 1;
@@ -97,7 +99,8 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
       runImmediateTransaction(ledger.db, () => {
         lock?.assertHeld();
         if (canonicalize(pendingHeadChanges(workspace, identity)) !== canonicalize(changes) || sqliteStoreHistory(ledger.db).eventCount + 1 !== acceptanceRowPosition
-          || readPathIdentity(workspace)?.sha256 !== anchored) {
+          || readPathIdentity(workspace)?.sha256 !== anchored
+          || (identityChange && canonicalize(pendingHeadChanges(workspace, identityChange.from)) !== canonicalize(identityChange.changes))) {
           throw new Error("The evidence or this machine's record changed while you were confirming. Nothing was written; run the command again.");
         }
         assertOperator();

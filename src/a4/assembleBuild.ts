@@ -16,6 +16,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { actionEvidenceCoverage } from "../actions/actionEvidenceCoverage.js";
 import { runErasureRefusal, runErasureStatusName, verifyAgentRun } from "../agent/runReport.js";
+import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE } from "../session/ledgerHeadAnchor.js";
 import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import { readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { EXECUTION_PHASES, type ExecutionPhase, type ExecutionStatus } from "../execution/executionContract.js";
@@ -239,7 +240,9 @@ async function sessionIntegrity(workspace: string, sessionId: string, headEventH
   // Review has no way to accept one, so it reads as not verified, with the status named.
   const verification = await verifyAgentRun(workspace, sessionId, trust, { reportSubjectErasures: true });
   const erasureReason = runErasureRefusal(verification);
-  const erasure = erasureReason === undefined ? null : { status: runErasureStatusName(verification), reason: erasureReason };
+  // HP-56: a workspace identity changed at this path is not a pass either; Review cannot accept it.
+  const erasure = erasureReason !== undefined ? { status: runErasureStatusName(verification), reason: erasureReason }
+    : verification.headAnchor?.status === "identity-changed" ? { status: "head-anchor-identity-changed", reason: HEAD_ANCHOR_IDENTITY_CHANGED_NOTE } : null;
   const anchored = verification.trustRoot.anchored;
   const report = buildVerifierReport({ artifact: { kind: "agent-run", path: `session:${sessionId}`, sha256: headEventHash }, context: trust,
     integrityErrors: [...(erasure === null ? [] : [`${erasure.status}: ${erasure.reason}`]), ...verification.ledgerErrors, ...verification.sessionChainErrors,
