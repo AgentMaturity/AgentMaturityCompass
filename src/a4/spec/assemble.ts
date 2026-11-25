@@ -224,7 +224,7 @@ function lockoutItem(state: A4ReadinessState, query: A4ReadinessQuery): A4Readin
  */
 function integrityItem(review: Record<string, unknown>): A4ReadinessItem[] {
   const sessions = Array.isArray(review.sessions) ? review.sessions as Array<{ integrity?: { integrityOk?: unknown; anchored?: unknown; report?: unknown;
-    notEvaluated?: unknown }; stub?: unknown }> : [];
+    notEvaluated?: unknown; erasure?: { status?: unknown } | null }; stub?: unknown }> : [];
   if (sessions.length === 0) return [];
   const unverified = sessions.flatMap((session) => typeof session.integrity?.notEvaluated === "string" ? [session.integrity.notEvaluated] : []);
   if (unverified.length > 0) {
@@ -234,9 +234,10 @@ function integrityItem(review: Record<string, unknown>): A4ReadinessItem[] {
   const ok = sessions.every((session) => session.integrity?.integrityOk === true);
   const anchored = sessions.every((session) => session.integrity?.anchored === true);
   const stub = sessions.some((session) => session.stub === true);
+  const erasures = [...new Set(sessions.flatMap((session) => typeof session.integrity?.erasure?.status === "string" ? [`RUN_ERASURE:${session.integrity.erasure.status}`] : []))];
   return [item("build_sessions_integrity", ok ? "READY" : "BLOCKED", { section: "integrity", report: (sessions[0]?.integrity?.report ?? null) as A4ReadinessItem["report"],
     reasonCodes: [`VERIFICATION:${anchored ? "externally-anchored" : "workspace-key-consistency"}`, ...(anchored ? [] : ["SELF_CHECK", "UNANCHORED"]),
-      ...(ok ? [] : ["RUN_INTEGRITY_FAILED"]), ...(stub ? ["STUB_PROVIDER", "AGENT_BEHAVIOUR_NOT_EVALUATED"] : [])],
+      ...(ok ? [] : ["RUN_INTEGRITY_FAILED"]), ...erasures, ...(stub ? ["STUB_PROVIDER", "AGENT_BEHAVIOUR_NOT_EVALUATED"] : [])],
     nextAction: stub ? { label: STUB_WORDING } : null })];
 }
 

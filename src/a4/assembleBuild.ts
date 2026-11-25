@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { actionEvidenceCoverage } from "../actions/actionEvidenceCoverage.js";
-import { verifyAgentRun } from "../agent/runReport.js";
+import { runErasureRefusal, verifyAgentRun } from "../agent/runReport.js";
 import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import { readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { EXECUTION_PHASES, type ExecutionPhase, type ExecutionStatus } from "../execution/executionContract.js";
@@ -233,15 +233,20 @@ export async function buildAssemble(ctx: A4ProducerContext): Promise<A4ProducerR
  * claim. A session with no head event has no bytes to bind a report to: not evaluated (NO_HEAD_EVENT), no report.
  */
 async function sessionIntegrity(workspace: string, sessionId: string, headEventHash: string | null) {
-  if (headEventHash === null) return { integrityOk: null, ok: null, anchored: null, report: null, notEvaluated: "NO_HEAD_EVENT" };
+  if (headEventHash === null) return { integrityOk: null, ok: null, anchored: null, report: null, notEvaluated: "NO_HEAD_EVENT", erasure: null };
   const trust = loadTrustContext();
-  const verification = await verifyAgentRun(workspace, sessionId, trust);
+  // The erasure lookup agent-loop verify uses: a signed erasure or restored input is its own status, never a plain pass.
+  // Review has no way to accept one, so it reads as not verified, with the status named.
+  const verification = await verifyAgentRun(workspace, sessionId, trust, { reportSubjectErasures: true });
+  const erasureReason = runErasureRefusal(verification);
+  const erasure = erasureReason === undefined ? null : { status: verification.status ?? "erasure-finding", reason: erasureReason };
   const anchored = verification.trustRoot.anchored;
   const report = buildVerifierReport({ artifact: { kind: "agent-run", path: `session:${sessionId}`, sha256: headEventHash }, context: trust,
-    integrityErrors: [...verification.ledgerErrors, ...verification.sessionChainErrors, ...verification.unsignedRowIds.map((id) => `unsigned row ${id}`)].slice(0, 32),
+    integrityErrors: [...(erasure === null ? [] : [`${erasure.status}: ${erasure.reason}`]), ...verification.ledgerErrors, ...verification.sessionChainErrors,
+      ...verification.unsignedRowIds.map((id) => `unsigned row ${id}`)].slice(0, 32),
     signatures: verification.trustRoot.monitorAdmission ? [verification.trustRoot.monitorAdmission] : [],
     anchoring: { status: anchored ? "anchored" : "unanchored", detail: anchored ? null : "no expected monitor fingerprint: workspace-key-consistency" } });
-  return { integrityOk: verification.integrityOk, ok: verification.ok, anchored, report, notEvaluated: null };
+  return { integrityOk: verification.integrityOk && erasure === null, ok: verification.ok && erasure === null, anchored, report, notEvaluated: null, erasure };
 }
 
 type ReceiptMeta = { auditType?: unknown; receiptId?: unknown; artifactSha256?: unknown; compiledPolicy?: { digest?: unknown } | null; downgrades?: unknown };
