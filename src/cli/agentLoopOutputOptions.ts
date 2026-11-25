@@ -13,6 +13,8 @@ import type { ComposedTurnHandle } from "../kernel/agentLoopRunner.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import type { EvidenceEvent } from "../types.js";
 import { workspaceCheckFailed } from "../agent/turnVerification.js";
+import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
 
 /**
  * Headless `agent-loop run` (SH-UI-01): the prompt from stdin, `--output-format text|json|stream-json`, and the exit
@@ -110,6 +112,7 @@ export interface RunReport {
   /** This invocation's newly recorded root turn ending; undefined under goal rounds (no root turn) or when none was recorded. */
   readonly ending: AgentRunSummary["endings"][number] | undefined;
   readonly validationRequested: boolean;
+  readonly orphanSessions?: SessionResumeNotice;
   /** How goal rounds stopped; undefined when the run was one root turn. */
   readonly goalStop?: RoundStop;
   /** Under goal rounds: the receipts of the root and every session its rounds ran in (goalRunReceiptStates). Absent is never settled. */
@@ -261,7 +264,7 @@ export function createRunEventSink(io: AgentLoopCliIo, workspace: string): RunEv
   const budget = { bytes: 0 };
   let timer: ReturnType<typeof setInterval> | null = null;
   let terminal = false, failed = false, settled = false, lastError: string | null = null;
-  const emit = (event: Record<string, unknown>): void => { if (!terminal) io.log(JSON.stringify({ ...event, sessionId })); };
+  const emit = (event: Record<string, unknown>): void => { if (!terminal) io.log(escapeTerminalControls(JSON.stringify({ ...event, sessionId }))); };
   const onStdoutError = (): void => { fail("stdout closed while streaming; the turn was cancelled", "stdout"); };
   const fail = (message: string, by: string): void => {
     if (failed) return;
@@ -313,8 +316,8 @@ export function createRunEventSink(io: AgentLoopCliIo, workspace: string): RunEv
       stopPolling(); settled = true;
       if (handle !== null) flush(() => readNativeSessionEvents(workspace, handle!.sessionId));
       if (failed) return;
-      const { summary, execution, exitCode, goalRounds, runLimit, guardStop } = report;
-      emit({ type: "result", ...summary, ...(goalRounds === undefined ? {} : { goalRounds }), ...(runLimit === undefined ? {} : { runLimit }), ...(guardStop === undefined ? {} : { guardStop }), execution, exitCode });
+      const { summary, execution, exitCode, goalRounds, runLimit, guardStop, orphanSessions } = report;
+      emit({ type: "result", ...summary, ...(orphanSessions === undefined ? {} : { orphanSessions }), ...(goalRounds === undefined ? {} : { goalRounds }), ...(runLimit === undefined ? {} : { runLimit }), ...(guardStop === undefined ? {} : { guardStop }), execution, exitCode });
       terminal = true;
     },
     error(message, exitCode) {

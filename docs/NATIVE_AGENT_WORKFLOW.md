@@ -71,6 +71,7 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 |---|---|
 | `/status` | Shows the session, its settings, the workspace's limits (write scope, policy, shell sandbox), full usage and diagnostics, and the full resume command. |
 | `/cost` | Shows tokens used and the estimated cost of this session. Estimates come from AMC's price list; your provider's bill is what counts. |
+| `/steer MESSAGE` | Adds a text instruction while your task is running. Chat reports whether the message reached a model request. |
 | `/model` | Shows the model. `/model NAME` uses another model of the same provider from the next task, which continues the conversation in a new session (a fork); the stand-in model has no other models. |
 | `/clear` | Clears the screen and starts a new conversation with the next task. The earlier session is kept and can be resumed. |
 | `/inspect` | Shows the current session's transcript (what the model saw), usage and diagnostics. It is not a verification verdict. |
@@ -82,7 +83,9 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 | `/exit` | Leaves chat; a successfully released, unsealed session can be resumed later. |
 | Ctrl-C | Requests cancellation of the active command, or exits at the input prompt. Read the resulting status; cancellation is not successful task completion. |
 
-These built-in slash commands prompt for any needed inputs; only `/model` takes a word after it. Loaded extension commands accept text arguments. Outside chat, use the actual session ID printed by the run with `amc session show SESSION_ID` (a readable transcript while the vault is unlocked; `--spine` also lists every recorded event) or `amc agent-loop verify SESSION_ID --expect-monitor <monitor sha256>` (the sha256 of `.amc/keys/monitor_ed25519.pub`, recorded outside the workspace; without it the verdict is UNANCHORED and the command exits 1). The `session` group is an explicit operator inspection/recovery surface and may be hidden from top-level help.
+While your task is running, type `/steer` followed by your message and press Enter. You can send four messages per turn, each up to 16 KiB of UTF-8 text. Chat treats `@path` in a steering message as literal text. Wait for any approval or agent question to finish before steering. The task screens steering with the same prompt hooks as your typed task. It applies accepted steering at the next model request in the same turn. If the turn ends first, chat reports that the message was unused. Use `/inspect` to see the recorded outcome. Ctrl-C still cancels the task.
+
+Between tasks, `/model` accepts a model name and other built-in commands prompt for their inputs. Loaded extension commands accept text arguments. Outside chat, use the actual session ID printed by the run with `amc session show SESSION_ID` (a readable transcript while the vault is unlocked; `--spine` also lists every recorded event) or `amc agent-loop verify SESSION_ID --expect-monitor <monitor sha256>` (the sha256 of `.amc/keys/monitor_ed25519.pub`, recorded outside the workspace; without it the verdict is UNANCHORED and the command exits 1). The `session` group is an explicit operator inspection/recovery surface and may be hidden from top-level help.
 
 ## Handoff, verification and limits
 

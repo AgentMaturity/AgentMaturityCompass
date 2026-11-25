@@ -129,6 +129,7 @@ export function seatbeltNativeShell(): SandboxBackend {
       let launcher: string | undefined;
       let proxy: ShellEgressProxy | undefined;
       let launched = false;
+      let leftoverCleanup: SandboxOutcome["leftoverCleanup"];
       try {
         const workspace = realpathSync(cwd);
         if (!statSync(workspace).isDirectory() || workspace === "/") return declined("The macOS shell workspace must be a directory other than /.");
@@ -162,10 +163,11 @@ export function seatbeltNativeShell(): SandboxBackend {
           argv: [SANDBOX_EXEC, "-f", profilePath, "/bin/sh", "-c", PROBE_WRAPPER, "amc-seatbelt-probe", probe, marker,
             ...(limit === null ? command : withProcessLimit(limit, command))],
           cwd: workspace, env, stdin: "ignore", stdout: "capture", stderr: "capture", maxCaptureBytes: 64_000,
-          scrubValues: [...(policy.scrubValues ?? []), ...(proxy ? [proxy.token] : [])], graceMs: 2_000, timeoutMs: policy.timeoutMs,
+          scrubValues: [...(policy.scrubValues ?? []), ...(proxy ? [proxy.token] : [])], graceMs: 2_000, timeoutMs: policy.timeoutMs, reapOnExit: true,
           ...(policy.onOutput ? { onOutput: policy.onOutput } : {}),
           ...(policy.signal ? { signal: policy.signal } : {})
         }).done;
+        leftoverCleanup = outcome.leftoverCleanup;
         // A profile sandbox-exec refused never reaches the wrapper, so no marker covers that case too.
         const applied = existsSync(marker) && !existsSync(probe);
         return {
@@ -174,7 +176,7 @@ export function seatbeltNativeShell(): SandboxBackend {
             : !outcome.treeExitProven ? { kind: "runner-failure", reason: "The launcher exited but process-group cleanup could not be confirmed." } : null,
           exitCode: applied ? outcome.exitCode : null, timedOut: outcome.terminatedBy === "timeout", cancelled: outcome.terminatedBy === "cancel",
           stdout: outcome.stdout.text, stderr: withRefusals(outcome.stderr.text, proxy ?? null), writableRoots: applied ? writableRoots : [],
-          treeExitProven: outcome.treeExitProven, droppedBytes: outcome.stdout.droppedBytes + outcome.stderr.droppedBytes,
+          treeExitProven: outcome.treeExitProven, leftoverCleanup, droppedBytes: outcome.stdout.droppedBytes + outcome.stderr.droppedBytes,
           ...(applied ? { enforcement: {
             boundary: "macos-seatbelt" as const, hostWrites: "declared-roots-only" as const, reads: "open-except-denylist" as const,
             network: proxy ? "proxy-allowlist" as const : "denied" as const, allowHosts: [...(policy.allowHosts ?? [])],
@@ -185,7 +187,7 @@ export function seatbeltNativeShell(): SandboxBackend {
         };
       } catch {
         // Do not put arbitrary host paths, command text or launcher exceptions into an audit reason.
-        return { ...declined("macOS shell admission or launcher execution failed; no unconfined fallback was attempted."), treeExitProven: !launched };
+        return { ...declined("macOS shell admission or launcher execution failed; no unconfined fallback was attempted."), treeExitProven: !launched, leftoverCleanup };
       } finally {
         proxy?.close();
         if (launcher) rmSync(launcher, { recursive: true, force: true });

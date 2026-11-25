@@ -29,9 +29,12 @@ export async function requestNativeUpdateApproval(input: {
   const versionDigest = manifestDigest(manifest);
   const policy = readNativeUpdatePolicy(workspace);
   if (policy.state === "invalid") throw new Error(policy.missing);
+  // HP-37: a session that ran a preset `amc evolve propose` wrote gets the evolve review content digest bound here.
+  const { bindEvolveReview } = await import("../evolve/evolveReview.js");
+  const review = input.review === undefined ? null : bindEvolveReview(workspace, manifest, input.review);
   const intent = nativeUpdateApprovalIntentSchema.parse({
     schema: NATIVE_UPDATE_APPROVAL_SCHEMA, agentId: manifest.agentId, versionDigest,
-    policy: currentBinding(policy), manifest, review: input.review ?? null
+    policy: currentBinding(policy), manifest, review
   });
   if (Buffer.byteLength(canonicalize(intent), "utf8") > MAX_APPROVAL_FILE_BYTES / 4) throw new Error("The version review is too large.");
   const created = await createApprovalForIntentAsync({

@@ -31,15 +31,26 @@ async function requestVersion(workspace: string, observed: NonNullable<ReturnTyp
   const approval = await requestNativeUpdateApproval({ workspace, manifest, sessionTokenFile,
     review: { sessionId, observedAt: ts, lastApprovedVersionDigest, changedParts, ...(harnessDiff === undefined ? {} : { harnessDiff }) } });
   const observedAt = new Date(ts).toISOString();
+  const landing = await evolveLanding(workspace, agentId, approval.approvalRequestId);
   const lines = [`Requested approval ${approval.approvalRequestId} for version ${versionDigest}.`,
     `Observed in session ${sessionId} at ${observedAt}.`,
     `Last approved version ${lastApprovedVersionDigest ?? "unavailable"}.`,
     changedParts === null ? "Changed parts unavailable without an approved version." : `Changed parts: ${changedParts.join(", ") || "none"}.`,
     ...(harnessDiff ?? []),
-    `Review with amc approvals show --agent ${agentId} ${approval.approvalRequestId}.`,
+    ...(landing === null ? [`Review with amc approvals show --agent ${agentId} ${approval.approvalRequestId}.`] : landing.lines),
     `Ask another authorised reviewer to decide in amc approvals with --expect-request-digest ${approval.requestBindingDigest}.`];
   console.log(escapeTerminalControls(json ? JSON.stringify({ agentId, observedAt, versionDigest, sessionId, lastApprovedVersionDigest,
-    changedParts, harnessDiff: harnessDiff ?? null, approval }, null, 2) : lines.join("\n")));
+    changedParts, harnessDiff: harnessDiff ?? null, approval, evolveReview: landing?.json ?? null }, null, 2) : lines.join("\n")));
+}
+
+/** For an evolve landing (src/evolve/evolveReview.ts): the lines that lead reviewers to the persona they approve. */
+export async function evolveLanding(workspace: string, agentId: string, approvalId: string): Promise<{ lines: string[]; json: Record<string, string> } | null> {
+  const [{ getApprovalInboxItem }, { evolveLandingOf }] = await Promise.all([import("./approvals/approvalInbox.js"), import("./evolve/evolveReview.js")]);
+  const landing = evolveLandingOf(workspace, getApprovalInboxItem({ workspace, agentId, approvalRequestId: approvalId }).request);
+  if (landing === null) return null;
+  const show = `amc evolve show ${landing.loopId} --approval ${approvalId}`;
+  return { json: { ...landing, show }, lines: [`This request changes the agent's instructions: an evolved persona from loop ${landing.loopId}. Review content sha256 ${landing.contentDigest}.`,
+    `Review exactly what is approved with ${show}.`] };
 }
 
 async function statusCommand(workspace: string, agentId: string, opts: StatusOptions): Promise<void> {

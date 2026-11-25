@@ -1,3 +1,4 @@
+import type { SteeringOwner, SteeringResult } from "./steering.js";
 import { randomUUID } from "node:crypto";
 import type { FileBoundary } from "../tools/toolTypes.js";
 import type { UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
@@ -26,6 +27,7 @@ import type { EvidenceEvent } from "../types.js";
 import { SessionService } from "../session/sessionService.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { resumeSession } from "../session/sessionResume.js";
+import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
 import { runLease } from "../leases/runLease.js";
 import { refuseRetired } from "../lifecycle/reassessment.js";
 import { nativeSessionManifest } from "../lifecycle/versionManifest.js";
@@ -74,6 +76,8 @@ import { consentedToolsDigest, requireWorkspaceTrust, suppliedTrustConsent, type
  */
 
 export interface AgentSessionInit {
+  /** Bound by the transport that owns this writer. */
+  readonly steeringOwner?: SteeringOwner;
   readonly workspace: string;
   /** HP-36 third review: the file tools confine every path to this folder when they resolve it to open (an eval attempt). */
   readonly fileBoundary?: FileBoundary;
@@ -170,6 +174,8 @@ export interface AgentSessionShutdownResult extends AgentShutdownResult {
 
 export interface AgentSession {
   readonly sessionId: string;
+  /** Unrelated sessions isolated during this handle's explicit resume. */
+  readonly orphanSessions?: SessionResumeNotice;
   /** Process-local observations; unbound hosts and unmeasured execution remain explicitly unknown. */
   resourceStatus?(): NativeResourceStatus;
   /** Run one prompt to completion. Rejects a second while one is in flight. */
@@ -180,6 +186,7 @@ export interface AgentSession {
   /** Presence attests that prompt options are admitted through the durable inbox identity fold. */
   submissionReceipt?(clientRequestId: string): InboxReceipt | undefined;
   withdraw?(messageId: string): boolean;
+  steer?(text: string, owner: SteeringOwner, revalidate?: () => boolean): Promise<SteeringResult>;
   cancel(cause: TurnCancelCause, by: string): void;
   /**
    * This session's committed rows.
@@ -236,11 +243,12 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
     const sessionId = init.sessionId ?? randomUUID();
     // P2-02: in an opted-in workspace, messages and tool results are tokenized before any row is committed.
     if (init.rowStamp !== undefined && claimant !== undefined) throw new Error("A row stamp covers a whole new session; a resumed session cannot take one.");
-    const raw = claimant === undefined ? new SessionService(workspace) : resumeSession({
+    const resumed = claimant === undefined ? null : resumeSession({
       workspace, sessionId, agentId: init.agentId,
       harnessVersion: init.harnessVersion, compositionDigest: init.compositionDigest,
       policyDigest: init.policyDigest, claimant
-    }).service;
+    });
+    const raw = resumed?.service ?? new SessionService(workspace);
     if (init.rowStamp !== undefined) raw.stampEveryRow(init.rowStamp);
     const session = redactingSessionFor(raw);
     // The toolset writes its tool evidence into THIS session rather than into
@@ -368,6 +376,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         }
       });
       driver = composed.driver;
+      if (init.steeringOwner) driver.bindSteeringOwner(init.steeringOwner);
     } catch (error) {
       // composeNativeAgent settled the session (never as `completed`); before it ran, nothing was opened here.
       closed = true;
@@ -462,6 +471,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
 
     return {
       sessionId,
+      ...(resumed?.report.orphanSessions === undefined ? {} : { orphanSessions: resumed.report.orphanSessions }),
       resourceStatus: () => composed!.resourceStatus(),
       prompt: (text, images, options) => runPrompt(() => queueSkill(text, prompt => driver.followup(prompt, images, options?.clientRequestId)), options?.clientRequestId),
       promptParts: (parts, options) => runPrompt(async () => {
@@ -478,6 +488,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         if (first?.type !== "text") return (await promptRefusal(textOf(stable))) ?? driver.followupAudioParts(stable, options?.clientRequestId);
         return queueSkill(first.text, text => driver.followupAudioParts([{ type: "text", text }, ...stable.slice(1)], options?.clientRequestId), textOf(stable));
       }, options?.clientRequestId),
+      steer: (text, owner, revalidate) => withWorkspaceScope(workspace, () => driver.steerOwned(text, owner, revalidate)),
       submissionReceipt: clientRequestId => withWorkspaceScope(workspace, () => driver.inbox.requestReceipt(clientRequestId)),
       withdraw: messageId => withWorkspaceScope(workspace, () => { if (closed) throw new Error("Session is closed."); return driver.withdraw(messageId); }),
       readEvents: () => withWorkspaceScope(workspace, () => session.readEvents()),

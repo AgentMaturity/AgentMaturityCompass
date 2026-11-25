@@ -1,15 +1,14 @@
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
 import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
-import { assertNativeTaskData, assertNativeTaskInputCapability, dispatchNativeTaskInput, nativeTaskInputCapabilities,
+import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, dispatchNativeTaskInput, nativeTaskInputCapabilities,
   nativeTaskForkSchema, nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, type PreparedNativeTaskInput, NATIVE_TASK_MAX_PARTS_BYTES } from "./nativeTaskInput.js";
-import { encodeNativeOrderedInput } from "../attachments/nativeOrderedInput.js";
-import { encodeNativeAudioInput } from "../attachments/nativeAudioInput.js";
 import { sessionSpillCap } from "../session/sessionPayloadCap.js";
 import { resolve } from "node:path";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { fileURLToPath } from "node:url";
 import { AMCNativeClient, AMCNativeRefusedError, type AMCNativeSession, type AMCNativeTurn } from "../sdk/nativeAgentClient.js";
+import { bindStudioSteeringLaunch } from "../sdk/nativeSdkLaunch.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
@@ -38,12 +37,12 @@ import { NativeTaskDescriptors, nativeTaskId, taskBodyHash, type NativeTaskDescr
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
 import { readNativeTaskProjection, projectNativeTaskUpdate, type NativeTaskProjection } from "./nativeTaskProjection.js";
 import { inspectJsonlSessionRecovery } from "../session/jsonlContinuation.js";
+import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { deriveExecutionStatus } from "../execution/executionContract.js";
 import { sessionReceipts } from "../execution/executionStatus.js";
 import { assertNativeStorageAdmission, nativeTurnFailure, nativeTurnFailureWords, nativeUpdateStartupRefusal, turnFailureWords } from "./nativeResidency.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskState, type NativeTaskView } from "./nativeTaskTypes.js";
-
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 120_000,
   idleTimeoutMs: 15 * 60_000, lifetimeMs: 60 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: 16_384 });
 /** Credentialed providers and their references; stub and ollama (a local model server) need none. */
@@ -106,17 +105,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   const queuedInputCap = () => Math.min(NATIVE_TASK_MAX_PARTS_BYTES, sessionSpillCap(workspace));
   const inputCapabilities = (id: Parameters<typeof nativeTaskInputCapabilities>[0]) => ({ ...nativeTaskInputCapabilities(id),
     maxSerializedPartsBytes: Math.max(1, queuedInputCap() - 512) });
-  const assertQueuedInputWithinCap = (input: PreparedNativeTaskInput) => {
-    const encoded = input.kind === "text" ? input.text : input.kind === "image" ? encodeNativeOrderedInput(input.parts) : encodeNativeAudioInput(input.parts);
-    const bytes = Buffer.byteLength(encoded, "utf8"), cap = queuedInputCap();
-    if (bytes > cap) throw new NativeTaskServiceError("INPUT_TOO_LARGE", 413, `The task input is ${bytes} bytes once queued, above the ${cap}-byte limit for one queued input (the smaller of the ${NATIVE_TASK_MAX_PARTS_BYTES}-byte prompt frame bound and retention.maxBlobBytes in .amc/ops-policy.yaml). Nothing was admitted. Attach smaller media or split the input across turns; an operator can raise the policy limit by editing retention.maxBlobBytes in .amc/ops-policy.yaml and re-signing it with amc ops sign.`);
-  };
   const paths = resolveCredentialsPaths({ env: environment, ...(options.credentialsHome ? { homeDir: options.credentialsHome } : {}),
     ...(options.credentialsFile ? { path: options.credentialsFile } : {}) });
   const command = [process.execPath, fileURLToPath(new URL("../cli.js", import.meta.url))] as const;
   const entries = new Map<string, Entry>();
   let shuttingDown = false, shutdown: Promise<void> | undefined;
-
   function assertActor(actor: NativeTaskActor): void {
     if (!actor.principalId || actor.principalId.length > 256 || !/^[a-z0-9][a-z0-9_-]{0,127}$/.test(actor.agentId))
       throw new NativeTaskServiceError("ACTOR_INVALID", 403, "A valid authenticated owner and selected agent are required.");
@@ -322,7 +315,6 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         !!d.validation && d.pendingTurn && (entry.state === "starting" || (["running", "cancel-requested"].includes(entry.state) && (p?.validation.turn ?? null) === entry.validationPriorTurn)),
         d.pendingTurn && (!entry.client || (p?.validation.turn ?? null) === entry.validationPriorTurn));
     const running = ["running", "cancel-requested"].includes(entry.state) || (entry.state === "starting" && d.pendingTurn);
-    // P2-13: each phase from its own source; Studio's verdict feeds only evidence-verification.
     const execution = d.sessionId ? deriveExecutionStatus({ sessionId: d.sessionId, admission: "admitted",
       turn: running ? "running" : p ? p.ending : "unreadable", receiptStates: p ? entry.receipts?.states ?? null : null,
       recheckFailures: entry.receipts?.recheckFailures ?? [],
@@ -332,13 +324,14 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: !entry.client && p?.closed ? "closed" : entry.state,
       createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, error: entry.projectionError ?? entry.error,
-      validationSelection: d.validation ?? null,
-      validation, plans: p?.plans ?? [], usage: p?.usage, validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
+      validationSelection: d.validation ?? null, validation, plans: p?.plans ?? [], usage: p?.usage,
+      validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
       verification: entry.verification, verificationScope: entry.verification === "externally-anchored" || entry.verification === "anchored-prefix" ? entry.verificationScope ?? null : null, approvals: p?.approvals ?? [], approvalError: p?.approvalError ?? null,
       nextCursor: p?.nextCursor ?? 0, firstCursor: p?.firstCursor ?? 1, droppedEvents: p?.droppedEvents ?? 0,
       history, resumeBlockedReason, recovery: recovery ? { eligible: recovery.eligible, state: recovery.state, message: recovery.message } : null,
       canResume: !!d.sessionId && !!p && (p.history.backend === "sqlite" || recovery?.eligible === true) && !d.closed && !p.closed && !entry.client && entry.state !== "starting" && entry.state !== "verifying",
-      execution, delegation: delegationView(entry) };
+      execution, delegation: delegationView(entry), ...(entry.session?.orphanSessions === undefined ? {} : {
+        orphanSessions: entry.session.orphanSessions, workspaceWarning: sessionOrphanWarning(entry.session.orphanSessions.count)! }) };
     // Released task history is reconstructed on demand, not retained for every descriptor in memory.
     if (!entry.client && !retainProjection) { entry.projection = undefined; entry.projectionAt = 0; }
     return result;
@@ -413,7 +406,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     // P2-37: the agent's signed prompt pack and A4 context plugin; an unverified one refuses here in a regulated workspace.
     const agentContext = loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: regulatedLeaseProfile(workspace).regulated });
     const lease = runtimeLease(entry, config.scope);
-    entry.client = await AMCNativeClient.start({ workspace, command, ...(lease ? { leaseToken: lease.token } : {}), env: { ...childEnvironment(d.provider),
+    entry.client = await AMCNativeClient.start(bindStudioSteeringLaunch({ workspace, command, ...(lease ? { leaseToken: lease.token } : {}), env: { ...childEnvironment(d.provider),
       ...(agentContext.systemPrompt === null ? {} : { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: agentContext.systemPrompt }),
       // P1-78: the task's Studio principal raises its runtime's approvals (`LOCAL_USER:<id>`, `WORKSPACE_ROUTER:<id>`, or the admin token).
       [NATIVE_TASK_INITIATOR_ENV]: d.principalId.startsWith("session:") ? d.principalId.slice("session:".length) : d.principalId }, provider: d.provider,
@@ -424,7 +417,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       ...(d.toolsDigest === null ? {} : { expectedToolsDigest: d.toolsDigest }),
       ...(entry.descriptor.validation ? { validationConfig, validationConfigSha256: entry.descriptor.validation.configSha256, validate: entry.descriptor.validation.checkIds } : {}),
       credentialsMode: "operator-only", credentialsHome: paths.homeDir, credentialsFile: paths.file,
-      maxSteps: d.maxSteps, maxTokens: d.maxTokens, timeoutMs: LIMITS.turnTimeoutMs, startupSignal: entry.startupAbort.signal });
+      maxSteps: d.maxSteps, maxTokens: d.maxTokens, timeoutMs: LIMITS.turnTimeoutMs, startupSignal: entry.startupAbort.signal }, d.taskId));
     if (shuttingDown || entry.startupCancelled) throw new NativeTaskServiceError("START_CANCELLED", 409, "Native startup was cancelled before dispatch.");
     if (input) assertNativeTaskInputCapability(entry.client.capabilities, input);
     const abortSetup = () => { void entry.client?.close(); };
@@ -513,7 +506,6 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       && (Date.now() - entry.runtimeStartedAt >= LIMITS.lifetimeMs - SWEEP_MS || (!entry.turn && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry);
   }, SWEEP_MS);
   sweep.unref();
-
   return {
     shellOptIn: unconfinedShell ? "cli-flag" : null,
     configuration,
@@ -539,7 +531,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         // An exact lost-ack retry returns its signed admission even if current
         // attachment policy changed. Only genuinely new work is re-admitted.
         preparedInput = prepareNativeTaskInput(input, input.provider);
-        assertQueuedInputWithinCap(preparedInput);
+        assertQueuedInputWithinCap(preparedInput, queuedInputCap());
         assertNativeTaskValidationPin(validationConfig, input.validation);
         if (input.validation) {
           const tools = loadVerifiedToolsConfigSnapshot(workspace);
@@ -639,7 +631,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         assertToolPin(d);
         if (!entry.client) throw new NativeTaskServiceError("NOT_ACTIVE", 409, "Explicitly resume the native runtime before a new turn.");
         preparedInput = prepareNativeTaskInput(input, d.provider);
-        assertQueuedInputWithinCap(preparedInput);
+        assertQueuedInputWithinCap(preparedInput, queuedInputCap());
         assertNativeTaskInputCapability(entry.client.capabilities, preparedInput);
         entry.descriptor = { ...d, revision: d.revision + 1, pendingTurn: true, updatedAt: Date.now(),
           submissions: [...d.submissions, { clientRequestId: input.clientRequestId, bodyHash, revision: d.revision + 1 }] };
@@ -647,6 +639,14 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       });
       if (admitted) await dispatch(entry, preparedInput!);
       return view(entry);
+    },
+    async steer(actor, taskId, { expectedRevision, text }) {
+      const entry = control(actor, taskId, expectedRevision);
+      if (entry.state !== "running" || !entry.turn) return { status: "not-consumed", turn: null, reason: "No live native turn can receive this message." };
+      return entry.turn.steer(text).catch((error: unknown) => {
+        if (error instanceof AMCNativeRefusedError) throw new NativeTaskServiceError("STEERING_REFUSED", 409, "The native runtime refused steering for this turn.");
+        throw error;
+      });
     },
     cancel(actor, taskId, expectedRevision) { const entry = control(actor, taskId, expectedRevision);
       if (entry.preparation || entry.state === "starting" || (entry.state === "running" && !entry.turn)) { entry.startupCancelled = true; void stop(entry); }

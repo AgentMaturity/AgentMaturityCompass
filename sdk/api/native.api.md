@@ -274,6 +274,7 @@ Experimental members: promptAudioParts, promptParts.
 export declare class AMCNativeSession {
     readonly sessionId: string;
     readonly history: readonly AMCNativeUpdate[];
+    readonly orphanSessions?: SessionResumeNotice | undefined;
     readonly state: "accepted";
     get lifecycle(): "accepted" | "releasing" | "released" | "closed";
     prompt(text: string, options?: {
@@ -310,6 +311,20 @@ export declare class AMCNativeStartupRefusedError extends AMCNativeRefusedError 
 }
 ```
 
+## AMCNativeSteeringResult (experimental)
+
+```ts
+export type SteeringResult = {
+    readonly status: "consumed";
+    readonly turn: number;
+    readonly requestEventId: string;
+} | {
+    readonly status: "not-consumed" | "refused";
+    readonly turn: number | null;
+    readonly reason: string;
+};
+```
+
 ## AMCNativeTurn (public)
 
 ```ts
@@ -319,6 +334,7 @@ export declare class AMCNativeTurn implements AsyncIterable<AMCNativeUpdate> {
     get resyncRequired(): boolean;
     state: "submitted" | "receiving" | "resync-required" | "cancel-requested" | "completed" | "failed";
     cancel(): void;
+    steer(text: string): Promise<SteeringResult>;
     [Symbol.asyncIterator](): AsyncIterableIterator<AMCNativeUpdate>;
 }
 ```
@@ -356,12 +372,14 @@ export interface AgentPromptOptions {
 ```ts
 export interface AgentSession {
     readonly sessionId: string;
+    readonly orphanSessions?: SessionResumeNotice;
     resourceStatus?(): NativeResourceStatus;
     prompt(text: string, images?: readonly NativeImageInput[], options?: AgentPromptOptions): Promise<AgentPromptResult>;
     promptParts?(parts: readonly NativeInputPart[], options?: AgentPromptOptions): Promise<AgentPromptResult>;
     promptAudioParts?(parts: readonly NativeAudioPart[], options?: AgentPromptOptions): Promise<AgentPromptResult>;
     submissionReceipt?(clientRequestId: string): InboxReceipt | undefined;
     withdraw?(messageId: string): boolean;
+    steer?(text: string, owner: SteeringOwner, revalidate?: () => boolean): Promise<SteeringResult>;
     cancel(cause: TurnCancelCause, by: string): void;
     readEvents(): readonly EvidenceEvent[];
     close(): void | Promise<void>;
@@ -376,6 +394,7 @@ export interface AgentSession {
 
 ```ts
 export interface AgentSessionInit {
+    readonly steeringOwner?: SteeringOwner;
     readonly workspace: string;
     readonly fileBoundary?: FileBoundary;
     readonly fixedContext?: boolean;
@@ -732,6 +751,15 @@ export type SessionHistoryRefusal = "INVALID_INPUT" | "MISSING" | "UNSUPPORTED_F
 export declare class SessionHistoryRefused extends Error {
     readonly code: SessionHistoryRefusal;
     constructor(code: SessionHistoryRefusal, message: string);
+}
+```
+
+## SessionResumeNotice (experimental)
+
+```ts
+export interface SessionResumeNotice {
+    readonly count: number;
+    readonly sessionIds: readonly string[];
 }
 ```
 

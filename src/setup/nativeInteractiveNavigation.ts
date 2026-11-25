@@ -1,6 +1,6 @@
 import { summarizeNativeSessions, type NativeSessionSummary } from "../session/latestSession.js";
 import { loadListableSessionHistory } from "../session/sessionEventHistory.js";
-import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
+import { escapeTerminalControls, oneLineText } from "../utils/terminalEscape.js";
 
 /** Derived navigation only: selection never claims a writer or grants execution. */
 export type NativeInteractiveSessionSummary = NativeSessionSummary;
@@ -23,7 +23,10 @@ export function renderNativeInteractiveSession(row: NativeInteractiveSessionSumm
  */
 export function renderNativeSessionList(workspace: string, agentId: string, limit: number): string[] {
   const { history, unreadable } = loadListableSessionHistory(workspace);
-  const broken = unreadable.map(entry => escapeTerminalControls(`${entry.sessionId} · cannot be read (${entry.code}) · ${entry.reason}`));
+  const broken = unreadable.map(entry => {
+    const status = entry.disposition === "quarantined" ? "quarantined" : `cannot be read (${entry.code})`;
+    return `${oneLineText(entry.sessionId)} · ${status} · ${oneLineText(entry.reason, 1024)}`;
+  });
   return [...broken, ...summarizeNativeSessions(workspace, agentId, history).filter(row => row.source === "native" && row.agentId === agentId).slice(0, limit)
     .map(row => escapeTerminalControls(`${row.sessionId} · updated ${new Date(row.updatedAt).toISOString()} · ${row.state} · ${row.turns} turns · `
       + (row.canResume ? `resume: amc agent-loop chat --session ${row.sessionId} (with the original --provider/--model)`

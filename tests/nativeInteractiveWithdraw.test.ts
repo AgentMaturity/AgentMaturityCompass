@@ -9,6 +9,7 @@ import { openSessionEventStore } from "../src/persistence/openSessionEventStore.
 import { initWorkspace } from "../src/workspace.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { listNativeQueuedSubmissions, withdrawNativeQueuedSubmission } from "../src/setup/nativeInteractiveWithdraw.js";
+import { compactReleasedSession, withReleasedNativeWriter } from "../src/session/sessionCompactionWorkflow.js";
 
 const OPEN = { agentId: "default", harnessVersion: "test", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") };
 const queue = { wake: false, demotedFrom: null };
@@ -72,6 +73,23 @@ describe("PXB-25 interactive withdrawal of one queued submission", () => {
     const listed = listNativeQueuedSubmissions(root, sessionId), before = stored(sessionId);
     expect(() => withdrawNativeQueuedSubmission(root, sessionId, ids[0]!, "stale-head")).toThrow(/head changed/);
     expect(withdrawNativeQueuedSubmission(root, sessionId, "no-such-message", listed.headEventId).status).toBe("unknown");
+    expect(stored(sessionId)).toEqual(before);
+  });
+
+  it("refuses compaction and withdrawal beside an orphan and names the inspection command", () => {
+    const { ids } = queued(1); const sessionId = service.sessionId; service.releaseWithoutClosing();
+    const listed = listNativeQueuedSubmissions(root, sessionId), before = stored(sessionId);
+    const writer = openSessionEventStore(root, "sqlite");
+    try { writer.appendSessionEvent({ sessionId: "missing-lifecycle", runtime: "unknown", eventType: "audit", meta: {} }); }
+    finally { writer.close(); }
+
+    const guidance = "Run amc session verify --orphans";
+    expect.soft(() => withdrawNativeQueuedSubmission(root, sessionId, ids[0]!, listed.headEventId)).toThrow(guidance);
+    expect.soft(() => compactReleasedSession({ workspace: root, sessionId, expectedHeadHash: before.at(-1)!.event_hash,
+      originEventIds: [before[0]!.id], reason: "fixture", mode: "drop" })).toThrow(guidance);
+    const apply = vi.fn();
+    expect.soft(() => withReleasedNativeWriter(root, sessionId, before, listed.headEventId, "nothing changed", apply)).toThrow(guidance);
+    expect.soft(apply).not.toHaveBeenCalled();
     expect(stored(sessionId)).toEqual(before);
   });
 });

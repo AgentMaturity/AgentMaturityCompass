@@ -15,6 +15,8 @@ import { createDriverRunner } from "../src/agent/subagentRunner.js";
 import { spawnSubagent } from "../src/agent/subagentSpawn.js";
 import { rootIdentity } from "../src/agent/delegationIdentity.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
+import { verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../src/llm/adapter/llmRuntime.js";
 import { credentialRef } from "../src/credentials/credentialRef.js";
@@ -25,7 +27,8 @@ import { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
 import { startAcpStdio } from "../src/acp/acpStdioMain.js";
 import { createNativeTaskService } from "../src/studio/nativeTaskService.js";
 import type { SandboxOutcome } from "../src/sandbox/sandboxTypes.js";
-import { FixedCredentials, LOOP_MODEL, LOOP_PROVIDER, scriptedAdapter, silentTransport, textStep } from "./helpers/agentLoopHarness.js";
+import { runProcess } from "../src/exec/runProcess.js";
+import { FixedCredentials, LOOP_MODEL, LOOP_PROVIDER, scriptedAdapter, silentTransport, textStep, toolStep } from "./helpers/agentLoopHarness.js";
 import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
 
 /**
@@ -285,14 +288,155 @@ describe("Studio's operator-only opt-in", () => {
   });
 });
 
-function scriptedRegistry(bodies: unknown[]): AdapterRegistry {
-  const adapter = scriptedAdapter([textStep("done")]);
+function scriptedRegistry(bodies: unknown[], steps = [textStep("done")]): AdapterRegistry {
+  const adapter = scriptedAdapter(steps);
   const registry = new AdapterRegistry();
   registry.register({ providerId: LOOP_PROVIDER, baseUrl: "https://api.anthropic.invalid", credentialRef: credentialRef("AMC_LOOP_TEST_KEY"),
     models: [LOOP_MODEL], adapter: { ...adapter, envelope: input => { bodies.push(input.body); return adapter.envelope(input); } } });
   return registry;
 }
 const offeredTools = (body: unknown): string[] => ((JSON.parse(Buffer.from(body as Uint8Array).toString("utf8")) as { tools?: { name: string }[] }).tools ?? []).map(tool => tool.name);
+
+describe("HP-50 shell cleanup evidence", () => {
+  const auditType = "NATIVE_SHELL_PROCESS_CLEANUP";
+  const cleanupOf = (events: ReturnType<typeof readNativeSessionEvents>) => events.flatMap(row => {
+    if (row.event_type !== "audit") return [];
+    const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+    return meta["auditType"] === auditType ? [{ row, meta }] : [];
+  });
+  async function runShell(outcome: Pick<SandboxOutcome, "treeExitProven" | "leftoverCleanup">,
+    processFixture?: (dir: string) => Promise<Pick<SandboxOutcome, "treeExitProven" | "leftoverCleanup">>) {
+    pin("linux");
+    const checkpoints = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp50-checkpoints-")));
+    dirs.push(checkpoints);
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", checkpoints);
+    const dir = workspace();
+    backend.run.mockImplementation(async () => ({ confined: true, backend: "bwrap", failure: null, exitCode: 0, timedOut: false,
+      stdout: "ok", stderr: "", writableRoots: [], ...(processFixture ? await processFixture(dir) : outcome) }));
+    const registry = scriptedRegistry([], [toolStep("shell-cleanup", "bash", JSON.stringify({ command: "echo fixture-private-argument" })), textStep("done")]);
+    const session = openAgentSession({ workspace: dir, agentId: "default", tools: "workspace", verifyOnStop: false,
+      makeLlm: session => new LlmRuntime({ session, credentials: new FixedCredentials(), registry, transport: silentTransport }),
+      route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: {} }, systemPrompt: "Run the fixture.", harnessVersion: "3.2.0",
+      compositionDigest: "c", policyDigest: "p" });
+    try {
+      expect(await session.prompt("Run one shell call")).toMatchObject({ ok: true });
+      expect(backend.run).toHaveBeenCalledTimes(1);
+    } finally {
+      await session.close();
+    }
+    const events = readNativeSessionEvents(dir, session.sessionId);
+    expect(verifyLedgerIntegrity(dir).chain).toEqual({ ok: true, errors: [] });
+    return { events, sessionId: session.sessionId, cleanup: cleanupOf(events) };
+  }
+
+  it("writes no cleanup audit for a clean shell call", async () => {
+    const { events, cleanup } = await runShell({ treeExitProven: true });
+    expect(cleanup).toEqual([]);
+    expect(events.map(row => row.event_type)).toContain("turn/seal");
+    expect(JSON.parse(events.at(-1)!.meta_json)).toMatchObject({ reason: "completed" });
+  });
+
+  it("keeps the turn boundary waiting for a settling foreground shell", async () => {
+    pin("linux");
+    const { toolset, audits } = compose(workspace());
+    let release!: (result: SandboxOutcome) => void;
+    const pending = new Promise<SandboxOutcome>(resolve => { release = resolve; });
+    const settled: SandboxOutcome = { confined: true, backend: "bwrap", failure: null, exitCode: 0,
+      timedOut: false, stdout: "ok", stderr: "", writableRoots: [], treeExitProven: true };
+    backend.run.mockReturnValue(pending);
+    const call = toolset.seam.execute(bashCall("echo pending"));
+    const seal = vi.fn();
+    try {
+      await vi.waitFor(() => expect(backend.run).toHaveBeenCalledTimes(1));
+      const boundary = toolset.seam.recheckShellCleanup!(1).then(seal);
+      await Promise.resolve();
+      expect(toolset.hasOwnedWork()).toBe(true);
+      expect(seal).not.toHaveBeenCalled();
+      release(settled);
+      await boundary;
+      expect(seal).toHaveBeenCalledTimes(1);
+      expect(await call).toMatchObject({ outcome: "OK" });
+      expect(audits(auditType)).toEqual([]);
+    } finally {
+      release(settled);
+      await call;
+    }
+  });
+
+  it("signs observed termination with the affected process count and coverage", async () => {
+    const groupGone = vi.fn(() => true);
+    const { cleanup, sessionId } = await runShell({ treeExitProven: true, leftoverCleanup: { count: 2, requested: true, groupGone } });
+    expect(cleanup.map(({ meta }) => meta)).toEqual([expect.objectContaining({ auditType, sessionId, callId: "shell-cleanup", turn: 1,
+      phase: "call", method: "process-group", boundary: "linux-pid-namespace", count: 2, stopRequested: true,
+      groupExitProven: true, outcome: "terminated" })]);
+    expect(cleanup[0]!.row.meta_json).not.toContain("fixture-private-argument");
+    expect(groupGone).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(process.platform === "win32")("signs cleanup from a real one-shot launch before turn seal and session close", async () => {
+    const { events, cleanup } = await runShell({}, async dir => {
+      const result = await runProcess({
+        argv: ["/bin/sh", "-c", "/bin/sleep 4 </dev/null >/dev/null 2>&1 &"],
+        cwd: dir, env: {}, stdin: "ignore", stdout: "capture", stderr: "capture", maxCaptureBytes: 1024,
+        graceMs: 150, timeoutMs: 3_000, scrubValues: [], reapOnExit: true
+      }).done;
+      return { treeExitProven: result.treeExitProven, leftoverCleanup: result.leftoverCleanup };
+    });
+    expect(cleanup.map(({ meta }) => meta)).toEqual([expect.objectContaining({
+      phase: "call", stopRequested: true, groupExitProven: true, outcome: "terminated"
+    })]);
+    expect(events.findIndex(row => row.id === cleanup[0]!.row.id))
+      .toBeLessThan(events.findIndex(row => row.event_type === "turn/seal"));
+    expect(events.at(-1)!.event_type).toBe("session/close");
+  });
+
+  it.each([true, false])("rechecks an unconfirmed group before turn seal and session close (absence observed: %s)", async goneAtClose => {
+    const groupGone = vi.fn(() => goneAtClose).mockReturnValueOnce(false);
+    const { events, cleanup } = await runShell({ treeExitProven: false, leftoverCleanup: { count: null, requested: true, groupGone } });
+    expect(groupGone).toHaveBeenCalledTimes(2);
+    expect(cleanup.map(({ meta }) => ({ phase: meta["phase"], count: meta["count"], stopRequested: meta["stopRequested"],
+      groupExitProven: meta["groupExitProven"], outcome: meta["outcome"] }))).toEqual([
+      { phase: "call", count: null, stopRequested: true, groupExitProven: false, outcome: "could-not-determine" },
+      { phase: "turn", count: null, stopRequested: true, groupExitProven: false, outcome: "could-not-determine" },
+      { phase: "session-close", count: null, stopRequested: true, groupExitProven: goneAtClose,
+        outcome: goneAtClose ? "terminated" : "could-not-determine" }
+    ]);
+    const auditOrder = events.filter(row => cleanup.some(({ row: audit }) => audit.id === row.id)
+      || row.event_type === "turn/seal" || row.event_type === "session/close").map(row => row.event_type);
+    expect(auditOrder).toEqual(["audit", "audit", "turn/seal", "audit", "session/close"]);
+    expect(JSON.parse(events.at(-1)!.meta_json)).toMatchObject({ reason: goneAtClose ? "completed" : "resource_outcome_unknown" });
+  });
+});
+
+describe("HP-50 shell cleanup notices", () => {
+  it("describes process group cleanup in the shell tool schema", () => {
+    pin("linux");
+    const { toolset } = compose(workspace());
+    const shell = toolset.seam.schemas()?.find(schema => schema.name === "bash");
+    expect(shell?.description).toContain("Background processes in the shell's process group are stopped when the call ends.");
+  });
+
+  it.each([
+    { count: 2, treeExitProven: true, notice: "Stopped 2 background processes. Use a terminal session for long-running work." },
+    { count: null, treeExitProven: true, notice: "Stopped some background processes. Use a terminal session for long-running work." },
+    { count: 2, treeExitProven: false, notice: null }
+  ])("reports confirmed cleanup only (proof: $treeExitProven, count: $count)", async ({ count, treeExitProven, notice }) => {
+    pin("linux");
+    const { toolset } = compose(workspace());
+    backend.run.mockResolvedValue({ confined: true, backend: "bwrap", failure: null, exitCode: 0,
+      timedOut: false, stdout: "ok", stderr: "", writableRoots: [], treeExitProven,
+      leftoverCleanup: { count, requested: true, groupGone: () => true } });
+    const result = await toolset.seam.execute(bashCall("echo cleanup"));
+    const output = String(result.content);
+    if (notice === null) {
+      expect(result.outcome).toBe("TOOL_OUTCOME_UNKNOWN");
+      expect(output).not.toContain("Stopped");
+    } else {
+      expect(result.outcome).toBe("OK");
+      expect(output).toBe(`ok\n${notice}`);
+    }
+  });
+});
 
 describe("every surface composes through the gate", () => {
   function session(dir: string, extra: Partial<AgentSessionInit> = {}) {

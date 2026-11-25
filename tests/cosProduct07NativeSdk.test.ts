@@ -49,6 +49,7 @@ class ControlledPeer extends EventEmitter {
   readonly kill = vi.fn((signal: NodeJS.Signals) => { queueMicrotask(() => this.finish(null, signal)); return true; });
   onPrompt: ((frame: Frame) => void) | undefined;
   onLoad: ((frame: Frame) => void) | undefined;
+  onSteer: ((frame: Frame) => void) | undefined;
   capabilities: Record<string, unknown> = { loadSession: true, promptCapabilities: { image: false },
     _meta: { "dev.agentmaturity.amc": { releaseSession: true, executionApi: 1, lineageFork: "verified-parent-reference" } } };
   private sequence = 0;
@@ -75,6 +76,7 @@ class ControlledPeer extends EventEmitter {
       case "session/load": if (this.onLoad) this.onLoad(frame); else this.reply(frame, {}); break;
       case "_amc/session/release": this.reply(frame, {}); break;
       case "_amc/session/fork": this.reply(frame, { sessionId: `forked-${++this.sequence}` }); break;
+      case "_amc/session/steer": this.onSteer?.(frame); break;
     }
   }
 }
@@ -180,6 +182,49 @@ describe("P07 bounded native turn iteration", () => {
 });
 
 describe("P07 controlled native lifecycle and transport", () => {
+  test("steers only the exact active turn through the negotiated extension", async () => {
+    const fixture = new ControlledPeer();
+    fixture.capabilities = { _meta: { "dev.agentmaturity.amc": { executionApi: 1, steerTurn: true, steerPromptId: true } } };
+    const { client, peer } = await connect(fixture);
+    const session = await client.newSession(), one = session.prompt("first");
+    const promptId = peer.frames.find(frame => frame.method === "session/prompt")!.id;
+    expect(promptId).toBeTypeOf("number");
+    const receipt = { status: "consumed", turn: 1, requestEventId: "signed-request" };
+    peer.onSteer = frame => peer.reply(frame, receipt);
+    await expect(one.steer("\u0000".repeat(45_000))).resolves.toMatchObject({ status: "refused", turn: null });
+    await expect(one.steer("include the test")).resolves.toEqual(receipt);
+    one.cancel(); await expect(one.result).resolves.toMatchObject({ stopReason: "cancelled" });
+    const two = session.prompt("second");
+    await expect(one.steer("late")).resolves.toMatchObject({ status: "not-consumed", turn: null });
+    two.cancel(); await two.result;
+    expect(peer.frames.filter(frame => frame.method === "_amc/session/steer").map(frame => frame.params)).toEqual([
+      { sessionId: session.sessionId, text: "include the test", promptId }
+    ]);
+  });
+
+  test("steering requires negotiated support before sending text", async () => {
+    const { client, peer } = await connect(), session = await client.newSession(), turn = session.prompt("first");
+    await expect(turn.steer("no extension")).rejects.toMatchObject({ code: -32601 });
+    turn.cancel(); await turn.result;
+    expect(peer.frames.some(frame => frame.method === "_amc/session/steer")).toBe(false);
+  });
+
+  test("rejects a malformed steer receipt and reports pending steering that cancellation drops", async () => {
+    const fixture = new ControlledPeer();
+    fixture.capabilities = { _meta: { "dev.agentmaturity.amc": { executionApi: 1, steerTurn: true } } };
+    const { client, peer } = await connect(fixture), session = await client.newSession(), turn = session.prompt("work");
+    peer.onSteer = frame => peer.reply(frame, { status: "consumed", turn: 0, requestEventId: "" });
+    await expect(turn.steer("malformed receipt")).rejects.toBeInstanceOf(AMCNativeProtocolError);
+    let sent: Frame | undefined;
+    peer.onSteer = frame => { sent = frame; };
+    const pending = turn.steer("cancel pending");
+    await vi.waitFor(() => expect(sent?.params?.text).toBe("cancel pending"));
+    turn.cancel(); await expect(turn.result).resolves.toMatchObject({ stopReason: "cancelled" });
+    const receipt = { status: "not-consumed", turn: 1, reason: "The turn was cancelled." };
+    peer.reply(sent!, receipt);
+    await expect(pending).resolves.toEqual(receipt);
+  });
+
   test("stdin backpressure preserves prompt/cancel ordering and close waits for drain", async () => {
     const { client, peer } = await connect(), first = await client.newSession(), second = await client.newSession();
     peer.stdin.blocked = true;
@@ -227,6 +272,21 @@ describe("P07 controlled native lifecycle and transport", () => {
     await original.release(); expect(peer.frames.filter(frame => frame.method === "_amc/session/release")).toHaveLength(1);
     peer.onPrompt = frame => peer.reply(frame, { stopReason: "end_turn" });
     expect((await resumed.prompt("new handle").result).verification).toBe("not-verified");
+  });
+  test("resume returns the ACP workspace notice as read-only session metadata", async () => {
+    const { client, peer } = await connect();
+    peer.onLoad = frame => peer.reply(frame, { _meta: { "dev.agentmaturity.amc": { orphanSessions: { count: 1, sessionIds: ["other-session"] } } } });
+    const resumed = await client.resumeSession("resumed");
+    expect(resumed.orphanSessions).toEqual({ count: 1, sessionIds: ["other-session"] });
+    expect(Object.isFrozen(resumed.orphanSessions?.sessionIds)).toBe(true);
+  });
+  test("malformed resume notice fails the peer before publishing a live handle", async () => {
+    const { client, peer } = await connect();
+    peer.onLoad = frame => peer.reply(frame, { _meta: { "dev.agentmaturity.amc": { orphanSessions: { count: 2, sessionIds: ["only-one"] } } } });
+    await expect(client.resumeSession("resumed")).rejects.toBeInstanceOf(AMCNativeProtocolError);
+    await client.close();
+    expect(client.state).toBe("failed");
+    expect(client.processClosed).toBe(true);
   });
   test("a session reply arriving during close cannot resurrect a usable handle", async () => {
     const { client } = await connect();

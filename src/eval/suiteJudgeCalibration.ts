@@ -20,9 +20,8 @@ import { randomUUID } from "node:crypto";
 import YAML from "yaml";
 import { z } from "zod";
 import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
-import { nativeRouteFor } from "../cli-agent-options.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
-import type { TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
+import { resolvedTrialRoute, type TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
 import { wilsonInterval } from "../experiments/stats.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -72,11 +71,10 @@ export function parseLabelSet(bytes: Buffer): LabelSet {
 
 /** The model and endpoint the judge route resolves to, not the flags as typed. */
 export function judgeKey(provider: TrialProviderSelection, check: EvalJudgeCheck, labelSetSha256: string): JudgeKey {
-  const route = nativeRouteFor(provider.providerId, { ...(provider.baseUrl === undefined ? {} : { baseUrl: provider.baseUrl }),
-    ...(provider.credential === undefined ? {} : { credential: provider.credential }) }, provider.model);
+  const route = resolvedTrialRoute(provider);
   // HP-36 fourth review: the exact system text the judge sends (with a fixed placeholder for the per-call code) is part
   // of the key, so a change in how the instructions are rendered is another judge; earlier calibrations no longer match.
-  return { providerId: route.providerId, model: route.models?.[0] ?? "", baseUrl: route.baseUrl, contractSha256: JUDGE_PROMPT_SHA256, rubricSha256: sha256Hex(check.rubric),
+  return { providerId: route.providerId, model: route.model, baseUrl: route.baseUrl, contractSha256: JUDGE_PROMPT_SHA256, rubricSha256: sha256Hex(check.rubric),
     systemTextSha256: sha256Hex(judgeSystemPrompt(check.rubric, "0".repeat(32))), labelSetSha256 };
 }
 const keyDigest = (key: JudgeKey): string => sha256Hex(canonicalize(key));

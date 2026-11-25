@@ -43,7 +43,7 @@ const has = (value: Record<string, unknown>, key: string): boolean =>
   Object.prototype.hasOwnProperty.call(value, key);
 
 /** Ids are echoed exactly; a float or a NaN would not survive correlation. */
-function readId(raw: unknown): AcpId | null {
+export function readAcpId(raw: unknown): AcpId | null {
   if (typeof raw === "string") return raw;
   if (typeof raw === "number" && Number.isSafeInteger(raw)) return raw;
   return null;
@@ -51,23 +51,23 @@ function readId(raw: unknown): AcpId | null {
 
 export function classifyAcpMessage(value: Record<string, unknown>): AcpMessage {
   if (value["jsonrpc"] !== "2.0") {
-    return { kind: "malformed", reason: 'jsonrpc is not "2.0"', id: readId(value["id"]) };
+    return { kind: "malformed", reason: 'jsonrpc is not "2.0"', id: readAcpId(value["id"]) };
   }
 
   if (has(value, "method")) {
     if (has(value, "result") || has(value, "error")) {
-      return { kind: "malformed", reason: "a method cannot also carry a response result or error", id: readId(value["id"]) };
+      return { kind: "malformed", reason: "a method cannot also carry a response result or error", id: readAcpId(value["id"]) };
     }
     const method = value["method"];
     if (typeof method !== "string" || method.length === 0) {
-      return { kind: "malformed", reason: "method is not a non-empty string", id: readId(value["id"]) };
+      return { kind: "malformed", reason: "method is not a non-empty string", id: readAcpId(value["id"]) };
     }
     const params = has(value, "params") ? value["params"] : undefined;
     // A request is a method WITH an id; a notification is the same without one.
     // The distinction decides whether anything may ever be written back, so it
     // is made here and nowhere else.
     if (!has(value, "id")) return { kind: "notification", method, params };
-    const id = readId(value["id"]);
+    const id = readAcpId(value["id"]);
     if (id === null) {
       return { kind: "malformed", reason: "id is neither a string nor a safe integer", id: null };
     }
@@ -75,7 +75,7 @@ export function classifyAcpMessage(value: Record<string, unknown>): AcpMessage {
   }
 
   if (has(value, "id")) {
-    const id = readId(value["id"]);
+    const id = readAcpId(value["id"]);
     if (id === null) {
       return { kind: "malformed", reason: "id is neither a string nor a safe integer", id: null };
     }

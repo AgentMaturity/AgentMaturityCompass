@@ -19,6 +19,7 @@ export interface NativeTaskApiContext {
 
 const agentIdSchema = z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/, "Choose a valid agent ID.");
 const controlSchema = z.object({ expectedRevision: z.number().int().min(1).max(32) }).strict();
+const steerSchema = controlSchema.extend({ text: z.string() });
 const listQuerySchema = z.object({ agentId: agentIdSchema.optional(), includeArchived: z.enum(["true", "false"]).optional() }).strict();
 
 /** Native admission hashes the exact supported body: never sanitize away unknown fields first. */
@@ -78,7 +79,7 @@ function sendFailure(res: ServerResponse, error: unknown): void {
 
 export async function handleNativeTasksRoute(
   pathname: string, method: string, req: IncomingMessage, res: ServerResponse,
-  context: { workspace: string; nativeTasks?: NativeTaskApiContext }
+  context: { workspace: string; nativeTasks?: NativeTaskApiContext; revalidateAuthority?: () => boolean }
 ): Promise<boolean> {
   const prefix = "/api/v1/native-tasks";
   if (pathname !== prefix && !pathname.startsWith(`${prefix}/`)) return false;
@@ -110,7 +111,7 @@ export async function handleNativeTasksRoute(
       apiSuccess(res, await native.service.start(actor, input), 202);
       return true;
     }
-    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|cancel|release|resume|verify|archive|fork))?$/);
+    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork))?$/);
     if (!match) { apiError(res, 404, "Native task route not found."); return true; }
     const taskId = match[1]!;
     const action = match[2];
@@ -142,6 +143,15 @@ export async function handleNativeTasksRoute(
       const current = await native.service.poll(actor, taskId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: current.task.provider, tools: current.task.tools });
       apiSuccess(res, await native.service.turn(actor, taskId, await bodyJsonSchema(req, turnSchema)), 202);
+      return true;
+    }
+    if (action === "steer") {
+      const input = await bodyJsonSchema(req, steerSchema);
+      if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
+      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "Workspace signatures require read-only operation. Steering was refused.");
+      const { task } = native.service.poll(actor, taskId);
+      assertNativeExecutionIdentity({ actor: native.admissionActor, provider: task.provider, tools: task.tools });
+      apiSuccess(res, await native.service.steer(actor, taskId, input));
       return true;
     }
     if (action === "fork") {

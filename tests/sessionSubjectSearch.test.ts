@@ -1,9 +1,10 @@
 import Database from "better-sqlite3";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { withReplaySource } from "../src/agent/replaySourceSnapshot.js";
 import { getPublicKeyPem } from "../src/crypto/keys.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
@@ -11,6 +12,8 @@ import * as jsonlEvents from "../src/persistence/jsonl/jsonlEventLog.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { readBoundedSubjectEvidence, readVerifiedSubjectMatches, searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
 import * as subjectContent from "../src/session/subjectSearchContent.js";
+import { closeSqlitePool } from "../src/storage/sqlitePool.js";
+import type { SessionRecord } from "../src/types.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -50,6 +53,67 @@ function record(backend: "sqlite" | "jsonl", anchor = sessionId, message = marke
     return row.eventId;
   } finally { session.disposeWithoutClosing(); }
 }
+
+function simulateLostRowsWithSeal(backend: "sqlite" | "jsonl"): void {
+  const lost = "sealed-session-with-missing-rows";
+  if (backend === "jsonl") {
+    const events = join(workspace, ".amc", "jsonl", "events.jsonl");
+    const prefix = readFileSync(events);
+    record(backend, lost, "other session");
+    writeFileSync(events, prefix);
+    return;
+  }
+  const file = join(workspace, ".amc", "evidence.sqlite");
+  const prefix = join(workspace, ".amc", "event-prefix.sqlite");
+  let ledger = openLedger(workspace);
+  try { ledger.db.prepare("VACUUM INTO ?").run(prefix); }
+  finally { ledger.close(); }
+  record(backend, lost, "other session");
+  ledger = openLedger(workspace);
+  let seal: SessionRecord;
+  try { seal = ledger.db.prepare("SELECT * FROM sessions WHERE session_id = ?").get(lost) as SessionRecord; }
+  finally { ledger.close(); }
+  closeSqlitePool(`ledger:${workspace}:${file}`);
+  // Restore only the event prefix. Keep the later, legitimately sealed lifecycle record.
+  const restored = new Database(prefix);
+  try {
+    restored.prepare(`INSERT INTO sessions (session_id, started_ts, ended_ts, runtime, binary_path, binary_sha256,
+      session_final_event_hash, session_seal_sig) VALUES (@session_id, @started_ts, @ended_ts, @runtime,
+      @binary_path, @binary_sha256, @session_final_event_hash, @session_seal_sig)`).run(seal);
+  } finally { restored.close(); }
+  renameSync(prefix, file);
+}
+
+test.each(["sqlite", "jsonl"] as const)("search refuses %s rows absent from a sealed session", backend => {
+  const eventId = record(backend);
+  expect(searchSessionSubjects(workspace, [marker]).hits.map(hit => hit.eventId)).toEqual([eventId]);
+  simulateLostRowsWithSeal(backend);
+  expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ complete: false, hits: [],
+    omissions: ["history-unverified"], trustRoot: null });
+});
+
+test.each(["sqlite", "jsonl"] as const)("bounded DSAR refuses %s rows absent from a sealed session", backend => {
+  record(backend);
+  expect(readBoundedSubjectEvidence(workspace).sealedSessionIds).toEqual(new Set([sessionId]));
+  simulateLostRowsWithSeal(backend);
+  expect(() => readBoundedSubjectEvidence(workspace)).toThrow(expect.objectContaining({ code: "history-unverified" }));
+});
+
+test.each(["sqlite", "jsonl"] as const)("trusted replay refuses %s rows absent from a sealed session", async backend => {
+  record(backend);
+  const replayWorkspace = mkdtempSync(join(tmpdir(), "amc-subject-replay-"));
+  try {
+    initWorkspace({ workspacePath: replayWorkspace, agentId: "default", trustBoundaryMode: "isolated", witnessing: false });
+    const expectedMonitorFingerprint = sha256Hex(getPublicKeyPem(workspace, "monitor"));
+    const input = { workspace, replayWorkspace, sessionId, expectedMonitorFingerprint };
+    const read = vi.fn(({ history }) => history.sessionId);
+    await expect(withReplaySource(input, read)).resolves.toBe(sessionId);
+    read.mockClear();
+    simulateLostRowsWithSeal(backend);
+    await expect(withReplaySource(input, read)).rejects.toMatchObject({ code: "TAMPERED" });
+    expect(read).not.toHaveBeenCalled();
+  } finally { rmSync(replayWorkspace, { recursive: true, force: true }); }
+});
 
 test.each(["sqlite", "jsonl"] as const)("keeps an empty %s store unverified", backend => {
   openSessionEventStore(workspace, backend).close();

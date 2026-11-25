@@ -13,6 +13,7 @@ import { LEDGER_UNANCHORED_MESSAGE, type VerifyResult } from "./ledger/ledgerVer
 import { describeOpenSessions } from "./ledger/sessionLiveness.js";
 import { isKeyRefused } from "./trust/signatureCheck.js";
 import { describePayloadsNotEvaluated } from "./verify/payloadsNotEvaluated.js";
+import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
 
 export function registerEvidenceStoreCommands(program: Command): void {
   program
@@ -234,19 +235,25 @@ export function registerEvidenceStoreCommands(program: Command): void {
  * held names the open sessions it found (a running Studio's gateway, an in-flight request): observed facts, not errors.
  * Payloads this process could not open (B1: a locked vault) make it NOT EVALUATED: never PASSED, never FAILED.
  */
-export function renderLedgerVerdict(result: Pick<VerifyResult, "ok" | "trustRoot" | "sessions" | "payloadsNotEvaluated">, allowUnanchored = false): string {
-  if (!result.ok) return chalk.red("Ledger verification FAILED");
+export function renderLedgerVerdict(result: Pick<VerifyResult, "ok" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "status" | "quarantinedSessions" | "rollbackChecked">
+  & Partial<Pick<VerifyResult, "errors">>, allowUnanchored = false): string {
   const open = result.sessions.liveLegacy, notEvaluated = result.payloadsNotEvaluated ?? [];
+  const rollback = result.rollbackChecked === false ? `\n  ${QUARANTINE_ROLLBACK_UNCHECKED}` : "";
+  if (!result.ok && !result.status && (result.errors?.length !== 0 || notEvaluated.length === 0)) return chalk.red("Ledger verification FAILED") + rollback;
+  const quarantined = result.quarantinedSessions?.length ?? 0;
   return (notEvaluated.length > 0
     ? `${chalk.yellow("Ledger verification NOT EVALUATED")}\n${chalk.gray(`  ${describePayloadsNotEvaluated(notEvaluated)}`)}`
-    : renderHeldVerdict(result.trustRoot, allowUnanchored))
-    + (open.length > 0 ? `\n${chalk.gray(`  ${describeOpenSessions(open, Date.now())}`)}` : "");
+    : renderHeldVerdict(result.trustRoot, allowUnanchored, quarantined > 0))
+    + (open.length > 0 ? `\n${chalk.gray(`  ${describeOpenSessions(open, Date.now())}`)}` : "")
+    + (quarantined ? `\n  ${quarantined} ${quarantined === 1 ? "session remains" : "sessions remain"} quarantined. Run amc session verify --orphans to see them.` : "")
+    + rollback;
 }
 
-function renderHeldVerdict(trustRoot: VerifyResult["trustRoot"], allowUnanchored: boolean): string {
+function renderHeldVerdict(trustRoot: VerifyResult["trustRoot"], allowUnanchored: boolean, hasQuarantined: boolean): string {
   const fingerprint = trustRoot.monitorFingerprint;
   if (trustRoot.anchored) {
-    return `${chalk.green("Ledger verification PASSED")}\n${chalk.gray(`  Anchored to the pinned monitor key ${fingerprint ?? ""}`)}`;
+    const verdict = hasQuarantined ? chalk.yellow("Ledger verified with quarantined sessions") : chalk.green("Ledger verification PASSED");
+    return `${verdict}\n${chalk.gray(`  Anchored to the pinned monitor key ${fingerprint ?? ""}`)}`;
   }
   const admission = trustRoot.monitorAdmission;
   if (admission && isKeyRefused(admission)) {

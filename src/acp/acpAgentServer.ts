@@ -6,6 +6,7 @@ import { SessionResumeRefused } from "../session/sessionResume.js";
 import { assertSecondSessionWriter, SessionStoreSingleWriterError } from "../persistence/openSessionEventStore.js";
 import { amcVersion } from "../version.js";
 import { createAcpConnection, type AcpConnection, type AcpSink } from "./acpConnection.js";
+import { readAcpId, type AcpId } from "./acpEnvelope.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
 import { acpProtocolVersion, checkAcpShape, checkInitializedAcpShape } from "./acpSchema.js";
 import { ACP_STOP_REASONS, acpStopReasonFor, stopReasonIsLossy } from "./acpStopReason.js";
@@ -24,6 +25,7 @@ import { projectAcpTurnState, type AcpCommittedTurn } from "./acpSessionPageStat
 import { executionStatusFor } from "../execution/executionStatus.js";
 import { projectNativeMcpStatus } from "../mcp/nativeMcpStatus.js";
 import type { TurnEndReason } from "../session/sessionTypes.js";
+import type { SteeringOwner, SteeringResult } from "../agent/steering.js";
 
 /**
  * An ACP agent, over one connection (plan P7.1a).
@@ -90,11 +92,15 @@ export interface AcpAgentInit {
   /** Native factory attestation, in addition to exact selected route support. */
   readonly audioInput?: boolean;
   readonly nativeExecution?: { readonly tools: "none" | "workspace"; readonly signedApprovalGate: boolean; readonly reviewedMcpConfigured: boolean; readonly taskValidation?: boolean };
+  /** Bound by the stdio launcher. RPC requests cannot provide either value. */
+  readonly steeringOwner?: SteeringOwner;
+  readonly steeringSessionAllowed?: (sessionId: string) => boolean;
   readonly onUnusable?: () => void;
   readonly log?: (message: string) => void;
 }
 
 interface PromptSlot {
+  readonly requestId: AcpId;
   started: boolean;
   cancelled: boolean;
   cancelFailed: boolean;
@@ -135,6 +141,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
   const cleanupPending = new Set<AgentSession>();
   let initialized = false;
   let currentPlanUpdates = false;
+  let steeringPromptIds = false;
   // Generic ACP clients get the standard set; a client that identifies itself as an AMC SDK/Studio gets each only when it opted in.
   let thoughtUpdates = false, availableCommands = false, permissionRequests = false;
   let initializing = false;
@@ -152,8 +159,8 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       else void close().catch(() => log("ACP shutdown could not seal all sessions"));
     },
     handlers: {
-      request: (method, params, signal) => {
-        const task = handleRequest(method, params, signal);
+      request: (method, params, signal, id) => {
+        const task = handleRequest(method, params, signal, id);
         tasks.add(task);
         void task.then(() => tasks.delete(task), () => tasks.delete(task));
         return task;
@@ -193,7 +200,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
     return closePromise;
   }
 
-  async function handleRequest(method: string, params: unknown, signal: AbortSignal): Promise<unknown> {
+  async function handleRequest(method: string, params: unknown, signal: AbortSignal, id: AcpId): Promise<unknown> {
     if (closing) throw new AcpFailure(ACP_ERROR.internal, "the agent is shutting down");
     if (method === "initialize") return initialize(params);
 
@@ -213,8 +220,9 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       case "_amc/session/release": return releaseSession(params);
       case "_amc/session/events": return sessionEvents(params);
       case "_amc/session/withdraw": return withdrawSubmission(params);
+      case "_amc/session/steer": return steerTurn(params);
       case "_amc/session/mcp": return mcpStatus(params);
-      case "session/prompt": return prompt(params, signal);
+      case "session/prompt": return prompt(params, signal, id);
       default:
         throw new AcpFailure(ACP_ERROR.methodNotFound, `${method} is not implemented by this agent`);
     }
@@ -255,6 +263,34 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
     return { withdrawn: entry.session.withdraw(request.messageId) };
   }
 
+  async function steerTurn(params: unknown): Promise<SteeringResult> {
+    if (!init.steeringOwner) throw new AcpFailure(ACP_ERROR.methodNotFound, "This ACP launch does not offer steering.");
+    if (!params || typeof params !== "object" || Array.isArray(params)
+      || Object.keys(params).some(key => key !== "sessionId" && key !== "text" && key !== "promptId")) {
+      throw new AcpFailure(ACP_ERROR.invalidParams, "Steering accepts sessionId, text and promptId only.");
+    }
+    const { text, promptId } = params as { text?: unknown; promptId?: unknown };
+    if (typeof text !== "string") throw new AcpFailure(ACP_ERROR.invalidParams, "Steering accepts plain text only.");
+    if ((steeringPromptIds || promptId !== undefined) && readAcpId(promptId) === null) {
+      throw new AcpFailure(ACP_ERROR.invalidParams, "Steering promptId must be the original request's string or integer id.");
+    }
+    const entry = entryFor(params), slot = entry?.active;
+    if (!entry || entry.releasing || entry.forking || entry.projectionFailed || !entry.session.steer) {
+      throw new AcpFailure(ACP_ERROR.invalidParams, "Steering requires an owned usable native session.");
+    }
+    if (!slot?.started || slot.cancelled) {
+      // The connection still owns its writer. Let it record the refusal without any submitted text.
+      const refusal = await entry.session.steer("", init.steeringOwner, () => false);
+      const reason = refusal.status === "refused" && refusal.turn === null ? refusal.reason : "No active prompt can receive steering.";
+      return { status: "not-consumed", turn: null, reason };
+    }
+    if (promptId !== undefined && promptId !== slot.requestId) {
+      return { status: "refused", turn: null, reason: "Steering targets a stale ACP prompt." };
+    }
+    return entry.session.steer(text, init.steeringOwner, () => entry.active === slot && !slot.cancelled
+      && (!init.steeringSessionAllowed || init.steeringSessionAllowed(entry.session.sessionId)));
+  }
+
   /** Read-only: the bound per-mount status through the `/mcp` projection; never probes, admits or closes a server. */
   function mcpStatus(params: unknown): unknown {
     if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).some(key => key !== "sessionId")) {
@@ -281,6 +317,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       const extension = (params as { clientCapabilities?: { _meta?: Record<string, unknown> } }).clientCapabilities?._meta?.[ACP_RUNTIME_META_KEY];
       const amcClient = extension !== null && typeof extension === "object" && !Array.isArray(extension) ? extension as Record<string, unknown> : null;
       currentPlanUpdates = amcClient?.currentPlanUpdates === "amc-current-plan-v1";
+      steeringPromptIds = amcClient?.steerPromptId === true;
       thoughtUpdates = amcClient === null || amcClient.thoughtUpdates === ACP_THOUGHT_UPDATES_CONTRACT;
       availableCommands = init.availableCommands !== undefined && (amcClient === null || amcClient.availableCommands === ACP_AVAILABLE_COMMANDS_CONTRACT);
       // An AMC-identified client (SDKs, Studio) treats an agent-to-client request as a protocol error unless it opted in.
@@ -298,6 +335,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       agentCapabilities: nativeAcpCapabilities({ route: init.promptRoute, orderedImageInput, audioInput,
         loadSession: init.resumeSessionFactory !== undefined, forkSession: init.forkSessionFactory !== undefined,
         lineageFork: init.lineageForkFactory !== undefined, nativeExecution: init.nativeExecution,
+        steerTurn: init.steeringOwner !== undefined,
         availableCommands: init.availableCommands !== undefined, permissionRequests: init.onApprovalRaised !== undefined })
     };
   }
@@ -387,7 +425,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       // history, not output attributed to a newly submitted prompt.
       for (const update of history.updates) sendUpdate(entry, request.sessionId, update);
       announceCommands(request.sessionId);
-      return {};
+      return session.orphanSessions === undefined ? {} : { _meta: { "dev.agentmaturity.amc": { orphanSessions: session.orphanSessions } } };
     } catch (error) {
       if (loadedEntry && sessions.get(request.sessionId) === loadedEntry) sessions.delete(request.sessionId);
       try {
@@ -469,7 +507,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
     } finally { if (parent) parent.forking = false; }
   }
 
-  async function prompt(params: unknown, signal: AbortSignal): Promise<unknown> {
+  async function prompt(params: unknown, signal: AbortSignal, requestId: AcpId): Promise<unknown> {
     const entry = entryFor(params);
     if (!entry) {
       throw new AcpFailure(ACP_ERROR.invalidParams, "no session with that id");
@@ -483,7 +521,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
     // Reserve protocol ownership BEFORE any await, but commit no native inbox
     // work until the whole prompt is validated. Same-read cancellation can now
     // target this slot without ever cancelling the next prompt on this session.
-    const slot: PromptSlot = { started: false, cancelled: signal.aborted, cancelFailed: false, ended: new AbortController() };
+    const slot: PromptSlot = { requestId, started: false, cancelled: signal.aborted, cancelFailed: false, ended: new AbortController() };
     entry.active = slot;
     entry.running = true;
     const onAbort = (): void => requestCancel(entry, slot, "acp-request-abort");

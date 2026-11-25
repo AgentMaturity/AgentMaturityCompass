@@ -29,7 +29,9 @@ const reviewSchema = z.strictObject({
   observedAt: z.number().int().nonnegative(),
   changedParts: z.array(z.string().min(1).max(500)).max(64).nullable(),
   lastApprovedVersionDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/).nullable().optional(),
-  harnessDiff: z.array(z.string().min(1).max(500)).max(64).optional()
+  harnessDiff: z.array(z.string().min(1).max(500)).max(64).optional(),
+  contentDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  contentSchema: z.literal("amc.evolve-review/v1").optional()
 });
 export const nativeUpdateApprovalIntentSchema = z.strictObject({
   schema: z.literal(NATIVE_UPDATE_APPROVAL_SCHEMA),

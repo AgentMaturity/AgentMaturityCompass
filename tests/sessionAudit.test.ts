@@ -323,7 +323,8 @@ describe("session audit for the console", () => {
     expect((res.writeHead as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]).toBe(200);
     const reason = listAuditSessions(workspace).sessions[0]!.unreadable!.reason;
     expect(sessionAuditExport(workspace, orphan, "json")).toEqual({ status: 409, error: reason });
-    expect(sessionAuditExport(workspace, id, "json")).toMatchObject({ status: 409, error: expect.stringContaining("1 other session(s)") });
+    // HP-52 scopes an intact export after checking the entire signed event chain.
+    expect(sessionAuditExport(workspace, id, "json")).toMatchObject({ status: 200, contentType: "application/json; charset=utf-8" });
     expect(renderNativeSessionList(workspace, "default", 20)).toEqual([expect.stringContaining(`${orphan} · cannot be read (MISSING)`), expect.stringContaining(id)]);
   });
 

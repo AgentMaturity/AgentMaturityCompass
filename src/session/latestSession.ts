@@ -17,7 +17,7 @@
  * and should be an explicit `--session <id>` decision, not the side effect of a
  * convenience flag.
  */
-import { loadSessionEventHistory, type SessionEventHistory } from "./sessionEventHistory.js";
+import { loadScopedSessionEventHistory, loadSessionEventHistory, type SessionEventHistory } from "./sessionEventHistory.js";
 import { readSessionWriter } from "./sessionOwnership.js";
 import { assertSessionContinuationControls, SessionContinuationControlRefused } from "./sessionContinuationControls.js";
 import { extractEnvelope } from "./sessionTypes.js";
@@ -72,7 +72,7 @@ export function summarizeNativeSessions(workspace: string, agentId: string, hist
 }
 
 export type LatestSessionResult =
-  | { readonly ok: true; readonly session: NativeSessionSummary }
+  | { readonly ok: true; readonly session: NativeSessionSummary; readonly orphanCount?: number }
   | {
       readonly ok: false;
       readonly code: "NO_SESSION_TO_CONTINUE";
@@ -93,11 +93,12 @@ function continuationBlocker(history: SessionEventHistory, row: NativeSessionSum
 
 /** The newest session this agent can continue in this workspace, or a refusal that names what was skipped. */
 export function resolveLatestSession(params: { readonly workspace: string; readonly agentId: string }): LatestSessionResult {
-  const history = loadSessionEventHistory({ workspace: params.workspace });
+  const { history, findings } = loadScopedSessionEventHistory({ workspace: params.workspace }, "continuation");
+  const orphanCount = findings.length;
   const skipped: { sessionId: string; reason: string }[] = [];
   for (const row of summarizeNativeSessions(params.workspace, params.agentId, history)) {
     const blocker = continuationBlocker(history, row, params.agentId);
-    if (blocker === null) return { ok: true, session: row };
+    if (blocker === null) return { ok: true, session: row, ...(orphanCount ? { orphanCount } : {}) };
     if (skipped.length < 10) skipped.push({ sessionId: row.sessionId, reason: blocker });
   }
   return { ok: false, code: "NO_SESSION_TO_CONTINUE",

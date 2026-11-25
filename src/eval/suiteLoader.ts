@@ -8,7 +8,7 @@
  * real folder at its own path inside the suite folder, and the private inputs (grader-only folders, labelled sets and
  * their signatures, the suite file) are checked once, across the whole suite, against every folder copied to agents.
  */
-import { lstatSync, readdirSync, realpathSync } from "node:fs";
+import { lstatSync, opendirSync, readdirSync, realpathSync, type Dirent } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import YAML from "yaml";
 import { sha256Hex } from "../utils/hash.js";
@@ -17,6 +17,8 @@ import { readSuiteFile } from "./hostileRead.js";
 import { suiteSchema, type EvalSuite } from "./suiteSchema.js";
 
 const MAX_FIXTURE_BYTES = 50 * 1024 * 1024;
+/** Fixture entries (files and folders) one suite may hold, counted while each folder is listed. */
+const MAX_FIXTURE_ENTRIES = 20_000;
 const MAX_LABEL_SET_BYTES = 1024 * 1024;
 const MAX_SIGNATURE_BYTES = 16 * 1024;
 const MAX_SUITE_BYTES = 4 * 1024 * 1024;
@@ -48,7 +50,7 @@ function taskDir(suiteDir: string, taskId: string, rel: string, what: string): s
   return dir;
 }
 
-function snapshotFile(root: string, rel: string, size: number, budget: { left: number }): FixtureFile {
+function snapshotFile(root: string, rel: string, size: number, budget: { left: number; entries: number }): FixtureFile {
   if (size > budget.left) throw new Error(`fixtures exceed ${MAX_FIXTURE_BYTES} bytes`);
   const read = readSuiteFile(root, rel, budget.left);
   if (read.kind !== "ok") throw new Error(`fixture ${rel} cannot be snapshotted (${read.kind === "error" ? read.reason : "it disappeared"}); fixtures hold plain single-link files only`);
@@ -56,10 +58,18 @@ function snapshotFile(root: string, rel: string, size: number, budget: { left: n
   return { relativePath: rel, bytes: read.bytes, sha256: sha256Hex(read.bytes), mode: read.mode };
 }
 
-function snapshotDir(root: string, budget: { left: number }): FixtureFile[] {
+function snapshotDir(root: string, budget: { left: number; entries: number }): FixtureFile[] {
   const out: FixtureFile[] = [];
   const walk = (dir: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const listed: Dirent[] = [];
+    const handle = opendirSync(dir);
+    try {
+      for (let next = handle.readSync(); next !== null; next = handle.readSync()) {
+        if (--budget.entries < 0) throw new Error(`fixtures hold more than ${MAX_FIXTURE_ENTRIES} files and folders`);
+        listed.push(next);
+      }
+    } finally { handle.closeSync(); }
+    for (const entry of listed.sort((a, b) => a.name.localeCompare(b.name))) {
       const full = join(dir, entry.name);
       const rel = relative(root, full).split(sep).join("/");
       if (entry.isSymbolicLink()) throw new Error(`fixture ${rel} is a symlink; fixtures hold plain files only`);
@@ -135,7 +145,7 @@ export function loadEvalSuite(path: string): LoadedSuite {
     }
   }
   refuseVisiblePrivates(visible, privates);
-  const budget = { left: MAX_FIXTURE_BYTES };
+  const budget = { left: MAX_FIXTURE_BYTES, entries: MAX_FIXTURE_ENTRIES };
   const snap = (dirs: Map<string, string>) => new Map([...dirs].map(([taskId, dir]) => [taskId, snapshotDir(dir, budget)] as const));
   return { path: absolute, suite: result.data, suiteSha256: sha256Hex(raw), fixtures: snap(fixtureDirs), graderFixtures: snap(graderDirs), labelSets };
 }

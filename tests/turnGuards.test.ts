@@ -1,15 +1,20 @@
 import { rmSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { canonicalArguments, describeTurnStop, firstStop, projectTurnStops, sentByPerson, TurnGuards, TURN_GUARD_DEFAULTS, turnPolicies } from "../src/agent/turnGuards.js";
 import { describeRunLimit, parseRunLimits, RunLimitTracker } from "../src/agent/runLimits.js";
 import { extractEnvelope, isTurnCancelCause } from "../src/session/sessionTypes.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { canonicalTurnCancelCause, readTurnEndMeta } from "../src/session/turnLifecycleMeta.js";
-import type { ToolCallOutcome } from "../src/agent/toolSeam.js";
+import type { AgentToolSeam, ToolCallOutcome } from "../src/agent/toolSeam.js";
 import type { ActionClass, EvidenceEvent } from "../src/types.js";
 import type { StreamChunk } from "../src/llm/streamChunk.js";
 import { AgentDriver } from "../src/agent/agentDriver.js";
-import { LOOP_MODEL, LOOP_PROVIDER, loopHarness, ok, StubToolSeam, textStep, toolStep, toolStepMulti, type LoopHarness } from "./helpers/agentLoopHarness.js";
+import { withResolvers } from "../src/agent/agentDriverSupport.js";
+import { readLoopInboxMeta } from "../src/session/loopEventMeta.js";
+import { parseRequestHeaderMeta } from "../src/session/requestHeaderMeta.js";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
+import * as commandHooks from "../src/extensions/nativeCommandHooks.js";
+import { LOOP_MODEL, LOOP_PROVIDER, loopHarness, ok, StubToolSeam, textStep, toolStep, toolStepMulti, type LoopHarness, type LoopHarnessOptions } from "./helpers/agentLoopHarness.js";
 
 const denied = (content = "[amc] policy denied: no"): ToolCallOutcome => ({ outcome: "DENIED", content, exitCode: null, timedOut: false, denied: true });
 
@@ -21,6 +26,8 @@ class ClassedSeam extends StubToolSeam {
 
 const harnesses: LoopHarness[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   for (const harness of harnesses.splice(0)) {
     try { harness.finish(); } catch { /* already closed */ }
     rmSync(harness.dir, { recursive: true, force: true });
@@ -39,6 +46,110 @@ const results = (events: readonly EvidenceEvent[]) => rows(events, "tool/result"
 const unoffered = (chunks: StreamChunk[], only?: string): StreamChunk[] => chunks.map(chunk =>
   chunk.type === "tool-call-delta" && (only === undefined || chunk.name === only) ? { ...chunk, unoffered: true as const }
     : chunk.type === "block-end" && chunk.block.kind === "tool_use" && (only === undefined || chunk.block.name === only) ? { ...chunk, block: { ...chunk.block, unoffered: true as const } } : chunk);
+
+const steeringOwner = { surface: "sdk", principalRef: "client:repeat-guard-test" } as const;
+
+async function whileCountedCallRuns(options: Partial<Omit<LoopHarnessOptions, "tools">> & {
+  readonly prepareStep?: (context: Parameters<NonNullable<AgentToolSeam["prepareStep"]>>[0]) => void;
+} = {}) {
+  for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, undefined);
+  const entered = withResolvers(), release = withResolvers();
+  const { prepareStep, ...rest } = options;
+  const tools = Object.assign(new ClassedSeam({ read: async () => {
+    entered.resolve();
+    await release.promise;
+    return ok("read succeeded");
+  } }, { read: "READ_ONLY" }), { prepareStep: async (context: Parameters<NonNullable<AgentToolSeam["prepareStep"]>>[0]) => {
+    prepareStep?.(context);
+    return () => {};
+  } });
+  const harness = harnessFor({ tools, steeringOwner, runLimits: { limits: { repeatedCalls: 2 } },
+    scripts: [toolStep("first", "read", "{}"), toolStep("second", "read", "{}"), textStep("Done")], ...rest });
+  harness.driver.followup("Read the file.");
+  await entered.promise;
+  return { harness, release: release.resolve };
+}
+
+describe("repeat counters and turn-owned steering", () => {
+  it("resets after the request includes the steer and lets the repeated call run", async () => {
+    const reset = vi.spyOn(TurnGuards.prototype, "clearRepeats");
+    let resetsAtPreparation: number | undefined;
+    const { harness, release } = await whileCountedCallRuns({
+      prepareStep: ({ step }) => { if (step === 2) resetsAtPreparation = reset.mock.calls.length; }
+    });
+    reset.mockClear();
+    const pending = harness.driver.steerOwned("Read it again after my edit.", steeringOwner);
+    release();
+    await harness.driver.whenIdle();
+    const requests = rows(harness.events(), "request/header");
+    expect(requests).toHaveLength(3);
+    expect(await pending).toEqual({ status: "consumed", turn: 1, requestEventId: requests[1]!.id });
+    expect(parseRequestHeaderMeta(requests[1]!.meta_json)?.sourceEventIds).toContain(rows(harness.events(), "user/message")[1]!.id);
+    expect(resetsAtPreparation).toBe(0);
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(harness.tools.calls.map(call => call.callId)).toEqual(["first", "second"]);
+  });
+
+  it("retains the repeat count when the pre-step hook omits a claimed steer", async () => {
+    const { harness, release } = await whileCountedCallRuns({ hooks: {
+      preStep: async (_input, next) => {
+        const decision = await next();
+        return decision.kind === "enter" ? { ...decision, messages: decision.messages.filter(message => message.origin !== "steer") } : decision;
+      }
+    } });
+    const pending = harness.driver.steerOwned("Claimed but excluded.", steeringOwner);
+    release();
+    await harness.driver.whenIdle();
+    expect(await pending).toEqual({ status: "not-consumed", turn: 1, reason: "cancelled" });
+    expect(harness.tools.calls.map(call => call.callId)).toEqual(["first"]);
+    expect(lastEnd(harness.events())?.cancelCause).toMatchObject({ condition: "repeated-call", bound: 2 });
+  });
+
+  it("retains the repeat count when projected steering never reaches a request", async () => {
+    const reset = vi.spyOn(TurnGuards.prototype, "clearRepeats");
+    const { harness, release } = await whileCountedCallRuns({
+      prepareStep: ({ step }) => { if (step === 2) throw new Error("Fixture refused model preparation."); }
+    });
+    reset.mockClear();
+    const pending = harness.driver.steerOwned("Projected before request preparation.", steeringOwner);
+    release();
+    await harness.driver.whenIdle();
+    expect(await pending).toEqual({ status: "not-consumed", turn: 1, reason: "error" });
+    expect(rows(harness.events(), "user/message")).toHaveLength(2);
+    expect(rows(harness.events(), "request/header")).toHaveLength(1);
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it("retains the repeat count when a pending steer expires at the step limit", async () => {
+    const reset = vi.spyOn(TurnGuards.prototype, "clearRepeats");
+    const { harness, release } = await whileCountedCallRuns({ config: { maxStepsPerTurn: 1 } });
+    reset.mockClear();
+    const pending = harness.driver.steerOwned("Unused at the step limit.", steeringOwner);
+    release();
+    await harness.driver.whenIdle();
+    expect(await pending).toEqual({ status: "not-consumed", turn: 1, reason: "max_steps" });
+    expect(rows(harness.events(), "request/header")).toHaveLength(1);
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it("records the hook denial, leaves the steer out, and continues without clearing the repeat count", async () => {
+    const reset = vi.spyOn(TurnGuards.prototype, "clearRepeats");
+    const { harness, release } = await whileCountedCallRuns({ scripts: [toolStep("first", "read", "{}"), textStep("Done")] });
+    reset.mockClear();
+    vi.spyOn(commandHooks, "denyPromptByCommandHooks").mockResolvedValueOnce("fixture rejected");
+    const reason = "Prompt refused by hook: fixture rejected";
+    const pending = harness.driver.steerOwned("Refused steering must never reach the model.", steeringOwner);
+    release();
+    await harness.driver.whenIdle();
+    expect(await pending).toEqual({ status: "refused", turn: 1, reason });
+    expect(rows(harness.events(), "loop/inbox").map(row => readLoopInboxMeta(row.meta_json)?.steering?.disposition))
+      .toContainEqual(expect.objectContaining({ status: "refused", turn: 1, reason: "hook-denied" }));
+    expect(rows(harness.events(), "user/message")).toHaveLength(1);
+    expect(rows(harness.events(), "request/header")).toHaveLength(2);
+    expect(lastEnd(harness.events())?.reason).toBe("complete");
+    expect(reset).not.toHaveBeenCalled();
+  });
+});
 
 describe("TurnGuards (unit)", () => {
   it("reads arguments in canonical form and refuses what is not a JSON object", () => {

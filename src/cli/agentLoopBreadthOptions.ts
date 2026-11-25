@@ -22,6 +22,8 @@ import { searxngSearchProvider } from "../tools/builtin/webSearchProviders.js";
 import type { WebSearchProvider } from "../tools/builtin/webSearchTool.js";
 import { describeUntrustedContent } from "../prompt/context/untrustedContentEvidence.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
+import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
+import type { ResumeReport } from "../session/sessionResume.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 
 /**
@@ -30,7 +32,7 @@ import { escapeTerminalControls } from "../utils/terminalEscape.js";
  * them. Kept here so the run command composes them without carrying their rules.
  */
 
-interface RunOutcome { readonly sessionId: string; readonly status: AgentStatus; readonly goalRounds?: GoalRoundsResult; readonly workflow?: WorkflowRunResult; readonly runLimit?: RunLimitBreach; readonly guardStop?: RunLimitBreach }
+interface RunOutcome { readonly sessionId: string; readonly status: AgentStatus; readonly goalRounds?: GoalRoundsResult; readonly workflow?: WorkflowRunResult; readonly runLimit?: RunLimitBreach; readonly guardStop?: RunLimitBreach; readonly resumed?: Pick<ResumeReport, "orphanSessions"> | null }
 
 export const WEB_SEARCH_SEARXNG_HELP = "opt-in web_search provider for workspace tools: a SearXNG JSON origin, also granted under web_search in the signed tools policy";
 
@@ -121,6 +123,10 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
     },
     dispose: () => { process.removeListener("SIGINT", onSigint); if (cancelTimer !== undefined) clearTimeout(cancelTimer); },
     reportRun: (outcome, priorTurnEndings, validationRequested) => {
+      const orphanSessions = outcome.resumed?.orphanSessions;
+      const orphanNotice = orphanSessions === undefined ? {} : { orphanSessions };
+      const warning = sessionOrphanWarning(orphanSessions?.count ?? 0);
+      if (warning !== null) io.error(chalk.yellow(warning));
       const summary = readAgentRunSummary(process.cwd(), outcome.sessionId, outcome.status);
       const ending = outcome.workflow === undefined && outcome.goalRounds === undefined && summary.endings.length > priorTurnEndings
         ? summary.endings.at(-1) : undefined;
@@ -130,13 +136,13 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
       // P2-13: the four execution phases; evidence verification stays pending until `agent-loop verify`.
       const execution = executionStatusFor(process.cwd(), { sessionId: summary.sessionId, admission: "admitted",
         turn: ending?.reason ?? (summary.driverStatus === "failed" ? "error" : null), verified: null });
-      const report = { summary, execution, ending, validationRequested, ...(outcome.runLimit === undefined ? {} : { runLimit: outcome.runLimit }), ...(outcome.guardStop === undefined ? {} : { guardStop: outcome.guardStop }), ...(workflow === undefined ? {} : { workflow }),
+      const report = { summary, execution, ending, validationRequested, ...orphanNotice, ...(outcome.runLimit === undefined ? {} : { runLimit: outcome.runLimit }), ...(outcome.guardStop === undefined ? {} : { guardStop: outcome.guardStop }), ...(workflow === undefined ? {} : { workflow }),
         ...(goal === undefined ? {} : { goalStop: goal.stoppedBy, goalReceiptStates: goalRunReceiptStates(process.cwd(), summary.sessionId) }) };
       const exitCode = runExitCode(report);
       // HP-04: the latest turn's check status at the top level; the exit code does not reflect it (docs: CI reads this).
       const checkStatus = summary.turnChecks?.at(-1)?.status;
       if (context.output?.sink) context.output.sink.result({ ...report, exitCode, ...(goal === undefined ? {} : { goalRounds: goal }) });
-      else io.log(opts.json ? JSON.stringify({ ...summary, ...(checkStatus === undefined ? {} : { checkStatus }), ...(goal === undefined ? {} : { goalRounds: goal, goalReceiptStates: report.goalReceiptStates }), ...(workflow === undefined ? {} : { workflow }), ...(report.runLimit === undefined ? {} : { runLimit: report.runLimit }), ...(report.guardStop === undefined ? {} : { guardStop: report.guardStop }), execution, exitCode }, null, 2) : renderRunSummary(summary));
+      else io.log(opts.json ? escapeTerminalControls(JSON.stringify({ ...summary, ...orphanNotice, ...(checkStatus === undefined ? {} : { checkStatus }), ...(goal === undefined ? {} : { goalRounds: goal, goalReceiptStates: report.goalReceiptStates }), ...(workflow === undefined ? {} : { workflow }), ...(report.runLimit === undefined ? {} : { runLimit: report.runLimit }), ...(report.guardStop === undefined ? {} : { guardStop: report.guardStop }), execution, exitCode }, null, 2)) : renderRunSummary(summary));
       if (!opts.json) {
         // M-01: each tool call of the turn as one line with its recorded result or failure.
         if (!context.output?.sink) for (const line of renderNativeInteractiveToolResults(process.cwd(), summary.sessionId)) io.log(line);

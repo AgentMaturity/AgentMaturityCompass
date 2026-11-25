@@ -25,14 +25,16 @@ afterEach(() => {
 function workspace(): string {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", passphrase);
   vi.stubEnv("AMC_SESSION_STORE", "sqlite");
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-interactive-tasks-"))); roots.push(root);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-interactive-tasks-"))); roots.push(root, checkpoints(root));
   initWorkspace({ workspacePath: root, agentId: "default", trustBoundaryMode: "isolated" });
   mkdirSync(join(root, "credentials"), { mode: 0o700 });
   writeFileSync(join(root, "credentials", "refs.yaml"), "{}\n", { mode: 0o600 });
   return root;
 }
+// AMC_HOME sits inside the workspace, so the control-checkpoint root it implies would too, and that root is refused.
+const checkpoints = (root: string) => `${root}-controls`;
 function environment(root: string): NodeJS.ProcessEnv {
-  return { ...process.env, AMC_SESSION_STORE: "sqlite", AMC_VAULT_PASSPHRASE: passphrase,
+  return { ...process.env, AMC_SESSION_STORE: "sqlite", AMC_VAULT_PASSPHRASE: passphrase, AMC_CONTROL_CHECKPOINT_DIR: checkpoints(root),
     AMC_AGENT_ID: "default", AMC_HOME: join(root, "home"), AMC_TRUST_WORKSPACE: "1", NO_COLOR: "1", FORCE_COLOR: "0", TERM: "dumb" };
 }
 function route(root: string): string[] {

@@ -221,8 +221,9 @@ test("a native session without a signed spill reader grant cannot invoke it", as
 
 // WP34b follows the canonical-schema review process above. The fs schema digest is unchanged.
 // Review optional bash workdir/description and search path through one explicit digest change.
-// SH-TOOLS-04: grep gained fixedStrings, multiline, context, mode and offset; glob gained sortBy. bash is unchanged.
-const BASH_SEARCH_TOOL_SCHEMAS_SHA256 = "ab26f7a69e7845808a20193e704e222e4dd8c86b226e38d673641ffa92a25fb0";
+// SH-TOOLS-04: grep gained fixedStrings, multiline, context, mode and offset; glob gained sortBy.
+// HP-50 appends the one-shot cleanup notice to the bash description. Its argument schema is unchanged.
+const BASH_SEARCH_TOOL_SCHEMAS_SHA256 = "90c9dbca5c86e23276b8eb5098d06a00b67c28700937c85eed35481ba586305e";
 test("the bash and search schemas pin the reviewed WP34b arguments", () => {
   const offered = [bashTool(), ...searchTools()].map(({ name, description, parameters }) => ({ name, description, parameters }))
     .sort((a, b) => a.name.localeCompare(b.name));

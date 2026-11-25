@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { lockVault } from "../src/vault/vault.js";
 import { budgetsPath, initBudgets, loadBudgetsConfig, signBudgetsConfig } from "../src/budgets/budgets.js";
@@ -93,6 +93,33 @@ async function idle(s: NativeTaskService, id: string): Promise<NativeTaskView> {
     await new Promise(done => setTimeout(done, 50));
   }
 }
+
+test.each(["sqlite", "jsonl"] as const)("Studio resume reports unrelated orphan sessions on %s", async backend => {
+  openSessionEventStore(root, backend).close();
+  const s = service();
+  const started = await s.start(actor, input());
+  const completed = await idle(s, started.taskId);
+  const released = await s.release(actor, completed.taskId, completed.revision);
+  expect(released.canResume).toBe(true);
+  expect(released.orphanSessions).toBeUndefined();
+
+  // Simulate interruption between writing the start record and the first signed event.
+  const orphan = "studio-expired-start";
+  const store = openSessionEventStore(root, backend);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1);
+  try {
+    store.startSession({ sessionId: orphan, runtime: "unknown", binaryPath: "test-fixture", binarySha256: "0".repeat(64) });
+  } finally {
+    clock.mockRestore();
+    store.close();
+  }
+
+  const resumed = await s.resume(actor, released.taskId, released.revision);
+  expect(resumed.error).toBeNull();
+  expect(resumed).toMatchObject({ state: "idle", sessionId: released.sessionId, taskId: released.taskId,
+    orphanSessions: { count: 1, sessionIds: [orphan] } });
+  expect(resumed.workspaceWarning).toBe("1 session in this workspace failed its checks. Run amc session verify --orphans to list them.");
+}, 90_000);
 
 test("real stub turns are committed once, survive release/restart/resume and cold verify", async () => {
   const s = service(), request = input("Synthetic first native Studio turn.");
@@ -238,7 +265,7 @@ function movingLedger(ledger: string) {
     return Object.assign(Object.create(Object.getPrototypeOf(stats)), stats, { mtimeMs: stats.mtimeMs + ++bump });
   }) as typeof fs.lstatSync;
   syncBuiltinESMExports();
-  return { move(reads: number) { calls = 3 * reads; }, get pending() { return calls; }, get seen() { return seen; },
+  return { move(reads: number) { calls = 4 * reads; }, get pending() { return calls; }, get seen() { return seen; },
     appendOnCall(n: number, append: () => void) { appendAt = seen + n; write = append; }, get appended() { return write === undefined && appendAt > 0; },
     restore() { fs.lstatSync = real; syncBuiltinESMExports(); } };
 }
@@ -278,8 +305,9 @@ test("a writer appending between Studio's pre-verify read and the verifier makes
   const task = await idle(s, (await s.start(actor, input("Synthetic moved verify."))).taskId);
   const ledger = movingLedger(join(fs.realpathSync(root), ".amc", "evidence.sqlite"));
   try {
-    // Verify reads after close (lstat 1-3), then the pre-verify head (4-6): append as that read finishes.
-    ledger.appendOnCall(6, () => appendForeignSession(root));
+    // Each history read lstats the ledger four times (HP-52 added the lifecycle-record read). Verify reads after close
+    // (lstat 1-4), then the pre-verify head (5-8): append as that read finishes.
+    ledger.appendOnCall(8, () => appendForeignSession(root));
     const verified = await s.verify(actor, task.taskId, 1);
     expect(ledger.appended).toBe(true);
     expect(verified).toMatchObject({ verification: "failed", error: expect.stringContaining("Recorded history changed during verification") });

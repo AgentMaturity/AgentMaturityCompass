@@ -91,6 +91,17 @@ describe("amc-verify reads a session export", () => {
     expect(plainSummary(report)).toContain("Not a pass");
   });
 
+  it("accepts the workspace notice as unsigned context and refuses an unexpected message", () => {
+    const doc = buildSessionExport({ workspace, sessionId: session(true), includeContent: false });
+    const workspaceNotice = { orphanSessionCount: 1, text: "1 session in this workspace failed its checks. Run amc session verify --orphans to list them." };
+    const report = verifyArtifact(bytes({ ...doc, workspaceNotice }), trust());
+    expect(report.integrity.status).toBe("pass");
+    expect(report.warnings).toContainEqual(expect.stringContaining("the workspace notice is unsigned context"));
+    const malformed = { ...doc, workspaceNotice: { ...workspaceNotice, text: "The workspace passed." } };
+    expect(verifyArtifact(bytes(malformed), trust()).integrity.status).toBe("fail");
+    expect(verifySessionExport(malformed, { expectedFingerprint: doc.monitorKeyFingerprint }).ok).toBe(false);
+  });
+
   it("fails a changed row, a removed row and a changed shown text", () => {
     const sessionId = session(true);
     const bundle = exportSessionBundle({ workspace, sessionId });

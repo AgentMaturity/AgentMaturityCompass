@@ -67,11 +67,20 @@ boundary as above; installed-package qualification remains unexecuted.
 
 Call `turn.cancel()` or pass an `AbortSignal` to `session.prompt()`. Cancellation is a request until the result confirms its outcome. Breaking out of the update iterator also requests cancellation. `close()` closes the pipe, waits for the child, and escalates termination if the process does not exit. Forced termination can leave incomplete evidence; the verifier must refuse it.
 
+Call `await turn.steer("Use the staging configuration.")` while that turn is running. Use the turn returned by your own SDK client, which holds the native session writer through its private ACP connection. The runtime screens the text with its prompt-submit hooks and admits up to four submissions per turn, each up to 16 KiB in UTF-8.
+
+For requests that reach the session writer, AMC records up to ten individual admission refusals by surface and reason class. It records the number of further refusals at close. Refusal evidence contains no submitted text. With `AMC_NO_SIGN=1`, the runtime refuses steering and reports that it cannot record a signed refusal.
+When the runtime supports prompt identifiers for steering, the SDK sends the original prompt's request ID so a late message cannot land in a later turn.
+
+The returned `status` is `consumed`, `not-consumed`, or `refused`. A consumed result includes the signed request event ID and the turn number. The other results include a reason. A turn that ends before the text reaches a request returns `not-consumed`. The text expires with that turn. Handle `AMCNativeRefusedError` if the runtime has not advertised the extension, and verify the signed session separately with `verifySession()`.
+
 The client validates protocol identity, reply IDs, frame and output limits, stop reasons and verifier structure. It rejects loading or writer release when the installed runtime does not advertise support. `resumeSession()` never silently creates a different session.
 
 The SDK canonicalizes the fixed workspace directory before starting its native child. Filesystem aliases for that same directory, including macOS temporary-directory aliases, share one workspace identity. A session request for a genuinely different directory is still refused.
 
 For a resumable handoff, finish the prompt and call `await session.release()` before closing the first client. This explicitly releases the signed writer without sealing the session. A later client can call `await nextAgent.resumeSession(sessionId)`; its `history` contains the committed replay separately from new turn updates. Ordinary `close()` retains sealing behavior, so a sealed session cannot be resumed as if it were still open. Existing ownership, signature and recovery rules decide admission. Python exposes the same local-process lifecycle in the canonical `amc_sdk` package.
+
+When a successful resume isolated unrelated sessions with incomplete records, the TypeScript handle's `orphanSessions` field reports their count and IDs. Use `amc session verify --orphans` to see why those sessions failed their checks.
 
 Native continuation checks the recorded ledger prefix and the selected native session while other workspace services may still be running. It validates row hashes, signatures, payloads, receipts and any existing seals, then applies native identity and writer-ownership rules. Missing final seals on unrelated legacy sessions are incomplete evidence for continuation, not a complete archive verdict. The normal cold verifier still requires those final seals; stop and release the relevant writers before requesting a complete archive result.
 
