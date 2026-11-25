@@ -8,13 +8,21 @@
  * - rows: the store's row count M and a digest of row M (id, previous hash, event hash, writer signature);
  * - sessions: the snapshot time T and a digest of every session record sealed before T.
  *
- * The next start checks that row M is still exactly that row and that the sealed records are unchanged, then
- * authenticates only the rows after M (chain link, hash, signature, receipts) and re-judges only the sessions that can
- * have changed: those with rows after M, every unsealed session, every session sealed at or after T and every row whose
- * session record is missing. Their session chains and lifecycle are judged over their complete rows.
+ * - full: the time of the last full pass, which only a full pass records.
  *
- * LIMIT, stated on purpose: a change to rows before the mark, or to a session record sealed before it, is not noticed
- * at start. `amc verify` and `amc agent-loop verify` still check everything. The mark is machine-local, so a store
+ * The next start checks that row M is still exactly that row and that the sealed records are unchanged. It
+ * authenticates row M again in full (payload, event hash, link to row M-1, signature, receipt, and its session's seal),
+ * then the rows after M, and re-judges only the sessions that can have changed: those with rows from M on, every
+ * unsealed session, every session sealed at or after T and every row whose session record is missing. Their session
+ * chains and lifecycle are judged over their complete rows. A pass records the mark only when it authenticated
+ * everything the mark covers: a full pass, or an incremental pass from a mark such passes established.
+ *
+ * The full check runs instead when the workspace or the organisation floor selects it (sessionStartPolicy.ts), or when
+ * the last full pass on this machine is older than FULL_START_MAX_AGE_MS (24 hours).
+ *
+ * LIMIT, stated on purpose: a change to rows before the mark (other than row M), or to a session record sealed before
+ * it, is not noticed by an incremental start. It is found by `amc verify` or `amc agent-loop verify`, by the next full
+ * start (at least daily), or at once with `sessions.startAuthentication: full`. The mark is machine-local, so a store
  * copied to another machine gets one full check there.
  *
  * Anything else takes the full check, never a skip: no mark, an unreadable mark, a changed sealed record, a workspace
@@ -45,13 +53,17 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { ACCEPT_HEAD_COMMAND, readHeadMark, workspaceIdentity } from "./ledgerHeadAnchor.js";
 import { sessionSealVerification } from "./sessionSealVerification.js";
+import { FULL_START_MAX_AGE_MS, startAuthenticationPolicy } from "./sessionStartPolicy.js";
 
 type StartVerdict = Pick<VerifyResult, "chain" | "sessions">;
 interface MarkState { readonly genesis: string; readonly count: number; readonly row: EvidenceEvent; readonly at: number; readonly sealed: readonly SessionRecord[] }
-interface Attempt { readonly verdict?: StartVerdict; readonly state?: MarkState; readonly mismatch?: string }
+interface Attempt { readonly verdict?: StartVerdict; readonly state?: MarkState; readonly mismatch?: string; readonly reason?: string }
 
 /** What the last start on this process did, for tests: "full" or "incremental", and how many rows it authenticated. */
 let lastRun: { readonly mode: "full" | "incremental"; readonly rowsAuthenticated: number } = { mode: "full", rowsAuthenticated: 0 };
+let lastFullReason: string | undefined;
+/** Why the last start on this process took the full check, or undefined after an incremental one. */
+export const lastFullStartReason = () => lastFullReason;
 export const lastStartVerification = () => lastRun;
 
 const rowDigest = (row: EvidenceEvent) => sha256Hex(canonicalize({ id: row.id, prev: row.prev_event_hash, hash: row.event_hash, sig: row.writer_sig }));
@@ -66,10 +78,10 @@ function trustDigest(trust: TrustContext): string {
   }));
 }
 
-function markKeys(workspace: string, trust: TrustContext, genesis: string): { rows: string; sessions: string } {
+function markKeys(workspace: string, trust: TrustContext, genesis: string): { rows: string; sessions: string; full: string } {
   const identity = workspaceIdentity(workspace), { epoch } = readHeadMark(workspace, "sqlite", identity);
   const base = `session-start-verified:sqlite:${workspaceScope(workspace)}:${identity.slice(0, 32)}#${epoch}:${genesis.slice(0, 16)}:${trustDigest(trust).slice(0, 16)}`;
-  return { rows: `${base}:rows`, sessions: `${base}:sessions` };
+  return { rows: `${base}:rows`, sessions: `${base}:sessions`, full: `${base}:full` };
 }
 
 function readMarkState(ledger: Ledger): MarkState | undefined {
@@ -81,13 +93,18 @@ function readMarkState(ledger: Ledger): MarkState | undefined {
   return { genesis, count, row, at, sealed: db.prepare(SEALED_AT).all(at) as SessionRecord[] };
 }
 
-/** Never fails a start: a mark that cannot be raised (read-only home, a concurrent start ahead of this one) stays put. */
-function recordMark(workspace: string, trust: TrustContext, state: MarkState | undefined): void {
+/**
+ * Never fails a start: a mark that cannot be raised (read-only home, a concurrent start ahead of this one) stays put.
+ * Only a pass that authenticated everything the mark covers records it: a full pass, or an incremental pass from a
+ * mark such passes established. Only a full pass records the time of the last full pass.
+ */
+function recordMark(workspace: string, trust: TrustContext, state: MarkState | undefined, full: boolean): void {
   if (state === undefined) return;
   try {
     const keys = markKeys(workspace, trust, state.genesis);
     recordHighWater(keys.rows, state.count, rowDigest(state.row));
     recordHighWater(keys.sessions, state.at, sealedDigest(state.sealed));
+    if (full) recordHighWater(keys.full, state.at, rowDigest(state.row));
   } catch { /* the next start takes the full check */ }
 }
 
@@ -116,9 +133,11 @@ function sessionsToJudge(ledger: Ledger, suffix: readonly EvidenceEvent[], seale
 function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger): Attempt {
   const db = ledger.db;
   const genesis = db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid LIMIT 1").pluck().get() as string | undefined;
-  if (genesis === undefined) return {};
+  if (genesis === undefined) return { reason: "empty-store" };
   const keys = markKeys(workspace, trust, genesis), rowsMark = readHighWater(keys.rows), sessionsMark = readHighWater(keys.sessions);
-  if (rowsMark === null || sessionsMark === null) return {};
+  const fullMark = readHighWater(keys.full);
+  if (rowsMark === null || sessionsMark === null || fullMark === null) return { reason: "no-mark" };
+  if (Date.now() - fullMark.sequence > FULL_START_MAX_AGE_MS) return { reason: "daily-full" };
   const count = db.prepare("SELECT count(*) FROM evidence_events").pluck().get() as number;
   const last = db.prepare("SELECT max(rowid) FROM evidence_events").pluck().get() as number | null;
   // Positions are row ids only in an append-only store whose row ids run 1..count.
@@ -129,16 +148,21 @@ function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger
       + `If you restored an older copy on purpose, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.` };
   }
   if (rowDigest(marked) !== rowsMark.sha256) return { mismatch: `Event ${marked.id} differs from the row this machine verified at position ${rowsMark.sequence}` };
-  if (sealedDigest(db.prepare(SEALED_AT).all(sessionsMark.sequence) as SessionRecord[]) !== sessionsMark.sha256) return {};
+  if (sealedDigest(db.prepare(SEALED_AT).all(sessionsMark.sequence) as SessionRecord[]) !== sessionsMark.sha256) return { reason: "sealed-records-changed" };
 
   const suffix = db.prepare("SELECT * FROM evidence_events WHERE rowid > ? ORDER BY rowid").all(rowsMark.sequence) as EvidenceEvent[];
   const outcomes = hasOptionalLegacyTable(db, "outcome_events") ? db.prepare("SELECT * FROM outcome_events ORDER BY rowid").all() as OutcomeEvent[] : [];
   const receipts = unboundReceiptRowProblems(workspace, { evidence: suffix, outcomes });
   if (receipts === null) return {};
   const errors = [...receipts], known = db.prepare("SELECT 1 FROM evidence_events WHERE event_hash = ? AND rowid <= ? LIMIT 1");
-  verifyEvents(suffix, workspace, errors, undefined, [], undefined, false,
-    { previous: marked.event_hash, knownHash: hash => known.get(hash, rowsMark.sequence) !== undefined });
-  const { rows, records } = sessionsToJudge(ledger, suffix, sessionsMark.sequence);
+  // The marked row is authenticated again in full (payload, event hash, link to its predecessor, signature, receipt),
+  // and its session is judged again with its seal, before the rows after it.
+  const before = rowsMark.sequence === 1 ? "GENESIS"
+    : db.prepare("SELECT event_hash FROM evidence_events WHERE rowid = ?").pluck().get(rowsMark.sequence - 1) as string | undefined;
+  if (before === undefined) return { reason: "no-mark" };
+  verifyEvents([marked, ...suffix], workspace, errors, undefined, [], undefined, false,
+    { previous: before, knownHash: hash => known.get(hash, rowsMark.sequence) !== undefined });
+  const { rows, records } = sessionsToJudge(ledger, [marked, ...suffix], sessionsMark.sequence);
   verifySessionChains(ledger, errors, { trust }, rows);
   const cutover = sessionSealVerification(workspace, "sqlite");
   const lastPositions = new Map((db.prepare("SELECT session_id, max(rowid) AS last FROM evidence_events WHERE session_id IN (SELECT value FROM json_each(?)) GROUP BY session_id")
@@ -150,30 +174,34 @@ function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger
     SESSION_STALE_AFTER_MS, { now: Date.now(), legacyStaleAfterMs: GATEWAY_SESSION_STALE_AFTER_MS }, {}, "continuation");
   verifyRuns(ledger, workspace, errors);
   verifyOutcomeEvents(ledger, workspace, errors);
-  lastRun = { mode: "incremental", rowsAuthenticated: suffix.length };
+  lastRun = { mode: "incremental", rowsAuthenticated: suffix.length + 1 };
   return { verdict: { chain: { ok: errors.length === 0, errors }, sessions }, state: readMarkState(ledger) };
 }
 
 function tryIncremental(workspace: string, trust: TrustContext): Attempt {
-  if (!incrementalEligible(workspace)) return {};
+  const policy = startAuthenticationPolicy(workspace);
+  if (policy.mode === "full") return { reason: `policy:${policy.reason}` };
+  if (!incrementalEligible(workspace)) return { reason: "store-not-eligible" };
   try {
     const ledger = openLedger(workspace, { readonly: true });
     try { return ledger.db.transaction(() => incrementalCheck(workspace, trust, ledger))(); }
     finally { ledger.close(); }
-  } catch { return {}; } // any error on the fast path takes the full check
+  } catch { return { reason: "fast-path-error" }; } // any error on the fast path takes the full check
 }
 
 /** The start's authentication of the existing SQLite history, incremental past this machine's verified mark. */
 export function verifySessionStartHistory(workspace: string, trust: TrustContext): StartVerdict {
   const attempt = tryIncremental(workspace, trust);
   if (attempt.verdict !== undefined) {
-    if (attempt.verdict.chain.ok) recordMark(workspace, trust, attempt.state);
+    lastFullReason = undefined;
+    if (attempt.verdict.chain.ok) recordMark(workspace, trust, attempt.state, false);
     return attempt.verdict;
   }
+  lastFullReason = attempt.mismatch === undefined ? attempt.reason ?? "no-mark" : "marked-row-changed";
   let state: MarkState | undefined, rowsAuthenticated = 0;
   const full = verifyNativeSessionStart(workspace, { trust, onVerifiedLedger: ledger => { state = readMarkState(ledger); rowsAuthenticated = state?.count ?? 0; } });
   lastRun = { mode: "full", rowsAuthenticated };
   const errors = attempt.mismatch === undefined ? full.chain.errors : [attempt.mismatch, ...full.chain.errors];
-  if (errors.length === 0) recordMark(workspace, trust, state);
+  if (errors.length === 0) recordMark(workspace, trust, state, true);
   return { chain: { ok: errors.length === 0, errors }, sessions: full.sessions };
 }

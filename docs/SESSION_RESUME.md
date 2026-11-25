@@ -217,17 +217,35 @@ trust list that has expired or cannot be read, also refuse the start (see "Keep 
 [TRUST_LIST.md](TRUST_LIST.md)).
 
 After a SQLite start authenticates the history, this machine records how far it got in its high-water store
-(`session-start-verified:...` in `<AMC home>/state/high-water.json`). The record holds the row count with a digest of
-the last row, and a digest of the session records sealed by then. The next start checks that the marked row is
-unchanged and that the sealed records are unchanged. It then authenticates only the rows written since, and judges
-again only the sessions that can have changed. On a 50,001-row store the first start took about 8.1 s and each later
-start about 40 ms. Anything uncertain takes the full check: no mark, an altered record of sealed sessions, a store
-with another first row, a new trust pin, distrust or revocation, `amc session accept-head`, a provider-bound
-`ledger-row` or receipt key, or an error on the fast path. If the marked row is gone or different, the start refuses
-and names that row.
+(`session-start-verified:...` in `<AMC home>/state/high-water.json`). The record holds three things: the row count with
+a digest of the last row, a digest of the session records sealed by then, and the time of the last full pass. The next
+start checks that the marked row and the sealed records are unchanged. It authenticates the marked row again in full
+(payload, event hash, link to the previous row, signature, receipt and its session's seal), then the rows written
+since, and judges again only the sessions that can have changed. A pass raises the mark only when it authenticated
+everything the mark covers. If the marked row is gone or different, or its content no longer hashes to its own event
+hash, the start refuses and names that row.
 
-The limit is deliberate. A change to rows before the mark, or to a session record sealed before it, is not noticed at
-start. `amc verify` and `amc agent-loop verify` still check everything. The mark is per machine, so a store copied to
+The full check runs instead in these cases:
+
+- the workspace's signed `.amc/amc.config.yaml` sets `sessions: { startAuthentication: full }`;
+- the organisation floor sets `sessions: { startAuthentication: full }`;
+- the last full pass on this machine is older than `FULL_START_MAX_AGE_MS`, which is 24 hours;
+- there is no mark, the record of sealed sessions changed, or the store has another first row;
+- a trust pin, distrust or revocation changed, or `amc session accept-head` ran;
+- the workspace has a provider-bound `ledger-row` or receipt key;
+- the fast path hit an error.
+
+Choosing `full` needs no signature, because it only adds checks. A config whose signature exists but no longer
+verifies, or a `sessions` value AMC cannot read, also gives `full`.
+
+Measured on a 50,001-row synthetic store on a shared development machine: a full start took 8.1 to 9.4 s. One
+incremental authentication took 23 to 148 ms, and a whole incremental session open 40 to 113 ms. The spread follows the
+machine's load.
+
+The trade is deliberate. An incremental start does not notice a change to rows before the mark (other than the marked
+row), or to a session record sealed before it. Such a change is found by `amc verify` or `amc agent-loop verify`, which
+always check everything. It is also found by the next full start, which happens at least every 24 hours on each
+machine, or at once when `sessions.startAuthentication` is `full`. The mark is per machine, so a store copied to
 another machine gets one full check there.
 
 JSONL has one writer per workspace, not one per session. All current JSONL writers
