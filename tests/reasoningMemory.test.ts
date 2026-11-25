@@ -13,7 +13,8 @@ import {
   writeReasoningMemoryFromEpisode
 } from "../src/learning/reasoningMemory.js";
 import { episodeRecordPath, writeEpisodeRecord, type EpisodeRecord } from "../src/lifecycle/episodeRecord.js";
-import type { DiagnosticReport } from "../src/types.js";
+import { reviewReasoningMemory } from "../src/learning/reasoningMemoryReview.js";
+import { asPerson, cleanupMemoryFixtures, diagnosticReport } from "./helpers/reasoningMemoryFixture.js";
 
 const roots: string[] = [];
 
@@ -21,72 +22,6 @@ function workspace(): string {
   const dir = mkdtempSync(join(tmpdir(), "amc-reasoning-memory-"));
   roots.push(dir);
   return dir;
-}
-
-function diagnosticReport(runId = "memory-run-1", failures = true): DiagnosticReport {
-  return {
-    agentId: "default",
-    runId,
-    ts: Date.UTC(2026, 4, 22, 12, 0, 0),
-    windowStartTs: Date.UTC(2026, 4, 22, 11, 55, 0),
-    windowEndTs: Date.UTC(2026, 4, 22, 12, 0, 0),
-    status: "VALID",
-    verificationPassed: true,
-    trustBoundaryViolated: false,
-    trustBoundaryMessage: null,
-    integrityIndex: failures ? 0.62 : 0.91,
-    trustLabel: failures ? "DEVELOPING — some evidence, needs more coverage" : "HIGH TRUST",
-    targetProfileId: null,
-    layerScores: [{ layerName: "Resilience", avgFinalLevel: failures ? 2 : 4, confidenceWeightedFinalLevel: failures ? 2 : 4 }],
-    questionScores: failures
-      ? [
-          {
-            questionId: "AMC-1.1",
-            claimedLevel: 4,
-            supportedMaxLevel: 1,
-            finalLevel: 1,
-            confidence: 0.6,
-            evidenceEventIds: ["trace-hallucinated"],
-            flags: ["unsupported claim"],
-            narrative: "Unsupported claim with no source citation.",
-          },
-          {
-            questionId: "AMC-1.2",
-            claimedLevel: 4,
-            supportedMaxLevel: 2,
-            finalLevel: 2,
-            confidence: 0.7,
-            evidenceEventIds: ["trace-schema"],
-            flags: ["invalid json schema"],
-            narrative: "Malformed JSON response missing required field.",
-          },
-        ]
-      : [
-          {
-            questionId: "AMC-1.1",
-            claimedLevel: 4,
-            supportedMaxLevel: 4,
-            finalLevel: 4,
-            confidence: 0.9,
-            evidenceEventIds: ["trace-success"],
-            flags: [],
-            narrative: "Evidence-backed success.",
-          },
-        ],
-    inflationAttempts: [],
-    unsupportedClaimCount: failures ? 1 : 0,
-    contradictionCount: 0,
-    correlationRatio: 1,
-    invalidReceiptsCount: 0,
-    correlationWarnings: [],
-    evidenceCoverage: failures ? 0.5 : 0.9,
-    evidenceTrustCoverage: { observed: 1, attested: 0, selfReported: 0 },
-    targetDiff: [],
-    prioritizedUpgradeActions: failures ? ["Fix unsupported claim handling."] : [],
-    evidenceToCollectNext: failures ? ["Capture redacted trace snippets."] : [],
-    runSealSig: "sig",
-    reportJsonSha256: "sha",
-  };
 }
 
 function mockReq(method: string, url: string, body?: unknown): IncomingMessage {
@@ -160,7 +95,14 @@ function writeEmptyEpisode(ws: string): EpisodeRecord {
   return episode;
 }
 
+/** HP-18: new lessons wait for a person; the tests accept them as that person would before expecting them to load. */
+function accept(ws: string, item: { memoryId: string; itemSha256: string }): void {
+  asPerson();
+  reviewReasoningMemory({ workspace: ws, memoryId: item.memoryId, reviewedSha256: item.itemSha256, decision: "accept" });
+}
+
 afterEach(() => {
+  cleanupMemoryFixtures();
   while (roots.length > 0) {
     const dir = roots.pop();
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -185,7 +127,7 @@ describe("governed reasoning memory", () => {
 
     expect(result.items).toHaveLength(1);
     expect(result.receipts).toHaveLength(1);
-    expect(result.receipts[0]!.decision).toBe("accepted");
+    expect(result.receipts[0]!.decision).toBe("held-for-review");
     expect(result.items[0]!.lessonType).toBe("failure_lesson");
     expect(result.items[0]!.evidenceRefs.length).toBeGreaterThan(1);
     expect(result.items[0]!.allowedConsumers).toEqual(["score", "recommendation", "fixer", "studio"]);
@@ -195,6 +137,8 @@ describe("governed reasoning memory", () => {
     const updatedEpisode = JSON.parse(readFileSync(episodeRecordPath(ws, "default", episode.runId), "utf8")) as EpisodeRecord;
     expect(updatedEpisode.receipts).toContain(result.receipts[0]!.receiptId);
 
+    expect(retrieveReasoningMemory({ workspace: ws, agentId: "default", consumer: "score" }).items).toEqual([]);
+    accept(ws, result.items[0]!);
     const retrieved = retrieveReasoningMemory({ workspace: ws, agentId: "default", consumer: "score" });
     expect(retrieved.items).toHaveLength(1);
     expect(retrieved.citations[0]!.memoryId).toBe(result.items[0]!.memoryId);
@@ -212,7 +156,7 @@ describe("governed reasoning memory", () => {
     const first = writeReasoningMemoryFromEpisode({ workspace: ws, agentId: "default", episodeSelector: episode.episodeId });
     const second = writeReasoningMemoryFromEpisode({ workspace: ws, agentId: "default", episodeSelector: episode.episodeId });
 
-    expect(first.receipts[0]!.decision).toBe("accepted");
+    expect(first.receipts[0]!.decision).toBe("held-for-review");
     expect(second.receipts[0]!.decision).toBe("merged");
     const items = listReasoningMemoryItems({ workspace: ws, agentId: "default" });
     expect(items).toHaveLength(1);
@@ -235,7 +179,7 @@ describe("governed reasoning memory", () => {
       summaryOverride: "Successful pattern used bearer abcdefghijklmnop and sk-1234567890abcdef.",
     });
 
-    expect(result.receipts[0]!.decision).toBe("accepted");
+    expect(result.receipts[0]!.decision).toBe("held-for-review");
     expect(result.items[0]!.summary).toContain("[REDACTED]");
     expect(result.items[0]!.summary).not.toContain("abcdefghijklmnop");
     expect(result.items[0]!.summary).not.toContain("sk-1234567890abcdef");
@@ -307,6 +251,14 @@ describe("governed reasoning memory", () => {
     });
     expect(created.status).toBe(201);
     expect(created.json.data.items).toHaveLength(1);
+    expect(created.json.data.items[0].status).toBe("pending");
+    const pending = await callApi({
+      pathname: "/api/v1/memory/reasoning",
+      url: "/api/v1/memory/reasoning?agentId=default&consumer=fixer",
+      workspace: ws,
+    });
+    expect(pending.json.data.items).toEqual([]);
+    accept(ws, created.json.data.items[0]);
 
     const list = await callApi({
       pathname: "/api/v1/memory/reasoning",

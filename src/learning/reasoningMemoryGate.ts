@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { normalizeAgentId } from "../fleet/paths.js";
 import { openLedger, verifyEvidenceEventIntegrity } from "../ledger/ledger.js";
 import { artifactSigPath, readAndVerifyArtifactFileSignature } from "../lifecycle/artifactSignature.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -20,6 +21,20 @@ export const REVIEW_SESSION_PREFIX = "memory-review-";
 export const BASELINE_SESSION_PREFIX = "memory-baseline-";
 const MAX_ROWS = 20_000;
 const MAX_ROW_BYTES = 1024 * 1024;
+/** Item files are read without following a link and only up to this size; anything else is held as unreadable. */
+export const MAX_ITEM_BYTES = 1024 * 1024;
+const MAX_SIG_BYTES = 64 * 1024;
+export const MISPLACED_REASON = "the item's ID or agent does not match its file name and folder";
+
+/**
+ * An item belongs in the file it was read from only when its ID is one AMC writes, the file is named after it and it
+ * names this agent. Anything else (a copy under another name or in another agent's folder, an ID that climbs out of the
+ * folder) is never loaded, merged or re-saved, because saving builds the path from those fields.
+ */
+export function itemBelongsTo(agentId: string, file: string, item: ReasoningMemoryItem): boolean {
+  if (!/^mem_[a-f0-9]{16}$/.test(item.memoryId) || basename(file) !== `${item.memoryId}.json`) return false;
+  try { return normalizeAgentId(item.agentId) === agentId; } catch { return false; }
+}
 
 export interface HeldReasoningMemory { memoryId: string | null; file: string; status: string; reason: string; item: ReasoningMemoryItem | null }
 export interface ReasoningMemoryEntry { file: string; item: ReasoningMemoryItem | null }
@@ -41,7 +56,7 @@ export const approvalKey = (agentId: string, memoryId: string) => `${agentId}\0$
 /** Signed memory rows, verified through the ledger chain up to the newest one. Throws when they cannot be verified. */
 export function readMemoryApprovals(workspace: string): Approvals {
   const out: Approvals = { approved: new Map(), reviewed: new Set(), baselineAgents: new Set() };
-  if (!existsSync(join(workspace, ".amc"))) return out;
+  if (!existsSync(join(workspace, ".amc", "evidence.sqlite"))) return out; // no ledger: nothing was ever approved
   const ledger = openLedger(workspace, { readonly: true });
   try {
     const rows = ledger.db.prepare(
@@ -82,9 +97,12 @@ export function readMemoryApprovals(workspace: string): Approvals {
 export function itemIntegrityProblem(workspace: string, file: string, item: ReasoningMemoryItem): string | null {
   if (reasoningMemoryDigest(item) !== item.itemSha256) return "the item does not match its own digest (edited after it was written)";
   if (!existsSync(artifactSigPath(file))) return null;
-  const signature = readAndVerifyArtifactFileSignature({ workspace, path: file, artifactKind: "reasoning-memory-item" });
+  const signature = verifyItemSignature(workspace, file);
   return signature.valid ? null : `the item's artifact signature does not verify (${signature.reason ?? "invalid"})`;
 }
+
+const verifyItemSignature = (workspace: string, file: string) => readAndVerifyArtifactFileSignature({ workspace, path: file,
+  artifactKind: "reasoning-memory-item", maxArtifactBytes: MAX_ITEM_BYTES, maxSignatureBytes: MAX_SIG_BYTES });
 
 /** Split an agent's item files into the ones that may load and the ones held, with the reason for each. */
 export function gateReasoningMemory(workspace: string, agentId: string, entries: readonly ReasoningMemoryEntry[]):
@@ -96,6 +114,10 @@ export function gateReasoningMemory(workspace: string, agentId: string, entries:
   try { approvals = readMemoryApprovals(workspace); } catch (error) { approvalError = error instanceof Error ? error.message : String(error); }
   for (const { file, item } of entries) {
     if (!item) { held.push({ memoryId: null, file, status: "unreadable", reason: "the item file cannot be read or parsed", item: null }); continue; }
+    if (!itemBelongsTo(agentId, file, item)) {
+      if (item.status === "pending" || item.status === "active") held.push({ memoryId: item.memoryId, file, status: "misplaced", reason: MISPLACED_REASON, item });
+      continue;
+    }
     if (item.status === "pending") { held.push({ memoryId: item.memoryId, file, status: "pending", reason: "waiting for a person's review", item }); continue; }
     if (item.status !== "active") continue; // rejected, expired and merged items never load and need no review.
     const hold = (reason: string) => held.push({ memoryId: item.memoryId, file, status: "active-unverified", reason, item });
@@ -114,5 +136,5 @@ export function gateReasoningMemory(workspace: string, agentId: string, entries:
 
 /** True only when the item has an artifact signature file that verifies against the workspace key. */
 export function hasVerifyingSignature(workspace: string, file: string): boolean {
-  return existsSync(artifactSigPath(file)) && readAndVerifyArtifactFileSignature({ workspace, path: file, artifactKind: "reasoning-memory-item" }).valid;
+  return existsSync(artifactSigPath(file)) && verifyItemSignature(workspace, file).valid;
 }

@@ -1,6 +1,6 @@
 import { redactWorkspacePath } from "../utils/workspacePathRedaction.js";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
+import { closeSync, constants, existsSync, openSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type EnforceResourceKind } from "../enforce/resourceManifest.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
@@ -11,9 +11,10 @@ import {
   type EpisodeRecord
 } from "../lifecycle/episodeRecord.js";
 import { canonicalize } from "../utils/json.js";
+import { boundedRead } from "../utils/boundedRead.js";
 import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { gateReasoningMemory, itemIntegrityProblem, type ReasoningMemoryEntry } from "./reasoningMemoryGate.js";
+import { gateReasoningMemory, itemBelongsTo, itemIntegrityProblem, MAX_ITEM_BYTES, type ReasoningMemoryEntry } from "./reasoningMemoryGate.js";
 
 export type ReasoningMemoryLessonType = "success_pattern" | "failure_lesson";
 export type ReasoningMemoryPrivacyClass = "public" | "internal" | "restricted";
@@ -338,25 +339,40 @@ function gatesForCandidate(input: {
   ];
 }
 
+const ITEM_STRINGS = ["memoryId", "agentId", "status", "summary", "lessonType", "createdAt", "updatedAt", "expiresAt", "fingerprint", "itemSha256"] as const;
+const ITEM_ARRAYS = ["sourceEpisodeIds", "evidenceRefs", "allowedConsumers"] as const;
+
+/**
+ * HP-18: an item file is agent-writable, so it is read once, without following a link (or blocking on a FIFO), up to
+ * MAX_ITEM_BYTES, and only an object with the fields every reader uses counts as an item. Anything else is null.
+ */
 function loadItemFile(path: string): ReasoningMemoryItem | null {
   try {
-    return JSON.parse(readUtf8(path)) as ReasoningMemoryItem;
+    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    let bytes: Buffer;
+    try { bytes = boundedRead(fd, MAX_ITEM_BYTES); } finally { closeSync(fd); }
+    const item = JSON.parse(bytes.toString("utf8")) as Record<string, unknown> | null;
+    const shaped = typeof item === "object" && item !== null && !Array.isArray(item)
+      && ITEM_STRINGS.every((key) => typeof item[key] === "string") && ITEM_ARRAYS.every((key) => Array.isArray(item[key]));
+    return shaped ? item as unknown as ReasoningMemoryItem : null;
   } catch {
     return null;
   }
 }
 
+/** Writes the item and signs exactly the bytes written, so a file swapped in between is never signed with the workspace key. */
 function saveItem(workspace: string, item: ReasoningMemoryItem): ReasoningMemoryItem {
   const agentId = resolveAgentId(workspace, item.agentId);
-  ensureDir(itemsDir(workspace, agentId));
-  const path = itemPath(workspace, agentId, item.memoryId);
-  writeFileAtomic(path, `${JSON.stringify(item, null, 2)}\n`, 0o644);
-  const signed = trySignArtifactFile({ workspace, path, artifactKind: "reasoning-memory-item" });
-  const signedItem = signed ? { ...item, signaturePath: signed.sigPath } : item;
-  if (signed) {
-    writeFileAtomic(path, `${JSON.stringify(signedItem, null, 2)}\n`, 0o644);
-    trySignArtifactFile({ workspace, path, artifactKind: "reasoning-memory-item" });
-  }
+  const path = reasoningMemoryItemFile(workspace, agentId, item.memoryId);
+  const write = (value: ReasoningMemoryItem) => {
+    const bytes = Buffer.from(`${JSON.stringify(value, null, 2)}\n`, "utf8");
+    writeFileAtomic(path, bytes, 0o644);
+    return trySignArtifactFile({ workspace, path, artifactKind: "reasoning-memory-item", bytes });
+  };
+  const signed = write(item);
+  if (!signed) return item;
+  const signedItem = { ...item, signaturePath: signed.sigPath };
+  write(signedItem);
   return signedItem;
 }
 
@@ -541,12 +557,9 @@ export function listReasoningMemoryItems(input: {
   limit?: number;
 }): ReasoningMemoryItem[] {
   const agentId = resolveAgentId(input.workspace, input.agentId ?? "default");
-  const dir = itemsDir(input.workspace, agentId);
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((entry) => entry.endsWith(".json"))
-    .map((entry) => loadItemFile(join(dir, entry)))
-    .filter((item): item is ReasoningMemoryItem => item !== null)
+  // HP-18: an item that does not belong in its file is never merged into, expired or re-saved (saving builds the path from it).
+  return listReasoningMemoryEntries(input.workspace, agentId)
+    .flatMap(({ file, item }) => item && itemBelongsTo(agentId, file, item) ? [item] : [])
     .filter((item) => input.includeExpired || item.status !== "expired")
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, input.limit ?? Number.POSITIVE_INFINITY);
@@ -580,10 +593,11 @@ export function loadReasoningMemoryItem(input: {
   selector: string;
 }): ReasoningMemoryItem {
   const agentId = resolveAgentId(input.workspace, input.agentId ?? "default");
-  const directPath = itemPath(input.workspace, agentId, input.selector);
-  if (existsSync(directPath)) {
-    const item = loadItemFile(directPath);
-    if (item) return item;
+  // Only an exact memory ID names a file directly; any other selector is matched against the listed items.
+  if (/^mem_[a-f0-9]{16}$/.test(input.selector)) {
+    const directPath = itemPath(input.workspace, agentId, input.selector);
+    const item = existsSync(directPath) ? loadItemFile(directPath) : null;
+    if (item && itemBelongsTo(agentId, directPath, item)) return item;
   }
   const found = listReasoningMemoryItems({ workspace: input.workspace, agentId, includeExpired: true })
     .find((item) =>

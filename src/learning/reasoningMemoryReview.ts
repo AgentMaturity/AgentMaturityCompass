@@ -7,8 +7,8 @@ import { canonicalize } from "../utils/json.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import { listReasoningMemoryEntries, reasoningMemoryItemFile, reviewedReasoningMemoryItem, saveReviewedReasoningMemoryItem,
   type ReasoningMemoryItem } from "./reasoningMemory.js";
-import { BASELINE_AUDIT_TYPE, BASELINE_SESSION_PREFIX, approvalKey, gateReasoningMemory, hasVerifyingSignature, itemIntegrityProblem, readMemoryApprovals, REVIEW_AUDIT_TYPE,
-  REVIEW_SESSION_PREFIX, type HeldReasoningMemory } from "./reasoningMemoryGate.js";
+import { BASELINE_AUDIT_TYPE, BASELINE_SESSION_PREFIX, approvalKey, gateReasoningMemory, hasVerifyingSignature, itemBelongsTo, itemIntegrityProblem,
+  MISPLACED_REASON, readMemoryApprovals, REVIEW_AUDIT_TYPE, REVIEW_SESSION_PREFIX, type HeldReasoningMemory } from "./reasoningMemoryGate.js";
 
 /**
  * HP-18: a person's review of agent-derived reasoning memory. `amc memory show <id>` prints the item's digest; accept
@@ -72,8 +72,7 @@ export function previewExistingReasoningMemory(workspace: string, agentId?: stri
   const { reviewed } = readMemoryApprovals(workspace); // unverifiable records refuse the listing
   for (const { file, item } of listReasoningMemoryEntries(workspace, agent)) {
     if (!item || item.status !== "active") continue;
-    const problem = !/^mem_[a-f0-9]{16}$/.test(String(item.memoryId)) ? "the item ID is not one AMC writes"
-      : item.agentId !== agent ? "the item names another agent"
+    const problem = !itemBelongsTo(agent, file, item) ? MISPLACED_REASON
       : reviewed.has(approvalKey(agent, item.memoryId)) ? "a person already decided this item; the list never overrides that decision"
       : itemIntegrityProblem(workspace, file, item)
       ?? (hasVerifyingSignature(workspace, file) ? null : "the item has no verifying artifact signature; accept it on its own");
