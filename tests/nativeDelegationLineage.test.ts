@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync, unlinkSync } from "node:fs";
+import { cpSync, mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -26,6 +26,7 @@ import { rotatePurposeKeys } from "../src/keys/purposeKeys.js";
 import { getPublicKeyHistory } from "../src/crypto/keys.js";
 import { cleanupReceiptAuthorityFixtures, makeReceiptAuthorityFixture } from "./helpers/receiptAuthorityFixture.js";
 import { publicPem } from "./keys/providerFakes.js";
+import { operatorTrustHome, workspaceKeyPem } from "./helpers/trustContext.js";
 import { getPurposeKeyHistory, getSigningKey, getSigningPublicKeyPem } from "../src/keys/signingKeys.js";
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../src/llm/adapter/llmRuntime.js";
@@ -407,6 +408,12 @@ describe("native delegation has one signed lineage", () => {
     const f = makeReceiptAuthorityFixture();
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(f.root, "controls"));
     await f.own(); // Actual internal owner admission; ordinary file rotations retain broad monitor membership.
+    // A generic SQLite session start now authenticates the existing history under the operator's trust (cx-orphan-repair,
+    // 71d038e00), so the operator pins the provider-held receipt keys, as f.trust() does for explicit verifiers.
+    const operatorHome = operatorTrustHome([{ publicKeyPem: publicPem(f.a), purposes: ["receipt"] }, { publicKeyPem: publicPem(f.b), purposes: ["receipt"] },
+      { publicKeyPem: workspaceKeyPem(f.workspace, "monitor"), purposes: ["ledger-row"] },
+      { publicKeyPem: workspaceKeyPem(f.workspace, "auditor"), purposes: ["artifact-seal", "revocation-list", "config-signature"] }]);
+    cpSync(join(operatorHome, "trust"), join(f.root, "home", "trust"), { recursive: true }); rmSync(operatorHome, { recursive: true, force: true });
     const receiptKeys = getPurposeKeyHistory(f.workspace, "receipt"), monitorKeys = getPublicKeyHistory(f.workspace, "monitor");
     expect(receiptKeys).toContain(publicPem(f.a)); expect(monitorKeys).not.toContain(publicPem(f.a));
     const realSign = purposeProviders.signWithPurposeKey;

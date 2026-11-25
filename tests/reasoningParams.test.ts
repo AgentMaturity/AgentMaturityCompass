@@ -1,7 +1,7 @@
 /**
  * SH-PROVIDERS-02: reasoning controls mapped per native provider, refused where the wire is not decoded.
  *
- * Mutation checks: remove the Anthropic `tools !== "none"` refusal → (2) fails; remove the budget bound → (2) fails;
+ * Mutation checks: remove the budget bound → (2) fails;
  * let the default branch pass `reasoning_effort` through for openai → (5) fails; drop Gemini's both-given refusal → (3) fails;
  * drop the Anthropic effort vocabulary check → (2) fails on "HIGH"; send adaptive for a budget → (2) fails.
  */
@@ -9,7 +9,10 @@ import { describe, expect, test } from "vitest";
 import { nativeRouteFor, paramsFor } from "../src/cli-agent-options.js";
 import { reasoningParamsFor } from "../src/llm/reasoningParams.js";
 import { geminiParams } from "../src/llm/providers/geminiContract.js";
-import { assertRequestCapabilities, ANTHROPIC_CAPABILITIES, LlmCapabilityError } from "../src/llm/adapter/providerCapabilities.js";
+import { assertRequestCapabilities, ANTHROPIC_CAPABILITIES } from "../src/llm/adapter/providerCapabilities.js";
+import { anthropicMessagesEncoderV4 } from "../src/llm/request/anthropicMessagesEncoderV4.js";
+import { anthropicMessagesEncoderV6 } from "../src/llm/request/anthropicMessagesEncoderV6.js";
+import { RequestEncodingError } from "../src/llm/request/requestSpec.js";
 import { parseRequestHeaderMeta } from "../src/session/requestHeaderMeta.js";
 import { drain, runtimeHarness } from "./helpers/fixtureProviderHarness.js";
 import { anthropicTextStream } from "./helpers/llmStubUpstream.js";
@@ -21,7 +24,7 @@ describe("SH-PROVIDERS-02 reasoning params", () => {
     for (const id of ["anthropic", "openai", "gemini", "ollama", "deepseek", "groq", "stub"]) expect(reasoningParamsFor(id, {}, ctx)).toEqual({});
   });
 
-  test("(2) Anthropic: adaptive or a bounded manual budget, tools-free; effort verbatim; disabled is explicit", () => {
+  test("(2) Anthropic: adaptive or a bounded manual budget, with or without tools; effort verbatim; disabled is explicit", () => {
     expect(reasoningParamsFor("anthropic", { thinking: "enabled", thinkingBudget: "2048" }, ctx)).toEqual({ thinking: { type: "enabled", budget_tokens: 2048 } });
     expect(reasoningParamsFor("anthropic", { thinking: "disabled" }, ctx)).toEqual({ thinking: { type: "disabled" } });
     // Opus fix: Claude 4.7 and later reject manual thinking with a 400, so enabled without a budget is adaptive thinking,
@@ -31,13 +34,15 @@ describe("SH-PROVIDERS-02 reasoning params", () => {
     expect(reasoningParamsFor("anthropic", { thinkingBudget: "2048", reasoningEffort: "low" }, ctx)).toEqual({ thinking: { type: "enabled", budget_tokens: 2048 }, output_config: { effort: "low" } });
     // Effort alone asks for no thinking block, so it is admitted beside tools; thinking is not.
     expect(reasoningParamsFor("anthropic", { reasoningEffort: "xhigh" }, { maxTokens: 4096, tools: "workspace" })).toEqual({ output_config: { effort: "xhigh" } });
-    expect(() => reasoningParamsFor("anthropic", { thinking: "enabled" }, { maxTokens: 4096, tools: "workspace" })).toThrow(/only with --tools none/);
+    // HP-53 removed the tools-free refusal on purpose: anthropic-messages@6 sends the current turn's signed thinking back
+    // within a tool-use turn, so thinking is admitted beside tools.
+    expect(reasoningParamsFor("anthropic", { thinking: "enabled" }, { maxTokens: 4096, tools: "workspace" })).toEqual({ thinking: { type: "adaptive" } });
     expect(() => reasoningParamsFor("anthropic", { reasoningEffort: "HIGH" }, ctx)).toThrow(/low, medium, high, xhigh, max/);
     expect(() => reasoningParamsFor("anthropic", { thinking: "disabled", thinkingBudget: "2048" }, ctx)).toThrow(/takes no --thinking-budget/);
     expect(() => reasoningParamsFor("anthropic", { thinking: "enabled", thinkingBudget: "512" }, ctx)).toThrow(/at least 1024/);
     expect(() => reasoningParamsFor("anthropic", { thinking: "enabled", thinkingBudget: "4096" }, ctx)).toThrow(/below --max-tokens/);
-    expect(() => reasoningParamsFor("anthropic", { thinking: "enabled", thinkingBudget: "2048" }, { maxTokens: 4096, tools: "workspace" })).toThrow(/only with --tools none/);
-    expect(() => reasoningParamsFor("anthropic", { thinking: "enabled", thinkingBudget: "2048" }, { maxTokens: 4096 })).toThrow(/only with --tools none/);
+    expect(reasoningParamsFor("anthropic", { thinking: "enabled", thinkingBudget: "2048" }, { maxTokens: 4096, tools: "workspace" })).toEqual({ thinking: { type: "enabled", budget_tokens: 2048 } });
+    expect(reasoningParamsFor("anthropic", { thinking: "enabled", thinkingBudget: "2048" }, { maxTokens: 4096 })).toEqual({ thinking: { type: "enabled", budget_tokens: 2048 } });
     expect(() => reasoningParamsFor("anthropic", { thinking: "maybe" }, ctx)).toThrow(/enabled or disabled/);
     expect(() => reasoningParamsFor("anthropic", { thinking: "enabled", thinkingBudget: "12abc" }, ctx)).toThrow(/non-negative integer/);
     // paramsFor keeps the Anthropic default shape and merges the mapping; admission needs thinking output for adaptive.
@@ -49,10 +54,16 @@ describe("SH-PROVIDERS-02 reasoning params", () => {
       messages: [{ role: "user", parts: [{ kind: "text", text: "q" }] }] })).not.toThrow();
   });
 
-  test("(2b) a recorded thinking block is refused at prepare on a later Anthropic turn, before spend (thinking-replay unsupported)", () => {
-    expect(() => assertRequestCapabilities(ANTHROPIC_CAPABILITIES, { model: "m", system: null, tools: null, params: { thinking: { type: "enabled", budget_tokens: 2048 } },
-      messages: [{ role: "user", parts: [{ kind: "text", text: "q" }] }, { role: "assistant", parts: [{ kind: "thinking", text: "..." }] },
-        { role: "user", parts: [{ kind: "text", text: "again" }] }] })).toThrow(LlmCapabilityError);
+  // HP-53: admission now marks Anthropic thinking replay supported (signed parts); the refusal of a thinking block that
+  // has no recorded signature moved into anthropic-messages@6, still before any request is sent.
+  test("(2b) a recorded thinking block without its signature is refused by the encoder on a later Anthropic turn, before spend", () => {
+    const request = { model: "m", system: null, tools: null, params: { thinking: { type: "enabled", budget_tokens: 2048 } },
+      messages: [{ role: "user" as const, parts: [{ kind: "text" as const, text: "q" }] }, { role: "assistant" as const, parts: [{ kind: "thinking" as const, text: "..." }] },
+        { role: "user" as const, parts: [{ kind: "text" as const, text: "again" }] }] };
+    expect(() => assertRequestCapabilities(ANTHROPIC_CAPABILITIES, request)).not.toThrow();
+    expect(() => anthropicMessagesEncoderV6.encode(request)).toThrow(RequestEncodingError);
+    expect(() => anthropicMessagesEncoderV6.encode(request)).toThrow(/no recorded provider signature/);
+    expect(() => anthropicMessagesEncoderV4.encode(request)).toThrow(RequestEncodingError);
   });
 
   test("(2c) the Anthropic mapping reaches the wire and the signed header unchanged", async () => {

@@ -189,14 +189,20 @@ describe("P0-27 signed budget evidence integrity and native failure projection",
   ])("%s evidence names its actual offending row and refuses before transport", async (name, field, value) => {
     const row = controlRow();
     expect(readBudgetEvents(workspace).map(event => event.id)).toEqual([row.id]);
+    // The session opens before the damage: since the seal cutover lane (71d038e00) a generic SQLite start after a bound
+    // seal authenticates the whole history first, so a session opened after the damage is refused earlier still.
+    const upstream = stubUpstream([response]);
+    const run = request(upstream);
     fault("evidence_events", field, value, row.id);
     let readerError: unknown;
     try { readBudgetEvents(workspace); } catch (error) { readerError = error; }
     expect(readerError).toBeInstanceOf(BudgetEvidenceIntegrityError);
     expect((readerError as Error).message).toContain(row.id);
     if (value === "unsigned") expect((readerError as Error).message).toContain('literal "unsigned"');
-    const upstream = stubUpstream([response]);
-    const run = request(upstream);
+    const late = new SessionService(workspace);
+    expect(() => late.open({ agentId: "default", harnessVersion: "p0-27-qualified-fixture", compositionDigest: "p0-27-fixture", policyDigest: "p0-27-fixture" }))
+      .toThrow("Native session start refused: existing history failed authentication.");
+    late.disposeWithoutClosing();
     let runtimeError: unknown;
     try { await drain(run.runtime.stream(run.spec)); } catch (error) { runtimeError = error; }
     expect(runtimeError).toBeDefined();

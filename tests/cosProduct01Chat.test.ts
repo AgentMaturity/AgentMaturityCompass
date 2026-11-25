@@ -306,14 +306,19 @@ describe("P01 connected native chat behavior", () => {
       [{ provider: "stub", thinking: "enabled" }, "not admitted for provider \"stub\""],
       [{ provider: "stub", cacheRetention: "long" }, "--cache-retention is not admitted for provider stub"],
       [{ provider: "openai", model: "synthetic-model", reasoningEffort: "high" }, "OpenAI reasoning output is not decoded yet"],
-      [{ provider: "stub", retryMaxDelay: "100" }, "--retry-max-delay must be an integer"],
-      [{ provider: "anthropic", model: "synthetic-model", thinking: "enabled", thinkingBudget: "2048", maxTokens: "4096" }, "Anthropic thinking cannot continue a chat"]
+      [{ provider: "stub", retryMaxDelay: "100" }, "--retry-max-delay must be an integer"]
     ] as const) {
       seam.commands = []; errors = []; seam.answers = ["task", "/exit"];
       await run(extra);
       expect(seam.commands).toEqual([]);
       expect(errors.join("\n")).toContain(refusal);
     }
+    // HP-53 removed "Anthropic thinking cannot continue a chat" on purpose: signed thinking is replayed within a turn and
+    // earlier turns' thinking is omitted, so a chat turn with Anthropic thinking is dispatched with the flags forwarded.
+    seam.commands = []; errors = []; seam.answers = ["task", "/exit"]; seam.results = [{ code: 0, body: summary() }];
+    await run({ provider: "anthropic", model: "synthetic-model", thinking: "enabled", thinkingBudget: "2048", maxTokens: "4096" });
+    const anthropicTurn = seam.commands.find(argv => argv.includes("run"))!;
+    expect([option(anthropicTurn, "--thinking"), option(anthropicTurn, "--thinking-budget")]).toEqual(["enabled", "2048"]);
   });
 
   it("forwards --effort to each turn (HP-10)", async () => {

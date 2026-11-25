@@ -55,7 +55,8 @@ it("registers update commands and post-market reporting alongside existing comma
   const audit = cli.commands.find(command => command.name() === "audit");
   const monitoring = audit?.commands.find(command => command.name() === "monitoring");
   expect(lifecycle?.commands.map(command => command.name())).toEqual(["transition", "reassessments", "update-status", "update-policy"]);
-  expect(monitoring?.commands.map(command => command.name())).toEqual(["report", "verify"]);
+  // HP-42 part 2 registers canary, drift and shadow under audit monitoring, ahead of report and verify.
+  expect(monitoring?.commands.map(command => command.name())).toEqual(["canary", "drift", "shadow", "report", "verify"]);
 });
 
 it("refuses impossible UTC dates and reversed reporting windows", async () => {
