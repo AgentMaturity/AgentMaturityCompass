@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
+import { randomUUID } from "node:crypto"; import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import YAML from "yaml";

@@ -26,7 +26,7 @@ import { admitKey } from "./admission.js";
 import { loadTrustContext } from "./trustContext.js";
 import { readSignedTrustListFile, signTrustList, trustListSchema, verifySignedTrustList, type TrustList } from "./trustList.js";
 
-export const PIN_MONITOR_COMMAND = "amc trust pin-monitor";
+const PIN_MONITOR_COMMAND = "amc trust pin-monitor";
 export const PIN_MONITOR_VOUCHING = "Pinning is you, the operator, vouching on this machine that this is the key this workspace signs its evidence "
   + "with. Compare the fingerprint with one you recorded outside the workspace when you created it; a key read from the workspace alone proves "
   + "only that the workspace is consistent with itself.";
