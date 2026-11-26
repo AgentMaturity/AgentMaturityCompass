@@ -16,12 +16,17 @@ const VERTEX = "https://us-central1-aiplatform.googleapis.com";
 const BEDROCK = "https://bedrock-runtime.us-east-1.amazonaws.com";
 const AZURE = "https://acme.openai.azure.com";
 const OPENAI = "https://api.openai.com";
+const OPENROUTER = "https://openrouter.ai";
+const ANTHROPIC = "https://api.anthropic.com";
 
 const ALLOW = { models: { allow: [
   { provider: "gemini", origins: [GEMINI, VERTEX], models: ["gemini-1.5-pro", "tuned-ok", "1234"] },
   { provider: "bedrock", origins: [BEDROCK], models: ["anthropic.claude-*"] },
   { provider: "azure", origins: [AZURE], models: ["gpt4o-prod"] },
-  { provider: "openai", origins: [OPENAI], models: ["gpt-4o"] }
+  { provider: "openai", origins: [OPENAI], models: ["gpt-4o"] },
+  { provider: "openrouter", origins: [OPENROUTER], models: ["anthropic/*"] },
+  { provider: "anthropic", origins: [ANTHROPIC], models: ["claude-*"] },
+  { provider: "plain", origins: ["http://127.0.0.1:9"], models: ["*"] }
 ] } };
 
 const body = (value: unknown): Buffer => Buffer.from(typeof value === "string" ? value : JSON.stringify(value));
@@ -45,13 +50,14 @@ describe("gateway models.allow", () => {
     expect(refused?.row).toEqual({ auditType: "MANAGED_MODEL_REFUSED", severity: "HIGH", providerId: "openai", reason: refused?.reason });
     // The allowed model at another origin, or under another provider, is refused.
     expect(refusal("openai", "https://evil.example/v1/chat/completions", body({ model: "gpt-4o" }))).toMatch(/does not list openai\/gpt-4o at https:\/\/evil\.example/);
-    expect(refusal("azure", `${OPENAI}/v1/chat/completions`, body({ model: "gpt-4o" }))).toMatch(/does not list azure\/gpt-4o/);
+    expect(refusal("xai_grok", `${OPENAI}/v1/chat/completions`, body({ model: "gpt-4o" }))).toMatch(/does not list xai_grok\/gpt-4o/);
   });
 
   it("takes the model from the address for Gemini and Vertex models/<id>:verb, tunedModels/ and endpoints/", () => {
     installLayer(ALLOW);
     expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro:generateContent`)).toBeNull();
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro`)).toBeNull();
+    // Fetching a model's description is not a model call: it is not on the provider's list of model-call endpoints.
+    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro`)).toMatch(/this endpoint is not covered by the organisation's model list/);
     expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-ultra:streamGenerateContent?alt=sse`)).toMatch(/does not list gemini\/gemini-ultra/);
     expect(refusal("gemini", `${VERTEX}/v1/projects/p/locations/us-central1/publishers/google/models/gemini-1.5-pro:generateContent`)).toBeNull();
     expect(refusal("gemini", `${VERTEX}/v1/projects/p/locations/us-central1/publishers/google/models/gemini-ultra:generateContent`)).toMatch(/gemini\/gemini-ultra/);
@@ -174,5 +180,113 @@ describe("gateway models.allow", () => {
     const refused = managedGatewayModelRefusal("openai", `${OPENAI}/v1/chat/completions`, body({ model: "gpt-4o" }));
     expect(refused?.reason).toMatch(/^managed-floor: the organisation floor installed on this machine cannot be used/);
     expect(refused?.row.auditType).toBe("MANAGED_MODEL_REFUSED");
+  });
+});
+
+// Review M4: model choice outside the checked `model`, decoy models, and headers. Each case was sent before this fix.
+describe("gateway models.allow: what the check reads is what the upstream uses (review M4)", () => {
+  const OR_CHAT = `${OPENROUTER}/api/v1/chat/completions`;
+  const ok = { model: "anthropic/claude-sonnet-4", messages: [] };
+
+  it("M4-1: refuses OpenRouter fallback lists, presets, routes, provider routing and wrapped models", () => {
+    // MUTATION: drop the body-key check in gatewayModelReason and these are sent.
+    installLayer(ALLOW);
+    expect(refusal("openrouter", OR_CHAT, body(ok))).toBeNull();
+    expect(refusal("openrouter", OR_CHAT, body({ ...ok, models: ["openai/gpt-5"] })))
+      .toBe("managed-floor: models.allow is set (acme-eng #7), and this request body carries a models key that could choose the model, so it is not sent");
+    for (const key of ["preset", "route", "provider", "extra_body", "engine", "deployment", "modelId", "fallback_models"]) {
+      expect(refusal("openrouter", OR_CHAT, body({ ...ok, [key]: "x" }))).toMatch(new RegExp(`carries a ${key} key that could choose the model`));
+    }
+    expect(refusal("openrouter", OR_CHAT, body({ ...ok, extra_body: { model: "openai/gpt-5" } }))).toMatch(/carries a extra_body key/);
+    // An unknown provider is strict too.
+    expect(refusal("plain", "http://127.0.0.1:9/v1/chat/completions", body({ model: "x", route: "fallback" }))).toMatch(/carries a route key/);
+  });
+
+  it("M4-1: refuses router and alias model values, and fallback-list spellings that a wildcard pattern would match", () => {
+    installLayer(ALLOW);
+    const alias = /a router or alias that picks the model itself, so it is not sent/;
+    expect(refusal("openrouter", OR_CHAT, body({ model: "openrouter/auto" }))).toMatch(alias);
+    expect(refusal("openrouter", OR_CHAT, body({ model: "anthropic/@preset/cheap" }))).toMatch(alias);
+    expect(refusal("openrouter", OR_CHAT, body({ model: "@preset/cheap" }))).toMatch(alias);
+    expect(refusal("openrouter", OR_CHAT, body({ model: "anthropic/claude-sonnet-4,openai/gpt-5" }))).toMatch(alias);
+    expect(refusal("openrouter", OR_CHAT, body({ model: "anthropic/claude|openai/gpt-5" }))).toMatch(alias);
+    expect(refusal("plain", "http://127.0.0.1:9/v1/chat/completions", body({ model: "auto" }))).toMatch(alias);
+  });
+
+  it("M4-1: Bedrock's inference wrapper is harmless, but a model inside it is refused (one level down)", () => {
+    installLayer(ALLOW);
+    const converse = `${BEDROCK}/model/anthropic.claude-3-sonnet/converse`;
+    expect(refusal("bedrock", converse, body({ messages: [], additionalModelRequestFields: { top_k: 5 } }))).toBeNull();
+    expect(refusal("bedrock", converse, body({ messages: [], additionalModelRequestFields: { model: "meta.llama3" } })))
+      .toMatch(/carries a additionalModelRequestFields\.model key that could choose the model/);
+    // The same key is not harmless for a provider whose table does not name it.
+    expect(refusal("openai", `${OPENAI}/v1/chat/completions`, body({ model: "gpt-4o", additionalModelRequestFields: {} }))).toMatch(/carries a additionalModelRequestFields key/);
+  });
+
+  it("M4-2: forwards only the provider's model-call endpoints, as POST, and refuses the rest by name", () => {
+    // MUTATION: make the endpoint check return true and the async-invoke and engines decoys are sent.
+    installLayer(ALLOW);
+    const uncovered = "managed-floor: models.allow is set (acme-eng #7), and this endpoint is not covered by the organisation's model list, so it is not sent";
+    expect(refusal("bedrock", `${BEDROCK}/async-invoke`, body({ model: "anthropic.claude-3", modelId: "meta.llama3-70b", modelInput: {} }))).toBe(uncovered);
+    expect(refusal("openai", `${OPENAI}/v1/engines/davinci-002/completions`, body({ model: "gpt-4o", prompt: "x" }))).toBe(uncovered);
+    expect(refusal("anthropic", `${ANTHROPIC}/v1/messages/batches`, body({ model: "claude-3", requests: [] }))).toBe(uncovered);
+    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro:batchGenerateContent`, body({ requests: [] }))).toBe(uncovered);
+    expect(refusal("openai", `${OPENAI}/v1/batches`, body({ model: "gpt-4o", input_file_id: "f" }))).toBe(uncovered);
+    expect(refusal("openai", `${OPENAI}/v1/threads/runs`, body({ model: "gpt-4o", assistant_id: "a" }))).toBe(uncovered);
+    expect(refusal("openai", `${OPENAI}/v1/files`, body({ model: "gpt-4o" }))).toBe(uncovered);
+    expect(managedGatewayModelRefusal("openai", `${OPENAI}/v1/chat/completions`, body({ model: "gpt-4o" }), [], { method: "PUT" })?.reason).toBe(uncovered);
+    // The covered shapes, each provider's own.
+    expect(refusal("openai", `${OPENAI}/v1/chat/completions`, body({ model: "gpt-4o" }))).toBeNull();
+    expect(refusal("openai", `${OPENAI}/v1/responses`, body({ model: "gpt-4o" }))).toBeNull();
+    expect(refusal("anthropic", `${ANTHROPIC}/v1/messages`, body({ model: "claude-3" }))).toBeNull();
+    expect(refusal("openrouter", OR_CHAT, body(ok))).toBeNull();
+    expect(refusal("bedrock", `${BEDROCK}/model/anthropic.claude-3-sonnet/converse-stream`, body({ messages: [] }))).toBeNull();
+    expect(refusal("azure", `${AZURE}/openai/deployments/gpt4o-prod/chat/completions`, body({ messages: [] }))).toBeNull();
+    expect(refusal("gemini", `${VERTEX}/v1/projects/p/locations/l/publishers/google/models/gemini-1.5-pro:streamGenerateContent`)).toBeNull();
+    // Endpoint shapes are read after the upstream's own base path.
+    expect(managedGatewayModelRefusal("openai", `${OPENAI}/proxy/v1/chat/completions`, body({ model: "gpt-4o" }), [], { basePath: "/proxy" })).toBeNull();
+    expect(managedGatewayModelRefusal("openai", `${OPENAI}/proxy/v1/batches`, body({ model: "gpt-4o" }), [], { basePath: "/proxy" })?.reason).toBe(uncovered);
+  });
+
+  it("M4-2: an operator may forward non-model endpoints by path prefix with models.nonModelPaths (default none)", () => {
+    installLayer({ models: { ...ALLOW.models, nonModelPaths: ["/v1/models"] } });
+    const list = (path: string) => managedGatewayModelRefusal("openai", `${OPENAI}${path}`, Buffer.alloc(0), ["accept"], { method: "GET" })?.reason ?? null;
+    expect(list("/v1/models")).toBeNull();
+    expect(list("/v1/models/gpt-4o")).toBeNull();
+    expect(list("/v1/modelsx")).toMatch(/is not JSON with each key once/);
+    // Headers are still checked on a listed path.
+    expect(managedGatewayModelRefusal("openai", `${OPENAI}/v1/models`, Buffer.alloc(0), ["x-portkey-config"], { method: "GET" })?.reason).toMatch(/x-portkey-config/);
+  });
+
+  it("M4-4: forwards only listed request headers; a router config header is refused by name, hop-by-hop and AMC's own pass", () => {
+    // MUTATION: let every header through and x-portkey-config is sent.
+    installLayer(ALLOW);
+    const sent = (provider: string, url: string, headers: string[]) => managedGatewayModelRefusal(provider, url, body({ model: provider === "anthropic" ? "claude-3" : "gpt-4o" }), headers)?.reason ?? null;
+    const chat = `${OPENAI}/v1/chat/completions`;
+    expect(sent("openai", chat, ["host", "connection", "content-type", "content-length", "accept", "user-agent", "x-stainless-lang", "x-stainless-retry-count",
+      "openai-organization", "authorization", "x-amc-lease", "x-amc-agent-id", "transfer-encoding", "keep-alive"])).toBeNull();
+    expect(sent("anthropic", `${ANTHROPIC}/v1/messages`, ["anthropic-version", "anthropic-beta", "x-api-key"])).toBeNull();
+    expect(sent("openai", chat, ["x-portkey-config"]))
+      .toBe("managed-floor: models.allow is set (acme-eng #7), and this request carries a x-portkey-config header, which a routing gateway reads to choose the model, so it is not sent");
+    expect(sent("openai", chat, ["X-Custom-Thing"]))
+      .toBe("managed-floor: models.allow is set (acme-eng #7), and this request carries a x-custom-thing header, which is not on the list of headers forwarded to openai, so it is not sent");
+    // A provider's own header is not listed for another provider.
+    expect(sent("openai", chat, ["anthropic-version"])).toMatch(/carries a anthropic-version header, which is not on the list/);
+  });
+});
+
+describe("forward proxy and CONNECT under models.allow (review M4-3)", () => {
+  it("refuses known model-provider hosts and the floor's own origins; with proxyTraffic refuse-all, every host", async () => {
+    const { managedProxyHostRefusal } = await import("../src/managed/managedFloorMerge.js");
+    expect(managedProxyHostRefusal("api.openai.com")).toBeNull(); // no floor: unchanged
+    installLayer(ALLOW);
+    for (const host of ["api.openai.com", "API.Anthropic.com.", "openrouter.ai", "acme.openai.azure.com", "bedrock-runtime.eu-west-1.amazonaws.com",
+      "us-central1-aiplatform.googleapis.com", "generativelanguage.googleapis.com", "127.0.0.1"]) {
+      expect(managedProxyHostRefusal(host)?.reason).toMatch(/^managed-floor: models.allow is set \(acme-eng #7\), and .* is a model provider's host, so the gateway's proxy does not open it/);
+    }
+    expect(managedProxyHostRefusal("registry.npmjs.org")).toBeNull();
+    installLayer({ models: { ...ALLOW.models, proxyTraffic: "refuse-all" } });
+    expect(managedProxyHostRefusal("registry.npmjs.org")?.reason).toMatch(/models.proxyTraffic is refuse-all/);
+    expect(managedProxyHostRefusal("registry.npmjs.org")?.row).toMatchObject({ auditType: "MANAGED_MODEL_REFUSED", severity: "HIGH", host: "registry.npmjs.org" });
   });
 });

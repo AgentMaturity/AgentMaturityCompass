@@ -13,6 +13,7 @@ import type { ResidencyRuleV1 } from "../residency/types.js";
 import type { ActionClass } from "../types.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { MANAGED_MODEL_REFUSED_AUDIT, managedApprovalRequirement, managedDirectModelRefusal, managedLabel, refusedFloorWords } from "./managedFloor.js";
+import { modelCallEndpoint, modelChoosingKey, providerHost, routerModel, underPrefix, unlistedHeader, normalHost } from "./managedGatewayRules.js";
 import { HONEST_WORKSPACE_ONLY, loadManagedState, type ManagedFloor, type ManagedState } from "./managedPolicy.js";
 
 const TIER_ORDER = ["SELF_REPORTED", "ATTESTED", "OBSERVED", "OBSERVED_HARDENED"] as const;
@@ -157,43 +158,99 @@ function pathModels(url: string): string[] | null {
   return [...found];
 }
 
+/** How the gateway sends a request: its method, and the upstream's own base path, after which endpoint shapes are read. */
+interface GatewayRequestShape { readonly method?: string; readonly basePath?: string }
+
 /**
- * The gateway's forwarded model request under the floor's `models.allow` (phase 2), on the model the upstream will use:
- * the body must be JSON with no repeated key; the model is the one the address names (Gemini, Vertex, Bedrock, Azure
- * shapes) or else the body's `model`; an address and body that disagree, an address naming two models, a model in the
- * query string or a header name, a `model` key in another case, or no model at all is refused. Checked with the provider and the origin the gateway is about to send to. Returns the audit row and
- * the refusal, or null. A refused floor refuses every forwarded request.
+ * The gateway's forwarded model request under the floor's `models.allow` (phase 2, review M4), on the model the upstream
+ * will use: only the provider's model-call endpoints (POST), with only its listed request headers; the body must be JSON
+ * with no repeated key and no other key that could choose a model or route; the model is the one the address names
+ * (Gemini, Vertex, Bedrock, Azure shapes) or else the body's `model`, and may not be a router or alias. An address and
+ * body that disagree, an address naming two models, a model in the query string or a header name, a `model` key in
+ * another case, or no model at all is refused. A path under `models.nonModelPaths` is forwarded with the header check
+ * only. Checked with the provider and the origin the gateway is about to send to. Returns the audit row and the refusal,
+ * or null. A refused floor refuses every forwarded request.
  */
-export function managedGatewayModelRefusal(providerId: string, url: string, body: Buffer, headerNames: readonly string[] = []): { readonly reason: string; readonly row: Record<string, unknown> } | null {
+export function managedGatewayModelRefusal(providerId: string, url: string, body: Buffer, headerNames: readonly string[] = [],
+  request: GatewayRequestShape = {}): { readonly reason: string; readonly row: Record<string, unknown> } | null {
   const state = loadManagedState();
   if (state.state === "none" || (state.state === "active" && state.policy.floor.models?.allow === undefined)) return null;
-  const reason = state.state === "refused" ? refusedFloorWords(state.reason) : gatewayModelReason(state, providerId, url, body, headerNames);
+  const reason = state.state === "refused" ? refusedFloorWords(state.reason) : gatewayModelReason(state, providerId, url, body, headerNames, request);
   return reason === null ? null : { reason, row: { auditType: MANAGED_MODEL_REFUSED_AUDIT, severity: "HIGH", providerId, reason } };
 }
 
-function gatewayModelReason(state: Extract<ManagedState, { state: "active" }>, providerId: string, url: string, body: Buffer, headerNames: readonly string[]): string | null {
-  const label = managedLabel(state.policy);
+/** True while an active floor sets `models.allow`: the gateway then forwards no hop-by-hop header. */
+export function managedModelsAllowActive(): boolean {
+  const state = loadManagedState();
+  return state.state === "active" && state.policy.floor.models?.allow !== undefined;
+}
+
+/**
+ * Review M4-3: the forward proxy (plain requests and CONNECT tunnels) while `models.allow` is set refuses model-provider
+ * hosts and the hosts of the floor's own origins, or every host with `models.proxyTraffic: "refuse-all"`. A refused floor
+ * refuses every proxied host. Null with no floor or no `models.allow`.
+ */
+export function managedProxyHostRefusal(host: string): { readonly reason: string; readonly row: Record<string, unknown> } | null {
+  const state = loadManagedState();
+  if (state.state === "none") return null;
+  let reason: string | null;
+  if (state.state === "refused") reason = refusedFloorWords(state.reason);
+  else {
+    const models = state.policy.floor.models;
+    if (models?.allow === undefined) return null;
+    const label = managedLabel(state.policy), name = normalHost(host);
+    reason = models.proxyTraffic === "refuse-all"
+      ? `managed-floor: models.allow is set (${label}) and models.proxyTraffic is refuse-all, so the gateway's proxy does not open ${name}`
+      : providerHost(name, models.allow.flatMap(rule => rule.origins))
+        ? `managed-floor: models.allow is set (${label}), and ${name} is a model provider's host, so the gateway's proxy does not open it; send model requests through the gateway's routes`
+        : null;
+  }
+  return reason === null ? null : { reason, row: { auditType: MANAGED_MODEL_REFUSED_AUDIT, severity: "HIGH", host: normalHost(host), reason } };
+}
+
+/** The decoded path after the upstream's base path, or null when the address does not parse. */
+function endpointPath(url: string, basePath: string): string | null {
+  try {
+    const path = decodeURIComponent(new URL(url).pathname), base = basePath.replace(/\/+$/, "");
+    return base !== "" && path.startsWith(`${base}/`) ? path.slice(base.length) : path;
+  } catch { return null; }
+}
+
+function gatewayModelReason(state: Extract<ManagedState, { state: "active" }>, providerId: string, url: string, body: Buffer, headerNames: readonly string[],
+  request: GatewayRequestShape): string | null {
+  const label = managedLabel(state.policy), floor = `managed-floor: models.allow is set (${label})`;
+  const path = endpointPath(url, request.basePath ?? "");
   // A forwarded header an upstream or proxy could pick a model or deployment by (`x-model`, `x-ms-deployment`) is outside the check.
   const header = headerNames.find(name => QUERY_MODEL.test(name));
-  if (header !== undefined) return `managed-floor: models.allow is set (${label}), and this request carries a ${header.toLowerCase()} header that could choose the model, so it is not sent`;
-  let bodyModel: string | null;
-  let caseVariant: boolean;
+  if (header !== undefined) return `${floor}, and this request carries a ${header.toLowerCase()} header that could choose the model, so it is not sent`;
+  const unlisted = unlistedHeader(providerId, headerNames);
+  if (unlisted !== null) return unlisted.router ? `${floor}, and this request carries a ${unlisted.name} header, which a routing gateway reads to choose the model, so it is not sent`
+    : `${floor}, and this request carries a ${unlisted.name} header, which is not on the list of headers forwarded to ${providerId}, so it is not sent`;
+  if (path !== null && underPrefix(path, state.policy.floor.models?.nonModelPaths ?? [])) return null;
+  let parsed: Record<string, unknown> | null;
   try {
     const text = body.toString("utf8");
     assertNoDuplicateJsonKeys(text);
-    const parsed = JSON.parse(text) as { model?: unknown } | null;
-    bodyModel = typeof parsed?.model === "string" ? parsed.model : null;
-    // `Model` or `MODEL` beside (or instead of) `model`: an upstream that reads keys without regard to case could use it.
-    caseVariant = parsed !== null && typeof parsed === "object" && Object.keys(parsed).some(key => key !== "model" && key.toLowerCase() === "model");
+    const value = JSON.parse(text) as unknown;
+    parsed = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
   } catch {
-    return `managed-floor: models.allow is set (${label}), and this request body is not JSON with each key once, so it is not sent`;
+    return `${floor}, and this request body is not JSON with each key once, so it is not sent`;
   }
+  const bodyModel = typeof parsed?.model === "string" ? parsed.model : null;
   const inPath = pathModels(url);
-  if (caseVariant) return `managed-floor: models.allow is set (${label}), and this request body names its model under a key spelt in another case, so it does not name one model clearly and is not sent`;
-  if (inPath === null || inPath.length > 1) return `managed-floor: models.allow is set (${label}), and this request address does not name one model clearly, so it is not sent`;
+  // `Model` or `MODEL` beside (or instead of) `model`: an upstream that reads keys without regard to case could use it.
+  if (parsed !== null && Object.keys(parsed).some(key => key !== "model" && key.toLowerCase() === "model")) {
+    return `${floor}, and this request body names its model under a key spelt in another case, so it does not name one model clearly and is not sent`;
+  }
+  if (inPath === null || inPath.length > 1) return `${floor}, and this request address does not name one model clearly, so it is not sent`;
   const pathModel = inPath[0] ?? null;
   if (pathModel !== null && bodyModel !== null && pathModel !== bodyModel) {
-    return `managed-floor: models.allow is set (${label}), and this request names ${pathModel} in its address but ${bodyModel} in its body, so it is not sent`;
+    return `${floor}, and this request names ${pathModel} in its address but ${bodyModel} in its body, so it is not sent`;
   }
-  return managedDirectModelRefusal(state, { providerId, model: pathModel ?? bodyModel, url });
+  if (path === null || !modelCallEndpoint(providerId, request.method ?? "POST", path)) return `${floor}, and this endpoint is not covered by the organisation's model list, so it is not sent`;
+  const key = parsed === null ? null : modelChoosingKey(providerId, parsed);
+  if (key !== null) return `${floor}, and this request body carries a ${key} key that could choose the model, so it is not sent`;
+  const model = pathModel ?? bodyModel;
+  if (model !== null && routerModel(model)) return `${floor}, and this request names ${model}, a router or alias that picks the model itself, so it is not sent`;
+  return managedDirectModelRefusal(state, { providerId, model, url });
 }
