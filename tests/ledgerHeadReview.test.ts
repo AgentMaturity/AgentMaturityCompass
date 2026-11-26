@@ -281,6 +281,18 @@ describe("F3: the anchor follows the store, not the path spelling", () => {
     expect(verify()).toMatchObject({ code: 1, report: { headAnchor: { status: "store-shorter" } } });
   });
 
+  it("evidence written in a copy never moves the original's record", () => {
+    session("kept");
+    lockVault(workspace);
+    const original = workspace, copy = join(root, "copy");
+    cpSync(original, copy, { recursive: true });
+    workspace = copy;
+    expect(verify().report.headAnchor).toMatchObject({ checked: true, status: "matched", anchoredAt: realpathSync.native(original) });
+    session("in-the-copy");
+    workspace = original;
+    expect(verify()).toMatchObject({ code: 0, report: { headAnchor: { checked: true, status: "matched" } } });
+  });
+
   it("a cut copy reached through a symlink placed at the anchored path is checked against the original's record", () => {
     session("kept");
     session("newest");
