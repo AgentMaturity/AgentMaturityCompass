@@ -245,11 +245,22 @@ export function verifyAllExit(out: { status?: string; rollbackChecked?: boolean;
   if (out.checks.some((check) => check.id === "esign-signatures" && check.status === "WARN")) process.exit(3);
 }
 
-export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "status" | "otherPaths"> }): string[] {
+/** A copy of a store anchored elsewhere on this machine (a snapshot, an unpacked backup): informational. */
+function copyNote(anchor: Pick<HeadAnchorReport, "copyOf" | "copyEndsAt" | "recordedAt">): string {
+  const where = anchor.copyOf === undefined ? "another path" : oneLineText(anchor.copyOf, 512);
+  if (anchor.copyEndsAt === undefined || anchor.recordedAt === undefined) return `This evidence is a copy of the store anchored at ${where} on this machine.`;
+  const gap = anchor.copyEndsAt - anchor.recordedAt;
+  const relation = gap < 0 ? `ends ${-gap} event(s) before that store's record (an older snapshot, not a cut)` : gap === 0 ? "ends at that store's record"
+    : `ends ${gap} event(s) after that store's record`;
+  return `This evidence is a copy of the store anchored at ${where} on this machine; this copy ${relation}. Removal of its newest evidence is not checked here.`;
+}
+
+export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "status" | "otherPaths" | "copyOf" | "copyEndsAt" | "recordedAt"> }): string[] {
   const elsewhere = out.headAnchor?.otherPaths?.length
     ? [`This machine also anchored this evidence at another path (${out.headAnchor.otherPaths.map(path => oneLineText(path, 512)).join(", ")}); that record was checked too.`] : [];
   const head = [...elsewhere, ...(out.headAnchor?.status === "identity-changed" ? [HEAD_ANCHOR_IDENTITY_CHANGED_NOTE]
     : out.headAnchor?.status === "reanchor-needed" ? [HEAD_ANCHOR_REANCHOR_NOTE]
+    : out.headAnchor?.status === "copy" ? [copyNote(out.headAnchor)]
     : out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : [])];
   if (out.sealDowngradeChecked === undefined || out.legacySeals === undefined) return head;
   const seals = out.legacySeals === 1 ? "seal" : "seals";
