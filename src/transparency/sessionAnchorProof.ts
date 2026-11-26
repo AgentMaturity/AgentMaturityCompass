@@ -18,7 +18,7 @@
  * signed. That is the exact failure stage 1 made fail-loud on the append side;
  * this is the same hole on the export side.
  */
-import { ledgerIssuanceVerdict } from "../ledger/ledgerIssuanceVerdict.js";
+import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { getPublicKeyHistory } from "../crypto/keys.js";
@@ -30,7 +30,6 @@ import {
 } from "./merkleIndexStore.js";
 import { merkleCurrentRootPath, merkleCurrentRootSigPath } from "./merklePaths.js";
 import { verifyTransparencyLog } from "./logChain.js";
-import { verifyLedgerIntegrity } from "../ledger/ledgerVerification.js";
 import { merkleProofSignatureSchema } from "./proofSchema.js";
 import {
   findSessionAnchorEntries,
@@ -135,7 +134,7 @@ function buildSessionAnchorProof(params: SessionAnchorProofParams): SessionAncho
   // this proof — a third party relying on it is relying on the whole record.
   // HP-56: on the machine that wrote it, the whole record includes its newest evidence (this machine's head mark).
   // A verdict the CLI does not pass without an acceptance flag (identity changed, quarantine, locked payloads) issues nothing.
-  const ledger = ledgerIssuanceVerdict(verifyLedgerIntegrity(params.workspace, { headAnchor: true }));
+  const ledger = verifyLedgerForIssuance(params.workspace); // under the operator's trust context and issuance checks
   if (!ledger.ok) {
     throw new SessionAnchorProofError(
       "the evidence ledger does not verify, refusing to issue a proof: "

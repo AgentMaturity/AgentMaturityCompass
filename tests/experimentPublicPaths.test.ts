@@ -1,3 +1,4 @@
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -39,6 +40,7 @@ function fixture(): { ws: string; experimentId: string; runsDir: string } {
   roots.push(ws);
   process.env.AMC_VAULT_PASSPHRASE = PASSPHRASE;
   initWorkspace({ workspacePath: ws, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(ws); // the operator pins the monitor key recorded at creation
   initBudgets(ws, "default");
   initCasebook(ws, "default", "expbook");
   const { experimentId } = createExperiment({ workspace: ws, agentId: "default", name: "public-path", casebookId: "expbook" });

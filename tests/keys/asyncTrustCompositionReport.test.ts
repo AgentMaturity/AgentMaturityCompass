@@ -1,4 +1,5 @@
 import { generateKeyPairSync, sign, verify } from "node:crypto";
+import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,7 +33,7 @@ function fixture() {
   const root = mkdtempSync(join(tmpdir(), "amc-async-composition-")), workspace = join(root, "workspace"); roots.push({ root, workspace });
   vi.stubEnv("AMC_HOME", join(root, "home")); vi.stubEnv("AMC_VAULT_PASSPHRASE", PASS); vi.stubEnv("AMC_NO_SIGN", "0");
   vi.stubEnv("AMC_SESSION_STORE", "sqlite"); vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
-  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" }); composition.initTrustComposition(workspace);
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" }); pinWorkspaceMonitor(workspace); composition.initTrustComposition(workspace);
   return { root, workspace, provider: loadKeyProvider(workspace, "file"), markdown: join(workspace, "trust.md"),
     privateKey: getSigningKey(workspace, "artifact-seal"), publicKey: getSigningPublicKeyPem(workspace, "artifact-seal") };
 }

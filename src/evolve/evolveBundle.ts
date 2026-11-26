@@ -12,6 +12,7 @@
  * own signatures, so the deployment side cannot re-check the journal chain or re-run the results check against the
  * evaluator's rows; it trusts the evaluator key for those, which is why that key must be pinned by an owner first.
  */
+import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { existsSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -65,6 +66,10 @@ const isLink = (file: string): boolean => { try { return lstatSync(file).isSymbo
 export function exportBundle(workspace: string, loopId: string, out?: string): { path: string; keyPath: string; personaPath: string | null; fingerprint: string; receipt: EvolveReceipt } {
   const { receipt, problems } = verifyEvolveReceipt(workspace, loopId);
   if (problems.length > 0) throw new Error(`the receipt of loop ${loopId} does not match its evidence, so it is not exported: ${problems.join("; ")}`);
+  // M2-5: the importer reads the bundle's runs as checked at export (reconcileBundle), so export needs the whole
+  // evaluator ledger to pass a fresh verdict under the operator's trust context, not only the loop's own session.
+  const ledger = verifyLedgerForIssuance(workspace);
+  if (!ledger.ok) throw new Error(`the evidence ledger is not clean enough to rely on, so loop ${loopId} is not exported: ${ledger.errors.slice(0, 5).join("; ")}`);
   const journal = readJournal(workspace, loopId);
   const refs = [...new Map(receiptRuns(receipt).map((ref) => [ref.runId, ref])).values()];
   const body: Omit<EvolveBundle, "signature"> = { schema: BUNDLE_SCHEMA, loopId, receipt,

@@ -11,7 +11,7 @@ const print = (lines: readonly string[]): void => console.log(lines.map(escapeTe
 function fail(error: unknown): void {
   console.error(escapeTerminalControls(error instanceof HarnessCliError ? error.message
     : `The harness record could not be read (${error instanceof Error ? error.name : "error"}). Run the command again; if it repeats, report it with this line.`));
-  process.exitCode = 1;
+  process.exitCode = error instanceof HarnessCliError ? error.exitCode : 1;
 }
 
 /**

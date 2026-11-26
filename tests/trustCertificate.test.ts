@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { generateTrustCertificate, verifyTrustCertificateEnvelope } from "../src/cert/trustCertificate.js";
 import { sha256Hex } from "../src/utils/hash.js";
-import { pinnedTrust, workspaceKeyPem } from "./helpers/trustContext.js";
+import { pinnedTrust, pinWorkspaceMonitor, workspaceKeyPem } from "./helpers/trustContext.js";
 import { writeAnchoredRun } from "./helpers/sealedRun.js";
 
 /** The workspace operator pins the auditor key that signs its trust certificates (P0-09). */
@@ -25,6 +25,7 @@ function newWorkspace(): string {
 function writeRun(workspace: string, agentId: string, runId: string, ts: number, integrityIndex: number): void {
   writeAnchoredRun(workspace, join(workspace, ".amc", "agents", agentId, "runs"),
     { runId, agentId, ts, integrityIndex, windowStartTs: ts - 1000, windowEndTs: ts, status: "VALID" });
+  pinWorkspaceMonitor(workspace); // a certificate is signed only on a fresh verdict under the operator's pin (M2-4)
 }
 
 function writeEvidenceChain(workspace: string, hashes: Array<{ prev: string; hash: string }>): void {
@@ -61,13 +62,17 @@ afterEach(() => {
 });
 
 describe("generateTrustCertificate", () => {
+  test("refuses to sign over rows that do not verify (unsigned rows written past the writer)", () => {
+    const workspace = newWorkspace();
+    writeRun(workspace, "agent-x", "run-1", 1000, 0.82);
+    writeEvidenceChain(workspace, [{ prev: "GENESIS", hash: "h1" }, { prev: "h1", hash: "h2" }]);
+    expect(() => generateTrustCertificate({ workspace, agentId: "agent-x", outputPath: "refused.json", nowTs: 1700000000000 }))
+      .toThrow(/broken link|not clean enough to certify/);
+  });
+
   test("generates a signed JSON trust certificate with required fields", () => {
     const workspace = newWorkspace();
     writeRun(workspace, "agent-x", "run-1", 1000, 0.82);
-    writeEvidenceChain(workspace, [
-      { prev: "GENESIS", hash: "h1" },
-      { prev: "h1", hash: "h2" }
-    ]);
 
     const out = generateTrustCertificate({
       workspace,
@@ -83,7 +88,7 @@ describe("generateTrustCertificate", () => {
     expect(existsSync(out.outputPath)).toBe(true);
     expect(out.envelope.payload.agentId).toBe("agent-x");
     expect(out.envelope.payload.score).toBe(82);
-    expect(out.envelope.payload.evidenceHashChain.eventCount).toBe(2);
+    expect(out.envelope.payload.evidenceHashChain.brokenLinks).toBe(0);
     expect(out.envelope.payload.validity.daysValid).toBe(45);
     expect(verifyTrustCertificateEnvelope(out.envelope, auditorTrust(workspace)).ok).toBe(true);
   });

@@ -1,4 +1,5 @@
 // The compiled CLI case requires the root-owned normal build; all other cases use actual source producers.
+import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { sign, verify } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -53,7 +54,7 @@ function fixture() {
   const root = mkdtempSync(join(tmpdir(), "amc-async-outcome-report-")), workspace = join(root, "workspace"); roots.push({ root, workspace });
   vi.stubEnv("AMC_HOME", join(root, "home")); vi.stubEnv("AMC_VAULT_PASSPHRASE", PASS); vi.stubEnv("AMC_NO_SIGN", "0");
   vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined); vi.stubEnv("AMC_SESSION_STORE", "sqlite");
-  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" }); initOutcomeContract(workspace, "default"); appendSignal(workspace);
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" }); pinWorkspaceMonitor(workspace); initOutcomeContract(workspace, "default"); appendSignal(workspace);
   const seed = reports.runOutcomeReport({ workspace, agentId: "default", window: "1d" });
   const pem = getSigningPublicKeyPem(workspace, "artifact-seal"), key = getSigningKey(workspace, "artifact-seal");
   return { root, workspace, seed, dir: dirname(seed.jsonPath), jsonPath: join(workspace, "owned-report.json"), mdPath: join(workspace, "owned-report.md"), pem, key,

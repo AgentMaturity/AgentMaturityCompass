@@ -26,6 +26,7 @@ import { initWorkspace } from "../src/workspace.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { rotateWithoutCarry } from "./helpers/acceptHeadAsPerson.js";
 import { cli } from "./helpers/sessionOrphanCliFixtures.js";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { readTypedLine } from "../src/setup/codingAdoption.js";
 
 vi.mock("../src/setup/codingAdoption.js", async importOriginal => ({ ...await importOriginal<object>(), readTypedLine: vi.fn() }));
@@ -364,6 +365,7 @@ describe("verification paths beyond amc verify apply the anchor", () => {
   });
 
   it("the audit packet's integrity verdict reports a cut store", async () => {
+    pinWorkspaceMonitor(workspace); // issuers verify under the operator's trust context
     session("sqlite", "kept");
     session("sqlite", "newest");
     expect((await generateAuditPacket({ workspace, outputFile: join(root, "intact.zip") })).integrityOk).toBe(true);

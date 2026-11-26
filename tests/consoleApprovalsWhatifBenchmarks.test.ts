@@ -40,7 +40,7 @@ import { verifyAlertsConfigSignature } from "../src/drift/alerts.js";
 import { verifyApprovalPolicySignature } from "../src/approvals/approvalPolicyEngine.js";
 import { NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE } from "../src/studio/nativeAdmission.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
-import { pinnedTrust, workspaceKeyTrust } from "./helpers/trustContext.js";
+import { pinnedTrust, workspaceKeyTrust, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
 const roots: string[] = [];
 
@@ -50,6 +50,7 @@ function newWorkspace(): string {
   const _savedVaultPass = process.env.AMC_VAULT_PASSPHRASE;
   process.env.AMC_VAULT_PASSPHRASE = "console-test-passphrase";
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
 }
 

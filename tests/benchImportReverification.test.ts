@@ -1,3 +1,4 @@
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -20,6 +21,7 @@ async function fixture() {
   const workspace = mkdtempSync(join(tmpdir(), "amc-bench-reverify-"));
   roots.push(workspace);
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
   initBenchPolicy(workspace);
   const created = createBenchArtifact({ workspace, scope: "workspace", outFile: "source.amcbench", windowDays: 30 });
   const registry = initBenchRegistry({ dir: join(workspace, "registry"), registryId: "fixture", registryName: "Fixture" });

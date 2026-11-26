@@ -24,7 +24,7 @@ import { getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { ingestEvidence } from "../src/ingest/ingest.js";
 import { resolveAgentId, getAgentPaths } from "../src/fleet/paths.js";
 import { pathExists } from "../src/utils/fs.js";
-import { workspaceKeyTrust } from "./helpers/trustContext.js";
+import { workspaceKeyTrust, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
 const roots: string[] = [];
 
@@ -32,6 +32,7 @@ function newWorkspace(): string {
   const dir = mkdtempSync(join(tmpdir(), "amc-release-test-"));
   roots.push(dir);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
 }
 
@@ -159,6 +160,7 @@ describe("release bundles, gates, archetypes, badges", () => {
     });
 
     const bundlePath = join(workspace, ".amc", "bundle-test.amcbundle");
+    pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
     const exported = exportEvidenceBundle({
       workspace,
       runId: run.runId,
@@ -224,6 +226,7 @@ describe("release bundles, gates, archetypes, badges", () => {
     });
 
     const bundlePath = join(workspace, ".amc", "payload-path.amcbundle");
+    pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
     exportEvidenceBundle({
       workspace,
       runId: run.runId,
@@ -249,6 +252,7 @@ describe("release bundles, gates, archetypes, badges", () => {
       agentId: "default"
     });
 
+    // Another agent's assurance row, sealed as the runner seals it: the ledger stays clean, so export runs (M2-5).
     const ledger = openLedger(workspace);
     ledger.insertAssuranceRun({
       assurance_run_id: "other-agent-unsigned",
@@ -259,12 +263,13 @@ describe("release bundles, gates, archetypes, badges", () => {
       mode: "sandbox",
       pack_ids_json: JSON.stringify(["security-starter"]),
       report_json_sha256: "0".repeat(64),
-      run_seal_sig: "unsigned",
-      status: "UNSIGNED"
+      run_seal_sig: ledger.signRunHash("0".repeat(64)),
+      status: "VALID"
     });
     ledger.close();
 
     const bundlePath = join(workspace, ".amc", "scoped-assurance.amcbundle");
+    pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
     exportEvidenceBundle({
       workspace,
       runId: run.runId,
@@ -293,6 +298,7 @@ describe("release bundles, gates, archetypes, badges", () => {
     });
 
     const bundlePath = join(workspace, ".amc", "tamper-base.amcbundle");
+    pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
     exportEvidenceBundle({ workspace, runId: run.runId, outFile: bundlePath });
 
     const baseVerify = await verifyEvidenceBundle(bundlePath, workspaceKeyTrust(workspace));
@@ -370,6 +376,7 @@ describe("release bundles, gates, archetypes, badges", () => {
     });
 
     const originalBundle = join(workspace, ".amc", "gate-original.amcbundle");
+    pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
     exportEvidenceBundle({ workspace, runId: run.runId, outFile: originalBundle });
 
     const extracted = extractBundle(originalBundle);

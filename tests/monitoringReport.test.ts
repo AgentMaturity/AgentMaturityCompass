@@ -16,6 +16,7 @@ import { SessionService } from "../src/session/sessionService.js";
 import { recordHighWater, workspaceScope } from "../src/keys/highWater.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { initWorkspace } from "../src/workspace.js";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
 const dirs: string[] = [];
 const hostile = `</pre><script>alert(1)</script><img src="https://example.invalid/x" onerror="alert(2)">`;
@@ -30,6 +31,7 @@ function fixture() {
   dirs.push(workspace, amcHome);
   vi.stubEnv("AMC_HOME", amcHome);
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
   return { workspace, agentId: "default", since: Date.now() - 1_000, until: Date.now() + 60_000 };
 }
 
@@ -162,7 +164,6 @@ it("names an unverified session and excludes evidence after a signed row is edit
   const params = fixture();
   const session = open(params.workspace);
   const denied = denial(session);
-  const id = session.sessionId;
   session.close({ reason: "completed" });
   const ledger = openLedger(params.workspace);
   try {
@@ -172,10 +173,11 @@ it("names an unverified session and excludes evidence after a signed row is edit
   const artifact = await createMonitoringReport(params);
   expect(artifact.report.sessions.verified).toBe(0);
   expect(artifact.report.denials).toEqual([]);
-  expect(artifact.report.gaps.unverified).toContainEqual(expect.objectContaining({ evidenceKind: "session", id }));
+  // M2-5: an edited signed row makes the whole ledger not clean, so the report names that and counts nothing as verified.
+  expect(artifact.report.gaps.unverified).toContainEqual(expect.objectContaining({ evidenceKind: "ledger", reason: expect.stringContaining("not clean enough to rely on") }));
 });
 
-it("keeps an independently verified session when other evidence does not verify", async () => {
+it("counts no session as verified, not even a healthy one, when other evidence in the ledger does not verify (M2-5)", async () => {
   const params = fixture();
   const older = open(params.workspace, "other");
   const outside = denial(older);
@@ -196,10 +198,10 @@ it("keeps an independently verified session when other evidence does not verify"
       ledger.db.prepare("UPDATE evidence_events SET meta_json = '{}' WHERE id IN (?, ?)").run(outside.eventId, bad.eventId);
     } finally { ledger.close(); }
     const artifact = await createMonitoringReport(scope);
-    expect(artifact.report.sessions).toMatchObject({ ran: 1, verified: 1 });
-    expect(artifact.report.denials).toEqual([{ guard: "signed allow-list", actionClass: "WRITE_HIGH", count: 1 }]);
-    expect(artifact.report.gaps.unverified).toContainEqual(expect.objectContaining({ evidenceKind: "session", id: damagedId }));
-    expect(artifact.report.gaps.unverified).not.toContainEqual(expect.objectContaining({ evidenceKind: "session", id: older.sessionId }));
+    expect(artifact.report.sessions).toMatchObject({ ran: 0, verified: 0 });
+    expect(artifact.report.denials).toEqual([]);
+    expect(artifact.report.gaps.unverified).toContainEqual(expect.objectContaining({ evidenceKind: "ledger", reason: expect.stringContaining("not clean enough to rely on") }));
+    expect(damagedId).not.toBe(older.sessionId);
   } finally { clock.mockRestore(); }
 });
 

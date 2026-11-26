@@ -24,7 +24,7 @@ import { federateInitCli } from "../src/federation/federationCli.js";
 import { exportFederationPackage, importFederationPackage, verifyFederationPackage } from "../src/federation/federationSync.js";
 import { ensureFederationPublisherKey } from "../src/federation/federationIdentity.js";
 import { addFederationPeer } from "../src/federation/federationStore.js";
-import { operatorTrustHome, pinnedTrust, workspaceKeyPem } from "./helpers/trustContext.js";
+import { operatorTrustHome, pinnedTrust, workspaceKeyPem, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { initIntegrationsConfig, integrationsConfigPath, integrationsConfigSigPath, verifyIntegrationsConfigSignature } from "../src/integrations/integrationStore.js";
 import { dispatchIntegrationTest } from "../src/integrations/integrationDispatcher.js";
 import { verifyOpsReceipt, verifyOpsReceiptForEvent } from "../src/integrations/opsReceipt.js";
@@ -39,6 +39,7 @@ function newWorkspace(): string {
   roots.push(dir);
   process.env.AMC_VAULT_PASSPHRASE = "federation-test-passphrase";
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
 }
 
@@ -254,6 +255,7 @@ describe("compliance + merkle + federation + integrations", () => {
       targetName: "default",
       claimMode: "auto"
     });
+    pinWorkspaceMonitor(source); // the issuer verifies under this workspace's own pin
     exportBenchmarkArtifact({
       workspace: source,
       runId: run.runId,

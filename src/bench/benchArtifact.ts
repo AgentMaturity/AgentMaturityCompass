@@ -1,5 +1,6 @@
 import { captureBenchArchiveTargets, publishBenchArchive } from "./benchArchivePublication.js";
 export { createBenchArtifactAsync } from "./benchArtifactAsync.js";
+import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { collectFiles, cleanupDir } from "../utils/archiveFiles.js";
 import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -189,6 +190,7 @@ export function createBenchArtifact(params: {
   });
   const {bench: preparedBench, piiScan, calculationManifest} = benchArtifactData(collected,proofs);
   let bench = preparedBench;
+  assertLedgerCleanForIssuance(params.workspace, "A bench artefact"); // its run-derived numbers are re-checked before signing
 
   const signed = benchSignatureSchema.parse(signBenchJson(params.workspace, bench));
   const signerPub = valueOrDefault(

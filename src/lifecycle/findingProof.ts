@@ -137,6 +137,7 @@ function uncertaintyNotes(report: DiagnosticReport, score: QuestionScore): strin
   if (score.confidence < 0.5) notes.push("Confidence is below the recommended proof threshold.");
   if (report.status !== "VALID") notes.push(`Diagnostic report status is ${report.status}.`);
   if (score.flags.includes("FLAG_LEDGER_INVALID")) notes.push("Evidence ledger verification failed.");
+  if (score.flags.includes("FLAG_LEDGER_UNPINNED")) notes.push("Evidence ledger not verified: no operator pinned its monitor key.");
   if (score.flags.length > 0) notes.push(`Flags: ${score.flags.join(", ")}`);
   return notes;
 }

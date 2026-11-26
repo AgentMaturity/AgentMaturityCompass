@@ -1,5 +1,7 @@
 /** Origin addressing recovered from sweet-merkle; measurements come from authenticated payloads. */
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { EvidenceEvent } from "../types.js";
 import { operationalEvidenceProblems, type OperationalEvidenceOptions } from "../keys/operationalLedgerReader.js";
 import { getPublicKeyHistory, getPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
@@ -35,9 +37,24 @@ function hasOriginCompaction(row: EvidenceEvent): boolean {
     || (raw.amcSession as { surface?: { op?: string } })?.surface?.op === "compact"; }
   catch { return false; }
 }
-function authenticatedBytes(workspace: string, row: EvidenceEvent, allowPruned = false): Buffer | null {
+/**
+ * Verifying a copy (an evidence bundle): stored payload bytes whose digest a verified, signed manifest lists. Such a
+ * payload's ciphertext is authenticated, but its key is not in the copy, so its byte count cannot be re-measured.
+ */
+export interface CopyPayloads { externallyAuthenticatedPayloads?: ReadonlyMap<string, string> }
+
+/** Whether an unreadable payload is a copy's authenticated ciphertext: its savings are then as signed, not re-measured. */
+function authenticatedCiphertext(workspace: string, row: EvidenceEvent, copy: CopyPayloads): boolean {
+  const path = (row.payload_path ?? row.canonical_payload_path)?.replace(/\\/g, "/");
+  const expected = path ? copy.externallyAuthenticatedPayloads?.get(path) : undefined;
+  if (expected === undefined) return false;
+  try { return sha256Hex(readFileSync(join(workspace, path!))) === expected; } catch { return false; }
+}
+
+function authenticatedBytes(workspace: string, row: EvidenceEvent, allowPruned = false, copy: CopyPayloads = {}): Buffer | null {
   const payload = readEventPayload(workspace, row);
   if (payload.status === "pruned" && allowPruned) return null;
+  if (payload.status === "missing" && allowPruned && authenticatedCiphertext(workspace, row, copy)) return null;
   if (payload.status !== "ok") throw new Error(`compaction source ${row.id} has ${payload.status} payload; measured savings are unavailable`);
   if (sha256Hex(payload.bytes) !== row.payload_sha256) throw new Error(`compaction source ${row.id} payload digest mismatch`);
   return payload.bytes;
@@ -65,7 +82,7 @@ function authenticateSession(workspace: string, events: readonly EvidenceEvent[]
 }
 
 /** Reused by request reconstruction and both ledger backends. No workspace writes. */
-export function validateSurfaceCompactions(workspace: string, events: readonly EvidenceEvent[], options: OperationalEvidenceOptions = {}): void {
+export function validateSurfaceCompactions(workspace: string, events: readonly EvidenceEvent[], options: OperationalEvidenceOptions & CopyPayloads = {}): void {
   const sessions = new Set(events.filter(hasOriginCompaction).map(row => row.session_id));
   if (!sessions.size) return;
   const delegated = operationalEvidenceProblems(workspace, events, options);
@@ -81,7 +98,7 @@ export function validateSurfaceCompactions(workspace: string, events: readonly E
       assertAutomaticProvenance(receipt, rows, row.session_id);
       const legacyCounts = meta(row);
       if (legacyCounts.replacedBytes !== receipt.replacedBytes || legacyCounts.replacementBytes !== receipt.replacementBytes) throw new Error("compaction compatibility counts disagree with measured receipt");
-      const replacement = authenticatedBytes(workspace, row, true);
+      const replacement = authenticatedBytes(workspace, row, true, options);
       if (replacement !== null && replacement.byteLength !== receipt.replacementBytes) throw new Error("compaction replacement byte count mismatch");
       if (receipt.v === 2 && receipt.summarizer !== undefined && replacement !== null && !isFencedModelSummary(replacement.toString("utf8"))) {
         throw new Error("automatic summary is not inside AMC's model-written fence");
@@ -89,7 +106,7 @@ export function validateSurfaceCompactions(workspace: string, events: readonly E
       for (const source of receipt.sources) {
         const original = rows.get(source.sourceEventId);
         if (!original || original.session_id !== row.session_id) throw new Error("compaction references a future or foreign source event");
-        const bytes = authenticatedBytes(workspace, original, true);
+        const bytes = authenticatedBytes(workspace, original, true, options);
         if (bytes !== null && bytes.byteLength !== source.bytes) throw new Error("compaction replaced byte count mismatch");
       }
       if (receipt.mode === "replace" && envelope.surface.replacement?.part.kind === "tool_result") {

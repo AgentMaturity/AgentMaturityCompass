@@ -15,7 +15,7 @@ import { getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { getVaultSecretReadOnly, lockVault } from "../src/vault/vault.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import type { BundleManifest, EvidenceEvent } from "../src/types.js";
-import { workspaceKeyTrust } from "./helpers/trustContext.js";
+import { workspaceKeyTrust, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
 const FULL = Buffer.from(`synthetic-bundle-head\n${"private-spill-middle-sentinel-".repeat(220)}\nsynthetic-bundle-tail`);
 const LEGACY = Buffer.from("private-historical-spill-only-fixture-".repeat(60));
@@ -42,6 +42,7 @@ describe("portable evidence bundles retain encrypted spill commitments and expli
     delete process.env.AMC_NO_SIGN;
     workspace = temporary("amc-bundle-spill-");
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
   });
 
   afterEach(() => {

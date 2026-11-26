@@ -1,4 +1,4 @@
-import { ledgerIssuanceVerdict } from "../ledger/ledgerIssuanceVerdict.js";
+import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { captureRunHashAuthority, type RunHashPublicationOptions } from "../ledger/runHashSignature.js";
 import { publishDiagnosticReport } from "./runReportPublication.js";
 import { isDiagnosticGeneratedAudit } from "./runVerdictReceipt.js";
@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import inquirer from "inquirer";
 import { z } from "zod";
 import { loadContextGraph, summarizeContextGraphForPrompt } from "../context/contextGraph.js";
-import { detectTrustBoundaryViolation, openLedger, verifyLedgerIntegrity } from "../ledger/ledger.js";
+import { detectTrustBoundaryViolation, openLedger } from "../ledger/ledger.js";
 import { isLivenessRow } from "../ledger/sessionLiveness.js";
 import { runHarnessWithRetries } from "../runtimes/common.js";
 import { loadGatewayConfig, verifyGatewayConfigSignature } from "../gateway/config.js";
@@ -526,7 +526,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
   try {
     if (unsignedStore && pathExists(join(workspace, ".amc", "evidence.sqlite"))) signedEvidence = openLedger(workspace, { readonly: true });
     // P0-55: verify the signed rows an unsigned run reads; its own unverified rows read UNSIGNED, never a ledger failure.
-    const verification = unsignedStore && !signedEvidence ? { ok: true } : ledgerIssuanceVerdict(await verifyLedgerIntegrity(workspace, { headAnchor: true }));
+    const verification = unsignedStore && !signedEvidence ? { ok: true } : await verifyLedgerForIssuance(workspace);
     instant?.assertCurrent();
     const now = Date.now();
     const windowMs = parseWindowToMs(input.window || "14d");
@@ -944,7 +944,8 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       }
       if (claimsHumanPasted && typeof rawClaimedLevel === "number") flags.push("FLAG_CLAIM_HUMAN_PASTED");
       if (!verification.ok) {
-        flags.push("FLAG_LEDGER_INVALID");
+        // An intact ledger whose monitor key nobody pinned is not verified, and is not tampered either: say which.
+        flags.push("notClean" in verification && verification.notClean === "monitor-key-not-pinned" ? "FLAG_LEDGER_UNPINNED" : "FLAG_LEDGER_INVALID");
       }
       if (contradictionCount > 0) {
         flags.push("FLAG_CONTRADICTION_RISK");

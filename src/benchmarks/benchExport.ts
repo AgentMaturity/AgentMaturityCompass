@@ -1,4 +1,5 @@
 import { randomUUID, createHash } from "node:crypto";
+import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { spawnSync } from "node:child_process";
 import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -130,6 +131,7 @@ function prepareBenchmarkArtifact(params: BenchmarkExportInput, selected?: { run
 
 export function exportBenchmarkArtifact(params: BenchmarkExportInput): { outFile: string; bench: BenchmarkArtifact } {
   const { workspace, agentId, bench } = prepareBenchmarkArtifact(params);
+  assertLedgerCleanForIssuance(workspace, "A benchmark export"); // its integrity index is re-checked before signing
 
   const tmp = mkdtempSync(join(tmpdir(), "amc-bench-"));
   const outFile = resolve(workspace, params.outFile);
@@ -225,6 +227,7 @@ export async function exportBenchmarkArtifactAsync(input: BenchmarkExportInput, 
   const run = JSON.parse(runBytes.toString("utf8")) as ReturnType<typeof loadRunReport>, agentBytes = read(paths.agentConfig);
   if (agentBytes === null) throw new Error(`Agent config not found: ${paths.agentConfig}`);
   const agent = agentConfigSchema.parse(YAML.parse(agentBytes.toString("utf8")) as unknown);
+  assertLedgerCleanForIssuance(workspace, "A benchmark export"); // its integrity index is re-checked before signing
   ensureDir(reportsDir); // Retain latestAssuranceByPack's existing initialization, before the first wait.
   const latest = new Map<string, { ts: number; pack: AssurancePackResult }>();
   // Only a sealed report whose graded rows resolve to its runner session feeds a signed benchmark (SH-TRUST-02).

@@ -14,7 +14,7 @@ import { addPublicKeyToHistory, ensureSigningKeys, getAuthenticatedKeyHistory, g
 import { buildKeyHistoryEntry } from "../../src/crypto/keyHistoryChain.js";
 import { lockVault, setVaultSecret, unlockVault, vaultPaths } from "../../src/vault/vault.js";
 import { sha256Hex } from "../../src/utils/hash.js";
-import { keyHistoryTrust, workspaceKeyPem } from "../helpers/trustContext.js";
+import { keyHistoryTrust, workspaceKeyPem, pinWorkspaceMonitor } from "../helpers/trustContext.js";
 
 // AMC-1525 guards, one case each, as named by P0-30's mutation batch: the envelope signature, explicit migration,
 // portable verification of a tampered raw history file, and cold verification that never initializes trust.
@@ -29,6 +29,7 @@ function workspace(): string {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", PASSPHRASE);
   const root = directory();
   initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(root); // the operator pins the monitor key recorded at creation
   return root;
 }
 afterEach(() => {
@@ -84,7 +85,9 @@ describe("AMC-1525 key-history guards fail their mutations", () => {
       minLayer: { "Strategic Agent Operations": 0, "Leadership & Autonomy": 0, "Culture & Alignment": 0, Resilience: 0, Skills: 0 },
       requireObservedForLevel5: false, denyIfLowTrust: false } });
     const artifacts = { bundle: join(source, "run.amcbundle"), certificate: join(source, "run.amccert") };
+    pinWorkspaceMonitor(source); // the issuer verifies under this workspace's own pin
     exportEvidenceBundle({ workspace: source, runId: run.runId, outFile: artifacts.bundle });
+    pinWorkspaceMonitor(source); // the issuer verifies under this workspace's own pin
     await issueCertificate({ workspace: source, runId: run.runId, policyPath, outFile: artifacts.certificate });
     // The verifier pins the source auditor AND lets its key history admit older keys, so only the history's
     // authentication stands between the attacker's key and an accepted signature.

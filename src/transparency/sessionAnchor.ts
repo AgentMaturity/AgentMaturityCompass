@@ -19,6 +19,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { appendTransparencyEntry, readTransparencyEntries } from "./logChain.js";
 import type { TransparencyEntry } from "./logSchema.js";
+import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import {
   SESSION_ROOT_ARTIFACT_KIND,
   SESSION_ROOT_ENTRY_TYPE,
@@ -26,7 +27,7 @@ import {
   type SessionRootDescriptor
 } from "./sessionAnchorSchema.js";
 import {
-  readSessionRootDescriptor,
+  readSessionRootDescriptor, SessionAnchorError,
   type SessionRootDescriptorOptions
 } from "./sessionRootDescriptor.js";
 
@@ -114,7 +115,11 @@ export interface SessionAnchorParams {
  * below refuses to issue a proof in the meantime.
  */
 export function anchorSessionRoot(params: SessionAnchorParams): SessionAnchorResult {
+  // M2-5: a SESSION_ROOT entry is a published claim about evidence in this ledger, so the ledger around the session must
+  // pass a fresh verdict the CLI would pass (trust, head anchor, payloads), not only the session's own rows.
   const descriptor = readSessionRootDescriptor(params.workspace, params.sessionId, params.options ?? {});
+  const ledger = verifyLedgerForIssuance(params.workspace);
+  if (!ledger.ok) throw new SessionAnchorError(params.sessionId, ["the evidence ledger is not clean enough to rely on", ...ledger.errors.slice(0, 5)]);
   const descriptorSha256 = sessionRootDescriptorSha256(descriptor);
 
   // The descriptor lands on disk BEFORE the log entry. If the append throws, a

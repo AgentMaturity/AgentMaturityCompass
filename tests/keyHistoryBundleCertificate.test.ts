@@ -15,7 +15,7 @@ import { verifyKeyHistoryEnvelope, type KeyHistoryEnvelope } from "../src/crypto
 import { rotateMonitorKeyInVault } from "../src/keys/purposeKeys.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import type { BundleManifest } from "../src/types.js";
-import { keyHistoryTrust, workspaceKeyPem, workspaceKeyTrust } from "./helpers/trustContext.js";
+import { keyHistoryTrust, workspaceKeyPem, workspaceKeyTrust, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
 const roots: string[] = [];
 const previousPassphrase = process.env.AMC_VAULT_PASSPHRASE;
@@ -30,6 +30,7 @@ function temporaryDirectory(): string {
 function newWorkspace(): string {
   const workspace = temporaryDirectory();
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
   return workspace;
 }
 
@@ -115,8 +116,10 @@ async function fixture(rotateMonitor = false) {
     requireObservedForLevel5: false, denyIfLowTrust: false
   } });
   const bundle = join(workspace, "run.amcbundle");
+  pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
   exportEvidenceBundle({ workspace, runId: run.runId, outFile: bundle });
   const certificate = join(workspace, "run.amccert");
+  pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
   await issueCertificate({ workspace, runId: run.runId, policyPath, outFile: certificate });
   return { workspace, run, bundle, certificate, previousMonitor };
 }
@@ -148,6 +151,7 @@ describe("AMC-1525 portable authenticated key history", () => {
       writeFileSync(join(source.workspace, ".amc", "keys", `${role}_history.json`), JSON.stringify(forged));
     }
     const bundle = join(source.workspace, "planted-source.amcbundle");
+    pinWorkspaceMonitor(source.workspace); // the issuer verifies under this workspace's own pin
     const exported = exportEvidenceBundle({ workspace: source.workspace, runId: source.run.runId, outFile: bundle });
     const root = extract(bundle);
     expect(readHistory(root)).toEqual({ monitor: null, auditor: null });

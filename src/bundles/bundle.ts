@@ -15,7 +15,7 @@ import { canonicalize } from "../utils/json.js";
 import { loadRunReport, generateReport } from "../diagnostic/runner.js";
 import { getAuthenticatedKeyHistory, getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { authenticatedHistoryFromBundle, bundleKeyHistory, collectAuditorKeysFromBundle } from "./bundleKeys.js";
-import { verifyLedgerIntegrity } from "../ledger/ledger.js";
+import { verifyLedgerIntegrity } from "../ledger/ledger.js"; import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { openSessionsAt, unsealedLegacySessionIds, verifyInstantFor } from "../ledger/verifyAsOf.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { extractValidatedTarGzipArchive, type TarArchiveLimits } from "../security/safeTarArchive.js";
@@ -318,15 +318,10 @@ function copyPayloadIntoBundle(params: {
   payloadPath: string;
 }): void {
   const resolved = resolveWorkspacePayload(params.workspace, params.payloadPath);
-  if (!resolved || !pathExists(resolved.source)) {
-    return;
-  }
-
+  if (!resolved || !pathExists(resolved.source)) return;
   if (resolved.relativePath.startsWith(".amc/blobs/")) {
     const filename = resolved.relativePath.split("/").pop();
-    if (!filename) {
-      return;
-    }
+    if (!filename) return;
     writeFileAtomic(join(params.bundleRoot, "evidence", "blobs", filename), readFileSync(resolved.source));
     return;
   }
@@ -486,7 +481,8 @@ function copyEvidenceSlice(params: {
       VALUES (@run_id, @ts, @window_start_ts, @window_end_ts, @target_profile_id, @report_json_sha256, @run_seal_sig, @status)`
     ).run(runRow);
 
-    const blobPaths = [...new Set(selectedEvents.map((row) => String(row.payload_path ?? "")).filter((value) => value.length > 0))];
+    // Every stored payload a bundled row can resolve: payload_path, and canonical_payload_path for a pruned or rewritten row.
+    const blobPaths = [...new Set(selectedEvents.flatMap((row) => [row.payload_path, row.canonical_payload_path].map((value) => String(value ?? ""))).filter((value) => value.length > 0))];
     return {
       blobPaths,
       events: selectedEvents as unknown as EvidenceEvent[],
@@ -616,11 +612,15 @@ export function exportEvidenceBundle(params: {
   outFile: string;
   agentId?: string;
   attest?: boolean; // P1-27: add the AIBOM and a DSSE-signed in-toto statement, both listed in the manifest
+  ledgerVerdict?: { ok: boolean; errors: string[] }; // a fresh verifyLedgerForIssuance verdict this command already made
 }): { outFile: string; sha256: string; attestation: ExportAttestation; manifest: BundleManifest; fileCount: number; eventCount: number; sessionCount: number; openSessions: string[] } {
   const agentId = resolveAgentId(params.workspace, params.agentId);
   const agentPaths = getAgentPaths(params.workspace, agentId);
   const report = loadRunReport(params.workspace, params.runId, agentId);
   assertNotExample(report, "exported as an evidence bundle");
+  // M2-5: the signed manifest, the attestation and the BUNDLE_EXPORTED entry vouch for the live ledger: a fresh clean verdict first.
+  const ledger = params.ledgerVerdict ?? verifyLedgerForIssuance(params.workspace);
+  if (!ledger.ok) throw new Error(`Cannot export an evidence bundle: the evidence ledger is not clean enough to rely on: ${ledger.errors.slice(0, 5).join("; ")}`);
 
   const root = mkTmp("amc-bundle-build-");
   const cleanup = () => rmSync(root, { recursive: true, force: true });

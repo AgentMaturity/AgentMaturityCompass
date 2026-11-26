@@ -12,20 +12,21 @@ import { join, resolve } from "node:path";
 import chalk from "chalk";
 import {
   loadTrustContext, untrustedReasons, verdictExitCode,
-  type IssuerAdmission, type KeyPurpose, type TrustContext, type VerifierReportV1
+  type KeyPurpose, type TrustContext, type VerifierReportV1
 } from "./trust/index.js";
 import { isKeyRefused } from "./trust/signatureCheck.js";
 import { envelopeForFailedVerification } from "./claims/eligibility/adapters/results.js";
 import type { ClaimEnvelope } from "./claims/eligibility/types.js";
 import { printClaimResult, withClaimFields } from "./cli/claimOutput.js";
-import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "./session/sessionOrphanDisposition.js";
+import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE } from "./session/sessionOrphanDisposition.js";
 import type { SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
 import type { AgentRunVerification } from "./agent/runReport.js";
-import { anchorNeedsPerson, HEAD_ANCHOR_IDENTITY_CHANGED_NOTE, HEAD_ANCHOR_REANCHOR_NOTE, HEAD_ANCHOR_UNCHECKED_NOTE, type HeadAnchorReport } from "./session/ledgerHeadAnchor.js";
-export const SEAL_CHECK_UNAVAILABLE = "seal-check-unavailable";
-export const HEAD_ANCHOR_UNAVAILABLE = "head-anchor-unavailable";
-export const HEAD_ANCHOR_IDENTITY_CHANGED = "head-anchor-identity-changed";
-export const HEAD_ANCHOR_REANCHOR_NEEDED = "head-anchor-reanchor-needed";
+import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE, HEAD_ANCHOR_REANCHOR_NOTE, HEAD_ANCHOR_UNCHECKED_NOTE, type HeadAnchorReport } from "./session/ledgerHeadAnchor.js";
+import {
+  HEAD_ANCHOR_IDENTITY_CHANGED, HEAD_ANCHOR_REANCHOR_NEEDED, HEAD_ANCHOR_UNAVAILABLE, ledgerVerdictCode, quarantineExitCode, SEAL_CHECK_UNAVAILABLE,
+  sealCheckVerdict, type LedgerVerdictInput
+} from "./ledger/ledgerIssuanceVerdict.js";
+export { HEAD_ANCHOR_IDENTITY_CHANGED, HEAD_ANCHOR_REANCHOR_NEEDED, HEAD_ANCHOR_UNAVAILABLE, SEAL_CHECK_UNAVAILABLE, sealCheckVerdict };
 
 export interface TrustFlags {
   pubkey?: string;
@@ -144,52 +145,16 @@ export function exitIfUntrusted(report: VerifierReportV1): void {
   process.exit(2);
 }
 
-/**
- * Step 9: a ledger verdict is 0 only when it verified and its monitor key is admitted; unanchored is 1, or 2 when
- * allowed. A distrusted or revoked monitor key is 1 whatever the flags: distrust beats every pin and allow flag.
- * Payloads not evaluated (B1: a locked vault) are 1 whatever the flags: integrity was not verified.
- */
 type QuarantineFlags = Pick<TrustFlags, "acceptQuarantined" | "acceptUnanchoredQuarantine">;
-
-function quarantineExitCode(rollbackChecked: boolean | undefined, flags: QuarantineFlags): 0 | 3 {
-  return flags.acceptQuarantined === true && (rollbackChecked === true || flags.acceptUnanchoredQuarantine === true) ? 0 : 3;
-}
-
 type RequiredChecks = Pick<TrustFlags, "requireSealCheck" | "requireHeadAnchor">;
 
-/**
- * A required check (seal checkpoint, head anchor) that could not be performed on an otherwise verified result: exit 3.
- * A changed workspace identity at an anchored path is exit 3 whatever the flags and whatever the anchoring.
- */
-export function sealCheckVerdict(result: { ok: boolean; status?: string; payloadsNotEvaluated?: readonly string[]; trustRoot?: { anchored: boolean };
-  headAnchor?: Pick<HeadAnchorReport, "checked" | "status"> } & Partial<SessionSealDowngradeStatus>, flags: RequiredChecks):
-  { ok: false; status: typeof SEAL_CHECK_UNAVAILABLE | typeof HEAD_ANCHOR_UNAVAILABLE | typeof HEAD_ANCHOR_IDENTITY_CHANGED | typeof HEAD_ANCHOR_REANCHOR_NEEDED }
-  | { ok?: never; status?: never } {
-  if (anchorNeedsPerson(result.headAnchor?.status) && (result.ok || result.status === VERIFIED_WITH_QUARANTINE) && !result.payloadsNotEvaluated?.length) {
-    return { ok: false, status: result.headAnchor?.status === "reanchor-needed" ? HEAD_ANCHOR_REANCHOR_NEEDED : HEAD_ANCHOR_IDENTITY_CHANGED };
+/** The verdict is ledgerVerdictCode, shared with every issuer (ledgerIssuanceVerdict); an allowed unanchored result says UNTRUSTED. */
+export function ledgerExitCode(result: LedgerVerdictInput, trust: TrustContext, flags: QuarantineFlags & RequiredChecks = {}): 0 | 1 | 2 | 3 {
+  const code = ledgerVerdictCode(result, trust.allowUnanchored, flags);
+  if (!result.trustRoot.anchored && code >= 2) {
+    untrusted(["ledger UNANCHORED: the monitor key was read from the workspace being verified (internal consistency only)"], ["allow-unanchored"]);
   }
-  const verified = result.trustRoot?.anchored !== false && (result.ok || result.status === VERIFIED_WITH_QUARANTINE) && !result.payloadsNotEvaluated?.length;
-  if (flags.requireSealCheck && verified && (result.sealDowngradeChecked !== true || Boolean(result.legacySealsWithoutPosition))) {
-    return { ok: false, status: SEAL_CHECK_UNAVAILABLE };
-  }
-  if (flags.requireHeadAnchor && verified && result.headAnchor?.checked !== true) return { ok: false, status: HEAD_ANCHOR_UNAVAILABLE };
-  return {};
-}
-
-export function ledgerExitCode(result: { ok: boolean; trustRoot: { anchored: boolean; monitorAdmission?: IssuerAdmission };
-  status?: string; payloadsNotEvaluated?: readonly string[]; headAnchor?: Pick<HeadAnchorReport, "checked" | "status"> }
-  & Partial<Omit<QuarantineVerification, "status"> & SessionSealDowngradeStatus>,
-  trust: TrustContext, flags: QuarantineFlags & RequiredChecks = {}): 0 | 1 | 2 | 3 {
-  const quarantined = result.status === VERIFIED_WITH_QUARANTINE;
-  const unavailable = result.status === SEAL_CHECK_UNAVAILABLE || result.status === HEAD_ANCHOR_UNAVAILABLE || result.status === HEAD_ANCHOR_IDENTITY_CHANGED
-    || result.status === HEAD_ANCHOR_REANCHOR_NEEDED
-    || sealCheckVerdict(result, flags).status !== undefined;
-  if ((!result.ok && !quarantined && !unavailable) || (result.payloadsNotEvaluated?.length ?? 0) > 0) return 1;
-  if (result.trustRoot.anchored) return unavailable ? 3
-    : quarantined ? quarantineExitCode(result.rollbackChecked, flags) : 0;
-  if (!trust.allowUnanchored || (result.trustRoot.monitorAdmission && isKeyRefused(result.trustRoot.monitorAdmission))) return 1;
-  untrusted(["ledger UNANCHORED: the monitor key was read from the workspace being verified (internal consistency only)"], ["allow-unanchored"]);
-  return unavailable ? 3 : 2;
+  return code;
 }
 
 type AgentRunExitInput = Pick<AgentRunVerification, "status" | "rollbackChecked" | "quarantinedSessions" | "ok" | "scope" | "integrityOk" | "trustRoot"
@@ -213,8 +178,11 @@ export function agentRunExitCode(result: AgentRunExitInput, trust: TrustContext,
     if (sealCheckVerdict({ ...proof, ok: true }, flags).status !== undefined) return 3;
     return status === "verified-with-erasure" && flags.acceptErasure === true ? 0 : 3;
   }
-  return ledgerExitCode({ ...proof, ...(status === VERIFIED_WITH_QUARANTINE ? { status } : {}),
+  const { payloadsNotEvaluated, ...evaluated } = proof;
+  const code = ledgerExitCode({ ...evaluated, ...(status === VERIFIED_WITH_QUARANTINE ? { status } : {}),
     ok: proof.integrityOk && proof.quarantinedSessions === undefined }, trust, flags);
+  // M2-3: payloads this run could not evaluate are their own status, exit 3 (never a pass); a run that fails anyway stays 1.
+  return payloadsNotEvaluated?.length && code !== 1 ? 3 : code;
 }
 
 /**

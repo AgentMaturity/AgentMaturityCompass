@@ -1,4 +1,5 @@
 import { mean } from "../experiments/stats.js";
+import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { join } from "node:path";
 import YAML from "yaml";
 import { defaultPromptPolicy, promptPolicySchema } from "../prompt/promptPolicySchema.js";
@@ -313,6 +314,8 @@ function collectPassportLocalData(params: {
   if (gates.requireAssuranceCertPassForVerified && assurance?.cert.status !== "PASS") reasons.add("MISSING_ASSURANCE_CERT_PASS");
   if (gates.requireNotaryWhenEnabled && notaryEnabled && !trustConfig.trust.notary.pinnedPubkeyFingerprint) reasons.add("NOTARY_FINGERPRINT_MISSING");
   if (cgxPackSha256 === "0".repeat(64)) reasons.add("MISSING_CGX_PACK");
+  // M2-5: the stored run was trusted when it was made; VERIFIED also needs the live ledger to pass a fresh verdict now.
+  if (!verifyLedgerForIssuance(params.workspace).ok) reasons.add("LEDGER_NOT_CLEAN");
   if (!promptPolicy || promptPolicy.promptPolicy.enforcement.mode !== "ENFORCE") reasons.add("PROMPT_ENFORCEMENT_OFF");
 
   const includedEventKinds = [

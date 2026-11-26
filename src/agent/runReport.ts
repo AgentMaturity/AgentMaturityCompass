@@ -220,6 +220,8 @@ export interface AgentRunVerification extends Partial<Omit<QuarantineVerificatio
   readonly restoredAfterErasure?: readonly RestoredRunReference[];
   readonly unanchoredErasureRecords?: readonly UnanchoredErasureRecord[];
   readonly erasureInspectionError?: string;
+  /** This session's payloads the verifier could not evaluate (B1: a locked vault). Never verified; `ok` is false while any remain. */
+  readonly payloadsNotEvaluated?: readonly string[];
   readonly sessionId: string;
   /** HP-22: the distinct organisation floors this session's effective-policy receipts claimed; empty when none. Absent before HP-22. */
   readonly managedFloors?: readonly string[];
@@ -297,7 +299,7 @@ export interface AgentRunVerifyOptions {
   readonly reportSubjectErasures?: boolean;
 }
 
-type BatchAgentRunVerification = AgentRunVerification & { readonly payloadsNotEvaluated?: readonly string[] };
+type BatchAgentRunVerification = AgentRunVerification;
 
 export async function verifyAgentRun(workspace: string, sessionId: string, trust?: TrustContext,
   options: AgentRunVerifyOptions = {}): Promise<AgentRunVerification> {
@@ -532,6 +534,11 @@ function sessionVerificationFindings(workspace: string, sessionId: string, resul
   return { unfinalizedSessions, sessionChainErrors, sessionRows, replay, targetFinalized, finalizationErrors };
 }
 
+/** M2-3: a run passes only intact, anchored, complete, with no erasure finding and every one of its payloads evaluated. */
+export function runPasses(run: { integrityOk: boolean; anchoredOk: boolean; scope: string; erasureFinding: boolean; payloadsNotEvaluated: readonly string[] }): boolean {
+  return run.integrityOk && run.anchoredOk && run.scope === "complete-ledger" && !run.erasureFinding && run.payloadsNotEvaluated.length === 0;
+}
+
 function runErasureStatus(findings: RunErasureFindings, integrityOk: boolean, anchored: boolean, quarantined: boolean,
   ledgerStatus?: RunLedgerProof["status"]) {
   if (!integrityOk) return undefined;
@@ -568,14 +575,14 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
     : quarantined.length > 0 ? "ledger-with-quarantined-sessions" : "complete-ledger";
   return {
     sessionId,
-    ok: integrityOk && anchoredOk && scope === "complete-ledger" && !erasureFinding,
-    prefixVerified: live && integrityOk && anchoredOk && scope === "verified-prefix",
+    ok: runPasses({ integrityOk, anchoredOk, scope, erasureFinding, payloadsNotEvaluated }),
+    prefixVerified: live && integrityOk && anchoredOk && scope === "verified-prefix" && payloadsNotEvaluated.length === 0,
     integrityOk,
     ledgerOk: result.chain.ok,
     ledgerErrors: result.chain.errors,
     sessionChainErrors,
     unsignedRowIds,
-    ...(batch && payloadsNotEvaluated.length > 0 ? { payloadsNotEvaluated } : {}),
+    ...(payloadsNotEvaluated.length > 0 ? { payloadsNotEvaluated } : {}),
     requests,
     ...findings,
     scope,
@@ -656,6 +663,7 @@ function runVerificationHeadline(report: AgentRunVerification): string {
     return "INCOMPLETE RUN: signed erasure and quarantined sessions";
   }
   if (report.erasedReferences?.length || report.restoredAfterErasure?.length) return "RUN VERIFICATION FAILED";
+  if (report.payloadsNotEvaluated?.length) return `NOT EVALUATED: ${report.payloadsNotEvaluated.length} payload(s) could not be read (the vault holding their key is locked), so the run is not verified`;
   if (report.status === VERIFIED_WITH_QUARANTINE && report.trustRoot.anchored) return "VERIFIED WITH QUARANTINED SESSIONS";
   if (report.scope === "verified-prefix") {
     if (report.prefixVerified) return `VERIFIED PREFIX (not finalized: ${(report.unfinalizedSessions ?? []).map(id => oneLineText(id)).join(", ")})`;

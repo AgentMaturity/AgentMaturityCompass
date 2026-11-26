@@ -477,7 +477,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
         chainErrors.push(...receiptLedgerProblems(selected, options.trust));
         verifyEvents(selected.getAllEvents(), workspacePath, chainErrors, options.externallyAuthenticatedPayloads, payloadsNotEvaluated, audits, options.blobKeyOptional);
         auditsRead = audits !== undefined;
-        verifySessionChains(selected, chainErrors, { trust: options.trust });
+        verifySessionChains(selected, chainErrors, { trust: options.trust, externallyAuthenticatedPayloads: options.externallyAuthenticatedPayloads });
         sessionLifecycle = verifySessions({ workspace: workspacePath, events: selected.getAllEvents(), sessions: selected.getAllSessions() }, chainErrors, staleAfterMs, liveness, continuation, scope);
         verifyRuns(selected, workspacePath, chainErrors);
         verifyOutcomeEvents(selected, workspacePath, chainErrors);
