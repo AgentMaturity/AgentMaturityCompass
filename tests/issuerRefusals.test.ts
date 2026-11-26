@@ -4,6 +4,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { exportEvidenceBundle } from "../src/bundles/bundle.js";
+import { exportBenchmarkArtifact } from "../src/benchmarks/benchExport.js";
 import { generateTrustCertificate } from "../src/cert/trustCertificate.js";
 import { runDiagnostic } from "../src/diagnostic/runner.js";
 import { MONITOR_PIN_STEP } from "../src/ledger/ledgerIssuanceVerdict.js";
@@ -51,6 +52,10 @@ describe("unpinned: the issuer refuses and names the pin step", () => {
     vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
     expect(() => exportEvidenceBundle({ workspace, runId, outFile: join(root, "unpinned.amcbundle") })).toThrow(pinStep);
   });
+  it("amc benchmark export: its stored integrity index is re-checked when signed", () => {
+    vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
+    expect(() => exportBenchmarkArtifact({ workspace, runId, outFile: join(root, "unpinned.amcbench") })).toThrow(`A benchmark export is refused: the evidence ledger is not clean enough to rely on now: Not clean enough to rely on (monitor-key-not-pinned)`);
+  });
   it("amc cert generate (trust certificate)", () => {
     vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
     expect(() => generateTrustCertificate({ workspace, agentId: "default", outputPath: join(root, "unpinned.json") })).toThrow(pinStep);
@@ -63,6 +68,7 @@ describe("pinned: the same issuers issue", () => {
     expect(anchorSessionRoot({ workspace, sessionId }).descriptorSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(exportEvidenceBundle({ workspace, runId, outFile: join(root, "pinned.amcbundle") }).eventCount).toBeGreaterThan(0);
     expect(generateTrustCertificate({ workspace, agentId: "default", outputPath: join(root, "pinned.json") }).outputPath).toBe(join(root, "pinned.json"));
+    expect(exportBenchmarkArtifact({ workspace, runId, outFile: join(root, "pinned.amcbench") }).outFile).toBe(join(root, "pinned.amcbench"));
   });
 });
 
