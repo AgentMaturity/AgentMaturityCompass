@@ -3,7 +3,10 @@
 import { describe, expect, test, vi } from "vitest";
 import * as chain from "../src/approvals/approvalChainStore.js";
 import type { ApprovalAsk, ApprovalDecision } from "../src/approvals/seam/approvalSeamTypes.js";
-import { negotiatedPersonWaitBeatMs, PERSON_WAIT_STALE_MS, PersonWaits, personWaitBeacon } from "../src/acp/acpPersonWait.js";
+import { negotiatedPersonWaitBeatMs, PERSON_WAIT_HARD_CAP_MS, PERSON_WAIT_STALE_MS, personWaitCeilingMs, PersonWaits, personWaitBeacon } from "../src/acp/acpPersonWait.js";
+import * as policyEngine from "../src/approvals/approvalPolicyEngine.js";
+import * as managed from "../src/managed/managedPolicy.js";
+import type { AgentToolSeam, ToolCallOutcome, ToolCallRequest } from "../src/agent/toolSeam.js";
 import { nativeAcpCapabilities } from "../src/acp/acpRuntimeContracts.js";
 
 const ask = (toolCallId: string) => ({ toolCallId }) as ApprovalAsk;
@@ -77,5 +80,59 @@ describe("negotiation", () => {
     const meta = (personWaits: boolean) => (nativeAcpCapabilities({ loadSession: true, forkSession: false, personWaits })._meta as Record<string, Record<string, unknown>>)["dev.agentmaturity.amc"]!;
     expect(meta(true).personWaits).toBe("amc-person-wait-v1");
     expect(meta(false).personWaits).toBeUndefined();
+  });
+});
+
+describe("review M1: the runtime side", () => {
+  test("a wait whose approval changes is ended (wait: null) before the new one is announced", () => {
+    // MUTATION: drop the null-before-switch in personWaitBeacon and the client sees two ids with no end between.
+    let now = 0, wait: { kind: "approval"; approvalRequestId: string; expiresTs: number } | null = { kind: "approval", approvalRequestId: "r1", expiresTs: 10_000 };
+    const sent: unknown[] = [];
+    const tick = personWaitBeacon((_method, params) => sent.push((params as { wait: unknown }).wait), "s1", 1_000, () => wait, () => now);
+    tick(); wait = { kind: "approval", approvalRequestId: "r2", expiresTs: 9_000 }; now = 100; tick();
+    expect(sent).toEqual([{ kind: "approval", approvalRequestId: "r1", expiresTs: 10_000 }, null, { kind: "approval", approvalRequestId: "r2", expiresTs: 9_000 }]);
+  });
+
+  test("M1-2: a sibling call running beside the wait ends the confirmation until it finishes, so a hung sibling is timed", async () => {
+    // MUTATION: drop the running-count test in PersonWaits.current and the wait stays confirmed while the sibling hangs.
+    vi.spyOn(chain, "loadApprovalRequestRecord").mockImplementation(() => ({ expiresTs: 5_000 }) as ReturnType<typeof chain.loadApprovalRequestRecord>);
+    const waits = new PersonWaits("/workspace", "default");
+    let release!: () => void;
+    const outcome = { outcome: "OK" } as ToolCallOutcome;
+    const inner = { execute: (request: ToolCallRequest) => request.callId === "sibling" ? new Promise<ToolCallOutcome>(done => { release = () => done(outcome); })
+      : new Promise<ToolCallOutcome>(() => {}) } as unknown as AgentToolSeam;
+    const seam = waits.timeCalls(inner);
+    void seam.execute({ callId: "gated" } as ToolCallRequest);
+    waits.raised({ approvalRequestId: "r1", toolCallId: "gated" });
+    expect(waits.current()).toEqual({ kind: "approval", approvalRequestId: "r1", expiresTs: 5_000 });
+    const sibling = seam.execute({ callId: "sibling" } as ToolCallRequest);
+    expect(waits.current()).toBeNull();
+    release(); await sibling;
+    expect(waits.current()).toEqual({ kind: "approval", approvalRequestId: "r1", expiresTs: 5_000 });
+    vi.restoreAllMocks();
+  });
+
+  test("M1-1/M1-3: one turn's total wait is the longest approval lifetime the signed policy or the floor allows, plus the grace", () => {
+    const policy = policyEngine.defaultApprovalPolicy();
+    const longest = Math.max(...Object.values(policy.approvalPolicy.actionClasses).map(rule => rule!.ttlMinutes));
+    vi.spyOn(policyEngine, "loadVerifiedApprovalPolicy").mockReturnValue({ policy: null, verdict: "missing", reason: "approval policy missing" });
+    expect(personWaitCeilingMs("/workspace")).toBe(longest * 60_000 + PERSON_WAIT_STALE_MS);
+    const raised = { ...policy, approvalPolicy: { ...policy.approvalPolicy, a4: { maxTtlMinutes: 600 } } } as typeof policy;
+    vi.spyOn(policyEngine, "loadVerifiedApprovalPolicy").mockReturnValue({ policy: raised, verdict: "valid", reason: null });
+    expect(personWaitCeilingMs("/workspace")).toBe(600 * 60_000 + PERSON_WAIT_STALE_MS);
+    vi.spyOn(managed, "loadManagedState").mockReturnValue({ state: "active", policy: { floor: { approvalQuorum: { maxTtlMinutes: 30 } } } } as unknown as managed.ManagedState);
+    expect(personWaitCeilingMs("/workspace")).toBe(30 * 60_000 + PERSON_WAIT_STALE_MS);
+    vi.spyOn(managed, "loadManagedState").mockReturnValue({ state: "none" });
+    const huge = { ...policy, approvalPolicy: { ...policy.approvalPolicy, a4: { maxTtlMinutes: 100_000 } } } as typeof policy;
+    vi.spyOn(policyEngine, "loadVerifiedApprovalPolicy").mockReturnValue({ policy: huge, verdict: "valid", reason: null });
+    expect(personWaitCeilingMs("/workspace")).toBe(PERSON_WAIT_HARD_CAP_MS);
+    vi.spyOn(policyEngine, "loadVerifiedApprovalPolicy").mockReturnValue({ policy: null, verdict: "unsigned", reason: "digest mismatch" });
+    expect(personWaitCeilingMs("/workspace")).toBe(0);
+    vi.spyOn(policyEngine, "loadVerifiedApprovalPolicy").mockReturnValue({ policy: huge, verdict: "valid", reason: null });
+    vi.spyOn(managed, "loadManagedState").mockReturnValue({ state: "refused", reason: "x" });
+    expect(personWaitCeilingMs("/workspace")).toBe(0);
+    vi.spyOn(policyEngine, "loadVerifiedApprovalPolicy").mockImplementation(() => { throw new Error("signed file does not parse"); });
+    expect(personWaitCeilingMs("/workspace")).toBe(0);
+    vi.restoreAllMocks();
   });
 });

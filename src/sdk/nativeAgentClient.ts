@@ -14,7 +14,8 @@ import { advertisesNativeAudio, materializeAcpAudio, nativeAudioPartsToAcp } fro
 import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { forwardNativeShellWarnings } from "./nativeShellWarnings.js";
 import { validClientRequestId } from "../session/loopEventMeta.js";
-import { nativeSdkLaunch } from "./nativeSdkLaunch.js";
+import { nativeSdkLaunch, studioPersonWaitCheck } from "./nativeSdkLaunch.js";
+import { personWaitCeilingMs } from "../acp/acpPersonWait.js";
 import { EXECUTION_API_VERSION, type ExecutionStatus } from "../execution/executionContract.js";
 import { admitVerifierReport, approveThroughCli, pendingApprovals, reportedExecution, runPinnedCli, type AMCNativeApproval,
   type AMCNativePendingApproval, type PinnedCli } from "./nativeCli.js";
@@ -48,6 +49,7 @@ import { AMCNativeCancelledError, AMCNativeInputError, AMCNativeLimitError, AMCN
 export { AMCNativeCancelledError, AMCNativeInputError, AMCNativeLimitError, AMCNativeProcessError, AMCNativeProtocolError, AMCNativeRefusedError, AMCNativeResyncRequiredError,
   AMCNativeStartupRefusedError, AMCNativeUnresponsiveError } from "./nativeAgentErrors.js";
 import { admitPersonWait, NativeTurnClock, PERSON_WAIT_FORMAT, PERSON_WAIT_METHOD, personWaitHeartbeatMs } from "./nativeTurnClock.js";
+import type { PersonWait } from "../acp/acpRuntimeContracts.js";
 import { admitNativeMcpStatus, NATIVE_MCP_STATUS_FORMAT, type NativeMcpStatus } from "../mcp/nativeMcpStatus.js";
 /** Per-server status of a session's reviewed MCP mounts, the `/mcp` projection: no env, header, token or config content. @public */
 export type AMCNativeMcpStatus = NativeMcpStatus;
@@ -184,6 +186,9 @@ export class AMCNativeClient {
   private readonly turns = new Map<string, AMCNativeTurn>();
   /** The running turn's clock per session, which a person-wait notice stops and restarts. */
   private readonly clocks = new Map<string, NativeTurnClock>();
+  /** Whether the runtime agreed at initialize to send person-wait notices; none is admitted otherwise (review M1-1). */
+  private personWaits = false;
+  private readonly personWaitCheck: ((sessionId: string, wait: PersonWait) => boolean) | undefined;
   private readonly loading = new Map<string, { updates: AMCNativeUpdate[]; bytes: number }>();
   private readonly releasing = new Set<string>();
   private nextId = 1;
@@ -225,6 +230,7 @@ export class AMCNativeClient {
     // The child reports its physical process.cwd(). Pin that same directory,
     // so an authorized symlink alias is not mistaken for a second root.
     this.workspace = realpathSync(resolve(options.workspace));
+    this.personWaitCheck = studioPersonWaitCheck(options);
     this.timeout = options.timeoutMs ?? 120_000;
     if (!Number.isSafeInteger(this.timeout) || this.timeout <= 0 || this.timeout > 2_147_483_647) {
       throw new AMCNativeInputError("timeoutMs must be a positive integer no greater than 2147483647");
@@ -314,6 +320,7 @@ export class AMCNativeClient {
       if (options.resyncOnOverflow === true && (extension.sessionEventPage !== SESSION_PAGE_FORMAT || extension.committedTurn !== COMMITTED_TURN_FORMAT)) {
         throw new AMCNativeRefusedError(-32601, "Committed overflow recovery requires session pages and committed turn references");
       }
+      client.personWaits = extension.personWaits === PERSON_WAIT_FORMAT;
       client.agentInfo = freezeJson(result.agentInfo);
       client.negotiatedCapabilities = freezeJson(result.agentCapabilities);
       client.capabilities = client.negotiatedCapabilities;
@@ -489,7 +496,7 @@ export class AMCNativeClient {
     }
     const extension = { ...(inputFormat === undefined ? {} : { inputFormat }), ...(clientRequestId === undefined ? {} : { clientRequestId }) };
     // The total deadline leaves out time the turn waited on a person (the clock stops for it).
-    const clock = new NativeTurnClock(personWaitHeartbeatMs(this.timeout)), deadline = performance.now() + this.timeout;
+    const clock = new NativeTurnClock(personWaitHeartbeatMs(this.timeout), personWaitCeilingMs(this.workspace)), deadline = performance.now() + this.timeout;
     let promptId: number | undefined, beforeCursor: string | undefined, beforeHead = -1, beforeTurn = 0;
     let cancelBeforeSubmit = false, cancelRecovery = false;
     const turn: AMCNativeTurn = new AMCNativeTurn(sessionId, () => {
@@ -673,8 +680,9 @@ export class AMCNativeClient {
           continue;
         }
         if (frame.method === PERSON_WAIT_METHOD && frame.id === undefined) {
-          const notice = admitPersonWait(frame.params), clock = this.clocks.get(notice.sessionId); // none once the turn replied
-          if (notice.wait) clock?.waiting(); else clock?.resumed();
+          // Not negotiated, or for no running turn of this client: ignored, and the work clock keeps running.
+          const notice = admitPersonWait(frame.params), clock = notice !== null && this.personWaits ? this.clocks.get(notice.sessionId) : undefined;
+          if (clock !== undefined) clock.notice(notice!.wait, notice!.wait === null || notice!.wait === "invalid" || (this.personWaitCheck?.(notice!.sessionId, notice!.wait) ?? true));
           continue;
         }
         if (typeof frame.id !== "number" || !Number.isSafeInteger(frame.id) || frame.method !== undefined) throw new Error("unsolicited frame");

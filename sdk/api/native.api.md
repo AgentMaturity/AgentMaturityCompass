@@ -343,9 +343,9 @@ export declare class AMCNativeTurn implements AsyncIterable<AMCNativeUpdate> {
 
 ```ts
 export declare class AMCNativeUnresponsiveError extends AMCNativeProtocolError {
-    readonly during: "work" | "person-wait";
+    readonly during: "work" | "person-wait" | "person-wait-limit";
     readonly limitMs: number;
-    constructor(during: "work" | "person-wait", limitMs: number);
+    constructor(during: "work" | "person-wait" | "person-wait-limit", limitMs: number);
 }
 ```
 
