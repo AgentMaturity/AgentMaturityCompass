@@ -14,6 +14,7 @@ import YAML from "yaml";
 import {
   discoverConfigFile,
   loadDeclarativeConfig,
+  resolveAgentEnv,
   summarizeConfig,
 } from "./amcConfigLoader.js";
 import type { AMCDeclarativeConfig } from "./amcConfigSchema.js";
@@ -192,6 +193,8 @@ export function configValidate(options: ConfigValidateOptions): void {
       return;
     }
     const result = loadDeclarativeConfig(options.config, options.workspace, { userConfig: options.userConfig });
+    // The env keys `amc config run` refuses fail here too, so a file that cannot run never reads as valid.
+    for (const agent of result.config.agents) resolveAgentEnv(result.config, agent);
 
     if (options.json) { console.log(JSON.stringify(result, null, 2)); return; }
 

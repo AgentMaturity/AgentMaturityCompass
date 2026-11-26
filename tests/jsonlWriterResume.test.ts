@@ -1,9 +1,9 @@
 import { fork, type ChildProcess } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
@@ -17,6 +17,8 @@ import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { projectBudgetUsage, readBudgetEvents } from "../src/budgets/nativeBudgetUsage.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { TRUST_LIST_NEXT_STEP } from "../src/session/startRefusal.js";
+import { operatorTrustHome, workspaceKeyPem } from "./helpers/trustContext.js";
 
 const OPEN = { agentId: "default", harnessVersion: "jsonl-recovery-test", compositionDigest: sha256Hex("jsonl-recovery-composition"), policyDigest: sha256Hex("jsonl-recovery-policy") };
 const claimant = { pid: process.pid, hostId: hostname(), bootId: "jsonl-resume-parent", startedAt: Date.now() };
@@ -138,6 +140,18 @@ describe("authenticated native JSONL writer recovery", () => {
       }
       for (const path of moved) renameSync(`${path}.original-test-journal`, path);
     }
+  });
+
+  test("an expired AMC home trust list refuses the resume by name and says how to renew it, not to restore the journal", async () => {
+    const owner = await start("create"), id = String(owner.ready.sessionId); await kill(owner.child);
+    const operatorHome = operatorTrustHome([{ publicKeyPem: workspaceKeyPem(workspace, "auditor"), purposes: ["artifact-seal"] }]);
+    cpSync(join(operatorHome, "trust"), join(process.env.AMC_HOME!, "trust"), { recursive: true }); rmSync(operatorHome, { recursive: true, force: true });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 3 * 86_400_000);
+      expect(() => resume(id)).toThrow(/^TRUST_LIST_EXPIRED: list "test-operator" expired at /);
+      expect(() => resume(id)).toThrow(TRUST_LIST_NEXT_STEP);
+    } finally { vi.useRealTimers(); }
   });
 
   test("kernel mutex excludes contenders even with an absent advisory owner record", async () => {

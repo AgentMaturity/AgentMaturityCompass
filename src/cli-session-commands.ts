@@ -172,6 +172,7 @@ export function registerSessionCommands(program: Command): void {
         // so an operator can decide whether to `session recover` it.
         console.log(chalk.yellow(`    interrupted: ${oneLineText(id)}`));
       }
+      if (interrupted.length) console.log("  Close an interrupted session with: amc session recover <id> --close");
       if (quarantined.length) console.log(`  ${chalk.yellow("quarantined")} ${quarantined.length} (each still fails its own verification)`);
       for (const finding of quarantined) {
         console.log(chalk.yellow(`    quarantined: ${oneLineText(finding.sessionId)} · ${oneLineText(finding.reason, 1024)}`));

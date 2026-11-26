@@ -17,6 +17,7 @@ import { jsonlLockPath } from "../persistence/jsonl/jsonlEventLog.js";
 import { JsonlWriterLock } from "../persistence/jsonl/jsonlWriterLock.js";
 import { readHighWater, recordHighWater, workspaceScope } from "../keys/highWater.js";
 import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
+import { restartSessionSealBoundary } from "./sessionSealBoundary.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
@@ -126,6 +127,12 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
         ledger.sealSession(auditSessionId);
       });
     } finally { ledger.close(); }
+    // Before the head marks move, so a failure here is retried by running the command again (the change is still pending).
+    for (const change of changes) {
+      if (!restartSessionSealBoundary(workspace, change.backend, digest)) {
+        throw new Error(`The acceptance was recorded (event ${eventId}), but this machine's seal format cutover could not be restarted. Run the command again.`);
+      }
+    }
     // After the signed row commits, so the mark never names evidence that was rolled back.
     for (const change of changes) {
       const expected = change.backend === "sqlite" ? { position: acceptanceRowPosition, eventHash } : change.store;

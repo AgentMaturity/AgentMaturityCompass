@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveAgentEnv } from "../src/config/amcConfigLoader.js";
 import { defaultDeclarativeConfig, type AMCDeclarativeConfig } from "../src/config/amcConfigSchema.js";
 import { runFromConfig } from "../src/config/amcConfigRunner.js";
+import { configValidate } from "../src/config/amcConfigCli.js";
 
 /**
  * The `env` block of amcconfig.yaml describes variables for the agent under evaluation. A workspace file is not a
@@ -63,5 +64,30 @@ describe("amc config run never copies the env block into AMC's own process", () 
     await runFromConfig({ workspace: ws });
     expect(seen.during).toEqual({ AGENT_CONTEXT: undefined, AMC_LOG_LEVEL: undefined });
     vi.unstubAllEnvs();
+  });
+});
+
+describe("amc config validate refuses what amc config run refuses", () => {
+  const validate = (envBlock: string[]): { exit: number | undefined; errors: string } => {
+    const ws = mkdtempSync(join(tmpdir(), "amc-config-validate-"));
+    dirs.push(ws);
+    writeFileSync(join(ws, "amcconfig.yaml"), ["version: \"1.0\"", "agents:", "  - id: my-agent", "    runtime: any", "env:", ...envBlock, ""].join("\n"));
+    const errors: string[] = [];
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation((line: unknown) => { errors.push(String(line)); });
+    let exit: number | undefined;
+    vi.spyOn(process, "exit").mockImplementation(((code?: number) => { exit = code; return undefined as never; }) as typeof process.exit);
+    configValidate({ workspace: ws });
+    return { exit, errors: errors.join("\n") };
+  };
+
+  it("an AMC setting an earlier build let the env block carry fails validation with the refusal run gives", () => {
+    const result = validate(["  AMC_LOG_LEVEL: debug", "  AMC_STUDIO_PORT: \"4471\""]);
+    expect(result.exit).toBe(1);
+    expect(result.errors).toContain(refusal("AMC_STUDIO_PORT"));
+  });
+
+  it("the block the config init template documents stays valid", () => {
+    expect(validate(["  AMC_LOG_LEVEL: debug", "  MY_CUSTOM_VAR: value"])).toEqual({ exit: undefined, errors: "" });
   });
 });

@@ -11,7 +11,7 @@ import { SessionResumeRefused } from "../session/sessionResume.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { AgentLoopCliIo, RunOptions } from "../cli-agent-options.js";
 import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
-import { startRefusalFinding } from "../session/startRefusal.js";
+import { startRefusalFinding, startRefusalNextAction } from "../session/startRefusal.js";
 
 /**
  * The `agent-loop run` and `chat` flags for session continuity and run bounds (SH-LOOP-01/02/04/06):
@@ -145,11 +145,16 @@ export function reportContinueRefusal(io: AgentLoopCliIo, error: unknown, contin
  */
 export function reportEvidenceIntegrityRefusal(io: AgentLoopCliIo, error: unknown, json: boolean | undefined): boolean {
   const finding = startRefusalFinding(error);
-  const guidance = liveNativeFailureGuidance(error);
-  if (finding === undefined || guidance.code !== "AMC_EVIDENCE_INTEGRITY") return false;
+  const live = liveNativeFailureGuidance(error);
+  if (finding === undefined || live.code !== "AMC_EVIDENCE_INTEGRITY") return false;
+  const next = startRefusalNextAction(finding);
+  const guidance = next === undefined ? live : { ...live, nextAction: next };
   if (json) io.log(JSON.stringify({ ok: false, refused: { code: guidance.code, summary: guidance.summary, nextAction: guidance.nextAction, firstFailure: finding } }));
   // In words on stderr too: native chat runs this command with --json and shows the child's stderr to the person.
-  io.error(chalk.red(escapeTerminalControls(`Session start refused. ${renderNativeFailureGuidance(guidance)}\n  First failure: ${finding}`)));
+  // The renderer rebuilds the code's fixed text; a finding-specific step (AMC's own constant text) replaces its Next line.
+  const rendered = renderNativeFailureGuidance(live);
+  const shown = next === undefined ? rendered : rendered.replace(/\n {2}Next: [\s\S]*$/, `\n  Next: ${next}`);
+  io.error(chalk.red(escapeTerminalControls(`Session start refused. ${shown}\n  First failure: ${finding}`)));
   io.fail();
   return true;
 }

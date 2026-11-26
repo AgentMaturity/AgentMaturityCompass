@@ -147,8 +147,12 @@ describe("amc memory prints item text escaped", () => {
     const shown = await amc(ws, "show", item.memoryId);
     expectSafe(shown);
     expect(shown[1]).toBe("Digest: (invalid)");
-    expect(await amc(ws, "retrieve")).toEqual([""]);
+    // Upgrade qualification: a held item is named, not passed over in silence (this line used to read [""]).
+    expect(await amc(ws, "retrieve")).toEqual(["1 memory item(s) are held from loading until a person reviews them. See them with "
+      + "amc memory retrieve --pending. Items written before this version of AMC can be signed once, at your own terminal, with "
+      + "amc memory retrieve --record-existing."]);
     const empty = memoryWorkspace();
+    expect(await amc(empty, "retrieve")).toEqual([""]);
     expect(await amc(empty, "retrieve", "--pending")).toEqual(["No memory items are held from loading."]);
     expect(JSON.parse((await amc(empty, "retrieve", "--pending", "--json")).join("\n"))).toEqual({ held: [] });
     expect(await amc(empty, "writeback", emptyEpisode(empty).episodeId)).toEqual(["rejected: none (Memory writeback requires source episode evidence.)"]);

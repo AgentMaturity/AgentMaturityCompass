@@ -171,7 +171,9 @@ describe("session start verified mark", () => {
     damageRow(workspace, marked);
     const error = refusal(() => startAndClose(workspace));
     expect(isLlmError(error) && error.code).toBe("AMC_EVIDENCE_INTEGRITY");
-    expect(error.message).toContain(`First failure: Event ${marked} differs from the row this machine verified at position ${position} (and 1 more)`);
+    // Upgrade qualification: the finding names the person's step for an older copy restored on purpose, as the "is gone" finding does.
+    expect(error.message).toContain(`First failure: Event ${marked} differs from the row this machine verified at position ${position}. `
+      + `If you restored an older copy on purpose, run amc session accept-head --reason "<why>" yourself in a terminal. (and 1 more)`);
     expect(fullFindings(workspace)).toContain(`Event ${marked} writer signature invalid`);
   });
 

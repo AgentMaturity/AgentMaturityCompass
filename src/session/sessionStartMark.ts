@@ -162,7 +162,10 @@ function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger
     return { mismatch: `The evidence row this machine verified at position ${rowsMark.sequence} is gone: the ledger now holds ${count} rows. `
       + `If you restored an older copy on purpose, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.` };
   }
-  if (rowDigest(marked) !== rowsMark.sha256) return { mismatch: `Event ${marked.id} differs from the row this machine verified at position ${rowsMark.sequence}` };
+  if (rowDigest(marked) !== rowsMark.sha256) {
+    return { mismatch: `Event ${marked.id} differs from the row this machine verified at position ${rowsMark.sequence}. `
+      + `If you restored an older copy on purpose, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.` };
+  }
   if (sealedDigest(db.prepare(SEALED_AT).all(sessionsMark.sequence) as SessionRecord[]) !== sessionsMark.sha256) return { reason: "sealed-records-changed" };
 
   const suffix = db.prepare("SELECT * FROM evidence_events WHERE rowid > ? ORDER BY rowid").all(rowsMark.sequence) as EvidenceEvent[];

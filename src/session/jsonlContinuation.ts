@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { openLedger } from "../ledger/ledger.js";
 import { budgetMeta, NATIVE_BUDGET_RESERVATION, projectBudgetUsage, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
+import { TrustListError } from "../trust/trustList.js";
 import { assertJsonlWriterAvailable } from "../persistence/jsonl/jsonlWriterLock.js";
 import { jsonlLockPath } from "../persistence/jsonl/jsonlEventLog.js";
 import type { SessionEventStore } from "../persistence/sessionEventStore.js";
@@ -15,6 +16,7 @@ import { exactHistoryId } from "./sessionHistoryReader.js";
 import { assertSessionOwnerAvailable, SessionWriterRefused } from "./sessionOwnership.js";
 import { SESSION_EVENT_TYPES, extractEnvelope } from "./sessionTypes.js";
 import { readTurnEndMeta } from "./turnLifecycleMeta.js";
+import { TRUST_LIST_NEXT_STEP } from "./startRefusal.js";
 import { assertSessionContinuationConfiguration, assertSessionContinuationControls, SessionContinuationControlRefused } from "./sessionContinuationControls.js";
 
 export class JsonlContinuationRefused extends Error {
@@ -140,7 +142,9 @@ function assertAccounting(workspace: string, rows: readonly EvidenceEvent[], age
         && ["TOOL_CALL_ALLOWED", "TOOL_CALL_FAILED", "TOOL_CALL_DENIED"].includes(String(budgetMeta(row).auditType)) && budgetMeta(row).callId === id);
       if (!acknowledged && !reservations.some(value => value.kind === "tool" && value.callId === id)) throw new Error();
     }
-  } catch {
+  } catch (error) {
+    // An unusable AMC home trust list stops the check before any journal is read; the journal is not the cause.
+    if (error instanceof TrustListError) refuse("ACCOUNTING_UNAVAILABLE", `${error.message}. ${TRUST_LIST_NEXT_STEP}`);
     refuse("ACCOUNTING_UNAVAILABLE", "Original usage or unresolved-dispatch reservations could not be authenticated. Restore the original budget journal before resuming; an empty replacement does not reset spend.");
   } finally { ledger?.close(); }
 }

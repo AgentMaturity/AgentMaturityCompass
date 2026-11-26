@@ -77,5 +77,22 @@ export function startRefusalFinding(error: unknown): string | undefined {
   return error instanceof LlmError ? firstFailures.get(error) : undefined;
 }
 
+/** The AMC home trust list stops every session start until it is renewed; damaged evidence is not the cause. */
+export const TRUST_LIST_NEXT_STEP = "Every session start on this machine stops until the AMC home trust list (<AMC home>/trust/amc-trust-list.json) "
+  + "is renewed: raise list.sequence, move list.expiresAt forward, empty signatures and sign it again with your root key "
+  + "(docs/TRUST_LIST.md, \"Keep the AMC home trust list current\").";
+const CUTOVER_NEXT_STEP = "This machine recorded when this workspace's seals changed format, and the evidence here no longer matches that "
+  + "record: an older copy was restored, or an older AMC version wrote sessions here after this one had. If you restored a copy on purpose, "
+  + "run amc session accept-head --reason \"<why>\" yourself in a terminal. If an older AMC version wrote here, restore the copy you took "
+  + "before it ran and then run amc session accept-head, or move the store aside with amc verify --repair --apply (it keeps every byte) "
+  + "and then run amc session accept-head.";
+
+/** A next step for a finding whose cause is not damaged evidence, where the code's fixed step would mislead. */
+export function startRefusalNextAction(finding: string): string | undefined {
+  if (/^TRUST_LIST_(EXPIRED|SIGNATURE_INVALID|INVALID):/.test(finding)) return TRUST_LIST_NEXT_STEP;
+  if (/session seal format cutover/i.test(finding)) return CUTOVER_NEXT_STEP;
+  return undefined;
+}
+
 /** For tests: the text a refusal would show for this finding. */
 export const printableStartFinding = (finding: string | undefined) => printableFinding(finding);
