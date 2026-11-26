@@ -294,22 +294,30 @@ function currentStoreHistory(workspace: string, backend: Backend, position: numb
 }
 
 /**
+ * Whether the store no longer holds this machine's cutover (it ends before it or differs there), so the cutover would
+ * refuse every session start for good. Throws when that cannot be decided.
+ */
+export function sessionSealCutoverLost(workspace: string, backend: Backend): boolean {
+  const key = boundaryKey(workspace, backend);
+  const mark = readHighWater(key);
+  if (mark === null) return false;
+  try {
+    checkBoundary(key, backend, currentStoreHistory(workspace, backend, mark.sequence), mark);
+    return false;
+  } catch (error) {
+    if (error instanceof AntiRollbackError) return true;
+    throw error;
+  }
+}
+
+/**
  * A person's signed acceptance of an older evidence end (ledgerHeadAcceptance.ts) restarts the cutover only when the
- * accepted store no longer holds it (it ends before the cutover or differs there): the old cutover would then refuse
- * every session start forever. The next session-bound seal records a new cutover, as the first one after an upgrade
- * does. A store that still holds the cutover keeps it. Returns false when the restart could not be decided or recorded.
+ * accepted store no longer holds it: the next session-bound seal records a new cutover, as the first one after an
+ * upgrade does. A store that still holds the cutover keeps it. Returns false when the restart could not be decided or recorded.
  */
 export function restartSessionSealBoundary(workspace: string, backend: Backend, acceptanceDigest: string): boolean {
   try {
-    const key = boundaryKey(workspace, backend);
-    const mark = readHighWater(key);
-    if (mark === null) return true;
-    try {
-      checkBoundary(key, backend, currentStoreHistory(workspace, backend, mark.sequence), mark);
-      return true;
-    } catch (error) {
-      if (!(error instanceof AntiRollbackError)) return false;
-    }
+    if (!sessionSealCutoverLost(workspace, backend)) return true;
     const epochKey = boundaryEpochKey(workspace, backend);
     return recordHighWater(epochKey, (readHighWater(epochKey)?.sequence ?? 0) + 1, acceptanceDigest);
   } catch { return false; }

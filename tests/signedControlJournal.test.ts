@@ -89,6 +89,22 @@ describe("signed control journal", () => {
     }
   });
 
+  test("a journal whose checkpoint root is missing (moved workspace, new root) names where the checkpoint is and what to do", () => {
+    const ws = workspace();
+    const journalDir = join(ws, ".amc", "test-control-journal");
+    const initial = readSignedControlJournal({ workspace: ws, controlKind: "guardrail-control", journalDir, parsePayload });
+    appendSignedControlJournal({ workspace: ws, controlKind: "guardrail-control", journalDir, previous: initial, payload: { value: "first" } });
+    const prior = process.env.AMC_CONTROL_CHECKPOINT_DIR;
+    process.env.AMC_CONTROL_CHECKPOINT_DIR = mkdtempSync(join(tmpdir(), "amc-control-journal-new-root-"));
+    roots.push(process.env.AMC_CONTROL_CHECKPOINT_DIR);
+    try {
+      expect(() => readSignedControlJournal({ workspace: ws, controlKind: "guardrail-control", journalDir, parsePayload }))
+        .toThrow("uncommitted journal revision 1 exists without a checkpoint. Its checkpoint is kept outside the workspace "
+          + "(AMC_CONTROL_CHECKPOINT_DIR, by default ~/.amc/control-checkpoints) under the workspace's path: run AMC with the workspace at "
+          + "its original path and the checkpoint root it used");
+    } finally { process.env.AMC_CONTROL_CHECKPOINT_DIR = prior; }
+  });
+
   test("recovers only the authenticated pending revision before accepting another mutation", () => {
     const ws = workspace();
     const journalDir = join(ws, ".amc", "test-control-journal");

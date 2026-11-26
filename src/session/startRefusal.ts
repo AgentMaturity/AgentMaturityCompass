@@ -87,10 +87,18 @@ const CUTOVER_NEXT_STEP = "This machine recorded when this workspace's seals cha
   + "before it ran and then run amc session accept-head, or move the store aside with amc verify --repair --apply (it keeps every byte) "
   + "and then run amc session accept-head.";
 
+// The two fixed findings of sessionSealVerification.ts, as historyAuthenticationRefusal passes them on.
+const CUTOVER_FINDINGS = [
+  /^Session [A-Za-z0-9_.:-]{1,128} has a legacy seal after the session seal format cutover\.$/,
+  /^Session seal format cutover could not be authenticated against this store's recorded history\.$/
+];
+
 /** A next step for a finding whose cause is not damaged evidence, where the code's fixed step would mislead. */
 export function startRefusalNextAction(finding: string): string | undefined {
-  if (/^TRUST_LIST_(EXPIRED|SIGNATURE_INVALID|INVALID):/.test(finding)) return TRUST_LIST_NEXT_STEP;
-  if (/session seal format cutover/i.test(finding)) return CUTOVER_NEXT_STEP;
+  // Whole-message matches on AMC's own fixed texts only: a finding carries store values (session ids, row content), and
+  // stored text must never choose a step that changes trust state. A session id here has no spaces, so it cannot spell the rest.
+  if (/^TRUST_LIST_(EXPIRED|SIGNATURE_INVALID|INVALID): [^\n]{1,300}$/.test(finding)) return TRUST_LIST_NEXT_STEP;
+  if (CUTOVER_FINDINGS.some(pattern => pattern.test(finding))) return CUTOVER_NEXT_STEP;
   return undefined;
 }
 

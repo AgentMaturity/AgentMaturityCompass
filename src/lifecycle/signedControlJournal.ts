@@ -31,7 +31,7 @@ function readSignedControlJournalCore<T>(input: {
       throw new SignedControlJournalError(`Signed ${input.controlKind} checkpoint chain is missing behind its trust pin.`);
     }
     if (localRevisionCandidates.length > 0 && !input.allowUncommittedTail) {
-      throw new SignedControlJournalError(`Signed ${input.controlKind} uncommitted journal revision ${localRevisionCandidates[0]} exists without a checkpoint.`);
+      throw new SignedControlJournalError(`Signed ${input.controlKind} uncommitted journal revision ${localRevisionCandidates[0]} exists without a checkpoint.${MISSING_CHECKPOINT_NEXT_STEP}`);
     }
     return {
       integrity: "uninitialized",
@@ -269,6 +269,11 @@ function recoverPendingPublication<T>(input: {
   });
   removePendingCheckpoint(input.workspace, input.controlKind, pendingPath);
 }
+
+/** A journal with no checkpoint is a moved workspace or a new checkpoint root far more often than an attack; name the step. */
+const MISSING_CHECKPOINT_NEXT_STEP = " Its checkpoint is kept outside the workspace (AMC_CONTROL_CHECKPOINT_DIR, by default ~/.amc/control-checkpoints) "
+  + "under the workspace's path: run AMC with the workspace at its original path and the checkpoint root it used, or restore that root "
+  + "from the backup taken with the workspace (docs/runbooks/GUARDRAIL_CONTROL_STATE.md, \"Checkpoint storage and upgrades\").";
 
 export function readSignedControlJournal<T>(input: {
   workspace: string;
