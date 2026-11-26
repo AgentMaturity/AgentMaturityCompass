@@ -41,7 +41,7 @@ import { resolveSessionOrphanDispositions, VERIFIED_WITH_QUARANTINE, type Quaran
 import { oneLineText } from "../utils/terminalEscape.js";
 import { selectSqliteSealPrefix } from "../session/sqliteSessionSealVerification.js";
 import { combinedSealDowngradeStatus, recordSessionSealStatus, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
-import { captureHeadMarks, inspectSqliteHeadAnchor, inspectStoreHead, workspaceHeadAnchor, type HeadAnchorReport, type SqliteHeadView, type StoreHeadView } from "../session/ledgerHeadAnchor.js";
+import { captureHeadMarks, inspectSqliteHeadAnchor, inspectStoreHead, workspaceHeadAnchor, type AnchoredStoreVerifier, type HeadAnchorReport, type SqliteHeadView, type StoreHeadView } from "../session/ledgerHeadAnchor.js";
 import type { EvidenceEvent } from "../types.js";
 import { admitKey, type IssuerAdmission } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
@@ -394,6 +394,24 @@ export function verifyLedgerIntegrity(
   return verifyLedger(workspacePath, options);
 }
 
+/**
+ * Verifies the store at another path this machine anchored the same evidence at (ledgerHeadAnchor.ts anchoredElsewhere),
+ * pinned to the identity recorded for that path and under the caller's trust. Each path is verified once per verifier,
+ * so one command pays for one full verification of each original it compares with, never one per check.
+ */
+export function anchoredStoreVerifier(trust?: TrustContext): AnchoredStoreVerifier {
+  const seen = new Map<string, boolean>();
+  return (path, identity) => {
+    const key = `${identity}\0${path}`;
+    let verified = seen.get(key);
+    if (verified === undefined) {
+      try { verified = verifyLedger(path, { expectedMonitorFingerprint: identity, ...(trust ? { trust } : {}) }).ok; } catch { verified = false; }
+      seen.set(key, verified);
+    }
+    return verified;
+  };
+}
+
 /** A verified recorded prefix for native takeover, never a complete-ledger verdict.
  * Live legacy sessions (sessionLiveness.ts) are named in incompleteLegacySessions;
  * every recorded row and every present seal is checked. The native caller must
@@ -451,7 +469,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     }
   }
   // Head marks, keyed by the identity the store authenticates under, are read before any store and drive the comparison.
-  const marks = options.headAnchor === true ? captureHeadMarks(workspacePath, monitorFingerprint) : undefined;
+  const marks = options.headAnchor === true ? captureHeadMarks(workspacePath, monitorFingerprint, anchoredStoreVerifier(options.trust)) : undefined;
   const anchorSeen: { sqlite?: SqliteHeadView; jsonl?: StoreHeadView } = {};
   // Verify alternate stores separately; the SQLite operations table cannot vouch for their session rows.
   try {

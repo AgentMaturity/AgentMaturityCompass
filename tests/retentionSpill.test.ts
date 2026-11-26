@@ -36,8 +36,11 @@ describe("retention reaches committed spill objects without selecting active ses
     process.env.AMC_VAULT_PASSPHRASE = "synthetic-retention-spill-passphrase";
     delete process.env.AMC_NO_SIGN;
     workspace = mkdtempSync(join(tmpdir(), "amc-retention-spill-"));
-    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
     now = Date.now();
+    // The workspace's own sessions end before every fixture's clock: a session ended later than the verifier's clock
+    // reads as an end time in the future and refuses the next session start.
+    const created = vi.spyOn(Date, "now").mockReturnValue(now - 60 * DAY);
+    try { initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" }); } finally { created.mockRestore(); }
   });
 
   afterEach(() => {
@@ -177,8 +180,8 @@ describe("retention reaches committed spill objects without selecting active ses
 
   it("preserves an old active session, a young closed session and an old result whose close is recent", () => {
     const active = fixture("old-active", oldTime(), null);
+    const recentClose = fixture("recent-close", oldTime(), now); // opened before the young session, so the clock never runs back
     const young = fixture("young-closed", now, now);
-    const recentClose = fixture("recent-close", oldTime(), now);
     const before = [active, young, recentClose].map(row => sha256Hex(readFileSync(row.path)));
     const result = runRetention({ workspace, dryRun: false });
     expect(result.prunedSpillCount).toBe(0);

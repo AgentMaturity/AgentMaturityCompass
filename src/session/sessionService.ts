@@ -9,7 +9,7 @@ import { describeLiveEntries, prepareSurfaceCompaction, type AutomaticCompaction
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { createSessionProjections, type SessionProjections } from "./projection/sessionProjections.js";
 import { SessionEventWriter } from "./sessionSpine.js";
-import { startSessionServiceStore } from "./sessionNativeStart.js"; import { recordLedgerHead } from "./ledgerHeadAnchor.js";
+import { startSessionServiceStore } from "./sessionNativeStart.js"; import { recordLedgerHead, refuseStartInCopy } from "./ledgerHeadAnchor.js"; import { anchoredStoreVerifier } from "../ledger/ledgerVerification.js";
 export { NATIVE_TRUST_TIER } from "./sessionSpine.js";
 import { pinnedHeaderMetadata, type RequestHeaderMeta } from "./requestHeaderMeta.js";
 import { buildRequestOutcomeMeta, requestOutcomeEventType, type RequestOutcomeParams } from "./requestOutcomeMeta.js";
@@ -149,7 +149,7 @@ export class SessionService extends SessionEventWriter {
     // fresh session has none, leaving seq=0 / prevHash=SESSION_GENESIS; a resumed
     // one picks up exactly where its last committed event left off.
     this.seedHead(sessionId);
-
+    try { refuseStartInCopy(this.workspace, anchoredStoreVerifier()); } catch (error) { this.sessionIdValue = null; throw error; } // HP-56: no silent split
     // The sessions row must exist before any event references it, or verification
     // reports "references missing session". A natively-run agent has no separate
     // binary, so binary_path records the agent id and binary_sha256 the
