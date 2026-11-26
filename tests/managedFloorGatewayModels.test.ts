@@ -287,6 +287,9 @@ describe("forward proxy and CONNECT under models.allow (review M4-3)", () => {
     installLayer({ models: { ...ALLOW.models, proxyTraffic: "refuse-all" } });
     expect(managedProxyHostRefusal("registry.npmjs.org")?.reason).toMatch(/models.proxyTraffic is refuse-all/);
     expect(managedProxyHostRefusal("registry.npmjs.org")?.row).toMatchObject({ auditType: "MANAGED_MODEL_REFUSED", severity: "HIGH", host: "registry.npmjs.org" });
+    // A floor that cannot be used refuses every proxied host, as it refuses every forwarded request.
+    rmSync(join(layer.dir!, "managed-roots.json"));
+    expect(managedProxyHostRefusal("registry.npmjs.org")?.reason).toMatch(/^managed-floor: the organisation floor installed on this machine cannot be used/);
   });
 });
 
@@ -368,5 +371,27 @@ describe("gateway models.allow: the address allow-list (review M4, path shape)",
       const other = provider === "bedrock" ? path.replace("anthropic.claude-3-sonnet-20240229-v1:0", "meta.llama3-70b-v1:0") : path.replace(/m-(gemini|azure)/, "zz-$1");
       if (other !== path) expect(managedGatewayModelRefusal(provider, `${origin}${other}`, body(payload))?.reason).toMatch(/does not list/);
     }
+  });
+});
+
+describe("gateway models.allow: what real clients send (review follow-up)", () => {
+  it("accepts the AWS SDK's escaped colon in Bedrock's model segment only, read as the colon Bedrock reads", () => {
+    installLayer({ models: { allow: [{ provider: "bedrock", origins: [BEDROCK], models: ["anthropic.claude-3-sonnet-20240229-v1:0"] },
+      { provider: "openai", origins: [OPENAI], models: ["gpt-4o"] }] } });
+    expect(refusal("bedrock", `${BEDROCK}/model/anthropic.claude-3-sonnet-20240229-v1%3A0/converse`, body({ messages: [] }))).toBeNull();
+    expect(refusal("bedrock", `${BEDROCK}/model/anthropic.claude-3-sonnet-20240229-v1%3a0/invoke`, body({}))).toBeNull();
+    expect(refusal("bedrock", `${BEDROCK}/model/meta.llama3-70b-v1%3A0/converse`, body({}))).toMatch(/does not list bedrock\/meta\.llama3-70b-v1:0/);
+    const notPlain = /not in the plain form the organisation floor accepts/;
+    expect(refusal("bedrock", `${BEDROCK}/model/anthropic.claude-3-sonnet-20240229-v1%3A0/con%3Averse`, body({}))).toMatch(notPlain);
+    expect(refusal("bedrock", `${BEDROCK}/model/anthropic.claude%2F3/converse`, body({}))).toMatch(notPlain);
+    expect(refusal("openai", `${OPENAI}/v1/chat%3Acompletions`, body({ model: "gpt-4o" }))).toMatch(notPlain);
+  });
+
+  it("forwards the headers Node's fetch and the official SDKs send", () => {
+    installLayer(ALLOW);
+    const chat = `${OPENAI}/v1/chat/completions`;
+    expect(managedGatewayModelRefusal("openai", chat, body({ model: "gpt-4o" }), ["accept", "accept-language", "sec-fetch-mode", "user-agent", "accept-encoding",
+      "x-stainless-helper", "x-stainless-helper-method", "x-stainless-timeout", "content-type", "connection"])).toBeNull();
+    expect(managedGatewayModelRefusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro:generateContent`, body({ contents: [] }), ["x-goog-api-client", "x-goog-user-project"])).toBeNull();
   });
 });

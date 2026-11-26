@@ -222,6 +222,26 @@ describe("P10 native task media lifecycle", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  test("M1-4: a lifetime stop that needs the forced close still withdraws, from a fresh read, and says what it withdrew", async () => {
+    const withdrawn: string[] = [];
+    vi.spyOn(approvalEngine, "cancelApprovalRequestForIntent").mockImplementation(({ approvalId }) => {
+      withdrawn.push(approvalId); current = { ...current, approvals: current.approvals.filter(a => a.approvalRequestId !== approvalId) };
+      return {} as ReturnType<typeof approvalEngine.cancelApprovalRequestForIntent>;
+    });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const s = service(), started = await s.start(actor, input());
+      // The runtime ignores the cancel; only closing the client ends the turn, as the real client does.
+      const close = clients[0]!.close;
+      clients[0]!.close = vi.fn(async () => { if (!pending[0]!.settled) { pending[0]!.settled = true; pending[0]!.reject(new Error("native client closed")); } await close(); });
+      current = { ...current, approvals: [stranded()] };
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      await vi.waitFor(() => expect(s.poll(actor, started.taskId).task.error).toBe("The native writer did not release cleanly. Inspect signed evidence before attempting recovery. "
+        + "Approval request apprreq_stranded was withdrawn."), { timeout: 15_000 });
+      expect(withdrawn).toEqual(["apprreq_stranded"]);
+    } finally { vi.useRealTimers(); }
+  }, 30_000);
+
   test("setup names each unmet workspace-tool condition instead of one generic sentence", async () => {
     writeFileSync(join(root, ".amc", "budgets.yaml.sig"), "not a signature");
     const config = await service().configuration(actor);

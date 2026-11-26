@@ -30,7 +30,7 @@ const RULES: Readonly<Record<string, ProviderRules>> = {
   gemini: { endpoints: [
     /^\/v1(?:alpha|beta)?\d*\/(?:models|tunedModels)\/[^/:]+:(?:generateContent|streamGenerateContent|countTokens|embedContent)$/i,
     /^\/v1(?:beta1)?\/projects\/[^/]+\/locations\/[^/]+\/(?:publishers\/[^/]+\/models|endpoints)\/[^/:]+:(?:generateContent|streamGenerateContent|countTokens|predict|rawPredict|streamRawPredict)$/i,
-    /^\/v1(?:alpha|beta)?\/openai\/chat\/completions$/i], harmlessKeys: {}, headers: ["x-goog-api-client"] },
+    /^\/v1(?:alpha|beta)?\/openai\/chat\/completions$/i], harmlessKeys: {}, headers: ["x-goog-api-client", "x-goog-user-project"] },
   bedrock: { endpoints: [/^\/model\/[^/]+\/(?:invoke|invoke-with-response-stream|converse|converse-stream|count-tokens)$/i],
     harmlessKeys: {
       additionalModelRequestFields: "inference settings for the model the address already names",
@@ -87,10 +87,12 @@ const AMC_HEADERS = ["x-amc-lease", "x-amc-agent-id", "x-amc-workorder-id", "x-a
   "authorization", "x-api-key", "x-goog-api-key", "api-key", "x-openai-key", "x-anthropic-api-key"];
 const COMMON_HEADERS = ["host", "content-type", "content-length", "accept", "accept-encoding", "accept-language", "user-agent",
   "idempotency-key", "x-request-id", "traceparent", "tracestate", "cache-control",
+  // Node's built-in fetch sends this fetch-metadata header on every request.
+  "sec-fetch-mode",
   // The official SDKs' own telemetry headers, by exact name.
   "x-stainless-lang", "x-stainless-package-version", "x-stainless-os", "x-stainless-arch", "x-stainless-runtime", "x-stainless-runtime-version",
   "x-stainless-retry-count", "x-stainless-timeout", "x-stainless-async", "x-stainless-helper-method", "x-stainless-poll-helper",
-  "x-stainless-custom-poll-interval"];
+  "x-stainless-custom-poll-interval", "x-stainless-helper"];
 /** Standard hop-by-hop headers: never forwarded under the floor, and dropped silently rather than refused. */
 export const HOP_BY_HOP_HEADERS = ["connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "expect"];
 /** Headers a routing gateway reads to choose the model (Portkey, LiteLLM, Helicone, Martian, Not Diamond). */
@@ -136,6 +138,13 @@ function plainForm(path: string): boolean {
 }
 /** Bedrock model ids carry a version after a colon (`...-v1:0`), so its model segment is the one place a colon may sit mid-path. */
 const BEDROCK_MODEL_PATH = /^\/model\/[^/]+\/[a-z-]+$/;
+/**
+ * The AWS SDK escapes that colon as `%3A` (its path-label encoding), so for Bedrock alone the model segment may carry
+ * `%3A`, read as the `:` Bedrock reads it as. This is the one escape the floor accepts, and only there.
+ */
+const BEDROCK_ESCAPED_COLON = /^(.*\/model\/)([^/]+)(\/[a-z-]+)$/;
+const bedrockForm = (providerId: string, path: string): string => rulesKey(providerId) !== "bedrock" ? path
+  : path.replace(BEDROCK_ESCAPED_COLON, (_all, head: string, model: string, tail: string) => `${head}${model.replace(/%3a/gi, ":")}${tail}`);
 
 /**
  * Review M4 (allow-list, not deny-list): the address the gateway is about to send, accepted only in strict plain form:
@@ -147,11 +156,12 @@ const BEDROCK_MODEL_PATH = /^\/model\/[^/]+\/[a-z-]+$/;
 export function gatewayTarget(providerId: string, url: string, basePath: string, rawRequestPath?: string): { readonly path: string; readonly full: string } | "not-plain" | "query" {
   let parsed: URL;
   try { parsed = new URL(url); } catch { return "not-plain"; }
-  const full = parsed.pathname;
   // The address as written must already be the parsed one: a parser that resolved `..`, `;` tricks or escapes differently
   // from the upstream's own would otherwise decide what is checked. The client's own request path is held to the same.
   const written = url.replace(/^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*/, "").split(/[?#]/)[0]!;
-  if (written !== full || !plainForm(full) || (rawRequestPath !== undefined && !plainForm(rawRequestPath.split(/[?#]/)[0]!))) return "not-plain";
+  if (written !== parsed.pathname) return "not-plain";
+  const full = bedrockForm(providerId, parsed.pathname);
+  if (!plainForm(full) || (rawRequestPath !== undefined && !plainForm(bedrockForm(providerId, rawRequestPath.split(/[?#]/)[0]!)))) return "not-plain";
   const base = basePath.replace(/\/+$/, "");
   const path = base !== "" && full.startsWith(`${base}/`) ? full.slice(base.length) : full;
   const inner = path.split("/").slice(0, -1).join("/");

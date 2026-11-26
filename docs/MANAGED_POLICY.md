@@ -302,7 +302,8 @@ Bound:
   - the address is accepted only in plain form, checked first, on the bytes as written: each path segment holds only
     letters, digits and `. _ ~ @ : -`, with no `%` escape, `;`, `,`, `=` or other punctuation, no empty segment, no
     trailing slash, no `.` or `..` segment, no segment ending in a dot, and at most 1024 characters. A colon may sit
-    only in the last segment (Gemini's `model:verb`) or, for Bedrock, in the model segment (`...-v1:0`). The address
+    only in the last segment (Gemini's `model:verb`) or, for Bedrock, in the model segment (`...-v1:0`), where the
+    escaped form `%3A` the AWS SDK sends is also accepted and read as the colon. The address
     the gateway sends is the same one it checked. A query parameter whose name contains `model`, `deployment`,
     `engine` or `alias` is refused (Azure's `api-version` passes);
   - a path is exempt under `models.nonModelPaths` only when it is not a model-call endpoint shape for any provider, in
@@ -315,7 +316,7 @@ Bound:
   - the model may not be a router or an alias that picks the model itself: `auto`, `openrouter/auto`, anything with
     `@preset`, or a value with a comma, a bar or a space (a fallback list that a `*` pattern would otherwise match);
   - only listed request headers are forwarded: the common ones (content type, length, accept, user agent, tracing),
-    the official SDKs' own `x-stainless-...` telemetry headers by exact name, each provider's own (for example `anthropic-version`, `openai-organization`,
+    the official SDKs' own `x-stainless-...` telemetry headers by exact name, Node's fetch `sec-fetch-mode`, each provider's own (for example `anthropic-version`, `openai-organization`,
     OpenRouter's `http-referer` and `x-title`), and the credential and AMC headers the gateway removes or replaces
     itself. Hop-by-hop headers (`connection`, `keep-alive`, `te`, `transfer-encoding` and the like) are dropped. Any
     other header is refused by name; a routing gateway's configuration header (`x-portkey-*`, `x-litellm-*`,
@@ -325,7 +326,8 @@ Bound:
 - the gateway's forward proxy, plain requests and CONNECT tunnels: while `models.allow` is set it refuses known
   model-provider hosts (OpenAI, Anthropic, OpenRouter, Google's Gemini and Vertex hosts, Azure OpenAI and AI Services,
   Bedrock, xAI, Mistral, Groq, DeepSeek, Together, Fireworks, Cohere and Perplexity) and the hosts of the origins in
-  `models.allow`, before any lookup, with an audit row. With `models.proxyTraffic: refuse-all` it refuses every host;
+  `models.allow`, before any lookup, with an audit row. With `models.proxyTraffic: refuse-all` it refuses every host,
+  and a floor that cannot be used refuses every proxied host;
 - the native shell's network hosts, residency, the runtime firewall mode and required hooks;
 - full session start authentication at every start;
 - honest-workspace only: Action Policy floors, approval quorum and time limit, and retention minimums.

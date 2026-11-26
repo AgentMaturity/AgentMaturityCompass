@@ -112,6 +112,16 @@ describe("review M1: the runtime side", () => {
     vi.restoreAllMocks();
   });
 
+  test("M1-2: a Code Mode program whose own sub-call waits is confirmed (sub-calls run in the pipeline, not through this seam)", async () => {
+    vi.spyOn(chain, "loadApprovalRequestRecord").mockImplementation(() => ({ expiresTs: 5_000 }) as ReturnType<typeof chain.loadApprovalRequestRecord>);
+    const waits = new PersonWaits("/workspace", "default");
+    const seam = waits.timeCalls({ execute: () => new Promise<ToolCallOutcome>(() => {}) } as unknown as AgentToolSeam);
+    void seam.execute({ callId: "program-1" } as ToolCallRequest);
+    waits.raised({ approvalRequestId: "r-sub", toolCallId: "program-1:sub-1" });
+    expect(waits.current()).toEqual({ kind: "approval", approvalRequestId: "r-sub", expiresTs: 5_000 });
+    vi.restoreAllMocks();
+  });
+
   test("M1-1/M1-3: one turn's total wait is the longest approval lifetime the signed policy or the floor allows, plus the grace", () => {
     const policy = policyEngine.defaultApprovalPolicy();
     const longest = Math.max(...Object.values(policy.approvalPolicy.actionClasses).map(rule => rule!.ttlMinutes));
