@@ -108,7 +108,7 @@ test("an HTTP verifier label is withdrawn on evidence loss and is not restored b
   expect(verified.status).toBe(200);
   // The fixture pins no monitor key, so the intact run is untrusted, never verified (P0-51).
   expect(verified.body.data.verification, JSON.stringify(verified.body)).toBe("failed");
-  expect(verified.body.data.error).toContain("UNTRUSTED: the recorded evidence is internally consistent");
+  expect(verified.body.data.error).toContain("NOT PINNED: the recorded evidence is internally consistent");
   const path = join(f.workspace, ".amc/jsonl/events.jsonl"), original = f.jsonlBytes();
   try {
     writeFileSync(path, Buffer.concat([original, Buffer.from('{"torn":')]));

@@ -213,7 +213,7 @@ test("JSONL managed task cold inspection, verification and archive retain actual
   const first = service(), request = input("JSONL managed archive evidence.");
   let task = await first.start(actor, request); task = await idle(first, task.taskId);
   task = await first.verify(actor, task.taskId, task.revision);
-  expect(task).toMatchObject({ state: "closed", verification: "failed", error: expect.stringContaining("UNTRUSTED: the recorded evidence is internally consistent") });
+  expect(task).toMatchObject({ state: "closed", verification: "failed", error: expect.stringContaining("NOT PINNED: the recorded evidence is internally consistent") });
   await first.close();
   const before = loadSessionEventHistory({ workspace: root, sessionId: task.sessionId!, requireSealed: true });
   expect(before.backend).toBe("jsonl");
@@ -222,7 +222,7 @@ test("JSONL managed task cold inspection, verification and archive retain actual
   expect(restarted.poll(actor, task.taskId).events.some(event => event.kind === "user" && event.text === request.prompt)).toBe(true);
   expect(restarted.archive(actor, task.taskId, task.revision).archived).toBe(true);
   expect((await restarted.start(actor, request)).archived).toBe(true);
-  expect(await restarted.verify(actor, task.taskId, task.revision)).toMatchObject({ verification: "failed", error: expect.stringContaining("UNTRUSTED: the recorded evidence is internally consistent") });
+  expect(await restarted.verify(actor, task.taskId, task.revision)).toMatchObject({ verification: "failed", error: expect.stringContaining("NOT PINNED: the recorded evidence is internally consistent") });
   expect(loadSessionEventHistory({ workspace: root, sessionId: task.sessionId! }).events).toEqual(before.events);
   expect(rows(task.sessionId).filter(row => row.event_type === "request/header")).toHaveLength(0);
 }, 60_000);

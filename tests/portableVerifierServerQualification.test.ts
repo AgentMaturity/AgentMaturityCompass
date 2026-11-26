@@ -212,7 +212,7 @@ test("compiled native service uses a pre-turn operator monitor pin and withdraws
   expect(verified).toMatchObject({ verification: "externally-anchored", error: null });
   unlinkSync(listFile);
   verified = await live.verify(actor, task.taskId, task.revision); record("live-list-loss", verified);
-  expect(verified).toMatchObject({ verification: "failed", error: expect.stringContaining("UNTRUSTED: the recorded evidence is internally consistent") });
+  expect(verified).toMatchObject({ verification: "failed", error: expect.stringContaining("NOT PINNED: the recorded evidence is internally consistent") });
   await live.close();
   const cold = service();
   verified = await cold.verify(actor, task.taskId, task.revision); record("cold-list-loss", verified);

@@ -206,7 +206,12 @@ export function renderTaskVerification(task) {
   const labels = { "not-verified": "Recorded; no current full verification verdict", "workspace-key-consistency": "Verified against workspace keys", "externally-anchored": "Verified against the configured monitor fingerprint", "anchored-prefix": "Anchored to the configured monitor fingerprint; verified prefix only", failed: "Evidence verification failed" };
   const prefix = task.verification === "anchored-prefix" && task.verificationScope?.scope === "verified-prefix"
     ? `<p class="muted">Scope: verified prefix. Sessions not finalized: ${esc(task.verificationScope.unfinalizedSessions.join(", "))}. This task's session is sealed and every recorded row was checked; nothing is claimed about how the listed sessions end.</p>` : "";
-  return `<p class="${task.verification === "failed" ? "status-bad" : ""}"><strong>${esc(labels[task.verification] || "Verification unavailable")}</strong></p>${prefix}<p class="muted">This verdict concerns the recorded evidence and its stated trust scope. It does not assess whether the answer is correct.</p>${task.sessionId ? `<a href="./runtime?agent=${encodeURIComponent(task.agentId)}">Open runtime records</a>` : ""}`;
+  // Not pinned and not evaluated are not tampering: each has its own words and its next step, and neither is a pass.
+  const distinct = task.verification === "failed" && typeof task.error === "string"
+    ? (task.error.startsWith("NOT PINNED:") ? "Not verified: the monitor key is not pinned" : task.error.startsWith("NOT EVALUATED:") ? "Not verified: some payloads could not be read" : null) : null;
+  const label = distinct ?? labels[task.verification] ?? "Verification unavailable";
+  const step = distinct ? `<p>${esc(task.error)}</p>` : "";
+  return `<p class="${task.verification === "failed" ? "status-bad" : ""}"><strong>${esc(label)}</strong></p>${step}${prefix}<p class="muted">This verdict concerns the recorded evidence and its stated trust scope. It does not assess whether the answer is correct.</p>${task.sessionId ? `<a href="./runtime?agent=${encodeURIComponent(task.agentId)}">Open runtime records</a>` : ""}`;
 }
 export function renderTaskList(tasks, selectedId) {
   return tasks.map(task => `<button type="button" class="secondary native-task-list-item" data-native-task-id="${esc(task.taskId)}" ${task.taskId === selectedId ? 'aria-current="true"' : ""}><strong>${esc(task.agentId)} · ${esc(providerLabel(task.provider))}</strong><span>${esc(taskStateLabel(task))} · ${esc(time(task.updatedAt))}</span></button>`).join("") || '<p class="muted">No retained tasks for this agent.</p>';

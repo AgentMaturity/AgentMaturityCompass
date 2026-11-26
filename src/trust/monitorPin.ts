@@ -1,0 +1,119 @@
+/**
+ * `amc trust pin-monitor`: the operator step that lets a workspace's ledger anchor (EVIDENCE_TRUST.md, "What issuers
+ * verify"). Pinning is the operator vouching, on this machine, for the monitor key this workspace signs its ledger with:
+ * it adds that key for `ledger-row` to the AMC home trust list (outside the workspace) and signs the list with the
+ * operator's trust-list root key, exactly as `scripts/trust-list.mjs add` then `sign` do. It refuses when the ledger does
+ * not verify under that key, takes the shared operator factor (confirmOperatorFactor), and records a signed row.
+ *
+ * ponytail: with no root key yet, it creates one beside the list in the AMC home (0600) and pins it; an operator who
+ * keeps the root offline passes --root-key. A list whose root policy needs more than one signer is refused (sign it with
+ * the maintainer tool), because this command holds one root key.
+ */
+import { generateKeyPairSync } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { resolveAmcHome } from "../credentials/credentialsPaths.js";
+import { getPublicKeyPem } from "../crypto/keys.js";
+import { publicKeyFromPrivate } from "../crypto/keyHistoryEnvelope.js";
+import { canonicalSigningKey, signingKeyId } from "../keys/algorithmPolicy.js";
+import { boundProviderKey } from "../keys/keyset.js";
+import { issuanceChecks, verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
+import { appendOpsAuditEvent } from "../ops/audit.js";
+import { writeFileAtomic } from "../utils/fs.js";
+import { confirmOperatorFactor, type OperatorFactorIo } from "../vault/operatorContext.js";
+import { readPinnedTrustRoots } from "./rootRotation.js";
+import { admitKey } from "./admission.js";
+import { loadTrustContext } from "./trustContext.js";
+import { readSignedTrustListFile, signTrustList, trustListSchema, verifySignedTrustList, type TrustList } from "./trustList.js";
+
+export const PIN_MONITOR_COMMAND = "amc trust pin-monitor";
+export const PIN_MONITOR_VOUCHING = "Pinning is you, the operator, vouching on this machine that this is the key this workspace signs its evidence "
+  + "with. Compare the fingerprint with one you recorded outside the workspace when you created it; a key read from the workspace alone proves "
+  + "only that the workspace is consistent with itself.";
+const LIST_DAYS = 365;
+
+export interface MonitorKeyFact { fingerprint: string; publicKeyPem: string; source: string }
+
+/** The key the ledger is signed with and where it was read from. */
+export function workspaceMonitorKey(workspace: string): MonitorKeyFact {
+  const bound = boundProviderKey(workspace, "ledger-row");
+  const pem = bound?.publicKeyPem ?? getPublicKeyPem(workspace, "monitor");
+  const canonical = canonicalSigningKey(pem)?.pem ?? pem;
+  const fingerprint = signingKeyId(canonical);
+  if (fingerprint === null) throw new Error("the workspace monitor key is not an Ed25519 or P-256 public key");
+  return { fingerprint, publicKeyPem: canonical, source: bound ? `provider-bound ledger-row key (${bound.binding.provider})` : ".amc/keys/monitor_ed25519.pub" };
+}
+
+/** Whether the operator's trust context (environment pin or AMC home trust list) admits this workspace's monitor key. */
+export function monitorPinStatus(workspace: string): MonitorKeyFact & { pinned: boolean; how: string } {
+  const key = workspaceMonitorKey(workspace);
+  try {
+    const admission = admitKey({ publicKeyPem: key.publicKeyPem, purpose: "ledger-row", signature: "ledger monitor key", context: loadTrustContext() });
+    const pinned = admission.status === "admitted" && admission.source !== "workspace-self";
+    return { ...key, pinned, how: pinned ? `pinned (${admission.source})` : `not pinned (${admission.status})` };
+  } catch (error) {
+    return { ...key, pinned: false, how: `the operator trust context could not be loaded: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+export interface PinMonitorResult extends MonitorKeyFact { listPath: string; listId: string; sequence: number; rootKeyId: string; createdRootKey: string | null; alreadyPinned: boolean }
+
+function rootKey(trustDir: string, explicit: string | undefined, listExists: boolean): { pem: string; createdAt: string | null } {
+  const path = explicit ?? join(trustDir, "root.key");
+  if (existsSync(path)) return { pem: readFileSync(path, "utf8"), createdAt: null };
+  if (explicit !== undefined || listExists) {
+    throw new Error(`no trust-list root key at ${path}: pass --root-key with the private key that signs ${join(trustDir, "amc-trust-list.json")}`);
+  }
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  writeFileAtomic(path, privateKey.export({ type: "pkcs8", format: "pem" }).toString(), 0o600);
+  writeFileAtomic(join(trustDir, "root.pub"), publicKey.export({ type: "spki", format: "pem" }).toString(), 0o644);
+  return { pem: readFileSync(path, "utf8"), createdAt: path };
+}
+
+function pinnedRoots(home: string, trustDir: string, rootKeyId: string): void {
+  const policy = readPinnedTrustRoots(home);
+  if (policy === null) {
+    writeFileAtomic(join(trustDir, "trust-roots.json"), `${JSON.stringify({ type: "amc.trust-roots", version: 1, roots: [rootKeyId] }, null, 2)}\n`, 0o600);
+    return;
+  }
+  if (!policy.roots.includes(rootKeyId)) throw new Error(`root key ${rootKeyId} is not pinned in ${join(trustDir, "trust-roots.json")}; pass --root-key with a pinned root`);
+  if ((policy.threshold ?? 1) > 1) throw new Error(`the trust-list root policy needs ${policy.threshold} signers; add the entry with node scripts/trust-list.mjs add and have each root holder sign it`);
+}
+
+function nextList(listPath: string, rootKeyId: string, now: Date): TrustList {
+  const expiresAt = new Date(now.getTime() + LIST_DAYS * 86_400_000).toISOString();
+  if (!existsSync(listPath)) {
+    return trustListSchema.parse({ type: "amc.trust-list", version: 1, listId: "amc-home", sequence: 1, issuedAt: now.toISOString(), expiresAt, entries: [], distrust: [] });
+  }
+  const current = verifySignedTrustList(readSignedTrustListFile(listPath), { pinnedRootKeyIds: [rootKeyId], now });
+  // The verifier refuses other content at an accepted sequence, so every re-signing raises it; it also renews the expiry.
+  return { ...current, sequence: current.sequence + 1, issuedAt: now.toISOString(), expiresAt: current.expiresAt > expiresAt ? current.expiresAt : expiresAt };
+}
+
+/** Pin the workspace's monitor key for ledger-row in the AMC home trust list, after the ledger verifies under it. */
+export async function pinMonitorKey(workspace: string, opts: { rootKeyPath?: string; io?: OperatorFactorIo; now?: Date } = {}): Promise<PinMonitorResult> {
+  const key = workspaceMonitorKey(workspace);
+  // The ledger must verify under exactly this key (pinned for this check only) before anyone vouches for it.
+  const verdict = verifyLedgerForIssuance(workspace, { trust: loadTrustContext({ expectMonitor: key.fingerprint }), checks: issuanceChecks(workspace) });
+  if (!verdict.ok) throw new Error(`the evidence ledger does not verify under this monitor key, so it is not pinned: ${verdict.errors.slice(0, 5).join("; ")}`);
+  const factor = await confirmOperatorFactor(workspace, PIN_MONITOR_COMMAND, opts.io);
+  const home = resolveAmcHome(), trustDir = join(home, "trust"), listPath = join(trustDir, "amc-trust-list.json");
+  mkdirSync(trustDir, { recursive: true, mode: 0o700 });
+  const root = rootKey(trustDir, opts.rootKeyPath, existsSync(listPath));
+  const rootKeyId = signingKeyId(publicKeyFromPrivate(root.pem));
+  if (rootKeyId === null) throw new Error("the trust-list root key is not an Ed25519 or P-256 private key");
+  pinnedRoots(home, trustDir, rootKeyId);
+  const now = opts.now ?? new Date();
+  const list = nextList(listPath, rootKeyId, now);
+  const alreadyPinned = list.entries.some(entry => entry.keyId === key.fingerprint && entry.purposes.includes("ledger-row") && entry.validTo === null);
+  const entries = alreadyPinned ? list.entries : [...list.entries, {
+    keyId: key.fingerprint, algorithm: canonicalSigningKey(key.publicKeyPem)!.algorithm, publicKeyPem: key.publicKeyPem, purposes: ["ledger-row" as const],
+    subject: `AMC workspace ${workspace} monitor key, pinned by ${factor.user}@${factor.host}`.slice(0, 256),
+    validFrom: now.toISOString(), validTo: null, allowKeyHistory: false, source: "operator" as const
+  }];
+  const signed = signTrustList(trustListSchema.parse({ ...list, entries }), root.pem);
+  writeFileAtomic(listPath, `${JSON.stringify(signed, null, 2)}\n`, 0o600);
+  appendOpsAuditEvent({ workspace, auditType: "MONITOR_KEY_PINNED", severity: "LOW", payload: { fingerprint: key.fingerprint, source: key.source,
+    listPath, listId: list.listId, sequence: list.sequence, rootKeyId, factor: factor.how, checked: factor.checked, alreadyPinned } });
+  return { ...key, listPath, listId: list.listId, sequence: list.sequence, rootKeyId, createdRootKey: root.createdAt, alreadyPinned };
+}

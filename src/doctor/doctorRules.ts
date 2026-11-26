@@ -1,4 +1,5 @@
 import { hookReleaseDoctorChecks } from "../watch/hookReleaseCheck.js";
+import { monitorPinStatus } from "../trust/monitorPin.js";
 import { randomBytes } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -196,6 +197,17 @@ function safeDoctorError(error: unknown, workspace: string): string {
   return raw.replaceAll(workspace, ".").replace(/\s+/g, " ").trim().slice(0, 240) || "unknown error";
 }
 
+/** First run: an unpinned monitor key makes every issuer refuse (EVIDENCE_TRUST.md, "What issuers verify"). */
+function monitorPinCheck(workspace: string): DoctorCheck {
+  try {
+    const status = monitorPinStatus(workspace);
+    return status.pinned ? { id: "monitor-key-pin", status: "PASS", message: `monitor key ${status.fingerprint.slice(0, 16)}… ${status.how}` }
+      : { id: "monitor-key-pin", status: "WARN", message: `monitor key not pinned: verified artefacts will be refused (${status.how})`, fixHint: "Run: amc trust pin-monitor" };
+  } catch (error) {
+    return { id: "monitor-key-pin", status: "WARN", message: `monitor key could not be read: ${safeDoctorError(error, workspace)}`, fixHint: "Run: amc trust pin-monitor --status" };
+  }
+}
+
 export async function runDoctorRules(workspace: string, options: DoctorOptions = {}): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
   const strict = options.strict ?? false;
@@ -215,6 +227,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   // The key history decides which public keys may verify as each role, so a
   // silent insertion there forges every signature of that role. Report a broken
   // chain loudly rather than letting verification quietly accept a planted key.
+  if (workspaceInitialized) checks.push(monitorPinCheck(workspace));
   if (workspaceInitialized) {
     for (const kind of ["monitor", "auditor", "lease", "session"] as const) {
       const chain = verifyKeyHistoryChain(workspace, kind);
