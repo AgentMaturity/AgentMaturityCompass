@@ -1,5 +1,6 @@
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
-import { answerSteerWithin, assertFolderTrustedForRuntime, keptFailureWords, LIFETIME_STOP, restingError, withdrawStrandedApprovals, workspaceToolBlockers } from "./nativeTaskGuidance.js";
+import { answerSteerWithin, assertFolderTrustedForRuntime, joinWithdrawals, keptFailureWords, lifetimeStopWords, restingError, sessionWaitJustified, withdrawStrandedApprovals,
+  workspaceToolBlockers } from "./nativeTaskGuidance.js";
 import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
 import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, dispatchNativeTaskInput, nativeTaskInputCapabilities,
@@ -9,7 +10,7 @@ import { resolve } from "node:path";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { fileURLToPath } from "node:url";
 import { AMCNativeClient, AMCNativeRefusedError, type AMCNativeSession, type AMCNativeTurn } from "../sdk/nativeAgentClient.js";
-import { bindStudioSteeringLaunch } from "../sdk/nativeSdkLaunch.js";
+import { bindStudioPersonWaitCheck, bindStudioSteeringLaunch } from "../sdk/nativeSdkLaunch.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
@@ -38,7 +39,7 @@ import { inspectJsonlSessionRecovery } from "../session/jsonlContinuation.js";
 import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { deriveExecutionStatus } from "../execution/executionContract.js";
 import { sessionReceipts } from "../execution/executionStatus.js";
-import { assertNativeStorageAdmission, nativeTurnFailure, nativeTurnFailureWords, nativeUpdateStartupRefusal, turnFailureWords } from "./nativeResidency.js";
+import { assertNativeStorageAdmission, nativeTurnFailure, nativeTurnFailureWords, nativeUpdateStartupRefusal, turnFailureWords, withdrawalWords, type Withdrawal } from "./nativeResidency.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskState, type NativeTaskView } from "./nativeTaskTypes.js";
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 120_000,
@@ -67,7 +68,7 @@ interface Entry {
   delegationChainDigest?: string;
   startupCancelled: boolean; startupAbort: AbortController;
   validationPriorTurn?: number | null;
-  projection?: NativeTaskProjection; projectionError?: string; projectionAt: number; touchedAt: number;
+  projection?: NativeTaskProjection; projectionError?: string; projectionAt: number; touchedAt: number; withdrawal?: Withdrawal;
   /** P0-62: when reads began to be refused because another writer moved the store during the read (CHANGED). */
   changedSince?: number;
   verificationStoreHead?: string;
@@ -402,7 +403,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     const childEnv = childEnvironment(d.provider);
     assertFolderTrustedForRuntime(workspace, childEnv);
     const lease = runtimeLease(entry, config.scope);
-    entry.client = await AMCNativeClient.start(bindStudioSteeringLaunch({ workspace, command, ...(lease ? { leaseToken: lease.token } : {}), env: { ...childEnv,
+    entry.client = await AMCNativeClient.start(bindStudioPersonWaitCheck(bindStudioSteeringLaunch({ workspace, command, ...(lease ? { leaseToken: lease.token } : {}), env: { ...childEnv,
       ...(agentContext.systemPrompt === null ? {} : { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: agentContext.systemPrompt }),
       // P1-78: the task's Studio principal raises its runtime's approvals (`LOCAL_USER:<id>`, `WORKSPACE_ROUTER:<id>`, or the admin token).
       [NATIVE_TASK_INITIATOR_ENV]: d.principalId.startsWith("session:") ? d.principalId.slice("session:".length) : d.principalId }, provider: d.provider,
@@ -413,7 +414,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       ...(d.toolsDigest === null ? {} : { expectedToolsDigest: d.toolsDigest }),
       ...(entry.descriptor.validation ? { validationConfig, validationConfigSha256: entry.descriptor.validation.configSha256, validate: entry.descriptor.validation.checkIds } : {}),
       credentialsMode: "operator-only", credentialsHome: paths.homeDir, credentialsFile: paths.file,
-      maxSteps: d.maxSteps, maxTokens: d.maxTokens, timeoutMs: LIMITS.turnTimeoutMs, startupSignal: entry.startupAbort.signal }, d.taskId));
+      maxSteps: d.maxSteps, maxTokens: d.maxTokens, timeoutMs: LIMITS.turnTimeoutMs, startupSignal: entry.startupAbort.signal }, d.taskId),
+      (sessionId, wait) => sessionWaitJustified(workspace, entry.descriptor.sessionId, entry.descriptor.agentId, sessionId, wait)));
     if (shuttingDown || entry.startupCancelled) throw new NativeTaskServiceError("START_CANCELLED", 409, "Native startup was cancelled before dispatch.");
     if (input) assertNativeTaskInputCapability(entry.client.capabilities, input);
     const abortSetup = () => { void entry.client?.close(); };
@@ -428,8 +430,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (shuttingDown || entry.startupCancelled) throw new NativeTaskServiceError("START_CANCELLED", 409, "Native startup was cancelled before dispatch.");
     entry.state = "idle"; entry.error = null; entry.touchedAt = Date.now(); entry.projectionAt = 0;
   }
-  /** `why`: the stop in words, kept as the task's error once the turn settles (a lifetime stop that withdrew an approval). */
-  async function stop(entry: Entry, why?: string): Promise<void> {
+  /** `why`: the stop in words, from what was withdrawn, kept as the task's error once the turn settles (a lifetime stop). */
+  async function stop(entry: Entry, why?: (withdrawal: Withdrawal) => string): Promise<void> {
     if (entry.finishing) return entry.finishing;
     entry.startupCancelled = true; entry.startupAbort.abort();
     entry.processCleanupConfirmed = false;
@@ -449,7 +451,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       } catch { entry.state = "failed"; entry.error = "The native writer did not release cleanly. Inspect signed evidence before attempting recovery."; }
       finally { try { await entry.client?.close(); entry.processCleanupConfirmed = true; } catch { entry.state = "failed"; entry.error = "Native process cleanup did not complete cleanly."; }
         finally { retireLease(entry); entry.client = undefined; entry.session = undefined; entry.turn = undefined; entry.finishing = undefined; entry.projectionAt = 0;
-          if (why !== undefined && entry.state !== "failed") entry.error = why; } }
+          // Review M1-4: a stop during a turn withdraws what is still pending, after the runtime is gone, and says only that.
+          if (why !== undefined) { const withdrawal = joinWithdrawals(entry.withdrawal, withdrawStrandedApprovals(workspace, entry.descriptor.sessionId, entry.descriptor.agentId));
+            entry.error = entry.state === "failed" ? `${entry.error} ${withdrawalWords(withdrawal)}`.trim() : why(withdrawal); } } }
     })();
     return entry.finishing;
   }
@@ -470,7 +474,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     }
     const precedingEndingId = entry.projection.endingId;
     entry.validationPriorTurn = entry.projection.validation.turn;
-    entry.state = "running"; entry.error = null; entry.verification = "not-verified"; entry.touchedAt = Date.now();
+    entry.state = "running"; entry.error = null; entry.verification = "not-verified"; entry.touchedAt = Date.now(); entry.withdrawal = undefined;
     try { entry.turn = dispatchNativeTaskInput(entry.session, input); }
     catch { entry.state = "failed"; entry.error = "Prompt submission was not confirmed. It was not automatically retried."; void stop(entry); return; }
     const turn = entry.turn;
@@ -485,13 +489,17 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         if (!snapshot || !reason || snapshot.endingId === precedingEndingId) throw new Error("No new authenticated turn ending");
         if (entry.descriptor.revision !== revision) throw new NativeTaskServiceError("TASK_CHANGED", 409, "The task changed while its turn settled; no outcome was recorded from it.");
         persist(entry, { pendingTurn: false });
-        entry.state = reason === "error" || reason === "interrupted" ? "failed" : "idle";
-        entry.error = reason === "error" || reason === "interrupted" ? `The signed native turn ended with ${reason}; no successful task is claimed.` : null;
+        const failed = reason === "error" || reason === "interrupted";
+        entry.withdrawal = failed ? withdrawStrandedApprovals(workspace, entry.descriptor.sessionId, entry.descriptor.agentId) : undefined;
+        entry.state = failed ? "failed" : "idle";
+        entry.error = failed ? `The signed native turn ended with ${reason}; no successful task is claimed. ${withdrawalWords(entry.withdrawal!)}`.trim() : null;
       } catch (error) {
         entry.state = "failed";
-        const failure = nativeTurnFailure(error, revision);
-        if (failure?.kind === "unresponsive") withdrawStrandedApprovals(workspace, entry.descriptor.agentId, entry.projection?.approvals ?? []);
-        entry.error = failure ? turnFailureWords(failure) : error instanceof NativeTaskServiceError ? error.message : nativeTurnFailureWords(error);
+        // Review M1-4: every failed turn (a crash, a protocol failure, a refusal, a forced close) withdraws from a fresh read.
+        const withdrawal = entry.withdrawal = withdrawStrandedApprovals(workspace, entry.descriptor.sessionId, entry.descriptor.agentId);
+        const turnFailure = nativeTurnFailure(error, revision), failure = turnFailure && { ...turnFailure, ...withdrawal };
+        entry.error = failure ? turnFailureWords(failure)
+          : `${error instanceof NativeTaskServiceError ? error.message : nativeTurnFailureWords(error)} ${withdrawalWords(withdrawal)}`.trim();
         // Kept on the descriptor so a restarted Studio says the same; if the task changed meanwhile (TASK_CHANGED), in memory only.
         if (failure) try { persist(entry, { lastFailure: failure }); } catch (kept) {
           if (!(kept instanceof NativeTaskServiceError && kept.code === "NATIVE_TASK_CHANGED")) entry.error += " These words could not be kept for after a Studio restart."; }
@@ -502,7 +510,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   const sweep = setInterval(() => {
     // One sweep early on lifetime, so a runtime never outlives its lease (minted with the full lifetime).
     for (const entry of entries.values()) if (entry.client && !entry.finishing
-      && (Date.now() - entry.runtimeStartedAt >= LIMITS.lifetimeMs - SWEEP_MS || (!entry.turn && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry, entry.turn ? LIFETIME_STOP : undefined);
+      && (Date.now() - entry.runtimeStartedAt >= LIMITS.lifetimeMs - SWEEP_MS || (!entry.turn && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry, entry.turn ? lifetimeStopWords : undefined);
   }, SWEEP_MS);
   sweep.unref();
   return {

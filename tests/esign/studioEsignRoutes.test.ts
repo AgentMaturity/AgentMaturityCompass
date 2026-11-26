@@ -14,7 +14,8 @@ import { checkAllSignatures, checkApprovalSignatures, esignReport } from "../../
 import { openLedger } from "../../src/ledger/ledger.js";
 import type { ManagedState } from "../../src/managed/managedPolicy.js";
 import { handleStudioEsignRoutes } from "../../src/studio/studioEsignRoutes.js";
-import { createLoginThrottle, type LoginThrottle } from "../../src/studio/loginThrottle.js";
+import { createLoginThrottle, createSigningThrottle, type SigningThrottle } from "../../src/studio/loginThrottle.js";
+import { activeUserRecord, createSession } from "../../src/auth/authApi.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { APPROVER_PASSWORD, bindingOf, createRequest, installPolicy, makeFixture, SECOND_PASSWORD, type EsignFixture } from "./esignHarness.js";
 
@@ -47,7 +48,9 @@ interface Call {
   who?: Who; method?: "GET" | "POST"; path: string; query?: Record<string, string>; body?: unknown;
   auth?: { isAdmin?: boolean; agentId?: string | null; source?: "LOCAL_USER" | "WORKSPACE_ROUTER" };
   transport?: { local?: string; client?: string; https?: boolean; trustForwarded?: boolean; addressTrusted?: boolean };
-  throttle?: LoginThrottle;
+  throttle?: SigningThrottle;
+  /** Another session cookie of the same user. */
+  token?: string;
 }
 const answers: Answer[] = [];
 
@@ -58,7 +61,7 @@ async function call(input: Call): Promise<Answer & { handled: boolean }> {
   const answer: Answer = { status: 0, body: {}, headers: {} };
   const transport = input.transport ?? {};
   const req = {
-    headers: { cookie: `amc_session=${who.token}`, ...(transport.https ? { "x-forwarded-proto": "https" } : {}) },
+    headers: { cookie: `amc_session=${input.token ?? who.token}`, ...(transport.https ? { "x-forwarded-proto": "https" } : {}) },
     socket: { localAddress: transport.local ?? "127.0.0.1" }, method: input.method ?? "POST", url: input.path
   } as unknown as IncomingMessage;
   const res = { setHeader: (name: string, value: string) => { answer.headers[name.toLowerCase()] = value; } } as unknown as ServerResponse;
@@ -70,15 +73,15 @@ async function call(input: Call): Promise<Answer & { handled: boolean }> {
     requireRouteRoles: allowed => auth.isAdmin || allowed.some(role => auth.roles.has(role)),
     readBody: async () => input.body === undefined ? "" : typeof input.body === "string" ? input.body : JSON.stringify(input.body),
     json: (_res, status, payload) => { answer.status = status; answer.body = payload as Record<string, unknown>; },
-    pickAgentApproval: () => ({ agentId: "default" }), onDecided: () => undefined, throttle: input.throttle ?? throttle,
+    pickAgentApproval: () => ({ agentId: "default" }), onDecided: () => undefined, signingThrottle: input.throttle ?? throttle,
     clientIp: transport.client ?? "127.0.0.1", addressTrusted: transport.addressTrusted ?? true, trustForwarded: transport.trustForwarded ?? false
   });
   answers.push(answer);
   return { ...answer, handled };
 }
 
-let throttle: LoginThrottle;
-beforeEach(() => { throttle = createLoginThrottle(); answers.length = 0; });
+let throttle: SigningThrottle;
+beforeEach(() => { throttle = createSigningThrottle(); answers.length = 0; });
 
 const statementPath = (request: ApprovalRequestRecord) => `/api/approvals/default/${request.approvalRequestId}/signing-statement`;
 const decidePath = (request: ApprovalRequestRecord) => `/approvals/requests/${request.approvalRequestId}/decide`;
@@ -105,6 +108,17 @@ function auditTypes(): string[] {
       .map(row => (JSON.parse(row) as { auditType?: string }).auditType ?? "");
   } finally { ledger.close(); }
 }
+function reauthAttempts(): number[] {
+  const ledger = openLedger(fx.workspace, { readonly: true });
+  try {
+    return (ledger.db.prepare("SELECT meta_json FROM evidence_events WHERE event_type = 'audit'").pluck().all() as string[])
+      .map(row => JSON.parse(row) as { auditType?: string; attempt?: number }).filter(row => row.auditType === "ESIGN_REAUTH_FAILED").map(row => row.attempt!);
+  } finally { ledger.close(); }
+}
+/** A second signed-in session of the approver. */
+function otherSession(): string {
+  return createSession({ workspace: fx.workspace, user: activeUserRecord(fx.workspace, fx.approver.userId)! }).token;
+}
 function filesUnder(dir: string): string[] {
   return readdirSync(dir).flatMap(name => {
     const path = join(dir, name);
@@ -123,9 +137,11 @@ describe("signing statement", () => {
     const got = await call({ method: "GET", path: statementPath(request), query: { decision: "APPROVE_EXECUTE", meaning: "approval" } });
     const cli = draftEsignature({ workspace: fx.workspace, principal: { userId: fx.approver.userId, username: "approver", roles: ["APPROVER"] },
       meaning: "approval", record: approvalDecisionRecord(request, "APPROVE_EXECUTE", studioDecisionReason("APPROVE_EXECUTE", undefined)),
-      request, requirement: request.esignRequirement!, selector: null });
+      request, requirement: request.esignRequirement!, selector: null, reason: studioDecisionReason("APPROVE_EXECUTE", undefined) });
     expect(got.status).toBe(200);
     expect(got.body.statement).toBe(cli.statement);
+    // Review M3-3: the person reads the reason itself, not only its digest.
+    expect(got.body.statement).toContain(`  reason: ${studioDecisionReason("APPROVE_EXECUTE", undefined)}`);
     expect(got.body.statementSha256).toBe(sha256Hex(cli.statement));
     expect(got.body.statement).toContain("Signer: Ada Approver (approver)");
     expect(got.headers["cache-control"]).toBe("no-store");
@@ -198,22 +214,62 @@ describe("decide with esign", () => {
     expect(decisionsOf(request)).toEqual([]);
   });
 
-  test("a wrong password is 403, counts on the login throttle and writes ESIGN_REAUTH_FAILED; repeats give 429", async () => {
+  test("a wrong password is 403 and writes ESIGN_REAUTH_FAILED with its real attempt number; five in one session give 429 there", async () => {
+    // MUTATION: key the session window on the user alone and the second session below is refused too.
     const request = await requiredRequest();
     const statementSha256 = await statementOf(request);
-    const first = await signedDecide(request, { statementSha256, password: "wrong-password-xyz" });
-    expect(first.status).toBe(403);
-    expect(auditTypes().filter(type => type === "ESIGN_REAUTH_FAILED")).toHaveLength(1);
-    for (let attempt = 2; attempt <= 10; attempt += 1) {
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
       expect((await signedDecide(request, { statementSha256, password: "wrong-password-xyz" })).status).toBe(403);
     }
+    expect(reauthAttempts()).toEqual([1, 2, 3, 4, 5]);
     const refused = await signedDecide(request, { statementSha256, password: APPROVER_PASSWORD });
     expect(refused.status).toBe(429);
+    expect(refused.body.error).toBe("too many failed signing attempts in this session. Nothing was signed.");
     expect(Number(refused.headers["retry-after"])).toBeGreaterThan(0);
-    // The same counters /auth/login reads: that user from that address is refused there too.
-    expect(throttle.check("approver", "127.0.0.1", true).allowed).toBe(false);
     expect(decisionsOf(request)).toEqual([]);
     expect(listEsignatureIds(fx.workspace)).toEqual([]);
+    // Another session of the same user is not this session's window; it signs, and the record counts the real failures.
+    const other = otherSession();
+    const signed = await signedDecide(request, { statementSha256, extra: { token: other } });
+    expect(signed.status).toBe(200);
+    expect(decisionsOf(request)[0]!.esign!.record.reauth.failedAttempts).toBe(5);
+  });
+
+  test("signing failures still cap guesses per user across sessions, on a counter of their own", async () => {
+    const request = await requiredRequest();
+    const statementSha256 = await statementOf(request);
+    for (let attempt = 1; attempt <= 5; attempt += 1) expect((await signedDecide(request, { statementSha256, password: "wrong-password-xyz" })).status).toBe(403);
+    const other = otherSession();
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      expect((await signedDecide(request, { statementSha256, password: "wrong-password-xyz", extra: { token: other } })).status).toBe(403);
+    }
+    const third = otherSession();
+    const refused = await signedDecide(request, { statementSha256, password: APPROVER_PASSWORD, extra: { token: third } });
+    expect(refused.status).toBe(429);
+    expect(refused.body.error).toBe("too many failed signing attempts for this account. Nothing was signed.");
+  });
+
+  test("failed logins from any loopback or LAN address do not block signing in a session already signed in", async () => {
+    // MUTATION: route signing through the login throttle again and this is refused 429.
+    const request = await requiredRequest();
+    const login = createLoginThrottle();
+    for (const address of ["127.0.0.1", "::1", "192.168.1.20"]) for (let attempt = 0; attempt < 30; attempt += 1) login.fail("approver", address, true);
+    expect(login.check("approver", "::1", true).allowed).toBe(false);
+    const got = await signedDecide(request);
+    expect(got.status).toBe(200);
+    expect(decisionsOf(request)[0]!.esign!.record.reauth.failedAttempts).toBe(0);
+  });
+
+  test("the signed record counts this user's failures on this request since their last success there", async () => {
+    // MUTATION: hard-code failedAttempts: 0 again and the record says 0 after two failures.
+    const request = await requiredRequest();
+    const statementSha256 = await statementOf(request);
+    expect((await signedDecide(request, { statementSha256, password: "wrong-password-xyz" })).status).toBe(403);
+    expect((await signedDecide(request, { statementSha256, password: "wrong-password-xyz" })).status).toBe(403);
+    expect((await signedDecide(request, { statementSha256 })).status).toBe(200);
+    expect(decisionsOf(request)[0]!.esign!.record.reauth.failedAttempts).toBe(2);
+    expect(reauthAttempts()).toEqual([1, 2]);
+    expect(esignReport([checkApprovalSignatures(fx.workspace, "default", request.approvalRequestId)]).exitCode).toBe(0);
   });
 
   test("the correct password records the decision with its signature, and esign verify reports it valid", async () => {

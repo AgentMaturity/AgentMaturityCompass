@@ -23,7 +23,7 @@ export function esignatureSha256(record: Esignature): string {
 }
 
 /** The engine replaces an erasure decision's reason with fixed text; the signed record digests the reason actually written. */
-function recordedDecisionReason(request: Pick<ApprovalRequestRecord, "toolName">, decision: ApprovalDecisionKind, reason: string): string {
+export function recordedDecisionReason(request: Pick<ApprovalRequestRecord, "toolName">, decision: ApprovalDecisionKind, reason: string): string {
   if (request.toolName !== "amc.vault.dsar.erase") return reason;
   return decision === "DENY" ? "Erasure review denied." : "Erasure review approved.";
 }
@@ -53,9 +53,37 @@ function intentLines(request: ApprovalRequestRecord): string[] {
   return lines;
 }
 
-function subjectLines(record: SignedRecord, request: ApprovalRequestRecord | null): string[] {
+/** The current statement format, written as `statementVersion` into each new signature made with its reason at hand. */
+export const ESIGN_STATEMENT_VERSION = 2;
+/** How much of the canonical call arguments the statement shows before it truncates them (and names the digest of the whole). */
+const MAX_ARGUMENT_CHARS = 4_000;
+const MAX_REASON_CHARS = 1_000;
+
+/**
+ * Version 2 (review M3-3): the request's full call arguments as canonical JSON, escaped onto one line so no value can
+ * start a line of its own; bounded, with a stated truncation and the digest of the whole value. A request that kept no
+ * arguments says they are bound only by the request binding digest.
+ */
+function argumentLines(request: ApprovalRequestRecord): string[] {
+  if (request.authorizationIntent === undefined) return ["  call arguments: not kept with this request; they are bound only by the request binding digest"];
+  const full = canonicalize(request.authorizationIntent);
+  if (full.length <= MAX_ARGUMENT_CHARS) return [`  call arguments (canonical JSON): ${oneLineText(full, MAX_ARGUMENT_CHARS)}`];
+  return [`  call arguments (canonical JSON, the first ${MAX_ARGUMENT_CHARS} of ${full.length} characters): ${oneLineText(full, MAX_ARGUMENT_CHARS)}`,
+    `  [arguments truncated here; sha256 of the full canonical arguments: ${sha256Hex(full)}]`];
+}
+
+function subjectLines(record: SignedRecord, request: ApprovalRequestRecord | null, version: 1 | 2, reason: string | null): string[] {
   switch (record.kind) {
     case "approval-decision":
+      if (version === 2) return [
+        `Approval request ${oneLineText(record.approvalRequestId, 128)} for agent ${oneLineText(record.agentId, 128)}`,
+        ...(request === null ? [] : [`  tool: ${oneLineText(request.toolName, 128)}; action class: ${request.actionClass}`, ...argumentLines(request)]),
+        `  request binding digest: ${record.requestBindingDigest}`,
+        `  decision: ${record.decision}; mode: ${record.mode}`,
+        reason === null ? "  reason: not available" : reason.length > MAX_REASON_CHARS
+          ? `  reason (the first ${MAX_REASON_CHARS} of ${reason.length} characters): ${oneLineText(reason, MAX_REASON_CHARS)}` : `  reason: ${oneLineText(reason, MAX_REASON_CHARS)}`,
+        `  reason digest: ${record.reasonSha256}`
+      ];
       return [
         `Approval request ${oneLineText(record.approvalRequestId, 128)} for agent ${oneLineText(record.agentId, 128)}`,
         ...(request === null ? [] : [`  tool: ${oneLineText(request.toolName, 128)}; action class: ${request.actionClass}`, ...intentLines(request)]),
@@ -86,10 +114,12 @@ function subjectLines(record: SignedRecord, request: ApprovalRequestRecord | nul
 export function signingStatement(input: {
   record: SignedRecord; meaning: { id: string; label: string }; printedName: string; username: string;
   request: ApprovalRequestRecord | null;
+  /** Absent: version 1 (signatures made before review M3-3). */ version?: 1 | 2;
+  /** Version 2, an approval decision: the reason as recorded, whose digest is in the record; null when it is not at hand. */ reason?: string | null;
 }): string {
   return [
     "Electronic signature",
-    ...subjectLines(input.record, input.request),
+    ...subjectLines(input.record, input.request, input.version ?? 1, input.reason ?? null),
     `Meaning: ${oneLineText(input.meaning.label, 200)} (${oneLineText(input.meaning.id, 70)})`,
     `Signer: ${oneLineText(input.printedName, 256)} (${oneLineText(input.username, 256)})`,
     `Record digest: ${recordDigestOf(input.record)}`,

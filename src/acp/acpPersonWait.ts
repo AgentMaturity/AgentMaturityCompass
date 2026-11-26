@@ -1,5 +1,8 @@
 import type { ToolApprovalSeam } from "../agent/approvalGate.js";
+import type { AgentToolSeam } from "../agent/toolSeam.js";
 import { loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
+import { a4FloorFor, defaultApprovalPolicy, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { PERSON_WAIT_FORMAT, PERSON_WAIT_METHOD, type PersonWait } from "./acpRuntimeContracts.js";
 
 /**
@@ -9,9 +12,37 @@ import { PERSON_WAIT_FORMAT, PERSON_WAIT_METHOD, type PersonWait } from "./acpRu
  */
 export const PERSON_WAIT_STALE_MS = 60_000;
 
+/** The most one turn may wait on people in total, whatever a policy allows: 24 hours. */
+export const PERSON_WAIT_HARD_CAP_MS = 24 * 60 * 60_000;
+
+/**
+ * Review M1-1/M1-3: the most one turn may wait on people in total, read from where approvals get their lifetime
+ * (src/approvals/approvalEngine.ts, approvalCreationRule): the longest class rule in the signed approval policy, raised
+ * to the policy's `a4.maxTtlMinutes` (an effect gate may raise a rule that far), cut by the organisation floor's
+ * `approvalQuorum.maxTtlMinutes`, plus the stale grace; never above PERSON_WAIT_HARD_CAP_MS. With no policy file the
+ * default policy counts (the engine installs it at the first ask). An unsigned or unreadable policy, or a refused floor,
+ * raises no approval at all, so no wait is justified: 0.
+ */
+export function personWaitCeilingMs(workspace: string): number {
+  let policy;
+  try {
+    const verified = loadVerifiedApprovalPolicy(workspace);
+    if (verified.verdict === "unsigned") return 0;
+    policy = verified.policy ?? defaultApprovalPolicy();
+  } catch { return 0; }
+  const managed = loadManagedState();
+  if (managed.state === "refused") return 0;
+  const rules = Object.values(policy.approvalPolicy.actionClasses).map(rule => rule?.ttlMinutes ?? 0);
+  let minutes = Math.max(0, ...rules, a4FloorFor(policy).maxTtlMinutes ?? 0);
+  const floor = managed.state === "active" ? managed.policy.floor.approvalQuorum?.maxTtlMinutes : undefined;
+  if (floor !== undefined) minutes = Math.min(minutes, floor);
+  return Math.min(PERSON_WAIT_HARD_CAP_MS, minutes * 60_000 + PERSON_WAIT_STALE_MS);
+}
+
 /** The approvals a session's turn waits on now: from the engine raising each request until the seam's answer. */
 export class PersonWaits {
   private readonly byCall = new Map<string, PersonWait>();
+  private readonly running = new Set<string>();
 
   constructor(private readonly workspace: string, private readonly agentId: string) {}
 
@@ -28,8 +59,23 @@ export class PersonWaits {
     return { request: async ask => { try { return await seam.request(ask); } finally { this.byCall.delete(ask.toolCallId); } } };
   }
 
-  /** The wait that ends first, or null when the turn waits on nobody. */
+  /**
+   * Review M1-2: the gated tool seam, counting every call in flight, so a wait is confirmed only while each running call
+   * can be one waiting on a person. A sibling call that runs (or hangs) meanwhile ends the confirmation, and the client's
+   * work clock times the turn again until it finishes.
+   * ponytail: counted, not matched by id (a Code Mode sub-call's wait is raised under its own id, not its program's), so
+   * two waits inside one program beside a hung sibling still read as covered; match by root call id if that matters.
+   */
+  timeCalls(seam: AgentToolSeam): AgentToolSeam {
+    return { ...seam, execute: async request => {
+      this.running.add(request.callId);
+      try { return await seam.execute(request); } finally { this.running.delete(request.callId); }
+    } };
+  }
+
+  /** The wait that ends first, or null when the turn waits on nobody or another call is running beside the waits. */
   current(): PersonWait | null {
+    if (this.running.size > this.byCall.size) return null;
     let first: PersonWait | null = null;
     for (const wait of this.byCall.values()) if (first === null || wait.expiresTs < first.expiresTs) first = wait;
     return first;
@@ -49,14 +95,14 @@ export function negotiatedPersonWaitBeatMs(clientExtension: Readonly<Record<stri
  */
 export function personWaitBeacon(notify: (method: string, params: unknown) => void, sessionId: string, beatMs: number,
   read: () => PersonWait | null, now: () => number = Date.now): () => void {
-  let last = 0, announced = false;
+  let last = 0, announced: string | null = null;
   return () => {
     const wait = read();
     if (wait !== null && now() >= wait.expiresTs + PERSON_WAIT_STALE_MS) return; // stuck past its expiry: no longer confirmed
-    if (wait !== null && (!announced || now() - last >= beatMs)) {
-      notify(PERSON_WAIT_METHOD, { sessionId, wait }); last = now(); announced = true;
-    } else if (wait === null && announced) {
-      notify(PERSON_WAIT_METHOD, { sessionId, wait: null }); announced = false;
+    // A client ignores a wait whose approval changes with no end in between (review M1-1), so the end is said first.
+    if (announced !== null && wait?.approvalRequestId !== announced) { notify(PERSON_WAIT_METHOD, { sessionId, wait: null }); announced = null; }
+    if (wait !== null && (announced === null || now() - last >= beatMs)) {
+      notify(PERSON_WAIT_METHOD, { sessionId, wait }); last = now(); announced = wait.approvalRequestId;
     }
   };
 }

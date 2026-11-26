@@ -5,7 +5,9 @@ import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { requireWorkspaceTrust, suppliedTrustConsent } from "../security/workspaceTrust.js";
 import { NativeTaskServiceError, type NativeTaskSteerResult } from "./nativeTaskTypes.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
-import { turnFailureWords } from "./nativeResidency.js";
+import { turnFailureWords, withdrawalWords, type Withdrawal } from "./nativeResidency.js";
+import { readNativeTaskProjection } from "./nativeTaskProjection.js";
+import type { PersonWait } from "../acp/acpRuntimeContracts.js";
 
 /** How long a steer request waits for the agent to read the text before it answers "pending". */
 const STEER_ANSWER_MS = 10_000;
@@ -48,16 +50,44 @@ export const keptFailureWords = (d: NativeTaskDescriptor): string | null => d.la
 /** A task's error when no runtime of this process holds it: the kept failure of its latest turn, else a possibly started one. */
 export const restingError = (d: NativeTaskDescriptor): string | null => keptFailureWords(d)
   ?? (d.pendingTurn ? "The prior submission may have started. No request was replayed; inspect evidence and explicitly resume before a new turn." : null);
-/** A running turn Studio stopped at the end of its runtime's lifetime (the lease it was minted with ends then). */
-export const LIFETIME_STOP = "Studio stopped this task's runtime at the end of its one-hour lifetime, so the running turn was stopped and any pending approval request was withdrawn. Resume the task to continue; the action is asked for again.";
+/** A running turn Studio stopped at the end of its runtime's lifetime (the lease it was minted with ends then), with what was withdrawn. */
+export const lifetimeStopWords = (result: Withdrawal): string => ["Studio stopped this task's runtime at the end of its one-hour lifetime, so the running turn was stopped.",
+  withdrawalWords(result), "Resume the task to continue; the action is asked for again."].filter(Boolean).join(" ");
 
 /**
- * A runtime the client stopped as unresponsive could not withdraw the approval requests its turn raised, and a grant
- * arriving later would be a grant for an action nobody is asking about. Withdraw them here; one already settled is left.
+ * Review M1-4: after a failed or force-closed turn, re-read the session's own pending approval requests from the store
+ * (a fresh authenticated projection, never a cached view) and withdraw each, so a grant arriving later is not a grant for
+ * an action nobody is asking about. Returns what was withdrawn; one already settled is left and not counted.
  */
-export function withdrawStrandedApprovals(workspace: string, agentId: string, approvals: readonly { readonly approvalRequestId: string }[]): void {
+export function withdrawStrandedApprovals(workspace: string, sessionId: string | null | undefined, agentId: string): Withdrawal {
+  if (!sessionId) return { withdrawn: [] };
+  let approvals: readonly { readonly approvalRequestId: string }[];
+  try {
+    const projection = readNativeTaskProjection(workspace, sessionId, agentId);
+    if (projection.approvalError !== null) return { withdrawalUnread: true };
+    approvals = projection.approvals;
+  } catch { return { withdrawalUnread: true }; }
+  const withdrawn: string[] = [];
   for (const { approvalRequestId } of approvals) {
-    try { cancelApprovalRequestForIntent({ workspace, agentId, approvalId: approvalRequestId }); }
+    try { cancelApprovalRequestForIntent({ workspace, agentId, approvalId: approvalRequestId }); withdrawn.push(approvalRequestId); }
     catch { /* already decided, expired or withdrawn */ }
   }
+  return { withdrawn };
+}
+
+/** Both passes of one stop together: what the failed turn withdrew and what the stop withdrew after it. */
+export const joinWithdrawals = (a: Withdrawal | undefined, b: Withdrawal): Withdrawal => a?.withdrawalUnread || b.withdrawalUnread ? { withdrawalUnread: true }
+  : { withdrawn: [...(a?.withdrawn ?? []), ...(b.withdrawn ?? [])] };
+
+/**
+ * Review M1-1, Studio side: Studio reads the signed approval store, so a person-wait notice pauses the turn clock only
+ * while the approval it names is one of this task's session's own pending requests (signed, integrity-checked, matched to
+ * the session's approval rows, PENDING) with the expiry the notice claims. Anything else reads as no wait at all.
+ */
+export function sessionWaitJustified(workspace: string, sessionId: string | null | undefined, agentId: string, noticeSession: string, wait: PersonWait): boolean {
+  if (!sessionId || noticeSession !== sessionId) return false;
+  try {
+    return readNativeTaskProjection(workspace, sessionId, agentId).approvals
+      .some(approval => approval.approvalRequestId === wait.approvalRequestId && approval.status === "PENDING" && approval.expiresTs === wait.expiresTs);
+  } catch { return false; }
 }

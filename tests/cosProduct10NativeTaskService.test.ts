@@ -9,7 +9,7 @@ import { lockVault } from "../src/vault/vault.js";
 import { physicalPathWithMissingSuffix } from "../src/utils/pathSafety.js";
 import { AMCNativeClient, AMCNativeRefusedError, AMCNativeUnresponsiveError, type AMCNativeSession, type AMCNativeTurn } from "../src/sdk/nativeAgentClient.js";
 import { nativeFailureGuidance } from "../src/agent/nativeFailureGuidance.js";
-import { nativeSdkLaunch } from "../src/sdk/nativeSdkLaunch.js";
+import { nativeSdkLaunch, studioPersonWaitCheck } from "../src/sdk/nativeSdkLaunch.js";
 import { NATIVE_TASK_STEERING_FD, NATIVE_TASK_STEERING_FD_ENV } from "../src/acp/acpRuntimeContracts.js";
 import { createNativeTaskService } from "../src/studio/nativeTaskService.js";
 import { NativeTaskDescriptors, nativeTaskId } from "../src/studio/nativeTaskDescriptors.js";
@@ -152,22 +152,95 @@ describe("P10 native task media lifecycle", () => {
     expect(pending[0]!.steer).toHaveBeenCalledExactlyOnceWith("Use the staging database.");
   });
 
-  test("a runtime the client stopped as unresponsive keeps that reason after its process exits, and across a restart", async () => {
+  const stranded = (id = "apprreq_stranded", expiresTs = Date.now() + 3_600_000) => ({ approvalRequestId: id, requestDigestSha256: "b".repeat(64), toolName: "fs.write",
+    actionClass: "WRITE_LOW" as const, riskTier: "high" as const, status: "PENDING" as const, required: 1, received: 0, expiresTs, rolesAllowed: ["APPROVER" as const] });
+
+  test("a runtime the client stopped as unresponsive keeps that reason, and what was withdrawn, after its process exits and across a restart", async () => {
     const withdraw = vi.spyOn(approvalEngine, "cancelApprovalRequestForIntent").mockImplementation(() => ({}) as ReturnType<typeof approvalEngine.cancelApprovalRequestForIntent>);
-    // The turn's reads see the pending request it raised.
-    current = { ...current, approvals: [{ approvalRequestId: "apprreq_stranded", requestDigestSha256: "b".repeat(64), toolName: "fs.write", actionClass: "WRITE_LOW",
-      riskTier: "high", status: "PENDING", required: 1, received: 0, expiresTs: Date.now() + 3_600_000, rolesAllowed: ["APPROVER"] }] };
     const s = service(), started = await s.start(actor, input());
+    // Review M1-4: the request was raised after the last cached read; the withdrawal re-reads the store and finds it.
+    current = { ...current, approvals: [stranded()] };
     await finish(new AMCNativeUnresponsiveError("person-wait", 45_000));
-    // The stopped runtime cannot withdraw what it raised; Studio does, so no later grant applies to a dead turn.
     await vi.waitFor(() => expect(withdraw).toHaveBeenCalledExactlyOnceWith({ workspace: expect.any(String), agentId: "default", approvalId: "apprreq_stranded" }));
     current = { ...current, approvals: [] };
     await clients[0]!.close();
     const words = "The native runtime stopped confirming its wait on a person (no notice for 45 seconds), so the client stopped it as unresponsive. "
-      + "Any pending approval request was withdrawn. Refresh status, then resume the task to continue; nothing was retried.";
+      + "Approval request apprreq_stranded was withdrawn. Refresh status, then resume the task to continue; nothing was retried.";
     expect(s.poll(actor, started.taskId).task).toMatchObject({ state: "failed", error: words, runtimeStopsAt: null });
     expect(service().poll(actor, started.taskId).task.error).toBe(words);
   });
+
+  test("M1-4: a crash, a refusal and an unreadable store each say exactly what was withdrawn", async () => {
+    const withdraw = vi.spyOn(approvalEngine, "cancelApprovalRequestForIntent").mockImplementation(() => ({}) as ReturnType<typeof approvalEngine.cancelApprovalRequestForIntent>);
+    // MUTATION: withdraw only for an unresponsive runtime (the old rule) and the crash withdraws nothing.
+    const crash = service(), first = await crash.start(actor, input());
+    current = { ...current, approvals: [stranded("apprreq_a"), stranded("apprreq_b")] };
+    await finish(new Error("the native runtime process exited"));
+    await vi.waitFor(() => expect(crash.poll(actor, first.taskId).task.error).toBe("The native turn did not complete cleanly. Inspect committed evidence; no automatic retry was sent. "
+      + "Approval requests apprreq_a, apprreq_b were withdrawn."));
+    expect(withdraw).toHaveBeenCalledTimes(2);
+    current = { ...current, approvals: [] };
+    const none = service(), second = await none.start(actor, input());
+    await finish(new AMCNativeRefusedError(-32603, "refused", { failureCodes: ["AMC_PROMPT_HOOK_REFUSED"] }));
+    await vi.waitFor(() => expect(none.poll(actor, second.taskId).task.error).toMatch(/A prompt hook in this workspace refused the prompt.* No approval request was left pending\.$/));
+    const unread = service(), third = await unread.start(actor, input());
+    current = { ...current, approvalError: "Pending approval records could not be authenticated; use the signed approval inbox before deciding." };
+    await finish(new AMCNativeUnresponsiveError("work", 120_000));
+    await vi.waitFor(() => expect(unread.poll(actor, third.taskId).task.error).toContain("The session's approval requests could not be read, so none was withdrawn; check the signed approval inbox."));
+  });
+
+  test("M1-1: Studio's client pauses only for a pending request of this task's own session, with the expiry the notice claims", async () => {
+    // MUTATION: make sessionWaitJustified return true and the invented approval is admitted.
+    const s = service();
+    await s.start(actor, input());
+    const check = studioPersonWaitCheck(vi.mocked(AMCNativeClient.start).mock.calls[0]![0])!;
+    const expiresTs = Date.now() + 3_600_000, wait = { kind: "approval" as const, approvalRequestId: "apprreq_live", expiresTs };
+    current = { ...current, approvals: [stranded("apprreq_live", expiresTs)] };
+    expect(check("p10-synthetic-session", wait)).toBe(true);
+    expect(check("another-session", wait)).toBe(false);
+    expect(check("p10-synthetic-session", { ...wait, approvalRequestId: "invented-not-in-any-store" })).toBe(false);
+    expect(check("p10-synthetic-session", { ...wait, expiresTs: expiresTs + 3_600_000 })).toBe(false);
+    vi.mocked(projection.readNativeTaskProjection).mockImplementationOnce(() => { throw new Error("history moved"); });
+    expect(check("p10-synthetic-session", wait)).toBe(false);
+  });
+
+  test("M1-4: a lifetime stop withdraws what is still pending after the runtime is gone, and says only that", async () => {
+    const withdrawn: string[] = [];
+    vi.spyOn(approvalEngine, "cancelApprovalRequestForIntent").mockImplementation(({ approvalId }) => {
+      withdrawn.push(approvalId); current = { ...current, approvals: current.approvals.filter(a => a.approvalRequestId !== approvalId) };
+      return {} as ReturnType<typeof approvalEngine.cancelApprovalRequestForIntent>;
+    });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const s = service(), started = await s.start(actor, input());
+      pending[0]!.cancel.mockImplementation(() => { current = { ...current, ending: "interrupted", endingId: `synthetic-ending-${++serial}` }; pending[0]!.settled = true; pending[0]!.resolve(); });
+      current = { ...current, approvals: [stranded()] };
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      await vi.waitFor(() => expect(s.poll(actor, started.taskId).task.error).toBe("Studio stopped this task's runtime at the end of its one-hour lifetime, so the running turn was stopped. "
+        + "Approval request apprreq_stranded was withdrawn. Resume the task to continue; the action is asked for again."));
+      expect(withdrawn).toEqual(["apprreq_stranded"]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test("M1-4: a lifetime stop that needs the forced close still withdraws, from a fresh read, and says what it withdrew", async () => {
+    const withdrawn: string[] = [];
+    vi.spyOn(approvalEngine, "cancelApprovalRequestForIntent").mockImplementation(({ approvalId }) => {
+      withdrawn.push(approvalId); current = { ...current, approvals: current.approvals.filter(a => a.approvalRequestId !== approvalId) };
+      return {} as ReturnType<typeof approvalEngine.cancelApprovalRequestForIntent>;
+    });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const s = service(), started = await s.start(actor, input());
+      // The runtime ignores the cancel; only closing the client ends the turn, as the real client does.
+      const close = clients[0]!.close;
+      clients[0]!.close = vi.fn(async () => { if (!pending[0]!.settled) { pending[0]!.settled = true; pending[0]!.reject(new Error("native client closed")); } await close(); });
+      current = { ...current, approvals: [stranded()] };
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      await vi.waitFor(() => expect(s.poll(actor, started.taskId).task.error).toBe("The native writer did not release cleanly. Inspect signed evidence before attempting recovery. "
+        + "Approval request apprreq_stranded was withdrawn."), { timeout: 15_000 });
+      expect(withdrawn).toEqual(["apprreq_stranded"]);
+    } finally { vi.useRealTimers(); }
+  }, 30_000);
 
   test("setup names each unmet workspace-tool condition instead of one generic sentence", async () => {
     writeFileSync(join(root, ".amc", "budgets.yaml.sig"), "not a signature");
