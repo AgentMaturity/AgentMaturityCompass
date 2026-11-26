@@ -299,11 +299,13 @@ Bound:
   - the model checked is the one the upstream will use: where the request address names it (Gemini and Vertex
     `models/<id>`, Bedrock `model/<id>/`, Azure `deployments/<id>`) that one, else the body's `model`. An address and
     body that name different models, or an address that names two, is refused. So is an address with a model segment
-    that does not parse, an escaped slash or double encoding, a `;` path parameter, and a query parameter whose name
-    contains `model` or `deployment`;
+    that does not parse, an address that is not in plain form (an escaped `/`, backslash or `.`, an empty segment, double
+    encoding, or any escaped character the address need not escape), a `;` path parameter, and a query parameter whose
+    name contains `model` or `deployment`. This is checked before `models.nonModelPaths` or the endpoint list is read.
+    Dot segments are resolved first, and the gateway sends the same resolved address it checked;
   - the body must be JSON with each key once and must name a model. It may not carry any other top-level key whose
     name contains `model` (such as OpenRouter's `models` fallback list or `modelId`), nor `preset`, `route`,
-    `provider`, `extra_body`, `engine` or `deployment`. The one exception is Bedrock's `additionalModelRequestFields`
+    `provider`, `extra_body`, `engine` or `deployment` in any letter case, nor any key that is not plain ASCII. The one exception is Bedrock's `additionalModelRequestFields`
     and `additionalModelResponseFieldPaths` (inference settings for the model the address already names); a key inside
     such an object is still read, and `model` there is refused;
   - the model may not be a router or an alias that picks the model itself: `auto`, `openrouter/auto`, anything with

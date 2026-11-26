@@ -128,15 +128,16 @@ describe("gateway models.allow", () => {
     expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro/cachedContents/c1`)).toMatch(unclear);
   });
 
-  it("matches percent-encoded and mixed-case segment names, and refuses escaped slashes and double encoding", () => {
+  it("matches mixed-case segment names, and refuses an escaped character the address need not escape, escaped slashes and double encoding", () => {
     installLayer(ALLOW);
     const unclear = /does not name one model clearly/;
-    expect(refusal("gemini", `${GEMINI}/v1beta/%6Dodels/gemini-ultra:generateContent`)).toMatch(/does not list gemini\/gemini-ultra/);
     expect(refusal("gemini", `${GEMINI}/v1beta/Models/gemini-ultra:generateContent`)).toMatch(/does not list gemini\/gemini-ultra/);
     expect(refusal("gemini", `${GEMINI}/v1beta/MODELS/gemini-1.5-pro:generateContent`)).toBeNull();
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini%2D1.5-pro:generateContent`)).toBeNull();
-    expect(refusal("azure", `${AZURE}/openai/%64eployments/gpt35/chat/completions`)).toMatch(/does not list azure\/gpt35/);
-    expect(refusal("bedrock", `${BEDROCK}/%6Dodel/meta.llama3/invoke`)).toMatch(/does not list bedrock\/meta\.llama3/);
+    // Review follow-up: an address that is not in plain form is refused rather than decoded (before, these were decoded and checked).
+    expect(refusal("gemini", `${GEMINI}/v1beta/%6Dodels/gemini-ultra:generateContent`)).toMatch(unclear);
+    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini%2D1.5-pro:generateContent`)).toMatch(unclear);
+    expect(refusal("azure", `${AZURE}/openai/%64eployments/gpt35/chat/completions`)).toMatch(unclear);
+    expect(refusal("bedrock", `${BEDROCK}/%6Dodel/meta.llama3/invoke`)).toMatch(unclear);
     expect(refusal("gemini", `${GEMINI}/v1beta/models%2fgemini-ultra:generateContent`)).toMatch(unclear);
     expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini%2F1.5-pro:generateContent`)).toMatch(unclear);
     expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini%5c1.5:generateContent`)).toMatch(unclear);
@@ -288,5 +289,37 @@ describe("forward proxy and CONNECT under models.allow (review M4-3)", () => {
     installLayer({ models: { ...ALLOW.models, proxyTraffic: "refuse-all" } });
     expect(managedProxyHostRefusal("registry.npmjs.org")?.reason).toMatch(/models.proxyTraffic is refuse-all/);
     expect(managedProxyHostRefusal("registry.npmjs.org")?.row).toMatchObject({ auditType: "MANAGED_MODEL_REFUSED", severity: "HIGH", host: "registry.npmjs.org" });
+  });
+});
+
+describe("gateway models.allow: review follow-ups (path normal form, key case)", () => {
+  it("refuses an address that is not in plain form before any prefix or endpoint is matched", () => {
+    // MUTATION: make plainPath return true and the escaped-slash path under /v1/models reaches chat/completions.
+    installLayer({ models: { ...ALLOW.models, nonModelPaths: ["/v1/models"] } });
+    const unclear = /this request address does not name one model clearly, so it is not sent/;
+    const get = (path: string) => managedGatewayModelRefusal("openai", `${OPENAI}${path}`, body({ model: "gpt-4o" }), [], { method: "POST" })?.reason ?? null;
+    for (const path of ["/v1/models/..%2Fchat/completions", "/v1/models/x%5Cchat", "/v1/models//chat/completions", "/v1/%63hat/completions"]) {
+      expect(get(path)).toMatch(unclear);
+    }
+    // Dot segments, plain or escaped, are resolved by the URL parser before the check, and the gateway sends that same
+    // resolved address: here a chat call, checked as one (and not under /v1/models).
+    expect(new URL(`${OPENAI}/v1/models/%2e%2e/chat/completions`).pathname).toBe("/v1/chat/completions");
+    expect(managedGatewayModelRefusal("openai", `${OPENAI}/v1/models/%2e%2e/chat/completions`, body({ model: "gpt-5" }))?.reason).toMatch(/does not list openai\/gpt-5/);
+    expect(managedGatewayModelRefusal("openai", `${OPENAI}/v1/models/./../chat/completions`, body({ model: "gpt-5" }))?.reason).toMatch(/does not list openai\/gpt-5/);
+    // A prefix matches whole segments only.
+    expect(get("/v1/modelsX/chat/completions")).toMatch(/this endpoint is not covered/);
+    expect(get("/v1/models/gpt-4o")).toBeNull();
+  });
+
+  it("refuses routing keys in any case and keys that are not plain ASCII, at the top level and one level down", () => {
+    // MUTATION: compare ROUTING_KEYS without lower-casing and Preset is sent.
+    installLayer(ALLOW);
+    const chat = `${OPENROUTER}/api/v1/chat/completions`;
+    for (const key of ["Preset", "ROUTE", "Extra_Body", "Provider", "mоdel", "preſet"]) {
+      expect(refusal("openrouter", chat, body({ model: "anthropic/claude-sonnet-4", [key]: "x" }))).toMatch(/key that could choose the model/);
+    }
+    const converse = `${BEDROCK}/model/anthropic.claude-3-sonnet/converse`;
+    expect(refusal("bedrock", converse, body({ additionalModelRequestFields: { Route: "x" } }))).toMatch(/carries a additionalModelRequestFields\.Route key/);
+    expect(refusal("bedrock", converse, body({ additionalModelRequestFields: { "top k": 1 } }))).toMatch(/additionalModelRequestFields\.top/);
   });
 });

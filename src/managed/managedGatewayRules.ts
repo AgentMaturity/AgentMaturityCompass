@@ -51,7 +51,10 @@ export function modelCallEndpoint(providerId: string, method: string, path: stri
 
 /** Body keys that can choose a model or a route besides `model`: any other key spelling `model`, and these. */
 const ROUTING_KEYS = new Set(["preset", "route", "provider", "extra_body", "engine", "deployment"]);
-const choosesModel = (key: string): boolean => (key !== "model" && /model/i.test(key)) || ROUTING_KEYS.has(key);
+/** A key that is not plain printable ASCII could fold or normalise into one of these at the upstream, so it is refused too. */
+const unplain = (key: string): boolean => /[^\x21-\x7e]/.test(key);
+const routing = (key: string): boolean => ROUTING_KEYS.has(key.toLowerCase()) || unplain(key);
+const choosesModel = (key: string): boolean => (key !== "model" && /model/i.test(key)) || routing(key);
 
 /**
  * The first body key (as `key` or `wrapper.key`) that could choose the model, or null. A key the provider names harmless
@@ -62,7 +65,7 @@ export function modelChoosingKey(providerId: string, body: Record<string, unknow
   for (const [key, value] of Object.entries(body)) {
     if (!Object.hasOwn(harmless, key)) { if (choosesModel(key)) return key; continue; }
     if (value === null || typeof value !== "object" || Array.isArray(value)) continue;
-    const inner = Object.keys(value).find(name => /model/i.test(name) || ROUTING_KEYS.has(name));
+    const inner = Object.keys(value).find(name => /model/i.test(name) || routing(name));
     if (inner !== undefined) return `${key}.${inner}`;
   }
   return null;
@@ -109,6 +112,16 @@ export function providerHost(host: string, origins: readonly string[]): boolean 
   const name = normalHost(host);
   return PROVIDER_HOSTS.has(name) || PROVIDER_HOST_PATTERNS.some(pattern => pattern.test(name))
     || origins.some(origin => { try { return normalHost(new URL(origin).hostname) === name; } catch { return false; } });
+}
+
+/**
+ * True when the request path is in plain form: no escaped `/`, backslash or `.`, no empty segment, no `.` or `..` segment, and
+ * it reads the same after decoding and encoding again. The upstream receives these bytes, so a path that a server could
+ * read differently from the decoded form the floor checks is refused, not reinterpreted.
+ */
+export function plainPath(raw: string): boolean {
+  if (/%(?:2f|5c|2e)|\/\/|\/\.\.?(?:\/|$)/i.test(raw)) return false;
+  try { return encodeURI(decodeURIComponent(raw)) === raw; } catch { return false; }
 }
 
 /** True when `path` is `prefix` or below it (on a segment boundary). */
