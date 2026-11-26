@@ -47,7 +47,7 @@ export function issuanceChecks(workspace: string): RequiredChecks {
 }
 
 /** The operator's trust context; a trust list that cannot be loaded refuses issuance, never falls back to self-trust. */
-export function issuanceTrust(): TrustContext {
+function issuanceTrust(): TrustContext {
   try { return loadTrustContext(); }
   catch (error) { throw new Error(`the operator trust context could not be loaded, so nothing can be issued: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
 }

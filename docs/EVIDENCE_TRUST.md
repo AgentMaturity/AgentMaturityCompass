@@ -68,7 +68,7 @@ What each artefact does on a ledger that is not clean:
 | Artefact | On a not-clean ledger |
 |---|---|
 | `amc session proof`, `amc session anchor` | refused |
-| `amc bundle export` (also `amc cert issue`, the evidence and BOM API exports, Studio and A4 bundle export) | refused |
+| `amc bundle export` (also `amc certify`, the evidence and BOM API exports, Studio and A4 bundle export) | refused |
 | `amc cert generate` (trust certificate) | refused; also refused on any broken chain link |
 | `amc evolve export`, station conformance runs | refused |
 | `amc audit-packet` | issued with `integrityStatus` naming the reason in its signed manifest; the command exits 1 |

@@ -77,7 +77,7 @@ export const MONITOR_PIN_STEP = "Pin it: set AMC_EXPECTED_MONITOR_FINGERPRINT to
   + "trust list (docs/TRUST_LIST.md).";
 
 /** The first reason the verdict is not clean, or null when it is (exactly when ledgerVerdictCode is 0 with no allow flag). */
-export function ledgerNotClean(result: Verdict, checks: RequiredChecks = {}): LedgerNotClean | null {
+function ledgerNotClean(result: Verdict, checks: RequiredChecks = {}): LedgerNotClean | null {
   if (ledgerVerdictCode(result, false, checks) === 0) return null;
   if (result.status === VERIFIED_WITH_QUARANTINE) return "verified-with-quarantine";
   if (result.payloadsNotEvaluated?.length) return "payloads-not-evaluated";
