@@ -72,6 +72,12 @@ export const PERSON_WAIT_METHOD = "_amc/session/person_wait";
 export const PERSON_WAIT_FORMAT = "amc-person-wait-v1";
 export interface PersonWait { readonly kind: "approval"; readonly approvalRequestId: string; readonly expiresTs: number }
 
+/**
+ * A session as the ACP runtime holds it: an {@link AgentSession} that may also say which signed approval request its
+ * running turn waits on now (src/acp/acpPersonWait.ts). Internal to the ACP host, so it is not part of the SDK surface.
+ */
+export type AcpAgentSession = AgentSession & { personWait?(): PersonWait | null };
+
 export function nativeAcpCapabilities(options: {
   readonly route?: AcpPromptRoute;
   readonly orderedImageInput?: boolean;

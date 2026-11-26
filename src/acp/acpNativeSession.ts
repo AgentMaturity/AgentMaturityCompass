@@ -14,6 +14,7 @@ import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { NativeUpdatePolicyRefused } from "../lifecycle/admitNativeUpdate.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
 import { PersonWaits } from "./acpPersonWait.js";
+import type { AcpAgentSession } from "./acpRuntimeContracts.js";
 
 /** Reuse the native pipeline/approval engine and bind extensions to its actual session writer. */
 export async function prepareAcpNativeSession(options: {
@@ -27,7 +28,7 @@ export async function prepareAcpNativeSession(options: {
   readonly onApprovalRaised: (event: { readonly approvalId: string; readonly approvalRequestId: string; readonly toolCallId: string }) => void;
   /** Recorded on every approval request this session raises (P1-78). */
   readonly initiator: string;
-}): Promise<AgentSession> {
+}): Promise<AcpAgentSession> {
   if (options.signal.aborted) throw new Error("Native session preparation was cancelled.");
   // Re-read before composing readiness. No process or session is created merely
   // to discover whether the caller's reviewed MCP-only subset is supported.
