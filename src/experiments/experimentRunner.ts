@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import YAML from "yaml";
@@ -544,7 +545,7 @@ class ExperimentReportPublicationError extends Error {
 }
 
 export function runExperiment(params: ExperimentRunParams): { report: ExperimentReport; jsonPath: string; mdPath: string } {
-  const prepared = prepareExperimentReport(params), { agentId, base, runsDir, jsonPath, mdPath } = prepared;
+  assertLedgerCleanForIssuance(params.workspace, "An experiment report"); const prepared = prepareExperimentReport(params), { agentId, base, runsDir, jsonPath, mdPath } = prepared;
   const reportJsonSha256 = sha256Hex(canonicalize(base));
   const report: ExperimentReport = { ...base, reportJsonSha256,
     reportSealSig: signHexDigest(reportJsonSha256, getSigningKey(params.workspace, "artifact-seal")) };
@@ -560,7 +561,7 @@ export async function runExperimentAsync(params: Parameters<typeof runExperiment
   const input = { workspace: params.workspace, agentId: params.agentId, experimentId: params.experimentId, mode: params.mode,
     candidateWindow: params.candidateWindow, candidateAgentId: params.candidateAgentId,
     baselineTrialId: params.baselineTrialId, candidateTrialId: params.candidateTrialId, execution: params.execution, loopCandidate: params.loopCandidate }, beforePublish = options.beforePublish;
-  beforePublish?.();
+  beforePublish?.(); assertLedgerCleanForIssuance(params.workspace, "An experiment report");
   // All original authorities precede the first await. Log policy does not choose or replace the raw report purpose.
   const captured = capturePurposePublication(input.workspace, "artifact-seal");
   const originalArtifact = captureRunHashAuthority(input.workspace, false);

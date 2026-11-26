@@ -1,4 +1,5 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, unlinkSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -55,5 +56,20 @@ describe("evidence bundles carry every payload a bundled row references", () => 
     const verified = await verifyEvidenceBundle(bundle, workspaceKeyTrust(workspace));
     expect(verified.errors).toEqual([]);
     expect(verified.ok).toBe(true);
+  });
+
+  it("a bundle with one payload removed fails verification, naming that payload", async () => {
+    compactedSession();
+    const run = await runDiagnostic({ workspace, window: "14d", targetName: "default", claimMode: "auto" });
+    const bundle = join(workspace, "..", "full.amcbundle"), cut = join(workspace, "..", "cut.amcbundle"), dir = join(workspace, "..", "extract");
+    exportEvidenceBundle({ workspace, runId: run.runId, outFile: bundle });
+    mkdirSync(dir);
+    expect(spawnSync("tar", ["-xzf", bundle, "-C", dir]).status).toBe(0);
+    const removed = readdirSync(join(dir, "evidence", "blobs")).sort()[0]!;
+    unlinkSync(join(dir, "evidence", "blobs", removed));
+    expect(spawnSync("tar", ["-czf", cut, "-C", dir, "."]).status).toBe(0);
+    const verified = await verifyEvidenceBundle(cut, workspaceKeyTrust(workspace));
+    expect(verified.ok).toBe(false);
+    expect(verified.errors.join("\n")).toContain(removed);
   });
 });

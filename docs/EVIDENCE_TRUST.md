@@ -61,13 +61,14 @@ Since P0-09 PR 2, `amc bundle verify`, `cert verify`, `cert verify-revocation`, 
 
 Nothing positive is issued or shown about a ledger or run (a proof, packet, binder, certificate, bundle attestation, transparency entry, report, badge, or a verified, passed or valid label) unless a fresh verification of the live store, made when the command runs, reaches the verdict `amc verify` passes with exit 0: the ledger verifies with this machine's head mark, the monitor key is pinned by an operator (`AMC_EXPECTED_MONITOR_FINGERPRINT` or the AMC home trust list, never workspace self-trust), no session is quarantined, every payload was evaluated, and the workspace identity at the path did not change. One function decides this for the CLI and for every issuer (`ledgerVerdictCode`, `src/ledger/ledgerIssuanceVerdict.ts`); a command verifies once and shares the result, and nothing caches it across processes.
 
-A brand-new workspace whose monitor key nobody pinned gets no verified artefact. Pin it: set `AMC_EXPECTED_MONITOR_FINGERPRINT` to the sha256 of `.amc/keys/monitor_ed25519.pub` that you recorded outside the workspace when you created it (`shasum -a 256 .amc/keys/monitor_ed25519.pub`), or pin that key for `ledger-row` in the AMC home trust list (TRUST_LIST.md). Every refusal names this step.
+A brand-new workspace whose monitor key nobody pinned gets no verified artefact. Pin it once with `amc trust pin-monitor` at a terminal in the workspace (`amc init` offers it at the end of setup; `amc doctor` warns until it is done). The command shows the fingerprint and where it came from, refuses when the ledger does not verify under that key, takes the vault passphrase typed at its own prompt (never from the environment) or an owner sign-in, adds the key for `ledger-row` to the AMC home trust list signed with your trust-list root key (created in the AMC home on first use unless you pass `--root-key`), and records a signed MONITOR_KEY_PINNED row. Pinning is you vouching, on this machine, for that key. Or set `AMC_EXPECTED_MONITOR_FINGERPRINT` to the sha256 of `.amc/keys/monitor_ed25519.pub` that you recorded outside the workspace when you created it (`shasum -a 256 .amc/keys/monitor_ed25519.pub`), or pin that key for `ledger-row` in the AMC home trust list (TRUST_LIST.md). Every refusal names this step.
 
 What each artefact does on a ledger that is not clean:
 
 | Artefact | On a not-clean ledger |
 |---|---|
 | `amc session proof`, `amc session anchor` | refused |
+| bench and benchmark exports, experiment and outcome reports, organisation scorecards, signed trust composition | refused |
 | `amc bundle export` (also `amc certify`, the evidence and BOM API exports, Studio and A4 bundle export) | refused |
 | `amc cert generate` (trust certificate) | refused; also refused on any broken chain link |
 | `amc evolve export`, station conformance runs | refused |
@@ -79,9 +80,9 @@ What each artefact does on a ledger that is not clean:
 | validation package | suite and operations rows are listed unverifiable, under the trust its `evidenceKeys` record |
 | `amc backup restore` | BACKUP_RESTORED records the restored ledger's verdict status; the command exits 1 unless a person at a terminal passes `--accept-ledger-failure` |
 
-Some artefacts still carry an integrity index or label that a diagnostic run computed under this verdict when the run was made, without re-verifying at export: bench and benchmark exports, experiments, outcome reports, organisation scorecards and fleet trust composition. The inventory in `tests/ledgerIssuanceVerdict.test.ts` lists them as open.
+Signed artefacts that carry values computed from earlier evidence are re-checked when they are signed: bench artefacts, benchmark exports, experiment reports, outcome reports, organisation scorecards and signed fleet trust composition reports are refused, naming why, unless the live ledger passes now. An evolve receipt is labelled instead: its note says its evidence was reconciled with the loop's own sessions when it was written and that `amc evolve export` re-checks the whole ledger.
 
 The strict checks `--require-head-anchor` and `--require-seal-check` apply to issuers when the signed `.amc/amc.config.yaml` says `issuance: { requireHeadAnchor: true, requireSealCheck: true }` or the organisation floor sets `issuance` (MANAGED_POLICY.md). Requiring a check needs no signature; a config whose signature no longer verifies, or an `issuance` value that does not parse, requires both. The default is unchanged.
 
-A run verdict (`agent-loop verify`, `harness verify`, A4 Review, Studio "Close and verify") is not verified while any of the session's payloads were not evaluated (a locked vault): the CLI commands exit 3 with a NOT EVALUATED status.
+A run verdict (`agent-loop verify`, `harness verify`, A4 Review, Studio "Close and verify") is not verified while any of the session's payloads were not evaluated (a locked vault): the CLI commands exit 3 with a NOT EVALUATED status. Studio shows NOT EVALUATED and NOT PINNED in their own words with the next step, never as a pass and never as tamper. Every status the head-anchor check adds (a changed identity, evidence anchored at another path that needs re-anchoring) withholds issuance too.
 

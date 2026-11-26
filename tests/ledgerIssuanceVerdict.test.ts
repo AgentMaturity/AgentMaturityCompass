@@ -97,8 +97,9 @@ const published = (what: string): Decision => ({ decision: PUBLISHED, reason: `$
 const ROW_PROVENANCE = "row or source provenance: `verified: true` means one signature or one source was checked, never a ledger verdict";
 const provenance = (what: string): Decision => ({ decision: ROW_PROVENANCE, reason: what });
 const WRITER = "writer gate: the head anchor never makes a writer refuse (by design); it issues nothing";
-const FRESHNESS = "NOT FIXED (freshness gap): carries an integrity index or label a diagnostic run computed under the issuance verdict when the run was made; not re-verified at export";
-const stale = (what: string): Decision => ({ decision: FRESHNESS, reason: what });
+const RECHECK = "re-checks at export: assertLedgerCleanForIssuance refuses the signed artefact, naming why, unless the live ledger passes now";
+const recheck = (what: string): Decision => ({ decision: RECHECK, reason: what, mustContain: "assertLedgerCleanForIssuance(" });
+const through = (what: string): Decision => ({ decision: "issues through a producer that re-checks at export", reason: what });
 
 const DECISIONS: Record<string, Decision> = {
   // Issuers that now verify the live ledger themselves.
@@ -125,7 +126,8 @@ const DECISIONS: Record<string, Decision> = {
   "src/a4/assembleBuild.ts": { decision: "A4 Review: erasure, a changed identity, re-anchor needed and unevaluated payloads read as not verified, named", reason: "M2-3", mustContain: "\"payloads-not-evaluated\"" },
   "src/harness/harnessCli.ts": { decision: "harness verify: refuses a changed identity or re-anchor needed; unevaluated payloads exit 3", reason: "M2-3", mustContain: "payloadsNotEvaluated" },
   "src/cli/agentLoopVerification.ts": { decision: "agent-loop verify: agentRunExitCode (not-evaluated payloads exit 3)", reason: "M2-3" },
-  "src/studio/nativeTaskVerdict.ts": { decision: "Studio Close and verify: verified only on ok (now false with unevaluated payloads); a changed identity is named", reason: "the distinct Studio status is not done: src/studio is outside this lane", mustContain: "\"identity-changed\"" },
+  "src/studio/nativeTaskVerdict.ts": { decision: "Studio Close and verify: verified only on ok; a changed identity, re-anchor needed, NOT EVALUATED and NOT PINNED are each named with their next step", reason: "M2-3 and first run", mustContain: "NOT PINNED: " },
+  "src/trust/monitorPin.ts": issues("amc trust pin-monitor: refuses to pin a key the ledger does not verify under, before the operator factor"),
   // CLI verdicts.
   "src/ledger/ledgerIssuanceVerdict.ts": { decision: "defines ledgerVerdictCode, shared by the CLI and every issuer", reason: "parity by construction" },
   "src/cli-trust-flags.ts": { decision: "ledgerExitCode prints around ledgerVerdictCode", reason: "parity by construction", mustContain: "ledgerVerdictCode(" },
@@ -160,10 +162,10 @@ const DECISIONS: Record<string, Decision> = {
   "src/assurance/assuranceWaiverPublication.ts": published("assurance waiver active or revoked"),
   "src/audit/auditApi.ts": published("audit map or policy applied"),
   "src/audit/evidenceRequestStore.ts": published("audit evidence request created or changed"),
-  "src/bench/benchApi.ts": stale("bench publication carries the bench artefact's run-derived numbers"),
-  "src/bench/benchArtifact.ts": stale("bench artefact built from stored runs"),
+  "src/bench/benchApi.ts": through("publishes a bench artefact createBenchArtifact re-checked"),
+  "src/bench/benchArtifact.ts": recheck("bench artefact built from stored runs"),
   "src/bench/benchComparer.ts": published("bench comparison created from bench artefacts"),
-  "src/benchmarks/benchExport.ts": stale("benchmark export carries a stored run's integrityIndex"),
+  "src/benchmarks/benchExport.ts": recheck("benchmark export carries a stored run's integrityIndex"),
   "src/bom/bomVerifier.ts": published("BOM signed"),
   "src/bootstrap/bootstrap.ts": published("bootstrap completed"),
   "src/bridge/bridgeServer.ts": published("prompt pack enforced or an override attempt"),
@@ -172,16 +174,16 @@ const DECISIONS: Record<string, Decision> = {
   "src/ci/gatePolicyPublication.ts": published("gate policy signed"),
   "src/enforce/actionEvidenceLogic.ts": published("action policy evidence logic applied or rolled back"),
   "src/enforce/scopeTemplates.ts": published("policy scope template applied"),
-  "src/experiments/experimentRunner.ts": stale("experiment record built from stored runs"),
+  "src/experiments/experimentRunner.ts": recheck("signed experiment report"),
   "src/forecast/forecastEngine.ts": published("forecast or advisory created, policy updated"),
   "src/keys/anchorLog.ts": published("key anchor recorded"),
   "src/mechanic/executionEngine.ts": published("mechanic plan approval requested"),
   "src/mechanic/mechanicApi.ts": published("mechanic plan events"),
   "src/org/orgCommitments.ts": published("organisation commitments"),
-  "src/org/orgEngine.ts": stale("organisation scorecard carries stored runs' integrity indexes"),
+  "src/org/orgEngine.ts": recheck("organisation scorecard carries stored runs' integrity indexes"),
   "src/outcomes/outcomeContractEngine.ts": published("outcome contract signed"),
-  "src/outcomes/outcomeReport.ts": stale("outcome report built from recorded outcome events"),
-  "src/outcomes/outcomeCli.ts": stale("outcome commands sign reports from recorded outcome events"),
+  "src/outcomes/outcomeReport.ts": recheck("outcome report built from recorded outcome events"),
+  "src/outcomes/outcomeCli.ts": through("outcome commands sign through runOutcomeReport"),
   "src/passport/passportArtifact.ts": { decision: "passport created or exported: the artefact comes from passportCollector, which applies the fresh verdict", reason: "issues through passportCollector" },
   "src/plugins/pluginApi.ts": published("plugin installed or changed"),
   "src/policyPacks/packApply.ts": published("policy pack applied"),
@@ -198,7 +200,7 @@ const DECISIONS: Record<string, Decision> = {
   // Signers in files that read ledger evidence.
   "src/artifact/artifactProvenance.ts": { decision: "artefact provenance: signs what it recorded and returns its own verification result", reason: "a record of an artefact, not a ledger verdict" },
   "src/budgets/budgets.ts": { decision: "budget configuration signer", reason: "configuration, not a ledger verdict" },
-  "src/fleet/trustComposition.ts": stale("fleet trust composition carries stored runs' integrity indexes"),
+  "src/fleet/trustComposition.ts": recheck("signed fleet trust composition carries stored runs' integrity indexes"),
   "src/incidents/oversightRecord.ts": { decision: "oversight record: refuses to append on a failed chain", reason: "a record, refuses on failure" },
   "src/ingest/ingest.ts": { decision: "ingest signs what it ingests as ledger rows", reason: "the writer" },
   "src/operator/reviewPacket.ts": { decision: "review packet: its verifier report is the build-time report against the builder's trust list, and the packet says so", reason: "labelled with what it attests" },

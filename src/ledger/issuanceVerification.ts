@@ -63,3 +63,13 @@ export function issuanceContext(workspace: string): IssuanceContext {
 export function verifyLedgerForIssuance(workspace: string, context: IssuanceContext = issuanceContext(workspace)) {
   return ledgerIssuanceVerdict(verifyLedgerIntegrity(workspace, { headAnchor: true, trust: context.trust }), context.checks);
 }
+
+/**
+ * A signed export or report that carries values computed from ledger evidence (an integrity index, outcome counts) is
+ * re-checked here, at export: it is refused, naming why, unless the live ledger passes the fresh issuance verdict now.
+ */
+export function assertLedgerCleanForIssuance(workspace: string, what: string): void {
+  const verdict = verifyLedgerForIssuance(workspace);
+  if (!verdict.ok) throw new Error(`${what} is refused: the evidence ledger is not clean enough to rely on now: ${verdict.errors.slice(0, 5).join("; ")}`);
+}
+

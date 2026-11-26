@@ -1,4 +1,5 @@
 import { randomUUID, createHash } from "node:crypto";
+import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { spawnSync } from "node:child_process";
 import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -129,6 +130,7 @@ function prepareBenchmarkArtifact(params: BenchmarkExportInput, selected?: { run
 }
 
 export function exportBenchmarkArtifact(params: BenchmarkExportInput): { outFile: string; bench: BenchmarkArtifact } {
+  assertLedgerCleanForIssuance(resolve(params.workspace), "A benchmark export"); // its integrity index is re-checked at export
   const { workspace, agentId, bench } = prepareBenchmarkArtifact(params);
 
   const tmp = mkdtempSync(join(tmpdir(), "amc-bench-"));
@@ -210,7 +212,7 @@ function assertBenchmarkOutputSafe(output: string, physical: string, protectedPa
 export async function exportBenchmarkArtifactAsync(input: BenchmarkExportInput, options: { beforePublish?: () => void } = {}): Promise<{ outFile: string; bench: BenchmarkArtifact }> {
   const params = { ...input }, beforePublish = options.beforePublish, workspace = resolve(params.workspace);
   const actor = () => { beforePublish?.(); if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize benchmark signing"); };
-  actor();
+  actor(); assertLedgerCleanForIssuance(workspace, "A benchmark export"); // its integrity index is re-checked at export
   const captured = capturePurposePublication(workspace, "artifact-seal"), originalAuthority = captureRunHashAuthority(workspace, false);
   const logAuthority = captureWorkspaceLogAuthority(workspace, actor);
   const agentId = resolveAgentId(workspace, params.agentId), paths = getAgentPaths(workspace, agentId), pathRef = JSON.stringify(paths);

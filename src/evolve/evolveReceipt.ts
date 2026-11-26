@@ -15,7 +15,8 @@ import type { EvolveVerdict, TestNumbers } from "./evolveVerdict.js";
 
 const EVOLVE_RECEIPT_SCHEMA = "amc.evolve-receipt/v1";
 const MAX_RECEIPT_BYTES = 4 * 1024 * 1024;
-export const STUB_ONLY_NOTE = "Only stub workflows are verified; no real improvement has been measured.";
+export const STUB_ONLY_NOTE = "Only stub workflows are verified; no real improvement has been measured. Evidence was reconciled with this loop's "
+  + "own sessions when the receipt was written, not re-checked against the whole workspace ledger; amc evolve export re-checks it.";
 
 /** A run the receipt names: its id, the digest of its results file, and how many provider requests the runtime retried in it. */
 export interface RunRef { readonly runId: string; readonly resultsSha256: string; readonly retries: number }

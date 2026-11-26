@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { lstatSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { OutcomeCategory, OutcomeReport } from "../types.js";
@@ -377,6 +378,7 @@ function completeOutcomeReport(workspace: string, prepared: ReturnType<typeof pr
 }
 
 export function runOutcomeReport(input: RunOutcomeReportInput): { report: OutcomeReport; jsonPath: string; mdPath: string } {
+  assertLedgerCleanForIssuance(input.workspace, "An outcome report"); // counts from ledger evidence are re-checked at signing
   const prepared = prepareOutcomeReport(input), reportJsonSha256 = sha256Hex(canonicalize(prepared.base));
   const report: OutcomeReport = { ...prepared.base, reportJsonSha256,
     reportSealSig: signHexDigest(reportJsonSha256, getSigningKey(input.workspace, "artifact-seal")) };
@@ -436,7 +438,7 @@ function assertReportOutputsSafe(outputs: ReturnType<typeof captureOrgFiles>, ph
 export async function runOutcomeReportAsync(params: RunOutcomeReportInput, options: { beforePublish?: () => void } = {}): Promise<ReturnType<typeof runOutcomeReport>> {
   const input = { workspace: params.workspace, agentId: params.agentId, window: params.window, outFile: params.outFile }, beforePublish = options.beforePublish;
   const actor = () => { beforePublish?.(); if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize outcome report signing"); };
-  actor();
+  actor(); assertLedgerCleanForIssuance(input.workspace, "An outcome report");
   const captured = capturePurposePublication(input.workspace, "artifact-seal"), originalArtifact = captureRunHashAuthority(input.workspace, false);
   const logAuthority = captureWorkspaceLogAuthority(input.workspace, actor), logPublication = captureTransparencyAppendPublication(input.workspace);
   const originalLog = logPublication.state;

@@ -65,7 +65,7 @@ describe("verdict paths", () => {
     const result = await runEvolve(options("first", { population: 2 }));
     expect(result.verdict).toBe("IMPROVED");
     expect(result.receipt.numbers).toMatchObject({ families: 6, wins: 6, losses: 0, discordant: 6, pValue: 1 / 64 });
-    expect(result.receipt).toMatchObject({ isolation: "same-user", note: "Only stub workflows are verified; no real improvement has been measured.", schema: "amc.evolve-receipt/v1" });
+    expect(result.receipt).toMatchObject({ isolation: "same-user", note: expect.stringContaining("not re-checked against the whole workspace ledger; amc evolve export re-checks it"), schema: "amc.evolve-receipt/v1" });
     expect(result.receipt.candidate?.persona).toContain("stub-know:geo");
     expect(result.receipt.testClaim).not.toBeNull();
     expect(readReceipt(ws, "first").signatureValid).toBe(true);
