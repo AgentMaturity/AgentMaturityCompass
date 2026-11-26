@@ -21,7 +21,7 @@ import { exportFederationPackage, importFederationPackage, verifyFederationPacka
 import { getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { ed25519KeyId, loadTrustContext } from "../src/trust/index.js";
 import { sha256Hex } from "../src/utils/hash.js";
-import { operatorTrustHome, pinnedTrust, workspaceKeyPem } from "./helpers/trustContext.js";
+import { operatorTrustHome, pinnedTrust, workspaceKeyPem, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
 const unsafeIds = ["..", "../escape", "sub/../existing-peer", "a/b", "a\\b", "/absolute", "C:/escape", "", ".hidden",
   "-flag", "_leading", "my org", "a\0b", "a\nb", `a${"b".repeat(128)}`];
@@ -44,6 +44,7 @@ function workspace(orgName: string): string {
   const root = ownedRoot("amc-federation-followup-");
   workspaces.push(root);
   initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(root); // the operator pins the monitor key recorded at creation
   federateInitCli({ workspace: root, orgName });
   return root;
 }
@@ -105,12 +106,14 @@ beforeAll(async () => {
   const run = await runDiagnostic({ workspace: source, agentId: "default", window: "14d", targetName: "default", claimMode: "auto" });
   const artifacts = ownedRoot("amc-federation-followup-artifacts-");
   // A genuine existing benchmark and inbox package make silent overwrites observable, as well as new ghost paths.
+  pinWorkspaceMonitor(source); // the issuer verifies under this workspace's own pin
   const seedFile = exportBenchmarkArtifact({ workspace: source, runId: run.runId, outFile: join(artifacts, "seed.amcbench") }).outFile;
   seededBenchmark = ingestBenchmarks(destination, seedFile, pinnedTrust([{ publicKeyPem: auditorPem, purposes: ["artifact-seal"] }])).imported[0]!.dir;
   const seedPackage = exportFederationPackage({ workspace: source, outFile: join(artifacts, "seed.amcfed") });
   expect(seedPackage.benchmarkCount).toBe(0);
   seededInbox = importFederationPackage({ workspace: destination, bundleFile: seedPackage.outFile }).importedPath;
   linkedSentinels(seededInbox); linkedSentinels(seededBenchmark);
+  pinWorkspaceMonitor(source); // the issuer verifies under this workspace's own pin
   const benchmark = exportBenchmarkArtifact({ workspace: source, runId: run.runId, outFile: ".amc/benchmarks/inner.amcbench" });
   benchmarkFile = benchmark.outFile; benchmarkId = benchmark.bench.benchId;
   unpackedBenchmark = ownedRoot("amc-federation-followup-unpacked-");

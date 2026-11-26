@@ -20,7 +20,7 @@ import { decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { issueLeaseForCli } from "../src/leases/leaseCli.js";
 import { initTransparencyLog, appendTransparencyEntry } from "../src/transparency/logChain.js";
-import { operatorTrustHome, pinnedTrust, workspaceKeyTrust } from "./helpers/trustContext.js";
+import { operatorTrustHome, pinnedTrust, workspaceKeyTrust, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { verifyAll } from "../src/verify/verifyAll.js";
 import { canonicalize } from "../src/utils/json.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -32,6 +32,7 @@ function workspace(): string {
   roots.push(dir);
   process.env.AMC_VAULT_PASSPHRASE = "bench-passphrase";
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   initBenchPolicy(dir);
   return dir;
 }

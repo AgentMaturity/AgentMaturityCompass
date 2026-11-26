@@ -18,7 +18,7 @@ import type { BundleManifest, DiagnosticReport } from "../../src/types.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { initWorkspace } from "../../src/workspace.js";
 import { verifyArtifact } from "../../packages/verifier/src/index.js";
-import { workspaceKeyTrust } from "../helpers/trustContext.js";
+import { workspaceKeyTrust, pinWorkspaceMonitor } from "../helpers/trustContext.js";
 
 const roots: string[] = [];
 const temp = (prefix: string) => {
@@ -43,6 +43,7 @@ function extract(file: string): string {
 beforeAll(async () => {
   workspace = temp("amc-attest-ws-");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
   runId = (await runDiagnostic({ workspace, window: "14d", targetName: "default", claimMode: "auto" })).runId;
   bundleFile = exportEvidenceBundle({ workspace, runId, outFile: join(workspace, "run.amcbundle"), attest: true }).outFile;
   extracted = extract(bundleFile);

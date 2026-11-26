@@ -170,7 +170,6 @@ export function createBenchArtifact(params: {
   if (!signature.valid) {
     throw new Error(`bench policy signature invalid: ${signature.reason ?? "unknown"}`);
   }
-  assertLedgerCleanForIssuance(params.workspace, "A bench artefact"); // its run-derived numbers are re-checked at export
   const policy = loadBenchPolicy(params.workspace);
   const scope = normalizeBenchScope({
     scope: params.scope,
@@ -191,6 +190,7 @@ export function createBenchArtifact(params: {
   });
   const {bench: preparedBench, piiScan, calculationManifest} = benchArtifactData(collected,proofs);
   let bench = preparedBench;
+  assertLedgerCleanForIssuance(params.workspace, "A bench artefact"); // its run-derived numbers are re-checked before signing
 
   const signed = benchSignatureSchema.parse(signBenchJson(params.workspace, bench));
   const signerPub = valueOrDefault(

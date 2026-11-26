@@ -15,7 +15,7 @@ import { addFederationPeer, federationInboxDir } from "../src/federation/federat
 import { exportFederationPackage, importFederationPackage } from "../src/federation/federationSync.js";
 import { getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { sha256Hex } from "../src/utils/hash.js";
-import { pinnedTrust, workspaceKeyPem } from "./helpers/trustContext.js";
+import { pinnedTrust, workspaceKeyPem, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
 // A benchmark is signed content, not trusted content: its benchId names the directory it is imported into (P0-52).
 
@@ -33,6 +33,7 @@ function newWorkspace(orgName: string): string {
   const dir = tempDir("amc-benchid-");
   process.env.AMC_VAULT_PASSPHRASE = "federation-test-passphrase";
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   federateInitCli({ workspace: dir, orgName });
   return dir;
 }

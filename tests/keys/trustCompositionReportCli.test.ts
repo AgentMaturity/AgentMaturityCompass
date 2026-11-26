@@ -1,4 +1,5 @@
 import { verify } from "node:crypto";
+import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -21,7 +22,7 @@ function fixture(fail: boolean) {
   const root = mkdtempSync(join(tmpdir(), "amc-trust-report-cli-")), workspace = join(root, "workspace"); roots.push({ root, workspace });
   vi.stubEnv("AMC_HOME", join(root, "home")); vi.stubEnv("AMC_VAULT_PASSPHRASE", PASS); vi.stubEnv("AMC_NO_SIGN", "0");
   vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined); vi.stubEnv("AMC_SESSION_STORE", "sqlite");
-  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" }); initTrustComposition(workspace);
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" }); pinWorkspaceMonitor(workspace); initTrustComposition(workspace);
   const publicKey = getSigningPublicKeyPem(workspace, "artifact-seal"), inputFile = join(root, "precomputed-diagnostic-input.json");
   // Only the upstream INPUT is fixed. The actual CLI, composition math, checked signer and both output writes run.
   writeFileSync(inputFile, JSON.stringify({ agentId: "default", runId: "owned_precomputed_diagnostic_input", ts: 1, windowStartTs: 0, windowEndTs: 1,

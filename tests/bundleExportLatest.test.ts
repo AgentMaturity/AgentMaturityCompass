@@ -1,3 +1,4 @@
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,6 +25,7 @@ describe("amc bundle export as GETTING_STARTED shows it", () => {
     process.env.AMC_VAULT_PASSPHRASE = passphrase;
     try {
       initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+      pinWorkspaceMonitor(root); // the operator pins the monitor key recorded at creation
       await runDiagnostic({ workspace: root, window: "14d", targetName: "default", claimMode: "auto" });
     } finally { if (previous === undefined) delete process.env.AMC_VAULT_PASSPHRASE; else process.env.AMC_VAULT_PASSPHRASE = previous; }
     const run = spawnSync(process.execPath, ["--import", resolve("node_modules/tsx/dist/loader.mjs"), resolve("src/cli.ts"),

@@ -545,7 +545,7 @@ class ExperimentReportPublicationError extends Error {
 }
 
 export function runExperiment(params: ExperimentRunParams): { report: ExperimentReport; jsonPath: string; mdPath: string } {
-  assertLedgerCleanForIssuance(params.workspace, "An experiment report"); const prepared = prepareExperimentReport(params), { agentId, base, runsDir, jsonPath, mdPath } = prepared;
+  const prepared = prepareExperimentReport(params), { agentId, base, runsDir, jsonPath, mdPath } = prepared; assertLedgerCleanForIssuance(params.workspace, "An experiment report");
   const reportJsonSha256 = sha256Hex(canonicalize(base));
   const report: ExperimentReport = { ...base, reportJsonSha256,
     reportSealSig: signHexDigest(reportJsonSha256, getSigningKey(params.workspace, "artifact-seal")) };
@@ -561,12 +561,12 @@ export async function runExperimentAsync(params: Parameters<typeof runExperiment
   const input = { workspace: params.workspace, agentId: params.agentId, experimentId: params.experimentId, mode: params.mode,
     candidateWindow: params.candidateWindow, candidateAgentId: params.candidateAgentId,
     baselineTrialId: params.baselineTrialId, candidateTrialId: params.candidateTrialId, execution: params.execution, loopCandidate: params.loopCandidate }, beforePublish = options.beforePublish;
-  beforePublish?.(); assertLedgerCleanForIssuance(params.workspace, "An experiment report");
+  beforePublish?.();
   // All original authorities precede the first await. Log policy does not choose or replace the raw report purpose.
   const captured = capturePurposePublication(input.workspace, "artifact-seal");
   const originalArtifact = captureRunHashAuthority(input.workspace, false);
   const logSigners = [describePolicySigner(input.workspace, "TRANSPARENCY_ROOT"), describePolicySigner(input.workspace, "MERKLE_ROOT")];
-  const logPolicy = JSON.stringify(loadTrustConfig(input.workspace)), prepared = prepareExperimentReport(input);
+  const logPolicy = JSON.stringify(loadTrustConfig(input.workspace)), prepared = prepareExperimentReport(input); assertLedgerCleanForIssuance(input.workspace, "An experiment report");
   const evidencePath = join(input.workspace, ".amc", "evidence.sqlite"), evidenceFile = statSync(evidencePath);
   const evidence = openLedger(input.workspace, { readonly: true }), publishedFiles: string[] = [];
   let phase: "prepare" | "sign" | "members" | "log" = "prepare", attemptedFile: string | null = null, entryHash: string | null = null;

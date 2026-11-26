@@ -27,7 +27,7 @@ import type { VerifierReportV1 } from "../../src/trust/index.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
 import { startFakeAgentServer, useFakeAgentEnv } from "../helpers/fakeAgentServer.js";
-import { workspaceKeyPem, workspaceKeyTrust } from "../helpers/trustContext.js";
+import { workspaceKeyPem, workspaceKeyTrust, pinWorkspaceMonitor } from "../helpers/trustContext.js";
 
 const roots: string[] = [];
 const PASS = "synthetic-envelope-backup-passphrase";
@@ -88,6 +88,7 @@ type Family = "bench" | "backup" | "prompt" | "binder" | "assurance";
 async function fixture(family: Family): Promise<{ workspace: string; source: string; directory: string; publicKeyPem: string; check(file: string): Outcome }> {
   const workspace = mkdtempSync(join(tmpdir(), "amc-envelope-forwarding-")); roots.push(workspace);
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
   // Record the operator's key/pins before reading or creating the artifact. These are owned temporary vault keys.
   const publicKeyPem = workspaceKeyPem(workspace, "auditor"); const trust = workspaceKeyTrust(workspace);
   // This exact kind is allowed by benchCollector.determineIncludedEventKinds. ORG_SCORECARD would produce no bench proof.

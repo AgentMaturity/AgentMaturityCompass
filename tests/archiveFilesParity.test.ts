@@ -1,3 +1,4 @@
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -91,6 +92,7 @@ const domains: ArtifactDomain[] = [
 function artifactWorkspace() {
   const root = fixture();
   initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(root); // the operator pins the monitor key recorded at creation
   initBenchPolicy(root);
   savePassportPolicy(root, defaultPassportPolicy());
   return root;

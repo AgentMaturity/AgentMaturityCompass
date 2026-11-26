@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { vi } from "vitest";
 import { sha256Hex } from "../../src/utils/hash.js";
+import { getPublicKeyPem } from "../../src/crypto/keys.js";
+import { boundProviderKey } from "../../src/keys/keyset.js";
 import { ed25519KeyId, signTrustList, type DistrustEntry, type KeyPurpose, type TrustContext } from "../../src/trust/index.js";
 
 /**
@@ -35,7 +37,9 @@ export function workspaceKeyPem(workspace: string, role: "auditor" | "monitor"):
  * fixture that expects a packet, binder, proof or verified report pins first. Returns the fingerprint for a child's env.
  */
 export function pinWorkspaceMonitor(workspace: string): string {
-  const fingerprint = sha256Hex(readFileSync(join(workspace, ".amc", "keys", "monitor_ed25519.pub")));
+  // The key the ledger verifier reads (a provider-bound ledger-row key, else the workspace monitor key), hashed as it hashes it.
+  const pem = boundProviderKey(workspace, "ledger-row")?.publicKeyPem ?? getPublicKeyPem(workspace, "monitor");
+  const fingerprint = sha256Hex(Buffer.from(pem, "utf8"));
   vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", fingerprint);
   return fingerprint;
 }

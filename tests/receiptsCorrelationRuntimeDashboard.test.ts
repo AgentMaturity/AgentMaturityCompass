@@ -21,7 +21,7 @@ import { serveDashboard } from "../src/dashboard/serve.js";
 import { exportEvidenceBundle, verifyEvidenceBundle } from "../src/bundles/bundle.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { issueLeaseForCli } from "../src/leases/leaseCli.js";
-import { workspaceKeyTrust } from "./helpers/trustContext.js";
+import { workspaceKeyTrust, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
 const roots: string[] = [];
 
@@ -29,6 +29,7 @@ function newWorkspace(): string {
   const dir = mkdtempSync(join(tmpdir(), "amc-receipt-test-"));
   roots.push(dir);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
 }
 

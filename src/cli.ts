@@ -9254,6 +9254,11 @@ withTrustFlags(backup
         console.log(`- ${warning}`);
       }
     }
+    // --allow-unpinned asks for an integrity-only restore: an intact ledger whose monitor key is not pinned is UNTRUSTED (exit 2), not failed.
+    if (!restored.ledger.ok && restored.ledger.status === "monitor-key-not-pinned" && opts.allowUnpinned === true) {
+      console.error("UNTRUSTED: the restored ledger is intact, but its monitor key is not pinned (--allow-unpinned); run amc trust pin-monitor in it to trust it.");
+      process.exit(2);
+    }
     if (!restored.ledger.ok && !opts.acceptLedgerFailure) {
       console.error(chalk.red(`The restored copy's ledger is not verified (${restored.ledger.status}), so the restore is not a pass. Inspect it; a person who accepts it can rerun with --accept-ledger-failure.`));
       process.exit(1);

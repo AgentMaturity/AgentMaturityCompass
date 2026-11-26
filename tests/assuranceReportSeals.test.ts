@@ -14,7 +14,7 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { writeSealedReport } from "./helpers/sealedRun.js";
 import { writeProvenancedAssuranceReport } from "./helpers/provenancedAssurance.js";
-import { workspaceKeyTrust } from "./helpers/trustContext.js";
+import { workspaceKeyTrust, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
 /**
  * Security sweep 2026-10-31: assurance report readers other than scanVerifiedAssuranceByPack parsed report files with no
@@ -30,6 +30,7 @@ function workspace(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-assurance-seals-")));
   dirs.push(dir);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
 }
 

@@ -6,7 +6,10 @@
  * positive result. The parity test (tests/ledgerIssuanceVerdict.test.ts) lists every issuer and its decision.
  */
 import type { VerifyResult } from "./ledgerVerification.js";
-import { anchorNeedsPerson, type HeadAnchorReport } from "../session/ledgerHeadAnchor.js";
+import type { HeadAnchorReport } from "../session/ledgerHeadAnchor.js";
+
+/** ledgerHeadAnchor's anchorNeedsPerson, kept here: a runtime import of that module here closes an import cycle at load. */
+const anchorNeedsPerson = (status: string | undefined): boolean => status === "identity-changed" || status === "reanchor-needed";
 import type { SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 import { VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "../session/sessionOrphanDisposition.js";
 import type { IssuerAdmission } from "../trust/admission.js";

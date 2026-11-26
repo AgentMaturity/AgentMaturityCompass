@@ -640,13 +640,14 @@ export function computeTrustComposition(
   const reportJsonSha256 = sha256Hex(Buffer.from(canonicalize(reportBody), "utf8"));
   let reportSealSig = "unsigned";
   if (!options.noSign) {
-    assertLedgerCleanForIssuance(workspace, "A signed trust composition report"); // stored integrity indexes are re-checked when signed
     try {
       reportSealSig = signHexDigest(reportJsonSha256, getSigningKey(workspace, "artifact-seal"));
     } catch {
       reportSealSig = "unsigned";
     }
   }
+  // Stored integrity indexes are re-checked when the report is signed; an unsigned report claims nothing.
+  if (reportSealSig !== "unsigned") assertLedgerCleanForIssuance(workspace, "A signed trust composition report");
 
   return {
     ...reportBody,
@@ -671,7 +672,6 @@ export async function generateTrustCompositionReportAsync(
   options: { noSign?: boolean; markdownFile?: string } = {},
 ): Promise<{ report: TrustCompositionReport; reportPath: string }> {
   const noSign = options.noSign === true, markdownFile = options.markdownFile, inputs = structuredClone(reports);
-  if (!noSign) assertLedgerCleanForIssuance(workspace, "A signed trust composition report");
   const publication = noSign ? null : capturePurposePublication(workspace, "artifact-seal");
   loadTrustCompositionConfig(workspace); // Retain the existing missing-config initializer.
   const configBytes = readFileSync(configPath(workspace));
@@ -683,6 +683,7 @@ export async function generateTrustCompositionReportAsync(
   if (markdownPath === resolve(reportPath) || markdownPath === resolve(configPath(workspace))) throw new Error("trust composition output aliases protected report inputs");
   const reportBefore = reportOutputBytes(reportPath), markdownBefore = markdownPath === null ? null : reportOutputBytes(markdownPath);
   const signed = noSign ? null : await signWithPurposeKey(workspace, "artifact-seal", Buffer.from(reportJsonSha256, "hex"));
+  if (signed !== null) assertLedgerCleanForIssuance(workspace, "A signed trust composition report"); // checked before anything is written
   const report: TrustCompositionReport = { ...reportBody, reportJsonSha256, reportSealSig: signed?.signature.toString("base64") ?? "unsigned" };
   const json = JSON.stringify(report, null, 2), markdown = markdownFile === undefined ? null : renderTrustCompositionMarkdown(report);
   ensureDir(reportsDir);

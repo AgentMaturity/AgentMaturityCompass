@@ -1,3 +1,4 @@
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { createHmac } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -47,6 +48,7 @@ function newWorkspace(): string {
   const _savedVaultPass = process.env.AMC_VAULT_PASSPHRASE;
   process.env.AMC_VAULT_PASSPHRASE = "outcome-tests-passphrase";
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   writeRuntimeFirewallPolicy({ workspace: dir, mode: "observe" }); // AXR-01: ToolHub and hook control apply the runtime firewall as the native pipeline does; unsigned, it blocks every call.
   initBudgets(dir, "default");
   return dir;
@@ -223,6 +225,7 @@ describe("outcome compass", () => {
       trustTier: "SELF_REPORTED"
     });
 
+    pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
     const out = runOutcomeReport({
       workspace,
       agentId: "default",
@@ -265,6 +268,7 @@ describe("outcome compass", () => {
       trustTier: "SELF_REPORTED"
     });
 
+    pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
     const out = runOutcomeReport({
       workspace,
       agentId: "default",
@@ -435,7 +439,9 @@ describe("outcome compass", () => {
       appendLlmUsage(workspace, "default", 120);
     }
 
+    pinWorkspaceMonitor(workspaceA); // the issuer verifies under this workspace's own pin
     const reportA = runOutcomeReport({ workspace: workspaceA, agentId: "default", window: "14d" }).report;
+    pinWorkspaceMonitor(workspaceB); // the issuer verifies under this workspace's own pin
     const reportB = runOutcomeReport({ workspace: workspaceB, agentId: "default", window: "14d" }).report;
 
     expect(reportA.valueScore).toBe(reportB.valueScore);
@@ -481,6 +487,7 @@ describe("outcome compass", () => {
     // An experiment must compare two real runs. Without a candidate evidence
     // window there is nothing real to compare, so it must refuse rather than
     // synthesizing the candidate from the baseline plus jitter.
+    pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
     expect(() =>
       runExperiment({
         workspace,
@@ -575,6 +582,7 @@ describe("outcome compass", () => {
       value: true,
       trustTier: "OBSERVED"
     });
+    pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
     runOutcomeReport({ workspace, agentId: "default", window: "14d" });
 
     writeSimpleContract({
@@ -589,10 +597,12 @@ describe("outcome compass", () => {
       level4: 1.2,
       level5: 1.3
     });
+    pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
     const lowReport = runOutcomeReport({ workspace, agentId: "default", window: "14d" }).report;
     expect(lowReport.valueRegressionRisk).toBeGreaterThan(0);
 
     const bundlePath = join(workspace, ".amc", "agents", "default", "bundles", "value-gate.amcbundle");
+    pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
     exportEvidenceBundle({
       workspace,
       runId: run.runId,

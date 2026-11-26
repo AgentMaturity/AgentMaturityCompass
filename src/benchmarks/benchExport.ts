@@ -130,8 +130,8 @@ function prepareBenchmarkArtifact(params: BenchmarkExportInput, selected?: { run
 }
 
 export function exportBenchmarkArtifact(params: BenchmarkExportInput): { outFile: string; bench: BenchmarkArtifact } {
-  assertLedgerCleanForIssuance(resolve(params.workspace), "A benchmark export"); // its integrity index is re-checked at export
   const { workspace, agentId, bench } = prepareBenchmarkArtifact(params);
+  assertLedgerCleanForIssuance(workspace, "A benchmark export"); // its integrity index is re-checked before signing
 
   const tmp = mkdtempSync(join(tmpdir(), "amc-bench-"));
   const outFile = resolve(workspace, params.outFile);
@@ -212,7 +212,7 @@ function assertBenchmarkOutputSafe(output: string, physical: string, protectedPa
 export async function exportBenchmarkArtifactAsync(input: BenchmarkExportInput, options: { beforePublish?: () => void } = {}): Promise<{ outFile: string; bench: BenchmarkArtifact }> {
   const params = { ...input }, beforePublish = options.beforePublish, workspace = resolve(params.workspace);
   const actor = () => { beforePublish?.(); if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize benchmark signing"); };
-  actor(); assertLedgerCleanForIssuance(workspace, "A benchmark export"); // its integrity index is re-checked at export
+  actor();
   const captured = capturePurposePublication(workspace, "artifact-seal"), originalAuthority = captureRunHashAuthority(workspace, false);
   const logAuthority = captureWorkspaceLogAuthority(workspace, actor);
   const agentId = resolveAgentId(workspace, params.agentId), paths = getAgentPaths(workspace, agentId), pathRef = JSON.stringify(paths);
@@ -227,6 +227,7 @@ export async function exportBenchmarkArtifactAsync(input: BenchmarkExportInput, 
   const run = JSON.parse(runBytes.toString("utf8")) as ReturnType<typeof loadRunReport>, agentBytes = read(paths.agentConfig);
   if (agentBytes === null) throw new Error(`Agent config not found: ${paths.agentConfig}`);
   const agent = agentConfigSchema.parse(YAML.parse(agentBytes.toString("utf8")) as unknown);
+  assertLedgerCleanForIssuance(workspace, "A benchmark export"); // its integrity index is re-checked before signing
   ensureDir(reportsDir); // Retain latestAssuranceByPack's existing initialization, before the first wait.
   const latest = new Map<string, { ts: number; pack: AssurancePackResult }>();
   // Only a sealed report whose graded rows resolve to its runner session feeds a signed benchmark (SH-TRUST-02).
