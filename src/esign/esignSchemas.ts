@@ -83,7 +83,8 @@ export const esignatureSchema = z.strictObject({
     sessionDigest16: z.string().regex(/^[a-f0-9]{16}$/),
     sessionIssuedTs: z.number().int(),
     passwordChangedTs: z.number().int().nullable(),
-    failedAttempts: z.number().int().min(0).max(2),
+    /** Failed attempts before this success: at most 2 at the terminal (three tries); in Studio, this user's failures on this request since their last success there. */
+    failedAttempts: z.number().int().min(0).max(1_000_000),
     /** The terminal (CLI) or a signed-in Studio session over loopback or TLS; an older reader refuses the Studio form. */
     operator: z.union([
       z.strictObject({ tty: z.literal(true), mode: z.string().min(1).max(64), osUser: z.string().max(256) }),

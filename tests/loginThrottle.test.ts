@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { createLoginThrottle } from "../src/studio/loginThrottle.js";
+import { createLoginThrottle, createSigningThrottle } from "../src/studio/loginThrottle.js";
 
 // LIVE-RUNTIME-04 (D-R5): the hard refusal is per (username, address); per username only a delay, never a refusal.
 function clock(start = 1_000_000): { now: () => number; advance: (ms: number) => void } {
@@ -102,5 +102,25 @@ describe("login throttle", () => {
     const throttle = createLoginThrottle({ now: clock().now });
     for (let i = 0; i < 10; i += 1) throttle.fail(i % 2 === 0 ? "Owner" : " owner ", "10.0.0.1", true);
     expect(throttle.check("OWNER", "10.0.0.1").allowed).toBe(false);
+  });
+});
+
+describe("signing throttle (review M3-1/M3-2)", () => {
+  test("refuses a session after five failures and the user after ten, apart from the login throttle, and reopens after the window", () => {
+    let at = 0;
+    const t = createSigningThrottle({ now: () => at });
+    for (let i = 1; i <= 5; i++) expect(t.fail("u1", "s1", "apr_1")).toBe(i);
+    expect(t.check("u1", "s1")).toEqual({ allowed: false, retryAfterSeconds: 900, firstRefusal: true, error: "too many failed signing attempts in this session" });
+    expect(t.check("u1", "s1")).toMatchObject({ allowed: false, firstRefusal: false });
+    expect(t.check("u1", "s2")).toEqual({ allowed: true });
+    expect(t.check("u2", "s1")).toEqual({ allowed: true });
+    for (let i = 0; i < 5; i++) t.fail("u1", "s2", "apr_2");
+    expect(t.check("u1", "s3")).toMatchObject({ allowed: false, error: "too many failed signing attempts for this account" });
+    // A success counts what it followed on that request, then clears it and the session's window (not the account's).
+    expect(t.succeed("u1", "s1", "apr_1")).toBe(5);
+    expect(t.succeed("u1", "s1", "apr_1")).toBe(0);
+    expect(t.check("u1", "s1")).toMatchObject({ allowed: false, error: "too many failed signing attempts for this account" });
+    at += 15 * 60_000;
+    expect(t.check("u1", "s3")).toEqual({ allowed: true });
   });
 });

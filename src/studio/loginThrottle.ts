@@ -123,3 +123,66 @@ export async function admitLoginAttempt(throttle: LoginThrottle, input: {
   return true;
 }
 
+
+/**
+ * Review M3-1/M3-2: the throttle for Studio's signing re-authentication, apart from the login throttle. Signing is reached
+ * only from a signed-in session, so its refusal is keyed on (user, session): failed logins from any address, loopback
+ * included, never lock an approver out of signing in a session they already hold. Failed signing attempts still cap
+ * password guesses per user on a counter of their own, so signing is not an unthrottled oracle: 5 failures in 15 minutes
+ * refuse that session, 10 for the user across sessions refuse every session. It also counts, per user and request, the
+ * failed attempts since that user's last success on the request, which the signed record carries.
+ *
+ * ponytail: in-memory and per process, like the login throttle above.
+ */
+export interface SigningThrottle {
+  check(userId: string, session: string): { allowed: true } | { allowed: false; retryAfterSeconds: number; firstRefusal: boolean; error: string };
+  /** One failed attempt; returns this user's failed attempts on this request since their last success there. */
+  fail(userId: string, session: string, requestId: string): number;
+  /** A success; returns the failed attempts it followed on this request, and clears them and the session's window. */
+  succeed(userId: string, session: string, requestId: string): number;
+}
+
+export function createSigningThrottle(options: { maxSessionFailures?: number; maxUserFailures?: number; windowMs?: number; now?: () => number } = {}): SigningThrottle {
+  const { maxSessionFailures = 5, maxUserFailures = 10, windowMs = 15 * 60_000, now = Date.now } = options;
+  const sessions = new Map<string, Window>(), users = new Map<string, Window>(), requests = new Map<string, number>();
+  const sessionKey = (userId: string, session: string) => `${userId}\u0000${session}`, requestKey = (userId: string, requestId: string) => `${userId}\u0000${requestId}`;
+  const live = (map: Map<string, Window>, key: string, at: number): Window | null => {
+    const entry = map.get(key);
+    if (entry && entry.resetTs > at) return entry;
+    map.delete(key);
+    return null;
+  };
+  const count = (map: Map<string, Window>, key: string, at: number): void => {
+    const entry = live(map, key, at);
+    if (entry) { entry.count += 1; return; }
+    if (map.size >= MAX_ENTRIES) map.delete(map.keys().next().value as string);
+    map.set(key, { count: 1, resetTs: at + windowMs, refused: false });
+  };
+  return {
+    check(userId, session) {
+      const at = now();
+      const own = live(sessions, sessionKey(userId, session), at), user = live(users, userId, at);
+      const refusing = own !== null && own.count >= maxSessionFailures ? { window: own, error: "too many failed signing attempts in this session" }
+        : user !== null && user.count >= maxUserFailures ? { window: user, error: "too many failed signing attempts for this account" } : null;
+      if (refusing === null) return { allowed: true };
+      const firstRefusal = !refusing.window.refused;
+      refusing.window.refused = true;
+      return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((refusing.window.resetTs - at) / 1000)), firstRefusal, error: refusing.error };
+    },
+    fail(userId, session, requestId) {
+      const at = now();
+      count(sessions, sessionKey(userId, session), at);
+      count(users, userId, at);
+      const key = requestKey(userId, requestId), failed = (requests.get(key) ?? 0) + 1;
+      if (!requests.has(key) && requests.size >= MAX_ENTRIES) requests.delete(requests.keys().next().value as string);
+      requests.set(key, failed);
+      return failed;
+    },
+    succeed(userId, session, requestId) {
+      const key = requestKey(userId, requestId), failed = requests.get(key) ?? 0;
+      requests.delete(key);
+      sessions.delete(sessionKey(userId, session));
+      return failed;
+    }
+  };
+}
