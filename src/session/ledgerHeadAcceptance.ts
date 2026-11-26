@@ -20,13 +20,14 @@ import { readHighWater, recordHighWater } from "../keys/highWater.js";
 import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
 import { restartSessionSealBoundary, sessionSealCutoverLost } from "./sessionSealBoundary.js";
 import { earlierInEffect } from "./ledgerIdentityTransition.js";
-import { anchoredPathsFull, forgetAnchoredPaths, indexAnchoredPath, nativeWorkspacePath, otherAnchoredPaths, splitStoreHere } from "./ledgerHeadPaths.js";
+import { anchoredPathsFull, forgetAnchoredPaths, indexAnchoredPath, nativeWorkspacePath, splitStoreHere } from "./ledgerHeadPaths.js";
+import { anchoredStoreVerifier } from "../ledger/ledgerVerification.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { confirmOperatorFactor, interactiveOperator, operatorRefusalText, type OperatorFactorIo } from "../vault/operatorContext.js";
 import {
-  ACCEPT_HEAD_COMMAND, headScope, acceptanceSessionId, LEDGER_HEAD_ACCEPTED_AUDIT, moveHeadMark, pendingHeadChanges, readPathIdentity, readStoreHead,
+  ACCEPT_HEAD_COMMAND, anchoredElsewhere, headScope, acceptanceSessionId, LEDGER_HEAD_ACCEPTED_AUDIT, moveHeadMark, pendingHeadChanges, readPathIdentity, readStoreHead,
   recordLedgerHead, recordPathIdentity, sqliteStoreHistory, transitionChain, transitionKey, workspaceIdentity, type HeadAnchorBackend, type HeadChange
 } from "./ledgerHeadAnchor.js";
 
@@ -65,11 +66,13 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
   const from = anchored !== null && anchored !== identity ? anchored : unproven && carried !== undefined ? carried.from : undefined;
   const earlierChanged = earlier.filter(entry => entry.changes.length > 0);
   // Another path this machine anchored the same store at (a moved folder, a copy) whose record the evidence here no longer holds.
-  const otherPathChanges = () => otherAnchoredPaths(workspace).map(other => ({ path: other.path, changes: pendingHeadChanges(workspace, other.identity, other.scope) }))
+  // An original counts as live only when it verifies and holds its record (anchoredElsewhere), each verified once here.
+  const verifies = anchoredStoreVerifier();
+  const otherPathChanges = () => anchoredElsewhere(workspace, verifies).map(other => ({ path: other.path, changes: pendingHeadChanges(workspace, other.identity, other.scope) }))
     .filter(entry => entry.changes.length > 0);
   const others = otherPathChanges();
   // A copy or a moved folder: the store is anchored at other paths on this machine, this path at none. Accepting anchors it.
-  const elsewhere = anchored === null ? otherAnchoredPaths(workspace) : [];
+  const elsewhere = anchored === null ? anchoredElsewhere(workspace, verifies) : [];
   // The store is live at one of them: this path is a copy, and accepting splits it off as its own store.
   const copyOf = elsewhere.filter(other => other.live).map(other => other.path);
   const anchoredAt = copyOf.length > 0 ? [] : elsewhere.map(other => other.path);
@@ -163,13 +166,14 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
     }
     // Re-anchoring: this path gets its own record now (and its marks from the current end), so later writes here raise it.
     if (anchoredAt.length > 0 || copyOf.length > 0) {
-      if ((copyOf.length > 0 ? !splitStoreHere(workspace) : !indexAnchoredPath(workspace)) || !recordPathIdentity(workspace, identity)) {
+      if ((copyOf.length > 0 ? !splitStoreHere(workspace, copyOf) : !indexAnchoredPath(workspace)) || !recordPathIdentity(workspace, identity)) {
         throw new Error(`The acceptance was recorded (event ${eventId}), but this path could not be anchored on this machine. Run the command again.`);
       }
       recordLedgerHead(workspace, "sqlite");
       recordLedgerHead(workspace, "jsonl");
     }
-    if (!forgetAnchoredPaths(workspace, others.map(entry => entry.path))) {
+    // Re-anchoring this path (moved here, or under a new identity) ends any split recorded for it: it is checked afresh.
+    if (!forgetAnchoredPaths(workspace, others.map(entry => entry.path), anchoredAt.length > 0 || from !== undefined)) {
       throw new Error(`The acceptance was recorded (event ${eventId}), but this machine's list of paths for this evidence could not be updated. Run the command again.`);
     }
     return { accepted: changes, eventId };

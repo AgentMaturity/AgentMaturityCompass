@@ -255,10 +255,12 @@ function copyNote(anchor: Pick<HeadAnchorReport, "copyOf" | "copyEndsAt" | "reco
   return `This evidence is a copy of the store anchored at ${where} on this machine; this copy ${relation}. Removal of its newest evidence is not checked here.`;
 }
 
-export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "status" | "otherPaths" | "copyOf" | "copyEndsAt" | "recordedAt"> }): string[] {
+export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "status" | "otherPaths" | "copyOf" | "copyEndsAt" | "recordedAt" | "anchorLost"> }): string[] {
   const elsewhere = out.headAnchor?.otherPaths?.length
     ? [`This machine also anchored this evidence at another path (${out.headAnchor.otherPaths.map(path => oneLineText(path, 512)).join(", ")}); that record was checked too.`] : [];
-  const head = [...elsewhere, ...(out.headAnchor?.status === "identity-changed" ? [HEAD_ANCHOR_IDENTITY_CHANGED_NOTE]
+  const lost = out.headAnchor?.anchorLost?.length
+    ? [`The store at ${out.headAnchor.anchorLost.map(path => oneLineText(path, 512)).join(", ")} no longer holds the evidence this machine recorded there (it does not verify, or is shorter than its record), so this store is not read as a copy of it.`] : [];
+  const head = [...elsewhere, ...lost, ...(out.headAnchor?.status === "identity-changed" ? [HEAD_ANCHOR_IDENTITY_CHANGED_NOTE]
     : out.headAnchor?.status === "reanchor-needed" ? [HEAD_ANCHOR_REANCHOR_NOTE]
     : out.headAnchor?.status === "copy" ? [copyNote(out.headAnchor)]
     : out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : [])];

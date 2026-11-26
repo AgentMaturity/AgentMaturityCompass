@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { oneLineText } from "../utils/terminalEscape.js";
 import { assertStorageAdmission } from "../residency/checkEgress.js";
 import type { EvidenceEvent } from "../types.js";
 import { openSessionEventStore } from "../persistence/openSessionEventStore.js";
@@ -10,7 +9,7 @@ import { describeLiveEntries, prepareSurfaceCompaction, type AutomaticCompaction
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { createSessionProjections, type SessionProjections } from "./projection/sessionProjections.js";
 import { SessionEventWriter } from "./sessionSpine.js";
-import { startSessionServiceStore } from "./sessionNativeStart.js"; import { liveOriginOfCopy } from "./ledgerHeadPaths.js"; import { recordLedgerHead } from "./ledgerHeadAnchor.js";
+import { startSessionServiceStore } from "./sessionNativeStart.js"; import { recordLedgerHead, refuseStartInCopy } from "./ledgerHeadAnchor.js"; import { anchoredStoreVerifier } from "../ledger/ledgerVerification.js";
 export { NATIVE_TRUST_TIER } from "./sessionSpine.js";
 import { pinnedHeaderMetadata, type RequestHeaderMeta } from "./requestHeaderMeta.js";
 import { buildRequestOutcomeMeta, requestOutcomeEventType, type RequestOutcomeParams } from "./requestOutcomeMeta.js";
@@ -150,15 +149,7 @@ export class SessionService extends SessionEventWriter {
     // fresh session has none, leaving seq=0 / prevHash=SESSION_GENESIS; a resumed
     // one picks up exactly where its last committed event left off.
     this.seedHead(sessionId);
-
-    // HP-56: a session started in an unanchored copy of a store anchored at a live path on this machine would split
-    // the two silently; a person makes the copy its own store first (accept-head shows and signs the split).
-    const original = liveOriginOfCopy(this.workspace);
-    if (original !== null) {
-      this.sessionIdValue = null;
-      throw new Error(`This workspace is a copy of the evidence anchored at ${oneLineText(original, 512)} on this machine. To start sessions here, `
-        + `make it its own store first: run amc session accept-head --reason "<why>" yourself in a terminal in this folder.`);
-    }
+    try { refuseStartInCopy(this.workspace, anchoredStoreVerifier()); } catch (error) { this.sessionIdValue = null; throw error; } // HP-56: no silent split
     // The sessions row must exist before any event references it, or verification
     // reports "references missing session". A natively-run agent has no separate
     // binary, so binary_path records the agent id and binary_sha256 the

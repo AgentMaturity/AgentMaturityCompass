@@ -467,6 +467,84 @@ describe("F3: the anchor follows the store, not the path spelling", () => {
   });
 });
 
+describe("F3 follow-up: an original counts as live only when it verifies and holds its record", () => {
+  function copyTo(name: string): string {
+    lockVault(workspace);
+    const copy = join(root, name);
+    cpSync(workspace, copy, { recursive: true });
+    return copy;
+  }
+  function at<T>(path: string, run: () => T): T {
+    const previous = workspace;
+    workspace = path;
+    try { return run(); } finally { workspace = previous; }
+  }
+  /** Edits the store at `path` with its append-only triggers dropped, as anyone with the file can. */
+  function editStore(path: string, sql: string): void {
+    const db = new Database(join(path, ".amc/evidence.sqlite"));
+    try {
+      for (const trigger of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").pluck().all() as string[]) db.exec(`DROP TRIGGER "${trigger}"`);
+      db.exec(sql);
+    } finally { db.close(); }
+  }
+  const lostNote = (path: string) => `The store at ${path} no longer holds the evidence this machine recorded there (it does not verify, or is shorter `
+    + "than its record), so this store is not read as a copy of it.";
+  const indexFile = () => JSON.parse(readFileSync(join(root, "owner", "state", "ledger-head-index.json"), "utf8")) as Record<string, string[]>;
+
+  it("a stub with the same first row at the anchored path does not make a cut copy benign", () => {
+    session("kept");
+    session("newest");
+    const cut = copyTo("cut-copy");
+    at(cut, () => deleteSession("newest"));
+    editStore(workspace, "DELETE FROM evidence_events WHERE rowid > (SELECT MIN(rowid) FROM evidence_events)");
+    const read = at(cut, () => verify());
+    expect(read).toMatchObject({ code: 1, report: { headAnchor: { status: "store-shorter", anchorLost: [realpathSync.native(workspace)] } } });
+    expect(sealVerificationNotes(read.report)).toContain(lostNote(realpathSync.native(workspace)));
+  });
+
+  it("an original cut below its mark, or one whose rows no longer verify, does not make a full copy read as a copy", () => {
+    session("kept");
+    session("newest");
+    const copy = copyTo("copy");
+    editStore(workspace, "UPDATE evidence_events SET writer_sig = 'forged' WHERE rowid = (SELECT MIN(rowid) + 1 FROM evidence_events)");
+    expect(at(copy, () => verify())).toMatchObject({ code: 3, report: { headAnchor: { status: "reanchor-needed", anchorLost: [realpathSync.native(workspace)] } } });
+    deleteSession("newest");
+    const read = at(copy, () => verify());
+    expect(read).toMatchObject({ code: 3, report: { ok: true, headAnchor: { status: "reanchor-needed", anchorLost: [realpathSync.native(workspace)] } } });
+    expect(read.report.headAnchor).not.toHaveProperty("copyOf");
+  });
+
+  it("a split copy whose own record later fails is compared with the original again", async () => {
+    session("kept");
+    const original = workspace;
+    const copy = copyTo("copy");
+    expect((await at(copy, () => accept("this copy becomes the staging workspace"))).error).toBeUndefined();
+    at(copy, () => session("in-the-split-copy"));
+    session("in-the-original");
+    expect(at(copy, () => verify())).toMatchObject({ code: 0, report: { headAnchor: { status: "matched" } } });
+    at(copy, () => deleteSession("in-the-split-copy"));   // the split copy's own newest evidence, cut
+    const read = at(copy, () => verify());
+    expect(read.code).toBe(1);
+    expect(read.report.errors.filter(error => error.startsWith(`Recorded at another path on this machine (${realpathSync.native(original)})`))).toHaveLength(1);
+  });
+
+  it("re-anchoring a split copy under a new identity clears its split, so the original's record is checked there again", async () => {
+    session("kept");
+    const original = workspace;
+    const copy = copyTo("copy");
+    expect((await at(copy, () => accept("this copy becomes the staging workspace"))).error).toBeUndefined();
+    const splitName = (index: Record<string, string[]>) => Object.keys(index).find(name => name.startsWith("split:") && name.endsWith(`:${realpathSync.native(copy)}`));
+    expect(indexFile()[splitName(indexFile())!]).toEqual([realpathSync.native(original)]);
+    expect(at(copy, () => verify()).report.headAnchor).not.toHaveProperty("otherPaths");
+    await at(copy, async () => {
+      simulateUncarriedRotation();
+      expect((await accept("rotated the staging key")).error).toBeUndefined();
+    });
+    expect(splitName(indexFile())).toBeUndefined();
+    expect(at(copy, () => verify()).report.headAnchor).toMatchObject({ otherPaths: [realpathSync.native(original)] });
+  });
+});
+
 describe("F6 (verify side) and F7", () => {
   function editSession(sql: string, ...args: unknown[]): void {
     const db = new Database(join(workspace, ".amc/evidence.sqlite"));

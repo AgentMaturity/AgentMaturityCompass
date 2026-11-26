@@ -33,7 +33,6 @@ export function nativeWorkspacePath(workspace: string): string {
 }
 
 export const pathRecordKey = (scope: string) => `ledger-head-path:${scope}`;
-const splitKey = (key: string) => `split:${key}`;
 /** The scope of a path as it was recorded (already native): highWater.ts's workspaceScope without resolving it again,
  * so a symlink placed at the recorded path later does not redirect the lookup. */
 const recordedScope = (path: string) => sha256Hex(path).slice(0, 16);
@@ -72,7 +71,7 @@ export function indexAnchoredPath(workspace: string): boolean {
     ensureContainedDir(home, "state");
     return withControlFileLock({ root: dirname(join(home, INDEX_REL)), name: "ledger-head-index", operation: () => {
       const index = readIndex(), paths = index[key] ?? [];
-      if (paths.includes(path) || (index[splitKey(key)] ?? []).includes(path)) return true; // a split store is its own
+      if (paths.includes(path) || (index[splitsOf(key, path)] ?? []).length > 0) return true; // a split store is its own
       if (paths.length >= MAX_ANCHORED_PATHS) return false; // fail closed: never push an anchored path out
       writeContained(home, INDEX_REL, canonicalize({ ...index, [key]: [...paths, path] }), 0o600);
       return true;
@@ -80,68 +79,71 @@ export function indexAnchoredPath(workspace: string): boolean {
   } catch { return false; }
 }
 
-/** Whether the store at `path` is still there and is this store (same first row). */
-function liveStoreAt(path: string, key: string): boolean {
-  try { return storeKey(path) === key; } catch { return false; }
-}
-
 /**
- * The other paths at which this machine anchored this store, each with the identity it anchored there, and whether
- * the store is still live there (`live`: the path holds this same store, so this path is a copy; otherwise this path is
- * the store moved). A copy a person split off (accept-head at the copy) checks only its own record. Throws when unreadable.
+ * The other paths at which this machine anchored this store, each with the identity it anchored there; whether one is
+ * still the live original is judged by the caller (ledgerHeadAnchor.ts `anchoredElsewhere`), which verifies it.
+ * Throws when unreadable.
  */
-export function otherAnchoredPaths(workspace: string): Array<{ path: string; scope: string; identity: string; live: boolean }> {
+export function otherAnchoredPaths(workspace: string): Array<{ path: string; scope: string; identity: string; leadsHere: boolean; hasStore: boolean }> {
   const key = storeKey(workspace);
   if (key === null) return [];
-  const me = nativeWorkspacePath(workspace), index = readIndex();
-  if ((index[splitKey(key)] ?? []).includes(me)) return [];
-  return (index[key] ?? []).flatMap(path => {
+  const me = nativeWorkspacePath(workspace);
+  return (readIndex()[key] ?? []).flatMap(path => {
     const record = path === me ? null : readHighWater(pathRecordKey(recordedScope(path)));
-    // A recorded path that now leads to this very folder (a symlink put in its place) is this store moved, not a live original.
-    return record === null ? [] : [{ path, scope: recordedScope(path), identity: record.sha256, live: nativeWorkspacePath(path) !== me && liveStoreAt(path, key) }];
+    if (record === null) return [];
+    let hasStore = false;
+    try { hasStore = storeKey(path) === key; } catch { /* unreadable: no store */ }
+    // A recorded path that now leads to this very folder (a symlink put in its place) is this store moved.
+    return [{ path, scope: recordedScope(path), identity: record.sha256, leadsHere: nativeWorkspacePath(path) === me, hasStore }];
   });
 }
 
-/**
- * A person's accept-head at a copy whose original is live makes it its own store: recorded as a split, so neither path
- * checks the other's record any more (a later divergence is not a fork). False at the limit or when it cannot be saved.
- */
-export function splitStoreHere(workspace: string): boolean {
+const splitsOf = (key: string, path: string) => `split:${key}:${path}`;
+
+/** The paths this path was split off from by a person's accept-head (a copy made its own store). Throws when unreadable. */
+export function splitFrom(workspace: string): string[] {
+  const key = storeKey(workspace);
+  return key === null ? [] : readIndex()[splitsOf(key, nativeWorkspacePath(workspace))] ?? [];
+}
+
+function updateIndex(workspace: string, change: (index: Record<string, string[]>, key: string, path: string) => Record<string, string[]> | null): boolean {
   try {
     const key = storeKey(workspace), path = nativeWorkspacePath(workspace);
     if (key === null) return true;
     const home = resolveAmcHome();
     ensureContainedDir(home, "state");
     return withControlFileLock({ root: dirname(join(home, INDEX_REL)), name: "ledger-head-index", operation: () => {
-      const index = readIndex(), splits = index[splitKey(key)] ?? [];
-      if (splits.includes(path)) return true;
-      if (splits.length >= MAX_ANCHORED_PATHS) return false; // fail closed
-      writeContained(home, INDEX_REL, canonicalize({ ...index, [splitKey(key)]: [...splits, path] }), 0o600);
+      const next = change(readIndex(), key, path);
+      if (next === null) return false;
+      writeContained(home, INDEX_REL, canonicalize(next), 0o600);
       return true;
     } });
   } catch { return false; }
 }
 
-/** The anchored path whose live store this path is an unanchored copy of, or null. Never throws. */
-export function liveOriginOfCopy(workspace: string): string | null {
-  try {
-    if (readHighWater(pathRecordKey(ownScope(workspace))) !== null) return null;
-    return otherAnchoredPaths(workspace).find(other => other.live)?.path ?? null;
-  } catch { return null; }
+/**
+ * A person's accept-head at a copy whose original is live makes it its own store: the split names the paths it split
+ * from, which this path then stops checking while they stay live and its own record holds. False at the limit.
+ */
+export function splitStoreHere(workspace: string, from: readonly string[]): boolean {
+  return updateIndex(workspace, (index, key, path) => {
+    const current = index[splitsOf(key, path)] ?? [];
+    const merged = [...new Set([...current, ...from])];
+    return merged.length > MAX_ANCHORED_PATHS ? null : { ...index, [splitsOf(key, path)]: merged };
+  });
 }
 
-/** A person's accept-head drops these paths from this store's check (they no longer hold what they recorded). */
-export function forgetAnchoredPaths(workspace: string, paths: readonly string[]): boolean {
-  try {
-    const key = storeKey(workspace);
-    if (key === null || paths.length === 0) return true;
-    const home = resolveAmcHome();
-    withControlFileLock({ root: dirname(join(home, INDEX_REL)), name: "ledger-head-index", operation: () => {
-      const index = readIndex();
-      writeContained(home, INDEX_REL, canonicalize({ ...index, [key]: (index[key] ?? []).filter(path => !paths.includes(path)) }), 0o600);
-    } });
-    return true;
-  } catch { return false; }
+/** A person's accept-head drops these paths from this store's check, and with them any split recorded for or against them. */
+export function forgetAnchoredPaths(workspace: string, paths: readonly string[], clearOwnSplit = false): boolean {
+  if (paths.length === 0 && !clearOwnSplit) return true;
+  return updateIndex(workspace, (index, key, path) => {
+    const next: Record<string, string[]> = {};
+    for (const [name, list] of Object.entries(index)) {
+      if (paths.some(dropped => name === splitsOf(key, dropped)) || (clearOwnSplit && name === splitsOf(key, path))) continue;
+      next[name] = name === key || name.startsWith(`split:${key}:`) ? list.filter(entry => !paths.includes(entry)) : list;
+    }
+    return next;
+  });
 }
 
 /** The scope of this workspace's own marks: its path as stored. */

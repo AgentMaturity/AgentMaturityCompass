@@ -197,19 +197,28 @@ reads the same record, and writes through either raise it. This machine also rem
 (by the hash of its first evidence-ledger row), the paths it anchored it at. A folder that has no record of its own
 but holds a store this machine anchored elsewhere is one of two things:
 
-- **A copy**, when the anchored path still holds that store (a snapshot handed to an auditor, an export or backup
-  unpacked to look at). Checking it changes nothing and fails nothing on its own: verification reports
+- **A copy**, when the anchored path still holds that store, the store there fully verifies (signed chain and seals,
+  under the same trust the verification uses and the identity recorded for that path), and it still holds every mark
+  this machine recorded for that path (a snapshot handed to an auditor, an export or backup unpacked to look at).
+  Checking it changes nothing and fails nothing on its own: verification reports
   `headAnchor.status: "copy"`, names the original (`copyOf`) and says whether the copy ends before the original's
   record (an older snapshot, not a cut), at it, or after it, with the exit code of "no record" (0, or 3 with
   `--require-head-anchor`). Evidence in the copy that differs from the original at or before that record is a fork:
   exit 1. Writes in a copy raise nothing. A session started in a copy is refused with the next step: run
   `amc session accept-head --reason "<why>"` there to make it its own store; the signed record names the split, and
-  from then on the two are separate stores that do not check each other.
-- **The store moved**, when the anchored path is gone or holds something else (a moved folder, or a cut copy put in
-  its place behind a symlink). The old path's record is checked (a cut is caught, exit 1), and until a person runs
+  from then on the two do not check each other while the split copy's own record holds and the original stays
+  live. A split copy still checks every other anchored path (an original that has since moved, for example), and a
+  person re-anchoring it, or dropping the path it split from, ends the split.
+- **The store moved**, when the anchored path is gone or holds something else (a moved folder, a cut copy put in
+  its place behind a symlink, or a store there that no longer verifies or no longer holds its record; such a path is
+  named in `headAnchor.anchorLost`, with a note that it no longer holds the evidence recorded there). The old path's record is checked (a cut is caught, exit 1), and until a person runs
   `amc session accept-head` at the new path, verification reads `head-anchor-reanchor-needed` (exit 3), because
   rows written there are not covered yet. After that the new path builds its own record and the old one stays
   checked beside it.
+
+Telling a copy from a moved store costs one full verification of the store at each anchored path that still holds
+this store, once per command (verification, `amc session accept-head`, or a session start in a folder without its own
+record). A workspace at its own anchored path pays it only for a path it was split from.
 
 Verification names other paths in `headAnchor.otherPaths`. Nothing is ever pushed out of this list: at its limit of 16
 paths a new one is refused, and only `amc session accept-head` drops a path whose record no longer holds (it shows it
