@@ -14,7 +14,6 @@ import { getSigningKey } from "../src/keys/signingKeys.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
-import { acceptOlderLedgerHead } from "../src/session/ledgerHeadAcceptance.js";
 import {
   LEDGER_IDENTITY_TRANSITION_AUDIT, readPathIdentity, readStoreHead, transitionChain, transitionKey, transitionSessionId, workspaceIdentity
 } from "../src/session/ledgerHeadAnchor.js";
@@ -26,7 +25,7 @@ import { initWorkspace } from "../src/workspace.js";
 import { resolveAmcHome } from "../src/credentials/credentialsPaths.js";
 import { controlCheckpointRoot } from "../src/lifecycle/controlCheckpointStorage.js";
 import { MACHINE_STATE_ROOT_ENV, withPinnedMachineStateRoots } from "../src/utils/machineStateRoots.js";
-import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
+import { acceptAtTerminal } from "./helpers/acceptHeadAsPerson.js";
 
 /**
  * HP-56 follow-up: a person-run rotation of the ledger-row key carries this machine's head anchor forward with a
@@ -203,10 +202,8 @@ describe("an identity change that is not a proven carry stays identity-changed (
     const key = transitionKey(workspace, workspaceIdentity(workspace));
     recordHighWater(key, readHighWater(key)!.sequence + 1, sha256Hex("no such record"));
     expect(verify()).toMatchObject({ code: 3, report: { headAnchor: { status: "identity-changed" } } });
-    clearAgentMarkersForTest();
-    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
     const shown: string[] = [];
-    await acceptOlderLedgerHead(workspace, "the rotation record was lost; checked by hand", async lines => { shown.push(...lines); return true; });
+    await acceptAtTerminal(workspace, "the rotation record was lost; checked by hand", async lines => { shown.push(...lines); return true; });
     expect(shown[0]).toContain("Workspace identity: this machine anchored");
     expect(verify({ requireHeadAnchor: true }).code).toBe(0);
   });

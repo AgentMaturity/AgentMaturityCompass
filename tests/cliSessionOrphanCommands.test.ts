@@ -58,11 +58,16 @@ async function invoke(program: Command, args: string[]): Promise<{ stdout: strin
   } finally { stdout.mockRestore(); stderr.mockRestore(); process.exitCode = exit; }
 }
 
-function session(...args: string[]) {
+async function session(...args: string[]) {
   const program = new Command().exitOverride();
   registerSessionCommands(program);
-  return invoke(program, ["session", ...args]);
+  // HP-56 review F2: quarantine takes the vault passphrase typed at its own prompt (mocked below), never from the environment.
+  const typed = args.some(arg => arg === "--quarantine" || arg === "--unquarantine") ? process.env.AMC_VAULT_PASSPHRASE : undefined;
+  if (typed !== undefined) { typedPassphrase.value = typed; vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined); }
+  try { return await invoke(program, ["session", ...args]); } finally { if (typed !== undefined) vi.stubEnv("AMC_VAULT_PASSPHRASE", typed); }
 }
+const typedPassphrase = vi.hoisted(() => ({ value: "" }));
+vi.mock("../src/vault/vaultCli.js", async importOriginal => ({ ...await importOriginal<object>(), promptPassphrase: vi.fn(async () => typedPassphrase.value) }));
 
 function verify(...args: string[]) { return session("verify", ...args); }
 

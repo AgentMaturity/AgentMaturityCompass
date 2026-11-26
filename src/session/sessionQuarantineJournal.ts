@@ -23,7 +23,9 @@ const journalStatement = z.strictObject({
   reason: z.string().min(1).max(256),
   snapshotDigest: z.string().regex(/^[a-f0-9]{64}$/),
   at: z.number().int().nonnegative().safe(),
-  actor: z.strictObject({ user: z.string().min(1), host: z.string().min(1), how: z.literal("terminal-no-sign-in") })
+  // Records before HP-56 F2 say "terminal-no-sign-in"; later ones say how the vault was unlocked and what was checked.
+  actor: z.union([z.strictObject({ user: z.string().min(1), host: z.string().min(1), how: z.literal("terminal-no-sign-in") }),
+    z.strictObject({ user: z.string().min(1), host: z.string().min(1), how: z.enum(["typed-passphrase", "owner-sign-in", "no-vault"]), checked: z.string().min(1).max(512) })])
 });
 export const quarantineStatement = journalStatement.extend({ reasonCode: knownReasons });
 export type SessionQuarantineStatement = z.infer<typeof quarantineStatement>;

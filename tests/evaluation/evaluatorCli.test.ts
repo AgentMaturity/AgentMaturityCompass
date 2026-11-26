@@ -75,7 +75,7 @@ describe("eval suite evaluator commands: calibration and refusals", () => {
     expect(refused.join("\n")).toContain("has no provenance");
     process.exitCode = undefined;
     const noTerminal = await run("calibrate", DEMO, "--accept-labels", [...loadEvalSuite(DEMO).labelSets.values()][0]!.sha256);
-    expect(noTerminal.join("\n"), "no person's decision from an agent's process or without a terminal").toMatch(/AI agent|needs a person at an interactive terminal/);
+    expect(noTerminal.join("\n"), "no person's decision from an agent's process or without a terminal").toMatch(/AI agent|needs an interactive terminal with no agent marker/);
     process.exitCode = undefined;
     await personAccepts();
     const calibrated = await run("calibrate", DEMO);

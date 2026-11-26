@@ -50,7 +50,7 @@ afterEach(() => { process.chdir(cwd); vi.restoreAllMocks(); vi.unstubAllEnvs(); 
 describe("person check", () => {
   it("the default check refuses without an interactive terminal, and a wrong typed word records nothing", async () => {
     const { personConfirms } = await import("../src/cli-skills-commands.js");
-    expect(await personConfirms(workspace, "accept", "accept skill x")).toMatch(/needs a person at an interactive terminal, and stdin is not a terminal/);
+    expect(await personConfirms(workspace, "accept", "accept skill x")).toMatch(/needs an interactive terminal with no agent marker, and stdin is not a terminal/);
     skill(join(claude, "skills"), "deploy", "Ship it", "Run the deploy.");
     const digest = held()[0]!.governance.treeSha256!;
     person.answer = "nope";
