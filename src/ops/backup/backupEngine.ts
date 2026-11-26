@@ -695,6 +695,8 @@ export async function restoreBackup(params: {
   replacedTo: string | null;
   trusted: boolean;
   warnings: string[];
+  /** Whether the restored copy's ledger verified (internal consistency as of the backup's time); false makes `backup restore` exit 1. */
+  ledgerVerified: boolean;
   report: VerifierReportV1;
 }> {
   const verify = verifyBackup({
@@ -735,7 +737,7 @@ export async function restoreBackup(params: {
         tarExtract(payloadTar, stage);
         const warnings = await sealRestore(stage, target, verify.report, verify.manifest, params.backupFile);
         const replacedTo = commitRestore(stage, target, existed);
-        return { restoredTo: target, replacedTo, trusted: warnings.every(isInfo), warnings, report: verify.report };
+        return { restoredTo: target, replacedTo, trusted: warnings.every(isInfo), warnings, ledgerVerified: !warnings.some((warning) => warning.startsWith("ledger: ")), report: verify.report };
       } finally {
         rmSync(stage, { recursive: true, force: true });
       }
@@ -784,7 +786,8 @@ async function sealRestore(stage: string, target: string, report: VerifierReport
   appendOpsAuditEvent({
     workspace: stage,
     auditType: "BACKUP_RESTORED",
-    payload: { backupId: manifest.backupId, source, target, warnings: problems.length },
+    // M2-5: the record says what was and was not verified, so a restore over a failed ledger never reads as a clean one.
+    payload: { backupId: manifest.backupId, source, target, warnings: problems.length, verification: { backupSignatureTrusted: report.trusted, ledgerConsistent: ledger.ok, transparencyLog: tlog.ok, merkle: merkle.ok } },
     severity: problems.length > 0 ? "HIGH" : "LOW"
   });
   appendTransparencyEntry({

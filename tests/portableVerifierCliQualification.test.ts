@@ -1,4 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { createHmac, sign } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -235,8 +236,10 @@ syncBuiltinESMExports();\n`, { mode: 0o600 });
   session.endStep({ stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1, cacheRead: 0, cacheWrite: 0 } });
   session.endTurn({ reason: "complete" }); session.sealTurn(); session.close({ reason: "completed" });
   anchorSessionRoot({ workspace: sessionWorkspace, sessionId: session.sessionId });
+  pinWorkspaceMonitor(sessionWorkspace); // the issuer verifies under the operator's pin; later steps run unpinned
   sessionPath = exportSessionAnchorProof({ workspace: sessionWorkspace, sessionId: session.sessionId,
     outFile: join(root, "session.amcproof.json") }).outFile;
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   sessionArgs = ["session", "verify-proof", sessionPath, "--expect-auditor-key", fingerprint];
   // Detach only our freshly created fixture. The CLI cannot consult its original workspace during verification.
   rmSync(sessionWorkspace, { recursive: true });

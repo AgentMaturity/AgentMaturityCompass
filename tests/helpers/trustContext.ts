@@ -2,6 +2,8 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { vi } from "vitest";
+import { sha256Hex } from "../../src/utils/hash.js";
 import { ed25519KeyId, signTrustList, type DistrustEntry, type KeyPurpose, type TrustContext } from "../../src/trust/index.js";
 
 /**
@@ -25,6 +27,17 @@ export function pinnedTrust(pins: readonly TestPin[], overrides: Partial<TrustCo
 
 export function workspaceKeyPem(workspace: string, role: "auditor" | "monitor"): string {
   return readFileSync(join(workspace, ".amc", "keys", `${role}_ed25519.pub`), "utf8");
+}
+
+/**
+ * Pins a workspace's monitor key the way its operator does after recording the fingerprint at vault creation:
+ * AMC_EXPECTED_MONITOR_FINGERPRINT (docs/TRUST_LIST.md). Issuers verify under the operator's trust context, so a
+ * fixture that expects a packet, binder, proof or verified report pins first. Returns the fingerprint for a child's env.
+ */
+export function pinWorkspaceMonitor(workspace: string): string {
+  const fingerprint = sha256Hex(readFileSync(join(workspace, ".amc", "keys", "monitor_ed25519.pub")));
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", fingerprint);
+  return fingerprint;
 }
 
 /** Pins a workspace's current auditor and monitor keys, as its operator recorded them when the vault was created. */

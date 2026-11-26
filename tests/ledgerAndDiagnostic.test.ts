@@ -1,4 +1,5 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test } from "vitest";
@@ -15,6 +16,7 @@ function newWorkspace(): string {
   const dir = mkdtempSync(join(tmpdir(), "amc-test-"));
   roots.push(dir);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
 }
 

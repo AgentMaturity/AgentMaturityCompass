@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { verifyLedgerForIssuance } from "../../ledger/issuanceVerification.js";
 import { readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import type { AssuranceReport } from "../../types.js";
@@ -259,6 +260,9 @@ export function runIndustryConformance(input: RunIndustryConformanceInput): RunI
   }
   const agentId = resolveAgentId(input.workspace, input.agentId);
   const freshness: EvidenceFreshness = { nowTs: Date.now(), maxEvidenceAgeMs: input.maxEvidenceAgeMs };
+  // M2-5: stored assurance reports are sealed, not current; the sealed run needs a fresh verdict of the live ledger too.
+  const verdict = verifyLedgerForIssuance(input.workspace);
+  if (!verdict.ok) throw new Error(`The evidence ledger is not clean enough to rely on, so no conformance run is sealed: ${verdict.errors.slice(0, 5).join("; ")}`);
   const ledger = openLedger(input.workspace);
   try {
     const assurance = loadAssuranceEvidence({ workspace: input.workspace, agentId, ledger, freshness });

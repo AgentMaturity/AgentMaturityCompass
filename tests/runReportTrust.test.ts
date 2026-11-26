@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { initWorkspace } from "../src/workspace.js";
 import { generateReport, runDiagnostic } from "../src/diagnostic/runner.js";
 import { latestRunId, latestRunSummary, resolveRunReport } from "../src/diagnostic/runReportResolution.js";
@@ -18,6 +19,7 @@ describe("run reports read back for display", () => {
     process.env.AMC_VAULT_PASSPHRASE = "synthetic-run-report-trust";
     workspace = mkdtempSync(join(tmpdir(), "amc-run-report-trust-"));
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
   });
 
   afterEach(() => {

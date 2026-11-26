@@ -24,7 +24,7 @@ import { loadContextGraph } from "../context/contextGraph.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { loadAgentConfig } from "../fleet/registry.js";
 import { verifyLedgerIntegrity, openLedger } from "../ledger/ledger.js";
-import { workspaceSelfTrust } from "../trust/trustContext.js";
+import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { UNSIGNED_EVIDENCE_STORE } from "../ledger/ledgerConnection.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { canonicalize } from "../utils/json.js";
@@ -353,7 +353,7 @@ export async function runAssurance(input: RunAssuranceInput, options: RunHashPub
     const runEndTs = Date.now();
     const verification = input.noSign
       ? { ok: false, errors: ["unsigned assurance run"] }
-      : ledgerIssuanceVerdict(await verifyLedgerIntegrity(workspace, { trust: workspaceSelfTrust(workspace), headAnchor: true }));
+      : await verifyLedgerForIssuance(workspace);
     const integrityIndex = Number(scoreIntegrity(packResults).toFixed(4));
     const trustLabel = trustLabelFromIntegrity(integrityIndex);
     const overallScore0to100 = aggregateOverallScore(packResults);

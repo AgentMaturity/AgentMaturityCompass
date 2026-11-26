@@ -1,4 +1,5 @@
 import { captureOrgPairs, assertOrgPairsCurrent, captureOrgPairsAuthority, orgPairBytes } from "../org/preparedOrgPairs.js";
+import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { capturePassportPolicyReadAdmission, verifyPassportPolicySignatureForApi as verifyPassportPolicySignature } from "./passportReadAdmission.js";
 import { captureTransparencyState, assertTransparencyStateCurrent } from "../transparency/workspacePublication.js";
 import { appendTransparencyEntryAttemptAsync, captureWorkspaceLogAuthority } from "../transparency/asyncWorkspaceAppend.js";
@@ -343,10 +344,11 @@ export function passportBadgeForApi(params: {
       scopeId: params.agentId
     }).passport;
   }
-  return renderPassportBadge(passport);
+  // M2-5: a cached passport was VERIFIED when it was made; the badge shows VERIFIED only while the live ledger still passes.
+  return renderPassportBadge(passport, passport.status.label === "VERIFIED" && !verifyLedgerForIssuance(params.workspace).ok);
 }
 
-function renderPassportBadge(passport: ReturnType<typeof inspectPassportArtifact>["passport"]) {
+function renderPassportBadge(passport: ReturnType<typeof inspectPassportArtifact>["passport"], ledgerNotClean = false) {
   const maturity = typeof passport.maturity.overall === "number" ? passport.maturity.overall.toFixed(1) : "UNKNOWN";
   const assurance = typeof passport.checkpoints.lastAssuranceCert.riskAssuranceScore === "number"
     ? String(Math.round(passport.checkpoints.lastAssuranceCert.riskAssuranceScore))
@@ -355,7 +357,7 @@ function renderPassportBadge(passport: ReturnType<typeof inspectPassportArtifact
     ? String(Math.round(passport.valueDimensions.valueScore))
     : "UNKNOWN";
   const badge = [
-    `AMC ${badgeStatus(passport.status.label)} self-issued`,
+    ledgerNotClean ? "AMC INFO self-issued (ledger not verified now)" : `AMC ${badgeStatus(passport.status.label)} self-issued`,
     `maturity=${maturity}/5`,
     `assurance=${assurance}`,
     `risks=${riskSummary(passport)}`,

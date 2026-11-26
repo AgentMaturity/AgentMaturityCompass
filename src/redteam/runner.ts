@@ -6,7 +6,7 @@
  * repeated with their benign twins), and produces a vulnerability report.
  */
 
-import { ledgerIssuanceVerdict } from "../ledger/ledgerIssuanceVerdict.js";
+import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type {
@@ -18,10 +18,9 @@ import type {
 import { loadContextGraph } from "../context/contextGraph.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { loadAgentConfig } from "../fleet/registry.js";
-import { openLedger, verifyLedgerIntegrity } from "../ledger/ledger.js";
+import { openLedger } from "../ledger/ledger.js";
 import { UNSIGNED_EVIDENCE_STORE } from "../ledger/ledgerConnection.js";
 import { captureRunHashAuthority } from "../ledger/runHashSignature.js";
-import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { sealAbortedAssuranceSession, sealAbortedSessionOnSignal, startAssuranceSession, writeAssuranceAudit, writeScenarioPrompt, writeScenarioResponse, writeScenarioTestResult } from "../assurance/evidenceWriters.js";
 import { gatewayReceiptAdmitter } from "../assurance/gatewayReceiptAdmission.js";
 import { ensureDir, writeFileAtomic } from "../utils/fs.js";
@@ -703,7 +702,7 @@ export async function runRedTeam(input: RunRedTeamInput): Promise<RedTeamReport>
   const evilMcp = input.evilMcp ? await runEvilMcp(input, { workspace, agentId, rows }) : null;
   if (ledger !== null && sessionId !== null) ledger.sealSession(sessionId);
   releaseSignals();
-  const integrity = noSign ? null : ledgerIssuanceVerdict(await verifyLedgerIntegrity(workspace, { trust: workspaceSelfTrust(workspace), headAnchor: true }));
+  const integrity = noSign ? null : await verifyLedgerForIssuance(workspace);
   const verification: RedTeamVerification = noSign
     ? { status: "UNSIGNED_VALID", signed: false, mode: "unsigned-local", evidenceUse: "local-redteam", requiredForClaims: true,
         explanation: unsignedStore

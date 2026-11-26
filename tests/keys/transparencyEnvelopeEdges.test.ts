@@ -16,7 +16,7 @@ import { extractValidatedTarGzipArchive } from "../../src/security/safeTarArchiv
 import { lowS, signingKeyId } from "../../src/keys/algorithmPolicy.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
-import { workspaceKeyPem, workspaceKeyTrust } from "../helpers/trustContext.js";
+import { pinWorkspaceMonitor, workspaceKeyPem, workspaceKeyTrust } from "../helpers/trustContext.js";
 const roots: string[] = [];
 const fresh = () => { const root = mkdtempSync(join(tmpdir(), "amc-transparency-envelope-")); roots.push(root); return root; };
 afterEach(() => { for (const root of roots.splice(0)) { lockVault(root); rmSync(root, { recursive: true, force: true }); } });
@@ -100,7 +100,7 @@ test("detached offline session proofs accept real P-256 with or without envelope
   // Independently generated operator key and pin before any proof is read. No carried key appoints its own trust.
   const pair = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const pem = pair.publicKey.export({ format: "pem", type: "spki" }).toString(); const pin = signingKeyId(pem)!;
-  const workspace = fresh(); initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  const workspace = fresh(); initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" }); pinWorkspaceMonitor(workspace);
   const oldPin = sha256Hex(workspaceKeyPem(workspace, "auditor")); const sessionId = runSession(workspace);
   anchorSessionRoot({ workspace, sessionId }); const holder = fresh(), file = join(holder, "session.amcproof.json");
   exportSessionAnchorProof({ workspace, sessionId, outFile: file });

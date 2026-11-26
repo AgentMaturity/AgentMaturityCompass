@@ -1,4 +1,5 @@
 import { createServer, request as httpRequest } from "node:http";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -26,6 +27,7 @@ function newWorkspace(): string {
   roots.push(dir);
   process.env.AMC_VAULT_PASSPHRASE = "studio-test-passphrase";
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
 }
 

@@ -304,7 +304,7 @@ import { installFatalHandlers } from "./runtime/fatalDiagnostic.js";
 import { changeVaultPassphraseInteractive, initVaultInteractive, lockVaultNow, printVaultPassphraseChange, promptPassphrase, unlockVaultInteractive, vaultStatusNow } from "./vault/vaultCli.js";
 import { forgetVaultPassphrase, unlockWithRememberedPassphrase } from "./vault/passphraseStore.js";
 import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphraseFile, vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
-import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator } from "./vault/operatorContext.js";
+import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, operatorRefusalText } from "./vault/operatorContext.js";
 import { VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 import { runFrontDoor, scoreNextStep, shouldShowFrontDoor, terminalFrontDoorIo } from "./setup/frontDoor.js";
 import { ensureInstantVaultMode, type InstantVaultMode } from "./cli/instantVaultMode.js";
@@ -9228,8 +9228,14 @@ withTrustFlags(backup
   .description("Restore a verified backup into target directory")
   .argument("<file>", "backup file path")
   .requiredOption("--to <dir>", "restore target directory")
-  .option("--force", "allow restore into existing target directory", false), { pubkey: "pin the auditor public key (artifact-seal)", issuerOnly: true })
-  .action(async (file: string, opts: { to: string; force: boolean } & TrustFlags) => {
+  .option("--force", "allow restore into existing target directory", false)
+  .option("--accept-ledger-failure", "a person at a terminal accepts a restored copy whose ledger did not verify (exit 0 instead of 1)"), { pubkey: "pin the auditor public key (artifact-seal)", issuerOnly: true })
+  .action(async (file: string, opts: { to: string; force: boolean; acceptLedgerFailure?: boolean } & TrustFlags) => {
+    const person = interactiveOperator({ workspace: process.cwd() });
+    if (opts.acceptLedgerFailure && !person.ok) {
+      console.error(chalk.red(`--accept-ledger-failure needs a person at a terminal, and ${operatorRefusalText(person)}. Run amc backup restore yourself in your own terminal.`));
+      process.exit(1);
+    }
     const restored = await backupRestoreCli({
       backupFile: file,
       toDir: opts.to,
@@ -9243,6 +9249,10 @@ withTrustFlags(backup
       for (const warning of restored.warnings) {
         console.log(`- ${warning}`);
       }
+    }
+    if (!restored.ledgerVerified && !opts.acceptLedgerFailure) {
+      console.error(chalk.red("The restored copy's ledger did not verify (see ledger: above), so the restore is not a pass. Inspect it; a person who accepts it can rerun with --accept-ledger-failure."));
+      process.exit(1);
     }
     exitIfUntrusted(restored.report);
   });
@@ -10374,7 +10384,8 @@ program
     console.log(chalk.green(`Audit packet generated: ${packet.outFile}`));
     console.log(`sha256=${packet.sha256}`);
     console.log(`files=${packet.fileCount} events=${packet.eventCount} chainInvalid=${packet.chainInvalidCount}`);
-    console.log(`integrity=${packet.integrityOk ? "PASS" : "FAIL"}`);
+    console.log(packet.integrityOk ? "integrity=PASS" : chalk.red(`integrity=NOT VERIFIED (${packet.integrityStatus}): ${packet.integrityErrors.slice(0, 3).join("; ")}`));
+    if (!packet.integrityOk) process.exitCode = 1; // the packet says what it attests; the command does not pass on it
   });
 
 program

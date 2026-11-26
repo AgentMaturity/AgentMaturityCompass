@@ -5,7 +5,7 @@ import { signingKeyId } from "../../../src/keys/algorithmPolicy.js";
 import { awsKmsProvider } from "../../../src/keys/providers/awsKms.js";
 import { bindPurposeProviderKey } from "../../../src/keys/purposeProviders.js";
 import { withPins, workspaceSelfTrust } from "../../../src/trust/trustContext.js";
-import { workspaceKeyTrust } from "../../helpers/trustContext.js";
+import { workspaceKeyTrust, pinWorkspaceMonitor } from "../../helpers/trustContext.js";
 import { AWS_ARN, awsFake, fakeKey } from "../../keys/providerFakes.js";
 import { envelopeForAssurancePack, envelopeForAssuranceReport } from "../../../src/claims/eligibility/adapters/results.js";
 import { renderAssuranceMarkdown } from "../../../src/assurance/report.js";
@@ -75,6 +75,7 @@ afterEach(() => vi.restoreAllMocks());
 function workspaceAt(root: string, name: string): string {
   const workspace = join(root, name);
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
   workspaces.push(workspace);
   return workspace;
 }

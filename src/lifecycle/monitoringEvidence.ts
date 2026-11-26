@@ -16,6 +16,8 @@ import { withContainedBlobReads } from "../storage/blobs/blobStore.js";
 import type { EvidenceEvent } from "../types.js";
 import { containedExists, readContainedStream } from "../utils/containedFs.js";
 import { checkLocalBlobKeyPath } from "./updateEvidenceFiles.js";
+import { issuanceContext, verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
+import type { TrustContext } from "../trust/trustContext.js";
 import { MonitoringPeriodLimitError, openUpdateEvidence } from "./updateEvidenceReader.js";
 
 export interface MonitoringScope { workspace: string; agentId: string; since: number; until: number }
@@ -170,13 +172,13 @@ async function verifyWithoutWorkspaceProof(workspace: string, rows: readonly Evi
   });
 }
 
-async function verifyWorkspaceCandidates(scope: MonitoringScope, reader: Reader, candidates: Map<string, NativeEvidence>, gaps: MonitoringGap[]) {
+async function verifyWorkspaceCandidates(scope: MonitoringScope, reader: Reader, candidates: Map<string, NativeEvidence>, gaps: MonitoringGap[], trust: TrustContext) {
   const accepted = new Set<string>();
   const erasureReasons = new Map<string, string>();
   if (!candidates.size) return { accepted, erasureReasons };
   try {
     checkBatchScope(scope.workspace, reader);
-    const proofs = await withBoundedVerificationReads(scope.workspace, () => verifyAgentRuns(scope.workspace, [...candidates.keys()], undefined, (id, rows) => {
+    const proofs = await withBoundedVerificationReads(scope.workspace, () => verifyAgentRuns(scope.workspace, [...candidates.keys()], trust, (id, rows) => {
       if (isDeepStrictEqual(candidates.get(id)?.rows, rows)) accepted.add(id);
     }));
     for (const proof of proofs) {
@@ -189,7 +191,7 @@ async function verifyWorkspaceCandidates(scope: MonitoringScope, reader: Reader,
   return { accepted, erasureReasons };
 }
 
-async function verifyNativeCandidates(scope: MonitoringScope, reader: Reader, candidates: Map<string, NativeEvidence>, gaps: MonitoringGap[]) {
+async function verifyNativeCandidates(scope: MonitoringScope, reader: Reader, candidates: Map<string, NativeEvidence>, gaps: MonitoringGap[], trust: TrustContext) {
   if (!candidates.size) return [];
   let subjects: ReadonlySet<string>;
   try { subjects = rewindSubjects(reader); }
@@ -198,7 +200,7 @@ async function verifyNativeCandidates(scope: MonitoringScope, reader: Reader, ca
     return [];
   }
   const needsProof = new Map([...candidates].filter(([, candidate]) => needsWorkspaceProof(candidate, subjects)));
-  const { accepted, erasureReasons } = await verifyWorkspaceCandidates(scope, reader, needsProof, gaps);
+  const { accepted, erasureReasons } = await verifyWorkspaceCandidates(scope, reader, needsProof, gaps, trust);
   const verified: NativeEvidence[] = [];
   for (const candidate of candidates.values()) {
     try {
@@ -226,6 +228,14 @@ function readDriftPayloads(reader: Reader, operations: readonly EvidenceEvent[])
   return payloads;
 }
 
+/** The operator's trust when the whole ledger passes a fresh issuance verdict, else why not. */
+function cleanLedgerTrust(workspace: string): { trust: TrustContext } | { errors: string[] } {
+  try {
+    const issuance = issuanceContext(workspace), ledger = verifyLedgerForIssuance(workspace, issuance);
+    return ledger.ok ? { trust: issuance.trust } : { errors: ledger.errors };
+  } catch (error) { return { errors: [error instanceof Error ? error.message : String(error)] }; }
+}
+
 export async function readMonitoringEvidence(scope: MonitoringScope, gaps: MonitoringGap[]) {
   gaps.push(...unverifiedUnsigned(scope));
   let reader: Reader;
@@ -235,10 +245,17 @@ export async function readMonitoringEvidence(scope: MonitoringScope, gaps: Monit
     return { verified: [] as NativeEvidence[], operations: [], trustRoot: null, driftPayloads: new Map<string, Buffer>() };
   }
   try {
+    // M2-5: a signed monitoring or post-market report counts a session as verified only on a fresh verdict of the whole
+    // ledger under the operator's trust context; the per-session checks below come after it, never instead of it.
+    const ledger = cleanLedgerTrust(scope.workspace);
+    if ("errors" in ledger) {
+      gaps.push({ evidenceKind: "ledger", id: null, reason: `the workspace ledger is not clean enough to rely on, so no session is counted as verified: ${ledger.errors.slice(0, 3).join("; ")}` });
+      return { verified: [] as NativeEvidence[], operations: [], trustRoot: null, driftPayloads: new Map<string, Buffer>() };
+    }
     const ids = nativeInventory(scope, reader, gaps);
     const operations = periodOperations(scope, reader, gaps);
     const driftPayloads = readDriftPayloads(reader, operations);
-    const verified = await verifyNativeCandidates(scope, reader, nativeCandidates(scope, reader, ids, gaps), gaps);
+    const verified = await verifyNativeCandidates(scope, reader, nativeCandidates(scope, reader, ids, gaps), gaps, ledger.trust);
     return { verified, operations, trustRoot: reader.trustRoot, driftPayloads };
   } finally { reader.close(); }
 }

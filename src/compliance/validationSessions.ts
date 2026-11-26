@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import { issuanceChecks, verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { runErasureRefusal, verifyAgentRuns } from "../agent/runReport.js";
 import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE } from "../session/ledgerHeadAnchor.js";
 import { eventMeta, evidenceProducer } from "../claims/evidenceProvenance.js";
@@ -283,6 +284,14 @@ async function streamEvidence(result: ValidationCollection, input: ValidationInp
   const keys = [authority.publicKey("ledger-row")];
   const workspaceId = workspaceIdFromDirectory(input.workspace);
   const candidates = checkCandidates(result, input, workspaceId, keys, nativeBackend, stored, { workspace: input.workspace, backend });
+  // M2-5: suite and operations rows are labelled verified only on a fresh verdict of the whole ledger, under the trust
+  // this package records in its evidenceKeys (authority.ledgerTrust), never on their own rows alone.
+  const ledgerVerdict = verifyLedgerForIssuance(input.workspace, { trust: authority.ledgerTrust, checks: issuanceChecks(input.workspace) });
+  if (!ledgerVerdict.ok) {
+    const reason = `The workspace ledger is not clean enough to rely on: ${ledgerVerdict.errors.slice(0, 3).join("; ")}`;
+    for (const candidate of candidates) result.unverifiable.push({ kind: "session-chain", id: candidate.sessionId, reason });
+    return [];
+  }
   await projectNativeSessions(result, { ...input, validationAuthority: authority }, candidates, workspaceId, keys, attempts, ledger);
   const operationsVerify = validationOperationsVerifier(input.workspace);
   const suites = standaloneSuiteRows(candidates, input);

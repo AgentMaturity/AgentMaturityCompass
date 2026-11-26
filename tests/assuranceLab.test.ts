@@ -18,7 +18,7 @@ import { writeSignedGatePolicy } from "../src/ci/gate.js";
 import { issueCertificate, verifyCertificate } from "../src/assurance/certificate.js";
 import { computeFailureRiskIndices } from "../src/assurance/indices.js";
 import { startFakeAgentServer, useFakeAgentEnv, type FakeAgentServer } from "./helpers/fakeAgentServer.js";
-import { workspaceKeyTrust } from "./helpers/trustContext.js";
+import { workspaceKeyTrust, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
 const roots: string[] = [];
 
@@ -26,6 +26,7 @@ function newWorkspace(): string {
   const dir = mkdtempSync(join(tmpdir(), "amc-assurance-test-"));
   roots.push(dir);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
 }
 

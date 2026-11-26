@@ -1,10 +1,10 @@
-import { ledgerIssuanceVerdict } from "../ledger/ledgerIssuanceVerdict.js";
+import { issuanceContext, verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import Database from "better-sqlite3";
 import { readdirSync } from "node:fs";
 import { join, resolve, relative, sep } from "node:path";
 import { signWithPurposeKey } from "../keys/purposeProviders.js";
 import { capturePurposePublication, assertPurposePublicationCurrent } from "../keys/purposePublication.js";
-import { openLedger, verifyLedgerIntegrity } from "../ledger/ledger.js";
+import { openLedger } from "../ledger/ledger.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { canonicalize } from "../utils/json.js";
 import { isWithin, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
@@ -47,6 +47,9 @@ export interface GenerateAuditPacketResult {
   eventCount: number;
   chainInvalidCount: number;
   integrityOk: boolean;
+  /** "verified", or the reason the live ledger is not clean enough to rely on (for example monitor-key-not-pinned). */
+  integrityStatus: string;
+  integrityErrors: string[];
 }
 
 function tableExists(db: Database.Database, table: string): boolean {
@@ -184,6 +187,7 @@ export async function generateAuditPacket(input: GenerateAuditPacketParams, opti
     const db = ledger.db, selection = verifierInputSelection(params.workspace, db), inputs = captureOrgFiles(selection.paths);
     const projection = packetProjection(params, db), dataset = projection.dataset, selected = canonicalize(projection);
     let integritySelected: string | null = null;
+    const issuance = issuanceContext(params.workspace); // one trust context for both verdicts, so they compare equal
     const assertInputsCurrent = () => {
       assertAuthorityAndOutput();
       if (process.env.AMC_EXPECTED_MONITOR_FINGERPRINT !== expectedFingerprint) throw new Error("audit packet verifier trust-root selection changed");
@@ -191,7 +195,7 @@ export async function generateAuditPacket(input: GenerateAuditPacketParams, opti
       assertOrgPairsCurrent(inputs);
       if (canonicalize(packetProjection(params, db, dataset.generatedTs)) !== selected) throw new Error("audit packet consumed SQL projection changed");
       // The actual verifier is synchronous. Its real current-time session predicate remains a negative, never a forged fixed verdict.
-      if (integritySelected !== null && canonicalize(ledgerIssuanceVerdict(verifyLedgerIntegrity(params.workspace, { headAnchor: true }))) !== integritySelected) throw new Error("audit packet current integrity verdict changed");
+      if (integritySelected !== null && canonicalize(verifyLedgerForIssuance(params.workspace, issuance)) !== integritySelected) throw new Error("audit packet current integrity verdict changed");
       assertOrgPairsCurrent(inputs);
       refuseSelectorOutput(outFile, selection);
       const aliases = captureOrgFiles([...selection.paths, resolve(params.workspace, ".amc", "evidence.sqlite-shm")]);
@@ -201,7 +205,7 @@ export async function generateAuditPacket(input: GenerateAuditPacketParams, opti
       assertAuthorityAndOutput();
     };
     assertInputsCurrent(); phase = "ledger-verify";
-    const integrity = ledgerIssuanceVerdict(await verifyLedgerIntegrity(params.workspace, { headAnchor: true })); // Preserve the existing microtask boundary; HP-56 head mark.
+    const integrity = await verifyLedgerForIssuance(params.workspace, issuance); // Preserve the existing microtask boundary; HP-56 head mark; operator trust.
     integritySelected = canonicalize(integrity); assertInputsCurrent();
     const entries: Array<{ path: string; bytes: Buffer; modifiedTs?: number }> = [];
     const evidenceJson = renderVerifierEvidenceJson(dataset);
@@ -287,6 +291,8 @@ export async function generateAuditPacket(input: GenerateAuditPacketParams, opti
       eventCount: number;
       chainInvalidCount: number;
       integrityOk: boolean;
+      /** What the signed packet attests about the live ledger: "verified", or why it is not (ledgerIssuanceVerdict). */
+      integrityStatus: string;
       files: AuditPacketFile[];
     } = {
       schemaVersion: 1,
@@ -296,6 +302,7 @@ export async function generateAuditPacket(input: GenerateAuditPacketParams, opti
       eventCount: dataset.eventCount,
       chainInvalidCount: dataset.chainInvalidCount,
       integrityOk: integrity.ok,
+      integrityStatus: integrity.ok ? "verified" : integrity.notClean ?? "failed",
       files: []
     };
 
@@ -337,7 +344,7 @@ export async function generateAuditPacket(input: GenerateAuditPacketParams, opti
     if (body.bytes === null || body.mode !== 0o644 || !body.bytes.equals(archive)) throw new Error("audit packet output differs from exact prepared bytes or mode");
     expectedOutput = own; outputAcknowledged = true; phase = "final-inputs"; assertInputsCurrent();
     result = { outFile, sha256: sha256Hex(archive), fileCount: entries.length, eventCount: dataset.eventCount,
-      chainInvalidCount: dataset.chainInvalidCount, integrityOk: integrity.ok };
+      chainInvalidCount: dataset.chainInvalidCount, integrityOk: integrity.ok, integrityStatus: manifest.integrityStatus, integrityErrors: integrity.errors };
   } catch (cause) { failed = true; primary = cause; }
   // No SQL transaction or publication lock spans any await. Close/setup effects are separate from the one output call.
   if (ledger !== null) { if (!failed) phase = "ledger-close"; ledgerCloseAttempted = true; try { ledger.close(); ledgerClosed = true; } catch (cause) { ledgerCloseFailed = true; closeCause = cause; } }

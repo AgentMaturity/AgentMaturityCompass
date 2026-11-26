@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ledgerExitCode } from "../src/cli-trust-flags.js";
 import { ledgerIssuanceVerdict } from "../src/ledger/ledgerIssuanceVerdict.js";
 import { nativeEvidenceVerdict } from "../src/studio/nativeTaskVerdict.js";
-import type { TrustContext } from "../src/trust/index.js";
+import type { IssuerAdmission, TrustContext } from "../src/trust/index.js";
 
 /**
  * A place that issues, exports or attests on a workspace ledger verdict has no acceptance flag, so it must withhold the
@@ -21,22 +21,52 @@ describe("the issuance verdict equals the CLI's exit-0 verdict", () => {
     { name: "payloads not evaluated", result: { ok: true, payloadsNotEvaluated: ["blob"] } },
     { name: "quarantined sessions", result: { ok: false, status: "verified-with-quarantine" as const, quarantinedSessions: ["s"], rollbackChecked: true } },
     { name: "identity changed", result: { ok: true, headAnchor: { checked: true, position: null, status: "identity-changed" as const } } },
-    { name: "anchor matched", result: { ok: true, headAnchor: { checked: true, position: 4, status: "matched" as const } } },
-    { name: "anchor unavailable", result: { ok: true, headAnchor: { checked: false, position: null, status: "no-mark" as const } } }
+    { name: "anchor matched", result: { ok: true, headAnchor: { checked: true, position: 4, status: "matched" as const }, sealDowngradeChecked: true, legacySeals: 0 } },
+    { name: "anchor unavailable", result: { ok: true, headAnchor: { checked: false, position: null, status: "no-mark" as const } } },
+    { name: "legacy seals unchecked", result: { ok: true, sealDowngradeChecked: false, legacySeals: 2 } }
   ];
-  it.each(cases)("$name", ({ result }) => {
-    const full = { ...result, errors: [] as string[], trustRoot: anchored };
-    expect(ledgerIssuanceVerdict(full).ok).toBe(ledgerExitCode(full, trust) === 0);
+  const refused = { status: "distrusted", source: "built-in-distrust" } as unknown as IssuerAdmission;
+  const roots = [
+    { root: "anchored", trustRoot: anchored },
+    { root: "unanchored (nobody pinned the monitor key)", trustRoot: { anchored: false, monitorFingerprint: "a".repeat(64), expectedFingerprint: null } },
+    { root: "self-trust (workspace-self is never anchored)", trustRoot: { anchored: false, monitorFingerprint: "a".repeat(64), expectedFingerprint: null,
+      monitorAdmission: { status: "admitted", source: "workspace-self" } as unknown as IssuerAdmission } },
+    { root: "distrusted monitor key", trustRoot: { anchored: false, monitorFingerprint: "a".repeat(64), expectedFingerprint: null, monitorAdmission: refused } }
+  ];
+  const flagSets = [{}, { requireHeadAnchor: true }, { requireSealCheck: true }, { requireHeadAnchor: true, requireSealCheck: true }];
+  const matrix = cases.flatMap(({ name, result }) => roots.flatMap(({ root, trustRoot }) =>
+    flagSets.map(flags => ({ label: `${name}, ${root}, ${JSON.stringify(flags)}`, result, trustRoot, flags }))));
+  it.each(matrix)("$label", ({ result, trustRoot, flags }) => {
+    const full = { ...result, errors: [] as string[], trustRoot };
+    const issued = ledgerIssuanceVerdict(full, flags);
+    expect(issued.ok).toBe(ledgerExitCode(full, trust, flags) === 0);
+    expect(issued.notClean === undefined).toBe(issued.ok);
+  });
+
+  it("review PoC M2: ok:true with an unanchored trust root no longer issues", () => {
+    const result = { ok: true, errors: [] as string[], trustRoot: { anchored: false, monitorFingerprint: "a".repeat(64), expectedFingerprint: null } };
+    const issued = ledgerIssuanceVerdict(result);
+    expect(issued.ok).toBe(false);
+    expect(issued.notClean).toBe("monitor-key-not-pinned");
+    expect(issued.errors[0]).toContain("AMC_EXPECTED_MONITOR_FINGERPRINT");
+    expect(ledgerExitCode(result, trust)).toBe(1);
+  });
+
+  it("required checks name themselves", () => {
+    const result = { ok: true, errors: [] as string[], trustRoot: anchored, headAnchor: { checked: false, position: null, status: "no-mark" as const } };
+    expect(ledgerIssuanceVerdict(result, { requireHeadAnchor: true }).notClean).toBe("head-anchor-unavailable");
+    expect(ledgerIssuanceVerdict({ ...result, sealDowngradeChecked: false, legacySeals: 1 }, { requireSealCheck: true }).notClean).toBe("seal-check-unavailable");
+    expect(ledgerIssuanceVerdict(result).ok).toBe(true);
   });
 
   it("names the status in its errors and leaves a clean verdict unchanged", () => {
-    const clean = { ok: true, errors: [] as string[] };
+    const clean = { ok: true, errors: [] as string[], trustRoot: anchored };
     expect(ledgerIssuanceVerdict(clean)).toBe(clean);
-    expect(ledgerIssuanceVerdict({ ok: true, errors: [], headAnchor: { checked: true, position: null, status: "identity-changed" } }).errors)
+    expect(ledgerIssuanceVerdict({ ok: true, errors: [], trustRoot: anchored, headAnchor: { checked: true, position: null, status: "identity-changed" } }).errors)
       .toEqual(["Not clean enough to rely on (head-anchor-identity-changed): this machine anchored a different workspace identity at this path."]);
-    expect(ledgerIssuanceVerdict({ ok: true, errors: [], payloadsNotEvaluated: ["b"] }).errors)
+    expect(ledgerIssuanceVerdict({ ok: true, errors: [], trustRoot: anchored, payloadsNotEvaluated: ["b"] }).errors)
       .toEqual(["Not clean enough to rely on (payloads-not-evaluated): some payloads were not evaluated (the vault holding their key is locked)."]);
-    expect(ledgerIssuanceVerdict({ ok: false, errors: ["q"], status: "verified-with-quarantine" as const }).errors)
+    expect(ledgerIssuanceVerdict({ ok: false, errors: ["q"], trustRoot: anchored, status: "verified-with-quarantine" as const }).errors)
       .toEqual(["q", "Not clean enough to rely on (verified-with-quarantine): sessions with missing records are quarantined."]);
   });
 

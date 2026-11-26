@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -19,6 +20,7 @@ function workspace(withLivenessRows: boolean): string {
   const root = mkdtempSync(join(tmpdir(), "amc-heartbeat-scoring-"));
   roots.push(root);
   initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(root); // the operator pins the monitor key recorded at creation
   const ledger = openLedger(root);
   try {
     ledger.startSession({ sessionId: "baseline", runtime: "unknown", binaryPath: "fixture", binarySha256: "fixture" });

@@ -13,6 +13,7 @@ import { canonicalize } from "../utils/json.js";
 import { canonicalSigningKey, SIGNING_ALGORITHMS, type SigningAlgorithm } from "../keys/algorithmPolicy.js";
 import { describePolicySigner, signDigestWithPolicy, signDigestWithPolicyAsync } from "../crypto/signing/signer.js";
 import { buildVerifierReport, checkDigestSignature, type IssuerAdmission, type TrustContext, type VerifierReportV1 } from "../trust/index.js";
+import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_CHAIN_SAMPLES = 24;
@@ -311,6 +312,13 @@ function prepareTrustCertificate(input: GenerateTrustCertificateInput) {
     throw new Error(`No sealed diagnostic run verifies for agent ${agentId}; refusing to sign a trust certificate (use --preview for an unsigned preview).`);
   }
   const evidenceHashChain = readEvidenceHashChain(workspace);
+  if (!input.preview) {
+    // M2-4: the certificate embeds a chain digest, so it is signed only on a fresh verdict the CLI would pass (signatures,
+    // trust, head anchor, payloads), never on the raw link walk above; a broken link refuses even before that verdict.
+    if (evidenceHashChain.brokenLinks > 0) throw new Error(`The evidence chain has ${evidenceHashChain.brokenLinks} broken link(s); refusing to sign a trust certificate.`);
+    const ledger = verifyLedgerForIssuance(workspace);
+    if (!ledger.ok) throw new Error(`The evidence ledger is not clean enough to certify; refusing to sign a trust certificate: ${ledger.errors.slice(0, 5).join("; ")}`);
+  }
 
   const policySigner = input.preview ? null : (() => {
     ensureSigningKeys(workspace);

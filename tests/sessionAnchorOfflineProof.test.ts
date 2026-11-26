@@ -1,4 +1,5 @@
 import { acceptHeadAsPerson, rotateWithoutCarry } from "./helpers/acceptHeadAsPerson.js";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,6 +48,7 @@ function newWorkspace(): string {
   process.env["AMC_VAULT_PASSPHRASE"] = PASS;
   const dir = newDir("amc-anchor-ws-");
   initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
 }
 
