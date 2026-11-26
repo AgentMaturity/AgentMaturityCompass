@@ -48,6 +48,7 @@ test("a session open when the backup was taken reads open as of createdTs: an IN
   expect(restored.warnings.filter((warning) => warning.startsWith("ledger:"))).toEqual([]);
   expect(restored.warnings).toContainEqual(expect.stringMatching(/^INFO: 1 session open: gw-open \(gateway; last signed activity \d+ min ago\)\. .*\(as of .+\)$/));
   expect(restored.trusted).toBe(true);
+  expect(restored.ledger).toEqual({ ok: true, status: "verified", errors: [] });
   expect(existsSync(warningFile)).toBe(false);
 });
 
@@ -55,6 +56,10 @@ test("a session already stale at createdTs is a missing seal, with the warning f
   const { restored, warningFile } = await restoreWithOpenGateway(GATEWAY_SESSION_STALE_AFTER_MS + 5 * 60_000);
   expect(restored.warnings).toContain("ledger: Session gw-open missing seal");
   expect(restored.trusted).toBe(false);
+  // The structured verdict, never inferred from warning text (backup restore exits 1 on it).
+  expect(restored.ledger.ok).toBe(false);
+  expect(restored.ledger.status).toBe("failed");
+  expect(restored.ledger.errors).toContain("Session gw-open missing seal");
   expect(readFileSync(warningFile, "utf8")).toContain("ledger: Session gw-open missing seal");
 });
 
@@ -62,4 +67,5 @@ test("an untrusted (--allow-unpinned) backup's createdTs is not a verification i
   const { restored } = await restoreWithOpenGateway(5 * 60_000, true);
   expect(restored.report.trusted).toBe(false);
   expect(restored.warnings).toContain("ledger: Session gw-open missing seal");
+  expect(restored.ledger.ok).toBe(false);
 });

@@ -180,7 +180,7 @@ Ed25519.
 
 ## Workspace self-trust
 
-`workspaceSelfTrust(workspace)` pins the workspace's own role keys for their role purposes (`monitor`: `ledger-row`, `receipt`; `auditor`: `artifact-seal`, `revocation-list`, `config-signature`; `lease`; `session`). It exists for internal round trips, such as an export re-checking what the workspace just signed. Its admissions carry source `workspace-self`, and reports built from it carry a warning saying they are a self-check. A workspace can sign its own configuration, so these keys never count as an independent issuer: `independent-attestation`, `evidence-authority` and `trust-list-root` are never admitted this way, and CLI and API verdicts must not use it.
+`workspaceSelfTrust(workspace)` pins the workspace's own role keys for their role purposes (`monitor`: `ledger-row`, `receipt`; `auditor`: `artifact-seal`, `revocation-list`, `config-signature`; `lease`; `session`). It exists for internal round trips, such as an export re-checking what the workspace just signed. Its admissions carry source `workspace-self`, and reports built from it carry a warning saying they are a self-check. A workspace can sign its own configuration, so these keys never count as an independent issuer: `independent-attestation`, `evidence-authority` and `trust-list-root` are never admitted this way, and CLI and API verdicts must not use it. No issuer of a packet, binder, proof, certificate, bundle or verified label uses it for the live ledger either (EVIDENCE_TRUST.md, "What issuers verify").
 
 ## Verifier report
 

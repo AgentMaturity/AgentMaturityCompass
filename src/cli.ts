@@ -9250,8 +9250,8 @@ withTrustFlags(backup
         console.log(`- ${warning}`);
       }
     }
-    if (!restored.ledgerVerified && !opts.acceptLedgerFailure) {
-      console.error(chalk.red("The restored copy's ledger did not verify (see ledger: above), so the restore is not a pass. Inspect it; a person who accepts it can rerun with --accept-ledger-failure."));
+    if (!restored.ledger.ok && !opts.acceptLedgerFailure) {
+      console.error(chalk.red(`The restored copy's ledger is not verified (${restored.ledger.status}), so the restore is not a pass. Inspect it; a person who accepts it can rerun with --accept-ledger-failure.`));
       process.exit(1);
     }
     exitIfUntrusted(restored.report);

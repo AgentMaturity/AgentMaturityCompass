@@ -12,7 +12,7 @@ import { sha256Hex } from "../../utils/hash.js";
 import { loadOpsPolicy, opsPolicyPath, opsPolicySigPath, opsPolicySchema, verifyOpsPolicySignature, verifyOpsPolicyBytes } from "../policy.js";
 import { currentTransparencyMerkleRoot, verifyTransparencyMerkle } from "../../transparency/merkleIndexStore.js";
 import { transparencySealSigPath, verifyTransparencyLog, appendTransparencyEntry, appendTransparencyEntryAsync } from "../../transparency/logChain.js";
-import { verifyLedgerIntegrity } from "../../ledger/ledger.js";
+import { verifyLedgerIntegrity } from "../../ledger/ledger.js"; import { ledgerIssuanceVerdict } from "../../ledger/ledgerIssuanceVerdict.js";
 import { openSessionsAt, verifyInstantFor } from "../../ledger/verifyAsOf.js";
 import { commitRestore } from "./restoreCommit.js";
 import { snapshotSqliteFiles, withoutSqliteSidecars } from "./sqliteSnapshot.js";
@@ -695,8 +695,8 @@ export async function restoreBackup(params: {
   replacedTo: string | null;
   trusted: boolean;
   warnings: string[];
-  /** Whether the restored copy's ledger verified (internal consistency as of the backup's time); false makes `backup restore` exit 1. */
-  ledgerVerified: boolean;
+  /** The restored copy's ledger as ledgerIssuanceVerdict reads it (as of the backup's time, operator's monitor pin); not ok makes `backup restore` exit 1. */
+  ledger: { ok: boolean; status: string; errors: string[] };
   report: VerifierReportV1;
 }> {
   const verify = verifyBackup({
@@ -735,9 +735,9 @@ export async function restoreBackup(params: {
       const stage = mkdtempSync(join(existed ? target : dirname(target), ".amc-restore-"));
       try {
         tarExtract(payloadTar, stage);
-        const warnings = await sealRestore(stage, target, verify.report, verify.manifest, params.backupFile);
+        const { warnings, ledger } = await sealRestore(stage, target, verify.report, verify.manifest, params.backupFile, params.trust);
         const replacedTo = commitRestore(stage, target, existed);
-        return { restoredTo: target, replacedTo, trusted: warnings.every(isInfo), warnings, ledgerVerified: !warnings.some((warning) => warning.startsWith("ledger: ")), report: verify.report };
+        return { restoredTo: target, replacedTo, trusted: warnings.every(isInfo), warnings, ledger, report: verify.report };
       } finally {
         rmSync(stage, { recursive: true, force: true });
       }
@@ -753,27 +753,23 @@ export async function restoreBackup(params: {
 const isInfo = (warning: string): boolean => warning.startsWith("INFO: ");
 
 /** Verifies the staged workspace and writes its restore warning, audit row and transparency entry, all inside `stage`. */
-async function sealRestore(stage: string, target: string, report: VerifierReportV1, manifest: BackupManifest, source: string): Promise<string[]> {
+async function sealRestore(stage: string, target: string, report: VerifierReportV1, manifest: BackupManifest, source: string,
+  trust: TrustContext): Promise<{ warnings: string[]; ledger: { ok: boolean; status: string; errors: string[] } }> {
   const warnings = report.trusted ? [] : untrustedReasons(report).map((reason) => `UNTRUSTED (--allow-unpinned): ${reason}`);
   const opsSig = verifyOpsPolicySignature(stage);
   if (!opsSig.valid) {
     warnings.push(`ops policy invalid after restore: ${opsSig.reason ?? "unknown"}`);
   }
   const tlog = verifyTransparencyLog(stage);
-  if (!tlog.ok) {
-    warnings.push(...tlog.errors.map((row) => `transparency: ${row}`));
-  }
+  if (!tlog.ok) warnings.push(...tlog.errors.map((row) => `transparency: ${row}`));
   const merkle = verifyTransparencyMerkle(stage);
-  if (!merkle.ok) {
-    warnings.push(...merkle.errors.map((row) => `merkle: ${row}`));
-  }
+  if (!merkle.ok) warnings.push(...merkle.errors.map((row) => `merkle: ${row}`));
   // D-INT-7: the restored ledger is verified as of the backup's createdTs, iff the backup verified as trusted.
   const now = verifyInstantFor({ signedTs: manifest.createdTs, admitted: report.trusted });
-  const ledger = await verifyLedgerIntegrity(stage, { now });
-  if (!ledger.ok) {
-    warnings.push(...ledger.errors.map((row) => `ledger: ${row}`));
-  }
-  const open = openSessionsAt(ledger, now);
+  // M2-5: the structured verdict every issuer uses (operator's pin, payloads, quarantine), never inferred from warning text.
+  const verdict = ledgerIssuanceVerdict(await verifyLedgerIntegrity(stage, { now, trust })), ledger = { ...verdict, status: verdict.ok ? "verified" : verdict.notClean ?? "failed" };
+  if (!ledger.ok) warnings.push(...ledger.errors.map((row) => `ledger: ${row}`));
+  const open = openSessionsAt(verdict, now);
   if (open) warnings.push(`INFO: ${open}`);
   const problems = warnings.filter((warning) => !isInfo(warning));
   if (problems.length > 0) {
@@ -787,7 +783,7 @@ async function sealRestore(stage: string, target: string, report: VerifierReport
     workspace: stage,
     auditType: "BACKUP_RESTORED",
     // M2-5: the record says what was and was not verified, so a restore over a failed ledger never reads as a clean one.
-    payload: { backupId: manifest.backupId, source, target, warnings: problems.length, verification: { backupSignatureTrusted: report.trusted, ledgerConsistent: ledger.ok, transparencyLog: tlog.ok, merkle: merkle.ok } },
+    payload: { backupId: manifest.backupId, source, target, warnings: problems.length, verification: { backupSignatureTrusted: report.trusted, ledger: ledger.status, transparencyLog: tlog.ok, merkle: merkle.ok } },
     severity: problems.length > 0 ? "HIGH" : "LOW"
   });
   appendTransparencyEntry({
@@ -796,5 +792,5 @@ async function sealRestore(stage: string, target: string, report: VerifierReport
     agentId: "system",
     artifact: { kind: "policy", id: manifest.backupId, sha256: manifest.payload.payloadSha256 }
   });
-  return warnings;
+  return { warnings, ledger: { ok: ledger.ok, status: ledger.status, errors: ledger.errors } };
 }

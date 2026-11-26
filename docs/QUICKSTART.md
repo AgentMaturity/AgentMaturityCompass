@@ -99,7 +99,7 @@ amc --agent default agent-loop run "Check recording with a local demonstration."
 amc agent-loop verify <session-id> --expect-monitor <monitor sha256>   # 3. verify the recorded evidence (the run prints the session id)
 ```
 
-Since P0-09, verification fails when the ledger is unanchored: the monitor key lives inside the workspace, so a verdict anchored only to it shows internal consistency, not authorship. Pin the fingerprint you recorded with `--expect-monitor` (or `AMC_EXPECTED_MONITOR_FINGERPRINT`); `--allow-unanchored` gives an integrity-only result with exit code 2.
+Since P0-09, verification fails when the ledger is unanchored: the monitor key lives inside the workspace, so a verdict anchored only to it shows internal consistency, not authorship. Pin the fingerprint you recorded with `--expect-monitor` (or `AMC_EXPECTED_MONITOR_FINGERPRINT`); `--allow-unanchored` gives an integrity-only result with exit code 2. The same pin is what lets AMC issue anything positive about the workspace (audit packets, binders, session proofs, bundles, certificates, verified reports): export `AMC_EXPECTED_MONITOR_FINGERPRINT=<monitor sha256>` in your shell, and a workspace without it gets refusals that name this step (see [EVIDENCE_TRUST.md](EVIDENCE_TRUST.md), "What issuers verify").
 
 The `export` line is optional in your own terminal. If `AMC_VAULT_PASSPHRASE` is not set
 there, `amc init --minimal` generates a passphrase and remembers it on this computer

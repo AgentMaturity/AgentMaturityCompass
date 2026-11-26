@@ -78,43 +78,152 @@ describe("the issuance verdict equals the CLI's exit-0 verdict", () => {
   });
 });
 
-/** Every file that calls a ledger or agent-run verifier, and what it does with a not-clean verdict. */
-const ISSUES = "issues a positive result: wraps the verdict in ledgerIssuanceVerdict";
-const DECISIONS: Record<string, { decision: string; mustContain?: string }> = {
-  "src/transparency/sessionAnchorProof.ts": { decision: ISSUES, mustContain: "ledgerIssuanceVerdict(" },
-  "src/evidence/auditPacket.ts": { decision: ISSUES, mustContain: "ledgerIssuanceVerdict(" },
-  "src/audit/binderCollector.ts": { decision: ISSUES, mustContain: "ledgerIssuanceVerdict(" },
-  "src/assurance/assuranceRunner.ts": { decision: ISSUES, mustContain: "ledgerIssuanceVerdict(" },
-  "src/redteam/runner.ts": { decision: ISSUES, mustContain: "ledgerIssuanceVerdict(" },
-  "src/diagnostic/runner.ts": { decision: ISSUES, mustContain: "ledgerIssuanceVerdict(" },
-  "src/agent/runReport.ts": { decision: "defines verifyAgentRun(s): head mark always on; ok is false for a changed identity", mustContain: "\"identity-changed\"" },
-  "src/a4/assembleBuild.ts": { decision: "A4 Review: erasure findings and a changed identity read as not verified", mustContain: "\"identity-changed\"" },
-  "src/harness/harnessCli.ts": { decision: "harness verify: refuses a run that does not verify or has a changed identity", mustContain: "\"identity-changed\"" },
-  "src/compliance/validationSessions.ts": { decision: "validation package: keeps only runs with ok (false for every not-clean verdict) and names why", mustContain: "\"identity-changed\"" },
-  "src/lifecycle/monitoringEvidence.ts": { decision: "monitoring: accepts only runs verifyAgentRuns reports ok" },
-  "src/studio/nativeTaskVerdict.ts": { decision: "Studio Close and verify: verified only on ok; a changed identity is named", mustContain: "\"identity-changed\"" },
-  "src/cli.ts": { decision: "amc verify, verify all, evidence verify: the CLI verdict functions (ledgerExitCode, verifyAllExit)" },
-  "src/cli-session-commands.ts": { decision: "session verify uses ledgerExitCode; session replay refuses a failed chain and reads only" },
-  "src/cli/agentLoopVerification.ts": { decision: "agent-loop verify: agentRunExitCode" },
-  "src/verify/verifyAll.ts": { decision: "verify all: status and headAnchor go to verifyAllExit" },
-  "src/ledger/ledgerVerification.ts": { decision: "defines the verifiers" },
-  "src/index.ts": { decision: "re-exports the verifier" },
-  "src/agent/index.ts": { decision: "re-exports the verifier" },
-  "src/ledger/ledger.ts": { decision: "re-exports the verifier" },
-  "src/a4/spec/assemble.ts": { decision: "words only (names the verifier in a label)" },
-  "src/a4/stages/assemble.ts": { decision: "words only (names the verifier in a description)" },
-  "src/assurance/certificate.ts": { decision: "verifies a carried ledger copy in a staging folder: no machine mark applies; a failure is an error" },
-  "src/bundles/bundle.ts": { decision: "verifies an extracted bundle in a staging folder: no machine mark applies; a failure is an error" },
-  "src/ops/backup/backupEngine.ts": { decision: "verifies a staged backup copy: no machine mark applies; a failure is an error" },
-  "src/actions/actionEvidenceCoverage.ts": { decision: "coverage metric: not evaluated on a failed chain; issues no verdict" },
-  "src/kernel/services/evidenceServices.ts": { decision: "returns the raw verdict to its caller" },
-  "src/ledger/verifyRepair.ts": { decision: "repair tool: reads the verdict before repairing" },
-  "src/migration/legacy/scan.ts": { decision: "migration scan: a gate on the raw verdict, issues nothing" },
-  "src/ops/retention/retentionEngine.ts": { decision: "retention: reports verification errors after pruning" },
-  "src/unified/unifiedSurfaceInspection.ts": { decision: "inspection display: shows not-evaluated payloads separately (B1), issues nothing" },
-  "src/session/sessionCompactionWorkflow.ts": { decision: "writer gate: the head anchor never makes a writer refuse (by design)" },
-  "src/session/sessionResume.ts": { decision: "writer gate: the head anchor never makes a writer refuse (by design)" },
-  "src/session/sessionRecovery.ts": { decision: "writer gate: the head anchor never makes a writer refuse (by design)" }
+/**
+ * Every place that issues, labels or publishes something about a ledger or run, found by what it produces, not only by
+ * who calls two verifier functions, so a wrapper cannot hide one:
+ * - verifier: calls a ledger or agent-run verifier, or a wrapper of one (verifyLedgerForIssuance, ledgerIssuanceVerdict);
+ * - transparency: appends a transparency entry (a published claim);
+ * - positive: sets `verified: true`, `verificationPassed`/`integrityOk`/`ledgerVerified: true`, `verification: "verified"`
+ *   or the red-team SIGNED_VALID label on an output;
+ * - signs-evidence: signs (artifact-seal, policy signer, run hash, bundle manifest) in a file that reads ledger evidence.
+ * Each entry carries a decision and the reason for it; `mustContain` checks the decision is in the code.
+ */
+type Decision = { decision: string; reason: string; mustContain?: string };
+const ISSUES = "issues on verifyLedgerForIssuance: the live store, this machine's head mark, the operator's trust context and the issuance checks";
+const issues = (reason: string): Decision => ({ decision: ISSUES, reason, mustContain: "verifyLedgerForIssuance(" });
+const PUBLISHED = "records that a signed policy, configuration or plan was published, applied or requested";
+const published = (what: string): Decision => ({ decision: PUBLISHED, reason: `${what}; the entry claims nothing about the ledger's integrity` });
+const ROW_PROVENANCE = "row or source provenance: `verified: true` means one signature or one source was checked, never a ledger verdict";
+const provenance = (what: string): Decision => ({ decision: ROW_PROVENANCE, reason: what });
+const WRITER = "writer gate: the head anchor never makes a writer refuse (by design); it issues nothing";
+const FRESHNESS = "NOT FIXED (freshness gap): carries an integrity index or label a diagnostic run computed under the issuance verdict when the run was made; not re-verified at export";
+const stale = (what: string): Decision => ({ decision: FRESHNESS, reason: what });
+
+const DECISIONS: Record<string, Decision> = {
+  // Issuers that now verify the live ledger themselves.
+  "src/transparency/sessionAnchorProof.ts": issues("session proof bundle: refuses on a not-clean verdict"),
+  "src/transparency/sessionAnchor.ts": issues("amc session anchor: the SESSION_ROOT entry is refused on a not-clean verdict"),
+  "src/evidence/auditPacket.ts": issues("audit packet: one trust context for both verdicts; the signed manifest carries integrityStatus and the CLI exits 1 when not verified"),
+  "src/audit/binderCollector.ts": issues("audit binder: the ledgerHashChainValid fact is verified only on a clean verdict and otherwise names why"),
+  "src/assurance/assuranceRunner.ts": issues("assurance run: no longer workspace self-trust; verifyAssuranceRun reads the caller's pinned trust"),
+  "src/redteam/runner.ts": issues("red-team run: SIGNED_VALID only on a clean verdict; no longer workspace self-trust"),
+  "src/diagnostic/runner.ts": issues("diagnostic run: VALID and verificationPassed only on a clean verdict; an unpinned key is FLAG_LEDGER_UNPINNED, not tamper"),
+  "src/cert/trustCertificate.ts": issues("trust certificate: refuses a broken link before the verdict, then a not-clean verdict (M2-4)"),
+  "src/bundles/bundle.ts": issues("bundle export: refuses before the manifest signature, attestation and BUNDLE_EXPORTED entry; bundle verify checks a staged copy with no machine mark"),
+  "src/lifecycle/monitoringEvidence.ts": issues("monitoring and post-market reports: no session counts as verified without a clean whole-ledger verdict; run checks use the operator's trust"),
+  "src/compliance/validationSessions.ts": issues("validation package: suite and operations rows need a clean verdict under the trust its evidenceKeys record"),
+  "src/evolve/evolveBundle.ts": issues("evolve export: refuses on a not-clean verdict; reconcileBundle's verified: true is the importer reading the export-time check"),
+  "src/passport/passportCollector.ts": issues("passport: VERIFIED also needs a clean verdict now (LEDGER_NOT_CLEAN otherwise)"),
+  "src/passport/passportApi.ts": issues("badge: a cached VERIFIED passport shows INFO while the live ledger does not pass; passport entries record their own events"),
+  "src/domains/conformance/conformanceRun.ts": issues("conformance run: stored assurance reports are reused only after a clean verdict"),
+  "src/ledger/issuanceVerification.ts": issues("defines the issuer verdict"),
+  // Issuers that reach the verdict through another issuer.
+  "src/assurance/certificate.ts": { decision: "issues through exportEvidenceBundle, which verifies the live ledger first; the exported copy is then re-checked under workspace self-trust as a documented round trip", reason: "CERT_ISSUED follows only a refused-or-clean export", mustContain: "exportEvidenceBundle(" },
+  // Run verifiers and their consumers.
+  "src/agent/runReport.ts": { decision: "defines verifyAgentRun(s): ok is false for a changed identity and while payloads were not evaluated", reason: "M2-3", mustContain: "payloadsNotEvaluated.length === 0" },
+  "src/a4/assembleBuild.ts": { decision: "A4 Review: erasure, a changed identity and unevaluated payloads read as not verified, named", reason: "M2-3", mustContain: "\"payloads-not-evaluated\"" },
+  "src/harness/harnessCli.ts": { decision: "harness verify: refuses a changed identity; unevaluated payloads exit 3", reason: "M2-3", mustContain: "payloadsNotEvaluated" },
+  "src/cli/agentLoopVerification.ts": { decision: "agent-loop verify: agentRunExitCode (not-evaluated payloads exit 3)", reason: "M2-3" },
+  "src/studio/nativeTaskVerdict.ts": { decision: "Studio Close and verify: verified only on ok (now false with unevaluated payloads); a changed identity is named", reason: "the distinct Studio status is not done: src/studio is outside this lane", mustContain: "\"identity-changed\"" },
+  // CLI verdicts.
+  "src/ledger/ledgerIssuanceVerdict.ts": { decision: "defines ledgerVerdictCode, shared by the CLI and every issuer", reason: "parity by construction" },
+  "src/cli-trust-flags.ts": { decision: "ledgerExitCode prints around ledgerVerdictCode", reason: "parity by construction", mustContain: "ledgerVerdictCode(" },
+  "src/cli.ts": { decision: "amc verify, verify all, evidence verify: the CLI verdict functions (ledgerExitCode, verifyAllExit)", reason: "the CLI verdict itself" },
+  "src/cli-session-commands.ts": { decision: "session verify uses ledgerExitCode; session replay refuses a failed chain and reads only", reason: "the CLI verdict itself" },
+  "src/verify/verifyAll.ts": { decision: "verify all: status and headAnchor go to verifyAllExit", reason: "the CLI verdict itself" },
+  "src/ledger/ledgerVerification.ts": { decision: "defines the verifiers", reason: "source of every verdict" },
+  "src/index.ts": { decision: "re-exports the verifier", reason: "no output of its own" },
+  "src/agent/index.ts": { decision: "re-exports the verifier", reason: "no output of its own" },
+  "src/ledger/ledger.ts": { decision: "re-exports the verifier; signs rows and run hashes as the writer", reason: "the writer, not an issuer of verdicts" },
+  "src/a4/spec/assemble.ts": { decision: "words only (names the verifier in a label)", reason: "no output" },
+  "src/a4/stages/assemble.ts": { decision: "words only (names the verifier in a description)", reason: "no output" },
+  // Verdicts that issue nothing positive.
+  "src/ops/backup/backupEngine.ts": { decision: "backup restore verifies the staged copy (no machine mark applies); BACKUP_RESTORED records the structured ledgerIssuanceVerdict status and the CLI exits 1 on a ledger failure unless a person passes --accept-ledger-failure", reason: "M2-5", mustContain: "ledgerIssuanceVerdict(await verifyLedgerIntegrity(stage" },
+  "src/ops/retention/retentionEngine.ts": { decision: "retention verify: not ok with unevaluated payloads", reason: "M2-5", mustContain: "payloadsNotEvaluated" },
+  "src/ops/retention/retentionRun.ts": { decision: "retention run: records the prune it made (RETENTION entry) and signs its segment manifests", reason: "a record of an action on the ledger, not a verdict about it" },
+  "src/actions/actionEvidenceCoverage.ts": { decision: "coverage metric: not evaluated on a failed chain; issues no verdict", reason: "a metric" },
+  "src/kernel/services/evidenceServices.ts": { decision: "returns the raw verdict to its caller", reason: "no output of its own" },
+  "src/ledger/verifyRepair.ts": { decision: "repair tool: reads the verdict before repairing", reason: "issues nothing" },
+  "src/migration/legacy/scan.ts": { decision: "migration scan: a gate on the raw verdict, issues nothing", reason: "issues nothing" },
+  "src/unified/unifiedSurfaceInspection.ts": { decision: "inspection display: shows not-evaluated payloads separately (B1), issues nothing", reason: "display only" },
+  "src/session/sessionCompactionWorkflow.ts": { decision: WRITER, reason: "writer" },
+  "src/session/sessionResume.ts": { decision: WRITER, reason: "writer" },
+  "src/session/sessionRecovery.ts": { decision: WRITER, reason: "writer" },
+  // Transparency entries about published policies, plans and artefacts.
+  "src/a4/a4Binder.ts": { decision: "A4 binder: its verifier/report.json is the standalone verifier's build-time report against the builder's trust list, and the packet says so", reason: "labelled with what it attests" },
+  "src/a4/a4Transparency.ts": published("A4 package signed"),
+  "src/a4/stages/activate.ts": published("A4 activation"),
+  "src/a4/a4Store.ts": { decision: "A4 store signs its own records (packages, builds); verdicts come from assembleBuild", reason: "records, not a ledger verdict" },
+  "src/approvals/approvalPolicyEngine.ts": published("approval policy signed"),
+  "src/assurance/assuranceControlPlane.ts": published("assurance policy applied, waiver requested"),
+  "src/assurance/assuranceWaiverPublication.ts": published("assurance waiver active or revoked"),
+  "src/audit/auditApi.ts": published("audit map or policy applied"),
+  "src/audit/evidenceRequestStore.ts": published("audit evidence request created or changed"),
+  "src/bench/benchApi.ts": stale("bench publication carries the bench artefact's run-derived numbers"),
+  "src/bench/benchArtifact.ts": stale("bench artefact built from stored runs"),
+  "src/bench/benchComparer.ts": published("bench comparison created from bench artefacts"),
+  "src/benchmarks/benchExport.ts": stale("benchmark export carries a stored run's integrityIndex"),
+  "src/bom/bomVerifier.ts": published("BOM signed"),
+  "src/bootstrap/bootstrap.ts": published("bootstrap completed"),
+  "src/bridge/bridgeServer.ts": published("prompt pack enforced or an override attempt"),
+  "src/cgx/cgxApi.ts": published("context graph pack created"),
+  "src/cgx/cgxBuilder.ts": published("context graph created"),
+  "src/ci/gatePolicyPublication.ts": published("gate policy signed"),
+  "src/enforce/actionEvidenceLogic.ts": published("action policy evidence logic applied or rolled back"),
+  "src/enforce/scopeTemplates.ts": published("policy scope template applied"),
+  "src/experiments/experimentRunner.ts": stale("experiment record built from stored runs"),
+  "src/forecast/forecastEngine.ts": published("forecast or advisory created, policy updated"),
+  "src/keys/anchorLog.ts": published("key anchor recorded"),
+  "src/mechanic/executionEngine.ts": published("mechanic plan approval requested"),
+  "src/mechanic/mechanicApi.ts": published("mechanic plan events"),
+  "src/org/orgCommitments.ts": published("organisation commitments"),
+  "src/org/orgEngine.ts": stale("organisation scorecard carries stored runs' integrity indexes"),
+  "src/outcomes/outcomeContractEngine.ts": published("outcome contract signed"),
+  "src/outcomes/outcomeReport.ts": stale("outcome report built from recorded outcome events"),
+  "src/outcomes/outcomeCli.ts": stale("outcome commands sign reports from recorded outcome events"),
+  "src/passport/passportArtifact.ts": { decision: "passport created or exported: the artefact comes from passportCollector, which applies the fresh verdict", reason: "issues through passportCollector" },
+  "src/plugins/pluginApi.ts": published("plugin installed or changed"),
+  "src/policyPacks/packApply.ts": published("policy pack applied"),
+  "src/prompt/promptPackApi.ts": published("prompt pack created, policy applied or a lint failure"),
+  "src/standard/standardApi.ts": published("standard schemas generated or checked"),
+  "src/storage/blobs/blobCli.ts": published("blob re-encryption batch"),
+  "src/transformation/transformAttestations.ts": published("transformation task attested"),
+  "src/transformation/transformPlanner.ts": published("transformation plan or map"),
+  "src/transformation/transformTracker.ts": published("transformation plan updated"),
+  "src/transparency/configWitness.ts": published("configuration witness"),
+  "src/transparency/logChain.ts": { decision: "defines appendTransparencyEntry", reason: "the writer" },
+  "src/transparency/transparencyMerkleCli.ts": published("Merkle tree migrated"),
+  "src/value/valueApi.ts": published("value contract, event or policy"),
+  // Signers in files that read ledger evidence.
+  "src/artifact/artifactProvenance.ts": { decision: "artefact provenance: signs what it recorded and returns its own verification result", reason: "a record of an artefact, not a ledger verdict" },
+  "src/budgets/budgets.ts": { decision: "budget configuration signer", reason: "configuration, not a ledger verdict" },
+  "src/fleet/trustComposition.ts": stale("fleet trust composition carries stored runs' integrity indexes"),
+  "src/incidents/oversightRecord.ts": { decision: "oversight record: refuses to append on a failed chain", reason: "a record, refuses on failure" },
+  "src/ingest/ingest.ts": { decision: "ingest signs what it ingests as ledger rows", reason: "the writer" },
+  "src/operator/reviewPacket.ts": { decision: "review packet: its verifier report is the build-time report against the builder's trust list, and the packet says so", reason: "labelled with what it attests" },
+  "src/runtime/changeEnvelope.ts": { decision: "change envelope signer", reason: "a record of a change, not a ledger verdict" },
+  "src/runtime/killSwitch.ts": { decision: "kill switch state signer", reason: "a control record, not a ledger verdict" },
+  "src/storage/workspaceRecordStore.ts": { decision: "workspace record signer", reason: "a record, not a ledger verdict" },
+  "src/time/checkpoint.ts": { decision: "time checkpoint signer", reason: "a time record, not a ledger verdict" },
+  // Row or source provenance labels.
+  "src/api/consoleReadRoutes2.ts": { decision: "console list of A4 packages: verified means the package signature verified", reason: "package signature, not a ledger verdict" },
+  "src/assurance/executed/evidence.ts": provenance("executed assurance row provenance"),
+  "src/audit/validationPackage.ts": { decision: "validation package references: labelled verified only from the collection validationSessions gates on the fresh verdict", reason: "issues through validationSessions" },
+  "src/catalog/evidence/mappingAdapter.ts": provenance("catalog evidence item provenance"),
+  "src/catalog/evidence/types.ts": provenance("the provenance type"),
+  "src/claims/evidenceProvenance.ts": provenance("a row signed by a trust-list key"),
+  "src/compliance/validationControlEvidence.ts": { decision: "validation control references: labelled verified only from the gated collection", reason: "issues through validationSessions" },
+  "src/domains/deep/health.ts": provenance("a regulation source was read"),
+  "src/domains/deep/wealth.ts": provenance("a regulation source was read"),
+  "src/domains/operatingProfiles/operatingProfileSources.ts": provenance("a source was read"),
+  "src/enforce/formalVerification.ts": provenance("a formal property check result"),
+  "src/incidents/regulatoryClocksTable.ts": provenance("a regulation source was read"),
+  "src/integrations/source/sourceIntakeCli.ts": provenance("an intake policy signature verified"),
+  "src/leases/regulatedProfile.ts": provenance("a lease profile signature verified"),
+  "src/redteam/redteamStore.ts": { decision: "reads a stored red-team report: accepts only SIGNED_VALID, which the runner gives only on a clean verdict", reason: "consumer of the runner's label" },
+  "src/score/mutualVerification.ts": provenance("a mutual signature check"),
+  "src/shield/conversationIntegrity.ts": provenance("a conversation hash check"),
+  "src/vault/zkPrivacy.ts": provenance("a proof check")
 };
 
 function sourceFiles(dir: string): string[] {
@@ -125,17 +234,34 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-describe("every caller of the ledger and agent-run verifiers has a decision", () => {
-  const root = join(__dirname, "..");
-  const callers = sourceFiles(join(root, "src")).filter(path => readFileSync(path, "utf8").split("\n")
-    .some(line => /^\s*[^/* ]/.test(line) && /\b(verifyLedgerIntegrity|verifyAll|verifyAgentRuns?|verifyNativeSessionContinuation)\b/.test(line)))
-    .map(path => relative(root, path)).sort();
+const VERIFIER = /\b(verifyLedgerIntegrity|verifyAll|verifyAgentRuns?|verifyNativeSessionContinuation|verifyLedgerForIssuance|ledgerIssuanceVerdict|issuanceContext|ledgerVerdictCode)\b/;
+const TRANSPARENCY = /\bappendTransparencyEntry\s*\(/;
+const POSITIVE = /\b(verified|verificationPassed|integrityOk|ledgerVerified)\s*:\s*true\b|verification\s*:\s*"verified"|"SIGNED_VALID"/;
+const SIGNS = /\b(signWithPurposeKey|signDigestWithPolicy|signDigestWithPolicyAsync|signRunHash|createManifestSignature)\s*\(/;
+const EVIDENCE = /\b(openLedger|loadRunReport|latestTrustedRun|loadLatestRunSnapshot|readSessionRootDescriptor|getAllEvents)\b|evidence_events|evidence\.sqlite/;
 
-  it("lists exactly the current callers", () => {
-    expect(callers).toEqual(Object.keys(DECISIONS).sort());
+describe("every issuer, found by what it produces, has a decision and a reason", () => {
+  const root = join(__dirname, "..");
+  const producers = sourceFiles(join(root, "src")).filter(path => {
+    // Code lines only: no comments, no imports (an import alone produces nothing).
+    const code = readFileSync(path, "utf8").split("\n").filter(line => /^\s*[^/* ]/.test(line) && !/^\s*import\s/.test(line)).join("\n");
+    return VERIFIER.test(code) || TRANSPARENCY.test(code) || POSITIVE.test(code) || (SIGNS.test(code) && EVIDENCE.test(code));
+  }).map(path => relative(root, path)).sort();
+
+  it("lists exactly the current producers", () => {
+    expect(producers).toEqual(Object.keys(DECISIONS).sort());
+  });
+
+  it("every entry carries a decision and a reason", () => {
+    for (const [path, entry] of Object.entries(DECISIONS)) expect([path, entry.decision.length > 0 && entry.reason.length > 0]).toEqual([path, true]);
   });
 
   it.each(Object.entries(DECISIONS).filter(([, entry]) => entry.mustContain !== undefined))("%s applies its decision in code", (path, entry) => {
     expect(readFileSync(join(root, path), "utf8")).toContain(entry.mustContain);
+  });
+
+  it("a wrapper cannot hide an issuer: a file whose only verdict comes through verifyLedgerForIssuance is still listed", () => {
+    expect(producers).toContain("src/transparency/sessionAnchor.ts");
+    expect(producers).toContain("src/passport/passportApi.ts");
   });
 });
