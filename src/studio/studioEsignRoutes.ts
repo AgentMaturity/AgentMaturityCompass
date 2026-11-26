@@ -80,7 +80,7 @@ function transportRefusal(ctx: StudioEsignContext): string | null {
 /** The statement for one decision, from the one builder the CLI uses (draftEsignature, signingStatement). */
 function statementFor(workspace: string, signer: Signer, request: ApprovalRequestRecord, decision: ApprovalDecisionKind, reason: string, meaning: string) {
   const requirement = esignRequiredFor(request, decision) ? request.esignRequirement! : null;
-  return { requirement, signing: draftEsignature({ workspace, principal: signer, meaning, record: approvalDecisionRecord(request, decision, reason), request,
+  return { requirement, signing: draftEsignature({ workspace, principal: signer, meaning, record: approvalDecisionRecord(request, decision, reason), request, reason,
     requirement, selector: null }) };
 }
 

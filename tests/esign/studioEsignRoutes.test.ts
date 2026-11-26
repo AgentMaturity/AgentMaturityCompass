@@ -137,9 +137,11 @@ describe("signing statement", () => {
     const got = await call({ method: "GET", path: statementPath(request), query: { decision: "APPROVE_EXECUTE", meaning: "approval" } });
     const cli = draftEsignature({ workspace: fx.workspace, principal: { userId: fx.approver.userId, username: "approver", roles: ["APPROVER"] },
       meaning: "approval", record: approvalDecisionRecord(request, "APPROVE_EXECUTE", studioDecisionReason("APPROVE_EXECUTE", undefined)),
-      request, requirement: request.esignRequirement!, selector: null });
+      request, requirement: request.esignRequirement!, selector: null, reason: studioDecisionReason("APPROVE_EXECUTE", undefined) });
     expect(got.status).toBe(200);
     expect(got.body.statement).toBe(cli.statement);
+    // Review M3-3: the person reads the reason itself, not only its digest.
+    expect(got.body.statement).toContain(`  reason: ${studioDecisionReason("APPROVE_EXECUTE", undefined)}`);
     expect(got.body.statementSha256).toBe(sha256Hex(cli.statement));
     expect(got.body.statement).toContain("Signer: Ada Approver (approver)");
     expect(got.headers["cache-control"]).toBe("no-store");

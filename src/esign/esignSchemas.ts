@@ -77,6 +77,8 @@ export const esignatureSchema = z.strictObject({
   }),
   signedAt: z.iso.datetime(),
   statementSha256: hexDigestSchema,
+  /** The statement format the person read (review M3-3): absent is version 1, verified under its own rule; 2 shows the reason and the call arguments. */
+  statementVersion: z.literal(2).optional(),
   reauth: z.strictObject({
     method: z.literal("password"),
     identification: z.literal("session"),

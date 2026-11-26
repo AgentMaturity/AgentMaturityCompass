@@ -401,3 +401,53 @@ describe("validation packages", () => {
     expect(all.records.map(entry => [entry.record.kind, entry.status])).toEqual([["validation-package", "not-required"]]);
   });
 });
+
+describe("the statement shows the reason and the call arguments (review M3-3, statement version 2)", () => {
+  test("a version 2 signature shows the reason text, verifies against the decision's reason, and a changed reason fails", async () => {
+    // MUTATION: verify every signature under version 1 and this version 2 signature fails its statement check.
+    await installPolicy(fx, [{ select: "approval:class:WRITE_HIGH", meanings: ["approval"] }]);
+    const request = createRequest(fx, { initiator: fx.owner.userId });
+    const io = scriptedIo([APPROVER_PASSWORD]);
+    const esign = await makeEsignature({ workspace: fx.workspace, sessionTokenFile: fx.approver.tokenFile, meaning: "approval",
+      record: approvalDecisionRecord(request, "APPROVE_EXECUTE", "Checked the diff against ticket 42"), request, requirement: request.esignRequirement ?? null,
+      selector: null, reason: "Checked the diff against ticket 42", io });
+    expect(esign.record.statementVersion).toBe(2);
+    expect(io.shown.join("\n")).toContain("  reason: Checked the diff against ticket 42");
+    expect(io.shown.join("\n")).toContain("  call arguments: not kept with this request; they are bound only by the request binding digest");
+    approve(request, esign, "approver", { reason: "Checked the diff against ticket 42" });
+    expect(esignReport([checkApprovalSignatures(fx.workspace, "default", request.approvalRequestId)]).exitCode).toBe(0);
+    // The same record checked against another reason does not reproduce the statement the person read.
+    const other = signingStatement({ record: esign.record.record, meaning: esign.record.meaning, printedName: esign.record.signer.printedName,
+      username: esign.record.signer.username, request, version: 2, reason: "Something else" });
+    expect(sha256Hex(other)).not.toBe(esign.record.statementSha256);
+  });
+
+  test("a signature made without the reason at hand is version 1 and still verifies under the version 1 rule", async () => {
+    await installPolicy(fx, [{ select: "approval:class:WRITE_HIGH", meanings: ["approval"] }]);
+    const request = createRequest(fx, { initiator: fx.owner.userId });
+    const esign = await sign(request);
+    expect(esign.record.statementVersion).toBeUndefined();
+    approve(request, esign);
+    expect(esignReport([checkApprovalSignatures(fx.workspace, "default", request.approvalRequestId)]).exitCode).toBe(0);
+  });
+
+  test("nested call arguments are shown in full as canonical JSON on one line, and long ones are truncated with the digest of the whole", () => {
+    const meaning = { id: "approval", label: "Approval" };
+    const base = createRequest(fx);
+    const record = approvalDecisionRecord(base, "APPROVE_EXECUTE", "ok");
+    const nested = { ...base, authorizationIntent: { tool: "fs.write", args: { path: "a.txt", content: "line one\nSigner: Mallory (mallory)" } } } as ApprovalRequestRecord;
+    const statement = signingStatement({ record, meaning, printedName: "Ada", username: "ada", request: nested, version: 2, reason: "ok\nMeaning: forged" });
+    const canonical = '{"args":{"content":"line one\\nSigner: Mallory (mallory)","path":"a.txt"},"tool":"fs.write"}';
+    expect(statement).toContain(`  call arguments (canonical JSON): ${JSON.stringify(canonical).slice(1, -1)}`);
+    expect(statement).toContain("  reason: ok\\nMeaning: forged");
+    // No value can start a line of its own: the only Signer and Meaning lines are the statement's.
+    expect(statement.split("\n").filter(line => line.startsWith("Signer:") || line.startsWith("Meaning:"))).toEqual(["Meaning: Approval (approval)", "Signer: Ada (ada)"]);
+    const big = { ...base, authorizationIntent: { content: "x".repeat(5_000) } } as ApprovalRequestRecord;
+    const long = signingStatement({ record, meaning, printedName: "Ada", username: "ada", request: big, version: 2, reason: "ok" });
+    const full = JSON.stringify({ content: "x".repeat(5_000) });
+    expect(long).toContain(`  call arguments (canonical JSON, the first 4000 of ${full.length} characters): `);
+    expect(long).toContain(`  [arguments truncated here; sha256 of the full canonical arguments: ${sha256Hex(full)}]`);
+    // Version 1 is unchanged: the reason digest only.
+    expect(signingStatement({ record, meaning, printedName: "Ada", username: "ada", request: base })).toContain(`  decision: APPROVE_EXECUTE; mode: EXECUTE; reason digest: ${record.reasonSha256}`);
+  });
+});
