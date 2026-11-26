@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import { readHighWater, recordHighWater, workspaceScope } from "../../src/keys/highWater.js";
 import { rotateMonitorKeyInVault } from "../../src/keys/purposeKeys.js";
 import { acceptOlderLedgerHead } from "../../src/session/ledgerHeadAcceptance.js";
@@ -5,18 +6,26 @@ import { workspaceIdentity } from "../../src/session/ledgerHeadAnchor.js";
 import { clearAgentMarkersForTest } from "./agentMarkers.js";
 
 /**
- * HP-56: a new ledger-row key (a provider binding, a rotation) changes the workspace identity this machine anchored at
- * the path, and verification reads it as not clean until a person accepts it. Tests that bind a key on purpose accept it
- * here (agent markers stay cleared until the test unstubs its environment), as the owner would with `amc session accept-head --reason`, with a terminal and no agent marker.
+ * `amc session accept-head` as it runs at a terminal: no agent marker, a TTY on stdin, and the vault passphrase typed at
+ * its own prompt (HP-56 review F2: never taken from AMC_VAULT_PASSPHRASE, which is unset for the call and put back).
  */
-export async function acceptHeadAsPerson(workspace: string, reason: string): Promise<void> {
+export async function acceptAtTerminal(workspace: string, reason: string,
+  confirm: (lines: readonly string[]) => Promise<boolean> = async () => true): ReturnType<typeof acceptOlderLedgerHead> {
   clearAgentMarkersForTest();
+  const passphrase = process.env.AMC_VAULT_PASSPHRASE ?? "";
   const isTty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
   Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
-  try { await acceptOlderLedgerHead(workspace, reason, async () => true); }
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  try { return await acceptOlderLedgerHead(workspace, reason, confirm, { ask: async () => passphrase }); }
   finally {
     if (isTty) Object.defineProperty(process.stdin, "isTTY", isTty); else delete (process.stdin as { isTTY?: boolean }).isTTY;
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", passphrase);
   }
+}
+
+/** HP-56: a new ledger-row key (a provider binding, a rotation) changes the workspace identity; a person accepts it. */
+export async function acceptHeadAsPerson(workspace: string, reason: string): Promise<void> {
+  await acceptAtTerminal(workspace, reason);
 }
 
 /**

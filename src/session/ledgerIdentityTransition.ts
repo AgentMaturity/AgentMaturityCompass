@@ -5,7 +5,7 @@
  * head of each store and this machine's current marks. The record is written through the ledger writer as one audit
  * row; then this machine records the identity it left and the record's digest, and only then moves the path record.
  * A crash anywhere before that last step leaves the path record at the old identity: verification reads
- * `head-anchor-identity-changed` (exit 3), exactly as without this module. Verification (`transitionProblem` in
+ * `head-anchor-identity-changed` (exit 3), exactly as without this module. Verification (`transitionVerdict` in
  * ledgerHeadAnchor.ts) counts the record only when it is signed by the key whose fingerprint this machine had
  * recorded, its named heads are still on the chain, and every mark recorded under the earlier identity still holds.
  *
@@ -15,14 +15,57 @@
  */
 import { publicKeyFromPrivate } from "../crypto/keyHistoryEnvelope.js";
 import { signHexDigest } from "../crypto/keys.js";
-import { readHighWater, recordHighWater, workspaceScope } from "../keys/highWater.js";
+import { readHighWater, recordHighWater } from "../keys/highWater.js";
 import { openLedger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import {
-  ACCEPT_HEAD_COMMAND, LEDGER_IDENTITY_TRANSITION_AUDIT, readHeadMark, readPathIdentity, readStoreHead, recordPathIdentity, transitionFromKey, transitionKey,
+  ACCEPT_HEAD_COMMAND, headScope, earlierIdentities, LEDGER_IDENTITY_TRANSITION_AUDIT, pendingHeadChanges, transitionVerdict, type HeadChange, readHeadMark, readPathIdentity, readStoreHead, recordPathIdentity, transitionFromKey, transitionKey,
   transitionSessionId, workspaceIdentity, type HeadAnchorBackend
 } from "./ledgerHeadAnchor.js";
+
+/** An identity whose recorded evidence no longer holds, and what changed. */
+export interface IdentityHeadChanges { readonly identity: string; readonly changes: readonly HeadChange[] }
+
+/**
+ * The earlier identities whose marks verification still compares (the chain stops at a change a person already
+ * accepted), each with its pending changes, and whether a carried change into the current identity lacks its record.
+ */
+export function earlierInEffect(workspace: string, identity: string, anchored: string | null): { earlier: IdentityHeadChanges[]; unproven: boolean } {
+  const chain = earlierIdentities(workspace, identity, anchored);
+  const earlier: IdentityHeadChanges[] = [];
+  let unproven = false;
+  const ledger = chain.some(entry => entry.transition !== null) ? openLedger(workspace, { readonly: true }) : null;
+  try {
+    for (const entry of chain) {
+      if (entry.transition !== null && ledger !== null) {
+        const verdict = transitionVerdict(ledger.db, workspace, { from: entry.identity, to: entry.to, transition: entry.transition });
+        if (verdict === "accepted") break;
+        if (verdict !== "transition" && entry.to === identity) unproven = true;
+      }
+      earlier.push({ identity: entry.identity, changes: pendingHeadChanges(workspace, entry.identity) });
+    }
+  } finally { ledger?.close(); }
+  return { earlier, unproven };
+}
+
+/** Every recorded head this machine kept, under any identity verification still compares, that the evidence no longer holds. */
+export function pendingEvidenceChanges(workspace: string): IdentityHeadChanges[] {
+  const identity = workspaceIdentity(workspace);
+  const current = { identity, changes: pendingHeadChanges(workspace, identity) };
+  return [current, ...earlierInEffect(workspace, identity, readPathIdentity(workspace)?.sha256 ?? null).earlier].filter(entry => entry.changes.length > 0);
+}
+
+/** Refuses a ledger-row rotation while any record this machine kept, under any identity still compared, fails. */
+export function refuseOverFailingHead(workspace: string): void {
+  let failing: IdentityHeadChanges[];
+  try { failing = pendingEvidenceChanges(workspace); } catch { return; } // unreadable state: nothing can be carried either
+  if (failing.length === 0) return;
+  const where = failing.flatMap(entry => entry.changes.map(change => `${change.backend === "jsonl" ? "session log" : "evidence ledger"} recorded up to `
+    + `${change.recorded.position}, now ${change.store.position} (identity ${entry.identity.slice(0, 16)}…)`)).join("; ");
+  throw new Error(`The evidence no longer holds what this machine recorded (${where}). The key was not rotated. If you restored or `
+    + `removed evidence on purpose, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself first, then rotate.`);
+}
 
 /** Captured before the key set commits: the identity being left, keyed by the key the caller will sign with. */
 export interface BegunIdentityTransition { readonly from: string; readonly fromPublicKeyPem: string; readonly fromPrivateKeyPem: string }
@@ -73,7 +116,7 @@ type WrittenIdentityTransition = BegunIdentityTransition & { readonly to: string
 function writeIdentityTransition(workspace: string, begun: BegunIdentityTransition | string, to: string, reason: string): WrittenIdentityTransition | string {
   if (typeof begun === "string") return begun;
   try {
-    const statement = { schema: "amc.ledger-identity-transition/v1", workspace: workspaceScope(workspace), from: begun.from, to,
+    const statement = { schema: "amc.ledger-identity-transition/v1", workspace: headScope(workspace), from: begun.from, to,
       fromPublicKeyPem: begun.fromPublicKeyPem, ...heads(workspace, begun.from), reason, at: Date.now() };
     const digest = sha256Hex(Buffer.from(canonicalize(statement)));
     const transitionSignature = signHexDigest(digest, begun.fromPrivateKeyPem);

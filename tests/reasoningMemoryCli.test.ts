@@ -14,6 +14,9 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { asPerson, cleanupMemoryFixtures, emptyEpisode, episode, memoryWorkspace, writeLesson } from "./helpers/reasoningMemoryFixture.js";
 
+/** HP-56 F2: the operator factor the CLI obtains at its prompt; library calls take it as given. */
+const FIXTURE_FACTOR = { user: "fixture", host: "fixture", how: "typed-passphrase" as const, checked: "fixture: interactive terminal, vault passphrase typed" };
+
 /**
  * HP-18 output: every field of an item file may have been planted, so `amc memory` prints IDs and digests only in the
  * shape AMC writes, escapes every control, C1, DEL and direction character, and quotes item text under a fixed prefix.
@@ -198,7 +201,7 @@ describe("console read route for held memory", () => {
     expect(held.status).toBe(200);
     expect(held.body.data).toMatchObject({ agentId: "default", total: 1, held: [{ memoryId: item.memoryId, status: "pending", reason: "waiting for a person's review",
       item: { memoryId: item.memoryId, summary: item.summary, signaturePath: expect.not.stringContaining(ws) } }] });
-    reviewReasoningMemory({ workspace: ws, memoryId: item.memoryId, reviewedSha256: item.itemSha256, decision: "accept" });
+    reviewReasoningMemory({ workspace: ws, memoryId: item.memoryId, reviewedSha256: item.itemSha256, decision: "accept", factor: FIXTURE_FACTOR });
     expect((await get(ws, "/api/v1/console/memory/held")).body.data).toEqual({ agentId: "default", total: 0, held: [] });
     expect((await get(ws, "/api/v1/console/memory/held?agentId=../x")).status).toBe(400);
   });

@@ -1,3 +1,4 @@
+import { acceptAtTerminal } from "./helpers/acceptHeadAsPerson.js";
 /**
  * The session start's machine-local "verified through" mark (src/session/sessionStartMark.ts): the second start on an
  * unchanged store authenticates only the rows written since, damage after the mark or on the marked row refuses, and
@@ -15,8 +16,6 @@ import { FULL_START_MAX_AGE_MS } from "../src/session/sessionStartPolicy.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity, verifyNativeSessionStart } from "../src/ledger/ledgerVerification.js";
 import * as ledgerVerification from "../src/ledger/ledgerVerification.js";
-import { acceptOlderLedgerHead } from "../src/session/ledgerHeadAcceptance.js";
-import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { printableStartFinding } from "../src/session/startRefusal.js";
 import { getPublicKeyPem } from "../src/crypto/keys.js";
 import { highWaterPath } from "../src/keys/highWater.js";
@@ -267,11 +266,7 @@ describe("session start verified mark", () => {
     expect(isLlmError(error) && error.code).toBe("AMC_EVIDENCE_INTEGRITY");
     expect(error.message).toMatch(/First failure: The evidence row this machine verified at position \d+ is gone: the ledger now holds \d+ rows\. If you restored an older copy on purpose, run amc session accept-head --reason "<why>" yourself in a terminal\./);
     // A person runs accept-head at a terminal; this suite may itself run under a coding agent without one.
-    clearAgentMarkersForTest();
-    const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
-    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
-    try { expect(await acceptOlderLedgerHead(workspace, "restored the backup on purpose", async () => true)).not.toBeNull(); }
-    finally { if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else delete (process.stdin as { isTTY?: boolean }).isTTY; }
+    expect(await acceptAtTerminal(workspace, "restored the backup on purpose")).not.toBeNull();
     expect(startAndClose(workspace)).toMatch(/^[0-9a-f-]{36}$/);
   });
 

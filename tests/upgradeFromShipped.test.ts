@@ -1,3 +1,4 @@
+import { acceptAtTerminal } from "./helpers/acceptHeadAsPerson.js";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,9 +11,7 @@ import { closeAllSqlitePools } from "../src/storage/sqlitePool.js";
 import { reportEvidenceIntegrityRefusal } from "../src/cli/agentLoopContinuityOptions.js";
 import { historyAuthenticationRefusal, TRUST_LIST_NEXT_STEP } from "../src/session/startRefusal.js";
 import { initWorkspace } from "../src/workspace.js";
-import { acceptOlderLedgerHead } from "../src/session/ledgerHeadAcceptance.js";
 import { jsonlEventsPath, jsonlSessionsPath } from "../src/persistence/jsonl/jsonlEventLog.js";
-import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 
 /**
  * Upgrade qualification (2026-11-27): a workspace the shipped build (d741ef44c) filled holds sessions that build never
@@ -97,15 +96,11 @@ describe("restoring the evidence from before the upgrade", () => {
 
   /** As `amc session accept-head` at a terminal with no agent marker; returns the lines the person was shown. */
   const acceptShowing = async (dir: string, reason: string): Promise<string[]> => {
-    clearAgentMarkersForTest();
     const shown: string[] = [];
-    const isTty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
-    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
-    try { await acceptOlderLedgerHead(dir, reason, async lines => { shown.push(...lines); return true; }); }
-    finally { if (isTty) Object.defineProperty(process.stdin, "isTTY", isTty); else delete (process.stdin as { isTTY?: boolean }).isTTY; }
+    await acceptAtTerminal(dir, reason, async lines => { shown.push(...lines); return true; });
     return shown;
   };
-  const RESTART_LINE = "Accepting starts that record over";
+  const RESTART_LINE = "Accepting lowers seal protection for the evidence you accept";
 
   const cutoverRestarts = (home: string): string[] => Object.keys((JSON.parse(readFileSync(join(home, "state", "high-water.json"), "utf8")) as
     { entries: Record<string, unknown> }).entries).filter(key => key.startsWith("session-seal-boundary-epoch:"));

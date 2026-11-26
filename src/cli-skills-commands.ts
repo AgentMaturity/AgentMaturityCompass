@@ -15,7 +15,7 @@ import { pathBudget } from "./skills/skillPathGlob.js";
 import { agentDecisionRefusal, readSkillTrust, recordAddedPlugin, recordSkillReview } from "./skills/skillTrustStore.js";
 import { workspaceSkillRoots } from "./skills/skillTurn.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
-import { interactiveOperator, operatorRefusalText } from "./vault/operatorContext.js";
+import { confirmOperatorFactor, interactiveOperator, operatorRefusalText } from "./vault/operatorContext.js";
 
 /**
  * HP-29 / HP-30: `amc skills list | inbox | review | sign | add-plugin [--git <url> --commit <sha>]`. Reading commands work anywhere; the three that
@@ -26,18 +26,21 @@ const catalogHere = (): GovernedSkillCatalog => governedSkillCatalog(workspaceSk
 const clean = (text: string): string => escapeTerminalControls(text);
 
 /**
- * HP-29 review M2: a decision is recorded only for a person at an interactive terminal (the check `amc trust workspace`
- * and `amc session rewind` use: no agent marker, not agent mode, stdin a terminal) who then types the word asked for.
- * Flags and pipes never answer. Under `--unsafe-unconfined-shell` an agent's shell runs as you, and if it also has a
- * terminal this is the only barrier (HP-49).
+ * HP-29 review M2: a decision is recorded only at an interactive terminal (the check `amc trust workspace` and
+ * `amc session rewind` use: no agent marker, not agent mode, stdin a terminal), after the word asked for is typed and the
+ * vault passphrase is typed at this command's own prompt (confirmOperatorFactor). Flags and pipes never answer. A
+ * same-user process with a pseudo-terminal that knows the passphrase still passes (HP-49).
  */
 export interface PersonCheck { (workspace: string, word: string, what: string): Promise<string | null> }
 export const personConfirms: PersonCheck = async (workspace, word, what) => {
   const operator = interactiveOperator({ workspace });
-  if (!operator.ok) return `${what} needs a person at an interactive terminal, and ${operatorRefusalText(operator)}. Nothing was recorded.`;
+  if (!operator.ok) return `${what} needs an interactive terminal with no agent marker, and ${operatorRefusalText(operator)}. Nothing was recorded.`;
   const { readTypedLine } = await import("./setup/codingAdoption.js");
   const answer = await readTypedLine(`Type ${word} to ${what}; anything else changes nothing: `);
-  return answer?.trim() === word ? null : "Not confirmed. Nothing was recorded.";
+  if (answer?.trim() !== word) return "Not confirmed. Nothing was recorded.";
+  // The shared gate for trust-state changes: the vault passphrase typed at this command's prompt, never from the environment.
+  try { await confirmOperatorFactor(workspace, `amc skills ${word}`, { ask: (await import("./vault/vaultCli.js")).promptPassphrase }); return null; }
+  catch (error) { return `${error instanceof Error ? error.message : String(error)} Nothing was recorded.`; }
 };
 
 function fail(error: unknown): void {

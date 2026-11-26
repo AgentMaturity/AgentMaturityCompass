@@ -126,15 +126,35 @@ export function verifySessionRecords(
 ): void {
   const byId = new Map(records.map((record) => [record.session_id, record]));
   const lastHashBySession = new Map<string, string>();
+  const lastTsBySession = new Map<string, number>();
   for (const event of rows) {
     lastHashBySession.set(event.session_id, event.event_hash);
+    lastTsBySession.set(event.session_id, event.ts);
     if (!byId.has(event.session_id) && !isolatedMissingRecords?.has(event.session_id)) {
       errors.push(`Event ${event.id} references missing session ${event.session_id}`);
     }
   }
   for (const record of records) {
     verifyRecordSeal(record, lastHashBySession.get(record.session_id), monitorKeys, errors, sealPolicy);
+    errors.push(...sealedEndProblems(record, lastTsBySession.get(record.session_id)));
   }
+}
+
+/** Clock skew allowed between the machine that sealed a session and the one verifying it. */
+const END_TIME_SKEW_MS = 5 * 60_000;
+
+/**
+ * HP-56 review F7: a seal signs the session's last event, not its end time, so `ended_ts` is bounded here instead: a
+ * sealed session has an end time, no earlier than its last event and not in the future. Moving it within those bounds
+ * is not detected (a seal format that signs it is a format change the standalone verifier must learn first).
+ */
+export function sealedEndProblems(record: SessionRecord, lastTs: number | undefined): string[] {
+  if (record.session_seal_sig === null || record.session_final_event_hash === null) return [];
+  const session = `Session ${oneLineText(record.session_id)}`;
+  if (record.ended_ts === null) return [`${session} is sealed but has no end time`];
+  if (lastTs !== undefined && record.ended_ts < lastTs) return [`${session} end time is earlier than its last event`];
+  if (record.ended_ts > Date.now() + END_TIME_SKEW_MS) return [`${session} end time is in the future`];
+  return [];
 }
 
 function verifyRecordSeal(record: SessionRecord, last: string | undefined, keys: readonly string[], errors: string[],

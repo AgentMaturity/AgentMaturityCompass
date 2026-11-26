@@ -302,7 +302,7 @@ describe("amc skills add-plugin --git", () => {
     const program = new Command().exitOverride();
     registerSkillsCommands(program);
     await program.parseAsync(["node", "amc", "skills", "add-plugin", "--git", TEST_URL, "--commit", "a".repeat(40)]);
-    expect(err.join("\n")).toContain("needs a person at an interactive terminal");
+    expect(err.join("\n")).toContain("needs an interactive terminal with no agent marker");
     expect(spawn.calls).toEqual([]);
     expect(process.exitCode).toBe(1);
   });

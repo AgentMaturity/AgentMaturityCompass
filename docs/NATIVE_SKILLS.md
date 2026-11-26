@@ -82,7 +82,11 @@ Reviewing. `amc skills inbox` lists the skills waiting for a person. `amc skills
 `amc skills review <name> --accept <digest>` or `--reject <digest>`. A digest that is not the current one is refused.
 Review, sign, add-plugin and `import --write` need you at an interactive terminal (no AI-agent marker, the workspace
 not in agent mode, input from a terminal, as `amc trust workspace` checks), and then you type the word asked for
-(`accept`, `reject`, `sign`, `add`, `import`); a flag or a pipe never answers. Known limit: with
+(`accept`, `reject`, `sign`, `add`, `import`) and then the vault passphrase at the command's own hidden prompt (refused
+while `AMC_VAULT_PASSPHRASE` or `AMC_VAULT_PASSPHRASE_FILE` is set; a workspace without a vault asks for the word only);
+a flag or a pipe never answers. This shows an interactive terminal and knowledge of the passphrase, not that a person
+is there: a process running as you that can type into a pseudo-terminal and knows the passphrase passes too (plan item
+HP-49). Known limit: with
 `--unsafe-unconfined-shell`, an agent's shell runs as you, so this check, and the file permissions of your own account,
 are the only barrier (with AMC's confined shell, the sandbox also keeps it out of AMC's home and `~/.claude`). Decisions
 are kept in `<AMC home>/state/skill-trust.json`, outside every workspace. Like folder trust, they are machine-local and

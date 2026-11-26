@@ -143,3 +143,56 @@ export async function askToUnlockForSigning(workspace: string, path: string, env
   }]);
   if (passphrase.length > 0) unlockVault(workspace, passphrase);
 }
+
+/**
+ * What a trust-state-changing person command (`amc session accept-head`, `amc session verify --quarantine` and
+ * `--unquarantine`, `amc memory show --accept|--reject`, `amc memory retrieve --record-existing`, `amc skills review`)
+ * established about who ran it, recorded in its signed row. It is not proof of a person: any same-user process that
+ * can type into a pseudo-terminal and knows the vault passphrase passes it (HP-49 names a factor it could not hold).
+ */
+export interface OperatorFactor {
+  readonly user: string;
+  readonly host: string;
+  /** How the signing vault was unlocked for this command. */
+  readonly how: "typed-passphrase" | "owner-sign-in" | "no-vault";
+  /** What was checked, in words. */
+  readonly checked: string;
+}
+
+export interface OperatorFactorIo {
+  /** Asks for the vault passphrase at a hidden prompt; defaults to the terminal prompt. */
+  readonly ask?: (message: string) => Promise<string>;
+  /** An owner sign-in (`amc approvals login`) token file: replaces the typed passphrase. */
+  readonly sessionTokenFile?: string;
+}
+
+const CHECKED = "interactive terminal, no agent marker, workspace not in agent mode";
+
+/**
+ * The shared gate for trust-state-changing person commands: the terminal check, then a factor taken at this command, never
+ * from the environment: the vault passphrase typed at its own hidden prompt (refused while AMC_VAULT_PASSPHRASE or
+ * AMC_VAULT_PASSPHRASE_FILE is set, and asked even when the vault is already open), or an owner sign-in session.
+ */
+export async function confirmOperatorFactor(workspace: string, command: string, io: OperatorFactorIo = {}): Promise<OperatorFactor> {
+  const gate = interactiveOperator({ workspace });
+  if (!gate.ok) throw new Error(`${command} must be run at an interactive terminal. Refused because ${operatorRefusalText(gate)}.`);
+  const { hostname, userInfo } = await import("node:os");
+  const who = { user: userInfo().username, host: hostname() };
+  if (io.sessionTokenFile !== undefined) {
+    const { readNativeApprovalSession } = await import("../setup/nativeApprovalIdentity.js");
+    const { payload } = readNativeApprovalSession(workspace, io.sessionTokenFile);
+    if (!payload.roles.includes("OWNER")) throw new Error(`${command} needs an owner sign-in; this session's roles are ${payload.roles.join(", ") || "none"}.`);
+    return { ...who, how: "owner-sign-in", checked: `${CHECKED}, owner sign-in session of ${payload.username}` };
+  }
+  if (!vaultExists(workspace)) return { ...who, how: "no-vault", checked: CHECKED };
+  if ((process.env.AMC_VAULT_PASSPHRASE ?? "").length > 0 || (process.env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim().length > 0) {
+    throw new Error(`${command} takes the vault passphrase typed at its own prompt, never from AMC_VAULT_PASSPHRASE or AMC_VAULT_PASSPHRASE_FILE. `
+      + "Unset them and run the command again, or pass an owner sign-in with --session-token-file.");
+  }
+  const ask = io.ask ?? (async (message: string) => (await inquirer.createPromptModule({ input: process.stdin, output: process.stderr })<{ passphrase: string }>([
+    { type: "password", name: "passphrase", mask: "*", message }])).passphrase);
+  const typed = await ask("Vault passphrase, typed for this command:");
+  if (!vaultOpensWith(workspace, typed)) throw new Error(`The passphrase does not open this workspace's vault. ${command} changed nothing.`);
+  unlockVault(workspace, typed);
+  return { ...who, how: "typed-passphrase", checked: `${CHECKED}, vault passphrase typed at this command's prompt` };
+}

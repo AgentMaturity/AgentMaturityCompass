@@ -7,6 +7,7 @@
 import type { Command } from "commander";
 import { existsSync, readFileSync } from "node:fs";
 import { sha256Hex } from "./utils/hash.js";
+import { oneLineText } from "./utils/terminalEscape.js";
 import { join, resolve } from "node:path";
 import chalk from "chalk";
 import {
@@ -240,9 +241,11 @@ export function verifyAllExit(out: { status?: string; rollbackChecked?: boolean;
   if (out.checks.some((check) => check.id === "esign-signatures" && check.status === "WARN")) process.exit(3);
 }
 
-export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "status"> }): string[] {
-  const head = out.headAnchor?.status === "identity-changed" ? [HEAD_ANCHOR_IDENTITY_CHANGED_NOTE]
-    : out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : [];
+export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "status" | "anchoredAt"> }): string[] {
+  const elsewhere = out.headAnchor?.anchoredAt !== undefined
+    ? [`This machine anchored this evidence at another path: ${oneLineText(out.headAnchor.anchoredAt, 512)}. Its record was applied here; evidence written at this path does not raise it.`] : [];
+  const head = [...elsewhere, ...(out.headAnchor?.status === "identity-changed" ? [HEAD_ANCHOR_IDENTITY_CHANGED_NOTE]
+    : out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : [])];
   if (out.sealDowngradeChecked === undefined || out.legacySeals === undefined) return head;
   const seals = out.legacySeals === 1 ? "seal" : "seals";
   const check = out.sealDowngradeChecked ? "the local checkpoint covers seals at or after its position"

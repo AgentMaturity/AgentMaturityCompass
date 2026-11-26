@@ -29,6 +29,11 @@ import { publishSessionQuarantine } from "../src/session/sessionOrphanRepair.js"
 import { readBoundedSubjectEvidence, SubjectHistoryRefused } from "../src/session/subjectSearchHistory.js";
 import { cli, inject, nativeEnvelope, openInput, orphan, orphanListCommand, orphanNotice, output, run, stages, stored, type Backend, type Stage } from "./helpers/sessionOrphanCliFixtures.js";
 
+const TYPED = { ask: async () => "synthetic-orphan-repair-fixture" };
+// HP-56 review F2: the hidden passphrase prompt of quarantine/unquarantine, answered as typed (see typedPassphrase).
+vi.mock("../src/vault/vaultCli.js", async importOriginal => ({ ...await importOriginal<object>(),
+  promptPassphrase: vi.fn(async () => (await import("./helpers/sessionOrphanCliFixtures.js")).typedPassphrase.value) }));
+
 const neverEligible = ["bad-signature", "global-chain-gap", "session-chain-gap", "bad-seal", "wrong-identity", "nonzero-opening"] as const;
 type NeverEligible = typeof neverEligible[number] | "torn-log";
 const cwd = process.cwd();
@@ -370,13 +375,14 @@ describe.each(["sqlite", "jsonl"] as const)("%s signed lifecycle dispositions", 
     const writer = openSessionEventStore(workspace, backend);
     try { writer.appendSessionEvent({ sessionId: "second-orphan", runtime: "unknown", eventType: "audit", meta: {} }); } finally { writer.close(); }
     operator();
-    const results = await Promise.allSettled([publishSessionQuarantine(workspace, orphan, "quarantine"), publishSessionQuarantine(workspace, "second-orphan", "quarantine")]);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined); // typed at the prompt instead (HP-56 review F2)
+    const results = await Promise.allSettled([publishSessionQuarantine(workspace, orphan, "quarantine", {}, TYPED), publishSessionQuarantine(workspace, "second-orphan", "quarantine", {}, TYPED)]);
     expect(results.map(result => result.status)).toEqual(["fulfilled", "rejected"]);
     expect((results[1] as PromiseRejectedResult).reason).toEqual(new Error("The session evidence or the quarantine journal changed. Review the current findings and try again."));
     expect(readSessionQuarantineJournal(workspace, backend).sequence).toBe(1);
-    await expect(publishSessionQuarantine(workspace, orphan, "quarantine")).rejects.toThrow("This session is already quarantined.");
-    await expect(publishSessionQuarantine(workspace, "second-orphan", "unquarantine")).rejects.toThrow("This session has no active quarantine to undo.");
-    await expect(publishSessionQuarantine(workspace, "not-an-orphan", "quarantine")).rejects.toThrow("This session is not an eligible orphan.");
+    await expect(publishSessionQuarantine(workspace, orphan, "quarantine", {}, TYPED)).rejects.toThrow("This session is already quarantined.");
+    await expect(publishSessionQuarantine(workspace, "second-orphan", "unquarantine", {}, TYPED)).rejects.toThrow("This session has no active quarantine to undo.");
+    await expect(publishSessionQuarantine(workspace, "not-an-orphan", "quarantine", {}, TYPED)).rejects.toThrow("This session is not an eligible orphan.");
   });
 
   it("a quarantined orphan never blocks an exact read of an intact session; a damaged journal makes every read refuse again", async () => {
