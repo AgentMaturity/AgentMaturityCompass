@@ -448,6 +448,6 @@ describe("the statement shows the reason and the call arguments (review M3-3, st
     expect(long).toContain(`  call arguments (canonical JSON, the first 4000 of ${full.length} characters): `);
     expect(long).toContain(`  [arguments truncated here; sha256 of the full canonical arguments: ${sha256Hex(full)}]`);
     // Version 1 is unchanged: the reason digest only.
-    expect(signingStatement({ record, meaning, printedName: "Ada", username: "ada", request: base })).toContain(`  decision: APPROVE_EXECUTE; mode: EXECUTE; reason digest: ${record.reasonSha256}`);
+    expect(signingStatement({ record, meaning, printedName: "Ada", username: "ada", request: base })).toContain(`  decision: APPROVE_EXECUTE; mode: EXECUTE; reason digest: ${sha256Hex("ok")}`);
   });
 });

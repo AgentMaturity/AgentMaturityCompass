@@ -39,6 +39,26 @@ export interface LoginThrottle {
   succeed(username: string, clientIp: string): void;
 }
 
+/** The window under `key` while it lasts; an expired one is dropped. */
+function live(map: Map<string, Window>, key: string, at: number): Window | null {
+  const entry = map.get(key);
+  if (entry && entry.resetTs > at) return entry;
+  if (entry) map.delete(key);
+  return null;
+}
+
+/** One more failure under `key`, in a window of `windowMs` from the first. */
+function countWindow(map: Map<string, Window>, key: string, at: number, windowMs: number): void {
+  const entry = live(map, key, at);
+  if (entry) { entry.count += 1; return; }
+  if (map.size >= MAX_ENTRIES) {
+    for (const [name, window] of map) if (window.resetTs <= at) map.delete(name);
+    // Full of live windows: drop the oldest, so the newest failures (the attack in progress) keep counting.
+    if (map.size >= MAX_ENTRIES) map.delete(map.keys().next().value as string);
+  }
+  map.set(key, { count: 1, resetTs: at + windowMs, refused: false });
+}
+
 const userKey = (username: string): string => username.trim().toLowerCase();
 const loopback = (clientIp: string): boolean => ipAllowedByCidrs(clientIp, LOOPBACK_CIDRS);
 const pairKey = (username: string, clientIp: string): string => `${userKey(username)}\u0000${loopback(clientIp) ? "loopback" : clientIp}`;
@@ -54,22 +74,7 @@ export function createLoginThrottle(options: {
   const pairs = new Map<string, Window>();
   const users = new Map<string, Window>(); // every failure for the username: the delay
   const untrusted = new Map<string, Window>(); // failures from untrusted, non-loopback addresses: their refusal (SR-11)
-  const live = (map: Map<string, Window>, key: string, at: number): Window | null => {
-    const entry = map.get(key);
-    if (entry && entry.resetTs > at) return entry;
-    if (entry) map.delete(key);
-    return null;
-  };
-  const count = (map: Map<string, Window>, key: string, at: number): void => {
-    const entry = live(map, key, at);
-    if (entry) { entry.count += 1; return; }
-    if (map.size >= MAX_ENTRIES) {
-      for (const [name, window] of map) if (window.resetTs <= at) map.delete(name);
-      // Full of live windows: drop the oldest, so the newest failures (the attack in progress) keep counting.
-      if (map.size >= MAX_ENTRIES) map.delete(map.keys().next().value as string);
-    }
-    map.set(key, { count: 1, resetTs: at + windowMs, refused: false });
-  };
+  const count = (map: Map<string, Window>, key: string, at: number): void => countWindow(map, key, at, windowMs);
   return {
     check(username, clientIp, addressTrusted = true) {
       const at = now();
@@ -146,18 +151,7 @@ export function createSigningThrottle(options: { maxSessionFailures?: number; ma
   const { maxSessionFailures = 5, maxUserFailures = 10, windowMs = 15 * 60_000, now = Date.now } = options;
   const sessions = new Map<string, Window>(), users = new Map<string, Window>(), requests = new Map<string, number>();
   const sessionKey = (userId: string, session: string) => `${userId}\u0000${session}`, requestKey = (userId: string, requestId: string) => `${userId}\u0000${requestId}`;
-  const live = (map: Map<string, Window>, key: string, at: number): Window | null => {
-    const entry = map.get(key);
-    if (entry && entry.resetTs > at) return entry;
-    map.delete(key);
-    return null;
-  };
-  const count = (map: Map<string, Window>, key: string, at: number): void => {
-    const entry = live(map, key, at);
-    if (entry) { entry.count += 1; return; }
-    if (map.size >= MAX_ENTRIES) map.delete(map.keys().next().value as string);
-    map.set(key, { count: 1, resetTs: at + windowMs, refused: false });
-  };
+  const count = (map: Map<string, Window>, key: string, at: number): void => countWindow(map, key, at, windowMs);
   return {
     check(userId, session) {
       const at = now();
