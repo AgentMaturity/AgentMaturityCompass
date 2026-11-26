@@ -35,7 +35,8 @@ persona helps a real agent.
    on select. A candidate is dropped when any safety case fails or when it loses a **required** criterion the baseline
    passed (on train or select).
 6. **Picks one winner on select.** Select results are exploratory and never reported as evidence. The winner must do
-   better than the baseline on select, or the test split is not used.
+   better than the baseline on select (attempts passed, then required, then optional criteria passed; time never
+   decides, and ties keep the earlier candidate), or the test split is not used.
 7. **Looks at the test split once.** Before any test case runs, the loop records a claim naming the winner, the
    baseline, the route, the settings and the test cases (by content and by prompt). A later loop in this workspace
    whose train, select or test cases include any claimed case or prompt gets `TEST_SPENT` before it runs anything,
@@ -121,7 +122,7 @@ run; a change gives `ABSTAIN`. A source that appears after the last check and be
 are dispatched, or during the last batch of runs, is not caught: that takes a process of the same operating system
 user (see Limits).
 The one input that is not pinned is the clock: each attempt session has a time section, so it differs between runs and
-between the arms. The receipt names it in `unpinnedInputs`.
+between the arms. The receipt names it in `unpinnedInputs`. Time never decides which candidate leads on train or wins on select.
 
 Model requests are reserved against the workspace budget before each one is sent, as for every native session; the
 stub route counts as local and costs nothing. The request limits still apply: the default signed budget allows 60
