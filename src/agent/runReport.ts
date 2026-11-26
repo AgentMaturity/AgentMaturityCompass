@@ -533,6 +533,11 @@ function sessionVerificationFindings(workspace: string, sessionId: string, resul
   return { unfinalizedSessions, sessionChainErrors, sessionRows, replay, targetFinalized, finalizationErrors };
 }
 
+/** M2-3: a run passes only intact, anchored, complete, with no erasure finding and every one of its payloads evaluated. */
+export function runPasses(run: { integrityOk: boolean; anchoredOk: boolean; scope: string; erasureFinding: boolean; payloadsNotEvaluated: readonly string[] }): boolean {
+  return run.integrityOk && run.anchoredOk && run.scope === "complete-ledger" && !run.erasureFinding && run.payloadsNotEvaluated.length === 0;
+}
+
 function runErasureStatus(findings: RunErasureFindings, integrityOk: boolean, anchored: boolean, quarantined: boolean,
   ledgerStatus?: RunLedgerProof["status"]) {
   if (!integrityOk) return undefined;
@@ -569,8 +574,7 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
     : quarantined.length > 0 ? "ledger-with-quarantined-sessions" : "complete-ledger";
   return {
     sessionId,
-    // M2-3: a payload of this session that could not be evaluated (a locked vault) is never part of a pass.
-    ok: integrityOk && anchoredOk && scope === "complete-ledger" && !erasureFinding && payloadsNotEvaluated.length === 0,
+    ok: runPasses({ integrityOk, anchoredOk, scope, erasureFinding, payloadsNotEvaluated }),
     prefixVerified: live && integrityOk && anchoredOk && scope === "verified-prefix" && payloadsNotEvaluated.length === 0,
     integrityOk,
     ledgerOk: result.chain.ok,

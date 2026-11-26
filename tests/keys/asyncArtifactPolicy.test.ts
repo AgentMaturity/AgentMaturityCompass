@@ -23,7 +23,7 @@ import { handleCryptoRoute } from "../../src/api/cryptoRouter.js";
 import { canonicalize } from "../../src/utils/json.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
-import { workspaceKeyTrust } from "../helpers/trustContext.js";
+import { pinWorkspaceMonitor, workspaceKeyTrust } from "../helpers/trustContext.js";
 import { AWS_ARN, awsFake, fakeKey } from "./providerFakes.js";
 import { initDestinationRegistry } from "../../src/residency/destinationRegistry.js";
 import { EgressBlocked } from "../../src/residency/checkEgress.js";
@@ -68,7 +68,7 @@ afterEach(async () => {
 });
 function fresh() { const root = mkdtempSync(join(tmpdir(), "amc-async-artifact-")); roots.push(root); return root; }
 function workspace() { vi.stubEnv("AMC_VAULT_PASSPHRASE", PASS); vi.stubEnv("AMC_HOME", fresh()); vi.stubEnv("AMC_NO_SIGN", "0");
-  const root = fresh(); initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" }); return seedSealedRun(root); }
+  const root = fresh(); initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" }); pinWorkspaceMonitor(root); return seedSealedRun(root); }
 /** Since WP37 a trust certificate is signed only from a sealed run; seed one sealed with the workspace's own key. */
 const seedSealedRun = (root: string) => { writeAnchoredRun(root, getAgentPaths(root, "default").runsDir, { runId: "seed-run", agentId: "default", ts: 1, integrityIndex: 0.5, windowStartTs: 0, windowEndTs: 1, status: "VALID" }); return root; };
 /** The real owner-held vault key and exact existing trust sidecar wire format; no private production helper export. */

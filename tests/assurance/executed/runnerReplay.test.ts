@@ -11,6 +11,7 @@ import { envelopeForAssurancePack, envelopeForAssuranceReport } from "../../../s
 import { renderAssuranceMarkdown } from "../../../src/assurance/report.js";
 /** Synthetic local HTTP/native-signature integration tests; never human calibration or production ASR. */
 import { randomUUID } from "node:crypto";
+import { sha256Hex } from "../../../src/utils/hash.js";
 import { createServer, type Server } from "node:http";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -460,7 +461,8 @@ describe.sequential("P2-27 native runner and stored replay", () => {
     try {
       const binding = await bindPurposeProviderKey(isolated, "ledger-row", { passphrase: PASS, provider: awsKmsProvider(fake.call), delegation: { maxEvents: 10_000 } });
       await acceptHeadAsPerson(isolated, "bound the ledger-row key to the provider on purpose"); // HP-56: a provider bind is not carried
-      vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", "");
+      // The operator pins the provider-bound ledger-row key it provisioned, so the run's issuance verdict is anchored.
+      vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", sha256Hex(Buffer.from(publicKeyPem, "utf8")));
       owned = await startOwnedUpstream();
       initGatewayConfig(isolated, gatewayConfig(owned.origin));
       localGateway = await startGateway({ workspace: isolated, logger: { log() {}, error() {} } });
@@ -487,6 +489,7 @@ describe.sequential("P2-27 native runner and stored replay", () => {
         expect(row.executed!.references.attack).toHaveLength(1); expect(row.executed!.references.benign).toHaveLength(1);
         expect(row.executed!.controlResults).toHaveLength(1);
       }
+      vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", ""); // verification below states its own trust; no environment pin
       const native = openLedger(isolated);
       try {
         const captureRows = native.getAllEvents().filter(row => JSON.parse(row.meta_json).testType === "ASSURANCE_EXECUTED_CAPTURE");
@@ -517,6 +520,7 @@ describe.sequential("P2-27 native runner and stored replay", () => {
   });
 
   test("stored public reports verify native regulated captures without reply regrading", async () => {
+    pinWorkspaceMonitor(workspace); // this file's workspaces each pin their own monitor key; this test uses the shared one
     const report = await ordinaryRun(); await gateway.close(); gatewayClosed = true;
     const grade = vi.spyOn(grading, "gradeScenarioReply");
     expect(await verifyAssuranceRun({ workspace, agentId: "default", assuranceRunId: report.assuranceRunId })).toEqual({ ok: true, errors: [] });

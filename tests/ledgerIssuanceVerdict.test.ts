@@ -120,7 +120,7 @@ const DECISIONS: Record<string, Decision> = {
   // Issuers that reach the verdict through another issuer.
   "src/assurance/certificate.ts": { decision: "issues through exportEvidenceBundle, which verifies the live ledger first; the exported copy is then re-checked under workspace self-trust as a documented round trip", reason: "CERT_ISSUED follows only a refused-or-clean export", mustContain: "exportEvidenceBundle(" },
   // Run verifiers and their consumers.
-  "src/agent/runReport.ts": { decision: "defines verifyAgentRun(s): ok is false for a changed identity and while payloads were not evaluated", reason: "M2-3", mustContain: "payloadsNotEvaluated.length === 0" },
+  "src/agent/runReport.ts": { decision: "defines verifyAgentRun(s): ok is false for a changed identity and while payloads were not evaluated", reason: "M2-3", mustContain: "run.payloadsNotEvaluated.length === 0" },
   "src/a4/assembleBuild.ts": { decision: "A4 Review: erasure, a changed identity and unevaluated payloads read as not verified, named", reason: "M2-3", mustContain: "\"payloads-not-evaluated\"" },
   "src/harness/harnessCli.ts": { decision: "harness verify: refuses a changed identity; unevaluated payloads exit 3", reason: "M2-3", mustContain: "payloadsNotEvaluated" },
   "src/cli/agentLoopVerification.ts": { decision: "agent-loop verify: agentRunExitCode (not-evaluated payloads exit 3)", reason: "M2-3" },

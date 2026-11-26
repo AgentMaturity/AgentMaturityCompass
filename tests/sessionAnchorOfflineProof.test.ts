@@ -454,6 +454,7 @@ describe("session anchor proof — offline verification", () => {
     const sessionId = runSession(workspace);
     anchorSessionRoot({ workspace, sessionId });
     rotateWithoutCarry(workspace, PASS);
+    pinWorkspaceMonitor(workspace); // the operator pins the rotated key; the changed identity is what remains
     expect(() =>
       exportSessionAnchorProof({ workspace, sessionId, outFile: join(workspace, "id.amcproof.json") })
     ).toThrow(/refusing to issue a proof: .*Not clean enough to rely on \(head-anchor-identity-changed\)/);

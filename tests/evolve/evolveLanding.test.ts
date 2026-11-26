@@ -21,6 +21,7 @@ import { sha256Hex } from "../../src/utils/hash.js";
 import { canonicalize } from "../../src/utils/json.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { trustFolderForTest } from "../helpers/trustFolder.js";
+import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 import { installNativeUpdatePolicy } from "../../src/lifecycle/nativeUpdatePolicy.js";
 import { amc, approve, BASE, deployment as fixtureDeployment, DIR, grant, lastDecision, NOTIFY, observed, request, start, type Deployment } from "./landingFixture.js";
@@ -50,9 +51,11 @@ beforeAll(async () => {
   // The same test cases measured again in a fresh evaluation workspace, under another loop id and key.
   expect((await runEvolve({ ...options, workspace: evalWs2, loopId: "again" })).verdict).toBe("IMPROVED");
   shared = realpathSync(mkdtempSync(join(tmpdir(), "amc-evolve-landing-")));
-  bundlePath = exportBundle(evalWs, "land", join(shared, "land.json")).path;
-  secondPath = exportBundle(evalWs2, "again", join(shared, "again.json")).path;
-  spentPath = exportBundle(evalWs, "spent", join(shared, "spent.json")).path;
+  // The evaluator's operator pins each evaluation workspace's monitor key before export (M2-5).
+  pinWorkspaceMonitor(evalWs); bundlePath = exportBundle(evalWs, "land", join(shared, "land.json")).path;
+  pinWorkspaceMonitor(evalWs2); secondPath = exportBundle(evalWs2, "again", join(shared, "again.json")).path;
+  pinWorkspaceMonitor(evalWs); spentPath = exportBundle(evalWs, "spent", join(shared, "spent.json")).path;
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   candidatePath = `${bundlePath}.persona.txt`;
   expect(readFileSync(candidatePath, "utf8")).toBe(improved.receipt.candidate!.persona);
   evalKey = getSigningKey(evalWs, "config-signature");
@@ -264,9 +267,13 @@ describe("propose refuses", () => {
 
   it("export from the CLI and its refusal, trust list and remove, a file that is no bundle, and a rerun that completes a proposal whose preset was not written", async () => {
     process.chdir(evalWs);
+    const unpinned = await amc("evolve", "export", "land", "--out", join(shared, "cli-unpinned.json"));
+    expect(unpinned.err).toContain("AMC_EXPECTED_MONITOR_FINGERPRINT to the sha256"); // M2-5: the refusal names the pin step
+    pinWorkspaceMonitor(evalWs);
     const exported = await amc("evolve", "export", "land", "--out", join(shared, "cli.json"));
     expect(exported.out).toMatch(/Exported loop land \(verdict IMPROVED, signature and evidence verified\)[\s\S]*fingerprint [0-9a-f]{64}[\s\S]*exactly as measured .*cli\.json\.persona\.txt/);
     expect((await amc("evolve", "export", "land", "--out", join(shared, "cli.json"))).err).toMatch(/cli\.json already exists; export never overwrites a file/);
+    vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
     const receiptFile = receiptPath(evalWs, "land"), bytes = readFileSync(receiptFile, "utf8");
     writeFileSync(receiptFile, bytes.replace('"verdict": "IMPROVED"', '"verdict": "INCONCLUSIVE"'));
     try { expect((await amc("evolve", "export", "land", "--out", join(shared, "bad.json"))).err).toMatch(/does not match its evidence, so it is not exported/); }
