@@ -69,7 +69,7 @@ test("a model request a residency check refused gives the task Studio's words, a
   const deadline = Date.now() + 25_000;
   let task = service.poll(actor, started.taskId).task;
   while ((task.state === "running" || task.state === "starting") && Date.now() < deadline) { await new Promise(done => setTimeout(done, 50)); task = service.poll(actor, started.taskId).task; }
-  const words = `${residencyRouteWords("provider", "destination_unregistered", "destination_unregistered")} No automatic retry was sent.`;
+  const words = `${residencyRouteWords("provider", "destination_unregistered", "destination_unregistered")} No automatic retry was sent. No approval request was left pending.`; // review M1-4: what was withdrawn
   expect(task).toMatchObject({ state: "failed", error: words });
   await service.close();
   expect(open().poll(actor, started.taskId).task.error).toBe(words);

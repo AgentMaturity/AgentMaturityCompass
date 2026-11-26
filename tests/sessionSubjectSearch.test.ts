@@ -12,7 +12,7 @@ import * as jsonlEvents from "../src/persistence/jsonl/jsonlEventLog.js";
 import { loadCompleteSessionEventHistory, loadSessionEventHistory, loadSessionEventHistoryWithTrust } from "../src/session/sessionEventHistory.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { workspaceSelfTrust } from "../src/trust/trustContext.js";
-import { publishSessionQuarantine } from "../src/session/sessionOrphanRepair.js";
+import { quarantineAtTerminal } from "./helpers/acceptHeadAsPerson.js";
 import { embedEnvelope, SESSION_GENESIS } from "../src/session/sessionTypes.js";
 import { readBoundedSubjectEvidence, readVerifiedSubjectMatches, searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
 import * as subjectContent from "../src/session/subjectSearchContent.js";
@@ -78,7 +78,7 @@ test("searches intact JSONL evidence only after the eligible legacy-empty findin
   const detail = /legacy empty seal.*amc session verify --orphans.*amc session verify --quarantine/;
   expect.soft(() => readBoundedSubjectEvidence(workspace)).toThrow(detail);
   expect.soft(searchSessionSubjects(workspace, [marker])).toMatchObject({ hits: [], coverageFailures: ["history-unverified"], historyRefusal: expect.stringMatching(detail) });
-  await publishSessionQuarantine(workspace, orphan, "quarantine");
+  await quarantineAtTerminal(workspace, orphan, "quarantine");
   const bounded = readBoundedSubjectEvidence(workspace);
   expect(bounded.quarantinedSessions).toEqual([orphan]);
   expect(bounded.rows.some(row => row.id === eventId)).toBe(true);
@@ -86,7 +86,7 @@ test("searches intact JSONL evidence only after the eligible legacy-empty findin
     complete: false, coverageFailures: [], quarantinedSessions: [orphan], hits: [{ eventId }],
     contentOmissions: [{ code: "quarantined-sessions", count: 1, rows: [] }]
   });
-  await publishSessionQuarantine(workspace, orphan, "unquarantine");
+  await quarantineAtTerminal(workspace, orphan, "unquarantine");
   expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ hits: [], coverageFailures: ["history-unverified"], historyRefusal: expect.stringMatching(detail) });
 });
 
@@ -113,7 +113,7 @@ test("authenticates quarantine for a row-bearing session without searching its c
   const rejected = searchSessionSubjects(workspace, [marker]);
   expect(rejected).toMatchObject({ hits: [], coverageFailures: ["history-unverified"], historyRefusal: expect.stringMatching(/session\/close.*seal.*--quarantine/) });
   expect(JSON.stringify(rejected)).not.toContain(marker);
-  await publishSessionQuarantine(workspace, omittedId, "quarantine");
+  await quarantineAtTerminal(workspace, omittedId, "quarantine");
   const read = vi.spyOn(subjectContent, "readSubjectRowContent");
   try {
     const result = searchSessionSubjects(workspace, [marker]);
@@ -141,7 +141,7 @@ test.each(["sqlite", "jsonl"] as const)("an expired %s start record without even
     expect(() => readBoundedSubjectEvidence(workspace)).toThrow(detail);
     expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ hits: [], coverageFailures: ["history-unverified"], historyRefusal: expect.stringMatching(detail) });
 
-    await publishSessionQuarantine(workspace, recordOnly, "quarantine");
+    await quarantineAtTerminal(workspace, recordOnly, "quarantine");
     expect(loadSessionEventHistory({ workspace }).verification.quarantinedSessions).toEqual([recordOnly]);
     expect(loadCompleteSessionEventHistory({ workspace }).events.some(row => row.id === eventId)).toBe(true);
     expect(readBoundedSubjectEvidence(workspace).quarantinedSessions).toEqual([recordOnly]);

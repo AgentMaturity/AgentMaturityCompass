@@ -13,6 +13,9 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { asPerson, cleanupMemoryFixtures, episode, memoryWorkspace, setStdinTTY, writeLesson } from "./helpers/reasoningMemoryFixture.js";
 
+/** HP-56 F2: the operator factor the CLI obtains at its prompt; library calls take it as given. */
+const FIXTURE_FACTOR = { user: "fixture", host: "fixture", how: "typed-passphrase" as const, checked: "fixture: interactive terminal, vault passphrase typed" };
+
 /** HP-18: what loads is decided by digest, artifact signature and the newest signed ledger row, never by `status`. */
 const itemsDir = (ws: string) => join(ws, ".amc", "memory", "reasoning", "items");
 const fileOf = (ws: string, id: string) => join(itemsDir(ws), `${id}.json`);
@@ -35,7 +38,7 @@ const legacy = (ws: string, runId: string, summary?: string) => put(ws, { ...wri
 const loaded = (ws: string) => retrieveReasoningMemory({ workspace: ws, consumer: "studio" }).items.map((item) => item.memoryId);
 const held = (ws: string) => listHeldReasoningMemory(ws).map((row) => ({ id: row.memoryId, status: row.status, reason: row.reason }));
 const decide = (ws: string, item: ReasoningMemoryItem, decision: "accept" | "reject", digest = item.itemSha256) =>
-  reviewReasoningMemory({ workspace: ws, memoryId: item.memoryId, reviewedSha256: digest, decision });
+  reviewReasoningMemory({ workspace: ws, memoryId: item.memoryId, reviewedSha256: digest, decision, factor: FIXTURE_FACTOR });
 function memoryRows(ws: string): Array<Record<string, unknown>> {
   if (!existsSync(join(ws, ".amc", "evidence.sqlite"))) return [];
   const ledger = openLedger(ws, { readonly: true });
@@ -160,9 +163,9 @@ describe("accept and reject", () => {
     const rejected = writeLesson(ws, "already-rejected");
     decide(ws, rejected, "reject");
     expect(() => decide(ws, read(ws, rejected.memoryId), "accept")).toThrow("is rejected, not pending or active");
-    expect(() => reviewReasoningMemory({ workspace: ws, memoryId: "mem_0000000000000000", reviewedSha256: "a".repeat(64), decision: "accept" }))
+    expect(() => reviewReasoningMemory({ workspace: ws, memoryId: "mem_0000000000000000", reviewedSha256: "a".repeat(64), decision: "accept", factor: FIXTURE_FACTOR }))
       .toThrow("Memory item mem_0000000000000000 was not found or cannot be read.");
-    expect(() => reviewReasoningMemory({ workspace: ws, memoryId: "../x", reviewedSha256: "a".repeat(64), decision: "accept" }))
+    expect(() => reviewReasoningMemory({ workspace: ws, memoryId: "../x", reviewedSha256: "a".repeat(64), decision: "accept", factor: FIXTURE_FACTOR }))
       .toThrow("Name the memory item by its exact ID");
   });
 
@@ -177,7 +180,7 @@ describe("accept and reject", () => {
     arrange(ws);
     expect(() => decide(ws, item, "accept")).toThrow(message);
     expect(() => decide(ws, item, "reject")).toThrow(message);
-    expect(() => recordExistingReasoningMemory(ws, undefined, "a".repeat(64))).toThrow(message);
+    expect(() => recordExistingReasoningMemory(ws, undefined, "a".repeat(64), FIXTURE_FACTOR)).toThrow(message);
     expect(read(ws, item.memoryId)).toEqual(item);
     expect(memoryRows(ws)).toEqual([]);
   });
@@ -320,14 +323,14 @@ describe("--record-existing", () => {
     const ws = memoryWorkspace();
     const old = legacy(ws, "old-2");
     const { listSha256 } = previewExistingReasoningMemory(ws);
-    expect(() => recordExistingReasoningMemory(ws, undefined, "b".repeat(64))).toThrow(`its digest is now ${listSha256}`);
-    expect(() => recordExistingReasoningMemory(ws, undefined, "short")).toThrow("Give the list digest");
-    const recorded = recordExistingReasoningMemory(ws, undefined, listSha256);
+    expect(() => recordExistingReasoningMemory(ws, undefined, "b".repeat(64), FIXTURE_FACTOR)).toThrow(`its digest is now ${listSha256}`);
+    expect(() => recordExistingReasoningMemory(ws, undefined, "short", FIXTURE_FACTOR)).toThrow("Give the list digest");
+    const recorded = recordExistingReasoningMemory(ws, undefined, listSha256, FIXTURE_FACTOR);
     expect(memoryRows(ws)).toEqual([expect.objectContaining({ auditType: "REASONING_MEMORY_BASELINE", agentId: "default", listSha256,
       items: [{ memoryId: old.memoryId, itemSha256: old.itemSha256 }] })]);
     expect(recorded.auditEventId.length).toBeGreaterThan(0);
     expect(loaded(ws)).toEqual([old.memoryId]);
-    expect(() => recordExistingReasoningMemory(ws, undefined, previewExistingReasoningMemory(ws).listSha256))
+    expect(() => recordExistingReasoningMemory(ws, undefined, previewExistingReasoningMemory(ws).listSha256, FIXTURE_FACTOR))
       .toThrow("A list of pre-gate memory items for default was already recorded.");
     const planted = legacy(ws, "planted-later");
     expect(loaded(ws)).toEqual([old.memoryId]);
@@ -339,7 +342,7 @@ describe("--record-existing", () => {
     const old = legacy(ws, "old-3");
     const { listSha256 } = previewExistingReasoningMemory(ws);
     put(ws, { ...old, summary: "Changed after the person read it." }, { sign: true });
-    expect(() => recordExistingReasoningMemory(ws, undefined, listSha256)).toThrow("The items on disk changed since you read the list");
+    expect(() => recordExistingReasoningMemory(ws, undefined, listSha256, FIXTURE_FACTOR)).toThrow("The items on disk changed since you read the list");
     expect(memoryRows(ws)).toEqual([]);
   });
 
@@ -396,7 +399,7 @@ describe("--record-existing", () => {
     const old = legacy(ws, "listed-then-rejected");
     const oldBytes = readFileSync(fileOf(ws, old.memoryId));
     const oldSig = readFileSync(`${fileOf(ws, old.memoryId)}.sig`);
-    recordExistingReasoningMemory(ws, undefined, previewExistingReasoningMemory(ws).listSha256);
+    recordExistingReasoningMemory(ws, undefined, previewExistingReasoningMemory(ws).listSha256, FIXTURE_FACTOR);
     decide(ws, old, "reject");
     writeFileSync(fileOf(ws, old.memoryId), oldBytes);
     writeFileSync(`${fileOf(ws, old.memoryId)}.sig`, oldSig);

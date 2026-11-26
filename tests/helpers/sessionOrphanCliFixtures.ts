@@ -58,7 +58,21 @@ export function inject(backend: Backend, stage: Stage): void {
   } finally { service.disposeWithoutClosing(); }
 }
 
+/**
+ * HP-56 review F2: quarantine and unquarantine take the vault passphrase typed at their own prompt, never from the
+ * environment. A test file answers that prompt by mocking vaultCli's promptPassphrase with `typedPassphrase.value`;
+ * `cli` moves AMC_VAULT_PASSPHRASE there for those calls and puts it back.
+ */
+export const typedPassphrase = { value: "" };
+const TYPED_COMMAND = new Set(["--quarantine", "--unquarantine"]);
+
 export async function cli(...args: string[]) {
+  const typed = args.some(arg => TYPED_COMMAND.has(arg)) && (process.env.AMC_VAULT_PASSPHRASE ?? "").length > 0 ? process.env.AMC_VAULT_PASSPHRASE! : null;
+  if (typed !== null) { typedPassphrase.value = typed; vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined); }
+  try { return await cliOnce(...args); } finally { if (typed !== null) vi.stubEnv("AMC_VAULT_PASSPHRASE", typed); }
+}
+
+async function cliOnce(...args: string[]) {
   const out: string[] = [], err: string[] = [];
   const originalExit = process.exitCode;
   let status = 0;

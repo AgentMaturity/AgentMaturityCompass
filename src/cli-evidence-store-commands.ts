@@ -15,7 +15,7 @@ import { isKeyRefused } from "./trust/signatureCheck.js";
 import { describePayloadsNotEvaluated } from "./verify/payloadsNotEvaluated.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
 import type { SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
-import { HEAD_ANCHOR_IDENTITY_CHANGED, HEAD_ANCHOR_UNAVAILABLE, SEAL_CHECK_UNAVAILABLE, sealVerificationNotes } from "./cli-trust-flags.js";
+import { HEAD_ANCHOR_IDENTITY_CHANGED, HEAD_ANCHOR_REANCHOR_NEEDED, HEAD_ANCHOR_UNAVAILABLE, SEAL_CHECK_UNAVAILABLE, sealVerificationNotes } from "./cli-trust-flags.js";
 
 export function registerEvidenceStoreCommands(program: Command): void {
   program
@@ -243,8 +243,10 @@ export function renderLedgerVerdict(result: Pick<VerifyResult, "ok" | "trustRoot
   const open = result.sessions.liveLegacy, notEvaluated = result.payloadsNotEvaluated ?? [];
   const rollback = (result.rollbackChecked === false ? `\n  ${QUARANTINE_ROLLBACK_UNCHECKED}` : "")
     + sealVerificationNotes(result).map(note => `\n  ${note}`).join("");
-  if (result.status === SEAL_CHECK_UNAVAILABLE || result.status === HEAD_ANCHOR_UNAVAILABLE || result.status === HEAD_ANCHOR_IDENTITY_CHANGED) {
+  if (result.status === SEAL_CHECK_UNAVAILABLE || result.status === HEAD_ANCHOR_UNAVAILABLE || result.status === HEAD_ANCHOR_IDENTITY_CHANGED
+    || result.status === HEAD_ANCHOR_REANCHOR_NEEDED) {
     const headline = chalk.yellow(result.status === HEAD_ANCHOR_IDENTITY_CHANGED ? "Ledger verification NOT EVALUATED (workspace identity changed at this path)"
+      : result.status === HEAD_ANCHOR_REANCHOR_NEEDED ? "Ledger verification NOT EVALUATED (this evidence is anchored at another path on this machine)"
       : `Ledger verification NOT EVALUATED (${result.status === SEAL_CHECK_UNAVAILABLE ? "seal check" : "head anchor"} unavailable)`);
     const unanchored = result.trustRoot.anchored ? "" : `\n${renderHeldVerdict(result.trustRoot, false, false)}`;
     return headline + unanchored + rollback;

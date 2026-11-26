@@ -9,6 +9,9 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { asPerson, cleanupMemoryFixtures, memoryWorkspace, writeLesson } from "./helpers/reasoningMemoryFixture.js";
 
+/** HP-56 F2: the operator factor the CLI obtains at its prompt; library calls take it as given. */
+const FIXTURE_FACTOR = { user: "fixture", host: "fixture", how: "typed-passphrase" as const, checked: "fixture: interactive terminal, vault passphrase typed" };
+
 /** HP-18 races: a writer of `.amc` swaps an item file at the two moments AMC trusts what is on disk. */
 const hooks = vi.hoisted(() => ({ beforeReviewedItem: null as null | (() => void), beforeItemSign: null as null | ((path: string) => void) }));
 vi.mock("../src/learning/reasoningMemory.js", async (importOriginal) => {
@@ -40,7 +43,7 @@ test.each(["accept", "reject"] as const)("an item swapped after the checks and b
   const item = writeLesson(ws, "swap-after-sign");
   // The writer also removes the .sig, so only the signed row stands between the planted text and loading.
   hooks.beforeReviewedItem = () => { writeFileSync(fileOf(ws, item.memoryId), planted(item)); rmSync(`${fileOf(ws, item.memoryId)}.sig`); };
-  expect(() => reviewReasoningMemory({ workspace: ws, memoryId: item.memoryId, reviewedSha256: item.itemSha256, decision }))
+  expect(() => reviewReasoningMemory({ workspace: ws, memoryId: item.memoryId, reviewedSha256: item.itemSha256, decision, factor: FIXTURE_FACTOR }))
     .toThrow(`Memory item ${item.memoryId} changed after you reviewed it; nothing was changed.`);
   const ledger = openLedger(ws, { readonly: true });
   try {

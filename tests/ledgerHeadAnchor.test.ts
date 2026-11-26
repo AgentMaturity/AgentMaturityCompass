@@ -30,6 +30,8 @@ import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { readTypedLine } from "../src/setup/codingAdoption.js";
 
 vi.mock("../src/setup/codingAdoption.js", async importOriginal => ({ ...await importOriginal<object>(), readTypedLine: vi.fn() }));
+// The hidden passphrase prompt accept-head asks at (HP-56 review F2), answered as the person would type it.
+vi.mock("../src/vault/vaultCli.js", async importOriginal => ({ ...await importOriginal<object>(), promptPassphrase: vi.fn(async () => "head anchor fixture") }));
 
 /**
  * HP-56: the machine-local ledger head anchor. On the machine that wrote the evidence, verification detects a removed
@@ -61,10 +63,13 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** At a terminal with no agent marker; the vault passphrase is typed at accept-head's prompt (TYPED), never taken from the environment. */
 function asPerson(): void {
   clearAgentMarkersForTest();
   Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
 }
+const TYPED = { ask: async () => "head anchor fixture" };
 
 function session(backend: Backend, sessionId: string, events = 2): void {
   const writer = openSessionEventStore(workspace, backend);
@@ -291,7 +296,7 @@ describe("workspace identity at an anchored path", () => {
     expect(await sessionVerify("--no-pin")).toMatchObject({ code: 1, report: { ok: false } });
     // The keys of the replaced folder are refused on this machine, so accept-head cannot run there either.
     asPerson();
-    await expect(acceptOlderLedgerHead(workspace, "moved another workspace here", async () => true)).rejects.toThrow("FORK_DETECTED");
+    await expect(acceptOlderLedgerHead(workspace, "moved another workspace here", async () => true, TYPED)).rejects.toThrow("FORK_DETECTED");
   });
 
   it("a rotated monitor key is an identity change: exit 3 whatever the flags, until a person accepts it", async () => {
@@ -312,7 +317,7 @@ describe("workspace identity at an anchored path", () => {
 
     asPerson();
     const shown: string[] = [];
-    const accepted = await acceptOlderLedgerHead(workspace, "rotated the monitor key on purpose", async lines => { shown.push(...lines); return true; });
+    const accepted = await acceptOlderLedgerHead(workspace, "rotated the monitor key on purpose", async lines => { shown.push(...lines); return true; }, TYPED);
     expect(shown[0]).toContain("Workspace identity: this machine anchored");
     expect(accepted?.accepted).toEqual([]);
     expect(readPathIdentity(workspace)?.sha256).toBe(workspaceIdentity(workspace));
@@ -330,8 +335,8 @@ describe("workspace identity at an anchored path", () => {
     expect(ledgerExitCode(report, trust)).toBe(1);
     asPerson();
     const shown: string[] = [];
-    await acceptOlderLedgerHead(workspace, "rotated the key and restored a backup", async lines => { shown.push(...lines); return true; });
-    expect(shown[1]).toMatch(/^Under the earlier identity: Evidence ledger: this machine recorded evidence up to position \d+; the store now ends at \d+\.$/);
+    await acceptOlderLedgerHead(workspace, "rotated the key and restored a backup", async lines => { shown.push(...lines); return true; }, TYPED);
+    expect(shown[1]).toMatch(/^Under the earlier identity [0-9a-f]{16}…: Evidence ledger: this machine recorded evidence up to position \d+; the store now ends at \d+, \d+ event\(s\) fewer\.$/);
     expect(await sessionVerify()).toMatchObject({ code: 0, report: { ok: true } });
   });
 });
@@ -383,8 +388,8 @@ describe("amc session accept-head", () => {
     expect(verify().report.headAnchor).toMatchObject({ status: "store-shorter" });
     asPerson();
     const shown: string[] = [];
-    const result = await acceptOlderLedgerHead(workspace, "restored last week's backup", async lines => { shown.push(...lines); return true; });
-    expect(shown[0]).toMatch(/^Evidence ledger: this machine recorded evidence up to position \d+; the store now ends at \d+\.$/);
+    const result = await acceptOlderLedgerHead(workspace, "restored last week's backup", async lines => { shown.push(...lines); return true; }, TYPED);
+    expect(shown[0]).toMatch(/^Evidence ledger: this machine recorded evidence up to position \d+; the store now ends at \d+, \d+ event\(s\) fewer\.$/);
     expect(result?.accepted).toHaveLength(1);
     const mark = readHeadMark(workspace, "sqlite", workspaceIdentity(workspace));
     expect(mark.epoch).toBe(1);
@@ -406,7 +411,7 @@ describe("amc session accept-head", () => {
   it("fails verification when the acceptance row is removed afterwards", async () => {
     truncatedWorkspace();
     asPerson();
-    await acceptOlderLedgerHead(workspace, "restored a backup", async () => true);
+    await acceptOlderLedgerHead(workspace, "restored a backup", async () => true, TYPED);
     const db = new Database(sqlitePath());
     try {
       for (const trigger of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").pluck().all() as string[]) db.exec(`DROP TRIGGER "${trigger}"`);
@@ -448,17 +453,17 @@ describe("amc session accept-head", () => {
     const confirm = vi.fn(async () => true);
     clearAgentMarkersForTest();
     Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true });
-    await expect(acceptOlderLedgerHead(workspace, "why", confirm)).rejects.toThrow("Refused because stdin is not a terminal");
+    await expect(acceptOlderLedgerHead(workspace, "why", confirm, TYPED)).rejects.toThrow("Refused because stdin is not a terminal");
     asPerson();
     vi.stubEnv("CLAUDECODE", "1");
-    await expect(acceptOlderLedgerHead(workspace, "why", confirm)).rejects.toThrow("Refused because this shell carries the agent marker CLAUDECODE");
+    await expect(acceptOlderLedgerHead(workspace, "why", confirm, TYPED)).rejects.toThrow("Refused because this shell carries the agent marker CLAUDECODE");
     asPerson();
     setMode(workspace, "agent");
-    await expect(acceptOlderLedgerHead(workspace, "why", confirm)).rejects.toThrow("Refused because this workspace is in agent mode");
+    await expect(acceptOlderLedgerHead(workspace, "why", confirm, TYPED)).rejects.toThrow("Refused because this workspace is in agent mode");
     setMode(workspace, "owner");
     expect(confirm).not.toHaveBeenCalled();
     vi.stubEnv("AMC_NO_SIGN", "1");
-    await expect(acceptOlderLedgerHead(workspace, "why", confirm)).rejects.toThrow("no-sign mode");
+    await expect(acceptOlderLedgerHead(workspace, "why", confirm, TYPED)).rejects.toThrow("no-sign mode");
     expect(readFileSync(sqlitePath()).equals(before)).toBe(true);
     expect(readHeadMark(workspace, "sqlite", workspaceIdentity(workspace)).epoch).toBe(0);
   });
@@ -466,11 +471,11 @@ describe("amc session accept-head", () => {
   it("needs a reason, stops when the person does not confirm, and has nothing to accept on an intact store", async () => {
     session("sqlite", "kept");
     asPerson();
-    await expect(acceptOlderLedgerHead(workspace, "why", async () => true)).rejects.toThrow("Nothing to accept");
+    await expect(acceptOlderLedgerHead(workspace, "why", async () => true, TYPED)).rejects.toThrow("Nothing to accept");
     cut("sqlite", "kept", { drop: 1 });
-    await expect(acceptOlderLedgerHead(workspace, "   ", async () => true)).rejects.toThrow("--reason must say why");
-    await expect(acceptOlderLedgerHead(workspace, "x".repeat(513), async () => true)).rejects.toThrow("--reason must say why");
-    expect(await acceptOlderLedgerHead(workspace, "changed my mind", async () => false)).toBeNull();
+    await expect(acceptOlderLedgerHead(workspace, "   ", async () => true, TYPED)).rejects.toThrow("--reason must say why");
+    await expect(acceptOlderLedgerHead(workspace, "x".repeat(513), async () => true, TYPED)).rejects.toThrow("--reason must say why");
+    expect(await acceptOlderLedgerHead(workspace, "changed my mind", async () => false, TYPED)).toBeNull();
     expect(readHeadMark(workspace, "sqlite", workspaceIdentity(workspace)).epoch).toBe(0);
   });
 
@@ -496,7 +501,7 @@ describe("amc session accept-head", () => {
     expect(readHeadMark(workspace, "sqlite", workspaceIdentity(workspace)).epoch).toBe(0);
     const accepted = await acceptHeadCli("accept");
     expect(accepted.code).toBe(0);
-    expect(accepted.out).toContain("A signed record of who accepted it, and why, is added to the evidence ledger.");
+    expect(accepted.out).toContain("A signed record of who accepted it, how the vault was unlocked, and why, is added to the evidence ledger.");
     expect(accepted.out).toContain("Recorded the acceptance as event");
     expect(readHeadMark(workspace, "sqlite", workspaceIdentity(workspace)).epoch).toBe(1);
   });
@@ -516,7 +521,7 @@ describe("amc session accept-head", () => {
       await cli.parseAsync(["session", "accept-head", "--reason", "agent says so"], { from: "user" });
       expect(process.exitCode).toBe(1);
     } finally { process.chdir(before.cwd); process.exitCode = before.exit; }
-    expect(errors.join("\n")).toContain("A person must run amc session accept-head in a terminal");
+    expect(errors.join("\n")).toContain("amc session accept-head must be run at an interactive terminal");
   });
 });
 
@@ -534,7 +539,7 @@ it("accept-head on a JSONL store moves its mark to exactly the store's end, and 
   cut("jsonl", "newest", { drop: "all" });
   expect(verify().report.headAnchor).toMatchObject({ checked: true, status: "store-shorter" });
   asPerson();
-  const result = await acceptOlderLedgerHead(workspace, "restored the session log", async () => true);
+  const result = await acceptOlderLedgerHead(workspace, "restored the session log", async () => true, TYPED);
   expect(result?.accepted.map(change => change.backend)).toEqual(["jsonl"]);
   const head = readStoreHead(workspace, "jsonl");
   expect(readHeadMark(workspace, "jsonl", workspaceIdentity(workspace))).toMatchObject({ epoch: 1, mark: { sequence: head.count, sha256: head.last } });

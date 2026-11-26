@@ -73,7 +73,9 @@ What each setting does:
 | `tools.shellEgress: false` | The native shell is refused while this workspace's signed `bash` entry grants any network host, and the unconfined-shell opt-in is refused (an unconfined shell has the network). |
 | `execute.denyClasses` | No tool in these action classes runs for real. |
 | `approvals.requiredClasses` | A tool in these classes runs only after a person approves it. An execution ticket does not count, and `--approval-exception` cannot be used. |
-| `models.allow` | A model request goes out only to a listed provider, at a listed address, for a model that matches a listed pattern. |
+| `models.allow` | A model request that AMC sends itself, or forwards through the gateway's routes, goes out only to a listed provider, at a listed address, for a model that matches a listed pattern. The gateway's forward proxy does not open a model provider's host while it is set (see the list of what is bound, below). |
+| `models.nonModelPaths` | Optional, with `models.allow`. Path prefixes (such as `/v1/models`) that the gateway forwards without the model check, for endpoints that are not model calls. The header check still applies. Default: none, so every request that is not a listed model call is refused. |
+| `models.proxyTraffic` | Optional, with `models.allow`. `refuse-provider-hosts` (the default) makes the gateway's forward proxy refuse known model-provider hosts and the hosts of the origins in `models.allow`; `refuse-all` makes it refuse every host. |
 | `shell.allowUnconfined: false` | `--unsafe-unconfined-shell` (and Studio's matching setting) is refused; the shell is not offered. |
 | `extensions.workspaceCommandHooks: false` | The folder's command hooks (`.amc/hooks.json`) do not run at all; the session says so once, on the terminal and in its evidence. |
 | `extensions.workspaceMcpServers: false` | No MCP server is started or connected, whether the folder, the person's home settings or a `--mcp-config` names it, local (stdio) or remote; a session that asks for one is refused with the reason, so none of its tools exist. |
@@ -287,23 +289,58 @@ Bound:
   denies never reaches a hook, so no hook sees its arguments;
 - commands that call a model themselves: the faithfulness judge, the steer race, model listing, and everything built on
   the evaluation API client (the hallucination judge, the red-team attacker);
-- the gateway's HTTP forwarding (`models.allow` is checked on the provider, the upstream origin and the body's `model`;
-  a body that is not JSON, repeats a key or names no model is refused while `models.allow` is set, so model listing
-  through the gateway is refused). The model checked is the one the upstream will use: where the request address names
-  it (Gemini and Vertex `models/<id>`, Bedrock `model/<id>/`, Azure `deployments/<id>`) that one, else the body's
-  `model`. An address and body that name different models, or an address that names two, is refused. So is an
-  address with a model segment that does not parse, an escaped slash or double encoding, a `;` path parameter, a
-  query parameter or request header whose name contains `model` or `deployment`, and a body with a top-level key that spells `model`
-  in another case (`Model`). An Azure
-  deployment name is the name the operator gave it, not necessarily the model behind it, so list such patterns with
-  care;
+- the gateway's HTTP forwarding. While `models.allow` is set:
+  - only a provider's model-call endpoints are forwarded, as POST, read on the path after the upstream's own base
+    path: chat, completions, embeddings and responses for OpenAI-style providers, messages for Anthropic, the
+    generate, count and embed calls on a named model for Gemini and Vertex, invoke and converse on a named model for
+    Bedrock, and an Azure deployment's chat, completions and embeddings. A provider label AMC does not know gets the
+    OpenAI and Anthropic style endpoints only. Any other request, such as a batch, a file, an assistant, a thread, a
+    run, Bedrock's asynchronous invoke or the old engines path, is refused with "this endpoint is not covered by the
+    organisation's model list", unless its path is under `models.nonModelPaths`;
+  - the model checked is the one the upstream will use: where the request address names it (Gemini and Vertex
+    `models/<id>`, Bedrock `model/<id>/`, Azure `deployments/<id>`) that one, else the body's `model`. An address and
+    body that name different models, or an address that names two, is refused;
+  - the address is accepted only in plain form, checked first, on the bytes as written: each path segment holds only
+    letters, digits and `. _ ~ @ : -`, with no `%` escape, `;`, `,`, `=` or other punctuation, no empty segment, no
+    trailing slash, no `.` or `..` segment, no segment ending in a dot, and at most 1024 characters. A colon may sit
+    only in the last segment (Gemini's `model:verb`) or, for Bedrock, in the model segment (`...-v1:0`), where the
+    escaped form `%3A` the AWS SDK sends is also accepted and read as the colon. The address
+    the gateway sends is the same one it checked. A query parameter whose name contains `model`, `deployment`,
+    `engine` or `alias` is refused (Azure's `api-version` passes);
+  - a path is exempt under `models.nonModelPaths` only when it is not a model-call endpoint shape for any provider, in
+    any letter case, and lies under a listed prefix on whole segments;
+  - the body must be JSON with each key once and must name a model. It may not carry any other top-level key whose
+    name contains `model` (such as OpenRouter's `models` fallback list or `modelId`), nor `preset`, `route`,
+    `provider`, `extra_body`, `engine` or `deployment` in any letter case, nor any key that is not plain ASCII. The one exception is Bedrock's `additionalModelRequestFields`
+    and `additionalModelResponseFieldPaths` (inference settings for the model the address already names); a key inside
+    such an object is still read, and `model` there is refused;
+  - the model may not be a router or an alias that picks the model itself: `auto`, `openrouter/auto`, anything with
+    `@preset`, or a value with a comma, a bar or a space (a fallback list that a `*` pattern would otherwise match);
+  - only listed request headers are forwarded: the common ones (content type, length, accept, user agent, tracing),
+    the official SDKs' own `x-stainless-...` telemetry headers by exact name, Node's fetch `sec-fetch-mode`, each provider's own (for example `anthropic-version`, `openai-organization`,
+    OpenRouter's `http-referer` and `x-title`), and the credential and AMC headers the gateway removes or replaces
+    itself. Hop-by-hop headers (`connection`, `keep-alive`, `te`, `transfer-encoding` and the like) are dropped. Any
+    other header is refused by name; a routing gateway's configuration header (`x-portkey-*`, `x-litellm-*`,
+    `helicone-*`) is refused as one, and so is any header whose name contains `model` or `deployment`.
+  An Azure deployment name is the name the operator gave it, not necessarily the model behind it, so list such
+  patterns with care;
+- the gateway's forward proxy, plain requests and CONNECT tunnels: while `models.allow` is set it refuses known
+  model-provider hosts (OpenAI, Anthropic, OpenRouter, Google's Gemini and Vertex hosts, Azure OpenAI and AI Services,
+  Bedrock, xAI, Mistral, Groq, DeepSeek, Together, Fireworks, Cohere and Perplexity) and the hosts of the origins in
+  `models.allow`, before any lookup, with an audit row. With `models.proxyTraffic: refuse-all` it refuses every host,
+  and a floor that cannot be used refuses every proxied host;
 - the native shell's network hosts, residency, the runtime firewall mode and required hooks;
 - full session start authentication at every start;
 - honest-workspace only: Action Policy floors, approval quorum and time limit, and retention minimums.
 
 Not bound in this version:
 
-- the gateway's forward proxy (it sees only the host of an encrypted connection), the bridge router, and the demo run
+- the gateway's forward proxy, beyond the host check above: it sees only the host of an encrypted connection, so a
+  model provider reached through a host AMC does not know (a fronting proxy, a raw IP address, a provider not in the
+  list) is not refused unless `models.proxyTraffic` is `refuse-all`;
+- a provider that takes its model from a place the gateway's per-provider list does not name, on an endpoint that list
+  covers. The list follows each provider's published API as AMC knows it; it was not checked against the live services;
+- the bridge router, and the demo run
   (which talks to the local gateway, where it meets the gateway check);
 - without an `extensions` section: the folder's command hooks and MCP servers. Both are code the workspace chooses and
   both run outside the floor (a hook as an ordinary process with the network; an MCP server as its own process from the

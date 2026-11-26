@@ -183,13 +183,27 @@ sealed again. Stripping a seal while leaving every event in place does not chang
 above cover that.
 
 What it does not detect: anything on another machine, in CI, for an auditor, or after the AMC home was restored or
-replaced, because none of those holds this machine's record. A person or program running as the same user who
-also edits the AMC home can remove or change the record together with the evidence. The head anchor gives no
-protection against that. Only a record kept outside the machine gives you something to compare with: configure
+replaced, because none of those holds this machine's record. Anything that runs as your user outside a confined
+shell can write the AMC home, and so can move or delete this machine's record together with the evidence: trusted
+command hooks, MCP stdio servers, a session started with `--unsafe-unconfined-shell`, and any other process running
+as you. The agent's confined shell cannot (on macOS the Seatbelt profile denies the AMC home and `.amc`; the
+Bubblewrap and container backends were not reviewed for this). The head anchor gives no protection against a writer
+of the AMC home. Only a record kept outside the machine gives you something to compare with: configure
 signed ledger checkpoints with an RFC 3161 timestamp authority (`time.tsa`, see [Trusted time](TRUSTED_TIME.md)) and publish them to a public log
 (`transparency.anchors`, see [Public anchoring](PUBLIC_ANCHORING.md)).
 
-When this machine has no record (a new machine, CI, an auditor, a restored AMC home), verification says that
+A path is read as the file system stores it, so a different-case spelling of the same folder, or a symlink to it,
+reads the same record, and writes through either raise it. This machine also remembers, for each store it anchored
+(by the hash of its first evidence-ledger row), every path it anchored it at, and verification checks the records of
+all of them: a folder moved on this machine keeps its old path's record checked beside the record its new path builds
+from its first write there (until then, rows written at the new path are not covered, and `--require-head-anchor`
+exits 3); a cut copy, also one reached through a symlink placed at the old path, is reported as cut; and two copies of
+one store that are both written to read as a fork at each path (exit 1). Verification names the other paths
+(`headAnchor.otherPaths` in JSON). `amc session accept-head` shows another path's record that no longer holds, signs
+it, and stops checking that path.
+
+When this machine has no record (a new machine, CI, an auditor, a restored AMC home, or a path this machine has not
+written at yet), verification says that
 removal of the newest evidence cannot be detected here, reports `headAnchor.checked: false`, and keeps its exit
 code. Add `--require-head-anchor` to any of the commands above to make that case exit 3 with `ok: false` and
 `status: "head-anchor-unavailable"`. Writing the record never fails a write: if it cannot be saved, nothing is
@@ -201,10 +215,19 @@ Exported session bundles and the standalone verifier carry no machine record, so
 
 Evidence retention archives or removes payloads, never event rows, so it does not shorten the chain and needs no
 change to the record. If you restore an older copy on purpose, or `amc verify --repair --apply` moved a failing
-store aside, run `amc session accept-head --reason "<why>"` yourself in a terminal. It needs a person (it refuses
-agent mode, an agent marker or a session without a terminal), shows what will be accepted, asks you to type
-`accept`, and needs the owner's signing key. It adds a signed `LEDGER_HEAD_ACCEPTED` record naming who accepted
-which older end and why. The ends it accepts, and the place its own record takes in the evidence ledger, are part of
+store aside, run `amc session accept-head --reason "<why>"` yourself in a terminal. It refuses agent mode, an
+agent marker and a session without a terminal; it takes the vault passphrase typed at its own hidden prompt (it
+refuses while `AMC_VAULT_PASSPHRASE` or `AMC_VAULT_PASSPHRASE_FILE` is set, and asks even when the vault is open), or
+an owner sign-in from `amc approvals login` with `--session-token-file`; it shows what will be accepted, asks you to
+type `accept`, and needs the owner's signing key. That establishes an interactive terminal and knowledge of the
+passphrase, not that a person is there: any process running as you that can type into a pseudo-terminal and knows the
+passphrase passes it too. A factor such a process cannot hold (a passkey or hardware key) is not built (plan item
+HP-49). The same rule applies to `amc session verify --quarantine` and `--unquarantine`, `amc memory show --accept`
+and `--reject`, `amc memory retrieve --record-existing` and `amc skills review`. It adds a signed
+`LEDGER_HEAD_ACCEPTED` record naming who accepted which older end and why, how the vault was unlocked and what was
+checked (`actor.how`, `actor.checked`), and every cut it accepts under an earlier identity: after key changes,
+accept-head lists, for each earlier identity verification still compares, which store was cut and by how many events,
+and a key rotation refuses while any such record fails, so a cut is never carried across a key change unseen. The ends it accepts, and the place its own record takes in the evidence ledger, are part of
 the signed record and are checked again while AMC holds the writer locks. Only after that record is saved does AMC
 move this machine's record, to exactly those ends, and only if the evidence still holds them. Verification then
 requires every such move on this machine to have its signed acceptance in the evidence ledger: the owner signature
@@ -213,9 +236,12 @@ at the position it signed. A record that fails any of these is ignored, and veri
 
 The same acceptance also covers this machine's session seal format cutover (the point after which a seal in the older,
 unbound format is refused). When the accepted store no longer holds that point, because it ends before it or differs
-there, the cutover would refuse every session start for good. Accept-head then says so before you type `accept`, and
-starts the cutover over: seals already in the evidence you accept, including older-format ones, are read as written
-before the upgrade, and the next session seal records a new cutover. A store that still holds the cutover keeps it.
+there, the cutover would refuse every session start for good. Accept-head then says, before you type `accept`, that
+accepting lowers seal protection for the evidence you accept: seals already in it, including older-format ones (which
+anyone holding the ledger key can make, since one is the same bytes as a row signature), are no longer checked
+against the old cutover. The signed record names the restart (`sealCutoverRestart`), and the new cutover is recorded
+at the accepted end in the same step, so every later session still needs a current-format seal. A store that still
+holds the cutover keeps it.
 
 Any new JSONL session can start when the signed chain verifies and every remaining lifecycle finding is an eligible
 orphan. A strict history read of an intact session isolates eligible orphan findings from other sessions. Reading

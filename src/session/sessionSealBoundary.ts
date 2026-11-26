@@ -312,14 +312,17 @@ export function sessionSealCutoverLost(workspace: string, backend: Backend): boo
 
 /**
  * A person's signed acceptance of an older evidence end (ledgerHeadAcceptance.ts) restarts the cutover only when the
- * accepted store no longer holds it: the next session-bound seal records a new cutover, as the first one after an
- * upgrade does. A store that still holds the cutover keeps it. Returns false when the restart could not be decided or recorded.
+ * accepted store no longer holds it, and records the new cutover at the accepted end in the same step. A store that
+ * still holds the cutover keeps it. Returns false when the restart could not be decided or recorded.
  */
-export function restartSessionSealBoundary(workspace: string, backend: Backend, acceptanceDigest: string): boolean {
+export function restartSessionSealBoundary(workspace: string, backend: Backend, acceptanceDigest: string, acceptedEnd: number): boolean {
   try {
     if (!sessionSealCutoverLost(workspace, backend)) return true;
     const epochKey = boundaryEpochKey(workspace, backend);
-    return recordHighWater(epochKey, (readHighWater(epochKey)?.sequence ?? 0) + 1, acceptanceDigest);
+    if (!recordHighWater(epochKey, (readHighWater(epochKey)?.sequence ?? 0) + 1, acceptanceDigest)) return false;
+    // The new cutover is the accepted end itself, never a later seal: a legacy seal (byte-identical to a row signature,
+    // so anyone holding the ledger key can mint one) is admitted only on sessions that end at or before it.
+    return recordSessionSealBoundary(workspace, backend, currentStoreHistory(workspace, backend, acceptedEnd), acceptedEnd);
   } catch { return false; }
 }
 

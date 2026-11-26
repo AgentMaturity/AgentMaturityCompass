@@ -16,6 +16,9 @@ import { episodeRecordPath, writeEpisodeRecord, type EpisodeRecord } from "../sr
 import { reviewReasoningMemory } from "../src/learning/reasoningMemoryReview.js";
 import { asPerson, cleanupMemoryFixtures, diagnosticReport, emptyEpisode } from "./helpers/reasoningMemoryFixture.js";
 
+/** HP-56 F2: the operator factor the CLI obtains at its prompt; library calls take it as given. */
+const FIXTURE_FACTOR = { user: "fixture", host: "fixture", how: "typed-passphrase" as const, checked: "fixture: interactive terminal, vault passphrase typed" };
+
 const roots: string[] = [];
 
 function workspace(): string {
@@ -65,7 +68,7 @@ async function callApi(params: {
 /** HP-18: new lessons wait for a person; the tests accept them as that person would before expecting them to load. */
 function accept(ws: string, item: { memoryId: string; itemSha256: string }): void {
   asPerson();
-  reviewReasoningMemory({ workspace: ws, memoryId: item.memoryId, reviewedSha256: item.itemSha256, decision: "accept" });
+  reviewReasoningMemory({ workspace: ws, memoryId: item.memoryId, reviewedSha256: item.itemSha256, decision: "accept", factor: FIXTURE_FACTOR });
 }
 
 afterEach(() => {

@@ -14,7 +14,7 @@ import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { ruleMeanings, applicableEsignRule, floorEsignSelectors } from "./esignEnforce.js";
 import { appendEsignatureRow, appendReauthFailure, type ReauthFailureReason } from "./esignLedger.js";
 import { readEsignPolicy } from "./esignPolicy.js";
-import { ESIGN_LIMITS, esignatureSha256, recordDigestOf, signingStatement } from "./esignRecord.js";
+import { ESIGN_LIMITS, ESIGN_STATEMENT_VERSION, esignatureSha256, recordDigestOf, recordedDecisionReason, signingStatement } from "./esignRecord.js";
 import { esignatureSchema, type Esignature, type EsignAttachment, type EsignRequirement, type EsignSelector, type SignedRecord } from "./esignSchemas.js";
 import type { ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
 
@@ -76,6 +76,7 @@ export interface EsignDraft { readonly draft: Draft; readonly statement: string;
 export function draftEsignature(input: {
   workspace: string; principal: Principal; meaning: string; record: SignedRecord;
   request: ApprovalRequestRecord | null; requirement: EsignRequirement | null; selector: EsignSelector | null;
+  /** An approval decision's reason as given; the statement shows it as the engine records it (its digest is in the record). */ reason?: string;
 }): EsignDraft {
   const { workspace, principal } = input;
   if (principal.roles.includes("AGENT")) throw new Error("An agent account can never sign. Nothing was signed.");
@@ -102,8 +103,13 @@ export function draftEsignature(input: {
     attestation: "workspace-key",
     workspaceId: workspaceIdFromDirectory(workspace)
   };
-  const statement = signingStatement({ record: draft.record, meaning, printedName: draft.signer.printedName, username: draft.signer.username, request: input.request });
-  return { draft, statement, user };
+  // Version 2 shows an approval decision's reason, so it is used only when the caller gave it; without it the record is version 1.
+  const approval = input.record.kind === "approval-decision" ? input.record : null;
+  const version = approval !== null && (input.reason === undefined || input.request === null) ? 1 : ESIGN_STATEMENT_VERSION;
+  const reason = approval !== null && input.reason !== undefined && input.request !== null ? recordedDecisionReason(input.request, approval.decision, input.reason) : null;
+  const statement = signingStatement({ record: draft.record, meaning, printedName: draft.signer.printedName, username: draft.signer.username, request: input.request,
+    version, reason });
+  return { draft: version === 1 ? draft : { ...draft, statementVersion: ESIGN_STATEMENT_VERSION }, statement, user };
 }
 
 /**
@@ -137,7 +143,7 @@ export async function finishEsignature(workspace: string, signing: EsignDraft, r
  */
 export async function makeEsignature(input: {
   workspace: string; sessionTokenFile: string; meaning: string; record: SignedRecord;
-  request: ApprovalRequestRecord | null; requirement: EsignRequirement | null; selector: EsignSelector | null; io?: EsignIo;
+  request: ApprovalRequestRecord | null; requirement: EsignRequirement | null; selector: EsignSelector | null; io?: EsignIo; reason?: string;
 }): Promise<EsignAttachment> {
   const { workspace } = input;
   const io = input.io ?? defaultIo;
@@ -145,7 +151,7 @@ export async function makeEsignature(input: {
   const session = readNativeApprovalSession(workspace, input.sessionTokenFile);
   const principal = sessionPrincipal(workspace, input.sessionTokenFile);
   const signing = draftEsignature({ workspace, principal, meaning: input.meaning, record: input.record, request: input.request,
-    requirement: input.requirement, selector: input.selector });
+    requirement: input.requirement, selector: input.selector, ...(input.reason === undefined ? {} : { reason: input.reason }) });
   let osUser = "";
   try { osUser = userInfo().username; } catch { /* an account without a passwd entry names no OS user */ }
   io.show([signing.statement, ...ESIGN_LIMITS].join("\n"));

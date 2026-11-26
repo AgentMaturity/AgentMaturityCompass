@@ -21,6 +21,7 @@
  * means the summary can never be mistaken for the verdict — `run` says what
  * happened, `verify` says whether the log can prove it.
  */
+import { anchorNeedsPerson } from "../session/ledgerHeadAnchor.js";
 import { realpathSync } from "node:fs";
 import { harnessDigestsRecorded } from "../harness/harnessRows.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -569,7 +570,7 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
   const erasureFinding = findings.erasedReferences !== undefined || findings.restoredAfterErasure !== undefined || findings.unanchoredErasureRecords !== undefined;
   const intactUnlessUnfinalized = evidenceOk && sessionChainErrors.length === finalizationErrors;
   // HP-56: evidence under a workspace identity this machine did not anchor at the path is never a plain pass.
-  const anchoredOk = (trust === undefined || result.trustRoot.anchored) && result.headAnchor?.status !== "identity-changed";
+  const anchoredOk = (trust === undefined || result.trustRoot.anchored) && !anchorNeedsPerson(result.headAnchor?.status);
   const scope = live && unfinalizedSessions.length > 0 ? "verified-prefix"
     : quarantined.length > 0 ? "ledger-with-quarantined-sessions" : "complete-ledger";
   return {

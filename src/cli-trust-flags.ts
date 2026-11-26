@@ -7,11 +7,12 @@
 import type { Command } from "commander";
 import { existsSync, readFileSync } from "node:fs";
 import { sha256Hex } from "./utils/hash.js";
+import { oneLineText } from "./utils/terminalEscape.js";
 import { join, resolve } from "node:path";
 import chalk from "chalk";
 import {
   loadTrustContext, untrustedReasons, verdictExitCode,
-  type IssuerAdmission, type KeyPurpose, type TrustContext, type VerifierReportV1
+  type KeyPurpose, type TrustContext, type VerifierReportV1
 } from "./trust/index.js";
 import { isKeyRefused } from "./trust/signatureCheck.js";
 import { envelopeForFailedVerification } from "./claims/eligibility/adapters/results.js";
@@ -20,12 +21,12 @@ import { printClaimResult, withClaimFields } from "./cli/claimOutput.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE } from "./session/sessionOrphanDisposition.js";
 import type { SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
 import type { AgentRunVerification } from "./agent/runReport.js";
-import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE, HEAD_ANCHOR_UNCHECKED_NOTE, type HeadAnchorReport } from "./session/ledgerHeadAnchor.js";
+import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE, HEAD_ANCHOR_REANCHOR_NOTE, HEAD_ANCHOR_UNCHECKED_NOTE, type HeadAnchorReport } from "./session/ledgerHeadAnchor.js";
 import {
-  HEAD_ANCHOR_IDENTITY_CHANGED, HEAD_ANCHOR_UNAVAILABLE, ledgerVerdictCode, quarantineExitCode, SEAL_CHECK_UNAVAILABLE, sealCheckVerdict,
-  type LedgerVerdictInput
+  HEAD_ANCHOR_IDENTITY_CHANGED, HEAD_ANCHOR_REANCHOR_NEEDED, HEAD_ANCHOR_UNAVAILABLE, ledgerVerdictCode, quarantineExitCode, SEAL_CHECK_UNAVAILABLE,
+  sealCheckVerdict, type LedgerVerdictInput
 } from "./ledger/ledgerIssuanceVerdict.js";
-export { HEAD_ANCHOR_IDENTITY_CHANGED, HEAD_ANCHOR_UNAVAILABLE, SEAL_CHECK_UNAVAILABLE, sealCheckVerdict };
+export { HEAD_ANCHOR_IDENTITY_CHANGED, HEAD_ANCHOR_REANCHOR_NEEDED, HEAD_ANCHOR_UNAVAILABLE, SEAL_CHECK_UNAVAILABLE, sealCheckVerdict };
 
 export interface TrustFlags {
   pubkey?: string;
@@ -201,7 +202,8 @@ export function verifyAllExit(out: { status?: string; rollbackChecked?: boolean;
   if (code !== 0) process.exit(code);
   // A skipped critical check was never performed: withhold PASS rather than exit 0 on it (WP37).
   if (out.status === "INCOMPLETE") incomplete();
-  if (out.status === SEAL_CHECK_UNAVAILABLE || out.status === HEAD_ANCHOR_UNAVAILABLE || out.status === HEAD_ANCHOR_IDENTITY_CHANGED) process.exit(3);
+  if (out.status === SEAL_CHECK_UNAVAILABLE || out.status === HEAD_ANCHOR_UNAVAILABLE || out.status === HEAD_ANCHOR_IDENTITY_CHANGED
+    || out.status === HEAD_ANCHOR_REANCHOR_NEEDED) process.exit(3);
   if (out.status === VERIFIED_WITH_QUARANTINE) {
     const quarantineCode = quarantineExitCode(out.rollbackChecked, flags);
     if (quarantineCode !== 0) process.exit(quarantineCode);
@@ -211,9 +213,12 @@ export function verifyAllExit(out: { status?: string; rollbackChecked?: boolean;
   if (out.checks.some((check) => check.id === "esign-signatures" && check.status === "WARN")) process.exit(3);
 }
 
-export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "status"> }): string[] {
-  const head = out.headAnchor?.status === "identity-changed" ? [HEAD_ANCHOR_IDENTITY_CHANGED_NOTE]
-    : out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : [];
+export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "status" | "otherPaths"> }): string[] {
+  const elsewhere = out.headAnchor?.otherPaths?.length
+    ? [`This machine also anchored this evidence at another path (${out.headAnchor.otherPaths.map(path => oneLineText(path, 512)).join(", ")}); that record was checked too.`] : [];
+  const head = [...elsewhere, ...(out.headAnchor?.status === "identity-changed" ? [HEAD_ANCHOR_IDENTITY_CHANGED_NOTE]
+    : out.headAnchor?.status === "reanchor-needed" ? [HEAD_ANCHOR_REANCHOR_NOTE]
+    : out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : [])];
   if (out.sealDowngradeChecked === undefined || out.legacySeals === undefined) return head;
   const seals = out.legacySeals === 1 ? "seal" : "seals";
   const check = out.sealDowngradeChecked ? "the local checkpoint covers seals at or after its position"

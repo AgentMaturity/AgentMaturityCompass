@@ -21,6 +21,7 @@ describe("the issuance verdict equals the CLI's exit-0 verdict", () => {
     { name: "payloads not evaluated", result: { ok: true, payloadsNotEvaluated: ["blob"] } },
     { name: "quarantined sessions", result: { ok: false, status: "verified-with-quarantine" as const, quarantinedSessions: ["s"], rollbackChecked: true } },
     { name: "identity changed", result: { ok: true, headAnchor: { checked: true, position: null, status: "identity-changed" as const } } },
+    { name: "re-anchor needed", result: { ok: true, headAnchor: { checked: false, position: null, status: "reanchor-needed" as const } } },
     { name: "anchor matched", result: { ok: true, headAnchor: { checked: true, position: 4, status: "matched" as const }, sealDowngradeChecked: true, legacySeals: 0 } },
     { name: "anchor unavailable", result: { ok: true, headAnchor: { checked: false, position: null, status: "no-mark" as const } } },
     { name: "legacy seals unchecked", result: { ok: true, sealDowngradeChecked: false, legacySeals: 2 } }
@@ -120,9 +121,9 @@ const DECISIONS: Record<string, Decision> = {
   // Issuers that reach the verdict through another issuer.
   "src/assurance/certificate.ts": { decision: "issues through exportEvidenceBundle, which verifies the live ledger first; the exported copy is then re-checked under workspace self-trust as a documented round trip", reason: "CERT_ISSUED follows only a refused-or-clean export", mustContain: "exportEvidenceBundle(" },
   // Run verifiers and their consumers.
-  "src/agent/runReport.ts": { decision: "defines verifyAgentRun(s): ok is false for a changed identity and while payloads were not evaluated", reason: "M2-3", mustContain: "run.payloadsNotEvaluated.length === 0" },
-  "src/a4/assembleBuild.ts": { decision: "A4 Review: erasure, a changed identity and unevaluated payloads read as not verified, named", reason: "M2-3", mustContain: "\"payloads-not-evaluated\"" },
-  "src/harness/harnessCli.ts": { decision: "harness verify: refuses a changed identity; unevaluated payloads exit 3", reason: "M2-3", mustContain: "payloadsNotEvaluated" },
+  "src/agent/runReport.ts": { decision: "defines verifyAgentRun(s): ok is false for a changed identity, a path not anchored here (anchorNeedsPerson) and while payloads were not evaluated", reason: "M2-3", mustContain: "run.payloadsNotEvaluated.length === 0" },
+  "src/a4/assembleBuild.ts": { decision: "A4 Review: erasure, a changed identity, re-anchor needed and unevaluated payloads read as not verified, named", reason: "M2-3", mustContain: "\"payloads-not-evaluated\"" },
+  "src/harness/harnessCli.ts": { decision: "harness verify: refuses a changed identity or re-anchor needed; unevaluated payloads exit 3", reason: "M2-3", mustContain: "payloadsNotEvaluated" },
   "src/cli/agentLoopVerification.ts": { decision: "agent-loop verify: agentRunExitCode (not-evaluated payloads exit 3)", reason: "M2-3" },
   "src/studio/nativeTaskVerdict.ts": { decision: "Studio Close and verify: verified only on ok (now false with unevaluated payloads); a changed identity is named", reason: "the distinct Studio status is not done: src/studio is outside this lane", mustContain: "\"identity-changed\"" },
   // CLI verdicts.
@@ -258,6 +259,12 @@ describe("every issuer, found by what it produces, has a decision and a reason",
 
   it.each(Object.entries(DECISIONS).filter(([, entry]) => entry.mustContain !== undefined))("%s applies its decision in code", (path, entry) => {
     expect(readFileSync(join(root, path), "utf8")).toContain(entry.mustContain);
+  });
+
+  it("the run verifier and its consumers withhold a path not anchored here (the head-anchor lane's re-anchor status)", () => {
+    expect(readFileSync(join(root, "src/agent/runReport.ts"), "utf8")).toContain("anchorNeedsPerson(");
+    expect(readFileSync(join(root, "src/a4/assembleBuild.ts"), "utf8")).toContain("\"head-anchor-reanchor-needed\"");
+    expect(readFileSync(join(root, "src/harness/harnessCli.ts"), "utf8")).toContain("\"reanchor-needed\"");
   });
 
   it("a wrapper cannot hide an issuer: a file whose only verdict comes through verifyLedgerForIssuance is still listed", () => {

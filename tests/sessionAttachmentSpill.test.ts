@@ -21,7 +21,7 @@ import { openSessionEventStore } from "../src/persistence/openSessionEventStore.
 import type { SessionStoreAppendInput, SessionStoreAppendResult } from "../src/persistence/sessionEventStore.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
 import { loadBoundedSessionEventHistory } from "../src/session/sessionEventHistory.js";
-import { publishSessionQuarantine } from "../src/session/sessionOrphanRepair.js";
+import { quarantineAtTerminal } from "./helpers/acceptHeadAsPerson.js";
 import { extractEnvelope } from "../src/session/sessionTypes.js";
 import { SessionSpillCapError, sessionPayloadCap, sessionSpillCap } from "../src/session/sessionPayloadCap.js";
 import { decodeSpilledInputDescriptor, resolveSpilledInputPayload, SPILL_COMMITMENT_EVENT_TYPE, SPILL_SUBJECT_META_KEY,
@@ -492,9 +492,7 @@ describe("user attachments above the per-event cap are retained through the sign
     const store = openSessionEventStore(root);
     try { store.appendSessionEvent({ sessionId: orphan, runtime: "unknown", eventType: "audit", meta: {} }); }
     finally { store.close(); }
-    const operator = vi.spyOn(operatorContext, "interactiveOperator").mockReturnValue({ ok: true });
-    try { await publishSessionQuarantine(root, orphan, "quarantine", { expectedMonitorFingerprint: fingerprint }); }
-    finally { operator.mockRestore(); }
+    await quarantineAtTerminal(root, orphan, "quarantine", { expectedMonitorFingerprint: fingerprint });
 
     const result = await verifyFixtureCli(root, sessionId, fingerprint);
     expect(result).toMatchObject({ exitCode: 3, report: { ok: false, integrityOk: true, status: "verified-with-quarantine",
@@ -515,9 +513,7 @@ describe("user attachments above the per-event cap are retained through the sign
       finally { store.close(); }
     };
     appendOrphan();
-    const operator = vi.spyOn(operatorContext, "interactiveOperator").mockReturnValue({ ok: true });
-    try { await publishSessionQuarantine(root, orphan, "quarantine", { expectedMonitorFingerprint: fingerprint }); }
-    finally { operator.mockRestore(); }
+    await quarantineAtTerminal(root, orphan, "quarantine", { expectedMonitorFingerprint: fingerprint });
     appendOrphan();
 
     const limits = { rows: 2000, sessions: 100, fileBytes: 16 * 1024 * 1024 };

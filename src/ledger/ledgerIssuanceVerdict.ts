@@ -2,11 +2,11 @@
  * Whether a workspace ledger verdict is clean enough to issue, export or attest on (a proof, a packet, a binder, a
  * report labelled verified). `ledgerVerdictCode` is the one decision: the CLI's `ledgerExitCode` prints around it, and an
  * issuer, which has no acceptance flag, issues only on its exit 0 with no allow flag. So an unpinned monitor key, a
- * quarantine, unevaluated payloads, a changed identity and a required check that could not be made each withhold the
+ * quarantine, unevaluated payloads, a changed identity, evidence anchored at another path (re-anchor needed) and a required check that could not be made each withhold the
  * positive result. The parity test (tests/ledgerIssuanceVerdict.test.ts) lists every issuer and its decision.
  */
 import type { VerifyResult } from "./ledgerVerification.js";
-import type { HeadAnchorReport } from "../session/ledgerHeadAnchor.js";
+import { anchorNeedsPerson, type HeadAnchorReport } from "../session/ledgerHeadAnchor.js";
 import type { SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
 import { VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "../session/sessionOrphanDisposition.js";
 import type { IssuerAdmission } from "../trust/admission.js";
@@ -15,6 +15,7 @@ import { isKeyRefused } from "../trust/signatureCheck.js";
 export const SEAL_CHECK_UNAVAILABLE = "seal-check-unavailable";
 export const HEAD_ANCHOR_UNAVAILABLE = "head-anchor-unavailable";
 export const HEAD_ANCHOR_IDENTITY_CHANGED = "head-anchor-identity-changed";
+export const HEAD_ANCHOR_REANCHOR_NEEDED = "head-anchor-reanchor-needed";
 
 /** The strict checks a caller requires (`--require-seal-check`, `--require-head-anchor`, or the issuance setting). */
 export interface RequiredChecks { requireSealCheck?: boolean; requireHeadAnchor?: boolean }
@@ -28,9 +29,11 @@ type SealCheckInput = { ok: boolean; status?: string; payloadsNotEvaluated?: rea
  * A changed workspace identity at an anchored path is exit 3 whatever the flags and whatever the anchoring.
  */
 export function sealCheckVerdict(result: SealCheckInput, flags: RequiredChecks):
-  { ok: false; status: typeof SEAL_CHECK_UNAVAILABLE | typeof HEAD_ANCHOR_UNAVAILABLE | typeof HEAD_ANCHOR_IDENTITY_CHANGED } | { ok?: never; status?: never } {
-  if (result.headAnchor?.status === "identity-changed" && (result.ok || result.status === VERIFIED_WITH_QUARANTINE) && !result.payloadsNotEvaluated?.length) {
-    return { ok: false, status: HEAD_ANCHOR_IDENTITY_CHANGED };
+  { ok: false; status: typeof SEAL_CHECK_UNAVAILABLE | typeof HEAD_ANCHOR_UNAVAILABLE | typeof HEAD_ANCHOR_IDENTITY_CHANGED | typeof HEAD_ANCHOR_REANCHOR_NEEDED }
+  | { ok?: never; status?: never } {
+  // A changed identity, or evidence this machine anchored at another path, needs a person whatever the flags.
+  if (anchorNeedsPerson(result.headAnchor?.status) && (result.ok || result.status === VERIFIED_WITH_QUARANTINE) && !result.payloadsNotEvaluated?.length) {
+    return { ok: false, status: result.headAnchor?.status === "reanchor-needed" ? HEAD_ANCHOR_REANCHOR_NEEDED : HEAD_ANCHOR_IDENTITY_CHANGED };
   }
   const verified = result.trustRoot?.anchored !== false && (result.ok || result.status === VERIFIED_WITH_QUARANTINE) && !result.payloadsNotEvaluated?.length;
   if (flags.requireSealCheck && verified && (result.sealDowngradeChecked !== true || Boolean(result.legacySealsWithoutPosition))) {
@@ -57,7 +60,7 @@ export function ledgerVerdictCode(result: LedgerVerdictInput, allowUnanchored: b
   flags: QuarantineAcceptance & RequiredChecks = {}): 0 | 1 | 2 | 3 {
   const quarantined = result.status === VERIFIED_WITH_QUARANTINE;
   const unavailable = result.status === SEAL_CHECK_UNAVAILABLE || result.status === HEAD_ANCHOR_UNAVAILABLE || result.status === HEAD_ANCHOR_IDENTITY_CHANGED
-    || sealCheckVerdict(result, flags).status !== undefined;
+    || result.status === HEAD_ANCHOR_REANCHOR_NEEDED || sealCheckVerdict(result, flags).status !== undefined;
   if ((!result.ok && !quarantined && !unavailable) || (result.payloadsNotEvaluated?.length ?? 0) > 0) return 1;
   if (result.trustRoot.anchored) return unavailable ? 3
     : quarantined ? quarantineExitCode(result.rollbackChecked, flags) : 0;
@@ -65,7 +68,7 @@ export function ledgerVerdictCode(result: LedgerVerdictInput, allowUnanchored: b
   return unavailable ? 3 : 2;
 }
 
-type LedgerNotClean = "failed" | "payloads-not-evaluated" | "verified-with-quarantine" | "head-anchor-identity-changed"
+type LedgerNotClean = "failed" | "payloads-not-evaluated" | "verified-with-quarantine" | "head-anchor-identity-changed" | typeof HEAD_ANCHOR_REANCHOR_NEEDED
   | "monitor-key-refused" | "monitor-key-not-pinned" | typeof SEAL_CHECK_UNAVAILABLE | typeof HEAD_ANCHOR_UNAVAILABLE;
 
 type Verdict = Pick<VerifyResult, "ok" | "status" | "payloadsNotEvaluated" | "headAnchor"> & { trustRoot: LedgerVerdictInput["trustRoot"] }
@@ -82,7 +85,7 @@ function ledgerNotClean(result: Verdict, checks: RequiredChecks = {}): LedgerNot
   if (result.status === VERIFIED_WITH_QUARANTINE) return "verified-with-quarantine";
   if (result.payloadsNotEvaluated?.length) return "payloads-not-evaluated";
   const required = sealCheckVerdict(result, checks).status;
-  if (required === HEAD_ANCHOR_IDENTITY_CHANGED) return "head-anchor-identity-changed";
+  if (required === HEAD_ANCHOR_IDENTITY_CHANGED || required === HEAD_ANCHOR_REANCHOR_NEEDED) return required;
   if (!result.ok) return "failed";
   if (!result.trustRoot.anchored) return result.trustRoot.monitorAdmission && isKeyRefused(result.trustRoot.monitorAdmission) ? "monitor-key-refused" : "monitor-key-not-pinned";
   return required ?? "failed";
@@ -92,6 +95,7 @@ const WORDS: Record<Exclude<LedgerNotClean, "failed">, string> = {
   "payloads-not-evaluated": "some payloads were not evaluated (the vault holding their key is locked)",
   "verified-with-quarantine": "sessions with missing records are quarantined",
   "head-anchor-identity-changed": "this machine anchored a different workspace identity at this path",
+  [HEAD_ANCHOR_REANCHOR_NEEDED]: "this machine anchored this evidence at another path, not here (a copy or a moved folder)",
   "monitor-key-refused": "the ledger's monitor key is distrusted or revoked by a loaded trust list",
   "monitor-key-not-pinned": `no operator pinned this workspace's monitor key, so the records were checked only against the key stored beside them. ${MONITOR_PIN_STEP.replace(/\.$/, "")}`,
   [SEAL_CHECK_UNAVAILABLE]: "the issuance setting requires a seal check, and this machine has no verified seal checkpoint covering the legacy seals",

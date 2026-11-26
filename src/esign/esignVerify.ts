@@ -54,7 +54,8 @@ function toleranceMinutes(workspace: string): number {
 }
 
 /** The checks every signature shares: sealed row, embedded copy, chain link, digests, statement, policy entry, time. */
-function checkSignature(workspace: string, record: Esignature, chain: EsignAttachment["chain"] | null, request: ApprovalRequestRecord | null): SignatureCheck {
+function checkSignature(workspace: string, record: Esignature, chain: EsignAttachment["chain"] | null, request: ApprovalRequestRecord | null,
+  reason: string | null = null): SignatureCheck {
   const reasons: string[] = [];
   let row: EsignatureRow | null = null;
   try { row = readEsignatureRow(workspace, record.signatureId); } catch { reasons.push("ledger-row-missing-or-unverified"); }
@@ -71,7 +72,9 @@ function checkSignature(workspace: string, record: Esignature, chain: EsignAttac
   if (record.recordDigest !== recordDigestOf(record.record)) reasons.push("record-digest");
   const label = closedMeaningLabel(record.meaning.id);
   if (label !== null && label !== record.meaning.label) reasons.push("meaning-label");
-  const statement = signingStatement({ record: record.record, meaning: record.meaning, printedName: record.signer.printedName, username: record.signer.username, request });
+  // Each signature is checked under the statement format it was made with: version 1 when it names none (review M3-3).
+  const statement = signingStatement({ record: record.record, meaning: record.meaning, printedName: record.signer.printedName, username: record.signer.username, request,
+    version: record.statementVersion ?? 1, reason });
   if (sha256Hex(statement) !== record.statementSha256) reasons.push("statement");
   if (record.policy !== null) {
     const change = esignPolicyChangeAt(workspace, record.policy.sequence);
@@ -108,7 +111,7 @@ export function checkApprovalSignatures(workspace: string, agentId: string, appr
     const required = esignRequiredFor(request, decision.decision) ? request.esignRequirement! : null;
     const problem = esignProblem(required, request, decision, decision.esign);
     const late = Math.abs(Date.parse(decision.esign.record.signedAt) - decision.decisionTs) > tolerance;
-    signatures.push(withReasons(checkSignature(workspace, decision.esign.record, decision.esign.chain, request),
+    signatures.push(withReasons(checkSignature(workspace, decision.esign.record, decision.esign.chain, request, decision.reason),
       [...(problem === null ? [] : [`binding-${problem}`]), ...(late ? ["signed-at"] : [])]));
   }
   return { record: { kind: "approval-decision", id: request.approvalRequestId, recordDigest: null }, required: request.esignRequirement ?? null,

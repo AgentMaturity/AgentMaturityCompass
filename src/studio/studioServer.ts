@@ -118,7 +118,7 @@ import { bindStudioResultRoute, ENTITLEMENT_NOTE, studioStoredRunReport, withCla
 import { respondReportSigningError } from "./reportSigningError.js";
 import { allowStudioCors as allowCors } from "./studioCors.js";
 import { createStreamCap, makeRateLimiter, makeRateLimiterDetailed, setRateLimitHeaders } from "./rateLimiter.js";
-import { admitLoginAttempt, createLoginThrottle } from "./loginThrottle.js";
+import { admitLoginAttempt, createLoginThrottle, createSigningThrottle } from "./loginThrottle.js";
 import { handleStudioEsignRoutes } from "./studioEsignRoutes.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps, resolveClientAddress } from "./clientAddress.js";
 import { allowedHostnamesFrom, hostAllowed } from "./hostAllow.js";
@@ -1078,6 +1078,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
   const allowByIp = (ip: string): boolean => ipAllowedByCidrs(ip, allowedCidrs);
   const allowedHostnames = allowedHostnamesFrom([...(options.corsAllowedOrigins ?? []), ...(options.nativeAllowedOrigins ?? []), options.host, process.env.AMC_HOST_PUBLIC_BASEURL]);
   const loginThrottle = createLoginThrottle();
+  const signingThrottle = createSigningThrottle(); // review M3-1: signing's own buckets, never /auth/login's
   const healthLimiter = makeRateLimiter(120, 60_000);
   const authLimiter = makeRateLimiter(20, 60_000);
   const writeLimiter = makeRateLimiter(180, 60_000);
@@ -6255,7 +6256,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       // HP-40 (design 5.2): the approve/decide routes, with optional signing, and the signing-statement route.
       if (await handleStudioEsignRoutes({ req, res, pathname, method, query: url.searchParams, workspace: options.workspace, auth, requireRouteRoles,
         readBody: () => readBody(req, options.maxRequestBytes ?? 1_048_576), json, pickAgentApproval, reviewBasePath: options.publicConsoleBasePath,
-        onDecided: (event, agentId) => emitOrgEvent(event, orgNodeIdsForAgent(agentId)), throttle: loginThrottle, clientIp, addressTrusted, trustForwarded })) return;
+        onDecided: (event, agentId) => emitOrgEvent(event, orgNodeIdsForAgent(agentId)), signingThrottle, clientIp, addressTrusted, trustForwarded })) return;
 
       const approvalDenyMatch = pathname.match(/^\/approvals\/([^/]+)\/deny$/);
       if (approvalDenyMatch && req.method === "POST") {
