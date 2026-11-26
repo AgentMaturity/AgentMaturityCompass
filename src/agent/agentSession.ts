@@ -203,8 +203,6 @@ export interface AgentSession {
   shutdown?(options?: { readonly timeoutMs?: number }): Promise<AgentSessionShutdownResult>;
   /** Explicit signed handoff at an idle boundary; ordinary close still seals. */
   release?(): void | Promise<void>;
-  /** @internal ACP runtime: the signed approval request the running turn waits on now, or null (src/acp/acpPersonWait.ts). */
-  personWait?(): { readonly kind: "approval"; readonly approvalRequestId: string; readonly expiresTs: number } | null;
 }
 
 export interface OrderedAgentSession extends AgentSession {

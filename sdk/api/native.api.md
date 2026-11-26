@@ -397,11 +397,6 @@ export interface AgentSession {
         readonly timeoutMs?: number;
     }): Promise<AgentSessionShutdownResult>;
     release?(): void | Promise<void>;
-    personWait?(): {
-        readonly kind: "approval";
-        readonly approvalRequestId: string;
-        readonly expiresTs: number;
-    } | null;
 }
 ```
 

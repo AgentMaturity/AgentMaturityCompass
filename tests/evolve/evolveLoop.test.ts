@@ -144,6 +144,22 @@ describe("verdict paths", () => {
     expect(result.receipt.variants.map((variant) => [variant.id, variant.outcome, variant.refusal])).toEqual([["baseline", "baseline", null], ["g1c1", "ran", null], ["g1c2", "refused", "persona-unknown-variable"]]);
     expect(result.receipt.testClaim).toBeNull();
   });
+
+  it("NOT_IMPROVED without a test look when the candidate only ran faster than the baseline on select: time never picks the winner", async () => {
+    // The baseline's model requests take 40 ms longer, so a time tiebreak would rank the equal-scoring candidate first.
+    const inner = evolveStubAttemptTransport();
+    const slowBaseline: HttpTransport = async (request) => {
+      if (!stringsOf((JSON.parse(request.body.toString("utf8")) as { system?: unknown }).system).join("\n").includes("Be brief.")) await new Promise((done) => setTimeout(done, 40));
+      return inner(request);
+    };
+    const lines: string[] = [];
+    const result = await runEvolve(options("faster", { editorTransport: scripted(`${BASE}\nBe brief.`), attemptTransport: slowBaseline, onProgress: (line) => { lines.push(line); } }));
+    expect(lines.filter((line) => line.includes("on test")), "the test split is not looked at").toEqual([]);
+    expect(result.verdict).toBe("NOT_IMPROVED");
+    expect(result.receipt.testClaim).toBeNull();
+    expect(result.receipt.candidate).toBeNull();
+    expect(result.receipt.testRuns).toBeNull();
+  });
 });
 
 /** Captures the editor's user text, then answers with the stub editor rule. */

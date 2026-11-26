@@ -149,14 +149,19 @@ async function heldOut(loop: Loop, variants: readonly Variant[]): Promise<Varian
   return out;
 }
 
-/** The best eligible candidate on SELECT that ranks strictly above the baseline, or null. */
+/**
+ * The best eligible candidate on SELECT that scores strictly above the baseline, or null. Only the score keys of the
+ * ranking count (attempts, required, optional passed); its time tiebreak never decides here, so a candidate that only ran
+ * faster never spends the test split, and the same results always pick the same winner. Ties keep the earlier one.
+ */
 function winnerOf(variants: readonly Variant[]): Variant | null {
   const baseline = variants[0]!, pool = variants.slice(1).filter((variant) => variant.excluded === null && variant.select !== null);
   if (pool.length === 0) return null;
   const outcome = rankVariants([baseline, ...pool].map((variant) => ({ id: variant.id, results: variant.select!.results })));
   if (outcome.status !== "ranked") throw new LoopAbstain("the select runs are not comparable; nothing is compared");
-  const rankOf = (id: string) => outcome.ranking.find((row) => row.id === id)!.rank;
-  return pool.filter((variant) => rankOf(variant.id) < rankOf(baseline.id)).reduce<Variant | null>((best, variant) => best === null || rankOf(variant.id) < rankOf(best.id) ? variant : best, null);
+  const score = (id: string): [number, number, number] => { const row = outcome.ranking.find((one) => one.id === id)!; return [row.attemptsPassed, row.requiredPassed, row.optionalPassed]; };
+  const above = (a: [number, number, number], b: [number, number, number]): boolean => a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2];
+  return pool.reduce<Variant | null>((best, variant) => above(score(variant.id), score((best ?? baseline).id)) ? variant : best, null);
 }
 
 async function testLook(loop: Loop, variants: readonly Variant[], winner: Variant): Promise<EvolveRunResult> {
