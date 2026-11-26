@@ -697,6 +697,10 @@ function describeRunErasureFindings(report: RunErasureFindings): string[] {
   return lines;
 }
 
+/** What to do when another session is not finalized; an interrupted session from an earlier build is the usual cause after an upgrade. */
+const UNFINALIZED_NEXT_STEP = "  Next: amc session verify lists which of these sessions were interrupted. Close an interrupted one with "
+  + "amc session recover <id> --close, or finish an open one with amc agent-loop run --session <id>, then verify again.";
+
 /** Render a verification report for a terminal. */
 export function renderVerifyReport(report: AgentRunVerification): string {
   const lines = [
@@ -733,6 +737,7 @@ export function renderVerifyReport(report: AgentRunVerification): string {
   for (const error of [...report.ledgerErrors, ...report.sessionChainErrors]) {
     lines.push(`  ! ${oneLineText(error, 1024)}`);
   }
+  if (report.scope === "complete-ledger" && report.unfinalizedSessions?.length) lines.push(UNFINALIZED_NEXT_STEP);
   for (const request of report.requests) {
     if (request.status === "reconstructed") continue;
     lines.push(`  ! ${oneLineText(request.headerEventId)}: ${request.status}${request.detail === null ? "" : ` — ${oneLineText(request.detail, 1024)}`}`);

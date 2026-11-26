@@ -6,10 +6,13 @@ import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { verifySessionSealSignature } from "../persistence/sessionRecordVerification.js";
 import { verifyStoredSessionEventMetadata } from "../persistence/sessionStoreVerification.js";
+import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
+import { jsonlEventsPath, visitEventRows } from "../persistence/jsonl/jsonlEventLog.js";
 import { decodeSessionSeal } from "../trust/sessionSealFormat.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { containedExists, ensureContainedDir } from "../utils/containedFs.js";
+import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
@@ -40,8 +43,14 @@ type CheckedBoundary = {
 };
 export type SessionSealBoundary = CheckedBoundary | { readonly status: "unchecked" };
 
+function boundaryEpochKey(workspace: string, backend: Backend): string {
+  return `session-seal-boundary-epoch:${backend}:${sha256Hex(realpathSync(workspace))}`;
+}
+
+/** Epoch 0 keeps the original key, so a cutover recorded before epochs existed still binds. */
 function boundaryKey(workspace: string, backend: Backend): string {
-  return `session-seal-boundary:${backend}:${sha256Hex(realpathSync(workspace))}`;
+  const epoch = readHighWater(boundaryEpochKey(workspace, backend))?.sequence ?? 0;
+  return `session-seal-boundary:${backend}:${sha256Hex(realpathSync(workspace))}${epoch === 0 ? "" : `#${epoch}`}`;
 }
 
 /** A cutoff for a rowless legacy SQLite seal commits to its exact lifecycle record. */
@@ -264,6 +273,54 @@ function committedSqlite<T>(workspace: string, inspect: (db: Database.Database) 
   const db = new Database(join(workspace, SQLITE_PATH), { readonly: true, fileMustExist: true, timeout: 100 });
   try { return db.transaction(() => inspect(db))(); }
   finally { db.close(); }
+}
+
+/** The store as it is now, read only to decide whether the recorded cutover still applies; it never admits a seal. */
+function currentStoreHistory(workspace: string, backend: Backend, position: number): AuthenticatedSessionSealHistory {
+  if (backend === "sqlite") {
+    return committedSqlite(workspace, db => {
+      const eventCount = db.prepare("SELECT count(*) FROM evidence_events").pluck().get() as number;
+      const at = position >= 1 && position <= eventCount
+        ? db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid LIMIT 1 OFFSET ?").pluck().get(position - 1) as string : undefined;
+      const legacyEmptySealDigest = sqliteLegacyEmptySealDigest(db.prepare("SELECT * FROM sessions").all() as SessionRecord[]);
+      return { eventCount, eventHashAt: (p: number) => p === position ? at : undefined, legacyEmptySealDigest };
+    });
+  }
+  let eventCount = 0, at: string | undefined;
+  if (pathExists(jsonlEventsPath(workspace))) {
+    withContainedJsonlReads(() => visitEventRows(workspace, row => { eventCount += 1; if (eventCount === position) at = row.event_hash; }));
+  }
+  return { eventCount, eventHashAt: p => p === position ? at : undefined };
+}
+
+/**
+ * Whether the store no longer holds this machine's cutover (it ends before it or differs there), so the cutover would
+ * refuse every session start for good. Throws when that cannot be decided.
+ */
+export function sessionSealCutoverLost(workspace: string, backend: Backend): boolean {
+  const key = boundaryKey(workspace, backend);
+  const mark = readHighWater(key);
+  if (mark === null) return false;
+  try {
+    checkBoundary(key, backend, currentStoreHistory(workspace, backend, mark.sequence), mark);
+    return false;
+  } catch (error) {
+    if (error instanceof AntiRollbackError) return true;
+    throw error;
+  }
+}
+
+/**
+ * A person's signed acceptance of an older evidence end (ledgerHeadAcceptance.ts) restarts the cutover only when the
+ * accepted store no longer holds it: the next session-bound seal records a new cutover, as the first one after an
+ * upgrade does. A store that still holds the cutover keeps it. Returns false when the restart could not be decided or recorded.
+ */
+export function restartSessionSealBoundary(workspace: string, backend: Backend, acceptanceDigest: string): boolean {
+  try {
+    if (!sessionSealCutoverLost(workspace, backend)) return true;
+    const epochKey = boundaryEpochKey(workspace, backend);
+    return recordHighWater(epochKey, (readHighWater(epochKey)?.sequence ?? 0) + 1, acceptanceDigest);
+  } catch { return false; }
 }
 
 /** Flush after a standalone commit or when a nested writer's synchronous caller has returned. */

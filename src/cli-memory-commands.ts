@@ -127,6 +127,12 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
         console.log(`${id(item.memoryId)}: ${text(item.lessonType, 64)} confidence=${text(item.confidence, 32)} expires=${text(item.expiresAt, 64)}`);
         console.log(`  ${text(item.summary, 1000)}`);
       }
+      // After an upgrade every older item is held until a person signs the list once; say so instead of printing nothing.
+      const { listHeldReasoningMemory } = await import("./learning/reasoningMemoryReview.js");
+      const held = listHeldReasoningMemory(process.cwd(), result.agentId).length;
+      if (held > 0) console.log(chalk.yellow(`${held} memory item(s) are held from loading until a person reviews them. See them with `
+        + "amc memory retrieve --pending. Items written before this version of AMC can be signed once, at your own terminal, with "
+        + "amc memory retrieve --record-existing."));
     });
   memory
     .command("show <selector>")

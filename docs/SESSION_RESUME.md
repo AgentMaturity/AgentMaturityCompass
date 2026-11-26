@@ -211,6 +211,12 @@ requires every such move on this machine to have its signed acceptance in the ev
 must verify, the record must name this workspace and its identity, and for the evidence ledger the record must sit
 at the position it signed. A record that fails any of these is ignored, and verification fails.
 
+The same acceptance also covers this machine's session seal format cutover (the point after which a seal in the older,
+unbound format is refused). When the accepted store no longer holds that point, because it ends before it or differs
+there, the cutover would refuse every session start for good. Accept-head then says so before you type `accept`, and
+starts the cutover over: seals already in the evidence you accept, including older-format ones, are read as written
+before the upgrade, and the next session seal records a new cutover. A store that still holds the cutover keeps it.
+
 Any new JSONL session can start when the signed chain verifies and every remaining lifecycle finding is an eligible
 orphan. A strict history read of an intact session isolates eligible orphan findings from other sessions. Reading
 the session with the legacy empty seal still reports that finding. Workspace-wide history skips an eligible finding

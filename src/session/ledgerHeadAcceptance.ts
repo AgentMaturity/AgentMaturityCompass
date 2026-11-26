@@ -17,6 +17,7 @@ import { jsonlLockPath } from "../persistence/jsonl/jsonlEventLog.js";
 import { JsonlWriterLock } from "../persistence/jsonl/jsonlWriterLock.js";
 import { readHighWater, recordHighWater, workspaceScope } from "../keys/highWater.js";
 import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
+import { restartSessionSealBoundary, sessionSealCutoverLost } from "./sessionSealBoundary.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
@@ -26,6 +27,8 @@ import {
 } from "./ledgerHeadAnchor.js";
 
 const MAX_REASON = 512;
+const CUTOVER_RESTART_LINE = "This machine's record of when the seals here changed format no longer matches this evidence. Accepting starts "
+  + "that record over: seals already in the evidence you accept, including ones in the older format, are read as written before the upgrade.";
 
 export interface HeadChange {
   readonly backend: HeadAnchorBackend;
@@ -88,7 +91,9 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
   }
   const lines = [...(identityChange ? [`Workspace identity: this machine anchored ${identityChange.from.slice(0, 16)}… at this path; the evidence `
     + `here is signed by ${identity.slice(0, 16)}….`, ...describeHeadChanges(identityChange.changes).map(line => `Under the earlier identity: ${line}`)] : []),
-  ...describeHeadChanges(changes)];
+  ...describeHeadChanges(changes),
+  // The person is told before confirming when accepting also restarts the seal format cutover (sessionSealBoundary.ts).
+  ...(changes.some(change => sessionSealCutoverLost(workspace, change.backend)) ? [CUTOVER_RESTART_LINE] : [])];
   if (!await confirm(lines)) return null;
   // The acceptance row is the next event of the evidence ledger; its position is signed, then checked under the lock.
   const acceptanceRowPosition = readStoreHead(workspace, "sqlite").count + 1;
@@ -126,6 +131,12 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
         ledger.sealSession(auditSessionId);
       });
     } finally { ledger.close(); }
+    // Before the head marks move, so a failure here is retried by running the command again (the change is still pending).
+    for (const change of changes) {
+      if (!restartSessionSealBoundary(workspace, change.backend, digest)) {
+        throw new Error(`The acceptance was recorded (event ${eventId}), but this machine's seal format cutover could not be restarted. Run the command again.`);
+      }
+    }
     // After the signed row commits, so the mark never names evidence that was rolled back.
     for (const change of changes) {
       const expected = change.backend === "sqlite" ? { position: acceptanceRowPosition, eventHash } : change.store;
