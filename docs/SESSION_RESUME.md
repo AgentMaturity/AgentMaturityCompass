@@ -192,17 +192,18 @@ of the AMC home. Only a record kept outside the machine gives you something to c
 signed ledger checkpoints with an RFC 3161 timestamp authority (`time.tsa`, see [Trusted time](TRUSTED_TIME.md)) and publish them to a public log
 (`transparency.anchors`, see [Public anchoring](PUBLIC_ANCHORING.md)).
 
-A path is read as the file system stores it, so a different-case spelling of the same folder reads the same record.
-This machine also remembers, for each store it anchored (by the hash of its first evidence-ledger row), the paths it
-anchored it at. A store verified at a path that anchored nothing, whose store this machine anchored at another path
-(a moved folder, a symlink placed at the old path, a copy), is checked against that path's record, and verification
-says "This machine anchored this evidence at another path: <path>" (`headAnchor.anchoredAt` in JSON). A cut copy is
-then reported as cut. Evidence written at the new path does not raise the other path's record, so a copy cannot move
-the original's record; for a moved folder the newest evidence written after the move is not covered until something
-anchors the new path.
+A path is read as the file system stores it, so a different-case spelling of the same folder, or a symlink to it,
+reads the same record, and writes through either raise it. This machine also remembers, for each store it anchored
+(by the hash of its first evidence-ledger row), every path it anchored it at, and verification checks the records of
+all of them: a folder moved on this machine keeps its old path's record checked beside the record its new path builds
+from its first write there (until then, rows written at the new path are not covered, and `--require-head-anchor`
+exits 3); a cut copy, also one reached through a symlink placed at the old path, is reported as cut; and two copies of
+one store that are both written to read as a fork at each path (exit 1). Verification names the other paths
+(`headAnchor.otherPaths` in JSON). `amc session accept-head` shows another path's record that no longer holds, signs
+it, and stops checking that path.
 
-When this machine has no record (a new machine, CI, an auditor, a restored AMC home, or a path and store this machine
-never anchored), verification says that
+When this machine has no record (a new machine, CI, an auditor, a restored AMC home, or a path this machine has not
+written at yet), verification says that
 removal of the newest evidence cannot be detected here, reports `headAnchor.checked: false`, and keeps its exit
 code. Add `--require-head-anchor` to any of the commands above to make that case exit 3 with `ok: false` and
 `status: "head-anchor-unavailable"`. Writing the record never fails a write: if it cannot be saved, nothing is

@@ -20,6 +20,8 @@ import { readHighWater, recordHighWater } from "../keys/highWater.js";
 import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
 import { restartSessionSealBoundary, sessionSealCutoverLost } from "./sessionSealBoundary.js";
 import { earlierInEffect } from "./ledgerIdentityTransition.js";
+import { forgetAnchoredPaths, otherAnchoredPaths } from "./ledgerHeadPaths.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { confirmOperatorFactor, interactiveOperator, operatorRefusalText, type OperatorFactorIo } from "../vault/operatorContext.js";
@@ -62,13 +64,18 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
   const carried = transitionChain(workspace, identity)[0];
   const from = anchored !== null && anchored !== identity ? anchored : unproven && carried !== undefined ? carried.from : undefined;
   const earlierChanged = earlier.filter(entry => entry.changes.length > 0);
-  if (changes.length === 0 && from === undefined && earlierChanged.length === 0) {
+  // Another path this machine anchored the same store at (a moved folder, a copy) whose record the evidence here no longer holds.
+  const otherPathChanges = () => otherAnchoredPaths(workspace).map(other => ({ path: other.path, changes: pendingHeadChanges(workspace, other.identity, other.scope) }))
+    .filter(entry => entry.changes.length > 0);
+  const others = otherPathChanges();
+  if (changes.length === 0 && from === undefined && earlierChanged.length === 0 && others.length === 0) {
     throw new Error("Nothing to accept: the evidence here still holds the newest records this machine wrote.");
   }
   const restarts = changes.filter(change => sessionSealCutoverLost(workspace, change.backend)).map(change => change.backend);
   const lines = [...(from !== undefined ? [`Workspace identity: this machine anchored ${from.slice(0, 16)}… at this path; the evidence `
     + `here is signed by ${identity.slice(0, 16)}….`] : []),
   ...earlierChanged.flatMap(entry => describeHeadChanges(entry.changes).map(line => `Under the earlier identity ${entry.identity.slice(0, 16)}…: ${line}`)),
+  ...others.flatMap(entry => describeHeadChanges(entry.changes).map(line => `Recorded at another path, ${oneLineText(entry.path, 512)}: ${line} Accepting stops checking that path's record here.`)),
   ...describeHeadChanges(changes),
   // The person is told before confirming when accepting also restarts the seal format cutover (sessionSealBoundary.ts).
   ...(restarts.length > 0 ? [CUTOVER_RESTART_LINE] : [])];
@@ -79,7 +86,7 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
   const cutoverAt = (backend: HeadAnchorBackend) => backend === "sqlite" ? acceptanceRowPosition
     : changes.find(change => change.backend === backend)!.store.position;
   const body = { schema: "amc.ledger-head-acceptance/v1", workspace: headScope(workspace), identity, ...(from !== undefined ? { identityChange: { from } } : {}),
-    ...(earlierChanged.length > 0 ? { earlier: earlierChanged } : {}), changes, acceptanceRowPosition,
+    ...(earlierChanged.length > 0 ? { earlier: earlierChanged } : {}), ...(others.length > 0 ? { otherPaths: others } : {}), changes, acceptanceRowPosition,
     ...(restarts.length > 0 ? { sealCutoverRestart: restarts.map(backend => ({ backend, at: cutoverAt(backend) })) } : {}),
     reason: why, at: Date.now(), actor };
   const bytes = Buffer.from(canonicalize(body));
@@ -97,7 +104,8 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
         lock?.assertHeld();
         if (canonicalize(pendingHeadChanges(workspace, identity)) !== canonicalize(changes) || sqliteStoreHistory(ledger.db).eventCount + 1 !== acceptanceRowPosition
           || (readPathIdentity(workspace)?.sha256 ?? null) !== anchored
-          || canonicalize(earlierChanged.map(entry => ({ identity: entry.identity, changes: pendingHeadChanges(workspace, entry.identity) }))) !== canonicalize(earlierChanged)) {
+          || canonicalize(earlierChanged.map(entry => ({ identity: entry.identity, changes: pendingHeadChanges(workspace, entry.identity) }))) !== canonicalize(earlierChanged)
+          || canonicalize(otherPathChanges()) !== canonicalize(others)) {
           throw new Error("The evidence or this machine's record changed while you were confirming. Nothing was written; run the command again.");
         }
         assertOperator();
@@ -134,6 +142,9 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
     if ((moveLink && !recordHighWater(transitionKey(workspace, identity), (link?.sequence ?? 0) + 1, digest))
       || (from !== undefined && !recordPathIdentity(workspace, identity))) {
       throw new Error(`The acceptance was recorded (event ${eventId}), but this machine's identity record could not be moved. Run the command again.`);
+    }
+    if (!forgetAnchoredPaths(workspace, others.map(entry => entry.path))) {
+      throw new Error(`The acceptance was recorded (event ${eventId}), but this machine's list of paths for this evidence could not be updated. Run the command again.`);
     }
     return { accepted: changes, eventId };
   } finally { lock?.release(); }

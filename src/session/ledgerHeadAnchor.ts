@@ -28,7 +28,7 @@
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { readHighWater, recordHighWater, type HighWaterEntry } from "../keys/highWater.js";
-import { anchorScope, indexAnchoredPath, pathRecordKey } from "./ledgerHeadPaths.js";
+import { indexAnchoredPath, otherAnchoredPaths, ownHeadScope, pathRecordKey } from "./ledgerHeadPaths.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { jsonlEventsPath, visitEventRows } from "../persistence/jsonl/jsonlEventLog.js";
 import { getPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
@@ -44,8 +44,8 @@ type HeadAnchorStatus = "matched" | "store-shorter" | "store-different" | "store
   | "no-mark" | "mark-unreadable" | "unsupported-backend" | "not-checked";
 /** `checked` is true only when a mark on this machine was compared with the verified store. */
 export interface HeadAnchorReport {
-  /** Set when this store was anchored at another path on this machine and that path's record was applied. */
-  readonly anchoredAt?: string;
+  /** Other paths this machine anchored the same store at; their records were checked too. */
+  readonly otherPaths?: readonly string[];
   readonly checked: boolean;
   readonly position: number | null;
   readonly status: HeadAnchorStatus;
@@ -72,12 +72,12 @@ export const HEAD_ANCHOR_IDENTITY_CHANGED_NOTE = "This machine anchored a differ
   + `workspace was re-created. If that was you, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.`;
 const STORE_NAME: Record<HeadAnchorBackend, string> = { sqlite: "evidence ledger", jsonl: "session log" };
 
-const epochKey = (workspace: string, backend: HeadAnchorBackend, identity: string) =>
-  `ledger-head-epoch:${backend}:${headScope(workspace)}:${identity.slice(0, 32)}`;
-const headKey = (workspace: string, backend: HeadAnchorBackend, identity: string, epoch: number) =>
-  `ledger-head:${backend}:${headScope(workspace)}:${identity.slice(0, 32)}#${epoch}`;
-/** The machine-local scope of this workspace's anchor (ledgerHeadPaths.ts): its own path's, or the path that anchored its store. */
-export const headScope = (workspace: string) => anchorScope(workspace).scope;
+const epochKeyAt = (scope: string, backend: HeadAnchorBackend, identity: string) => `ledger-head-epoch:${backend}:${scope}:${identity.slice(0, 32)}`;
+const headKeyAt = (scope: string, backend: HeadAnchorBackend, identity: string, epoch: number) => `ledger-head:${backend}:${scope}:${identity.slice(0, 32)}#${epoch}`;
+const epochKey = (workspace: string, backend: HeadAnchorBackend, identity: string) => epochKeyAt(headScope(workspace), backend, identity);
+const headKey = (workspace: string, backend: HeadAnchorBackend, identity: string, epoch: number) => headKeyAt(headScope(workspace), backend, identity, epoch);
+/** The machine-local scope of this workspace's own marks: its path as the file system stores it (ledgerHeadPaths.ts). */
+export const headScope = (workspace: string) => ownHeadScope(workspace);
 const pathKey = (workspace: string) => pathRecordKey(headScope(workspace));
 /** Written by a key rotation that carried the anchor (ledgerIdentityTransition.ts): the identity it left, and its signed record. */
 export const transitionFromKey = (workspace: string, to: string) => `ledger-head-from:${headScope(workspace)}:${to.slice(0, 32)}`;
@@ -85,6 +85,9 @@ export const transitionKey = (workspace: string, to: string) => `ledger-head-tra
 export const LEDGER_IDENTITY_TRANSITION_AUDIT = "LEDGER_IDENTITY_TRANSITION";
 export const transitionSessionId = (digest: string) => `ledger-identity-transition-${digest.slice(0, 32)}`;
 const MAX_TRANSITIONS = 16;
+
+/** The marks of another path this machine anchored the same store at. */
+export interface ElsewhereMarks { readonly path: string; readonly marks: CapturedHeadMarks }
 
 /** An earlier identity whose marks still apply: the one anchored at the path (identity changed), or one a rotation carried from. */
 export interface EarlierIdentity { readonly identity: string; readonly to: string; readonly transition: string | null; readonly marks: CapturedHeadMarks }
@@ -109,10 +112,10 @@ export interface HeadChange {
 }
 
 /** The stores whose evidence no longer holds this machine's mark for `identity`. Throws when the machine-local state is unreadable. */
-export function pendingHeadChanges(workspace: string, identity: string): HeadChange[] {
+export function pendingHeadChanges(workspace: string, identity: string, scope = headScope(workspace)): HeadChange[] {
   const changes: HeadChange[] = [];
   for (const backend of BACKENDS) {
-    const { epoch, mark } = readHeadMark(workspace, backend, identity);
+    const { epoch, mark } = readHeadMarkAt(scope, backend, identity);
     if (mark === null) continue;
     const head = readStoreHead(workspace, backend, mark.sequence);
     if (storeHoldsMark(head, mark)) continue;
@@ -175,9 +178,14 @@ export const acceptanceSessionId = (digest: string) => `ledger-head-acceptance-$
 
 /** The current mark. Throws when the machine-local state is unreadable or an epoch has no head (an incomplete move). */
 export function readHeadMark(workspace: string, backend: HeadAnchorBackend, identity: string): HeadMark & { epochDigest: string | null } {
-  const epochMark = readHighWater(epochKey(workspace, backend, identity));
+  return readHeadMarkAt(headScope(workspace), backend, identity);
+}
+
+/** The current mark under a given scope (another path this machine anchored the same store at). */
+export function readHeadMarkAt(scope: string, backend: HeadAnchorBackend, identity: string): HeadMark & { epochDigest: string | null } {
+  const epochMark = readHighWater(epochKeyAt(scope, backend, identity));
   const epoch = epochMark?.sequence ?? 0;
-  const mark = readHighWater(headKey(workspace, backend, identity, epoch));
+  const mark = readHighWater(headKeyAt(scope, backend, identity, epoch));
   if (epoch > 0 && mark === null) throw new Error("The head anchor on this machine names an epoch without a head.");
   return { epoch, mark, epochDigest: epochMark?.sha256 ?? null };
 }
@@ -189,7 +197,7 @@ export function readHeadMark(workspace: string, backend: HeadAnchorBackend, iden
  * change is still reported; a carried rotation counts only with its signed record (`transitionVerdict`).
  */
 export function captureHeadMarks(workspace: string, identity: string | null):
-  CapturedHeadMarks & { digests: Partial<Record<HeadAnchorBackend, string>>; identityChanged: boolean; earlier: EarlierIdentity[]; anchoredAt: string | null } {
+  CapturedHeadMarks & { digests: Partial<Record<HeadAnchorBackend, string>>; identityChanged: boolean; earlier: EarlierIdentity[]; elsewhere: ElsewhereMarks[] } {
   const digests: Partial<Record<HeadAnchorBackend, string>> = {};
   const read = (backend: HeadAnchorBackend, at: string | null, keep: boolean): HeadMark | "unreadable" => {
     if (at === null) return { epoch: 0, mark: null };
@@ -208,7 +216,17 @@ export function captureHeadMarks(workspace: string, identity: string | null):
     try { earlier = earlierIdentities(workspace, identity ?? "", anchored?.sha256 ?? null).map(entry => ({ ...entry, marks: marksOf(entry.identity) })); }
     catch { earlier = [{ identity: "", to: identity ?? "", transition: "unreadable", marks: { sqlite: "unreadable", jsonl: "unreadable" } }]; }
   }
-  return { sqlite: read("sqlite", identity, true), jsonl: read("jsonl", identity, true), digests, identityChanged, earlier, anchoredAt: anchorScope(workspace).anchoredAt };
+  // Every other path this machine anchored the same store at keeps its record checked here (a moved folder, a copy).
+  let elsewhere: ElsewhereMarks[] = [];
+  try {
+    elsewhere = otherAnchoredPaths(workspace).map(other => {
+      const at = (backend: HeadAnchorBackend): HeadMark | "unreadable" => {
+        try { const { epochDigest: _digest, ...mark } = readHeadMarkAt(other.scope, backend, other.identity); return mark; } catch { return "unreadable"; }
+      };
+      return { path: other.path, marks: { sqlite: at("sqlite"), jsonl: at("jsonl") } };
+    });
+  } catch { /* an unreadable index checks this path's own record only */ }
+  return { sqlite: read("sqlite", identity, true), jsonl: read("jsonl", identity, true), digests, identityChanged, earlier, elsewhere };
 }
 
 const comparable = (mark: HeadMark | "unreadable"): mark is HeadMark & { mark: HighWaterEntry } =>
@@ -261,8 +279,6 @@ export function storeHoldsMark(head: StoreHead, mark: Pick<HighWaterEntry, "sequ
 export function recordLedgerHead(workspace: string, backend: string): void {
   if (backend !== "sqlite" && backend !== "jsonl") return;
   try {
-    // A store this machine anchored at another path (a copy, a moved or linked folder) never raises that path's record.
-    if (anchorScope(workspace).anchoredAt !== null) return;
     const identity = workspaceIdentity(workspace);
     const { epoch, mark } = readHeadMark(workspace, backend, identity);
     const head = readStoreHead(workspace, backend, mark?.sequence);
@@ -310,10 +326,11 @@ export function checkCapturedHead(captured: HeadMark | "unreadable", backend: He
 }
 
 /** One store's comparison: under the current identity, and under each earlier identity (same order as `marks.earlier`). */
-export interface StoreHeadView { readonly finding: HeadAnchorFinding; readonly earlier: readonly HeadAnchorFinding[] }
+export interface StoreHeadView { readonly finding: HeadAnchorFinding; readonly earlier: readonly HeadAnchorFinding[]; readonly elsewhere: readonly HeadAnchorFinding[] }
 export function inspectStoreHead(marks: ReturnType<typeof captureHeadMarks>, backend: HeadAnchorBackend, history: StoreHistory): StoreHeadView {
   return { finding: checkCapturedHead(marks[backend], backend, history),
-    earlier: marks.earlier.map(entry => checkCapturedHead(entry.marks[backend], backend, history)) };
+    earlier: marks.earlier.map(entry => checkCapturedHead(entry.marks[backend], backend, history)),
+    elsewhere: marks.elsewhere.map(entry => checkCapturedHead(entry.marks[backend], backend, history)) };
 }
 
 type TransitionMeta = { auditType?: unknown; transitionSignature?: unknown; ownerSignature?: unknown; transition?: {
@@ -454,6 +471,18 @@ export function workspaceHeadAnchor(marker: string | null, marks: ReturnType<typ
       }
     }
   });
+  // Another path's record of the same store: a moved folder's old record, or a live copy whose head diverged (a fork).
+  marks.elsewhere.forEach((entry, index) => {
+    for (const backend of BACKENDS) {
+      const captured = entry.marks[backend];
+      if (!comparable(captured)) continue;
+      const finding = seen[backend]?.elsewhere[index] ?? missingStore(captured.mark.sequence, backend);
+      if (finding.problem !== undefined) {
+        problems.push(`Recorded at another path on this machine (${entry.path}): ${finding.problem} If the copies were both written to, they have forked.`);
+        failed ??= finding;
+      }
+    }
+  });
   // A carried key change without its valid signed record is an identity change, as if nothing had been carried.
   const carriedUnproven = marks.earlier.some(entry => entry.transition !== null) && (seen.sqlite === undefined || seen.sqlite.transitionProblem !== undefined);
   for (const backend of BACKENDS) {
@@ -475,5 +504,5 @@ export function workspaceHeadAnchor(marker: string | null, marks: ReturnType<typ
   }
   const primary = failed ?? (marks.identityChanged || carriedUnproven ? { checked: true, position: null, status: "identity-changed" as const } : undefined) ?? (marker === "postgres" ? { checked: false, position: null, status: "unsupported-backend" as const }
     : marker === "jsonl" ? findings.jsonl : findings.sqlite) ?? { checked: false, position: null, status: "not-checked" as const };
-  return { report: { checked: primary.checked, position: primary.position, status: primary.status, ...(marks.anchoredAt !== null ? { anchoredAt: marks.anchoredAt } : {}) }, problems };
+  return { report: { checked: primary.checked, position: primary.position, status: primary.status, ...(marks.elsewhere.length > 0 ? { otherPaths: marks.elsewhere.map(entry => entry.path) } : {}) }, problems };
 }

@@ -265,32 +265,71 @@ describe("F3: the anchor follows the store, not the path spelling", () => {
     expect(report.headAnchor).not.toHaveProperty("anchoredAt");
   });
 
-  it("a moved folder is checked against the record of the path that anchored it, and a cut there is reported", () => {
+  it("a moved folder keeps the old path's record checked, raises its own from the first write, and a cut of new rows is caught", () => {
     session("kept");
     session("newest");
     lockVault(workspace);
-    const moved = join(root, "moved");
+    const old = join(realpathSync.native(root), "workspace"), moved = join(root, "moved");
     renameSync(workspace, moved);
     workspace = moved;
-    const at = verify();
-    expect(at.report.headAnchor).toMatchObject({ checked: true, status: "matched", anchoredAt: join(realpathSync.native(root), "workspace") });
-    expect(at.code).toBe(0);
-    session("after-move");                               // evidence written at the new path raises no record of the old one
-    deleteSession("after-move");
-    deleteSession("newest");
+    // Before anything is written here: the old record is checked (and holds), but nothing covers rows written here yet.
+    expect(verify()).toMatchObject({ code: 0, report: { headAnchor: { checked: false, status: "no-mark", otherPaths: [old] } } });
+    expect(verify({ requireHeadAnchor: true }).code).toBe(3);
+    session("after-move-1");
+    session("after-move-2");
+    expect(verify({ requireHeadAnchor: true })).toMatchObject({ code: 0, report: { headAnchor: { checked: true, status: "matched", otherPaths: [old] } } });
+    deleteSession("after-move-2");                       // the newest rows, written at the new path, cut
     expect(verify()).toMatchObject({ code: 1, report: { headAnchor: { status: "store-shorter" } } });
   });
 
-  it("evidence written in a copy never moves the original's record", () => {
+  it("two live copies of one store that both get written to read as a fork at each path", () => {
     session("kept");
     lockVault(workspace);
     const original = workspace, copy = join(root, "copy");
     cpSync(original, copy, { recursive: true });
     workspace = copy;
-    expect(verify().report.headAnchor).toMatchObject({ checked: true, status: "matched", anchoredAt: realpathSync.native(original) });
     session("in-the-copy");
     workspace = original;
-    expect(verify()).toMatchObject({ code: 0, report: { headAnchor: { checked: true, status: "matched" } } });
+    session("in-the-original");
+    const atOriginal = verify();
+    expect(atOriginal.code).toBe(1);
+    expect(atOriginal.report.errors.filter(error => error.startsWith(`Recorded at another path on this machine (${realpathSync.native(copy)})`)
+      && error.endsWith("If the copies were both written to, they have forked."))).toHaveLength(1);
+    workspace = copy;
+    expect(verify().code).toBe(1);
+  });
+
+  it("accept-head shows a forked copy's record, signs it, and stops checking that path", async () => {
+    session("kept");
+    lockVault(workspace);
+    const original = workspace, copy = join(root, "copy");
+    cpSync(original, copy, { recursive: true });
+    workspace = copy;
+    session("in-the-copy");
+    workspace = original;
+    session("in-the-original");
+    expect(verify().code).toBe(1);
+    const accepted = await accept("the copy at ./copy is a scratch experiment");
+    expect(accepted.error).toBeUndefined();
+    expect(accepted.shown.filter(line => line.startsWith(`Recorded at another path, ${realpathSync.native(copy)}: Evidence ledger:`))).toHaveLength(1);
+    expect(acceptanceRows()[0]).toMatchObject({ otherPaths: [{ path: realpathSync.native(copy) }] });
+    expect(verify({ requireHeadAnchor: true })).toMatchObject({ code: 0, report: { headAnchor: { status: "matched" } } });
+    expect(verify().report.headAnchor).not.toHaveProperty("otherPaths");
+  });
+
+  it("a workspace used through a symlinked path behaves as the folder itself: its marks advance", () => {
+    lockVault(workspace);
+    const linked = join(root, "linked");
+    symlinkSync(workspace, linked);
+    workspace = linked;
+    session("one");
+    const first = verify({ requireHeadAnchor: true });
+    session("two");
+    const second = verify({ requireHeadAnchor: true });
+    expect(first).toMatchObject({ code: 0, report: { headAnchor: { checked: true, status: "matched" } } });
+    expect(second).toMatchObject({ code: 0, report: { headAnchor: { checked: true, status: "matched" } } });
+    expect(second.report.headAnchor!.position).toBe(first.report.headAnchor!.position! + 1);
+    expect(second.report.headAnchor).not.toHaveProperty("otherPaths");
   });
 
   it("a cut copy reached through a symlink placed at the anchored path is checked against the original's record", () => {
@@ -305,7 +344,7 @@ describe("F3: the anchor follows the store, not the path spelling", () => {
     workspace = forged;
     deleteSession("newest");
     workspace = linked;
-    expect(verify()).toMatchObject({ code: 1, report: { headAnchor: { status: "store-shorter", anchoredAt: join(realpathSync.native(root), "workspace") } } });
+    expect(verify()).toMatchObject({ code: 1, report: { headAnchor: { status: "store-shorter", otherPaths: [join(realpathSync.native(root), "workspace")] } } });
   });
 });
 

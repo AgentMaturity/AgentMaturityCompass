@@ -241,9 +241,9 @@ export function verifyAllExit(out: { status?: string; rollbackChecked?: boolean;
   if (out.checks.some((check) => check.id === "esign-signatures" && check.status === "WARN")) process.exit(3);
 }
 
-export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "status" | "anchoredAt"> }): string[] {
-  const elsewhere = out.headAnchor?.anchoredAt !== undefined
-    ? [`This machine anchored this evidence at another path: ${oneLineText(out.headAnchor.anchoredAt, 512)}. Its record was applied here; evidence written at this path does not raise it.`] : [];
+export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "status" | "otherPaths"> }): string[] {
+  const elsewhere = out.headAnchor?.otherPaths?.length
+    ? [`This machine also anchored this evidence at another path (${out.headAnchor.otherPaths.map(path => oneLineText(path, 512)).join(", ")}); that record was checked too.`] : [];
   const head = [...elsewhere, ...(out.headAnchor?.status === "identity-changed" ? [HEAD_ANCHOR_IDENTITY_CHANGED_NOTE]
     : out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : [])];
   if (out.sealDowngradeChecked === undefined || out.legacySeals === undefined) return head;

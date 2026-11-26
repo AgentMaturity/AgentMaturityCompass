@@ -1,13 +1,12 @@
 /**
  * Which machine-local scope a workspace's head anchor lives under (HP-56 review F3).
  *
- * Marks are keyed by the workspace's path. A path is spelled as the file system stores it (`realpathSync.native`), so a
- * different-case spelling passed by an API or SDK caller reads the same marks. This machine also keeps a reverse index
- * from a store's identity (the hash of its first evidence-ledger row) to the paths it anchored it at. A store verified
- * at a path that never anchored it, but that this machine anchored at another path (a moved folder, a folder reached
- * through a symlink, a copy), is checked against that path's marks, and the report names the other path. Evidence
- * written there raises no mark of the other path: a copy cannot move the original's record, and a moved folder keeps
- * the record it had until a person accepts it at its new place.
+ * Marks are keyed by the workspace's path, spelled as the file system stores it (`realpathSync.native`), so a
+ * different-case spelling or a symlinked path reads the same marks as the folder itself. This machine also keeps a
+ * reverse index from a store's identity (the hash of its first evidence-ledger row) to every path it anchored it at.
+ * Writes always raise marks under the path written at. Verification compares the marks of every other path this
+ * machine anchored the same store at, too: a moved folder keeps the old path's record checked beside its own, and two
+ * live copies whose heads diverged read as a fork. A person drops another path from the check with accept-head.
  */
 import { realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -66,19 +65,30 @@ export function indexAnchoredPath(workspace: string): void {
   } catch { /* availability first: verification reports what it finds */ }
 }
 
-/** Another path at which this machine anchored this store, when this path anchored none. Throws when unreadable. */
-export function anchoredElsewhere(workspace: string): string | null {
-  if (readHighWater(pathRecordKey(ownScope(workspace))) !== null) return null;
+/** The other paths at which this machine anchored this store, each with the identity it anchored there. Throws when unreadable. */
+export function otherAnchoredPaths(workspace: string): Array<{ path: string; scope: string; identity: string }> {
   const key = storeKey(workspace);
-  if (key === null) return null;
+  if (key === null) return [];
   const me = nativeWorkspacePath(workspace);
-  return (readIndex()[key] ?? []).find(path => path !== me && readHighWater(pathRecordKey(recordedScope(path))) !== null) ?? null;
+  return (readIndex()[key] ?? []).flatMap(path => {
+    const record = path === me ? null : readHighWater(pathRecordKey(recordedScope(path)));
+    return record === null ? [] : [{ path, scope: recordedScope(path), identity: record.sha256 }];
+  });
 }
 
-/** The scope this workspace's marks live under: its own, or the other path's that anchored its store. */
-export function anchorScope(workspace: string): { scope: string; anchoredAt: string | null } {
+/** A person's accept-head drops these paths from this store's check (they no longer hold what they recorded). */
+export function forgetAnchoredPaths(workspace: string, paths: readonly string[]): boolean {
   try {
-    const other = anchoredElsewhere(workspace);
-    return other === null ? { scope: ownScope(workspace), anchoredAt: null } : { scope: recordedScope(other), anchoredAt: other };
-  } catch { return { scope: ownScope(workspace), anchoredAt: null }; }
+    const key = storeKey(workspace);
+    if (key === null || paths.length === 0) return true;
+    const home = resolveAmcHome();
+    withControlFileLock({ root: dirname(join(home, INDEX_REL)), name: "ledger-head-index", operation: () => {
+      const index = readIndex();
+      writeContained(home, INDEX_REL, canonicalize({ ...index, [key]: (index[key] ?? []).filter(path => !paths.includes(path)) }), 0o600);
+    } });
+    return true;
+  } catch { return false; }
 }
+
+/** The scope of this workspace's own marks: its path as stored. */
+export const ownHeadScope = ownScope;
