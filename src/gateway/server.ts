@@ -1288,7 +1288,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       }
       // HP-22 phase 2: the organisation floor's models.allow on the provider, origin and body model this request is sent with.
       const managedRefusal = managedGatewayModelRefusal(upstreamConfigured.providerId ?? route.upstream, targetUrl.href, requestBody, Object.keys(req.headers),
-        { method, basePath: upstreamUrl.pathname });
+        { method, basePath: upstreamUrl.pathname, rawRequestPath: req.url ?? "" });
       if (managedRefusal) { const row = { ...managedRefusal.row, request_id: requestId, agentId: attributedAgentId }; appendEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row }); res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: managedRefusal.reason })); return; }
 
       const outboundHeaders = normalizeResponseHeaders(req.headers);

@@ -298,11 +298,15 @@ Bound:
     organisation's model list", unless its path is under `models.nonModelPaths`;
   - the model checked is the one the upstream will use: where the request address names it (Gemini and Vertex
     `models/<id>`, Bedrock `model/<id>/`, Azure `deployments/<id>`) that one, else the body's `model`. An address and
-    body that name different models, or an address that names two, is refused. So is an address with a model segment
-    that does not parse, an address that is not in plain form (an escaped `/`, backslash or `.`, an empty segment, double
-    encoding, or any escaped character the address need not escape), a `;` path parameter, and a query parameter whose
-    name contains `model` or `deployment`. This is checked before `models.nonModelPaths` or the endpoint list is read.
-    Dot segments are resolved first, and the gateway sends the same resolved address it checked;
+    body that name different models, or an address that names two, is refused;
+  - the address is accepted only in plain form, checked first, on the bytes as written: each path segment holds only
+    letters, digits and `. _ ~ @ : -`, with no `%` escape, `;`, `,`, `=` or other punctuation, no empty segment, no
+    trailing slash, no `.` or `..` segment, no segment ending in a dot, and at most 1024 characters. A colon may sit
+    only in the last segment (Gemini's `model:verb`) or, for Bedrock, in the model segment (`...-v1:0`). The address
+    the gateway sends is the same one it checked. A query parameter whose name contains `model`, `deployment`,
+    `engine` or `alias` is refused (Azure's `api-version` passes);
+  - a path is exempt under `models.nonModelPaths` only when it is not a model-call endpoint shape for any provider, in
+    any letter case, and lies under a listed prefix on whole segments;
   - the body must be JSON with each key once and must name a model. It may not carry any other top-level key whose
     name contains `model` (such as OpenRouter's `models` fallback list or `modelId`), nor `preset`, `route`,
     `provider`, `extra_body`, `engine` or `deployment` in any letter case, nor any key that is not plain ASCII. The one exception is Bedrock's `additionalModelRequestFields`
@@ -311,7 +315,7 @@ Bound:
   - the model may not be a router or an alias that picks the model itself: `auto`, `openrouter/auto`, anything with
     `@preset`, or a value with a comma, a bar or a space (a fallback list that a `*` pattern would otherwise match);
   - only listed request headers are forwarded: the common ones (content type, length, accept, user agent, tracing),
-    the SDK's own `x-stainless-*` headers, each provider's own (for example `anthropic-version`, `openai-organization`,
+    the official SDKs' own `x-stainless-...` telemetry headers by exact name, each provider's own (for example `anthropic-version`, `openai-organization`,
     OpenRouter's `http-referer` and `x-title`), and the credential and AMC headers the gateway removes or replaces
     itself. Hop-by-hop headers (`connection`, `keep-alive`, `te`, `transfer-encoding` and the like) are dropped. Any
     other header is refused by name; a routing gateway's configuration header (`x-portkey-*`, `x-litellm-*`,

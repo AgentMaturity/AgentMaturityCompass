@@ -124,6 +124,9 @@ describe("gateway forwarding under models.allow: endpoints, body keys, headers a
       const batch = await post(gateway.port, "/plain/v1/batches", lease, JSON.stringify({ model: "gpt-4o" }));
       expect(JSON.parse(batch.body)).toEqual({ error: "managed-floor: models.allow is set (acme-eng #7), and this endpoint is not covered by the organisation's model list, so it is not sent" });
       expect((await post(gateway.port, "/plain/v1/chat/completions", lease, JSON.stringify({ model: "gpt-4o" }), { "x-portkey-config": "{}" })).status).toBe(403);
+      // The client's own request path is held to plain form too, though the gateway's parser would resolve the dot segment.
+      const dotted = await post(gateway.port, "/plain/v1/x/../chat/completions", lease, JSON.stringify({ model: "gpt-4o" }));
+      expect(JSON.parse(dotted.body).error).toMatch(/is not in the plain form the organisation floor accepts/);
       expect(received).toEqual([]);
       expect((await post(gateway.port, "/plain/v1/chat/completions", lease, JSON.stringify({ model: "gpt-4o" }), { te: "trailers" })).status).toBe(200);
       expect(received).toEqual(['/v1/chat/completions {"model":"gpt-4o"}']);

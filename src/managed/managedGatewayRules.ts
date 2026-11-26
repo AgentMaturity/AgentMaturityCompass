@@ -42,7 +42,13 @@ const RULES: Readonly<Record<string, ProviderRules>> = {
     harmlessKeys: {}, headers: ["x-ms-client-request-id", "x-ms-useragent"] }
 };
 
-const rulesFor = (providerId: string): ProviderRules => RULES[providerId === "azure_openai" ? "azure" : providerId] ?? DEFAULT_RULES;
+const rulesKey = (providerId: string): string => providerId === "azure_openai" ? "azure" : providerId;
+const rulesFor = (providerId: string): ProviderRules => RULES[rulesKey(providerId)] ?? DEFAULT_RULES;
+
+/** True when `path` is a model-call endpoint shape for any provider (any case): such a path is never exempt by prefix. */
+export function modelCallEndpointAnyProvider(path: string): boolean {
+  return [DEFAULT_RULES, ...Object.values(RULES)].some(rules => rules.endpoints.some(pattern => pattern.test(path)));
+}
 
 /** True when `path` (after the upstream's base path) is one of the provider's model-call endpoints, sent as POST. */
 export function modelCallEndpoint(providerId: string, method: string, path: string): boolean {
@@ -80,7 +86,11 @@ export function routerModel(model: string): boolean {
 const AMC_HEADERS = ["x-amc-lease", "x-amc-agent-id", "x-amc-workorder-id", "x-amc-client-process", "amc-agent-id",
   "authorization", "x-api-key", "x-goog-api-key", "api-key", "x-openai-key", "x-anthropic-api-key"];
 const COMMON_HEADERS = ["host", "content-type", "content-length", "accept", "accept-encoding", "accept-language", "user-agent",
-  "idempotency-key", "x-request-id", "traceparent", "tracestate", "cache-control"];
+  "idempotency-key", "x-request-id", "traceparent", "tracestate", "cache-control",
+  // The official SDKs' own telemetry headers, by exact name.
+  "x-stainless-lang", "x-stainless-package-version", "x-stainless-os", "x-stainless-arch", "x-stainless-runtime", "x-stainless-runtime-version",
+  "x-stainless-retry-count", "x-stainless-timeout", "x-stainless-async", "x-stainless-helper-method", "x-stainless-poll-helper",
+  "x-stainless-custom-poll-interval"];
 /** Standard hop-by-hop headers: never forwarded under the floor, and dropped silently rather than refused. */
 export const HOP_BY_HOP_HEADERS = ["connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "expect"];
 /** Headers a routing gateway reads to choose the model (Portkey, LiteLLM, Helicone, Martian, Not Diamond). */
@@ -92,7 +102,7 @@ export function unlistedHeader(providerId: string, headerNames: readonly string[
   for (const raw of headerNames) {
     const name = raw.toLowerCase();
     if (ROUTER_HEADER.test(name)) return { name, router: true };
-    if (!listed.has(name) && !name.startsWith("x-stainless-")) return { name, router: false };
+    if (!listed.has(name)) return { name, router: false };
   }
   return null;
 }
@@ -114,14 +124,40 @@ export function providerHost(host: string, origins: readonly string[]): boolean 
     || origins.some(origin => { try { return normalHost(new URL(origin).hostname) === name; } catch { return false; } });
 }
 
+/** The only bytes a forwarded path may hold under the floor: no `%`, `;`, `,`, `=`, sub-delimiters or empty segment. */
+const PLAIN_PATH = /^(?:\/[A-Za-z0-9._~@:-]+)+$/;
+const MAX_PATH_LENGTH = 1024;
+/** A query key an upstream could choose the model by. Azure's `api-version` is kept: it chooses the API, not the model. */
+const QUERY_MODEL = /model|deployment|engine|alias/i;
+/** Plain form on raw bytes: the allowed characters only, bounded, no `.` or `..` segment and no segment ending in a dot. */
+function plainForm(path: string): boolean {
+  return path.length <= MAX_PATH_LENGTH && PLAIN_PATH.test(path)
+    && !path.split("/").slice(1).some(segment => segment === "." || segment === ".." || segment.endsWith("."));
+}
+/** Bedrock model ids carry a version after a colon (`...-v1:0`), so its model segment is the one place a colon may sit mid-path. */
+const BEDROCK_MODEL_PATH = /^\/model\/[^/]+\/[a-z-]+$/;
+
 /**
- * True when the request path is in plain form: no escaped `/`, backslash or `.`, no empty segment, no `.` or `..` segment, and
- * it reads the same after decoding and encoding again. The upstream receives these bytes, so a path that a server could
- * read differently from the decoded form the floor checks is refused, not reinterpreted.
+ * Review M4 (allow-list, not deny-list): the address the gateway is about to send, accepted only in strict plain form:
+ * the parsed path holds only letters, digits and `. _ ~ @ : -` per segment, no segment is `.` or `..` or ends with a dot,
+ * a colon sits only in the last segment (Gemini's `:verb`) or in Bedrock's model segment, at most 1024 bytes; and no
+ * query key names a model, deployment, engine or alias. Returns the path after the upstream's base path and the full
+ * path, or why it is refused. The parser has already resolved dot segments; the gateway sends this same parsed address.
  */
-export function plainPath(raw: string): boolean {
-  if (/%(?:2f|5c|2e)|\/\/|\/\.\.?(?:\/|$)/i.test(raw)) return false;
-  try { return encodeURI(decodeURIComponent(raw)) === raw; } catch { return false; }
+export function gatewayTarget(providerId: string, url: string, basePath: string, rawRequestPath?: string): { readonly path: string; readonly full: string } | "not-plain" | "query" {
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { return "not-plain"; }
+  const full = parsed.pathname;
+  // The address as written must already be the parsed one: a parser that resolved `..`, `;` tricks or escapes differently
+  // from the upstream's own would otherwise decide what is checked. The client's own request path is held to the same.
+  const written = url.replace(/^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*/, "").split(/[?#]/)[0]!;
+  if (written !== full || !plainForm(full) || (rawRequestPath !== undefined && !plainForm(rawRequestPath.split(/[?#]/)[0]!))) return "not-plain";
+  const base = basePath.replace(/\/+$/, "");
+  const path = base !== "" && full.startsWith(`${base}/`) ? full.slice(base.length) : full;
+  const inner = path.split("/").slice(0, -1).join("/");
+  if (inner.includes(":") && !(rulesKey(providerId) === "bedrock" && BEDROCK_MODEL_PATH.test(path))) return "not-plain";
+  if ([...parsed.searchParams.keys()].some(key => QUERY_MODEL.test(key))) return "query";
+  return { path, full };
 }
 
 /** True when `path` is `prefix` or below it (on a segment boundary). */

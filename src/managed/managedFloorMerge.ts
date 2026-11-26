@@ -13,7 +13,7 @@ import type { ResidencyRuleV1 } from "../residency/types.js";
 import type { ActionClass } from "../types.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { MANAGED_MODEL_REFUSED_AUDIT, managedApprovalRequirement, managedDirectModelRefusal, managedLabel, refusedFloorWords } from "./managedFloor.js";
-import { modelCallEndpoint, modelChoosingKey, normalHost, plainPath, providerHost, routerModel, underPrefix, unlistedHeader } from "./managedGatewayRules.js";
+import { gatewayTarget, modelCallEndpoint, modelCallEndpointAnyProvider, modelChoosingKey, normalHost, providerHost, routerModel, underPrefix, unlistedHeader } from "./managedGatewayRules.js";
 import { HONEST_WORKSPACE_ONLY, loadManagedState, type ManagedFloor, type ManagedState } from "./managedPolicy.js";
 
 const TIER_ORDER = ["SELF_REPORTED", "ATTESTED", "OBSERVED", "OBSERVED_HARDENED"] as const;
@@ -138,19 +138,11 @@ export function managedFirewallBlockNote(): string {
 const PATH_MODEL = [/\/(?:models|tunedModels|endpoints)\/([^/:]+)(?::[A-Za-z]+)?(?=\/|$)/gi, /\/model\/([^/]+)(?=\/)/gi, /\/deployments\/([^/]+)(?=\/|$)/gi];
 /** A segment that makes the upstream pick the model from the address; each one must yield a model, or the request is refused. */
 const PATH_MODEL_SEGMENT = /\/(?:models|tunedModels|endpoints|cachedContents|model|deployments)(?=\/|$)/gi;
-/** A query parameter or header an upstream could read a model or deployment from; refused while `models.allow` is set. */
-const QUERY_MODEL = /model|deployment/i;
+/** A header an upstream or proxy could read a model or deployment from; refused while `models.allow` is set. */
+const HEADER_MODEL = /model|deployment/i;
 
-/** Every model the request address names (decoded), or null when the address does not name its models clearly. */
-function pathModels(url: string): string[] | null {
-  let path: string;
-  // Matched on the decoded address, so an escaped or differently cased segment name cannot hide a model; an escaped
-  // slash, double encoding and `;` path parameters (which some servers strip before routing) are refused.
-  try {
-    const parsed = new URL(url), raw = parsed.pathname;
-    if (/%2f|%5c|%25|;/i.test(raw) || [...parsed.searchParams.keys()].some(key => QUERY_MODEL.test(key))) return null;
-    path = decodeURIComponent(raw);
-  } catch { return null; }
+/** Every model a plain-form path names, or null when it does not name its models clearly. */
+function pathModels(path: string): string[] | null {
   const found = new Set<string>();
   let hits = 0;
   for (const pattern of PATH_MODEL) for (const match of path.matchAll(pattern)) { found.add(match[1]!); hits += 1; }
@@ -159,7 +151,7 @@ function pathModels(url: string): string[] | null {
 }
 
 /** How the gateway sends a request: its method, and the upstream's own base path, after which endpoint shapes are read. */
-interface GatewayRequestShape { readonly method?: string; readonly basePath?: string }
+interface GatewayRequestShape { readonly method?: string; readonly basePath?: string; readonly rawRequestPath?: string }
 
 /**
  * The gateway's forwarded model request under the floor's `models.allow` (phase 2, review M4), on the model the upstream
@@ -208,29 +200,25 @@ export function managedProxyHostRefusal(host: string): { readonly reason: string
   return reason === null ? null : { reason, row: { auditType: MANAGED_MODEL_REFUSED_AUDIT, severity: "HIGH", host: normalHost(host), reason } };
 }
 
-/** The decoded path after the upstream's base path, or null when the address does not parse or is not in plain form. */
-function endpointPath(url: string, basePath: string): string | null {
-  try {
-    const raw = new URL(url).pathname;
-    if (!plainPath(raw)) return null;
-    const path = decodeURIComponent(raw), base = basePath.replace(/\/+$/, "");
-    return base !== "" && path.startsWith(`${base}/`) ? path.slice(base.length) : path;
-  } catch { return null; }
-}
-
 function gatewayModelReason(state: Extract<ManagedState, { state: "active" }>, providerId: string, url: string, body: Buffer, headerNames: readonly string[],
   request: GatewayRequestShape): string | null {
   const label = managedLabel(state.policy), floor = `managed-floor: models.allow is set (${label})`;
-  const path = endpointPath(url, request.basePath ?? "");
   // A forwarded header an upstream or proxy could pick a model or deployment by (`x-model`, `x-ms-deployment`) is outside the check.
-  const header = headerNames.find(name => QUERY_MODEL.test(name));
+  const header = headerNames.find(name => HEADER_MODEL.test(name));
   if (header !== undefined) return `${floor}, and this request carries a ${header.toLowerCase()} header that could choose the model, so it is not sent`;
   const unlisted = unlistedHeader(providerId, headerNames);
   if (unlisted !== null) return unlisted.router ? `${floor}, and this request carries a ${unlisted.name} header, which a routing gateway reads to choose the model, so it is not sent`
     : `${floor}, and this request carries a ${unlisted.name} header, which is not on the list of headers forwarded to ${providerId}, so it is not sent`;
-  // Review: refused before any prefix or endpoint is matched, so an escaped slash or dot segment cannot reach a model endpoint.
-  if (path === null) return `${floor}, and this request address does not name one model clearly, so it is not sent`;
-  if (underPrefix(path, state.policy.floor.models?.nonModelPaths ?? [])) return null;
+  // (a) strict plain form, (b) query keys, (c) model-call endpoint, (d) only then a nonModelPaths exemption, (e) else refused.
+  // No step before (c) can accept a request, and the gateway sends the same parsed address that is checked here.
+  const target = gatewayTarget(providerId, url, request.basePath ?? "", request.rawRequestPath);
+  if (target === "not-plain") return `${floor}, and this request address is not in the plain form the organisation floor accepts, so it is not sent`;
+  if (target === "query") return `${floor}, and this request names a model, deployment, engine or alias in its query string, so it is not sent`;
+  const path = target.path;
+  if (!modelCallEndpoint(providerId, request.method ?? "POST", path)) {
+    if (!modelCallEndpointAnyProvider(path) && underPrefix(path, state.policy.floor.models?.nonModelPaths ?? [])) return null;
+    return `${floor}, and this endpoint is not covered by the organisation's model list, so it is not sent`;
+  }
   let parsed: Record<string, unknown> | null;
   try {
     const text = body.toString("utf8");
@@ -241,7 +229,7 @@ function gatewayModelReason(state: Extract<ManagedState, { state: "active" }>, p
     return `${floor}, and this request body is not JSON with each key once, so it is not sent`;
   }
   const bodyModel = typeof parsed?.model === "string" ? parsed.model : null;
-  const inPath = pathModels(url);
+  const inPath = pathModels(target.full);
   // `Model` or `MODEL` beside (or instead of) `model`: an upstream that reads keys without regard to case could use it.
   if (parsed !== null && Object.keys(parsed).some(key => key !== "model" && key.toLowerCase() === "model")) {
     return `${floor}, and this request body names its model under a key spelt in another case, so it does not name one model clearly and is not sent`;
@@ -251,7 +239,6 @@ function gatewayModelReason(state: Extract<ManagedState, { state: "active" }>, p
   if (pathModel !== null && bodyModel !== null && pathModel !== bodyModel) {
     return `${floor}, and this request names ${pathModel} in its address but ${bodyModel} in its body, so it is not sent`;
   }
-  if (!modelCallEndpoint(providerId, request.method ?? "POST", path)) return `${floor}, and this endpoint is not covered by the organisation's model list, so it is not sent`;
   const key = parsed === null ? null : modelChoosingKey(providerId, parsed);
   if (key !== null) return `${floor}, and this request body carries a ${key} key that could choose the model, so it is not sent`;
   const model = pathModel ?? bodyModel;

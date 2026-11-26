@@ -92,7 +92,8 @@ describe("gateway models.allow", () => {
     expect(refusal("openai", `${OPENAI}/v1/chat/completions`, body('{"model":"gpt-4o","mod\\u0065l":"gpt-3.5-turbo"}'))).toMatch(notSent);
     expect(refusal("openai", `${OPENAI}/v1/chat/completions`, body({ messages: [] }))).toMatch(/this request names no model, so it is not sent/);
     expect(refusal("openai", `${OPENAI}/v1/chat/completions`, body({ model: 4 }))).toMatch(/names no model/);
-    expect(refusal("openai", `${OPENAI}/v1/models`, body(""))).toMatch(notSent);
+    // Model listing is not a model call: refused as not covered unless models.nonModelPaths lists it.
+    expect(refusal("openai", `${OPENAI}/v1/models`, body(""))).toMatch(/this endpoint is not covered/);
   });
 
   it("refuses an unterminated body at once instead of hanging the gateway", () => {
@@ -110,60 +111,55 @@ describe("gateway models.allow", () => {
     expect(refusal("openai", `${OPENAI}/v1/chat/completions`, body({ model: "gpt-4o", metadata: { Model: "x" } }))).toBeNull();
   });
 
+  // Review M4 (allow-list): an address is accepted only in strict plain form and only on a model-call endpoint shape, so
+  // these, which an earlier build refused as "does not name one model clearly", are now refused as one of those two.
+  const NOT_PLAIN = /this request address is not in the plain form the organisation floor accepts, so it is not sent/;
+  const UNCOVERED = /this endpoint is not covered by the organisation's model list, so it is not sent/;
+
   it("refuses an address with a model segment that does not parse, or that names two models", () => {
     installLayer(ALLOW);
-    const unclear = /this request address does not name one model clearly, so it is not sent/;
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models//gemini-1.5-pro:generateContent`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro:generateContent:extra`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/cachedContents/abc`)).toMatch(unclear);
-    expect(refusal("bedrock", `${BEDROCK}/model/anthropic.claude-3-sonnet`)).toMatch(unclear);
-    expect(refusal("azure", `${AZURE}/openai/deployments/`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro/x/models/gemini-ultra:generateContent`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro/models/gemini-ultra:generateContent`)).toMatch(unclear);
-    expect(refusal("bedrock", `${BEDROCK}/model/anthropic.claude-3-sonnet/model/meta.llama3/invoke`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro/deployments/gpt35/x`)).toMatch(unclear);
-    // One segment parses and another, which an upstream could route on, does not.
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro/deployments/`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro/cachedContents/c1`)).toMatch(unclear);
+    expect(refusal("gemini", `${GEMINI}/v1beta/models/`)).toMatch(NOT_PLAIN);
+    expect(refusal("gemini", `${GEMINI}/v1beta/models//gemini-1.5-pro:generateContent`)).toMatch(NOT_PLAIN);
+    expect(refusal("azure", `${AZURE}/openai/deployments/`)).toMatch(NOT_PLAIN);
+    for (const [provider, url] of [["gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro:generateContent:extra`], ["gemini", `${GEMINI}/v1beta/cachedContents/abc`],
+      ["bedrock", `${BEDROCK}/model/anthropic.claude-3-sonnet`], ["gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro/x/models/gemini-ultra:generateContent`],
+      ["gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro/models/gemini-ultra:generateContent`], ["bedrock", `${BEDROCK}/model/anthropic.claude-3-sonnet/model/meta.llama3/invoke`],
+      ["gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro/deployments/gpt35/x`], ["gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro/cachedContents/c1`]] as const) {
+      expect(refusal(provider, url)).toMatch(UNCOVERED);
+    }
   });
 
-  it("matches mixed-case segment names, and refuses an escaped character the address need not escape, escaped slashes and double encoding", () => {
+  it("matches mixed-case segment names, and refuses any escape, escaped slashes and double encoding", () => {
     installLayer(ALLOW);
-    const unclear = /does not name one model clearly/;
     expect(refusal("gemini", `${GEMINI}/v1beta/Models/gemini-ultra:generateContent`)).toMatch(/does not list gemini\/gemini-ultra/);
     expect(refusal("gemini", `${GEMINI}/v1beta/MODELS/gemini-1.5-pro:generateContent`)).toBeNull();
-    // Review follow-up: an address that is not in plain form is refused rather than decoded (before, these were decoded and checked).
-    expect(refusal("gemini", `${GEMINI}/v1beta/%6Dodels/gemini-ultra:generateContent`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini%2D1.5-pro:generateContent`)).toMatch(unclear);
-    expect(refusal("azure", `${AZURE}/openai/%64eployments/gpt35/chat/completions`)).toMatch(unclear);
-    expect(refusal("bedrock", `${BEDROCK}/%6Dodel/meta.llama3/invoke`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models%2fgemini-ultra:generateContent`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini%2F1.5-pro:generateContent`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini%5c1.5:generateContent`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/%256Dodels/gemini-ultra:generateContent`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini%E0%A4%A:generateContent`)).toMatch(unclear);
+    for (const [provider, url] of [["gemini", `${GEMINI}/v1beta/%6Dodels/gemini-ultra:generateContent`], ["gemini", `${GEMINI}/v1beta/models/gemini%2D1.5-pro:generateContent`],
+      ["azure", `${AZURE}/openai/%64eployments/gpt35/chat/completions`], ["bedrock", `${BEDROCK}/%6Dodel/meta.llama3/invoke`],
+      ["gemini", `${GEMINI}/v1beta/models%2fgemini-ultra:generateContent`], ["gemini", `${GEMINI}/v1beta/models/gemini%2F1.5-pro:generateContent`],
+      ["gemini", `${GEMINI}/v1beta/models/gemini%5c1.5:generateContent`], ["gemini", `${GEMINI}/v1beta/%256Dodels/gemini-ultra:generateContent`],
+      ["gemini", `${GEMINI}/v1beta/models/gemini%E0%A4%A:generateContent`]] as const) {
+      expect(refusal(provider, url)).toMatch(NOT_PLAIN);
+    }
   });
 
-  it("refuses path parameters, a trailing dot on an exact name, and dot segments that change the model", () => {
+  it("refuses path parameters, a trailing dot and dot segments, plain or escaped", () => {
     installLayer(ALLOW);
-    const unclear = /does not name one model clearly/;
-    expect(refusal("gemini", `${GEMINI}/v1beta/models;v=1/gemini-ultra:generateContent`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro;x=gemini-ultra:generateContent`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro.:generateContent`)).toMatch(/does not list gemini\/gemini-1\.5-pro\./);
-    // The URL parser resolves dot segments, and the gateway sends the same resolved address it checked.
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro/../gemini-ultra:generateContent`)).toMatch(/does not list gemini\/gemini-ultra/);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro/%2e%2e/gemini-ultra:generateContent`)).toMatch(/does not list gemini\/gemini-ultra/);
+    expect(refusal("gemini", `${GEMINI}/v1beta/models;v=1/gemini-ultra:generateContent`)).toMatch(NOT_PLAIN);
+    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro;x=gemini-ultra:generateContent`)).toMatch(NOT_PLAIN);
+    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro.`)).toMatch(NOT_PLAIN);
+    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro/../gemini-ultra:generateContent`)).toMatch(NOT_PLAIN);
+    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro/%2e%2e/gemini-ultra:generateContent`)).toMatch(NOT_PLAIN);
   });
 
-  it("refuses a model or deployment named in the query string", () => {
+  it("refuses a model, deployment, engine or alias named in the query string; Azure's api-version passes", () => {
     installLayer(ALLOW);
-    const unclear = /does not name one model clearly/;
-    expect(refusal("openai", `${OPENAI}/v1/chat/completions?model=gpt-3.5-turbo`, body({ model: "gpt-4o" }))).toMatch(unclear);
-    expect(refusal("openai", `${OPENAI}/v1/chat/completions?Model=gpt-4o`, body({ model: "gpt-4o" }))).toMatch(unclear);
-    expect(refusal("azure", `${AZURE}/openai/deployments/gpt4o-prod/chat/completions?deployment=gpt35`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro:generateContent?model_id=x`)).toMatch(unclear);
-    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro:generateContent?%6Dodel=x`)).toMatch(unclear);
+    const query = /names a model, deployment, engine or alias in its query string/;
+    expect(refusal("openai", `${OPENAI}/v1/chat/completions?model=gpt-3.5-turbo`, body({ model: "gpt-4o" }))).toMatch(query);
+    expect(refusal("openai", `${OPENAI}/v1/chat/completions?Model=gpt-4o`, body({ model: "gpt-4o" }))).toMatch(query);
+    expect(refusal("azure", `${AZURE}/openai/deployments/gpt4o-prod/chat/completions?deployment=gpt35`)).toMatch(query);
+    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro:generateContent?model_id=x`)).toMatch(query);
+    expect(refusal("gemini", `${GEMINI}/v1beta/models/gemini-1.5-pro:generateContent?%6Dodel=x`)).toMatch(query);
+    expect(refusal("openai", `${OPENAI}/v1/chat/completions?engine=x`, body({ model: "gpt-4o" }))).toMatch(query);
     expect(refusal("azure", `${AZURE}/openai/deployments/gpt4o-prod/chat/completions?api-version=2024-06-01`)).toBeNull();
   });
 
@@ -254,7 +250,7 @@ describe("gateway models.allow: what the check reads is what the upstream uses (
     const list = (path: string) => managedGatewayModelRefusal("openai", `${OPENAI}${path}`, Buffer.alloc(0), ["accept"], { method: "GET" })?.reason ?? null;
     expect(list("/v1/models")).toBeNull();
     expect(list("/v1/models/gpt-4o")).toBeNull();
-    expect(list("/v1/modelsx")).toMatch(/is not JSON with each key once/);
+    expect(list("/v1/modelsx")).toMatch(/this endpoint is not covered/);
     // Headers are still checked on a listed path.
     expect(managedGatewayModelRefusal("openai", `${OPENAI}/v1/models`, Buffer.alloc(0), ["x-portkey-config"], { method: "GET" })?.reason).toMatch(/x-portkey-config/);
   });
@@ -271,6 +267,8 @@ describe("gateway models.allow: what the check reads is what the upstream uses (
       .toBe("managed-floor: models.allow is set (acme-eng #7), and this request carries a x-portkey-config header, which a routing gateway reads to choose the model, so it is not sent");
     expect(sent("openai", chat, ["X-Custom-Thing"]))
       .toBe("managed-floor: models.allow is set (acme-eng #7), and this request carries a x-custom-thing header, which is not on the list of headers forwarded to openai, so it is not sent");
+    // Exact names only: an unlisted name under a listed family is refused.
+    expect(sent("openai", chat, ["x-stainless-route"])).toMatch(/carries a x-stainless-route header, which is not on the list/);
     // A provider's own header is not listed for another provider.
     expect(sent("openai", chat, ["anthropic-version"])).toMatch(/carries a anthropic-version header, which is not on the list/);
   });
@@ -293,24 +291,6 @@ describe("forward proxy and CONNECT under models.allow (review M4-3)", () => {
 });
 
 describe("gateway models.allow: review follow-ups (path normal form, key case)", () => {
-  it("refuses an address that is not in plain form before any prefix or endpoint is matched", () => {
-    // MUTATION: make plainPath return true and the escaped-slash path under /v1/models reaches chat/completions.
-    installLayer({ models: { ...ALLOW.models, nonModelPaths: ["/v1/models"] } });
-    const unclear = /this request address does not name one model clearly, so it is not sent/;
-    const get = (path: string) => managedGatewayModelRefusal("openai", `${OPENAI}${path}`, body({ model: "gpt-4o" }), [], { method: "POST" })?.reason ?? null;
-    for (const path of ["/v1/models/..%2Fchat/completions", "/v1/models/x%5Cchat", "/v1/models//chat/completions", "/v1/%63hat/completions"]) {
-      expect(get(path)).toMatch(unclear);
-    }
-    // Dot segments, plain or escaped, are resolved by the URL parser before the check, and the gateway sends that same
-    // resolved address: here a chat call, checked as one (and not under /v1/models).
-    expect(new URL(`${OPENAI}/v1/models/%2e%2e/chat/completions`).pathname).toBe("/v1/chat/completions");
-    expect(managedGatewayModelRefusal("openai", `${OPENAI}/v1/models/%2e%2e/chat/completions`, body({ model: "gpt-5" }))?.reason).toMatch(/does not list openai\/gpt-5/);
-    expect(managedGatewayModelRefusal("openai", `${OPENAI}/v1/models/./../chat/completions`, body({ model: "gpt-5" }))?.reason).toMatch(/does not list openai\/gpt-5/);
-    // A prefix matches whole segments only.
-    expect(get("/v1/modelsX/chat/completions")).toMatch(/this endpoint is not covered/);
-    expect(get("/v1/models/gpt-4o")).toBeNull();
-  });
-
   it("refuses routing keys in any case and keys that are not plain ASCII, at the top level and one level down", () => {
     // MUTATION: compare ROUTING_KEYS without lower-casing and Preset is sent.
     installLayer(ALLOW);
@@ -321,5 +301,72 @@ describe("gateway models.allow: review follow-ups (path normal form, key case)",
     const converse = `${BEDROCK}/model/anthropic.claude-3-sonnet/converse`;
     expect(refusal("bedrock", converse, body({ additionalModelRequestFields: { Route: "x" } }))).toMatch(/carries a additionalModelRequestFields\.Route key/);
     expect(refusal("bedrock", converse, body({ additionalModelRequestFields: { "top k": 1 } }))).toMatch(/additionalModelRequestFields\.top/);
+  });
+});
+
+describe("gateway models.allow: the address allow-list (review M4, path shape)", () => {
+  const FLOOR = { models: { ...ALLOW.models, nonModelPaths: ["/v1/models", "/v1beta/models"] } };
+  // Every one of these is refused: not plain form, a query that names a model, or not a covered model call. None is exempt.
+  const HOSTILE: readonly string[] = [
+    "/v1/models;x/../chat/completions", "/v1/models/..;/chat/completions", "/v1/models/gpt-4o;v=1", "/v1/chat/completions;x", "/v1/models/x;/chat/completions",
+    "/v1/models/%2e%2e/%2e%2e/v1/batches", "/v1/models/%2E", "/v1/models/a%2Fb", "/v1/models/a%2fb", "/v1/models/..%2Fchat/completions",
+    "/v1/models/a%5Cb", "/v1/models/a%5cb", "/v1/models/%25", "/v1/models/%252e", "/v1/models/a%00", "/v1/models/%00/chat/completions",
+    "/v1/models//chat/completions", "//v1/chat/completions", "/v1/models/", "/v1/models/gpt-4o.", "/v1/models/./x.", "/v1/chat/completions.",
+    "/V1/CHAT/COMPLETIONS/../../v1/batches", "/v1/models/a,b", "/v1/models/a=b", "/v1/models/a!b", "/v1/models/a$b", "/v1/models/a&b", "/v1/models/a'b",
+    "/v1/models/a(b)", "/v1/models/a*b", "/v1/models/a+b", "/v1/models/a b", "/v1/models/\u0430pi", "/v1/models/gpt\u20114o", "/v1/mod\u0435ls/x",
+    `/v1/models/${"a".repeat(1100)}`, "/v1/models:list/x", "/v1beta/models:x/gemini-1.5-pro:generateContent", "/v1/models/gpt-4o?model=x",
+    "/v1/models/gpt-4o?engine=e", "/v1/models/gpt-4o?alias=a", "/v1/batches", "/v1/files/f/content", "/v1/threads/t/runs"
+  ];
+  // Model-call endpoints in any letter case are never exempt by a prefix, even one that would otherwise cover them.
+  const CASE_VARIANTS = ["/V1/Chat/Completions", "/v1beta/Models/gemini-ultra:generateContent", "/v1beta/models/gemini-ultra:GENERATECONTENT"];
+
+  it("refuses every hostile address, in plain-form, query or coverage terms, and exempts none of them", () => {
+    // MUTATION: move the nonModelPaths exemption before the endpoint classification and the case variants are exempted.
+    installLayer(FLOOR);
+    expect(HOSTILE.length).toBeGreaterThanOrEqual(40);
+    for (const path of HOSTILE) {
+      for (const method of ["GET", "POST"]) {
+        const reason = managedGatewayModelRefusal("openai", `${OPENAI}${path}`, body({ model: "gpt-4o" }), [], { method })?.reason ?? null;
+        expect([path, method, reason]).toEqual([path, method, expect.stringMatching(/not in the plain form|in its query string|not covered by the organisation's model list/)]);
+      }
+    }
+    for (const path of CASE_VARIANTS) {
+      const reason = managedGatewayModelRefusal("gemini", `${GEMINI}${path}`, body({ model: "gemini-ultra" }), [], { method: "GET" })?.reason ?? null;
+      expect([path, reason]).toEqual([path, expect.stringMatching(/not covered by the organisation's model list/)]);
+    }
+  });
+
+  it("accepts every real endpoint shape in the provider table with the right model, and each accepted path is its own normal form", () => {
+    // MUTATION: add ; to the plain-form character set and the ;-paths in the hostile table are accepted under /v1/models.
+    installLayer({ models: { allow: [
+      { provider: "openai", origins: [OPENAI], models: ["m-openai"] }, { provider: "anthropic", origins: [ANTHROPIC], models: ["m-anthropic"] },
+      { provider: "openrouter", origins: [OPENROUTER], models: ["m/openrouter"] }, { provider: "gemini", origins: [GEMINI, VERTEX], models: ["m-gemini"] },
+      { provider: "bedrock", origins: [BEDROCK], models: ["anthropic.claude-3-sonnet-20240229-v1:0"] }, { provider: "azure", origins: [AZURE], models: ["m-azure"] },
+      { provider: "plain", origins: ["http://127.0.0.1:9"], models: ["m-plain"] }] } });
+    const shapes: ReadonlyArray<readonly [string, string, string, unknown]> = [
+      ...["/v1/chat/completions", "/v1/completions", "/v1/embeddings", "/v1/responses", "/v1/moderations", "/v1/images/generations", "/v1/audio/speech", "/chat/completions"]
+        .map(path => ["openai", OPENAI, path, { model: "m-openai" }] as const),
+      ...["/v1/messages", "/v1/messages/count_tokens", "/v1/complete"].map(path => ["anthropic", ANTHROPIC, path, { model: "m-anthropic" }] as const),
+      ...["/api/v1/chat/completions", "/api/v1/completions", "/api/v1/embeddings", "/api/v1/responses"].map(path => ["openrouter", OPENROUTER, path, { model: "m/openrouter" }] as const),
+      ...["generateContent", "streamGenerateContent", "countTokens", "embedContent"].map(verb => ["gemini", GEMINI, `/v1beta/models/m-gemini:${verb}`, {}] as const),
+      ["gemini", GEMINI, "/v1/tunedModels/m-gemini:generateContent", {}], ["gemini", GEMINI, "/v1beta/openai/chat/completions", { model: "m-gemini" }],
+      ...["generateContent", "streamGenerateContent", "countTokens", "predict", "rawPredict", "streamRawPredict"]
+        .map(verb => ["gemini", VERTEX, `/v1/projects/p/locations/us-central1/publishers/google/models/m-gemini:${verb}`, {}] as const),
+      ["gemini", VERTEX, "/v1beta1/projects/p/locations/l/endpoints/m-gemini:predict", {}],
+      ...["invoke", "invoke-with-response-stream", "converse", "converse-stream", "count-tokens"]
+        .map(verb => ["bedrock", BEDROCK, `/model/anthropic.claude-3-sonnet-20240229-v1:0/${verb}`, {}] as const),
+      ...["chat/completions", "completions", "embeddings"].map(verb => ["azure", AZURE, `/openai/deployments/m-azure/${verb}`, {}] as const),
+      ...["chat/completions", "responses", "embeddings"].map(verb => ["azure", AZURE, `/openai/v1/${verb}`, { model: "m-azure" }] as const),
+      ["plain", "http://127.0.0.1:9", "/v1/messages", { model: "m-plain" }]
+    ];
+    for (const [provider, origin, path, payload] of shapes) {
+      expect([provider, path, managedGatewayModelRefusal(provider, `${origin}${path}`, body(payload))?.reason ?? null]).toEqual([provider, path, null]);
+      // Normal form: the parser, a decode and re-encode, and the bytes all agree; so the gateway sends the bytes it checked.
+      expect(new URL(`${origin}${path}`).pathname).toBe(path);
+      expect(encodeURI(decodeURIComponent(path))).toBe(path);
+      // The model is read from where the provider reads it: a different one there is refused by name.
+      const other = provider === "bedrock" ? path.replace("anthropic.claude-3-sonnet-20240229-v1:0", "meta.llama3-70b-v1:0") : path.replace(/m-(gemini|azure)/, "zz-$1");
+      if (other !== path) expect(managedGatewayModelRefusal(provider, `${origin}${other}`, body(payload))?.reason).toMatch(/does not list/);
+    }
   });
 });
