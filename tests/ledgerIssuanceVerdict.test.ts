@@ -53,6 +53,14 @@ describe("the issuance verdict equals the CLI's exit-0 verdict", () => {
     expect(ledgerExitCode(result, trust)).toBe(1);
   });
 
+  it("evidence this machine anchored at another path (re-anchor needed) withholds issuance, named", () => {
+    const moved = { ok: true, errors: [] as string[], trustRoot: anchored, headAnchor: { checked: false, position: null, status: "reanchor-needed" as const } };
+    const issued = ledgerIssuanceVerdict(moved);
+    expect(issued.ok).toBe(false);
+    expect(issued.notClean).toBe("head-anchor-reanchor-needed");
+    expect(issued.errors).toEqual(["Not clean enough to rely on (head-anchor-reanchor-needed): this machine anchored this evidence at another path, not here (a copy or a moved folder)."]);
+  });
+
   it("required checks name themselves", () => {
     const result = { ok: true, errors: [] as string[], trustRoot: anchored, headAnchor: { checked: false, position: null, status: "no-mark" as const } };
     expect(ledgerIssuanceVerdict(result, { requireHeadAnchor: true }).notClean).toBe("head-anchor-unavailable");
