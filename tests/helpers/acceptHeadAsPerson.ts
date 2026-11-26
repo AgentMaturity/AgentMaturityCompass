@@ -2,6 +2,7 @@ import { vi } from "vitest";
 import { readHighWater, recordHighWater, workspaceScope } from "../../src/keys/highWater.js";
 import { rotateMonitorKeyInVault } from "../../src/keys/purposeKeys.js";
 import { acceptOlderLedgerHead } from "../../src/session/ledgerHeadAcceptance.js";
+import { publishSessionQuarantine } from "../../src/session/sessionOrphanRepair.js";
 import { workspaceIdentity } from "../../src/session/ledgerHeadAnchor.js";
 import { clearAgentMarkersForTest } from "./agentMarkers.js";
 
@@ -17,6 +18,21 @@ export async function acceptAtTerminal(workspace: string, reason: string,
   Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
   vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
   try { return await acceptOlderLedgerHead(workspace, reason, confirm, { ask: async () => passphrase }); }
+  finally {
+    if (isTty) Object.defineProperty(process.stdin, "isTTY", isTty); else delete (process.stdin as { isTTY?: boolean }).isTTY;
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", passphrase);
+  }
+}
+
+/** `amc session verify --quarantine|--unquarantine` as it runs at a terminal, with the passphrase typed (see acceptAtTerminal). */
+export async function quarantineAtTerminal(workspace: string, sessionId: string, action: "quarantine" | "unquarantine",
+  options: Parameters<typeof publishSessionQuarantine>[3] = {}): ReturnType<typeof publishSessionQuarantine> {
+  clearAgentMarkersForTest();
+  const passphrase = process.env.AMC_VAULT_PASSPHRASE ?? "";
+  const isTty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  try { return await publishSessionQuarantine(workspace, sessionId, action, options, { ask: async () => passphrase }); }
   finally {
     if (isTty) Object.defineProperty(process.stdin, "isTTY", isTty); else delete (process.stdin as { isTTY?: boolean }).isTTY;
     vi.stubEnv("AMC_VAULT_PASSPHRASE", passphrase);

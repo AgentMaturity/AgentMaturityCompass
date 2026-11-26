@@ -12,6 +12,7 @@ import { verifyLedgerIntegrity, verifyNativeSessionStart } from "../src/ledger/l
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { acceptOlderLedgerHead } from "../src/session/ledgerHeadAcceptance.js";
 import { readPathIdentity, workspaceIdentity } from "../src/session/ledgerHeadAnchor.js";
+import { indexAnchoredPath, MAX_ANCHORED_PATHS } from "../src/session/ledgerHeadPaths.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -265,29 +266,79 @@ describe("F3: the anchor follows the store, not the path spelling", () => {
     expect(report.headAnchor).not.toHaveProperty("anchoredAt");
   });
 
-  it("a moved folder keeps the old path's record checked, raises its own from the first write, and a cut of new rows is caught", () => {
+  it("a moved folder reads reanchor-needed until a person anchors it; then its own record rises and a cut of new rows is caught", async () => {
     session("kept");
     session("newest");
     lockVault(workspace);
     const old = join(realpathSync.native(root), "workspace"), moved = join(root, "moved");
     renameSync(workspace, moved);
     workspace = moved;
-    // Before anything is written here: the old record is checked (and holds), but nothing covers rows written here yet.
-    expect(verify()).toMatchObject({ code: 0, report: { headAnchor: { checked: false, status: "no-mark", otherPaths: [old] } } });
-    expect(verify({ requireHeadAnchor: true }).code).toBe(3);
-    session("after-move-1");
-    session("after-move-2");
+    expect(verify()).toMatchObject({ code: 3, report: { headAnchor: { checked: false, status: "reanchor-needed", otherPaths: [old] } } });
+    session("written-before-anchoring");                 // raises nothing and indexes nothing
+    expect(verify()).toMatchObject({ code: 3, report: { headAnchor: { status: "reanchor-needed" } } });
+    const accepted = await accept("moved the workspace folder");
+    expect(accepted.error).toBeUndefined();
+    expect(accepted.shown[0]).toBe(`This evidence is anchored on this machine at ${old}; this path, ${realpathSync.native(moved)}, is not. `
+      + "Accepting anchors this path at the current end of the evidence; those paths stay checked.");
+    expect(acceptanceRows()[0]).toMatchObject({ reanchor: { path: realpathSync.native(moved), anchoredAt: [old] } });
+    session("after-anchoring-1");
+    session("after-anchoring-2");
     expect(verify({ requireHeadAnchor: true })).toMatchObject({ code: 0, report: { headAnchor: { checked: true, status: "matched", otherPaths: [old] } } });
-    deleteSession("after-move-2");                       // the newest rows, written at the new path, cut
+    deleteSession("after-anchoring-2");                  // the newest rows, written at the new path, cut
     expect(verify()).toMatchObject({ code: 1, report: { headAnchor: { status: "store-shorter" } } });
   });
 
-  it("two live copies of one store that both get written to read as a fork at each path", () => {
+  it("copies written to without a person anchoring them are never indexed, so the original stays checked", () => {
+    session("kept");
+    session("newest");
+    lockVault(workspace);
+    const original = workspace;
+    for (let index = 0; index < MAX_ANCHORED_PATHS + 2; index++) {
+      const copy = join(root, `copy-${index}`);
+      cpSync(original, copy, { recursive: true });
+      workspace = copy;
+      session(`in-copy-${index}`);
+      expect(verify().code).toBe(3);
+      lockVault(copy);
+    }
+    workspace = original;
+    expect(verify().report.headAnchor).not.toHaveProperty("otherPaths");
+    deleteSession("newest");
+    expect(verify()).toMatchObject({ code: 1, report: { headAnchor: { status: "store-shorter" } } });
+  });
+
+  it("at the limit of anchored paths a new one is refused, never an old one dropped, and the original stays checked", async () => {
+    session("kept");
+    session("newest");
+    lockVault(workspace);
+    const original = workspace, copy = join(root, "copy");
+    cpSync(original, copy, { recursive: true });
+    // Fill this store's paths to the limit (as a person re-anchoring that many copies would), the original first.
+    const indexFile = join(root, "owner", "state", "ledger-head-index.json");
+    const index = JSON.parse(readFileSync(indexFile, "utf8")) as Record<string, string[]>;
+    const [key] = Object.keys(index);
+    index[key!] = [...index[key!]!, ...Array.from({ length: MAX_ANCHORED_PATHS - 1 }, (_, i) => join(root, `gone-${i}`))];
+    writeFileSync(indexFile, canonicalize(index));
+    workspace = copy;
+    // The index itself refuses too (defence in depth): nothing is pushed out to make room.
+    expect(indexAnchoredPath(copy)).toBe(false);
+    expect((JSON.parse(readFileSync(indexFile, "utf8")) as Record<string, string[]>)[key!]![0]).toBe(realpathSync.native(original));
+    const refused = await accept("keep the copy");
+    expect(refused.error).toBe(`Too many copies of this evidence are recorded on this machine (${MAX_ANCHORED_PATHS} paths). Nothing was written. `
+      + "Accept or remove the copies you no longer use with amc session accept-head at the copy that stays, then run this again.");
+    expect(verify().code).toBe(3);
+    workspace = original;
+    deleteSession("newest");
+    expect(verify()).toMatchObject({ code: 1, report: { headAnchor: { status: "store-shorter" } } });
+  });
+
+  it("two anchored copies of one store that both get written to read as a fork at each path", async () => {
     session("kept");
     lockVault(workspace);
     const original = workspace, copy = join(root, "copy");
     cpSync(original, copy, { recursive: true });
     workspace = copy;
+    expect((await accept("keep this copy too")).error).toBeUndefined();
     session("in-the-copy");
     workspace = original;
     session("in-the-original");
@@ -305,6 +356,7 @@ describe("F3: the anchor follows the store, not the path spelling", () => {
     const original = workspace, copy = join(root, "copy");
     cpSync(original, copy, { recursive: true });
     workspace = copy;
+    expect((await accept("keep this copy too")).error).toBeUndefined();
     session("in-the-copy");
     workspace = original;
     session("in-the-original");
@@ -312,7 +364,7 @@ describe("F3: the anchor follows the store, not the path spelling", () => {
     const accepted = await accept("the copy at ./copy is a scratch experiment");
     expect(accepted.error).toBeUndefined();
     expect(accepted.shown.filter(line => line.startsWith(`Recorded at another path, ${realpathSync.native(copy)}: Evidence ledger:`))).toHaveLength(1);
-    expect(acceptanceRows()[0]).toMatchObject({ otherPaths: [{ path: realpathSync.native(copy) }] });
+    expect(acceptanceRows().at(-1)).toMatchObject({ otherPaths: [{ path: realpathSync.native(copy) }] });
     expect(verify({ requireHeadAnchor: true })).toMatchObject({ code: 0, report: { headAnchor: { status: "matched" } } });
     expect(verify().report.headAnchor).not.toHaveProperty("otherPaths");
   });

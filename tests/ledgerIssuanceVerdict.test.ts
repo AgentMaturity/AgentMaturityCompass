@@ -21,6 +21,7 @@ describe("the issuance verdict equals the CLI's exit-0 verdict", () => {
     { name: "payloads not evaluated", result: { ok: true, payloadsNotEvaluated: ["blob"] } },
     { name: "quarantined sessions", result: { ok: false, status: "verified-with-quarantine" as const, quarantinedSessions: ["s"], rollbackChecked: true } },
     { name: "identity changed", result: { ok: true, headAnchor: { checked: true, position: null, status: "identity-changed" as const } } },
+    { name: "re-anchor needed", result: { ok: true, headAnchor: { checked: false, position: null, status: "reanchor-needed" as const } } },
     { name: "anchor matched", result: { ok: true, headAnchor: { checked: true, position: 4, status: "matched" as const } } },
     { name: "anchor unavailable", result: { ok: true, headAnchor: { checked: false, position: null, status: "no-mark" as const } } }
   ];
@@ -57,7 +58,7 @@ const DECISIONS: Record<string, { decision: string; mustContain?: string }> = {
   "src/assurance/assuranceRunner.ts": { decision: ISSUES, mustContain: "ledgerIssuanceVerdict(" },
   "src/redteam/runner.ts": { decision: ISSUES, mustContain: "ledgerIssuanceVerdict(" },
   "src/diagnostic/runner.ts": { decision: ISSUES, mustContain: "ledgerIssuanceVerdict(" },
-  "src/agent/runReport.ts": { decision: "defines verifyAgentRun(s): head mark always on; ok is false for a changed identity", mustContain: "\"identity-changed\"" },
+  "src/agent/runReport.ts": { decision: "defines verifyAgentRun(s): head mark always on; ok is false for a changed identity or a path not anchored", mustContain: "anchorNeedsPerson(" },
   "src/a4/assembleBuild.ts": { decision: "A4 Review: erasure findings and a changed identity read as not verified", mustContain: "\"identity-changed\"" },
   "src/harness/harnessCli.ts": { decision: "harness verify: refuses a run that does not verify or has a changed identity", mustContain: "\"identity-changed\"" },
   "src/compliance/validationSessions.ts": { decision: "validation package: keeps only runs with ok (false for every not-clean verdict) and names why", mustContain: "\"identity-changed\"" },

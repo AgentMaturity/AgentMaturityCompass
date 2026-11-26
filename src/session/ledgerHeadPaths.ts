@@ -4,9 +4,12 @@
  * Marks are keyed by the workspace's path, spelled as the file system stores it (`realpathSync.native`), so a
  * different-case spelling or a symlinked path reads the same marks as the folder itself. This machine also keeps a
  * reverse index from a store's identity (the hash of its first evidence-ledger row) to every path it anchored it at.
- * Writes always raise marks under the path written at. Verification compares the marks of every other path this
- * machine anchored the same store at, too: a moved folder keeps the old path's record checked beside its own, and two
- * live copies whose heads diverged read as a fork. A person drops another path from the check with accept-head.
+ * A path is added to that index only when it anchors a store this machine has not anchored anywhere yet (a new
+ * workspace), or by a person's accept-head at the new path (re-anchoring a moved folder or a copy that is kept). A
+ * write at a path that is not anchored, of a store anchored elsewhere, raises nothing and indexes nothing; verification
+ * there reads `reanchor-needed` (exit 3). Verification at any path compares the records of every other path the store is
+ * anchored at, so two anchored copies whose heads diverged read as a fork. Nothing is ever pushed out of the index: at
+ * its limit a new path is refused, and only a person's accept-head drops a path whose record no longer holds.
  */
 import { realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -21,6 +24,8 @@ import { canonicalize } from "../utils/json.js";
 const INDEX_REL = "state/ledger-head-index.json";
 const MAX_INDEX_BYTES = 4 * 1024 * 1024;
 const SQLITE_PATH = ".amc/evidence.sqlite";
+/** Paths one store may be anchored at on this machine; beyond it a new path is refused, never an old one dropped. */
+export const MAX_ANCHORED_PATHS = 16;
 
 /** The path as the file system stores it; a path that does not exist (a moved folder) keeps its resolved spelling. */
 export function nativeWorkspacePath(workspace: string): string {
@@ -50,19 +55,28 @@ function readIndex(): Record<string, string[]> {
   return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, string[]> : {};
 }
 
-/** Records that this machine anchored the workspace's store at its path. Never throws. */
-export function indexAnchoredPath(workspace: string): void {
+/** Whether the store's paths are at the limit and this path is not among them. Throws when unreadable. */
+export function anchoredPathsFull(workspace: string): number | null {
+  const key = storeKey(workspace);
+  const paths = key === null ? [] : readIndex()[key] ?? [];
+  return paths.length >= MAX_ANCHORED_PATHS && !paths.includes(nativeWorkspacePath(workspace)) ? paths.length : null;
+}
+
+/** Records that this machine anchored the workspace's store at its path; false at the limit or when it cannot be saved. */
+export function indexAnchoredPath(workspace: string): boolean {
   try {
     const key = storeKey(workspace), path = nativeWorkspacePath(workspace);
-    if (key === null || (readIndex()[key] ?? []).includes(path)) return;
+    if (key === null || (readIndex()[key] ?? []).includes(path)) return true;
     const home = resolveAmcHome();
     ensureContainedDir(home, "state");
-    withControlFileLock({ root: dirname(join(home, INDEX_REL)), name: "ledger-head-index", operation: () => {
-      const index = readIndex();
-      if ((index[key] ?? []).includes(path)) return;
-      writeContained(home, INDEX_REL, canonicalize({ ...index, [key]: [...(index[key] ?? []), path].slice(-16) }), 0o600);
+    return withControlFileLock({ root: dirname(join(home, INDEX_REL)), name: "ledger-head-index", operation: () => {
+      const index = readIndex(), paths = index[key] ?? [];
+      if (paths.includes(path)) return true;
+      if (paths.length >= MAX_ANCHORED_PATHS) return false; // fail closed: never push an anchored path out
+      writeContained(home, INDEX_REL, canonicalize({ ...index, [key]: [...paths, path] }), 0o600);
+      return true;
     } });
-  } catch { /* availability first: verification reports what it finds */ }
+  } catch { return false; }
 }
 
 /** The other paths at which this machine anchored this store, each with the identity it anchored there. Throws when unreadable. */

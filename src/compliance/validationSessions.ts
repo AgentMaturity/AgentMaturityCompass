@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { runErasureRefusal, verifyAgentRuns } from "../agent/runReport.js";
-import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE } from "../session/ledgerHeadAnchor.js";
+import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE, HEAD_ANCHOR_REANCHOR_NOTE } from "../session/ledgerHeadAnchor.js";
 import { eventMeta, evidenceProducer } from "../claims/evidenceProvenance.js";
 import { harnessRowsOf } from "../harness/harnessRows.js";
 import type { Ledger } from "../ledger/ledger.js";
@@ -305,6 +305,7 @@ function nativeRefusal(proof: Awaited<ReturnType<typeof verifyAgentRuns>>[number
   }
   if (proof.payloadsNotEvaluated?.length) return "A session payload could not be checked because its key was unavailable.";
   if (proof.headAnchor?.status === "identity-changed") return HEAD_ANCHOR_IDENTITY_CHANGED_NOTE;
+  if (proof.headAnchor?.status === "reanchor-needed") return HEAD_ANCHOR_REANCHOR_NOTE;
   return runErasureRefusal(proof) ?? "The full agent run verifier did not accept this session.";
 }
 

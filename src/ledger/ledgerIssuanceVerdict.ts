@@ -6,7 +6,7 @@
  */
 import type { VerifyResult } from "./ledgerVerification.js";
 
-type LedgerNotClean = "failed" | "payloads-not-evaluated" | "verified-with-quarantine" | "head-anchor-identity-changed";
+type LedgerNotClean = "failed" | "payloads-not-evaluated" | "verified-with-quarantine" | "head-anchor-identity-changed" | "head-anchor-reanchor-needed";
 
 type Verdict = Pick<VerifyResult, "ok" | "status" | "payloadsNotEvaluated" | "headAnchor">;
 
@@ -16,13 +16,15 @@ function ledgerNotClean(result: Verdict): LedgerNotClean | null {
   if (!result.ok) return "failed";
   if (result.payloadsNotEvaluated?.length) return "payloads-not-evaluated";
   if (result.headAnchor?.status === "identity-changed") return "head-anchor-identity-changed";
+  if (result.headAnchor?.status === "reanchor-needed") return "head-anchor-reanchor-needed";
   return null;
 }
 
 const WORDS: Record<Exclude<LedgerNotClean, "failed">, string> = {
   "payloads-not-evaluated": "some payloads were not evaluated (the vault holding their key is locked)",
   "verified-with-quarantine": "sessions with missing records are quarantined",
-  "head-anchor-identity-changed": "this machine anchored a different workspace identity at this path"
+  "head-anchor-identity-changed": "this machine anchored a different workspace identity at this path",
+  "head-anchor-reanchor-needed": "this machine anchored this evidence at another path, not here (a copy or a moved folder)"
 };
 
 /** The verdict to issue on: unchanged when clean, otherwise `ok: false` with the status named in its errors. */

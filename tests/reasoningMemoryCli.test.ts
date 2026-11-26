@@ -42,9 +42,16 @@ async function amc(ws: string, ...args: string[]): Promise<string[]> {
   vi.spyOn(process, "cwd").mockReturnValue(ws);
   const program = new Command().exitOverride();
   registerMemoryCommands(program, () => undefined);
-  await program.parseAsync(["memory", ...args], { from: "user" });
+  // HP-56 review F2: a review decision takes the vault passphrase typed at its own prompt (mocked below), never from the environment.
+  const deciding = args.some(arg => arg === "--accept" || arg === "--reject") || args.some((arg, i) => arg === "--record-existing" && /^[a-f0-9]{64}$/.test(args[i + 1] ?? ""));
+  const passphrase = deciding ? process.env.AMC_VAULT_PASSPHRASE : undefined;
+  if (passphrase !== undefined) { typed.value = passphrase; vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined); }
+  try { await program.parseAsync(["memory", ...args], { from: "user" }); }
+  finally { if (passphrase !== undefined) vi.stubEnv("AMC_VAULT_PASSPHRASE", passphrase); }
   return out.join("\n").split("\n");
 }
+const typed = vi.hoisted(() => ({ value: "" }));
+vi.mock("../src/vault/vaultCli.js", async importOriginal => ({ ...await importOriginal<object>(), promptPassphrase: vi.fn(async () => typed.value) }));
 /** Nothing raw reaches the terminal, and no line of item text can pass for a line AMC prints itself. */
 function expectSafe(lines: string[]): void {
   expect(lines.filter((line) => RAW_CONTROL.test(line))).toEqual([]);
@@ -178,9 +185,9 @@ describe("amc memory prints item text escaped", () => {
     expect(out).toEqual(["Choose --accept or --reject, not both."]);
     vi.stubEnv("CLAUDECODE", "1");
     await expect(amc(ws, "show", item.memoryId, "--accept", item.itemSha256)).rejects.toThrow("exit 1");
-    expect(out).toEqual(["A person must review memory at their own terminal: this shell carries the agent marker CLAUDECODE."]);
+    expect(out).toEqual(["amc memory show --accept|--reject must be run at an interactive terminal. Refused because this shell carries the agent marker CLAUDECODE."]);
     await expect(amc(ws, "retrieve", "--record-existing", "a".repeat(64))).rejects.toThrow("exit 1");
-    expect(out).toEqual(["A person must record the existing memory list at their own terminal: this shell carries the agent marker CLAUDECODE."]);
+    expect(out).toEqual(["amc memory retrieve --record-existing must be run at an interactive terminal. Refused because this shell carries the agent marker CLAUDECODE."]);
   });
 });
 

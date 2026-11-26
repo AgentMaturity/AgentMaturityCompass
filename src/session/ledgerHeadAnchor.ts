@@ -38,9 +38,10 @@ import { containedExists } from "../utils/containedFs.js";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 
 export type HeadAnchorBackend = "sqlite" | "jsonl";
-type HeadAnchorStatus = "matched" | "store-shorter" | "store-different" | "store-missing" | "unaccepted-move" | "identity-changed"
+type HeadAnchorStatus = "matched" | "store-shorter" | "store-different" | "store-missing" | "unaccepted-move" | "identity-changed" | "reanchor-needed"
   | "no-mark" | "mark-unreadable" | "unsupported-backend" | "not-checked";
 /** `checked` is true only when a mark on this machine was compared with the verified store. */
 export interface HeadAnchorReport {
@@ -68,6 +69,11 @@ export const ACCEPT_HEAD_COMMAND = "amc session accept-head";
 export const LEDGER_HEAD_ACCEPTED_AUDIT = "LEDGER_HEAD_ACCEPTED";
 const NEXT_STEP = ` If you restored an older copy on purpose, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.`;
 export const HEAD_ANCHOR_UNCHECKED_NOTE = "This machine has no record of where this evidence ended, so removal of the newest evidence cannot be detected here.";
+/** A store anchored at another path on this machine, not here: a copy or a moved folder. */
+export const HEAD_ANCHOR_REANCHOR_NOTE = "This machine anchored this evidence at another path, not here: this is a copy or a moved folder, and "
+  + `evidence written here is not covered. If this is where the workspace lives now, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.`;
+/** Statuses that exit 3 whatever the flags, cleared only by a person's accept-head. */
+export const anchorNeedsPerson = (status: string | undefined) => status === "identity-changed" || status === "reanchor-needed";
 export const HEAD_ANCHOR_IDENTITY_CHANGED_NOTE = "This machine anchored a different workspace identity at this path; the store was replaced or the "
   + `workspace was re-created. If that was you, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.`;
 const STORE_NAME: Record<HeadAnchorBackend, string> = { sqlite: "evidence ledger", jsonl: "session log" };
@@ -197,7 +203,8 @@ export function readHeadMarkAt(scope: string, backend: HeadAnchorBackend, identi
  * change is still reported; a carried rotation counts only with its signed record (`transitionVerdict`).
  */
 export function captureHeadMarks(workspace: string, identity: string | null):
-  CapturedHeadMarks & { digests: Partial<Record<HeadAnchorBackend, string>>; identityChanged: boolean; earlier: EarlierIdentity[]; elsewhere: ElsewhereMarks[] } {
+  CapturedHeadMarks & { digests: Partial<Record<HeadAnchorBackend, string>>; identityChanged: boolean; earlier: EarlierIdentity[]; elsewhere: ElsewhereMarks[];
+    anchoredHere: boolean } {
   const digests: Partial<Record<HeadAnchorBackend, string>> = {};
   const read = (backend: HeadAnchorBackend, at: string | null, keep: boolean): HeadMark | "unreadable" => {
     if (at === null) return { epoch: 0, mark: null };
@@ -226,7 +233,7 @@ export function captureHeadMarks(workspace: string, identity: string | null):
       return { path: other.path, marks: { sqlite: at("sqlite"), jsonl: at("jsonl") } };
     });
   } catch { /* an unreadable index checks this path's own record only */ }
-  return { sqlite: read("sqlite", identity, true), jsonl: read("jsonl", identity, true), digests, identityChanged, earlier, elsewhere };
+  return { sqlite: read("sqlite", identity, true), jsonl: read("jsonl", identity, true), digests, identityChanged, earlier, elsewhere, anchoredHere: anchored !== null };
 }
 
 const comparable = (mark: HeadMark | "unreadable"): mark is HeadMark & { mark: HighWaterEntry } =>
@@ -279,6 +286,9 @@ export function storeHoldsMark(head: StoreHead, mark: Pick<HighWaterEntry, "sequ
 export function recordLedgerHead(workspace: string, backend: string): void {
   if (backend !== "sqlite" && backend !== "jsonl") return;
   try {
+    // A store anchored at another path, written at a path a person has not anchored (a copy, a moved folder), raises
+    // nothing here and is not indexed: verification there reads reanchor-needed until accept-head anchors this path.
+    if (readPathIdentity(workspace) === null && otherAnchoredPaths(workspace).length > 0) return;
     const identity = workspaceIdentity(workspace);
     const { epoch, mark } = readHeadMark(workspace, backend, identity);
     const head = readStoreHead(workspace, backend, mark?.sequence);
@@ -478,7 +488,7 @@ export function workspaceHeadAnchor(marker: string | null, marks: ReturnType<typ
       if (!comparable(captured)) continue;
       const finding = seen[backend]?.elsewhere[index] ?? missingStore(captured.mark.sequence, backend);
       if (finding.problem !== undefined) {
-        problems.push(`Recorded at another path on this machine (${entry.path}): ${finding.problem} If the copies were both written to, they have forked.`);
+        problems.push(`Recorded at another path on this machine (${oneLineText(entry.path, 512)}): ${finding.problem} If the copies were both written to, they have forked.`);
         failed ??= finding;
       }
     }
@@ -502,7 +512,8 @@ export function workspaceHeadAnchor(marker: string | null, marks: ReturnType<typ
       failed ??= finding;
     }
   }
-  const primary = failed ?? (marks.identityChanged || carriedUnproven ? { checked: true, position: null, status: "identity-changed" as const } : undefined) ?? (marker === "postgres" ? { checked: false, position: null, status: "unsupported-backend" as const }
+  const reanchor = !marks.anchoredHere && marks.elsewhere.length > 0 ? { checked: false, position: null, status: "reanchor-needed" as const } : undefined;
+  const primary = failed ?? reanchor ?? (marks.identityChanged || carriedUnproven ? { checked: true, position: null, status: "identity-changed" as const } : undefined) ?? (marker === "postgres" ? { checked: false, position: null, status: "unsupported-backend" as const }
     : marker === "jsonl" ? findings.jsonl : findings.sqlite) ?? { checked: false, position: null, status: "not-checked" as const };
   return { report: { checked: primary.checked, position: primary.position, status: primary.status, ...(marks.elsewhere.length > 0 ? { otherPaths: marks.elsewhere.map(entry => entry.path) } : {}) }, problems };
 }
