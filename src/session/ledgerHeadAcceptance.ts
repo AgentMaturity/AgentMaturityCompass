@@ -36,7 +36,7 @@ const CUTOVER_RESTART_LINE = "Accepting lowers seal protection for the evidence 
   + "checked against that record. The record restarts at the end you accept: every later session still needs a current-format seal.";
 
 /** Shown to the person before they confirm: what was cut, by how much, in which store. */
-export function describeHeadChanges(changes: readonly HeadChange[]): string[] {
+function describeHeadChanges(changes: readonly HeadChange[]): string[] {
   return changes.map(change => {
     const store = change.backend === "jsonl" ? "Session log" : "Evidence ledger";
     const short = change.store.position < change.recorded.position ? `the store now ends at ${change.store.position}, `

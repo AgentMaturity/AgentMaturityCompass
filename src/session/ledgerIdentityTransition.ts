@@ -50,7 +50,7 @@ export function earlierInEffect(workspace: string, identity: string, anchored: s
 }
 
 /** Every recorded head this machine kept, under any identity verification still compares, that the evidence no longer holds. */
-export function pendingEvidenceChanges(workspace: string): IdentityHeadChanges[] {
+function pendingEvidenceChanges(workspace: string): IdentityHeadChanges[] {
   const identity = workspaceIdentity(workspace);
   const current = { identity, changes: pendingHeadChanges(workspace, identity) };
   return [current, ...earlierInEffect(workspace, identity, readPathIdentity(workspace)?.sha256 ?? null).earlier].filter(entry => entry.changes.length > 0);

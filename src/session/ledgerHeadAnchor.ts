@@ -188,7 +188,7 @@ export function readHeadMark(workspace: string, backend: HeadAnchorBackend, iden
 }
 
 /** The current mark under a given scope (another path this machine anchored the same store at). */
-export function readHeadMarkAt(scope: string, backend: HeadAnchorBackend, identity: string): HeadMark & { epochDigest: string | null } {
+function readHeadMarkAt(scope: string, backend: HeadAnchorBackend, identity: string): HeadMark & { epochDigest: string | null } {
   const epochMark = readHighWater(epochKeyAt(scope, backend, identity));
   const epoch = epochMark?.sequence ?? 0;
   const mark = readHighWater(headKeyAt(scope, backend, identity, epoch));
@@ -274,7 +274,7 @@ export function readStoreHead(workspace: string, backend: HeadAnchorBackend, mar
 }
 
 /** Whether the store still holds the marked event at the marked position (an empty-store mark is always held). */
-export function storeHoldsMark(head: StoreHead, mark: Pick<HighWaterEntry, "sequence" | "sha256">): boolean {
+function storeHoldsMark(head: StoreHead, mark: Pick<HighWaterEntry, "sequence" | "sha256">): boolean {
   return mark.sequence === 0 || (head.count >= mark.sequence && head.atMark === mark.sha256);
 }
 
