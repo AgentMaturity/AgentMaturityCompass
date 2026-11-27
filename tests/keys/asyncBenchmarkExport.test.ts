@@ -27,7 +27,7 @@ import * as files from "../../src/utils/fs.js";
 import { extractValidatedTarGzipArchive } from "../../src/security/safeTarArchive.js";
 import { writeFileAtomic } from "../../src/utils/fs.js";
 import { sha256Hex } from "../../src/utils/hash.js";
-import { workspaceKeyTrust } from "../helpers/trustContext.js";
+import { workspaceKeyTrust, pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { spawnOwnedNode } from "../helpers/ownedNodeGroup.js";
 
 const boundary = vi.hoisted(() => ({ nonce: "", calls: [] as Array<{ workspace: string; ref: KeyRef; bytes: Buffer; signature: Buffer }>,
@@ -61,6 +61,7 @@ async function fixture() {
   vi.stubEnv("AMC_HOME", join(root, "home")); vi.stubEnv("AMC_VAULT_PASSPHRASE", PASS); vi.stubEnv("AMC_NO_SIGN", "0");
   vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined); vi.stubEnv("AMC_SESSION_STORE", "sqlite");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
   // Same actual diagnostic producer used by benchIdContainment: no invented high scores or fake run seal.
   const run = await runDiagnostic({ workspace, agentId: "default", window: "14d", targetName: "default", claimMode: "auto" });
   const params = { workspace, agentId: "default", runId: run.runId, outFile: "owned.amcbench", publisherOrgName: "Owned Publisher", notes: "owned exact bytes" };

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto"; import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import YAML from "yaml";
@@ -544,7 +544,7 @@ class ExperimentReportPublicationError extends Error {
 }
 
 export function runExperiment(params: ExperimentRunParams): { report: ExperimentReport; jsonPath: string; mdPath: string } {
-  const prepared = prepareExperimentReport(params), { agentId, base, runsDir, jsonPath, mdPath } = prepared;
+  const prepared = prepareExperimentReport(params), { agentId, base, runsDir, jsonPath, mdPath } = prepared; assertLedgerCleanForIssuance(params.workspace, "An experiment report");
   const reportJsonSha256 = sha256Hex(canonicalize(base));
   const report: ExperimentReport = { ...base, reportJsonSha256,
     reportSealSig: signHexDigest(reportJsonSha256, getSigningKey(params.workspace, "artifact-seal")) };
@@ -565,7 +565,7 @@ export async function runExperimentAsync(params: Parameters<typeof runExperiment
   const captured = capturePurposePublication(input.workspace, "artifact-seal");
   const originalArtifact = captureRunHashAuthority(input.workspace, false);
   const logSigners = [describePolicySigner(input.workspace, "TRANSPARENCY_ROOT"), describePolicySigner(input.workspace, "MERKLE_ROOT")];
-  const logPolicy = JSON.stringify(loadTrustConfig(input.workspace)), prepared = prepareExperimentReport(input);
+  const logPolicy = JSON.stringify(loadTrustConfig(input.workspace)), prepared = prepareExperimentReport(input); assertLedgerCleanForIssuance(input.workspace, "An experiment report");
   const evidencePath = join(input.workspace, ".amc", "evidence.sqlite"), evidenceFile = statSync(evidencePath);
   const evidence = openLedger(input.workspace, { readonly: true }), publishedFiles: string[] = [];
   let phase: "prepare" | "sign" | "members" | "log" = "prepare", attemptedFile: string | null = null, entryHash: string | null = null;

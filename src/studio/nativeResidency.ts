@@ -41,14 +41,30 @@ const BUDGET_GUIDANCE = nativeFailureGuidance("AMC_NATIVE_BUDGET_REFUSED");
  * fixed codes only (re-checked on every read), never a provider message or anything secret.
  */
 const HOOK_CODES = ["AMC_PROMPT_HOOK_UNTRUSTED", "AMC_PROMPT_HOOK_REFUSED"] as const;
+/**
+ * Review M1-4: what Studio withdrew after the failed turn, from a fresh read of the session's approval rows: the ids
+ * withdrawn (none is an empty list), or `withdrawalUnread` when they could not be read. A failure kept before this
+ * field existed carries neither, and its words then claim no withdrawal.
+ */
+const withdrawal = { withdrawn: z.array(z.string().min(1).max(256)).max(32).optional(), withdrawalUnread: z.literal(true).optional() };
+export type Withdrawal = { withdrawn?: string[]; withdrawalUnread?: true };
 export const turnFailureSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("budget"), revision: z.number().int().min(1).max(32) }).strict(),
-  z.object({ kind: z.literal("hook"), revision: z.number().int().min(1).max(32), code: z.enum(HOOK_CODES) }).strict(),
-  z.object({ kind: z.literal("unresponsive"), revision: z.number().int().min(1).max(32), during: z.enum(["work", "person-wait"]),
-    limitMs: z.number().int().min(1).max(2_147_483_647) }).strict(),
+  z.object({ kind: z.literal("budget"), revision: z.number().int().min(1).max(32), ...withdrawal }).strict(),
+  z.object({ kind: z.literal("hook"), revision: z.number().int().min(1).max(32), code: z.enum(HOOK_CODES), ...withdrawal }).strict(),
+  z.object({ kind: z.literal("unresponsive"), revision: z.number().int().min(1).max(32), during: z.enum(["work", "person-wait", "person-wait-limit"]),
+    limitMs: z.number().int().min(1).max(2_147_483_647), ...withdrawal }).strict(),
   z.object({ kind: z.literal("residency"), revision: z.number().int().min(1).max(32), channel: z.enum(EGRESS_CHANNELS),
-    reason: z.string().regex(FIXED), detail: z.string().regex(FIXED) }).strict()
+    reason: z.string().regex(FIXED), detail: z.string().regex(FIXED), ...withdrawal }).strict()
 ]);
+
+/** What was withdrawn, in words: which requests, none, or that they could not be read; "" when nothing was recorded. */
+export function withdrawalWords(result: Withdrawal): string {
+  if (result.withdrawalUnread === true) return "The session's approval requests could not be read, so none was withdrawn; check the signed approval inbox.";
+  if (result.withdrawn === undefined) return "";
+  if (result.withdrawn.length === 0) return "No approval request was left pending.";
+  return result.withdrawn.length === 1 ? `Approval request ${result.withdrawn[0]} was withdrawn.` : `Approval requests ${result.withdrawn.join(", ")} were withdrawn.`;
+}
+const withWithdrawal = (words: string, failure: Withdrawal): string => [words, withdrawalWords(failure)].filter(Boolean).join(" ");
 export type TurnFailure = z.infer<typeof turnFailureSchema>;
 
 /** The fixed codes of a turn refused by AMC's budget or a residency check (ACP error data, src/acp/acpAgentServer.ts); null otherwise. */
@@ -67,10 +83,13 @@ export function nativeTurnFailure(error: unknown, revision: number): TurnFailure
 
 /** A kept turn failure in words: which limit or which kind of destination, why and the next step. */
 export function turnFailureWords(failure: TurnFailure): string {
-  if (failure.kind === "hook") { const guidance = nativeFailureGuidance(failure.code); return `${guidance.summary} ${guidance.nextAction}`; }
-  if (failure.kind === "unresponsive") return `${new AMCNativeUnresponsiveError(failure.during, failure.limitMs).message} Any pending approval request was withdrawn. Refresh status, then resume the task to continue; nothing was retried.`;
-  return failure.kind === "budget" ? `${BUDGET_GUIDANCE.summary} No provider request was sent for it. ${BUDGET_GUIDANCE.nextAction}`
-    : `${residencyRouteWords(failure.channel, failure.reason, failure.detail)} No automatic retry was sent.`;
+  if (failure.kind === "hook") { const guidance = nativeFailureGuidance(failure.code); return withWithdrawal(`${guidance.summary} ${guidance.nextAction}`, failure); }
+  if (failure.kind === "unresponsive") {
+    const withdrawn = withdrawalWords(failure) || "Check the signed approval inbox for any request left pending.";
+    return `${new AMCNativeUnresponsiveError(failure.during, failure.limitMs).message} ${withdrawn} Refresh status, then resume the task to continue; nothing was retried.`;
+  }
+  return withWithdrawal(failure.kind === "budget" ? `${BUDGET_GUIDANCE.summary} No provider request was sent for it. ${BUDGET_GUIDANCE.nextAction}`
+    : `${residencyRouteWords(failure.channel, failure.reason, failure.detail)} No automatic retry was sent.`, failure);
 }
 
 /**

@@ -77,13 +77,16 @@ export const esignatureSchema = z.strictObject({
   }),
   signedAt: z.iso.datetime(),
   statementSha256: hexDigestSchema,
+  /** The statement format the person read (review M3-3): absent is version 1, verified under its own rule; 2 shows the reason and the call arguments. */
+  statementVersion: z.literal(2).optional(),
   reauth: z.strictObject({
     method: z.literal("password"),
     identification: z.literal("session"),
     sessionDigest16: z.string().regex(/^[a-f0-9]{16}$/),
     sessionIssuedTs: z.number().int(),
     passwordChangedTs: z.number().int().nullable(),
-    failedAttempts: z.number().int().min(0).max(2),
+    /** Failed attempts before this success: at most 2 at the terminal (three tries); in Studio, this user's failures on this request since their last success there. */
+    failedAttempts: z.number().int().min(0).max(1_000_000),
     /** The terminal (CLI) or a signed-in Studio session over loopback or TLS; an older reader refuses the Studio form. */
     operator: z.union([
       z.strictObject({ tty: z.literal(true), mode: z.string().min(1).max(64), osUser: z.string().max(256) }),

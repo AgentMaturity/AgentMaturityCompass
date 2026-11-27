@@ -20,6 +20,7 @@
  * - "What changed since last run" narrative diffs
  */
 
+import { MONITOR_PIN_STEP } from "../ledger/ledgerIssuanceVerdict.js";
 import { sha256Hex } from "../utils/hash.js";
 import { questionBank } from "../diagnostic/questionBank.js";
 import { notEvaluatedLevel } from "../diagnostic/levelSemantics.js";
@@ -250,13 +251,10 @@ const FLAG_DETAILS: Record<string, { label: string; description: string; unlockA
     effort: "low",
     riskReduction: 0.9,
   },
-  FLAG_LEDGER_INVALID: {
-    label: "Ledger integrity failed",
-    description: "The evidence ledger hash chain verification failed.",
-    unlockAction: "Investigate and repair ledger integrity. Check for tampered or missing events.",
-    effort: "high",
-    riskReduction: 0.9,
-  },
+  FLAG_LEDGER_INVALID: { label: "Ledger integrity failed", description: "The evidence ledger hash chain verification failed.",
+    unlockAction: "Investigate and repair ledger integrity. Check for tampered or missing events.", effort: "high", riskReduction: 0.9 },
+  FLAG_LEDGER_UNPINNED: { label: "Ledger monitor key not pinned", unlockAction: MONITOR_PIN_STEP, effort: "low", riskReduction: 0.9,
+    description: "The ledger was checked only against the monitor key stored in the workspace, so nothing about it is verified." },
   FLAG_CONTRADICTION_RISK: {
     label: "Contradictions found",
     description: "Contradictory evidence detected in the assessment window.",

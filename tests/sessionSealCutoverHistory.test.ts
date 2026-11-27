@@ -9,7 +9,7 @@ import { openSessionEventStore } from "../src/persistence/openSessionEventStore.
 import { loadCompleteSessionEventHistory, loadListableSessionHistory, loadScopedSessionEventHistory, loadSessionEventHistory,
   loadSessionEventHistoryWithTrust } from "../src/session/sessionEventHistory.js";
 import { authenticateJsonlContinuation, inspectJsonlSessionRecovery } from "../src/session/jsonlContinuation.js";
-import { publishSessionQuarantine } from "../src/session/sessionOrphanRepair.js";
+import { quarantineAtTerminal } from "./helpers/acceptHeadAsPerson.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
 import { embedEnvelope, SESSION_GENESIS } from "../src/session/sessionTypes.js";
@@ -91,7 +91,7 @@ test("requires a current quarantine to read workspace history beside a genuine l
   expect.soft(() => loadSessionEventHistory(options)).toThrow(refusal);
   expect.soft(() => loadSessionEventHistoryWithTrust(options, trust)).toThrow(refusal);
 
-  await publishSessionQuarantine(workspace, emptySessionId, "quarantine");
+  await quarantineAtTerminal(workspace, emptySessionId, "quarantine");
   for (const read of [() => loadSessionEventHistory(options), () => loadSessionEventHistoryWithTrust(options, trust).history]) {
     const history = read();
     expect.soft(history.events.map(row => row.session_id)).toEqual([legacySessionId]);
@@ -101,7 +101,7 @@ test("requires a current quarantine to read workspace history beside a genuine l
   expect.soft(() => loadSessionEventHistory({ workspace, sessionId: emptySessionId })).toThrow(/legacy empty seal/);
   expect.soft(() => loadSessionEventHistory({ ...options, expectedMonitorFingerprint: "0".repeat(64) })).toThrow(/TAMPERED/);
 
-  await publishSessionQuarantine(workspace, emptySessionId, "unquarantine");
+  await quarantineAtTerminal(workspace, emptySessionId, "unquarantine");
   expect(() => loadSessionEventHistory(options)).toThrow(refusal);
 });
 
@@ -112,7 +112,7 @@ test("a quarantine isolates nothing for callers that need complete history", asy
   const before = recovery();
   expect(before).toMatchObject({ eligible: false, reasonCode: "TAMPERED" });
 
-  await publishSessionQuarantine(workspace, emptySessionId, "quarantine");
+  await quarantineAtTerminal(workspace, emptySessionId, "quarantine");
   expect(recovery()).toMatchObject({ eligible: false, reasonCode: before.reasonCode });
   expect(() => loadCompleteSessionEventHistory({ workspace })).toThrow(/TAMPERED: .*legacy empty seal.*requires complete workspace history/);
   expect(authenticateJsonlContinuation({ workspace, sessionId: "native-continuation", allowSealed: true, isolateOrphans: true })
@@ -185,7 +185,7 @@ test("omits quarantined rows and keeps the authenticated workspace head for a pi
   const options = { workspace, expectedHeadEventHash: storeHead, requireSealed: true };
   expect.soft(() => loadSessionEventHistory(options)).toThrow(/UNSEALED: Session closed-without-lifecycle-seal.*--orphans.*--quarantine/);
 
-  await publishSessionQuarantine(workspace, sessionId, "quarantine");
+  await quarantineAtTerminal(workspace, sessionId, "quarantine");
   const { history, verifiedStore } = loadSessionEventHistoryWithTrust(options, workspaceSelfTrust(workspace));
   expect(history.events.map(row => row.session_id)).toEqual([legacySessionId]);
   expect(verifiedStore.events.map(row => row.session_id)).toEqual([legacySessionId]);

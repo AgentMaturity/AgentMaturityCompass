@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -18,6 +19,7 @@ describe("score after a recorded run that no question accepts", () => {
     process.env.AMC_VAULT_PASSPHRASE = "synthetic-recorded-activity-passphrase";
     workspace = mkdtempSync(join(tmpdir(), "amc-recorded-activity-"));
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
   });
 
   afterEach(() => {

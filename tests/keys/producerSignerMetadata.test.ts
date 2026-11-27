@@ -21,7 +21,7 @@ import { extractValidatedTarGzipArchive } from "../../src/security/safeTarArchiv
 import { canonicalize } from "../../src/utils/json.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
-import { workspaceKeyPem, workspaceKeyTrust } from "../helpers/trustContext.js";
+import { pinWorkspaceMonitor, workspaceKeyPem, workspaceKeyTrust } from "../helpers/trustContext.js";
 import { writeAnchoredRun } from "../helpers/sealedRun.js";
 import { getAgentPaths } from "../../src/fleet/paths.js";
 
@@ -45,7 +45,7 @@ const roots: string[] = [];
 const fresh = () => { const root = mkdtempSync(join(tmpdir(), "amc-producer-signer-")); roots.push(root); return root; };
 /** Since WP37 a trust certificate is signed only from a sealed run; seed one sealed with the workspace's own key. */
 const seedSealedRun = (root: string) => { writeAnchoredRun(root, getAgentPaths(root, "default").runsDir, { runId: "seed-run", agentId: "default", ts: 1, integrityIndex: 0.5, windowStartTs: 0, windowEndTs: 1, status: "VALID" }); return root; };
-const workspace = () => { const root = fresh(); initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" }); return seedSealedRun(root); };
+const workspace = () => { const root = fresh(); initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" }); pinWorkspaceMonitor(root); return seedSealedRun(root); };
 afterEach(() => { transport.handler = null; transport.requests = []; vi.unstubAllEnvs();
   for (const root of roots.splice(0)) { lockVault(root); rmSync(root, { recursive: true, force: true }); } });
 

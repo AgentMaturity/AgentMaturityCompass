@@ -37,6 +37,6 @@ export async function approvalEsignFields(input: {
   assertSignableApproval(workspace, request, input.decision, reviewer);
   const required = esignRequiredFor(request, input.decision) ? request.esignRequirement! : null;
   const esign = await makeEsignature({ workspace, sessionTokenFile: input.sessionTokenFile, meaning: input.sign,
-    record: approvalDecisionRecord(request, input.decision, input.reason), request, requirement: required, selector: null });
+    record: approvalDecisionRecord(request, input.decision, input.reason), request, requirement: required, selector: null, reason: input.reason });
   return { esign };
 }

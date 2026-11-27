@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AgentRunVerification } from "../src/agent/runReport.js";
 import { nativeEvidenceVerdict, verifyNativeTaskEvidence } from "../src/studio/nativeTaskVerdict.js";
 import { nativeTaskSchemas } from "../src/studio/nativeTaskOpenapi.js";
+import { renderTaskVerification } from "../src/console/assets/nativeTasksView.js";
 
 // Studio's native-task verify (P0-14): the only caller that enables the live scope, and fail-closed on every branch.
 const base: AgentRunVerification = {
@@ -19,7 +20,9 @@ describe("Studio native-task evidence verdict", () => {
 
   it("fails closed on an unanchored prefix, a failed prefix and every inconsistent or unexpected shape", () => {
     const unanchored = { ...prefix, prefixVerified: false, trustRoot: { ...base.trustRoot, anchored: false, monitorAdmission: { status: "not-pinned" } } };
-    expect(nativeEvidenceVerdict(unanchored)).toMatchObject({ verification: "failed", scope: null, error: expect.stringMatching(/^UNTRUSTED/) });
+    expect(nativeEvidenceVerdict(unanchored)).toMatchObject({ verification: "failed", scope: null, error: expect.stringMatching(/^NOT PINNED: .*Next step: run amc trust pin-monitor/) });
+    const distrusted = { ...unanchored, trustRoot: { ...unanchored.trustRoot, monitorAdmission: { status: "distrusted", keyId: "k" } } };
+    expect(nativeEvidenceVerdict(distrusted)).toMatchObject({ verification: "failed", error: expect.stringMatching(/^UNTRUSTED: .*\(distrusted k\)/) });
     expect(nativeEvidenceVerdict({ ...prefix, prefixVerified: false, integrityOk: false })).toMatchObject({ verification: "failed", scope: null });
     for (const odd of [
       null, undefined, "verified", 1, {}, [], { ...base, scope: undefined }, { ...base, scope: "whole-ledger" },
@@ -29,6 +32,25 @@ describe("Studio native-task evidence verdict", () => {
     ]) {
       expect(nativeEvidenceVerdict(odd), JSON.stringify(odd)).toMatchObject({ verification: "failed", scope: null });
     }
+  });
+
+  it("names unevaluated payloads as NOT EVALUATED with the step that clears it, never a pass (M2-3)", () => {
+    const locked = { ...base, ok: false, payloadsNotEvaluated: ["Event e1 payload not evaluated: x", "Event e2 payload not evaluated: x"] };
+    const verdict = nativeEvidenceVerdict(locked);
+    expect(verdict.verification).toBe("failed");
+    expect(verdict.error).toBe("NOT EVALUATED: 2 payload(s) of this session could not be read because the vault holding their key is locked, so this run is not verified. "
+      + "Next step: give Studio the vault passphrase (AMC_VAULT_PASSPHRASE or AMC_VAULT_PASSPHRASE_FILE in its environment) so it can open that key, then use Close and verify again. No verified result is claimed.");
+  });
+
+  it("the console shows not pinned and not evaluated in their own words with the next step, never as a pass or as tamper", () => {
+    const unpinned = nativeEvidenceVerdict({ ...base, ok: false, trustRoot: { ...base.trustRoot, anchored: false, monitorAdmission: { status: "not-pinned" } } });
+    const pinned = renderTaskVerification({ agentId: "a", verification: unpinned.verification, error: unpinned.error });
+    expect(pinned).toContain("<strong>Not verified: the monitor key is not pinned</strong>");
+    expect(pinned).toContain("Next step: run amc trust pin-monitor");
+    expect(pinned).not.toContain("Evidence verification failed");
+    const locked = nativeEvidenceVerdict({ ...base, ok: false, payloadsNotEvaluated: ["Event e1 payload not evaluated: x"] });
+    expect(renderTaskVerification({ agentId: "a", verification: locked.verification, error: locked.error })).toContain("<strong>Not verified: some payloads could not be read</strong>");
+    expect(renderTaskVerification({ agentId: "a", verification: "failed", error: "Cold native verification refused this evidence." })).toContain("<strong>Evidence verification failed</strong>");
   });
 
   it("names an intact but unfinalized target as not finalized, from the verifier's own read, and never verifies it (P0-57)", () => {

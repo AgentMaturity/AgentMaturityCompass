@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
@@ -44,6 +45,7 @@ function workspace(): string {
   roots.push(dir);
   process.env.AMC_VAULT_PASSPHRASE = "attacker-model-passphrase";
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
 }
 

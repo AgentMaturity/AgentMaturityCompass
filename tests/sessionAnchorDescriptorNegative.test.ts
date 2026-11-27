@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { getPrivateKeyPem, getPublicKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { canonicalMetadataForHash } from "../src/ledger/eventHash.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
@@ -10,7 +11,7 @@ import { SessionService } from "../src/session/sessionService.js";
 import * as liveSeals from "../src/session/liveSessionSealVerification.js";
 import { anchorSessionRoot, findSessionAnchorEntries } from "../src/transparency/sessionAnchor.js";
 import {
-  buildSessionRootDescriptor,
+  buildSessionRootDescriptor, readSessionRootDescriptor,
   SessionAnchorError
 } from "../src/transparency/sessionRootDescriptor.js";
 import type { EvidenceEvent, SessionRecord } from "../src/types.js";
@@ -36,6 +37,7 @@ function newWorkspace(): string {
   const dir = mkdtempSync(join(tmpdir(), "amc-anchor-neg-"));
   dirs.push(dir);
   initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
 }
 
@@ -292,15 +294,15 @@ describe("session root descriptor — what may not be anchored", () => {
 
   // Follow-up 4: `amc session anchor` (anchorSessionRoot with no explicit option) reads the environment; an empty
   // AMC_EXPECTED_MONITOR_FINGERPRINT (a chart or .env with no pin yet) is no pin, as the session readers read it.
-  test("an empty AMC_EXPECTED_MONITOR_FINGERPRINT is no pin: the session anchors unpinned", () => {
+  test("an empty AMC_EXPECTED_MONITOR_FINGERPRINT is no pin: the descriptor reads unpinned, and anchoring is refused naming the pin step (M2-5)", () => {
     const workspace = newWorkspace();
     const sessionId = runSession(workspace, true);
     const previous = process.env.AMC_EXPECTED_MONITOR_FINGERPRINT;
     process.env.AMC_EXPECTED_MONITOR_FINGERPRINT = "";
     try {
-      const result = anchorSessionRoot({ workspace, sessionId });
-      expect(result.descriptor.monitorKeyFingerprint).toBe(sha256Hex(Buffer.from(getPublicKeyPem(workspace, "monitor"), "utf8")));
-      expect(findSessionAnchorEntries(workspace, sessionId)).toHaveLength(1);
+      expect(readSessionRootDescriptor(workspace, sessionId).monitorKeyFingerprint).toBe(sha256Hex(Buffer.from(getPublicKeyPem(workspace, "monitor"), "utf8")));
+      expect(() => anchorSessionRoot({ workspace, sessionId })).toThrow("AMC_EXPECTED_MONITOR_FINGERPRINT to the sha256");
+      expect(findSessionAnchorEntries(workspace, sessionId)).toHaveLength(0);
     } finally {
       if (previous === undefined) delete process.env.AMC_EXPECTED_MONITOR_FINGERPRINT;
       else process.env.AMC_EXPECTED_MONITOR_FINGERPRINT = previous;

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { lstatSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { OutcomeCategory, OutcomeReport } from "../types.js";
@@ -377,7 +378,8 @@ function completeOutcomeReport(workspace: string, prepared: ReturnType<typeof pr
 }
 
 export function runOutcomeReport(input: RunOutcomeReportInput): { report: OutcomeReport; jsonPath: string; mdPath: string } {
-  const prepared = prepareOutcomeReport(input), reportJsonSha256 = sha256Hex(canonicalize(prepared.base));
+  const prepared = prepareOutcomeReport(input); assertLedgerCleanForIssuance(input.workspace, "An outcome report"); // re-checked before signing
+  const reportJsonSha256 = sha256Hex(canonicalize(prepared.base));
   const report: OutcomeReport = { ...prepared.base, reportJsonSha256,
     reportSealSig: signHexDigest(reportJsonSha256, getSigningKey(input.workspace, "artifact-seal")) };
   ensureDir(reportsDir(input.workspace, prepared.agentId));
@@ -440,7 +442,7 @@ export async function runOutcomeReportAsync(params: RunOutcomeReportInput, optio
   const captured = capturePurposePublication(input.workspace, "artifact-seal"), originalArtifact = captureRunHashAuthority(input.workspace, false);
   const logAuthority = captureWorkspaceLogAuthority(input.workspace, actor), logPublication = captureTransparencyAppendPublication(input.workspace);
   const originalLog = logPublication.state;
-  const prepared = prepareOutcomeReport(input, true);
+  const prepared = prepareOutcomeReport(input, true); assertLedgerCleanForIssuance(input.workspace, "An outcome report");
   const locked = <T>(operation: () => T): T => withControlFileLock({ root: dirname(prepared.jsonPath), name: "outcome-report", operation });
   let expectedOutputs = captureOrgFiles([prepared.jsonPath, prepared.mdPath]);
   const physical = expectedOutputs.members.map(row => physicalPathWithMissingSuffix(row.path));

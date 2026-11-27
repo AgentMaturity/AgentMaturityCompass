@@ -98,6 +98,8 @@ export async function verifyRetention(workspace: string): Promise<{
 
   const result = await verifyLedgerIntegrity(workspace);
   errors.push(...result.errors);
+  // M2-5: a payload the verifier could not evaluate (a locked vault) was not verified, so retention verify is not ok.
+  if (result.payloadsNotEvaluated?.length) errors.push(`${result.payloadsNotEvaluated.length} payload(s) were not evaluated (the vault holding their key is locked); unlock it and verify again`);
   return {
     ok: errors.length === 0,
     errors,

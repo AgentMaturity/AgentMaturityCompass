@@ -228,6 +228,8 @@ let experimentId = "";
 let labBaselineId = "";
 let labCandidateId = "";
 let environment: NodeJS.ProcessEnv;
+let monitorPin: string | undefined;
+const ISSUER_COMMANDS = new Set(["bundle", "org", "domain"]);
 const records: Array<Record<string, unknown>> = [];
 
 // One signed workspace is shared. Serial permits prevent two subprocesses changing its signed ledger
@@ -256,7 +258,8 @@ async function invoke(name: string, args: string[], cwd = workspace) {
   const started = Date.now();
   const result = await new Promise<{ status: number | null; signal: string | null; error?: string; stdout: string; stderr: string }>((done) => {
     execFile(process.execPath, ["--import", guard, cli, ...args], {
-      cwd, env: environment, encoding: "utf8", timeout: 60_000, maxBuffer: 16 * 1024 * 1024
+      cwd, env: monitorPin !== undefined && ISSUER_COMMANDS.has(args[0] ?? "") ? { ...environment, AMC_EXPECTED_MONITOR_FINGERPRINT: monitorPin } : environment,
+      encoding: "utf8", timeout: 60_000, maxBuffer: 16 * 1024 * 1024
     }, (error, stdout, stderr) => {
       const failure = error as (Error & { code?: string | number; signal?: string; killed?: boolean }) | null;
       done({ status: !failure ? 0 : typeof failure.code === "number" ? failure.code : null,
@@ -334,6 +337,8 @@ syncBuiltinESMExports();\n`);
   expect(Object.keys(environment).some((key) => /OPENAI|ANTHROPIC|GEMINI|API_KEY|TOKEN|SECRET/.test(key))).toBe(false);
   const init = await invoke("seed-init", ["init", "--trust-boundary", "isolated", "--profile", "ci"]);
   completed(init); expect(init.status, init.stderr).toBe(0);
+  // The operator pins the monitor key recorded at creation; issuer commands (bundle export, org score) run with that pin.
+  monitorPin = createHash("sha256").update(readFileSync(join(workspace, ".amc", "keys", "monitor_ed25519.pub"))).digest("hex");
   const signedConfig = await invoke("seed-sign-config", ["verify", "--sign-config"]);
   completed(signedConfig); expect(signedConfig.status, signedConfig.stderr).toBe(0);
   const seeded = await invoke("seed-signed-diagnostic", ["run", "--score-only", "--json"]);

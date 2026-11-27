@@ -1,12 +1,27 @@
 import type { ChildProcess, StdioOptions } from "node:child_process";
 import { NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_LEASE_FD, NATIVE_TASK_LEASE_FD_ENV,
   NATIVE_TASK_STEERING_FD, NATIVE_TASK_STEERING_FD_ENV } from "../acp/acpRuntimeContracts.js";
+import type { PersonWait } from "../acp/acpRuntimeContracts.js";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import type { AMCNativeClientOptions } from "./nativeAgentClient.js";
 import { AMCNativeInputError, AMCNativeProtocolError } from "./nativeAgentErrors.js";
 
 const studioSteeringTasks = new WeakMap<AMCNativeClientOptions, string>();
+type PersonWaitCheck = (sessionId: string, wait: PersonWait) => boolean;
+const studioPersonWaitChecks = new WeakMap<AMCNativeClientOptions, PersonWaitCheck>();
+
+/**
+ * Internal Studio binding (review M1-1): Studio reads the signed approval store, so its client pauses the turn clock
+ * only for a notice `check` confirms. Public SDK option properties cannot populate it.
+ */
+export function bindStudioPersonWaitCheck(options: AMCNativeClientOptions, check: PersonWaitCheck): AMCNativeClientOptions {
+  studioPersonWaitChecks.set(options, check);
+  return options;
+}
+
+/** The check Studio bound to these options, or undefined for every other SDK caller. */
+export const studioPersonWaitCheck = (options: AMCNativeClientOptions): PersonWaitCheck | undefined => studioPersonWaitChecks.get(options);
 
 /** Internal Studio launcher binding. Public SDK option properties cannot populate it. */
 export function bindStudioSteeringLaunch(options: AMCNativeClientOptions, taskId: string): AMCNativeClientOptions {

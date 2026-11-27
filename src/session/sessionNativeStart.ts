@@ -4,11 +4,21 @@ import type { SessionEventStore, SessionStoreStartParams } from "../persistence/
 import { SqliteSessionEventStore } from "../persistence/sqliteSessionEventStore.js";
 import { sessionResumeNotice, type SessionOrphanFinding, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
 import { openSessionSealBoundary } from "./sessionSealBoundary.js";
-import { workspaceSelfTrust } from "../trust/trustContext.js";
-import { historyAuthenticationRefusal, recordStartRefusal } from "./startRefusal.js";
+import { workspaceSelfTrust, type TrustContext } from "../trust/trustContext.js";
+import { TrustListError } from "../trust/trustList.js";
+import { historyAuthenticationRefusal, recordStartRefusal, TRUST_LIST_NEXT_STEP } from "./startRefusal.js";
 import { preLockAuthenticationHelps, verifySessionStartHistory } from "./sessionStartMark.js";
 
 const START_REFUSED = "Native session start refused: existing history failed authentication.";
+
+/** An AMC home trust list that cannot be used refuses the start under its own code, and says how to renew it. */
+function startTrust(workspace: string): TrustContext {
+  try { return workspaceSelfTrust(workspace); }
+  catch (error) {
+    if (!(error instanceof TrustListError)) throw error;
+    throw new TrustListError(error.code, `${error.message.slice(error.code.length + 2)}. ${TRUST_LIST_NEXT_STEP}`);
+  }
+}
 
 interface NativeStart {
   readonly workspace: string;
@@ -27,7 +37,7 @@ export function openNativeStartStore(workspace: string, backend: NativeStart["ba
     // JSONL checks the authenticated snapshot passed by its writer under lock.
     if (backend !== "sqlite") return;
     // The writer's own admission, like the JSONL writer's: this workspace's key history, a bound provider key included.
-    const { chain, sessions } = verifySessionStartHistory(binding.workspace, workspaceSelfTrust(binding.workspace));
+    const { chain, sessions } = verifySessionStartHistory(binding.workspace, startTrust(binding.workspace));
     if (!chain.ok) throw historyAuthenticationRefusal(START_REFUSED, chain.errors);
     const notice = sessionResumeNotice(sessions.orphans ?? []);
     if (notice !== undefined) binding.notice = notice;
@@ -50,7 +60,7 @@ export function startSessionServiceStore(store: SessionEventStore, params: Sessi
  * check repeated under the lock then reads only the rows written in between.
  */
 function authenticateBeforeLock(workspace: string): void {
-  const { chain } = verifySessionStartHistory(workspace, workspaceSelfTrust(workspace));
+  const { chain } = verifySessionStartHistory(workspace, startTrust(workspace));
   if (!chain.ok) throw historyAuthenticationRefusal(START_REFUSED, chain.errors);
 }
 

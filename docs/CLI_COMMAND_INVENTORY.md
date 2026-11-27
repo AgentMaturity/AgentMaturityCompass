@@ -176,7 +176,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc backup` | Signed encrypted backup/restore operations | - | - |
 | `amc backup create` | Create signed encrypted backup bundle | `--out <file>` | - |
 | `amc backup print` | Print backup manifest summary | - | - |
-| `amc backup restore` | Restore a verified backup into target directory | `--to <dir>`<br>`--force`<br>`--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned` | - |
+| `amc backup restore` | Restore a verified backup into target directory | `--to <dir>`<br>`--force`<br>`--accept-ledger-failure`<br>`--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned` | - |
 | `amc backup verify` | Verify signed backup bundle offline | `--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored`<br>`--json` | - |
 | `amc badge` | Print the agent's passport badge line, from what AMC recorded (no level or score override) | `--agent <agentId>` | - |
 | `amc bench` | Public benchmark registry + ecosystem comparative view | - | - |
@@ -818,8 +818,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc mechanic verify` | Verify mechanic signatures and artifacts | - | - |
 | `amc memory` | Memory maturity assessment and management | - | - |
 | `amc memory assess` | Full memory maturity assessment | `--json` | - |
-| `amc memory retrieve` | Retrieve active reasoning memory for a consumer, or list items waiting for review | `--agent <agentId>`<br>`--consumer <consumer>`<br>`--query <text>`<br>`--limit <n>`<br>`--pending`<br>`--record-existing [listSha256]`<br>`--json` | - |
-| `amc memory show` | Show one reasoning memory item, or accept or reject one held for review | `--agent <agentId>`<br>`--accept <digest>`<br>`--reject <digest>`<br>`--json` | - |
+| `amc memory retrieve` | Retrieve active reasoning memory for a consumer, or list items waiting for review | `--agent <agentId>`<br>`--consumer <consumer>`<br>`--query <text>`<br>`--limit <n>`<br>`--pending`<br>`--record-existing [listSha256]`<br>`--session-token-file <file>`<br>`--json` | - |
+| `amc memory show` | Show one reasoning memory item, or accept or reject one held for review | `--agent <agentId>`<br>`--accept <digest>`<br>`--reject <digest>`<br>`--json`<br>`--session-token-file <file>` | - |
 | `amc memory writeback` | Write governed reasoning memory from an EpisodeRecord (held for review until accepted) | `--agent <agentId>`<br>`--consumer <csv>`<br>`--ttl-days <n>`<br>`--review-days <n>`<br>`--summary <text>`<br>`--json` | - |
 | `amc memory-advisories` | Show advisories from correction memory for prompt injection | `--agent <agentId>` | - |
 | `amc memory-expire` | Expire stale lessons past their TTL | `--agent <agentId>` | - |
@@ -1153,7 +1153,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc score tier` | Run tiered maturity assessment (quick/standard/deep) | `--tier <tier>`<br>`--question-set <version>`<br>`--json` | - |
 | `amc score transparency-log` | Score network transparency log (Merkle tree, inclusion proofs) | `--json` | - |
 | `amc session` | Native signed sessions: inspect, compact, verify, replay and recover (list them with amc sessions list) | - | - |
-| `amc session accept-head` | Accept, as a person, an older copy of this workspace's evidence or a workspace re-created at this path | `--reason <text>` | - |
+| `amc session accept-head` | Accept an older copy of this workspace's evidence or a changed workspace identity at this path (interactive terminal, vault passphrase typed) | `--reason <text>`<br>`--session-token-file <file>` | - |
 | `amc session anchor` | Anchor a closed session's root into the transparency log | `--json` | - |
 | `amc session compact` | List signed history origins, then apply an explicit native summary or drop without rewriting evidence | `--list`<br>`--origins <ids>`<br>`--summary-file <path>`<br>`--expect-head <hash>`<br>`--reason <text>`<br>`--summary-role <role>`<br>`--replace`<br>`--drop`<br>`--json` | - |
 | `amc session export` | Export a session for offline verification as an HTML viewer or a sealed JSON bundle | `--out <path>`<br>`--json`<br>`--include-content`<br>`--decrypt-content`<br>`--json-out <path>` | - |
@@ -1165,7 +1165,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc session search` | Search verified local session text and return references without excerpts | `--expect-monitor <fingerprint>`<br>`--deadline-ms <milliseconds>`<br>`--json` | - |
 | `amc session show` | Show a session's projected conversation and its event spine | `--json`<br>`--spine`<br>`--limit <rows>`<br>`--cursor <cursor>` | - |
 | `amc session spill-read` | Read a bounded byte range of retained output against its signed origin | `--workspace <path>`<br>`--offset <bytes>`<br>`--limit <bytes>`<br>`--expect-monitor <sha256>`<br>`--json` | - |
-| `amc session verify` | Verify the ledger and report open, released, interrupted, closed, and quarantined sessions | `--orphans`<br>`--quarantine <id>`<br>`--unquarantine <id>`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--accept-quarantined`<br>`--accept-unanchored-quarantine`<br>`--require-seal-check`<br>`--require-head-anchor` | - |
+| `amc session verify` | Verify the ledger and report open, released, interrupted, closed, and quarantined sessions | `--orphans`<br>`--quarantine <id>`<br>`--unquarantine <id>`<br>`--session-token-file <file>`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--accept-quarantined`<br>`--accept-unanchored-quarantine`<br>`--require-seal-check`<br>`--require-head-anchor` | - |
 | `amc session verify-export` | Verify an exported session offline against a pinned monitor key fingerprint | `--accept-unverifiable-content`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--require-seal-check` | - |
 | `amc session verify-proof` | Verify a session inclusion proof offline — needs only the bundle and a pinned fingerprint | `--expect-auditor-key <sha256>`<br>`--json`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored` | - |
 | `amc sessions` | View and analyze user sessions | - | - |
@@ -1278,6 +1278,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc trust enable-notary` | Enable fail-closed NOTARY trust mode | `--base-url <url>`<br>`--pin <pubkeyFile>`<br>`--require <level>`<br>`--unix-socket <path>` | - |
 | `amc trust freshness` | Report temporal trust freshness and half-life decay | `--agent <agentId>`<br>`--lookback-days <n>`<br>`--stale-threshold <n>`<br>`--half-life-behavioral <days>`<br>`--half-life-assurance <days>`<br>`--half-life-cryptographic <days>`<br>`--half-life-self-reported <days>`<br>`--view <mode>` | - |
 | `amc trust init` | Create and sign .amc/trust.yaml — sets up the trust mode (SELF/NOTARY) that governs artifact signing | - | - |
+| `amc trust pin-monitor` | Pin this workspace's monitor key for ledger-row in the AMC home trust list (needed before any verified artefact is issued) | `--root-key <path>`<br>`--session-token-file <path>`<br>`--status` | - |
 | `amc trust resign` | Re-sign the current .amc/trust.yaml in place with the current artifact-seal key, keeping NOTARY settings | `--confirm <sha256>`<br>`--accept-compromised-signer` | - |
 | `amc trust status` | Show trust mode, signature status, and notary health | - | - |
 | `amc trust workspace` | Trust this workspace's signed configuration (key set, tools policy and presets) on this machine, or show, revoke or repair that record | `--workspace <dir>`<br>`--status`<br>`--revoke`<br>`--repair-store`<br>`--json` | - |

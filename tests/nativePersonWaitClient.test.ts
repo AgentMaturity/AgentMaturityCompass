@@ -18,7 +18,9 @@ const record = value => appendFileSync(capture, JSON.stringify(value) + '\n');
 const send = value => process.stdout.write(JSON.stringify(value) + '\n');
 const update = (sessionId, update) => send({jsonrpc:'2.0',method:'session/update',params:{sessionId,update}});
 const notice = (sessionId, wait) => send({jsonrpc:'2.0',method:'_amc/session/person_wait',params:{sessionId,wait}});
-const wait = {kind:'approval',approvalRequestId:'apprreq_fixture',expiresTs:Date.now() + 3600000};
+const wait = mode === 'liar-expired' ? {kind:'approval',approvalRequestId:'invented-not-in-any-store',expiresTs:Date.now() - 3600000}
+  : {kind:'approval',approvalRequestId:'apprreq_fixture',expiresTs:Date.now() + 3600000};
+const advertise = mode !== 'liar-unnegotiated';
 let beatMs = 0, steer;
 const lines = createInterface({input:process.stdin});
 lines.on('line', line => {
@@ -27,7 +29,7 @@ lines.on('line', line => {
   if (frame.method === 'initialize') {
     beatMs = frame.params.clientCapabilities._meta['dev.agentmaturity.amc'].personWaits.heartbeatMs;
     send({jsonrpc:'2.0',id:frame.id,result:{protocolVersion:1,agentInfo:{name:'agent-maturity-compass'},agentCapabilities:{loadSession:true,
-      promptCapabilities:{image:false,audio:false},_meta:{'dev.agentmaturity.amc':{executionApi:1,steerTurn:true,steerPromptId:true,personWaits:'amc-person-wait-v1'}}}}});
+      promptCapabilities:{image:false,audio:false},_meta:{'dev.agentmaturity.amc':{executionApi:1,steerTurn:true,steerPromptId:true,...(advertise ? {personWaits:'amc-person-wait-v1'} : {})}}}}});
   } else if (frame.method === 'session/new') send({jsonrpc:'2.0',id:frame.id,result:{sessionId:'wait-session'}});
   else if (frame.method === '_amc/session/steer') steer = frame;
   else if (frame.method === 'session/prompt') {
@@ -35,6 +37,7 @@ lines.on('line', line => {
     update(id, {sessionUpdate:'tool_call',toolCallId:'call-1',title:'fs.write',status:'pending'});
     notice(id, wait);
     if (mode === 'wait-hang') return; // one notice, then nothing: a runtime that stopped answering
+    if (mode === 'malformed') { const beat = setInterval(() => send({jsonrpc:'2.0',method:'_amc/session/person_wait',params:{sessionId:id,wait:{kind:'approval'}}}), beatMs); return; }
     const beat = setInterval(() => notice(id, wait), beatMs);
     setTimeout(() => {
       clearInterval(beat); notice(id, null);
@@ -98,6 +101,28 @@ describe("a turn waiting on a person", () => {
 
   test("a turn that works past the clock without waiting on anyone is still stopped", async () => {
     const { session } = await start("work-hang");
+    const error = await session.prompt("write the file").result.catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ name: "AMCNativeUnresponsiveError", during: "work", limitMs: TIMEOUT_MS });
+  });
+});
+
+// Review M1-1, inverted from the review's proof of concept: each of these notices kept the turn alive past its clock.
+describe("a notice the client cannot trust is not a heartbeat (review M1-1)", () => {
+  test("from a runtime that never agreed to send notices: the work clock stops the turn", async () => {
+    // MUTATION: drop the negotiation test (this.personWaits) in nativeAgentClient and the turn waits the full fixture.
+    const { session } = await start("liar-unnegotiated", TIMEOUT_MS * 6);
+    const error = await session.prompt("write the file").result.catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ name: "AMCNativeUnresponsiveError", during: "work", limitMs: TIMEOUT_MS });
+  });
+
+  test("for an invented approval that expired an hour ago: the work clock stops the turn", async () => {
+    const { session } = await start("liar-expired", TIMEOUT_MS * 6);
+    const error = await session.prompt("write the file").result.catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ name: "AMCNativeUnresponsiveError", during: "work", limitMs: TIMEOUT_MS });
+  });
+
+  test("a malformed notice is not a protocol failure; it is ignored and the work clock stops the turn", async () => {
+    const { session } = await start("malformed");
     const error = await session.prompt("write the file").result.catch((failure: unknown) => failure);
     expect(error).toMatchObject({ name: "AMCNativeUnresponsiveError", during: "work", limitMs: TIMEOUT_MS });
   });

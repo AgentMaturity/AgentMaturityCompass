@@ -21,6 +21,7 @@
  * means the summary can never be mistaken for the verdict — `run` says what
  * happened, `verify` says whether the log can prove it.
  */
+import { anchorNeedsPerson } from "../session/ledgerHeadAnchor.js";
 import { realpathSync } from "node:fs";
 import { harnessDigestsRecorded } from "../harness/harnessRows.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -219,6 +220,8 @@ export interface AgentRunVerification extends Partial<Omit<QuarantineVerificatio
   readonly restoredAfterErasure?: readonly RestoredRunReference[];
   readonly unanchoredErasureRecords?: readonly UnanchoredErasureRecord[];
   readonly erasureInspectionError?: string;
+  /** This session's payloads the verifier could not evaluate (B1: a locked vault). Never verified; `ok` is false while any remain. */
+  readonly payloadsNotEvaluated?: readonly string[];
   readonly sessionId: string;
   /** HP-22: the distinct organisation floors this session's effective-policy receipts claimed; empty when none. Absent before HP-22. */
   readonly managedFloors?: readonly string[];
@@ -296,7 +299,7 @@ export interface AgentRunVerifyOptions {
   readonly reportSubjectErasures?: boolean;
 }
 
-type BatchAgentRunVerification = AgentRunVerification & { readonly payloadsNotEvaluated?: readonly string[] };
+type BatchAgentRunVerification = AgentRunVerification;
 
 export async function verifyAgentRun(workspace: string, sessionId: string, trust?: TrustContext,
   options: AgentRunVerifyOptions = {}): Promise<AgentRunVerification> {
@@ -531,6 +534,11 @@ function sessionVerificationFindings(workspace: string, sessionId: string, resul
   return { unfinalizedSessions, sessionChainErrors, sessionRows, replay, targetFinalized, finalizationErrors };
 }
 
+/** M2-3: a run passes only intact, anchored, complete, with no erasure finding and every one of its payloads evaluated. */
+export function runPasses(run: { integrityOk: boolean; anchoredOk: boolean; scope: string; erasureFinding: boolean; payloadsNotEvaluated: readonly string[] }): boolean {
+  return run.integrityOk && run.anchoredOk && run.scope === "complete-ledger" && !run.erasureFinding && run.payloadsNotEvaluated.length === 0;
+}
+
 function runErasureStatus(findings: RunErasureFindings, integrityOk: boolean, anchored: boolean, quarantined: boolean,
   ledgerStatus?: RunLedgerProof["status"]) {
   if (!integrityOk) return undefined;
@@ -562,19 +570,19 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
   const erasureFinding = findings.erasedReferences !== undefined || findings.restoredAfterErasure !== undefined || findings.unanchoredErasureRecords !== undefined;
   const intactUnlessUnfinalized = evidenceOk && sessionChainErrors.length === finalizationErrors;
   // HP-56: evidence under a workspace identity this machine did not anchor at the path is never a plain pass.
-  const anchoredOk = (trust === undefined || result.trustRoot.anchored) && result.headAnchor?.status !== "identity-changed";
+  const anchoredOk = (trust === undefined || result.trustRoot.anchored) && !anchorNeedsPerson(result.headAnchor?.status);
   const scope = live && unfinalizedSessions.length > 0 ? "verified-prefix"
     : quarantined.length > 0 ? "ledger-with-quarantined-sessions" : "complete-ledger";
   return {
     sessionId,
-    ok: integrityOk && anchoredOk && scope === "complete-ledger" && !erasureFinding,
-    prefixVerified: live && integrityOk && anchoredOk && scope === "verified-prefix",
+    ok: runPasses({ integrityOk, anchoredOk, scope, erasureFinding, payloadsNotEvaluated }),
+    prefixVerified: live && integrityOk && anchoredOk && scope === "verified-prefix" && payloadsNotEvaluated.length === 0,
     integrityOk,
     ledgerOk: result.chain.ok,
     ledgerErrors: result.chain.errors,
     sessionChainErrors,
     unsignedRowIds,
-    ...(batch && payloadsNotEvaluated.length > 0 ? { payloadsNotEvaluated } : {}),
+    ...(payloadsNotEvaluated.length > 0 ? { payloadsNotEvaluated } : {}),
     requests,
     ...findings,
     scope,
@@ -655,6 +663,7 @@ function runVerificationHeadline(report: AgentRunVerification): string {
     return "INCOMPLETE RUN: signed erasure and quarantined sessions";
   }
   if (report.erasedReferences?.length || report.restoredAfterErasure?.length) return "RUN VERIFICATION FAILED";
+  if (report.payloadsNotEvaluated?.length) return `NOT EVALUATED: ${report.payloadsNotEvaluated.length} payload(s) could not be read (the vault holding their key is locked), so the run is not verified`;
   if (report.status === VERIFIED_WITH_QUARANTINE && report.trustRoot.anchored) return "VERIFIED WITH QUARANTINED SESSIONS";
   if (report.scope === "verified-prefix") {
     if (report.prefixVerified) return `VERIFIED PREFIX (not finalized: ${(report.unfinalizedSessions ?? []).map(id => oneLineText(id)).join(", ")})`;
@@ -697,6 +706,10 @@ function describeRunErasureFindings(report: RunErasureFindings): string[] {
   return lines;
 }
 
+/** What to do when another session is not finalized; an interrupted session from an earlier build is the usual cause after an upgrade. */
+const UNFINALIZED_NEXT_STEP = "  Next: amc session verify lists which of these sessions were interrupted. Close an interrupted one with "
+  + "amc session recover <id> --close, or finish an open one with amc agent-loop run --session <id>, then verify again.";
+
 /** Render a verification report for a terminal. */
 export function renderVerifyReport(report: AgentRunVerification): string {
   const lines = [
@@ -733,6 +746,7 @@ export function renderVerifyReport(report: AgentRunVerification): string {
   for (const error of [...report.ledgerErrors, ...report.sessionChainErrors]) {
     lines.push(`  ! ${oneLineText(error, 1024)}`);
   }
+  if (report.scope === "complete-ledger" && report.unfinalizedSessions?.length) lines.push(UNFINALIZED_NEXT_STEP);
   for (const request of report.requests) {
     if (request.status === "reconstructed") continue;
     lines.push(`  ! ${oneLineText(request.headerEventId)}: ${request.status}${request.detail === null ? "" : ` — ${oneLineText(request.detail, 1024)}`}`);

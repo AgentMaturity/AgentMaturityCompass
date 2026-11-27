@@ -7,7 +7,7 @@
 import { existsSync, statSync } from "node:fs";
 import { extname, isAbsolute, resolve } from "node:path";
 import { runErasureRefusal, runErasureStatusName, verifyAgentRun } from "../agent/runReport.js";
-import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE } from "../session/ledgerHeadAnchor.js";
+import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE, HEAD_ANCHOR_REANCHOR_NOTE } from "../session/ledgerHeadAnchor.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import { boundedFile } from "../standard/externalEvidenceFiles.js";
 import { loadTrustContext } from "../trust/trustContext.js";
@@ -31,7 +31,10 @@ const COMPONENT_LABELS: Readonly<Record<string, string>> = {
 const label = (name: string): string => COMPONENT_LABELS[name] ?? name;
 const names = (list: readonly string[]): string => list.map(label).join(", ");
 
-export class HarnessCliError extends Error {}
+/** A refusal in words; exitCode 3 is a check that could not be made (not evaluated), never a pass. */
+export class HarnessCliError extends Error {
+  constructor(message: string, readonly exitCode: 1 | 3 = 1) { super(message); }
+}
 
 export interface ShownHarness {
   readonly workspaceDigest: string;
@@ -94,8 +97,12 @@ async function sessionRecord(workspace: string, sessionId: string): Promise<Reso
     throw new HarnessCliError(`Session ${sessionId} reads as ${runErasureStatusName(report)}, not verified: ${erasure} Its harness record is not used. Check it with: amc agent-loop verify ${sessionId}`);
   }
   if (!report.integrityOk) throw new HarnessCliError(`Session ${sessionId} does not verify, so its harness record is not used. Check it with: amc agent-loop verify ${sessionId}`);
-  if (report.headAnchor?.status === "identity-changed") {
-    throw new HarnessCliError(`Session ${sessionId} is not verified: ${HEAD_ANCHOR_IDENTITY_CHANGED_NOTE} Its harness record is not used.`);
+  if (report.payloadsNotEvaluated?.length) {
+    throw new HarnessCliError(`Session ${sessionId} is not evaluated, so not verified: ${report.payloadsNotEvaluated.length} payload(s) could not be read (the vault holding their key is locked). Its harness record is not used. Unlock the vault and check it with: amc agent-loop verify ${sessionId}`, 3);
+  }
+  if (report.headAnchor?.status === "identity-changed" || report.headAnchor?.status === "reanchor-needed") {
+    const note = report.headAnchor.status === "identity-changed" ? HEAD_ANCHOR_IDENTITY_CHANGED_NOTE : HEAD_ANCHOR_REANCHOR_NOTE;
+    throw new HarnessCliError(`Session ${sessionId} is not verified: ${note} Its harness record is not used.`);
   }
   const rows = harnessRowsOf(events);
   const last = rows.at(-1);

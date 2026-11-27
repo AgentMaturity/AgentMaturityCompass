@@ -31,6 +31,7 @@ interface VerifySessionOptions extends TrustFlags {
   orphans?: boolean;
   quarantine?: string;
   unquarantine?: string;
+  sessionTokenFile?: string;
 }
 
 type OrphanReason = SessionOrphanFinding["reasonCode"];
@@ -82,7 +83,9 @@ async function runOrphanCommand(workspace: string, opts: VerifySessionOptions): 
     }
     const action = opts.quarantine !== undefined ? "quarantine" : "unquarantine";
     const sessionId = (opts.quarantine ?? opts.unquarantine)!;
-    const receipt = await publishSessionQuarantine(workspace, sessionId, action, trustOptions);
+    const { promptPassphrase } = await import("./vault/vaultCli.js");
+    const receipt = await publishSessionQuarantine(workspace, sessionId, action, trustOptions,
+      opts.sessionTokenFile === undefined ? { ask: promptPassphrase } : { sessionTokenFile: opts.sessionTokenFile });
     const acknowledgment = action === "quarantine" ? orphanAcknowledgment(receipt.reasonCode, receipt.backend) : undefined;
     const claim = artifactClaim("ledger:sessions", { recordCount: 1 });
     if (opts.json) {
@@ -126,8 +129,9 @@ export function registerSessionCommands(program: Command): void {
     .command("verify")
     .description("Verify the ledger and report open, released, interrupted, closed, and quarantined sessions")
     .option("--orphans", "List sessions whose recorded events or lifecycle are incomplete")
-    .option("--quarantine <id>", "Sign an acknowledgment of one session's missing records (requires a person at a terminal)")
+    .option("--quarantine <id>", "Sign an acknowledgment of one session's missing records (interactive terminal, vault passphrase typed)")
     .option("--unquarantine <id>", "Lift one session's quarantine with a second signed record")
+    .option("--session-token-file <file>", "with --quarantine or --unquarantine: owner sign-in from amc approvals login, instead of typing the vault passphrase")
     .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, quarantine: true, sealCheck: true, headAnchor: true })
     .action(async (opts: VerifySessionOptions) => {
       if (opts.orphans || opts.quarantine !== undefined || opts.unquarantine !== undefined) return runOrphanCommand(process.cwd(), opts);
@@ -172,6 +176,7 @@ export function registerSessionCommands(program: Command): void {
         // so an operator can decide whether to `session recover` it.
         console.log(chalk.yellow(`    interrupted: ${oneLineText(id)}`));
       }
+      if (interrupted.length) console.log("  Close an interrupted session with: amc session recover <id> --close");
       if (quarantined.length) console.log(`  ${chalk.yellow("quarantined")} ${quarantined.length} (each still fails its own verification)`);
       for (const finding of quarantined) {
         console.log(chalk.yellow(`    quarantined: ${oneLineText(finding.sessionId)} · ${oneLineText(finding.reason, 1024)}`));

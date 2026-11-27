@@ -19,6 +19,7 @@ import { presetCompositionDigest, readPresets, savePresets } from "../../src/pre
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { amc, BASE as PROD, deployment, request, start } from "./landingFixture.js";
 import { removeWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
+import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { ALL, evaluationWorkspace, SAFETY, writePack } from "./metaFixture.js";
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 240_000 });
@@ -119,7 +120,9 @@ describe("landing a held-out pack loop", () => {
   afterEach(() => { cleanupGovernanceFixtures(); });
 
   it("lands only bound to its meta receipt, carries its digest in the review and the preset, and resumes after a crash", async () => {
+    pinWorkspaceMonitor(evalWs); // the evaluator's operator pins its monitor key before export (M2-5)
     const h1 = exportBundle(evalWs, "gm-h1", join(shared, "h1.json")).path;
+    vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
     const metaPath = join(shared, "land.meta-receipt.json");
     writeFileSync(metaPath, readFileSync(metaReceiptPath(evalWs, "gm")));
     const digest = metaFile().signature.digestSha256;

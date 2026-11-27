@@ -5,7 +5,7 @@
  * and every throw or unexpected shape is "failed".
  */
 import { verifyAgentRun } from "../agent/runReport.js";
-import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE } from "../session/ledgerHeadAnchor.js";
+import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE, HEAD_ANCHOR_REANCHOR_NOTE } from "../session/ledgerHeadAnchor.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { NativeTaskView } from "./nativeTaskTypes.js";
 
@@ -20,6 +20,12 @@ const REFUSED = "Cold native verification refused this evidence. Inspect the led
 const UNEXPECTED = "Native verification returned an unexpected result. No verified result is claimed.";
 /** P0-57: release hands the writer over for a later resume and never seals, and Studio verifies only a sealed target (P0-14). */
 const NOT_FINALIZED = "This native session is not closed and sealed, so it is not finalized: a release hands the writer over for a later resume and does not seal it. Studio verifies only a closed, sealed session. Resume the task and use Close and verify; no verified result is claimed.";
+const NOT_EVALUATED = (count: number) => `NOT EVALUATED: ${count} payload(s) of this session could not be read because the vault holding their key is locked, `
+  + "so this run is not verified. Next step: give Studio the vault passphrase (AMC_VAULT_PASSPHRASE or AMC_VAULT_PASSPHRASE_FILE in its environment) "
+  + "so it can open that key, then use Close and verify again. No verified result is claimed.";
+const NOT_PINNED = "NOT PINNED: the recorded evidence is internally consistent, but no operator has pinned this workspace's monitor key, so "
+  + "authorship is not verified. Next step: run amc trust pin-monitor at a terminal in this workspace (it shows the key's fingerprint to compare with "
+  + "one you recorded outside the workspace), then use Close and verify again. No verified result is claimed.";
 const failed = (error: string): NativeEvidenceVerdict => ({ verification: "failed", scope: null, error });
 
 export function nativeEvidenceVerdict(report: unknown): NativeEvidenceVerdict {
@@ -40,9 +46,15 @@ export function nativeEvidenceVerdict(report: unknown): NativeEvidenceVerdict {
   }
   if (r.ok || r.prefixVerified) return failed(UNEXPECTED);
   if (!r.integrityOk) return failed(REFUSED);
-  if ((r.headAnchor as { status?: unknown } | undefined)?.status === "identity-changed") return failed(`${HEAD_ANCHOR_IDENTITY_CHANGED_NOTE} No verified result is claimed.`);
+  // M2-3: payloads the verifier could not open are their own status, never a pass, with the step that clears it.
+  if (Array.isArray(r.payloadsNotEvaluated) && r.payloadsNotEvaluated.length > 0) return failed(NOT_EVALUATED(r.payloadsNotEvaluated.length));
+  const anchor = (r.headAnchor as { status?: unknown } | undefined)?.status;
+  if (anchor === "identity-changed" || anchor === "reanchor-needed") {
+    return failed(`${anchor === "identity-changed" ? HEAD_ANCHOR_IDENTITY_CHANGED_NOTE : HEAD_ANCHOR_REANCHOR_NOTE} No verified result is claimed.`);
+  }
   const trustRoot = r.trustRoot as { monitorAdmission?: { status?: string; keyId?: string } } | undefined;
   const monitor = trustRoot?.monitorAdmission;
+  if (monitor === undefined || monitor.status === "not-pinned") return failed(NOT_PINNED);
   return failed(`UNTRUSTED: the recorded evidence is internally consistent, but the operator's trust list and AMC_EXPECTED_MONITOR_FINGERPRINT do not admit its monitor key (${monitor?.status ?? "not-pinned"}${monitor?.keyId ? ` ${monitor.keyId}` : ""}), so authorship is not verified. No verified result is claimed.`);
 }
 

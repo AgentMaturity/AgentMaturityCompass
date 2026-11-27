@@ -74,15 +74,19 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
     .option("--limit <n>", "maximum items", "20")
     .option("--pending", "list items held from loading (waiting for review, unverified or unreadable), with the reason")
     .option("--record-existing [listSha256]", "one time, as a person: print the items written before review was required; with the list digest it printed, sign that list so they keep loading")
+    .option("--session-token-file <file>", "with --record-existing <listSha256>: owner sign-in from amc approvals login, instead of typing the vault passphrase")
     .option("--json", "print JSON")
-    .action(async (opts: { agent?: string; consumer?: string; query?: string; limit?: string; pending?: boolean; recordExisting?: boolean | string; json?: boolean }) => {
+    .action(async (opts: { agent?: string; consumer?: string; query?: string; limit?: string; pending?: boolean; recordExisting?: boolean | string; json?: boolean; sessionTokenFile?: string }) => {
       if (opts.recordExisting !== undefined) {
         const { previewExistingReasoningMemory, recordExistingReasoningMemory } = await import("./learning/reasoningMemoryReview.js");
         try {
           const agentId = opts.agent ?? activeAgent();
           const signing = typeof opts.recordExisting === "string";
-          const out = typeof opts.recordExisting === "string"
-            ? recordExistingReasoningMemory(process.cwd(), agentId, opts.recordExisting) : previewExistingReasoningMemory(process.cwd(), agentId);
+          const { promptPassphrase } = await import("./vault/vaultCli.js");
+          const factor = signing ? await (await import("./vault/operatorContext.js")).confirmOperatorFactor(process.cwd(), "amc memory retrieve --record-existing",
+            opts.sessionTokenFile === undefined ? { ask: promptPassphrase } : { sessionTokenFile: opts.sessionTokenFile }) : null;
+          const out = typeof opts.recordExisting === "string" && factor !== null
+            ? recordExistingReasoningMemory(process.cwd(), agentId, opts.recordExisting, factor) : previewExistingReasoningMemory(process.cwd(), agentId);
           if (opts.json) { console.log(json(out)); return; }
           // Signing vouches the person read each item, so every field a consumer loads is printed in full (escaped).
           for (const item of out.items) {
@@ -127,6 +131,12 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
         console.log(`${id(item.memoryId)}: ${text(item.lessonType, 64)} confidence=${text(item.confidence, 32)} expires=${text(item.expiresAt, 64)}`);
         console.log(`  ${text(item.summary, 1000)}`);
       }
+      // After an upgrade every older item is held until a person signs the list once; say so instead of printing nothing.
+      const { listHeldReasoningMemory } = await import("./learning/reasoningMemoryReview.js");
+      const held = listHeldReasoningMemory(process.cwd(), result.agentId).length;
+      if (held > 0) console.log(chalk.yellow(`${held} memory item(s) are held from loading until a person reviews them. See them with `
+        + "amc memory retrieve --pending. Items written before this version of AMC can be signed once, at your own terminal, with "
+        + "amc memory retrieve --record-existing."));
     });
   memory
     .command("show <selector>")
@@ -135,14 +145,19 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
     .option("--accept <digest>", "accept the pending item with this exact ID and the digest show printed: it loads from now on (signed record)")
     .option("--reject <digest>", "reject the pending item with this exact ID and the digest show printed: its text is removed (signed record)")
     .option("--json", "print JSON")
-    .action(async (selector: string, opts: { agent?: string; accept?: string; reject?: string; json?: boolean }) => {
+    .option("--session-token-file <file>", "with --accept or --reject: owner sign-in from amc approvals login, instead of typing the vault passphrase")
+    .action(async (selector: string, opts: { agent?: string; accept?: string; reject?: string; json?: boolean; sessionTokenFile?: string }) => {
       const reviewed = opts.accept ?? opts.reject;
       if (reviewed !== undefined) {
         const { reviewReasoningMemory } = await import("./learning/reasoningMemoryReview.js");
         try {
           if (opts.accept !== undefined && opts.reject !== undefined) throw new Error("Choose --accept or --reject, not both.");
+          const { confirmOperatorFactor } = await import("./vault/operatorContext.js");
+          const { promptPassphrase } = await import("./vault/vaultCli.js");
+          const factor = await confirmOperatorFactor(process.cwd(), "amc memory show --accept|--reject",
+            opts.sessionTokenFile === undefined ? { ask: promptPassphrase } : { sessionTokenFile: opts.sessionTokenFile });
           const out = reviewReasoningMemory({ workspace: process.cwd(), agentId: opts.agent ?? activeAgent(), memoryId: selector,
-            reviewedSha256: reviewed, decision: opts.accept !== undefined ? "accept" : "reject" });
+            reviewedSha256: reviewed, decision: opts.accept !== undefined ? "accept" : "reject", factor });
           if (opts.json) console.log(json(out));
           else console.log(chalk.green(`${id(out.item.memoryId)}: ${text(out.item.status, 64)} (signed record ${text(out.auditEventId, 128)})`));
         } catch (error) {

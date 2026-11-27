@@ -10,7 +10,7 @@ import { verifyEvidencePayload } from "./retentionVerification.js";
 import { recomputeEventHash } from "./encryption/ledgerCipher.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { readSessionWriter } from "../session/sessionOwnership.js";
-import { describeSessionOrphan, findSessionLifecycleOrphans, sessionLifecycleIdentityErrors, verifySessionRecords } from "../persistence/sessionRecordVerification.js";
+import { describeSessionOrphan, findSessionLifecycleOrphans, sealedEndProblems, sessionLifecycleIdentityErrors, verifySessionRecords } from "../persistence/sessionRecordVerification.js";
 import { resolveSessionOrphanDispositions, type SessionOrphanFinding } from "../session/sessionOrphanDisposition.js";
 import { verifySqliteSessionSeal } from "../session/sqliteSessionSealVerification.js";
 import { sessionSealVerification, type SessionSealDowngradeStatus, type SessionSealVerification } from "../session/sessionSealVerification.js";
@@ -268,6 +268,7 @@ export function verifySessions(
       continue;
     }
     const sealOk = verifySqliteSessionSeal(session, tailHash, monitorKeys, errors, cutover);
+    errors.push(...sealedEndProblems(session, lastEventTsBySession.get(session.session_id))); // HP-56 review F7
     if (isAgentSession && isClosed && sealOk && !missingOpen.has(session.session_id)) lifecycle.closed.push(session.session_id);
   }
 

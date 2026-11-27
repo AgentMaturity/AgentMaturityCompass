@@ -67,7 +67,7 @@ test("collects a JSONL package without creating a missing SQLite ledger", async 
   expect(existsSync(database)).toBe(false);
 });
 
-test("selects recent system rows from one long session without a full-ledger pass", async () => {
+test("selects recent system rows from one long session with only the issuance verdict as its full-ledger pass", async () => {
   const workspace = init();
   const ledger = openLedger(workspace);
   const older = Date.now() - 86_400_000;
@@ -87,7 +87,9 @@ test("selects recent system rows from one long session without a full-ledger pas
   const full = vi.spyOn(ledgerVerification, "verifyLedgerIntegrity");
   const result = await collect(workspace, older + 1);
   expect(result.verified.filter(item => item.reference.kind === "ledger-event").map(item => item.reference.id)).toEqual([recentId]);
-  expect(full).not.toHaveBeenCalled();
+  // M2-5: rows are labelled verified only after one fresh whole-ledger verdict (the issuance verdict); the window still
+  // selects the rows without materialising the store.
+  expect(full).toHaveBeenCalledTimes(1);
   await expect(collect(workspace, older)).rejects.toThrow(/system.*4000 rows.*--since/i);
 }, 60_000);
 
@@ -163,7 +165,7 @@ test("native verification pairs a request before the window and refuses a change
   const full = vi.spyOn(ledgerVerification, "verifyLedgerIntegrity");
   const result = await collect(workspace, current);
   expect(result.verified.find(item => item.reference.kind === "approval")?.reference.facts.recordedRequestId).toBe("apprreq_window");
-  expect(full).toHaveBeenCalledTimes(1);
+  expect(full).toHaveBeenCalledTimes(2); // the issuance verdict, then verifyAgentRuns' own pass for the native session
   full.mockImplementationOnce((root, options) => {
     const proof = verifyLedger(root, options);
     const future = new Date(current + 60_000);

@@ -65,7 +65,7 @@ describe("verdict paths", () => {
     const result = await runEvolve(options("first", { population: 2 }));
     expect(result.verdict).toBe("IMPROVED");
     expect(result.receipt.numbers).toMatchObject({ families: 6, wins: 6, losses: 0, discordant: 6, pValue: 1 / 64 });
-    expect(result.receipt).toMatchObject({ isolation: "same-user", note: "Only stub workflows are verified; no real improvement has been measured.", schema: "amc.evolve-receipt/v1" });
+    expect(result.receipt).toMatchObject({ isolation: "same-user", note: expect.stringContaining("not re-checked against the whole workspace ledger; amc evolve export re-checks it"), schema: "amc.evolve-receipt/v1" });
     expect(result.receipt.candidate?.persona).toContain("stub-know:geo");
     expect(result.receipt.testClaim).not.toBeNull();
     expect(readReceipt(ws, "first").signatureValid).toBe(true);
@@ -143,6 +143,22 @@ describe("verdict paths", () => {
     expect(result.verdict).toBe("NOT_IMPROVED");
     expect(result.receipt.variants.map((variant) => [variant.id, variant.outcome, variant.refusal])).toEqual([["baseline", "baseline", null], ["g1c1", "ran", null], ["g1c2", "refused", "persona-unknown-variable"]]);
     expect(result.receipt.testClaim).toBeNull();
+  });
+
+  it("NOT_IMPROVED without a test look when the candidate only ran faster than the baseline on select: time never picks the winner", async () => {
+    // The baseline's model requests take 40 ms longer, so a time tiebreak would rank the equal-scoring candidate first.
+    const inner = evolveStubAttemptTransport();
+    const slowBaseline: HttpTransport = async (request) => {
+      if (!stringsOf((JSON.parse(request.body.toString("utf8")) as { system?: unknown }).system).join("\n").includes("Be brief.")) await new Promise((done) => setTimeout(done, 40));
+      return inner(request);
+    };
+    const lines: string[] = [];
+    const result = await runEvolve(options("faster", { editorTransport: scripted(`${BASE}\nBe brief.`), attemptTransport: slowBaseline, onProgress: (line) => { lines.push(line); } }));
+    expect(lines.filter((line) => line.includes("on test")), "the test split is not looked at").toEqual([]);
+    expect(result.verdict).toBe("NOT_IMPROVED");
+    expect(result.receipt.testClaim).toBeNull();
+    expect(result.receipt.candidate).toBeNull();
+    expect(result.receipt.testRuns).toBeNull();
   });
 });
 

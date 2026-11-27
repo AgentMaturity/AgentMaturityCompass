@@ -1,4 +1,5 @@
 import { percentileRank } from "../experiments/stats.js";
+import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { listAgents, verifyAgentConfigSignature, verifyFleetConfigSignature } from "../fleet/registry.js";
@@ -562,6 +563,7 @@ export function recomputeAndPersistOrgScorecard(params: {
   historyPath: string;
   historySigPath: string;
 } {
+  assertLedgerCleanForIssuance(params.workspace, "An organisation scorecard"); // its integrity indexes are re-checked when signed
   const scorecard = computeOrgScorecard(params);
   const written = writeOrgScorecard(params.workspace, scorecard);
 
@@ -586,7 +588,7 @@ export function recomputeAndPersistOrgScorecard(params: {
 export async function recomputeAndPersistOrgScorecardAsync(params: { workspace: string; window: string },
   options: OrgEffectOptions = {}): Promise<ReturnType<typeof recomputeAndPersistOrgScorecard>> {
   const assertSigningEnabled = () => { if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize policy signing"); };
-  assertSigningEnabled();
+  assertSigningEnabled(); assertLedgerCleanForIssuance(params.workspace, "An organisation scorecard");
   const actor = options.beforePublish, beforeAuthority = () => { assertSigningEnabled(); actor?.(); assertSigningEnabled(); };
   const resultWorkspace = params.workspace, input = { workspace: resolve(resultWorkspace), window: params.window };
   const assertOriginal = captureOrgScorecardAuthority(input.workspace, beforeAuthority);

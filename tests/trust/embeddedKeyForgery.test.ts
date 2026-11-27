@@ -49,7 +49,7 @@ import { ensureFederationPublisherKey } from "../../src/federation/federationIde
 import { installedPluginTrust, pluginKeygen, pluginPack, verifyPluginPackage } from "../../src/plugins/pluginPackage.js";
 import { initPluginRegistry, publishPluginToRegistry } from "../../src/plugins/pluginRegistry.js";
 import { browseRegistry, resolveRegistryPackage } from "../../src/plugins/pluginRegistryClient.js";
-import { operatorTrustHome, pinnedTrust } from "../helpers/trustContext.js";
+import { operatorTrustHome, pinnedTrust, pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { writeAnchoredRun } from "../helpers/sealedRun.js";
 import { getAgentPaths } from "../../src/fleet/paths.js";
 
@@ -167,6 +167,7 @@ let evidence: { workspace: string; runId: string; bundle: string; certificate: s
 async function evidenceFixture() {
   const workspace = dir("amc-forgery-ws-");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
   // The operator records the keys at vault creation, outside every artifact this test later verifies.
   const records = dir("amc-forgery-records-");
   const auditorPub = join(records, "auditor.pub");
@@ -186,8 +187,10 @@ async function evidenceFixture() {
     requireObservedForLevel5: false, denyIfLowTrust: false
   } });
   const bundle = join(workspace, "run.amcbundle");
+  pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
   exportEvidenceBundle({ workspace, runId: run.runId, outFile: bundle });
   const certificate = join(workspace, "run.amccert");
+  pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
   const issued = await issueCertificate({ workspace, runId: run.runId, policyPath, outFile: certificate });
   const revocation = revokeCertificate({ workspace, certFile: certificate, reason: "test revocation", outFile: "run.amcrevoke" }).outFile;
   return { workspace, runId: run.runId, bundle, certificate, revocation, certId: issued.certId, auditorPub, monitorFingerprint };
@@ -364,6 +367,7 @@ let signed: { workspace: string; passport: string; assurance: string; auditorPub
 async function signedArtifactFixture() {
   const workspace = dir("amc-forgery-pass-");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
   const auditorPub = join(dir("amc-forgery-records-"), "auditor.pub");
   writeFileSync(auditorPub, readFileSync(join(workspace, ".amc", "keys", "auditor_ed25519.pub")));
   savePassportPolicy(workspace, defaultPassportPolicy());
@@ -498,12 +502,14 @@ describe("verifyTrustCertificateEnvelope (amc cert verify, trust-certificate JSO
   beforeAll(() => {
     const workspace = dir("amc-forgery-tc-");
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
     const auditorPub = join(dir("amc-forgery-records-"), "auditor.pub");
     writeFileSync(auditorPub, readFileSync(join(workspace, ".amc", "keys", "auditor_ed25519.pub")));
     // Sealed and ledger-anchored: a trust certificate is signed only from the agent's trusted run (WP37, run trust).
     const ts = Date.now();
     writeAnchoredRun(workspace, getAgentPaths(workspace, "default").runsDir,
       { runId: "run-1", agentId: "default", ts, integrityIndex: 0.4, windowStartTs: ts - 1000, windowEndTs: ts, status: "VALID" });
+    pinWorkspaceMonitor(workspace); // the issuer verifies under this workspace's own pin
     const file = generateTrustCertificate({ workspace, agentId: "default", outputPath: "trust.json" }).outputPath;
     fixture = { workspace, file, auditorPub };
   }, 60_000);
@@ -569,6 +575,7 @@ describe("verifyReleaseBundle (amc release verify)", () => {
   test("verify all names the key to pin when it refuses an unpinned release bundle", () => {
     const workspace = dir("amc-forgery-relws-");
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
     mkdirSync(join(workspace, "dist"), { recursive: true });
     writeFileSync(join(workspace, "dist", "release.amcrelease"), readFileSync(release.file));
     const result = amc(workspace, ["verify", "all", "--json"]);
@@ -724,21 +731,27 @@ describe("audit packet README guide (amc audit-packet has no verify command)", (
 
 describe("verifyBenchArtifactFile (amc bench verify) and verifyBenchProofBundle", () => {
   let bench: string;
+  // Its own workspace: the shared fixture records an unsigned (--no-sign) assurance run, and a bench is signed only on a clean ledger.
+  const own = { workspace: "", auditorPub: "" };
   beforeAll(async () => {
-    signed ??= await signedArtifactFixture();
+    own.workspace = dir("amc-forgery-bench-");
+    initWorkspace({ workspacePath: own.workspace, trustBoundaryMode: "isolated" });
+    own.auditorPub = join(dir("amc-forgery-records-"), "auditor.pub");
+    writeFileSync(own.auditorPub, readFileSync(join(own.workspace, ".amc", "keys", "auditor_ed25519.pub")));
     // A bench carries inclusion proofs for the event kinds it reports on.
-    appendTransparencyEntry({ workspace: signed.workspace, type: "ORG_SCORECARD_UPDATED", agentId: "default", artifact: { kind: "policy", sha256: sha("scorecard"), id: "scorecard" } });
-    bench = createBenchArtifact({ workspace: signed.workspace, scope: "workspace", outFile: "workspace.amcbench", windowDays: 30 }).outFile;
+    appendTransparencyEntry({ workspace: own.workspace, type: "ORG_SCORECARD_UPDATED", agentId: "default", artifact: { kind: "policy", sha256: sha("scorecard"), id: "scorecard" } });
+    pinWorkspaceMonitor(own.workspace); // the issuer verifies under this workspace's own pin
+    bench = createBenchArtifact({ workspace: own.workspace, scope: "workspace", outFile: "workspace.amcbench", windowDays: 30 }).outFile;
   }, 180_000);
   expectRow({
-    verify: (file, flags) => amc(signed.workspace, ["bench", "verify", file, ...flags]),
+    verify: (file, flags) => amc(own.workspace, ["bench", "verify", file, ...flags]),
     genuine: () => bench,
     forged: () => forgeSignedDocument(bench, "amc-bench", "bench.json", attacker, doc => { doc.generatedTs = Number(doc.generatedTs) + 1; }),
-    pin: () => ["--pubkey", signed.auditorPub]
+    pin: () => ["--pubkey", own.auditorPub]
   });
 
   test("a bench whose inclusion proof carries its own fabricated root is refused", () => {
-    const result = amc(signed.workspace, ["bench", "verify", fabricateProofRoot(bench, "amc-bench"), "--pubkey", signed.auditorPub]);
+    const result = amc(own.workspace, ["bench", "verify", fabricateProofRoot(bench, "amc-bench"), "--pubkey", own.auditorPub]);
     expect(result.status, result.output).toBe(1);
     expect(result.output).toContain("signed merkle root");
   });
@@ -746,6 +759,7 @@ describe("verifyBenchArtifactFile (amc bench verify) and verifyBenchProofBundle"
 
 let benchmark: string;
 function benchmarkFixture(): string {
+  pinWorkspaceMonitor(evidence.workspace); // the issuer verifies under this workspace's own pin
   return exportBenchmarkArtifact({ workspace: evidence.workspace, runId: evidence.runId, outFile: "run.amcbench" }).outFile;
 }
 
@@ -800,7 +814,13 @@ describe("verifyBackup (amc backup verify)", () => {
     expect(result.status, result.output).toBe(2);
     expect(result.stdout).toContain("Backup restored to");
     expect(result.stderr.trimStart().startsWith("UNTRUSTED:"), result.stderr).toBe(true);
-    const pinned = amc(evidence.workspace, ["backup", "restore", backup, "--to", join(dir("amc-forgery-restore-"), "restored"), "--pubkey", evidence.auditorPub]);
+    // With the auditor key pinned but not the monitor key, the restored ledger is not verified: exit 1 (M2-5).
+    const auditorOnly = amc(evidence.workspace, ["backup", "restore", backup, "--to", join(dir("amc-forgery-restore-"), "restored"), "--pubkey", evidence.auditorPub]);
+    expect(auditorOnly.status, auditorOnly.output).toBe(1);
+    expect(auditorOnly.stderr).toContain("The restored copy's ledger is not verified (monitor-key-not-pinned)");
+    const monitor = sha(readFileSync(join(evidence.workspace, ".amc", "keys", "monitor_ed25519.pub"), "utf8"));
+    const pinned = amc(evidence.workspace, ["backup", "restore", backup, "--to", join(dir("amc-forgery-restore-"), "restored"), "--pubkey", evidence.auditorPub],
+      { AMC_EXPECTED_MONITOR_FINGERPRINT: monitor });
     expect(pinned.status, pinned.output).toBe(0);
     // A backup has no ledger to anchor, so restore offers no --allow-unanchored.
     expect(amc(evidence.workspace, ["backup", "restore", "--help"]).stdout).not.toContain("--allow-unanchored");

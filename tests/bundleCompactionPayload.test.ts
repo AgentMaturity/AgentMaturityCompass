@@ -1,0 +1,75 @@
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, unlinkSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { exportEvidenceBundle, verifyEvidenceBundle } from "../src/bundles/bundle.js";
+import { runDiagnostic } from "../src/diagnostic/runner.js";
+import { SessionService } from "../src/session/sessionService.js";
+import { lockVault } from "../src/vault/vault.js";
+import { initWorkspace } from "../src/workspace.js";
+import { pinWorkspaceMonitor, workspaceKeyTrust } from "./helpers/trustContext.js";
+
+const roots: string[] = [];
+let workspace = "";
+
+beforeEach(() => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-bundle-compaction-")));
+  roots.push(root);
+  workspace = join(root, "ws");
+  vi.stubEnv("AMC_HOME", join(root, "home"));
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "bundle-compaction-fixture");
+  vi.stubEnv("AMC_NO_SIGN", undefined);
+  vi.stubEnv("AMC_SESSION_STORE", undefined);
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace);
+});
+afterEach(() => {
+  lockVault(workspace);
+  vi.unstubAllEnvs();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+/** A closed session whose tool result was compacted: the compaction row carries its own payload. */
+function compactedSession(): string {
+  const session = new SessionService(workspace);
+  session.open({ agentId: "default", harnessVersion: "3.2.0", compositionDigest: "c", policyDigest: "p" });
+  session.startTurn({ trigger: "user" });
+  session.recordUserMessage("read the file");
+  session.startStep();
+  session.recordToolCall({ toolCallId: "call-1", toolName: "fs.read", dispatch: "native", parentToken: null, args: "{}" });
+  session.recordToolResult({ toolCallId: "call-1", outcome: "OK", exitCode: 0, timedOut: false, denied: false, content: "x".repeat(4_000) });
+  session.endStep({ stopReason: "tool_use", usage: null });
+  session.endTurn({ reason: "complete" });
+  session.compactToolResult({ toolCallId: "call-1", replacement: "[compacted: 4000 bytes of fs.read output]", reason: "context pressure" });
+  session.close({ reason: "completed" });
+  return session.sessionId;
+}
+
+describe("evidence bundles carry every payload a bundled row references", () => {
+  it("a workspace holding a compacted session exports a bundle that verifies", async () => {
+    compactedSession();
+    const run = await runDiagnostic({ workspace, window: "14d", targetName: "default", claimMode: "auto" });
+    const bundle = join(workspace, "..", "run.amcbundle");
+    exportEvidenceBundle({ workspace, runId: run.runId, outFile: bundle });
+    const verified = await verifyEvidenceBundle(bundle, workspaceKeyTrust(workspace));
+    expect(verified.errors).toEqual([]);
+    expect(verified.ok).toBe(true);
+  });
+
+  it("a bundle with one payload removed fails verification, naming that payload", async () => {
+    compactedSession();
+    const run = await runDiagnostic({ workspace, window: "14d", targetName: "default", claimMode: "auto" });
+    const bundle = join(workspace, "..", "full.amcbundle"), cut = join(workspace, "..", "cut.amcbundle"), dir = join(workspace, "..", "extract");
+    exportEvidenceBundle({ workspace, runId: run.runId, outFile: bundle });
+    mkdirSync(dir);
+    expect(spawnSync("tar", ["-xzf", bundle, "-C", dir]).status).toBe(0);
+    const removed = readdirSync(join(dir, "evidence", "blobs")).sort()[0]!;
+    unlinkSync(join(dir, "evidence", "blobs", removed));
+    expect(spawnSync("tar", ["-czf", cut, "-C", dir, "."]).status).toBe(0);
+    const verified = await verifyEvidenceBundle(cut, workspaceKeyTrust(workspace));
+    expect(verified.ok).toBe(false);
+    expect(verified.errors.join("\n")).toContain(removed);
+  });
+});

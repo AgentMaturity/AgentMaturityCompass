@@ -1,4 +1,5 @@
 import { acceptHeadAsPerson, rotateWithoutCarry } from "./helpers/acceptHeadAsPerson.js";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,6 +48,7 @@ function newWorkspace(): string {
   process.env["AMC_VAULT_PASSPHRASE"] = PASS;
   const dir = newDir("amc-anchor-ws-");
   initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
 }
 
@@ -452,6 +454,7 @@ describe("session anchor proof — offline verification", () => {
     const sessionId = runSession(workspace);
     anchorSessionRoot({ workspace, sessionId });
     rotateWithoutCarry(workspace, PASS);
+    pinWorkspaceMonitor(workspace); // the operator pins the rotated key; the changed identity is what remains
     expect(() =>
       exportSessionAnchorProof({ workspace, sessionId, outFile: join(workspace, "id.amcproof.json") })
     ).toThrow(/refusing to issue a proof: .*Not clean enough to rely on \(head-anchor-identity-changed\)/);

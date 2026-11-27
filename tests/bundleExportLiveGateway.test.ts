@@ -14,7 +14,7 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
-import { pinnedTrust, workspaceKeyPem, workspaceKeyTrust } from "./helpers/trustContext.js";
+import { pinnedTrust, workspaceKeyPem, workspaceKeyTrust, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
 /**
  * LIVE-INTEGRITY-04 (A-2): a bundle or certificate made while a session was open (Studio's gateway, a running tool)
@@ -62,6 +62,7 @@ beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "amc-live-gateway-copies-"));
   workspace = join(root, "workspace");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
   const gateway = await startGateway({ workspace, listenPort: 0, proxyPort: 0, logger: { log() {}, error() {} } });
   try {
     gatewayId = gateway.gatewaySessionId;
@@ -77,6 +78,7 @@ beforeAll(async () => {
   }
   certWorkspace = join(root, "cert-workspace");
   initWorkspace({ workspacePath: certWorkspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(certWorkspace); // the operator pins the monitor key recorded at creation
   const tool = openLedger(certWorkspace);
   try {
     tool.startSession({ sessionId: "tool-open", runtime: "unknown", binaryPath: "fixture", binarySha256: "fixture" });

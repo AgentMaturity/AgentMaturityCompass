@@ -2,7 +2,7 @@
 // fixed text from codes and typed errors, never a host path or the hook's own words.
 import { describe, expect, test } from "vitest";
 import { AMCNativeRefusedError, AMCNativeUnresponsiveError } from "../src/sdk/nativeAgentErrors.js";
-import { nativeTurnFailure, nativeTurnFailureWords, turnFailureSchema } from "../src/studio/nativeResidency.js";
+import { nativeTurnFailure, nativeTurnFailureWords, turnFailureSchema, turnFailureWords, type TurnFailure } from "../src/studio/nativeResidency.js";
 import { approvalWaitWords, taskStateLabel } from "../src/console/assets/nativeTasksView.js";
 
 const hookRefusal = (code: string) => new AMCNativeRefusedError(-32603, "the turn did not complete", { reason: "fixed words", failureCodes: [code] });
@@ -30,7 +30,13 @@ describe("turn failures in Studio's words", () => {
     expect(failure).toEqual({ kind: "unresponsive", revision: 2, during: "person-wait", limitMs: 45_000 });
     expect(turnFailureSchema.parse(failure)).toEqual(failure);
     expect(nativeTurnFailureWords(new AMCNativeUnresponsiveError("person-wait", 45_000))).toBe("The native runtime stopped confirming its wait on a person "
-      + "(no notice for 45 seconds), so the client stopped it as unresponsive. Any pending approval request was withdrawn. Refresh status, then resume the task to continue; nothing was retried.");
+      + "(no notice for 45 seconds), so the client stopped it as unresponsive. Check the signed approval inbox for any request left pending. Refresh status, then resume the task to continue; nothing was retried.");
+    // Review M1-4: the words name what Studio withdrew, and a failure kept before that was recorded claims nothing.
+    expect(turnFailureWords({ ...failure!, withdrawn: [] } as TurnFailure)).toContain("No approval request was left pending.");
+    expect(turnFailureWords({ ...failure!, withdrawn: ["apr_1"] } as TurnFailure)).toContain("Approval request apr_1 was withdrawn.");
+    expect(turnFailureWords({ ...failure!, withdrawalUnread: true } as TurnFailure)).toContain("could not be read, so none was withdrawn");
+    expect(turnFailureWords(failure!)).not.toContain("withdrawn");
+    expect(turnFailureSchema.parse({ ...failure, during: "person-wait-limit", withdrawn: ["apr_1"] })).toMatchObject({ during: "person-wait-limit" });
     expect(nativeTurnFailureWords(new AMCNativeUnresponsiveError("work", 120_000))).toContain("The native turn used its 120-second work limit without finishing (time waiting on a person is not counted)");
   });
 

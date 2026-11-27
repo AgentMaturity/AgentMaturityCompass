@@ -39,7 +39,7 @@ function send(port: number, path: string, opts: { method?: string; cookie?: stri
   });
 }
 
-test("Studio end to end: sign in, read the statement, sign the decision; wrong passwords throttle /auth/login too; the 500 path never logs the password", async () => {
+test("Studio end to end: sign in, read the statement, sign the decision; signing and /auth/login throttle apart; the 500 path never logs the password", async () => {
   await installPolicy(fx, [{ select: "approval:class:WRITE_HIGH" }]);
   const request = createRequest(fx, { requiredApprovals: 2 });
   const other = createRequest(fx, { requiredApprovals: 2, intentId: "other" });
@@ -65,6 +65,12 @@ test("Studio end to end: sign in, read the statement, sign the decision; wrong p
       headers: mutation, body: { decision: "APPROVE_EXECUTE", expectedRequestDigestSha256: bindingOf(target),
         esign: { meaning: "approval", statementSha256: statements.get(target.approvalRequestId), password } } });
 
+    // Review M3-1: ten failed logins from this machine lock /auth/login for the user, but not signing in this session.
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      expect(keep(await send(port, "/auth/login", { method: "POST", body: { username: "approver", password: "wrong-password-xyz" } })).status).toBe(401);
+    }
+    expect(keep(await send(port, "/auth/login", { method: "POST", body: { username: "approver", password: APPROVER_PASSWORD } })).status).toBe(429);
+
     ledgerFault.on = true;
     expect(keep(await decide(APPROVER_PASSWORD)).status).toBe(500);
     ledgerFault.on = false;
@@ -74,11 +80,10 @@ test("Studio end to end: sign in, read the statement, sign the decision; wrong p
     expect(esignReport([checkApprovalSignatures(fx.workspace, "default", request.approvalRequestId)]).exitCode).toBe(0);
     expect(listApprovalDecisions({ workspace: fx.workspace, agentId: "default", approvalRequestId: request.approvalRequestId })).toHaveLength(1);
 
-    for (let attempt = 0; attempt < 10; attempt += 1) expect(keep(await decide("wrong-password-xyz", other)).status).toBe(403);
+    for (let attempt = 0; attempt < 5; attempt += 1) expect(keep(await decide("wrong-password-xyz", other)).status).toBe(403);
     const throttled = keep(await decide(APPROVER_PASSWORD, other));
     expect(throttled.status).toBe(429);
     expect(Number(throttled.headers["retry-after"])).toBeGreaterThan(0);
-    expect(keep(await send(port, "/auth/login", { method: "POST", body: { username: "approver", password: APPROVER_PASSWORD } })).status).toBe(429);
   } finally {
     await server.close();
   }

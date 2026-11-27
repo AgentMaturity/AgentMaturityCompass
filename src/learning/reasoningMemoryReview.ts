@@ -5,7 +5,7 @@ import { resolveAgentId } from "../fleet/paths.js";
 import { recordLedgerHead } from "../session/ledgerHeadAnchor.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
+import { interactiveOperator, operatorRefusalText, type OperatorFactor } from "../vault/operatorContext.js";
 import { listReasoningMemoryEntries, reasoningMemoryItemFile, reviewedReasoningMemoryItem, saveReviewedReasoningMemoryItem,
   type ReasoningMemoryItem } from "./reasoningMemory.js";
 import { BASELINE_AUDIT_TYPE, BASELINE_SESSION_PREFIX, approvalKey, gateReasoningMemory, hasVerifyingSignature, itemBelongsTo, itemIntegrityProblem,
@@ -33,8 +33,9 @@ export function listHeldReasoningMemory(workspace: string, agentId?: string): He
   return gateReasoningMemory(workspace, agent, listReasoningMemoryEntries(workspace, agent)).held;
 }
 
-export function reviewReasoningMemory(input: { workspace: string; agentId?: string; memoryId: string; reviewedSha256: string; decision: "accept" | "reject" }):
-  { item: ReasoningMemoryItem; auditEventId: string } {
+export function reviewReasoningMemory(input: { workspace: string; agentId?: string; memoryId: string; reviewedSha256: string; decision: "accept" | "reject";
+  /** From confirmOperatorFactor: how the vault was unlocked for this decision and what was checked; recorded in the row. */
+  factor: OperatorFactor }): { item: ReasoningMemoryItem; auditEventId: string } {
   assertPerson(input.workspace, "review memory");
   if (!/^[a-f0-9]{64}$/.test(input.reviewedSha256)) throw new Error("Give the item digest that amc memory show printed (64 hex characters).");
   const agentId = resolveAgentId(input.workspace, input.agentId ?? "default");
@@ -49,7 +50,8 @@ export function reviewReasoningMemory(input: { workspace: string; agentId?: stri
   if (problem) throw new Error(`Memory item ${item.memoryId} cannot be reviewed: ${problem}.`);
   const updated = reviewedReasoningMemoryItem(item, input.decision);
   const auditEventId = signRow(input.workspace, REVIEW_SESSION_PREFIX, { auditType: REVIEW_AUDIT_TYPE, subjectId: item.memoryId, agentId,
-    decision: input.decision, reviewedSha256: item.itemSha256, itemSha256: updated.itemSha256, fingerprint: item.fingerprint, summarySha256: sha256Hex(item.summary) });
+    decision: input.decision, reviewedSha256: item.itemSha256, itemSha256: updated.itemSha256, fingerprint: item.fingerprint, summarySha256: sha256Hex(item.summary),
+    actor: input.factor });
   return { item: saveReviewedReasoningMemoryItem(input.workspace, item.itemSha256, updated), auditEventId };
 }
 
@@ -90,7 +92,7 @@ export function previewExistingReasoningMemory(workspace: string, agentId?: stri
  * Signs the one-time list of pre-gate items, only when the list on disk still hashes to `listSha256`, the digest the
  * person read with the preview. Refuses when a list for this agent already exists, so a later item can never join it.
  */
-export function recordExistingReasoningMemory(workspace: string, agentId: string | undefined, listSha256: string): ExistingMemoryList & { auditEventId: string } {
+export function recordExistingReasoningMemory(workspace: string, agentId: string | undefined, listSha256: string, factor: OperatorFactor): ExistingMemoryList & { auditEventId: string } {
   assertPerson(workspace, "record the existing memory list");
   if (!/^[a-f0-9]{64}$/.test(listSha256)) throw new Error("Give the list digest that amc memory retrieve --record-existing printed (64 hex characters).");
   const list = previewExistingReasoningMemory(workspace, agentId);
@@ -99,7 +101,7 @@ export function recordExistingReasoningMemory(workspace: string, agentId: string
   if (list.items.length > MAX_BASELINE_ITEMS) throw new Error(`More than ${MAX_BASELINE_ITEMS} active items; review them one by one instead.`);
   const items = list.items.map(({ memoryId, itemSha256 }) => ({ memoryId, itemSha256 }));
   return { ...list, auditEventId: signRow(workspace, BASELINE_SESSION_PREFIX, { auditType: BASELINE_AUDIT_TYPE, subjectId: list.agentId,
-    agentId: list.agentId, listSha256, items }) };
+    agentId: list.agentId, listSha256, items, actor: factor }) };
 }
 
 function signRow(workspace: string, prefix: string, meta: Record<string, unknown>): string {

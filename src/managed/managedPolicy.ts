@@ -68,7 +68,12 @@ const managedFloorSchema = z.strictObject({
       origins: z.array(originSchema).min(1).max(32),
       // HP-22 review L2: letters, digits, `. _ : @ -`, `/` and the `*` wildcard only.
       models: z.array(z.string().min(1).max(256).regex(/^[A-Za-z0-9._:@*\/-]+$/, "model patterns hold letters, digits, . _ : @ - / and * only")).min(1).max(128)
-    })).max(64)
+    })).max(64),
+    // Review M4-2: path prefixes (after the upstream's base path) the gateway forwards without the model check, such as
+    // model listing; the header check still applies. Default none.
+    nonModelPaths: z.array(z.string().min(2).max(256).regex(/^\/[A-Za-z0-9._~\/-]+$/, "a path prefix such as /v1/models")).max(32).optional(),
+    // Review M4-3: the gateway's forward proxy refuses model-provider hosts (the default) or every host.
+    proxyTraffic: z.enum(["refuse-provider-hosts", "refuse-all"]).optional()
   }).optional(),
   shell: z.strictObject({ allowUnconfined: z.boolean() }).optional(),
   extensions: z.strictObject({ workspaceCommandHooks: z.boolean().optional(), workspaceMcpServers: z.boolean().optional(), unreviewedSkills: z.boolean().optional(), mcpSampling: z.boolean().optional() }).optional(),
@@ -91,6 +96,9 @@ const managedFloorSchema = z.strictObject({
   })).min(1).max(16)).optional(),
   // Session start authentication: `full` re-checks the whole history at every SQLite start (src/session/sessionStartPolicy.ts).
   sessions: z.strictObject({ startAuthentication: z.literal("full") }).optional(),
+  // Issuers (packets, binders, proofs, certificates) require these strict checks too, as --require-head-anchor and
+  // --require-seal-check do on the verify commands (src/ledger/issuanceVerification.ts).
+  issuance: z.strictObject({ requireHeadAnchor: z.boolean().optional(), requireSealCheck: z.boolean().optional() }).optional(),
   // HP-22 phase 2, honest-workspace only: each raises a value the workspace signs with its own key, so it binds only a
   // workspace that has not been re-signed by whoever holds that key. The stricter value wins at each decision.
   actionPolicy: z.strictObject({

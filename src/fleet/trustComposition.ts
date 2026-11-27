@@ -5,6 +5,7 @@
  * Composite trust is dependency-aware and bounded by weakest verified links.
  */
 
+import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
@@ -645,6 +646,8 @@ export function computeTrustComposition(
       reportSealSig = "unsigned";
     }
   }
+  // Stored integrity indexes are re-checked when the report is signed; an unsigned report claims nothing.
+  if (reportSealSig !== "unsigned") assertLedgerCleanForIssuance(workspace, "A signed trust composition report");
 
   return {
     ...reportBody,
@@ -680,6 +683,7 @@ export async function generateTrustCompositionReportAsync(
   if (markdownPath === resolve(reportPath) || markdownPath === resolve(configPath(workspace))) throw new Error("trust composition output aliases protected report inputs");
   const reportBefore = reportOutputBytes(reportPath), markdownBefore = markdownPath === null ? null : reportOutputBytes(markdownPath);
   const signed = noSign ? null : await signWithPurposeKey(workspace, "artifact-seal", Buffer.from(reportJsonSha256, "hex"));
+  if (signed !== null) assertLedgerCleanForIssuance(workspace, "A signed trust composition report"); // checked before anything is written
   const report: TrustCompositionReport = { ...reportBody, reportJsonSha256, reportSealSig: signed?.signature.toString("base64") ?? "unsigned" };
   const json = JSON.stringify(report, null, 2), markdown = markdownFile === undefined ? null : renderTrustCompositionMarkdown(report);
   ensureDir(reportsDir);

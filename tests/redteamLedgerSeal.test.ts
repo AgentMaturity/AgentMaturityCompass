@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -40,6 +41,7 @@ function workspace(): string {
   roots.push(dir);
   process.env.AMC_VAULT_PASSPHRASE = PASS;
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
 }
 const reportFile = (ws: string, report: RedTeamReport) => join(redTeamReportsDir(ws, "default"), `${report.runId}.json`);

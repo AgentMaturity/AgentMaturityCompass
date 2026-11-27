@@ -70,6 +70,16 @@ In a folder that `amc` set up, AMC keeps the vault passphrase for this folder on
 
 `amc up` on its own, in a folder with no vault yet, asks for a vault passphrase with two choices: "Let AMC create and remember one (recommended)" or "Enter my own". The first creates a passphrase, remembers it on this computer (the macOS Keychain, service `amc-vault`, or `~/.config/amc/vault-credentials.json`), and does not print it; it says where it is kept. `amc vault passphrase` sets one you know, and `amc vault forget` removes the remembered copy. `amc init` asks the same question, and `amc init --minimal` creates and remembers one without asking. Where nothing keeps it, the passphrase is printed once instead, and you must save it then, because the vault cannot be opened without it. That happens with `AMC_VAULT_REMEMBER=0` (the `amc up` choice then reads "Let AMC create one (shown once; remembering is off)"), in CI, in an agent's shell, and for `amc init --minimal` without a terminal.
 
+## Pin your monitor key (once per workspace)
+
+AMC issues nothing it calls verified (audit packets, binders, session proofs, evidence bundles, certificates, reports) until you, the operator, pin the key the workspace signs its evidence with. `amc init` offers this at the end of setup; otherwise run it yourself at a terminal in the workspace:
+
+```bash
+amc trust pin-monitor
+```
+
+It shows the key's fingerprint and where it was read from. Compare it with one you recorded outside the workspace when you created it (`shasum -a 256 .amc/keys/monitor_ed25519.pub`). Pinning is you vouching, on this machine, for that key. The command checks that the evidence verifies under the key, asks for the vault passphrase typed at its own prompt (or an owner sign-in with `--session-token-file`), adds the key to the AMC home trust list signed with your trust-list root key, and records a signed row. On first use it creates that root key in the AMC home; keep a copy offline. Rerun it before the list expires (one year). `amc doctor` warns "monitor key not pinned: verified artefacts will be refused" until it is done. Details: [EVIDENCE_TRUST.md](EVIDENCE_TRUST.md), "What issuers verify".
+
 ## Your First Full Score (2 minutes)
 
 ```bash

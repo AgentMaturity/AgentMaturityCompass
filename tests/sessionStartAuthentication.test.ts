@@ -30,6 +30,7 @@ import { operatorTrustHome, workspaceKeyPem } from "./helpers/trustContext.js";
 import { revokeKey, rotatePurposeKeys } from "../src/keys/purposeKeys.js";
 import { getSigningPublicKeyPem } from "../src/keys/signingKeys.js";
 import { LOCAL_PURPOSES } from "../src/vault/vaultPayload.js";
+import { TRUST_LIST_NEXT_STEP } from "../src/session/startRefusal.js";
 
 const OPEN = { agentId: "default", harnessVersion: "start-auth", compositionDigest: "c", policyDigest: "p" };
 const roots: string[] = [];
@@ -154,7 +155,9 @@ describe("session start authentication", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(Date.now() + 3 * 86_400_000);
-      expect(refusal(() => startAndClose(workspace)).message).toMatch(/^TRUST_LIST_EXPIRED: list "test-operator" expired at /);
+      const refused = refusal(() => startAndClose(workspace)).message;
+      expect(refused).toMatch(/^TRUST_LIST_EXPIRED: list "test-operator" expired at /);
+      expect(refused).toContain(TRUST_LIST_NEXT_STEP); // upgrade qualification: the refusal says how to renew the list
     } finally { vi.useRealTimers(); }
   });
 

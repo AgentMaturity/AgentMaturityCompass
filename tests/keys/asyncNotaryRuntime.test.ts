@@ -19,7 +19,7 @@ import { enableNotaryTrust } from "../../src/trust/trustConfig.js";
 import { handleCryptoRoute } from "../../src/api/cryptoRouter.js";
 import { handleExportRoute } from "../../src/api/exportRouter.js";
 import { loadTrustContext, withPins } from "../../src/trust/trustContext.js";
-import { workspaceKeyTrust } from "../helpers/trustContext.js";
+import { pinWorkspaceMonitor, workspaceKeyTrust } from "../helpers/trustContext.js";
 import { lockVault } from "../../src/vault/vault.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { AWS_ARN, awsFake, fakeKey } from "./providerFakes.js";
@@ -122,7 +122,7 @@ test.each([1, 2])("actual production notary stays responsive during awaited prov
 test("the actual server, asynchronous policy client, certificate producer and verifier form one provider-backed runtime flow", async () => {
   const f = await prepared(), server = await startNotaryServer({ notaryDir: f.root }); closers.push(server.close);
   vi.stubEnv("AMC_VAULT_PASSPHRASE", PASS); vi.stubEnv("AMC_HOME", fresh()); vi.stubEnv("AMC_NO_SIGN", "0");
-  const root = fresh(); workspaces.push(root); initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" }); seedSealedRun(root);
+  const root = fresh(); workspaces.push(root); initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" }); pinWorkspaceMonitor(root); seedSealedRun(root);
   const pin = join(root, "notary.pub"); writeFileSync(pin, f.description.publicKeyPem);
   await enableNotaryTrust({ workspace: root, baseUrl: "http://127.0.0.1:1", unixSocketPath: f.config.notary.unixSocketPath, pinPubkeyPath: pin, requiredAttestationLevel: "SOFTWARE" });
   const made = await generateTrustCertificateAsync({ workspace: root, agentId: "default", outputPath: "actual.json" });

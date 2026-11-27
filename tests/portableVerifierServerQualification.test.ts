@@ -18,7 +18,7 @@ import { appendTransparencyEntry } from "../src/transparency/logChain.js";
 import { exportTransparencyProofBundle } from "../src/transparency/merkleIndexStore.js";
 import { verifierReportSchema } from "../src/trust/index.js";
 import { sha256Hex } from "../src/utils/hash.js";
-import { workspaceKeyPem } from "./helpers/trustContext.js";
+import { workspaceKeyPem, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { distrustEntry, listEntry, rawSignature, testKey, trustList, type TestKey } from "./trust/trustFixtures.js";
 import type { NativeTaskActor, NativeTaskService, NativeTaskView } from "../src/studio/nativeTaskTypes.js";
 
@@ -80,6 +80,7 @@ beforeAll(async () => {
   const root = fixtureRoot(); workspace = join(root, "workspace"); operatorHome = join(root, "operator-home");
   process.env.AMC_CONTROL_CHECKPOINT_DIR = join(root, "control-checkpoints");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation
   const auditorPem = workspaceKeyPem(workspace, "auditor");
   signedList(operatorHome, { publicKeyPem: auditorPem, keyId: sha256Hex(auditorPem) }, "artifact-seal", testKey());
   process.env.AMC_HOME = operatorHome;
@@ -184,6 +185,7 @@ test("compiled native service uses a pre-turn operator monitor pin and withdraws
   process.env.AMC_HOME = home;
   process.env.AMC_CONTROL_CHECKPOINT_DIR = checkpoints;
   initWorkspace({ workspacePath: nativeWorkspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(nativeWorkspace); // the operator pins the monitor key recorded at creation
   const monitorPem = workspaceKeyPem(nativeWorkspace, "monitor");
   const monitor = { publicKeyPem: monitorPem, keyId: sha256Hex(monitorPem) }, independentRoot = testKey();
   const listFile = signedList(home, monitor, "ledger-row", independentRoot), admittedList = readFileSync(listFile);
@@ -212,11 +214,11 @@ test("compiled native service uses a pre-turn operator monitor pin and withdraws
   expect(verified).toMatchObject({ verification: "externally-anchored", error: null });
   unlinkSync(listFile);
   verified = await live.verify(actor, task.taskId, task.revision); record("live-list-loss", verified);
-  expect(verified).toMatchObject({ verification: "failed", error: expect.stringContaining("UNTRUSTED: the recorded evidence is internally consistent") });
+  expect(verified).toMatchObject({ verification: "failed", error: expect.stringContaining("NOT PINNED: the recorded evidence is internally consistent") });
   await live.close();
   const cold = service();
   verified = await cold.verify(actor, task.taskId, task.revision); record("cold-list-loss", verified);
-  expect(verified).toMatchObject({ verification: "failed", error: expect.stringContaining("not-pinned") });
+  expect(verified).toMatchObject({ verification: "failed", error: expect.stringContaining("NOT PINNED") });
   writeFileSync(listFile, admittedList, { mode: 0o600 });
   verified = await cold.verify(actor, task.taskId, task.revision); record("cold-restored-operator-list", verified);
   expect(verified).toMatchObject({ verification: "externally-anchored", error: null });

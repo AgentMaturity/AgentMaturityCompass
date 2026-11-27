@@ -14,6 +14,9 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { asPerson, cleanupMemoryFixtures, emptyEpisode, episode, memoryWorkspace, writeLesson } from "./helpers/reasoningMemoryFixture.js";
 
+/** HP-56 F2: the operator factor the CLI obtains at its prompt; library calls take it as given. */
+const FIXTURE_FACTOR = { user: "fixture", host: "fixture", how: "typed-passphrase" as const, checked: "fixture: interactive terminal, vault passphrase typed" };
+
 /**
  * HP-18 output: every field of an item file may have been planted, so `amc memory` prints IDs and digests only in the
  * shape AMC writes, escapes every control, C1, DEL and direction character, and quotes item text under a fixed prefix.
@@ -39,9 +42,16 @@ async function amc(ws: string, ...args: string[]): Promise<string[]> {
   vi.spyOn(process, "cwd").mockReturnValue(ws);
   const program = new Command().exitOverride();
   registerMemoryCommands(program, () => undefined);
-  await program.parseAsync(["memory", ...args], { from: "user" });
+  // HP-56 review F2: a review decision takes the vault passphrase typed at its own prompt (mocked below), never from the environment.
+  const deciding = args.some(arg => arg === "--accept" || arg === "--reject") || args.some((arg, i) => arg === "--record-existing" && /^[a-f0-9]{64}$/.test(args[i + 1] ?? ""));
+  const passphrase = deciding ? process.env.AMC_VAULT_PASSPHRASE : undefined;
+  if (passphrase !== undefined) { typed.value = passphrase; vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined); }
+  try { await program.parseAsync(["memory", ...args], { from: "user" }); }
+  finally { if (passphrase !== undefined) vi.stubEnv("AMC_VAULT_PASSPHRASE", passphrase); }
   return out.join("\n").split("\n");
 }
+const typed = vi.hoisted(() => ({ value: "" }));
+vi.mock("../src/vault/vaultCli.js", async importOriginal => ({ ...await importOriginal<object>(), promptPassphrase: vi.fn(async () => typed.value) }));
 /** Nothing raw reaches the terminal, and no line of item text can pass for a line AMC prints itself. */
 function expectSafe(lines: string[]): void {
   expect(lines.filter((line) => RAW_CONTROL.test(line))).toEqual([]);
@@ -147,8 +157,12 @@ describe("amc memory prints item text escaped", () => {
     const shown = await amc(ws, "show", item.memoryId);
     expectSafe(shown);
     expect(shown[1]).toBe("Digest: (invalid)");
-    expect(await amc(ws, "retrieve")).toEqual([""]);
+    // Upgrade qualification: a held item is named, not passed over in silence (this line used to read [""]).
+    expect(await amc(ws, "retrieve")).toEqual(["1 memory item(s) are held from loading until a person reviews them. See them with "
+      + "amc memory retrieve --pending. Items written before this version of AMC can be signed once, at your own terminal, with "
+      + "amc memory retrieve --record-existing."]);
     const empty = memoryWorkspace();
+    expect(await amc(empty, "retrieve")).toEqual([""]);
     expect(await amc(empty, "retrieve", "--pending")).toEqual(["No memory items are held from loading."]);
     expect(JSON.parse((await amc(empty, "retrieve", "--pending", "--json")).join("\n"))).toEqual({ held: [] });
     expect(await amc(empty, "writeback", emptyEpisode(empty).episodeId)).toEqual(["rejected: none (Memory writeback requires source episode evidence.)"]);
@@ -171,9 +185,9 @@ describe("amc memory prints item text escaped", () => {
     expect(out).toEqual(["Choose --accept or --reject, not both."]);
     vi.stubEnv("CLAUDECODE", "1");
     await expect(amc(ws, "show", item.memoryId, "--accept", item.itemSha256)).rejects.toThrow("exit 1");
-    expect(out).toEqual(["A person must review memory at their own terminal: this shell carries the agent marker CLAUDECODE."]);
+    expect(out).toEqual(["amc memory show --accept|--reject must be run at an interactive terminal. Refused because this shell carries the agent marker CLAUDECODE."]);
     await expect(amc(ws, "retrieve", "--record-existing", "a".repeat(64))).rejects.toThrow("exit 1");
-    expect(out).toEqual(["A person must record the existing memory list at their own terminal: this shell carries the agent marker CLAUDECODE."]);
+    expect(out).toEqual(["amc memory retrieve --record-existing must be run at an interactive terminal. Refused because this shell carries the agent marker CLAUDECODE."]);
   });
 });
 
@@ -194,7 +208,7 @@ describe("console read route for held memory", () => {
     expect(held.status).toBe(200);
     expect(held.body.data).toMatchObject({ agentId: "default", total: 1, held: [{ memoryId: item.memoryId, status: "pending", reason: "waiting for a person's review",
       item: { memoryId: item.memoryId, summary: item.summary, signaturePath: expect.not.stringContaining(ws) } }] });
-    reviewReasoningMemory({ workspace: ws, memoryId: item.memoryId, reviewedSha256: item.itemSha256, decision: "accept" });
+    reviewReasoningMemory({ workspace: ws, memoryId: item.memoryId, reviewedSha256: item.itemSha256, decision: "accept", factor: FIXTURE_FACTOR });
     expect((await get(ws, "/api/v1/console/memory/held")).body.data).toEqual({ agentId: "default", total: 0, held: [] });
     expect((await get(ws, "/api/v1/console/memory/held?agentId=../x")).status).toBe(400);
   });

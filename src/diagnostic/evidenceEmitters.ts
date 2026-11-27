@@ -142,6 +142,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/mcp/nativeMcpClient.ts", why: "MCP stdio server restart attempts and their digest re-verification; AMC connection bookkeeping, never maturity evidence" },
   { module: "src/operator/reviewTiming.ts", why: "opt-in reviewer timing (P2-22): pseudonymous, self-reported study data about reviewers, never about the agent" },
   { module: "src/ops/backup/backupEngine.ts", why: "AMC backup operations" },
+  { module: "src/trust/monitorPin.ts", why: "the operator pinning the monitor key in the AMC home trust list" },
   { module: "src/ops/maintenance/maintenanceCli.ts", why: "AMC maintenance operations" },
   { module: "src/ops/metrics/metricsServer.ts", why: "AMC metrics endpoint lifecycle" },
   { module: "src/ops/productionWiring.ts", why: "AMC overhead accounting and insider-risk signals" },

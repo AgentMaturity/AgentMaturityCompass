@@ -59,7 +59,7 @@ test("actual unbound JSONL run keeps intrinsic integrity but remains UNTRUSTED u
   const report = await verifyAgentRun(f.workspace, recorded.sessionId, empty);
   expect(report).toMatchObject({ ok: false, ledgerOk: true, integrityOk: true, sessionChainErrors: [], unsignedRowIds: [], trustRoot: { anchored: false, monitorAdmission: { status: "not-pinned" } } });
   expect(report.requests).toEqual([expect.objectContaining({ headerEventId: recorded.headerEventId, status: "reconstructed" })]);
-  expect(nativeEvidenceVerdict(report)).toMatchObject({ verification: "failed", error: expect.stringContaining("UNTRUSTED: the recorded evidence is internally consistent") });
+  expect(nativeEvidenceVerdict(report)).toMatchObject({ verification: "failed", error: expect.stringContaining("NOT PINNED: the recorded evidence is internally consistent") });
 });
 
 test("actual provider-bound JSONL run still refuses empty external context and requires its independent issuer pin", async () => {

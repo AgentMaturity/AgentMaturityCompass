@@ -20,15 +20,15 @@ import { draftEsignature, failureReason, finishEsignature, type EsignDraft } fro
 import { getMode } from "../mode/mode.js";
 import { sha256Hex } from "../utils/hash.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps } from "./clientAddress.js";
-import { admitLoginAttempt, type LoginThrottle } from "./loginThrottle.js";
+import type { SigningThrottle } from "./loginThrottle.js";
 import { writeStudioAuditEvent, writeStudioAuditEventAsync } from "./studioAudit.js";
 import type { AuthContext } from "./toolhubIntentAuthority.js";
 
 /**
  * HP-40, design 5.2: Studio signing. `GET /api/approvals/{agentId}/{approvalId}/signing-statement` returns the exact
  * statement the CLI would print, and the decision routes accept an optional `esign: { meaning, statementSha256,
- * password }`. Only a signed-in workspace user signs: the password is re-checked with `authenticateUser` under the same
- * login throttle as /auth/login, over loopback or TLS only. The request body and the password are never logged, audited
+ * password }`. Only a signed-in workspace user signs: the password is re-checked with `authenticateUser` under signing's
+ * own throttle (keyed on the user and the session, apart from /auth/login's), over loopback or TLS only. The request body and the password are never logged, audited
  * or echoed; the password field is blanked on every object this module holds once the decision returns.
  */
 interface StudioEsignContext {
@@ -45,7 +45,8 @@ interface StudioEsignContext {
   pickAgentApproval: (workspace: string, approvalId: string) => { agentId: string } | null;
   reviewBasePath?: string;
   onDecided: (event: Awaited<ReturnType<typeof decideApprovalInStudio>>["approvalEvent"], agentId: string) => void;
-  throttle: LoginThrottle;
+  /** Signing's own throttle, keyed on (user, session); never the /auth/login throttle (review M3-1). */
+  signingThrottle: SigningThrottle;
   clientIp: string;
   addressTrusted: boolean;
   trustForwarded: boolean;
@@ -79,7 +80,7 @@ function transportRefusal(ctx: StudioEsignContext): string | null {
 /** The statement for one decision, from the one builder the CLI uses (draftEsignature, signingStatement). */
 function statementFor(workspace: string, signer: Signer, request: ApprovalRequestRecord, decision: ApprovalDecisionKind, reason: string, meaning: string) {
   const requirement = esignRequiredFor(request, decision) ? request.esignRequirement! : null;
-  return { requirement, signing: draftEsignature({ workspace, principal: signer, meaning, record: approvalDecisionRecord(request, decision, reason), request,
+  return { requirement, signing: draftEsignature({ workspace, principal: signer, meaning, record: approvalDecisionRecord(request, decision, reason), request, reason,
     requirement, selector: null }) };
 }
 
@@ -102,23 +103,24 @@ function makeSigner(ctx: StudioEsignContext, signer: Signer, esign: { meaning: s
       throw new ApprovalStudioError(409, "The signing statement changed since it was shown; fetch it again and review it. Nothing was signed.");
     }
     if (process.env.AMC_NO_SIGN === "1") throw new ApprovalStudioError(409, "Electronic signatures require signed evidence; unset AMC_NO_SIGN. Nothing was signed.");
-    let throttled: ApprovalStudioError | null = null;
-    const admitted = await admitLoginAttempt(ctx.throttle, { username: signer.username, clientIp: ctx.clientIp, addressTrusted: ctx.addressTrusted,
-      refuse: (retryAfter, error) => { throttled = new ApprovalStudioError(429, `${error}. Nothing was signed.`, retryAfter); },
-      audit: () => writeStudioAuditEventAsync({ workspace, auditType: "HUMAN_LOGIN_THROTTLED", severity: "MEDIUM",
-        payload: { username: signer.username, clientIp: ctx.clientIp, purpose: "esign" } }) });
-    if (!admitted) throw throttled ?? new ApprovalStudioError(429, "too many failed logins. Nothing was signed.");
+    const session = sha256Hex(signer.sessionToken), requestId = request.approvalRequestId;
+    const gate = ctx.signingThrottle.check(signer.userId, session);
+    if (!gate.allowed) {
+      if (gate.firstRefusal) await writeStudioAuditEventAsync({ workspace, auditType: "HUMAN_LOGIN_THROTTLED", severity: "MEDIUM",
+        payload: { username: signer.username, clientIp: ctx.clientIp, purpose: "esign" } });
+      throw new ApprovalStudioError(429, `${gate.error}. Nothing was signed.`, gate.retryAfterSeconds);
+    }
     const result = authenticateUser({ workspace, username: signer.username, password: esign.password });
     if (!result.ok || result.user?.userId !== signer.userId) {
-      ctx.throttle.fail(signer.username, ctx.clientIp, ctx.addressTrusted);
-      appendReauthFailure(workspace, { userId: signer.userId, reason: failureReason(result, signer.userId), attempt: 1, recordDigest: signing.draft.recordDigest });
+      const attempt = ctx.signingThrottle.fail(signer.userId, session, requestId);
+      appendReauthFailure(workspace, { userId: signer.userId, reason: failureReason(result, signer.userId), attempt, recordDigest: signing.draft.recordDigest });
       // 403, not 401: the console treats any 401 as an ended session and signs the user out.
       throw new ApprovalStudioError(403, "The password was not accepted; the attempt was recorded. Nothing was signed.");
     }
-    ctx.throttle.succeed(signer.username, ctx.clientIp);
+    const failedAttempts = ctx.signingThrottle.succeed(signer.userId, session, requestId);
     let done: Awaited<ReturnType<typeof finishEsignature>>;
     try {
-      done = await finishEsignature(workspace, signing, { sessionToken: signer.sessionToken, sessionIssuedTs: signer.sessionIssuedTs, failedAttempts: 0,
+      done = await finishEsignature(workspace, signing, { sessionToken: signer.sessionToken, sessionIssuedTs: signer.sessionIssuedTs, failedAttempts,
         operator: { tty: false, channel: "studio", mode: getMode(workspace) } });
     } catch (error) {
       if (error instanceof Error && /^time\.required is set/.test(error.message)) throw refusal(error);

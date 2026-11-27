@@ -1,0 +1,7 @@
+---
+"agent-maturity-compass": major
+---
+
+Breaking: workspace verification exits 3 with `status: "head-anchor-identity-changed"` when the evidence now verifies under another workspace identity (the monitor key fingerprint) than this machine anchored at the folder. That happens after a first provider-key bind, after a key-compromise rotation, or after restoring an older backup signed under another key or re-creating a workspace at the same path. A restored older copy under the same key fails verification instead (exit 1: the store no longer holds the event this machine recorded); `amc session accept-head` is the step for that case too. It means this machine can no longer tell whether the newest evidence was removed. Only a person at a terminal can accept it, with `amc session accept-head --reason "<text>"`, which shows what changed, asks for the typed word `accept`, and writes a signed `LEDGER_HEAD_ACCEPTED` record. A routine `amc keys rotate --purpose ledger-row` (or `amc vault rotate-keys`) carries the anchor by itself and needs no accept-head.
+
+Run from an agent, a script or without a terminal, the command refuses: "A person must run amc session accept-head in a terminal. Refused because <reason>." Verification that finds a changed identity says: "This machine anchored a different workspace identity at this path; the store was replaced or the workspace was re-created. If that was you, run amc session accept-head --reason "<why>" yourself in a terminal."

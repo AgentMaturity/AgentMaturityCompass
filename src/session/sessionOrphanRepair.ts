@@ -1,5 +1,4 @@
 import { realpathSync } from "node:fs";
-import { hostname, userInfo } from "node:os";
 import { boundProviderKey } from "../keys/keyset.js";
 import { recordHighWater } from "../keys/highWater.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -10,7 +9,7 @@ import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
+import { confirmOperatorFactor, interactiveOperator, type OperatorFactorIo } from "../vault/operatorContext.js";
 import { inspectSessionOrphans } from "./sessionEventHistory.js";
 import { exactHistoryId } from "./sessionHistoryReader.js";
 import {
@@ -26,11 +25,6 @@ export function readSessionOrphans(workspace: string, options: ReadOptions = {})
   return inspectSessionOrphans({ workspace, ...historyOptions }, trust);
 }
 
-function operator(workspace: string) {
-  const gate = interactiveOperator({ workspace });
-  if (!gate.ok) throw new Error(`A person must run ${COMMAND} in a terminal. Refused because ${operatorRefusalText(gate)}.`);
-  return { user: userInfo().username, host: hostname(), how: "terminal-no-sign-in" as const };
-}
 
 function plan(workspace: string, sessionId: string, action: Action, options: ReadOptions) {
   const state = readSessionOrphans(workspace, options);
@@ -50,9 +44,9 @@ function plan(workspace: string, sessionId: string, action: Action, options: Rea
   return { backend: state.backend, journal, finding: current };
 }
 
-export async function publishSessionQuarantine(inputWorkspace: string, sessionId: string, action: Action, options: ReadOptions = {}) {
+export async function publishSessionQuarantine(inputWorkspace: string, sessionId: string, action: Action, options: ReadOptions = {}, io: OperatorFactorIo = {}) {
   const workspace = realpathSync(inputWorkspace);
-  const actor = operator(workspace);
+  const actor = await confirmOperatorFactor(workspace, `${COMMAND} --${action}`, io);
   exactHistoryId(sessionId, "sessionId");
   if (boundProviderKey(workspace, "ledger-row") !== null) {
     throw new Error("This workspace uses a provider-backed ledger key. The repair journal cannot yet verify its delegated write quota.");
@@ -66,7 +60,7 @@ export async function publishSessionQuarantine(inputWorkspace: string, sessionId
   });
   const bytes = Buffer.from(canonicalize(body));
   const assertOperator = () => {
-    if (canonicalize(operator(workspace)) !== canonicalize(actor)) throw new Error("The operator changed while signing.");
+    if (!interactiveOperator({ workspace }).ok) throw new Error("The operator changed while signing.");
   };
   const signed = await prepareFileSignatureWithAuditor(workspace, "session-orphan-disposition", bytes, "REPAIR_RECEIPT", assertOperator);
   const lock = expected.backend === "jsonl" ? new JsonlWriterLock(jsonlLockPath(workspace)) : null;

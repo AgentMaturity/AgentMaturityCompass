@@ -9,7 +9,7 @@
  * every key its purposes use, so verifiers that read role histories keep verifying. After the commit each statement and
  * history revision is appended to the transparency log and raises this machine's marks.
  */
-import { beginIdentityTransition, carryHeadAnchor, type HeadAnchorCarry } from "../session/ledgerIdentityTransition.js";
+import { beginIdentityTransition, carryHeadAnchor, refuseOverFailingHead, type HeadAnchorCarry } from "../session/ledgerIdentityTransition.js";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { join } from "node:path";
 import { buildKeyHistoryEntry, type KeyHistoryEntry } from "../crypto/keyHistoryChain.js";
@@ -285,6 +285,9 @@ export function rotatePurposeKeys(input: RotatePurposeKeysInput): RotationResult
   }
   const nextPayload: VaultPayloadV2 = { ...payload, keys: nextKeys };
   // HP-56: the old ledger-row key signs the head anchor across to the new one; a key-compromise rotation has no such signer.
+  // A rotation never carries over a record that already fails: the evidence was cut or replaced, and a person accepts that
+  // first (accept-head shows what changed), so a routine key change cannot carry a cut forward unseen.
+  if (targets.has("ledger-row") && compromised.size === 0) refuseOverFailingHead(workspace);
   const transition = targets.has("ledger-row") ? beginIdentityTransition(workspace, compromised.size > 0 ? null : keyOf("ledger-row").privateKeyPem) : null;
   const writes = rotationWrites(workspace, payload, nextPayload, targets, compromised, passphrase);
   writes.push(...statements.map(row => ({ path: row.path, bytes: row.bytes, mode: 0o644 })));
