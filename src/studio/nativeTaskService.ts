@@ -414,7 +414,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       ...(d.toolsDigest === null ? {} : { expectedToolsDigest: d.toolsDigest }),
       ...(entry.descriptor.validation ? { validationConfig, validationConfigSha256: entry.descriptor.validation.configSha256, validate: entry.descriptor.validation.checkIds } : {}),
       credentialsMode: "operator-only", credentialsHome: paths.homeDir, credentialsFile: paths.file,
-      maxSteps: d.maxSteps, maxTokens: d.maxTokens, timeoutMs: LIMITS.turnTimeoutMs, startupSignal: entry.startupAbort.signal }, d.taskId), () => { workspace, ...entry.descriptor }));
+      maxSteps: d.maxSteps, maxTokens: d.maxTokens, timeoutMs: LIMITS.turnTimeoutMs, startupSignal: entry.startupAbort.signal }, d.taskId), () => ({ workspace, ...entry.descriptor })));
     if (shuttingDown || entry.startupCancelled) throw new NativeTaskServiceError("START_CANCELLED", 409, "Native startup was cancelled before dispatch.");
     if (input) assertNativeTaskInputCapability(entry.client.capabilities, input);
     const abortSetup = () => { void entry.client?.close(); };
