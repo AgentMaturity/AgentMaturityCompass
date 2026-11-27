@@ -88,7 +88,7 @@ function damageRow(workspace: string, id: string): void {
 
 function markEntries(): Array<[string, { sequence: number; sha256: string }]> {
   const state = JSON.parse(readFileSync(highWaterPath(), "utf8")) as { entries: Record<string, { sequence: number; sha256: string }> };
-  return Object.entries(state.entries).filter(([key]) => key.startsWith("session-start-verified:"));
+  return Object.entries(state.entries).filter(([key]) => key.startsWith("session-start-verified-v2:"));
 }
 
 /** Writes `sessions.startAuthentication` into the workspace config, signing it again or leaving the old signature. */
@@ -101,8 +101,8 @@ function setStartAuthentication(workspace: string, value: string, sign: boolean)
 /** Rewrites this module's mark entries in the machine-local state file (a test of what an altered state does). */
 function editStartMarks(change: (key: string) => Record<string, unknown>): void {
   const state = JSON.parse(readFileSync(highWaterPath(), "utf8")) as { entries: Record<string, Record<string, unknown>> };
-  const keys = Object.keys(state.entries).filter(key => key.startsWith("session-start-verified:"));
-  expect(keys.length).toBe(3);
+  const keys = Object.keys(state.entries).filter(key => key.startsWith("session-start-verified-v2:"));
+  expect(keys.length).toBe(4);
   for (const key of keys) state.entries[key] = { ...state.entries[key], ...change(key) };
   writeFileSync(highWaterPath(), JSON.stringify(state));
 }

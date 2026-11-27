@@ -35,7 +35,8 @@
 import { join } from "node:path";
 import { readHighWater, recordHighWater, workspaceScope } from "../keys/highWater.js";
 import { boundProviderKey } from "../keys/keyset.js";
-import { unboundReceiptRowProblems } from "../keys/receiptSqlAuthority.js";
+import { receiptRowProblemsFrom } from "../keys/receiptSqlAuthority.js";
+import { operationalRowProblemsFrom } from "../keys/operationalLedgerWindow.js";
 import { openLedger, type Ledger } from "../ledger/ledger.js";
 import { verifyEvents, verifySessions } from "../ledger/ledgerEventChecks.js";
 import { SESSION_STALE_AFTER_MS, verifyNativeSessionStart, verifyRuns, type VerifyResult } from "../ledger/ledgerVerification.js";
@@ -55,9 +56,14 @@ import { canonicalize } from "../utils/json.js";
 import { ACCEPT_HEAD_COMMAND, readHeadMark, workspaceIdentity } from "./ledgerHeadAnchor.js";
 import { sessionSealVerification } from "./sessionSealVerification.js";
 import { FULL_START_MAX_AGE_MS, startAuthenticationPolicy } from "./sessionStartPolicy.js";
+import { loadStartSummary, saveStartSummary, startSummaryOf, type StartSummary } from "./sessionStartSummary.js";
+import { hasOriginCompaction } from "./surfaceCompaction.js";
 
 type StartVerdict = Pick<VerifyResult, "chain" | "sessions">;
-interface MarkState { readonly genesis: string; readonly count: number; readonly row: EvidenceEvent; readonly at: number; readonly sealed: readonly SessionRecord[] }
+interface MarkState {
+  readonly genesis: string; readonly count: number; readonly row: EvidenceEvent; readonly at: number; readonly sealed: readonly SessionRecord[];
+  readonly summary: StartSummary;
+}
 interface Attempt { readonly verdict?: StartVerdict; readonly state?: MarkState; readonly mismatch?: string; readonly reason?: string }
 
 /** What the last start on this process did, for tests: "full" or "incremental", and how many rows it authenticated. */
@@ -79,19 +85,19 @@ function trustDigest(trust: TrustContext): string {
   }));
 }
 
-function markKeys(workspace: string, trust: TrustContext, genesis: string): { rows: string; sessions: string; full: string } {
+function markKeys(workspace: string, trust: TrustContext, genesis: string): { rows: string; sessions: string; full: string; summary: string } {
   const identity = workspaceIdentity(workspace), { epoch } = readHeadMark(workspace, "sqlite", identity);
-  const base = `session-start-verified:sqlite:${workspaceScope(workspace)}:${identity.slice(0, 32)}#${epoch}:${genesis.slice(0, 16)}:${trustDigest(trust).slice(0, 16)}`;
-  return { rows: `${base}:rows`, sessions: `${base}:sessions`, full: `${base}:full` };
+  const base = `session-start-verified-v2:sqlite:${workspaceScope(workspace)}:${identity.slice(0, 32)}#${epoch}:${genesis.slice(0, 16)}:${trustDigest(trust).slice(0, 16)}`;
+  return { rows: `${base}:rows`, sessions: `${base}:sessions`, full: `${base}:full`, summary: `${base}:summary` };
 }
 
-function readMarkState(ledger: Ledger): MarkState | undefined {
+function readMarkState(ledger: Ledger, summary: StartSummary): MarkState | undefined {
   const db = ledger.db, at = Date.now();
   const genesis = db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid LIMIT 1").pluck().get() as string | undefined;
   const row = db.prepare("SELECT * FROM evidence_events ORDER BY rowid DESC LIMIT 1").get() as EvidenceEvent | undefined;
   const count = db.prepare("SELECT count(*) FROM evidence_events").pluck().get() as number;
   if (genesis === undefined || row === undefined) return undefined;
-  return { genesis, count, row, at, sealed: db.prepare(SEALED_AT).all(at) as SessionRecord[] };
+  return { genesis, count, row, at, sealed: db.prepare(SEALED_AT).all(at) as SessionRecord[], summary };
 }
 
 /**
@@ -103,6 +109,8 @@ function recordMark(workspace: string, trust: TrustContext, state: MarkState | u
   if (state === undefined) return;
   try {
     const keys = markKeys(workspace, trust, state.genesis);
+    // The summary first: a rows entry is only usable beside a summary at the same row count.
+    recordHighWater(keys.summary, state.count, saveStartSummary(state.summary));
     recordHighWater(keys.rows, state.count, rowDigest(state.row));
     recordHighWater(keys.sessions, state.at, sealedDigest(state.sealed));
     if (full) recordHighWater(keys.full, state.at, rowDigest(state.row));
@@ -112,7 +120,6 @@ function recordMark(workspace: string, trust: TrustContext, state: MarkState | u
 function incrementalEligible(workspace: string): boolean {
   const marker = readSessionStoreMarker(workspace);
   return (marker === null || marker === "sqlite") && pathExists(join(workspace, ".amc", "evidence.sqlite")) && !pathExists(jsonlEventsPath(workspace))
-    && boundProviderKey(workspace, "ledger-row") === null && boundProviderKey(workspace, "receipt") === null
     && monitorPinHolds(workspace);
 }
 
@@ -148,8 +155,8 @@ function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger
   const genesis = db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid LIMIT 1").pluck().get() as string | undefined;
   if (genesis === undefined) return { reason: "empty-store" };
   const keys = markKeys(workspace, trust, genesis), rowsMark = readHighWater(keys.rows), sessionsMark = readHighWater(keys.sessions);
-  const fullMark = readHighWater(keys.full);
-  if (rowsMark === null || sessionsMark === null || fullMark === null) return { reason: "no-mark" };
+  const fullMark = readHighWater(keys.full), summaryMark = readHighWater(keys.summary);
+  if (rowsMark === null || sessionsMark === null || fullMark === null || summaryMark === null) return { reason: "no-mark" };
   // A full-pass time in the future (a clock set back) never ages, so it counts as stale.
   const age = Date.now() - fullMark.sequence;
   if (age > FULL_START_MAX_AGE_MS || age < -60_000) return { reason: "daily-full" };
@@ -164,12 +171,27 @@ function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger
   }
   if (rowDigest(marked) !== rowsMark.sha256) return { mismatch: `Event ${marked.id} differs from the row this machine verified at position ${rowsMark.sequence}` };
   if (sealedDigest(db.prepare(SEALED_AT).all(sessionsMark.sequence) as SessionRecord[]) !== sessionsMark.sha256) return { reason: "sealed-records-changed" };
+  const summary = summaryMark.sequence === rowsMark.sequence ? loadStartSummary(summaryMark.sha256) : null;
+  if (summary === null || summary.streams.evidence.count !== rowsMark.sequence || summary.streams.evidence.head !== marked.event_hash) return { reason: "no-summary" };
 
   const suffix = db.prepare("SELECT * FROM evidence_events WHERE rowid > ? ORDER BY rowid").all(rowsMark.sequence) as EvidenceEvent[];
-  const outcomes = hasOptionalLegacyTable(db, "outcome_events") ? db.prepare("SELECT * FROM outcome_events ORDER BY rowid").all() as OutcomeEvent[] : [];
-  const receipts = unboundReceiptRowProblems(workspace, { evidence: suffix, outcomes });
-  if (receipts === null) return {};
-  const errors = [...receipts], known = db.prepare("SELECT 1 FROM evidence_events WHERE event_hash = ? AND rowid <= ? LIMIT 1");
+  // Operational (provider-delegated ledger-row) checks continue from the carried point, as a whole pass would.
+  const bound = boundProviderKey(workspace, "ledger-row") !== null;
+  if (bound !== (summary.operational !== null)) return { reason: "binding-changed" };
+  const operational = summary.operational === null ? null : operationalRowProblemsFrom(workspace, ledger, summary.operational, trust);
+  if (summary.operational !== null && operational === null) return { reason: "provider-carry-unavailable" };
+  const outcomeTable = hasOptionalLegacyTable(db, "outcome_events");
+  const outcomes = outcomeTable ? db.prepare("SELECT * FROM outcome_events WHERE rowid > ? ORDER BY rowid").all(summary.streams.outcome.count) as OutcomeEvent[] : [];
+  const outcomeTotal = outcomeTable ? db.prepare("SELECT count(*) FROM outcome_events").pluck().get() as number : 0;
+  if (outcomeTable && (db.prepare("SELECT coalesce(max(rowid), 0) FROM outcome_events").pluck().get() as number) !== outcomeTotal) return { reason: "store-not-eligible" };
+  const hashAt = (table: "evidence_events" | "outcome_events") => db.prepare(`SELECT event_hash FROM ${table} WHERE rowid = ?`).pluck();
+  const evidenceAt = hashAt("evidence_events"), outcomeAt = outcomeTable ? hashAt("outcome_events") : null;
+  const receipts = receiptRowProblemsFrom(workspace, { evidence: suffix, outcomes }, {
+    from: { "sqlite-evidence": summary.streams.evidence, "sqlite-outcome": summary.streams.outcome },
+    headAt: (stream, at) => (stream === "sqlite-evidence" ? evidenceAt.get(at) : outcomeAt?.get(at)) as string | undefined,
+    total: stream => stream === "sqlite-evidence" ? count : outcomeTotal
+  }, trust);
+  const errors = [...operational?.errors ?? [], ...receipts], known = db.prepare("SELECT 1 FROM evidence_events WHERE event_hash = ? AND rowid <= ? LIMIT 1");
   // The marked row is authenticated again in full (payload, event hash, link to its predecessor, signature, receipt),
   // and its session is judged again with its seal, before the rows after it.
   const before = rowsMark.sequence === 1 ? "GENESIS"
@@ -178,6 +200,8 @@ function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger
   verifyEvents([marked, ...suffix], workspace, errors, undefined, [], undefined, false,
     { previous: before, knownHash: hash => known.get(hash, rowsMark.sequence) !== undefined });
   const { rows, records } = sessionsToJudge(ledger, [marked, ...suffix], sessionsMark.sequence);
+  // A compaction re-checks its delegated rows against the whole store (validateSurfaceCompactions): take the full check.
+  if (bound && rows.some(hasOriginCompaction)) return { reason: "provider-compaction" };
   verifySessionChains(ledger, errors, { trust }, rows);
   const cutover = sessionSealVerification(workspace, "sqlite");
   const lastPositions = new Map((db.prepare("SELECT session_id, max(rowid) AS last FROM evidence_events WHERE session_id IN (SELECT value FROM json_each(?)) GROUP BY session_id")
@@ -190,7 +214,10 @@ function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger
   verifyRuns(ledger, workspace, errors);
   verifyOutcomeEvents(ledger, workspace, errors);
   lastRun = { mode: "incremental", rowsAuthenticated: suffix.length + 1 };
-  return { verdict: { chain: { ok: errors.length === 0, errors }, sessions }, state: readMarkState(ledger) };
+  const next: StartSummary = { v: 1, streams: { evidence: { count, head: suffix.at(-1)?.event_hash ?? marked.event_hash },
+    outcome: { count: outcomeTotal, head: outcomes.at(-1)?.event_hash ?? summary.streams.outcome.head } },
+  operational: operational === null ? null : { carry: operational.carry, grants: operational.grants } };
+  return { verdict: { chain: { ok: errors.length === 0, errors }, sessions }, state: readMarkState(ledger, next) };
 }
 
 function tryIncremental(workspace: string, trust: TrustContext): Attempt {
@@ -214,7 +241,10 @@ export function verifySessionStartHistory(workspace: string, trust: TrustContext
   }
   lastFullReason = attempt.mismatch === undefined ? attempt.reason ?? "no-mark" : "marked-row-changed";
   let state: MarkState | undefined, rowsAuthenticated = 0;
-  const full = verifyNativeSessionStart(workspace, { trust, onVerifiedLedger: ledger => { state = readMarkState(ledger); rowsAuthenticated = state?.count ?? 0; } });
+  const full = verifyNativeSessionStart(workspace, { trust, onVerifiedLedger: ledger => {
+    try { state = readMarkState(ledger, startSummaryOf(workspace, ledger)); } catch { state = undefined; } // no mark, never a failed start
+    rowsAuthenticated = state?.count ?? 0;
+  } });
   lastRun = { mode: "full", rowsAuthenticated };
   const errors = attempt.mismatch === undefined ? full.chain.errors : [attempt.mismatch, ...full.chain.errors];
   if (errors.length === 0) recordMark(workspace, trust, state, true);

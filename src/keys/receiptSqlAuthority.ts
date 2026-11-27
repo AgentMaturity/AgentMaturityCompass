@@ -26,14 +26,27 @@ function readUnboundReceiptSqlSnapshot(ledger: ReceiptSqlReader): ReceiptSqlSnap
   return { evidence: ledger.db.prepare<[], EvidenceEvent>("SELECT * FROM evidence_events ORDER BY rowid").all(), outcomes: [] };
 }
 const rowsFor = (snapshot: ReceiptSqlSnapshot, stream: ReceiptStream) => stream === "sqlite-evidence" ? snapshot.evidence : snapshot.outcomes;
+/**
+ * Where `snapshot`'s rows begin in each stream: the rows before were authenticated by an earlier pass (a session start's
+ * verified mark, src/session/sessionStartMark.ts). `headAt` looks up the hash at a 1-based position, before or after.
+ */
+export interface ReceiptSqlWindow {
+  readonly from: Readonly<Record<ReceiptStream, { readonly count: number; readonly head: string }>>;
+  readonly headAt: (stream: ReceiptStream, count: number) => string | undefined;
+  readonly total: (stream: ReceiptStream) => number;
+}
+const wholeSnapshot = (snapshot: ReceiptSqlSnapshot): ReceiptSqlWindow => ({
+  from: { "sqlite-evidence": { count: 0, head: "GENESIS" }, "sqlite-outcome": { count: 0, head: "GENESIS_OUTCOME" } },
+  headAt: (stream, count) => rowsFor(snapshot, stream)[count - 1]?.event_hash, total: stream => rowsFor(snapshot, stream).length
+});
 export function receiptSqlStarts(snapshot: ReceiptSqlSnapshot) {
   return { "sqlite-evidence": { count: snapshot.evidence.length, head: snapshot.evidence.at(-1)?.event_hash ?? "GENESIS" },
     "sqlite-outcome": { count: snapshot.outcomes.length, head: snapshot.outcomes.at(-1)?.event_hash ?? "GENESIS_OUTCOME" } };
 }
 /** Complete hash preimages and chain; callers separately verify ledger-row writer authority. */
-function assertReceiptSqlHashes(snapshot: ReceiptSqlSnapshot): void {
+function assertReceiptSqlHashes(snapshot: ReceiptSqlSnapshot, window: ReceiptSqlWindow): void {
   for (const stream of RECEIPT_STREAMS) {
-    let previous = stream === "sqlite-evidence" ? "GENESIS" : "GENESIS_OUTCOME";
+    let previous = window.from[stream].head;
     for (const row of rowsFor(snapshot, stream)) {
       let digest: string;
       if ("id" in row) digest = sha256Hex(`${row.prev_event_hash}${canonicalMetadataForHash({ id: row.id, ts: row.ts, sessionId: row.session_id, runtime: row.runtime,
@@ -47,14 +60,16 @@ function assertReceiptSqlHashes(snapshot: ReceiptSqlSnapshot): void {
   }
 }
 /** Internal owner/writer math: explicit child distrust must stop use, but must not prevent a valid owner renewing it. */
-export function verifyReceiptSqlMath(workspace: string, snapshot: ReceiptSqlSnapshot, state: ReceiptAuthorityState | null): void {
-  assertReceiptSqlHashes(snapshot);
+export function verifyReceiptSqlMath(workspace: string, snapshot: ReceiptSqlSnapshot, state: ReceiptAuthorityState | null,
+  window: ReceiptSqlWindow = wholeSnapshot(snapshot)): void {
+  assertReceiptSqlHashes(snapshot, window);
   const legacyKeys = getPurposeKeyHistory(workspace, "receipt");
   if (state) for (const grant of state.chain) for (const stream of RECEIPT_STREAMS) {
-    const start = grant.signed.authority.starts[stream], rows = rowsFor(snapshot, stream), genesis = stream === "sqlite-evidence" ? "GENESIS" : "GENESIS_OUTCOME";
-    if (start.count > rows.length || start.head !== (start.count === 0 ? genesis : rows[start.count - 1]!.event_hash)) throw new Error("receipt authority cutover prefix invalid");
+    const start = grant.signed.authority.starts[stream], genesis = stream === "sqlite-evidence" ? "GENESIS" : "GENESIS_OUTCOME";
+    if (start.count > window.total(stream) || start.head !== (start.count === 0 ? genesis : window.headAt(stream, start.count))) throw new Error("receipt authority cutover prefix invalid");
   }
-  for (const stream of RECEIPT_STREAMS) for (const [offset, row] of rowsFor(snapshot, stream).entries()) {
+  for (const stream of RECEIPT_STREAMS) for (const [index, row] of rowsFor(snapshot, stream).entries()) {
+    const offset = window.from[stream].count + index;
     const meta = JSON.parse(row.meta_json) as Record<string, unknown>, evidence = "id" in row;
     const token = evidence ? meta.receipt : row.receipt;
     const marked = RECEIPT_AUTHORITY_META in meta;
@@ -88,16 +103,6 @@ function assertNoUnboundReceiptAuthority(snapshot: ReceiptSqlSnapshot): void {
     if (typeof token === "string" && token.startsWith(`${RECEIPT_TRANSPORT_TAG}.`)) throw new Error("receipt authority appears before its cutover");
   }
 }
-/**
- * The unbound half of receiptLedgerProblems over rows a session start has not yet authenticated (sessionStartMark.ts).
- * The rows before them were checked when the start's mark was recorded; a workspace with a receipt authority takes the
- * full check instead.
- */
-export function unboundReceiptRowProblems(workspace: string, snapshot: ReceiptSqlSnapshot): string[] | null {
-  try { if (readReceiptAuthorityState(workspace) !== null) return null; } catch { return null; }
-  try { assertNoUnboundReceiptAuthority(snapshot); return []; }
-  catch { return ["receipt authority or signed SQL receipt prefix is unreadable, invalid or not admitted"]; }
-}
 /** Bound admission includes zero-row boundaries and every receipt-bearing row; legacy math is unchanged. */
 export function receiptLedgerProblems(ledger: ReceiptSqlReader, trust?: TrustContext): string[] {
   try {
@@ -106,23 +111,40 @@ export function receiptLedgerProblems(ledger: ReceiptSqlReader, trust?: TrustCon
       const snapshot = ledger.db.inTransaction ? readUnboundReceiptSqlSnapshot(ledger) : ledger.db.transaction(readUnboundReceiptSqlSnapshot)(ledger);
       assertNoUnboundReceiptAuthority(snapshot); return [];
     }
-    const snapshot = readReceiptSqlSnapshot(ledger), context = trust ?? loadTrustContext();
-    verifyReceiptSqlMath(ledger.workspace, snapshot, state);
-    for (const grant of state.chain) {
-      assertKeyNotRevoked(ledger.workspace, true, grant.signed.authority.issuerKeyId, "receipt");
-      assertKeyNotRevoked(ledger.workspace, true, grant.signed.authority.childKeyId, "receipt");
-      admitReceiptGrant(grant, context, grant.signed.authority.notBefore);
-    }
-    for (const stream of RECEIPT_STREAMS) for (const [index, row] of rowsFor(snapshot, stream).entries()) {
-      const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
-      if (stream === "sqlite-evidence" && !(RECEIPT_AUTHORITY_META in meta)) continue;
-      const grant = receiptAuthorityAt(state, stream, index + 1); if (grant) admitReceiptGrant(grant, context, row.ts);
-    }
+    const snapshot = readReceiptSqlSnapshot(ledger);
+    boundReceiptProblems(ledger.workspace, state, snapshot, wholeSnapshot(snapshot), trust ?? loadTrustContext());
     return [];
-  } catch (error) {
-    // Only the fixed admission verdict is named; other messages can echo stored row content.
-    const message = error instanceof Error ? error.message : "";
-    const verdict = /^receipt authority (issuer|child) [a-z-]+$/.test(message) ? `: ${message}` : "";
-    return [`receipt authority or signed SQL receipt prefix is unreadable, invalid or not admitted${verdict}`];
+  } catch (error) { return [receiptProblemText(error)]; }
+}
+
+/** Bound receipt math and admission over `snapshot`'s rows, which start where `window` says. Throws a refusal. */
+function boundReceiptProblems(workspace: string, state: ReceiptAuthorityState, snapshot: ReceiptSqlSnapshot, window: ReceiptSqlWindow, context: TrustContext): void {
+  verifyReceiptSqlMath(workspace, snapshot, state, window);
+  for (const grant of state.chain) {
+    assertKeyNotRevoked(workspace, true, grant.signed.authority.issuerKeyId, "receipt");
+    assertKeyNotRevoked(workspace, true, grant.signed.authority.childKeyId, "receipt");
+    admitReceiptGrant(grant, context, grant.signed.authority.notBefore);
   }
+  for (const stream of RECEIPT_STREAMS) for (const [index, row] of rowsFor(snapshot, stream).entries()) {
+    const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+    if (stream === "sqlite-evidence" && !(RECEIPT_AUTHORITY_META in meta)) continue;
+    const grant = receiptAuthorityAt(state, stream, window.from[stream].count + index + 1); if (grant) admitReceiptGrant(grant, context, row.ts);
+  }
+}
+
+/** receiptLedgerProblems over the rows after an earlier pass's positions (a session start's verified mark): the same checks and text. */
+export function receiptRowProblemsFrom(workspace: string, snapshot: ReceiptSqlSnapshot, window: ReceiptSqlWindow, trust: TrustContext): string[] {
+  try {
+    const state = readReceiptAuthorityState(workspace);
+    if (state === null) assertNoUnboundReceiptAuthority(snapshot);
+    else boundReceiptProblems(workspace, state, snapshot, window, trust);
+    return [];
+  } catch (error) { return [receiptProblemText(error)]; }
+}
+
+function receiptProblemText(error: unknown): string {
+  // Only the fixed admission verdict is named; other messages can echo stored row content.
+  const message = error instanceof Error ? error.message : "";
+  const verdict = /^receipt authority (issuer|child) [a-z-]+$/.test(message) ? `: ${message}` : "";
+  return `receipt authority or signed SQL receipt prefix is unreadable, invalid or not admitted${verdict}`;
 }

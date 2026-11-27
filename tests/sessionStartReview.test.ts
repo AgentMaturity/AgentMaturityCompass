@@ -1,0 +1,226 @@
+/**
+ * Regression tests from the independent review of the session start check (lanes-1118/review-ledger/REVIEW.md):
+ * F5 the refusal-record dedupe counts only authenticated, not future-dated rows and keys on every finding; F6 a session
+ * this machine saw sealed (or recorded) that lost its seal (or record) refuses the start, as `amc verify` does; F8 a
+ * mark dated in the future is replaced after a full pass under the current clock, and an incremental pass never moves it.
+ */
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { initWorkspace } from "../src/workspace.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
+import { highWaterPath } from "../src/keys/highWater.js";
+import * as highWater from "../src/keys/highWater.js";
+import { SessionService } from "../src/session/sessionService.js";
+import { lastFullStartReason, lastStartVerification, verifySessionStartHistory } from "../src/session/sessionStartMark.js";
+import { workspaceSelfTrust } from "../src/trust/trustContext.js";
+import { lockVault } from "../src/vault/vault.js";
+import { sha256Hex } from "../src/utils/hash.js";
+
+const OPEN = { agentId: "default", harnessVersion: "review", compositionDigest: "c", policyDigest: "p" };
+const roots: string[] = [];
+afterEach(() => {
+  vi.useRealTimers(); vi.restoreAllMocks();
+  for (const root of roots.splice(0)) { lockVault(join(root, "workspace")); rmSync(root, { recursive: true, force: true }); }
+  vi.unstubAllEnvs();
+});
+
+function workspaceAt(): string {
+  const root = mkdtempSync(join(tmpdir(), "amc-start-review-")), home = join(root, "home"), workspace = join(root, "workspace");
+  roots.push(root); mkdirSync(home, { mode: 0o700 });
+  vi.stubEnv("HOME", home); vi.stubEnv("AMC_HOME", home); vi.stubEnv("AMC_VAULT_PASSPHRASE", `review-${randomUUID()}`);
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints")); vi.stubEnv("AMC_NO_SIGN", "0");
+  vi.stubEnv("AMC_SESSION_STORE", "sqlite"); vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", "");
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  return workspace;
+}
+
+function startAndClose(workspace: string): string {
+  const session = new SessionService(workspace);
+  try { session.open(OPEN); } catch (error) { session.disposeWithoutClosing(); throw error; }
+  session.close({ reason: "completed" });
+  return session.sessionId;
+}
+
+function refusal(open: () => unknown): Error {
+  try { open(); } catch (error) { return error as Error; }
+  throw new Error("the session start was not refused");
+}
+
+function controlSession(workspace: string, name = `control-${randomUUID()}`): string {
+  const ledger = openLedger(workspace);
+  try {
+    ledger.startSession({ sessionId: name, runtime: "unknown", binaryPath: "review", binarySha256: sha256Hex("review") });
+    const id = ledger.appendEvidence({ sessionId: name, runtime: "unknown", eventType: "audit", payload: "control", payloadExt: "txt", inline: true, meta: { auditType: "REVIEW_CONTROL" } });
+    ledger.sealSession(name);
+    return id;
+  } finally { ledger.close(); }
+}
+
+/** Raw SQL with every trigger lifted and put back: what a workspace writer without keys can do. */
+function raw(workspace: string, run: (db: Database.Database) => void): void {
+  const db = new Database(join(workspace, ".amc", "evidence.sqlite"));
+  try {
+    const triggers = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'").all() as Array<{ name: string; sql: string }>;
+    for (const trigger of triggers) db.exec(`DROP TRIGGER "${trigger.name}"`);
+    try { run(db); } finally { for (const trigger of triggers) db.exec(trigger.sql); }
+  } finally { db.close(); }
+}
+
+const check = (workspace: string) => verifySessionStartHistory(workspace, workspaceSelfTrust(workspace));
+const verify = (workspace: string) => verifyLedgerIntegrity(workspace, { trust: workspaceSelfTrust(workspace), sessionQuarantine: true });
+const refusalRows = (workspace: string) => {
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    return ledger.getAllEvents().filter(event => JSON.parse(event.meta_json).auditType === "SESSION_START_REFUSED" && event.writer_sig !== "planted")
+      .map(event => JSON.parse(event.payload_inline ?? "{}") as Record<string, unknown>);
+  } finally { ledger.close(); }
+};
+
+describe("F5: the refusal-record dedupe", () => {
+  test("a planted, unsigned refusal row dated a year ahead does not silence the record of a real refusal", () => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    const damaged = controlSession(workspace);
+    raw(workspace, db => db.prepare("UPDATE evidence_events SET writer_sig = '00' WHERE id = ?").run(damaged));
+    const first = refusal(() => startAndClose(workspace));
+    const recorded = refusalRows(workspace);
+    expect(recorded).toHaveLength(1);
+    const planted = { ...recorded[0], sessionId: "planted" };
+    raw(workspace, db => {
+      const last = db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid DESC LIMIT 1").pluck().get() as string;
+      db.prepare(`INSERT INTO evidence_events (id, ts, session_id, runtime, event_type, payload_path, payload_inline, payload_sha256, meta_json, prev_event_hash, event_hash, writer_sig)
+        VALUES (?, ?, 'planted', 'unknown', 'audit', NULL, ?, ?, ?, ?, ?, 'planted')`).run(randomUUID(), Date.now() + 365 * 86_400_000, JSON.stringify(planted),
+        sha256Hex(JSON.stringify(planted)), JSON.stringify({ auditType: "SESSION_START_REFUSED" }), last, "f".repeat(64));
+    });
+    // An hour later the genuine refusal is recorded again: the planted future row does not count.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 2 * 3_600_000);
+    refusal(() => startAndClose(workspace));
+    expect(refusalRows(workspace)).toHaveLength(2);
+    expect(first.message).toContain(`Event ${damaged} writer signature invalid`);
+  });
+
+  test("a refusal with a different set of findings is recorded even when its first finding is the same", () => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    const first = controlSession(workspace), second = controlSession(workspace);
+    raw(workspace, db => db.prepare("UPDATE evidence_events SET writer_sig = '00' WHERE id = ?").run(first));
+    refusal(() => startAndClose(workspace));
+    raw(workspace, db => db.prepare("UPDATE evidence_events SET writer_sig = '00' WHERE id = ?").run(second));
+    refusal(() => startAndClose(workspace));
+    const rows = refusalRows(workspace);
+    expect(rows).toHaveLength(2);
+    expect(rows.map(row => row.firstFailure)).toEqual([`Event ${first} writer signature invalid`, `Event ${first} writer signature invalid`]);
+    expect(new Set(rows.map(row => row.findingsSha256)).size).toBe(2);
+  });
+});
+
+describe("F6: what this machine saw sealed or recorded", () => {
+  test("a closed native session this machine saw sealed, whose seal was stripped, refuses the start as amc verify does", () => {
+    const workspace = workspaceAt();
+    const sealed = startAndClose(workspace);
+    startAndClose(workspace);
+    raw(workspace, db => db.prepare("UPDATE sessions SET session_seal_sig = NULL, session_final_event_hash = NULL, ended_ts = NULL WHERE session_id = ?").run(sealed));
+    const expected = `Session ${sealed} was sealed when this machine last verified the store, and its seal is gone`;
+    expect(check(workspace).chain.errors).toContain(expected);
+    expect(refusal(() => startAndClose(workspace)).message).toContain(expected);
+    expect(verify(workspace).ok).toBe(false);
+  });
+
+  test("a deleted record of an open session this machine saw refuses the incremental start", () => {
+    const workspace = workspaceAt();
+    const open = new SessionService(workspace);
+    open.open(OPEN);
+    startAndClose(workspace);
+    raw(workspace, db => db.prepare("DELETE FROM sessions WHERE session_id = ?").run(open.sessionId));
+    const verdict = check(workspace);
+    expect(lastStartVerification().mode).toBe("incremental");
+    expect(verdict.chain.errors).toContain(`Session ${open.sessionId} had a record when this machine last verified the store, and its record is gone`);
+    expect(verify(workspace).ok).toBe(false);
+    open.disposeWithoutClosing();
+  });
+
+  test("a deleted sealed record this machine saw, whose rows remain, refuses the full start that the changed sealed records force", () => {
+    const workspace = workspaceAt();
+    const name = `recorded-${randomUUID()}`;
+    controlSession(workspace, name);
+    startAndClose(workspace);
+    raw(workspace, db => db.prepare("DELETE FROM sessions WHERE session_id = ?").run(name));
+    const verdict = check(workspace);
+    expect(lastStartVerification().mode).toBe("full");
+    expect(lastFullStartReason()).toBe("sealed-records-changed");
+    expect(verdict.chain.errors).toContain(`Session ${name} had a record when this machine last verified the store, and its record is gone`);
+    expect(verify(workspace).ok).toBe(false);
+  });
+
+  test("without an earlier verification on this machine, a lost record is an eligible orphan: the start names it and proceeds, as the C16 design and docs say", () => {
+    const workspace = workspaceAt();
+    const name = `unknown-${randomUUID()}`;
+    controlSession(workspace, name);
+    raw(workspace, db => db.prepare("DELETE FROM sessions WHERE session_id = ?").run(name));
+    const verdict = check(workspace);
+    expect(verdict.chain.ok).toBe(true);
+    expect(verdict.sessions.orphans?.map(orphan => orphan.sessionId)).toEqual([name]);
+    expect(verify(workspace).ok).toBe(false);
+  });
+});
+
+describe("F8: a mark dated in the future", () => {
+  test("a full pass under the current clock replaces it, says so once, and the next start is incremental again", () => {
+    const workspace = workspaceAt();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const real = Date.now();
+    vi.setSystemTime(real + 3 * 86_400_000);
+    startAndClose(workspace);
+    vi.setSystemTime(real);
+    const said = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    expect(check(workspace).chain.ok).toBe(true);
+    expect(lastStartVerification().mode).toBe("full");
+    expect(lastFullStartReason()).toBe("clock-ahead");
+    expect(said.mock.calls.map(([text]) => String(text)).filter(text => text.includes("dated")).join("")).toMatch(/was recorded \d+ h ahead of this clock/);
+    said.mockClear();
+    expect(check(workspace).chain.ok).toBe(true);
+    expect(lastStartVerification().mode).toBe("incremental");
+    expect(said.mock.calls.map(([text]) => String(text)).some(text => text.includes("dated"))).toBe(false);
+  });
+
+  test("an incremental pass never lowers or re-dates a mark", () => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    controlSession(workspace);
+    const raised = vi.spyOn(highWater, "recordHighWater");
+    expect(check(workspace).chain.ok).toBe(true);
+    expect(lastStartVerification().mode).toBe("incremental");
+    const keys = raised.mock.calls.map(([key]) => key);
+    expect(keys.some(key => key.includes(":clock"))).toBe(false);
+    expect(keys.some(key => key.endsWith(":full"))).toBe(false);
+    const state = JSON.parse(readFileSync(highWaterPath(), "utf8")) as { entries: Record<string, { sequence: number }> };
+    for (const [key, entry] of Object.entries(state.entries)) if (key.startsWith("session-start-verified-v2:") && key.endsWith(":full")) expect(entry.sequence).toBeLessThanOrEqual(Date.now());
+  });
+});
+
+describe("start versus amc verify over the review tamper set", () => {
+  test.each([
+    ["a sealed session's seal stripped", (workspace: string, ids: { sealed: string; recorded: string; row: string }) =>
+      raw(workspace, db => db.prepare("UPDATE sessions SET session_seal_sig = NULL, session_final_event_hash = NULL, ended_ts = NULL WHERE session_id = ?").run(ids.sealed))],
+    ["a recorded session's record deleted", (workspace: string, ids: { sealed: string; recorded: string; row: string }) =>
+      raw(workspace, db => db.prepare("DELETE FROM sessions WHERE session_id = ?").run(ids.recorded))],
+    ["a row's signature damaged after the mark", (workspace: string, ids: { sealed: string; recorded: string; row: string }) =>
+      raw(workspace, db => db.prepare("UPDATE evidence_events SET writer_sig = '00' WHERE id = ?").run(ids.row))]
+  ])("%s: the start refuses whenever amc verify refuses", (_name, tamper) => {
+    const workspace = workspaceAt();
+    const recorded = `recorded-${randomUUID()}`;
+    controlSession(workspace, recorded);
+    const sealed = startAndClose(workspace);
+    startAndClose(workspace);
+    const row = controlSession(workspace);
+    tamper(workspace, { sealed, recorded, row });
+    expect(verify(workspace).ok).toBe(false);
+    expect(check(workspace).chain.ok).toBe(false);
+  });
+});

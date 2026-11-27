@@ -30,6 +30,9 @@ function outcome(row: OutcomeEvent, errors: string[]): DelegationRow {
   return { id: row.outcome_event_id, ts: row.ts, hash: row.event_hash, previousHash: row.prev_event_hash, signature: row.signature, metaJson: row.meta_json };
 }
 
+/** The row mappers, with their hash recomputation, for the windowed pass (operationalLedgerWindow.ts). */
+export { evidence as delegationRowOfEvidence, outcome as delegationRowOfOutcome };
+
 /** Exact local purpose history; the pre-P1-08 branch retains its existing role-history behavior. Internal only. */
 export function localLedgerRowKeys(workspace: string): string[] {
   if (!keysetDeclared(workspace)) return getPublicKeyHistory(workspace, "monitor");

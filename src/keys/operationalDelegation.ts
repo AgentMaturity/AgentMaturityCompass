@@ -58,25 +58,82 @@ export function operationalDelegationChain(currentBytes: Buffer, archived: (sha2
 }
 
 /**
+ * What a pass over the global prefixes accumulates: each stream's row count and last hash, and every
+ * `(delegation, useSequence)` it has seen. A canonical function of the rows only (sessionStartMark.ts carries it).
+ */
+export interface OperationalCarry {
+  readonly streams: Readonly<Record<DelegationStream, { readonly count: number; readonly head: string }>>;
+  /** Per delegation sha256, every useSequence seen, ascending. */
+  readonly used: Readonly<Record<string, readonly number[]>>;
+}
+const genesisOf = (stream: DelegationStream) => stream === "sqlite-outcome" ? "GENESIS_OUTCOME" : "GENESIS";
+export const EMPTY_OPERATIONAL_CARRY: OperationalCarry = {
+  streams: { "sqlite-evidence": { count: 0, head: "GENESIS" }, "jsonl-evidence": { count: 0, head: "GENESIS" }, "sqlite-outcome": { count: 0, head: "GENESIS_OUTCOME" } },
+  used: {}
+};
+
+function rowMarker(row: DelegationRow): ReturnType<typeof delegationRowMarkerSchema.parse> | null {
+  try { return delegationRowMarkerSchema.parse((JSON.parse(row.metaJson) as Record<string, unknown>)[DELEGATION_META]); } catch { return null; }
+}
+
+/** The grant whose epoch covers 1-based position `position` of `stream`, as both passes select it. */
+function grantAt(chain: readonly OperationalGrant[], stream: DelegationStream, position: number): OperationalGrant | undefined {
+  let found: OperationalGrant | undefined;
+  for (const grant of chain) if (grant.statement.scope.starts[stream].count < position) found = grant;
+  return found;
+}
+
+/**
+ * The carry after `rows` (the rows after `carry`'s positions), whatever their validity: verification is separate. A
+ * useSequence counts only on a row whose epoch has a delegation and whose marker names it, as verifyOperationalRowsFrom
+ * records it.
+ */
+export function foldOperationalCarry(chain: readonly OperationalGrant[], carry: OperationalCarry, rows: DelegationRows): OperationalCarry {
+  const used = new Map(Object.entries(carry.used).map(([sha, list]) => [sha, new Set(list)]));
+  const streams = { ...carry.streams };
+  for (const stream of DELEGATION_STREAMS) {
+    const added = rows[stream], from = carry.streams[stream];
+    if (added.length) streams[stream] = { count: from.count + added.length, head: added.at(-1)!.hash };
+    for (const [index, row] of added.entries()) {
+      const grant = grantAt(chain, stream, from.count + index + 1), marker = grant ? rowMarker(row) : null;
+      if (grant && marker !== null && marker.sha256 === grant.sha256) used.set(marker.sha256, (used.get(marker.sha256) ?? new Set()).add(marker.useSequence));
+    }
+  }
+  return { streams, used: Object.fromEntries([...used].sort(([x], [y]) => x.localeCompare(y)).map(([sha, set]) => [sha, [...set].sort((x, y) => x - y)])) };
+}
+
+/**
  * Whole global prefixes only, including all three streams. Existing callers must also recompute every row hash.
  * A subset must never be padded with empty streams: signed start counts and heads below deliberately refuse it.
  */
 export function verifyOperationalRows(chain: readonly OperationalGrant[], rows: DelegationRows,
   legacyPublicKeyPems: readonly string[], trust: TrustContext): { errors: string[]; uses: ReadonlyMap<string, number> } {
+  return verifyOperationalRowsFrom(chain, rows, legacyPublicKeyPems, trust, EMPTY_OPERATIONAL_CARRY,
+    (stream, count) => rows[stream][count - 1]?.hash);
+}
+
+/**
+ * The same checks over the rows after `carry`'s positions, as a whole pass would reach them: the global chains
+ * continue from the carried heads, a repeated useSequence is refused against every one already seen, and each signed
+ * cutover head is looked up by its position (`headAt`), before or after the carried point.
+ */
+export function verifyOperationalRowsFrom(chain: readonly OperationalGrant[], rows: DelegationRows, legacyPublicKeyPems: readonly string[],
+  trust: TrustContext, carry: OperationalCarry, headAt: (stream: DelegationStream, count: number) => string | undefined): { errors: string[]; uses: ReadonlyMap<string, number> } {
   const errors = boundaryProblems(chain, trust);
-  const uses = new Map<string, number>();
-  const indices = new Set<string>();
+  const uses = new Map(Object.entries(carry.used).map(([sha, list]) => [sha, list.at(-1) ?? 0]));
+  const indices = new Set(Object.entries(carry.used).flatMap(([sha, list]) => list.map(sequence => `${sha}:${sequence}`)));
   for (const stream of DELEGATION_STREAMS) {
     const prefix = rows[stream];
-    const genesis = stream === "sqlite-outcome" ? "GENESIS_OUTCOME" : "GENESIS";
+    const genesis = genesisOf(stream), from = carry.streams[stream];
     for (const grant of chain) {
       const start = grant.statement.scope.starts[stream];
-      const head = start.count === 0 ? genesis : prefix[start.count - 1]?.hash;
+      const head = start.count === 0 ? genesis : headAt(stream, start.count);
       if (head !== start.head) errors.push(`${stream}: signed delegation cutover is absent from this prefix`);
     }
-    let previous = genesis;
+    let previous = from.head;
     let grantIndex = -1;
-    for (const [offset, row] of prefix.entries()) {
+    for (const [index, row] of prefix.entries()) {
+      const offset = from.count + index;
       if (row.previousHash !== previous) errors.push(`${stream} ${row.id}: previous hash mismatch`);
       previous = row.hash;
       while ((chain[grantIndex + 1]?.statement.scope.starts[stream].count ?? Infinity) < offset + 1) grantIndex++;
@@ -87,8 +144,7 @@ export function verifyOperationalRows(chain: readonly OperationalGrant[], rows: 
         }
         continue;
       }
-      let marker: ReturnType<typeof delegationRowMarkerSchema.parse> | null = null;
-      try { marker = delegationRowMarkerSchema.parse((JSON.parse(row.metaJson) as Record<string, unknown>)[DELEGATION_META]); } catch { /* refused below */ }
+      const marker = rowMarker(row);
       if (marker === null || marker.sha256 !== grant.sha256) {
         errors.push(`${stream} ${row.id}: current scoped delegation marker missing or mismatched`);
         continue; // No raw-signature fallback, even if the legacy key and delegate are identical.
