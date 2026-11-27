@@ -181,7 +181,7 @@ describe("provider-bound session start verified mark", () => {
     const carried = currentSummary();
     const ledger = openLedger(workspace, { readonly: true });
     let fresh: ReturnType<typeof startSummaryOf>;
-    try { fresh = startSummaryOf(workspace, ledger); } finally { ledger.close(); }
+    try { fresh = startSummaryOf(workspace, ledger, 0); } finally { ledger.close(); }
     expect(carried).toEqual(fresh);
     expect(fresh.operational?.carry.used).not.toEqual({});
     expect(full(workspace)).toEqual({ ok: true, errors: [] });
@@ -196,7 +196,7 @@ describe("provider-bound session start verified mark", () => {
     expect(check(workspace).chain.ok).toBe(true);
     expect(lastStartVerification().mode).toBe("incremental");
     const ledger = openLedger(workspace, { readonly: true });
-    try { expect(currentSummary()).toEqual(startSummaryOf(workspace, ledger)); } finally { ledger.close(); }
+    try { expect(currentSummary()).toEqual(startSummaryOf(workspace, ledger, 0)); } finally { ledger.close(); }
     expect(Object.keys(currentSummary()!.operational!.carry.used)).toHaveLength(2);
   });
 });

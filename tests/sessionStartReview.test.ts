@@ -5,7 +5,7 @@
  * mark dated in the future is replaced after a full pass under the current clock, and an incremental pass never moves it.
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -19,8 +19,12 @@ import { SessionService } from "../src/session/sessionService.js";
 import { lastFullStartReason, lastStartVerification, verifySessionStartHistory } from "../src/session/sessionStartMark.js";
 import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { lockVault } from "../src/vault/vault.js";
+import { saveStartSummary, StartSummaryInvalid } from "../src/session/sessionStartSummary.js";
+import { acceptOlderLedgerHead } from "../src/session/ledgerHeadAcceptance.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
+import { oneLineText } from "../src/utils/terminalEscape.js";
 
 const OPEN = { agentId: "default", harnessVersion: "review", compositionDigest: "c", policyDigest: "p" };
 const roots: string[] = [];
@@ -188,6 +192,83 @@ describe("F6: what this machine saw sealed or recorded", () => {
     expect(verdict.chain.ok).toBe(true);
     expect(verdict.sessions.orphans?.map(orphan => orphan.sessionId)).toEqual([name]);
     expect(verify(workspace).ok).toBe(false);
+  });
+});
+
+describe("the start summary: digests, save-time validation, and a pointer independent of the mark key", () => {
+  test("an over-long session id is kept by digest, and losing its record is still detected", () => {
+    const workspace = workspaceAt();
+    const long = `long-${"x".repeat(600)}`;
+    controlSession(workspace, long);
+    startAndClose(workspace);
+    raw(workspace, db => db.prepare("DELETE FROM sessions WHERE session_id = ?").run(long));
+    // The id is shown as one line of bounded length (oneLineText), as every finding names it.
+    expect(check(workspace).chain.errors).toEqual([`Session ${oneLineText(long)} had a record when this machine last verified the store, and its record is gone`]);
+  });
+
+  test("a summary that would not read back is refused at save", () => {
+    expect(() => saveStartSummary({ v: 1, streams: { evidence: { count: 1, head: "GENESIS" }, outcome: { count: 0, head: "GENESIS_OUTCOME" } },
+      sessions: { recorded: ["not-a-digest"], sealed: [] }, headEpoch: 0, operational: null })).toThrow(StartSummaryInvalid);
+  });
+
+  test("a corrupt summary where one was recorded is reported and refuses the full start", () => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    const dir = join(highWaterPath(), "..", "session-start");
+    for (const file of readdirSync(dir)) writeFileSync(join(dir, file), "{ corrupt");
+    const verdict = check(workspace);
+    expect(lastStartVerification().mode).toBe("full");
+    expect(verdict.chain.errors[0]).toMatch(/^This machine's record of the store at its last verified start cannot be read, so sessions lost since cannot be checked\./);
+  });
+
+  test("after a person accepts an older head, sessions it dropped are named once and sessions start again", async () => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    const backup = join(workspace, "..", "evidence-backup.sqlite"), live = join(workspace, ".amc", "evidence.sqlite");
+    const copy = openLedger(workspace, { readonly: true });
+    try { copy.db.exec(`VACUUM INTO '${backup}'`); } finally { copy.close(); }
+    startAndClose(workspace); startAndClose(workspace);
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${live}${suffix}`, { force: true });
+    copyFileSync(backup, live);
+    expect(refusal(() => startAndClose(workspace)).message).toContain("amc session accept-head");
+    clearAgentMarkersForTest();
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+    // The passphrase is typed at accept-head's own prompt, never taken from the environment.
+    const typed = process.env.AMC_VAULT_PASSPHRASE!;
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    try { expect(await acceptOlderLedgerHead(workspace, "restored the backup on purpose", async () => true, { ask: async () => typed })).not.toBeNull(); }
+    finally { if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else delete (process.stdin as { isTTY?: boolean }).isTTY; vi.stubEnv("AMC_VAULT_PASSPHRASE", typed); }
+    const said = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    expect(startAndClose(workspace)).toMatch(/^[0-9a-f-]{36}$/);
+    expect(said.mock.calls.map(([text]) => String(text)).join("")).toMatch(/Accepted older head: 1 session\(s\) this machine had seen are no longer in the evidence\./);
+    said.mockClear();
+    startAndClose(workspace);
+    expect(said.mock.calls.map(([text]) => String(text)).join("")).not.toContain("Accepted older head");
+  });
+
+  test("a session deleted before a trust change is still detected", () => {
+    const workspace = workspaceAt();
+    const name = `recorded-${randomUUID()}`;
+    controlSession(workspace, name);
+    startAndClose(workspace);
+    raw(workspace, db => db.prepare("DELETE FROM sessions WHERE session_id = ?").run(name));
+    const changed = { ...workspaceSelfTrust(workspace) };
+    const trust = { ...changed, distrust: [...changed.distrust, { keyId: "a".repeat(64), distrustedFrom: null, reason: "unspecified" as const, note: "unrelated", source: "test" }] };
+    expect(verifySessionStartHistory(workspace, trust).chain.errors).toContain(`Session ${name} had a record when this machine last verified the store, and its record is gone`);
+    expect(lastStartVerification().mode).toBe("full");
+  });
+
+  test("a session deleted before a clock epoch change is still detected", () => {
+    const workspace = workspaceAt();
+    const name = `recorded-${randomUUID()}`;
+    controlSession(workspace, name);
+    startAndClose(workspace);
+    raw(workspace, db => db.prepare("DELETE FROM sessions WHERE session_id = ?").run(name));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() - 3 * 86_400_000); // the marks now read as dated in the future
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    expect(check(workspace).chain.errors).toContain(`Session ${name} had a record when this machine last verified the store, and its record is gone`);
   });
 });
 
