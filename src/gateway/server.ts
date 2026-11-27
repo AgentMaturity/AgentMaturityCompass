@@ -50,8 +50,7 @@ import { droppedKeyNote, leaseHint, upstreamFailure } from "./gatewayHints.js";
 import { createPreAuthAuditLimiter, type PreAuthAuditLimiter } from "./preAuthAudit.js";
 import { killSwitchDenial, killSwitchEgressDenial } from "../runtime/killSwitch.js";
 import { replyStopInfo } from "./replyStop.js";
-import { managedGatewayModelRefusal, managedModelsAllowActive, managedProxyHostRefusal } from "../managed/managedFloorMerge.js";
-import { HOP_BY_HOP_HEADERS } from "../managed/managedGatewayRules.js";
+import { dropHopByHopUnderFloor, forwardFloorRefused, proxyFloorRefused } from "./gatewayManagedFloor.js";
 export interface StartGatewayOptions {
   workspace: string;
   workspaceId?: string;
@@ -651,14 +650,6 @@ function createProxyServer(params: {
     params.appendEvidence({ eventType: "gateway", payload: JSON.stringify(row), meta: { ...row, ...meta, proxyMode: true, trustTier: "OBSERVED" } });
   };
   // A client outside the allow list, over HTTP or CONNECT: refused, with a bounded NETWORK_EGRESS_BLOCKED audit.
-  // Review M4-3: under the floor's models.allow, model-provider hosts (or every host) are refused before any lookup.
-  const proxyFloorRefused = (requestId: string, agentId: string, host: string): boolean => {
-    const refusal = managedProxyHostRefusal(host);
-    if (refusal === null) return false;
-    const row = { ...refusal.row, request_id: requestId, agentId, proxyMode: true };
-    params.appendEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: { ...row, trustTier: "OBSERVED" } });
-    return true;
-  };
   const clientRefused = (requestId: string, clientIp: string): boolean => {
     if (ipAllowedByCidrs(clientIp, params.allowedCidrs ?? [])) return false;
     if (params.preAuthAudit.shouldAudit(clientIp, "NETWORK_EGRESS_BLOCKED")) {
@@ -744,7 +735,7 @@ function createProxyServer(params: {
 
     const host = targetUrl.hostname;
     const port = Number(targetUrl.port || (targetUrl.protocol === "https:" ? 443 : 80));
-    if (proxyFloorRefused(requestId, proxyAgentId, host)) { res.writeHead(403, { "content-type": "text/plain" }).end("blocked by the organisation floor (models.allow)"); return; }
+    if (proxyFloorRefused(params.appendEvidence, requestId, proxyAgentId, host)) { res.writeHead(403, { "content-type": "text/plain" }).end("blocked by the organisation floor (models.allow)"); return; }
     // A host outside the allowlist is refused before any DNS query; a listed one is resolved now and checked by address.
     const egress = await hostAllowed(params, host);
     if (!egress.decision.allowed) {
@@ -901,7 +892,7 @@ function createProxyServer(params: {
       clientSocket.destroy();
       return;
     }
-    if (proxyFloorRefused(requestId, proxyAgentId, host)) { clientSocket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); clientSocket.destroy(); return; }
+    if (proxyFloorRefused(params.appendEvidence, requestId, proxyAgentId, host)) { clientSocket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); clientSocket.destroy(); return; }
     clientSocket.on("error", () => clientSocket.destroy()); // the client may fail while the target resolves
     const egress = await hostAllowed(params, host);
     if (!egress.decision.allowed) {
@@ -1287,9 +1278,8 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         return;
       }
       // HP-22 phase 2: the organisation floor's models.allow on the provider, origin and body model this request is sent with.
-      const managedRefusal = managedGatewayModelRefusal(upstreamConfigured.providerId ?? route.upstream, targetUrl.href, requestBody, Object.keys(req.headers),
-        { method, basePath: upstreamUrl.pathname, rawRequestPath: req.url ?? "" });
-      if (managedRefusal) { const row = { ...managedRefusal.row, request_id: requestId, agentId: attributedAgentId }; appendEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row }); res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: managedRefusal.reason })); return; }
+      if (forwardFloorRefused(appendEvidence, res, { providerId: upstreamConfigured.providerId ?? route.upstream, url: targetUrl.href, body: requestBody,
+        headerNames: Object.keys(req.headers), method, basePath: upstreamUrl.pathname, rawRequestPath: req.url ?? "", requestId, agentId: attributedAgentId })) return;
 
       const outboundHeaders = normalizeResponseHeaders(req.headers);
       delete outboundHeaders.host;
@@ -1298,7 +1288,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       delete outboundHeaders["x-amc-agent-id"];
       delete outboundHeaders["x-amc-workorder-id"];
       delete outboundHeaders["x-amc-client-process"];
-      if (managedModelsAllowActive()) for (const name of HOP_BY_HOP_HEADERS) delete outboundHeaders[name]; // review M4-4: listed headers only
+      dropHopByHopUnderFloor(outboundHeaders);
       const strippedAuth = stripAgentProvidedCredentials(
         outboundHeaders,
         targetUrl,

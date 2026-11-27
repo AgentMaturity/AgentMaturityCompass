@@ -5,9 +5,11 @@ import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { requireWorkspaceTrust, suppliedTrustConsent } from "../security/workspaceTrust.js";
 import { NativeTaskServiceError, type NativeTaskSteerResult } from "./nativeTaskTypes.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
-import { turnFailureWords, withdrawalWords, type Withdrawal } from "./nativeResidency.js";
+import { nativeTurnFailure, nativeTurnFailureWords, turnFailureWords, withdrawalWords, type TurnFailure, type Withdrawal } from "./nativeResidency.js";
 import { readNativeTaskProjection } from "./nativeTaskProjection.js";
 import type { PersonWait } from "../acp/acpRuntimeContracts.js";
+import type { AMCNativeClientOptions } from "../sdk/nativeAgentClient.js";
+import { bindStudioPersonWaitCheck } from "../sdk/nativeSdkLaunch.js";
 
 /** How long a steer request waits for the agent to read the text before it answers "pending". */
 const STEER_ANSWER_MS = 10_000;
@@ -59,7 +61,7 @@ export const lifetimeStopWords = (result: Withdrawal): string => ["Studio stoppe
  * (a fresh authenticated projection, never a cached view) and withdraw each, so a grant arriving later is not a grant for
  * an action nobody is asking about. Returns what was withdrawn; one already settled is left and not counted.
  */
-export function withdrawStrandedApprovals(workspace: string, sessionId: string | null | undefined, agentId: string): Withdrawal {
+function withdrawStrandedApprovals(workspace: string, sessionId: string | null | undefined, agentId: string): Withdrawal {
   if (!sessionId) return { withdrawn: [] };
   let approvals: readonly { readonly approvalRequestId: string }[];
   try {
@@ -76,7 +78,7 @@ export function withdrawStrandedApprovals(workspace: string, sessionId: string |
 }
 
 /** Both passes of one stop together: what the failed turn withdrew and what the stop withdrew after it. */
-export const joinWithdrawals = (a: Withdrawal | undefined, b: Withdrawal): Withdrawal => a?.withdrawalUnread || b.withdrawalUnread ? { withdrawalUnread: true }
+const joinWithdrawals = (a: Withdrawal | undefined, b: Withdrawal): Withdrawal => a?.withdrawalUnread || b.withdrawalUnread ? { withdrawalUnread: true }
   : { withdrawn: [...(a?.withdrawn ?? []), ...(b.withdrawn ?? [])] };
 
 /**
@@ -90,4 +92,42 @@ export function sessionWaitJustified(workspace: string, sessionId: string | null
     return readNativeTaskProjection(workspace, sessionId, agentId).approvals
       .some(approval => approval.approvalRequestId === wait.approvalRequestId && approval.status === "PENDING" && approval.expiresTs === wait.expiresTs);
   } catch { return false; }
+}
+
+/** Who a task is, for its withdrawals: the workspace, the task's session (none before it opened) and its agent. */
+interface TaskRef { readonly workspace: string; readonly sessionId: string | null | undefined; readonly agentId: string }
+
+/**
+ * Review M1-4, a turn that failed with an error: withdraw from a fresh read, and the task's words and the failure to keep
+ * (with what was withdrawn), or no kept failure for an error that has no fixed words.
+ */
+export function failedTurnOutcome(task: TaskRef, error: unknown, revision: number): { readonly withdrawal: Withdrawal; readonly failure: TurnFailure | null; readonly error: string } {
+  const withdrawal = withdrawStrandedApprovals(task.workspace, task.sessionId, task.agentId);
+  const turnFailure = nativeTurnFailure(error, revision), failure = turnFailure && { ...turnFailure, ...withdrawal };
+  const words = failure ? turnFailureWords(failure)
+    : `${error instanceof NativeTaskServiceError ? error.message : nativeTurnFailureWords(error)} ${withdrawalWords(withdrawal)}`.trim();
+  return { withdrawal, failure, error: words };
+}
+
+/**
+ * The task's state after a signed turn ending: idle, or for `error` or `interrupted` failed, with what a fresh read
+ * withdrew (review M1-4) and the words that say so.
+ */
+export function endedTurnState(task: TaskRef, reason: string): { readonly withdrawal: Withdrawal | undefined; readonly state: "idle" | "failed"; readonly error: string | null } {
+  if (reason !== "error" && reason !== "interrupted") return { withdrawal: undefined, state: "idle", error: null };
+  const withdrawal = withdrawStrandedApprovals(task.workspace, task.sessionId, task.agentId);
+  return { withdrawal, state: "failed", error: `The signed native turn ended with ${reason}; no successful task is claimed. ${withdrawalWords(withdrawal)}`.trim() };
+}
+
+/** Review M1-1: Studio options whose client pauses only for a notice `sessionWaitJustified` confirms for this task. */
+export const bindTaskWaitCheck = (options: AMCNativeClientOptions, task: () => TaskRef): AMCNativeClientOptions =>
+  bindStudioPersonWaitCheck(options, (noticeSession, wait) => { const ref = task(); return sessionWaitJustified(ref.workspace, ref.sessionId, ref.agentId, noticeSession, wait); });
+
+/**
+ * Review M1-4, a stop during a turn (the runtime is gone): withdraw what is still pending, joined with what the failed turn
+ * withdrew, and the task's words: the stop's own words, or a failed release's words with what was withdrawn.
+ */
+export function stopOutcomeWords(task: TaskRef, earlier: Withdrawal | undefined, failedWords: string | null, why: (withdrawal: Withdrawal) => string): string {
+  const withdrawal = joinWithdrawals(earlier, withdrawStrandedApprovals(task.workspace, task.sessionId, task.agentId));
+  return failedWords !== null ? `${failedWords} ${withdrawalWords(withdrawal)}`.trim() : why(withdrawal);
 }
