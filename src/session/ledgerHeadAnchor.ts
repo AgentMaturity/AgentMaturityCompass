@@ -28,7 +28,7 @@
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { readHighWater, recordHighWater, type HighWaterEntry } from "../keys/highWater.js";
-import { indexAnchoredPath, otherAnchoredPaths, ownHeadScope, pathRecordKey } from "./ledgerHeadPaths.js";
+import { indexAnchoredPath, otherAnchoredPaths, ownHeadScope, pathRecordKey, splitFrom } from "./ledgerHeadPaths.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { jsonlEventsPath, visitEventRows } from "../persistence/jsonl/jsonlEventLog.js";
 import { getPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
@@ -41,18 +41,26 @@ import { canonicalize } from "../utils/json.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 
 export type HeadAnchorBackend = "sqlite" | "jsonl";
-type HeadAnchorStatus = "matched" | "store-shorter" | "store-different" | "store-missing" | "unaccepted-move" | "identity-changed" | "reanchor-needed"
+type HeadAnchorStatus = "matched" | "store-shorter" | "store-different" | "store-missing" | "unaccepted-move" | "identity-changed" | "reanchor-needed" | "copy"
   | "no-mark" | "mark-unreadable" | "unsupported-backend" | "not-checked";
 /** `checked` is true only when a mark on this machine was compared with the verified store. */
 export interface HeadAnchorReport {
   /** Other paths this machine anchored the same store at; their records were checked too. */
   readonly otherPaths?: readonly string[];
+  /** With status "copy": the anchored path of the store this is a copy of, where this copy ends and where that record is. */
+  readonly copyOf?: string;
+  readonly copyEndsAt?: number;
+  readonly recordedAt?: number;
+  /** Anchored paths whose store is there but no longer verifies or no longer holds this machine's record for it. */
+  readonly anchorLost?: readonly string[];
   readonly checked: boolean;
   readonly position: number | null;
   readonly status: HeadAnchorStatus;
 }
 export interface HeadAnchorFinding extends HeadAnchorReport {
   readonly problem?: string;
+  /** Where the compared store ends (set by a comparison). */
+  readonly storeCount?: number;
 }
 export interface StoreHistory {
   readonly eventCount: number;
@@ -92,8 +100,39 @@ export const LEDGER_IDENTITY_TRANSITION_AUDIT = "LEDGER_IDENTITY_TRANSITION";
 export const transitionSessionId = (digest: string) => `ledger-identity-transition-${digest.slice(0, 32)}`;
 const MAX_TRANSITIONS = 16;
 
+type CopyFacts = Pick<HeadAnchorReport, "copyOf" | "copyEndsAt" | "recordedAt">;
 /** The marks of another path this machine anchored the same store at. */
-export interface ElsewhereMarks { readonly path: string; readonly marks: CapturedHeadMarks }
+export interface ElsewhereMarks { readonly path: string; readonly marks: CapturedHeadMarks; readonly live: boolean; readonly lost: boolean }
+
+/** Verifies the store at another anchored path under the caller's trust: true only when its signed chain and seals pass. */
+export type AnchoredStoreVerifier = (path: string, identity: string) => boolean;
+export interface AnchoredPath { readonly path: string; readonly scope: string; readonly identity: string; readonly live: boolean; readonly lost: boolean }
+
+const holdsOwnRecord = (path: string, identity: string, scope?: string) => {
+  try { return pendingHeadChanges(path, identity, scope).length === 0; } catch { return false; }
+};
+
+/**
+ * The other paths this machine anchored this store at. One is the live original, so this path is only a copy of it,
+ * only when the store there is this store, still holds every mark recorded for that path, and fully verifies under the
+ * caller's trust (`verifies`, which the caller memoises once per command). Anything less is not an original: this path
+ * then reads as the store moved, and the store left there is named as lost. Without a verifier nothing is live. A path
+ * a person split off from a live original (a kept copy) stops checking that original's record only while its own
+ * record holds and the original stays live; every other anchored path's record is still checked. Throws when unreadable.
+ */
+export function anchoredElsewhere(workspace: string, verifies?: AnchoredStoreVerifier): AnchoredPath[] {
+  const others = otherAnchoredPaths(workspace);
+  if (others.length === 0) return [];
+  const own = readPathIdentity(workspace), from = splitFrom(workspace);
+  // Liveness decides only a copy (no record here) or a split; an anchored path that split from nothing never pays for it.
+  const judge = own === null || from.length > 0;
+  const judged = others.map(other => {
+    const live = judge && !other.leadsHere && other.hasStore && verifies !== undefined
+      && holdsOwnRecord(other.path, other.identity, other.scope) && verifies(other.path, other.identity);
+    return { path: other.path, scope: other.scope, identity: other.identity, live, lost: judge && other.hasStore && !other.leadsHere && !live };
+  });
+  return own !== null && from.length > 0 && holdsOwnRecord(workspace, own.sha256) ? judged.filter(entry => !(entry.live && from.includes(entry.path))) : judged;
+}
 
 /** An earlier identity whose marks still apply: the one anchored at the path (identity changed), or one a rotation carried from. */
 export interface EarlierIdentity { readonly identity: string; readonly to: string; readonly transition: string | null; readonly marks: CapturedHeadMarks }
@@ -196,13 +235,29 @@ function readHeadMarkAt(scope: string, backend: HeadAnchorBackend, identity: str
   return { epoch, mark, epochDigest: epochMark?.sha256 ?? null };
 }
 
+/** The anchored path whose verified live store this unanchored path is a copy of, or null. Never throws. */
+function liveOriginOfCopy(workspace: string, verifies: AnchoredStoreVerifier): string | null {
+  try {
+    if (readPathIdentity(workspace) !== null) return null;
+    return anchoredElsewhere(workspace, verifies).find(other => other.live)?.path ?? null;
+  } catch { return null; }
+}
+
+/** A session start in a copy of a live original is refused: a person makes the copy its own store first (accept-head signs the split). */
+export function refuseStartInCopy(workspace: string, verifies: AnchoredStoreVerifier): void {
+  const original = liveOriginOfCopy(workspace, verifies);
+  if (original === null) return;
+  throw new Error(`This workspace is a copy of the evidence anchored at ${oneLineText(original, 512)} on this machine. To start sessions here, `
+    + `make it its own store first: run amc session accept-head --reason "<why>" yourself in a terminal in this folder.`);
+}
+
 /**
  * Read both marks before any store is read, so a seal during verification never puts the mark past the snapshot. The
  * marks of earlier identities are read too (`earlier`): the one anchored at the path when the identity changed, or each
  * one a rotation carried the anchor from. The evidence written under them stays in the store, so a cut made with a key
  * change is still reported; a carried rotation counts only with its signed record (`transitionVerdict`).
  */
-export function captureHeadMarks(workspace: string, identity: string | null):
+export function captureHeadMarks(workspace: string, identity: string | null, verifies?: AnchoredStoreVerifier):
   CapturedHeadMarks & { digests: Partial<Record<HeadAnchorBackend, string>>; identityChanged: boolean; earlier: EarlierIdentity[]; elsewhere: ElsewhereMarks[];
     anchoredHere: boolean } {
   const digests: Partial<Record<HeadAnchorBackend, string>> = {};
@@ -226,11 +281,11 @@ export function captureHeadMarks(workspace: string, identity: string | null):
   // Every other path this machine anchored the same store at keeps its record checked here (a moved folder, a copy).
   let elsewhere: ElsewhereMarks[] = [];
   try {
-    elsewhere = otherAnchoredPaths(workspace).map(other => {
+    elsewhere = anchoredElsewhere(workspace, verifies).map(other => {
       const at = (backend: HeadAnchorBackend): HeadMark | "unreadable" => {
         try { const { epochDigest: _digest, ...mark } = readHeadMarkAt(other.scope, backend, other.identity); return mark; } catch { return "unreadable"; }
       };
-      return { path: other.path, marks: { sqlite: at("sqlite"), jsonl: at("jsonl") } };
+      return { path: other.path, marks: { sqlite: at("sqlite"), jsonl: at("jsonl") }, live: other.live, lost: other.lost };
     });
   } catch { /* an unreadable index checks this path's own record only */ }
   return { sqlite: read("sqlite", identity, true), jsonl: read("jsonl", identity, true), digests, identityChanged, earlier, elsewhere, anchoredHere: anchored !== null };
@@ -317,15 +372,15 @@ export function moveHeadMark(workspace: string, backend: HeadAnchorBackend, iden
 
 function compare(position: number, sha256: string, backend: HeadAnchorBackend, history: StoreHistory): HeadAnchorFinding {
   if (history.eventCount < position) {
-    return { checked: true, position, status: "store-shorter", problem: `This machine recorded evidence up to position ${position} in the `
+    return { checked: true, position, status: "store-shorter", storeCount: history.eventCount, problem: `This machine recorded evidence up to position ${position} in the `
       + `${STORE_NAME[backend]}; the store now ends at ${history.eventCount}: evidence after ${history.eventCount} was removed or the store `
       + `was replaced by an older copy.${NEXT_STEP}` };
   }
   if (history.eventHashAt(position) !== sha256) {
-    return { checked: true, position, status: "store-different", problem: `This machine recorded evidence up to position ${position} in the `
+    return { checked: true, position, status: "store-different", storeCount: history.eventCount, problem: `This machine recorded evidence up to position ${position} in the `
       + `${STORE_NAME[backend]}, but the store holds different evidence at that position: it was replaced or rewritten.${NEXT_STEP}` };
   }
-  return { checked: true, position, status: "matched" };
+  return { checked: true, position, status: "matched", storeCount: history.eventCount };
 }
 
 /** Compare a verified store with the mark captured before it was read. */
@@ -482,13 +537,23 @@ export function workspaceHeadAnchor(marker: string | null, marks: ReturnType<typ
     }
   });
   // Another path's record of the same store: a moved folder's old record, or a live copy whose head diverged (a fork).
+  // A path with no record of its own whose store is live at an anchored path is a copy (a snapshot handed to an auditor, a
+  // backup unpacked to look at): reading it is informational, and only evidence that differs from that store is a finding.
+  const copy = !marks.anchoredHere && marks.elsewhere.some(entry => entry.live);
+  let copyFacts: CopyFacts | undefined;
   marks.elsewhere.forEach((entry, index) => {
     for (const backend of BACKENDS) {
       const captured = entry.marks[backend];
       if (!comparable(captured)) continue;
       const finding = seen[backend]?.elsewhere[index] ?? missingStore(captured.mark.sequence, backend);
+      if (copy && entry.live && finding.status !== "store-different") {
+        if (finding.storeCount !== undefined && copyFacts === undefined) copyFacts = { copyOf: entry.path, copyEndsAt: finding.storeCount, recordedAt: captured.mark.sequence };
+        continue; // an older snapshot, the same evidence, or more evidence after the record: not a cut
+      }
       if (finding.problem !== undefined) {
-        problems.push(`Recorded at another path on this machine (${oneLineText(entry.path, 512)}): ${finding.problem} If the copies were both written to, they have forked.`);
+        problems.push(copy && entry.live
+          ? `This copy holds different evidence than the store anchored at ${oneLineText(entry.path, 512)} at position ${captured.mark.sequence} of the ${STORE_NAME[backend]}: it has forked from it.`
+          : `Recorded at another path on this machine (${oneLineText(entry.path, 512)}): ${finding.problem} If the copies were both written to, they have forked.`);
         failed ??= finding;
       }
     }
@@ -512,8 +577,11 @@ export function workspaceHeadAnchor(marker: string | null, marks: ReturnType<typ
       failed ??= finding;
     }
   }
-  const reanchor = !marks.anchoredHere && marks.elsewhere.length > 0 ? { checked: false, position: null, status: "reanchor-needed" as const } : undefined;
-  const primary = failed ?? reanchor ?? (marks.identityChanged || carriedUnproven ? { checked: true, position: null, status: "identity-changed" as const } : undefined) ?? (marker === "postgres" ? { checked: false, position: null, status: "unsupported-backend" as const }
+  const lost = marks.elsewhere.filter(entry => entry.lost).map(entry => entry.path);
+  const reanchor = !marks.anchoredHere && marks.elsewhere.length > 0 && !copy ? { checked: false, position: null, status: "reanchor-needed" as const } : undefined;
+  const copyStatus = copy ? { checked: false, position: null, status: "copy" as const } : undefined;
+  const primary = failed ?? reanchor ?? copyStatus ?? (marks.identityChanged || carriedUnproven ? { checked: true, position: null, status: "identity-changed" as const } : undefined) ?? (marker === "postgres" ? { checked: false, position: null, status: "unsupported-backend" as const }
     : marker === "jsonl" ? findings.jsonl : findings.sqlite) ?? { checked: false, position: null, status: "not-checked" as const };
-  return { report: { checked: primary.checked, position: primary.position, status: primary.status, ...(marks.elsewhere.length > 0 ? { otherPaths: marks.elsewhere.map(entry => entry.path) } : {}) }, problems };
+  return { report: { checked: primary.checked, position: primary.position, status: primary.status, ...(marks.elsewhere.length > 0 ? { otherPaths: marks.elsewhere.map(entry => entry.path) } : {}),
+    ...(copyFacts !== undefined && primary.status === "copy" ? copyFacts : {}), ...(lost.length > 0 ? { anchorLost: lost } : {}) }, problems };
 }

@@ -20,13 +20,14 @@ import { readHighWater, recordHighWater } from "../keys/highWater.js";
 import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
 import { restartSessionSealBoundary, sessionSealCutoverLost } from "./sessionSealBoundary.js";
 import { earlierInEffect } from "./ledgerIdentityTransition.js";
-import { anchoredPathsFull, forgetAnchoredPaths, indexAnchoredPath, nativeWorkspacePath, otherAnchoredPaths } from "./ledgerHeadPaths.js";
+import { anchoredPathsFull, forgetAnchoredPaths, indexAnchoredPath, nativeWorkspacePath, splitStoreHere } from "./ledgerHeadPaths.js";
+import { anchoredStoreVerifier } from "../ledger/ledgerVerification.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { confirmOperatorFactor, interactiveOperator, operatorRefusalText, type OperatorFactorIo } from "../vault/operatorContext.js";
 import {
-  ACCEPT_HEAD_COMMAND, headScope, acceptanceSessionId, LEDGER_HEAD_ACCEPTED_AUDIT, moveHeadMark, pendingHeadChanges, readPathIdentity, readStoreHead,
+  ACCEPT_HEAD_COMMAND, anchoredElsewhere, headScope, acceptanceSessionId, LEDGER_HEAD_ACCEPTED_AUDIT, moveHeadMark, pendingHeadChanges, readPathIdentity, readStoreHead,
   recordLedgerHead, recordPathIdentity, sqliteStoreHistory, transitionChain, transitionKey, workspaceIdentity, type HeadAnchorBackend, type HeadChange
 } from "./ledgerHeadAnchor.js";
 
@@ -65,11 +66,16 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
   const from = anchored !== null && anchored !== identity ? anchored : unproven && carried !== undefined ? carried.from : undefined;
   const earlierChanged = earlier.filter(entry => entry.changes.length > 0);
   // Another path this machine anchored the same store at (a moved folder, a copy) whose record the evidence here no longer holds.
-  const otherPathChanges = () => otherAnchoredPaths(workspace).map(other => ({ path: other.path, changes: pendingHeadChanges(workspace, other.identity, other.scope) }))
+  // An original counts as live only when it verifies and holds its record (anchoredElsewhere), each verified once here.
+  const verifies = anchoredStoreVerifier();
+  const otherPathChanges = () => anchoredElsewhere(workspace, verifies).map(other => ({ path: other.path, changes: pendingHeadChanges(workspace, other.identity, other.scope) }))
     .filter(entry => entry.changes.length > 0);
   const others = otherPathChanges();
   // A copy or a moved folder: the store is anchored at other paths on this machine, this path at none. Accepting anchors it.
-  const anchoredAt = anchored === null ? otherAnchoredPaths(workspace).map(other => other.path) : [];
+  const elsewhere = anchored === null ? anchoredElsewhere(workspace, verifies) : [];
+  // The store is live at one of them: this path is a copy, and accepting splits it off as its own store.
+  const copyOf = elsewhere.filter(other => other.live).map(other => other.path);
+  const anchoredAt = copyOf.length > 0 ? [] : elsewhere.map(other => other.path);
   if (anchoredAt.length > 0) {
     const full = anchoredPathsFull(workspace);
     if (full !== null) {
@@ -77,11 +83,13 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
         + `you no longer use with ${ACCEPT_HEAD_COMMAND} at the copy that stays, then run this again.`);
     }
   }
-  if (changes.length === 0 && from === undefined && earlierChanged.length === 0 && others.length === 0 && anchoredAt.length === 0) {
+  if (changes.length === 0 && from === undefined && earlierChanged.length === 0 && others.length === 0 && anchoredAt.length === 0 && copyOf.length === 0) {
     throw new Error("Nothing to accept: the evidence here still holds the newest records this machine wrote.");
   }
   const restarts = changes.filter(change => sessionSealCutoverLost(workspace, change.backend)).map(change => change.backend);
-  const lines = [...(anchoredAt.length > 0 ? [`This evidence is anchored on this machine at ${anchoredAt.map(path => oneLineText(path, 512)).join(", ")}; this `
+  const lines = [...(copyOf.length > 0 ? [`This evidence is a copy of the store anchored on this machine at ${copyOf.map(path => oneLineText(path, 512)).join(", ")}. `
+    + "Accepting makes this path its own store: from here the two are separate, and neither checks the other's record."] : []),
+  ...(anchoredAt.length > 0 ? [`This evidence is anchored on this machine at ${anchoredAt.map(path => oneLineText(path, 512)).join(", ")}; this `
     + `path, ${oneLineText(nativeWorkspacePath(workspace), 512)}, is not. Accepting anchors this path at the current end of the evidence; those paths stay checked.`] : []),
   ...(from !== undefined ? [`Workspace identity: this machine anchored ${from.slice(0, 16)}… at this path; the evidence `
     + `here is signed by ${identity.slice(0, 16)}….`] : []),
@@ -98,7 +106,8 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
     : changes.find(change => change.backend === backend)!.store.position;
   const body = { schema: "amc.ledger-head-acceptance/v1", workspace: headScope(workspace), identity, ...(from !== undefined ? { identityChange: { from } } : {}),
     ...(earlierChanged.length > 0 ? { earlier: earlierChanged } : {}), ...(others.length > 0 ? { otherPaths: others } : {}),
-    ...(anchoredAt.length > 0 ? { reanchor: { path: nativeWorkspacePath(workspace), anchoredAt } } : {}), changes, acceptanceRowPosition,
+    ...(anchoredAt.length > 0 ? { reanchor: { path: nativeWorkspacePath(workspace), anchoredAt } } : {}),
+    ...(copyOf.length > 0 ? { split: { path: nativeWorkspacePath(workspace), copyOf } } : {}), changes, acceptanceRowPosition,
     ...(restarts.length > 0 ? { sealCutoverRestart: restarts.map(backend => ({ backend, at: cutoverAt(backend) })) } : {}),
     reason: why, at: Date.now(), actor };
   const bytes = Buffer.from(canonicalize(body));
@@ -156,14 +165,15 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
       throw new Error(`The acceptance was recorded (event ${eventId}), but this machine's identity record could not be moved. Run the command again.`);
     }
     // Re-anchoring: this path gets its own record now (and its marks from the current end), so later writes here raise it.
-    if (anchoredAt.length > 0) {
-      if (!indexAnchoredPath(workspace) || !recordPathIdentity(workspace, identity)) {
+    if (anchoredAt.length > 0 || copyOf.length > 0) {
+      if ((copyOf.length > 0 ? !splitStoreHere(workspace, copyOf) : !indexAnchoredPath(workspace)) || !recordPathIdentity(workspace, identity)) {
         throw new Error(`The acceptance was recorded (event ${eventId}), but this path could not be anchored on this machine. Run the command again.`);
       }
       recordLedgerHead(workspace, "sqlite");
       recordLedgerHead(workspace, "jsonl");
     }
-    if (!forgetAnchoredPaths(workspace, others.map(entry => entry.path))) {
+    // Re-anchoring this path (moved here, or under a new identity) ends any split recorded for it: it is checked afresh.
+    if (!forgetAnchoredPaths(workspace, others.map(entry => entry.path), anchoredAt.length > 0 || from !== undefined)) {
       throw new Error(`The acceptance was recorded (event ${eventId}), but this machine's list of paths for this evidence could not be updated. Run the command again.`);
     }
     return { accepted: changes, eventId };
