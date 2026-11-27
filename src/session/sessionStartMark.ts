@@ -56,7 +56,7 @@ import { canonicalize } from "../utils/json.js";
 import { ACCEPT_HEAD_COMMAND, readHeadMark, workspaceIdentity } from "./ledgerHeadAnchor.js";
 import { sessionSealVerification } from "./sessionSealVerification.js";
 import { FULL_START_MAX_AGE_MS, startAuthenticationPolicy } from "./sessionStartPolicy.js";
-import { loadStartSummary, saveStartSummary, startSummaryOf, type StartSummary } from "./sessionStartSummary.js";
+import { loadStartSummary, lostSessionFindings, saveStartSummary, sessionsOf, startSummaryOf, type StartSummary } from "./sessionStartSummary.js";
 import { hasOriginCompaction } from "./surfaceCompaction.js";
 
 type StartVerdict = Pick<VerifyResult, "chain" | "sessions">;
@@ -64,7 +64,7 @@ interface MarkState {
   readonly genesis: string; readonly count: number; readonly row: EvidenceEvent; readonly at: number; readonly sealed: readonly SessionRecord[];
   readonly summary: StartSummary;
 }
-interface Attempt { readonly verdict?: StartVerdict; readonly state?: MarkState; readonly mismatch?: string; readonly reason?: string }
+interface Attempt { readonly verdict?: StartVerdict; readonly state?: MarkState; readonly mismatch?: string; readonly reason?: string; readonly aheadMs?: number }
 
 /** What the last start on this process did, for tests: "full" or "incremental", and how many rows it authenticated. */
 let lastRun: { readonly mode: "full" | "incremental"; readonly rowsAuthenticated: number } = { mode: "full", rowsAuthenticated: 0 };
@@ -87,8 +87,25 @@ function trustDigest(trust: TrustContext): string {
 
 function markKeys(workspace: string, trust: TrustContext, genesis: string): { rows: string; sessions: string; full: string; summary: string } {
   const identity = workspaceIdentity(workspace), { epoch } = readHeadMark(workspace, "sqlite", identity);
-  const base = `session-start-verified-v2:sqlite:${workspaceScope(workspace)}:${identity.slice(0, 32)}#${epoch}:${genesis.slice(0, 16)}:${trustDigest(trust).slice(0, 16)}`;
+  const clock = readHighWater(clockKey(workspace, identity))?.sequence ?? 0;
+  const base = `session-start-verified-v2:sqlite:${workspaceScope(workspace)}:${identity.slice(0, 32)}#${epoch}~${clock}:${genesis.slice(0, 16)}:${trustDigest(trust).slice(0, 16)}`;
   return { rows: `${base}:rows`, sessions: `${base}:sessions`, full: `${base}:full`, summary: `${base}:summary` };
+}
+
+/**
+ * Marks only rise, so a mark recorded while the clock was ahead cannot be lowered. After a full pass under the current
+ * clock re-established everything such a mark claims, the start raises this counter, which files later marks under a new
+ * key. Only that full pass raises it; an incremental pass never does.
+ */
+const clockKey = (workspace: string, identity: string) => `session-start-clock:sqlite:${workspaceScope(workspace)}:${identity.slice(0, 32)}`;
+
+function startNewClockEpoch(workspace: string, aheadMs: number): void {
+  try {
+    const key = clockKey(workspace, workspaceIdentity(workspace)), next = (readHighWater(key)?.sequence ?? 0) + 1;
+    recordHighWater(key, next, sha256Hex(`session-start-clock:${next}`));
+    process.stderr.write(`[amc] This machine's session start record was dated in the future: it was recorded ${Math.round(aheadMs / 3_600_000)} h ahead of this clock. `
+      + "This start ran the full check under the current clock and recorded it again; no action is needed.\n");
+  } catch { /* the next start takes the full check again */ }
 }
 
 function readMarkState(ledger: Ledger, summary: StartSummary): MarkState | undefined {
@@ -159,7 +176,8 @@ function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger
   if (rowsMark === null || sessionsMark === null || fullMark === null || summaryMark === null) return { reason: "no-mark" };
   // A full-pass time in the future (a clock set back) never ages, so it counts as stale.
   const age = Date.now() - fullMark.sequence;
-  if (age > FULL_START_MAX_AGE_MS || age < -60_000) return { reason: "daily-full" };
+  if (age < -60_000) return { reason: "clock-ahead", aheadMs: -age };
+  if (age > FULL_START_MAX_AGE_MS) return { reason: "daily-full" };
   const count = db.prepare("SELECT count(*) FROM evidence_events").pluck().get() as number;
   const last = db.prepare("SELECT max(rowid) FROM evidence_events").pluck().get() as number | null;
   // Positions are row ids only in an append-only store whose row ids run 1..count.
@@ -176,6 +194,7 @@ function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger
   if (sealedDigest(db.prepare(SEALED_AT).all(sessionsMark.sequence) as SessionRecord[]) !== sessionsMark.sha256) return { reason: "sealed-records-changed" };
   const summary = summaryMark.sequence === rowsMark.sequence ? loadStartSummary(summaryMark.sha256) : null;
   if (summary === null || summary.streams.evidence.count !== rowsMark.sequence || summary.streams.evidence.head !== marked.event_hash) return { reason: "no-summary" };
+  const lost = lostSessionFindings(ledger, summary.sessions);
 
   const suffix = db.prepare("SELECT * FROM evidence_events WHERE rowid > ? ORDER BY rowid").all(rowsMark.sequence) as EvidenceEvent[];
   // Operational (provider-delegated ledger-row) checks continue from the carried point, as a whole pass would.
@@ -194,7 +213,7 @@ function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger
     headAt: (stream, at) => (stream === "sqlite-evidence" ? evidenceAt.get(at) : outcomeAt?.get(at)) as string | undefined,
     total: stream => stream === "sqlite-evidence" ? count : outcomeTotal
   }, trust);
-  const errors = [...operational?.errors ?? [], ...receipts], known = db.prepare("SELECT 1 FROM evidence_events WHERE event_hash = ? AND rowid <= ? LIMIT 1");
+  const errors = [...lost, ...operational?.errors ?? [], ...receipts], known = db.prepare("SELECT 1 FROM evidence_events WHERE event_hash = ? AND rowid <= ? LIMIT 1");
   // The marked row is authenticated again in full (payload, event hash, link to its predecessor, signature, receipt),
   // and its session is judged again with its seal, before the rows after it.
   const before = rowsMark.sequence === 1 ? "GENESIS"
@@ -218,9 +237,19 @@ function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger
   verifyOutcomeEvents(ledger, workspace, errors);
   lastRun = { mode: "incremental", rowsAuthenticated: suffix.length + 1 };
   const next: StartSummary = { v: 1, streams: { evidence: { count, head: suffix.at(-1)?.event_hash ?? marked.event_hash },
-    outcome: { count: outcomeTotal, head: outcomes.at(-1)?.event_hash ?? summary.streams.outcome.head } },
+    outcome: { count: outcomeTotal, head: outcomes.at(-1)?.event_hash ?? summary.streams.outcome.head } }, sessions: sessionsOf(ledger),
   operational: operational === null ? null : { carry: operational.carry, grants: operational.grants } };
   return { verdict: { chain: { ok: errors.length === 0, errors }, sessions }, state: readMarkState(ledger, next) };
+}
+
+/** The summary this machine recorded for this store under the current key, whatever the rows mark says; null when none. */
+function previousSummary(workspace: string, trust: TrustContext, ledger: Ledger): StartSummary | null {
+  try {
+    const genesis = ledger.db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid LIMIT 1").pluck().get() as string | undefined;
+    if (genesis === undefined) return null;
+    const entry = readHighWater(markKeys(workspace, trust, genesis).summary);
+    return entry === null ? null : loadStartSummary(entry.sha256);
+  } catch { return null; }
 }
 
 function tryIncremental(workspace: string, trust: TrustContext): Attempt {
@@ -243,13 +272,18 @@ export function verifySessionStartHistory(workspace: string, trust: TrustContext
     return attempt.verdict;
   }
   lastFullReason = attempt.mismatch === undefined ? attempt.reason ?? "no-mark" : "marked-row-changed";
-  let state: MarkState | undefined, rowsAuthenticated = 0;
+  let state: MarkState | undefined, rowsAuthenticated = 0, lost: string[] = [];
   const full = verifyNativeSessionStart(workspace, { trust, onVerifiedLedger: ledger => {
+    const previous = previousSummary(workspace, trust, ledger);
+    if (previous !== null) lost = lostSessionFindings(ledger, previous.sessions);
     try { state = readMarkState(ledger, startSummaryOf(workspace, ledger)); } catch { state = undefined; } // no mark, never a failed start
     rowsAuthenticated = state?.count ?? 0;
   } });
   lastRun = { mode: "full", rowsAuthenticated };
-  const errors = attempt.mismatch === undefined ? full.chain.errors : [attempt.mismatch, ...full.chain.errors];
-  if (errors.length === 0) recordMark(workspace, trust, state, true);
+  const errors = [...attempt.mismatch === undefined ? [] : [attempt.mismatch], ...lost, ...full.chain.errors];
+  if (errors.length === 0) {
+    if (attempt.reason === "clock-ahead") startNewClockEpoch(workspace, attempt.aheadMs ?? 0);
+    recordMark(workspace, trust, state, true);
+  }
   return { chain: { ok: errors.length === 0, errors }, sessions: full.sessions };
 }

@@ -6,8 +6,10 @@
  *   a workspace cannot change;
  * - the workspace's signed `.amc/amc.config.yaml`: `sessions: { startAuthentication: full }`.
  *
- * Choosing `full` needs no signature, because it only adds checks. Lowering it does: a config whose signature exists but
- * does not verify, or a `sessions` value that does not parse, gives `full`. A refused organisation floor gives `full`.
+ * Choosing `full` needs no signature, because it only adds checks. A config whose signature exists but does not verify,
+ * or a `sessions` value that does not parse, gives `full`, and so does a refused organisation floor. A config with no
+ * signature file and no setting gives `incremental`, so whoever can write the workspace can remove the workspace
+ * setting; only the organisation floor binds against that.
  * Even in incremental mode a start runs the full check when the last full pass on this machine is older than
  * FULL_START_MAX_AGE_MS, so a long-lived workspace is fully re-checked at start at least once a day.
  */

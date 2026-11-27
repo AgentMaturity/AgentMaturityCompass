@@ -299,11 +299,12 @@ The full check runs instead in these cases:
 - the workspace's signed `.amc/amc.config.yaml` sets `sessions: { startAuthentication: full }`;
 - the organisation floor sets `sessions: { startAuthentication: full }`;
 - the last full pass on this machine is older than `FULL_START_MAX_AGE_MS`, which is 24 hours, or is recorded in the
-  future;
+  future (see below);
 - there is no mark, the record of sealed sessions changed, or the store has another first row;
 - a trust pin, distrust or revocation changed, or `amc session accept-head` ran;
-- the workspace has a provider-bound `ledger-row` or receipt key, or `AMC_EXPECTED_MONITOR_FINGERPRINT` does not match
-  its monitor key;
+- `AMC_EXPECTED_MONITOR_FINGERPRINT` does not match the workspace's monitor key;
+- for a provider-bound `ledger-row` key: a delegation the record has not seen starts before the recorded position, a
+  session to judge again holds a compaction, or the store has JSONL session rows;
 - the fast path hit an error.
 
 Choosing `full` needs no signature, because it only adds checks. A config whose signature exists but no longer
@@ -316,8 +317,23 @@ Measured on a 50,001-row synthetic store on a shared 12-core development machine
 machine was lightly loaded and 9.4 to 11.8 s at a load average of about 22. One incremental authentication took a
 median of 23 ms lightly loaded and 60 ms under load, and a whole incremental session open took 40 ms and 98 ms.
 
+A workspace whose `ledger-row` key is held by a key provider (KMS) gets the incremental start too. The record then also
+holds what the delegation checks accumulate: each stream's position and every delegation use number seen. A start
+checks the rows written since against it, exactly as a full pass would: a reused or out-of-quota use number, a row
+signed outside the delegation, a forged delegation marker and a receipt mismatch refuse the same way.
+
+The record also lists every session record and every sealed session at the recorded point. If one of those has since
+lost its record, or its seal, the start refuses and names it, as `amc verify` does. Without such a record (a first start
+on this machine), a session whose seal or record is missing looks like a crash leftover. The start then proceeds past
+it and names it in the orphan notice ("Sessions with incomplete records" above), while `amc verify` reports it.
+
+A record dated in the future (the clock was ahead when it was written) takes the full check. When that check passes
+under the current clock, the start records everything again and prints once that the old record was dated in the
+future. No person needs to act.
+
 The trade is deliberate. An incremental start does not notice a change to rows before the mark (other than the marked
-row), or to a session record sealed before it. Such a change is found by `amc verify` or `amc agent-loop verify`, which
+row), or to a session record sealed before it. A session opened before the mark and sealed after it carries a fresh,
+valid seal over its last row; a change to its earlier rows is not noticed by an incremental start either. Such a change is found by `amc verify` or `amc agent-loop verify`, which
 always check everything. It is also found by the next full start, which happens at least every 24 hours on each
 machine, or at once when `sessions.startAuthentication` is `full`. The mark is per machine, so a store copied to
 another machine gets one full check there.

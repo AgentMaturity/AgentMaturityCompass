@@ -282,12 +282,13 @@ describe("session start verified mark", () => {
     expect(verdict.chain.errors[0]).toMatch(/^trust root: monitor key fingerprint .* does not match the expected/);
   });
 
-  test("a full-pass time in the future counts as stale", () => {
+  test("a full-pass time in the future takes the full check", () => {
     const workspace = workspaceAt();
     startAndClose(workspace);
     editStartMarks(key => key.endsWith(":full") ? { sequence: Date.now() + 10 * FULL_START_MAX_AGE_MS } : {});
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     verifySessionStartHistory(workspace, workspaceSelfTrust(workspace));
-    expect(lastFullStartReason()).toBe("daily-full");
+    expect(lastFullStartReason()).toBe("clock-ahead");
   });
 
   test("a finding that names an event type is shown, and one that names a file path is withheld", () => {

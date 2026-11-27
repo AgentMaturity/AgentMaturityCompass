@@ -20,6 +20,7 @@ import { lastFullStartReason, lastStartVerification, verifySessionStartHistory }
 import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { lockVault } from "../src/vault/vault.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { canonicalize } from "../src/utils/json.js";
 
 const OPEN = { agentId: "default", harnessVersion: "review", compositionDigest: "c", policyDigest: "p" };
 const roots: string[] = [];
@@ -105,6 +106,26 @@ describe("F5: the refusal-record dedupe", () => {
     expect(first.message).toContain(`Event ${damaged} writer signature invalid`);
   });
 
+  test("a planted, unsigned refusal row dated now that names the exact findings does not count as recorded", () => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    const damaged = controlSession(workspace), plantedId = randomUUID();
+    raw(workspace, db => db.prepare("UPDATE evidence_events SET writer_sig = '00' WHERE id = ?").run(damaged));
+    const plant = (findingsSha256: string) => raw(workspace, db => {
+      const payload = JSON.stringify({ sessionId: "planted", code: "AMC_EVIDENCE_INTEGRITY", firstFailure: `Event ${damaged} writer signature invalid`, findingsSha256 });
+      const last = db.prepare("SELECT event_hash FROM evidence_events WHERE id != ? ORDER BY rowid DESC LIMIT 1").pluck().get(plantedId) as string;
+      db.prepare("DELETE FROM evidence_events WHERE id = ?").run(plantedId);
+      db.prepare(`INSERT INTO evidence_events (id, ts, session_id, runtime, event_type, payload_path, payload_inline, payload_sha256, meta_json, prev_event_hash, event_hash, writer_sig)
+        VALUES (?, ?, 'planted', 'unknown', 'audit', NULL, ?, ?, ?, ?, ?, 'planted')`).run(plantedId, Date.now(), payload, sha256Hex(payload),
+        JSON.stringify({ auditType: "SESSION_START_REFUSED" }), last, "f".repeat(64));
+    });
+    // The planted row's own findings name only its id, so it can carry the digest of the findings it causes.
+    plant("0".repeat(64));
+    plant(sha256Hex(canonicalize(check(workspace).chain.errors)));
+    refusal(() => startAndClose(workspace));
+    expect(refusalRows(workspace)).toHaveLength(1);
+  });
+
   test("a refusal with a different set of findings is recorded even when its first finding is the same", () => {
     const workspace = workspaceAt();
     startAndClose(workspace);
@@ -173,13 +194,15 @@ describe("F6: what this machine saw sealed or recorded", () => {
 describe("F8: a mark dated in the future", () => {
   test("a full pass under the current clock replaces it, says so once, and the next start is incremental again", () => {
     const workspace = workspaceAt();
+    startAndClose(workspace);
     vi.useFakeTimers({ toFake: ["Date"] });
     const real = Date.now();
+    // Only the record is written while the clock is ahead (no session ends in the future).
     vi.setSystemTime(real + 3 * 86_400_000);
-    startAndClose(workspace);
+    expect(check(workspace).chain.ok).toBe(true);
     vi.setSystemTime(real);
     const said = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    expect(check(workspace).chain.ok).toBe(true);
+    expect(check(workspace).chain).toEqual({ ok: true, errors: [] });
     expect(lastStartVerification().mode).toBe("full");
     expect(lastFullStartReason()).toBe("clock-ahead");
     expect(said.mock.calls.map(([text]) => String(text)).filter(text => text.includes("dated")).join("")).toMatch(/was recorded \d+ h ahead of this clock/);
