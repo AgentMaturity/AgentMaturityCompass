@@ -268,7 +268,8 @@ export function verifySessions(
       continue;
     }
     const sealOk = verifySqliteSessionSeal(session, tailHash, monitorKeys, errors, cutover);
-    errors.push(...sealedEndProblems(session, lastEventTsBySession.get(session.session_id))); // HP-56 review F7
+    // HP-56 review F7; "in the future" is judged at the later of now and the verification instant.
+    errors.push(...sealedEndProblems(session, lastEventTsBySession.get(session.session_id), Math.max(Date.now(), liveness.now)));
     if (isAgentSession && isClosed && sealOk && !missingOpen.has(session.session_id)) lifecycle.closed.push(session.session_id);
   }
 

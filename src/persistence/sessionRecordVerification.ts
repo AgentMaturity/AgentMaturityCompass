@@ -148,12 +148,12 @@ const END_TIME_SKEW_MS = 5 * 60_000;
  * sealed session has an end time, no earlier than its last event and not in the future. Moving it within those bounds
  * is not detected (a seal format that signs it is a format change the standalone verifier must learn first).
  */
-export function sealedEndProblems(record: SessionRecord, lastTs: number | undefined): string[] {
+export function sealedEndProblems(record: SessionRecord, lastTs: number | undefined, now = Date.now()): string[] {
   if (record.session_seal_sig === null || record.session_final_event_hash === null) return [];
   const session = `Session ${oneLineText(record.session_id)}`;
   if (record.ended_ts === null) return [`${session} is sealed but has no end time`];
   if (lastTs !== undefined && record.ended_ts < lastTs) return [`${session} end time is earlier than its last event`];
-  if (record.ended_ts > Date.now() + END_TIME_SKEW_MS) return [`${session} end time is in the future`];
+  if (record.ended_ts > now + END_TIME_SKEW_MS) return [`${session} end time is in the future`];
   return [];
 }
 
