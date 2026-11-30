@@ -140,7 +140,7 @@ export function openGatewaySession(ledger: Ledger, input: {
       closed = true;
       clearInterval(timer);
       write(current, { eventType: "gateway", payload: JSON.stringify({ stage: "stop" }), meta: { stage: "stop" } });
-      ledger.sealSession(current);
+      ledger.sealSession(current, Math.max(Date.now(), now())); // never before its start, nor before the rows its clock stamped
     }
   };
 }

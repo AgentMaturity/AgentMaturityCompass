@@ -944,15 +944,14 @@ export class Ledger {
     if (!this.unsignedSignatures) this.sealOrigins.started(params.sessionId, startedTs, this.db);
   }
 
-  sealSession(sessionId: string): void {
+  /** `endedTs`: the writer's own clock, when it stamps rows with one (the gateway), so the seal never precedes its rows. */
+  sealSession(sessionId: string, endedTs = Date.now()): void {
     this.assertTrustedWriter();
     this.runImmediateTransaction(() => {
-      const last = this.db.prepare(`SELECT event_hash, ts FROM evidence_events
-        WHERE session_id = ? ORDER BY rowid DESC LIMIT 1`).get(sessionId) as { event_hash: string; ts: number } | undefined, tail = last?.event_hash;
+      const tail = (this.db.prepare(`SELECT event_hash FROM evidence_events
+        WHERE session_id = ? ORDER BY rowid DESC LIMIT 1`).get(sessionId) as { event_hash: string } | undefined)?.event_hash;
       const sealSig = this.unsignedSignatures ? "unsigned"
         : SESSION_SEAL_V2_PREFIX + this.signMonitorDigest(sessionSealDigest(sessionId, tail ?? null));
-      // Never earlier than the last event (the verifier's end-time bound): a writer stamping rows with its own clock seals after them.
-      const endedTs = Math.max(Date.now(), last?.ts ?? 0);
       const changed = this.db.prepare(`UPDATE sessions SET ended_ts = ?, session_final_event_hash = ?, session_seal_sig = ?
         WHERE session_id = ?`).run(endedTs, tail ?? sha256Hex("EMPTY_SESSION"), sealSig, sessionId).changes;
       if (changed !== 0 && !this.unsignedSignatures) stageSqliteSessionSealBoundary(this.workspace, this.db, sessionId, sealSig, endedTs);

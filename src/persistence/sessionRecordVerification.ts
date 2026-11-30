@@ -152,7 +152,9 @@ export function sealedEndProblems(record: SessionRecord, lastTs: number | undefi
   if (record.session_seal_sig === null || record.session_final_event_hash === null) return [];
   const session = `Session ${oneLineText(record.session_id)}`;
   if (record.ended_ts === null) return [`${session} is sealed but has no end time`];
-  if (lastTs !== undefined && record.ended_ts < lastTs) return [`${session} end time is earlier than its last event`];
+  // A row time later than the verifier's clock is a producer's claim (P1-25 persists postdated claims as they are), not when
+  // the row was written, so it cannot bound the end time; any other last event can.
+  if (lastTs !== undefined && lastTs <= now + END_TIME_SKEW_MS && record.ended_ts < lastTs) return [`${session} end time is earlier than its last event`];
   if (record.ended_ts > now + END_TIME_SKEW_MS) return [`${session} end time is in the future`];
   return [];
 }
