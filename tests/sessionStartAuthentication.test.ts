@@ -21,7 +21,8 @@ import { liveNativeFailureGuidance } from "../src/agent/nativeFailureGuidance.js
 import { SessionService } from "../src/session/sessionService.js";
 import { startNativeSessionService } from "../src/session/nativeSessionService.js";
 import { lockVault } from "../src/vault/vault.js";
-import { START_REFUSAL_RECORD_WINDOW_MS } from "../src/session/startRefusal.js";
+import { historyAuthenticationRefusal, recordStartRefusal, START_REFUSAL_RECORD_WINDOW_MS, startRefusalFinding } from "../src/session/startRefusal.js";
+import * as opsAudit from "../src/ops/audit.js";
 import { jsonlEventsPath } from "../src/persistence/jsonl/jsonlEventLog.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { AWS_ARN, awsFake, fakeKey, publicPem } from "./keys/providerFakes.js";
@@ -90,6 +91,34 @@ function refusalRows(workspace: string): Array<Record<string, unknown>> {
       .map(event => JSON.parse(event.payload_inline ?? "{}") as Record<string, unknown>);
   } finally { ledger.close(); }
 }
+
+describe("recording a refused start", () => {
+  test("a refusal that cannot be recorded keeps its code and says so, without the write's own text", () => {
+    const refused = historyAuthenticationRefusal("Native session start refused: existing history failed authentication.", ["Event x writer signature invalid"]);
+    const workspace = plainWorkspace();
+    vi.spyOn(opsAudit, "appendOpsAuditEvent").mockImplementation(() => { throw new Error("/private/host/path/evidence.sqlite is read-only"); });
+    const recorded = recordStartRefusal(workspace, "s1", refused) as Error;
+    expect(isLlmError(recorded) && recorded.code).toBe("AMC_EVIDENCE_INTEGRITY");
+    expect(recorded.message).toBe(`${refused.message} The refusal could not be recorded in the workspace ledger.`);
+    expect(startRefusalFinding(recorded)).toBe("Event x writer signature invalid");
+    vi.restoreAllMocks();
+  });
+
+  test("an error that is not a start refusal passes through unrecorded", () => {
+    const other = new Error("unrelated");
+    expect(recordStartRefusal(plainWorkspace(), null, other)).toBe(other);
+    expect(startRefusalFinding(other)).toBeUndefined();
+  });
+
+  test("with no evidence ledger yet, nothing counts as recorded and the record is attempted", () => {
+    const workspace = plainWorkspace();
+    rmSync(join(workspace, ".amc", "evidence.sqlite"), { force: true });
+    const append = vi.spyOn(opsAudit, "appendOpsAuditEvent").mockImplementation(() => ({ eventId: "e", eventHash: "h" }));
+    recordStartRefusal(workspace, null, historyAuthenticationRefusal("Refused.", ["Event y event_hash mismatch"]));
+    expect(append).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+});
 
 describe("session start authentication", () => {
   test("a provider-bound ledger-row key the operator has not pinned does not stop sessions starting", async () => {
