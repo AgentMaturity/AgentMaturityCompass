@@ -43,4 +43,18 @@ describe("an unoffered tool name is refused per call, not per turn (smoke M-5)",
     expect(results).toEqual([expect.objectContaining({ toolCallId: "c1", outcome: "DENIED", denied: true,
       content: `[amc] tool "fs.write" is not available in this session; available: ${providerToolWireName("fs.read")}, grep. Nothing was executed.` })]);
   });
+
+  type Schemas = () => { name: string; description: string; parameters: { type: string } }[] | undefined;
+  test.each<[string, Schemas, string]>([
+    ["no tools", () => undefined, "none"],
+    ["more than forty", () => Array.from({ length: 42 }, (_, index) => ({ name: `t${index}`, description: "t", parameters: { type: "object" } })),
+      `${Array.from({ length: 40 }, (_, index) => providerToolWireName(`t${index}`)).join(", ")}, and 2 more`]
+  ])("names the available tools when there are %s", async (_name, schemas, listed) => {
+    const results: { content?: string }[] = [];
+    const session = { sessionId: "s", recordToolResult: (row: { content?: string }) => { results.push(row); return { eventId: "e" }; } } as unknown as SessionService;
+    const tools = { schemas, executionMode: () => "exclusive", execute: vi.fn() } as unknown as AgentToolSeam;
+    await runToolCalls({ session, tools, turn: 1, step: 1, signal: new AbortController().signal, maxParallel: 4, abandonGraceMs: 10, parentToken: null,
+      acceptContext: () => {}, calls: [{ kind: "tool_use", id: toolCallId("c2"), name: "ghost", arguments: "{}", unoffered: true }] });
+    expect(results[0]?.content).toBe(`[amc] tool "ghost" is not available in this session; available: ${listed}. Nothing was executed.`);
+  });
 });

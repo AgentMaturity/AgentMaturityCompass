@@ -368,6 +368,29 @@ describe("turn-owned steering", () => {
     try { await checkTakeover(harness, requestId); } finally { clock.mockRestore(); }
   });
 
+  it("after a takeover, expires an owned steer left queued beside a legacy steer and keeps the legacy one queued", async () => {
+    const { harness, driver } = await duringTool();
+    void driver.steerOwned("Owned steering", owner);
+    driver.steer("Legacy steering");
+    // The owned steer is screened by its prompt hook before it is queued: wait for its signed insert.
+    await vi.waitFor(() => expect(harness.events().some(row => row.event_type === "loop/inbox"
+      && readLoopInboxMeta(row.meta_json)?.steering?.surface === "sdk")).toBe(true));
+    const crashed = harness.events();
+    harness.abandon();
+    harness.session.simulateCrash();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(crashed.at(-1)!.ts + 3 * DEFAULT_SESSION_LEASE_MS);
+    let service: SessionService | undefined;
+    try {
+      ({ service } = resumeSession({ workspace: harness.dir, sessionId: harness.sessionId, agentId: "default", harnessVersion: "3.2.0",
+        compositionDigest: "composition-digest", policyDigest: "policy-digest", staleAfterMs: 0,
+        takeover: { reason: "fixture writer abandoned after its lease expired" },
+        claimant: { pid: 2003, hostId: "steer-takeover", bootId: "new-boot", startedAt: Date.now() } }));
+      const resumed = resumedDriver(service, harness.systemPromptEventId);
+      expect(dispositions(harness)).toEqual([expect.objectContaining({ status: "not-consumed", turn: 1, reason: "interrupted" })]);
+      expect(resumed.inbox.nextStep.map(message => message.text)).toEqual(["Legacy steering"]);
+    } finally { clock.mockRestore(); service?.close({ reason: "completed" }); }
+  });
+
   it("does not add a model step when the current request is the last one", async () => {
     const entered = deferred<void>(), release = deferred<void>();
     const harness = loopHarness({ steeringOwner: owner, scripts: [async function* () {
