@@ -24,6 +24,7 @@ import { anchoredPathsFull, forgetAnchoredPaths, indexAnchoredPath, nativeWorksp
 import { anchoredStoreVerifier } from "../ledger/ledgerVerification.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 import { sha256Hex } from "../utils/hash.js";
+import { sessionsDroppedSinceLastStart } from "./sessionStartMark.js";
 import { canonicalize } from "../utils/json.js";
 import { confirmOperatorFactor, interactiveOperator, operatorRefusalText, type OperatorFactorIo } from "../vault/operatorContext.js";
 import {
@@ -87,6 +88,7 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
     throw new Error("Nothing to accept: the evidence here still holds the newest records this machine wrote.");
   }
   const restarts = changes.filter(change => sessionSealCutoverLost(workspace, change.backend)).map(change => change.backend);
+  const dropped = sessionsDroppedSinceLastStart(workspace);
   const lines = [...(copyOf.length > 0 ? [`This evidence is a copy of the store anchored on this machine at ${copyOf.map(path => oneLineText(path, 512)).join(", ")}. `
     + "Accepting makes this path its own store: from here the two are separate, and neither checks the other's record."] : []),
   ...(anchoredAt.length > 0 ? [`This evidence is anchored on this machine at ${anchoredAt.map(path => oneLineText(path, 512)).join(", ")}; this `
@@ -97,7 +99,9 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
   ...others.flatMap(entry => describeHeadChanges(entry.changes).map(line => `Recorded at another path, ${oneLineText(entry.path, 512)}: ${line} Accepting stops checking that path's record here.`)),
   ...describeHeadChanges(changes),
   // The person is told before confirming when accepting also restarts the seal format cutover (sessionSealBoundary.ts).
-  ...(restarts.length > 0 ? [CUTOVER_RESTART_LINE] : [])];
+  ...(restarts.length > 0 ? [CUTOVER_RESTART_LINE] : []),
+  // And how many sessions this machine had seen at its last verified session start are no longer here (sessionStartMark.ts).
+  ...(dropped.length > 0 ? [`Sessions this machine had seen that are no longer in the evidence: ${dropped.length}. Their id digests are recorded in the acceptance.`] : [])];
   if (!await confirm(lines)) return null;
   const actor = await confirmOperatorFactor(workspace, ACCEPT_HEAD_COMMAND, io);
   // The acceptance row is the next event of the evidence ledger; its position is signed, then checked under the lock.
@@ -109,6 +113,7 @@ export async function acceptOlderLedgerHead(inputWorkspace: string, reason: stri
     ...(anchoredAt.length > 0 ? { reanchor: { path: nativeWorkspacePath(workspace), anchoredAt } } : {}),
     ...(copyOf.length > 0 ? { split: { path: nativeWorkspacePath(workspace), copyOf } } : {}), changes, acceptanceRowPosition,
     ...(restarts.length > 0 ? { sealCutoverRestart: restarts.map(backend => ({ backend, at: cutoverAt(backend) })) } : {}),
+    ...(dropped.length > 0 ? { droppedSessions: { count: dropped.length, sha256: dropped } } : {}),
     reason: why, at: Date.now(), actor };
   const bytes = Buffer.from(canonicalize(body));
   const digest = sha256Hex(bytes);

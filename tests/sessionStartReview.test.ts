@@ -237,8 +237,18 @@ describe("the start summary: digests, save-time validation, and a pointer indepe
     // The passphrase is typed at accept-head's own prompt, never taken from the environment.
     const typed = process.env.AMC_VAULT_PASSPHRASE!;
     vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
-    try { expect(await acceptOlderLedgerHead(workspace, "restored the backup on purpose", async () => true, { ask: async () => typed })).not.toBeNull(); }
+    const shown: string[] = [];
+    try { expect(await acceptOlderLedgerHead(workspace, "restored the backup on purpose", async lines => { shown.push(...lines); return true; }, { ask: async () => typed })).not.toBeNull(); }
     finally { if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else delete (process.stdin as { isTTY?: boolean }).isTTY; vi.stubEnv("AMC_VAULT_PASSPHRASE", typed); }
+    // Shown before the person confirmed, and signed into the acceptance row.
+    expect(shown).toContain("Sessions this machine had seen that are no longer in the evidence: 1. Their id digests are recorded in the acceptance.");
+    const accepted = openLedger(workspace, { readonly: true });
+    try {
+      const row = accepted.getAllEvents().map(event => JSON.parse(event.meta_json) as { acceptance?: { droppedSessions?: { count: number; sha256: string[] } } })
+        .find(meta => meta.acceptance !== undefined);
+      expect(row?.acceptance?.droppedSessions?.count).toBe(1);
+      expect(row?.acceptance?.droppedSessions?.sha256).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/)]);
+    } finally { accepted.close(); }
     const said = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     expect(startAndClose(workspace)).toMatch(/^[0-9a-f-]{36}$/);
     expect(said.mock.calls.map(([text]) => String(text)).join("")).toMatch(/Accepted older head: 1 session\(s\) this machine had seen are no longer in the evidence\./);
