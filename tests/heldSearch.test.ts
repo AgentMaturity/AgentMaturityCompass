@@ -85,8 +85,9 @@ describe("scanHeld grep", () => {
       writeFileSync(join(outside, "secret.ts"), "NEEDLE secret\n");
       symlinkSync(outside, join(attempt, "escape"));
       symlinkSync(join(outside, "secret.ts"), join(attempt, "file-link.ts"));
+      write("attempt/real.ts", "NEEDLE real\n");
       const result = await scanHeld(job("grep", { pattern: "NEEDLE" }));
-      expect(result.output).not.toContain("secret");
+      expect(result).toEqual({ ok: true, output: "attempt/real.ts:1:NEEDLE real" });
     } finally { rmSync(outside, { recursive: true, force: true }); }
   });
 

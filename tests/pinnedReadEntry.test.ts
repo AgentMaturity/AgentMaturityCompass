@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 /** Run the child entry once on `stdin`; what it wrote to stdout, its stderr record and its exit code. */
-async function runEntry(stdin: string): Promise<{ stdout: string; stderr: string; exitCode: number | string | undefined }> {
+async function runEntry(stdin: string): Promise<{ stdout: string; stderr: string; exitCode: typeof process.exitCode }> {
   io.stdin = stdin;
   io.stderr = [];
   const finished = new Promise<void>((resolve) => { io.done = resolve; });

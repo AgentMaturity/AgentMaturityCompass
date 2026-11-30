@@ -139,7 +139,7 @@ describe("a confined search", () => {
 
   it("refuses a path outside the confined folder before any search", () => {
     mkdirSync(join(workspace, "other"));
-    expect(() => body("grep")({ workspace, fileBoundary: boundary(), arguments: { pattern: "x", path: "other" } })).toThrow();
+    expect(() => body("grep")({ workspace, fileBoundary: boundary(), arguments: { pattern: "x", path: "other" } })).toThrow("path is outside the folder this call is confined to: other");
     expect(state.pinned).not.toHaveBeenCalled();
   });
 });
