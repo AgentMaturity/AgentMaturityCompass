@@ -17,6 +17,8 @@ import { bindPurposeProviderKey } from "../src/keys/purposeProviders.js";
 import { readOperationalLedgerContext } from "../src/keys/operationalLedgerReader.js";
 import { readOperationalDelegationState } from "../src/keys/operationalDelegationState.js";
 import { delegatedUsageFloor, forgetUsageFloorState, lastUsageFloor } from "../src/keys/operationalUsageFloor.js";
+import { operationalCarryOf, operationalRowProblemsFrom } from "../src/keys/operationalLedgerWindow.js";
+import { withOperationalLedgerRow } from "../src/keys/operationalLedgerWriter.js";
 import { verifySessionStartHistory } from "../src/session/sessionStartMark.js";
 import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -158,6 +160,41 @@ describe("delegated usage floor from a carried state", () => {
     const result = both(workspace);
     expect("refused" in result.whole).toBe(true);
     expectSame("tampered", result);
+  });
+
+  test("the window takes the whole read for a gap after the carried position or a delegation it has not seen", async () => {
+    const { workspace } = await providerWorkspace(1000);
+    write(workspace, 3);
+    const ledger = openLedger(workspace);
+    try {
+      const at = operationalCarryOf(workspace, ledger)!, trust = workspaceSelfTrust(workspace);
+      expect(operationalRowProblemsFrom(workspace, ledger, at, trust)).toMatchObject({ errors: [] });
+      // A delegation the carry has not seen, whose signed start lies before the carried position.
+      expect(operationalRowProblemsFrom(workspace, ledger, { carry: at.carry, grants: [] }, trust)).toBeNull();
+      // JSONL session rows the carry did not count.
+      const jsonl = { ...at.carry, streams: { ...at.carry.streams, "jsonl-evidence": { count: 1, head: "GENESIS" } } };
+      expect(operationalRowProblemsFrom(workspace, ledger, { carry: jsonl, grants: at.grants }, trust)).toBeNull();
+      // A carried position that is not a row any more (row ids no longer run on from it).
+      const missing = { ...at.carry, streams: { ...at.carry.streams, "sqlite-evidence": { count: at.carry.streams["sqlite-evidence"].count + 5, head: "f".repeat(64) } } };
+      expect(operationalRowProblemsFrom(workspace, ledger, { carry: missing, grants: at.grants }, trust)).toBeNull();
+    } finally { ledger.close(); }
+    write(workspace, 2);
+    raw(workspace, db => db.prepare("DELETE FROM evidence_events WHERE rowid = (SELECT max(rowid) - 1 FROM evidence_events)").run());
+    const again = openLedger(workspace);
+    try {
+      const carry = { ...operationalCarryOf(workspace, again)! };
+      const before = { carry: { ...carry.carry, streams: { ...carry.carry.streams, "sqlite-evidence": { count: 3, head: again.db.prepare("SELECT event_hash FROM evidence_events WHERE rowid = 3").pluck().get() as string } } }, grants: carry.grants };
+      expect(operationalRowProblemsFrom(workspace, again, before, workspaceSelfTrust(workspace))).toBeNull();
+    } finally { again.close(); }
+  });
+
+  test("a delegated SQL row outside the write transaction is refused before any use is taken", async () => {
+    const { workspace } = await providerWorkspace(1000);
+    const ledger = openLedger(workspace);
+    try {
+      expect(() => withOperationalLedgerRow(workspace, "sqlite-evidence", {}, Date.now(), metadata => metadata, ledger)).toThrow("delegated SQL rows require the existing write transaction");
+      expect(() => withOperationalLedgerRow(workspace, "sqlite-evidence", {}, Number.NaN, metadata => metadata, ledger)).toThrow("a delegated row needs a finite signing timestamp");
+    } finally { ledger.close(); }
   });
 
   test("the row at a carried start-summary position changed refuses, with no state in this process", async () => {
