@@ -11,7 +11,8 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "html", "json-summary"],
       include: ["src/**/*.ts", "packages/verifier/src/**/*.ts"],
-      exclude: ["tests/**", "src/console/**", "src/dashboard/**"],
+      // Unanchored: without the last entry "src/**" also picks up vscode-extension/src, which the per-file check refuses.
+      exclude: ["tests/**", "src/console/**", "src/dashboard/**", "vscode-extension/**"],
       /**
        * Enforced floor, set just below the measured baseline so a real
        * regression fails while normal fluctuation does not.
