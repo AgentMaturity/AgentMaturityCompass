@@ -226,7 +226,8 @@ describe("drift from verified sessions", () => {
         .run(tampered.sessionId).changes).toBe(1);
     } finally { db.close(); }
     const after = await canaryDriftReport(workspace, AGENT, "always");
-    expect(after.report.body).toMatchObject({ unverifiedEntries: 1, describe: { subject: { sessions: 1, turns: 29 }, reference: { sessions: 2, turns: 30 } } });
+    // Two unverified entries: the tampered session, and the ledger it makes not clean (named, never silencing the signal).
+    expect(after.report.body).toMatchObject({ unverifiedEntries: 2, describe: { subject: { sessions: 1, turns: 29 }, reference: { sessions: 2, turns: 30 } } });
     expect([after.report.tripped, after.state.change.status, bad.result]).toEqual([[], "active", "admitted"]);
   });
 });

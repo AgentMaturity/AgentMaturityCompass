@@ -125,7 +125,7 @@ function describe(tally: Tally) {
 type VerifiedSession = { id: string; rows: readonly EvidenceEvent[] };
 
 async function verifiedSessions(scope: MonitoringScope, gaps: MonitoringGap[]) {
-  const evidence = await readMonitoringEvidence(scope, gaps);
+  const evidence = await readMonitoringEvidence(scope, gaps, { wholeLedger: "reported" }); // a safety signal: see readMonitoringEvidence
   // HP-42: a shadow session ran the candidate with tools denied; it is neither candidate nor baseline traffic. Only a
   // session that holds an admitted shadow row AND is named by a signed shadow link row is left out.
   const shadows = signedShadowSessionIds(scope.workspace, scope.agentId);
