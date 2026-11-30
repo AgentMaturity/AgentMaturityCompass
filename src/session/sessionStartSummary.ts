@@ -79,12 +79,16 @@ export function sessionsOf(ledger: Ledger): StartSummary["sessions"] {
 export function lostSessionFindings(ledger: Ledger, known: StartSummary["sessions"]): string[] {
   const records = ledger.db.prepare("SELECT session_id, session_seal_sig FROM sessions").all() as Array<{ session_id: string; session_seal_sig: string | null }>;
   const now = new Map(records.map(record => [idDigest(record.session_id), record] as const));
-  const named = new Map(records.map(record => [idDigest(record.session_id), record.session_id] as const));
-  for (const id of ledger.db.prepare("SELECT DISTINCT session_id FROM evidence_events").pluck().all() as string[]) named.set(idDigest(id), id);
-  const name = (digest: string) => named.has(digest) ? `Session ${oneLineText(named.get(digest)!)}` : `The session with id digest ${digest.slice(0, 16)}`;
   const sealed = new Set(known.sealed);
-  return known.recorded.flatMap(digest => !now.has(digest) ? [`${name(digest)} had a record when this machine last verified the store, and its record is gone`]
-    : sealed.has(digest) && now.get(digest)!.session_seal_sig === null ? [`${name(digest)} was sealed when this machine last verified the store, and its seal is gone`] : []);
+  const gone = new Set(known.recorded.filter(digest => !now.has(digest)));
+  const unsealed = new Set(known.recorded.filter(digest => now.has(digest) && sealed.has(digest) && now.get(digest)!.session_seal_sig === null));
+  if (gone.size === 0 && unsealed.size === 0) return [];
+  // Names are looked up only when something was lost: a lost record's id survives only on its remaining rows.
+  const named = new Map(records.map(record => [idDigest(record.session_id), record.session_id] as const));
+  if (gone.size) for (const id of ledger.db.prepare("SELECT DISTINCT session_id FROM evidence_events").pluck().all() as string[]) named.set(idDigest(id), id);
+  const name = (digest: string) => named.has(digest) ? `Session ${oneLineText(named.get(digest)!)}` : `The session with id digest ${digest.slice(0, 16)}`;
+  return known.recorded.flatMap(digest => gone.has(digest) ? [`${name(digest)} had a record when this machine last verified the store, and its record is gone`]
+    : unsealed.has(digest) ? [`${name(digest)} was sealed when this machine last verified the store, and its seal is gone`] : []);
 }
 
 /** Writes the summary and returns its digest. Throws when it cannot be written; the caller then records no mark. */
