@@ -34,6 +34,11 @@ describe("API v1 router fallbacks", () => {
       const missing = await fetch("http://127.0.0.1:4457/api/v1/definitely-not-a-route");
       expect(missing.status).toBe(404);
       expect(JSON.stringify(await missing.json())).toContain("API route not found: GET /api/v1/definitely-not-a-route");
+      for (const family of ["gateway", "runtime/kill-switch", "drift", "adapters", "export"]) {
+        const path = `/api/v1/${family}/zz-not-a-route`, response = await fetch(`http://127.0.0.1:4457${path}`);
+        expect([family, response.status]).toEqual([family, 404]);
+        expect(JSON.stringify(await response.json())).toContain(`API route not found: GET ${path}`);
+      }
     } finally { await new Promise(resolve => server.close(resolve)); }
   });
 });
