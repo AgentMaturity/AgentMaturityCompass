@@ -1,0 +1,18 @@
+{
+  "v": 2,
+  "purpose": "amc.key-history",
+  "role": "config-signature",
+  "anchorFingerprint": "fafa3313d201ccfb513964c1f3a69c38d751f215fbe3a1ea1d38811397439ad7",
+  "revision": 1,
+  "entries": [
+    {
+      "createdTs": 1796055332863,
+      "fingerprint": "fafa3313d201ccfb513964c1f3a69c38d751f215fbe3a1ea1d38811397439ad7",
+      "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA+q/O3gbu3kYE+qMl+0osKI18YQdab5/0Nx2vTEUz7bo=\n-----END PUBLIC KEY-----\n",
+      "prevHash": "GENESIS",
+      "entryHash": "f6416c85a68e33e44537174261d71878df3188db4eb1e275791450aaf35601c8",
+      "source": "local"
+    }
+  ],
+  "signature": "MUpvePEVdVZgJPtANO21ZBuCmsVDl427z1rneH3vr3q9iiE2DYX7kUMhG0wshj8LXkyvUaRsM7zj2rR/CulcDg=="
+}

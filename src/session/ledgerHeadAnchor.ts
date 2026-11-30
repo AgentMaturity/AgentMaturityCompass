@@ -73,7 +73,8 @@ export type CapturedHeadMarks = Readonly<Record<HeadAnchorBackend, HeadMark | "u
 
 const BACKENDS: readonly HeadAnchorBackend[] = ["sqlite", "jsonl"];
 const SQLITE_PATH = ".amc/evidence.sqlite";
-export const ACCEPT_HEAD_COMMAND = "amc session accept-head";
+import { ACCEPT_HEAD_COMMAND } from "./acceptHeadCommand.js";
+export { ACCEPT_HEAD_COMMAND };
 export const LEDGER_HEAD_ACCEPTED_AUDIT = "LEDGER_HEAD_ACCEPTED";
 const NEXT_STEP = ` If you restored an older copy on purpose, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.`;
 export const HEAD_ANCHOR_UNCHECKED_NOTE = "This machine has no record of where this evidence ended, so removal of the newest evidence cannot be detected here.";
