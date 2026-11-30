@@ -55,6 +55,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { ACCEPT_HEAD_COMMAND, readHeadMark, workspaceIdentity } from "./ledgerHeadAnchor.js";
 import { sessionSealVerification } from "./sessionSealVerification.js";
+import { clockKey, markKeys } from "./sessionStartKeys.js";
 import { FULL_START_MAX_AGE_MS, startAuthenticationPolicy } from "./sessionStartPolicy.js";
 import { loadStartSummary, lostSessionFindings, saveStartSummary, sessionsOf, startSummaryOf, StartSummaryInvalid, type StartSummary } from "./sessionStartSummary.js";
 import { hasOriginCompaction } from "./surfaceCompaction.js";
@@ -78,26 +79,6 @@ const sealedDigest = (records: readonly SessionRecord[]) => sha256Hex(canonicali
 // Strictly before T: a record sealed in T's millisecond, before or after the snapshot, is re-judged instead.
 const SEALED_AT = "SELECT * FROM sessions WHERE ended_ts IS NOT NULL AND ended_ts < ? ORDER BY rowid";
 
-function trustDigest(trust: TrustContext): string {
-  return sha256Hex(canonicalize({
-    pins: trust.explicitPins.map(pin => `${pin.keyId}:${[...pin.purposes].sort().join(",")}`).sort(),
-    distrust: trust.distrust.map(entry => `${entry.keyId}:${entry.distrustedFrom ?? "always"}`).sort()
-  }));
-}
-
-function markKeys(workspace: string, trust: TrustContext, genesis: string): { rows: string; sessions: string; full: string; summary: string } {
-  const identity = workspaceIdentity(workspace), { epoch } = readHeadMark(workspace, "sqlite", identity);
-  const clock = readHighWater(clockKey(workspace, identity))?.sequence ?? 0;
-  const base = `session-start-verified-v2:sqlite:${workspaceScope(workspace)}:${identity.slice(0, 32)}#${epoch}~${clock}:${genesis.slice(0, 16)}:${trustDigest(trust).slice(0, 16)}`;
-  return { rows: `${base}:rows`, sessions: `${base}:sessions`, full: `${base}:full`, summary: `${base}:summary` };
-}
-
-/**
- * Marks only rise, so a mark recorded while the clock was ahead cannot be lowered. After a full pass under the current
- * clock re-established everything such a mark claims, the start raises this counter, which files later marks under a new
- * key. Only that full pass raises it; an incremental pass never does.
- */
-const clockKey = (workspace: string, identity: string) => `session-start-clock:sqlite:${workspaceScope(workspace)}:${identity.slice(0, 32)}`;
 
 function startNewClockEpoch(workspace: string, aheadMs: number): void {
   try {
@@ -168,6 +149,22 @@ function previousSummary(workspace: string, ledger: Ledger): Previous {
   if (pointer === null) return { state: "none" };
   const summary = loadStartSummary(pointer.sha256);
   return summary === null ? { state: "unreadable", headEpoch: pointerEpoch(pointer.sequence) } : { state: "ok", summary };
+}
+
+/**
+ * Digests of the sessions this machine's newest start summary recorded that this store no longer holds. For
+ * `amc session accept-head`, which shows the count before the person confirms and signs the digests into its row.
+ */
+export function sessionsDroppedSinceLastStart(workspace: string): readonly string[] {
+  try {
+    const ledger = openLedger(workspace, { readonly: true });
+    try {
+      const previous = previousSummary(workspace, ledger);
+      if (previous.state !== "ok") return [];
+      const now = new Set(sessionsOf(ledger).recorded);
+      return previous.summary.sessions.recorded.filter(digest => !now.has(digest));
+    } finally { ledger.close(); }
+  } catch { return []; }
 }
 
 /**

@@ -6,6 +6,7 @@ import { DELEGATION_META, type DelegationStream } from "./delegationScope.js";
 import { readOperationalDelegationState } from "./operationalDelegationState.js";
 import { readOperationalLedgerContext } from "./operationalLedgerReader.js";
 import { withDelegationUse, withDelegationUseLock } from "./delegationUsage.js";
+import { delegatedUsageFloor } from "./operationalUsageFloor.js";
 
 /** The caller's JSONL append stays inside the callback through fsync. SQL callers already own a write transaction. */
 export function withOperationalLedgerRow<T>(workspace: string, stream: DelegationStream, metadata: Record<string, unknown>, ts: number,
@@ -31,7 +32,8 @@ export function withOperationalLedgerRow<T>(workspace: string, stream: Delegatio
       if (!verdict.valid) throw new KeyProviderError("KEY_DELEGATION_INVALID", state.provider, verdict.reason);
       // Current-clock gate stays separate from the row's recorded timestamp. No quota is reserved until both pass.
       getSigningKey(workspace, "ledger-row");
-      return readOperationalLedgerContext(workspace, { ledger }).usageFloor(sha256);
+      // Size-independent: a carried, verified state plus the rows written since (operationalUsageFloor.ts).
+      return ledger !== undefined ? delegatedUsageFloor(workspace, ledger, sha256) : readOperationalLedgerContext(workspace, { ledger }).usageFloor(sha256);
     }, useSequence => append({ ...metadata, [DELEGATION_META]: { sha256, useSequence } }));
 }
 
