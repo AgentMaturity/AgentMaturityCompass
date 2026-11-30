@@ -2,7 +2,7 @@ import { createServer, request as httpRequest } from "node:http";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { buildAgentConfig, initFleet, scaffoldAgent } from "../src/fleet/registry.js";
 import { getAgentPaths } from "../src/fleet/paths.js";
@@ -16,6 +16,8 @@ import { readTransparencyEntries } from "../src/transparency/logChain.js";
 import { currentTransparencyMerkleRoot, verifyTransparencyMerkle } from "../src/transparency/merkleIndexStore.js";
 import { pathExists } from "../src/utils/fs.js";
 import { writeAnchoredRun } from "./helpers/sealedRun.js";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
+import { loadVerifiedLatestOrgScorecard } from "../src/org/orgScorecard.js";
 
 const roots: string[] = [];
 
@@ -33,6 +35,7 @@ function newWorkspace(): string {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (roots.length > 0) {
     const dir = roots.pop();
     if (dir) {
@@ -346,6 +349,8 @@ describe("org compass", () => {
     ensureAgent(workspace, "default");
     orgInitCli({ workspace, enterpriseName: "Acme" });
     orgAssignCli({ workspace, agentId: "default", nodeId: "enterprise", weight: 1 });
+    // Org scorecards are issued only on a verdict `amc verify` would pass, which needs the operator's monitor pin.
+    pinWorkspaceMonitor(workspace);
 
     const token = "org-test-token";
     const port = await pickFreePort();
@@ -359,14 +364,18 @@ describe("org compass", () => {
       const eventPromise = waitForOrgSseEvent({
         url: `http://127.0.0.1:${port}/events/org`,
         token,
-        expected: ["ORG_SCORECARD_UPDATED", "AGENT_RUN_COMPLETED"]
+        expected: ["ORG_SCORECARD_UPDATED"]
       });
       await new Promise((resolvePromise) => setTimeout(resolvePromise, 150));
       const runResp = await httpPostJson(`http://127.0.0.1:${port}/agents/default/run`, token, {});
       expect(runResp.status).toBe(200);
       const event = await eventPromise;
-      expect(["ORG_SCORECARD_UPDATED", "AGENT_RUN_COMPLETED"]).toContain(event.event);
+      expect(event.event).toBe("ORG_SCORECARD_UPDATED");
       expect(event.data).not.toMatch(/lease_|Bearer|api_key/i);
+      // The event follows a best-effort recompute; the signed scorecard must actually have been written.
+      const latest = loadVerifiedLatestOrgScorecard(workspace);
+      expect(latest.ignored).toBeNull();
+      expect(latest.scorecard?.nodes.map(node => node.nodeId)).toContain("enterprise");
     } finally {
       await server.close();
     }
