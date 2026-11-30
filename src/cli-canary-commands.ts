@@ -62,7 +62,9 @@ function stateLines(agentId: string, state: CanaryState | null): string[] {
 
 function driftLines(report: DriftReport): string[] {
   const body = report.body as { mode: string; signals: { signal: string; status: string; reference: readonly number[]; subject: readonly number[]; difference: number | null; lower: number | null; upper: number | null }[] };
+  const coverage = (report.body as { coverage?: unknown }).coverage;
   return [`Traffic drift report (${body.mode}): subject minus reference, 95% Newcombe interval from Wilson intervals. Descriptive only.`,
+    ...(typeof coverage === "string" ? [coverage.charAt(0).toUpperCase() + coverage.slice(1) + "."] : []),
     ...body.signals.map(row => row.status === "compared"
       ? `${row.signal}: ${row.subject[0]}/${row.subject[1]} vs ${row.reference[0]}/${row.reference[1]}, difference ${row.difference} [${row.lower}, ${row.upper}]`
       : `${row.signal}: insufficient data (${row.subject[0]}/${row.subject[1]} vs ${row.reference[0]}/${row.reference[1]})`),

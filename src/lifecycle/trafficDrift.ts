@@ -124,8 +124,13 @@ function describe(tally: Tally) {
 
 type VerifiedSession = { id: string; rows: readonly EvidenceEvent[] };
 
-async function verifiedSessions(scope: MonitoringScope, gaps: MonitoringGap[]) {
+/** The whole-ledger status a drift report states when it is not clean (M2-5); the figures then cover fewer sessions. */
+export const ledgerNotCleanNote = (status: string) =>
+  `ledger not clean: ${status}; figures cover only sessions that verified individually under operator trust`;
+
+async function verifiedSessions(scope: MonitoringScope, gaps: MonitoringGap[], notClean: Set<string>) {
   const evidence = await readMonitoringEvidence(scope, gaps, { wholeLedger: "reported" }); // a safety signal: see readMonitoringEvidence
+  if (evidence.ledgerNotClean !== null) notClean.add(evidence.ledgerNotClean);
   // HP-42: a shadow session ran the candidate with tools denied; it is neither candidate nor baseline traffic. Only a
   // session that holds an admitted shadow row AND is named by a signed shadow link row is left out.
   const shadows = signedShadowSessionIds(scope.workspace, scope.agentId);
@@ -148,20 +153,24 @@ export async function canaryDriftReport(workspace: string, agentId: string, reco
   if (state === null) throw new Error("This agent has no canary.");
   const { plan } = state.change;
   const scope = { workspace, agentId, since: plan.startAt, until: Math.max(plan.startAt + 1, Math.min(now, plan.endAt)) };
-  const gaps: MonitoringGap[] = [];
-  const sessions = now <= plan.startAt ? [] : await verifiedSessions(scope, gaps);
+  const gaps: MonitoringGap[] = [], notClean = new Set<string>();
+  const sessions = now <= plan.startAt ? [] : await verifiedSessions(scope, gaps, notClean);
   const subject = tallyOf(scope, sessions.filter(row => row.version === plan.candidateVersionDigest));
   const reference = tallyOf(scope, sessions.filter(row => row.version === plan.baselineVersionDigest));
   const signals = compareTallies(reference, subject);
-  const tripped = state.change.status !== "active" ? [] : plan.stopConditions.flatMap(({ signal, maxIncrease }) => {
-    const found = signals.find(row => row.signal === signal);
-    return found?.difference != null && found.difference > maxIncrease ? [{ signal, difference: found.difference, maxIncrease }] : [];
-  });
+  const ledgerNotClean = [...notClean][0] ?? null;
+  const tripped = state.change.status !== "active" ? [] : [
+    // Evidence that is not clean never reads as "no data": it holds the canary, named.
+    ...(ledgerNotClean === null ? [] : [{ signal: `ledger-not-clean:${ledgerNotClean}`, difference: 1, maxIncrease: 0 }]),
+    ...plan.stopConditions.flatMap(({ signal, maxIncrease }) => {
+      const found = signals.find(row => row.signal === signal);
+      return found?.difference != null && found.difference > maxIncrease ? [{ signal, difference: found.difference, maxIncrease }] : [];
+    })];
   const body = { mode: "canary", planId: plan.planId, planSequence: state.sequence, subject: window(scope, plan.candidateVersionDigest),
     reference: window(scope, plan.baselineVersionDigest), statistic: "difference-in-proportions/newcombe-wilson-95",
     minimumDenominator: MIN_DENOMINATOR, describe: { subject: describe(subject), reference: describe(reference) },
     otherVersionSessions: sessions.filter(row => row.version !== plan.candidateVersionDigest && row.version !== plan.baselineVersionDigest).length,
-    signals, tripped, unverifiedEntries: gaps.length };
+    signals, tripped, unverifiedEntries: gaps.length, ...(ledgerNotClean === null ? {} : { ledgerNotClean, coverage: ledgerNotCleanNote(ledgerNotClean) }) };
   const recorded = record === "always" || tripped.length > 0 ? recordDriftReport(workspace, agentId, body) : null;
   const hold = recorded !== null && tripped.length > 0 ? holdOnTrip(workspace, agentId, state, recorded, tripped) : null;
   return { report: { body, tripped, recorded } satisfies DriftReport, state: hold ?? state };
@@ -179,10 +188,10 @@ export async function windowDriftReport(input: { workspace: string; agentId: str
   reference: { since: number; until: number }; versionDigest: string | null }): Promise<DriftReport> {
   const { workspace, agentId, versionDigest } = input;
   if (input.reference.until > input.current.since) throw new Error("The reference window must end before the current window starts.");
-  const gaps: MonitoringGap[] = [];
+  const gaps: MonitoringGap[] = [], notClean = new Set<string>();
   const pick = async (period: { since: number; until: number }) => {
     const scope = { workspace, agentId, ...period };
-    const sessions = await verifiedSessions(scope, gaps);
+    const sessions = await verifiedSessions(scope, gaps, notClean);
     const selected = versionDigest === null ? sessions : sessions.filter(row => row.version === versionDigest);
     return { scope, tally: tallyOf(scope, selected), versions: [...new Set(selected.map(row => row.version ?? "unknown"))].sort() };
   };
@@ -191,6 +200,7 @@ export async function windowDriftReport(input: { workspace: string; agentId: str
     statistic: "difference-in-proportions/newcombe-wilson-95", minimumDenominator: MIN_DENOMINATOR,
     describe: { subject: describe(current.tally), reference: describe(reference.tally) },
     versions: { subject: current.versions.slice(0, 32), reference: reference.versions.slice(0, 32) },
-    signals: compareTallies(reference.tally, current.tally), tripped: [], unverifiedEntries: gaps.length };
+    signals: compareTallies(reference.tally, current.tally), tripped: [], unverifiedEntries: gaps.length,
+    ...(notClean.size === 0 ? {} : { ledgerNotClean: [...notClean][0]!, coverage: ledgerNotCleanNote([...notClean][0]!) }) };
   return { body, tripped: [], recorded: recordDriftReport(workspace, agentId, body) };
 }
