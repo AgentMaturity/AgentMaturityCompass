@@ -143,11 +143,18 @@ function recordMark(workspace: string, trust: TrustContext, state: MarkState | u
 const pointerKey = (workspace: string, genesis: string) =>
   `session-start-pointer:sqlite:${workspaceScope(workspace)}:${workspaceIdentity(workspace).slice(0, 32)}:${genesis.slice(0, 16)}`;
 
+/**
+ * One high-water entry holds the pointer: the summary digest, and the head epoch it was recorded under encoded in the
+ * sequence (epoch * 2^32 + a counter). The epoch therefore cannot be missing beside a pointer, and the entry is
+ * written in one step, so no partial write leaves a pointer without its epoch.
+ */
+const EPOCH_SPAN = 2 ** 32;
+const pointerEpoch = (sequence: number) => Math.floor(sequence / EPOCH_SPAN);
+
 function recordPointer(workspace: string, genesis: string, digest: string, headEpoch: number): void {
   const key = pointerKey(workspace, genesis), current = readHighWater(key);
   if (current?.sha256 === digest) return;
-  recordHighWater(key, (current?.sequence ?? 0) + 1, digest);
-  recordHighWater(`${key}:head-epoch`, headEpoch, sha256Hex(`head-epoch:${headEpoch}`));
+  recordHighWater(key, Math.max((current?.sequence ?? 0) + 1, headEpoch * EPOCH_SPAN), digest);
 }
 
 const headEpochOf = (workspace: string) => readHeadMark(workspace, "sqlite", workspaceIdentity(workspace)).epoch;
@@ -160,7 +167,7 @@ function previousSummary(workspace: string, ledger: Ledger): Previous {
   const key = pointerKey(workspace, genesis), pointer = readHighWater(key);
   if (pointer === null) return { state: "none" };
   const summary = loadStartSummary(pointer.sha256);
-  return summary === null ? { state: "unreadable", headEpoch: readHighWater(`${key}:head-epoch`)?.sequence ?? 0 } : { state: "ok", summary };
+  return summary === null ? { state: "unreadable", headEpoch: pointerEpoch(pointer.sequence) } : { state: "ok", summary };
 }
 
 /**

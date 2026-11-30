@@ -247,6 +247,36 @@ describe("the start summary: digests, save-time validation, and a pointer indepe
     expect(said.mock.calls.map(([text]) => String(text)).join("")).not.toContain("Accepted older head");
   });
 
+  test("a missing summary file beside its pointer (a partial write) refuses the start", () => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    const dir = join(highWaterPath(), "..", "session-start");
+    for (const file of readdirSync(dir)) rmSync(join(dir, file));
+    expect(check(workspace).chain.errors[0]).toMatch(/^This machine's record of the store at its last verified start cannot be read/);
+  });
+
+  test("an unreadable summary recorded after an accepted head refuses: only a later acceptance excuses it", async () => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    const backup = join(workspace, "..", "evidence-backup.sqlite"), live = join(workspace, ".amc", "evidence.sqlite");
+    const copy = openLedger(workspace, { readonly: true });
+    try { copy.db.exec(`VACUUM INTO '${backup}'`); } finally { copy.close(); }
+    startAndClose(workspace);
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${live}${suffix}`, { force: true });
+    copyFileSync(backup, live);
+    clearAgentMarkersForTest();
+    const typed = process.env.AMC_VAULT_PASSPHRASE!, tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+    try { expect(await acceptOlderLedgerHead(workspace, "restored the backup on purpose", async () => true, { ask: async () => typed })).not.toBeNull(); }
+    finally { if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else delete (process.stdin as { isTTY?: boolean }).isTTY; vi.stubEnv("AMC_VAULT_PASSPHRASE", typed); }
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    startAndClose(workspace); // records a summary under the accepted head epoch
+    const dir = join(highWaterPath(), "..", "session-start");
+    for (const file of readdirSync(dir)) writeFileSync(join(dir, file), "{ corrupt");
+    expect(check(workspace).chain.errors[0]).toMatch(/^This machine's record of the store at its last verified start cannot be read/);
+  });
+
   test("a session deleted before a trust change is still detected", () => {
     const workspace = workspaceAt();
     const name = `recorded-${randomUUID()}`;
