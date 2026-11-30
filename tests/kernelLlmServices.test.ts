@@ -216,4 +216,15 @@ describe("the llm service on the composed tree", () => {
     expect(service.removeRoute("anthropic")).toBe(true);
     expect(service.providers()).toEqual([]);
   });
+
+  it("composes with no routes and a pinned clock, and refuses a virtual route whose model and provider disagree", async () => {
+    const ctx = new Context();
+    ctx.plugin(llmServices, { session, credentials: new FixedCredentials(), now: () => 1_000, transport: stubUpstream([() => okStream([])]).transport });
+    await settle();
+    const service = serviceOn(ctx);
+    expect(service.providers()).toEqual([]);
+    expect(() => service.pinVirtual({ intent: "cheap", decision: { strategy: "cost", reason: "cheapest",
+      selectedModel: { id: MODEL, provider: "openai" }, selectedProvider: { id: "anthropic", baseUrl: "https://api.anthropic.invalid" } } as never }))
+      .toThrow("routing decision model/provider disagree");
+  });
 });
