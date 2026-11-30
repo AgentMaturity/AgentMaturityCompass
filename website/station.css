@@ -84,3 +84,24 @@
 @keyframes lineFloat{0%{top:10%}100%{top:80%}}
 .blink-cursor{display:inline-block;animation:blinkCursor 1s steps(2,end) infinite}
 @keyframes blinkCursor{0%,48%{opacity:1}50%,100%{opacity:.1}}
+
+/* Generated pages (scripts/website-station-pages.mts): a hero with no photo, the pack facts, open packs that fit their lists */
+.station-hero-plain{min-height:72vh;background:radial-gradient(ellipse at 20% 20%,rgba(74,239,121,.08),transparent 55%),linear-gradient(180deg,#111 0%,#0a0a0a 100%)}
+.station-hero .label{margin-bottom:.6rem;position:relative;z-index:3}
+.station-hero-sub{font-size:clamp(1rem,1.6vw,1.25rem);color:var(--text-muted);margin-top:.8rem;position:relative;z-index:3}
+.station-facts{display:grid;gap:1rem;margin-top:2rem;border-top:1px solid var(--border);padding-top:1.5rem}
+.station-facts dt{font-family:var(--mono);font-size:.68rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:.08em}
+.station-facts dd{font-size:.9rem;color:var(--text);line-height:1.6;margin:.2rem 0 0}
+.skill-item h3{margin:0;font-size:inherit}
+.skill-item.open .skill-a{max-height:none}
+.skill-a h4{font-family:var(--mono);font-size:.68rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:.08em;margin:.4rem 0 .4rem}
+.skill-a ul{margin:0 0 1rem 1.1rem;padding:0;font-size:.85rem;color:var(--text-muted);line-height:1.6}
+.skill-a code{font-size:.78rem;overflow-wrap:anywhere}
+.pack-meta{display:flex;flex-wrap:wrap;gap:1rem;font-family:var(--mono);font-size:.72rem!important;text-transform:uppercase;letter-spacing:.06em;padding-bottom:.3rem!important}
+.pack-meta .risk{color:var(--accent)}
+.pack-meta-note{font-size:.8rem!important}
+.station-steps{margin:0 0 0 1.2rem;padding:0;display:grid;gap:1rem;font-size:.95rem;color:var(--text-muted);line-height:1.7}
+.station-steps strong{color:var(--text)}
+.station-packs .station-body{max-width:none;margin-bottom:1rem}
+.pack-tag{font-family:var(--mono);font-size:.8rem}
+a.pack-article{color:inherit;text-decoration:none}

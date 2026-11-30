@@ -16,15 +16,15 @@ describe("the industry pages", () => {
     for (const name of pages) expect(read(`website/${name}`), name).toBe(files.get(name));
   });
 
-  test("each lists every pack of its station with its rules and risks, on the home design, with no hot-linked images", () => {
+  test("each lists every pack of its station with its rules and risks, on the station design, with no hot-linked images", () => {
     const data = JSON.parse(read("website/industry-packs.json")) as {
       stations: Array<{ id: string; packs: Array<{ id: string; rules: string[]; risks: string[] }> }>;
     };
     for (const station of data.stations) {
       const html = read(`website/station-${station.id}.html`);
-      expect(html).toContain('href="home.css?v=6"');
+      expect(html).toContain('href="style.css?v=14"');
       expect(html).toContain('src="script.js?v=14"');
-      expect(html).toContain('href="station-pages.css?v=1"');
+      expect(html).toContain('href="station.css?v=2"');
       expect(html).not.toMatch(/unsplash|(?:<img[^>]*\ssrc=|url\()["']?https?:/i);
       for (const pack of station.packs) {
         expect(html, pack.id).toContain(`id="pack-${pack.id}"`);
