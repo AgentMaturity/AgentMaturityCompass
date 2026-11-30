@@ -110,13 +110,15 @@ function runCliAsync(ws: string, args: string[]): Promise<void> {
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(process.execPath, [resolve(process.cwd(), "dist/cli.js"), ...args], {
       cwd: ws,
-      stdio: "ignore",
+      stdio: ["ignore", "ignore", "pipe"],
       env: { ...process.env, NO_COLOR: "1" }
     });
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => { stderr += chunk.toString("utf8"); });
     child.once("error", rejectPromise);
-    child.once("exit", (code) => {
+    child.once("close", (code) => {
       if (code === 0) resolvePromise();
-      else rejectPromise(new Error(`firewall CLI exited ${String(code)}`));
+      else rejectPromise(new Error(`firewall CLI exited ${String(code)}: ${stderr.trim()}`));
     });
   });
 }
