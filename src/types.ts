@@ -3271,6 +3271,12 @@ export interface DiagnosticReport {
   windowEndTs: number;
   status: "VALID" | "INVALID" | "UNSIGNED";
   verificationPassed: boolean;
+  /**
+   * Set when the run is not verified only because no operator pinned the workspace's monitor key: the ledger is intact,
+   * the trust boundary holds and the target signature verifies (EVIDENCE_TRUST.md, "What issuers verify"). Readiness
+   * then says what is true (no evidence yet, or not pinned) instead of asking for a repair.
+   */
+  ledgerUnpinnedOnly?: true;
   trustBoundaryViolated: boolean;
   trustBoundaryMessage: string | null;
   integrityIndex: number;

@@ -18,6 +18,8 @@ amc gate --bundle .amc/agents/<agentId>/bundles/latest.amcbundle --policy .amc/a
 
 The workflow's "Verify evidence bundle" step runs `amc bundle verify` with pinned keys (P0-09): the auditor public key from the repository variable `AMC_AUDITOR_PUBKEY` and the monitor fingerprint from `AMC_MONITOR_FINGERPRINT`. Set both from the values recorded when the vault was created, never from the `.amc/keys` files in the checkout, which would let the bundle vouch for itself. Without them the step fails. `amc ci print` prints the same command with `$AMC_AUDITOR_PUB_FILE` (a path to the recorded auditor `.pub`) and `$AMC_MONITOR_FINGERPRINT`.
 
+The job also sets `AMC_EXPECTED_MONITOR_FINGERPRINT` from the same `AMC_MONITOR_FINGERPRINT` variable. That is the unattended way to pin the workspace's monitor key: CI cannot run `amc trust pin-monitor`, which needs a person at a terminal, and nothing pins a key automatically. Without the variable, every step that issues something verified (the signed outcomes report, bundle export, certificates) refuses and names both routes, and a fresh workspace still reports "no evidence yet" rather than a score. The `amc integrations setup` GitHub template and the reusable `amc-score` workflow read the same repository variable; the GitLab template documents a masked `AMC_EXPECTED_MONITOR_FINGERPRINT` CI/CD variable. A runner can instead carry a pre-provisioned AMC home trust list that pins the key for `ledger-row` (docs/TRUST_LIST.md).
+
 ## Gate Policy Shape
 
 ```json

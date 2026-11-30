@@ -26,7 +26,7 @@ export type DiagnosticEvidenceReadinessInput = Pick<
   | "evidenceCoverage"
   | "evidenceTrustCoverage"
   | "importProvenance"
-> & Partial<Pick<DiagnosticReport, "recordedActivity">>;
+> & Partial<Pick<DiagnosticReport, "recordedActivity" | "ledgerUnpinnedOnly">>;
 
 function readiness(
   status: DiagnosticEvidenceReadiness["status"],
@@ -52,6 +52,22 @@ function readiness(
 
 function finiteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
+}
+
+/**
+ * An intact ledger whose monitor key no operator pinned: never verified, never a repair. With no accepted evidence it is
+ * "no evidence yet" (what a fresh workspace in CI is); otherwise it is not verified until the key is pinned.
+ */
+function unpinnedReadiness(report: DiagnosticEvidenceReadinessInput): DiagnosticEvidenceReadiness {
+  const pin = "Pin the monitor key: run amc trust pin-monitor at a terminal in this workspace, or, unattended (CI), set "
+    + "AMC_EXPECTED_MONITOR_FINGERPRINT to the sha256 of .amc/keys/monitor_ed25519.pub that you recorded outside the workspace.";
+  if (!finiteNumber(report.evidenceCoverage) || report.evidenceCoverage <= 0) {
+    return readiness("INSUFFICIENT_EVIDENCE", "No accepted evidence; monitor key not pinned", ["NO_ACCEPTED_EVIDENCE", "ARTIFACT_VERIFICATION_FAILED"],
+      "No accepted evidence supports a score, and no operator has pinned this workspace's monitor key, so nothing here is verified.",
+      `Connect or capture an agent run, ingest accepted evidence, and rerun amc. ${pin}`);
+  }
+  return readiness("UNVERIFIED", "Monitor key not pinned", ["ARTIFACT_VERIFICATION_FAILED"],
+    "The evidence is intact but was checked only against the key stored in the workspace, so it is not verified or claim-eligible.", pin);
 }
 
 export function evaluateDiagnosticEvidenceReadiness(
@@ -86,6 +102,7 @@ export function evaluateDiagnosticEvidenceReadiness(
     );
   }
 
+  if ((report.status === "INVALID" || !report.verificationPassed) && report.ledgerUnpinnedOnly === true) return unpinnedReadiness(report);
   if (report.status === "INVALID" || !report.verificationPassed) {
     const reasons: EvidenceReadinessReasonCode[] = [];
     if (report.status === "INVALID") reasons.push("ARTIFACT_INVALID");
