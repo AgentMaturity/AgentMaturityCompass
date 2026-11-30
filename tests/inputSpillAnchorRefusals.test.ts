@@ -1,0 +1,121 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { initWorkspace } from "../src/workspace.js";
+import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
+import { SessionService } from "../src/session/sessionService.js";
+import { eraseSessionSpills, inventorySessionSpillReferences } from "../src/session/spill/spillLifecycle.js";
+import { assertNativeTaskData, assertQueuedInputWithinCap, nativeTaskStartSchema, prepareNativeTaskInput } from "../src/studio/nativeTaskInput.js";
+import { NativeTaskServiceError } from "../src/studio/nativeTaskTypes.js";
+import { buildSessionRootDescriptor, SessionAnchorError, verifySeal, verifySessionRows } from "../src/transparency/sessionRootDescriptor.js";
+import type { EvidenceEvent } from "../src/types.js";
+import { sha256Hex } from "../src/utils/hash.js";
+
+const roots: string[] = [];
+afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+
+function workspace(): string {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-input-spill-anchor-")));
+  roots.push(root);
+  initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+  return root;
+}
+
+function closedSession(root: string) {
+  const service = new SessionService(root);
+  service.open({ agentId: "default", harnessVersion: "test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") });
+  const sessionId = service.sessionId;
+  service.close({ reason: "complete" });
+  const store = openSessionEventStore(root, undefined, { readOnly: true });
+  try { return { sessionId, rows: store.readSessionEvents(sessionId), record: store.readSessionRecord(sessionId)! }; } finally { store.close(); }
+}
+
+function refusal(run: () => unknown): NativeTaskServiceError {
+  try { run(); } catch (error) { expect(error).toBeInstanceOf(NativeTaskServiceError); return error as NativeTaskServiceError; }
+  throw new Error("expected a refusal");
+}
+
+describe("native task input refusals", () => {
+  const start = { clientRequestId: randomUUID(), agentId: "default", provider: "stub", prompt: "do it" };
+
+  it("requires the scope digest exactly when workspace tools are selected", () => {
+    const issues = (value: object) => {
+      const parsed = nativeTaskStartSchema.safeParse(value);
+      return parsed.success ? [] : parsed.error.issues.map(issue => issue.message);
+    };
+    const message = "Workspace tools require the displayed scope digest; no-tools tasks must omit it.";
+    expect(issues({ ...start, tools: "workspace" })).toContain(message);
+    expect(issues({ ...start, tools: "none", toolsDigest: "a".repeat(64) })).toContain(message);
+    expect(issues({ ...start, tools: "workspace", toolsDigest: "a".repeat(64) })).toEqual([]);
+  });
+
+  it("refuses data that is not bounded plain data", () => {
+    const deep = [[[[[[[[[["x"]]]]]]]]]];
+    const holed = ["a"]; Object.defineProperty(holed, "extra", { value: "b", enumerable: true });
+    for (const value of [deep, { run: () => 1 }, new Map(), holed, { big: "x".repeat(1024 * 1024 + 1) }]) {
+      const error = refusal(() => assertNativeTaskData(value));
+      expect(error.code).toBe("NATIVE_INPUT_INVALID");
+      expect(error.statusCode).toBe(400);
+    }
+    expect(() => assertNativeTaskData({ prompt: "ok", parts: [1, true, null] })).not.toThrow();
+  });
+
+  it("refuses an empty prompt, a prompt beside ordered input and input above the queue cap", () => {
+    expect(refusal(() => prepareNativeTaskInput({ prompt: "   " }, "stub")).code).toBe("NATIVE_PROMPT_INVALID");
+    expect(refusal(() => prepareNativeTaskInput({ prompt: "x", input: { format: "x", parts: [] } } as never, "stub")).code).toBe("NATIVE_INPUT_INVALID");
+    const tooLarge = refusal(() => assertQueuedInputWithinCap({ kind: "text", text: "12345" }, 4));
+    expect(tooLarge.code).toBe("NATIVE_INPUT_TOO_LARGE");
+    expect(tooLarge.statusCode).toBe(413);
+    expect(tooLarge.message).toContain("The task input is 5 bytes once queued, above the 4-byte limit");
+    expect(() => assertQueuedInputWithinCap({ kind: "text", text: "1234" }, 4)).not.toThrow();
+  });
+});
+
+describe("spill lifecycle refusals", () => {
+  it("refuses an erasure without exact ids, a bounded reason or a scope inside the supplied history", () => {
+    const root = workspace(), base = { workspace: root, events: [] as EvidenceEvent[], reason: "subject request" };
+    expect(() => eraseSessionSpills({ ...base, scope: { eventIds: "e1" as never } })).toThrow("Spill erasure event IDs must be an array");
+    expect(() => eraseSessionSpills({ ...base, scope: { sessionIds: [" s1"] } })).toThrow("Spill erasure requires exact nonempty session IDs");
+    expect(() => eraseSessionSpills({ ...base, scope: {} })).toThrow("Spill erasure requires an explicit event or session scope");
+    expect(() => eraseSessionSpills({ ...base, reason: " ", scope: { eventIds: ["e1"] } })).toThrow("Spill erasure requires a bounded reason");
+    expect(() => eraseSessionSpills({ ...base, reason: "r".repeat(2049), scope: { eventIds: ["e1"] } })).toThrow("Spill erasure requires a bounded reason");
+    expect(() => eraseSessionSpills({ ...base, scope: { eventIds: ["e1"] } })).toThrow("Spill erasure event is outside supplied history: e1");
+    expect(() => eraseSessionSpills({ ...base, scope: { sessionIds: ["s1"] } })).toThrow("Spill erasure session is outside supplied history: s1");
+  });
+
+  it("refuses two different signed rows that claim one event id", () => {
+    const root = workspace(), { rows } = closedSession(root), row = rows[0]!;
+    const inventory = inventorySessionSpillReferences({ workspace: root, events: [row, { ...row, event_hash: "f".repeat(64) }] });
+    expect(inventory.ok).toBe(false);
+    expect(inventory.errors).toContain(`${row.id}: conflicting signed event identities`);
+  });
+});
+
+describe("session root descriptor refusals", () => {
+  it("names a missing lifecycle row and a sealed record with no rows", () => {
+    const root = workspace(), { sessionId, record } = closedSession(root), errors: string[] = [];
+    verifySeal([], null, [], sessionId, errors);
+    verifySeal([], record, [], sessionId, errors);
+    expect(errors).toEqual([`session ${sessionId} has no lifecycle row`, `session ${sessionId} has no events`]);
+  });
+
+  it("refuses to anchor a session with no rows or rows that do not start at session/open", () => {
+    const root = workspace(), { sessionId, rows, record } = closedSession(root);
+    const anchor = (selected: readonly EvidenceEvent[]) => {
+      try { buildSessionRootDescriptor({ workspace: root, sessionId, rows: selected, record }); } catch (error) {
+        expect(error).toBeInstanceOf(SessionAnchorError); return (error as SessionAnchorError).errors;
+      }
+      throw new Error("expected an anchor refusal");
+    };
+    expect(anchor([])).toContain(`session ${sessionId} has no events`);
+    expect(anchor(rows.slice(1))).toContain(`session ${sessionId} does not begin with session/open`);
+  });
+
+  it("reports a row whose envelope names another session", () => {
+    const root = workspace(), { rows } = closedSession(root), errors: string[] = [];
+    verifySessionRows([], [{ ...rows[0]!, session_id: "other-session" }], errors);
+    expect(errors).toContain(`Event ${rows[0]!.id} session envelope sessionId mismatch`);
+  });
+});

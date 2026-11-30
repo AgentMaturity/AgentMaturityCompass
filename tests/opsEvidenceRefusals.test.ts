@@ -1,0 +1,94 @@
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+import { afterEach, describe, expect, it } from "vitest";
+import { initWorkspace } from "../src/workspace.js";
+import { generateAuditPacket } from "../src/evidence/auditPacket.js";
+import { fleetAgentsDir } from "../src/fleet/paths.js";
+import { ensureSchema, SCRUB_MIGRATION_VERSION } from "../src/integrations/integrationQueueSchema.js";
+import { dispatchIntegrationEventsBatch } from "../src/integrations/integrationDispatcher.js";
+import { normalizeWebhookDeliveryError } from "../src/integrations/webhookDelivery.js";
+import { opsPolicyPath } from "../src/ops/policy.js";
+import { verifyRetention } from "../src/ops/retention/retentionEngine.js";
+
+const roots: string[] = [];
+afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+
+function workspace(): string {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-ops-refusals-")));
+  roots.push(root);
+  initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+  return root;
+}
+
+async function packetRefusal(root: string, outputFile: string): Promise<string> {
+  const error = await generateAuditPacket({ workspace: root, outputFile }).then(() => null, (cause: unknown) => cause);
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).message).toContain("audit packet did not complete");
+  return ((error as Error).cause as Error).message;
+}
+
+describe("audit packet output selection", () => {
+  it("refuses an output that would become a verifier target or retention archive", async () => {
+    const root = workspace();
+    expect(await packetRefusal(root, ".amc/targets/packet.target.json")).toBe("audit packet output enters a consumed verifier selector");
+    expect(await packetRefusal(root, ".amc/archive/ledger/packet.jsonl.gz")).toBe("audit packet output enters a consumed verifier selector");
+    expect(existsSync(join(root, ".amc/targets/packet.target.json"))).toBe(false);
+  });
+
+  it("refuses an output that creates a new agent directory or enters an agent's work orders", async () => {
+    const root = workspace();
+    mkdirSync(join(fleetAgentsDir(root), "agent-a", "workorders"), { recursive: true });
+    expect(await packetRefusal(root, ".amc/agents/agent-new/packet.zip")).toBe("audit packet output would create a newly selected agent directory");
+    expect(await packetRefusal(root, ".amc/agents/agent-a/workorders/packet.json")).toBe("audit packet output enters a consumed work-order selector");
+    expect(existsSync(join(fleetAgentsDir(root), "agent-a", "workorders", "packet.json"))).toBe(false);
+  });
+});
+
+describe("retention verification", () => {
+  it("is not ok when the ops policy no longer matches its signature", async () => {
+    const root = workspace();
+    appendFileSync(opsPolicyPath(root), "\n# edited after signing\n");
+    const result = await verifyRetention(root);
+    expect(result.ok).toBe(false);
+    expect(result.errors[0]).toMatch(/^ops policy invalid: /);
+  });
+});
+
+describe("integration queue schema", () => {
+  const OLD_TABLE = `CREATE TABLE integration_delivery_queue (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, queue_id TEXT NOT NULL UNIQUE, channel_id TEXT NOT NULL, channel_type TEXT NOT NULL,
+    event_name TEXT NOT NULL, agent_id TEXT NOT NULL, payload_body TEXT NOT NULL, payload_sha256 TEXT NOT NULL, ordered_sequence INTEGER,
+    destination_url TEXT, destination_ref TEXT, secret_ref TEXT, extra_headers_json TEXT NOT NULL, state TEXT NOT NULL,
+    attempt_round INTEGER NOT NULL DEFAULT 0, max_rounds INTEGER NOT NULL DEFAULT 3, next_attempt_ts INTEGER NOT NULL, last_error TEXT,
+    last_http_status INTEGER, delivery_receipt_json TEXT, created_ts INTEGER NOT NULL, updated_ts INTEGER NOT NULL, delivered_ts INTEGER,
+    dead_letter_ts INTEGER, event_id TEXT, receipt_id TEXT, receipt TEXT)`;
+  const insert = (db: Database.Database, id: string, values: { url: string | null; secret: string | null; headers: string; error: string | null; receipt: string | null }) =>
+    db.prepare(`INSERT INTO integration_delivery_queue (queue_id, channel_id, channel_type, event_name, agent_id, payload_body, payload_sha256,
+      destination_url, secret_ref, extra_headers_json, state, next_attempt_ts, last_error, delivery_receipt_json, created_ts, updated_ts)
+      VALUES (?, 'c', 'webhook', 'E', 'a', '{}', 'h', ?, ?, ?, 'PENDING', 0, ?, ?, 0, 0)`)
+      .run(id, values.url, values.secret, values.headers, values.error, values.receipt);
+
+  it("adds missing columns to an old queue and scrubs only rows that hold destinations or secrets, once", () => {
+    const db = new Database(":memory:");
+    try {
+      db.exec(OLD_TABLE);
+      insert(db, "dirty", { url: "https://hooks.example.invalid/x", secret: "vault:hook", headers: '{"Authorization":"Bearer t"}', error: "boom", receipt: "not json" });
+      insert(db, "clean", { url: null, secret: null, headers: "{}", error: null, receipt: null });
+      expect(ensureSchema(db)).toBe(true);
+      const columns = (db.prepare("PRAGMA table_info(integration_delivery_queue)").all() as Array<{ name: string }>).map(column => column.name);
+      expect(columns).toEqual(expect.arrayContaining(["connector_generation", "binding_digest", "binding_signature", "finalized_ts"]));
+      expect(db.prepare("SELECT destination_url, secret_ref, extra_headers_json, last_error, delivery_receipt_json FROM integration_delivery_queue WHERE queue_id = 'dirty'").get())
+        .toEqual({ destination_url: null, secret_ref: null, extra_headers_json: "{}", last_error: normalizeWebhookDeliveryError("boom"), delivery_receipt_json: null });
+      expect(db.pragma("user_version", { simple: true })).toBe(SCRUB_MIGRATION_VERSION);
+      expect(ensureSchema(db)).toBe(false);
+    } finally { db.close(); }
+  });
+});
+
+describe("integration batch dispatch", () => {
+  it("returns no results for an empty batch without reading the workspace", async () => {
+    await expect(dispatchIntegrationEventsBatch({ workspace: "/nonexistent-workspace", events: [] })).resolves.toEqual({ results: [] });
+  });
+});
