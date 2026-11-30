@@ -119,6 +119,27 @@ describe("per-file operator home isolation", () => {
     expect(result.stdout.trim()).toBe("true");
   });
 
+  it("lets a link onto a lock file go ahead when another process removes that file between the guard's two looks", () => {
+    // A concurrent writer released its lock right after the guard saw it: the guard's own realpath then failed with
+    // ENOENT before the link ran, and the product's lock took that as fatal (runtimeFirewall concurrent writers).
+    const { operator, owned } = fixture(), contender = join(owned, "contender.json"), lock = join(owned, ".policy.lock");
+    writeFileSync(contender, "{}"); writeFileSync(lock, "held by another writer");
+    const module = createRequire(import.meta.url).resolve("./setup/operatorHomeWriteGuard.cjs");
+    const result = child(operator, `const fs = require('node:fs'); const [module, receipt, contender, lock] = process.argv.slice(1);
+      require(module).install({ receipt, protectedRoots: [], allowedRoots: [] }, module);
+      const lstat = fs.lstatSync; let released = false;
+      fs.lstatSync = (p, ...rest) => {
+        const seen = lstat(p, ...rest);
+        if (p === lock && !released) { released = true; fs.unlinkSync(p); }
+        return seen;
+      };
+      try { fs.linkSync(contender, lock); console.log(released ? "linked after release" : "not raced"); } catch (error) { console.log(error.code); }`,
+    module, join(owned, "unused-receipt"), contender, lock);
+    expect(result.stdout.trim()).toBe("linked after release");
+    expect(result.status).toBe(0);
+    expect(statSync(lock).ino).toBe(statSync(contender).ino);
+  });
+
   it("refuses a write through a directory alias and permits a similarly named sibling", () => {
     const { operator, owned } = fixture(), alias = join(owned, "alias"), target = join(operator, "probe");
     symlinkSync(operator, alias, process.platform === "win32" ? "junction" : "dir");

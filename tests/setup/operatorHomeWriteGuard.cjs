@@ -56,11 +56,16 @@ function checkPath(assertAllowed, value, links = 0) {
     const stat = fs.lstatSync(ancestor, { throwIfNoEntry: false });
     if (stat) {
       const rest = path.relative(ancestor, target);
+      // Another process may remove the entry between the lstat and the next call (a lock file released by a concurrent
+      // writer): look at the same place again instead of failing the write with the guard's own ENOENT.
+      let next;
+      try { next = stat.isSymbolicLink() ? fs.readlinkSync(ancestor) : realpath(ancestor); }
+      catch (error) { if (error.code === "ENOENT") continue; throw error; }
       if (stat.isSymbolicLink()) {
         if (links >= 40) throw new Error("Too many symlinks in the Vitest write path");
-        return checkPath(assertAllowed, path.resolve(path.dirname(ancestor), fs.readlinkSync(ancestor), rest), links + 1);
+        return checkPath(assertAllowed, path.resolve(path.dirname(ancestor), next, rest), links + 1);
       }
-      assertAllowed(path.resolve(realpath(ancestor), rest));
+      assertAllowed(path.resolve(next, rest));
       return;
     }
     const parent = path.dirname(ancestor);

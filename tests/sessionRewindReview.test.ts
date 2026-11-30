@@ -252,11 +252,16 @@ describe("Pinned folder: a folder swapped for a link between the last check and 
   };
 
   it("mkdir: nested missing folders made through a swapped folder are made inside, never outside", async () => {
-    // MUTATION: mkdirSync(join(expected, folder)) instead of mkdirSync(name) in withPinnedDirectory and outside gains b/.
+    // MUTATION: mkdirSync(expected) (the absolute path, after `expected` gains the folder) instead of mkdirSync(name) in
+    // withPinnedDirectory and outside gains b/.
     writeFileSync(out("evil.txt"), "ATTACKER CONTENT\n");
     const plan = planSessionRewind(workspace, await deleteEvil(), 1);
     const nested = { ...plan, files: [{ ...plan.files[0]!, path: "workspace/output/a/b/evil.txt" }] };
-    const { outcome, real } = swapAt("mkdirSync", (path) => path.endsWith("b"), nested, join(workspace, "workspace", "output", "a"));
+    // Only a mkdir of folder b itself (relative inside the pin, or absolute under the mutation). A bare endsWith("b") also
+    // matched the AMC home's own mkdir (anti-rollback mark, written by the INTENDED audit row) whenever the random temp
+    // name ended in "b": the swap then fired before output/a existed, its rename failed and that error was swallowed
+    // (ledger head anchor, availability first), so no swap happened and the rewind rightly recreated the file.
+    const { outcome, real } = swapAt("mkdirSync", (path) => path === "./b" || path.endsWith("/b"), nested, join(workspace, "workspace", "output", "a"));
     expect(outcome.results.map((result) => result.status)).toEqual(["failed"]); // entering b no longer leads to output/a/b
     expect(readdirSync(real)).toEqual(["b"]);
   }, 120_000);
