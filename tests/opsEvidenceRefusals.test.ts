@@ -10,11 +10,16 @@ import { fleetAgentsDir } from "../src/fleet/paths.js";
 import { ensureSchema, SCRUB_MIGRATION_VERSION } from "../src/integrations/integrationQueueSchema.js";
 import { assertConnectorConfigGeneration, initIntegrationsConfigAsync } from "../src/integrations/integrationStore.js";
 import { lockVault } from "../src/vault/vault.js";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { VAULT_LOCKED_MESSAGE } from "../src/vault/vaultLockedError.js";
 import { dispatchIntegrationEventsBatch } from "../src/integrations/integrationDispatcher.js";
 import { normalizeWebhookDeliveryError } from "../src/integrations/webhookDelivery.js";
 import { opsPolicyPath } from "../src/ops/policy.js";
 import { verifyRetention } from "../src/ops/retention/retentionEngine.js";
+import { writeRetentionSegment } from "../src/ops/retention/retentionArchive.js";
+import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
+import { SessionService } from "../src/session/sessionService.js";
+import { sha256Hex } from "../src/utils/hash.js";
 
 const roots: string[] = [];
 afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -60,6 +65,29 @@ describe("retention verification", () => {
   });
 });
 
+describe("retention segment continuity", () => {
+  it("names a later segment whose predecessor is missing from the archive", async () => {
+    const root = workspace(), service = new SessionService(root);
+    service.open({ agentId: "default", harnessVersion: "test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") });
+    const sessionId = service.sessionId;
+    service.close({ reason: "complete" });
+    const store = openSessionEventStore(root, undefined, { readOnly: true });
+    const rows = (() => { try { return store.readSessionEvents(sessionId); } finally { store.close(); } })();
+    const segment = (segmentId: string, index: number, prev: string | null) => writeRetentionSegment({ workspace: root, segmentId,
+      startTs: rows[index]!.ts, endTs: rows[index]!.ts, eventLines: [JSON.stringify(rows[index])], firstEventHash: rows[index]!.event_hash,
+      lastEventHash: rows[index]!.event_hash, prevSegmentLastEventHash: prev, prunePolicy: { archivePayloadsAfterDays: 7, prunePayloadsAfterDays: 14 } });
+    const first = segment("seg_a", 0, null);
+    segment("seg_b", 1, rows[0]!.event_hash);
+    const continuity = "segment continuity mismatch for seg_b";
+    expect((await verifyRetention(root)).errors).not.toContain(continuity);
+    for (const path of [first.segmentPath, first.manifestPath, first.sigPath]) rmSync(path);
+    const result = await verifyRetention(root);
+    expect(result.ok).toBe(false);
+    expect(result.segmentCount).toBe(1);
+    expect(result.errors).toContain(continuity);
+  });
+});
+
 describe("integration queue schema", () => {
   const OLD_TABLE = `CREATE TABLE integration_delivery_queue (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, queue_id TEXT NOT NULL UNIQUE, channel_id TEXT NOT NULL, channel_type TEXT NOT NULL,
@@ -92,6 +120,22 @@ describe("integration queue schema", () => {
 });
 
 describe("integration batch dispatch", () => {
+  it("refuses a batch before any effect when the workspace has no integration config", async () => {
+    const root = workspace();
+    const error = await dispatchIntegrationEventsBatch({ workspace: root, events: [{ eventName: "NOT_ROUTED_EVENT", agentId: "default", summary: "x" }] })
+      .then(() => null, (cause: unknown) => cause) as Error & { progress?: Record<string, unknown> };
+    expect(error?.message).toBe("Integration publication interrupted; earlier effects may remain");
+    expect(error.progress).toMatchObject({ stage: "integration-batch", nextIndex: 0, completedResults: [], macroCaptured: false });
+  });
+
+  it("dispatches an event no channel is routed for to nothing", async () => {
+    const root = workspace();
+    pinWorkspaceMonitor(root);
+    await initIntegrationsConfigAsync(root);
+    const out = await dispatchIntegrationEventsBatch({ workspace: root, events: [{ eventName: "NOT_ROUTED_EVENT", agentId: "default", summary: "nothing listens" }] });
+    expect(out).toEqual({ results: [{ agentId: "default", dispatched: [], eventName: "NOT_ROUTED_EVENT", queued: [], skipped: [] }] });
+  });
+
   it("returns no results for an empty batch without reading the workspace", async () => {
     await expect(dispatchIntegrationEventsBatch({ workspace: "/nonexistent-workspace", events: [] })).resolves.toEqual({ results: [] });
   });
