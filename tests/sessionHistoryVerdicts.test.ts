@@ -77,6 +77,22 @@ describe("session history listings", () => {
     for (const sessionId of forged) expect(listed).not.toContain(sessionId);
   });
 
+  it("reports a session that is both unreadable and badly sealed once, as tampered", () => {
+    const root = workspace(), good = closedSession(root), both = closedSession(root);
+    const ledger = openLedger(root);
+    try {
+      for (const row of ledger.db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'sessions'").all() as Array<{ name: string }>) {
+        ledger.db.exec(`DROP TRIGGER ${row.name}`);
+      }
+      // The record no longer matches its signed opening, and its seal signature is forged.
+      expect(ledger.db.prepare("UPDATE sessions SET binary_path = ?, session_seal_sig = ? WHERE session_id = ?")
+        .run("someone-else", Buffer.alloc(64).toString("base64"), both).changes).toBe(1);
+    } finally { ledger.close(); }
+    const { history, unreadable } = loadListableSessionHistory(root);
+    expect(unreadable.filter(entry => entry.sessionId === both).map(entry => entry.code)).toEqual(["TAMPERED"]);
+    expect(history.sessions.map(record => record.session_id)).toContain(good);
+  });
+
   it("refuses a scoped export without an exact target session", () => {
     const root = workspace();
     expect(() => loadScopedSessionEventHistory({ workspace: root }, "export")).toThrow("Scoped export requires an exact target session.");
