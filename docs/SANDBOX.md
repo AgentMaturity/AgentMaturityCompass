@@ -285,16 +285,17 @@ that count at launch.
 
 ### Resource limits on the native shell
 
-macOS does not charge every process `ps` lists to your RLIMIT_NPROC count:
-processes started under a persona, such as app extensions that launchd starts
-for you, are listed but not charged. On macOS 27.2.1 that put a `ps` count
-about 27 above the kernel's, so the cap let about 43 processes start for an
+macOS does not charge every process `ps` lists to your RLIMIT_NPROC count. On
+macOS 27.2.1 a `ps` count sat about 27 above the kernel's, matching (within two,
+in three samples) the persona processes, such as app extensions, that `ps`
+lists; so the cap let about 43 processes start for an
 allowance of 16. AMC therefore asks the kernel before each capped call: a short
 `zsh` search (about 12 forks, about 30 ms) finds the smallest limit at which a
 subshell can still fork, and the cap is that count plus `maxProcesses`. If no
 limit stops a fork, the kernel is not enforcing RLIMIT_NPROC and the shell
 refuses with "The kernel did not enforce RLIMIT_NPROC on this OS", running
-nothing. Root is exempt from RLIMIT_NPROC; a root shell's record says no cap
+nothing; if the count cannot be measured, it refuses with "The kernel's process
+count could not be measured". Root is exempt from RLIMIT_NPROC; a root shell's record says no cap
 applies. Other processes of your user starting or ending while the command runs
 move the effective allowance by the same amount.
 
@@ -308,6 +309,11 @@ The native shell applies no other resource limit. Measured on macOS 27.2.1:
 | CPU time (RLIMIT_CPU) | Enforced | Not applied; the wall-clock deadline applies |
 | Memory (RLIMIT_AS, RLIMIT_DATA) | Cannot be lowered (setrlimit fails) | Not applied |
 | Process count by Seatbelt | No numeric rule; `(deny process-fork)` is all or nothing | Not used |
+
+The Linux native terminal (PTY) applies no process cap. Eval graders ask for
+`maxProcesses: 64`; on macOS the generic Seatbelt profile they run under refuses
+a process cap and runs nothing, unless the operator passes the unsafe
+unconfined-grader opt-in.
 
 ## Shell egress allowlist
 

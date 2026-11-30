@@ -10,11 +10,10 @@ import { readdirSync, readFileSync } from "node:fs";
  * the signed allowance. It is never below what already runs, which would stop
  * the command from starting anything at all.
  *
- * On macOS the charged count is not what `ps` lists: processes started under a
- * persona (app extensions launchd starts for the user) are listed but not
- * charged, and on the 2026-11-30 measurement (macOS 27.2.1) that put a `ps`
- * baseline about 27 above the kernel's, so the cap let about 43 children start
- * for an allowance of 16. AMC therefore asks the kernel: it finds the smallest
+ * On macOS the charged count is not what `ps` lists. On 2026-11-30 (macOS
+ * 27.2.1) a `ps` baseline sat about 27 above the kernel's, matching the
+ * persona processes (app extensions) `ps` lists, so the cap let about 43
+ * children start for an allowance of 16. AMC therefore asks the kernel: it finds the smallest
  * limit at which a subshell can still fork, which also proves the kernel
  * enforces the limit at all.
  */
@@ -24,8 +23,8 @@ export const PROCESS_LIMIT_LIMITATION = "The process cap is RLIMIT_NPROC: it cou
 
 export const ROOT_PROCESS_LIMIT_LIMITATION = "No process cap applies: the shell runs as root, which the kernel exempts from RLIMIT_NPROC, so the signed allowance is not enforced.";
 
-/** The kernel did not stop a fork at any limit: the cap would be claimed but not enforced, so the shell must not run. */
-export class ProcessCapNotEnforced extends Error {}
+/** The cap cannot be applied as signed (the kernel stops no fork, or its count could not be measured), so the shell must not run. */
+export class ProcessCapUnavailable extends Error {}
 
 /** Linux charges threads of the real user id; procfs is always there, `ps` is not in slim images. */
 function linuxTaskCount(uid: number): number {
@@ -50,7 +49,11 @@ const CALIBRATE = 'ok() { ( ulimit -u $1 2>/dev/null || exit 9; /usr/bin/true ||
   + 'while (( hi - lo > 1 )); do m=$(( (lo + hi) / 2 )); if ok $m; then hi=$m; else lo=$m; fi; done; print $hi';
 
 function smallestForkingLimit(): number {
-  return Number(execFileSync("/bin/zsh", ["-f", "-c", CALIBRATE], { encoding: "utf8", timeout: 5_000, stdio: ["ignore", "pipe", "ignore"] }).trim());
+  try {
+    return Number(execFileSync("/bin/zsh", ["-f", "-c", CALIBRATE], { encoding: "utf8", timeout: 5_000, stdio: ["ignore", "pipe", "ignore"] }).trim());
+  } catch {
+    throw new ProcessCapUnavailable("The kernel's process count could not be measured, so the signed process cap cannot be applied; the command did not run.");
+  }
 }
 
 /**
@@ -61,7 +64,7 @@ function smallestForkingLimit(): number {
  */
 export function limitFromCalibration(smallest: number, maxProcesses: number): number {
   if (!Number.isSafeInteger(smallest) || smallest < 4) {
-    throw new ProcessCapNotEnforced("The kernel did not enforce RLIMIT_NPROC on this OS, so the signed process cap cannot be applied; the command did not run.");
+    throw new ProcessCapUnavailable("The kernel did not enforce RLIMIT_NPROC on this OS, so the signed process cap cannot be applied; the command did not run.");
   }
   return smallest - 2 + maxProcesses;
 }

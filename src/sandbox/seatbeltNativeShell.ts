@@ -5,7 +5,7 @@ import { runProcess } from "../exec/runProcess.js";
 import { admitWritableDirectory, within } from "./bwrapBackend.js";
 import { EgressUnavailable, proxyEnvironment, startPolicyEgress, withRefusals } from "./egress/sessionEgress.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
-import { PROCESS_LIMIT_LIMITATION, ProcessCapNotEnforced, ROOT_PROCESS_LIMIT_LIMITATION, processLimit, withProcessLimit } from "./processCap.js";
+import { PROCESS_LIMIT_LIMITATION, ProcessCapUnavailable, ROOT_PROCESS_LIMIT_LIMITATION, processLimit, withProcessLimit } from "./processCap.js";
 import { realOrLiteral, sbplString } from "./seatbeltBackend.js";
 import { SEATBELT_NO_OUTSIDE_HELPERS, seatbeltNetworkRules } from "./seatbeltRules.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
@@ -186,7 +186,7 @@ export function seatbeltNativeShell(): SandboxBackend {
           } } : {})
         };
       } catch (error) {
-        if (error instanceof ProcessCapNotEnforced) return declined(error.message, "unavailable");
+        if (error instanceof ProcessCapUnavailable) return declined(error.message, "unavailable");
         // Do not put arbitrary host paths, command text or launcher exceptions into an audit reason.
         return { ...declined("macOS shell admission or launcher execution failed; no unconfined fallback was attempted."), treeExitProven: !launched, leftoverCleanup };
       } finally {
