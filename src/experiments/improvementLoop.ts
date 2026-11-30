@@ -1,4 +1,5 @@
 import { closeSync, constants, fstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { z } from "zod";
@@ -172,6 +173,8 @@ export async function runImprovementLoop(params: {
   const seed = params.seed ?? params.loopId;
   if (seed.length === 0 || seed.length > 128) throw new Error("the domain-order seed must be 1-128 characters");
   const compose = params.compose === true;
+  // Every round ends in a signed experiment report, refused on a ledger that is not clean: check before any editor or trial runs.
+  assertLedgerCleanForIssuance(workspace, "An improvement loop (checked before any candidate is written or run)");
   const experiment = loadExperiment(workspace, agentId, params.experimentId);
   const baseline = experiment.experiment.baselineConfig;
   if (baseline.kind !== "file" || !baseline.path || !baseline.digestSha256) throw new Error("the experiment's baseline must be a configuration file pinned by its full digest");

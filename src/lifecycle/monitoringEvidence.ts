@@ -229,33 +229,46 @@ function readDriftPayloads(reader: Reader, operations: readonly EvidenceEvent[])
 }
 
 /** The operator's trust when the whole ledger passes a fresh issuance verdict, else why not. */
-function cleanLedgerTrust(workspace: string): { trust: TrustContext } | { errors: string[] } {
+function ledgerTrust(workspace: string): { trust: TrustContext | null; errors: string[]; notClean: string | null } {
   try {
     const issuance = issuanceContext(workspace), ledger = verifyLedgerForIssuance(workspace, issuance);
-    return ledger.ok ? { trust: issuance.trust } : { errors: ledger.errors };
-  } catch (error) { return { errors: [error instanceof Error ? error.message : String(error)] }; }
+    return { trust: issuance.trust, errors: ledger.ok ? [] : ledger.errors, notClean: ledger.ok ? null : ledger.notClean ?? "failed" };
+  } catch (error) { return { trust: null, errors: [error instanceof Error ? error.message : String(error)], notClean: "trust-context-unavailable" }; }
 }
 
-export async function readMonitoringEvidence(scope: MonitoringScope, gaps: MonitoringGap[]) {
+const NOTHING = () => ({ verified: [] as NativeEvidence[], operations: [], trustRoot: null, driftPayloads: new Map<string, Buffer>() });
+
+/**
+ * Verified native sessions of the period, each verified under the operator's trust context (never workspace self-trust):
+ * the reader opens under that context and must anchor the monitor key, and the workspace-proof path passes it on.
+ * `wholeLedger: "required"` (the signed monitoring and post-market reports): nothing counts unless a fresh verdict of the
+ * whole ledger is clean. `"reported"` (canary and shadow drift): sessions that verify individually under operator trust
+ * still count, and `ledgerNotClean` names the whole-ledger status so the caller holds a canary and labels its report.
+ */
+export async function readMonitoringEvidence(scope: MonitoringScope, gaps: MonitoringGap[], options: { wholeLedger?: "required" | "reported" } = {}) {
   gaps.push(...unverifiedUnsigned(scope));
+  const ledger = ledgerTrust(scope.workspace);
+  const ledgerNotClean = ledger.notClean;
+  if (ledger.errors.length > 0) {
+    const required = options.wholeLedger !== "reported" || ledger.trust === null;
+    gaps.push({ evidenceKind: "ledger", id: null, reason: `the workspace ledger is not clean enough to rely on${required ? ", so no session is counted as verified" : ""}: ${ledger.errors.slice(0, 3).join("; ")}` });
+    if (required) return { ...NOTHING(), ledgerNotClean };
+  }
   let reader: Reader;
-  try { reader = openUpdateEvidence(scope.workspace); }
+  try { reader = openUpdateEvidence(scope.workspace, ledger.trust!); }
   catch {
     gaps.push({ evidenceKind: "ledger", id: null, reason: "evidence store or trust root could not be verified" });
-    return { verified: [] as NativeEvidence[], operations: [], trustRoot: null, driftPayloads: new Map<string, Buffer>() };
+    return { ...NOTHING(), ledgerNotClean: ledgerNotClean ?? "trust-root-unverified" };
   }
   try {
-    // M2-5: a signed monitoring or post-market report counts a session as verified only on a fresh verdict of the whole
-    // ledger under the operator's trust context; the per-session checks below come after it, never instead of it.
-    const ledger = cleanLedgerTrust(scope.workspace);
-    if ("errors" in ledger) {
-      gaps.push({ evidenceKind: "ledger", id: null, reason: `the workspace ledger is not clean enough to rely on, so no session is counted as verified: ${ledger.errors.slice(0, 3).join("; ")}` });
-      return { verified: [] as NativeEvidence[], operations: [], trustRoot: null, driftPayloads: new Map<string, Buffer>() };
+    if (!reader.trustRoot.anchored) {
+      gaps.push({ evidenceKind: "ledger", id: null, reason: "the monitor key is not admitted by the operator's trust context, so no session is counted as verified" });
+      return { ...NOTHING(), ledgerNotClean: ledgerNotClean ?? "monitor-key-not-pinned" };
     }
     const ids = nativeInventory(scope, reader, gaps);
     const operations = periodOperations(scope, reader, gaps);
     const driftPayloads = readDriftPayloads(reader, operations);
-    const verified = await verifyNativeCandidates(scope, reader, nativeCandidates(scope, reader, ids, gaps), gaps, ledger.trust);
-    return { verified, operations, trustRoot: reader.trustRoot, driftPayloads };
+    const verified = await verifyNativeCandidates(scope, reader, nativeCandidates(scope, reader, ids, gaps), gaps, ledger.trust!);
+    return { verified, operations, trustRoot: reader.trustRoot, driftPayloads, ledgerNotClean };
   } finally { reader.close(); }
 }

@@ -8,6 +8,7 @@ import { SessionService } from "../../src/session/sessionService.js";
 import { AGENT_ENV_MARKERS } from "../../src/vault/operatorContext.js";
 import { AGENT, AUDITOR, decideBound, governanceFixture, loginAs, OWNER } from "../governor/governanceFixture.js";
 import { manifest } from "./lifecycleFixture.js";
+import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 
 export const baseline = manifest();
 export const candidate = manifest({ compositionDigest: "candidate-composition" });
@@ -18,6 +19,7 @@ const policy = (enforcement: string) => Buffer.from(YAML.stringify({ schema: "am
 export async function owner(enforcement: string | null = "notify", grant = true) {
   for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, undefined);
   const { workspace, ledger } = governanceFixture();
+  pinWorkspaceMonitor(workspace); // drift counts only sessions verified on a pinned, clean ledger
   const { tokenFile } = loginAs(workspace, "canary-owner", ["OWNER"]);
   if (enforcement !== null) await installNativeUpdatePolicy({ workspace, sessionTokenFile: tokenFile, bytes: policy(enforcement) });
   if (grant && enforcement !== null) decideBound(workspace, await requestNativeUpdateApproval({ workspace, sessionTokenFile: tokenFile, manifest: candidate }), [OWNER, AUDITOR]);

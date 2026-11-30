@@ -1301,6 +1301,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       windowEndTs: now,
       status,
       verificationPassed: verification.ok && !unsignedStore, // unsigned rows: NOT CRYPTOGRAPHICALLY VERIFIED
+      ...("notClean" in verification && verification.notClean === "monitor-key-not-pinned" && !trustBoundary.violated && targetSignatureValid ? { ledgerUnpinnedOnly: true as const } : {}),
       trustBoundaryViolated: trustBoundary.violated,
       trustBoundaryMessage: trustBoundary.message,
       integrityIndex: Number(integrityIndex.toFixed(4)),

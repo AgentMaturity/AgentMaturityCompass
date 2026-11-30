@@ -1,0 +1,18 @@
+{
+  "v": 2,
+  "purpose": "amc.key-history",
+  "role": "receipt",
+  "anchorFingerprint": "49e7b13b7f9e022fb63c58d38652f781ccf72b036b692b1897ff7876b837d500",
+  "revision": 1,
+  "entries": [
+    {
+      "createdTs": 1796055332861,
+      "fingerprint": "49e7b13b7f9e022fb63c58d38652f781ccf72b036b692b1897ff7876b837d500",
+      "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAaBschop6WHj+yMO1k+9HRjH8PU6UR+Ms6DyjEVke1pk=\n-----END PUBLIC KEY-----\n",
+      "prevHash": "GENESIS",
+      "entryHash": "2748a51f244ec6c4c0487b51a61f2bdac874395b9bf3c030211a3a471f31f890",
+      "source": "local"
+    }
+  ],
+  "signature": "ZrPzf5DdV1n1JheQz5MwABB4HolxzfARmyYEUmsJUrHyCsHFfd/0JiE6Fh9Hzd/3dtUbZeI9Wh3yL9UOxSMnDw=="
+}

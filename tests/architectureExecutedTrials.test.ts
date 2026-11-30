@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -40,6 +41,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", PASSPHRASE);
   ws = realpathSync(mkdtempSync(join(tmpdir(), "amc-arch-trials-")));
   initWorkspace({ workspacePath: ws, agentId: "default", trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(ws); // the operator pins the monitor key recorded at creation
   initBudgets(ws, "default");
   writeRuntimeFirewallPolicy({ workspace: ws, mode: "observe" });
   initApprovalPolicy(ws);

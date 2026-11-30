@@ -1,0 +1,141 @@
+{
+  "generation": 1,
+  "previousGeneration": null,
+  "files": [
+    {
+      "rel": "vault.amcvault",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "rel": "vault.amcvault.meta.json",
+      "existed": false,
+      "mode": 420
+    },
+    {
+      "rel": "keys/monitor_ed25519.pub",
+      "existed": true,
+      "mode": 420
+    },
+    {
+      "rel": "keys/monitor_history.json.previous-b4e2df59e0314209678369589bf1d288695faed74e763e0d840e08f777f7e015",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "rel": "keys/monitor_history.json",
+      "existed": true,
+      "mode": 420
+    },
+    {
+      "rel": "keys/auditor_ed25519.pub",
+      "existed": true,
+      "mode": 420
+    },
+    {
+      "rel": "keys/auditor_history.json.previous-972c6c053bbef5808192078e1fc79d814c7638ddf073131b096964e55376922b",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "rel": "keys/auditor_history.json",
+      "existed": true,
+      "mode": 420
+    },
+    {
+      "rel": "keys/lease_ed25519.pub",
+      "existed": true,
+      "mode": 420
+    },
+    {
+      "rel": "keys/lease_history.json.previous-9d4b0ec461251abcd035827ecf14ddc02d129740e0e68ffeb8aad49954082981",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "rel": "keys/lease_history.json",
+      "existed": true,
+      "mode": 420
+    },
+    {
+      "rel": "keys/session_ed25519.pub",
+      "existed": true,
+      "mode": 420
+    },
+    {
+      "rel": "keys/session_history.json.previous-7344c815ed424ae3851d5d92a1f4368aef42a9e729e9d77043c97026de708a20",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "rel": "keys/session_history.json",
+      "existed": true,
+      "mode": 420
+    },
+    {
+      "rel": "keys/ledger-row.pub",
+      "existed": false,
+      "mode": 420
+    },
+    {
+      "rel": "keys/ledger-row_history.json",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "rel": "keys/receipt.pub",
+      "existed": false,
+      "mode": 420
+    },
+    {
+      "rel": "keys/receipt_history.json",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "rel": "keys/artifact-seal.pub",
+      "existed": false,
+      "mode": 420
+    },
+    {
+      "rel": "keys/artifact-seal_history.json",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "rel": "keys/revocation-list.pub",
+      "existed": false,
+      "mode": 420
+    },
+    {
+      "rel": "keys/revocation-list_history.json",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "rel": "keys/config-signature.pub",
+      "existed": false,
+      "mode": 420
+    },
+    {
+      "rel": "keys/config-signature_history.json",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "rel": "keys/lease.pub",
+      "existed": false,
+      "mode": 420
+    },
+    {
+      "rel": "keys/session.pub",
+      "existed": false,
+      "mode": 420
+    },
+    {
+      "rel": "keys/revocations.signed.json",
+      "existed": false,
+      "mode": 420
+    }
+  ]
+}

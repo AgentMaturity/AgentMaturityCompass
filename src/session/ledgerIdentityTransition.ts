@@ -13,6 +13,7 @@
  * (PROVIDER_BIND_NOT_CARRIED) no record is written: the change
  * still completes, verification reads identity-changed, and `amc session accept-head --reason` is the path.
  */
+import { ACCEPT_HEAD_COMMAND } from "./acceptHeadCommand.js";
 import { publicKeyFromPrivate } from "../crypto/keyHistoryEnvelope.js";
 import { signHexDigest } from "../crypto/keys.js";
 import { readHighWater, recordHighWater } from "../keys/highWater.js";
@@ -20,7 +21,7 @@ import { openLedger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import {
-  ACCEPT_HEAD_COMMAND, headScope, earlierIdentities, LEDGER_IDENTITY_TRANSITION_AUDIT, pendingHeadChanges, transitionVerdict, type HeadChange, readHeadMark, readPathIdentity, readStoreHead, recordPathIdentity, transitionFromKey, transitionKey,
+  headScope, earlierIdentities, LEDGER_IDENTITY_TRANSITION_AUDIT, pendingHeadChanges, transitionVerdict, type HeadChange, readHeadMark, readPathIdentity, readStoreHead, recordPathIdentity, transitionFromKey, transitionKey,
   transitionSessionId, workspaceIdentity, type HeadAnchorBackend
 } from "./ledgerHeadAnchor.js";
 
@@ -72,8 +73,8 @@ export interface BegunIdentityTransition { readonly from: string; readonly fromP
 
 export type HeadAnchorCarry = { readonly carried: true } | { readonly carried: false; readonly reason: string; readonly nextStep: string };
 
-const NEXT_STEP = `Verification on this machine will report a changed workspace identity (exit 3) until a person runs ${ACCEPT_HEAD_COMMAND} --reason "<why>".`;
-const notCarried = (reason: string): HeadAnchorCarry => ({ carried: false, reason, nextStep: NEXT_STEP });
+const nextStep = () => `Verification on this machine will report a changed workspace identity (exit 3) until a person runs ${ACCEPT_HEAD_COMMAND} --reason "<why>".`;
+const notCarried = (reason: string): HeadAnchorCarry => ({ carried: false, reason, nextStep: nextStep() });
 
 /**
  * Before the commit. `oldPrivateKeyPem` is the ledger-row key being replaced, or null when it is unavailable (a

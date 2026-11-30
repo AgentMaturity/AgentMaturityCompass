@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { casebookContentSha256, loadCasebook } from "../casebooks/casebookStore.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -69,6 +70,8 @@ export async function runExecutedExperimentAsync(params: {
   if (heldOut.length === 0) throw new ExperimentInputError("the casebook needs at least two cases to hold one out for executed trials");
   const judgeIdentity = `casebook-validators:${casebookContentSha256(params.workspace, casebookId, agentId).slice(0, 16)}`;
   if (!params.trials.executorIdentity.trim() || params.trials.executorIdentity === judgeIdentity) throw new ExperimentInputError("the trial executor needs an identity distinct from the judge");
+  // The signed report is refused on a ledger that is not clean, so check before any trial spends its budget; signing re-checks.
+  assertLedgerCleanForIssuance(params.workspace, "An executed experiment (checked before any trial runs)");
 
   const executed = await executeCaseTrials({ workspace: params.workspace, agentId, casebookId, caseIds: heldOut, mode: params.mode, arms,
     runTrial: params.trials.runTrial, ...(params.trials.limits === undefined ? {} : { limits: params.trials.limits }),

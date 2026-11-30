@@ -1,7 +1,18 @@
-[
-  {
-    "createdTs": 1773750173685,
-    "fingerprint": "8141ddf4d4de4abbbeaa6a89c1af28de5b4ce9663ab9f04481ac69b99f32c497",
-    "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEABs9Ckiq8PmwXRSPDei1R65tF8hadhjfZim/7Wz3KoMI=\n-----END PUBLIC KEY-----\n"
-  }
-]
+{
+  "v": 1,
+  "purpose": "amc.key-history",
+  "role": "session",
+  "anchorFingerprint": "af30b83140344c30a5bbba075be54402db5525add36eefd2ca35e9c1ac0fde94",
+  "revision": 1,
+  "entries": [
+    {
+      "createdTs": 1796055332867,
+      "fingerprint": "af30b83140344c30a5bbba075be54402db5525add36eefd2ca35e9c1ac0fde94",
+      "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAS8UNMn38CLkerxNhyrmzd7vOQLqjE02CNQwPqh+jh3c=\n-----END PUBLIC KEY-----\n",
+      "prevHash": "GENESIS",
+      "entryHash": "dd7a9b3f51f69c0b2cc962cf1f96feb3fe2351f1e096f9299ee1a14895aab52b",
+      "source": "local"
+    }
+  ],
+  "signature": "zhmIJX60tgYOZNlXDhQjDaOrGuyc6yf83fYh5i9+cbPLitKMmxGPLzGL92wnHtRfp3XpmJhI80jzFGausY05AQ=="
+}

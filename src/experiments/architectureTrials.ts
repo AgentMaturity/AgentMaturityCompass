@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { sha256Hex } from "../utils/hash.js";
 import { createArchitectureExperiment, type ArchitectureExperiment, type ArchitectureSpec } from "./architectureExperiment.js";
@@ -43,6 +44,8 @@ export async function runExecutedArchitectureExperiment(params: {
   trials: ExecutedTrialOptions;
 }, options: { beforePublish?: () => void } = {}): Promise<Awaited<ReturnType<typeof runExecutedExperimentAsync>> & { experimentId: string; architecture: ArchitectureExperiment }> {
   const agentId = resolveAgentId(params.workspace, params.agentId);
+  // The comparison ends in a signed experiment report: check the ledger before anything is created or run.
+  assertLedgerCleanForIssuance(params.workspace, "An architecture comparison (checked before any trial runs)");
   // The same-model guard compares declared request identities; the trial route then runs that one model for both arms.
   const architecture = createArchitectureExperiment({ name: params.name, baselineSpec: Object.freeze({ ...params.baseline.spec }),
     candidateSpec: Object.freeze({ ...params.candidate.spec }), probes: [] });

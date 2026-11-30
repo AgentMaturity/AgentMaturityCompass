@@ -1,4 +1,4 @@
-import { copyFileSync } from "node:fs";
+import { copyFileSync, cpSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AntiRollbackError } from "../../src/keys/highWater.js";
@@ -15,6 +15,7 @@ import { AGENT, cleanupGovernanceFixtures, loginAs } from "../governor/governanc
 import { acceptHeadAsPerson } from "../helpers/acceptHeadAsPerson.js";
 import { audits, baseline, candidate, owner, planInput, resume, start } from "./canaryFixture.js";
 import { manifest } from "./lifecycleFixture.js";
+import { operatorTrustHome, workspaceKeyPem } from "../helpers/trustContext.js";
 
 /** HP-42 canary plan, change, assignment and drift properties not covered by shadowCanaryGate.test.ts. */
 afterEach(() => {
@@ -226,8 +227,38 @@ describe("drift from verified sessions", () => {
         .run(tampered.sessionId).changes).toBe(1);
     } finally { db.close(); }
     const after = await canaryDriftReport(workspace, AGENT, "always");
-    expect(after.report.body).toMatchObject({ unverifiedEntries: 1, describe: { subject: { sessions: 1, turns: 29 }, reference: { sessions: 2, turns: 30 } } });
-    expect([after.report.tripped, after.state.change.status, bad.result]).toEqual([[], "active", "admitted"]);
+    // The tampered session is left out; the others still verify individually under operator trust and still count.
+    expect(after.report.body).toMatchObject({ unverifiedEntries: 2, describe: { subject: { sessions: 1, turns: 29 }, reference: { sessions: 2, turns: 30 } } });
+    // A ledger that is not clean never reads as "no data": the canary is held, and the signed report says why (M2-5).
+    expect(after.report.body).toMatchObject({ ledgerNotClean: "failed",
+      coverage: "ledger not clean: failed; figures cover only sessions that verified individually under operator trust" });
+    expect([after.report.tripped, after.state.change.status, bad.result]).toEqual([[{ signal: "ledger-not-clean:failed", difference: 1, maxIncrease: 0 }], "held", "admitted"]);
+  });
+
+  it("counts sessions when the monitor key is pinned only by the operator's trust list, never by self-trust", async () => {
+    const { workspace, tokenFile } = await owner();
+    planCanary(planInput(workspace, tokenFile, { stopConditions: [{ signal: "turnErrorRate", maxIncrease: 0 }] }));
+    start(workspace, baseline, { turns: 30 });
+    start(workspace, candidate, { turns: 30 });
+    // The operator's pin moves from the environment to the AMC home trust list: readers must use that trust context.
+    const home = operatorTrustHome([{ publicKeyPem: workspaceKeyPem(workspace, "monitor"), purposes: ["ledger-row"] }]);
+    cpSync(join(home, "trust"), join(process.env.AMC_HOME!, "trust"), { recursive: true });
+    vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
+    const report = await canaryDriftReport(workspace, AGENT, "when-tripped");
+    expect(report.report.body).toMatchObject({ describe: { subject: { sessions: 1, turns: 30 }, reference: { sessions: 1, turns: 30 } } });
+    expect((report.report.body as { ledgerNotClean?: string }).ledgerNotClean).toBeUndefined();
+    expect(report.state.change.status).toBe("active");
+  });
+
+  it("produces no drift figure under a monitor key the operator did not pin (a swapped key)", async () => {
+    const { workspace, tokenFile } = await owner();
+    planCanary(planInput(workspace, tokenFile, { stopConditions: [{ signal: "turnErrorRate", maxIncrease: 0 }] }));
+    start(workspace, baseline, { turns: 30 });
+    start(workspace, candidate, { turns: 30 });
+    vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", "0".repeat(64)); // the operator pinned another key than the one these rows carry
+    // Nothing is read under a key the operator did not pin: the canary state itself refuses, so no drift figure is produced.
+    await expect(canaryDriftReport(workspace, AGENT, "when-tripped")).rejects.toThrow("re-signed with a substituted key");
+    expect(readLatestDriftReport(workspace, AGENT)).toBeNull();
   });
 });
 

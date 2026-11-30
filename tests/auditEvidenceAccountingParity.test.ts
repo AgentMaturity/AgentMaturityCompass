@@ -256,7 +256,9 @@ test("unsigned CI initialization preserves real policy/workflow bytes and disclo
     const pinned = (bundle: string, pubFile: string) => `amc bundle verify ${bundle} --pubkey "${pubFile}" --expect-monitor "$AMC_MONITOR_FINGERPRINT"`;
     const expectedWorkflow = workflow.toString("utf8").replace(/( {6}- name: Verify evidence bundle\n) {8}run: amc bundle verify (\S+)\n/, (_line, name: string, bundle: string) =>
       `${name}        env:\n          AMC_AUDITOR_PUBKEY: \${{ vars.AMC_AUDITOR_PUBKEY }}\n          AMC_MONITOR_FINGERPRINT: \${{ vars.AMC_MONITOR_FINGERPRINT }}\n` +
-      `        run: printf '%s\\n' "$AMC_AUDITOR_PUBKEY" > "$RUNNER_TEMP/amc-auditor.pub" && ${pinned(bundle, "$RUNNER_TEMP/amc-auditor.pub")}\n`);
+      `        run: printf '%s\\n' "$AMC_AUDITOR_PUBKEY" > "$RUNNER_TEMP/amc-auditor.pub" && ${pinned(bundle, "$RUNNER_TEMP/amc-auditor.pub")}\n`)
+      // M2-5: the job also pins the monitor key for issuers (the signed outcomes report) from the same repository variable.
+      .replace("    runs-on: ubuntu-latest\n    steps:\n", "    runs-on: ubuntu-latest\n    env:\n      AMC_EXPECTED_MONITOR_FINGERPRINT: \${{ vars.AMC_MONITOR_FINGERPRINT }}\n    steps:\n");
     expect(expectedWorkflow).not.toBe(workflow.toString("utf8"));
     expect(readFileSync(actual.workflowPath, "utf8")).toBe(expectedWorkflow);
     expect(statSync(actual.policyPath).mode & 0o777).toBe(policyMode);

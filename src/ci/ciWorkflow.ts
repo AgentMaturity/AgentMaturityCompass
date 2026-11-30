@@ -54,6 +54,9 @@ export function writeCiWorkflowSuffix(params: { workspace: string }, agentId: st
     "jobs:",
     "  amc-gate:",
     "    runs-on: ubuntu-latest",
+    // The same recorded fingerprint lets the signed outcomes report and other issuers verify the ledger (nothing auto-pins).
+    "    env:",
+    "      AMC_EXPECTED_MONITOR_FINGERPRINT: ${{ vars.AMC_MONITOR_FINGERPRINT }}",
     "    steps:",
     "      - uses: actions/checkout@v4",
     "      - uses: actions/setup-node@v4",

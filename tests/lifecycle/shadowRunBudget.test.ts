@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import YAML from "yaml";
 import { shadowRunFor } from "../../src/cli/agentShadowRun.js";
@@ -34,6 +35,7 @@ afterEach(() => {
 async function canary(shadow = { enabled: true, maxRuns: 5, maxTokens: 1_000 }, startAt = Date.now() - 60_000) {
   for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, undefined);
   const { workspace } = governanceFixture();
+  pinWorkspaceMonitor(workspace); // drift counts only sessions verified on a pinned, clean ledger
   const { tokenFile } = loginAs(workspace, "canary-owner", ["OWNER"]);
   await installNativeUpdatePolicy({ workspace, sessionTokenFile: tokenFile, bytes: notifyPolicy });
   decideBound(workspace, await requestNativeUpdateApproval({ workspace, sessionTokenFile: tokenFile, manifest: candidate }), [OWNER, AUDITOR]);

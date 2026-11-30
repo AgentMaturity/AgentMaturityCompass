@@ -99,23 +99,28 @@ describe("diagnostic evidence readiness", () => {
       reportMarkdownPath: string;
       lifecycleArtifactPath: string;
     };
-    expect(output.status).toBe("VALID");
-    expect(output.artifactStatus).toBe("VALID");
+    // A fresh workspace's monitor key is not pinned (nothing pins it automatically): not verified, and no evidence yet, never a score.
+    expect(output.status).toBe("INVALID");
+    expect(output.artifactStatus).toBe("INVALID");
     expect(output.evidenceStatus).toBe("INSUFFICIENT_EVIDENCE");
-    expect(output.artifactVerificationPassed).toBe(true);
+    expect(output.artifactVerificationPassed).toBe(false);
     expect(output.claimEligible).toBe(false);
     expect(output.signed).toBe(true);
     expect(output.firstResultSla.met).toBe(true);
 
     const report = JSON.parse(readFileSync(output.reportJsonPath, "utf8")) as {
       status: string;
-      evidenceReadiness?: { status: string; claimEligible: boolean };
+      evidenceReadiness?: { status: string; claimEligible: boolean; nextStep?: string };
     };
-    expect(report.status).toBe("VALID");
+    expect(report.status).toBe("INVALID");
     expect(report.evidenceReadiness).toMatchObject({
       status: "INSUFFICIENT_EVIDENCE",
+      label: "No accepted evidence; monitor key not pinned",
       claimEligible: false
     });
+    // Both routes to pin are named: at a terminal, and unattended.
+    expect((report.evidenceReadiness as { nextStep?: string }).nextStep).toContain("amc trust pin-monitor");
+    expect((report.evidenceReadiness as { nextStep?: string }).nextStep).toContain("unattended (CI), set AMC_EXPECTED_MONITOR_FINGERPRINT");
 
     const lifecycle = JSON.parse(readFileSync(output.lifecycleArtifactPath, "utf8")) as {
       surfaces: { Score: { status: string; summary: string } };
@@ -124,16 +129,16 @@ describe("diagnostic evidence readiness", () => {
     expect(lifecycle.surfaces.Score.status).toBe("partial");
     expect(lifecycle.surfaces.Score.summary).toContain("not claim-ready");
     expect(lifecycle.evidence.diagnosticReport).toMatchObject({
-      artifactStatus: "VALID",
+      artifactStatus: "INVALID",
       evidenceStatus: "INSUFFICIENT_EVIDENCE",
       claimEligible: false
     });
 
     const markdown = readFileSync(output.reportMarkdownPath, "utf8");
-    expect(markdown).toContain("Artifact Status: **VALID**");
+    expect(markdown).toContain("Artifact Status: **INVALID**");
     expect(markdown).toContain("Evidence Readiness: **INSUFFICIENT_EVIDENCE**");
     expect(markdown).toContain("Claim Eligible: **NO**");
-    expect(markdown).toContain("A signature shows the record is unchanged, not that there is enough evidence");
+    expect(markdown).toContain("No accepted evidence supports a score, and no operator has pinned this workspace's monitor key, so nothing here is verified.");
 
     const htmlPath = join(dir, "first-report.html");
     const htmlResult = spawnSync(process.execPath, [

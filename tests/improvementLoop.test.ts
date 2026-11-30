@@ -1,4 +1,5 @@
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import YAML from "yaml";
@@ -41,6 +42,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "improvement-loop-passphrase");
   ws = realpathSync(mkdtempSync(join(tmpdir(), "amc-improve-")));
   initWorkspace({ workspacePath: ws, agentId: "default", trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(ws); // the operator pins the monitor key recorded at creation
   initBudgets(ws, "default");
   writeRuntimeFirewallPolicy({ workspace: ws, mode: "observe" });
   initApprovalPolicy(ws);

@@ -612,6 +612,13 @@
       "sha256": "11d19e1e3c5ea69b889ae36f5a59ad2352eacd93616c31404012be431642bd6d"
     },
     {
+      "path": "src/lifecycle/findingProof.ts",
+      "issue": "LIVE-INTEGRITY-03",
+      "baseCommit": "3a781b178965aa73ee4b812fe29dbc2cde9581a5",
+      "archivePath": "unused-code/plan-edits/LIVE-INTEGRITY-03/src/lifecycle/findingProof.ts.landed",
+      "sha256": "056fdcf20cc8870978f4c08b998eeafd9c61f001abf03af5468da9734cd364ac"
+    },
+    {
       "path": "src/lifecycle/lifecycleRunArtifact.ts",
       "issue": "L-CONSOLE-PAGES-1115",
       "baseCommit": "f093c7918962c67511f5f908aac280730ab8cb08",

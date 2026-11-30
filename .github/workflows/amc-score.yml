@@ -29,6 +29,11 @@ on:
 jobs:
   score:
     runs-on: ubuntu-latest
+    env:
+      # Verified results need the workspace's monitor key pinned out of band; nothing pins it automatically. Set the caller
+      # repository variable AMC_MONITOR_FINGERPRINT to the sha256 of .amc/keys/monitor_ed25519.pub recorded when the workspace
+      # was created. Empty means no pin: a fresh workspace still reports "no evidence yet", never a score (docs/CI.md).
+      AMC_EXPECTED_MONITOR_FINGERPRINT: ${{ vars.AMC_MONITOR_FINGERPRINT }}
     outputs:
       score: ${{ steps.amc.outputs.score }}
       level: ${{ steps.amc.outputs.level }}
