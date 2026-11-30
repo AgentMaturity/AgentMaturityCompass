@@ -1,9 +1,10 @@
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, writeFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
+import { exportBenchmarkArtifactAsync } from "../src/benchmarks/benchExport.js";
 import { generateAuditPacket } from "../src/evidence/auditPacket.js";
 import { fleetAgentsDir } from "../src/fleet/paths.js";
 import { ensureSchema, SCRUB_MIGRATION_VERSION } from "../src/integrations/integrationQueueSchema.js";
@@ -90,5 +91,19 @@ describe("integration queue schema", () => {
 describe("integration batch dispatch", () => {
   it("returns no results for an empty batch without reading the workspace", async () => {
     await expect(dispatchIntegrationEventsBatch({ workspace: "/nonexistent-workspace", events: [] })).resolves.toEqual({ results: [] });
+  });
+});
+
+describe("benchmark export refusals", () => {
+  it("refuses a missing run report and a run whose agent has no config", async () => {
+    const root = workspace();
+    await expect(exportBenchmarkArtifactAsync({ workspace: root, runId: "run-missing", outFile: "bench.amcbench" }))
+      .rejects.toThrow("benchmark run report not found");
+    mkdirSync(join(root, ".amc", "runs"), { recursive: true });
+    writeFileSync(join(root, ".amc", "runs", "run-legacy.json"), JSON.stringify({ runId: "run-legacy" }));
+    rmSync(join(root, ".amc", "agent.config.yaml"), { force: true });
+    await expect(exportBenchmarkArtifactAsync({ workspace: root, runId: "run-legacy", outFile: "bench.amcbench" }))
+      .rejects.toThrow(/^Agent config not found: /);
+    expect(existsSync(join(root, "bench.amcbench"))).toBe(false);
   });
 });

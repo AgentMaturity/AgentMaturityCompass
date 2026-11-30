@@ -8,6 +8,7 @@ import { openNativeStartStore } from "../src/session/sessionNativeStart.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { resumeSession } from "../src/session/sessionResume.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { prepareSurfaceCompaction } from "../src/session/surfaceCompaction.js";
 import { compactReleasedSession, inspectSessionCompaction } from "../src/session/sessionCompactionWorkflow.js";
 
 const roots: string[] = [];
@@ -74,6 +75,46 @@ describe("JSONL continuation without orphan isolation", () => {
       expect(report).toMatchObject({ verdict: "RESUMED", sessionId: first.sessionId });
       expect(report.orphanSessions).toBeUndefined();
       expect(service.sessionId).toBe(first.sessionId);
+    } finally { service.disposeWithoutClosing(); }
+  });
+});
+
+describe("session service lifecycle guards", () => {
+  const OPEN = { agentId: "default", harnessVersion: "test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") };
+
+  it("refuses out-of-order use of a session service", () => {
+    const root = workspace(), service = new SessionService(root);
+    expect(() => service.sessionId).toThrow("SessionService.sessionId read before open()");
+    service.open(OPEN);
+    try {
+      expect(() => service.stampEveryRow({ lane: "late" })).toThrow("A session row stamp is set once, before the session opens.");
+      expect(() => service.attach({} as never)).toThrow("SessionService.attach called on an opened service");
+      service.startTurn({ trigger: "user" });
+      expect(() => service.recordResumeEvent("tool/reconciled", {})).toThrow("SessionService.recordResumeEvent: tool/reconciled is recorded between turns");
+      expect(() => service.releaseWithoutClosing()).toThrow("SessionService.releaseWithoutClosing: a turn is still open; seal it first");
+    } finally { service.disposeWithoutClosing(); }
+  });
+});
+
+describe("surface compaction preparation refusals", () => {
+  const OPEN = { agentId: "default", harnessVersion: "test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") };
+
+  it("refuses an unbounded reason, an unknown role, a user-role automatic summary and an empty history", () => {
+    const root = workspace(), base = { origins: ["e"], mode: "summarize" as const, reason: "pressure" };
+    expect(() => prepareSurfaceCompaction(root, [], { ...base, reason: " " })).toThrow("compaction requires a bounded reason");
+    expect(() => prepareSurfaceCompaction(root, [], { ...base, summaryRole: "system" as never })).toThrow("compaction summary role must be user or assistant");
+    expect(() => prepareSurfaceCompaction(root, [], { ...base, mode: "replace", automatic: { summarizer: {} } as never }))
+      .toThrow("an automatic summary is model-written and is never inserted with the user role");
+    expect(() => prepareSurfaceCompaction(root, [], base)).toThrow("compaction requires an existing session head");
+  });
+
+  it("refuses to compact the system prompt", () => {
+    const root = workspace(), service = new SessionService(root);
+    service.open(OPEN);
+    try {
+      const system = service.recordSystemPrompt("System instructions.");
+      expect(() => prepareSurfaceCompaction(root, service.readEvents(), { origins: [system.eventId], mode: "replace", replacement: "x", reason: "pressure" }))
+        .toThrow("system prompts cannot be compacted through conversation history");
     } finally { service.disposeWithoutClosing(); }
   });
 });
