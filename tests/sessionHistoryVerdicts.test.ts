@@ -59,20 +59,22 @@ describe("streamed session metadata verification", () => {
 });
 
 describe("session history listings", () => {
-  it("lists a session whose seal does not verify as unreadable instead of refusing the whole store", () => {
-    const root = workspace(), good = closedSession(root), forged = closedSession(root);
+  it("lists each session whose seal does not verify as unreadable instead of refusing the whole store", () => {
+    const root = workspace(), good = closedSession(root), forged = [closedSession(root), closedSession(root)];
     const ledger = openLedger(root);
     try {
-      // Corrupt only one seal in this disposable fixture; the event chain is untouched.
+      // Corrupt only two seals in this disposable fixture; the event chain is untouched.
       ledger.db.exec("DROP TRIGGER protect_sessions_sealed_immutable");
-      expect(ledger.db.prepare("UPDATE sessions SET session_seal_sig = ? WHERE session_id = ?")
-        .run(Buffer.alloc(64).toString("base64"), forged).changes).toBe(1);
+      for (const sessionId of forged) {
+        expect(ledger.db.prepare("UPDATE sessions SET session_seal_sig = ? WHERE session_id = ?")
+          .run(Buffer.alloc(64).toString("base64"), sessionId).changes).toBe(1);
+      }
     } finally { ledger.close(); }
     const { history, unreadable } = loadListableSessionHistory(root);
-    expect(unreadable.map(entry => [entry.sessionId, entry.code])).toEqual([[forged, "TAMPERED"]]);
+    expect(unreadable.map(entry => [entry.sessionId, entry.code]).sort()).toEqual(forged.map(id => [id, "TAMPERED"]).sort());
     const listed = history.sessions.map(record => record.session_id);
     expect(listed).toContain(good);
-    expect(listed).not.toContain(forged);
+    for (const sessionId of forged) expect(listed).not.toContain(sessionId);
   });
 
   it("refuses a scoped export without an exact target session", () => {
