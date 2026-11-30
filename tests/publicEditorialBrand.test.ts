@@ -28,22 +28,23 @@ describe("AMC public editorial identity", () => {
 
     for (const path of editorialPages) {
       const html = read(path);
-      const href = path === "website/blog.html" ? "blog/editorial.css?v=2" : "../blog/editorial.css?v=2";
-      const script = path === "website/blog.html" ? "blog/editorial.js?v=1" : "../blog/editorial.js?v=1";
+      const href = path === "website/blog.html" ? "blog/editorial.css?v=1" : "editorial.css?v=1";
+      const script = path === "website/blog.html" ? "blog/editorial.js?v=1" : "editorial.js?v=1";
       expect(html, path).toContain(`href="${href}"`);
       expect(html, path).toContain(`src="${script}"`);
       expect(html, path).not.toContain("<style>");
     }
   });
 
-  test("uses the home page's nav and footer and the evidence promise without decorative marks", () => {
+  test("uses the AMC editorial shell and evidence promise without decorative marks", () => {
     const decorativeEmoji = /\p{Extended_Pictographic}/u;
 
     for (const path of editorialPages) {
       const html = read(path);
-      expect(html, path).toContain('<nav class="nav" aria-label="Main">');
-      expect(html, path).toContain('class="nav-brand" aria-label="AMC home">amc<span class="accent">_</span></a>');
-      expect(html, path).toContain('<p class="footer-tagline">Build, run and check AI agents for regulated work.<br>Evidence over claims.</p>');
+      expect(html, path).toContain('class="editorial-topbar"');
+      expect(html, path).toContain('class="editorial-wordmark"');
+      expect(html, path).toContain('class="editorial-tagline">Evidence over claims.</span>');
+      expect(html, path).toContain("amc<span class=\"brand-cursor\">_</span>");
       expect(html, path).not.toMatch(/<(?:a|h1|h2|button)[^>]*>[^<]*\p{Extended_Pictographic}/u);
       expect(html, path).not.toMatch(/Playfair|JetBrains|#FAF7F3|#F2EDE7|#00ff41/i);
       expect(html.match(/<h1\b/g)?.length ?? 0, path).toBeGreaterThanOrEqual(1);
@@ -103,9 +104,9 @@ describe("AMC public editorial identity", () => {
 
     for (const path of editorialPages) {
       const html = read(path);
-      expect(html, path).toContain('<nav class="nav" aria-label="Main">');
+      expect(html, path).toContain('<nav class="editorial-topbar"');
       expect(html, path).toContain('<main id="main-content"');
-      expect(html, path).toContain('<footer class="footer">');
+      expect(html, path).toContain('<footer class="editorial-footer"');
     }
   });
 
