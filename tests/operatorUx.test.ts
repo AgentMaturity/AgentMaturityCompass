@@ -525,4 +525,12 @@ describe("operator views for questions outside the bank and unknown flags", () =
     expect(computeIncidentTimeline(report).entries).toContainEqual(expect.objectContaining({
       eventType: "FLAG_NOT_IN_CATALOG", severity: "low", description: "FLAG_NOT_IN_CATALOG detected" }));
   });
+
+  test("reports an evidence coverage change, and no changes for an identical run without questions", () => {
+    const previous = makeReport({ runId: "run-0", evidenceCoverage: 0.6 });
+    const coverage = computeNarrativeDiff(makeReport({ runId: "run-1", evidenceCoverage: 0.4 }), previous);
+    expect(coverage.entries).toContainEqual({ questionId: "_global", field: "evidenceCoverage", oldValue: 0.6, newValue: 0.4, direction: "degraded" });
+    const empty = makeReport({ questionScores: [] });
+    expect(computeNarrativeDiff(empty, { ...empty, runId: "run-0" }).summary).toBe("No changes since last run.");
+  });
 });

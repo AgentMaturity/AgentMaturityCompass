@@ -1,20 +1,23 @@
-import { appendFileSync, existsSync, mkdirSync, writeFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { exportBenchmarkArtifactAsync } from "../src/benchmarks/benchExport.js";
 import { generateAuditPacket } from "../src/evidence/auditPacket.js";
 import { fleetAgentsDir } from "../src/fleet/paths.js";
 import { ensureSchema, SCRUB_MIGRATION_VERSION } from "../src/integrations/integrationQueueSchema.js";
+import { assertConnectorConfigGeneration, initIntegrationsConfigAsync } from "../src/integrations/integrationStore.js";
+import { lockVault } from "../src/vault/vault.js";
+import { VAULT_LOCKED_MESSAGE } from "../src/vault/vaultLockedError.js";
 import { dispatchIntegrationEventsBatch } from "../src/integrations/integrationDispatcher.js";
 import { normalizeWebhookDeliveryError } from "../src/integrations/webhookDelivery.js";
 import { opsPolicyPath } from "../src/ops/policy.js";
 import { verifyRetention } from "../src/ops/retention/retentionEngine.js";
 
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 function workspace(): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-ops-refusals-")));
@@ -105,5 +108,24 @@ describe("benchmark export refusals", () => {
     await expect(exportBenchmarkArtifactAsync({ workspace: root, runId: "run-legacy", outFile: "bench.amcbench" }))
       .rejects.toThrow(/^Agent config not found: /);
     expect(existsSync(join(root, "bench.amcbench"))).toBe(false);
+  });
+});
+
+describe("integration configuration initialization refusals", () => {
+  it("refuses a connector generation that is missing or whose machine state would live inside the workspace", () => {
+    const root = workspace();
+    expect(() => assertConnectorConfigGeneration(root, undefined, "0".repeat(64))).toThrow("DELIVERY_CONFIGURATION_GENERATION_REQUIRED");
+    vi.stubEnv("AMC_HOME", join(root, ".amc-home"));
+    expect(() => assertConnectorConfigGeneration(root, 1, "0".repeat(64))).toThrow("DELIVERY_CONFIGURATION_STATE_UNAVAILABLE");
+  });
+
+  it("refuses to sign integration configuration while the vault is locked and no passphrase is available", async () => {
+    const root = workspace(), path = join(root, ".amc", "integrations.yaml");
+    const before = existsSync(path) ? readFileSync(path, "utf8") : null;
+    lockVault(root);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
+    vi.stubEnv("AMC_VAULT_REMEMBER", "0");
+    await expect(initIntegrationsConfigAsync(root)).rejects.toThrow(VAULT_LOCKED_MESSAGE);
+    expect(existsSync(path) ? readFileSync(path, "utf8") : null).toBe(before);
   });
 });

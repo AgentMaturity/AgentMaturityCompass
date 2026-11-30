@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { handleApiRoute } from "../src/api/index.js";
 import { collectPublicLeaderboardEntries } from "../src/benchmarks/publicLeaderboard.js";
-import { configValidate } from "../src/config/amcConfigCli.js";
+import { configInit, configShow, configValidate } from "../src/config/amcConfigCli.js";
 import { readAndVerifyArtifactFileSignature, signArtifactFile, verifyArtifactBytesSignature } from "../src/lifecycle/artifactSignature.js";
 import { canonicalize, parseCanonicalJson } from "../src/utils/json.js";
 
@@ -92,5 +92,15 @@ describe("amc config validate", () => {
     const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     configValidate({ workspace: tempRoot(), schema: true });
     expect(String(write.mock.calls[0]?.[0])).toContain("\"$schema\"");
+  });
+
+  it("validates and shows the starter config as JSON", () => {
+    const root = tempRoot(), log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    configInit({ workspace: root, force: false });
+    configValidate({ workspace: root, config: join(root, "amcconfig.yaml"), json: true });
+    const validated = JSON.parse(String(log.mock.calls.at(-1)?.[0])) as { config: { agents: unknown[] }; warnings: unknown[] };
+    expect(Array.isArray(validated.config.agents)).toBe(true);
+    configShow({ workspace: root, config: join(root, "amcconfig.yaml"), format: "json" });
+    expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toEqual(validated.config);
   });
 });
