@@ -155,6 +155,12 @@ describe("session spill store refusals", () => {
     expect(() => prepared.persist()).toThrow("prepared spill publication already attempted");
   });
 
+  it("refuses to encrypt a spill larger than the operations policy allows", () => {
+    const root = workspace(); ensureBlobKey(root);
+    expect(() => new SessionSpillStore(root, "spill-session").prepare("big", Buffer.alloc(10 * 1024 * 1024 + 1)))
+      .toThrow("spill exceeds the operations policy maximum blob size");
+  });
+
   it("reads, inspects and erases only references that match their signed commitment", () => {
     const root = workspace(); ensureBlobKey(root);
     const ref = spilled(root, new SessionSpillStore(root, "spill-session"), "retained output");

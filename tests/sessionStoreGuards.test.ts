@@ -121,6 +121,24 @@ describe("surface compaction preparation refusals", () => {
     expect(() => prepareSurfaceCompaction(root, [], base)).toThrow("compaction requires an existing session head");
   });
 
+  it("refuses to rewrite a tool call's arguments and an automatic summary over user text", () => {
+    const root = workspace(), service = new SessionService(root);
+    service.open(OPEN);
+    try {
+      service.startTurn({ trigger: "user" }); service.recordUserMessage("inspect the file"); service.startStep();
+      service.recordToolCall({ toolCallId: "call-1", toolName: "fs.read", dispatch: "native", parentToken: null, args: "{}" });
+      service.recordToolResult({ toolCallId: "call-1", outcome: "OK", content: "output", exitCode: 0, timedOut: false, denied: false });
+      service.endStep({ stopReason: "tool_use", usage: null }); service.endTurn({ reason: "complete" }); service.sealTurn();
+      const entries = service.liveSurfaceEntries(), events = service.readEvents();
+      const toolUse = entries.find(entry => entry.kind === "tool_use")!, user = entries.find(entry => entry.role === "user")!;
+      expect(() => prepareSurfaceCompaction(root, events, { origins: [toolUse.originEventId], mode: "replace", replacement: "{}", reason: "pressure" }))
+        .toThrow("single-entry compaction cannot rewrite executable tool arguments or image bytes");
+      expect(() => prepareSurfaceCompaction(root, events, { origins: [user.originEventId], mode: "summarize", replacement: "summary",
+        summaryRole: "assistant", reason: "pressure", automatic: { trigger: "threshold", summarizer: {} } as never }))
+        .toThrow("an automatic summary replaces only assistant and tool content; user and system messages stay verbatim");
+    } finally { service.disposeWithoutClosing(); }
+  });
+
   it("refuses to compact the system prompt", () => {
     const root = workspace(), service = new SessionService(root);
     service.open(OPEN);
