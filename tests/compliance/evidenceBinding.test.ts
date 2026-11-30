@@ -117,6 +117,9 @@ const REVIEWED_RUNTIME_OR_NON_EVIDENCE = new Set([
   // request headers or declared by the operator (--author-provider, an ACP delegate's hosts entry, the judge's own route).
   // It sits inside meta.authorRoutes / meta.reviewerRoute of CROSS_VENDOR_REVIEW rows, never as a ledger meta.source.
   "declared", "session-record",
+  // src/keys/operationalUsageFloor.ts lastFloor.source says whether a delegated write took its use floor from the carried
+  // summary or from a whole read; an in-memory diagnostic for tests and timing, never written to a ledger meta.source.
+  "whole",
 ]);
 
 function sourceFiles(dir: string): string[] {
