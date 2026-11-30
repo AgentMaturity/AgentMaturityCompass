@@ -5,6 +5,8 @@ import { classifyAcpMessage } from "../src/acp/acpEnvelope.js";
 import { ACP_ERROR, AcpFailure } from "../src/acp/acpErrors.js";
 import { EgressBlocked } from "../src/residency/checkEgress.js";
 import { LlmError } from "../src/llm/llmFailure.js";
+import { TrustListError } from "../src/trust/trustList.js";
+import { TRUST_LIST_NEXT_STEP } from "../src/session/startRefusal.js";
 import { createAcpStdioSink } from "../src/acp/acpStdioMain.js";
 import { ACP_MAX_TURN_UPDATE_BYTES } from "../src/acp/acpCommittedUpdates.js";
 
@@ -82,6 +84,15 @@ describe("P08 ACP connection boundaries (unexecuted)", () => {
       message: "Workspace evidence failed verification, so AMC refused; run amc verify in the workspace to see every finding",
       data: { code: "AMC_EVIDENCE_INTEGRITY" } } }]);
     expect(JSON.stringify(h.frames)).not.toMatch(/private/);
+  });
+
+  test("an unusable AMC home trust list carries its code and the renewal step, never the list's path", async () => {
+    const h = peer(async () => { throw new TrustListError("TRUST_LIST_SIGNATURE_INVALID", "/Users/private-person/.amc/trust/amc-trust-list.json: no trust-list root is pinned"); });
+    h.connection.ingest(bytes(request(1))); await settled();
+    expect(h.frames).toEqual([{ jsonrpc: "2.0", id: 1, error: { code: -32603,
+      message: `The AMC home trust list on this machine cannot be used (TRUST_LIST_SIGNATURE_INVALID), so AMC refused. ${TRUST_LIST_NEXT_STEP}`,
+      data: { code: "TRUST_LIST_SIGNATURE_INVALID" } } }]);
+    expect(JSON.stringify(h.frames)).not.toContain("private-person");
   });
 
   test.each([undefined, 1n, () => {}, Symbol("unsupported")])("invalid result %s never becomes a response without a result", async result => {

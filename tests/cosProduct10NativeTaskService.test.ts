@@ -9,6 +9,7 @@ import { lockVault } from "../src/vault/vault.js";
 import { physicalPathWithMissingSuffix } from "../src/utils/pathSafety.js";
 import { AMCNativeClient, AMCNativeRefusedError, AMCNativeUnresponsiveError, type AMCNativeSession, type AMCNativeTurn } from "../src/sdk/nativeAgentClient.js";
 import { nativeFailureGuidance } from "../src/agent/nativeFailureGuidance.js";
+import { TRUST_LIST_NEXT_STEP } from "../src/session/startRefusal.js";
 import { nativeSdkLaunch, studioPersonWaitCheck } from "../src/sdk/nativeSdkLaunch.js";
 import { NATIVE_TASK_STEERING_FD, NATIVE_TASK_STEERING_FD_ENV } from "../src/acp/acpRuntimeContracts.js";
 import { createNativeTaskService } from "../src/studio/nativeTaskService.js";
@@ -120,6 +121,18 @@ describe("P10 native task media lifecycle", () => {
     expect(started.state).toBe("failed");
     expect(started.error).toBe(`AMC_EVIDENCE_INTEGRITY: ${nativeFailureGuidance("AMC_EVIDENCE_INTEGRITY").summary} Next: ${nativeFailureGuidance("AMC_EVIDENCE_INTEGRITY").nextAction}`);
     expect(started.error).not.toMatch(/[\\/]/);
+  });
+
+  test("a session start refused by an unusable AMC home trust list shows its code and the renewal step on the task, never a path", async () => {
+    vi.mocked(AMCNativeClient.start).mockImplementationOnce(async () => {
+      const value = client(); clients.push(value);
+      value.newSession.mockRejectedValueOnce(new AMCNativeRefusedError(-32603, "The AMC home trust list on this machine cannot be used (TRUST_LIST_EXPIRED), so AMC refused.",
+        { code: "TRUST_LIST_EXPIRED" }));
+      return value as unknown as AMCNativeClient;
+    });
+    const started = await service().start(actor, input());
+    expect(started.state).toBe("failed");
+    expect(started.error).toBe(`TRUST_LIST_EXPIRED: The AMC home trust list on this machine cannot be used, so the session did not start. Next: ${TRUST_LIST_NEXT_STEP}`);
   });
 
   test("C20 cancel still targets the exact turn while a steering receipt is pending", async () => {

@@ -76,6 +76,14 @@ describe("amc managed show", () => {
     expect(json.state).toBe("active");
   });
 
+  it("lists sessions.startAuthentication when the floor sets it, and as not set when it does not", async () => {
+    installLayer({ sessions: { startAuthentication: "full" } });
+    expect((await amc("show")).out).toContain("- sessions.startAuthentication: organisation full; this workspace not set\n");
+    expect(managedFloorReport().settings.find(row => row.setting === "sessions.startAuthentication")).toMatchObject({ floor: "full", source: "managed" });
+    installLayer({});
+    expect((await amc("show")).out).toContain("- sessions.startAuthentication: organisation not set; this workspace not set\n");
+  });
+
   it("explains a refused floor and exits 1, and still reads", async () => {
     installLayer({});
     rmSync(join(layer.dir!, "managed-policy.json"));

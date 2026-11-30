@@ -11,6 +11,8 @@ import {
 } from "./acpEnvelope.js";
 import { EgressBlocked } from "../residency/checkEgress.js";
 import { isLlmError } from "../llm/llmFailure.js";
+import { TrustListError } from "../trust/trustList.js";
+import { TRUST_LIST_NEXT_STEP } from "../session/startRefusal.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
 
 /**
@@ -342,6 +344,11 @@ function toAcpError(error: unknown): AcpErrorObject {
   if (isLlmError(error) && error.code === "AMC_EVIDENCE_INTEGRITY") {
     return { code: ACP_ERROR.internal, message: "Workspace evidence failed verification, so AMC refused; run amc verify in the workspace to see every finding",
       data: { code: "AMC_EVIDENCE_INTEGRITY" } };
+  }
+  // An AMC home trust list that cannot be used: its fixed code and the renewal step, never its message (which can name a path).
+  if (error instanceof TrustListError) {
+    return { code: ACP_ERROR.internal, message: `The AMC home trust list on this machine cannot be used (${error.code}), so AMC refused. ${TRUST_LIST_NEXT_STEP}`,
+      data: { code: error.code } };
   }
   return { code: ACP_ERROR.internal, message: "the method failed" };
 }

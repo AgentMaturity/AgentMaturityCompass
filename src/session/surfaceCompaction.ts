@@ -32,7 +32,7 @@ export function describeMeasuredLiveEntries(workspace: string, events: readonly 
   });
 }
 function meta(row: EvidenceEvent): Record<string, unknown> { return JSON.parse(row.meta_json) as Record<string, unknown>; }
-function hasOriginCompaction(row: EvidenceEvent): boolean {
+export function hasOriginCompaction(row: EvidenceEvent): boolean {
   try { const raw = meta(row); return (row.event_type === "loop/compact" && raw.compaction !== undefined)
     || (raw.amcSession as { surface?: { op?: string } })?.surface?.op === "compact"; }
   catch { return false; }

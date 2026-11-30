@@ -10,13 +10,22 @@ import { writerStore } from "../ledger/ledgerConnection.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { pathExists } from "../utils/fs.js";
 import { join } from "node:path";
+import { verifyHexDigestAny } from "../crypto/keys.js";
+import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
+import { recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
+import type { EvidenceEvent } from "../types.js";
+import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
 
 const EVIDENCE_INTEGRITY = "AMC_EVIDENCE_INTEGRITY";
 const START_REFUSED_AUDIT = "SESSION_START_REFUSED";
-/** A retry loop on damaged history records one row per distinct first finding per hour, not one per attempt. */
+/** A retry loop on damaged history records one row per distinct set of findings per hour, not one per attempt. */
 export const START_REFUSAL_RECORD_WINDOW_MS = 3_600_000;
+/** A refusal row dated more than this ahead of the clock does not count as recorded. */
+const RECORD_CLOCK_SKEW_MS = 60_000;
 
-const firstFailures = new WeakMap<LlmError, string>();
+interface RefusalFacts { readonly first: string; readonly findingsSha256: string }
+const firstFailures = new WeakMap<LlmError, RefusalFacts>();
 
 // An absolute or home-relative path token (`/a/b`, `~/x`, `C:\x`); event types such as `session/open` are not paths.
 const PATH_TOKEN = /(?:^|[\s"'(=:])(?:\/[^\s"')]*\/|~\/|[A-Za-z]:\\)/;
@@ -34,21 +43,36 @@ export function historyAuthenticationRefusal(prefix: string, errors: readonly st
   const error = new LlmError(`${prefix} First failure: ${first}${more}. Run amc verify (or amc agent-loop verify <session-id>) `
     + "to see every finding, and restore the original evidence before starting a session.", EVIDENCE_INTEGRITY,
   cause === undefined ? undefined : { cause });
-  firstFailures.set(error, first);
+  firstFailures.set(error, { first, findingsSha256: sha256Hex(canonicalize(errors)) });
   return error;
 }
 
-function recordedRecently(workspace: string, firstFailure: string, now: number): boolean {
-  const options = { readonly: true, ...writerStore() };
-  if (options.store === undefined && !pathExists(join(workspace, ".amc", "evidence.sqlite"))) return false;
-  const ledger = openLedger(workspace, options);
+/**
+ * Whether this set of findings was recorded within the window. The store just failed authentication, so only a row
+ * that authenticates counts: its own event hash, a valid writer signature, the previous row's hash as its link, and a
+ * timestamp not in the future. Anything that cannot be read that far records the refusal again.
+ */
+function recordedRecently(workspace: string, findingsSha256: string, now: number): boolean {
   try {
-    const rows = ledger.db.prepare("SELECT payload_inline FROM evidence_events WHERE event_type = 'audit' AND ts >= ? "
-      + "AND json_extract(meta_json, '$.auditType') = ?").pluck().all(now - START_REFUSAL_RECORD_WINDOW_MS, START_REFUSED_AUDIT) as Array<string | null>;
-    return rows.some(payload => {
-      try { return (JSON.parse(payload ?? "{}") as { firstFailure?: unknown }).firstFailure === firstFailure; } catch { return false; }
-    });
-  } finally { ledger.close(); }
+    const options = { readonly: true, ...writerStore() };
+    if (options.store === undefined && !pathExists(join(workspace, ".amc", "evidence.sqlite"))) return false;
+    const ledger = openLedger(workspace, options);
+    try {
+      const rows = ledger.db.prepare("SELECT rowid AS position, * FROM evidence_events WHERE event_type = 'audit' AND ts >= ? AND ts <= ? "
+        + "AND json_extract(meta_json, '$.auditType') = ?").all(now - START_REFUSAL_RECORD_WINDOW_MS, now + RECORD_CLOCK_SKEW_MS, START_REFUSED_AUDIT) as Array<EvidenceEvent & { position: number }>;
+      if (rows.length === 0) return false;
+      const keys = legacyLedgerRowKeys(workspace);
+      const previousOf = ledger.db.prepare("SELECT event_hash FROM evidence_events WHERE rowid < ? ORDER BY rowid DESC LIMIT 1").pluck();
+      return rows.some(row => {
+        try {
+          if ((JSON.parse(row.payload_inline ?? "{}") as { findingsSha256?: unknown }).findingsSha256 !== findingsSha256) return false;
+          const previous = (previousOf.get(row.position) as string | undefined) ?? "GENESIS";
+          return row.prev_event_hash === previous && recomputeEventHash(workspace, row, []) === row.event_hash
+            && verifyHexDigestAny(row.event_hash, row.writer_sig, keys);
+        } catch { return false; }
+      });
+    } finally { ledger.close(); }
+  } catch { return false; }
 }
 
 /**
@@ -56,25 +80,26 @@ function recordedRecently(workspace: string, firstFailure: string, now: number):
  * refusing writer released its lock. A failed record is named on the refusal and never replaces it.
  */
 export function recordStartRefusal(workspace: string, sessionId: string | null, error: unknown): unknown {
-  const firstFailure = error instanceof LlmError ? firstFailures.get(error) : undefined;
-  if (firstFailure === undefined) return error;
+  const facts = error instanceof LlmError ? firstFailures.get(error) : undefined;
+  if (facts === undefined) return error;
   try {
-    if (!recordedRecently(workspace, firstFailure, Date.now())) {
-      appendOpsAuditEvent({ workspace, auditType: START_REFUSED_AUDIT, severity: "HIGH", payload: { sessionId, code: EVIDENCE_INTEGRITY, firstFailure } });
+    if (!recordedRecently(workspace, facts.findingsSha256, Date.now())) {
+      appendOpsAuditEvent({ workspace, auditType: START_REFUSED_AUDIT, severity: "HIGH",
+        payload: { sessionId, code: EVIDENCE_INTEGRITY, firstFailure: facts.first, findingsSha256: facts.findingsSha256 } });
     }
     return error;
   } catch (cause) {
     // The write failure's own text can name host paths, so it stays on `cause`, not in the message.
     const failed = new LlmError(`${(error as LlmError).message} The refusal could not be recorded in the workspace ledger.`,
       EVIDENCE_INTEGRITY, { cause: new AggregateError([error, cause], "start refusal record failed") });
-    firstFailures.set(failed, firstFailure);
+    firstFailures.set(failed, facts);
     return failed;
   }
 }
 
 /** The first finding a start refusal named, already reduced to printable text, or undefined for any other error. */
 export function startRefusalFinding(error: unknown): string | undefined {
-  return error instanceof LlmError ? firstFailures.get(error) : undefined;
+  return error instanceof LlmError ? firstFailures.get(error)?.first : undefined;
 }
 
 /** The AMC home trust list stops every session start until it is renewed; damaged evidence is not the cause. */

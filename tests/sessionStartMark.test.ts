@@ -87,7 +87,7 @@ function damageRow(workspace: string, id: string): void {
 
 function markEntries(): Array<[string, { sequence: number; sha256: string }]> {
   const state = JSON.parse(readFileSync(highWaterPath(), "utf8")) as { entries: Record<string, { sequence: number; sha256: string }> };
-  return Object.entries(state.entries).filter(([key]) => key.startsWith("session-start-verified:"));
+  return Object.entries(state.entries).filter(([key]) => key.startsWith("session-start-verified-v2:"));
 }
 
 /** Writes `sessions.startAuthentication` into the workspace config, signing it again or leaving the old signature. */
@@ -100,8 +100,8 @@ function setStartAuthentication(workspace: string, value: string, sign: boolean)
 /** Rewrites this module's mark entries in the machine-local state file (a test of what an altered state does). */
 function editStartMarks(change: (key: string) => Record<string, unknown>): void {
   const state = JSON.parse(readFileSync(highWaterPath(), "utf8")) as { entries: Record<string, Record<string, unknown>> };
-  const keys = Object.keys(state.entries).filter(key => key.startsWith("session-start-verified:"));
-  expect(keys.length).toBe(3);
+  const keys = Object.keys(state.entries).filter(key => key.startsWith("session-start-verified-v2:"));
+  expect(keys.length).toBe(4);
   for (const key of keys) state.entries[key] = { ...state.entries[key], ...change(key) };
   writeFileSync(highWaterPath(), JSON.stringify(state));
 }
@@ -282,12 +282,13 @@ describe("session start verified mark", () => {
     expect(verdict.chain.errors[0]).toMatch(/^trust root: monitor key fingerprint .* does not match the expected/);
   });
 
-  test("a full-pass time in the future counts as stale", () => {
+  test("a full-pass time in the future takes the full check", () => {
     const workspace = workspaceAt();
     startAndClose(workspace);
     editStartMarks(key => key.endsWith(":full") ? { sequence: Date.now() + 10 * FULL_START_MAX_AGE_MS } : {});
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     verifySessionStartHistory(workspace, workspaceSelfTrust(workspace));
-    expect(lastFullStartReason()).toBe("daily-full");
+    expect(lastFullStartReason()).toBe("clock-ahead");
   });
 
   test("a finding that names an event type is shown, and one that names a file path is withheld", () => {

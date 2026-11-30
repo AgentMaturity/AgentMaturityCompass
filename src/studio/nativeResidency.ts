@@ -8,6 +8,7 @@ import { residencyRouteWords, ROUTE_REFUSAL_START, storageAdmissionRefusal } fro
 import { EGRESS_CHANNELS, type EgressChannel } from "../residency/types.js";
 import { AMCNativeRefusedError, AMCNativeUnresponsiveError } from "../sdk/nativeAgentErrors.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
+import { TRUST_LIST_NEXT_STEP } from "../session/startRefusal.js";
 
 /**
  * The check SessionService.open runs, asked first, so a refused start uses no task slot and names its reason in words
@@ -24,6 +25,11 @@ export function nativeUpdateStartupRefusal(error: unknown): unknown {
   if (error instanceof AMCNativeRefusedError && (error.data as { code?: unknown } | null | undefined)?.code === "AMC_EVIDENCE_INTEGRITY") {
     const guidance = nativeFailureGuidance("AMC_EVIDENCE_INTEGRITY");
     return new NativeTaskServiceError("AMC_EVIDENCE_INTEGRITY", 409, `AMC_EVIDENCE_INTEGRITY: ${guidance.summary} Next: ${guidance.nextAction}`);
+  }
+  // The AMC home trust list stopped the start (src/acp/acpConnection.ts): its fixed code and the renewal step only.
+  const trustList = error instanceof AMCNativeRefusedError ? (error.data as { code?: unknown } | null | undefined)?.code : undefined;
+  if (typeof trustList === "string" && /^(TRUST_LIST_[A-Z_]{1,40}|ROLLBACK_DETECTED|FORK_DETECTED)$/.test(trustList)) {
+    return new NativeTaskServiceError(trustList, 409, `${trustList}: The AMC home trust list on this machine cannot be used, so the session did not start. Next: ${TRUST_LIST_NEXT_STEP}`);
   }
   if (!(error instanceof AMCNativeRefusedError) || error.code !== ACP_ERROR.startupRefused) return error;
   if ((error.data as { reason?: unknown } | null)?.reason !== UPDATE_POLICY_REFUSED) return error;
