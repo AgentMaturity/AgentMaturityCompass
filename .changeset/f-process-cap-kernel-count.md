@@ -1,0 +1,5 @@
+---
+"agent-maturity-compass": patch
+---
+
+Upgrade note: the macOS native shell's process cap (`nativeSandbox.maxProcesses`) is now measured from the kernel. On macOS 27.2.1 the `ps` count AMC used sat about 27 above the count the kernel charges to RLIMIT_NPROC (matching the persona processes, such as app extensions, that `ps` lists), which made the cap about 27 processes looser than signed, so an allowance of 16 let about 43 children start. Before each capped call AMC now finds the kernel's charged count with a short fork search (about 30 ms) and sets the cap from it. If the kernel stops no fork at any limit, the shell refuses with "The kernel did not enforce RLIMIT_NPROC on this OS" and runs nothing, instead of recording a cap that does not hold; if the count cannot be measured it refuses with "The kernel's process count could not be measured". A root shell skips the measurement and its record still says no cap applies. The native shell applies no file-size, open-file, CPU-time or memory limit; docs/SANDBOX.md lists what this macOS enforces.

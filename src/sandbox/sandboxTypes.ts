@@ -47,7 +47,7 @@ export interface SandboxPolicy {
   readonly readDeny?: readonly string[];
   /** Present only with a signed egress allowlist: hosts reachable through AMC's per-call proxy. */
   readonly allowHosts?: readonly string[];
-  /** Processes the command may add to the user's count at launch (RLIMIT_NPROC); absent applies no cap. */
+  /** Processes the command may add to the user's kernel-charged count at launch (RLIMIT_NPROC); absent applies no cap. */
   readonly maxProcesses?: number;
   /** Receives every egress proxy decision before it takes effect; a throw denies that connection. */
   readonly onEgress?: (row: ShellEgressRow) => void;

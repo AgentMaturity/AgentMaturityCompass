@@ -5,7 +5,7 @@ import { runProcess } from "../exec/runProcess.js";
 import { admitWritableDirectory, within } from "./bwrapBackend.js";
 import { EgressUnavailable, proxyEnvironment, startPolicyEgress, withRefusals } from "./egress/sessionEgress.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
-import { PROCESS_LIMIT_LIMITATION, ROOT_PROCESS_LIMIT_LIMITATION, processLimit, withProcessLimit } from "./processCap.js";
+import { PROCESS_LIMIT_LIMITATION, ProcessCapUnavailable, ROOT_PROCESS_LIMIT_LIMITATION, processLimit, withProcessLimit } from "./processCap.js";
 import { realOrLiteral, sbplString } from "./seatbeltBackend.js";
 import { SEATBELT_NO_OUTSIDE_HELPERS, seatbeltNetworkRules } from "./seatbeltRules.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
@@ -154,14 +154,14 @@ export function seatbeltNativeShell(): SandboxBackend {
         if (proxy?.url) Object.assign(env, proxyEnvironment(proxy.url));
         const profilePath = join(launcher, "profile.sb");
         writeFileSync(profilePath, buildSeatbeltShellProfile({ workspace, writableRoots, privateTmp, denied, proxyPort: proxy?.port ?? null }), { mode: 0o600 });
-        const limit = policy.maxProcesses === undefined ? null : processLimit(policy.maxProcesses);
-        const capped = limit !== null && process.geteuid?.() !== 0 ? limit : null; // the kernel exempts root from RLIMIT_NPROC
+        // The kernel exempts root from RLIMIT_NPROC, so a root shell gets no cap and no calibration (which would find none).
+        const capped = policy.maxProcesses === undefined || process.geteuid?.() === 0 ? null : processLimit(policy.maxProcesses);
         const probe = join(launcher, "probe");
         const marker = join(privateTmp, MARKER);
         launched = true;
         const outcome = await runProcess({
           argv: [SANDBOX_EXEC, "-f", profilePath, "/bin/sh", "-c", PROBE_WRAPPER, "amc-seatbelt-probe", probe, marker,
-            ...(limit === null ? command : withProcessLimit(limit, command))],
+            ...(capped === null ? command : withProcessLimit(capped, command))],
           cwd: workspace, env, stdin: "ignore", stdout: "capture", stderr: "capture", maxCaptureBytes: 64_000,
           scrubValues: [...(policy.scrubValues ?? []), ...(proxy ? [proxy.token] : [])], graceMs: 2_000, timeoutMs: policy.timeoutMs, reapOnExit: true,
           ...(policy.onOutput ? { onOutput: policy.onOutput } : {}),
@@ -182,10 +182,11 @@ export function seatbeltNativeShell(): SandboxBackend {
             network: proxy ? "proxy-allowlist" as const : "denied" as const, allowHosts: [...(policy.allowHosts ?? [])],
             processLimit: capped === null ? null : { mechanism: "rlimit-nproc" as const, max: capped },
             readonlyRoots: ["/"], privateWritableRoots: [privateTmp, "/dev/null"], launcherStatus: "command-exited" as const,
-            sourcePolicySha256: policy.sourcePolicySha256 ?? null, limitations: [...LIMITATIONS, ...(limit === null ? [] : [capped !== null ? PROCESS_LIMIT_LIMITATION : ROOT_PROCESS_LIMIT_LIMITATION])]
+            sourcePolicySha256: policy.sourcePolicySha256 ?? null, limitations: [...LIMITATIONS, ...(policy.maxProcesses === undefined ? [] : [capped !== null ? PROCESS_LIMIT_LIMITATION : ROOT_PROCESS_LIMIT_LIMITATION])]
           } } : {})
         };
-      } catch {
+      } catch (error) {
+        if (error instanceof ProcessCapUnavailable) return declined(error.message, "unavailable");
         // Do not put arbitrary host paths, command text or launcher exceptions into an audit reason.
         return { ...declined("macOS shell admission or launcher execution failed; no unconfined fallback was attempted."), treeExitProven: !launched, leftoverCleanup };
       } finally {

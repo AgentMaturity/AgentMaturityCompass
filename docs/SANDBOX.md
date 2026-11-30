@@ -78,7 +78,7 @@ records `boundary`, `hostWrites`, `reads`, `network` (`denied` or
 | Writes | Signed `writableDirectories`; private `/tmp` and `/dev` | Signed `writableDirectories`, a private per-call `TMPDIR` (also `HOME`), `/dev/null` |
 | Reads (`reads`) | Runtime roots and the workspace, read-only; `.amc`, workspace `readDeny` paths and the deny-list's paths inside the workspace masked (`workspace-ro-and-runtime`) | Everything your user can read, except the deny-list below (`open-except-denylist`) |
 | Network | Denied: separate network namespace and a seccomp socket filter; with a signed egress allowlist, only AMC's per-call proxy, through a relay inside the namespace (not yet run on Linux) | Denied, Unix sockets included; with a signed egress allowlist, only AMC's per-call proxy |
-| Processes | RLIMIT_NPROC of your process count at launch plus `maxProcesses` (default 256) | Same |
+| Processes | RLIMIT_NPROC of your process count at launch (from `/proc`) plus `maxProcesses` (default 256) | RLIMIT_NPROC of the count the kernel charges to your user at launch (measured from the kernel, not `ps`) plus `maxProcesses`; the shell refuses to run if the kernel does not enforce it |
 | Process cleanup | Process-group kill at the deadline or on cancel. AMC also stops survivors in the launch group when the command exits. Bubblewrap uses a private PID namespace. | Process-group kill at the deadline or on cancel. AMC also stops survivors in the launch group when the command exits. Processes outside the group are undetected. |
 
 ### Processes left running after a shell call
@@ -144,7 +144,7 @@ nativeSandbox:
     - workspace/output
   readDeny:              # optional: exact paths the shell may neither read nor write
     - ~/.config/my-tool
-  maxProcesses: 256      # optional: processes the shell may add to your count at launch
+  maxProcesses: 256      # optional: processes the shell may add to your charged count at launch
 ```
 
 Each entry names an existing relative directory inside the selected workspace
@@ -280,7 +280,40 @@ credential helpers such as git's `osxkeychain`) and certificate trust through
 Security.framework and `trustd` (`security verify-cert`).
 `sandbox-exec` is deprecated by Apple; the profile was checked by hand on macOS
 26.6.2 (25G83, arm64) and no CI job runs it yet. RLIMIT_NPROC counts every
-process of your user, so the process cap is relative to your count at launch.
+process of your user that the kernel charges, so the process cap is relative to
+that count at launch.
+
+### Resource limits on the native shell
+
+macOS does not charge every process `ps` lists to your RLIMIT_NPROC count. On
+macOS 27.2.1 a `ps` count sat about 27 above the kernel's, matching (within two,
+in three samples) the persona processes, such as app extensions, that `ps`
+lists; so the cap let about 43 processes start for an
+allowance of 16. AMC therefore asks the kernel before each capped call: a short
+`zsh` search (about 12 forks, about 30 ms) finds the smallest limit at which a
+subshell can still fork, and the cap is that count plus `maxProcesses`. If no
+limit stops a fork, the kernel is not enforcing RLIMIT_NPROC and the shell
+refuses with "The kernel did not enforce RLIMIT_NPROC on this OS", running
+nothing; if the count cannot be measured, it refuses with "The kernel's process
+count could not be measured". Root is exempt from RLIMIT_NPROC; a root shell's record says no cap
+applies. Other processes of your user starting or ending while the command runs
+move the effective allowance by the same amount.
+
+The native shell applies no other resource limit. Measured on macOS 27.2.1:
+
+| Limit | macOS kernel | AMC native shell |
+|---|---|---|
+| Processes (RLIMIT_NPROC) | Enforced | Applied, measured from the kernel |
+| File size (RLIMIT_FSIZE) | Enforced | Not applied |
+| Open files (RLIMIT_NOFILE) | Enforced | Not applied |
+| CPU time (RLIMIT_CPU) | Enforced | Not applied; the wall-clock deadline applies |
+| Memory (RLIMIT_AS, RLIMIT_DATA) | Cannot be lowered (setrlimit fails) | Not applied |
+| Process count by Seatbelt | No numeric rule; `(deny process-fork)` is all or nothing | Not used |
+
+The Linux native terminal (PTY) applies no process cap. Eval graders ask for
+`maxProcesses: 64`; on macOS the generic Seatbelt profile they run under refuses
+a process cap and runs nothing, unless the operator passes the unsafe
+unconfined-grader opt-in.
 
 ## Shell egress allowlist
 
