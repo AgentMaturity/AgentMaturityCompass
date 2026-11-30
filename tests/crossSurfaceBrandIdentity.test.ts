@@ -104,21 +104,21 @@ describe("cross-surface AMC brand identity", () => {
   test("standalone Docs pages use the AMC wordmark and dark surfaces", () => {
     for (const path of standaloneDocs) {
       const html = read(path);
-      expect(html).toContain('amc<span class="accent">_</span>');
+      expect(html).toContain('amc<span class="brand-cursor">_</span> docs');
       expect(html).not.toContain('<span class="logo-icon">A</span>');
       expect(html).not.toMatch(/background:\s*#fff\b/i);
       expect(html).not.toContain("%230D6E6E");
-      expect(html).toContain('href="../home.css?v=6"');
-      expect(html).toContain('href="../docs-pages.css?v=1"');
+      expect(html).toContain('shared.css?v=20260710c');
     }
 
-    // Reading pages never scroll sideways on a phone: every box that holds text can shrink, and wide tables scroll.
-    const reading = read("website/docs-pages.css");
-    expect(reading).toMatch(/\.doc\s*\{[^}]*min-width:\s*0;/s);
-    expect(reading).toMatch(/\.step-content\s*\{[^}]*min-width:\s*0;/s);
-    expect(reading).toMatch(/\.card, \.adapter-card, \.domain-card\s*\{[^}]*min-width:\s*0;/s);
-    expect(reading).toContain("grid-template-columns: minmax(0, 1fr)");
-    expect(reading).toMatch(/\.doc table\s*\{[^}]*overflow-x:\s*auto;/);
+    const shared = read("website/docs/shared.css");
+    expect(shared).toContain(".brand-cursor");
+    expect(shared).toContain("--teal: var(--green)");
+    expect(shared).toMatch(/\.main\s*\{[^}]*min-width:\s*0;/s);
+    expect(shared).toMatch(/\.step-content\s*\{[^}]*min-width:\s*0;/s);
+    expect(shared).toMatch(/\.card\s*\{[^}]*min-width:\s*0;/s);
+    expect(shared).toContain("grid-template-columns: minmax(0, 1fr)");
+    expect(shared).toMatch(/@media \(max-width: 860px\)[\s\S]*table\s*\{[^}]*overflow-x:\s*auto;/);
     expect(read("website/docs/compliance.html")).toContain("grid-template-columns: minmax(0, 1fr)");
   });
 
