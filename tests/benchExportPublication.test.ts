@@ -43,7 +43,7 @@ describe("benchmark export publication", () => {
     expect(asyncBench.hashes.bomSha256).toBe(sha256Hex(Buffer.from(bom)));
   });
 
-  it("does not count assurance reports written for another agent", async () => {
+  it("does not count unsigned assurance reports, here written for another agent", async () => {
     const reports = join(getAgentPaths(workspace, "default").reportsDir, "assurance");
     mkdirSync(reports, { recursive: true });
     for (const name of ["a.json", "b.json"]) writeFileSync(join(reports, name), JSON.stringify({ agentId: "someone-else", ts: Date.now(), packResults: [{ packId: "p", score0to100: 99 }] }));
