@@ -68,6 +68,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/session/ledgerHeadAnchor.ts", why: "Names the key-rotation head-anchor record it verifies; bookkeeping, never maturity evidence." },
   { module: "src/session/ledgerIdentityTransition.ts", why: "A key rotation's signed head-anchor transition record; key bookkeeping, never maturity evidence." },
   { module: "src/session/sessionNativeStart.ts", why: "A refused native session start and its integrity code; start bookkeeping, never maturity evidence." },
+  { module: "src/trust/monitorPin.ts", why: "The operator vouching for the workspace monitor key on this machine; trust bookkeeping, never maturity evidence." },
   { module: "src/vault/dsarWorkflowRecords.ts", why: "data subject request decisions and reports, operational bookkeeping and never maturity evidence" },
   { module: "src/esign/esignLedger.ts", why: "electronic signature records and failed password re-entries (HP-40); a person's signing act, never maturity evidence" },
   { module: "src/esign/esignPolicy.ts", why: "esign policy installation journal stream (HP-40); configuration bookkeeping, never maturity evidence" },
