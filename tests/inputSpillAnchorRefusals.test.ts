@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,6 +7,9 @@ import { initWorkspace } from "../src/workspace.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { eraseSessionSpills, inventorySessionSpillReferences } from "../src/session/spill/spillLifecycle.js";
+import { inspectSpillObject, readSpilled, removeSpillObject, SessionSpillStore, sessionSpillDirName, spillRoot } from "../src/session/spill/spillStore.js";
+import type { SpillRefV2 } from "../src/session/spill/spillTypes.js";
+import { ensureBlobKey } from "../src/storage/blobs/blobKeys.js";
 import { assertNativeTaskData, assertQueuedInputWithinCap, nativeTaskStartSchema, prepareNativeTaskInput } from "../src/studio/nativeTaskInput.js";
 import { NativeTaskServiceError } from "../src/studio/nativeTaskTypes.js";
 import { buildSessionRootDescriptor, SessionAnchorError, verifySeal, verifySessionRows } from "../src/transparency/sessionRootDescriptor.js";
@@ -117,5 +120,50 @@ describe("session root descriptor refusals", () => {
     const root = workspace(), { rows } = closedSession(root), errors: string[] = [];
     verifySessionRows([], [{ ...rows[0]!, session_id: "other-session" }], errors);
     expect(errors).toContain(`Event ${rows[0]!.id} session envelope sessionId mismatch`);
+  });
+});
+
+describe("session spill store refusals", () => {
+  function spilled(root: string, store: SessionSpillStore, text: string): SpillRefV2 {
+    const plaintext = Buffer.from(text), object = store.write("fixture", plaintext, () => undefined);
+    return { v: 2, format: "amc-blob-v1", locator: object.locator, contentSha256: sha256Hex(plaintext), bytes: plaintext.length,
+      previewBytes: 0, maxInlineBytes: 16, retrievalHint: "fixture", unretrievable: null,
+      keyVersion: object.keyVersion, encodedBytes: object.encodedBytes, encodedSha256: object.encodedSha256 };
+  }
+
+  it("refuses an unsigned or asynchronous commitment and a second publication of one prepared object", () => {
+    const root = workspace(); ensureBlobKey(root);
+    const store = new SessionSpillStore(root, "spill-session");
+    expect(() => store.write("x", Buffer.from("a"), undefined as never)).toThrow("spill write requires a signed commitment callback before publication");
+    expect(() => store.write("x", Buffer.from("a"), async () => undefined)).toThrow("spill commitment callback must finish synchronously before publication");
+    const prepared = store.prepare("x", Buffer.from("a"));
+    prepared.persist();
+    expect(() => prepared.persist()).toThrow("prepared spill publication already attempted");
+  });
+
+  it("reads, inspects and erases only references that match their signed commitment", () => {
+    const root = workspace(); ensureBlobKey(root);
+    const ref = spilled(root, new SessionSpillStore(root, "spill-session"), "retained output");
+    expect(readSpilled(root, ref)).toMatchObject({ status: "ok" });
+    expect(readSpilled(root, { ...ref, contentSha256: "0".repeat(64) })).toMatchObject({ status: "tampered", detail: "encrypted spill envelope metadata does not match its signed reference" });
+    expect(inspectSpillObject(root, { ...ref, encodedBytes: ref.encodedBytes! + 1 })).toMatchObject({ status: "tampered", detail: "invalid signed encrypted spill size" });
+    expect(readSpilled(root, { not: "a ref" } as never)).toMatchObject({ status: "tampered", detail: "invalid spill reference" });
+    expect(inspectSpillObject(root, { not: "a ref" } as never)).toMatchObject({ status: "tampered", detail: "invalid spill reference" });
+    const gap = { ...ref, locator: null, unretrievable: "store refused" };
+    expect(readSpilled(root, gap)).toMatchObject({ status: "unretrievable", detail: "store refused" });
+    expect(inspectSpillObject(root, gap)).toMatchObject({ status: "unretrievable", detail: "store refused" });
+    expect(removeSpillObject(root, gap)).toBe("missing");
+    expect(() => removeSpillObject(root, { not: "a ref" } as never)).toThrow("erasure requires a valid spill reference");
+  });
+
+  it("purges a whole session's objects and tolerates a session that has none", () => {
+    const root = workspace(); ensureBlobKey(root);
+    const store = new SessionSpillStore(root, "spill-session"), ref = spilled(root, store, "to purge");
+    const directory = join(spillRoot(root), sessionSpillDirName("spill-session"));
+    expect(existsSync(directory)).toBe(true);
+    store.purge();
+    expect(existsSync(directory)).toBe(false);
+    expect(readSpilled(root, ref)).toMatchObject({ status: "missing" });
+    expect(() => store.purge()).not.toThrow();
   });
 });
