@@ -125,7 +125,7 @@ function describe(tally: Tally) {
 type VerifiedSession = { id: string; rows: readonly EvidenceEvent[] };
 
 /** The whole-ledger status a drift report states when it is not clean (M2-5); the figures then cover fewer sessions. */
-export const ledgerNotCleanNote = (status: string) =>
+const ledgerNotCleanNote = (status: string) =>
   `ledger not clean: ${status}; figures cover only sessions that verified individually under operator trust`;
 
 async function verifiedSessions(scope: MonitoringScope, gaps: MonitoringGap[], notClean: Set<string>) {
