@@ -1,5 +1,5 @@
 /* AMC Service Worker — fresh release shells online, offline fallback for cached assets */
-const CACHE_NAME = 'amc-v10';
+const CACHE_NAME = 'amc-v11';
 const STATIC_ASSETS = [
   'style.css',
   'particles.js',

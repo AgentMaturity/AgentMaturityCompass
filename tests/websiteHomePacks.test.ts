@@ -11,15 +11,17 @@ const riskTierOf = (path: string): Record<string, string> => {
   return JSON.parse(literal!.replace(/'/g, '"').replace(/([{,]\s*)([a-z][\w-]*)\s*:/g, '$1"$2":'));
 };
 
-describe("the home page's industry picker", () => {
+describe("the home page's industry packs", () => {
   test("website/industry-packs.json is exactly what the pack registry renders (npm run gen-website-packs)", () => {
     expect(read("website/industry-packs.json")).toBe(renderWebsitePacks());
   });
 
-  test("without the pack list, the picker's chips are links to every industry page, named and ordered as the registry", () => {
-    const data = JSON.parse(read("website/industry-packs.json")) as { stations: Array<{ id: string; name: string }> };
-    const chips = [...read("website/index.html").matchAll(/<a class="chip" href="station-([a-z]+)\.html">([^<]+)<\/a>/g)].map((m) => ({ id: m[1], name: m[2] }));
-    expect(chips).toEqual(data.stations.map(({ id, name }) => ({ id, name })));
+  test("the home page's station cards link every industry page once, with the registry's pack and question counts", () => {
+    const data = JSON.parse(read("website/industry-packs.json")) as { stations: Array<{ id: string; packs: Array<{ questionCount?: number; questions?: number }> }> };
+    const cards = [...read("website/index.html").matchAll(/<a href="station-([a-z]+)\.html" class="station-card">[\s\S]*?<p class="station-card-meta">(\d+) packs · (\d+) questions<\/p>/g)]
+      .map((m) => ({ id: m[1], packs: Number(m[2]), questions: Number(m[3]) }));
+    const expected = data.stations.map((s) => ({ id: s.id, packs: s.packs.length, questions: s.packs.reduce((sum, p) => sum + (p.questionCount ?? p.questions ?? 0), 0) }));
+    expect([...cards].sort((a, b) => a.id.localeCompare(b.id))).toEqual([...expected].sort((a, b) => a.id.localeCompare(b.id)));
   });
 
   test("the picker maps a pack's risk tier the same way the console does when a project starts from that pack", () => {

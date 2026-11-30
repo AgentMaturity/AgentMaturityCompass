@@ -2,100 +2,80 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <link rel="icon" href="../favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png">
-  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
-  <link rel="manifest" href="../manifest.json">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Adapter Guides — AMC Documentation</title>
   <meta name="description" content="16 framework adapters plus lease-scoped provider-neutral action hooks for Agent Maturity Compass.">
-  <meta name="theme-color" content="#0a0a0a">
-  <link rel="canonical" href="https://agentmaturity.co/docs/adapters.html">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="Adapter Guides — AMC Documentation">
-  <meta property="og:description" content="16 framework adapters plus lease-scoped provider-neutral action hooks for Agent Maturity Compass.">
-  <meta property="og:url" content="https://agentmaturity.co/docs/adapters.html">
-  <meta property="og:image" content="https://agentmaturity.co/og-card.png">
-  <meta name="twitter:card" content="summary_large_image">
-  <link rel="stylesheet" href="../home.css?v=6">
-  <link rel="stylesheet" href="../pages.css?v=1">
-  <link rel="stylesheet" href="../docs-pages.css?v=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230a0a0a'/%3E%3Ctext x='16' y='22' text-anchor='middle' fill='%234AEF79' font-size='18' font-weight='bold'%3Ea%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="shared.css?v=20260710c">
 </head>
 <body>
-  <a href="#main-content" class="skip-link">Skip to content</a>
+<a href="#main-content" class="skip-link">Skip to content</a>
 
-  <nav class="nav" aria-label="Main">
-    <div class="nav-inner">
-      <a href="../" class="nav-brand" aria-label="AMC home">amc<span class="accent">_</span></a>
-      <ul class="nav-links">
-        <li><a href="../#a4-forge">Build an agent</a></li>
-        <li><a href="../#capabilities">Run it</a></li>
-        <li><a href="../#domains">Industries</a></li>
-        <li><a href="../a4.html">A4 Forge</a></li>
-        <li><a href="../docs/index.html" aria-current="page">Docs</a></li>
-      </ul>
-      <div class="nav-right">
-        <a href="https://github.com/AgentMaturity/AgentMaturityCompass" class="nav-quiet">GitHub</a>
-        <a href="../#install" class="btn btn-primary btn-small">Get AMC</a>
-        <button class="nav-hamburger" aria-label="Menu" aria-controls="navMobile" aria-expanded="false"><span></span><span></span><span></span></button>
-      </div>
+<div class="topbar">
+  <button class="menu-btn" onclick="document.getElementById('sidebar').classList.toggle('open')">☰</button>
+  <a href="./" class="topbar-logo">amc<span class="brand-cursor">_</span> docs</a>
+  <span class="topbar-tagline">Evidence over claims.</span>
+  <nav class="topbar-nav">
+    <a href="getting-started.html">Getting Started</a>
+    <a href="cli.html">CLI Reference</a>
+    <a href="adapters.html" class="active">Adapters</a>
+    <a href="compliance.html">Compliance</a>
+    <a href="methodology.html">Methodology</a>
+    <a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank">GitHub ↗</a>
+  </nav>
+</div>
+
+<div class="layout">
+  <nav class="sidebar" id="sidebar">
+    <div class="sidebar-section">
+      <h4>Adapter Guides</h4>
+      <a href="#overview" class="active">Overview</a>
+      <a href="#how-it-works">How Adapters Work</a>
+      <a href="#setup">Quick Setup</a>
+      <a href="#capability-receipts">Capability Receipts</a>
+      <a href="#provider-neutral-hooks">Provider-Neutral Hooks</a>
+      <a href="#sdk-integration">SDK Integration</a>
+      <a href="#evidence-types">Evidence Types</a>
+    </div>
+    <div class="sidebar-section">
+      <h4>16 Adapters</h4>
+      <a href="#langchain" class="sub">LangChain (Python)</a>
+      <a href="#langchain-node" class="sub">LangChain (Node)</a>
+      <a href="#langgraph" class="sub">LangGraph</a>
+      <a href="#crewai" class="sub">CrewAI</a>
+      <a href="#autogen" class="sub">AutoGen</a>
+      <a href="#openai-agents" class="sub">OpenAI Agents SDK</a>
+      <a href="#llamaindex" class="sub">LlamaIndex</a>
+      <a href="#semantic-kernel" class="sub">Semantic Kernel</a>
+      <a href="#claude-code" class="sub">Claude Code</a>
+      <a href="#gemini" class="sub">Gemini</a>
+      <a href="#openclaw" class="sub">OpenClaw</a>
+      <a href="#openhands" class="sub">OpenHands</a>
+      <a href="#deepseek-harness" class="sub">DeepSeek Harness</a>
+      <a href="#hermes" class="sub">Hermes Agent</a>
+      <a href="#python-sdk" class="sub">Python AMC SDK</a>
+      <a href="#cli-agent" class="sub">Generic CLI Agent</a>
+      <a href="#openai-compatible" class="sub">OpenAI-Compatible</a>
+    </div>
+    <div class="sidebar-section">
+      <h4>Advanced</h4>
+      <a href="#capability-receipts">Capability Receipts</a>
+      <a href="#provider-neutral-hooks">Provider-Neutral Hooks</a>
+      <a href="#sdk-integration">SDK Integration</a>
+      <a href="#evidence-types">Evidence Types</a>
+    </div>
+    <div class="sidebar-section">
+      <h4>Also in Docs</h4>
+      <a href="getting-started.html">Getting Started</a>
+      <a href="cli.html">CLI Reference</a>
+      <a href="compliance.html">Compliance</a>
+      <a href="methodology.html">Scoring Methodology</a>
     </div>
   </nav>
-  <div class="nav-mobile" id="navMobile">
-    <a href="../#a4-forge">Build an agent</a>
-    <a href="../#capabilities">Run it</a>
-    <a href="../#domains">Industries</a>
-    <a href="../#paths">Already have an agent?</a>
-    <a href="../#install">Get AMC</a>
-    <a href="../#desktop">macOS app</a>
-    <a href="../#pricing">Price</a>
-    <a href="../a4.html">A4 Forge (preview)</a>
-    <a href="../docs/index.html" aria-current="page">Docs</a>
-    <a href="../executive.html">For executives</a>
-    <a href="https://github.com/AgentMaturity/AgentMaturityCompass">GitHub</a>
-  </div>
 
-  <span id="main-content" tabindex="-1"></span>
-  <main id="main" class="doc-page">
-    <div class="wrap doc-layout">
-      <nav class="doc-side" aria-label="On this page">
-        <details open>
-          <summary>On this page</summary>
-          <h2>Adapter Guides</h2>
-          <a href="#overview">Overview</a>
-          <a href="#how-it-works">How Adapters Work</a>
-          <a href="#setup">Quick Setup</a>
-          <h2>16 Adapters</h2>
-          <a href="#langchain" class="sub">LangChain (Python)</a>
-          <a href="#langchain-node" class="sub">LangChain (Node)</a>
-          <a href="#langgraph" class="sub">LangGraph</a>
-          <a href="#crewai" class="sub">CrewAI</a>
-          <a href="#autogen" class="sub">AutoGen</a>
-          <a href="#openai-agents" class="sub">OpenAI Agents SDK</a>
-          <a href="#llamaindex" class="sub">LlamaIndex</a>
-          <a href="#semantic-kernel" class="sub">Semantic Kernel</a>
-          <a href="#claude-code" class="sub">Claude Code</a>
-          <a href="#gemini" class="sub">Gemini</a>
-          <a href="#openclaw" class="sub">OpenClaw</a>
-          <a href="#openhands" class="sub">OpenHands</a>
-          <a href="#deepseek-harness" class="sub">DeepSeek Harness</a>
-          <a href="#hermes" class="sub">Hermes Agent</a>
-          <a href="#python-sdk" class="sub">Python AMC SDK</a>
-          <a href="#cli-agent" class="sub">Generic CLI Agent</a>
-          <a href="#openai-compatible" class="sub">OpenAI-Compatible</a>
-          <h2>Advanced</h2>
-          <a href="#capability-receipts">Capability Receipts</a>
-          <a href="#provider-neutral-hooks">Provider-Neutral Hooks</a>
-          <a href="#sdk-integration">SDK Integration</a>
-          <a href="#evidence-types">Evidence Types</a>
-          <h2>Other docs pages</h2>
-          <a href="getting-started.html">Getting Started</a>
-          <a href="cli.html">CLI Reference</a>
-          <a href="compliance.html">Compliance</a>
-          <a href="methodology.html">Scoring Methodology</a>
-        </details>
-      </nav>
-      <article class="doc">
+  <main id="main-content" tabindex="-1" class="main">
+    <div class="content">
+
 <h1 id="overview">Adapter Guides</h1>
       <p class="subtitle">Connect an agent you already run, so AMC records what it does. AMC has 16 built-in adapters for agent tools and frameworks, and hooks for Claude Code, Codex, Gemini CLI and pi.</p>
 
@@ -498,25 +478,27 @@ curl -sS http://127.0.0.1:3212/bridge/hooks/aep/0.1/events \
           <span>← <a href="cli.html">CLI Reference</a></span>
         <span>Next: <a href="compliance.html">Compliance Guide →</a></span>
         </nav>
-      </article>
+      
     </div>
   </main>
+</div>
 
-  <footer class="footer">
-    <div class="footer-inner wrap">
-      <div class="footer-top">
-        <div><div class="footer-brand">amc<span class="accent">_</span></div><p class="footer-tagline">Build, run and check AI agents for regulated work.<br>Evidence over claims.</p></div>
-        <div class="footer-col"><h2>Product</h2><a href="../#a4-forge">Build an agent</a><a href="../#capabilities">Run it</a><a href="../#paths">Already have an agent?</a><a href="../#install">Get AMC</a><a href="../#desktop">macOS app</a><a href="../#products">Eight tools</a><a href="../executive.html">Executives</a><a href="../playground.html">Playground</a><a href="../docs/index.html">Documentation</a></div>
-        <div class="footer-col"><h2>Depth</h2><a href="../a4.html">A4 Forge</a><a href="../methodology.html">Approach and research</a><a href="../compliance.html">Frameworks</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/whitepaper/AMC_WHITEPAPER_v1.md" target="_blank" rel="noopener">Whitepaper</a><a href="../#pricing">Price</a><a href="../#faq">FAQ</a></div>
-        <div class="footer-col"><h2>Industry Packs</h2><a href="../#domains">All packs</a><a href="../station-environment.html">Environment</a><a href="../station-health.html">Health</a><a href="../station-wealth.html">Wealth</a><a href="../station-education.html">Education</a><a href="../station-mobility.html">Mobility</a><a href="../station-technology.html">Technology</a><a href="../station-governance.html">Governance</a></div>
-        <div class="footer-col"><h2>Code</h2><a href="https://github.com/AgentMaturity/AgentMaturityCompass/releases" target="_blank" rel="noopener">GitHub Releases</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">Source</a><a href="../accessibility.html">Accessibility</a></div>
-      </div>
-      <div class="footer-bottom"><span class="footer-copy">© 2026 Agent Maturity Compass. MIT License.</span><span class="footer-copy">Evidence over claims.</span></div>
-    </div>
-  </footer>
-
-  <script src="../script.js?v=14"></script>
-  <script src="../home.js?v=3"></script>
-  <script src="../pages.js?v=2"></script>
+<script>
+document.querySelectorAll('pre').forEach(pre => {
+  const btn = document.createElement('button');
+  btn.className = 'copy-btn'; btn.textContent = 'Copy';
+  btn.onclick = () => {
+    navigator.clipboard.writeText(pre.querySelector('code').textContent.trim());
+    btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = 'Copy', 1500);
+  };
+  pre.appendChild(btn);
+});
+document.querySelectorAll('.sidebar a[href^="#"]').forEach(a => {
+  a.addEventListener('click', () => {
+    document.querySelectorAll('.sidebar a').forEach(s => s.classList.remove('active'));
+    a.classList.add('active');
+  });
+});
+</script>
 </body>
 </html>
