@@ -43,6 +43,14 @@ describe("benchmark export publication", () => {
     expect(asyncBench.hashes.bomSha256).toBe(sha256Hex(Buffer.from(bom)));
   });
 
+  it("does not count assurance reports written for another agent", async () => {
+    const reports = join(getAgentPaths(workspace, "default").reportsDir, "assurance");
+    mkdirSync(reports, { recursive: true });
+    for (const name of ["a.json", "b.json"]) writeFileSync(join(reports, name), JSON.stringify({ agentId: "someone-else", ts: Date.now(), packResults: [{ packId: "p", score0to100: 99 }] }));
+    const { bench } = await exportBenchmarkArtifactAsync({ workspace, runId, outFile: join(root, "foreign-reports.amcbench") });
+    expect(bench.run.assurance).toEqual({});
+  });
+
   it("refuses an output path that is a directory and writes nothing there", async () => {
     const target = join(root, "occupied.amcbench");
     mkdirSync(join(target, "inside"), { recursive: true });

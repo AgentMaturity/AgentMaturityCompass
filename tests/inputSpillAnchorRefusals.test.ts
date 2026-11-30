@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ import { SessionService } from "../src/session/sessionService.js";
 import { eraseSessionSpills, inventorySessionSpillReferences, restoreSessionSpills } from "../src/session/spill/spillLifecycle.js";
 import { inspectSpillObject, readSpilled, removeSpillObject, SessionSpillStore, sessionSpillDirName, spillRoot } from "../src/session/spill/spillStore.js";
 import type { SpillRefV2 } from "../src/session/spill/spillTypes.js";
-import { ensureBlobKey } from "../src/storage/blobs/blobKeys.js";
+import { blobCurrentKeySigPath, ensureBlobKey, prepareBlobKeyInitializationAsync } from "../src/storage/blobs/blobKeys.js";
 import { assertNativeTaskData, assertQueuedInputWithinCap, nativeTaskStartSchema, prepareNativeTaskInput } from "../src/studio/nativeTaskInput.js";
 import { NativeTaskServiceError } from "../src/studio/nativeTaskTypes.js";
 import { buildSessionRootDescriptor, SessionAnchorError, verifySeal, verifySessionRows } from "../src/transparency/sessionRootDescriptor.js";
@@ -153,6 +153,17 @@ describe("session spill store refusals", () => {
     const prepared = store.prepare("x", Buffer.from("a"));
     prepared.persist();
     expect(() => prepared.persist()).toThrow("prepared spill publication already attempted");
+  });
+
+  it("accepts key metadata signed by the config signer and refuses a forged signature over the same digest", async () => {
+    const root = workspace();
+    await prepareBlobKeyInitializationAsync(root);
+    const store = new SessionSpillStore(root, "spill-session");
+    expect(store.prepare("config-signed", Buffer.from("payload")).object.keyVersion).toBe(1);
+    const sidecar = JSON.parse(readFileSync(blobCurrentKeySigPath(root), "utf8")) as Record<string, unknown>;
+    writeFileSync(blobCurrentKeySigPath(root), JSON.stringify({ ...sidecar, signature: Buffer.alloc(64).toString("base64") }));
+    expect(() => store.prepare("forged", Buffer.from("payload")))
+      .toThrow("encrypted spill key unavailable: blob key metadata signature verification failed");
   });
 
   it("refuses to encrypt a spill larger than the operations policy allows", () => {

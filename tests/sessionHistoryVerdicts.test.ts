@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
-import { beginStoredSessionMetadataVerification } from "../src/persistence/sessionStoreVerification.js";
+import { beginStoredSessionMetadataVerification, verifyStoredSessionEvents } from "../src/persistence/sessionStoreVerification.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { loadListableSessionHistory, loadScopedSessionEventHistory } from "../src/session/sessionEventHistory.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -45,6 +45,17 @@ describe("streamed session metadata verification", () => {
     expect(verifier.finish()).toMatchObject({ ok: true, errors: [] });
     expect(() => verifier.finish()).toThrow("Session snapshot verification has already finished");
     expect(() => verifier.visitSessionRecord(record)).toThrow("Session snapshot verification has already finished");
+  });
+
+  it("fails a verified history whose sessions have no lifecycle records", () => {
+    const root = workspace(), sessionId = closedSession(root), { events } = storedRows(root, sessionId);
+    const ledger = openLedger(root, { readonly: true });
+    const records = (() => { try { return ledger.getAllSessions(); } finally { ledger.close(); } })();
+    expect(verifyStoredSessionEvents(root, events, { sessionRecords: records }).ok).toBe(true);
+    const missing = verifyStoredSessionEvents(root, events, { sessionRecords: [] });
+    expect(missing.ok).toBe(false);
+    // One finding per event whose session has no lifecycle record.
+    expect(missing.errors).toEqual(events.map(event => `Event ${event.id} references missing session ${event.session_id}`));
   });
 
   it("stays inactive and fails when the local ledger key does not match the independent pin", () => {
