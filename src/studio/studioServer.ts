@@ -5123,6 +5123,8 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["OWNER"])) {
           return;
         }
+        if (verifyUsersConfigSignature(options.workspace).reason === "users config missing") {
+          json(res, 404, { error: "No console users are set up in this workspace yet. Run amc user init to create the first owner." }); return; }
         const users = listHumanUsers(options.workspace).map((user) => ({
           userId: user.userId,
           username: user.username,

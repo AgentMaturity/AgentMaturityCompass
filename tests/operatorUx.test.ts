@@ -495,3 +495,42 @@ describe("renderOperatorDashboardMarkdown", () => {
     expect(md).toContain("No questions are currently capped");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Requirements for an evaluable next level, strengths order, unknown flags
+// ---------------------------------------------------------------------------
+describe("operator views for questions outside the bank and unknown flags", () => {
+  test("lists concrete next-level requirements when the next level can be evaluated", () => {
+    const report = makeReport({ questionScores: [
+      makeScore({ questionId: "CUSTOM-9.1", finalLevel: 2, confidence: 0.4, evidenceEventIds: ["e1"] }),
+      makeScore({ questionId: "CUSTOM-9.2", finalLevel: 2, confidence: 0.9, evidenceEventIds: ["e1", "e2", "e3"] }),
+    ] });
+    const [weak, strong] = computeWhyCaps(report);
+    expect(weak!.nextLevelRequirements).toEqual(["Collect at least 3 evidence events (currently 1).", "Raise confidence above 0.6 (currently 0.40)."]);
+    expect(strong!.nextLevelRequirements).toEqual(["Satisfy gate requirements for level 3."]);
+  });
+
+  test("orders strengths by level, then confidence", () => {
+    const report = makeReport({ questionScores: [
+      makeScore({ questionId: "AMC-1.1", finalLevel: 4, confidence: 0.8 }),
+      makeScore({ questionId: "AMC-1.2", finalLevel: 5, confidence: 0.7 }),
+      makeScore({ questionId: "AMC-1.3", finalLevel: 4, confidence: 0.95 }),
+    ] });
+    expect(computeTrustSummary(report, "executive").topStrengths).toEqual([
+      "AMC-1.2 at level 5 with 70% confidence", "AMC-1.3 at level 4 with 95% confidence", "AMC-1.1 at level 4 with 80% confidence"]);
+  });
+
+  test("treats an unknown flag as a low-severity incident with a generic description", () => {
+    const report = makeReport({ questionScores: [makeScore({ questionId: "AMC-1.1", flags: ["FLAG_NOT_IN_CATALOG"] })] });
+    expect(computeIncidentTimeline(report).entries).toContainEqual(expect.objectContaining({
+      eventType: "FLAG_NOT_IN_CATALOG", severity: "low", description: "FLAG_NOT_IN_CATALOG detected" }));
+  });
+
+  test("reports an evidence coverage change, and no changes for an identical run without questions", () => {
+    const previous = makeReport({ runId: "run-0", evidenceCoverage: 0.6 });
+    const coverage = computeNarrativeDiff(makeReport({ runId: "run-1", evidenceCoverage: 0.4 }), previous);
+    expect(coverage.entries).toContainEqual({ questionId: "_global", field: "evidenceCoverage", oldValue: 0.6, newValue: 0.4, direction: "degraded" });
+    const empty = makeReport({ questionScores: [] });
+    expect(computeNarrativeDiff(empty, { ...empty, runId: "run-0" }).summary).toBe("No changes since last run.");
+  });
+});
