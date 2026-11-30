@@ -37,9 +37,9 @@ describe("agent session surface", () => {
     const status = session.resourceStatus!();
     // No extension host or MCP was bound to this session; the skill catalog of the workspace is reported by digest.
     expect(status).toMatchObject({ extensions: null, mcp: null, skills: { loaded: null } });
-    expect(status.skills.catalogDigest).toMatch(/^[a-f0-9]{64}$/);
-    expect(session.withdraw("no-such-message")).toBe(false);
+    expect(status.skills?.catalogDigest).toMatch(/^[a-f0-9]{64}$/);
+    expect(session.withdraw!("no-such-message")).toBe(false);
     await session.close();
-    expect(() => session.withdraw("no-such-message")).toThrow("Session is closed.");
+    expect(() => session.withdraw!("no-such-message")).toThrow("Session is closed.");
   });
 });

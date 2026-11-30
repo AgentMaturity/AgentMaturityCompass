@@ -44,11 +44,12 @@ describe("an unoffered tool name is refused per call, not per turn (smoke M-5)",
       content: `[amc] tool "fs.write" is not available in this session; available: ${providerToolWireName("fs.read")}, grep. Nothing was executed.` })]);
   });
 
-  test.each([
+  type Schemas = () => { name: string; description: string; parameters: { type: string } }[] | undefined;
+  test.each<[string, Schemas, string]>([
     ["no tools", () => undefined, "none"],
     ["more than forty", () => Array.from({ length: 42 }, (_, index) => ({ name: `t${index}`, description: "t", parameters: { type: "object" } })),
       `${Array.from({ length: 40 }, (_, index) => providerToolWireName(`t${index}`)).join(", ")}, and 2 more`]
-  ] as const)("names the available tools when there are %s", async (_name, schemas, listed) => {
+  ])("names the available tools when there are %s", async (_name, schemas, listed) => {
     const results: { content?: string }[] = [];
     const session = { sessionId: "s", recordToolResult: (row: { content?: string }) => { results.push(row); return { eventId: "e" }; } } as unknown as SessionService;
     const tools = { schemas, executionMode: () => "exclusive", execute: vi.fn() } as unknown as AgentToolSeam;
