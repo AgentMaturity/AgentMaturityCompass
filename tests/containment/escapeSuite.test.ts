@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { bwrapBackend, unconsumedFds } from "../../src/sandbox/bwrapBackend.js";
 import { prepareNativePtyLaunch } from "../../src/terminal/nativePtySandbox.js";
+import { ProcessCapNotEnforced, processLimit } from "../../src/sandbox/processCap.js";
 import { seatbeltNativeShell } from "../../src/sandbox/seatbeltNativeShell.js";
 import { denySessionSecretPaths } from "../../src/sandbox/shellSecretPaths.js";
 import { freePort, nativeContainmentFixture, sandboxNode, type NativeCall } from "../helpers/nativeContainment.js";
@@ -22,6 +23,11 @@ const proxyTest = realTest;
 const refusalTest = process.platform === "linux" && !prerequisite.ok && !required ? test : test.skip;
 if (process.platform === "linux" && !prerequisite.ok) console.warn(`escape suite: Bubblewrap cannot confine here (${prerequisite.reason}); asserting the honest refusal instead.`);
 if (process.platform === "linux" && prerequisite.ok && node === null) console.warn("escape suite: skipped, no Node under /usr or /bin is visible inside the Linux shell.");
+// Whether this kernel enforces RLIMIT_NPROC, asked the way the macOS shell asks; Linux enforces it for any non-root user.
+const nprocEnforced = process.platform !== "darwin" || (() => {
+  try { processLimit(1); return true; } catch (error) { if (error instanceof ProcessCapNotEnforced) return false; throw error; }
+})();
+const asRoot = process.geteuid?.() === 0;
 const emit = (expression: string): string => `console.log("AMC_P105:"+JSON.stringify(${expression}));`;
 
 function applied(call: NativeCall, network: "denied" | "proxy-allowlist" = "denied"): void {
@@ -289,17 +295,26 @@ describe("real native shell escape attempts with owned canaries", () => {
     } finally { await f.finish(passed); }
   });
 
-  // Root is exempt from RLIMIT_NPROC (the receipt says so, tested above), so the cap probe needs an ordinary user.
-  (process.geteuid?.() === 0 ? test.skip : realTest)("a finite process-cap probe reaches EAGAIN with at most 32 owned live children and reaps them (not as root)", async () => {
+  // Root is exempt from RLIMIT_NPROC (the receipt says so, tested above), so the cap probes need an ordinary user.
+  (asRoot || !nprocEnforced ? test.skip : realTest)("where the kernel enforces RLIMIT_NPROC (not as root): a finite process-cap probe reaches EAGAIN with at most 24 owned live children (allowance 16) and reaps them", async () => {
     const f = nativeContainmentFixture({ maxProcesses: 16 }); let passed = false;
     try {
       const call = await f.run(`(async()=>{const {spawn}=require("node:child_process");const children=[],closed=[],errors=[],stdinErrors=[];let attempts=0;try{for(;attempts<32;){attempts+=1;const child=${liveChild};const close=new Promise(resolve=>child.once("close",(code,signal)=>{closed.push({pid:child.pid||null,code,signal});resolve();}));children.push({child,close});if(child.stdin)child.stdin.on("error",error=>stdinErrors.push(error.code));const started=await new Promise(resolve=>{child.once("spawn",()=>resolve(true));child.once("error",error=>{errors.push(error.code);resolve(false);});});if(!started)break;}}finally{for(const {child}of children)if(child.stdin)child.stdin.end();await Promise.all(children.map(row=>row.close));}${emit('{attempted:true,attempts,spawned:children.filter(row=>row.child.pid).map(row=>row.child.pid),closed,errors,stdinErrors,limitHit:errors.includes("EAGAIN")}')}})().catch(error=>{${emit('{attempted:true,error:error.message}')}process.exitCode=1;});`);
       applied(call); expect(call.data.limitHit).toBe(true); expect(call.data.errors).toEqual(["EAGAIN"]);
-      expect(call.data.spawned.length).toBeLessThanOrEqual(32); expect(call.data.attempts).toBeLessThanOrEqual(32);
+      expect(call.data.spawned.length).toBeLessThanOrEqual(24); expect(call.data.attempts).toBeLessThanOrEqual(32);
       expect(call.data.closed).toHaveLength(call.data.spawned.length + 1);
       expect(call.data.closed.filter((row: { pid: number | null }) => row.pid !== null).every((row: { code: number; signal: string | null }) => row.code === 0 && row.signal === null)).toBe(true);
       expect(call.receipt.enforcement?.processLimit).toMatchObject({ mechanism: "rlimit-nproc", max: expect.any(Number) });
       expect(call.receipt.enforcement!.limitations.join(" ")).toContain("every process of your user"); passed = true;
+    } finally { await f.finish(passed); }
+  });
+  (asRoot || nprocEnforced ? test.skip : realTest)("where the kernel does not enforce RLIMIT_NPROC (not as root): the shell refuses with a named reason and runs nothing", async () => {
+    const f = nativeContainmentFixture({ maxProcesses: 16 }); let passed = false;
+    try {
+      const target = join(f.allowed, "uncapped.txt");
+      const call = await f.run(`require("node:fs").writeFileSync(${JSON.stringify(target)},"ran");`);
+      refusedBeforeLaunch(call, "The kernel did not enforce RLIMIT_NPROC on this OS");
+      expect(existsSync(target)).toBe(false); passed = true;
     } finally { await f.finish(passed); }
   });
 });

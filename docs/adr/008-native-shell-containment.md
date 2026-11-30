@@ -33,7 +33,7 @@ and `maxProcesses` (default 256).
 | Writes | Signed `writableDirectories`; private `/tmp` and `/dev` | Signed `writableDirectories`, a per-call private `TMPDIR`, `/dev/null` |
 | Reads | Runtime roots and the workspace, read-only; `.amc` and `readDeny` masked | Open, except `~/.ssh`, `~/.aws`, `~/.config/gcloud`, `~/.azure`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.netrc`, `~/.npmrc`, `~/Library/Keychains`, `~/.amc`, `<workspace>/.amc` and `readDeny` (reads and writes denied) |
 | Network | Separate network namespace and a seccomp filter that denies sockets | `(deny network*)`, Unix sockets included; with `egress`, only AMC's proxy port on localhost |
-| Processes | RLIMIT_NPROC of the user's count at launch plus `maxProcesses`; process-group kill at the deadline | Same |
+| Processes | RLIMIT_NPROC of the user's count at launch plus `maxProcesses`; process-group kill at the deadline | Same, with the count measured from the kernel (2026-11-30: `ps` lists persona processes the kernel does not charge); refused if the kernel does not enforce it |
 | Proof | Bubblewrap's command-exit status on a private descriptor | Inside the profile, a wrapper must fail to write a launcher-owned probe and succeed in writing a marker before the command starts |
 
 Both backends refuse write grants that contain preexisting hard links or
@@ -125,8 +125,10 @@ does.
   evaluation through trustd.
 - `sandbox-exec` is deprecated. The profile was checked by hand on macOS 26.6.2
   (25G83, arm64); no CI job has run it yet.
-- RLIMIT_NPROC counts every process of the user (threads on Linux), so the cap
-  is relative to the count at launch.
+- RLIMIT_NPROC counts every process the kernel charges to the user (threads on
+  Linux), so the cap is relative to the count at launch. On macOS that count is
+  measured from the kernel, because `ps` also lists persona processes that are
+  not charged.
 - A host allowlist cannot stop domain fronting through a listed host. The proxy
   pins the `Host` header for plain HTTP only.
 - Tools that ignore `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` (for example

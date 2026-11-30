@@ -5,16 +5,27 @@ import { readdirSync, readFileSync } from "node:fs";
  * The native shell's process cap (P1-05): RLIMIT_NPROC set inside the sandbox
  * before the command starts.
  *
- * RLIMIT_NPROC counts every process of the user (on Linux, every thread), not
- * the command's own, so the cap is the user's count at launch plus the signed
- * allowance. It is never below what already runs, which would stop the command
- * from starting anything at all.
+ * RLIMIT_NPROC counts every process the kernel charges to the user (on Linux,
+ * every thread), not the command's own, so the cap is that count at launch plus
+ * the signed allowance. It is never below what already runs, which would stop
+ * the command from starting anything at all.
+ *
+ * On macOS the charged count is not what `ps` lists: processes started under a
+ * persona (app extensions launchd starts for the user) are listed but not
+ * charged, and on the 2026-11-30 measurement (macOS 27.2.1) that put a `ps`
+ * baseline about 27 above the kernel's, so the cap let about 43 children start
+ * for an allowance of 16. AMC therefore asks the kernel: it finds the smallest
+ * limit at which a subshell can still fork, which also proves the kernel
+ * enforces the limit at all.
  */
 export const DEFAULT_MAX_PROCESSES = 256;
 
-export const PROCESS_LIMIT_LIMITATION = "The process cap is RLIMIT_NPROC: it counts every process of your user (threads on Linux), so it is your process count at launch plus the signed allowance, not a count of the command's own processes.";
+export const PROCESS_LIMIT_LIMITATION = "The process cap is RLIMIT_NPROC: it counts every process of your user that the kernel charges (threads on Linux; on macOS, measured from the kernel at launch), so it is that count at launch plus the signed allowance, not a count of the command's own processes.";
 
 export const ROOT_PROCESS_LIMIT_LIMITATION = "No process cap applies: the shell runs as root, which the kernel exempts from RLIMIT_NPROC, so the signed allowance is not enforced.";
+
+/** The kernel did not stop a fork at any limit: the cap would be claimed but not enforced, so the shell must not run. */
+export class ProcessCapNotEnforced extends Error {}
 
 /** Linux charges threads of the real user id; procfs is always there, `ps` is not in slim images. */
 function linuxTaskCount(uid: number): number {
@@ -29,12 +40,37 @@ function linuxTaskCount(uid: number): number {
   return count;
 }
 
-export function processLimit(maxProcesses: number): number {
+/**
+ * The smallest RLIMIT_NPROC at which a subshell of the calibrating zsh can still
+ * fork, by binary search under the hard limit. zsh, not /bin/sh: bash retries a
+ * fork that fails with EAGAIN for about 15 seconds, which would stall the search.
+ */
+const CALIBRATE = 'ok() { ( ulimit -u $1 2>/dev/null || exit 9; /usr/bin/true || exit 1; : ) 2>/dev/null }; '
+  + 'lo=0; hi=$(ulimit -H -u); [[ $hi == <-> ]] && ok $hi || exit 3; '
+  + 'while (( hi - lo > 1 )); do m=$(( (lo + hi) / 2 )); if ok $m; then hi=$m; else lo=$m; fi; done; print $hi';
+
+function smallestForkingLimit(): number {
+  return Number(execFileSync("/bin/zsh", ["-f", "-c", CALIBRATE], { encoding: "utf8", timeout: 5_000, stdio: ["ignore", "pipe", "ignore"] }).trim());
+}
+
+/**
+ * The limit for a command that adds `maxProcesses` to the kernel's count. While
+ * the search forks, AMC, the calibrating zsh, its subshell and the forked child
+ * are all charged, so an enforcing kernel answers at least 4; the command later
+ * takes the place of the calibrating zsh, and the subshell and child are gone.
+ */
+export function limitFromCalibration(smallest: number, maxProcesses: number): number {
+  if (!Number.isSafeInteger(smallest) || smallest < 4) {
+    throw new ProcessCapNotEnforced("The kernel did not enforce RLIMIT_NPROC on this OS, so the signed process cap cannot be applied; the command did not run.");
+  }
+  return smallest - 2 + maxProcesses;
+}
+
+export function processLimit(maxProcesses: number, calibrate: () => number = smallestForkingLimit): number {
   const uid = process.getuid?.();
   if (uid === undefined || !Number.isSafeInteger(maxProcesses) || maxProcesses < 1) throw new Error("The process cap needs a POSIX user id and a positive allowance.");
   if (process.platform === "linux") return linuxTaskCount(uid) + maxProcesses;
-  const listing = execFileSync("/bin/ps", ["-U", String(uid), "-o", "pid="], { encoding: "utf8", timeout: 5_000, stdio: ["ignore", "pipe", "ignore"] });
-  return listing.split("\n").filter(line => line.trim() !== "").length + maxProcesses;
+  return limitFromCalibration(calibrate(), maxProcesses);
 }
 
 /**
