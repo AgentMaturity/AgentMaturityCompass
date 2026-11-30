@@ -60,3 +60,19 @@ describe("studio read routes", () => {
     expect(Object.keys(users[0]!).sort()).toEqual(["createdTs", "roles", "status", "userId", "username"]);
   });
 });
+
+describe("studio users route without a users config", () => {
+  it("answers a plain 404 that names the setup step instead of a server error", async () => {
+    const bare = realpathSync(mkdtempSync(join(tmpdir(), "amc-studio-no-users-")));
+    initWorkspace({ workspacePath: bare, trustBoundaryMode: "isolated" });
+    const server = await startStudioApiServer({ workspace: bare, host: "127.0.0.1", port: 4462, token: TOKEN });
+    try {
+      const response = await fetch(`${server.url}/users`, { headers: { "x-amc-admin-token": TOKEN } });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: "No console users are set up in this workspace yet. Run amc user init to create the first owner." });
+    } finally {
+      await server.close();
+      rmSync(bare, { recursive: true, force: true });
+    }
+  });
+});
