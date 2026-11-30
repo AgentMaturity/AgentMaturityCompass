@@ -1004,6 +1004,13 @@
       "sha256": "fe4094ba31e9b451e459e0516b3a174bef21d016945aa0eac5342c6ae6cbe2c4"
     },
     {
+      "path": "src/transparency/sessionAnchor.ts",
+      "issue": "LIVE-INTEGRITY-02",
+      "baseCommit": "3a781b178965aa73ee4b812fe29dbc2cde9581a5",
+      "archivePath": "unused-code/plan-edits/LIVE-INTEGRITY-02/src/transparency/sessionAnchor.ts.landed",
+      "sha256": "5e7d86ddc7ee8724fb24d98e20e5859bfd2d87ee4888e38c529dd39c7eaaa2a4"
+    },
+    {
       "path": "src/transparency/sessionAnchorProof.ts",
       "issue": "HP-56",
       "baseCommit": "2fca05ea159e1565357a64a3193a0d50d0ec4ec8",
