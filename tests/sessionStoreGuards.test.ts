@@ -9,7 +9,7 @@ import { SessionService } from "../src/session/sessionService.js";
 import { resumeSession } from "../src/session/sessionResume.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { prepareSurfaceCompaction } from "../src/session/surfaceCompaction.js";
-import { compactReleasedSession, inspectSessionCompaction } from "../src/session/sessionCompactionWorkflow.js";
+import { compactReleasedSession, inspectSessionCompaction, withReleasedNativeWriter } from "../src/session/sessionCompactionWorkflow.js";
 
 const roots: string[] = [];
 afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -52,6 +52,19 @@ describe("released-session compaction input checks", () => {
     expect(() => compactReleasedSession({ ...base, mode: "drop", replacement: "x" })).toThrow("Drop does not accept replacement text");
     expect(() => compactReleasedSession({ ...base, mode: "replace", summaryRole: "user" }))
       .toThrow("A summary role applies only to range summaries");
+  });
+
+  it("passes a closed session's own refusal through without acquiring its writer", () => {
+    const root = workspace(), service = new SessionService(root);
+    service.open({ agentId: "default", harnessVersion: "test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") });
+    const sessionId = service.sessionId;
+    service.close({ reason: "complete" });
+    const store = openSessionEventStore(root, undefined, { readOnly: true });
+    const rows = (() => { try { return store.readSessionEvents(sessionId); } finally { store.close(); } })();
+    let applied = false;
+    expect(() => withReleasedNativeWriter(root, sessionId, rows, rows.at(-1)!.id, "no change applied", () => { applied = true; }))
+      .toThrow(`session ${sessionId} is sealed; fork it to continue from it`);
+    expect(applied).toBe(false);
   });
 
   it("refuses to inspect a session the workspace does not hold", () => {

@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../src/session/sessionService.js";
-import { eraseSessionSpills, inventorySessionSpillReferences } from "../src/session/spill/spillLifecycle.js";
+import { eraseSessionSpills, inventorySessionSpillReferences, restoreSessionSpills } from "../src/session/spill/spillLifecycle.js";
 import { inspectSpillObject, readSpilled, removeSpillObject, SessionSpillStore, sessionSpillDirName, spillRoot } from "../src/session/spill/spillStore.js";
 import type { SpillRefV2 } from "../src/session/spill/spillTypes.js";
 import { ensureBlobKey } from "../src/storage/blobs/blobKeys.js";
@@ -93,6 +93,20 @@ describe("spill lifecycle refusals", () => {
     const inventory = inventorySessionSpillReferences({ workspace: root, events: [row, { ...row, event_hash: "f".repeat(64) }] });
     expect(inventory.ok).toBe(false);
     expect(inventory.errors).toContain(`${row.id}: conflicting signed event identities`);
+  });
+});
+
+describe("spill restore refusals", () => {
+  it("refuses a transport directory others can write and an index entry of the wrong shape", () => {
+    const root = workspace(), source = join(root, "transport");
+    mkdirSync(source, { mode: 0o700 });
+    chmodSync(source, 0o777);
+    expect(() => restoreSessionSpills({ workspace: root, events: [], source }))
+      .toThrow("Spill transport requires an operator-owned directory without group or other write access");
+    chmodSync(source, 0o700);
+    writeFileSync(join(source, "index.json"), JSON.stringify({ format: "amc-spill-export-v1", contentVerification: "not-decrypted",
+      entries: [{ ref: { v: 9 }, locator: null, eventIds: [], sessionIds: [], detail: null, status: "exported" }] }), { mode: 0o600 });
+    expect(() => restoreSessionSpills({ workspace: root, events: [], source })).toThrow("Invalid spill export entry shape");
   });
 });
 
