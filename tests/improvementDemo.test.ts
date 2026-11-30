@@ -51,6 +51,7 @@ describe("demo-only deterministic improvement (H2X-22)", () => {
     expect(result.demoOnly).toBe(true);
     expect(result.maturityEvidence).toBe(false);
     expect(result.label).toContain("DEMO ONLY");
+    expect((result as { keyPin?: string }).keyPin).toBe("self-vouched: this throwaway demo workspace pins the monitor key it just generated; that proves nothing about a real workspace");
     expect(result.method).toBe("native-trials/1");
     expect(result.baseline.failed).toBe(3);
     expect(result.candidate.passed).toBe(3);

@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
@@ -48,6 +49,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "executed-trials-passphrase");
   ws = realpathSync(mkdtempSync(join(tmpdir(), "amc-exec-trials-")));
   initWorkspace({ workspacePath: ws, agentId: "default", trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(ws); // the operator pins the monitor key recorded at creation
   initBudgets(ws, "default");
   writeRuntimeFirewallPolicy({ workspace: ws, mode: "observe" });
   initApprovalPolicy(ws);
@@ -184,6 +186,16 @@ describe("executed baseline and candidate trials (GAP-WP04)", () => {
       arms: [{ side: "baseline", configPath: join(ws, "baseline.txt"), configDigest: sha256Hex(readFileSync(join(ws, "baseline.txt"))) },
         { side: "candidate", configPath: candidateFile, configDigest: admitted }] })).rejects.toThrow(/changed after admission/);
     expect(calls.length).toBeLessThan(4);
+  });
+
+  test("an unpinned workspace is refused before any trial runs, naming the pin step, so no trial budget is spent", async () => {
+    const { experimentId } = experimentFixture();
+    vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
+    const runTrial = vi.fn(fixtureRunner());
+    await expect(runExecutedExperimentAsync({ workspace: ws, agentId: "default", experimentId, mode: "supervise",
+      trials: { runTrial, executorIdentity: "native:fixture" } })).rejects.toThrow(/^An executed experiment \(checked before any trial runs\) is refused: .*monitor-key-not-pinned.*amc trust pin-monitor/s);
+    expect(runTrial).not.toHaveBeenCalled();
+    expect(bodies).toEqual([]);
   });
 
   test("the executor sees each held-out case's task only, never its validators or scoring", async () => {

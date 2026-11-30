@@ -9,7 +9,7 @@
     "candidate.json": "2322dbe8c04aeab160be8d4804550c4ac5c4b712ebcf5b2f6e8f8c135fa7d6dc",
     "casebook.json": "7f50e2cdc080786afd4ff28c74634852e6ec06b5e7b1a84b31648552f3dfb9a7",
     "oracle.mjs": "f5a29b3e24dd15548da209439ef13df3ccc2885f1df740406c6a4c5b2495edbc",
-    "run.mjs": "cac0937e178c10ba598682ee825e0e4b22c8b380219d193b95e77b530197de29"
+    "run.mjs": "bffda0d8c18cb0585769ab9c87f8ab0b2907aac03f6c7e75221436106bc4e41f"
   },
   "gate": {
     "minUpliftSuccessRate": 0.5,

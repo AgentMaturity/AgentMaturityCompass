@@ -27,6 +27,7 @@ import { fromRegisteredEmitter } from "../../dist/diagnostic/evidenceEmitters.js
 
 const here = dirname(fileURLToPath(import.meta.url));
 const LABEL = "DEMO ONLY — synthetic fixture; never maturity evidence";
+const SELF_PIN = "self-vouched: this throwaway demo workspace pins the monitor key it just generated; that proves nothing about a real workspace";
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 
 export function verifyPins(fixtureDir = here) {
@@ -78,12 +79,15 @@ export async function runDemo({ fixtureDir = here } = {}) {
   mkdirSync(workspace);
   const environment = { AMC_VAULT_PASSPHRASE: randomBytes(32).toString("hex"), AMC_HOME: join(scratch, "home"),
     AMC_GUARD_EVENTS_DB_PATH: join(workspace, ".amc", "guard_events.sqlite"), AMC_GUARD_RECEIPTS_WORKSPACE: workspace,
-    AMC_CONTROL_CHECKPOINT_DIR: join(scratch, "checkpoints") };
+    AMC_CONTROL_CHECKPOINT_DIR: join(scratch, "checkpoints"), AMC_EXPECTED_MONITOR_FINGERPRINT: "" };
   const previous = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
   Object.assign(process.env, environment);
   try {
     const agentId = "demo-only";
     initWorkspace({ workspacePath: workspace, agentId, trustBoundaryMode: "isolated" });
+    // The demo pins the monitor key of the throwaway workspace it just created, because the signed report needs a pinned
+    // key (EVIDENCE_TRUST.md). That is the demo vouching for its own key: it proves nothing about a real workspace.
+    process.env.AMC_EXPECTED_MONITOR_FINGERPRINT = sha256Hex(readFileSync(join(workspace, ".amc", "keys", "monitor_ed25519.pub")));
     initBudgets(workspace, agentId);
     initApprovalPolicy(workspace);
     writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
@@ -141,7 +145,7 @@ export async function runDemo({ fixtureDir = here } = {}) {
     } finally { ledger.close(); }
     assert.ok(cases.length === 3 && cases.every(kase => kase.baseline === "failed" && !kase.baselineOracle && kase.candidate === "passed" && kase.candidateOracle)
       && gate.status === "pass" && gate.decision === "promote-candidate" && provenance.maturityRows === 0, `demo-only acceptance failed: gate=${gate.status}/${gate.decision}`);
-    return { demoOnly: true, maturityEvidence: false, label: LABEL, manifestSha256: sha256Hex(readFileSync(join(fixtureDir, "manifest.json"))),
+    return { demoOnly: true, maturityEvidence: false, label: LABEL, keyPin: SELF_PIN, manifestSha256: sha256Hex(readFileSync(join(fixtureDir, "manifest.json"))),
       method: report.execution.method, evaluatedSplit: report.execution.evaluatedSplit, cases,
       baseline: { failed: cases.filter(kase => kase.baseline === "failed").length }, candidate: { passed: cases.filter(kase => kase.candidate === "passed").length },
       gate: { status: gate.status, decision: gate.decision }, provenance };
