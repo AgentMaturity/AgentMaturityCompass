@@ -84,14 +84,13 @@ test.describe("AMC Playground brand shell", () => {
     await expect(trigger).toBeFocused();
   });
 
-  test("a click outside the tour ends it and leaves the lab usable", async ({ page }) => {
-    // The tour dims the page with an overlay; a click on it ends the tour, and the next click reaches the lab.
+  test("a click outside the tour ends it and still reaches what was clicked", async ({ page }) => {
+    // The overlay only dims the page: one click outside the tour box ends the tour and lands on what is under it.
     await page.getByRole("button", { name: "Tour" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
-    await page.locator("#tourOverlay").click({ position: { x: 5, y: 5 } });
+    await page.getByRole("tab", { name: "Assurance Packs" }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.locator("#tourOverlay")).toBeHidden();
-    await page.getByRole("tab", { name: "Assurance Packs" }).click();
     await expect(page.getByRole("tab", { name: "Assurance Packs" })).toHaveAttribute("aria-selected", "true");
   });
 
