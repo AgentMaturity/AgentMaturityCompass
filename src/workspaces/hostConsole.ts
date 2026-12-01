@@ -72,7 +72,7 @@ async function load() {
       cell(tr, String(w.status));
       cell(tr, (w.roles || []).join(', '));
       const link = document.createElement('a');
-      link.href = '/w/' + encodeURIComponent(String(w.workspaceId)) + '/console';
+      link.href = '/host/api/workspaces/' + encodeURIComponent(String(w.workspaceId)) + '/open';
       link.textContent = 'Open';
       tr.appendChild(document.createElement('td')).appendChild(link);
       tbody.appendChild(tr);
