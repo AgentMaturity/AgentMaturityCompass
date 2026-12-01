@@ -115,9 +115,9 @@ On macOS and Linux, `fs.write` changes the file by name from inside its checked 
 
 Creating a file requires an existing parent folder. On macOS and Linux, replacing a file requires read and write access to the original and write access to its parent. ToolHub copies only the permission bits. Ownership, access control lists (ACLs), and extended attributes follow the filesystem's rules for a new file. Other hard links and already-open descriptors still refer to the original file and its contents.
 
-On all platforms, `fs.write` stages and flushes the full file beside its destination. It publishes a new file without replacing a name that appeared during the write, or renames the complete file over the previous one. Creating a file requires a filesystem that supports hard links; AMC refuses the write rather than publishing partial contents.
+On macOS and Linux, `fs.write` stages and flushes the full file beside its destination. It publishes a new file without replacing a name that appeared during the write, or renames the complete file over the previous one. Creating a file requires a filesystem that supports hard links; AMC refuses the write rather than publishing partial contents.
 
-On Windows, `fs.write` still runs in process rather than holding the checked parent folder. A folder replaced with a link after the path check can still redirect a Windows write.
+On Windows, ToolHub's `fs.write` writes directly to the destination in process, not atomically. A folder replaced with a link after the path check can still redirect a Windows write. Atomic publication on this path requires preserving existing file ACLs and distinguishing definite publication refusals from unknown outcomes in the journal.
 
 On macOS and Linux, `fs.read` opens each folder below the workspace from the folder it already holds and verifies its identity before moving deeper. This needs read and search permission on those folders. On Windows, ToolHub checks paths and the opened file in process. A parent-folder swap between those checks can still redirect the open.
 

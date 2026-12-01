@@ -1,4 +1,3 @@
-import * as fs from "node:fs";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,8 +7,6 @@ import { pathAllowedByPatterns } from "../src/toolhub/toolhubValidators.js";
 import { runPinnedHelper } from "../src/tools/builtin/pinnedWriteHelper.js";
 import { DefiniteFailureError } from "../src/tools/toolTypes.js";
 import { sha256Hex } from "../src/utils/hash.js";
-
-vi.mock("node:fs", async importOriginal => ({ ...(await importOriginal<typeof import("node:fs")>()) }));
 
 vi.mock("../src/tools/builtin/pinnedWriteHelper.js", async importOriginal => {
   const real = await importOriginal<typeof import("../src/tools/builtin/pinnedWriteHelper.js")>();
@@ -33,33 +30,6 @@ afterEach(() => {
 
 const write = (content: string, checkedPath = path, simulate = false) =>
   executeFsWrite({ root, path, checkedPath, content, simulate });
-
-it("simulated win32 branch publishes a complete new file and replaces it without truncating it in place", () => {
-  const link = fs.linkSync;
-  const publish = vi.spyOn(fs, "linkSync").mockImplementation((from, to) => {
-    expect(existsSync(path)).toBe(false);
-    expect(readFileSync(from, "utf8")).toBe("first");
-    link(from, to);
-  });
-  const rename = fs.renameSync;
-  const replace = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
-    expect(readFileSync(path, "utf8")).toBe("first");
-    expect(readFileSync(from, "utf8")).toBe("é");
-    rename(from, to);
-  });
-  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-  try {
-    Object.defineProperty(process, "platform", { value: "win32" });
-    expect(write("first")).toEqual({ output: `WROTE ${path}`, bytes: 5 });
-    expect(write("é")).toEqual({ output: `WROTE ${path}`, bytes: 2 });
-  } finally {
-    Object.defineProperty(process, "platform", platform);
-  }
-  expect(publish).toHaveBeenCalledOnce();
-  expect(replace).toHaveBeenCalledOnce();
-  expect(runPinnedHelper).not.toHaveBeenCalled();
-  expect(readFileSync(path, "utf8")).toBe("é");
-});
 
 describe.skipIf(process.platform === "win32")("ToolHub pinned write", () => {
   it.each(["moved", "not-regular"] as const)("stops on a helper refusal (%s) and leaves the file intact", code => {

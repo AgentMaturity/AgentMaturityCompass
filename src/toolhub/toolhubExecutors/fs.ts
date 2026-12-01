@@ -1,6 +1,5 @@
-import { realpathSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
 import { dirname, relative } from "node:path";
-import { writeFileAtomicSync } from "../../tools/builtin/atomicWrite.js";
 import { readRegularFile, regularFileStat, scanRegularFile } from "../../tools/builtin/fsRegularFile.js";
 import { commitPinnedChanges, CommitStopped, pinnedWorkspaceRoot, refuseBeforeWrite } from "../../tools/builtin/fsWritePrimitives.js";
 import { isWithin, physicalPathWithMissingSuffix } from "../../utils/pathSafety.js";
@@ -100,8 +99,7 @@ export function executeFsWrite(params: {
   if (!root) throw refuseBeforeWrite("Missing checked ToolHub workspace.");
   const before = writeSnapshot(path, checkedPath);
   if (process.platform === "win32") {
-    const createOnly = regularFileStat(checkedPath, "EISDIR") === null;
-    writeFileAtomicSync(checkedPath, params.content, { createOnly, beforeCommit: () => { writeSnapshot(path, checkedPath); } });
+    writeFileSync(checkedPath, params.content, "utf8");
   } else {
     try {
       commitPinnedChanges(root, [{ kind: "write", path: oneLineText(path), full: checkedPath,

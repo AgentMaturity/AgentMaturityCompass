@@ -32,5 +32,5 @@
     "skipped": 2
   },
   "artifacts": [],
-  "notes": "The first command ran on base 380e4bcdc with the regression tests only: 3 expected failures, 40 deselected. The second ran in a private mutation worktree with both create-only links moved before writing: 2 expected failures, 24 deselected. The third ran the unmutated candidate. Durations are from Vitest and exclude npm pretest build time. Windows ToolHub was simulated on Linux; no new real macOS or Windows run, P1-05 relay qualification, or merge is claimed."
+  "notes": "Historical receipt for the source SHA above. The first command ran on base 380e4bcdc with the regression tests only: 3 expected failures, 40 deselected. The second ran in a private mutation worktree with both create-only links moved before writing: 2 expected failures, 24 deselected. The third ran the unmutated original candidate. Durations are from Vitest and exclude npm pretest build time. The Windows ToolHub change and Linux simulation were later dropped in review: ToolHub Windows still writes directly, pending ACL preservation and definite publication-refusal classification. No real macOS or Windows run, P1-05 relay qualification, or merge is claimed."
 }
