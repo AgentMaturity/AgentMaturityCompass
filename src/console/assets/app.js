@@ -1790,7 +1790,7 @@ async function renderApprovals(fromEvent = false) {
     if (canDecide) {
       return `<div class="row" data-agent="${htmlEscape(row.agentId || agentId)}" data-intent="${htmlEscape(row.intentId || "")}" data-digest="${htmlEscape(row.requestDigestSha256 || "")}">
             ${offersApprove(row, a4Rows.includes(row) || Boolean(a4.a4ProjectOf(row.intentId)) || row.approvalRequestId.startsWith("a4gate_")) ? `<button data-approve="${htmlEscape(row.approvalRequestId)}">Approve</button>
-            <button class="secondary" data-sim="${htmlEscape(row.approvalRequestId)}" title="Allow it only as a dry run: AMC records what would happen and does nothing">Dry run only</button>`
+            <button class="secondary" data-sim="${htmlEscape(row.approvalRequestId)}" title="Records a simulation-only decision. It does not start a preview or count toward approval to run.">Dry run only</button>`
               : selectedApprovalId ? "" : `<a class="button secondary" href="./approvals?agent=${encodeURIComponent(row.agentId || agentId)}&approval=${encodeURIComponent(row.approvalRequestId)}">See the call to decide</a>`}
             <button class="danger" data-deny="${htmlEscape(row.approvalRequestId)}">Deny</button>
             ${a4Rows.includes(row) || a4.a4ProjectOf(row.intentId) || row.approvalRequestId.startsWith("a4gate_") ? "" : `<button class="secondary" data-sign="${htmlEscape(row.approvalRequestId)}" data-sign-approve="${offersApprove(row, false) ? "1" : "0"}" title="Record this decision with your electronic signature">Sign…</button>`}

@@ -56,6 +56,32 @@ describe("session audit for the console", () => {
     expect(sessions[0]).toMatchObject({ sessionId: "cli-chat-0001", sealed: false, actions: [{ tool: "fs.write", outcome: "OK", approvedBy: "owner" }] });
   });
 
+  it("marks a successful call as simulated only if its signed audit evidence confirms it", () => {
+    const sessionId = "cli-plan-0001";
+    const s = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"));
+    s.open({ sessionId, agentId: "default", harnessVersion: "audit-test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") });
+    const { turn } = s.startTurn({ trigger: "user" });
+    const { step } = s.startStep();
+    function call(callId: string, toolName: string, actionClass: string, mode: string, recordedStep = step) {
+      s.recordToolCall({ toolCallId: callId, toolName, args, dispatch: "native", parentToken: null });
+      s.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: "TOOL_CALL_ALLOWED",
+        toolName, actionClass, callId, effectiveMode: mode, parentToken: null, ownerStep: { sessionId, turn, step: recordedStep, callId } } });
+      // Output can be arbitrary and does not decide whether the effect was simulated.
+      s.recordToolResult({ toolCallId: callId, outcome: "OK", exitCode: 0, timedOut: false, denied: false, content: "SIMULATE fs.write" });
+    }
+    call("simulated", "fs.write", "WRITE_LOW", "SIMULATE");
+    call("executed", "fs.write", "WRITE_LOW", "EXECUTE");
+    call("read", "fs.read", "READ_ONLY", "SIMULATE");
+    call("other-step", "fs.write", "WRITE_LOW", "SIMULATE", step + 1);
+    s.endStep({ stopReason: "end_turn", usage: null }); s.endTurn({ reason: "complete" }); s.sealTurn();
+    s.disposeWithoutClosing();
+
+    const { actions } = listAuditSessions(workspace).sessions[0]!;
+    expect(actions.map(({ outcome, simulated }) => [outcome, simulated])).toEqual([
+      ["OK", true], ["OK", undefined], ["OK", undefined], ["OK", undefined]
+    ]);
+  });
+
   it("M7: lists a bounded page, newest first, continued by cursor, and reuses the verified list until the store changes", async () => {
     chat();
     const first = listAuditSessions(workspace, "default", { limit: 1 });

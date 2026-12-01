@@ -35,6 +35,7 @@ const MAX_HOOKS = 20;
 export interface AuditAction {
   readonly tool: string;
   readonly outcome: string;
+  readonly simulated?: true;
   readonly approvedBy: string | null;
   readonly at: number;
 }
@@ -83,8 +84,16 @@ function approverOf(workspace: string, agentId: string | null, approvalRequestId
 function actionsOf(workspace: string, agentId: string | null, rows: readonly EvidenceEvent[]): AuditAction[] {
   const answers = new Map<string, string>();
   const asked = new Map<string, string>();
+  const simulated = new Set<string>();
   for (const row of rows) {
     const m = meta(row);
+    if (row.event_type === "audit" && m.auditType === "TOOL_CALL_ALLOWED" && m.effectiveMode === "SIMULATE"
+      && text(m.actionClass) && m.actionClass !== "READ_ONLY" && m.parentToken === null) {
+      const owner = m.ownerStep as { sessionId?: unknown; turn?: unknown; step?: unknown; callId?: unknown } | undefined;
+      if (owner?.sessionId === row.session_id && owner.callId === m.callId) {
+        simulated.add(JSON.stringify([owner.turn, owner.step, owner.callId, m.toolName]));
+      }
+    }
     if (row.event_type === "approval/request" && text(m.approvalId) && text(m.toolCallId)) asked.set(m.approvalId as string, m.toolCallId as string);
     if (row.event_type === "approval/answer" && m.answer === "allow" && text(m.approvalId)) {
       const call = asked.get(m.approvalId as string);
@@ -97,7 +106,12 @@ function actionsOf(workspace: string, agentId: string | null, rows: readonly Evi
     const id = text(m.toolCallId);
     if (id === null) continue;
     if (row.event_type === "tool/call") calls.set(id, { tool: text(m.toolName) ?? "a tool", outcome: "no result recorded", approvedBy: null, at: row.ts });
-    if (row.event_type === "tool/result" && calls.has(id)) calls.set(id, { ...calls.get(id)!, outcome: text(m.outcome) ?? "unknown", approvedBy: answers.get(id) ?? null });
+    const call = calls.get(id);
+    if (row.event_type === "tool/result" && call !== undefined) {
+      const outcome = text(m.outcome) ?? "unknown";
+      calls.set(id, { ...call, outcome, approvedBy: answers.get(id) ?? null,
+        ...(outcome === "OK" && simulated.has(JSON.stringify([m.turn, m.step, id, call.tool])) ? { simulated: true } : {}) });
+    }
   }
   return [...calls.values()];
 }
