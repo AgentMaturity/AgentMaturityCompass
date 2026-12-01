@@ -48,7 +48,7 @@ function sealRow(workspace: string, row: Row, db: Database.Database): { payload_
   return { payload_inline: payload, canonical_payload_inline: canonical };
 }
 
-export async function encryptExistingLedger(workspace: string, opts: { provider?: KeyProvider; ref?: KeyRef; batchSize?: number } = {}): Promise<{
+export async function encryptExistingLedger(workspace: string, opts: { provider?: KeyProvider; ref?: KeyRef; batchSize?: number; rotateKey?: boolean } = {}): Promise<{
   receipt: EncryptionMigrationReceipt; receiptPath: string;
 }> {
   assertStorageAdmission(workspace);
@@ -57,7 +57,7 @@ export async function encryptExistingLedger(workspace: string, opts: { provider?
   if (!protectedLedger && loadOpsPolicy(workspace).opsPolicy.encryption.ledgerEncryptionEnabled !== true) {
     throw new Error("set opsPolicy.encryption.ledgerEncryptionEnabled: true (and re-sign the ops policy) before encrypting the ledger");
   }
-  if (readDataKeyFile(workspace) === null) await rotateDataKey(workspace, opts);
+  if (opts.rotateKey || readDataKeyFile(workspace) === null) await rotateDataKey(workspace, opts);
   const { keyVersion } = await getActiveDataKey(workspace, opts);
   const ledger = openLedger(workspace);
   try {

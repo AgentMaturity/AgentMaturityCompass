@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { Command } from "commander";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +7,7 @@ import YAML from "yaml";
 import { afterEach, expect, it, vi } from "vitest";
 import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 import { assertSchemaNotNewer } from "../src/ledger/ledgerSchema.js";
-import { closeLedgerDataKeys, rotateDataKey } from "../src/ledger/encryption/dataKeys.js";
+import { closeLedgerDataKeys, readDataKeyFile, rotateDataKey } from "../src/ledger/encryption/dataKeys.js";
 import { encryptExistingLedger } from "../src/ledger/encryption/encryptMigration.js";
 import { isEncryptedField, openSealedMetadata } from "../src/ledger/encryption/ledgerCipher.js";
 import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../src/ops/policy.js";
@@ -29,6 +30,7 @@ import { ANTHROPIC_MESSAGES_ENCODER_ID } from "../src/llm/request/anthropicMessa
 import { forkSession, resumeSession } from "../src/session/sessionResume.js";
 import { COMMITTED_CURSOR_START, projectCommittedTail } from "../src/acp/acpCommittedStream.js";
 import { writeRetentionSegment } from "../src/ops/retention/retentionArchive.js";
+import { registerEvidenceStoreCommands } from "../src/cli-evidence-store-commands.js";
 import { verifyBlobStore } from "../src/storage/blobs/blobVerify.js";
 
 const canary = "G19 local canary: sensitive evidence";
@@ -254,7 +256,7 @@ it("migrates metadata once and preserves historical hashes and signatures, inclu
   expect(readFileSync(join(root, blob.canonical_payload_path!)).includes(Buffer.from(canary))).toBe(false);
 });
 
-it.each(["protected", "inline-only"])("handles a signed plaintext retention archive in %s migration", async mode => {
+it.each(["protected", "inline-only", "rotate-key"])("handles a signed plaintext retention archive in %s migration", async mode => {
   const root = workspace();
   const row = record(root, "archived-plaintext", true);
   const { manifest, segmentPath } = writeRetentionSegment({
@@ -285,11 +287,27 @@ it.each(["protected", "inline-only"])("handles a signed plaintext retention arch
   const segment = readFileSync(segmentPath);
   const walPath = `${dbPath}-wal`;
   const wal = existsSync(walPath) ? readFileSync(walPath) : null;
-  await expect(encryptExistingLedger(root)).rejects.toThrow(/plaintext retention archive.*archive migration needs an approved design/i);
+  const refusal = /plaintext retention archive.*archive migration needs an approved design/i;
+  if (mode === "rotate-key") {
+    await rotateDataKey(root);
+    const keyPath = join(root, ".amc", "keys", "ledger-dek.json");
+    const keyBefore = readFileSync(keyPath);
+    const command = new Command().exitOverride();
+    registerEvidenceStoreCommands(command);
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    try {
+      await expect(command.parseAsync(["evidence-stores", "encrypt", "--rotate-key"], { from: "user" })).rejects.toThrow(refusal);
+    } finally { cwd.mockRestore(); }
+    expect(readDataKeyFile(root)?.keys.map(key => key.keyVersion)).toEqual([1]);
+    expect(readFileSync(keyPath).equals(keyBefore)).toBe(true);
+  } else {
+    await expect(encryptExistingLedger(root)).rejects.toThrow(refusal);
+    expect(existsSync(join(root, ".amc", "keys/ledger-dek.json"))).toBe(false);
+  }
   expect(readFileSync(dbPath).equals(before)).toBe(true);
   expect(readFileSync(segmentPath).equals(segment)).toBe(true);
   expect(existsSync(walPath) ? readFileSync(walPath) : null).toEqual(wal);
-  for (const path of ["protected-ledger", "keys/ledger-dek.json", "ledger-encryption"]) {
+  for (const path of ["protected-ledger", "ledger-encryption"]) {
     expect(existsSync(join(root, ".amc", path))).toBe(false);
   }
 });
