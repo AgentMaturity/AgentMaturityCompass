@@ -111,7 +111,7 @@ test("an interrupted READ_ONLY call may run again: it is not reconciled and bloc
   } finally { resumed.service.close({ reason: "completed" }); }
 });
 
-test("an interrupted workspace write repeats only while its file still has the recorded beforeSha256", async () => {
+test("an interrupted workspace write may repeat while its file still has the recorded beforeSha256", async () => {
   const { dir, sessionId } = await crashed("write");
   const resumed = resumeSession({ workspace: dir, sessionId, claimant, staleAfterMs: 0, ...identity });
   try {
@@ -121,6 +121,9 @@ test("an interrupted workspace write repeats only while its file still has the r
     expect(await reconcileInterruptedCalls({ workspace: dir, session: resumed.service, adapters: new Map() })).toEqual([expect.objectContaining({
       toolCallId: "write-1", toolName: "fs.write", rule: "repeat-with-same-idempotency-key", result: "not-found" })]);
   } finally { resumed.service.close({ reason: "completed" }); }
+});
+
+test("an interrupted workspace write reconciles first after its file changes", async () => {
   // The same crash, but the file changed since the recorded beforeSha256: the call reconciles first.
   const changed = await crashed("write");
   writeFileSync(join(changed.dir, "notes.txt"), "after\n");
