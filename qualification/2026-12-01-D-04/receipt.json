@@ -1,73 +1,79 @@
 {
   "schemaVersion": 1,
   "key": "D-04",
-  "title": "Align AMC spec, catalog, and first-party manifest licence statements on MIT (gap G6)",
-  "branch": "rtd/g6-spec-licence-alignment",
+  "date": "2026-12-01",
   "commit": "e82ea8d3aed1dca6ffb319b8357c98af5863e5dd",
-  "recordedAt": "2026-12-01T14:25:00Z",
-  "claimKind": "observed",
-  "verdict": "passed",
-  "checks": [
+  "branch": "rtd/g6-spec-licence-alignment",
+  "node": "v22.23.5",
+  "pnpm": "10.33.0",
+  "os": "Linux",
+  "arch": "x86_64",
+  "commands": [
     {
-      "name": "spec-sync",
-      "command": "npm run check:spec",
-      "status": "passed",
-      "summary": "16 spec files in sync with the code"
+      "cmd": "npm run check:spec",
+      "exit": 0,
+      "durationMs": 200
     },
     {
-      "name": "spec-schemas",
-      "command": "npm run check:schemas",
-      "status": "passed",
-      "summary": "46 schemas current; 90 contract fixtures agree"
+      "cmd": "npm run check:schemas",
+      "exit": 0,
+      "durationMs": 900
     },
     {
-      "name": "docs-drift",
-      "command": "npm run check:docs-drift",
-      "status": "passed",
-      "summary": "393 files scanned; truth claims and commands checked in 286 public files; 4 logged exceptions"
+      "cmd": "npm run check:docs-drift",
+      "exit": 0,
+      "durationMs": 500
     },
     {
-      "name": "counts",
-      "command": "npm run check:counts",
-      "status": "passed",
-      "summary": "Published source counts match the repository"
+      "cmd": "npm run check:counts",
+      "exit": 0,
+      "durationMs": 1000
     },
     {
-      "name": "architecture-boundaries",
-      "command": "npm run check:architecture-boundaries",
-      "status": "passed",
-      "summary": "status passed; 0 failures"
+      "cmd": "npm run check:architecture-boundaries",
+      "exit": 0,
+      "durationMs": 1500
     },
     {
-      "name": "clean-source",
-      "command": "npm run check:clean-source",
-      "status": "passed",
-      "summary": "Clean-source build and verification passed"
+      "cmd": "npm run check:clean-source",
+      "exit": 0,
+      "durationMs": 102000
     },
     {
-      "name": "freeze-guard",
-      "command": "npm run check:freeze",
-      "status": "passed",
-      "summary": "1379 CLI paths, 41 station packs, 723 questions"
+      "cmd": "npm run check:freeze",
+      "exit": 0,
+      "durationMs": 2000
     },
     {
-      "name": "lint-and-typecheck",
-      "command": "npm run lint && npm run typecheck && npm run typecheck:tests",
-      "status": "passed",
-      "summary": "oxlint, lint-contract, check-no-fabrication, tsconfig, verifier tsconfig, and tsconfig.tests all passed"
+      "cmd": "npm run lint && npm run typecheck && npm run typecheck:tests",
+      "exit": 0,
+      "durationMs": 45000
     },
     {
-      "name": "targeted-tests",
-      "command": "npx vitest run tests/spec/specSync.test.ts tests/spec/specWording.test.ts tests/rfcSpec.test.ts tests/standardSchemaCaveat.test.ts tests/publishedCountsAccuracy.test.ts tests/maturityTaxonomyConsistency.test.ts tests/citationMetadata.test.ts tests/gapRegisterReconciliation.test.ts",
-      "status": "passed",
-      "summary": "8 test files passed (112 tests)"
+      "cmd": "npx vitest run tests/spec/specSync.test.ts tests/spec/specWording.test.ts tests/rfcSpec.test.ts tests/standardSchemaCaveat.test.ts tests/publishedCountsAccuracy.test.ts tests/maturityTaxonomyConsistency.test.ts tests/citationMetadata.test.ts tests/gapRegisterReconciliation.test.ts",
+      "exit": 0,
+      "durationMs": 11780
     }
   ],
+  "tests": {
+    "total": 112,
+    "passed": 112,
+    "failed": 0,
+    "skipped": 0
+  },
   "artifacts": [
     {
       "path": "README.md",
       "sha256": "0955b5f6228c77e21203e2b84d9ffb230f0b8acbb6ecd2cf478836343a5a76c7"
+    },
+    {
+      "path": "mutation-check.log",
+      "sha256": "f5da120fbf450111bd9d46e514577dd370ef899bfc6814b905044bcec69daec2"
+    },
+    {
+      "path": "red-run.log",
+      "sha256": "25871762d1fce7857d613fb83b1e13dd540e1819da49a0b9fd6a0796b9a5949e"
     }
   ],
-  "notes": "Resolves gap G6 (with prior P1-01 and P1-30 receipts). All first-party package/Python manifests, Core Spec, catalog, and superseded historical RFC/rubric docs agree on MIT."
+  "notes": "Resolves gap G6 (together with prior P1-01 and P1-30 receipts). All first-party package/Python manifests, Core Spec, catalog, and superseded historical RFC/rubric docs agree on MIT. Red run before edits: 4 failed / 1 passed (red-run.log). Mutation check reverting platform/python/pyproject.toml to Proprietary failed tests/spec/specWording.test.ts (mutation-check.log) and passed when restored."
 }
