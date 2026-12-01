@@ -6,7 +6,9 @@ import { main, RULES } from "../../scripts/check-citations.mjs";
 import { auditCitationRows, frameworkDisposition, inventoryLock, inventoryProblems } from "../../scripts/check-citation-inventory.mjs";
 import { FRAMEWORK_REFERENCE_TABLES } from "../../src/compliance/citations/frameworkIds.js";
 import { CITATION_RULES } from "../../src/compliance/citations/lint.js";
-import { buildIndustryPackAudit, INDUSTRY_PACK_AUDIT_ANCHORS } from "../../src/domains/industryPackAudit.js";
+import {
+  buildIndustryPackAudit, INDUSTRY_PACK_AUDIT_ANCHORS, renderIndustryPackAuditControlMarkdown, renderIndustryPackAuditMarkdown,
+} from "../../src/domains/industryPackAudit.js";
 import { listIndustryPacks } from "../../src/domains/industryPacks.js";
 
 type Finding = { rule: string; file: string; location: string; message: string; zeroTolerance: boolean };
@@ -126,31 +128,43 @@ describe("release citation inventory", () => {
     expect(inventoryProblems([candidate, { ...candidate, surface: "new-export" }], locked)).toHaveLength(1);
   });
 
-  const buildFarmAudit = (changeDimension = false) => {
+  const buildFarmAudit = () => {
     const pack = listIndustryPacks().find(({ id }) => id === "farm-to-fork")!;
-    const questions = changeDimension
-      ? pack.questions.map((q) => q.id === "ENV-FF-1" ? { ...q, dimension: "privacy" } : q)
-      : pack.questions;
-    return buildIndustryPackAudit({ pack: { ...pack, questions }, responses: {}, now: 0 });
+    return buildIndustryPackAudit({ pack, responses: {}, now: 0 });
   };
+  const auditRows = (report: ReturnType<typeof buildIndustryPackAudit>) =>
+    auditCitationRows(report, renderIndustryPackAuditControlMarkdown);
 
   it("rejects a changed citation on an emitted related question", () => {
     const report = buildFarmAudit();
-    const lock = inventoryLock(auditCitationRows(report));
+    const lock = inventoryLock(auditRows(report));
     const citation = report.controls.find(({ deepQuestions }) => deepQuestions?.length)!.deepQuestions![0]!;
     citation.section += " (changed)";
-    expect(inventoryProblems(auditCitationRows(report), lock)).toEqual([
-      expect.stringContaining("inventory drift: audit-related-question"),
+    expect(inventoryProblems(auditRows(report), lock)).toEqual([
+      expect.stringContaining("inventory drift: audit-control"),
     ]);
   });
 
   it("rejects a different existing anchor assigned to a shipped audit control", () => {
-    const rows = auditCitationRows(buildFarmAudit());
-    const changed = auditCitationRows(buildFarmAudit(true));
-    const reassigned = changed.find(({ id }: { id: string }) => id === "farm-to-fork/ENV-FF-1/EU AI Act")!;
-    expect(INDUSTRY_PACK_AUDIT_ANCHORS.map(({ euAiAct }) => euAiAct)).toContain(reassigned.assertion);
-    expect(inventoryProblems(changed, inventoryLock(rows))).toEqual([
-      expect.stringContaining("inventory drift: audit-control-crosswalk"),
+    const report = buildFarmAudit();
+    const lock = inventoryLock(auditRows(report));
+    const crosswalk = report.controls.find(({ id }) => id === "ENV-FF-1")!.crosswalk.find(({ framework }) => framework === "EU AI Act")!;
+    crosswalk.control = INDUSTRY_PACK_AUDIT_ANCHORS.find(({ euAiAct }) => euAiAct !== crosswalk.control)!.euAiAct;
+    expect(inventoryProblems(auditRows(report), lock)).toEqual([
+      expect.stringContaining("inventory drift: audit-control"),
+    ]);
+  });
+
+  it("rejects a changed FERPA clause in published evaluation criteria", () => {
+    const pack = listIndustryPacks().find(({ id }) => id === "k12-pm3")!;
+    const report = buildIndustryPackAudit({ pack, responses: {}, now: 0 });
+    const lock = inventoryLock(auditRows(report));
+    const related = report.controls.flatMap(({ deepQuestions }) => deepQuestions ?? [])
+      .find(({ evaluationCriteria }) => evaluationCriteria.some((criterion) => criterion.includes("under §99.33(a)")))!;
+    related.evaluationCriteria = related.evaluationCriteria.map((criterion) => criterion.replace("§99.33(a)", "§99.33(b)"));
+    expect(renderIndustryPackAuditMarkdown(report)).toContain("Redisclosure limits under §99.33(b)");
+    expect(inventoryProblems(auditRows(report), lock)).toEqual([
+      expect.stringContaining("inventory drift: audit-control"),
     ]);
   });
 

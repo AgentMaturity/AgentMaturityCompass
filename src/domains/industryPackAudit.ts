@@ -574,29 +574,35 @@ export function renderIndustryPackAuditMarkdown(audit: IndustryPackAudit): strin
   lines.push(...renderKeyRisksMarkdown(audit));
   lines.push("## Controls");
   for (const c of audit.controls) {
-    lines.push("");
-    lines.push(`### ${c.id} — ${c.dimension} · ${CONTROL_STATUS_TEXT[c.status]}${c.level === null ? "" : ` (L${c.level})`}`);
-    lines.push(formatClaimLabel(renderClaimLabel(controlClaim(audit, c)), "report"));
-    lines.push("");
-    lines.push(c.text);
-    lines.push(`- Regulation: ${c.regulatoryRef}`);
-    lines.push(`- Crosswalk: ${c.crosswalk.map((x) => `${x.framework} ${x.control}`).join(" · ")}`);
-    lines.push(`- Expected evidence: ${c.evidenceExpected.join(", ")}`);
-    if (c.failureMode) lines.push(`- Prevents: ${c.failureMode}`);
-    if (c.keyRisk) lines.push(`- Key risk ${c.keyRisk.index + 1}: ${c.keyRisk.risk}`);
-    for (const d of c.deepQuestions ?? []) {
-      lines.push(`- Related deep question ${d.id} (${d.regulation} ${d.section}): evidence ${d.evidenceTypes.join(", ")}; criteria: ${d.evaluationCriteria.join("; ")}`);
-    }
-    if (c.remediation) {
-      lines.push(`- Remediation (${c.remediation.artifactType}): ${c.remediation.summary}`);
-      lines.push("");
-      lines.push("```yaml");
-      lines.push(c.remediation.generatedArtifact);
-      lines.push("```");
-    }
+    lines.push("", ...renderIndustryPackAuditControlMarkdown(audit, c));
   }
   lines.push("", "## How to read claim kinds", "", renderClaimLegend("markdown"), "");
   return lines.join("\n");
+}
+
+export function renderIndustryPackAuditControlMarkdown(audit: IndustryPackAudit, c: AuditControl): string[] {
+  const lines = [
+    `### ${c.id} — ${c.dimension} · ${CONTROL_STATUS_TEXT[c.status]}${c.level === null ? "" : ` (L${c.level})`}`,
+    formatClaimLabel(renderClaimLabel(controlClaim(audit, c)), "report"),
+    "",
+    c.text,
+    `- Regulation: ${c.regulatoryRef}`,
+    `- Crosswalk: ${c.crosswalk.map((x) => `${x.framework} ${x.control}`).join(" · ")}`,
+    `- Expected evidence: ${c.evidenceExpected.join(", ")}`,
+  ];
+  if (c.failureMode) lines.push(`- Prevents: ${c.failureMode}`);
+  if (c.keyRisk) lines.push(`- Key risk ${c.keyRisk.index + 1}: ${c.keyRisk.risk}`);
+  for (const d of c.deepQuestions ?? []) {
+    lines.push(`- Related deep question ${d.id} (${d.regulation} ${d.section}): evidence ${d.evidenceTypes.join(", ")}; criteria: ${d.evaluationCriteria.join("; ")}`);
+  }
+  if (c.remediation) {
+    lines.push(`- Remediation (${c.remediation.artifactType}): ${c.remediation.summary}`);
+    lines.push("");
+    lines.push("```yaml");
+    lines.push(c.remediation.generatedArtifact);
+    lines.push("```");
+  }
+  return lines;
 }
 
 /** The pack's key risks with per-risk coverage when mapped; a receipt older than /6 says they were not recorded. */

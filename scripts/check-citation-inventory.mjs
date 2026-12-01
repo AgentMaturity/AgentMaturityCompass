@@ -19,17 +19,12 @@ export function frameworkDisposition(table, framework, id, label) {
     ? resolved({ kind: "framework", framework, id, sourceSha256: table.source.sha256 }) : unresolved(frameworkReview);
 }
 
-export function auditCitationRows({ packId, controls }) {
-  return controls.flatMap((control) => [
-    ...control.crosswalk.map(({ framework, control: text }) => ({
-      surface: "audit-control-crosswalk", id: `${packId}/${control.id}/${framework}`, assertion: text,
-      ...unresolved(frameworkReview),
-    })),
-    ...(control.deepQuestions ?? []).map(({ id, regulation, section }) => ({
-      surface: "audit-related-question", id: `${packId}/${control.id}/${id}`, assertion: { regulation, section },
-      ...unresolved(legacyRef),
-    })),
-  ]);
+export function auditCitationRows(report, renderControl) {
+  return report.controls.map((control) => ({
+    surface: "audit-control", id: `${report.packId}/${control.id}/${control.level ?? "unanswered"}`,
+    assertion: renderControl(report, control).join("\n"),
+    ...unresolved(legacyRef),
+  }));
 }
 
 export async function collectCitationInventory() {
@@ -57,9 +52,12 @@ export async function collectCitationInventory() {
     for (const question of pack.questions) {
       if (question.regulatoryRef.trim()) advisory("station-question", `${pack.id}/${question.id}`, question.regulatoryRef);
     }
-    const report = audit.buildIndustryPackAudit({ pack, responses: {}, now: 0 });
-    for (const { surface, id, assertion, ...disposition } of auditCitationRows(report)) {
-      add(surface, id, assertion, disposition);
+    for (const level of [null, 1, 2, 3, 4, 5]) {
+      const responses = level === null ? {} : Object.fromEntries(pack.questions.map(({ id }) => [id, level]));
+      const report = audit.buildIndustryPackAudit({ pack, responses, now: 0 });
+      for (const { surface, id, assertion, ...disposition } of auditCitationRows(report, audit.renderIndustryPackAuditControlMarkdown)) {
+        add(surface, id, assertion, disposition);
+      }
     }
   }
   for (const [station, meta] of Object.entries(registry.DOMAIN_REGISTRY)) {
