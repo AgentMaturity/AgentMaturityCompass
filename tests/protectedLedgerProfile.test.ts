@@ -129,6 +129,32 @@ it.each(["prepare", "resume"])("preserves protected conversation history through
   } finally { service.disposeWithoutClosing(); }
 });
 
+it("replays a provider-bound tool call into the next protected request", async () => {
+  const root = workspace();
+  policy(root, true);
+  await encryptExistingLedger(root);
+  const service = new SessionService(root);
+  service.open({ agentId: "default", harnessVersion: "g19", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") });
+  try {
+    const systemPromptEventId = service.recordSystemPrompt("Respond to the user.").eventId;
+    service.startTurn({ trigger: "user" });
+    service.recordUserMessage(canary);
+    service.startStep();
+    const spec = { model: "claude-opus-4-8", providerId: "anthropic", encoderId: ANTHROPIC_MESSAGES_ENCODER_ID,
+      encoderVersion: 1, params: { max_tokens: 1024 }, systemPromptEventId,
+      tools: [{ name: "lookup", description: "Find an item", parameters: { type: "object" } }] };
+    const first = prepareRequest(service, spec);
+    service.recordToolCall({ toolCallId: "call-1", toolName: "lookup", dispatch: "native", parentToken: null, args: "{}",
+      providerName: { version: 1, wireName: "lookup", headerEventId: first.headerEventId, encoderId: spec.encoderId, encoderVersion: 1 } });
+    service.recordToolResult({ toolCallId: "call-1", outcome: "OK", exitCode: 0, timedOut: false, denied: false, content: "found" });
+    service.endStep({ stopReason: "tool_use", usage: { inputTokens: 10, outputTokens: 10, cacheRead: 0, cacheWrite: 0 } });
+    service.startStep();
+    const inspect = vi.fn(request => expect(JSON.stringify(request)).toContain("call-1"));
+    prepareRequest(service, { ...spec, assertRequest: inspect });
+    expect(inspect).toHaveBeenCalledOnce();
+  } finally { service.disposeWithoutClosing(); }
+});
+
 it("authenticates and streams protected committed rows before projecting their content", async () => {
   const root = workspace();
   policy(root, true);

@@ -312,7 +312,7 @@ function assembleRequestSources(input: RequestSourceInput,
   const opened = input.events.map(row => evidenceWithOpenedMetadata(input.workspace, row));
   const byId = new Map(opened.map((event) => [event.id, event] as const));
 
-  const cutoffIndex = input.events.findIndex((event) => event.id === input.projectionCutoffEventId);
+  const cutoffIndex = opened.findIndex((event) => event.id === input.projectionCutoffEventId);
   if (cutoffIndex === -1) {
     return failure("unreconstructable", `projection cutoff event ${input.projectionCutoffEventId} is not in this session`, notes);
   }
@@ -455,7 +455,7 @@ function assembleRequestSources(input: RequestSourceInput,
     if ((part.kind === "thinking" || part.kind === "tool_use") && producer !== undefined && part.gemini === undefined) part = { ...part, producer };
     if (ruleTwo !== null && part.kind === "thinking") {
       // HP-53: a current-turn Anthropic thinking block goes back with its recorded signature or data, never re-derived.
-      const replay = replayedAnthropicThinking(ruleTwo, { row, role: entry.role, entrySha256: entry.part.sha256, bytes, events: input.events });
+      const replay = replayedAnthropicThinking(ruleTwo, { row, role: entry.role, entrySha256: entry.part.sha256, bytes, events: opened });
       if (replay !== null && "error" in replay) return failure("evidence-inconsistent", replay.error, notes);
       if (replay !== null) {
         part = { ...part, anthropic: replay.anthropic };
@@ -478,7 +478,7 @@ function assembleRequestSources(input: RequestSourceInput,
         const offeredRow = header?.toolSchemaEventId ? byId.get(header.toolSchemaEventId) : undefined;
         if (!original || original.event_type !== "request/header" || !header || !offeredRow || offeredRow.event_type !== "request/tools"
             || providerName.version !== 1 || providerName.encoderId !== header.encoderId || providerName.encoderVersion !== header.encoderVersion
-            || input.events.indexOf(offeredRow) >= input.events.indexOf(original) || input.events.indexOf(original) >= input.events.indexOf(row)
+            || opened.indexOf(offeredRow) >= opened.indexOf(original) || opened.indexOf(original) >= opened.indexOf(row)
             || offeredRow.payload_sha256 !== header.toolSchemaSha256 || sha256Hex(bytes) !== row.payload_sha256
             || row.event_type !== "tool/call" || entry.role !== "assistant") {
           return failure("evidence-inconsistent", "Aliased historical call lacks its original signed request and offered schema", notes);
@@ -499,7 +499,7 @@ function assembleRequestSources(input: RequestSourceInput,
     if ("gemini" in part && part.gemini !== undefined) {
       const original = byId.get(part.gemini.headerEventId), header = original && parseRequestHeaderMeta(original.meta_json);
       if (!original || original.event_type !== "request/header" || !header || header.encoderId !== "gemini-generate-content" || ![1, 2].includes(header.encoderVersion)
-          || header.model !== input.model || input.events.indexOf(original) >= input.events.indexOf(row)
+          || header.model !== input.model || opened.indexOf(original) >= opened.indexOf(row)
           || sha256Hex(bytes) !== row.payload_sha256 || entry.part.sha256 !== row.payload_sha256) {
         return failure("evidence-inconsistent", "Gemini replay does not resolve to its original earlier request, model and payload", notes);
       }
@@ -507,7 +507,7 @@ function assembleRequestSources(input: RequestSourceInput,
       if (part.kind === "tool_use") {
         const offeredRow = header.toolSchemaEventId === null ? undefined : byId.get(header.toolSchemaEventId);
         if (!offeredRow || offeredRow.event_type !== "request/tools" || offeredRow.payload_sha256 !== header.toolSchemaSha256
-            || input.events.indexOf(offeredRow) >= input.events.indexOf(original)) return failure("evidence-inconsistent", "Gemini call has no original offered schema commitment", notes);
+            || opened.indexOf(offeredRow) >= opened.indexOf(original)) return failure("evidence-inconsistent", "Gemini call has no original offered schema commitment", notes);
         const offeredBytes = readInto(offeredRow); if (!Buffer.isBuffer(offeredBytes)) return offeredBytes;
         const offered = parseToolSchemas(offeredBytes), providerName = metaOf(row).providerName as Record<string, unknown> | undefined;
         if (!offered || sha256Hex(offeredBytes) !== offeredRow.payload_sha256 || !providerName || providerName.version !== 1
@@ -529,14 +529,14 @@ function assembleRequestSources(input: RequestSourceInput,
         const original = typeof providerName?.headerEventId === "string" ? byId.get(providerName.headerEventId) : undefined;
         const header = original && parseRequestHeaderMeta(original.meta_json);
         if (!original || original.event_type !== "request/header" || !header || header.encoderId !== "ollama-chat" || header.encoderVersion !== 1
-            || header.model !== input.model || input.events.indexOf(original) >= input.events.indexOf(row)
+            || header.model !== input.model || opened.indexOf(original) >= opened.indexOf(row)
             || row.event_type !== "tool/call" || entry.role !== "assistant" || sha256Hex(bytes) !== row.payload_sha256 || entry.part.sha256 !== row.payload_sha256
             || providerName?.version !== 1 || providerName.encoderId !== header.encoderId || providerName.encoderVersion !== header.encoderVersion) {
           return failure("evidence-inconsistent", "Ollama replay does not resolve to its original earlier request, model and signed payload", notes);
         }
         const offeredRow = header.toolSchemaEventId === null ? undefined : byId.get(header.toolSchemaEventId);
         if (!offeredRow || offeredRow.event_type !== "request/tools" || offeredRow.payload_sha256 !== header.toolSchemaSha256
-            || input.events.indexOf(offeredRow) >= input.events.indexOf(original)) {
+            || opened.indexOf(offeredRow) >= opened.indexOf(original)) {
           return failure("evidence-inconsistent", "Ollama call lacks its original offered schema commitment", notes);
         }
         const offeredBytes = readInto(offeredRow); if (!Buffer.isBuffer(offeredBytes)) return offeredBytes;
