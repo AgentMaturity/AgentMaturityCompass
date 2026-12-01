@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import YAML from "yaml";
+import { balanceTestShards } from "../scripts/lib/ci-test-sequencer.js";
 
 type Step = { name?: string; run?: string; uses?: string; if?: string; "continue-on-error"?: boolean | string;
   env?: Record<string, string>; with?: Record<string, unknown> };
@@ -151,6 +152,17 @@ describe("CI workflow contract (P0-33)", () => {
     const unmerged = parse();
     unmerged.jobs["build-test"]!.steps = unmerged.jobs["build-test"]!.steps.filter(step => !/--merge-reports/.test(step.run ?? ""));
     expect(ciWorkflowFailures(unmerged)).toContain("build-test does not require the full test suite");
+  });
+
+  test("distributes historically slow files and includes new files exactly once", () => {
+    const slowFiles = ["tests/cliClaimLabels.e2e.test.ts", "tests/keys/atomicRotation.test.ts", "tests/evolve/evolveLoop.test.ts"];
+    const files = [...slowFiles, ...Array.from({ length: 400 }, (_, i) => `tests/new-${i}.test.ts`)];
+    const shards = balanceTestShards(files, 8, path => path);
+    expect(shards).toHaveLength(8);
+    expect(shards.every(shard => shard.length > 0)).toBe(true);
+    expect(shards.flat().sort()).toEqual([...files].sort());
+    expect(new Set(slowFiles.map(file => shards.findIndex(shard => shard.includes(file)))).size).toBe(slowFiles.length);
+    expect(balanceTestShards([...files].reverse(), 8, path => path)).toEqual(shards);
   });
 
   test("dropping the Darwin test files or the packed install from release-gate fails the contract", () => {
