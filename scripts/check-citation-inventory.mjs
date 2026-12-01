@@ -19,6 +19,19 @@ export function frameworkDisposition(table, framework, id, label) {
     ? resolved({ kind: "framework", framework, id, sourceSha256: table.source.sha256 }) : unresolved(frameworkReview);
 }
 
+export function auditCitationRows({ packId, controls }) {
+  return controls.flatMap((control) => [
+    ...control.crosswalk.map(({ framework, control: text }) => ({
+      surface: "audit-control-crosswalk", id: `${packId}/${control.id}/${framework}`, assertion: text,
+      ...unresolved(frameworkReview),
+    })),
+    ...(control.deepQuestions ?? []).map(({ id, regulation, section }) => ({
+      surface: "audit-related-question", id: `${packId}/${control.id}/${id}`, assertion: { regulation, section },
+      ...unresolved(legacyRef),
+    })),
+  ]);
+}
+
 export async function collectCitationInventory() {
   const [industry, audit, classifier, global, rubric, registry, modules, cross, maps, controls, loader, refs, regulatory, citation, euScore, readiness] =
     await Promise.all([
@@ -43,6 +56,10 @@ export async function collectCitationInventory() {
     for (const [index, text] of pack.complianceFrameworks.entries()) advisory("station-framework", `${pack.id}/${index}`, text);
     for (const question of pack.questions) {
       if (question.regulatoryRef.trim()) advisory("station-question", `${pack.id}/${question.id}`, question.regulatoryRef);
+    }
+    const report = audit.buildIndustryPackAudit({ pack, responses: {}, now: 0 });
+    for (const { surface, id, assertion, ...disposition } of auditCitationRows(report)) {
+      add(surface, id, assertion, disposition);
     }
   }
   for (const [station, meta] of Object.entries(registry.DOMAIN_REGISTRY)) {

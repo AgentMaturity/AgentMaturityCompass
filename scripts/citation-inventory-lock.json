@@ -3,6 +3,14 @@
     "count": 36,
     "sha256": "7e0e64303f5a0453ec524aad15c1fecdfb26dcea4b6bd78cc026bd720d01eb12"
   },
+  "audit-control-crosswalk": {
+    "count": 3615,
+    "sha256": "5647ae0eeef599699c28eaf26aabffa4b422655040d0baeffe65257ef19ca12d"
+  },
+  "audit-related-question": {
+    "count": 289,
+    "sha256": "6b4259006e6b30900f748f8db7aed6e3f15aaef893c3e64b0fc841a6d8b9805f"
+  },
   "built-in-mapping": {
     "count": 169,
     "sha256": "237e1808cb4eedfd54947c03a0825377cb092f91f8da20eb60c2efe8c74a8fb6"

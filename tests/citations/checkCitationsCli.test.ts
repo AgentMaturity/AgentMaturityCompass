@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main, RULES } from "../../scripts/check-citations.mjs";
-import { frameworkDisposition, inventoryLock, inventoryProblems } from "../../scripts/check-citation-inventory.mjs";
+import { auditCitationRows, frameworkDisposition, inventoryLock, inventoryProblems } from "../../scripts/check-citation-inventory.mjs";
 import { FRAMEWORK_REFERENCE_TABLES } from "../../src/compliance/citations/frameworkIds.js";
 import { CITATION_RULES } from "../../src/compliance/citations/lint.js";
+import { buildIndustryPackAudit, INDUSTRY_PACK_AUDIT_ANCHORS } from "../../src/domains/industryPackAudit.js";
+import { listIndustryPacks } from "../../src/domains/industryPacks.js";
 
 type Finding = { rule: string; file: string; location: string; message: string; zeroTolerance: boolean };
 const dirs: string[] = [];
@@ -122,6 +124,34 @@ describe("release citation inventory", () => {
   it("rejects duplicate assertion identity and an unregistered surface", () => {
     expect(() => inventoryLock([candidate, candidate])).toThrow("duplicate citation assertion");
     expect(inventoryProblems([candidate, { ...candidate, surface: "new-export" }], locked)).toHaveLength(1);
+  });
+
+  const buildFarmAudit = (changeDimension = false) => {
+    const pack = listIndustryPacks().find(({ id }) => id === "farm-to-fork")!;
+    const questions = changeDimension
+      ? pack.questions.map((q) => q.id === "ENV-FF-1" ? { ...q, dimension: "privacy" } : q)
+      : pack.questions;
+    return buildIndustryPackAudit({ pack: { ...pack, questions }, responses: {}, now: 0 });
+  };
+
+  it("rejects a changed citation on an emitted related question", () => {
+    const report = buildFarmAudit();
+    const lock = inventoryLock(auditCitationRows(report));
+    const citation = report.controls.find(({ deepQuestions }) => deepQuestions?.length)!.deepQuestions![0]!;
+    citation.section += " (changed)";
+    expect(inventoryProblems(auditCitationRows(report), lock)).toEqual([
+      expect.stringContaining("inventory drift: audit-related-question"),
+    ]);
+  });
+
+  it("rejects a different existing anchor assigned to a shipped audit control", () => {
+    const rows = auditCitationRows(buildFarmAudit());
+    const changed = auditCitationRows(buildFarmAudit(true));
+    const reassigned = changed.find(({ id }) => id === "farm-to-fork/ENV-FF-1/EU AI Act")!;
+    expect(INDUSTRY_PACK_AUDIT_ANCHORS.map(({ euAiAct }) => euAiAct)).toContain(reassigned.assertion);
+    expect(inventoryProblems(changed, inventoryLock(rows))).toEqual([
+      expect.stringContaining("inventory drift: audit-control-crosswalk"),
+    ]);
   });
 
   it("does not resolve a known identifier with the wrong meaning, or an unsupported identifier", () => {
