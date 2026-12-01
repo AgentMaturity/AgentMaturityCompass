@@ -21,7 +21,7 @@ import { vaultStatus } from "../../vault/vault.js";
 import { inCheckPass } from "../../utils/checkPass.js";
 import { pinProtectedLedger, protectedLedgerEnabled } from "../../ledger/encryption/protectedProfile.js";
 import { assertStorageAdmission } from "../../residency/checkEgress.js";
-import { isLegacyLedgerBlob, readSealedLegacyBlob } from "../../ledger/encryption/legacyBlob.js";
+import { isLegacyLedgerBlob, readSealedLegacyBlob, sealedLegacyBlobMetadata } from "../../ledger/encryption/legacyBlob.js";
 
 const blobIdRegex = /^blob_[a-z2-7]{26}$/;
 const blobEnvelopeOverhead = blobMagicV1().length + 4 + 12 + 32 + 32 + 4 + 16;
@@ -356,6 +356,10 @@ export function loadBlobMetadata(workspace: string, payloadPath: string): {
   keyVersion: number | null;
   encryptedBytes: number;
 } {
+  if (protectedLedgerEnabled(workspace) && isLegacyLedgerBlob(payloadPath)) {
+    const meta = sealedLegacyBlobMetadata(workspace, payloadPath, loadOpsPolicy(workspace).opsPolicy.retention.maxBlobBytes);
+    return { ...meta, encrypted: true, blobId: null, keyVersion: null };
+  }
   const read = readLegacyOrEncryptedBlob(workspace, payloadPath);
   if (!read.encrypted || !read.blobId) {
     return {

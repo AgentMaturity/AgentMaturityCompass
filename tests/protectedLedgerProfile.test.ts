@@ -28,6 +28,7 @@ import { prepareRequest } from "../src/llm/request/prepareRequest.js";
 import { ANTHROPIC_MESSAGES_ENCODER_ID } from "../src/llm/request/anthropicMessagesEncoder.js";
 import { resumeSession } from "../src/session/sessionResume.js";
 import { writeRetentionSegment } from "../src/ops/retention/retentionArchive.js";
+import { verifyBlobStore } from "../src/storage/blobs/blobVerify.js";
 
 const canary = "G19 local canary: sensitive evidence";
 const roots: string[] = [];
@@ -178,6 +179,16 @@ it("verifies a signed retention proof for a pruned encrypted inline payload", as
     ledger.pruneEventPayloadColumns([row.id], Date.now());
   } finally { ledger.close(); }
   expect(verifyLedgerIntegrity(root, { trust: workspaceSelfTrust(root) }).chain.errors).toEqual([]);
+});
+
+it("verifies legacy blob locators after they are sealed by protected migration", async () => {
+  const root = workspace();
+  policy(root, false);
+  const row = record(root, "legacy-blob", false);
+  expect(row.canonical_payload_path).toMatch(/[a-f0-9]{64}\.txt$/);
+  policy(root, true);
+  await encryptExistingLedger(root);
+  expect(verifyBlobStore(root, { trust: workspaceSelfTrust(root) })).toMatchObject({ ok: true, errors: [], checkedBlobRefs: 1 });
 });
 
 it("rejects clear-to-clear metadata edits and malformed markers before the one permitted transition", async () => {
