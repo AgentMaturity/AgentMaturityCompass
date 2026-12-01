@@ -8,12 +8,7 @@
 **Version:** 1.0  
 **Date:** 2026-03-14  
 **Repository:** https://github.com/AgentMaturity/AgentMaturityCompass  
-**License:** ⚠️ UNRESOLVED — this document says Apache 2.0 while the repository
-ships MIT (`LICENSE`, `package.json`). Licensing a specification separately from
-its implementation is a legitimate choice, but it has to be a stated one: as it
-stands a reader cannot tell whether this is deliberate or an error. Until the
-owner confirms, treat the repository licence (MIT) as authoritative for
-everything in this repo, including this document.
+**License:** MIT (matching the repository [`LICENSE`](../LICENSE) and `package.json`; an earlier revision listed Apache 2.0).
 
 ---
 
@@ -986,4 +981,4 @@ Full API reference: `docs/API_REFERENCE.md`. OpenAPI spec: `api/openapi.yaml`.
 
 ---
 
-*This document is the authoritative specification for AMC v1.0. Implementation questions should reference the source code in `src/` as the ground truth. Discrepancies between this specification and the reference implementation should be filed as issues at the project repository.*
+*Historical document: superseded by the AMC Core Spec 1.0 draft in [`spec/`](../spec/README.md). Implementation questions should reference the source code in `src/` and the generated schemas in `spec/schemas/` as the ground truth.*

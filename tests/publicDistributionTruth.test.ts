@@ -294,10 +294,9 @@ describe("truthful public distribution and brand contract", () => {
     expect(workflow).toContain("npm run package:desktop");
     expect(workflow).toContain("npm run package:desktop:verify");
     expect(workflow).toContain("dist/release-assets/SHA256SUMS");
-    expect(workflow).toContain("actions/upload-artifact@v7");
-    expect(workflow).toContain("actions/download-artifact@v8");
-    expect(workflow).not.toContain("actions/upload-artifact@v4");
-    expect(workflow).not.toContain("actions/download-artifact@v4");
+    expect(workflow).toMatch(/actions\/upload-artifact@[0-9a-f]{40} # v7\b/);
+    expect(workflow).toMatch(/actions\/download-artifact@[0-9a-f]{40} # v8\b/);
+    expect(workflow).not.toMatch(/actions\/(?:upload|download)-artifact@[^\n]+ # v4\b/);
     // P0-34: a tag push is the only trigger; no dispatch input may choose what is released.
     expect(workflow).not.toContain("workflow_dispatch:");
     expect(workflow).toContain("AMC_RELEASE_TAG: ${{ github.ref_name }}");

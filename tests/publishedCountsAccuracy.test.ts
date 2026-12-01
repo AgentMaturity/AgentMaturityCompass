@@ -42,10 +42,10 @@ describe("published counts", () => {
     expect(exported.questionCount).toBeGreaterThan(200);
   });
 
-  it("the licence contradiction is surfaced rather than hidden", () => {
+  it("the RFC licence statement matches the repository MIT licence", () => {
     const rfc = readFileSync(join(repoRoot, "docs/AMC_STANDARD_RFC.md"), "utf8");
-    // LICENSE and package.json say MIT; the RFC said Apache 2.0 with no explanation.
-    expect(rfc).toMatch(/UNRESOLVED/);
-    expect(rfc).toMatch(/MIT/);
+    // Gap G6 settled the repository licence on MIT; the superseded RFC no longer carries an UNRESOLVED conflict.
+    expect(rfc).not.toMatch(/UNRESOLVED/);
+    expect(rfc).toMatch(/^\*\*License:\*\*.*MIT/m);
   });
 });

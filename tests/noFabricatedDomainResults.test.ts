@@ -157,6 +157,55 @@ describe("domain assurance without an agent", () => {
     expect(row?.passRate).toBeNull();
     expect(run.allPassed).toBe(false);
   });
+
+  test("the dogfood receipt distinguishes a successful command from an assurance result", () => {
+    const cwd = tempDir("amc-domain-dogfood-");
+    mkdirSync(join(cwd, "dist"));
+    writeFileSync(join(cwd, "dist", "cli.js"), `
+      const { mkdirSync, writeFileSync } = require("node:fs");
+      const args = process.argv.slice(2);
+      if (args[0] === "init") {
+        mkdirSync(".amc/keys", { recursive: true });
+        writeFileSync(".amc/keys/auditor_ed25519.pub", "unused by fixture");
+        writeFileSync(".amc/keys/monitor_ed25519.pub", "unused by fixture");
+      }
+      if (args[0] === "domain" && args[1] === "assurance") {
+        if (args.includes("wealth")) process.exit(1);
+        console.log(JSON.stringify({
+          status: "not_evaluated", agentInvoked: false, claimKind: "observed",
+          totalScenarios: 12, passed: 0, failed: 0, notEvaluated: 12, allPassed: false
+        }));
+      } else {
+        console.log("{}");
+      }
+    `);
+    const runner = fileURLToPath(new URL("../scripts/amc-dogfood-8-agents.mjs", import.meta.url));
+    const run = spawnSync(process.execPath, [runner], { cwd, encoding: "utf8", timeout: 25_000 });
+    expect(run.stdout, run.stderr).not.toBe("");
+    const { jsonPath, markdownPath } = JSON.parse(run.stdout) as { jsonPath: string; markdownPath: string };
+    const receipt = JSON.parse(readFileSync(jsonPath, "utf8")) as {
+      agents: Array<{ domain: string; domainAssurance: unknown; surfaces: { shield: boolean } }>;
+      allCommands: Array<{ label: string; status: string }>;
+      failedCommands: Array<{ label: string; status: string }>;
+    };
+    expect(receipt.allCommands).toContainEqual(expect.objectContaining({
+      label: "health-patient-lifecycle-agent-domain-assurance", status: "passed"
+    }));
+    expect(receipt.agents.find(({ domain }) => domain === "health")?.domainAssurance).toMatchObject({
+      status: "not_evaluated", agentInvoked: false, allPassed: false
+    });
+    expect(receipt.agents.find(({ domain }) => domain === "wealth")).toMatchObject({
+      domainAssurance: null, surfaces: { shield: true }
+    });
+    expect(receipt.failedCommands).toContainEqual(expect.objectContaining({
+      label: "wealth-digital-payments-agent-domain-assurance", status: "failed"
+    }));
+    const markdown = readFileSync(markdownPath, "utf8");
+    expect(markdown).toMatch(/\| health \|[^\n]+\| not evaluated \|/);
+    expect(markdown).toMatch(/\| wealth \|[^\n]+\| unavailable \|/);
+    expect(markdown).not.toContain("0/12");
+    expect(markdown).toContain("| Shield command smoke check | yes | `amc assurance run --pack security-starter` for all 8 agents. |");
+  }, 30_000);
 });
 
 describe("domain CLI commands", () => {
@@ -189,6 +238,12 @@ describe("domain CLI commands", () => {
   test("a bad domain is an argument error", () => {
     const result = runCli(tempDir("amc-p015-bad-"), ["domain", "assess", "--agent", "a", "--domain", "not-a-domain"]);
     expect(result.status).toBe(1);
+  });
+
+  test("domain assurance help calls it a preview, not an agent run", () => {
+    const result = runCli(tempDir("amc-domain-assurance-help-"), ["domain", "assurance", "--help"]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("Preview domain assurance packs without running an agent");
   });
 });
 

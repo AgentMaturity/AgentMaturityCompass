@@ -4,6 +4,8 @@ export default defineConfig({
   test: {
     environment: "node",
     testTimeout: 30_000,
+    // Setup hooks that initialise a workspace exceed Vitest's 10 s default on a loaded CI shard.
+    hookTimeout: 30_000,
     include: ["tests/**/*.test.ts"],
     globalSetup: ["tests/setup/repoWorkspaceGuard.global.ts"],
     setupFiles: ["tests/setup/vaultPassphrase.ts", "tests/setup/guardWorkspace.ts", "tests/setup/repoWorkspaceGuard.ts"],
