@@ -319,6 +319,40 @@ export function renderGroupedHelp(program: Command): string {
   ].join("\n");
 }
 
+const HELP_PROFILES = {
+  core: {
+    title: "Set up AMC and connect an agent",
+    paths: ["up", "login status", "connect", "agent-loop chat", "doctor", "user init"]
+  },
+  operations: {
+    title: "Operate and maintain an AMC workspace",
+    paths: ["status", "down", "connect hooks health", "evidence verify", "backup create", "backup verify", "backup restore"]
+  },
+  audit: {
+    title: "Review evidence and compliance",
+    paths: ["quickscore", "report", "domain pack list", "compliance report", "audit binder create", "audit binder verify", "verify all"]
+  }
+};
+
+export type HelpProfileName = keyof typeof HELP_PROFILES;
+export const helpProfileNames = Object.keys(HELP_PROFILES);
+
+export function renderHelpProfile(program: Command, name: HelpProfileName): string {
+  const { title, paths } = HELP_PROFILES[name];
+  const descriptions = new Map(buildCommandInventory(program).map(({ path, description }) => [path, description]));
+  const rows = paths.flatMap((path) => {
+    const description = descriptions.get(path);
+    return description === undefined ? [] : [formatHelpRow(path, description)];
+  });
+  return [
+    `AMC help profile: ${name} — ${title}`,
+    "",
+    ...rows,
+    "",
+    "For details, run amc help <command>. For the full list, run amc --help --all."
+  ].join("\n");
+}
+
 export type CompletionShell = "bash" | "zsh" | "fish";
 
 export const completionShells: CompletionShell[] = ["bash", "zsh", "fish"];
