@@ -64,7 +64,7 @@ test.describe("AMC Playground brand shell", () => {
   });
 
   test("the skip link lands on the lab itself", async ({ page }) => {
-    // The lab's main is not focusable itself; the skip link moves the keyboard past the header, so the next Tab is inside it.
+    // The skip link moves the keyboard to the lab's main, so the next Tab is inside it.
     await page.keyboard.press("Tab");
     await expect(page.locator(".skip-link")).toBeFocused();
     await page.keyboard.press("Enter");

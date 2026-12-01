@@ -253,10 +253,10 @@
 
   <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.34.0/swagger-ui-bundle.js" integrity="sha384-9Td7MKiIr2S83E1kZyyVi8KdJw/S8CpAvu0llLyMeg0xq/hDGiZJfVn0fV4llCmK" crossorigin="anonymous"></script>
   <script>
-    let ui;
-    function initSwagger(baseUrl) {
+    let ui, specUrl;
+    function initSwagger(url) {
       ui = SwaggerUIBundle({
-        url: 'openapi.yaml',
+        url: url || 'openapi.yaml',
         dom_id: '#swagger-ui',
         presets: [SwaggerUIBundle.presets.apis, SwaggerUIBundle.SwaggerUIStandalonePreset],
         layout: 'BaseLayout',
@@ -276,27 +276,17 @@
     }
     function updateBaseUrl() {
       const val = document.getElementById('baseUrl').value.trim();
-      if (val) {
-        // Reinitialize with new base URL by modifying spec
-        fetch('openapi.yaml')
-          .then(r => r.text())
-          .then(txt => {
-            const modified = txt.replace(/url:\s*http:\/\/localhost:3000\/api/, 'url: ' + val);
-            const blob = new Blob([modified], {type: 'text/yaml'});
-            const url = URL.createObjectURL(blob);
-            ui = SwaggerUIBundle({
-              url: url,
-              dom_id: '#swagger-ui',
-              presets: [SwaggerUIBundle.presets.apis, SwaggerUIBundle.SwaggerUIStandalonePreset],
-              layout: 'BaseLayout',
-              deepLinking: true,
-              defaultModelsExpandDepth: -1,
-              docExpansion: 'list',
-              filter: true,
-              onComplete: labelFilter
-            });
-          });
-      }
+      if (!val) return;
+      // Show the document with the typed address as its first server. If the document cannot be read here
+      // (opened from a file, or a failed download), show it as published instead of a blank page.
+      fetch('openapi.yaml')
+        .then(r => { if (!r.ok) throw new Error('openapi.yaml: HTTP ' + r.status); return r.text(); })
+        .then(txt => {
+          if (specUrl) URL.revokeObjectURL(specUrl);
+          specUrl = URL.createObjectURL(new Blob([txt.replace(/url:\s*http:\/\/localhost:3000\/api/, 'url: ' + val)], {type: 'text/yaml'}));
+          initSwagger(specUrl);
+        })
+        .catch(() => initSwagger());
     }
     // Show the routes against the address a local Studio really uses (amc up prints it), not the spec's first server.
     updateBaseUrl();
