@@ -1,9 +1,11 @@
+import assert from "node:assert/strict";
 import { describe, expect, test } from "vitest";
 import {
   getDomainPackQuestions,
   listDomainPacks,
   scoreDomainPack,
-  type DomainPack
+  type DomainPack,
+  type DomainPackAssessment
 } from "../src/score/domainPacks.js";
 
 function scoreAllAtLevel(pack: DomainPack, level: number) {
@@ -11,7 +13,9 @@ function scoreAllAtLevel(pack: DomainPack, level: number) {
   for (const question of getDomainPackQuestions(pack)) {
     answers[question.id] = level;
   }
-  return scoreDomainPack(pack, answers);
+  const result = scoreDomainPack(pack, answers as DomainPackAssessment);
+  assert.ok(result);
+  return result;
 }
 
 describe("domain packs", () => {
@@ -82,5 +86,10 @@ describe("domain packs", () => {
 
   test("an answer outside 1-5 is refused, not clamped", () => {
     expect(() => scoreAllAtLevel("health", 6)).toThrow(RangeError);
+  });
+
+  test("a partial rubric has no display score or gap verdict", () => {
+    const firstId = getDomainPackQuestions("health")[0]!.id;
+    expect(scoreDomainPack("health", { [firstId]: 5 } as DomainPackAssessment)).toBeNull();
   });
 });

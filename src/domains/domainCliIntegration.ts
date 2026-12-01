@@ -134,7 +134,7 @@ export function assessDomainForAgent(params: { agentId: string; domain: Domain }
       ...common, reasons: [EXAMPLE_REASON], claimKind: envelope.claimKind, statusDimensions: envelope.statusDimensions,
       base: { status: "not_evaluated", runId: null, claimKind: null, statusDimensions: null, reasons: [EXAMPLE_REASON] },
       domainRubric: { status: "not_evaluated", reasons: [EXAMPLE_REASON] },
-      banner: EXAMPLE_BANNER, input, result: assessDomain(input)
+      banner: EXAMPLE_BANNER, input, result: assessDomain(input) ?? undefined
     };
   }
   const evidence = loadDomainEvidence(params.workspace ?? process.cwd(), agentId, now);

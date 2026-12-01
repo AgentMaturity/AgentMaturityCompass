@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -5,6 +6,7 @@ import { join } from "node:path";
 import { Command } from "commander";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { buildExampleDomainInput } from "../src/claims/eligibility/exampleMode.js";
 import { registerDomainProductCliCommands } from "../src/cli-domain-product-commands.js";
 import { assessDomain } from "../src/domains/domainAssessmentEngine.js";
 import { buildDomainReport } from "../src/domains/domainReportBuilder.js";
@@ -38,7 +40,9 @@ describe("library results carry the content status", () => {
   });
 
   test("the domain report and its EU AI Act section", () => {
-    const report = buildDomainReport(assessDomain({ agentId: "a", domain: "health", baseScores: {}, domainQuestionScores: {} }));
+    const assessment = assessDomain(buildExampleDomainInput("a", "health"));
+    assert.ok(assessment);
+    const report = buildDomainReport(assessment);
     expect(report.euAIActClassification.contentStatus).toBe("experimental");
     const section = report.markdown.split("## EU AI Act Classification")[1]!.split("\n## ")[0]!;
     expect(section).toContain(`- Status: experimental. ${QUESTIONNAIRE_NOTICE}`);

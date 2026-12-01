@@ -27,7 +27,22 @@ export interface SelfAssessedPack {
 
 /** Validated answers in pack order; null where the question has no answer. */
 function packAnswers(pack: IndustryPack, responses: Record<string, number>): Array<Likert1to5 | null> {
-  return pack.questions.map((q) => (responses[q.id] === undefined ? null : likert(responses[q.id]!)));
+  return pack.questions.map(({ id }) => {
+    const answer = Object.hasOwn(responses, id) ? responses[id] : undefined;
+    return answer === undefined ? null : likert(answer);
+  });
+}
+
+function packWeight(pack: IndustryPack): number {
+  const weight = pack.questions.reduce((sum, q) => sum + q.weight, 0);
+  if (pack.questions.length > 0 && (!Number.isFinite(weight) || weight <= 0)) {
+    throw new RangeError("Industry pack total question weight must be finite and positive");
+  }
+  return weight;
+}
+
+function packEnvelope(pack: IndustryPack, answers: readonly Likert1to5[], now: number): ClaimEnvelope {
+  return envelopeForSelfAssessment({ producer: `industry-pack:${pack.id}`, regulated: true, answers, now });
 }
 
 /**
@@ -35,24 +50,23 @@ function packAnswers(pack: IndustryPack, responses: Record<string, number>): Arr
  * proposes no level, so its eligible level is null.
  */
 export function packSelfAssessmentEnvelope(pack: IndustryPack, responses: Record<string, number>, now: number): ClaimEnvelope {
+  packWeight(pack);
   const answers = packAnswers(pack, responses);
-  const complete = answers.every((answer) => answer !== null);
-  return envelopeForSelfAssessment({ producer: `industry-pack:${pack.id}`, regulated: true,
-    answers: complete ? answers as Likert1to5[] : [], now });
+  return packEnvelope(pack, answers.every((answer) => answer !== null) ? answers : [], now);
 }
 
 /** Validates answers as Likert 1-5 (anything else throws) and scores them through src/score/units.ts. */
 export function selfAssessPack(pack: IndustryPack, responses: Record<string, number>, now: number): SelfAssessedPack {
+  const possible = packWeight(pack);
   const answers = packAnswers(pack, responses);
   const notEvaluatedQuestionIds = pack.questions.filter((_, i) => answers[i] === null).map((q) => q.id);
-  const complete = notEvaluatedQuestionIds.length === 0;
+  const complete = possible > 0 && answers.every((answer) => answer !== null);
   let percentage: number | null = null;
   if (complete) {
-    const possible = pack.questions.reduce((sum, q) => sum + q.weight, 0);
     const earned = pack.questions.reduce((sum, q, i) => sum + q.weight * likertToPercent(answers[i]!), 0);
-    percentage = possible > 0 ? Math.round(earned / possible) : 0;
+    percentage = Math.round(earned / possible);
   }
-  const envelope = packSelfAssessmentEnvelope(pack, responses, now);
+  const envelope = packEnvelope(pack, complete ? answers : [], now);
   return {
     answers,
     notEvaluatedQuestionIds,
