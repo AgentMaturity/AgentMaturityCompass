@@ -18,6 +18,7 @@ import { nativeMcpLaunchInput } from "../src/mcp/nativeMcpStdioLaunch.js";
 import { openActionJournal } from "../src/actions/actionJournal.js";
 import { approvalRequestBindingDigest } from "../src/approvals/approvalChainStore.js";
 import { createApprovalForIntent, decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
+import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
 import { gateToolCallsOnApproval } from "../src/agent/approvalGate.js";
 import { initProcessorRegistry } from "../src/dataflow/processorRegistry.js";
@@ -676,6 +677,7 @@ describe("native MCP configuration admission", () => {
   test("mixed reviewed servers retain their own approval classes and changed second bytes refuse all review", async () => {
     const fixture = setup({ tools: [tool()] });
     permitAgentActions(fixture.workspace, "default");
+    initApprovalPolicy(fixture.workspace);
     const secondName = nativeMcpToolName("second", "lookup");
     const config = loadToolsConfig(fixture.workspace);
     initToolsConfig(fixture.workspace, { ...config, tools: { ...config.tools, allowedTools: [...config.tools.allowedTools,
