@@ -1,9 +1,12 @@
+import * as childProcess from "node:child_process";
+import * as fs from "node:fs";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkFsTarget, executeFsWrite } from "../src/toolhub/toolhubExecutors/fs.js";
 import { pathAllowedByPatterns } from "../src/toolhub/toolhubValidators.js";
+import { toolhubFailureOutcome } from "../src/toolhub/toolhubJournal.js";
 import { runPinnedHelper } from "../src/tools/builtin/pinnedWriteHelper.js";
 import { DefiniteFailureError } from "../src/tools/toolTypes.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -12,6 +15,11 @@ vi.mock("../src/tools/builtin/pinnedWriteHelper.js", async importOriginal => {
   const real = await importOriginal<typeof import("../src/tools/builtin/pinnedWriteHelper.js")>();
   return { ...real, runPinnedHelper: vi.fn(real.runPinnedHelper) };
 });
+
+vi.mock("node:child_process", { spy: true });
+vi.mock("node:fs", { spy: true });
+
+const { linkSync: actualLink, renameSync: actualRename } = await vi.importActual<typeof fs>("node:fs");
 
 let workspace: string, path: string;
 let root: { path: string; dev: string; ino: string };
@@ -147,12 +155,109 @@ it("simulates without starting a helper or making missing directories", () => {
   expect(existsSync(join(workspace, "missing"))).toBe(false);
 });
 
-it("uses the in-process write on the Windows branch", () => {
+describe.skipIf(process.platform !== "linux")("simulated Windows ToolHub write (Linux filesystem)", () => {
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-  try {
+  const entries = () => fs.readdirSync(join(workspace, "out"));
+  const restricted = "D:P(A;;FA;;;OW)";
+  const definite = (error: unknown) => {
+    expect(error).toBeInstanceOf(DefiniteFailureError);
+    expect(toolhubFailureOutcome("fs.write", error))
+      .toMatchObject({ state: "completed", effect: "not_applied", reasonCode: "definite_failure" });
+    throw error;
+  };
+
+  function mockAcl(options: { denyStage?: boolean; changedAcl?: boolean; changeFile?: boolean } = {}) {
+    const acls = new Map<string, string>();
+    const acl = vi.spyOn(childProcess, "spawnSync").mockImplementation((_program, _args, spawnOptions) => {
+      const env = spawnOptions?.env!;
+      const stage = env.AMC_TOOLHUB_ACL_TEMP;
+      if (stage) {
+        expect(readFileSync(path, "utf8")).toBe("old");
+        if (options.denyStage) return { status: 1, stdout: "" } as never;
+        acls.set(stage, restricted);
+        writeFileSync(stage, spawnOptions?.input as Buffer, { flag: "wx" });
+        if (options.changeFile) writeFileSync(path, "concurrent writer");
+      }
+      return { status: 0, stdout: options.changedAcl && !stage ? "D:P(A;;FA;;;SY)" : restricted } as never;
+    });
+    return { acls, acl };
+  }
+
+  beforeEach(() => {
     Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+    vi.clearAllMocks();
+  });
+  afterEach(() => {
+    Object.defineProperty(process, "platform", platform);
+  });
+
+  it("publishes a complete create without replacing a late arrival", () => {
+    const publish = vi.spyOn(fs, "linkSync");
+    const checkedPublish = vi.fn<typeof fs.linkSync>((stage, target) => {
+      expect(target).toBe(path);
+      expect(existsSync(path)).toBe(false);
+      expect(readFileSync(stage, "utf8")).toBe("ok");
+      actualLink(stage, target);
+    });
+    publish.mockImplementationOnce(checkedPublish);
     expect(write("ok")).toEqual({ output: `WROTE ${path}`, bytes: 2 });
     expect(readFileSync(path, "utf8")).toBe("ok");
+    expect(checkedPublish).toHaveBeenCalledOnce();
+    fs.unlinkSync(path);
+    publish.mockImplementationOnce((stage, target) => {
+      writeFileSync(path, "late");
+      actualLink(stage, target);
+    });
+    expect(() => { try { write("no"); } catch (error) { definite(error); } }).toThrow(expect.objectContaining({ code: "EEXIST" }));
+    expect(readFileSync(path, "utf8")).toBe("late");
+    expect(entries()).toEqual(["note"]);
     expect(runPinnedHelper).not.toHaveBeenCalled();
-  } finally { Object.defineProperty(process, "platform", platform); }
+  });
+
+  it.each(["hard links unavailable", "flush failed"])("journals a create refusal (%s) definitely", failure => {
+    if (failure === "hard links unavailable") {
+      vi.spyOn(fs, "linkSync").mockImplementationOnce(() => { throw Object.assign(new Error(failure), { code: "ENOTSUP" }); });
+    } else {
+      vi.spyOn(fs, "fsyncSync").mockImplementationOnce(() => { throw new Error(failure); });
+    }
+    expect(() => { try { write("no"); } catch (error) { definite(error); } }).toThrow(failure);
+    expect(entries()).toEqual([]);
+  });
+
+  it("publishes a replacement only after staging the destination DACL and rechecking it", () => {
+    writeFileSync(path, "old");
+    const { acls, acl } = mockAcl();
+    const checkedPublish = vi.fn<typeof fs.renameSync>((stage, target) => {
+      expect(acl).toHaveBeenCalledTimes(2);
+      expect(acls.get(String(stage))).toBe(restricted);
+      expect(readFileSync(stage, "utf8")).toBe("new");
+      expect(readFileSync(path, "utf8")).toBe("old");
+      actualRename(stage, target);
+    });
+    vi.spyOn(fs, "renameSync").mockImplementationOnce(checkedPublish);
+    expect(write("new")).toEqual({ output: `WROTE ${path}`, bytes: 3 });
+    expect(readFileSync(path, "utf8")).toBe("new");
+    expect(checkedPublish).toHaveBeenCalledOnce();
+    expect(entries()).toEqual(["note"]);
+  });
+
+  it.each(["denyStage", "changedAcl", "changeFile"] as const)("journals %s as a definite refusal before replacing", failure => {
+    writeFileSync(path, "old");
+    mockAcl({ [failure]: true });
+    const publish = vi.spyOn(fs, "renameSync");
+    expect(() => { try { write("new"); } catch (error) { definite(error); } }).toThrow(DefiniteFailureError);
+    expect(publish).not.toHaveBeenCalled();
+    expect(readFileSync(path, "utf8")).toBe(failure === "changeFile" ? "concurrent writer" : "old");
+    expect(entries()).toEqual(["note"]);
+  });
+
+  it("leaves a failure from an issued replacement rename unknown", () => {
+    writeFileSync(path, "old");
+    mockAcl();
+    const refused = new Error("rename failed");
+    vi.spyOn(fs, "renameSync").mockImplementationOnce(() => { throw refused; });
+    expect(() => write("new")).toThrow(refused);
+    expect(toolhubFailureOutcome("fs.write", refused)).toMatchObject({ state: "outcome_unknown", effect: null });
+    expect(entries()).toEqual(["note"]);
+  });
 });

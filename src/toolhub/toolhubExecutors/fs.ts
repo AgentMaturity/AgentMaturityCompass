@@ -1,4 +1,4 @@
-import { realpathSync, writeFileSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { dirname, relative } from "node:path";
 import { readRegularFile, regularFileStat, scanRegularFile } from "../../tools/builtin/fsRegularFile.js";
 import { commitPinnedChanges, CommitStopped, pinnedWorkspaceRoot, refuseBeforeWrite } from "../../tools/builtin/fsWritePrimitives.js";
@@ -6,6 +6,7 @@ import { isWithin, physicalPathWithMissingSuffix } from "../../utils/pathSafety.
 import { oneLineText } from "../../utils/terminalEscape.js";
 import { readBinding } from "./pinnedReadBinding.js";
 import { runPinnedRead } from "./pinnedRead.js";
+import { writeWindowsToolhubFile } from "./windowsWrite.js";
 import { pathAllowedByPatterns } from "../toolhubValidators.js";
 import type { ToolDefinition } from "../toolsSchema.js";
 
@@ -99,7 +100,7 @@ export function executeFsWrite(params: {
   if (!root) throw refuseBeforeWrite("Missing checked ToolHub workspace.");
   const before = writeSnapshot(path, checkedPath);
   if (process.platform === "win32") {
-    writeFileSync(checkedPath, params.content, "utf8");
+    writeWindowsToolhubFile(root, path, checkedPath, Buffer.from(params.content, "utf8"));
   } else {
     try {
       commitPinnedChanges(root, [{ kind: "write", path: oneLineText(path), full: checkedPath,
@@ -114,8 +115,8 @@ export function executeFsWrite(params: {
       }
       throw error;
     }
-    if (realpathSync.native(path) !== checkedPath) throw new Error("The named file changed location after the ToolHub write. Read it before retrying.");
   }
+  if (realpathSync.native(path) !== checkedPath) throw new Error("The named file changed location after the ToolHub write. Read it before retrying.");
   return {
     output: `WROTE ${params.path}`,
     bytes: Buffer.byteLength(params.content, "utf8")
