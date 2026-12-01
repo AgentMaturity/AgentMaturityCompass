@@ -80,6 +80,7 @@ footer{padding:2rem 0;color:var(--muted);font-size:.85rem;text-align:center}
 .skip-link:focus,.skip-link:focus-visible{left:12px}
 :where(a,button,input,select,textarea,summary,[tabindex]:not([tabindex="-1"])):focus-visible{outline:2px solid #4AEF79;outline-offset:3px}
 </style>
+<link rel="stylesheet" href="anatomy.css?v=2">
 </head>
 <body>
 <a href="#main-content" class="skip-link">Skip to content</a>
@@ -200,7 +201,7 @@ footer{padding:2rem 0;color:var(--muted);font-size:.85rem;text-align:center}
         <dt>What AMC records</dt>
         <dd>A plan of controls built for those facts, which rules apply and which are still open, a test run of the agent's context on the stand-in model, and a count of rules met, never a percentage. Its legal records are experimental: an AI agent drafted them, nobody has fetched or legally reviewed the citations, and no named expert has approved them.</dd>
         <dt>Gates</dt>
-        <dd>Direction: two approvals. Completion: two approvals, one from a workspace auditor. That approval only acknowledges the work; it is not an expert review. An owner may mark open rules as out of scope, with a reason. They still count as open.</dd>
+        <dd>Direction: two approvals. Completion: two approvals, one from a workspace auditor. That approval only acknowledges the work. It is not an expert review. An owner may mark open rules as out of scope, with a reason. They still count as open.</dd>
       </dl>
     </article>
     <article class="stage">
@@ -256,7 +257,7 @@ amc a4 complete &lt;projectId&gt; --stage &lt;stage&gt; --gate &lt;gateId&gt; --
   --session-token-file &lt;file&gt;
 amc a4 verify &lt;projectId&gt; --allow-unpinned --allow-unanchored   <span class="c"># integrity only, exit 2</span>
 amc down</pre>
-  <p class="muted">Each approver runs <code>amc approvals login</code> with their own username and their own token file. A workspace APPROVER or AUDITOR can decide only after you add them to the project with <code>amc a4 members</code>. Add them before you ask for an approval, because changing members cancels open approvals. Approvals that put a change into use are opened and decided in Studio or the API; the command line cannot do that yet. Without your own trust list, <code>amc a4 verify</code> only checks that nothing changed and never says "trusted". It exits 2 only when you give every allow flag that applies. A new workspace needs both <code>--allow-unpinned</code> and <code>--allow-unanchored</code>; with one missing it exits 1 and names the missing flag. To turn A4 Forge off, stop AMC with <code>amc down</code> and start it again with <code>AMC_A4_PREVIEW=0 amc up</code>. Then the A4 API answers 404 and every <code>amc a4</code> command exits 1.</p>
+  <p class="muted">Each approver runs <code>amc approvals login</code> with their own username and their own token file. A workspace APPROVER or AUDITOR can decide only after you add them to the project with <code>amc a4 members</code>. Add them before you ask for an approval, because changing members cancels open approvals. Approvals that put a change into use are opened and decided in Studio or the API. The command line cannot do that yet. Without your own trust list, <code>amc a4 verify</code> only checks that nothing changed and never says "trusted". It exits 2 only when you give every allow flag that applies. A new workspace needs both <code>--allow-unpinned</code> and <code>--allow-unanchored</code>; with one missing it exits 1 and names the missing flag. To turn A4 Forge off, stop AMC with <code>amc down</code> and start it again with <code>AMC_A4_PREVIEW=0 amc up</code>. Then the A4 API answers 404 and every <code>amc a4</code> command exits 1.</p>
   <p class="muted">These commands were run against the current source build on 14 November 2026 with three local users. Aspire, Assemble and Adapt completed; Activate stopped at its release approval as described above.</p>
 </div>
 </section>
@@ -269,7 +270,7 @@ amc down</pre>
     <li><strong>No real deployment target.</strong> Version 1 records only a restart, on the same machine, of the Compose- or Helm-hosted Studio that built the agent (P2-40). Compose is documented but has not passed AMC's qualification checks. Helm passed them, but only locally. The image is pinned by tag, not by digest.</li>
     <li><strong>No expert-reviewed regulation.</strong> Adapt's legal records stay experimental until a named expert approves them (D-08). Reporting deadlines are listed for reference, not enforced (P3-23).</li>
     <li><strong>No test of how the agent behaves.</strong> A build on the stand-in model shows the tools ran. It says nothing about how the agent behaves with a real model.</li>
-    <li><strong>No update enforcement.</strong> The release's update policy is signed and recorded; nothing enforces it yet (P2-34).</li>
+    <li><strong>No update enforcement.</strong> The release's update policy is signed and recorded. Nothing enforces it yet (P2-34).</li>
     <li><strong>Not every step is on the command line.</strong> Creating a project, the stage steps and approvals that put changes into use run in Studio or through the API.</li>
   </ul>
 </div>
@@ -291,7 +292,7 @@ amc down</pre>
     <summary>Who approves?</summary>
     <p>The people you name in your workspace. Whoever wrote a version, asked for the approval or built the work cannot approve it, and every approver must be a different user. By default, Aspire's approvals and Assemble's direction need one approval. Assemble's completion and every Adapt and Activate approval need two, and for Adapt's completion one of them must have the AUDITOR role.</p>
     <p>A second approver in the same workspace keeps duties apart, but is not an independent review. Every local user's key comes from the same workspace, so two local users do not prove two real people. A workspace with only one user may approve its own one-approval steps on a non-regulated project, and the record says so.</p>
-    <p>Every Industry Pack is rated high risk or above, so on a project started from a pack nobody approves their own step. Trying it alone? Start a <strong>practice project</strong>: under <strong>Who approves each step?</strong> choose <strong>Just me, as practice</strong>. You approve your own steps, and each one is marked self-approved in the record. Alone you can finish Aspire and build in Assemble; Assemble's completion needs two different people, so that is as far as one person gets. The project stops being practice as soon as a second person can sign in. Do not use a practice project for real work.</p>
+    <p>Every Industry Pack is rated high risk or above, so on a project started from a pack nobody approves their own step. Trying it alone? Start a <strong>practice project</strong>: under <strong>Who approves each step?</strong> choose <strong>Just me, as practice</strong>. You approve your own steps, and each one is marked self-approved in the record. Alone you can finish Aspire and build in Assemble. Assemble's completion needs two different people, so that is as far as one person gets. The project stops being practice as soon as a second person can sign in. Do not use a practice project for real work.</p>
   </details>
   <details>
     <summary>Why is it a preview?</summary>
@@ -311,5 +312,6 @@ amc down</pre>
   <p>A4 Forge is a preview. No A4 output states that an agent is safe, correct or lawful. <a href="index.html">Agent Maturity Compass</a> · MIT licensed</p>
 </div>
 </footer>
+<script src="anatomy.js?v=2"></script>
 </body>
 </html>

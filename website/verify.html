@@ -30,6 +30,7 @@
     .plain-page code{font-size:.9rem;overflow-wrap:anywhere}
     .plain-page pre code{overflow-wrap:normal}
   </style>
+<link rel="stylesheet" href="anatomy.css?v=2">
 </head>
 <body>
   <a href="#main-content" class="skip-link">Skip to content</a>
@@ -79,7 +80,7 @@ EOF</code></pre>
       <p>The lines after it describe the sample: a first run on a new workspace, self-reported, with no accepted records yet.</p>
       <p>Without the two pins, the same command prints <code>Bundle verification FAILED</code>, lists each signing key as <code>not-pinned</code> with its fingerprint, and exits 1. Anyone can sign a fake bundle with a new key and put that key inside it. So AMC trusts only keys you got from outside the bundle. With <code>--allow-unpinned --allow-unanchored</code> it only checks that nothing changed: exit code 2 and an <code>UNTRUSTED:</code> line, never a pass.</p>
 
-      <p>AMC checks the bundle's signatures, the chain of fingerprints that links its records, and its list of contents, all offline. If one byte changed after signing, the check fails. Try it: change one character anywhere in the file and run the command again; the check fails.</p>
+      <p>AMC checks the bundle's signatures, the chain of fingerprints that links its records, and its list of contents, all offline. If one byte changed after signing, the check fails. Try it: change one character anywhere in the file and run the command again. The check fails.</p>
 
       <p>To check the download itself, here is the sample's SHA-256:</p>
       <pre><code>b5860614cf52ef621693e41241c0c608c455538431263ac58aa1e18bb6029441</code></pre>
@@ -106,5 +107,6 @@ amc bundle inspect their-agent-evidence.amcbundle</code></pre>
     </div>
   </main>
   <script src="script.js?v=14"></script>
+<script src="anatomy.js?v=2"></script>
 </body>
 </html>

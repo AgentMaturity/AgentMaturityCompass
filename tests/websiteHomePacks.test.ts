@@ -46,7 +46,7 @@ describe("the home page's figures", () => {
     const page = readFileSync(join(root, "website/index.html"), "utf8");
     const script = readFileSync(join(root, "website/anatomy.js"), "utf8");
     const slots = [...page.matchAll(/<div class="figure-slot[^"]*" data-figure-src="figures\/([a-z]+)\.json\?v=\d+" role="img" aria-label="[^"]+">/g)].map((m) => m[1]);
-    expect(slots).toEqual(["recorder", "gauge", "cabinet"]);
+    expect(slots).toEqual(["recorder", "gauge", "rack", "forge", "cabinet"]);
     for (const name of slots) {
       const figure = JSON.parse(readFileSync(join(root, "website/figures", `${name}.json`), "utf8")) as { name: string; html: string };
       expect(figure.name).toBe(name);

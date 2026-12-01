@@ -132,6 +132,84 @@
     return { custom: true, pick: pick };
   };
 
+  /* Fig 4 · module rack. The module for the picked product tab stands up; the others sit down. */
+  DRIVERS.rack = function (figure, m) {
+    var modules = [].slice.call(figure.querySelectorAll('[data-part="module"]'));
+    var readout = figure.querySelector('[data-readout]');
+    var tabs = [].slice.call(document.querySelectorAll('#product-tabs .product-tab'));
+    var up = modules.map(function () { return 0; }), picked = 0, frame = 0, last = 0;
+    function tick(now) {
+      var dt = last ? Math.min((now - last) / 1000, 1 / 30) : 1 / 60, moving = false;
+      last = now;
+      up = up.map(function (value, i) {
+        var target = i === picked ? 1 : 0;
+        var next = still.matches ? target : value + (target - value) * (1 - Math.exp(-dt / 0.16));
+        if (Math.abs(target - next) < 0.002) next = target; else moving = true;
+        modules[i].setAttribute('transform', shift(m.Z, m.lift * next));
+        return next;
+      });
+      frame = moving ? requestAnimationFrame(tick) : 0;
+    }
+    function pick(index) {
+      picked = index;
+      modules.forEach(function (module, i) { module.toggleAttribute('data-picked', i === index); });
+      var text = tabs[index] ? 'amc ' + tabs[index].textContent.trim().toLowerCase() : 'module ' + (index + 1);
+      if (readout) readout.textContent = text;
+      if (!frame) { last = 0; frame = requestAnimationFrame(tick); }
+    }
+    tabs.forEach(function (tab, index) {
+      tab.addEventListener('click', function () { pick(index); });
+      tab.addEventListener('pointerenter', function () { pick(index); });
+      tab.addEventListener('focus', function () { pick(index); });
+    });
+    var active = tabs.findIndex(function (tab) { return tab.classList.contains('active'); });
+    pick(active < 0 ? 0 : active);
+    return { custom: true, pick: pick };
+  };
+
+  /* Fig 5 · forge line. At each station the pallet gains a part and waits; the key turns, the gate lifts, it moves on.
+     One station takes 2 units of T: 0 to 0.8 arrive, 0.8 to 1.2 work, 1.2 to 1.6 key, 1.6 to 2.0 gate. */
+  DRIVERS.forge = function (figure, m) {
+    var svg = figure.querySelector('svg');
+    var pallet = svg.querySelector('[data-part="pallet"]');
+    var gains = [].slice.call(svg.querySelectorAll('[data-gain]'));
+    var shutters = [].slice.call(svg.querySelectorAll('[data-part="shutter"]'));
+    var keys = [].slice.call(svg.querySelectorAll('[data-part="key"]'));
+    var readout = figure.querySelector('[data-readout]');
+    var stops = [m.x0].concat(m.stations).concat([m.end]);
+    function pose(T) {
+      var k = Math.min(Math.floor(T / 2), 4), u = T - k * 2;
+      var x = k >= 4 ? stops[4] + (stops[5] - stops[4]) * ease(span(u, 0, 0.8)) : stops[k] + (stops[k + 1] - stops[k]) * ease(span(u, 0, 0.8));
+      pallet.setAttribute('transform', shift(m.X, x));
+      gains.forEach(function (gain, i) { gain.setAttribute('opacity', (T >= i * 2 + 0.8 ? ease(span(T - i * 2, 0.8, 1.2)) : 0).toFixed(2)); });
+      shutters.forEach(function (shutter, i) { shutter.setAttribute('transform', shift(m.Z, -m.shut * ease(span(T - i * 2, 1.6, 2.0)))); });
+      keys.forEach(function (key, i) {
+        var a = Math.PI / 2 * ease(span(T - i * 2, 1.2, 1.6)), c = m.keys[i], s = Math.sin(a), co = Math.cos(a);
+        var tip = [c[0] + 4 * (s * m.ex[0] - co * m.ey[0]), c[1] + 4 * (s * m.ex[1] - co * m.ey[1])];
+        key.setAttribute('d', 'M' + c[0] + ' ' + c[1] + 'L' + tip[0].toFixed(1) + ' ' + tip[1].toFixed(1));
+      });
+      var text = k >= 4 ? 'recorded deployment' : u < 0.8 ? (k ? 'approved · moving on' : 'a written brief') : u < 1.2 ? m.names[k] : u < 1.6 ? m.names[k] + ' · approving this version' : m.names[k] + ' · approved and signed';
+      if (readout && readout.textContent !== text) readout.textContent = text;
+    }
+    return { pose: pose, end: 8.8, hold: 2.2 };
+  };
+
+  /* Fig 6 · level stairs. The claim hops to L1. The record hops to L1, then L2, and stops at the barrier. */
+  DRIVERS.levels = function (figure, m) {
+    var svg = figure.querySelector('svg');
+    var claim = svg.querySelector('[data-part="claim"]'), record = svg.querySelector('[data-part="record"]');
+    var readout = figure.querySelector('[data-readout]');
+    function hop(node, steps, arc) { node.setAttribute('transform', shift(m.X, -m.run * steps, m.Z, m.rise * steps + arc)); }
+    function pose(T) {
+      var a = ease(span(T, 0.6, 1.4)), b = ease(span(T, 1.8, 2.6)), c = ease(span(T, 3.0, 3.8));
+      hop(claim, a, 7 * Math.sin(Math.PI * a));
+      hop(record, b + c, 7 * (Math.sin(Math.PI * b) + Math.sin(Math.PI * c)));
+      var text = T < 0.6 ? 'both start at L0' : T < 1.8 ? 'self-reported · L1 at most' : T < 3.8 ? 'observed by AMC · climbing' : 'observed · L2 · the highest level today';
+      if (readout && readout.textContent !== text) readout.textContent = text;
+    }
+    return { pose: pose, end: 4.2, hold: 2.4 };
+  };
+
   /* ── figures: each slot loads its figure when the reader comes near, then its driver runs ── */
   var mounted = {};
   function tour(driver, speed) {

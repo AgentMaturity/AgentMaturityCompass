@@ -271,8 +271,11 @@ function gauge() {
   const minor = [], major = [];
   for (let point = 0; point <= CLAIMED; point += 2) {
     const z = BED + point * UNIT;
-    (point % 10 === 0 ? major : minor).push(t.seg([COL.x, face, z], [COL.x + (point % 10 === 0 ? 5 : 2.6), face, z]));
+    (point % 10 === 0 ? major : minor).push(t.seg([COL.x + 0.9, face, z], [COL.x + 0.9 + (point % 10 === 0 ? 5 : 2.6), face, z]));
   }
+  // the ticks hang from a scribed line down the ruler's edge
+  out.push(L(t.seg([COL.x + 0.9, face, 7], [COL.x + 0.9, face, 93]), { tone: "lo" }));
+  out.push(L(t.seg([COL.x + 5.9, face, 7], [COL.x + 5.9, face, 93]), { tone: "faint" }));
   out.push(L(minor.join(""), { tone: "lo" }), L(major.join(""), { tone: "hi" }));
   out.push(S(t.slab(k.insetPlan(COL, -1), 93, 3, 0.4), { tone: "mid" }));
 
@@ -315,7 +318,7 @@ function gauge() {
   // the slider on the column's face, its arm over the rails and the foot that rests on a pile (built at height 0)
   const slide = [];
   slide.push(S(t.slab({ x: -10, y: face, w: 20, d: 6, r: 1.5 }, 0, 12, 0.5), { tone: "hi", crease: "lo" }));
-  slide.push(L(t.seg([-10, face + 6, 2.4], [10, face + 6, 2.4]), { tone: "lit" }));
+  slide.push(L(k.sideSeam({ x: -10, y: face, w: 20, d: 6, r: 1.5 }, 2.4, P, 4), { tone: "lit" }));
   slide.push(S(t.cyl(13, face + 3, 2.6, 3.4, 5.2, 18), { tone: "mid" }));
   slide.push(L(k.knurl(13, face + 3, 2.6, 3.4, 8.6, 16, P), { tone: "lo" }));
   slide.push(S(t.slab({ x: -3, y: face + 6, w: 6, d: FOOT_Y - face - 6 + 3, r: 1.2 }, 2.4, 4, 0.4, 3), { tone: "hi", crease: "lo" }));
@@ -417,7 +420,197 @@ function cabinet() {
   };
 }
 
-const FIGURES = [recorder, gauge, cabinet];
+// ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Fig 4 · the module rack. Eight plug-in modules in one console: the eight tools that come with one install.
+// The module for the tab you pick rises out of its slot. Names come from the page's own tabs.
+// ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+function rack() {
+  const W = 640, H = 300;
+  const COUNT = 8, PITCH = 28;
+  const BASE = { x: -(COUNT * PITCH + 12) / 2, y: -24, w: COUNT * PITCH + 12, d: 48, r: 4 };
+  const TOP = 16, LIFT = 17, PROUD = 6;
+  const P = k.fitProjection([...k.boxCorners(BASE, -6, TOP + PROUD + LIFT + 4)], W, H, { pad: 14, azimuth: 60, elevation: 32 });
+  const t = tools(P);
+  const { S, L, D, at } = t;
+  const out = [`<path class="iso-halo" d="${k.haloOf(BASE, -6, 6, P)}"/>`];
+  for (const [x, y] of t.byDepth(k.corners(BASE, 10))) {
+    out.push(S(t.cyl(x, y, 5.4, -6, 2), { tone: "lo" }));
+    out.push(L(k.knurl(x, y, 5.4, -6, -4, 20, P), { tone: "faint" }));
+    out.push(S(t.cyl(x, y, 4, -4, 4), { tone: "mid" }));
+  }
+  out.push(S(t.slab(BASE, 0, TOP, 1), { tone: "mid" }));
+  out.push(L(k.sideSeam(BASE, 4, P, 4), { tone: "faint" }));
+  out.push(L(k.planOutline(k.insetPlan(BASE, 2.5), TOP, P, 4), { tone: "faint" }));
+  const front = BASE.y + BASE.d;
+  for (let index = 0; index < COUNT; index++) {
+    const cx = BASE.x + 6 + PITCH / 2 + index * PITCH;
+    out.push(L(t.rectY(cx - 8, cx + 8, front, 7, 11.5), { tone: "lo" }));
+    out.push(L(t.seg([cx - 5.5, front, 9.2], [cx + 1.5, front, 9.2]), { tone: "mid", free: true }));
+    out.push(D([at([cx + 5.5, front, 9.2])], { size: 0.6, tone: "hi" }));
+  }
+  out.push(D([at([BASE.x + 3, front, 3]), at([BASE.x + BASE.w - 3, front, 3]), at([BASE.x + 3, front, 13]), at([BASE.x + BASE.w - 3, front, 13])], { size: 0.45 }));
+  for (let index = 0; index < COUNT; index++) {
+    const x = BASE.x + 6 + index * PITCH + 3;
+    const plan = { x, y: -14, w: PITCH - 6, d: 28, r: 1.6 };
+    const slot = k.insetPlan(plan, -0.8);
+    out.push(L(k.planOutline(slot, TOP, P, 3), { tone: "lo" }));
+    out.push(`<clipPath id="fig4-slot-${index}"><path d="${t.above(k.ringOf(slot, 3), TOP)}"/></clipPath>`);
+    const top = TOP + PROUD;
+    const body = [S(t.slab(plan, TOP - LIFT - 2, PROUD + LIFT + 2, 0.5, 3), { tone: "hi", lit: true, crease: "lo" })];
+    const fy = plan.y + plan.d;
+    body.push(L(t.rectY(plan.x + 3, plan.x + plan.w - 3, fy, top - 16, top - 4), { tone: "lo" }));
+    // the module's number, as dots on its face: one for the first tool, eight for the last
+    body.push(D(Array.from({ length: index + 1 }, (_, dot) => at([plan.x + 5.5 + (dot % 4) * 3.7, fy, top - 7.5 - Math.floor(dot / 4) * 4])), { size: 0.55, tone: "hi" }));
+    body.push(L(k.planOutline(k.insetPlan(plan, 2.4), top, P, 3), { tone: "faint" }));
+    body.push(S(t.slab({ x: plan.x + 6, y: -3, w: plan.w - 12, d: 6, r: 1.2 }, top, 2, 0, 3), { tone: "hi", crease: "lo" }));
+    out.push(`<g clip-path="url(#fig4-slot-${index})"><g data-part="module">${body.join("")}</g></g>`);
+  }
+  const label = "A console with eight plug-in modules in a row, one for each tool that comes with AMC: Score, Shield, Enforce, Vault, Watch, Comply, Fleet and Passport. The module for the selected tool stands higher than the others.";
+  return {
+    name: "rack", svg: k.figureSvg({ width: W, height: H, label, body: out }),
+    model: { Z: vec(P, [0, 0, 1]), lift: LIFT, count: COUNT },
+    fig: "Fig 4", title: "Eight tools, one install", hint: "Pick a tab below", readout: "amc score",
+    keys: [{ mark: "lit", label: "A module: one tool" }, { mark: "raised", label: "The console: one install" }],
+    caption: "",
+    stage: `role="group" aria-label="Module rack. The module for the tab you pick rises."`,
+  };
+}
+
+// ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Fig 5 · the forge line. One pallet carries the agent through four stations. A gate stands after each station and
+// opens only when its key turns: the approval of the exact version in front of the approver.
+// ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+function forge() {
+  const W = 640, H = 372;
+  const PLATE = { x: -150, y: -56, w: 300, d: 118, r: 8 };
+  const TZ = 16;
+  const STATIONS = [-108, -44, 20, 84];
+  const GATES = STATIONS.map((x) => x + 31);
+  const SHUT = { up: 27, down: TZ + 1.6, h: 16 };
+  const X0 = -138;
+  const P = k.fitProjection([...k.boxCorners(PLATE, -15, 0), [STATIONS[0], 0, 64], [GATES[3], 12, 52]], W, H, { pad: 18, azimuth: 52 });
+  const t = tools(P);
+  const { S, L, D, at } = t;
+  const out = [basePlate(P, PLATE)];
+  const strip = { x: -128, y: 52, w: 256, d: 6, r: 1 };
+  out.push(S(t.slab(strip, 0, 0.6, 0, 3), { tone: "lo", crease: "none" }));
+  const ticks = k.topTicks(strip.x + 4, strip.x + strip.w - 4, 4, 5, strip.y + 0.6, 0.6, [1.8, 3.4], P);
+  out.push(L(ticks.minor, { tone: "lo" }), L(ticks.major, { tone: "mid" }));
+  out.push(labelPlate(P, { x: 92, y: -50, w: 42, d: 15, r: 1.5 }));
+
+  // back row: one column for each station, one back post for each gate
+  STATIONS.forEach((x, index) => {
+    out.push(S(t.slab({ x: x - 10, y: -22, w: 20, d: 20, r: 2.5 }, 0, 6, 0.6), { tone: "mid" }));
+    out.push(D(k.corners({ x: x - 10, y: -22, w: 20, d: 20 }, 3).map(([px, py]) => at([px, py, 6])), { size: 0.4 }));
+    out.push(S(t.cyl(x, -12, 4, 6, 40, 24), { tone: "mid", crease: "none" }));
+    out.push(L([18, 30].map((z) => k.sideArc(x, -12, 4, z, P, 14)).join(""), { tone: "faint" }));
+    out.push(S(t.slab({ x: GATES[index] - 4.5, y: 4, w: 9, d: 9, r: 1.5 }, 0, 3, 0.4), { tone: "mid" }));
+    out.push(S(t.slab({ x: GATES[index] - 2.6, y: 6, w: 5.2, d: 5.2, r: 1 }, 3, 41, 0.3), { tone: "mid" }));
+  });
+
+  // the track
+  for (const x of [-132, -66, 0, 66, 124]) out.push(S(t.slab({ x: x - 4, y: 16, w: 8, d: 18, r: 1.5 }, 0, 11, 0.4), { tone: "mid" }));
+  const BED = { x: -142, y: 13, w: 284, d: 24, r: 1.5 };
+  out.push(S(t.slab(BED, 11, TZ - 11, 0.5), { tone: "mid" }));
+  for (const y of [BED.y + 1.2, BED.y + BED.d - 3.6]) out.push(S(t.slab({ x: BED.x + 2, y, w: BED.w - 4, d: 2.4, r: 0.6 }, TZ, 1.5, 0, 2), { tone: "mid", crease: "none" }));
+
+  // the pallet and the four things it gains, one at each station
+  const pal = [S(t.slab({ x: -11, y: 17.5, w: 22, d: 15, r: 1.5 }, TZ, 2, 0.3, 3), { tone: "hi", lit: true, crease: "lo" })];
+  const gains = [
+    L(k.planOutline({ x: -8, y: 20, w: 16, d: 10, r: 1 }, TZ + 2, P, 3) + k.lineOnTop([-5.5, 23], [3, 23], TZ + 2, P) + k.lineOnTop([-5.5, 26.5], [0.5, 26.5], TZ + 2, P), { tone: "lit", free: true }),
+    S(t.slab({ x: -7, y: 21, w: 9, d: 8, r: 1 }, TZ + 2, 5, 0.3, 3), { tone: "hi", lit: true, crease: "lo" }),
+    S(t.cyl(5.5, 25, 2.6, TZ + 2, 4, 16), { tone: "hi", lit: true, crease: "lo" }) + L(k.knurl(5.5, 25, 2.6, TZ + 2, TZ + 6, 14, P), { tone: "lo" }),
+    D([at([-2.5, 25, TZ + 7])], { size: 1.3, tone: "hi" }) + L(k.ring(-2.5, 25, 2.2, TZ + 7, P, 16), { tone: "lit" }),
+  ];
+  gains.forEach((gain) => pal.push(`<g data-gain opacity="0">${gain}</g>`));
+  out.push(`<g data-part="pallet">${pal.join("")}</g>`);
+
+  // above and in front: station arms with their tools, then the gates and their keys
+  const centres = [];
+  STATIONS.forEach((x, index) => {
+    out.push(S(t.slab({ x: x - 5, y: -17, w: 10, d: 46, r: 2 }, 40, 6, 0.6), { tone: "mid" }));
+    out.push(S(t.cyl(x, -12, 4.6, 46, 3, 24), { tone: "mid" }));
+    out.push(D([at([x, 2, 46]), at([x, 14, 46])], { size: 0.4 }));
+    const tool = [3.2, 4.4, 2.4, 3.6][index];
+    out.push(S(t.cyl(x, 25, tool, 30, 10, 22), { tone: "hi", crease: "lo" }));
+    out.push(S(t.cyl(x, 25, tool + 1.4, 28, 2, 22), { tone: "hi", crease: "lo" }));
+    out.push(L(k.ring(x, 25, 5.4, 46, P, 20), { tone: "lo" }));
+    const gx = GATES[index];
+    out.push(`<g data-part="shutter">${S(t.slab({ x: gx - 1.1, y: 12.5, w: 2.2, d: 25, r: 0.4 }, SHUT.down, SHUT.h, 0, 2), { tone: "hi", crease: "lo" })}${L(t.rectX(gx + 1.1, 16.5, 33.5, SHUT.down + 3, SHUT.down + SHUT.h - 3), { tone: "faint" })}</g>`);
+    out.push(S(t.slab({ x: gx - 4.5, y: 37, w: 9, d: 9, r: 1.5 }, 0, 3, 0.4), { tone: "mid" }));
+    out.push(S(t.slab({ x: gx - 2.6, y: 39, w: 5.2, d: 5.2, r: 1 }, 3, 41, 0.3), { tone: "mid" }));
+    out.push(S(t.slab({ x: gx - 3.6, y: 4.5, w: 7.2, d: 41.5, r: 1.2 }, 44, 4.5, 0.4), { tone: "mid" }));
+    // the key: a knurled knob on a short post in front of the gate, with a pointer that turns a quarter
+    const kx = gx + 9, ky = 44;
+    out.push(S(t.cyl(kx, ky, 2.4, 0, 9, 16), { tone: "mid", crease: "none" }));
+    out.push(S(t.cyl(kx, ky, 4.6, 9, 3.6, 24), { tone: "hi", crease: "lo" }));
+    out.push(L(k.knurl(kx, ky, 4.6, 9, 12.6, 22, P), { tone: "lo" }));
+    centres.push(at([kx, ky, 12.8]).map(round));
+    out.push(`<path data-part="key" class="iso-line" data-tone="lit" data-free="start" d=""/>`);
+  });
+
+  const label = "A transfer line with four stations in a row: Aspire, Assemble, Adapt and Activate. A pallet carries the agent from station to station and gains one part at each. A gate stands after each station. A key beside the gate must turn before the gate lifts.";
+  return {
+    name: "forge", svg: k.figureSvg({ width: W, height: H, label, body: out }),
+    model: { X: vec(P, [1, 0, 0]), Z: vec(P, [0, 0, 1]), ex: vec(P, [1, 0, 0]), ey: vec(P, [0, 1, 0]), keys: centres, x0: X0, stations: STATIONS, end: 138, shut: SHUT.up - SHUT.down, names: ["Aspire", "Assemble", "Adapt", "Activate"] },
+    fig: "Fig 5", title: "Four stages, four approvals", hint: "Each gate needs its key", readout: "brief",
+    keys: [{ mark: "lit", label: "The pallet: one agent, one version" }, { mark: "raised", label: "A gate and its key: an approval" }],
+    caption: "Every record is self-reported. A signature does not show that a record is true.",
+    stage: `role="group" aria-label="Forge line. The pallet waits at each gate until its key turns."`,
+  };
+}
+
+// ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Fig 6 · the level stairs (methodology page). Six steps, L0 to L5. A self-reported claim climbs to L1 and stops.
+// A record AMC observed climbs to L2 and meets a barrier: L3 to L5 are not evaluated yet.
+// ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+function levels() {
+  const W = 640, H = 380;
+  const RUN = 30, RISE = 9, DEPTH = 62;
+  const stepX = (level) => 60 - level * RUN;          // near edge of a step; higher steps stand further back
+  const stepZ = (level) => 6 + level * RISE;
+  const PLATE = { x: -128, y: -44, w: 240, d: 88, r: 8 };
+  const P = k.fitProjection([...k.boxCorners(PLATE, -15, 0), [stepX(5) - RUN, -DEPTH / 2, stepZ(5) + 24]], W, H, { pad: 20, azimuth: 36 });
+  const t = tools(P);
+  const { S, L, D, at } = t;
+  const out = [basePlate(P, PLATE)];
+  out.push(labelPlate(P, { x: 64, y: 22, w: 38, d: 15, r: 1.5 }));
+  for (let level = 5; level >= 0; level--) {
+    const open = level <= 2;
+    const plan = { x: stepX(level) - RUN, y: -DEPTH / 2, w: RUN, d: DEPTH, r: 1.2 };
+    out.push(S(t.slab(plan, 0, stepZ(level), 0.5, 3), { tone: open ? "hi" : "lo", crease: open ? "lo" : "faint" }));
+    out.push(L(k.lineOnTop([plan.x, 0], [plan.x + RUN, 0], stepZ(level), P), { tone: "faint" }));
+    // the level's number, as dots on the riser
+    const z = stepZ(level) - 4.5;
+    out.push(D(Array.from({ length: level }, (_, dot) => at([stepX(level), -DEPTH / 2 + 8 + dot * 4, z])), { size: 0.6, tone: open ? "hi" : "lo" }));
+    if (level === 3) {
+      // the barrier on the edge of L3
+      const bx = stepX(3) - 3;
+      for (const y of [-DEPTH / 2 + 4, DEPTH / 2 - 4]) {
+        out.push(S(t.cyl(bx, y, 2.6, stepZ(3), 1.6, 16), { tone: "mid" }));
+        out.push(S(t.cyl(bx, y, 1.5, stepZ(3) + 1.6, 15, 14), { tone: "mid", crease: "none" }));
+        out.push(S(t.cyl(bx, y, 2.1, stepZ(3) + 16.6, 1.6, 14), { tone: "mid" }));
+      }
+      out.push(S(t.slab({ x: bx - 1, y: -DEPTH / 2 + 4, w: 2, d: DEPTH - 8, r: 0.8 }, stepZ(3) + 11, 3, 0, 2), { tone: "hi", crease: "lo" }));
+    }
+  }
+  const puck = (y, lit) => S(t.cyl(stepX(0) - RUN / 2, y, 6, stepZ(0), 3.4, 26, 0.5), { tone: "hi", lit, crease: "lo" })
+    + L(k.ring(stepX(0) - RUN / 2, y, 3.4, stepZ(0) + 3.4, P, 20), { tone: lit ? "lit" : "mid" })
+    + D([at([stepX(0) - RUN / 2, y, stepZ(0) + 3.4])], { size: 0.7, tone: "hi" });
+  out.push(`<g data-part="claim">${puck(-15, false)}</g>`);
+  out.push(`<g data-part="record">${puck(15, true)}</g>`);
+  const label = "Six steps, L0 at the front and L5 at the back. Two pucks start on L0. The plain puck, a self-reported claim, climbs to L1 and stops. The green puck, a record AMC observed, climbs to L2 and stops at a barrier. The steps for L3, L4 and L5 are dim: AMC does not evaluate them yet.";
+  return {
+    name: "levels", svg: k.figureSvg({ width: W, height: H, label, body: out }),
+    model: { X: vec(P, [1, 0, 0]), Z: vec(P, [0, 0, 1]), run: RUN, rise: RISE },
+    fig: "Fig", title: "How high a record can go", hint: "L0 at the front", readout: "both start at L0",
+    keys: [{ mark: "raised", label: "Self-reported: L1 at most" }, { mark: "lit", label: "Observed by AMC: L2, the highest level today" }, { mark: "dim", label: "L3 to L5: not evaluated yet" }],
+    caption: "",
+    stage: `role="group" aria-label="Level stairs. A self-reported claim stops at L1. An observed record stops at L2."`,
+  };
+}
+
+const FIGURES = [recorder, gauge, cabinet, rack, forge, levels];
 
 function render(figure) {
   const body = `<div class="iso-stage" ${figure.stage}>${figure.svg}</div>`;

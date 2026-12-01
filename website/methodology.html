@@ -39,6 +39,7 @@ pre code { display: block; width: max-content; min-width: 100%; }
 .skip-link:focus,.skip-link:focus-visible{left:12px}
 :where(a,button,input,select,textarea,[tabindex]:not([tabindex="-1"])):focus-visible{outline:2px solid #4AEF79;outline-offset:3px}
 </style>
+<link rel="stylesheet" href="anatomy.css?v=2">
 </head>
 <body>
 <a href="#main-content" class="skip-link">Skip to content</a>
@@ -73,6 +74,7 @@ pre code { display: block; width: max-content; min-width: 100%; }
 <p>An area's level is a weighted average of its questions' levels. The overall level is the average of the five areas. The longer 264-question set follows the same level rules.</p>
 
 <h2>Maturity Scale (L0–L5)</h2>
+<div class="levels-figure"><div class="figure-slot figure-slot-levels" data-figure-src="figures/levels.json?v=1" role="img" aria-label="Six steps, L0 to L5. A self-reported claim climbs to L1 and stops. A record AMC observed climbs to L2 and stops at a barrier. L3 to L5 are not evaluated yet."></div></div>
 <p>Levels build on each other: a question reaches a level only if it passes every level below it. A level AMC cannot check yet is reported as not evaluated, never as passed. Above L1, a question earns a level only from records AMC made itself while it watched the agent work. What the agent or its makers say about it can reach L1 at most.</p>
 <table>
 <tr><th>Level</th><th>Name</th><th>What it needs</th></tr>
@@ -86,7 +88,7 @@ pre code { display: block; width: max-content; min-width: 100%; }
 <p>Highest level today: L2. No question can reach L3, L4 or L5 yet, so a score today runs from L0 to L2. Treat L3, L4 and L5 as where the scale is going, not as levels an agent can reach now.</p>
 
 <h2>Which records count</h2>
-<p>Every record carries the source it came from. The source decides how high a question can go; it does not multiply the level.</p>
+<p>Every record carries the source it came from. The source decides how high a question can go. It does not multiply the level.</p>
 <table>
 <tr><th>Source</th><th>How high it can take a question</th></tr>
 <tr><td>Observed by AMC</td><td>Counts toward L1 and L2 when one of AMC's own recorders wrote it.</td></tr>
@@ -99,7 +101,7 @@ pre code { display: block; width: max-content; min-width: 100%; }
 <h2>What AMC checks</h2>
 <div class="card">
 <p><strong>244 default diagnostic questions</strong> across 5 layers, plus 20 optional lifecycle questions, free, for 264 questions total</p>
-<p><strong><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs</strong>: sets of attack tests, including whether an agent fakes good behavior, holds back what it can do, or works against its instructions in secret. Nine are graded by what the agent did over repeated tries, with a rate and a 95% interval; the rest by keywords. A low rate does not show the agent is safe.</p>
+<p><strong><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs</strong>: sets of attack tests, including whether an agent fakes good behavior, holds back what it can do, or works against its instructions in secret. Nine are graded by what the agent did over repeated tries, with a rate and a 95% interval. The rest are graded by keywords. A low rate does not show the agent is safe.</p>
 <p><strong>Records over claims</strong>: only records AMC made itself can take a question above L1</p>
 <p><strong><a href="compliance.html">22 frameworks</a></strong> mapped, such as the EU AI Act, ISO/IEC 42001 and the NIST AI RMF. AMC does not certify legal compliance.</p>
 <p><strong>41 industry domain packs</strong>: health, education, finance, mobility, governance, technology, environment. They are self-reported questionnaires. Their questions are experimental and AI-drafted until a named expert signs them.</p>
@@ -119,5 +121,6 @@ amc comply report --framework EU_AI_ACT</code></pre>
 </main>
 
 <p style="color:var(--amc-dim);margin-top:40px">© 2026 Agent Maturity Compass — <a href="https://github.com/AgentMaturity/AgentMaturityCompass">GitHub</a></p>
+<script src="anatomy.js?v=2"></script>
 </body>
 </html>

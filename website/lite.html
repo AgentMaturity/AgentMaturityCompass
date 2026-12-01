@@ -58,6 +58,7 @@ nav a{font-size:.8rem;color:#a0a0a0}nav a:hover{color:#4AEF79}
 .skip-link:focus,.skip-link:focus-visible{left:12px}
 :where(a,button,input,select,textarea,[tabindex]:not([tabindex="-1"])):focus-visible{outline:2px solid #4AEF79;outline-offset:3px}
 </style>
+<link rel="stylesheet" href="anatomy.css?v=2">
 </head>
 <body>
 <a href="#main-content" class="skip-link">Skip to content</a>
@@ -109,11 +110,11 @@ nav a{font-size:.8rem;color:#a0a0a0}nav a:hover{color:#4AEF79}
   <div class="cards">
     <div class="card">
       <h3>Watch my coding agent</h3>
-      <p>AMC uses Claude Code's or Codex's own sign-in (<code>amc login status</code>) and never sees your password, token or plan. After you say yes, it adds a watch hook to the project and records each tool call. Observe mode only records; Claude Code control mode can deny a tool call, and needs Claude Code settings with no enabled plugin and no other hook that can change a tool call. Codex is observe only.</p>
+      <p>AMC uses Claude Code's or Codex's own sign-in (<code>amc login status</code>) and never sees your password, token or plan. After you say yes, it adds a watch hook to the project and records each tool call. Observe mode only records. Claude Code control mode can deny a tool call. It needs Claude Code settings with no enabled plugin and no other hook that can change a tool call. Codex is observe only.</p>
     </div>
     <div class="card">
       <h3>Run a task</h3>
-      <p>Chat in the terminal (<code>amc agent-loop chat --provider stub</code> for the demo, which uses the built-in stand-in model) or run a task from the console's Native Tasks page. Set a provider key such as <code>ANTHROPIC_API_KEY</code> to use a real model; your prompts then go to that provider.</p>
+      <p>Chat in the terminal (<code>amc agent-loop chat --provider stub</code> for the demo, which uses the built-in stand-in model) or run a task from the console's Native Tasks page. Set a provider key such as <code>ANTHROPIC_API_KEY</code> to use a real model. Your prompts then go to that provider.</p>
     </div>
     <div class="card">
       <h3>Score what I have</h3>
@@ -125,7 +126,7 @@ nav a{font-size:.8rem;color:#a0a0a0}nav a:hover{color:#4AEF79}
   <div class="cards">
     <div class="card">
       <h3>Business leaders</h3>
-      <p>Your company uses AI and your board asks whether it is safe. AMC gives a maturity level on a scale from L0 (Absent) to L5 (Optimizing), based on what the agent was seen to do. Today the highest level any agent can reach is L2; L3, L4 and L5 are not evaluated yet.</p>
+      <p>Your company uses AI and your board asks whether it is safe. AMC gives a maturity level on a scale from L0 (Absent) to L5 (Optimizing), based on what the agent was seen to do. Today the highest level any agent can reach is L2. L3, L4 and L5 are not evaluated yet.</p>
     </div>
     <div class="card">
       <h3>No-code users</h3>
@@ -183,7 +184,7 @@ nav a{font-size:.8rem;color:#a0a0a0}nav a:hover{color:#4AEF79}
   </details>
   <details>
     <summary>Is AMC free?</summary>
-    <p>Yes. MIT licensed and open source. The 41 Industry Packs are free in the current source build. Their content is experimental and AI-drafted; an AI agent checked the citations on 2026-11-16, not a qualified expert.</p>
+    <p>Yes. MIT licensed and open source. The 41 Industry Packs are free in the current source build. Their content is experimental and AI-drafted. An AI agent checked the citations on 2026-11-16, not a qualified expert.</p>
   </details>
   <details>
     <summary>Do I need to code?</summary>
@@ -205,5 +206,6 @@ nav a{font-size:.8rem;color:#a0a0a0}nav a:hover{color:#4AEF79}
   </p>
 </footer>
 
+<script src="anatomy.js?v=2"></script>
 </body>
 </html>

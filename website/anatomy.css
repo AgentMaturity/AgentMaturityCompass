@@ -163,7 +163,7 @@
 .story-step h3{text-transform:none;font-size:clamp(1.25rem,2.2vw,1.7rem);line-height:1.2}
 .story-step p{color:var(--amc-muted);max-width:34ch}
 .story-step .path-note{font-size:.8rem;color:var(--amc-dim);margin:0}
-.chip{align-self:flex-start;font-family:var(--amc-font-mono);font-size:.72rem;color:var(--amc-text);border:1px solid var(--amc-border);padding:.35rem .6rem;background:rgba(255,255,255,.02)}
+.cmd-chip{align-self:flex-start;font-family:var(--amc-font-mono);font-size:.72rem;color:var(--amc-text);border:1px solid var(--amc-border);padding:.35rem .6rem;background:rgba(255,255,255,.02)}
 .story-section .product-info-grid{margin-top:2.5rem}
 @media(max-width:900px){
   .story{grid-template-columns:1fr;gap:0}
@@ -276,4 +276,13 @@ details.center-fine{max-width:720px;margin:1.4rem auto 0;text-align:left}
 
 /* short screens (a phone on its side, a small laptop): the figure scrolls with the page, so it never covers the steps */
 @media(max-height:640px){.story-figure{position:static}.story-step{min-height:0;padding:2rem 0}}
-.chip{overflow-wrap:anywhere}
+.cmd-chip{overflow-wrap:anywhere}
+.figure-slot-rack{aspect-ratio:640/400}
+.figure-slot-forge{aspect-ratio:640/520}
+.figure-slot-levels{aspect-ratio:640/540}
+.rack-figure{max-width:820px;margin:0 auto 2rem;width:100%}
+.forge-figure{max-width:860px;margin:2rem auto 0}
+.forge-figure+.forge-track{margin-top:1.2rem}
+.levels-figure{max-width:760px;margin:1.5rem auto}
+/* only the picked module is green */
+[data-figure="rack"] [data-part="module"]:not([data-picked]){--anatomy-lit:var(--anatomy-hi);--anatomy-lit-top:var(--anatomy-top);--anatomy-lit-shade:var(--anatomy-shade-2);--anatomy-face:var(--anatomy-paper)}
