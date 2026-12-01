@@ -66,6 +66,7 @@
     "audit:runtime": "pnpm audit --prod --audit-level moderate",
     "check:incident-readiness": "node scripts/incident-readiness-check.mjs",
     "check:architecture-boundaries": "node scripts/architecture-boundaries-check.mjs",
+    "check:g23-inventory": "node scripts/g23-inventory-check.mjs",
     "check:docs-drift": "node scripts/docs-drift-check.mjs",
     "check:policy-fixtures": "node scripts/run-policy-fixtures-ci.mjs",
     "clean": "node scripts/clean-dist.mjs",
