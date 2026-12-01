@@ -321,9 +321,8 @@ describe("P1-25 real signed ledger checkpoint transitions", () => {
         expect(fixture.verify().ok).toBe(true);
         const time = ledgerTimeline(tsa.workspace, events, { anchors: [tsa.anchor], trust: fixture.trust }).eventTime(0, events[0]!.ts).time;
         expect(time).toMatchObject({ basis: "attested-upper-bound", attested: { genTime: grant.genTime } });
-        fixture.facts.restart = { initial, resumed, checkpointSha256: entry!.sha256, tokenSha256: sha256(token), genTime: grant.genTime };
-        console.log("P1-25", JSON.stringify({ case: "fresh process retry", ...fixture.facts.restart,
-          before: "claimed", after: time.basis, openSslVerified: true }));
+        fixture.facts.restart = { initial, resumed, checkpointSha256: entry!.sha256, tokenSha256: sha256(token), genTime: grant.genTime,
+          before: "claimed", after: time.basis, openSslVerified: true };
 
         process.env.AMC_EXPECTED_MONITOR_FINGERPRINT = fixture.monitorFingerprint;
         const run = await runDiagnostic({ workspace: tsa.workspace, window: "14d", targetName: "default", claimMode: "auto" });
@@ -368,10 +367,10 @@ describe("P1-25 real signed ledger checkpoint transitions", () => {
         expect(revoked).toMatchObject({ exit: 1, verdict: { ok: false, tsaRevocation: { status: "revoked-before-token" },
           report: { time: { basis: "claimed", attested: null } } } });
         expect(tsa.requests.map(row => row.path)).toEqual(["/http-first", "/restart", "/restart"]);
-        console.log("P1-25", JSON.stringify({ case: "cert verify --json", exit: 0, ok: verdict.ok, basis: certTime.basis,
+        fixture.facts.certificate = { exit: 0, ok: verdict.ok, basis: certTime.basis,
           claimedAt: certTime.claimedAt, genTime: certGrant.genTime, digest: certGrant.messageImprint.digest, openSslVerified: true,
           unpinned: { exit: unpinned.exit, basis: unpinned.verdict.report.time?.basis },
-          stale: { exit: stale.exit, status: stale.verdict.status }, revoked: { exit: revoked.exit, status: revoked.verdict.tsaRevocation?.status } }));
+          stale: { exit: stale.exit, status: stale.verdict.status }, revoked: { exit: revoked.exit, status: revoked.verdict.tsaRevocation?.status } };
       });
     });
   }, 120_000);
@@ -387,8 +386,8 @@ describe("P1-25 real signed ledger checkpoint transitions", () => {
         const signed = await tsa.verifyReply("/revoked", entry!.sha256);
         expect(existsSync(join(checkpointsDir(tsa.workspace), "1.tsr"))).toBe(false);
         expect(fixture.events()).toEqual(before);
-        console.log("P1-25", JSON.stringify({ case: "revoked grant", genTime: signed.genTime, digest: entry!.sha256,
-          tokenStored: false, ledgerReceiptAdded: false, independentlyVerifiedSignature: true }));
+        fixture.facts.revoked = { genTime: signed.genTime, digest: entry!.sha256,
+          tokenStored: false, ledgerReceiptAdded: false, independentlyVerifiedSignature: true };
       });
     });
   }, 120_000);
