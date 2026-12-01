@@ -15,6 +15,16 @@ const ORG_MEANING = /^org:[a-z0-9][a-z0-9-]{0,62}$/;
 /** Studio's own sentence for a refusal it explains (403, 409, 429); other failures in the console's plain words. */
 const refusalText = (error) => ([403, 409, 429].includes(error?.status) && typeof error?.message === "string" && error.message ? error.message : plainErrorText(error));
 
+export function signatureRequirementText(requirement) {
+  if (!requirement) return "This request does not require a signature; signing records one anyway.";
+  const meanings = Array.isArray(requirement.meanings) ? requirement.meanings
+    .filter((meaning) => typeof meaning?.label === "string" && typeof meaning?.id === "string")
+    .map(({ label, id }) => `${visible(label)} (${visible(id)})`) : [];
+  return meanings.length
+    ? `This request needs a signature with one of these meanings: ${meanings.join(", ")}.`
+    : "This request needs a signature.";
+}
+
 function select(name, options, label) {
   return el("label", {}, el("span", { class: "muted", text: label }),
     el("select", { name }, options.map(([value, text]) => el("option", { value, text }))));
@@ -107,7 +117,7 @@ function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffe
       statementBox.replaceChildren(
         el("p", { text: "You are signing exactly this statement:" }),
         el("pre", { class: "scroll", tabindex: "0", style: "white-space:pre-wrap", text: visible(statement.statement) }),
-        statement.requirement ? note(`This request needs a signature with one of these meanings: ${(statement.requirement.meanings ?? []).join(", ")}.`) : note("This request does not require a signature; signing records one anyway."),
+        note(signatureRequirementText(statement.requirement)),
         el("ul", { class: "muted" }, (Array.isArray(statement.limits) ? statement.limits : []).map((line) => el("li", { text: line }))));
       status.textContent = "";
       passwordStep(form, choice, statement, onDone);
