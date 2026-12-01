@@ -123,6 +123,7 @@ describe("container source build and runtime contracts", () => {
   });
 
   it("qualifies the exact loaded image before either publication workflow pushes it", () => {
+    const indexAction = "./.github/actions/qualify-image-index";
     for (const file of [".github/workflows/docker-runner.yml", ".github/workflows/release.yml"]) {
       const workflow = YAML.parse(read(file));
       // P0-35: one native build per architecture; each leg qualifies and pushes only its own loaded image.
@@ -139,13 +140,15 @@ describe("container source build and runtime contracts", () => {
       const pushIndex = steps.findIndex((step) => String(step.run ?? "").includes('docker push "$tag"'));
       expect(pushIndex).toBeGreaterThan(qualifyIndex);
       expect(String(steps[pushIndex].run)).toContain("docker image inspect --format '{{.Id}}'");
-      // Public tags are created only from the qualified per-architecture digests.
-      const create = Object.values(workflow.jobs).flatMap((job: any) => job.steps ?? [])
-        .find((step: any) => String(step.run ?? "").includes("docker buildx imagetools create")) as any;
-      expect(String(create.run)).toMatch(/"\$AMC_REPOSITORY@\$AMD64" "\$AMC_REPOSITORY@\$ARM64"/);
-      expect(String(create.run)).toContain('[ "$LISTED" = "amd64=$AMD64,arm64=$ARM64" ]');
-      expect(String(create.run)).not.toContain("docker push");
+      expect(Object.values(workflow.jobs).flatMap((job: any) => job.steps ?? []))
+        .toContainEqual(expect.objectContaining({ uses: indexAction }));
     }
+
+    const stages = YAML.parse(read(`${indexAction}/action.yml`)).runs.steps as { id?: string; run?: string }[];
+    const create = stages.find((step) => step.id === "stage");
+    expect(create?.run).toMatch(/docker buildx imagetools create .*"\$REPOSITORY@\$AMD64" "\$REPOSITORY@\$ARM64"/);
+    expect(create?.run).toContain('[ "$LISTED" = "linux/amd64=$AMD64,linux/arm64=$ARM64" ]');
+    expect(create?.run).not.toContain("docker push");
   });
 
   it("bootstraps then starts the installed CLI with the exact workspace", () => {
