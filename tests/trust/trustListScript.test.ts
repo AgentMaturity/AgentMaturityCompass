@@ -8,10 +8,52 @@ import { afterAll, describe, expect, it } from "vitest";
 const SCRIPT = resolve("scripts/trust-list.mjs");
 const dir = mkdtempSync(join(tmpdir(), "amc-trust-list-script-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const run = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: "utf8" });
+const run = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], {
+  cwd: dir, encoding: "utf8", env: { ...process.env, AMC_HOME: join(dir, "operator-home") }
+});
 const keyIdOf = (stdout: string) => /[0-9a-f]{64}/.exec(stdout)?.[0] ?? "";
 
 describe("scripts/trust-list.mjs (maintainer tooling)", () => {
+  it("stages only the tracked release issuer, unsigned and without overwriting a candidate", () => {
+    const out = join(dir, "project-candidate.json");
+    const validFrom = "2026-01-01T00:00:00.000Z";
+    const staged = run("stage-project", "--out", out, "--valid-from", validFrom, "--sequence", "7", "--root-threshold", "2");
+    expect(staged.status, staged.stderr).toBe(0);
+    expect(staged.stdout).toContain("unsigned");
+    const original = readFileSync(out, "utf8");
+    const publicKeyPem = readFileSync(resolve("trust/amc-release-signing.pub"), "utf8");
+    expect(JSON.parse(original)).toMatchObject({
+      list: {
+        listId: "amc-project", sequence: 7, rootThreshold: 2, distrust: [],
+        entries: [{ publicKeyPem, keyId: createHash("sha256").update(publicKeyPem).digest("hex"),
+          purposes: ["release"], source: "amc-project", validFrom, allowKeyHistory: false }]
+      },
+      signatures: []
+    });
+    expect(run("verify", "--list", out, "--root", "f".repeat(64)).status).toBe(1);
+    expect(run("stage-project", "--out", join(dir, "bad-project.json"), "--valid-from", validFrom,
+      "--pubkey", "other.pub").stderr).toContain("--pubkey is not supported");
+    expect(run("stage-project", "--out", out, "--valid-from", validFrom, "--sequence", "8").status).toBe(1);
+    expect(readFileSync(out, "utf8")).toBe(original);
+    const rootIds = ["fixture-root-a", "fixture-root-b"].map(name => {
+      const result = run("keygen", "--out", dir, "--name", name);
+      expect(result.status, result.stderr).toBe(0);
+      return keyIdOf(result.stdout);
+    });
+    const verify = (...ids: string[]) => run("verify", "--list", out, ...ids.flatMap(id => ["--root", id]));
+    expect(run("sign", "--list", out, "--key", join(dir, "fixture-root-a.key")).status).toBe(0);
+    const partial = verify(...rootIds);
+    expect(partial.status, partial.stderr).toBe(1);
+    expect(partial.stderr).toContain("2 required");
+    expect(run("sign", "--list", out, "--key", join(dir, "fixture-root-b.key")).status).toBe(0);
+    const signed = verify(...rootIds);
+    expect(signed.status, signed.stderr).toBe(0);
+    expect(verify(rootIds[0]!, "f".repeat(64)).status).toBe(1);
+    console.log("$ trust-list stage-project ... --sequence 7 --root-threshold 2\n" + staged.stdout.trim() +
+      "\n$ trust-list verify --list <candidate> --root <root-a> --root <root-b> # only root-a signed\nexit 1: " +
+      partial.stderr.trim() + "\n$ trust-list verify ... # both pinned fixture roots signed\nexit 0: " + signed.stdout.trim());
+  });
+
   it("prints usage for --help and refuses an unknown subcommand", () => {
     const help = run("--help");
     expect(help.status).toBe(0);
