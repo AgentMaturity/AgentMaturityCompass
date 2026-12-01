@@ -114,9 +114,36 @@ describe("authenticated native JSONL writer recovery", () => {
     const owner = await start("create"), id = String(owner.ready.sessionId); await kill(owner.child);
     const [one, two] = await Promise.all([start("resume", id), start("resume", id)]);
     const results = await Promise.all([one.command("go"), two.command("go")]);
-    expect(results.filter(result => result.ok)).toHaveLength(1);
-    expect(results.filter(result => !result.ok)).toHaveLength(1);
-    expect(loadSessionEventHistory({ workspace, sessionId: id }).events.filter(row => row.event_type === "session/resume")).toHaveLength(1);
+    const resumes = () => loadSessionEventHistory({ workspace, sessionId: id }).events.filter(row => row.event_type === "session/resume");
+    // Never two winners. Both may lose only through the two-step resume of an open turn: recovery
+    // takes and releases the writer, then the attach takes it again; a contender holding a stale
+    // head can take it in between, refuse itself (STALE_HEAD) and make the attach find it locked.
+    // Two mutex refusals with no winner was the BEGIN EXCLUSIVE defect, fixed in jsonlWriterLock.ts.
+    const won = results.filter(result => result.ok), detail = JSON.stringify(results);
+    expect(won.length, detail).toBeLessThan(2);
+    if (won.length === 0) {
+      expect(results.every(result => /database is locked/.test(String(result.error))), detail).toBe(false);
+      expect(resumes(), detail).toHaveLength(0);
+      resume(id);
+    }
+    expect(resumes()).toHaveLength(1);
+  });
+
+  test("between one resumer's recovery and attach, a stale contender refuses and a later resume still succeeds", async () => {
+    // The two halves of the race test's no-winner branch, made deterministic.
+    const owner = await start("create"), id = String(owner.ready.sessionId); await kill(owner.child);
+    const resumes = () => loadSessionEventHistory({ workspace, sessionId: id }).events.filter(row => row.event_type === "session/resume");
+    const staleHead = loadSessionEventHistory({ workspace, sessionId: id }).events.at(-1)!.event_hash;
+    expect(recoverSession({ workspace, sessionId: id, claimant }).verdict).toBe("RECOVERED");
+    expect(resumes()).toHaveLength(0);
+    expect(() => authenticateJsonlContinuation({ workspace, sessionId: id, ...OPEN, expectedHeadEventHash: staleHead }))
+      .toThrow(/changed before ownership transfer/);
+    const Database = (await import("better-sqlite3")).default;
+    const holder = new Database(`${jsonlLockPath(workspace)}.coordination.sqlite`); holder.exec("BEGIN EXCLUSIVE");
+    try { expect(() => resume(id)).toThrow(/database is locked/); } finally { holder.close(); }
+    expect(resumes()).toHaveLength(0);
+    resume(id);
+    expect(resumes()).toHaveLength(1);
   });
 
   test("an empty replacement operations journal cannot authorize uncertain dispatch recovery", async () => {
@@ -163,6 +190,41 @@ describe("authenticated native JSONL writer recovery", () => {
       const contender = await start("mutex"); expect((await contender.command("go")).ok).toBe(false);
     } finally { db.close(); }
     const lock = new JsonlWriterLock(join(workspace, "writer.lock")); lock.release();
+  });
+
+  test("a contender that holds only SQLite's shared lock cannot make the writer mutex refuse everyone", async () => {
+    // Two simultaneous BEGIN EXCLUSIVE contenders both reach SHARED and refuse each other, so nobody wins.
+    // A held read transaction stands in for the other contender's SHARED step, deterministically.
+    const Database = (await import("better-sqlite3")).default, path = join(workspace, "writer.lock");
+    new JsonlWriterLock(path).release();
+    const other = new Database(`${path}.coordination.sqlite`, { timeout: 0 });
+    other.exec("BEGIN"); other.prepare("SELECT count(*) FROM sqlite_master").get();
+    let lock: JsonlWriterLock | undefined;
+    try {
+      lock = new JsonlWriterLock(path);
+      lock.assertHeld();
+      // Never two winners: while it is held, every other contender is refused, in either mode.
+      expect(() => new JsonlWriterLock(path)).toThrow(/database is locked/);
+      other.exec("ROLLBACK");
+      expect(() => other.exec("BEGIN IMMEDIATE")).toThrow(/database is locked/);
+      expect(() => other.exec("BEGIN EXCLUSIVE")).toThrow(/database is locked/);
+    } finally { lock?.release(); other.close(); }
+    new JsonlWriterLock(path).release();
+  });
+
+  test("resumers that both lose the writer leave the abandoned session resumable by one later resume", async () => {
+    const owner = await start("create"), id = String(owner.ready.sessionId); await kill(owner.child);
+    const Database = (await import("better-sqlite3")).default;
+    const holder = new Database(`${jsonlLockPath(workspace)}.coordination.sqlite`); holder.exec("BEGIN EXCLUSIVE");
+    try {
+      const [one, two] = await Promise.all([start("resume", id), start("resume", id)]);
+      const results = await Promise.all([one.command("go"), two.command("go")]);
+      expect(results.map(result => [result.ok, result.error])).toEqual([[false, expect.stringMatching(/database is locked/)], [false, expect.stringMatching(/database is locked/)]]);
+    } finally { holder.close(); }
+    expect(loadSessionEventHistory({ workspace, sessionId: id }).events.filter(row => row.event_type === "session/resume")).toHaveLength(0);
+    const { service, report } = resume(id);
+    expect(report.recovery?.verdict).toBe("RECOVERED"); expect(service.sessionId).toBe(id);
+    expect(loadSessionEventHistory({ workspace, sessionId: id }).events.filter(row => row.event_type === "session/resume")).toHaveLength(1);
   });
 
   test.each(["complete", "cancelled"] as const)("a released %s turn resumes only as a new explicit turn", ending => {

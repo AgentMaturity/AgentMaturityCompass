@@ -79,7 +79,12 @@ export class JsonlWriterLock {
       catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
       const before = regular(this.coordinationPath);
       this.db = new Database(this.coordinationPath, { timeout: 0 });
-      this.db.exec("BEGIN EXCLUSIVE");
+      // IMMEDIATE takes SQLite's RESERVED lock in one kernel step, so of two
+      // simultaneous contenders exactly one wins. EXCLUSIVE escalates through
+      // SHARED, and two contenders that both hold SHARED refuse each other:
+      // nobody won. RESERVED still excludes every other IMMEDIATE or EXCLUSIVE
+      // contender, including older binaries that use EXCLUSIVE.
+      this.db.exec("BEGIN IMMEDIATE");
       const after = regular(this.coordinationPath);
       if (before.dev !== after.dev || before.ino !== after.ino) throw new Error("writer coordinator changed during acquisition");
       this.identity = { dev: after.dev, ino: after.ino };

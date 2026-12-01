@@ -13,8 +13,10 @@ the workspace writer was not safe. Cold history inspection could not fill that g
 ## Decision
 
 Use AMC's existing SQLite binding for a dedicated, non-pooled, process-lifetime
-`BEGIN EXCLUSIVE` mutex beside the JSONL logs. Its kernel lock is released on real
-process death. Keep the advisory owner record for explicit token identity and
+`BEGIN IMMEDIATE` mutex beside the JSONL logs. Its kernel lock is released on real
+process death. (It was `BEGIN EXCLUSIVE` until 2026-12-01: two contenders starting
+at the same instant could both hold SQLite's SHARED lock and refuse each other, so
+neither won. IMMEDIATE takes the RESERVED lock in one step and always has one winner.) Keep the advisory owner record for explicit token identity and
 fail-closed handling of live, foreign-host, unknown or unsupported older owners.
 All current JSONL writers use the same mutex. The coordinator holds no history,
 usage or authority, and JSONL remains the selected native session evidence backend.
