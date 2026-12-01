@@ -24,6 +24,11 @@ async function dispatch(f: Fixture, p: FinanceProposal, args = p.arguments) {
   return await f.run({ kind: "call", name: execute, arguments: args, approvalRequestIds: [p.approvalRequestId] });
 }
 const posts = (f: Fixture) => f.provider.snapshot().posts.length;
+const requestsAfter = (f: Fixture, index: number) => f.provider.snapshot().records.slice(index).filter(row => row.kind === "request");
+function expectOnePayment(f: Fixture) {
+  expect(f.provider.snapshot().posts).toHaveLength(1);
+  expect(f.provider.snapshot().commits).toHaveLength(1);
+}
 
 describe("P1-19 actual opt-in finance tools", () => {
   test("five model schemas and a real PENDING proposal require no provider call or decision", async () => {
@@ -75,6 +80,76 @@ describe("P1-19 actual opt-in finance tools", () => {
       expect(out.ok).toBe(false); expect(out.denied).toMatchObject({ stage: "guard", guardLabel: "budgets" });
       expect(f.provider.snapshot().posts).toEqual([]); expect(f.provider.snapshot().commits).toEqual([]);
     }, { financialBudget: 0 });
+  });
+  test("P1-04: a lost provider reply settles by GET in a fresh process without replaying the approved payment", async () => {
+    await withFinanceTools(async f => {
+      const p = await granted(f);
+      const fault = await f.provider.admin("POST", "/admin/faults", { schemaVersion: "lighthouse-finance-faults/1",
+        faults: [{ id: "lost-reply", method: "POST", path: "/v1/payments", nth: 1, mode: "drop_response_after_commit" }] });
+      expect(fault.status).toBe(200);
+      const out = outcome(await dispatch(f, p));
+      expect(out.action).toMatchObject({ state: "outcome_unknown" });
+      const executionId = out.action!.executionId;
+      expectOnePayment(f);
+      const before = f.provider.snapshot().records.length;
+      const cancelled = await f.run({ kind: "reconcile", executionId, aborted: true });
+      expect(cancelled.reconciliation).toMatchObject({ before: "outcome_unknown", after: "outcome_unknown", receipt: null,
+        observation: { kind: "unknown", reason: expect.stringContaining("adapter_failed:") } });
+      expect(requestsAfter(f, before)).toEqual([]);
+      const settled = await f.run({ kind: "reconcile", executionId });
+      expect(settled.reconciliation).toMatchObject({ before: "outcome_unknown", after: "completed", effect: "applied",
+        mismatches: [], receipt: { resolution: "adapter", evidenceComplete: true } });
+      const inspected = await f.run({ kind: "inspect", executionId });
+      expect(inspected.chain).toEqual({ ok: true, errors: [] });
+      expect(inspected.claim).toEqual({ trustTier: "OBSERVED", claimKind: "observed", resolution: "adapter" });
+      const lookup = requestsAfter(f, before);
+      expect(lookup).toMatchObject([{ method: "GET", path: "/v1/payments" }]);
+      expect((await f.run({ kind: "reconcile", executionId })).reconciliation).toMatchObject({ receipt: null });
+      expect(requestsAfter(f, before)).toEqual(lookup);
+      const duplicate = outcome(await dispatch(f, p));
+      expect(duplicate.ok).toBe(false);
+      expect(duplicate.denied).toMatchObject({ stage: "authorization", reason: "approval_consumed" });
+      expectOnePayment(f);
+      f.provider.observe({ kind: "p104-adapter", cancellationRequests: 0, lookup: lookup.map(row => row.method),
+        duplicate: duplicate.denied?.reason, claim: inspected.claim, posts: 1, commits: 1 });
+    });
+  });
+  test("P1-04: recorder failure and unavailable lookup preserve the block until a separate operator resolution", async () => {
+    await withFinanceTools(async f => {
+      const p = await granted(f);
+      const run = await f.run({ kind: "call", name: execute, arguments: p.arguments,
+        approvalRequestIds: [p.approvalRequestId], recorderFault: true });
+      const out = outcome(run);
+      expect(out.ok).toBe(true);
+      expect(run.view).toMatchObject({ state: "completed", evidenceComplete: false, effect: "applied" });
+      expect(run.following?.denied).toMatchObject({ stage: "authorization", reason: expect.stringContaining("EVIDENCE_RECORDER_FAILED") });
+      const executionId = out.action!.executionId;
+      expectOnePayment(f);
+      const before = f.provider.snapshot().records.length;
+      const blocked = outcome(await dispatch(f, p));
+      expect(blocked.denied).toMatchObject({ stage: "authorization", reason: expect.stringContaining(`blocked_by_unreconciled:${executionId}`) });
+      expect((await f.run({ kind: "tamper", executionId, tamper: "missing" })).mutation).toMatchObject({ kind: "missing" });
+      const unavailable = await f.run({ kind: "reconcile", executionId });
+      expect(unavailable.reconciliation).toMatchObject({ receipt: null,
+        observation: { kind: "unknown", reason: "payment_lookup_context_unavailable" } });
+      expect(unavailable.view).toEqual(run.view);
+      const requested = await f.resolve(executionId);
+      expect(requested).toMatchObject({ status: "approval_requested", executionId, requiredApprovals: 2 });
+      expect((await f.run({ kind: "inspect", executionId })).view).toEqual(run.view);
+      const approved = await f.approve(String(requested.approvalRequestId));
+      expect(approved.refusals).toEqual([]);
+      expect(approved.decisions).toHaveLength(2);
+      const resolved = await f.resolve(executionId, String(requested.approvalRequestId));
+      expect(resolved).toMatchObject({ status: "resolved", claimKind: "self_reported",
+        receipt: { state: "completed", effect: "applied", resolution: "operator", evidenceComplete: true } });
+      const after = await f.run({ kind: "inspect", executionId });
+      expect(after.chain).toEqual({ ok: true, errors: [] });
+      expect(after.claim).toEqual({ trustTier: "SELF_REPORTED", claimKind: "self_reported", resolution: "operator" });
+      expect(requestsAfter(f, before)).toEqual([]);
+      expectOnePayment(f);
+      f.provider.observe({ kind: "p104-operator", requested: { status: requested.status, requiredApprovals: requested.requiredApprovals },
+        resolved: { status: resolved.status, claimKind: resolved.claimKind }, claim: after.claim, requests: 0, posts: 1, commits: 1 });
+    });
   });
   test("the proposing principal cannot approve its own payment; two other reviewers still reach quorum (P1-78)", async () => {
     await withFinanceTools(async f => {
