@@ -15,8 +15,8 @@ If the ops policy signature is invalid, retention/backup/maintenance flows fail 
 ## Retention Model
 - Commands:
   - `amc retention status`
-  - `amc retention run --dry-run`
-  - `amc retention run`
+  - `amc retention run --workspace "$WORKSPACE" --dry-run`
+  - `amc retention run --workspace "$WORKSPACE"`
   - `amc retention verify`
 - AMC never deletes ledger rows. It archives event payload history into signed segments and prunes payload fields with tombstones.
 - Hash-chain integrity remains verifiable after archival/prune.

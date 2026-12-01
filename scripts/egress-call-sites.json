@@ -12,6 +12,62 @@
   ],
   "sites": [
     {
+      "siteId": "src/enforce/evidenceEmitter.ts:360:1",
+      "path": "src/enforce/evidenceEmitter.ts",
+      "line": 360,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Guard writes check the resolved owning workspace before opening the selected database; protected storage requires caller scope and a signed guard cutover."
+    },
+    {
+      "siteId": "src/enforce/evidenceEmitter.ts:559:1",
+      "path": "src/enforce/evidenceEmitter.ts",
+      "line": 559,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Compatibility guard pruning checks the owning workspace before opening the selected database and entering the hold gate."
+    },
+    {
+      "siteId": "src/storage/consolidation/guardEventConsolidation.ts:113:1",
+      "path": "src/storage/consolidation/guardEventConsolidation.ts",
+      "line": 113,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Explicit workspace is admitted before sealing the guard store and publishing its independent cutover record."
+    },
+    {
+      "siteId": "src/storage/consolidation/guardEventConsolidation.ts:136:1",
+      "path": "src/storage/consolidation/guardEventConsolidation.ts",
+      "line": 136,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Legacy guard pruning in compatibility mode checks the workspace before opening its database. Protected retention never calls this executor."
+    },
+    {
+      "siteId": "src/storage/consolidation/guardEventConsolidation.ts:354:1",
+      "path": "src/storage/consolidation/guardEventConsolidation.ts",
+      "line": 354,
+      "call": "openLedger(",
+      "status": "gated",
+      "reason": "Guard backfill uses the explicitly scoped writable ledger admission seam before SQL; protected rows are sealed before insertion."
+    },
+    {
+      "siteId": "src/ops/retention/retentionPublication.ts:51:1",
+      "path": "src/ops/retention/retentionPublication.ts",
+      "line": 51,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Retention archive, manifest, signature and prune-log writes use the publication lock after checking the owning workspace."
+    },
+    {
+      "siteId": "src/ops/backup/backupDeletion.ts:13:1",
+      "path": "src/ops/backup/backupDeletion.ts",
+      "line": 13,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Backup deletion checks every authenticated source workspace before entering evidence, blob and guard hold gates."
+    },
+    {
       "siteId": "src/ledger/ledgerConnection.ts:60:1",
       "path": "src/ledger/ledgerConnection.ts",
       "line": 60,
