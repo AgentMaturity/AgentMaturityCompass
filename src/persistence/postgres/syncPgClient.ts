@@ -22,6 +22,7 @@
  */
 import { statSync } from "node:fs";
 import { createRequire } from "node:module";
+import { performance } from "node:perf_hooks";
 import { MessageChannel, receiveMessageOnPort, Worker, type MessagePort } from "node:worker_threads";
 import { readUtf8 } from "../../utils/fs.js";
 
@@ -191,7 +192,7 @@ port.on("message", async (request) => {
     reply = { ok: false, unavailable, message: String(error?.message ?? error), sqlState: typeof error?.code === "string" ? error.code : null };
   }
   port.postMessage(reply);
-  Atomics.store(shared, 0, 1);
+  Atomics.store(shared, 0, request.seq);
   Atomics.notify(shared, 0);
 });
 `;
@@ -201,7 +202,8 @@ export class SyncPgClient {
   private readonly timeoutMs: number;
   private worker: Worker | null = null;
   private port: MessagePort | null = null;
-  private readonly shared = new Int32Array(new SharedArrayBuffer(4));
+  private shared: Int32Array | null = null;
+  private seq = 0;
   private closed = false;
 
   constructor(private readonly connectionString: string, options: SyncPgOptions = {}) {
@@ -231,12 +233,20 @@ export class SyncPgClient {
   }
 
   private call(request: Record<string, unknown>): WorkerReply {
-    const port = this.ensureWorker();
-    Atomics.store(this.shared, 0, 0);
-    port.postMessage(request);
-    const waited = Atomics.wait(this.shared, 0, 0, this.timeoutMs);
-    const message = receiveMessageOnPort(port);
-    if (waited === "timed-out" || message === undefined) {
+    const { port, shared } = this.ensureWorker();
+    const prevSeq = this.seq;
+    const nextSeq = (prevSeq + 1) | 0;
+    this.seq = nextSeq;
+    port.postMessage({ ...request, seq: nextSeq });
+    const deadline = performance.now() + this.timeoutMs;
+    while (Atomics.load(shared, 0) !== nextSeq) {
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) break;
+      const waited = Atomics.wait(shared, 0, prevSeq, remaining);
+      if (waited === "timed-out") break;
+    }
+    const message = Atomics.load(shared, 0) === nextSeq ? receiveMessageOnPort(port) : undefined;
+    if (message === undefined) {
       // The worker's state is unknown: drop it, which drops the connection and
       // aborts any transaction the server still holds open for it.
       this.stopWorker();
@@ -245,17 +255,22 @@ export class SyncPgClient {
     return message.message as WorkerReply;
   }
 
-  private ensureWorker(): MessagePort {
-    if (this.worker !== null && this.port !== null) return this.port;
+  private ensureWorker(): { port: MessagePort; shared: Int32Array } {
+    if (this.worker !== null && this.port !== null && this.shared !== null) {
+      return { port: this.port, shared: this.shared };
+    }
     const { port1, port2 } = new MessageChannel();
+    const shared = new Int32Array(new SharedArrayBuffer(4));
+    this.seq = 0;
     this.worker = new Worker(WORKER_SOURCE, {
       eval: true,
-      workerData: { port: port2, shared: this.shared, driverPath: this.driverPath, connectionString: this.connectionString },
+      workerData: { port: port2, shared, driverPath: this.driverPath, connectionString: this.connectionString },
       transferList: [port2]
     });
     this.worker.unref();
     this.port = port1;
-    return port1;
+    this.shared = shared;
+    return { port: port1, shared };
   }
 
   private stopWorker(): void {
@@ -263,6 +278,7 @@ export class SyncPgClient {
     this.worker = null;
     this.port?.close();
     this.port = null;
+    this.shared = null;
     if (worker !== null) void worker.terminate();
   }
 }

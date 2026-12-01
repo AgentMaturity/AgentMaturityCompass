@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, s
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import Database from "better-sqlite3";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
@@ -255,6 +256,33 @@ describe("Postgres session store: failover and retries fail closed", () => {
     append(store, "s-hang", 0, SESSION_GENESIS);
     expect(store.readAllEvents()).toHaveLength(1);
     store.close();
+  }, TIMEOUT_MS);
+
+  it("a stale Atomics.notify wakeup while a query is in flight does not falsely time out", async () => {
+    const ws = workspace();
+    process.env[POSTGRES_URL_FILE_ENV] = join(pgDir(ws), "url");
+    const client = new SyncPgClient(readPostgresUrl(), { driverModule: FAKE_PG, timeoutMs: 2_000 });
+    const control = new Int32Array(new SharedArrayBuffer(8));
+    let nudger: Worker | null = null;
+    try {
+      expect(client.query("SELECT 0 AS n").rows).toEqual([{ n: 0 }]);
+      const shared = (client as unknown as { shared: Int32Array }).shared;
+      nudger = new Worker(
+        `const { workerData } = require("node:worker_threads");
+         Atomics.store(workerData.control, 0, 1);
+         Atomics.notify(workerData.control, 0);
+         while (Atomics.load(workerData.control, 1) === 0) Atomics.notify(workerData.shared, 0);`,
+        { eval: true, workerData: { shared, control } }
+      );
+      Atomics.wait(control, 0, 0, 2_000);
+      for (let i = 1; i <= 100; i += 1) {
+        expect(client.query("SELECT $1 AS n", [i]).rows).toEqual([{ n: i }]);
+      }
+    } finally {
+      Atomics.store(control, 1, 1);
+      if (nudger !== null) await nudger.terminate();
+      client.close();
+    }
   }, TIMEOUT_MS);
 
   it("a read-only open takes no lock and creates nothing", () => {
