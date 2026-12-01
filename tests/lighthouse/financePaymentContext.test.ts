@@ -40,6 +40,10 @@ describe("P1-19 actual durable finance payment context", () => {
   test("a lost real response settles through cold core reconciliation without a second POST", async () => {
     await withFinanceTools(async f => {
       const { p, executionId } = await paid(f, true), before = requests(f);
+      const cancelled = await f.run({ kind: "reconcile", executionId, aborted: true });
+      expect(cancelled.reconciliation).toMatchObject({ before: "outcome_unknown", after: "outcome_unknown", receipt: null,
+        observation: { kind: "unknown", reason: expect.stringContaining("adapter_failed:") } });
+      expect(requests(f)).toEqual(before);
       const settled = await f.run({ kind: "reconcile", executionId });
       expect(settled.reconciliation).toMatchObject({ before: "outcome_unknown", after: "completed", effect: "applied", mismatches: [] });
       expect(settled.view).toMatchObject({ state: "completed", effect: "applied", evidenceComplete: true });
@@ -47,6 +51,21 @@ describe("P1-19 actual durable finance payment context", () => {
       expect(requests(f).slice(before.length).every(row => row.method === "GET")).toBe(true);
       expect(f.provider.snapshot().posts).toHaveLength(1); expect(f.provider.snapshot().commits).toHaveLength(1);
       expect((await f.run({ kind: "approval", approvalRequestId: p.approvalRequestId })).consumed!.executionId).toBe(executionId);
+      expect(settled.reconciliation!.receipt).toMatchObject({ resolution: "adapter", evidenceComplete: true });
+      const inspected = await f.run({ kind: "inspect", executionId });
+      expect(inspected.chain).toEqual({ ok: true, errors: [] });
+      expect(inspected.claim).toEqual({ trustTier: "OBSERVED", claimKind: "observed", resolution: "adapter" });
+      const lookup = requests(f).slice(before.length);
+      expect(lookup).toMatchObject([{ method: "GET", path: "/v1/payments" }]);
+      expect((await f.run({ kind: "reconcile", executionId })).reconciliation).toMatchObject({ receipt: null });
+      expect(requests(f).slice(before.length)).toEqual(lookup);
+      const duplicate = outcome(await f.run({ kind: "call", name: "finops_execute_payment", arguments: p.arguments,
+        approvalRequestIds: [p.approvalRequestId] }));
+      expect(duplicate.ok).toBe(false);
+      expect(duplicate.denied).toMatchObject({ stage: "authorization", reason: "approval_consumed" });
+      expect(f.provider.snapshot().posts).toHaveLength(1); expect(f.provider.snapshot().commits).toHaveLength(1);
+      f.provider.observe({ kind: "p104-adapter", cancellationRequests: 0, lookup: lookup.map(row => row.method),
+        duplicate: duplicate.denied?.reason, claim: inspected.claim, posts: 1, commits: 1 });
     });
   });
   test("expired provider key indexes use reference GET without treating absence as not_applied", async () => {

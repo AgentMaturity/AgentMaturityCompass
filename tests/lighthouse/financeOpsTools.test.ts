@@ -81,39 +81,6 @@ describe("P1-19 actual opt-in finance tools", () => {
       expect(f.provider.snapshot().posts).toEqual([]); expect(f.provider.snapshot().commits).toEqual([]);
     }, { financialBudget: 0 });
   });
-  test("P1-04: a lost provider reply settles by GET in a fresh process without replaying the approved payment", async () => {
-    await withFinanceTools(async f => {
-      const p = await granted(f);
-      const fault = await f.provider.admin("POST", "/admin/faults", { schemaVersion: "lighthouse-finance-faults/1",
-        faults: [{ id: "lost-reply", method: "POST", path: "/v1/payments", nth: 1, mode: "drop_response_after_commit" }] });
-      expect(fault.status).toBe(200);
-      const out = outcome(await dispatch(f, p));
-      expect(out.action).toMatchObject({ state: "outcome_unknown" });
-      const executionId = out.action!.executionId;
-      expectOnePayment(f);
-      const before = f.provider.snapshot().records.length;
-      const cancelled = await f.run({ kind: "reconcile", executionId, aborted: true });
-      expect(cancelled.reconciliation).toMatchObject({ before: "outcome_unknown", after: "outcome_unknown", receipt: null,
-        observation: { kind: "unknown", reason: expect.stringContaining("adapter_failed:") } });
-      expect(requestsAfter(f, before)).toEqual([]);
-      const settled = await f.run({ kind: "reconcile", executionId });
-      expect(settled.reconciliation).toMatchObject({ before: "outcome_unknown", after: "completed", effect: "applied",
-        mismatches: [], receipt: { resolution: "adapter", evidenceComplete: true } });
-      const inspected = await f.run({ kind: "inspect", executionId });
-      expect(inspected.chain).toEqual({ ok: true, errors: [] });
-      expect(inspected.claim).toEqual({ trustTier: "OBSERVED", claimKind: "observed", resolution: "adapter" });
-      const lookup = requestsAfter(f, before);
-      expect(lookup).toMatchObject([{ method: "GET", path: "/v1/payments" }]);
-      expect((await f.run({ kind: "reconcile", executionId })).reconciliation).toMatchObject({ receipt: null });
-      expect(requestsAfter(f, before)).toEqual(lookup);
-      const duplicate = outcome(await dispatch(f, p));
-      expect(duplicate.ok).toBe(false);
-      expect(duplicate.denied).toMatchObject({ stage: "authorization", reason: "approval_consumed" });
-      expectOnePayment(f);
-      f.provider.observe({ kind: "p104-adapter", cancellationRequests: 0, lookup: lookup.map(row => row.method),
-        duplicate: duplicate.denied?.reason, claim: inspected.claim, posts: 1, commits: 1 });
-    });
-  });
   test("P1-04: recorder failure and unavailable lookup preserve the block until a separate operator resolution", async () => {
     await withFinanceTools(async f => {
       const p = await granted(f);
