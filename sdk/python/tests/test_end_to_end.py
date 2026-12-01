@@ -15,6 +15,7 @@ ends in `.js`.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -63,14 +64,23 @@ needs_amc = pytest.mark.skipif(
 
 
 @pytest.fixture()
-def workspace(tmp_path):
-    """An initialised AMC workspace, with the CLI it should be driven by."""
+def workspace(tmp_path, monkeypatch):
+    """An initialised AMC workspace, with the CLI it should be driven by.
+
+    Its monitor key is pinned the way an unattended operator does it
+    (docs/EVIDENCE_TRUST.md): the fingerprint is recorded right after `init`,
+    before any agent runs, and handed to every later command through
+    AMC_EXPECTED_MONITOR_FINGERPRINT. Without a pin every issuer, anchoring
+    included, refuses by design.
+    """
     os.environ["AMC_VAULT_PASSPHRASE"] = PASSPHRASE
     root = str(tmp_path)
     subprocess.run(
         [*BIN, "init", "--trust-boundary", "isolated"],
         cwd=root, capture_output=True, text=True, check=True,
     )
+    with open(os.path.join(root, ".amc", "keys", "monitor_ed25519.pub"), "rb") as handle:
+        monkeypatch.setenv("AMC_EXPECTED_MONITOR_FINGERPRINT", hashlib.sha256(handle.read()).hexdigest())
     return root
 
 
