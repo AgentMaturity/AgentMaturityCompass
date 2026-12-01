@@ -114,17 +114,22 @@ describe("studio + vault + mode + loop", () => {
   });
 
   test("studio foreground writes state and exposes running status", async () => {
-    const workspace = newWorkspace();
-    const config = defaultGatewayConfig();
-    config.listen.port = await pickFreePort();
-    config.proxy.port = await pickFreePort();
-    initGatewayConfig(workspace, config);
-
-    const runtime = await runStudioForeground({
-      workspace,
-      apiPort: await pickFreePort(),
-      dashboardPort: await pickFreePort()
-    });
+    // pickFreePort closes its probe socket before Studio binds, so a parallel test file can take the port in
+    // between (seen on a CI runner on 2026-12-01). A refused port is retried in a new workspace with new ports.
+    const start = async (attempt: number): Promise<{ workspace: string; config: ReturnType<typeof defaultGatewayConfig>; runtime: Awaited<ReturnType<typeof runStudioForeground>> }> => {
+      const workspace = newWorkspace();
+      const config = defaultGatewayConfig();
+      config.listen.port = await pickFreePort();
+      config.proxy.port = await pickFreePort();
+      initGatewayConfig(workspace, config);
+      try {
+        return { workspace, config, runtime: await runStudioForeground({ workspace, apiPort: await pickFreePort(), dashboardPort: await pickFreePort() }) };
+      } catch (error) {
+        if (attempt >= 2 || !/is already in use/.test(String(error))) throw error;
+        return start(attempt + 1);
+      }
+    };
+    const { workspace, config, runtime } = await start(0);
     try {
       const state = readStudioState(workspace);
       expect(state).not.toBeNull();

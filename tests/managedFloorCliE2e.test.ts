@@ -55,7 +55,8 @@ afterAll(() => { for (const dir of [root, floorRoot]) if (dir) rmSync(dir, { rec
 
 const run = (extra: NodeJS.ProcessEnv = {}) => cli(["agent-loop", "run", "hello", "--provider", "stub", "--credentials-home", join(root, "creds"), "--json"], extra);
 
-describe("the organisation floor through the built CLI", () => {
+// Every test here launches the built CLI several times; on a loaded CI runner one launch takes seconds.
+describe("the organisation floor through the built CLI", { timeout: 180_000 }, () => {
   let sessionId = "";
 
   it("runs a native session with no floor installed", () => {
@@ -118,5 +119,5 @@ describe("the organisation floor through the built CLI", () => {
     expect(exported.status, exported.all).toBe(0);
     const verifyAll = cli(["verify"]);
     expect(verifyAll.all).not.toMatch(/managed-floor/);
-  }, 180_000);
+  });
 });
