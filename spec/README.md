@@ -28,10 +28,9 @@ The spec's tables of levels, claim kinds, banned wording, schema `$id`s and rece
 
 ### Licence
 
-The spec files carry an SPDX licence line. Until the maintainer records decision D-04 (licences for the spec, catalog
-content and code), the spec ships under the repository licence, MIT (`LICENSE`). D-04's recommended option would put
-the spec under CC BY 4.0; when D-04 is recorded the licence line changes in `scripts/check-spec-sync.mjs` and every
-file is regenerated. Code samples in the spec follow the code licence.
+The AMC specification, generated schemas, catalog content and code share the repository licence, **MIT** (`LICENSE`).
+Every spec file carries the `<!-- SPDX-License-Identifier: MIT -->` header enforced by `scripts/check-spec-sync.mjs`.
+Code samples in the spec follow the same MIT licence.
 
 ## Public contracts
 
