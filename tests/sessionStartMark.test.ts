@@ -5,7 +5,7 @@ import { acceptAtTerminal } from "./helpers/acceptHeadAsPerson.js";
  * anything uncertain about the mark takes the full check.
  */
 import { randomUUID } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -26,6 +26,7 @@ import { createNativeSessionService, nativeStartNotice } from "../src/session/na
 import { lastFullStartReason, lastStartVerification, verifySessionStartHistory } from "../src/session/sessionStartMark.js";
 import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { lockVault } from "../src/vault/vault.js";
+import { closeAllSqlitePools } from "../src/storage/sqlitePool.js";
 import { sha256Hex } from "../src/utils/hash.js";
 
 const OPEN = { agentId: "default", harnessVersion: "start-mark", compositionDigest: "c", policyDigest: "p" };
@@ -37,7 +38,7 @@ afterEach(() => {
 });
 
 function workspaceAt(name = "workspace"): string {
-  const root = mkdtempSync(join(tmpdir(), "amc-start-mark-")), home = join(root, "home"), workspace = join(root, name);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-start-mark-"))), home = join(root, "home"), workspace = join(root, name);
   roots.push(root); mkdirSync(home, { mode: 0o700 });
   vi.stubEnv("HOME", home); vi.stubEnv("AMC_HOME", home); vi.stubEnv("AMC_VAULT_PASSPHRASE", `start-mark-${randomUUID()}`);
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints")); vi.stubEnv("AMC_NO_SIGN", "0");
@@ -260,6 +261,8 @@ describe("session start verified mark", () => {
     const copy = openLedger(workspace, { readonly: true });
     try { copy.db.exec(`VACUUM INTO '${backup}'`); } finally { copy.close(); }
     startAndClose(workspace); startAndClose(workspace);
+    // The restore happens outside this process: no pooled connection may keep the replaced file open.
+    closeAllSqlitePools();
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${live}${suffix}`, { force: true });
     copyFileSync(backup, live);
     const error = refusal(() => startAndClose(workspace));
