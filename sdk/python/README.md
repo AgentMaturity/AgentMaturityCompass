@@ -177,7 +177,7 @@ proof = export_proof(session_id, "run.amcproof.json", workspace=".")
 verify_proof("run.amcproof.json", expect_auditor_key=fingerprint_from_elsewhere)
 ```
 
-Proof helpers invoke the installed CLI. Verify the fingerprint through an independent trusted route; a fingerprint supplied only inside its own bundle does not authenticate that bundle. Released, still-open sessions need continuation and a normal seal before the existing proof-export workflow can claim completeness.
+Proof helpers invoke the installed CLI. A new workspace's monitor key must be pinned once before anything can be anchored or exported: run `amc trust pin-monitor` at a terminal in the workspace, or, unattended, set `AMC_EXPECTED_MONITOR_FINGERPRINT` to the SHA-256 of `.amc/keys/monitor_ed25519.pub` recorded outside the workspace when it was created (`docs/EVIDENCE_TRUST.md`). Until then `export_proof` raises `AmcProofError` carrying the CLI's refusal, which names the same step. Verify the fingerprint through an independent trusted route; a fingerprint supplied only inside its own bundle does not authenticate that bundle. Released, still-open sessions need continuation and a normal seal before the existing proof-export workflow can claim completeness.
 
 ## Transport and failure limits
 
