@@ -236,7 +236,9 @@ export function evaluateLevels(
   for (const gate of gates) {
     const { level } = gate;
     const usesProvider = !gate.notEvaluated && question.id === HIGHER_GATE_QUESTION && (level === 4 || level === 5);
-    const rows = level === 0 ? tagged : level === 1 ? declared : level === 2 ? l2Rows : l3Rows;
+    const sampling = usesProvider && level === 4 ? higherEvidence : undefined;
+    const rows = level === 0 ? tagged : level === 1 ? declared : level === 2 ? l2Rows
+      : sampling ? l3Rows.filter(row => sampling.samplingIncludes(row)) : l3Rows;
     let evaluation = evaluateGate(gate, level > 3 && !usesProvider ? [] : rows);
     if (usesProvider && evaluation.pass) {
       const lowerPass = Array.from({ length: level - 1 }, (_, index) => index + 1)
@@ -244,7 +246,8 @@ export function evaluateLevels(
       const blockers = new Set((gate.mustNotInclude.auditTypes ?? []).map(type => type.toLowerCase()));
       const blocked = events.some(row => row.event_type === "audit" && typeof row.meta.auditType === "string"
         && (row.trustTier === "OBSERVED" || row.trustTier === "OBSERVED_HARDENED") && blockers.has(row.meta.auditType.toLowerCase()));
-      if (!lowerPass || blocked || !higherEvidence?.qualify(level, level === 4 ? [...new Set([...l2Rows, ...l3Rows])] : rows)) {
+      if (!lowerPass || blocked || !higherEvidence?.qualify(level, sampling
+        ? [...new Set([...l2Rows.filter(row => sampling.samplingIncludes(row)), ...rows])] : rows)) {
         evaluation = { ...evaluation, pass: false,
           reason: !lowerPass ? `failed gate ${level}: lower gate did not pass`
             : blocked ? `failed gate ${level}: forbidden audit type`

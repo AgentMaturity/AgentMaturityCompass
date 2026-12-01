@@ -241,6 +241,16 @@ optionalTsaTest(["G5-ANCHORED-DIAGNOSTIC"])("scores native, anchored and indepen
       const original = JSON.parse(readFileSync(checkpointFile, "utf8"));
       writeFileSync(checkpointFile, JSON.stringify({ ...original, checkpoint: { ...original.checkpoint, previousCheckpointSha256: "0".repeat(64) } }));
       expect(await score()).toBe(3);
+
+      writeFileSync(checkpointFile, JSON.stringify(original));
+      const shortWindow = { ...window, end: new Date(base - 4.5 * day).toISOString() };
+      const shortRows = rows.filter(row => row.ts <= Date.parse(shortWindow.end));
+      config.diagnosticHigherGates.scope = { ...scope, window: shortWindow };
+      writeFileSync(configPath, YAML.stringify(config));
+      signAmcConfig(workspace);
+      writeFileSync(join(workspace, ".amc", "diagnostic-sampling.json"), JSON.stringify(
+        sampleFor(shortRows[0]!, subject, shortWindow, anchoredRangeDigest(sha256, shortRows), issueTime, reviewer)));
+      expect(await score()).toBe(3);
     } finally {
       clock.mockRestore();
       lockVault(workspace);

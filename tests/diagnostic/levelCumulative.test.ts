@@ -66,12 +66,13 @@ test("canonical continuity enables L3, then requires L4 and L5 providers in orde
   expect(evaluateLevels(question(), [...ordinary, ...stepRows.map(event => ({
     ...event, meta: { ...event.meta, agentId: "other" }
   }))], undefined, undefined, "default").level).toBe(2);
-  expect(evaluateLevels(question(), rows, undefined, { qualify: level => level === 4 }).level).toBe(4);
-  expect(evaluateLevels(question(), rows, undefined, { qualify: level => { qualified.push(level); return true; } }).level).toBe(5);
+  const sampling = { samplingIncludes: () => true };
+  expect(evaluateLevels(question(), rows, undefined, { ...sampling, qualify: level => level === 4 }).level).toBe(4);
+  expect(evaluateLevels(question(), rows, undefined, { ...sampling, qualify: level => { qualified.push(level); return true; } }).level).toBe(5);
   expect(qualified).toEqual([4, 5]);
-  expect(evaluateLevels(question(), rows, undefined, { qualify: level => level === 5 }).level).toBe(3);
+  expect(evaluateLevels(question(), rows, undefined, { ...sampling, qualify: level => level === 5 }).level).toBe(3);
   expect(evaluateLevels(question(), [...ordinary, ...stepRows.filter(row => row.meta.offered)], undefined,
-    { qualify: () => true }).level).toBe(2);
+    { ...sampling, qualify: () => true }).level).toBe(2);
 });
 
 describe("P1-07 cumulative gate graphs (synthetic inputs)", () => {

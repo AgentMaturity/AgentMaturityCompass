@@ -61,6 +61,7 @@ export interface DiagnosticRegistryProvider {
   read(): { attestation: unknown; trustLists: unknown[]; evidence: Record<string, string> } | null;
 }
 export interface HigherGateEvidence {
+  samplingIncludes(row: ParsedEvidenceEvent): boolean;
   qualify(level: 4 | 5, rows: readonly ParsedEvidenceEvent[]): boolean;
 }
 
@@ -202,7 +203,9 @@ export async function loadHigherGateEvidence(input: {
     const ledger = input.ledger();
     const verifier = await loadDiagnosticVerifier().catch(() => null);
     const positions = new Map(ledger.map((row, index) => [row.id, index]));
+    const samplingIncludes = (row: ParsedEvidenceEvent) => row.ts >= start && row.ts <= end;
     return {
+      samplingIncludes,
       qualify: (level, rows) => {
         try {
           if (level === 5) {
@@ -211,11 +214,11 @@ export async function loadHigherGateEvidence(input: {
               ownKeyIds: LOCAL_PURPOSES.flatMap(purpose => getPurposeKeyHistory(workspace, purpose).map(pem => sha256Hex(pem))),
               watermark: input.watermark ?? diagnosticSequenceWatermark(workspace) }));
           }
-          const anchored = rows.filter(row => row.ts >= start && row.ts <= end).map(row => ({
+          const anchored = rows.map(row => ({
             row, index: positions.get(row.id) ?? -1
           })).sort((a, b) => a.index - b.index);
           if (anchored.length === 0 || anchored.some(({ row, index }) => index < 0 || ledger[index]?.event_hash !== row.event_hash
-            || row.meta.agentId !== subject)) return false;
+            || row.meta.agentId !== subject || !samplingIncludes(row))) return false;
           const covered = anchored.map(({ row }) => row);
           const lastIndex = anchored.at(-1)!.index;
           const verified = checkpoints.find(({ checkpoint, sha256 }) => checkpoint.transparency?.algorithm === "rfc9162-sha256"
