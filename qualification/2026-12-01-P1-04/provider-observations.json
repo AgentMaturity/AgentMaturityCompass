@@ -1,0 +1,4 @@
+[
+  {"kind":"p104-adapter","cancellationRequests":0,"lookup":["GET"],"duplicate":"approval_consumed","claim":{"trustTier":"OBSERVED","claimKind":"observed","resolution":"adapter"},"posts":1,"commits":1},
+  {"kind":"p104-operator","requested":{"status":"approval_requested","requiredApprovals":2},"resolved":{"status":"resolved","claimKind":"self_reported"},"claim":{"trustTier":"SELF_REPORTED","claimKind":"self_reported","resolution":"operator"},"requests":0,"posts":1,"commits":1}
+]
