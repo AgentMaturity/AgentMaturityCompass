@@ -5,7 +5,7 @@ import YAML from "yaml";
 
 /**
  * P0-34: release.yml is the only publisher. It publishes exactly the tarball that passed the gate, from a job that
- * installs and builds nothing and is the only one holding id-token: write; npm-publish.yml only opens version PRs.
+ * installs and builds nothing and is the only job with an npm credential; npm-publish.yml only opens version PRs.
  * P1-41: the weekly train. npm-publish.yml refreshes the version PR on a weekly schedule, release.yml checks the tag's
  * notes for banned claim words before anything is packed, and post-publish-verify.yml runs read-only checks after
  * every Release run with no write permission and no secret.
@@ -34,17 +34,17 @@ export function credentialSkips(script: string): string[] {
 }
 
 const runsOf = (job: Job) => job.steps.map(step => step.run ?? "");
-/** Every `uses:` is pinned by a full commit SHA or carries the repository's TODO for Sid to pin it. */
+/** Remote actions must be pinned by a full commit SHA. */
 const unpinnedActions = (text: string) => text.split("\n").filter(line => /^\s+(?:- )?uses: /.test(line))
-  .filter(line => !/@[0-9a-f]{40}\b/.test(line) && !/# TODO\(P\d-\d+ follow-up\): pin \S+ by full commit SHA/.test(line))
-  .map(line => `unpinned action without a TODO: ${line.trim()}`);
+  .filter(line => !/@[0-9a-f]{40}\b/.test(line) && !/uses: \.\//.test(line))
+  .map(line => `unpinned action: ${line.trim()}`);
 const sortedPermissions = (permissions?: Record<string, string>) => JSON.stringify(Object.entries(permissions ?? {}).sort());
 /** Where each secret may be read: only from the env of these jobs' steps. */
 const SECRET_JOBS: Record<string, string[]> = {
   NPM_TOKEN: ["release"], AMC_RELEASE_SIGNING_KEY: ["sign"], HOMEBREW_TAP_TOKEN: ["homebrew"],
   GITHUB_TOKEN: ["approve", "image", "image-tags", "github-release"]
 };
-const SIGNED_OR_PUBLISHED = ["approve", "sign", "release", "homebrew"];
+const SIGNED_OR_PUBLISHED = ["approve", "image", "image-tags", "sign", "release", "github-release", "homebrew"];
 const AFTER_APPROVAL = ["gate", "image", "image-tags", "sign", "release", "github-release", "homebrew"];
 const needsOf = (job: Job) => (job.needs === undefined ? [] : Array.isArray(job.needs) ? job.needs : [job.needs]);
 function upstream(workflow: Workflow, id: string, seen = new Set<string>()): Set<string> {
@@ -90,7 +90,7 @@ function exposureContract(workflow: Workflow): string[] {
     const job = workflow.jobs[id];
     if (!job) { failures.push(`no ${id} job`); continue; }
     if (environmentOf(job) !== "release") failures.push(`${id} does not run in the release environment`);
-    if (id !== "homebrew" && (job.if || job.steps.some(step => step.if))) failures.push(`${id} has an if: that can skip it`);
+    if (id !== "homebrew" && (job.if || job.steps.some(step => step.if && step.if !== "always()"))) failures.push(`${id} has an if: that can skip it`);
   }
   for (const id of AFTER_APPROVAL) if (workflow.jobs[id] && !upstream(workflow, id).has("approve")) failures.push(`${id} does not wait for approval`);
   for (const id of ["release", "sign", "github-release"]) if (!upstream(workflow, id).has("gate")) failures.push(`${id} does not need the gate`);
@@ -130,7 +130,7 @@ function gateContract(gate: Job | undefined): string[] {
   return failures;
 }
 
-/** A job with id-token: write or an npm credential installs, builds and fetches nothing and uses no other action. */
+/** The npm publisher installs, builds and fetches nothing and uses no other action. */
 function privilegedContract(id: string, job: Job): string[] {
   const failures: string[] = [];
   for (const step of job.steps) {
@@ -177,12 +177,13 @@ function jobContract(id: string, job: Job): string[] {
   const failures: string[] = [];
   const permissions = job.permissions ?? {};
   if (!job.permissions) failures.push(`${id} has no permissions block`);
-  if (permissions["id-token"] && id !== "release") failures.push(`${id} has id-token`);
+  if (permissions["id-token"] && id !== "release" && id !== "image-tags") failures.push(`${id} has id-token`);
+  if (permissions.attestations && id !== "image-tags") failures.push(`${id} has attestations`);
   if (permissions.packages && !["image", "image-tags"].includes(id)) failures.push(`${id} has packages`);
   if (permissions.contents === "write" && id !== "github-release") failures.push(`${id} can write contents`);
   if (usesSecret(job, "NPM_TOKEN") && id !== "release") failures.push(`${id} sees NPM_TOKEN`);
   if (usesSecret(job, "AMC_RELEASE_SIGNING_KEY") && id !== "sign") failures.push(`${id} sees the signing key`);
-  if (permissions["id-token"] === "write" || usesSecret(job, "NPM_TOKEN")) failures.push(...privilegedContract(id, job));
+  if (id === "release" || usesSecret(job, "NPM_TOKEN")) failures.push(...privilegedContract(id, job));
   if (id === "gate" && job.steps.find(step => step.uses?.startsWith("actions/checkout"))?.with?.ref !== "${{ github.sha }}") {
     failures.push("gate does not check out the commit the tag push names");
   }
@@ -208,8 +209,11 @@ function releaseContract(text: string): string[] {
       if (!/--pubkey trust\/amc-release-signing\.pub\b/.test(call)) failures.push(`release verify without the pinned key: ${call}`);
     }
   }
-  const tags = workflow.jobs["image-tags"] ? runsOf(workflow.jobs["image-tags"]).join("\n") : "";
-  if (!/imagetools create[\s\S]*?@\$AMD64"\s+"[^"\n]*@\$ARM64"/.test(tags)) failures.push("image tags are not made from the qualified digests");
+  const tags = workflow.jobs["image-tags"]?.steps.find(step => step.uses === "./.github/actions/qualify-image-index");
+  if (tags?.with?.["digests-directory"] !== "tmp/image-digests" || tags.with["source-commit"] !== GATED_COMMIT) {
+    failures.push("image tags are not made from the qualified digests");
+  }
+  if (!needsOf(workflow.jobs.release ?? { steps: [] }).includes("image-tags")) failures.push("npm release does not require verified images");
   const ghRelease = workflow.jobs["github-release"] ? runsOf(workflow.jobs["github-release"]).join("\n") : "";
   if (!/shopt -s failglob/.test(ghRelease) || !/gh release create "\$AMC_RELEASE_TAG" --verify-tag/.test(ghRelease)) {
     failures.push("release assets may be silently missing");
@@ -384,8 +388,8 @@ describe("release workflow contract (P0-34)", () => {
     expect(mutate(/(\n  gate:\n[\s\S]*?permissions:\n)/, "$1      id-token: write\n")).toContain("gate has id-token");
     expect(mutate("permissions:\n  contents: read\n", "permissions:\n  contents: write\n")).toContain("workflow default permissions are not contents: read");
     expect(mutate(/NPM_CLI_INTEGRITY: sha512-\S+/, "NPM_CLI_INTEGRITY: latest")).toContain("the npm CLI is not pinned by exact version and integrity");
-    expect(mutate(/ # TODO\(P0-34 follow-up\): pin docker\/setup-buildx-action\S+ by full commit SHA/, ""))
-      .toContain("unpinned action without a TODO: uses: docker/setup-buildx-action@v4");
+    expect(mutate(/docker\/setup-buildx-action@[0-9a-f]{40} # v4/, "docker/setup-buildx-action@v4"))
+      .toContain("unpinned action: uses: docker/setup-buildx-action@v4");
     expect(mutate('--npm-tarball "$AMC_NPM_TARBALL" ', "")).toContain("the signed bundle does not embed the gated tarball, SBOM and licences");
     expect(mutate(/npm pack --ignore-scripts/, "npm pack --ignore-scripts --pack-destination tmp && npm pack --ignore-scripts")).toContain("gate does not pack exactly once");
     expect(mutate("--pubkey trust/amc-release-signing.pub", "").some(failure => failure.startsWith("release verify without the pinned key"))).toBe(true);
@@ -401,8 +405,8 @@ describe("release workflow contract (P0-34)", () => {
     expect(mutate("on:\n  push:\n", "on:\n  workflow_dispatch:\n    inputs:\n      ref: { type: string }\n  push:\n"))
       .toContain("triggers are not a v*.*.* tag push only: workflow_dispatch, push");
     expect(mutate(/\n {4}environment: release\n( {4}timeout-minutes: 15)/, "\n$1")).toContain("release does not run in the release environment");
-    expect(mutate("    needs: [approve, gate, npm-cli, sign]\n", "    needs: [npm-cli]\n")).toEqual(expect.arrayContaining([
-      "release does not wait for approval", "release does not need the gate"]));
+    expect(mutate("    needs: [approve, gate, npm-cli, sign, image-tags]\n", "    needs: [npm-cli]\n")).toEqual(expect.arrayContaining([
+      "release does not wait for approval", "release does not need the gate", "npm release does not require verified images"]));
     expect(mutate(/(\n  release:\n)/, "$1    if: github.run_attempt == 1\n")).toContain("release has an if: that can skip it");
     expect(mutate(/required_reviewers/g, "reviewers")).toContain("approve does not refuse an unprotected release environment");
     expect(mutate(/ref: \$\{\{ github\.sha \}\}/, "ref: refs/heads/main")).toContain("gate does not check out the commit the tag push names");
