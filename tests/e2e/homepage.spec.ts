@@ -150,6 +150,16 @@ test.describe('Industry Packs free path', () => {
       const heading = catalogue.getByRole('heading', { level: 2 });
       await expect(heading).toBeInViewport();
       await expect(heading).toContainText(/7 stations\. 41 packs/);
+      if (width === 390) {
+        const nav = page.locator('nav.nav');
+        const eyebrow = catalogue.locator('.section-heading .label');
+        await expect(eyebrow).toBeInViewport();
+        const navBottom = await nav.evaluate(element => element.getBoundingClientRect().bottom);
+        for (const label of [eyebrow, heading]) {
+          expect(await label.evaluate(element => element.getBoundingClientRect().top)).toBeGreaterThan(navBottom);
+        }
+        if (screenshots) await page.screenshot({ path: resolve(screenshots, '390px-catalogue-viewport.png'), animations: 'disabled' });
+      }
       const health = catalogue.locator('a.station-card[href="station-health.html"]');
       await expect(health).toBeVisible();
       if (screenshots) await catalogue.screenshot({ path: resolve(screenshots, `${label}-catalogue.png`), animations: 'disabled' });

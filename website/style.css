@@ -291,6 +291,7 @@ section{padding:clamp(5rem,10vw,8rem) 0;position:relative;z-index:1}
 @media(max-width:768px){
   .hero{padding-top:6rem}
   section{padding:clamp(3.5rem,7vw,6rem) 0}
+  #domains{scroll-margin-top:3rem}
 }
 
 /* ═══ FIRST RUN (hero install, menu, first five minutes, three paths) ═══ */
