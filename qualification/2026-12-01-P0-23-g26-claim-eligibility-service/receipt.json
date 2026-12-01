@@ -33,6 +33,16 @@
       "cmd": "npm run check:architecture-boundaries && npm run check:freeze && npm run check:counts && npm run check:schemas && npm run check:package && npm run check:no-fabrication",
       "exit": 0,
       "durationMs": 0
+    },
+    {
+      "cmd": "for s in 1 2 3 4 5 6 7 8; do npx vitest run --exclude 'tests/performance/**' --shard=$s/8; done",
+      "exit": 1,
+      "durationMs": 11758000
+    },
+    {
+      "cmd": "node scripts/gen-counts.mjs --write && npx vitest run tests/publicStatsDrift.test.ts",
+      "exit": 0,
+      "durationMs": 0
     }
   ],
   "tests": {
@@ -42,5 +52,5 @@
     "skipped": 0
   },
   "artifacts": [],
-  "notes": "The first command ran the new surface parity test against base 380e4bcdc source: 3 of its 5 stored-run cases failed because the API labelled current-unsealed, current-tampered and legacy-unsealed runs as unbound results while the CLI, MCP and Studio did not. The other commands ran on the candidate commit; test totals are from the third command (49 files). Durations were not recorded and are 0. No full-suite run, PR CI run or merge is claimed."
+  "notes": "The first command ran the new surface parity test against base 380e4bcdc source: 3 of its 5 stored-run cases failed because the API labelled current-unsealed, current-tampered and legacy-unsealed runs as unbound results while the CLI, MCP and Studio did not. The other commands ran on the candidate commit; test totals are from the third command (49 files). Durations were not recorded and are 0. The fourth command ran the whole suite locally in CI's eight shards on commit fb22df6fa: 44,674 tests, 44,497 passed, 92 failed, 85 skipped, 2,992 files. None of the 92 failures came from G26: 66 managedFloor tests failed only because the checkout was group-writable and pass after chmod g-w (67 passed); 24 fail the same way on current main 8d8f59c23 (17 deploymentPack: no helm binary; 2 executionApiParity: no pytest; comparisonCampaign, guardBeforeApprovalComposed x2, cosProduct03McpRecoveryMount, keys/workspaceWriter); 2 publicStatsDrift failures were the published test-file count, which the last command updated to 2,998. No PR CI run or merge is claimed."
 }

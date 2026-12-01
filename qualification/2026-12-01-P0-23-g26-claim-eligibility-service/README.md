@@ -20,6 +20,7 @@ P0-22 and P0-23 had already moved every surface onto `evaluateClaimEligibility`,
 | --- | --- |
 | Base, `tests/claims/claimSurfaceParity.test.ts` stored-run cases | 3 of 5 failed: the API's answer for current-unsealed, current-tampered and legacy-unsealed runs differed from the CLI, MCP and Studio |
 | Candidate, same file | all passed; all four surfaces equal the CLI's base answer |
-| Candidate, focused claim, surface, parity and reviewer suites | see receipt.json |
+| Candidate, focused claim, surface, parity and reviewer suites | 49 files, 1,830 tests passed |
+| Candidate, whole suite locally in CI's eight shards | 44,497 passed, 92 failed, 85 skipped; no failure comes from G26 (receipt.json notes) |
 
 Intended difference: for those three runs the API now gives the stored-run claim (evidence untrusted, or the 1.x legacy notice) instead of an unbound result (evidence incomplete). The claim kind (self-reported) and result (not evaluated) are unchanged on every surface. No surface prints `independently_reviewed` yet.
