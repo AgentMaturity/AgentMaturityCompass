@@ -133,10 +133,10 @@ async function getClaimedLevels(params: {
     for (const question of params.questions) {
       const answer = await inquirer.prompt<{ level: number }>([
         {
-          type: "list",
+          type: "select",
           name: "level",
           message: `Claimed level for ${question.id} ${question.title}`,
-          choices: [0, 1, 2, 3, 4, 5],
+          choices: [0, 1, 2, 3, 4, 5].map((value) => ({ name: String(value), value })),
           default: 3
         }
       ]);

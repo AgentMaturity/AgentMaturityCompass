@@ -486,6 +486,14 @@ describe("runTuneWizardForAgent", () => {
     const first = await runTuneWizardForAgent(workspace, "default", "tuner");
 
     expect(promptMock).toHaveBeenCalledTimes(2);
+    expect(promptMock).toHaveBeenNthCalledWith(1, [
+      expect.objectContaining({
+        type: "select",
+        name: "action",
+        choices: ["A", "B", "C", "D", "E", "F", "S"].map((value) => expect.objectContaining({ value })),
+        default: "A"
+      })
+    ]);
     expect(first.summary).toEqual([
       "1. AMC-1.1 gap=3 (current 1 -> target 4); cap reason: supported=1, flags=EVIDENCE_GAP",
       "2. AMC-3.1.1 gap=1 (current 2 -> target 3); cap reason: supported=2, flags=none"
