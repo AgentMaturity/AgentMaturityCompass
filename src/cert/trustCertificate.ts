@@ -254,6 +254,7 @@ function renderPdfFromLines(lines: string[]): Buffer {
 }
 
 function renderTrustCertificatePdf(envelope: TrustCertificateEnvelope): Buffer {
+  const signatureLines = envelope.signature.match(/.{1,52}/g) ?? [];
   const lines = [
     "AMC Execution-Proof Trust Certificate",
     "Local evidence artifact, not independent assessment or certification.",
@@ -280,7 +281,8 @@ function renderTrustCertificatePdf(envelope: TrustCertificateEnvelope): Buffer {
     `  Key Fingerprint: ${envelope.payload.signingKey.fingerprint}`,
     `  Signature Algorithm: ${envelope.signatureAlgorithm}`,
     `  Payload SHA256: ${envelope.payloadSha256}`,
-    `  Signature (base64): ${envelope.signature}`,
+    "  Signature (base64):",
+    ...signatureLines.map((line) => `    ${line}`),
     "",
     "Validity Period",
     `  Not Before: ${new Date(envelope.payload.validity.notBeforeTs).toISOString()}`,

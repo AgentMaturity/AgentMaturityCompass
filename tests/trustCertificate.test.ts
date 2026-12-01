@@ -161,7 +161,11 @@ describe("generateTrustCertificate", () => {
 
     const pdfHeader = readFileSync(out.outputPath).toString("utf8", 0, 8);
     expect(pdfHeader.startsWith("%PDF-1.4")).toBe(true);
-    expect(readFileSync(out.outputPath, "utf8")).toContain("not independent assessment or certification");
+    const pdf = readFileSync(out.outputPath, "utf8");
+    expect(pdf).toContain("not independent assessment or certification");
+    const signatureLines = [...pdf.matchAll(/\(    ([A-Za-z0-9+/=]{1,52})\) Tj/g)].map(([, line]) => line);
+    expect(signatureLines.length).toBeGreaterThan(1);
+    expect(signatureLines.join("")).toBe(out.envelope.signature);
 
     const sidecarRaw = readFileSync(out.sidecarJsonPath!, "utf8");
     const sidecar = JSON.parse(sidecarRaw) as { payload: { certificateId: string } };
