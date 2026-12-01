@@ -241,10 +241,10 @@ function assertMatch(expected: McpExecutablePin, actual: McpExecutablePin): void
 
 function descriptorScriptArgs(args: readonly string[], script: ScriptEntry): readonly string[] {
   const scriptArgs = [...args.slice(0, script.index), "/proc/self/fd/4", ...args.slice(script.index + 1)];
-  // Node otherwise resolves its main script symlink and opens that pathname again.
-  if (!script.node) return scriptArgs;
-  const moduleFlag = script.file.pin.path.endsWith(".mjs") ? ["--experimental-default-type=module"] : [];
-  return ["--preserve-symlinks-main", ...moduleFlag, ...scriptArgs];
+  // Node otherwise resolves its main script symlink and opens that pathname again. The descriptor path has no extension,
+  // so Node tells an .mjs entry's module syntax from its source (syntax detection; checked on Node 22.23, 24.21, 25.5).
+  // No flag for it: Node 24 and 25 reject --experimental-default-type=module as a bad option, so nothing would start.
+  return script.node ? ["--preserve-symlinks-main", ...scriptArgs] : scriptArgs;
 }
 
 /** The callback must start the process synchronously, even when it returns a promise for the spawn event. */

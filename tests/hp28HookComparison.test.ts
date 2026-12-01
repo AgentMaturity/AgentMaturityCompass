@@ -49,7 +49,7 @@ const UNPARSED_ON_BASE = ["PermissionRequest", "PostCompact", "SubagentStart"] a
 
 /** Digests and machine paths out, so the fixture is portable. */
 const normal = (value: unknown): unknown => value === undefined ? null
-  : JSON.parse(JSON.stringify(value).replace(/[0-9a-f]{64}/g, "<sha256>").replaceAll(tmpdir(), "<tmp>").replaceAll(realpathSync(tmpdir()), "<tmp>")
+  : JSON.parse(JSON.stringify(value).replace(/[0-9a-f]{64}/g, "<sha256>").replaceAll(realpathSync(tmpdir()), "<tmp>").replaceAll(tmpdir(), "<tmp>")
     .replace(/amc-hp25-base-[A-Za-z0-9]{6}/g, "amc-hp25-base-<dir>"));
 
 function workspace(): string {

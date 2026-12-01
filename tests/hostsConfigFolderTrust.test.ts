@@ -150,7 +150,9 @@ describe("the signed hosts file in a trusted folder", () => {
     const { workspace, path } = await trusted();
     writeFileSync(path, delegateYaml("/bin/echo", "      env:\n        PLAIN: yes\n"));
     const signed = await signHostsConfig(workspace, false);
-    expect(signed.lines).toEqual([expect.objectContaining({ id: "helper", command: "/bin/echo", vendor: "openai", pin: expect.stringMatching(/^pinned \/bin\/echo sha256:[0-9a-f]{12}$/) })]);
+    expect(signed.lines).toEqual([expect.objectContaining({ id: "helper", command: "/bin/echo", vendor: "openai", pin: expect.stringMatching(/^pinned \/\S+ sha256:[0-9a-f]{12}$/) })]);
+    // The pin names the file that runs: /bin/echo itself on macOS, the coreutils file it links to on Ubuntu 26.04.
+    expect(signed.lines[0]!.pin).toContain(`pinned ${realpathSync.native("/bin/echo")} sha256:`);
     const loaded = loadVerifiedHosts(workspace);
     expect(loaded.ok).toBe(true);
     const delegate = loaded.ok ? loaded.config.hosts.delegates[0]! : null;

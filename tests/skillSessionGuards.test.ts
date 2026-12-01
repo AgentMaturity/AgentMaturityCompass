@@ -135,7 +135,7 @@ describe("paths globs are matched without a backtracking regex", () => {
     const early = [...budget.within][0]!;
     touched.push(join(workspace, `d${Number(early.slice(1))}x0`, "a.bzzq"));
     expect(tool.description).toContain(`- ${early}:`);
-  });
+  }, 120_000); // the first read matches 512 paths against every glob in budget: 1.7 s on a Mac, 8.9 s there under coverage, 28.7-39.6 s on the CI shards
 
   it("refuses more than 8 wildcards or 16 globs, and collapses runs of *", () => {
     trustFolderForTest(workspace);

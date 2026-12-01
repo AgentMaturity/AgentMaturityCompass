@@ -5,7 +5,7 @@
  * mark dated in the future is replaced after a full pass under the current clock, and an incremental pass never moves it.
  */
 import { randomUUID } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -25,6 +25,7 @@ import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { oneLineText } from "../src/utils/terminalEscape.js";
+import { closeAllSqlitePools } from "../src/storage/sqlitePool.js";
 
 const OPEN = { agentId: "default", harnessVersion: "review", compositionDigest: "c", policyDigest: "p" };
 const roots: string[] = [];
@@ -35,7 +36,7 @@ afterEach(() => {
 });
 
 function workspaceAt(): string {
-  const root = mkdtempSync(join(tmpdir(), "amc-start-review-")), home = join(root, "home"), workspace = join(root, "workspace");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-start-review-"))), home = join(root, "home"), workspace = join(root, "workspace");
   roots.push(root); mkdirSync(home, { mode: 0o700 });
   vi.stubEnv("HOME", home); vi.stubEnv("AMC_HOME", home); vi.stubEnv("AMC_VAULT_PASSPHRASE", `review-${randomUUID()}`);
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints")); vi.stubEnv("AMC_NO_SIGN", "0");
@@ -228,6 +229,7 @@ describe("the start summary: digests, save-time validation, and a pointer indepe
     const copy = openLedger(workspace, { readonly: true });
     try { copy.db.exec(`VACUUM INTO '${backup}'`); } finally { copy.close(); }
     startAndClose(workspace); startAndClose(workspace);
+    closeAllSqlitePools(); // the restore happens outside this process: no pooled connection keeps the replaced file open
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${live}${suffix}`, { force: true });
     copyFileSync(backup, live);
     expect(refusal(() => startAndClose(workspace)).message).toContain("amc session accept-head");
@@ -272,6 +274,7 @@ describe("the start summary: digests, save-time validation, and a pointer indepe
     const copy = openLedger(workspace, { readonly: true });
     try { copy.db.exec(`VACUUM INTO '${backup}'`); } finally { copy.close(); }
     startAndClose(workspace);
+    closeAllSqlitePools(); // the restore happens outside this process: no pooled connection keeps the replaced file open
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${live}${suffix}`, { force: true });
     copyFileSync(backup, live);
     clearAgentMarkersForTest();

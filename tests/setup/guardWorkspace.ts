@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, vi } from "vitest";
 
@@ -21,7 +21,12 @@ const config = {
 };
 // The preload carries no credentials. Its path and receipt are unique to this file's private workspace.
 writeFileSync(preload, `module.exports = require(${JSON.stringify(guardModule)}).install(${JSON.stringify(config)}, __filename);\n`, { mode: 0o600 });
+// Playwright finds its installed browsers under the home folder, which moves below; keep reading the caller's (read only).
+const browsers = process.env.PLAYWRIGHT_BROWSERS_PATH || (process.platform === "darwin" ? join(homedir(), "Library", "Caches", "ms-playwright")
+  : process.platform === "win32" ? join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "ms-playwright")
+  : join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "ms-playwright"));
 const guardEnv: NodeJS.ProcessEnv = {
+  PLAYWRIGHT_BROWSERS_PATH: browsers,
   HOME: home, USERPROFILE: home, AMC_HOME: amcHome, AMC_CLAUDE_HOME: join(home, ".claude"),
   AMC_CONTROL_CHECKPOINT_DIR: checkpoints,
   AMC_GUARD_EVENTS_DB_PATH: join(workspace, ".amc", "guard_events.sqlite"),

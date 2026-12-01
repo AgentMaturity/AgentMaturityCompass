@@ -115,8 +115,10 @@ describe("release scan authority", () => {
     const f = fixture();
     rmSync(join(f.workspace, "package-lock.json"));
     writeFileSync(join(f.workspace, "pnpm-workspace.yaml"), "packages: []\n");
+    // pnpm keeps its store under PNPM_HOME, which CI's setup puts in the runner's home: a write the test guard refuses.
+    vi.stubEnv("PNPM_HOME", join(f.dir, "pnpm-home"));
     const install = spawnSync("pnpm", ["install", "--lockfile-only"], { cwd: f.workspace, encoding: "utf8", timeout: 30_000 });
-    expect(install.status).toBe(0);
+    expect({ status: install.status, stderr: install.status === 0 ? "" : install.stderr }).toEqual({ status: 0, stderr: "" });
     const packed = createReleaseBundle({ ...f, skipInstallBuild: false });
     expect(existsSync(join(f.workspace, "dist", "built.txt"))).toBe(true);
     expect(verifyReleaseBundle(packed.outFile, releaseTrust(f.publicKeyPath), f.publicKeyPath).ok).toBe(true);
