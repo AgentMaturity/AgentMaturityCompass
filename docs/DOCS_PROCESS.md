@@ -70,6 +70,19 @@ Signs a doc needs attention:
 
 When you find a stale doc, file an issue (or fix it in the same PR if < 10 lines).
 
+## Previewing the docs site locally
+
+Serving the raw `website/` directory shows "Document unavailable" when you open a guide because the docs viewer needs the generated `docs/content-manifest.json` and `docs/content/` files. From the repository root, build the Pages site and serve the output instead:
+
+```bash
+npm run build:pages
+python3 -m http.server 8080 --directory tmp/pages-site
+```
+
+Open http://localhost:8080/docs/ and select a guide. The npm command runs `scripts/build-pages-site.mjs`, which copies the public guides into `tmp/pages-site/docs/content/` and writes their sizes and SHA-256 hashes to `tmp/pages-site/docs/content-manifest.json`.
+
+To build into a different directory, run `npm run build:pages -- --out <dir>` with a new or empty directory, then serve that directory.
+
 ## Conventions
 
 - **Tone**: Direct, practical. Write for a developer who has 5 minutes.
