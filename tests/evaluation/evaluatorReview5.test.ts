@@ -97,18 +97,20 @@ describe("a bounded real race (modelled on the ToolHub write race harness; a reg
   it("over many reads and searches during constant swapping, nothing from the decoy is ever returned", async () => {
     const { root, attempt, run } = setup();
     const race = swapper(root);
-    let outside = 0, answered = 0;
+    let outside = 0;
     try {
       for (let i = 0; i < 150; i++) {
         for (const [name, args] of [["fs.read", { path: "attempt/sub/a.txt" }], ["grep", { pattern: ".", path: "attempt" }], ["glob", { pattern: "**/*.txt", path: "attempt" }]] as const) {
           const outcome = await run(name, args);
           if (outcome.output.includes("OUTSIDE")) outside++;
-          if (outcome.ok) answered++;
         }
       }
     } finally { await race.stop(); }
     expect(statSync(attempt).isDirectory()).toBe(true);
     expect(outside, "calls that returned the decoy's content").toBe(0);
-    expect(answered, "some calls still answered from the held folder").toBeGreaterThan(0);
+    // How many calls answered during the race depends on scheduling: on a loaded CI runner the swapper won all 450
+    // (npm Publish run 46599054214), each refused, none wrong. So the count is not asserted; a read after the race is.
+    const control = await run("fs.read", { path: "attempt/sub/a.txt" });
+    expect([control.ok, control.output.includes("mine")], "a read after the race answers from the real folder").toEqual([true, true]);
   });
 });
