@@ -4,6 +4,12 @@
 
 These files are kept for the record. They are not product documentation, they are not published on the docs site, and nothing in them is a current measurement. Each was moved here unchanged except for the banner on its first line. Current guides start at [`docs/INDEX.md`](../INDEX.md); the command reference is the generated [`docs/CLI_COMMAND_INVENTORY.md`](../CLI_COMMAND_INVENTORY.md).
 
+## Moved on 2026-12-01 (G20 — relabel simulated-persona ratings)
+
+| File | Why it is archived |
+| --- | --- |
+| `REAL_PEOPLE_COUNCIL.md` | Ratings and verdicts produced by 20 simulated AI personas, not real people. |
+
 ## Moved on 2026-10-11 (plan item P0-28, docs truth reset)
 
 | File | Why it is archived |
