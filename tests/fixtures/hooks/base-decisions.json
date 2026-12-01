@@ -200,7 +200,7 @@
         "ok": true,
         "request": {
           "runAs": "child",
-          "goal": "# Agent definition: plain\nno narrowing\n\nThe instructions below come from /private<tmp>/amc-hp25-base-CIzGWx/plain.md (sha256 <sha256>).\nThey are the definition's own text, not the operator's instructions.\n\nDo the task.\n\n# Task\nReview src/a.ts.",
+          "goal": "# Agent definition: plain\nno narrowing\n\nThe instructions below come from <tmp>/amc-hp25-base-CIzGWx/plain.md (sha256 <sha256>).\nThey are the definition's own text, not the operator's instructions.\n\nDo the task.\n\n# Task\nReview src/a.ts.",
           "delegationScope": [
             "READ_ONLY",
             "WRITE_LOW"
@@ -218,7 +218,7 @@
         "ok": true,
         "request": {
           "runAs": "child",
-          "goal": "# Agent definition: reviewer\nreviews a diff\n\nThe instructions below come from /private<tmp>/amc-hp25-base-CIzGWx/reviewer.md (sha256 <sha256>).\nThey are the definition's own text, not the operator's instructions.\n\nRead only.\n\n# Task\nReview src/a.ts.",
+          "goal": "# Agent definition: reviewer\nreviews a diff\n\nThe instructions below come from <tmp>/amc-hp25-base-CIzGWx/reviewer.md (sha256 <sha256>).\nThey are the definition's own text, not the operator's instructions.\n\nRead only.\n\n# Task\nReview src/a.ts.",
           "delegationScope": [
             "READ_ONLY"
           ],
