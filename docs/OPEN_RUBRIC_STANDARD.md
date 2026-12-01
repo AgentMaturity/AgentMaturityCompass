@@ -10,9 +10,7 @@
 
 ## License
 
-This rubric document is licensed under **[CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)**. You are free to share, adapt, and build upon this rubric for any purpose, including commercial use, provided you give appropriate attribution.
-
-> **Note:** The AMC software, scoring engine and tooling are licensed under the repository licence (MIT, `LICENSE`). Licences for the spec, catalog content and code are pending decision D-04. This rubric covers the assessment framework and question definitions only.
+This historical rubric document is licensed under the repository licence (**MIT**, [`LICENSE`](../LICENSE)), matching the AMC software, specification (`spec/`), and catalog (`catalog/`). (An earlier revision stated CC-BY-4.0; this document is superseded by the AMC Core Spec 1.0 draft in [`spec/`](../spec/README.md).)
 
 Attribution: `Agent Maturity Compass (AMC) by AgentMaturityCompass contributors`
 

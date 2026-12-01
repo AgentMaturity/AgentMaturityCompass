@@ -78,6 +78,51 @@ describe("AMC Core Spec wording (P1-30)", () => {
       const head = readFileSync(resolve(root, path), "utf8").split("\n").slice(0, 6).join("\n");
       expect(head, path).toContain("Superseded by the AMC Core Spec 1.0 draft in spec/; kept for history");
     }
-    expect(readFileSync(resolve(root, "docs/OPEN_RUBRIC_STANDARD.md"), "utf8")).not.toMatch(/proprietary/i);
+    const rfc = readFileSync(resolve(root, "docs/AMC_STANDARD_RFC.md"), "utf8");
+    expect(rfc).not.toMatch(/^\*\*License:\*\*.*UNRESOLVED/m);
+    expect(rfc).toMatch(/^\*\*License:\*\*.*MIT/m);
+    expect(rfc).not.toContain("This document is the authoritative specification for AMC v1.0.");
+
+    const rubric = readFileSync(resolve(root, "docs/OPEN_RUBRIC_STANDARD.md"), "utf8");
+    expect(rubric).not.toMatch(/This rubric document is licensed under \*\*\[CC-BY-4\.0\]/);
+    expect(rubric).not.toMatch(/pending decision D-04/i);
+    expect(rubric).not.toMatch(/proprietary/i);
+  });
+
+  test("first-party manifests, Core Spec, and catalog licence statements agree on MIT (G6)", () => {
+    expect(readFileSync(resolve(root, "LICENSE"), "utf8")).toMatch(/^MIT License/m);
+
+    const jsonManifests = [
+      "package.json",
+      "packages/amc-conformance/package.json",
+      "packages/amc-core/package.json",
+      "packages/dsh-amc-plugin/package.json",
+      "packages/key-provider-pkcs11/package.json",
+      "packages/verifier/package.json",
+      "vscode-extension/package.json",
+    ];
+    for (const path of jsonManifests) {
+      const pkg = JSON.parse(readFileSync(resolve(root, path), "utf8")) as { license?: string };
+      expect(pkg.license, path).toBe("MIT");
+    }
+
+    const tomlManifests = [
+      "sdk/python/pyproject.toml",
+      "src/sdk/python/pyproject.toml",
+      "integrations/pytest-amc/pyproject.toml",
+      "platform/python/pyproject.toml",
+    ];
+    for (const path of tomlManifests) {
+      const text = readFileSync(resolve(root, path), "utf8");
+      expect(text, path).toMatch(/license\s*=\s*\{\s*text\s*=\s*"MIT"\s*\}/);
+      expect(text, path).not.toMatch(/license\s*=\s*\{\s*text\s*=\s*"Proprietary"\s*\}/i);
+    }
+
+    expect(readFileSync(resolve(root, "spec/README.md"), "utf8")).not.toMatch(/Until the maintainer records decision D-04/i);
+    expect(readFileSync(resolve(root, "spec/CHANGELOG.md"), "utf8")).not.toMatch(/until decision D-04 is recorded/i);
+    expect(readFileSync(resolve(root, "spec/core/10-versioning.md"), "utf8")).not.toMatch(/pending decision D-04/i);
+    const catalogLicence = readFileSync(resolve(root, "catalog/LICENSE.md"), "utf8");
+    expect(catalogLicence).not.toMatch(/pending decision D-04/i);
+    expect(catalogLicence).toMatch(/\bMIT\b/);
   });
 });
