@@ -357,6 +357,9 @@ test("an independently pinned actual P256 notary signs the async backup manifest
   expect(requests).toEqual([{ kind: "BACKUP_MANIFEST", payload: Buffer.from(actual.sig.digestSha256, "hex") }]);
   expect(fake.requests.filter(request => request.operation === "Sign")).toHaveLength(1);
   expect(verifyBackup({ backupFile: made.outFile, passphrase: BACKUP_PASS, trust: f.trust }).ok).toBe(false);
+  const replacement = await createBackupAsync(f.params);
+  expect(replacement.backupId).not.toBe(made.backupId);
+  inspect(f, replacement.outFile, trust, description.publicKeyPem);
 });
 
 test.skipIf(process.platform === "win32")("the compiled backup create CLI awaits actual file-provider signing and emits a verified encrypted archive", async () => {

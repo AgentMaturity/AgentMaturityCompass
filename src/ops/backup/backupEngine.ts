@@ -41,7 +41,7 @@ import { loadTrustConfig } from "../../trust/trustConfig.js";
 import { canonicalize } from "../../utils/json.js";
 import { assertStorageAdmission } from "../../residency/checkEgress.js";
 import { hasProtectedLedgerMarker, pinProtectedLedger, protectedLedgerEnabled, PROTECTED_LEDGER_MARKER } from "../../ledger/encryption/protectedProfile.js";
-import { workspaceSelfTrust } from "../../trust/trustContext.js";
+import { withPins, workspaceSelfTrust } from "../../trust/trustContext.js";
 import { assertProtectedBackupCopy } from "./protectedBackup.js";
 import { withBackupDeletion } from "./backupDeletion.js";
 import { physicalPathWithMissingSuffix, isWithin } from "../../utils/pathSafety.js";
@@ -181,7 +181,7 @@ function captureManifestSources(workspace: string, files: readonly string[]): No
 function replaceBackup(workspace: string, outFile: string, passphrase: string | null, existing: boolean, publish: () => void): void {
   assertStorageAdmission(workspace);
   if (!existing) return publish();
-  const { verification: prior, files } = inspectBackup({ backupFile: outFile, passphrase: passphrase ?? "", trust: workspaceSelfTrust(workspace) });
+  const { verification: prior, files } = inspectBackup({ backupFile: outFile, passphrase: passphrase ?? "", trust: backupReplacementTrust(workspace) });
   const root = realpathSync(workspace);
   let source: string[] | null = null;
   if (prior.ok && prior.manifest?.sourceWorkspaces && prior.manifest.workspace.pathHint === root
@@ -874,4 +874,12 @@ async function sealRestore(stage: string, target: string, report: VerifierReport
     artifact: { kind: "policy", id: manifest.backupId, sha256: manifest.payload.payloadSha256 }
   });
   return { warnings, ledger: { ok: ledger.ok, status: ledger.status, errors: ledger.errors } };
+}
+
+function backupReplacementTrust(workspace: string): TrustContext {
+  const trust = workspaceSelfTrust(workspace);
+  const signer = describePolicySigner(workspace, "BACKUP_MANIFEST");
+  return signer.mode === "NOTARY"
+    ? withPins(trust, [{ keyId: signer.fingerprint, purposes: ["artifact-seal"], origin: "workspace backup notary" }])
+    : trust;
 }
