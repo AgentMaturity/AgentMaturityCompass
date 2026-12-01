@@ -138,11 +138,11 @@ export function verifyDiagnosticSampling(input: {
       }));
 }
 
-async function bundledVerifier(): Promise<StandaloneVerifier> {
+async function loadDiagnosticVerifier(): Promise<StandaloneVerifier> {
   // The normal CLI has this module under dist/diagnostic; the standalone API bundles it under dist/.
   const entry = basename(new URL(import.meta.url).pathname);
-  const asset = new URL(entry === "standalone-api.js" ? "./diagnostic-verifier.mjs"
-    : entry.endsWith(".ts") ? "../../dist/diagnostic-verifier.mjs" : "../diagnostic-verifier.mjs", import.meta.url);
+  const asset = new URL(entry.endsWith(".ts") ? "../../packages/verifier/src/index.ts"
+    : entry === "standalone-api.js" ? "./diagnostic-verifier.mjs" : "../diagnostic-verifier.mjs", import.meta.url);
   return await import(asset.href) as StandaloneVerifier;
 }
 
@@ -210,7 +210,7 @@ export async function loadHigherGateEvidence(input: {
     const prefix = ledger.slice(0, verified.checkpoint.ledger.eventCount);
     if (prefix.length !== verified.checkpoint.ledger.eventCount
       || prefix.at(-1)?.event_hash !== verified.checkpoint.ledger.headEventHash) return undefined;
-    const verifier = await bundledVerifier().catch(() => null);
+    const verifier = await loadDiagnosticVerifier().catch(() => null);
     const positions = new Map(prefix.map((row, index) => [row.id, index]));
     return {
       qualify: (level, rows) => {
