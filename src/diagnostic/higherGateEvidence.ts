@@ -196,22 +196,12 @@ export async function loadHigherGateEvidence(input: {
     const workspaceId = workspaceIdFromDirectory(workspace);
     const sample = sampleProvider.read();
     if (!sample) return undefined;
-    const anchor = latestAnchorFiles(workspace);
-    if (!anchor) return undefined;
+    const sampledRange = sampleSchema.parse(sample.attestation).anchoredRangeHash;
     const trust = loadTrustContext({ now: new Date(now) });
-    const note = parseSignedNote(anchor.note).text;
-    const verified = readCheckpointChain(workspace, trust).find(({ checkpoint, sha256 }) =>
-      checkpoint.transparency?.algorithm === "rfc9162-sha256" && note === checkpointNoteText({
-        workspaceId, sequence: checkpoint.sequence, checkpointSha256: sha256,
-        treeSize: checkpoint.transparency.leafCount, rootHash: checkpoint.transparency.root
-      }));
-    if (!verified || verifyAnchorReceipt(anchor.receipt, anchor.note, trust).status !== "anchored") return undefined;
+    const checkpoints = readCheckpointChain(workspace, trust);
     const ledger = input.ledger();
-    const prefix = ledger.slice(0, verified.checkpoint.ledger.eventCount);
-    if (prefix.length !== verified.checkpoint.ledger.eventCount
-      || prefix.at(-1)?.event_hash !== verified.checkpoint.ledger.headEventHash) return undefined;
     const verifier = await loadDiagnosticVerifier().catch(() => null);
-    const positions = new Map(prefix.map((row, index) => [row.id, index]));
+    const positions = new Map(ledger.map((row, index) => [row.id, index]));
     return {
       qualify: (level, rows) => {
         try {
@@ -224,11 +214,24 @@ export async function loadHigherGateEvidence(input: {
           const anchored = rows.filter(row => row.ts >= start && row.ts <= end).map(row => ({
             row, index: positions.get(row.id) ?? -1
           })).sort((a, b) => a.index - b.index);
-          if (anchored.length === 0 || anchored.some(({ row, index }) => index < 0 || prefix[index]?.event_hash !== row.event_hash
+          if (anchored.length === 0 || anchored.some(({ row, index }) => index < 0 || ledger[index]?.event_hash !== row.event_hash
             || row.meta.agentId !== subject)) return false;
+          const covered = anchored.map(({ row }) => row);
+          const lastIndex = anchored.at(-1)!.index;
+          const verified = checkpoints.find(({ checkpoint, sha256 }) => checkpoint.transparency?.algorithm === "rfc9162-sha256"
+            && lastIndex < checkpoint.ledger.eventCount
+            && ledger[checkpoint.ledger.eventCount - 1]?.event_hash === checkpoint.ledger.headEventHash
+            && anchoredRangeDigest(sha256, covered) === sampledRange);
+          const tree = verified?.checkpoint.transparency;
+          if (!verified || !tree) return false;
+          const { checkpoint, sha256 } = verified;
+          const anchor = latestAnchorFiles(workspace, checkpoint.sequence);
+          if (!anchor || parseSignedNote(anchor.note).text !== checkpointNoteText({
+            workspaceId, sequence: checkpoint.sequence, checkpointSha256: sha256, treeSize: tree.leafCount, rootHash: tree.root
+          }) || verifyAnchorReceipt(anchor.receipt, anchor.note, trust).status !== "anchored") return false;
           return verifyDiagnosticSampling({ ...sample, reviewerPublicKey: authority.reviewerPublicKey,
-            workspaceId, subject, window, now, anchoredRangeHash: anchoredRangeDigest(verified.sha256, anchored.map(({ row }) => row)),
-            covered: new Map(anchored.map(({ row }) => [row.id, row]))
+            workspaceId, subject, window, now, anchoredRangeHash: sampledRange,
+            covered: new Map(covered.map(row => [row.id, row]))
           });
         } catch {
           return false;

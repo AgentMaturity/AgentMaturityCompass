@@ -186,32 +186,36 @@ optionalTsaTest(["G5-ANCHORED-DIAGNOSTIC"])("scores native, anchored and indepen
       } finally { ledger.close(); }
 
       rebuildTransparencyMerkle(workspace);
-      expect((await checkpointLedger(workspace)).status).toBe("pending");
-      const [{ checkpoint, sha256 }] = readCheckpointChain(workspace);
-      const tree = checkpoint.transparency!;
-      const noteText = checkpointNoteText({ workspaceId: checkpoint.workspaceId, sequence: checkpoint.sequence,
-        checkpointSha256: sha256, treeSize: tree.leafCount, rootHash: tree.root });
-      const note = Buffer.from(signNote(noteText, noteText.split("\n")[0]!, getSigningKey(workspace, "artifact-seal")));
-      const digest = sha256Hex(note);
-      const body = Buffer.from(canonicalize({ apiVersion: "0.0.2", kind: "hashedrekord", spec: { hashedRekordV002: {
-        data: { algorithm: "SHA2_256", digest: Buffer.from(digest, "hex").toString("base64") } } } }));
-      const logRoot = Buffer.from(sha256Hex(Buffer.concat([Buffer.of(0), body])), "hex").toString("base64");
-      const response = { logIndex: "0", kindVersion: { kind: "hashedrekord", version: "0.0.2" }, canonicalizedBody: body.toString("base64"),
-        inclusionProof: { logIndex: "0", rootHash: logRoot, treeSize: "1", hashes: [],
-          checkpoint: { envelope: signNote(`${logOrigin}\n1\n${logRoot}\n`, logOrigin, log.privateKeyPem) } } };
-      const grant = await requestTimestamp({ digestHex: digest, anchors: [tsa.anchor], config: { tsa: [
-        { name: "owned-g5", url: tsa.url("/g5-anchor"), anchorIds: [ANCHOR_ID], reqPolicy: POLICY }
-      ] } }, workspace);
-      tsa.recordResult(grant);
-      expect(grant.failures).toEqual([]);
-      expect(grant.grant).not.toBeNull();
-      mkdirSync(anchorsDir(workspace), { recursive: true });
-      writeFileSync(checkpointNotePath(workspace, 1), note);
-      writeFileSync(anchorReceiptPath(workspace, 1, "owned"), JSON.stringify({
-        type: "amc.anchor-receipt", version: 1, backend: "rekor-v2", service: "https://log.invalid", submittedAt: new Date().toISOString(),
-        checkpointSha256: digest, responseB64: Buffer.from(JSON.stringify(response)).toString("base64"),
-        timestampTokenB64: grant.grant!.tokenDer.toString("base64")
-      }));
+      const anchorCheckpoint = async () => {
+        expect((await checkpointLedger(workspace)).status).toBe("pending");
+        const { checkpoint, sha256 } = readCheckpointChain(workspace).at(-1)!;
+        const tree = checkpoint.transparency!;
+        const noteText = checkpointNoteText({ workspaceId: checkpoint.workspaceId, sequence: checkpoint.sequence,
+          checkpointSha256: sha256, treeSize: tree.leafCount, rootHash: tree.root });
+        const note = Buffer.from(signNote(noteText, noteText.split("\n")[0]!, getSigningKey(workspace, "artifact-seal")));
+        const digest = sha256Hex(note);
+        const body = Buffer.from(canonicalize({ apiVersion: "0.0.2", kind: "hashedrekord", spec: { hashedRekordV002: {
+          data: { algorithm: "SHA2_256", digest: Buffer.from(digest, "hex").toString("base64") } } } }));
+        const logRoot = Buffer.from(sha256Hex(Buffer.concat([Buffer.of(0), body])), "hex").toString("base64");
+        const response = { logIndex: "0", kindVersion: { kind: "hashedrekord", version: "0.0.2" }, canonicalizedBody: body.toString("base64"),
+          inclusionProof: { logIndex: "0", rootHash: logRoot, treeSize: "1", hashes: [],
+            checkpoint: { envelope: signNote(`${logOrigin}\n1\n${logRoot}\n`, logOrigin, log.privateKeyPem) } } };
+        const grant = await requestTimestamp({ digestHex: digest, anchors: [tsa.anchor], config: { tsa: [
+          { name: "owned-g5", url: tsa.url("/g5-anchor"), anchorIds: [ANCHOR_ID], reqPolicy: POLICY }
+        ] } }, workspace);
+        tsa.recordResult(grant);
+        expect(grant.failures).toEqual([]);
+        expect(grant.grant).not.toBeNull();
+        mkdirSync(anchorsDir(workspace), { recursive: true });
+        writeFileSync(checkpointNotePath(workspace, checkpoint.sequence), note);
+        writeFileSync(anchorReceiptPath(workspace, checkpoint.sequence, "owned"), JSON.stringify({
+          type: "amc.anchor-receipt", version: 1, backend: "rekor-v2", service: "https://log.invalid", submittedAt: new Date().toISOString(),
+          checkpointSha256: digest, responseB64: Buffer.from(JSON.stringify(response)).toString("base64"),
+          timestampTokenB64: grant.grant!.tokenDer.toString("base64")
+        }));
+        return sha256;
+      };
+      const sha256 = await anchorCheckpoint();
       const score = async () => {
         const report = await runDiagnostic({ workspace, agentId: subject, window: "14d", noSign: true });
         const result = report.questionScores.find(row => row.questionId === question);
@@ -227,6 +231,8 @@ optionalTsaTest(["G5-ANCHORED-DIAGNOSTIC"])("scores native, anchored and indepen
       const publish = (sequence: number) => writeFileSync(registryPath, JSON.stringify(registryCandidate(scope, issuer, root,
         new Date(rows[0]!.ts).toISOString(), issueTime, sequence, { expiry: new Date(base + day).toISOString() })));
       publish(2);
+      expect(await score()).toBe(5);
+      await anchorCheckpoint();
       expect(await score()).toBe(5);
       publish(1);
       expect(await score()).toBe(4);
