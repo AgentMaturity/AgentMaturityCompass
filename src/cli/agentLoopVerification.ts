@@ -4,9 +4,12 @@ import { agentRunExitCode, HEAD_ANCHOR_UNAVAILABLE, SEAL_CHECK_UNAVAILABLE, seal
 import { recordedExecutionStatus } from "../execution/executionStatus.js";
 import { captureSessionSealStatus } from "../session/sessionSealVerification.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { vaultExists, vaultStatus } from "../vault/vault.js";
 
 export async function runAgentLoopVerification(sessionId: string, opts: TrustFlags, io: AgentLoopCliIo): Promise<void> {
   const trust = trustFromFlags(opts, ["ledger-row"]);
+  const { unlockSavedForReading } = await import("../vault/operatorContext.js");
+  await unlockSavedForReading(process.cwd());
   const { result: report, sealStatus } = await captureSessionSealStatus(process.cwd(), sessionId,
     () => verifyAgentRun(process.cwd(), sessionId, trust, { allowQuarantinedSessions: true, reportSubjectErasures: true }));
   const { describeUpdatePolicyRows, verifiedUpdatePolicyRows } = await import("../lifecycle/updatePolicyEvidence.js");
@@ -20,7 +23,9 @@ export async function runAgentLoopVerification(sessionId: string, opts: TrustFla
   const erasure = Boolean(report.erasedReferences?.length || report.restoredAfterErasure?.length);
   const rendered = strict.status ? { ...report, ok: false, prefixVerified: false, ...(erasure ? {} : { status: undefined }) } : report;
   const sealNote = [...sealVerificationNotes({ ...seals, headAnchor: report.headAnchor }),
-    ...(strict.status === SEAL_CHECK_UNAVAILABLE ? ["Seal check unavailable."] : strict.status === HEAD_ANCHOR_UNAVAILABLE ? ["Head anchor unavailable."] : [])];
+    ...(strict.status === SEAL_CHECK_UNAVAILABLE ? ["Seal check unavailable."] : strict.status === HEAD_ANCHOR_UNAVAILABLE ? ["Head anchor unavailable."] : []),
+    ...(!report.integrityOk && vaultExists(process.cwd()) && !vaultStatus(process.cwd()).unlocked
+      ? ["The vault is locked, so encrypted payloads could not be checked: run `amc vault unlock` (or set AMC_VAULT_PASSPHRASE_FILE) and verify again."] : [])];
   const output = opts.json ? JSON.stringify({ ...report, ...seals, ...strict,
     ...(strict.status ? { prefixVerified: false } : {}), execution: recordedExecutionStatus(process.cwd(), sessionId, rendered.ok),
     ...(updateDecisions.length === 0 ? {} : { updateDecisions }) }, null, 2)

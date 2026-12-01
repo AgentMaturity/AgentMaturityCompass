@@ -96,7 +96,7 @@ const READS = new Set(["vault status", "vault lock", "vault forget", "user list"
  */
 export async function confirmRememberedUnlock(workspace: string, path: string): Promise<void> {
   const location = rememberedUnlockLocation(workspace);
-  if (location === null || !isGovernancePath(path) || READS.has(path)) return;
+  if (location === null || !isGovernancePath(path) || READS.has(path) || OWN_FACTOR.has(path)) return;
   const ask = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });
   const confirmed = process.stdin.isTTY === true && (await ask<{ sign: boolean }>([{
     type: "confirm", name: "sign", default: false,
@@ -109,9 +109,26 @@ export async function confirmRememberedUnlock(workspace: string, path: string): 
   process.stderr.write(`${chalk.gray("Vault left locked.")}\n`);
 }
 
+/** Governance paths that take the passphrase at their own prompt (confirmOperatorFactor); asking first would ask twice. */
+const OWN_FACTOR = new Set(["trust pin-monitor"]);
+
 /** The signing prefixes (not every owner-only path: init, vault and keys commands collect their own passphrase). */
 function signsWithVault(path: string): boolean {
-  return GOVERNANCE_PREFIXES.some((entry) => path === entry || path.startsWith(`${entry} `)) && !READS.has(path) && !path.startsWith("keys");
+  return GOVERNANCE_PREFIXES.some((entry) => path === entry || path.startsWith(`${entry} `)) && !READS.has(path) && !path.startsWith("keys")
+    && !OWN_FACTOR.has(path);
+}
+
+/**
+ * A read-only check (agent-loop verify) opens the vault with the passphrase AMC saved for this workspace, for an
+ * interactive operator only, so encrypted payloads are checked instead of reported as failed. Nothing is signed.
+ */
+export async function unlockSavedForReading(workspace: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  if ((env.AMC_VAULT_PASSPHRASE ?? "").length > 0 || !vaultExists(workspace) || vaultStatus(workspace).unlocked) return;
+  if (!interactiveOperator({ workspace, env }).ok) return;
+  const scratch: NodeJS.ProcessEnv = { ...env, AMC_VAULT_PASSPHRASE: "" };
+  const { loadLocalVaultPassphrase } = await import("./localPassphrase.js");
+  const saved = loadLocalVaultPassphrase(workspace, scratch).loaded ? scratch.AMC_VAULT_PASSPHRASE ?? "" : "";
+  if (saved.length > 0 && vaultOpensWith(workspace, saved)) unlockVault(workspace, saved);
 }
 
 /**

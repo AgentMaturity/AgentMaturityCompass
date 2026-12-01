@@ -1563,7 +1563,7 @@ async function renderInstantFullScore(
   console.log(chalk.bold.hex('#4AEF79')("  AMC Full Score"));
   console.log(chalk.gray(`  Agent: ${report.agentId} | Run: ${report.runId}`));
   console.log(chalk.gray(`  Generated in ${(elapsedMs / 1000).toFixed(1)}s | Questions: ${fullQuestionCount}`));
-  console.log(chalk.gray(`  Artifact seal: ${report.status} | Evidence: ${statusExplanation.evidenceStatus} | Claims: ${statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED"}`));
+  console.log(chalk.gray(`  Artifact seal: ${report.ledgerUnpinnedOnly === true ? "UNPINNED" : report.status} | Evidence: ${statusExplanation.evidenceStatus} | Claims: ${statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED"}`));
   console.log("");
   console.log(chalk.bold(`  Overall: L${avgLevel.toFixed(2)} (${score100}/100) ${report.trustLabel}`));
   console.log(chalk.gray(`  ${summary.range.charAt(0).toUpperCase()}${summary.range.slice(1)}`));

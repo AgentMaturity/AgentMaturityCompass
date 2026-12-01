@@ -61,7 +61,7 @@ export async function ensureUpVaultPassphrase(workspace: string, rememberRequest
       const { rememberChoice } = await inquirer.prompt([{
         type: "confirm",
         name: "rememberChoice",
-        message: "Remember this passphrase on this machine so `amc up` and other amc commands in this workspace use it without asking?",
+        message: "Remember this passphrase on this machine so `amc up` and other amc commands in this workspace use it? (Commands that sign governance changes still ask you to confirm.)",
         default: true
       }]);
       if (rememberChoice) {
