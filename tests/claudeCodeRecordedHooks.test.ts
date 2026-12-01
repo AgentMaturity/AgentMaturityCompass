@@ -3,7 +3,7 @@
  * (tests/fixtures/harness-hooks/claude-code/2.1.296, recorded by the scripted run in
  * qualification/2026-10-12-P1-23). Every recorded fixture drives at least one case.
  */
-import { copyFileSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { authorizationRecordDigest } from "../src/actions/authorizationRecord.js";
@@ -174,13 +174,11 @@ describe("recorded Claude Code 2.1.296 payloads", () => {
     const workspace = claudeWorkspace({ register: false });
     expect(() => register(workspace, "s-1", undefined, 999_999)).toThrowError(/not running the Claude Code the installation bound/);
 
-    // A Claude Code bound at its own path (a link to this Node), replaced after the session registered.
+    // A Claude Code bound at its own path (a copy of this Node), replaced after the session registered. A copy,
+    // never a hard link: where Node is installed under the account's home (hosted macOS runners), the test write
+    // guard counts a hard link to it as a write to the operator home.
     const binary = join(workspace, "claude-bin");
-    try {
-      linkSync(process.execPath, binary);
-    } catch {
-      copyFileSync(process.execPath, binary);
-    }
+    copyFileSync(process.execPath, binary);
     installHookIntegration({ workspace, provider: "claude-code", agentId, mode: "control", claudeCodeInstall: { ...boundClaudeCode(), binaryPath: binary } });
     register(workspace, session(workspace));
     expect(decide(workspace, controlRequest(recorded("PreToolUse-mcp", workspace))).reason).toContain("not mapped");
