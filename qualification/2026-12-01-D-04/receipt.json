@@ -7,7 +7,7 @@
   "node": "v22.23.5",
   "pnpm": "10.33.0",
   "os": "Linux",
-  "arch": "x86_64",
+  "arch": "x64",
   "commands": [
     {
       "cmd": "npm run check:spec",
