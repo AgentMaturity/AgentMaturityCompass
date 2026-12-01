@@ -19,7 +19,7 @@ import { openLedger } from "../ledger.js";
 import { verifySignedMigrationReceipt, writeSignedMigrationReceipt } from "../signedMigrationReceipt.js";
 import { getActiveDataKey, readDataKeyFile, rotateDataKey } from "./dataKeys.js";
 import { encryptField, hasSealedMetadata, inlinePayloadAad, isEncryptedField, openSealedMetadata, recomputeEventHash, sealMetadata } from "./ledgerCipher.js";
-import { pinProtectedLedger } from "./protectedProfile.js";
+import { pinProtectedLedger, protectedLedgerEnabled } from "./protectedProfile.js";
 import type { EvidenceEvent } from "../../types.js";
 import { isLegacyLedgerBlob, sealLegacyBlob } from "./legacyBlob.js";
 import { loadBlobPlaintext, maybeBlobIdFromPayloadPath } from "../../storage/blobs/blobStore.js";
@@ -51,8 +51,8 @@ function sealRow(workspace: string, row: Row, db: Database.Database): { payload_
 export async function encryptExistingLedger(workspace: string, opts: { provider?: KeyProvider; ref?: KeyRef; batchSize?: number } = {}): Promise<{
   receipt: EncryptionMigrationReceipt; receiptPath: string;
 }> {
-  assertRetentionArchivesProtected(workspace);
   assertStorageAdmission(workspace);
+  if (protectedLedgerEnabled(workspace)) assertRetentionArchivesProtected(workspace);
   const protectedLedger = pinProtectedLedger(workspace);
   if (!protectedLedger && loadOpsPolicy(workspace).opsPolicy.encryption.ledgerEncryptionEnabled !== true) {
     throw new Error("set opsPolicy.encryption.ledgerEncryptionEnabled: true (and re-sign the ops policy) before encrypting the ledger");

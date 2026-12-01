@@ -254,7 +254,7 @@ it("migrates metadata once and preserves historical hashes and signatures, inclu
   expect(readFileSync(join(root, blob.canonical_payload_path!)).includes(Buffer.from(canary))).toBe(false);
 });
 
-it("refuses a plaintext signed retention archive before any migration writes", async () => {
+it.each(["protected", "inline-only"])("handles a signed plaintext retention archive in %s migration", async mode => {
   const root = workspace();
   const row = record(root, "archived-plaintext", true);
   const { manifest, segmentPath } = writeRetentionSegment({
@@ -266,6 +266,19 @@ it("refuses a plaintext signed retention archive before any migration writes", a
   try { ledger.markEventsArchived([row.id], manifest.segmentId, sha256Hex(JSON.stringify(manifest, null, 2))); }
   finally { ledger.close(); }
   expect(verifyLedgerIntegrity(root, { trust: workspaceSelfTrust(root) }).chain.errors).toEqual([]);
+  if (mode === "inline-only") {
+    policy(root, false, true);
+    const { receiptPath } = await encryptExistingLedger(root);
+    expect(existsSync(receiptPath)).toBe(true);
+    const ledger = openLedger(root);
+    try {
+      const migrated = ledger.getAllEvents().find(event => event.id === row.id)!;
+      expect(migrated.meta_json).toBe(row.meta_json);
+      expect(isEncryptedField(migrated.payload_inline)).toBe(true);
+    } finally { ledger.close(); }
+    expect(verifyLedgerIntegrity(root, { trust: workspaceSelfTrust(root) }).chain.errors).toEqual([]);
+    return;
+  }
   policy(root, true);
   const dbPath = join(root, ".amc", "evidence.sqlite");
   const before = readFileSync(dbPath);

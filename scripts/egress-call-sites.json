@@ -36,9 +36,9 @@
       "reason": "Direct encrypted blob and index publication checks the caller's explicit workspace before any write."
     },
     {
-      "siteId": "src/ledger/encryption/encryptMigration.ts:55:1",
+      "siteId": "src/ledger/encryption/encryptMigration.ts:54:1",
       "path": "src/ledger/encryption/encryptMigration.ts",
-      "line": 55,
+      "line": 54,
       "call": "assertStorageAdmission(",
       "status": "gated",
       "reason": "Migration checks the explicit source workspace before enrollment, key creation, sealing and receipt publication; legacy blob replacement also rechecks at its effect."

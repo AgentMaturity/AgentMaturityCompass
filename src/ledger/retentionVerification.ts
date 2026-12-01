@@ -121,6 +121,7 @@ function blobKeyOutOfReach(workspace: string, payloadPath: string, payloadSha256
 
 function verifyArchivedEventRetentionProof(
   event: EvidenceEvent,
+  workspace: string,
   errors: string[],
   retentionProofs?: RetentionProofIndex
 ): EvidenceEvent | null {
@@ -169,6 +170,13 @@ function verifyArchivedEventRetentionProof(
   ];
   for (const field of immutableFields) {
     if ((event[field] ?? null) !== (original[field] ?? null)) {
+      if (field === "canonical_payload_inline" && !protectedLedgerEnabled(workspace)
+          && original.canonical_payload_inline != null && !isEncryptedField(original.canonical_payload_inline)
+          && isEncryptedField(event.canonical_payload_inline)) {
+        try {
+          if (inlinePlaintextOrNull(workspace, event.id, event.canonical_payload_inline) === original.canonical_payload_inline) continue;
+        } catch { /* Authentication failure remains a proof mismatch. */ }
+      }
       errors.push(`Event ${event.id} archived ${field} mismatch`);
     }
   }
@@ -184,7 +192,7 @@ function verifyEventRetentionState(
   errors: string[],
   retentionProofs?: RetentionProofIndex
 ): void {
-  const original = verifyArchivedEventRetentionProof(event, errors, retentionProofs);
+  const original = verifyArchivedEventRetentionProof(event, workspace, errors, retentionProofs);
   const prunedState = event.payload_pruned ?? 0;
   if (prunedState === 0) {
     if (event.payload_pruned_ts != null) {
