@@ -209,10 +209,27 @@ Dimensions:
 
 Compliance mappings (`.amc/compliance-maps.yaml`) run through the same evaluator, one control per requirement
 (`src/catalog/evidence/mappingAdapter.ts`): `requires_evidence_event` admits control-bound ledger records from
-`amc.ledger` bound to the control and the agent (or the workspace); `requires_no_audit` admits any record of the
-subject as coverage, so an empty window is incomplete, and treats a denied audit type as a violation;
-`requires_assurance_pack` admits sealed reports from `amc.assuranceRunner`. Mapping contracts use a 30-day freshness
-bound and no invalidation triggers. P1-53 links mappings to catalog controls through `catalogControls`, but those
+`amc.ledger` bound to the control and the agent (or the workspace); `requires_no_audit` separates positive observation
+coverage from denied audit records; `requires_assurance_pack` admits verified, sealed and measured reports from
+`amc.assuranceRunner`. Mapping contracts use a 30-day freshness bound and no invalidation triggers.
+
+- **Ledger observations:** Ordinary event types do not bind themselves to built-in mappings. The explicit
+  `meta.controlIds` binding remains supported; no shipped ledger writer emits those IDs for the generic built-in
+  requirements. Four built-in requirements instead bind typed audits: the native tool pipeline writes
+  `AUTHORIZATION_RECORD`; the delegation spine projection writes `DELEGATION_SETTLED`. A typed audit does not override
+  an explicit control binding.
+- **Denied audits:** The ledger supplies violation records, not positive coverage. Built-in agent mappings require
+  agent attribution except for a workspace-wide configuration violation explicitly listed in the mapping. Older signed
+  maps without `workspaceViolationAuditTypes` preserve their existing system-session denial behavior. An unbound
+  finding cannot supply positive coverage. Several deny types (such as `GOVERNANCE_BYPASS_SUCCEEDED`) are assurance
+  outcome labels, not standalone ledger emitters; they are read as pack outcomes only where the mapping also
+  requires the corresponding eligible assurance pack.
+- **Observation windows:** The no-audit contract requires verified observed coverage for the named control and
+  subject, all its denied types, and the whole requested window. `amc.complianceObservation` is a planned producer;
+  no shipping reader supplies those windows. Without an admitted violation or verified coverage, a no-audit
+  requirement is not evaluated, not a pass.
+
+P1-53 links mappings to catalog controls through `catalogControls`, but those
 pairings are AI-proposed and change no result until a reviewer confirms them (CONSOLIDATION.md).
 
 ## Digests

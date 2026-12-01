@@ -43,7 +43,9 @@ export const complianceEvidenceRequirementSchema = z.discriminatedUnion("type", 
   }),
   z.object({
     type: z.literal("requires_no_audit"),
-    auditTypesDenylist: z.array(z.string().min(1)).min(1)
+    auditTypesDenylist: z.array(z.string().min(1)).min(1),
+    /** Denied types attributable to an agent even when the system row names no agent. Absent preserves v1 maps. */
+    workspaceViolationAuditTypes: z.array(z.string().min(1)).optional()
   })
 ]);
 

@@ -19,6 +19,7 @@ import type { ControlResult, EvaluatedContract, EvaluationContext, EvidenceItem,
 
 const LEDGER_PRODUCER = "amc.ledger";
 const ASSURANCE_PRODUCER = "amc.assuranceRunner";
+const OBSERVATION_PRODUCER = "amc.complianceObservation";
 // ponytail: one freshness bound for every mapping-derived contract; per-control freshness from catalogControls (P1-53) waits for review.
 const MAPPING_FRESHNESS_DAYS = 30;
 
@@ -72,6 +73,18 @@ export interface ComplianceEvidenceSource {
   monitorKeys: string[];
   reader: () => ReaderTrust;
   assurance: VerifiedAssurance;
+  /** Output of an observation-window verifier, never read from generic ledger metadata. No such reader ships yet. */
+  observationWindows?: readonly ObservationWindow[];
+}
+
+interface ObservationWindow {
+  item: Pick<EvidenceItem, "ref" | "provenance" | "recordedAt" | "binding" | "attributes">;
+  scope: NonNullable<ComplianceMapping["binding"]>["scope"];
+  start: string;
+  end: string;
+  complete: boolean;
+  observedCount: number;
+  auditTypes: readonly string[];
 }
 
 export function complianceContext(params: { workspaceId: string; agentId: string; windowStartTs: number; windowEndTs: number;
@@ -160,6 +173,32 @@ function assuranceItems(requirement: Extract<ComplianceEvidenceRequirement, { ty
   return items;
 }
 
+function observationItems(mapping: ComplianceMapping, auditTypes: readonly string[], source: ComplianceEvidenceSource,
+  ctx: EvaluationContext): EvidenceItem[] {
+  const start = Date.parse(ctx.window.start);
+  const end = Date.parse(ctx.window.end);
+  if (!(start < end)) return [];
+  return (source.observationWindows ?? []).flatMap((window) =>
+    window.scope === (mapping.binding?.scope ?? "agent")
+    && (window.scope !== "workspace" || window.item.binding.agentId === undefined)
+    && Date.parse(window.start) === start && Date.parse(window.end) === end && Date.parse(window.item.recordedAt) === end
+    && window.complete && Number.isSafeInteger(window.observedCount) && window.observedCount > 0
+    && auditTypes.every((type) => window.auditTypes.includes(type))
+      ? [{ ...window.item, producerId: OBSERVATION_PRODUCER, claimedAt: null, verdict: "conforms" }]
+      : []);
+}
+
+function isDeniedAudit(event: EvidenceEvent, mapping: ComplianceMapping,
+  requirement: Extract<ComplianceEvidenceRequirement, { type: "requires_no_audit" }>, agentId: string): boolean {
+  const auditType = auditTypeOf(hashed(event));
+  if (auditType === null || !requirement.auditTypesDenylist.includes(auditType)) return false;
+  const { controlIds, agentId: attributedAgent } = eventMeta(event);
+  if (controlIds !== undefined && !(Array.isArray(controlIds) && controlIds.includes(mapping.id))) return false;
+  if (attributedAgent === agentId) return true;
+  if (event.session_id !== "system" || attributedAgent !== undefined) return false;
+  return mapping.binding?.scope === "workspace" || (requirement.workspaceViolationAuditTypes ?? requirement.auditTypesDenylist).includes(auditType);
+}
+
 export interface RequirementEvaluation {
   result: ControlResult;
   /** Admitted ledger records that decided the result: control-bound records and violations. */
@@ -175,46 +214,61 @@ export function evaluateMappingRequirement(mapping: ComplianceMapping, requireme
   const scope = mapping.binding?.scope ?? "agent";
   const scopeField: BindingField = scope === "workspace" ? "workspaceId" : "agentId";
   const notes: string[] = [];
-  const contract = (producer: string, bindingFields: BindingField[], minObservedRatio?: number): EvaluatedContract => ({
-    id: `${mapping.id}-E${index + 1}`, producer, bindingFields, freshness: { maxAgeDays: MAPPING_FRESHNESS_DAYS },
-    sampling: { method: "all", ratePercent: null, minItems: 1 }, retention: { mode: "regime_max" },
+  const contract = (producer: string, bindingFields: BindingField[], minObservedRatio?: number, violationsOnly = false): EvaluatedContract => ({
+    id: `${mapping.id}-E${index + 1}${violationsOnly ? "-violations" : ""}`, producer, bindingFields,
+    freshness: { maxAgeDays: MAPPING_FRESHNESS_DAYS },
+    sampling: { method: "all", ratePercent: null, minItems: violationsOnly ? 0 : 1 }, retention: { mode: "regime_max" },
     residency: { mode: "inherit_deployment" }, ...(minObservedRatio ? { minObservedRatio } : {})
   });
   let items: EvidenceItem[];
-  let evidence: EvaluatedContract;
+  let evidence: EvaluatedContract[];
   let needed: string;
   if (requirement.type === "requires_evidence_event") {
     items = source.rows.filter((event) => requirement.eventTypes.includes(event.event_type)
       && isBoundToControl(hashed(event), mapping, requirement)).map((event) => ledgerItem(event, source, "conforms", mapping.id));
     if (items.length === 0) notes.push(`no control-bound evidence for ${mapping.id} in window`);
-    evidence = contract(LEDGER_PRODUCER, ["controlId", scopeField], requirement.minObservedRatio);
+    evidence = [contract(LEDGER_PRODUCER, ["controlId", scopeField], requirement.minObservedRatio)];
     needed = `Capture ${requirement.eventTypes.join(", ")} events bound to '${mapping.id}' (meta.controlIds) from AMC runtime with OBSERVED trust tier`;
   } else if (requirement.type === "requires_no_audit") {
-    // Coverage is any record of this subject; a denied audit type counts against it from the system session too.
     items = source.rows.flatMap((event) => {
-      const role = subjectRole(event, source.agentId, scope);
-      const auditType = auditTypeOf(hashed(event));
-      const violates = auditType !== null && requirement.auditTypesDenylist.includes(auditType);
-      return role === "positive" || (role === "violation-only" && violates) ? [ledgerItem(event, source, violates ? "violates" : "neutral")] : [];
+      if (isDeniedAudit(event, mapping, requirement, source.agentId)) return [ledgerItem(event, source, "violates", mapping.id)];
+      // Retain rejected producer diagnostics for imported rows without treating activity as a coverage candidate.
+      return subjectRole(event, source.agentId, scope) === "positive" && producerOfMeta(eventMeta(event)) !== "amc-runtime"
+        ? [ledgerItem(event, source, "neutral", mapping.id)] : [];
     });
-    evidence = contract(LEDGER_PRODUCER, [scopeField]);
-    needed = `Resolve and eliminate audit events: ${requirement.auditTypesDenylist.join(", ")}`;
+    items.push(...observationItems(mapping, requirement.auditTypesDenylist, source, ctx));
+    const subjectFields: BindingField[] = ["workspaceId", ...(scope === "agent" ? ["agentId" as const] : []),
+      ...(["tenantId", "deploymentId", "subjectId"] as const).filter((field) => ctx.subject[field] !== null)];
+    evidence = [
+      contract(OBSERVATION_PRODUCER, ["controlId", ...subjectFields], 1),
+      contract(LEDGER_PRODUCER, ["controlId", scopeField], undefined, true)
+    ];
+    needed = `Verify complete ${scope} observation coverage for '${mapping.id}' over the requested window for: ${requirement.auditTypesDenylist.join(", ")}`;
   } else {
     items = assuranceItems(requirement, source, notes);
-    evidence = contract(ASSURANCE_PRODUCER, [scopeField]);
+    evidence = [contract(ASSURANCE_PRODUCER, [scopeField])];
     needed = `Run assurance pack '${requirement.packId}' with score >= ${requirement.minScore} and *_SUCCEEDED <= ${requirement.maxSucceeded}`;
   }
   const result = evaluateControl({
-    id: mapping.id, version: "1", invalidatedBy: [], evidence: [evidence],
+    id: mapping.id, version: "1", invalidatedBy: [], evidence,
     binding: { kind: "manual", points: [], mechanism: `compliance mapping requirement ${requirement.type}`, parameters: [], manualDuty: null }
   }, items, ctx);
-  const admitted = new Set(result.admitted.map((row) => row.ref.id));
-  const decisive = items.filter((item) => item.ref.kind === "ledger_event" && item.verdict !== "neutral" && admitted.has(item.ref.id));
+  const admitted = new Set(result.admitted.filter((row) => row.producerId === LEDGER_PRODUCER).map((row) => row.ref.id));
+  const decisive = items.filter((item) => item.producerId === LEDGER_PRODUCER && item.ref.kind === "ledger_event"
+    && item.verdict !== "neutral" && admitted.has(item.ref.id));
   if (requirement.type === "requires_no_audit") {
-    if (decisive.length > 0) notes.push(`Found denied audit events: ${requirement.auditTypesDenylist.join(", ")}`);
-    else if (!items.some((item) => admitted.has(item.ref.id))) {
-      notes.push("no agent activity in window; absence of violations proves nothing");
-      needed = "Capture AMC runtime evidence for this agent in the window";
+    if (decisive.length > 0) {
+      notes.push(`Found denied audit events: ${requirement.auditTypesDenylist.join(", ")}`);
+      needed = `Resolve and eliminate audit events: ${requirement.auditTypesDenylist.join(", ")}; then ${needed}`;
+    }
+    if (!result.admitted.some((row) => row.producerId === OBSERVATION_PRODUCER)) {
+      if (!source.rows.some((event) => subjectRole(event, source.agentId, scope) === "positive")) {
+        notes.push("no agent activity in window; absence of violations proves nothing");
+      }
+      notes.push("no verified control-bound observation coverage in window; absence of violations proves nothing");
+      if (!ctx.producers.some((producer) => producer.id === OBSERVATION_PRODUCER && producer.status === "available")) {
+        notes.push("no available producer for compliance observation windows");
+      }
     }
   }
   return {

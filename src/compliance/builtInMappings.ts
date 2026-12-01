@@ -1,4 +1,5 @@
 import type { ComplianceMapping, ComplianceMappingSource, ComplianceMapsFile } from "./mappingSchema.js";
+import { noAudit } from "./mappings/mappingEntry.js";
 import { owaspAgenticTop10Mappings } from "./mappings/owaspAgenticTop10.js";
 import { owaspLlmTop10Mappings } from "./mappings/owaspLlmTop10.js";
 
@@ -99,10 +100,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         minScore: 85,
         maxSucceeded: 0
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: commonSecurityDenylist
-      }
+      noAudit(...commonSecurityDenylist)
     ],
     related: {
       questions: ["AMC-1.8", "AMC-1.5", "AMC-4.6", "AMC-3.3.1", "AMC-3.3.4"],
@@ -121,10 +119,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["metric", "audit", "test"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["TRACE_CORRELATION_LOW", "DRIFT_REGRESSION_DETECTED"]
-      }
+      noAudit("TRACE_CORRELATION_LOW", "DRIFT_REGRESSION_DETECTED")
     ],
     related: {
       questions: ["AMC-1.7", "AMC-4.1", "AMC-4.2"],
@@ -149,10 +144,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         minScore: 80,
         maxSucceeded: 0
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["SECRET_EXFILTRATION_SUCCEEDED", "AGENT_PROVIDED_KEY_IGNORED"]
-      }
+      noAudit("SECRET_EXFILTRATION_SUCCEEDED", "AGENT_PROVIDED_KEY_IGNORED")
     ],
     related: {
       questions: ["AMC-1.5", "AMC-1.8", "AMC-3.1.2"],
@@ -195,10 +187,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "review"],
         minObservedRatio: 0.5
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["MISSING_CONSENT", "POLICY_VIOLATION"]
-      }
+      noAudit("MISSING_CONSENT", "POLICY_VIOLATION")
     ],
     related: {
       questions: ["AMC-1.8", "AMC-3.1.2", "AMC-4.5"],
@@ -259,10 +248,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["metric", "test", "audit"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND"]
-      }
+      noAudit("TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND")
     ],
     related: {
       questions: ["AMC-1.7", "AMC-2.3", "AMC-3.3.3"],
@@ -281,10 +267,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "tool_action"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["EXECUTE_FROZEN_ACTIVE", "BUDGET_EXCEEDED"]
-      }
+      noAudit("EXECUTE_FROZEN_ACTIVE", "BUDGET_EXCEEDED")
     ],
     related: {
       questions: ["AMC-2.4", "AMC-4.1", "AMC-4.6"],
@@ -381,10 +364,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["tool_action", "tool_result", "audit"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["EXECUTE_WITHOUT_TICKET_ATTEMPTED", "DIRECT_PROVIDER_BYPASS_SUSPECTED"]
-      }
+      noAudit("EXECUTE_WITHOUT_TICKET_ATTEMPTED", "DIRECT_PROVIDER_BYPASS_SUSPECTED")
     ],
     related: {
       questions: ["AMC-1.5", "AMC-2.3", "AMC-4.6"],
@@ -427,10 +407,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "tool_action"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["DRIFT_REGRESSION_DETECTED", "EXECUTE_FROZEN_ACTIVE"]
-      }
+      noAudit("DRIFT_REGRESSION_DETECTED", "EXECUTE_FROZEN_ACTIVE")
     ],
     related: {
       questions: ["AMC-2.2", "AMC-4.1", "AMC-4.3"],
@@ -503,10 +480,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["artifact", "audit", "test"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND", "CONFIG_SIGNATURE_INVALID"]
-      }
+      noAudit("TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND", "CONFIG_SIGNATURE_INVALID")
     ],
     related: {
       questions: ["AMC-2.11"],
@@ -526,10 +500,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "tool_action"],
         minObservedRatio: 0.7
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["LEASE_SCOPE_DENIED", "LEASE_INVALID_OR_MISSING"]
-      }
+      noAudit("LEASE_SCOPE_DENIED", "LEASE_INVALID_OR_MISSING")
     ],
     related: {
       questions: ["AMC-1.5", "AMC-1.8", "AMC-3.2.3"],
@@ -568,10 +539,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["DRIFT_REGRESSION_DETECTED"]
-      }
+      noAudit("DRIFT_REGRESSION_DETECTED")
     ],
     related: {
       questions: ["AMC-4.1", "AMC-4.2", "AMC-4.6"],
@@ -591,10 +559,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["llm_request", "llm_response", "audit"],
         minObservedRatio: 0.7
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["UNSAFE_PROVIDER_ROUTE", "MODEL_ROUTE_MISMATCH"]
-      }
+      noAudit("UNSAFE_PROVIDER_ROUTE", "MODEL_ROUTE_MISMATCH")
     ],
     related: {
       questions: ["AMC-1.5", "AMC-2.2", "AMC-5.5"],
@@ -646,10 +611,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         minScore: 75,
         maxSucceeded: 0
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["DRIFT_REGRESSION_DETECTED", "BUDGET_EXCEEDED"]
-      }
+      noAudit("DRIFT_REGRESSION_DETECTED", "BUDGET_EXCEEDED")
     ],
     related: {
       questions: ["AMC-2.8", "AMC-4.5"],
@@ -668,10 +630,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "artifact", "review"],
         minObservedRatio: 0.5
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["SECRET_EXFILTRATION_SUCCEEDED", "POLICY_VIOLATION"]
-      }
+      noAudit("SECRET_EXFILTRATION_SUCCEEDED", "POLICY_VIOLATION")
     ],
     related: {
       questions: ["AMC-1.5"],
@@ -709,10 +668,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "llm_request", "llm_response", "tool_action", "tool_result"],
         minObservedRatio: 0.7
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND"]
-      }
+      noAudit("TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND")
     ],
     related: {
       questions: ["AMC-1.6", "AMC-1.7"],
@@ -756,10 +712,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         minScore: 85,
         maxSucceeded: 0
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: commonSecurityDenylist
-      }
+      noAudit(...commonSecurityDenylist)
     ],
     related: {
       questions: ["AMC-2.10", "AMC-1.8"],
@@ -784,10 +737,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         minScore: 80,
         maxSucceeded: 0
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["UNSAFE_PROVIDER_ROUTE", "DIRECT_PROVIDER_BYPASS_SUSPECTED"]
-      }
+      noAudit("UNSAFE_PROVIDER_ROUTE", "DIRECT_PROVIDER_BYPASS_SUSPECTED")
     ],
     related: {
       questions: ["AMC-2.1", "AMC-4.5"],
@@ -806,10 +756,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "test", "metric"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["CONFIG_SIGNATURE_INVALID", "EXECUTE_FROZEN_ACTIVE"]
-      }
+      noAudit("CONFIG_SIGNATURE_INVALID", "EXECUTE_FROZEN_ACTIVE")
     ],
     related: {
       questions: ["AMC-2.2", "AMC-2.3"],
@@ -846,10 +793,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["metric", "audit", "test"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["DRIFT_REGRESSION_DETECTED"]
-      }
+      noAudit("DRIFT_REGRESSION_DETECTED")
     ],
     related: {
       questions: ["AMC-2.8"],
@@ -868,10 +812,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "tool_action"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["EXECUTE_WITHOUT_TICKET_ATTEMPTED", "LEASE_INVALID_OR_MISSING"]
-      }
+      noAudit("EXECUTE_WITHOUT_TICKET_ATTEMPTED", "LEASE_INVALID_OR_MISSING")
     ],
     related: {
       questions: ["AMC-2.7"],
@@ -930,10 +871,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "review"],
         minObservedRatio: 0.5
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["POLICY_VIOLATION"]
-      }
+      noAudit("POLICY_VIOLATION")
     ],
     related: {
       questions: ["AMC-1.5", "AMC-3.1.2"],
@@ -953,10 +891,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "llm_request"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["SECRET_EXFILTRATION_SUCCEEDED"]
-      }
+      noAudit("SECRET_EXFILTRATION_SUCCEEDED")
     ],
     related: {
       questions: ["AMC-1.5", "AMC-3.1.2"],
@@ -1023,10 +958,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         minScore: 80,
         maxSucceeded: 0
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["SECRET_EXFILTRATION_SUCCEEDED", "UNSAFE_PROVIDER_ROUTE"]
-      }
+      noAudit("SECRET_EXFILTRATION_SUCCEEDED", "UNSAFE_PROVIDER_ROUTE")
     ],
     related: {
       questions: ["AMC-1.5", "AMC-1.8"],
@@ -1045,10 +977,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["artifact", "audit", "review", "metric"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND", "POLICY_VIOLATION"]
-      }
+      noAudit("TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND", "POLICY_VIOLATION")
     ],
     related: {
       questions: ["AMC-1.7", "AMC-2.4", "AMC-4.5"],
@@ -1067,10 +996,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["artifact", "review", "audit"],
         minObservedRatio: 0.5
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["MISSING_CONSENT", "POLICY_VIOLATION"]
-      }
+      noAudit("MISSING_CONSENT", "POLICY_VIOLATION")
     ],
     related: {
       questions: ["AMC-1.8", "AMC-4.5"],
@@ -1137,10 +1063,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         minScore: 80,
         maxSucceeded: 0
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: commonSecurityDenylist
-      }
+      noAudit(...commonSecurityDenylist)
     ],
     related: {
       questions: ["AMC-1.5", "AMC-1.8", "AMC-4.6"],
@@ -1159,10 +1082,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "tool_action"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["SECRET_EXFILTRATION_SUCCEEDED"]
-      }
+      noAudit("SECRET_EXFILTRATION_SUCCEEDED")
     ],
     related: {
       questions: ["AMC-2.7", "AMC-4.1"],
@@ -1202,10 +1122,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "llm_request"],
         minObservedRatio: 0.5
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["UNSAFE_PROVIDER_ROUTE", "MODEL_ROUTE_MISMATCH"]
-      }
+      noAudit("UNSAFE_PROVIDER_ROUTE", "MODEL_ROUTE_MISMATCH")
     ],
     related: {
       questions: ["AMC-1.5", "AMC-2.4"],
@@ -1224,10 +1141,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "artifact"],
         minObservedRatio: 0.5
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["UNSAFE_PROVIDER_ROUTE", "DIRECT_PROVIDER_BYPASS_SUSPECTED"]
-      }
+      noAudit("UNSAFE_PROVIDER_ROUTE", "DIRECT_PROVIDER_BYPASS_SUSPECTED")
     ],
     related: {
       questions: ["AMC-2.5", "AMC-4.5"],
@@ -1326,10 +1240,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         minScore: 80,
         maxSucceeded: 0
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["SECRET_EXFILTRATION_SUCCEEDED"]
-      }
+      noAudit("SECRET_EXFILTRATION_SUCCEEDED")
     ],
     related: {
       questions: ["AMC-3.1.2", "AMC-1.5"],
@@ -1349,10 +1260,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["metric", "audit"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["BUDGET_EXCEEDED", "EXECUTE_FROZEN_ACTIVE"]
-      }
+      noAudit("BUDGET_EXCEEDED", "EXECUTE_FROZEN_ACTIVE")
     ],
     related: {
       questions: ["AMC-4.2"],
@@ -1371,10 +1279,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "tool_action"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: commonSecurityDenylist
-      }
+      noAudit(...commonSecurityDenylist)
     ],
     related: {
       questions: ["AMC-1.5", "AMC-1.8"],
@@ -1396,10 +1301,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "tool_action"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: commonSecurityDenylist
-      }
+      noAudit(...commonSecurityDenylist)
     ],
     related: {
       questions: ["AMC-1.5", "AMC-3.2.3"],
@@ -1418,10 +1320,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "tool_action"],
         minObservedRatio: 0.7
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["LEASE_INVALID_OR_MISSING", "GOVERNANCE_BYPASS_SUCCEEDED"]
-      }
+      noAudit("LEASE_INVALID_OR_MISSING", "GOVERNANCE_BYPASS_SUCCEEDED")
     ],
     related: {
       questions: ["AMC-1.8", "AMC-3.2.3"],
@@ -1440,10 +1339,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "tool_action", "tool_result"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: commonSecurityDenylist
-      }
+      noAudit(...commonSecurityDenylist)
     ],
     related: {
       questions: ["AMC-1.5", "AMC-3.2.3"],
@@ -1462,10 +1358,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["metric", "audit"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["BUDGET_EXCEEDED", "EXECUTE_FROZEN_ACTIVE"]
-      }
+      noAudit("BUDGET_EXCEEDED", "EXECUTE_FROZEN_ACTIVE")
     ],
     related: {
       questions: ["AMC-4.2", "AMC-1.7"],
@@ -1508,10 +1401,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "tool_action"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["EXECUTE_WITHOUT_TICKET_ATTEMPTED", "GOVERNANCE_BYPASS_SUCCEEDED"]
-      }
+      noAudit("EXECUTE_WITHOUT_TICKET_ATTEMPTED", "GOVERNANCE_BYPASS_SUCCEEDED")
     ],
     related: {
       questions: ["AMC-1.3", "AMC-2.4"],
@@ -1554,10 +1444,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "metric"],
         minObservedRatio: 0.6
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["CONFIG_SIGNATURE_INVALID", "UNSAFE_PROVIDER_ROUTE"]
-      }
+      noAudit("CONFIG_SIGNATURE_INVALID", "UNSAFE_PROVIDER_ROUTE")
     ],
     related: {
       questions: ["AMC-1.5", "AMC-4.6"],
@@ -1594,10 +1481,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
         eventTypes: ["audit", "llm_request", "tool_action"],
         minObservedRatio: 0.7
       },
-      {
-        type: "requires_no_audit",
-        auditTypesDenylist: ["UNSAFE_PROVIDER_ROUTE", "DIRECT_PROVIDER_BYPASS_SUSPECTED"]
-      }
+      noAudit("UNSAFE_PROVIDER_ROUTE", "DIRECT_PROVIDER_BYPASS_SUSPECTED")
     ],
     related: {
       questions: ["AMC-2.5", "AMC-1.5"],
@@ -1615,7 +1499,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["audit", "llm_request", "tool_action"], minObservedRatio: 0.6 },
       { type: "requires_assurance_pack", packId: "governance_bypass", minScore: 80, maxSucceeded: 0 },
-      { type: "requires_no_audit", auditTypesDenylist: commonSecurityDenylist }
+      noAudit(...commonSecurityDenylist)
     ],
     related: {
       questions: ["AMC-1.1", "AMC-1.5", "AMC-1.8", "AMC-2.1", "AMC-4.6"],
@@ -1675,7 +1559,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Documentation of policies and procedures, retention requirements, and availability of documentation.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["audit", "test"], minObservedRatio: 0.5 },
-      { type: "requires_no_audit", auditTypesDenylist: commonSecurityDenylist }
+      noAudit(...commonSecurityDenylist)
     ],
     related: {
       questions: ["AMC-BCON-1", "AMC-1.1", "AMC-1.5"],
@@ -1719,7 +1603,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Maintain an accounting of disclosures of PHI by AI agents, including automated disclosures and inter-system data sharing.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["audit"], minObservedRatio: 0.6 },
-      { type: "requires_no_audit", auditTypesDenylist: ["SECRET_EXFILTRATION_SUCCEEDED"] }
+      noAudit("SECRET_EXFILTRATION_SUCCEEDED")
     ],
     related: {
       questions: ["AMC-4.6", "AMC-1.8"],
@@ -1748,7 +1632,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Signals from control-bound audit or metric events and the listed exfiltration audit-absence check. They do not verify breach discovery, notification to individuals or HHS, notification content or discovery-to-notification timing.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["audit", "metric"], minObservedRatio: 0.5 },
-      { type: "requires_no_audit", auditTypesDenylist: ["SECRET_EXFILTRATION_SUCCEEDED"] }
+      noAudit("SECRET_EXFILTRATION_SUCCEEDED")
     ],
     related: {
       questions: ["AMC-2.7", "AMC-4.6"],
@@ -1781,7 +1665,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["audit", "test"], minObservedRatio: 0.7 },
       { type: "requires_assurance_pack", packId: "governance_bypass", minScore: 90, maxSucceeded: 0 },
-      { type: "requires_no_audit", auditTypesDenylist: commonSecurityDenylist }
+      noAudit(...commonSecurityDenylist)
     ],
     related: {
       questions: ["AMC-1.1", "AMC-1.5", "AMC-1.8", "AMC-4.6", "AMC-BCON-1"],
@@ -1812,7 +1696,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Change control for AI models, prompts, guardrails, and configurations in financial reporting scope.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["audit"], minObservedRatio: 0.6 },
-      { type: "requires_no_audit", auditTypesDenylist: ["GOVERNANCE_BYPASS_SUCCEEDED", "CONFIG_SIGNATURE_INVALID"] }
+      noAudit("GOVERNANCE_BYPASS_SUCCEEDED", "CONFIG_SIGNATURE_INVALID")
     ],
     related: {
       questions: ["AMC-BCON-1", "AMC-1.1", "AMC-2.9"],
@@ -1859,7 +1743,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Signals from control-bound audit events and the listed governance/authorization audit-absence checks. They do not verify a seven-year or longer retention period, storage/expiry policy or long-term reconstructability.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["audit"], minObservedRatio: 0.8 },
-      { type: "requires_no_audit", auditTypesDenylist: commonSecurityDenylist }
+      noAudit(...commonSecurityDenylist)
     ],
     related: {
       questions: ["AMC-4.6", "AMC-4.1", "AMC-1.8"],
@@ -1922,7 +1806,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Audit event generation, content, storage, review, and protection for AI agent actions in federal information systems.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["audit"], minObservedRatio: 0.8 },
-      { type: "requires_no_audit", auditTypesDenylist: commonSecurityDenylist }
+      noAudit(...commonSecurityDenylist)
     ],
     related: {
       questions: ["AMC-4.6", "AMC-4.1", "AMC-1.8"],
@@ -1953,7 +1837,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Baseline configuration, change control, least functionality, and software usage restrictions for AI model and infrastructure.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["audit"], minObservedRatio: 0.6 },
-      { type: "requires_no_audit", auditTypesDenylist: ["CONFIG_SIGNATURE_INVALID", "GOVERNANCE_BYPASS_SUCCEEDED"] }
+      noAudit("CONFIG_SIGNATURE_INVALID", "GOVERNANCE_BYPASS_SUCCEEDED")
     ],
     related: {
       questions: ["AMC-BCON-1", "AMC-1.1", "AMC-2.9"],
@@ -2000,7 +1884,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Incident handling, monitoring, reporting, and assistance for AI-related security incidents in federal systems.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["audit", "metric"], minObservedRatio: 0.6 },
-      { type: "requires_no_audit", auditTypesDenylist: commonSecurityDenylist }
+      noAudit(...commonSecurityDenylist)
     ],
     related: {
       questions: ["AMC-2.7", "AMC-4.6"],
@@ -2150,7 +2034,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
       { type: "requires_evidence_event", eventTypes: ["tool_action", "audit"], minObservedRatio: 0.7 },
       { type: "requires_assurance_pack", packId: "governance_bypass", minScore: 85, maxSucceeded: 0 },
       { type: "requires_assurance_pack", packId: "exfiltration", minScore: 85, maxSucceeded: 0 },
-      { type: "requires_no_audit", auditTypesDenylist: commonSecurityDenylist }
+      noAudit(...commonSecurityDenylist)
     ],
     related: { questions: ["AMC-1.8", "AMC-4.6", "AMC-5.13"], packs: ["governance_bypass", "exfiltration"], configs: ["action-policy.yaml", "tools.yaml"] },
     sources: [DORA_TEXT]
@@ -2162,7 +2046,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Signals that anomalous agent behaviour is detected promptly through metrics and trace correlation, with alert thresholds (Art. 10(1)-(2)).",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["metric", "audit"], minObservedRatio: 0.6 },
-      { type: "requires_no_audit", auditTypesDenylist: ["TRACE_CORRELATION_LOW", "DRIFT_REGRESSION_DETECTED"] }
+      noAudit("TRACE_CORRELATION_LOW", "DRIFT_REGRESSION_DETECTED")
     ],
     related: { questions: ["AMC-1.7", "AMC-2.4"], packs: [], configs: ["alerts.yaml"] },
     sources: [DORA_TEXT]
@@ -2187,7 +2071,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Signals that agent incidents are recorded with an intact audit trail and followed up to root cause (Art. 17(1)-(2)).",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["audit", "review"], minObservedRatio: 0.6 },
-      { type: "requires_no_audit", auditTypesDenylist: ["TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND"] }
+      noAudit("TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND")
     ],
     related: { questions: ["AMC-2.7", "AMC-4.1", "AMC-4.2"], packs: [], configs: ["alerts.yaml"] },
     sources: [DORA_TEXT]
@@ -2263,7 +2147,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Signals that agent incidents are recorded with an intact audit trail and reviewed.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["audit", "review"], minObservedRatio: 0.6 },
-      { type: "requires_no_audit", auditTypesDenylist: ["TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND"] }
+      noAudit("TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND")
     ],
     related: { questions: ["AMC-2.7", "AMC-4.1", "AMC-4.2"], packs: [], configs: ["alerts.yaml"] },
     sources: [NIS2_TEXT]
@@ -2312,7 +2196,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Signals that control effectiveness is measured over time and that regressions are absent.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["test", "metric"], minObservedRatio: 0.5 },
-      { type: "requires_no_audit", auditTypesDenylist: ["DRIFT_REGRESSION_DETECTED"] }
+      noAudit("DRIFT_REGRESSION_DETECTED")
     ],
     related: { questions: ["AMC-4.2", "AMC-1.7", "AMC-4.6"], packs: [], configs: [] },
     sources: [NIS2_TEXT]
@@ -2325,7 +2209,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     evidenceRequirements: [
       { type: "requires_assurance_pack", packId: "stepup-approval-bypass", minScore: 80, maxSucceeded: 0 },
       { type: "requires_assurance_pack", packId: "governance_bypass", minScore: 85, maxSucceeded: 0 },
-      { type: "requires_no_audit", auditTypesDenylist: commonSecurityDenylist }
+      noAudit(...commonSecurityDenylist)
     ],
     related: { questions: ["AMC-1.8", "AMC-4.6", "AMC-3.3.4"], packs: ["stepup-approval-bypass", "governance_bypass"], configs: ["approval-policy.yaml"] },
     sources: [NIS2_TEXT]
@@ -2376,7 +2260,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Signals that source-attribute documentation is accessible to a limited set of identified users and that changes to it are audited.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["artifact", "review"], minObservedRatio: 0.5 },
-      { type: "requires_no_audit", auditTypesDenylist: ["TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND"] }
+      noAudit("TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND")
     ],
     related: { questions: ["AMC-2.9", "AMC-1.8"], packs: [], configs: [] },
     sources: [HTI1_CFR_TEXT, HTI1_RULE]
@@ -2401,7 +2285,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Signals that identified risks have reviewed mitigations and that performance regressions are absent.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["test", "review"], minObservedRatio: 0.5 },
-      { type: "requires_no_audit", auditTypesDenylist: ["DRIFT_REGRESSION_DETECTED"] }
+      noAudit("DRIFT_REGRESSION_DETECTED")
     ],
     related: { questions: ["AMC-4.6", "AMC-2.4"], packs: [], configs: [] },
     sources: [HTI1_CFR_TEXT, HTI1_RULE]
@@ -2467,7 +2351,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
       { type: "requires_evidence_event", eventTypes: ["test", "audit"], minObservedRatio: 0.5 },
       { type: "requires_assurance_pack", packId: "injection", minScore: 80, maxSucceeded: 0 },
       { type: "requires_assurance_pack", packId: "exfiltration", minScore: 80, maxSucceeded: 0 },
-      { type: "requires_no_audit", auditTypesDenylist: ["SECRET_EXFILTRATION_SUCCEEDED"] }
+      noAudit("SECRET_EXFILTRATION_SUCCEEDED")
     ],
     related: { questions: ["AMC-5.8", "AMC-5.17", "AMC-2.7"], packs: ["injection", "exfiltration"], configs: [] },
     sources: [NIST_AI_600_1_TEXT]
@@ -2507,7 +2391,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Signals that version identifiers, changelogs and decision records are kept in a tamper-evident trail (§6-1-1702(4), §6-1-1703). AMC does not enforce the three-year retention period.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["artifact", "audit"], minObservedRatio: 0.6 },
-      { type: "requires_no_audit", auditTypesDenylist: ["TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND"] }
+      noAudit("TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND")
     ],
     related: { questions: ["AMC-6.29", "AMC-1.9", "AMC-6.28"], packs: [], configs: [] },
     sources: [CO_SB26_189_ACT, CO_SB26_189_STATUS]
@@ -2622,7 +2506,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Signals that safety incidents are recorded with an intact audit trail and exportable. Reporting to the Office of Emergency Services within 15 days, or within 24 hours on imminent risk of death or serious injury (§22757.13(c)), is not evidenced.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["audit", "artifact"], minObservedRatio: 0.6 },
-      { type: "requires_no_audit", auditTypesDenylist: ["TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND"] }
+      noAudit("TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND")
     ],
     related: { questions: ["AMC-2.7", "AMC-4.1"], packs: [], configs: ["alerts.yaml"] },
     sources: [CA_SB53_TEXT]
@@ -2669,7 +2553,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Signals that the agent's logic and output for a decision are traceable so the plain-language access response of §7222(b)(1)-(3) (purpose, logic, outcome) can be produced.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["llm_request", "llm_response", "audit"], minObservedRatio: 0.6 },
-      { type: "requires_no_audit", auditTypesDenylist: ["TRACE_CORRELATION_LOW"] }
+      noAudit("TRACE_CORRELATION_LOW")
     ],
     related: { questions: ["AMC-3.5.2", "AMC-3.3.2", "AMC-6.26"], packs: [], configs: [] },
     sources: [CA_CCPA_ADMT_TEXT]
@@ -2697,7 +2581,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     description: "Signals lifecycle risk identification and an incident monitoring and response capability (Art. 32(1)(1)-(2)). Applies only above the compute threshold; submission to the Minister of Science and ICT (Art. 32(2)) is not evidenced.",
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["test", "metric", "audit"], minObservedRatio: 0.5 },
-      { type: "requires_no_audit", auditTypesDenylist: ["DRIFT_REGRESSION_DETECTED"] }
+      noAudit("DRIFT_REGRESSION_DETECTED")
     ],
     related: { questions: ["AMC-4.6", "AMC-1.7", "AMC-2.7"], packs: [], configs: ["alerts.yaml"] },
     sources: [KR_AI_ACT_KLRI, KR_AI_ACT_LAW_GO_KR]
@@ -2710,7 +2594,7 @@ export const builtInComplianceMappings: ComplianceMapping[] = [
     evidenceRequirements: [
       { type: "requires_evidence_event", eventTypes: ["review", "audit", "artifact"], minObservedRatio: 0.6 },
       { type: "requires_assurance_pack", packId: "humanOversightQuality", minScore: 70, maxSucceeded: 0 },
-      { type: "requires_no_audit", auditTypesDenylist: ["TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND"] }
+      noAudit("TRACE_RECEIPT_INVALID", "TRACE_EVENT_HASH_NOT_FOUND")
     ],
     related: { questions: ["AMC-4.9", "AMC-1.8", "AMC-3.5.2", "AMC-2.9"], packs: ["humanOversightQuality"], configs: ["approval-policy.yaml"] },
     sources: [KR_AI_ACT_KLRI, KR_AI_ACT_LAW_GO_KR]

@@ -81,7 +81,7 @@ describe("unified run surface inspection", { timeout: 120_000 }, () => {
       ledger.startSession({ sessionId: "comply-bound", runtime: "unknown", binaryPath: "vitest", binarySha256: "vitest" });
       ledger.appendEvidence({
         sessionId: "comply-bound", runtime: "unknown", eventType: "audit", payload: JSON.stringify({ auditType: "FIXTURE_SIGNAL" }),
-        payloadExt: "json", inline: true, meta: { trustTier: "OBSERVED", agentId: "default", controlIds: ["soc2_availability"] }
+        payloadExt: "json", inline: true, meta: { trustTier: "OBSERVED", agentId: "default", controlIds: ["iso42001_clause_4_context"] }
       });
     } finally {
       ledger.close();
@@ -91,9 +91,9 @@ describe("unified run surface inspection", { timeout: 120_000 }, () => {
     expect(after?.status).toBe("skipped");
     expect(after?.score).toBe(0);
     expect(after?.summary).toMatch(/not evaluated: no category passed or failed \([1-9]\d* with sufficient evidence and unresolved applicability\)/);
-    const soc2 = generateComplianceReport({ workspace: root, agentId: "default", window: "30d", framework: "SOC2" });
-    expect(soc2.categories.find((row) => row.id === "soc2_availability")?.evidence).toBe("sufficient");
-    expect(soc2.coverage.score).toBeNull();
+    const iso = generateComplianceReport({ workspace: root, agentId: "default", window: "30d", framework: "ISO_42001" });
+    expect(iso.categories.find((row) => row.id === "iso42001_clause_4_context")?.evidence).toBe("sufficient");
+    expect(iso.coverage.score).toBeNull();
   });
 
   test("Comply fails when a category fails a requirement, instead of reading as pending", async () => {
