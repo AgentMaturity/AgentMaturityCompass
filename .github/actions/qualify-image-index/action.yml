@@ -1,0 +1,98 @@
+name: Publish a verified image index
+description: Assemble a qualified two-platform index, sign and attest it, then promote its digest to public aliases
+inputs:
+  repository:
+    description: Fully qualified, authenticated image repository without a tag
+    required: true
+  source-commit:
+    description: Commit checked out and built by the upstream jobs
+    required: true
+  digests-directory:
+    description: Directory containing the two qualification records
+    required: true
+  tags:
+    description: Newline-separated, fully qualified destination tags in the same image repository
+    required: true
+outputs:
+  digest:
+    description: Signed and attested index digest
+    value: ${{ steps.stage.outputs.digest }}
+runs:
+  using: composite
+  steps:
+    - name: Stage the qualified index
+      id: stage
+      shell: bash
+      env:
+        REPOSITORY: ${{ inputs.repository }}
+        DIGESTS: ${{ inputs.digests-directory }}
+      run: |
+        set -euo pipefail
+        digest() { jq -er --arg arch "$1" 'select(.arch == $arch) | .digest | select(test("^sha256:[a-f0-9]{64}$"))' "$DIGESTS/$1.json"; }
+        AMD64=$(digest amd64)
+        ARM64=$(digest arm64)
+        STAGED="$REPOSITORY:staging-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        docker buildx imagetools create -t "$STAGED" "$REPOSITORY@$AMD64" "$REPOSITORY@$ARM64"
+        INDEX=$(docker buildx imagetools inspect "$STAGED" --format '{{json .Manifest}}' | jq -er '.digest | select(test("^sha256:[a-f0-9]{64}$"))')
+        RAW=$(docker buildx imagetools inspect --raw "$REPOSITORY@$INDEX")
+        LISTED=$(jq -er '[.manifests[] | "\(.platform.os)/\(.platform.architecture)=\(.digest)"] | sort | join(",")' <<< "$RAW")
+        [ "$LISTED" = "linux/amd64=$AMD64,linux/arm64=$ARM64" ] || { echo "Unexpected index members: $LISTED" >&2; exit 1; }
+        echo "digest=$INDEX" >> "$GITHUB_OUTPUT"
+
+    - name: Set up Cosign
+      uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+    - name: Sign and verify the index digest
+      shell: bash
+      env:
+        IMAGE_REF: ${{ inputs.repository }}@${{ steps.stage.outputs.digest }}
+      run: |
+        set -euo pipefail
+        GITHUB_WORKFLOW_REF_URL="$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF"
+        cosign sign --yes "$IMAGE_REF"
+        cosign verify --certificate-identity "$GITHUB_WORKFLOW_REF_URL" \
+          --certificate-oidc-issuer https://token.actions.githubusercontent.com "$IMAGE_REF" >/dev/null
+
+    - name: Attest SLSA build provenance for the index
+      id: attest
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-name: ${{ inputs.repository }}
+        subject-digest: ${{ steps.stage.outputs.digest }}
+        push-to-registry: true
+        create-storage-record: false
+
+    - name: Verify the provenance against this workflow run
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        IMAGE_REF: ${{ inputs.repository }}@${{ steps.stage.outputs.digest }}
+        SOURCE_COMMIT: ${{ inputs.source-commit }}
+        BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+      run: |
+        gh attestation verify "oci://$IMAGE_REF" --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" \
+          --signer-workflow "${GITHUB_WORKFLOW_REF%@*}" --source-ref "$GITHUB_REF" --source-digest "$SOURCE_COMMIT" \
+          --predicate-type https://slsa.dev/provenance/v1 --deny-self-hosted-runners
+
+    - name: Promote the verified index
+      shell: bash
+      env:
+        REPOSITORY: ${{ inputs.repository }}
+        INDEX: ${{ steps.stage.outputs.digest }}
+        TAGS: ${{ inputs.tags }}
+      run: |
+        set -euo pipefail
+        IMAGE_REF="$REPOSITORY@$INDEX"
+        args=()
+        while IFS= read -r tag; do
+          [ -n "$tag" ] || continue
+          [[ "$tag" == "$REPOSITORY:"* && "${tag##*:}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || exit 1
+          args+=(-t "$tag")
+        done <<< "$TAGS"
+        [ "${#args[@]}" -gt 0 ]
+        docker buildx imagetools create "${args[@]}" "$IMAGE_REF"
+        for ((i=1; i<${#args[@]}; i+=2)); do
+          actual=$(docker buildx imagetools inspect "${args[i]}" --format '{{json .Manifest}}' | jq -er '.digest')
+          [ "$actual" = "$INDEX" ] || { echo "${args[i]} points to $actual, expected $INDEX" >&2; exit 1; }
+        done
+        printf 'Verified image: `%s`\n' "$IMAGE_REF" >> "$GITHUB_STEP_SUMMARY"
