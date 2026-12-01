@@ -188,6 +188,7 @@ const SECTOR_COUNT_SURFACES = new Set([
 const PUBLIC_SURFACES = new Set([
   "README.md",
   "CONTRIBUTING.md",
+  "qa/README.md",
   "website/index.html",
   "website/lite.html",
   "website/i18n.js",
