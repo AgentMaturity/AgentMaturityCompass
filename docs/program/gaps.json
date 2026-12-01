@@ -379,7 +379,7 @@
       "id": "G26",
       "title": "Each surface makes its own claims: CLI, MCP, API and Studio compute or show status separately, behind a paid gate, without a shared synthetic label; an uncommitted reviewer-independence helper accepts any non-empty decision",
       "severity": "Medium",
-      "evidence": "`cli-domain-product-commands.ts:401-550`, `studio/studioServer.ts:8487-8616`, `audit/reviewerIndependence.ts:149-165` (uncommitted)",
+      "evidence": "`cli-domain-product-commands.ts:401-550`, `studio/studioServer.ts:8487-8616`, `audit/reviewerIndependence.ts:149-165` (uncommitted) (historical); current shared service, surface parity and reviewer decision evidence: `qualification/2026-12-01-P0-23-g26-claim-eligibility-service/README.md`",
       "fix": "One shared claim-eligibility service behind every surface; reuse the signed approval engine",
       "ownerKeys": [
         "P0-08",
