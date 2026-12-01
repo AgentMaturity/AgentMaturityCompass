@@ -91,6 +91,15 @@ test.describe('Homepage', () => {
     for (let i = 0; i < count; i++) expect(await footerLinks.nth(i).getAttribute('href')).toBeTruthy();
   });
 
+  test('images declare their size so the page does not shift as they load', async ({ page }) => {
+    const sizes = await page.locator('main img').evaluateAll(images => images.map(image => [image.getAttribute('width'), image.getAttribute('height')]));
+    expect(sizes.length).toBeGreaterThan(0);
+    for (const size of sizes) {
+      expect(Number(size[0])).toBeGreaterThan(0);
+      expect(Number(size[1])).toBeGreaterThan(0);
+    }
+  });
+
   test('skip-to-content link moves keyboard focus to main', async ({ page }) => {
     await page.keyboard.press('Tab');
     await expect(page.locator('.skip-link')).toBeFocused();
