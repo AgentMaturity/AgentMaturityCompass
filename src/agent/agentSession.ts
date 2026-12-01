@@ -28,6 +28,8 @@ import type { SessionService } from "../session/sessionService.js";
 import { createNativeSessionService, nativeStartNotice } from "../session/nativeSessionService.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { resumeSession } from "../session/sessionResume.js";
+import { reconcileInterruptedCalls } from "../session/resumeRules.js";
+import { defaultResumeAdapters } from "../lighthouse/finance/financeResumeAdapter.js";
 import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
 import { runLease } from "../leases/runLease.js";
 import { refuseRetired } from "../lifecycle/reassessment.js";
@@ -206,6 +208,7 @@ export interface AgentSession {
 }
 
 export interface OrderedAgentSession extends AgentSession {
+  reconcileOnResume(signal?: AbortSignal): Promise<void>;
   shutdown(options?: { readonly timeoutMs?: number }): Promise<AgentSessionShutdownResult>;
   promptParts(parts: readonly NativeInputPart[], options?: AgentPromptOptions): Promise<AgentPromptResult>;
   promptAudioParts(parts: readonly NativeAudioPart[], options?: AgentPromptOptions): Promise<AgentPromptResult>;
@@ -281,6 +284,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
 
     let closed = false;
     let running = false;
+    let reconciliationActive = false;
     let sessionClosed = false;
     let shutdownPromise: Promise<AgentSessionShutdownResult> | undefined;
     let shutdownPending = false;
@@ -303,7 +307,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
     let closing: Promise<void> | undefined;
     const finish = (release: boolean): void | Promise<void> => withWorkspaceScope(workspace, () => {
       if (closed) return closing;
-      if (running) throw new Error("Cancel and settle the active prompt before closing or releasing its session.");
+      if (running || reconciliationActive) throw new Error("Settle the active prompt or reconciliation before closing or releasing its session.");
       const pending = toolset?.hasOwnedWork() ?? false;
       closed = true; // Close admission before the first await, including duplicate close/release calls.
       const seal = (confirmed: boolean): void => {
@@ -416,6 +420,18 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       return enqueue(prepared.prompt);
     };
 
+    let reconciliation: Promise<void> | undefined;
+    const reconcileOnResume = (signal?: AbortSignal): Promise<void> => {
+      if (resumed === null) return Promise.resolve();
+      if (closed || shutdownPromise) return Promise.reject(new Error("Session is closed or shutting down."));
+      if (reconciliation !== undefined) return reconciliation;
+      reconciliationActive = true;
+      return reconciliation = withWorkspaceScope(workspace, async () => {
+        await reconcileInterruptedCalls({ workspace, session, adapters: defaultResumeAdapters(workspace, init.agentId),
+          ...(signal === undefined ? {} : { signal }) });
+      }).finally(() => { reconciliationActive = false; });
+    };
+
     const runPrompt = (enqueue: () => Promise<InboxReceipt | string | PromptHookRefused> | InboxReceipt | string, clientRequestId?: string): Promise<AgentPromptResult> =>
       withWorkspaceScope(workspace, async (): Promise<AgentPromptResult> => {
         if (closed || shutdownPromise) return { ok: false, reason: "session is closed or shutting down" };
@@ -424,6 +440,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         if (running) return { ok: false, reason: "a prompt is already running on this session" };
         running = true;
         try {
+          if (resumed !== null) await reconcileOnResume();
           const previous = clientRequestId === undefined ? undefined : driver.inbox.requestReceipt(clientRequestId);
           const receipt = await enqueue();
           if (typeof receipt === "string") return { ok: false, reason: receipt };
@@ -479,6 +496,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
 
     return {
       sessionId,
+      reconcileOnResume,
       ...(resumed?.report.orphanSessions === undefined ? nativeStartNotice(raw) : { orphanSessions: resumed.report.orphanSessions }),
       resourceStatus: () => composed!.resourceStatus(),
       prompt: (text, images, options) => runPrompt(() => queueSkill(text, prompt => driver.followup(prompt, images, options?.clientRequestId)), options?.clientRequestId),

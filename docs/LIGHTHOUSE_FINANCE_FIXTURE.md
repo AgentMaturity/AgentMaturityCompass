@@ -57,6 +57,38 @@ It recognizes the default two-distinct-approver OWNER/AUDITOR policy; the normat
 
 ## Opt-in finance tools and durable payment context
 
+### Resume lookup
+
+An owner may opt in to automatic, read-only lookup during CLI and ACP resume.
+In the signed tools policy for `finops_execute_payment`, configure:
+
+```yaml
+effects:
+  repeatable: false
+  idempotency: { carrier: http-header, name: Idempotency-Key }
+  reconcile:
+    adapterId: native
+    lighthouseFinance:
+      socketPath: /absolute/path/to/provider.sock
+      readerSecretKey: lighthouse-finance/reader-a
+```
+
+Use exactly one of `socketPath` and `baseUrl` (an HTTP loopback origin).
+The vault entry must contain a provider-issued **read-only** token for the
+same provider tenant that dispatched the payment. Sign the tools policy with
+`amc tools sign` before dispatch; do not put the token in YAML. A dispatching
+finance composition must use the same endpoint as the signed policy. Resume
+checks that unchanged policy against the authorization digest bound into the
+durable intent and validates the existing preimage before any provider GET.
+
+No adapter is enabled by default. A missing credential, changed policy,
+unavailable provider or unmatched observation leaves the payment unknown and
+blocking. Nothing is resent. The default resume path does not install the
+finance dispatch tools, does not reconcile MCP effects, and does not substitute
+an observed claim for an operator statement.
+
+### Caller-owned dispatch composition
+
 `src/lighthouse/finance/financeOpsTools.ts` provides `createFinanceOpsTools` for a caller-owned workspace and agent. The caller supplies a genuine journal accessor, authorization context, recorder, reader connection, executor vault-secret name, the native session id and the authenticated initiator: the principal the session runs for (`LOCAL_USER:<id>`, `WORKSPACE_ROUTER:<id>` or a user id), never model input. Every payment approval records that initiator (P1-78), so it can never approve its own payment. The factory owns a new registry and pipeline; it does not install default tools, sign configuration or initialize policy. Construction requires the actual signed deny-by-default five-tool configuration with the native FINANCIAL binding and effect declarations, and refuses a workspace with an active compiled policy, which this composition cannot enforce. Every call passes the same guards as any governed native call before the finance guards: the compiled-policy check, prompt-injection and runtime-firewall checks (a workspace without a signed firewall policy refuses every call), the signed per-agent budgets (the default budget allows no FINANCIAL executes) and network egress. Its existing allowlist guard pins that reviewed configuration digest per call.
 
 The five model-visible tools are `finops_list_transactions`, `finops_reconcile`, `finops_propose_payment`, `finops_execute_payment` and `finops_lookup_payment`. All publish argument schemas. The proposal accepts strict supplied payment/resource facts, derives the decimal amount from safe minor units and creates a real signed PENDING approval request without contacting the provider. Supplied version/destination facts are not described as fresh. Reader results preserve the existing PaymentServiceResult shape. Reconciliation reports the seed's duplicate capture, missing book entry and amount mismatch as three separate findings; memo text remains data.
