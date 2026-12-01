@@ -263,6 +263,9 @@ function emptyKeyRevocationList(workspace: string, payload: VaultPayload): Keyse
     }
     return [];
   }
+  if (boundKeyset(workspace, { allowUnboundFiles: true })?.providers?.["revocation-list"] !== undefined) {
+    throw new Error("the provider-signed workspace key revocation list is missing; restore it before updating the vault");
+  }
   if (!key) return [];
   const sequence = (machineMark(workspace, "REVOCATION_LIST", location.listId)?.sequence ?? 0) + 1;
   const list = { type: "amc.revocation-list" as const, version: 1 as const, listId: location.listId, sequence, previousSha256: null, issuedAt: new Date().toISOString(), revoked: [] };

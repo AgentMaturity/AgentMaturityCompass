@@ -34,7 +34,7 @@ function configure(workspace: string, purpose: LocalPurpose, id: string) {
   const path = join(workspace, ".amc", "amc.config.yaml"), config = YAML.parse(readFileSync(path, "utf8"));
   config.keys = { refs: { [purpose]: { provider: "aws-kms", id } } }; writeFileSync(path, YAML.stringify(config)); signAmcConfig(workspace);
 }
-function fixture(purpose: "ledger-row" | "session", retireReceipt = false) {
+function fixture(purpose: "ledger-row" | "session" | "revocation-list", retireReceipt = false) {
   const root = mkdtempSync(join(tmpdir(), "amc-provider-rotation-owner-")), workspace = join(root, "workspace"); roots.push({ root, workspace });
   vi.stubEnv("AMC_HOME", join(root, "home")); vi.stubEnv("AMC_VAULT_PASSPHRASE", PASS); vi.stubEnv("AMC_NO_SIGN", "0");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
@@ -67,7 +67,7 @@ async function waitForPause(entered: Promise<void>, operation: Promise<unknown>)
 }
 
 describe("actual provider purpose rotation owner preparation and atomic publication", () => {
-  test.each(["ledger-row", "session"] as const)("%s first bind and genuine issuer rebind publish independently verifiable P1-08 statements without changing vault anchors", async purpose => {
+  test.each(["ledger-row", "session", "revocation-list"] as const)("%s first bind and genuine issuer rebind publish independently verifiable P1-08 statements without changing vault anchors", async purpose => {
     const f = fixture(purpose), boundA = await first(f), firstBytes = readFileSync(f.statementPath(1)), previous = parseRotationStatement(firstBytes);
     expect(verifyRotationStatement(firstBytes, { expected: { workspaceId: previous.statement.workspaceId, purpose }, trustedCurrentPublicKeyPem: f.anchor, previous: null }).valid).toBe(true);
     configure(f.workspace, purpose, B);
@@ -91,6 +91,23 @@ describe("actual provider purpose rotation owner preparation and atomic publicat
     const missingPrevious = { ...current, signatures: current.signatures.filter(row => row.by !== "previous") };
     const { canonicalize } = await import("../../src/utils/json.js");
     expect(verifyRotationStatement(Buffer.from(canonicalize(missingPrevious)), { expected: { workspaceId: current.statement.workspaceId, purpose }, trustedCurrentPublicKeyPem: oldPem, previous }).valid).toBe(false);
+  });
+
+  test("revocation binding does not commit if the provider refuses the new workspace list signature", async () => {
+    const f = fixture("revocation-list"), original = f.keyset(), log = f.log();
+    const listPath = join(f.workspace, ".amc", "keys", "revocations.signed.json"), list = readFileSync(listPath);
+    configure(f.workspace, f.purpose, A);
+    const provider = awsKmsProvider(async (...args) => {
+      if (args[0] === "Sign" && Buffer.from(args[1].Message as Uint8Array).subarray(0, 23).toString() === "AMC_REVOCATION_LIST_V1\0") {
+        throw Object.assign(new Error("owned test outage"), { name: "TimeoutError" });
+      }
+      return f.fake.call(...args);
+    });
+    await expect(bindPurposeProviderKey(f.workspace, f.purpose, { passphrase: PASS, provider })).rejects.toMatchObject({ code: "KEY_PROVIDER_UNAVAILABLE" });
+    expect(f.keyset()).toEqual(original);
+    expect(f.log()).toEqual(log);
+    expect(readFileSync(listPath)).toEqual(list);
+    expect(existsSync(f.statementPath(1))).toBe(false);
   });
 
   test("same-key renewal and a signed ref alias advance backing state without fabricating a P1-08 key rotation", async () => {
@@ -176,7 +193,7 @@ export async function resolve(specifier, context, nextResolve) {
     expect(f.keyset()).toEqual(before); expect(f.fake.requests).toHaveLength(requests);
   });
 
-  test.each(["ledger-row", "session"] as const)("%s cannot fall through to a vault-only rotation when the editable provider ref is removed", async purpose => {
+  test.each(["ledger-row", "session", "revocation-list"] as const)("%s cannot fall through to a vault-only rotation when the editable provider ref is removed", async purpose => {
     const f = fixture(purpose); await first(f);
     const path = join(f.workspace, ".amc", "amc.config.yaml"), config = YAML.parse(readFileSync(path, "utf8"));
     config.keys = { refs: {} }; writeFileSync(path, YAML.stringify(config)); signAmcConfig(f.workspace);
