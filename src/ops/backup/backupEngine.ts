@@ -185,7 +185,7 @@ function replaceBackup(workspace: string, outFile: string, passphrase: string | 
   const root = realpathSync(workspace);
   let source: string[] | null = null;
   if (prior.ok && prior.manifest?.sourceWorkspaces && prior.manifest.workspace.pathHint === root
-    && files && ![...files].some(([path, { bytes }]) => path.toLowerCase().endsWith(".amcbackup") || (bytes[0] === 0x1f && bytes[1] === 0x8b))) {
+    && files && ![...files].some(([path, { bytes }]) => isEmbeddedBackup(path, bytes))) {
     const declared = prior.manifest.sourceWorkspaces;
     try {
       const current = captureManifestSources(root, prior.manifest.files.map(file => file.path));
@@ -882,4 +882,13 @@ function backupReplacementTrust(workspace: string): TrustContext {
   return signer.mode === "NOTARY"
     ? withPins(trust, [{ keyId: signer.fingerprint, purposes: ["artifact-seal"], origin: "workspace backup notary" }])
     : trust;
+}
+
+function isEmbeddedBackup(path: string, bytes: Buffer): boolean {
+  if (path.toLowerCase().endsWith(".amcbackup")) return true;
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return false;
+  try {
+    const read = loadBundle(bytes);
+    return read("payload/workspace.tar.gz.enc") !== undefined;
+  } catch { return false; }
 }

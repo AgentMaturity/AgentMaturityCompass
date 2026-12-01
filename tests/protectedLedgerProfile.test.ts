@@ -208,6 +208,20 @@ it("verifies a signed retention proof for a pruned encrypted inline payload", as
   expect(verifyLedgerIntegrity(root, { trust: workspaceSelfTrust(root) }).chain.errors).toEqual([]);
 });
 
+it("allows replacing a backup that contains a signed retention segment but no embedded backups", () => {
+  const root = workspace();
+  const row = record(root, "retained", true);
+  const { segmentPath } = writeRetentionSegment({
+    workspace: root, segmentId: "seg_retained", startTs: row.ts, endTs: row.ts,
+    eventLines: [JSON.stringify(row)], firstEventHash: row.event_hash, lastEventHash: row.event_hash,
+    prevSegmentLastEventHash: null, prunePolicy: { archivePayloadsAfterDays: 7, prunePayloadsAfterDays: 14 }
+  });
+  const params = { workspace: root, outFile: "retention.amcbackup" };
+  const archive = createBackup(params);
+  expect(printBackup(archive.outFile).files.map(file => join(root, file.path))).toContain(segmentPath);
+  expect(createBackup(params).backupId).not.toBe(archive.backupId);
+});
+
 it("verifies legacy blob locators after they are sealed by protected migration", async () => {
   const root = workspace();
   policy(root, false);
