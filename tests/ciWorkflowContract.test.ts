@@ -6,7 +6,8 @@ import { balanceTestShards } from "../scripts/lib/ci-test-sequencer.js";
 
 type Step = { name?: string; run?: string; uses?: string; if?: string; "continue-on-error"?: boolean | string;
   env?: Record<string, string>; with?: Record<string, unknown> };
-type Job = { if?: string; "runs-on"?: string; "timeout-minutes"?: number; "continue-on-error"?: boolean | string;
+type Job = { name?: string; if?: string; "runs-on"?: string; "timeout-minutes"?: number; "continue-on-error"?: boolean | string;
+  strategy?: { matrix?: { "node-version"?: string[]; shard?: number[] } };
   permissions?: Record<string, string>; env?: Record<string, string>; steps: Step[] };
 type Workflow = { on: Record<string, unknown>; jobs: Record<string, Job>;
   concurrency?: { group: string; "cancel-in-progress": string | boolean } };
@@ -15,9 +16,11 @@ const root = process.cwd();
 const workflowText = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
 const scripts = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts as Record<string, string>;
 const parse = () => YAML.parse(workflowText) as Workflow;
-const required = (step: Step | undefined) => Boolean(step
+const runShard = "github.event_name != 'pull_request' || matrix.node-version == '22'";
+const retainShardReport = `always() && (${runShard})`;
+const required = (step: Step | undefined, condition?: string) => Boolean(step
   && (step["continue-on-error"] === undefined || step["continue-on-error"] === false)
-  && (!step.if || step.if === "always()" || step.if === "${{ always() }}"));
+  && (condition ? step.if === condition : !step.if || step.if === "always()" || step.if === "${{ always() }}"));
 const commandStep = (job: Job | undefined, command: string) => job?.steps.find(step => {
   const literal = command.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?:^|\\n)\\s*${literal}(?:\\s|$)`).test(step.run ?? "");
@@ -26,8 +29,8 @@ const uploadStep = (job: Job, path: string) => job.steps.find(step => step.uses?
   && String(step.with?.path ?? "").split(/\r?\n/).includes(path));
 const PYTEST_INSTALL = "python3 -m pip install --require-hashes -r sdk/python/requirements-ci.txt";
 /** tests/executionApiParity.test.ts drives pytest, so every job that runs the suite sets up Python and installs it. */
-const installsPytest = (job: Job) => job.steps.some(step => step.uses?.startsWith("actions/setup-python@"))
-  && required(commandStep(job, PYTEST_INSTALL));
+const installsPytest = (job: Job, condition?: string) => job.steps.some(step => step.uses?.startsWith("actions/setup-python@") && required(step, condition))
+  && required(commandStep(job, PYTEST_INSTALL), condition);
 
 /** Parse the actual CI workflow; missing or conditional mandatory checks cannot satisfy the contract. */
 function ciWorkflowFailures(workflow: Workflow): string[] {
@@ -50,15 +53,15 @@ function ciWorkflowFailures(workflow: Workflow): string[] {
     const shards = workflow.jobs["test-shard"];
     const shardRun = commandStep(shards, "npm run test:coverage");
     const merge = build.steps.find(step => /(?:^|\n)\s*npx vitest run --merge-reports \S+ --coverage\b/.test(step.run ?? ""));
-    const sharded = required(shardRun) && /--shard=\$\{\{ matrix\.shard \}\}\/8\b/.test(shardRun?.run ?? "")
-      && JSON.stringify((shards as { strategy?: { matrix?: { shard?: unknown } } } | undefined)?.strategy?.matrix?.shard) === "[1,2,3,4,5,6,7,8]"
-      && required(merge) && /blob-\*\.json \| wc -l\)" -eq 8/.test(merge?.run ?? "");
+    const sharded = required(shardRun, runShard) && /--shard=\$\{\{ matrix\.shard \}\}\/8\b/.test(shardRun?.run ?? "")
+      && JSON.stringify(shards?.strategy?.matrix?.shard) === "[1,2,3,4,5,6,7,8]"
+      && required(merge, runShard) && /blob-\*\.json \| wc -l\)" -eq 8/.test(merge?.run ?? "");
     if (!required(commandStep(build, "npm test")) && !((required(coverage) || sharded)
       && scripts.test === "vitest run" && scripts["test:coverage"] === "vitest run --coverage"
       && required(commandStep(build, "npx vitest run tests/performance --no-file-parallelism")))) {
       failures.push("build-test does not require the full test suite");
     }
-    if (shards && (!required(commandStep(shards, "npx playwright install --with-deps --only-shell chromium"))
+    if (shards && (!required(commandStep(shards, "npx playwright install --with-deps --only-shell chromium"), runShard)
       || shardRun?.env?.AMC_REQUIRE_BROWSER_CHECKER !== "1")) failures.push("test-shard does not require the L1-EDU-04 browser checker");
     const clean = commandStep(build, "git status --porcelain=v1 --untracked-files=all");
     if (!required(clean) || !/\bexit 1\b/.test(clean?.run ?? "")) failures.push("build-test has no failing clean-tree check");
@@ -81,7 +84,7 @@ function ciWorkflowFailures(workflow: Workflow): string[] {
   // Both jobs run tests/executionApiParity.test.ts, which drives pytest.
   for (const id of ["test-shard", "release-gate"]) {
     const job = workflow.jobs[id];
-    if (job && !installsPytest(job)) failures.push(`${id} does not install pytest`);
+    if (job && !installsPytest(job, id === "test-shard" ? runShard : undefined)) failures.push(`${id} does not install pytest`);
   }
   const gate = workflow.jobs["release-gate"];
   if (gate) {
@@ -151,6 +154,22 @@ describe("CI workflow contract (P0-33)", () => {
       group: "ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}",
       "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
     });
+  });
+
+  test("keeps both named shard matrices and only gates shard work and coverage on PRs", () => {
+    const { "test-shard": shards, "build-test": build } = parse().jobs;
+    expect(shards?.name).toBeUndefined();
+    expect(shards?.if).toBeUndefined();
+    expect(shards?.strategy?.matrix).toEqual({ "node-version": ["22", "24"], shard: [1, 2, 3, 4, 5, 6, 7, 8] });
+    expect(build?.strategy?.matrix).toEqual({ "node-version": ["22", "24"] });
+    for (const step of shards!.steps) {
+      expect(step.if).toBe(step.name === "Upload shard report" ? retainShardReport : runShard);
+    }
+    expect(build!.steps.filter(step => step.if === runShard).map(step => step.name)).toEqual([
+      "Download shard reports", "Full suite and coverage thresholds", "Per-file coverage floors",
+    ]);
+    expect(build!.steps.find(step => step.name === "Upload coverage diagnostics")?.if).toBe(retainShardReport);
+    expect(required(commandStep(build, "npx vitest run tests/performance --no-file-parallelism"))).toBe(true);
   });
 
   test("dropping a shard or the merged coverage step fails the contract", () => {

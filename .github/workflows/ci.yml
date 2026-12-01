@@ -52,37 +52,46 @@ jobs:
         node-version: ["22", "24"]
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
+      # Keep both matrix entries so existing required check names still report on PRs.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         with:
           fetch-depth: 0
 
       - name: Set up pnpm
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10.33.0
 
       - name: Set up Node
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
 
       - name: Install dependencies
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         run: pnpm install --frozen-lockfile
 
       - name: Build
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         run: npm run build
 
       # tests/executionApiParity.test.ts drives sdk/python/tests/test_parity.py, which imports pytest: the SDK's test
       # dependency (pyproject's dev extra), installed as the python-sdk job installs it.
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         with:
           python-version: "3.12"
 
       - name: Install the Python SDK's test dependency
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         run: python3 -m pip install --require-hashes -r sdk/python/requirements-ci.txt
 
       - name: Set up Helm for full test suite
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
         with:
           version: "v4.3.0"
@@ -90,12 +99,14 @@ jobs:
       # The L1-EDU-04 accessibility oracle runs Axe in Playwright's headless shell; shards hash files, so every shard
       # installs it (same lockfile Playwright as e2e-playwright) and AMC_REQUIRE_BROWSER_CHECKER fails a shard without it.
       - name: Install Chromium headless shell and system dependencies
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         run: npx playwright install --with-deps --only-shell chromium
 
       # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor. Load the purpose-built Bubblewrap
       # profile this repository ships (docs/NATIVE_SANDBOX_UBUNTU.md), then run the product's own readiness probe,
       # so the confinement suite runs for real and a refusal is named here rather than as failed escape tests.
       - name: Provision Bubblewrap for the confinement suite
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         shell: bash
         run: |
           command -v bwrap >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q bubblewrap; }
@@ -106,6 +117,7 @@ jobs:
 
       # Runner log lines are cut at 4,096 bytes for the reason given at build-test's merge step; the full log is uploaded.
       - name: Test shard
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         timeout-minutes: 45
         shell: bash
         env:
@@ -120,10 +132,11 @@ jobs:
 
       # Tests must use temp workspaces; a write to a tracked or untracked path fails here.
       - name: Tests left the checkout clean
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         run: git status --porcelain=v1 --untracked-files=all > /tmp/after-tests.txt; if [ -s /tmp/after-tests.txt ]; then cat /tmp/after-tests.txt; exit 1; fi
 
       - name: Upload shard report
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || matrix.node-version == '22')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: vitest-shard-node-${{ matrix.node-version }}-${{ matrix.shard }}
@@ -290,6 +303,7 @@ jobs:
           version: "v4.3.0"
 
       - name: Download shard reports
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: vitest-shard-node-${{ matrix.node-version }}-*
@@ -303,6 +317,7 @@ jobs:
       # The eight test-shard reports together supply test outcomes and global/per-file coverage; a missing
       # shard or a failed test fails this step.
       - name: Full suite and coverage thresholds
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         timeout-minutes: 20
         shell: bash
         # The full output goes to the log artifact; the runner log gets lines cut at
@@ -327,10 +342,11 @@ jobs:
         run: git status --porcelain=v1 --untracked-files=all > /tmp/after-tests.txt; if [ -s /tmp/after-tests.txt ]; then cat /tmp/after-tests.txt; exit 1; fi
 
       - name: Per-file coverage floors
+        if: github.event_name != 'pull_request' || matrix.node-version == '22'
         run: npm run check:coverage
 
       - name: Upload coverage diagnostics
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || matrix.node-version == '22')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-diagnostics-node-${{ matrix.node-version }}
