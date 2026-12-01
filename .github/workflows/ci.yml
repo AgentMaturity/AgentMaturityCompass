@@ -35,7 +35,8 @@ jobs:
               core.setFailed("Missing changeset file. Add one with `npm run changeset` or apply `skip-changeset` label.");
             }
 
-  # The instrumented suite outgrew one runner (it hit the 45-minute step limit on 2026-11-03), so it runs in six
+  # The instrumented suite outgrew one runner (it hit the 45-minute step limit on 2026-11-03, and one of six
+  # shards hit it again on 2026-12-01), so it runs in eight
   # shards per Node version. Each shard writes a blob report; build-test merges them and enforces coverage once.
   test-shard:
     runs-on: ubuntu-latest
@@ -44,7 +45,7 @@ jobs:
       fail-fast: false
       matrix:
         node-version: ["22", "24"]
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -110,7 +111,7 @@ jobs:
         run: |
           set -o pipefail # a failing test run must fail the step, also in a shell that does not set it
           mkdir -p tmp/ci-coverage tmp/vitest-blobs
-          npm run test:coverage -- --exclude 'tests/performance/**' --shard=${{ matrix.shard }}/6 --reporter=default --reporter=blob --reporter=hanging-process --outputFile.blob=tmp/vitest-blobs/blob-${{ matrix.shard }}.json 2>&1 | tee tmp/ci-coverage/tests-shard-${{ matrix.shard }}.log | cut -c1-4096
+          npm run test:coverage -- --exclude 'tests/performance/**' --shard=${{ matrix.shard }}/8 --reporter=default --reporter=blob --reporter=hanging-process --outputFile.blob=tmp/vitest-blobs/blob-${{ matrix.shard }}.json 2>&1 | tee tmp/ci-coverage/tests-shard-${{ matrix.shard }}.log | cut -c1-4096
 
       # Tests must use temp workspaces; a write to a tracked or untracked path fails here.
       - name: Tests left the checkout clean
@@ -294,7 +295,7 @@ jobs:
       # and incident-readiness regressions could merge and ship unchecked.
       # Coverage thresholds were pinned at 0, so the gate could never fail and
       # whole subsystems could lose their tests silently. Now enforced.
-      # The six test-shard reports together supply test outcomes and global/per-file coverage; a missing
+      # The eight test-shard reports together supply test outcomes and global/per-file coverage; a missing
       # shard or a failed test fails this step.
       - name: Full suite and coverage thresholds
         timeout-minutes: 20
@@ -306,7 +307,7 @@ jobs:
         run: |
           set -o pipefail # as in the shard step
           mkdir -p tmp/ci-coverage
-          test "$(ls tmp/shards/vitest-blobs/blob-*.json | wc -l)" -eq 6
+          test "$(ls tmp/shards/vitest-blobs/blob-*.json | wc -l)" -eq 8
           npx vitest run --merge-reports tmp/shards/vitest-blobs --coverage --reporter=default --reporter=json --outputFile.json=tmp/ci-coverage/tests.json 2>&1 | tee tmp/ci-coverage/tests.log | cut -c1-4096
 
       # Throughput floors hold for uninstrumented code with the CPU to itself. Under

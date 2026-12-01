@@ -42,15 +42,15 @@ function ciWorkflowFailures(workflow: Workflow): string[] {
       "npm run check:duplicates", "npm run check:dead-code"]) {
       if (!required(commandStep(build, command))) failures.push(`build-test does not require ${command}`);
     }
-    // The instrumented suite runs the same Vitest tests as npm test, either in build-test or in test-shard's six
+    // The instrumented suite runs the same Vitest tests as npm test, either in build-test or in test-shard's eight
     // shards that build-test merges with coverage; performance files run separately without coverage.
     const coverage = commandStep(build, "npm run test:coverage");
     const shards = workflow.jobs["test-shard"];
     const shardRun = commandStep(shards, "npm run test:coverage");
     const merge = build.steps.find(step => /(?:^|\n)\s*npx vitest run --merge-reports \S+ --coverage\b/.test(step.run ?? ""));
-    const sharded = required(shardRun) && /--shard=\$\{\{ matrix\.shard \}\}\/6\b/.test(shardRun?.run ?? "")
-      && JSON.stringify((shards as { strategy?: { matrix?: { shard?: unknown } } } | undefined)?.strategy?.matrix?.shard) === "[1,2,3,4,5,6]"
-      && required(merge) && /blob-\*\.json \| wc -l\)" -eq 6/.test(merge?.run ?? "");
+    const sharded = required(shardRun) && /--shard=\$\{\{ matrix\.shard \}\}\/8\b/.test(shardRun?.run ?? "")
+      && JSON.stringify((shards as { strategy?: { matrix?: { shard?: unknown } } } | undefined)?.strategy?.matrix?.shard) === "[1,2,3,4,5,6,7,8]"
+      && required(merge) && /blob-\*\.json \| wc -l\)" -eq 8/.test(merge?.run ?? "");
     if (!required(commandStep(build, "npm test")) && !((required(coverage) || sharded)
       && scripts.test === "vitest run" && scripts["test:coverage"] === "vitest run --coverage"
       && required(commandStep(build, "npx vitest run tests/performance --no-file-parallelism")))) {
