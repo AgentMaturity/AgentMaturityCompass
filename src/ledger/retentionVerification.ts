@@ -208,8 +208,14 @@ function verifyEventRetentionState(
 
   const originalInline = original.canonical_payload_inline ?? original.payload_inline ?? null;
   if (originalInline !== null) {
-    if (sha256Hex(Buffer.from(originalInline, "utf8")) !== event.payload_sha256) {
-      errors.push(`Event ${event.id} archived payload hash mismatch`);
+    try {
+      const plaintext = inlinePlaintextOrNull(workspace, event.id, originalInline);
+      if (plaintext === null) errors.push(`Event ${event.id} archived payload key unavailable`);
+      else if (sha256Hex(Buffer.from(plaintext, "utf8")) !== event.payload_sha256) {
+        errors.push(`Event ${event.id} archived payload hash mismatch`);
+      }
+    } catch {
+      errors.push(`Event ${event.id} archived payload authentication failed`);
     }
     return;
   }

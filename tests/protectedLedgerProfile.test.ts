@@ -27,6 +27,7 @@ import { rotateLogs } from "../src/ops/maintenance/logRotation.js";
 import { prepareRequest } from "../src/llm/request/prepareRequest.js";
 import { ANTHROPIC_MESSAGES_ENCODER_ID } from "../src/llm/request/anthropicMessagesEncoder.js";
 import { resumeSession } from "../src/session/sessionResume.js";
+import { writeRetentionSegment } from "../src/ops/retention/retentionArchive.js";
 
 const canary = "G19 local canary: sensitive evidence";
 const roots: string[] = [];
@@ -159,6 +160,24 @@ it("migrates metadata once and preserves historical hashes and signatures, inclu
   expect(verifyLedgerIntegrity(root, { trust: workspaceSelfTrust(root) }).chain.errors).toEqual([]);
   expect(readFileSync(join(root, ".amc", "evidence.sqlite")).includes(Buffer.from(canary))).toBe(false);
   expect(readFileSync(join(root, blob.canonical_payload_path!)).includes(Buffer.from(canary))).toBe(false);
+});
+
+it("verifies a signed retention proof for a pruned encrypted inline payload", async () => {
+  const root = workspace();
+  policy(root, true);
+  await encryptExistingLedger(root);
+  const row = record(root, "pruned-inline", true);
+  const { manifest } = writeRetentionSegment({
+    workspace: root, segmentId: "seg_protected_fixture", startTs: row.ts, endTs: row.ts,
+    eventLines: [JSON.stringify(row)], firstEventHash: row.event_hash, lastEventHash: row.event_hash,
+    prevSegmentLastEventHash: null, prunePolicy: { archivePayloadsAfterDays: 7, prunePayloadsAfterDays: 14 }
+  });
+  const ledger = openLedger(root);
+  try {
+    ledger.markEventsArchived([row.id], manifest.segmentId, sha256Hex(JSON.stringify(manifest, null, 2)));
+    ledger.pruneEventPayloadColumns([row.id], Date.now());
+  } finally { ledger.close(); }
+  expect(verifyLedgerIntegrity(root, { trust: workspaceSelfTrust(root) }).chain.errors).toEqual([]);
 });
 
 it("rejects clear-to-clear metadata edits and malformed markers before the one permitted transition", async () => {
