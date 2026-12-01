@@ -39,7 +39,7 @@ async function restoreWithOpenGateway(tailAgeMs: number, unpinned = false) {
   const backup = createBackup({ workspace: a, outFile: join(root, "a.amcbackup") });
   const createdTs = Date.now(); // the signed manifest.createdTs is at most this
   vi.setSystemTime(createdTs + HOUR); // restored an hour later: at the real time the session would be stale
-  const restored = await restoreBackup({ backupFile: backup.outFile, toDir: c, passphrase: BACKUP_PASS, trust });
+  const restored = await restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: c, passphrase: BACKUP_PASS, trust });
   return { restored, warningFile: join(c, ".amc", "RESTORE_WARNING.txt") };
 }
 

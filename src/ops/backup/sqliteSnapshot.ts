@@ -30,12 +30,12 @@ export function withoutSqliteSidecars(files: string[]): string[] {
 }
 
 /** A consistent snapshot of every SQLite database among `files` (workspace-relative), keyed by relative path. */
-export function snapshotSqliteFiles(workspace: string, files: string[], tempDir: string): Map<string, { bytes: Buffer; mode: number }> {
+export function snapshotSqliteFiles(workspace: string, files: string[], tempDir: () => string): Map<string, { bytes: Buffer; mode: number }> {
   const snapshots = new Map<string, { bytes: Buffer; mode: number }>();
   for (const [index, rel] of files.entries()) {
     const source = join(workspace, rel);
     if (SIDECAR.test(rel) || !isSqliteFile(source)) continue;
-    const dest = join(tempDir, `snapshot-${index}.sqlite`);
+    const dest = join(tempDir(), `snapshot-${index}.sqlite`);
     const db = new Database(source, { readonly: true, fileMustExist: true });
     try {
       db.pragma("busy_timeout = 5000");

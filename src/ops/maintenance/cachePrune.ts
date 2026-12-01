@@ -14,7 +14,7 @@ function pruneFilesOlderThan(workspace: string, dir: string, olderThanMs: number
       removed.push(...pruneFilesOlderThan(workspace, join(dir, entry.name), olderThanMs, extensions));
       continue;
     }
-    if (!entry.isFile()) {
+    if (!entry.isFile() || entry.name.toLowerCase().endsWith(".amcbackup")) {
       continue;
     }
     if (extensions && extensions.length > 0 && !extensions.some((ext) => entry.name.endsWith(ext))) {
