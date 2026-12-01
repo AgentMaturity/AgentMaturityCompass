@@ -9,6 +9,13 @@
 <title>404 — Page Not Found | Agent Maturity Compass</title>
 <meta name="description" content="This page does not exist on the Agent Maturity Compass site. Go back to the home page or try the playground.">
 <meta name="robots" content="noindex">
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0a0a0a">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Page not found | Agent Maturity Compass">
+<meta property="og:description" content="This page does not exist on the Agent Maturity Compass site. Go to the home page or try the playground.">
+<meta property="og:image" content="https://agentmaturity.co/og-card.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/brand.css">
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -22,6 +29,7 @@ h1{font-size:4rem;color:#00ff41;margin-bottom:.5rem;text-shadow:0 0 20px rgba(0,
 .links a:hover{opacity:.85}
 .links a.outline{background:transparent;color:#00ff41;border:1px solid #00ff41}
 .links a.outline:hover{background:rgba(0,255,65,.1)}
+main{display:flex;flex-direction:column;align-items:center}
 .compass{font-size:3rem;margin-bottom:1rem;animation:spin 4s linear infinite}
 @keyframes spin{0%{transform:rotate(0)}100%{transform:rotate(360deg)}}
 </style>
@@ -33,7 +41,7 @@ h1{font-size:4rem;color:#00ff41;margin-bottom:.5rem;text-shadow:0 0 20px rgba(0,
 </head>
 <body>
 <a href="#main-content" class="skip-link">Skip to content</a>
-<div id="main-content" tabindex="-1"></div>
+<main id="main-content" tabindex="-1">
 <div class="compass">🧭</div>
 <h1>404</h1>
 <p class="code">PAGE_NOT_FOUND</p>
@@ -42,5 +50,6 @@ h1{font-size:4rem;color:#00ff41;margin-bottom:.5rem;text-shadow:0 0 20px rgba(0,
   <a href="/">← Back to Home</a>
   <a href="/playground.html" class="outline">Try the Playground</a>
 </div>
+</main>
 </body>
 </html>

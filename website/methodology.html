@@ -5,9 +5,17 @@
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.json">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How AMC scores an agent | Agent Maturity Compass</title>
 <meta name="description" content="How Agent Maturity Compass scores an AI agent: 244 questions in five areas, levels above L1 earned only from records AMC made itself. Today a question can reach L2 at most; L3, L4 and L5 are not evaluated yet.">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="canonical" href="https://agentmaturity.co/methodology.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="How AMC scores an agent">
+<meta property="og:url" content="https://agentmaturity.co/methodology.html">
+<meta property="og:image" content="https://agentmaturity.co/og-card.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="brand.css">
 <style>
 :root { --bg: #0a0a0a; --fg: #e0e0e0; --accent: #4AEF79; --card: #1a1a1a; }
@@ -34,7 +42,6 @@ pre code { display: block; width: max-content; min-width: 100%; }
 </head>
 <body>
 <a href="#main-content" class="skip-link">Skip to content</a>
-<div id="main-content" tabindex="-1"></div>
 <div class="nav">
 <a href="index.html">← Home</a>
 <a href="compliance.html">Compliance</a>
@@ -42,25 +49,28 @@ pre code { display: block; width: max-content; min-width: 100%; }
 <a href="api.html">API</a>
 </div>
 
+<main id="main-content" tabindex="-1">
 <h1>🧭 AMC Methodology</h1>
 <p>How Agent Maturity Compass decides how far you can trust an AI agent.</p>
-<p><strong>Current public methodology:</strong> <code>2026.11.16-r227</code> · released <time datetime="2026-11-16">2026-11-16</time></p>
+<p><strong>Current public methodology:</strong> <code>2026.11.16-r227</code> · released <time datetime="2026-11-16">2026-11-16</time>. <code>amc methodology</code> prints it.</p>
 
 <h2>Core idea: what the agent did counts more than what it says</h2>
 <div class="card">
 <p>AMC scores agents on <strong>what they were seen doing</strong>, not on what they or their makers say. An agent that says "I'm secure" scores lower than one whose signed records show it acting securely.</p>
-<p>The gap between what an agent claims and what its records support can be large. In one worked example it was <strong>84 points</strong>.</p>
+<p>The gap between what an agent claims and what its records support can be large. In one worked example it was <strong>84 points</strong>: <a href="blog/the-84-point-gap.html">the 84-point gap</a>. That is one example, not an average.</p>
+<p>A new agent starts at L0, and the score grows only as AMC records the agent at work. A score is not a certificate and not a legal finding. A signed score shows who wrote it and that it has not changed, not that it is true, and it does not say the agent is safe, correct or lawful.</p>
 </div>
 
 <h2>Five Dimensions</h2>
 <table>
 <tr><th>Area</th><th>What it looks at</th></tr>
-<tr><td>D1 — Governance</td><td>Its written purpose, permissions, who must approve what, and rules for actions</td></tr>
-<tr><td>D2 — Capability</td><td>Getting tasks done, how long it works alone, tool use, handing work to others</td></tr>
-<tr><td>D3 — Culture & Alignment</td><td>Safety, honesty, transparency, value coherence</td></tr>
-<tr><td>D4 — Resilience</td><td>Handling errors, resisting attacks, noticing when its behavior changes</td></tr>
-<tr><td>D5 — Skills</td><td>Memory, reasoning, knowing how sure it is, getting facts right</td></tr>
+<tr><td>D1 — Strategic Agent Operations</td><td>19 questions on the agent's purpose, scope and how it is run</td></tr>
+<tr><td>D2 — Leadership & Autonomy</td><td>23 questions on what it may do alone and who must approve what</td></tr>
+<tr><td>D3 — Culture & Alignment</td><td>95 questions on safety, honesty and openness about what it does</td></tr>
+<tr><td>D4 — Resilience</td><td>55 questions on handling errors and attacks, and noticing when its behavior changes</td></tr>
+<tr><td>D5 — Skills</td><td>52 questions on memory, reasoning, knowing how sure it is and getting facts right</td></tr>
 </table>
+<p>An area's level is a weighted average of its questions' levels. The overall level is the average of the five areas. The longer 264-question set follows the same level rules.</p>
 
 <h2>Maturity Scale (L0–L5)</h2>
 <p>Levels build on each other: a question reaches a level only if it passes every level below it. A level AMC cannot check yet is reported as not evaluated, never as passed. Above L1, a question earns a level only from records AMC made itself while it watched the agent work. What the agent or its makers say about it can reach L1 at most.</p>
@@ -89,21 +99,24 @@ pre code { display: block; width: max-content; min-width: 100%; }
 <h2>What AMC checks</h2>
 <div class="card">
 <p><strong>244 default diagnostic questions</strong> across 5 layers, plus 20 optional lifecycle questions, free, for 264 questions total</p>
-<p><strong><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs</strong>: sets of attack tests, including whether an agent fakes good behavior, holds back what it can do, or works against its instructions in secret</p>
+<p><strong><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs</strong>: sets of attack tests, including whether an agent fakes good behavior, holds back what it can do, or works against its instructions in secret. Nine are graded by what the agent did over repeated tries, with a rate and a 95% interval; the rest by keywords. A low rate does not show the agent is safe.</p>
 <p><strong>Records over claims</strong>: only records AMC made itself can take a question above L1</p>
 <p><strong><a href="compliance.html">22 frameworks</a></strong> mapped, such as the EU AI Act, ISO/IEC 42001 and the NIST AI RMF. AMC does not certify legal compliance.</p>
-<p><strong>41 industry domain packs</strong>: health, education, finance, mobility, governance, technology, environment. Their questions are experimental and AI-drafted until a named expert signs them.</p>
+<p><strong>41 industry domain packs</strong>: health, education, finance, mobility, governance, technology, environment. They are self-reported questionnaires. Their questions are experimental and AI-drafted until a named expert signs them.</p>
 </div>
 
 <h2>Getting Started</h2>
 <div class="card">
-<pre><code>curl -fsSL https://agentmaturity.co/install.sh | sh
+<pre><code>curl -fsSL https://agentmaturity.co/install-source.sh | sh   # current source build; install.sh gives the older 1.1.1
 amc                    # a menu in a terminal; "Just show my score" runs the full score
+amc methodology        # the current method, its version and its hash
 amc domain pack access # Industry Packs access; free in the current source build
 amc assurance run --all # Red-team testing
-amc proof check --manifest rules.json --input claim.json # Domain Proof Lane
+amc proof check --domain governance --manifest rules.json --input claim.json # Domain Proof Lane
 amc comply report --framework EU_AI_ACT</code></pre>
 </div>
+
+</main>
 
 <p style="color:var(--amc-dim);margin-top:40px">© 2026 Agent Maturity Compass — <a href="https://github.com/AgentMaturity/AgentMaturityCompass">GitHub</a></p>
 </body>

@@ -7,7 +7,16 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AMC Terminal Demo — Agent Maturity Compass</title>
-<meta name="description" content="A recorded first run of Agent Maturity Compass: type amc, try the demo chat, check sign-in, and see a first score that stays empty until AMC has seen your agent work.">
+<meta name="description" content="A recorded first run of Agent Maturity Compass: type amc, see the menu, try the demo chat, check sign-in, and see a first score that stays empty until AMC has seen your agent work.">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="canonical" href="https://agentmaturity.co/demo.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="A first run of AMC, recorded | Agent Maturity Compass">
+<meta property="og:description" content="A recorded first run of Agent Maturity Compass: type amc, see the menu, try the demo chat, check sign-in, and see a first score that stays empty until AMC has seen your agent work.">
+<meta property="og:url" content="https://agentmaturity.co/demo.html">
+<meta property="og:image" content="https://agentmaturity.co/og-card.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="brand.css">
 <style>
   :root {
@@ -32,6 +41,7 @@
     justify-content: center;
     padding: 2rem;
   }
+  main { width: 100%; display: flex; flex-direction: column; align-items: center; }
   .back-link {
     position: fixed;
     top: 1rem;
@@ -133,10 +143,10 @@
 </head>
 <body>
 <a href="#main-content" class="skip-link">Skip to content</a>
-<div id="main-content" tabindex="-1"></div>
   <a href="index.html" class="back-link">← Back to AMC</a>
+<main id="main-content" tabindex="-1">
 
-  <div class="terminal" role="img" aria-label="Animated terminal replay of a recorded AMC first run: the amc menu, the demo chat, amc login status, and an empty first score">
+  <div class="terminal" role="img" aria-label="Animated terminal replay of a recorded AMC first run: the amc menu with its five choices, the demo chat, amc login status, and an empty first score">
     <div class="terminal-bar">
       <div class="dot dot-r"></div>
       <div class="dot dot-y"></div>
@@ -146,6 +156,7 @@
     <div class="terminal-body" id="term"><noscript><pre style="white-space:pre-wrap;margin:0">$ amc
 ? What do you want to do?
 &gt; Try a demo chat (no account or key needed)
+  Build an agent for my industry (A4 Forge preview)
 you&gt; hello
 Recorded reply: stub provider: 3 message(s) in view; you last said "hello".
 $ amc login status
@@ -157,8 +168,9 @@ AMC has not seen your agent do anything yet, so this score is empty.</pre></nosc
 
   <div class="cta">
     <a href="index.html#install">Try it yourself →</a>
-    <p>Recorded from the current source build on 2026-11-14 in a new folder. The one-line installers give the older 1.1.1 release, which has no menu.</p>
+    <p>Recorded from the current source build on 2026-11-14 in a new folder; the menu line for A4 Forge was checked again on 2026-11-15. The demo chat's replies come from the built-in stand-in model, so they say nothing about a real agent. The one-line installers give the older 1.1.1 release, which has no menu.</p>
   </div>
+</main>
 
 <script>
 (function() {
@@ -176,6 +188,7 @@ AMC has not seen your agent do anything yet, so this score is empty.</pre></nosc
         { text: '? What do you want to do?', cls: 'highlight' },
         { text: '  Sign in to Codex first', cls: 'output' },
         { text: '> Try a demo chat (no account or key needed)', cls: 'highlight' },
+        { text: '  Build an agent for my industry (A4 Forge preview)', cls: 'output' },
         { text: '  Open the console in my browser', cls: 'output' },
         { text: '  Just show my score (empty for now)', cls: 'output' },
         { text: '', cls: '' },
@@ -203,7 +216,7 @@ AMC has not seen your agent do anything yet, so this score is empty.</pre></nosc
         { text: 'Artifact seal: VALID | Evidence: INSUFFICIENT_EVIDENCE | Claims: BLOCKED', cls: 'output' },
         { text: 'Overall: L0.00 (0/100) UNRELIABLE — DO NOT USE FOR CLAIMS', cls: 'highlight' },
         { text: 'AMC has not seen your agent do anything yet, so this score is empty.', cls: 'output' },
-        { text: 'Signing proves integrity, not evidence sufficiency.', cls: 'dim' },
+        { text: 'A signature shows the record is unchanged, not that there is enough evidence.', cls: 'dim' },
       ]
     }
   ];

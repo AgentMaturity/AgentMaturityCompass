@@ -26,10 +26,10 @@ Evidence in AMC carries a trust tier. No trust weight is applied to a maturity l
 
 ### Scoring Rules
 
-- Level 4+ cannot be supported by SELF_REPORTED evidence alone
-- Level 5 requires OBSERVED evidence for high-stakes questions
-- Level 5 on high-risk questions requires SANDBOX_EXECUTION_ENABLED attestation
-- Evidence without attestation defaults to SELF_REPORTED
+- Only OBSERVED evidence (OBSERVED_HARDENED counts as OBSERVED) can support L2 and above
+- SELF_REPORTED and ATTESTED evidence support L1 at most
+- Levels are cumulative and earned only from runtime evidence; in this release no question scores above L2, and L3 to L5 read "not evaluated"
+- Evidence without independent attestation defaults to SELF_REPORTED
 
 ## Tamper-Evident Evidence Chain
 

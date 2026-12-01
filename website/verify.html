@@ -6,11 +6,14 @@
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Verify Our Claims - Agent Maturity Compass</title>
-  <meta name="description" content="Don't take our word for it. Download a real signed AMC file and check it yourself with one command.">
+  <link rel="manifest" href="manifest.json">
+  <title>Check a signed AMC record yourself | Agent Maturity Compass</title>
+  <meta name="description" content="Download a real signed AMC bundle and check it yourself, offline, with one command. No account needed.">
+  <meta name="theme-color" content="#0a0a0a">
+  <link rel="canonical" href="https://agentmaturity.co/verify.html">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Verify Our Claims - Agent Maturity Compass">
-  <meta property="og:description" content="Download a real signed AMC file and check it yourself with one command. No account needed.">
+  <meta property="og:title" content="Check a signed AMC record yourself | Agent Maturity Compass">
+  <meta property="og:description" content="Download a real signed AMC bundle and check it yourself, offline, with one command. No account needed.">
   <meta property="og:url" content="https://agentmaturity.co/verify.html">
   <meta property="og:image" content="https://agentmaturity.co/og-card.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -54,11 +57,11 @@
       <p class="label">check it yourself</p>
       <h1>Don't trust us. Check us.</h1>
 
-      <p>Every AMC score comes in a bundle: one signed file that holds the score and the records behind it. Anyone can check a bundle offline. You need no account, no AMC server, and no trust in the person who sent it. You can try it now on a real bundle we made and published.</p>
+      <p>Every AMC score comes in a bundle: one signed file that holds the score and the records behind it. Anyone can check a bundle offline. You need no account and no AMC server, only the sender's public key, which you get from them some other way than the bundle. You can try it now on a real bundle we made and published.</p>
 
       <h2>Check a real bundle in two minutes</h2>
-      <p>1. Install AMC (free, open source):</p>
-      <pre><code>curl -fsSL https://agentmaturity.co/install.sh | sh</code></pre>
+      <p>1. Install AMC (free, open source). The current version is the source build; the <a href="./#install">install</a> section has the commands. Check that it works:</p>
+      <pre><code>amc --version</code></pre>
       <p>2. Download the sample bundle we published:</p>
       <pre><code>curl -fsSLO https://agentmaturity.co/verify/amc-sample-evidence.amcbundle</code></pre>
       <p>3. Save the sample's auditor public key. We publish it here, outside the bundle, because a key packed inside a bundle cannot vouch for that bundle. Its fingerprint (SHA-256 of the key file) is <code>eb6f84cc395175206962b8054442619563ceca075ff38a746739cd6df2031945</code>.</p>
@@ -71,11 +74,12 @@ EOF</code></pre>
       <pre><code>amc bundle verify amc-sample-evidence.amcbundle \
   --pubkey amc-sample-auditor.pub \
   --expect-monitor 93a2ad7bebb2e8b93a0de857710f9c39205f3dd29e23c8557291a0c4a470610f</code></pre>
-      <p>You should see this, with exit code 0:</p>
+      <p>The first line should be this, and the exit code 0:</p>
       <pre><code>Bundle verification PASSED</code></pre>
+      <p>The lines after it describe the sample: a first run on a new workspace, self-reported, with no accepted records yet.</p>
       <p>Without the two pins, the same command prints <code>Bundle verification FAILED</code>, lists each signing key as <code>not-pinned</code> with its fingerprint, and exits 1. Anyone can sign a fake bundle with a new key and put that key inside it. So AMC trusts only keys you got from outside the bundle. With <code>--allow-unpinned --allow-unanchored</code> it only checks that nothing changed: exit code 2 and an <code>UNTRUSTED:</code> line, never a pass.</p>
 
-      <p>AMC checks the bundle's signatures, the chain of fingerprints that links its records, and its list of contents, all offline. If one byte changed after signing, the check fails. Try it: change one character anywhere in the file and run the command again. We did that while publishing this page, and the check failed as it should.</p>
+      <p>AMC checks the bundle's signatures, the chain of fingerprints that links its records, and its list of contents, all offline. If one byte changed after signing, the check fails. Try it: change one character anywhere in the file and run the command again; the check fails.</p>
 
       <p>To check the download itself, here is the sample's SHA-256:</p>
       <pre><code>b5860614cf52ef621693e41241c0c608c455538431263ac58aa1e18bb6029441</code></pre>
@@ -95,10 +99,10 @@ amc bundle inspect their-agent-evidence.amcbundle</code></pre>
       <p>To pin keys for many senders at once, use a signed trust list (<code>--trust-list</code> and <code>--trust-root</code>); see <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/TRUST_LIST.md">the trust-list guide</a>.</p>
 
       <h2>Check our releases too</h2>
-      <p>You can check the installer too. It downloads one fixed GitHub Release, checks every archive against the published <code>SHA256SUMS</code>, and refuses anything that does not match. The test suite checks our published test count against itself, so the number cannot quietly go stale.</p>
+      <p>You can check the installer too. It downloads one fixed GitHub Release, checks every archive against the published <code>SHA256SUMS</code>, and refuses anything that does not match.</p>
 
       <h2>How the scoring works</h2>
-      <p>The full scoring method is public: levels, how much each kind of record counts, how old records lose weight, release checks, and how scores map to compliance frameworks: <a href="methodology.html">methodology</a> · <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/METHODOLOGY_CROSSWALK.md">framework crosswalk</a>.</p>
+      <p>The full scoring method is public: the levels, which records count and for how long, and how records line up with frameworks: <a href="methodology.html">methodology</a> · <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/METHODOLOGY_CROSSWALK.md">framework crosswalk</a>.</p>
     </div>
   </main>
   <script src="script.js?v=14"></script>

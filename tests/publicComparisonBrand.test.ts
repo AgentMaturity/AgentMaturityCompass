@@ -80,12 +80,13 @@ describe("AMC public comparison identity and claim boundary", () => {
     expect(html).toContain("AMC does not replace model benchmarks, model cards, organizational assurance reports, or expert adversarial testing.");
   });
 
-  test("uses semantic landmarks, a captioned comparison table, and accessible persistent theme state", () => {
+  test("uses semantic landmarks, a captioned comparison table that says it scrolls, and accessible persistent theme state", () => {
     const html = read("website/compare.html");
     const script = read("website/compare.js");
     expect(html).toContain('<nav class="comparison-topbar"');
     expect(html).toContain('<main id="main-content"');
     expect(html).toContain('<footer class="comparison-footer"');
+    expect(html).toContain('<p class="scroll-hint">Swipe the table sideways to see every column.</p>');
     expect(html).toContain('<div class="table-region" role="region"');
     expect(html).toContain("<caption>");
     expect(html).toContain('id="themeToggle"');

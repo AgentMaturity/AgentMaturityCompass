@@ -6,9 +6,17 @@
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AMC API Playground — Agent Maturity Compass</title>
-<meta name="description" content="Interactive API explorer for the Agent Maturity Compass REST API. Test endpoints, explore schemas, and integrate with your AMC instance.">
+<title>AMC REST API reference | Agent Maturity Compass</title>
+<meta name="description" content="Every route of the Agent Maturity Compass REST API, with its parameters and answers. Studio serves it on your own computer, by default at http://127.0.0.1:3212/api.">
 <link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="canonical" href="https://agentmaturity.co/api.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="AMC REST API reference | Agent Maturity Compass">
+<meta property="og:description" content="Every route of the Agent Maturity Compass REST API, with its parameters and answers. Studio serves it on your own computer, by default at http://127.0.0.1:3212/api.">
+<meta property="og:url" content="https://agentmaturity.co/api.html">
+<meta property="og:image" content="https://agentmaturity.co/og-card.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="brand.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.34.0/swagger-ui.css" integrity="sha384-4c3vsE5f+trhFyHrFrLM1fFGUn531NIaC7dcqEWIJdoRQJ5CkJbSuSCwXLpaS1KF" crossorigin="anonymous">
 <style>
@@ -227,20 +235,21 @@
 </head>
 <body>
 <a href="#main-content" class="skip-link">Skip to content</a>
-<div id="main-content" tabindex="-1"></div>
+<main id="main-content" tabindex="-1">
   <div class="top-bar">
     <div style="display:flex;align-items:center;gap:1.5rem">
       <a href="index.html">← Back to AMC</a>
-      <h1>🔌 API Playground</h1>
+      <h1>🔌 AMC REST API</h1>
     </div>
     <div class="base-url-form">
-      <label for="baseUrl">Base URL:</label>
-      <input type="text" id="baseUrl" value="http://localhost:3000/api" placeholder="http://localhost:3000/api">
-      <button onclick="updateBaseUrl()">Apply</button>
+      <label for="baseUrl">Server address:</label>
+      <input type="text" id="baseUrl" value="http://127.0.0.1:3212/api" placeholder="http://127.0.0.1:3212/api" spellcheck="false">
+      <button onclick="updateBaseUrl()">Show</button>
     </div>
   </div>
-  <p class="api-version-note">The version shown below is the REST API document's own version, not an AMC release. The published AMC release is 1.1.1.</p>
+  <p class="api-version-note">Every route the AMC server, Studio, answers on your own computer or your own server. The version shown below is the API document's own version, not an AMC release. Try a route with curl, not from this page: Studio accepts calls only from its own address, so "Try it out" here is refused. On the computer where AMC runs, start it with <code>amc up</code>; it prints the Studio API address, by default <code>http://127.0.0.1:3212/api</code>. Then, for example, <code>curl http://127.0.0.1:3212/api/v1/health</code> answers <code>{"status":"ok","version":"1.2.0",…}</code>. Most other routes need you to be signed in.</p>
   <div id="swagger-ui"></div>
+</main>
 
   <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.34.0/swagger-ui-bundle.js" integrity="sha384-9Td7MKiIr2S83E1kZyyVi8KdJw/S8CpAvu0llLyMeg0xq/hDGiZJfVn0fV4llCmK" crossorigin="anonymous"></script>
   <script>
@@ -262,6 +271,8 @@
     function labelFilter() {
       const box = document.querySelector('.operation-filter-input');
       if (box) box.setAttribute('aria-label', 'Filter operations by tag or path');
+      const servers = document.getElementById('servers');
+      if (servers) servers.setAttribute('aria-label', 'Server address');
     }
     function updateBaseUrl() {
       const val = document.getElementById('baseUrl').value.trim();
@@ -287,7 +298,8 @@
           });
       }
     }
-    initSwagger();
+    // Show the routes against the address a local Studio really uses (amc up prints it), not the spec's first server.
+    updateBaseUrl();
   </script>
 </body>
 </html>

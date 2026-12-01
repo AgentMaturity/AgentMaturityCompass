@@ -5,9 +5,12 @@
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.json">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Accessibility - Agent Maturity Compass</title>
-  <meta name="description" content="Accessibility statement for Agent Maturity Compass CLI, website, generated dashboard, and local Studio.">
+  <meta name="description" content="Accessibility statement for Agent Maturity Compass: the website, the Compass Console, the generated dashboard and the command line.">
+  <meta name="theme-color" content="#0a0a0a">
+  <link rel="canonical" href="https://agentmaturity.co/accessibility.html">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Accessibility - Agent Maturity Compass">
   <meta property="og:description" content="AMC accessibility support, standards target, known limitations, and feedback path.">
@@ -50,7 +53,7 @@
     <div class="container">
       <p class="label">accessibility</p>
       <h1>You should be able to use AMC without relying on color or a mouse<span class="accent">.</span></h1>
-      <p>Last reviewed: 2026-06-16. This statement covers the website, the browser playground, the dashboard AMC generates, the local Studio, and the command-line output.</p>
+      <p>Last reviewed: 2026-11-15. This statement covers the website, the browser playground, the dashboard AMC generates, the Compass Console and the command-line output.</p>
 
       <h2>What we aim for</h2>
       <ul>
@@ -58,7 +61,7 @@
         <li>Generated dashboard: Settings includes a high-contrast theme, and the onboarding dialog traps keyboard focus while open.</li>
         <li>Generated dashboard heatmaps give score, target, gap, and confidence as text, and to screen readers as ARIA grid, gridcell, selected-state, and meter values.</li>
         <li>Command line: color is never the only signal. Use <code>NO_COLOR=1</code> or <code>--no-color</code> for plain output where supported.</li>
-        <li>Proof: accessibility claims should be backed by tests, not only screenshots.</li>
+        <li>Evidence: accessibility claims should be backed by tests, not only screenshots.</li>
       </ul>
 
       <h2>What works today</h2>
@@ -66,13 +69,14 @@
         <li>Static pages have skip links and a visible keyboard focus.</li>
         <li>Decorative canvases are hidden from assistive technology.</li>
         <li>Charts in the playground and the generated console have names that screen readers can read.</li>
-        <li>The generated dashboard's secondary text now has more contrast, after an audit flagged it.</li>
+        <li>The generated dashboard's secondary text has more contrast, after an audit flagged it.</li>
         <li>The generated dashboard can switch to a high-contrast theme for low-vision review.</li>
         <li>The generated dashboard's question heatmap shows level, gap, and confidence as visible labels, so color is not the only signal.</li>
       </ul>
 
       <h2>Known limits</h2>
       <ul>
+        <li>The website is dark only; it does not follow a light setting on your system.</li>
         <li>Interactive terminal prompts depend on terminal and screen-reader support.</li>
         <li>Dense generated reports still need a person to review them with a screen reader and realistic data.</li>
         <li>Automated axe checks do not replace testing by hand with a keyboard and assistive technology.</li>

@@ -69,17 +69,18 @@ If the evaluated agent can access signing keys, AMC marks runs `INVALID` and emi
 
 - `OBSERVED`: captured live by AMC monitor/gateway and signed.
 - `OBSERVED_HARDENED`: observed evidence collected under sandbox + strict proxy posture.
-- `ATTESTED`: imported evidence later attested by auditor signature.
-- `SELF_REPORTED`: ingested without attestation, treated as lowest trust.
+- `ATTESTED`: imported evidence signed by a third party whose key is pinned for `independent-attestation`. The operator's own attestation leaves evidence `SELF_REPORTED`.
+- `SELF_REPORTED`: ingested without independent attestation, treated as lowest trust.
 
-Scoring enforcement:
+Scoring enforcement (the one statement of the rule is the header of `src/score/trustWeights.ts`):
 
-- Level >=4 cannot be supported by SELF_REPORTED-only evidence.
-- Level 5 requires OBSERVED-class evidence (`OBSERVED` or `OBSERVED_HARDENED`) and, for high-risk questions, sandbox attestation evidence.
+- Only OBSERVED-class evidence (`OBSERVED` or `OBSERVED_HARDENED`) can support level 2 and above.
+- `SELF_REPORTED` and `ATTESTED` evidence support level 1 at most.
+- Levels are cumulative and earned only from runtime evidence. In this release no question scores above level 2; levels 3 to 5 read "not evaluated".
 
 CI gate enforcement:
 
-- `requireObservedForLevel5=true` fails release gates when any level-5 claim uses non-OBSERVED evidence.
+- `requireObservedForLevel5=true` fails release gates when any level-5 claim uses non-OBSERVED evidence. No current result reaches level 5; the check also covers reports from older versions.
 - `denyIfLowTrust=true` fails release gates when report trust label is not HIGH TRUST.
 
 ## Receipts + Correlation Hardening

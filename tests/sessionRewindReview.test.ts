@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
@@ -365,6 +365,26 @@ describe("A working folder that cannot be restored, and Windows", () => {
     expect(existsSync(out("new.txt"))).toBe(true); // not reached
     expect(unfinishedRewindOf(workspace, parent)).toBe(null); // the finished record was written
     expect(zeroed.length).toBe(1); // the kept copy "v0\n"
+  }, 120_000);
+
+  it("a relative workspace still gets its finished record when the starting folder cannot be restored", async () => {
+    // MUTATION: pass plan.workspace unresolved to the finished record and it is looked for under the pinned folder.
+    const parent = await fourTurns();
+    process.chdir(dirname(workspace));
+    const here = process.cwd();
+    const plan = planSessionRewind(basename(workspace), parent, 1);
+    const chdir = process.chdir.bind(process);
+    let back = 0;
+    const spy = vi.spyOn(process, "chdir").mockImplementation((to: string) => {
+      if (to === here && ++back === 1) throw Object.assign(new Error("ENOENT: the folder is gone"), { code: "ENOENT" }); // the restore
+      chdir(to);
+    });
+    let caught: unknown;
+    try { executeSessionRewind(plan, { onlyClean: false }); } catch (error) { caught = error; }
+    spy.mockRestore();
+    process.chdir(workspace);
+    expect((caught as { code?: string }).code).toBe("INTERRUPTED");
+    expect(unfinishedRewindOf(workspace, parent)).toBe(null); // the finished record was written in the real workspace
   }, 120_000);
 
   it("on Windows the rewind is refused before anything is recorded or asked", async () => {

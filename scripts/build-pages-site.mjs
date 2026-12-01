@@ -80,6 +80,9 @@ function copyWebsite(output) {
     // Marked "Classification: Internal" and names a maintainer's local path; kept in the repository, never published.
     resolve(websiteRoot, "docs/competitive-analysis.md"),
     resolve(websiteRoot, "fonts"),
+    // The 2026-11-14 redesign's styles and scripts. No published page loads them since the previous look came back;
+    // tests and the station generator still read them from the repository.
+    ...["home.css", "home.js", "pages.css", "pages.js", "docs-pages.css", "station-pages.css"].map(name => resolve(websiteRoot, name)),
   ];
   cpSync(websiteRoot, output, {
     recursive: true,

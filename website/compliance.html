@@ -8,6 +8,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Frameworks and the EU AI Act | Agent Maturity Compass</title>
 <meta name="description" content="See which duties in the EU AI Act and 21 other frameworks your AI agent's records can support, and which nothing supports yet. A score or a signature is not legal certification.">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="manifest" href="manifest.json">
+<link rel="canonical" href="https://agentmaturity.co/compliance.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Frameworks and the EU AI Act">
+<meta property="og:description" content="See which duties in the EU AI Act and 21 other frameworks your AI agent's records can support, and which nothing supports yet. A score or a signature is not legal certification.">
+<meta property="og:url" content="https://agentmaturity.co/compliance.html">
+<meta property="og:image" content="https://agentmaturity.co/og-card.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="brand.css">
 <style>
 :root{--bg:#0a0a0a;--card:#111111;--card2:#1a1a1a;--text:#fff;--muted:#a0a0a0;--accent:#4AEF79;--accent2:#3CD468;--border:rgba(255,255,255,.08);--green:#4AEF79;--amber:#f59e0b;--red:#ff3355;--mono:var(--amc-font-mono)}
@@ -81,21 +90,21 @@ footer{padding:2rem 0;text-align:center;color:var(--muted);font-size:.85rem}
   </div>
 </div>
 </nav>
-<div id="main-content" tabindex="-1"></div>
+<main id="main-content" tabindex="-1">
 
 <div class="hero">
 <div class="w">
-  <div class="badge">official timeline checked 10 July 2026</div>
+  <div class="badge">official timeline read 15 November 2026</div>
   <h1>EU AI Act Compliance <br>for <span>AI Agents</span></h1>
-  <p>AMC links the records it kept of your agent's work to the EU AI Act duties they relate to, and shows which duties nothing supports yet. A level or a signed file is not legal certification.</p>
+  <p>AMC links the records it kept of your agent's work to the duties in the EU AI Act and 21 other frameworks that they relate to, and shows which duties nothing supports yet. A level or a signed file is not legal certification.</p>
 </div>
 </div>
 
 <section>
 <div class="w">
   <h2>Why written promises are not enough</h2>
-  <p>A document that says a control exists does not show that it worked. AMC can watch the agent as it works, sign a record of each action (a receipt), and link each mapping back to those receipts.</p>
-  <p style="margin-top:1rem"><strong>What a result means:</strong> a <code>VALID</code> file shows who signed it and that it has not changed. It does not show there are enough records, or that they are true. Only a readiness result of <code>READY</code> can back a claim. AMC does not certify legal compliance; a qualified lawyer must decide which duties apply.</p>
+  <p>A document that says a control exists does not show that it worked. AMC can watch the agent as it works, sign a record of each action (a receipt), and link each duty back to those receipts.</p>
+  <p style="margin-top:1rem"><strong>What a result means:</strong> a <code>VALID</code> file shows who signed it and that it has not changed. It does not show there are enough records, or that they are true. Only a readiness result of <code>READY</code> can back a claim to someone else. Until AMC has recorded your agent at work, a duty reads not evaluated. AMC does not certify legal compliance; a qualified lawyer must decide which duties apply.</p>
 </div>
 </section>
 
@@ -128,12 +137,14 @@ footer{padding:2rem 0;text-align:center;color:var(--muted);font-size:.85rem}
           <li>OWASP Top 10 for LLM Applications (OWASP_LLM)</li>
           <li>OWASP Top 10 for Agentic Applications (OWASP_AGENTIC)</li>
         </ul>
+  <p style="margin-top:1rem">The mappings are AMC's own reading of each framework. Some parts are marked unverified in the report where AMC could not read the source text.</p>
 </div>
 </section>
 
 <section>
 <div class="w">
   <h2>A level is not a legal status</h2>
+  <p>No level from L0 to L5 means you meet a law. Today a question can reach L2 at most: see <a href="methodology.html">how the score works</a>.</p>
   <div class="level-grid">
     <div class="level-card">
       <div class="level-name">L0–L1</div>
@@ -163,43 +174,45 @@ footer{padding:2rem 0;text-align:center;color:var(--muted);font-size:.85rem}
 <div class="w">
   <h2>Evidence Mapping, Not Certification</h2>
   <ul class="checklist">
-    <li><span class="check">✓</span><div><span class="article-ref">Article 9 — Risk Management</span><br>Receipts from attack tests can help you find risks and review how you reduce them. Whether they apply, and whether they are enough, depends on your system.</div></li>
-    <li><span class="check">✓</span><div><span class="article-ref">Article 12 — Record Keeping</span><br>AMC links each recorded or imported event to the one before it with a fingerprint (a hash chain) and signs it with Ed25519. Activity AMC did not record is not in its log (the ledger).</div></li>
-    <li><span class="check">✓</span><div><span class="article-ref">Article 13 — Transparency</span><br>Reports show L0–L5 scores, links to the records behind them, and what nothing supports yet. Reviewers can check AMC files offline with <code>amc verify all --json --expect-monitor &lt;monitor sha256&gt;</code>, which names in advance a monitor key fingerprint kept outside the workspace. Without it, the log check reports UNANCHORED.</div></li>
-    <li><span class="check">✓</span><div><span class="article-ref">Article 14 — Human Oversight</span><br>Oversight scores and signed rules for actions can show where a person must approve. On their own, they do not show legal conformity.</div></li>
-    <li><span class="check">✓</span><div><span class="article-ref">Article 17 — Quality Management</span><br>Consistency across several agents, trial runs of new rules beside the current ones, monitoring, and alerts when behavior changes can support a review, if you set them up and they are running.</div></li>
+    <li><span class="check">✓</span><div><span class="article-ref">Article 9: Risk management</span><br>Receipts from attack tests can help you find risks and review how you reduce them. Whether they apply, and whether they are enough, depends on your system.</div></li>
+    <li><span class="check">✓</span><div><span class="article-ref">Article 12: Record keeping</span><br>AMC links each event it records or imports to the one before it with a fingerprint (a hash chain) and signs it. Activity AMC did not record is not in its log.</div></li>
+    <li><span class="check">✓</span><div><span class="article-ref">Article 13: Transparency</span><br>Reports show levels, links to the records behind them, and what nothing supports yet. Reviewers can check AMC files offline with <code>amc verify all --json --expect-monitor &lt;monitor sha256&gt;</code>, which names in advance a monitor key fingerprint kept outside the workspace. Without it, the log check reports UNANCHORED.</div></li>
+    <li><span class="check">✓</span><div><span class="article-ref">Article 14: Human oversight</span><br>Signed rules for actions, and A4 Forge's approvals, can show where a person must approve. On their own they do not show legal conformity.</div></li>
+    <li><span class="check">✓</span><div><span class="article-ref">Article 17: Quality management</span><br>Monitoring, trial runs of new rules beside the current ones, and alerts when behaviour changes can support a review, if you set them up and they are running.</div></li>
   </ul>
 </div>
 </section>
 
 <section>
 <div class="w">
-  <h2>Timeline</h2>
+  <h2>EU AI Act: when its rules apply</h2>
+  <p>The dates the European Commission's AI Act page gives. The AI Omnibus is a later law that changed some of them.</p>
   <div class="timeline">
-    <div class="tl-item"><div class="tl-dot" style="background:var(--green)"></div><div><div class="tl-date">Feb 2025</div><div class="tl-text">AI Literacy obligations (Art. 4) took effect</div></div></div>
-    <div class="tl-item"><div class="tl-dot" style="background:var(--green)"></div><div><div class="tl-date">Aug 2025</div><div class="tl-text">Prohibited AI practices ban entered into force (Art. 5)</div></div></div>
-    <div class="tl-item"><div class="tl-dot" style="background:var(--amber)"></div><div><div class="tl-date">Aug 2026</div><div class="tl-text">Article 50 transparency obligations apply for relevant interactive and generated-content systems</div></div></div>
-    <div class="tl-item"><div class="tl-dot"></div><div><div class="tl-date">2 Dec 2027</div><div class="tl-text"><strong>Annex III high-risk rules</strong> apply under the current AI Omnibus political agreement timeline</div></div></div>
-    <div class="tl-item"><div class="tl-dot"></div><div><div class="tl-date">2 Aug 2028</div><div class="tl-text">High-risk rules apply to systems integrated into regulated products</div></div></div>
+    <div class="tl-item"><div class="tl-dot" style="background:var(--green)"></div><div><div class="tl-date">1 Aug 2024</div><div class="tl-text">The AI Act entered into force.</div></div></div>
+    <div class="tl-item"><div class="tl-dot" style="background:var(--green)"></div><div><div class="tl-date">2 Feb 2025</div><div class="tl-text">The bans on prohibited AI practices and the AI literacy duties started to apply.</div></div></div>
+    <div class="tl-item"><div class="tl-dot" style="background:var(--green)"></div><div><div class="tl-date">2 Aug 2025</div><div class="tl-text">The governance rules and the duties for general-purpose AI models started to apply.</div></div></div>
+    <div class="tl-item"><div class="tl-dot" style="background:var(--green)"></div><div><div class="tl-date">27 Jul 2026</div><div class="tl-text">The AI Omnibus entered into force.</div></div></div>
+    <div class="tl-item"><div class="tl-dot" style="background:var(--green)"></div><div><div class="tl-date">2 Aug 2026</div><div class="tl-text">The AI Act became applicable, with exceptions. The page says its transparency rules come into effect in August 2026.</div></div></div>
+    <div class="tl-item"><div class="tl-dot" style="background:var(--amber)"></div><div><div class="tl-date">Dec 2026</div><div class="tl-text">A ninth prohibition, added by the AI Omnibus, comes into effect. It bans AI that makes non-consensual sexual images or child sexual abuse material.</div></div></div>
+    <div class="tl-item"><div class="tl-dot"></div><div><div class="tl-date">2 Dec 2027</div><div class="tl-text">The <strong>high-risk rules</strong> apply to systems used in sensitive areas, such as biometrics, critical infrastructure, education and employment.</div></div></div>
+    <div class="tl-item"><div class="tl-dot"></div><div><div class="tl-date">2 Aug 2028</div><div class="tl-text">The high-risk rules apply to AI built into regulated products, such as lifts or toys.</div></div></div>
   </div>
-  <p>Source: <a href="https://digital-strategy.ec.europa.eu/en/policies/guidelines-ai-high-risk-systems">European Commission high-risk guidance</a>. Check the official source for later legal changes.</p>
+  <p>Source: the European Commission, <a href="https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai">AI Act</a> (page last updated 19 October 2026, read 15 November 2026). Check it for later changes. This is not legal advice.</p>
 </div>
 </section>
 
 <section>
 <div class="w">
-  <h2>Get Started in 5 Minutes</h2>
-  <p style="margin-bottom:1rem">No account. No API key. Free and open source.</p>
+  <h2>Try it</h2>
+  <p style="margin-bottom:1rem">Build AMC from source first. It needs git and Node.js 20, 22 or 24. No account and no API key. Free and open source. The older <code>install.sh</code> gives the published 1.1.1 release instead: see <a href="index.html#install">which install gives you what</a>.</p>
   <div class="cmd-box">
-    <div><span class="prompt">$</span> curl -fsSL https://agentmaturity.co/install.sh | sh</div>
+    <div><span class="prompt">$</span> curl -fsSL https://agentmaturity.co/install-source.sh | sh</div>
     <div><span class="prompt">$</span> mkdir my-agent && cd my-agent</div>
     <div><span class="prompt">$</span> amc init</div>
     <div><span class="prompt">$</span> amc compliance report <span class="flag">--framework EU_AI_ACT</span></div>
-    <div style="color:#f59e0b;margin-top:.5rem">→ Result: not evaluated until AMC has recorded your agent at work; never a legal certification</div>
+    <div style="color:#f59e0b;margin-top:.5rem">→ Duties, the records behind each, and the gaps. Not evaluated until AMC has recorded your agent at work; never a legal certification</div>
     <div style="margin-top:1rem"><span class="prompt">$</span> amc audit binder create <span class="flag">--scope workspace --out binder.amcaudit</span></div>
-    <div style="color:#4ade80">→ Audit file with your records, exported to .amc/audit/</div>
-    <div style="margin-top:1rem"><span class="prompt">$</span> amc compliance report <span class="flag">--framework eu-ai-act</span></div>
-    <div style="color:#4ade80">→ List of gaps, with fixes for each article</div>
+    <div style="color:#4ade80">→ One signed file for a reviewer</div>
   </div>
 </div>
 </section>
@@ -212,6 +225,7 @@ footer{padding:2rem 0;text-align:center;color:var(--muted);font-size:.85rem}
   <p style="color:var(--muted);font-size:.8rem;margin-top:1rem"><a href="index.html">← Back to AMC Home</a> · <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GETTING_STARTED.md">Full Documentation</a></p>
 </div>
 </div>
+</main>
 
 <footer>
 <div class="w">

@@ -1,7 +1,8 @@
 {
+  "notice": "Pre-2.0.0 sample output; do not cite. An AMC version before 2.0.0 generated this report and its PARTIAL statuses and coverage score overstate the evidence. From 2.0.0 a category without control-bound evidence is NOT_EVALUATED. Regenerate with `amc compliance report`.",
   "reportId": "f0069167-7022-4eb6-bb4d-f94025312939",
   "ts": 1787322795552,
-  "workspace": "/Users/sid/AgentMaturityCompass",
+  "workspace": "<workspace>",
   "framework": "NIST_AI_RMF",
   "agentId": "default",
   "windowStartTs": 1784730795552,

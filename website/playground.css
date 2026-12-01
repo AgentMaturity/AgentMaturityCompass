@@ -1058,6 +1058,7 @@ body.clean-theme .cat-adversarial { color: #9d174d; }
   position: fixed;
   inset: 0;
   z-index: 9998;
+  pointer-events: none;
   display: none;
   background: rgba(0, 0, 0, 0.74);
 }

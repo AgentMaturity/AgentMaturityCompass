@@ -1,0 +1,5 @@
+---
+"agent-maturity-compass": patch
+---
+
+Fixes from an independent audit of the repository. Website: pages that went back to old wording with the previous look say what is true again (A4 Forge is on by default and `AMC_A4_PREVIEW=0` turns it off; the source install; L2 as the highest level today; no certification claims; the stand-in model), the playground tour no longer traps clicks, and pages have their `main` landmark and link metadata back. Session rewind: the finished record is written to the real workspace when the workspace was given as a relative path and the starting folder cannot be restored. Docs: `SECURITY.md` and `docs/SECURITY.md` state the same level rule as the scorer (only observed evidence supports L2 and above; nothing scores above L2 in this release). The root `compliance-*.json` samples are marked as pre-2.0.0 output and no longer name a local folder. The GitHub Action says plainly when the release it names is not published yet. CI test steps set `pipefail` themselves. The Pages build leaves out six stylesheets and scripts no page loads.

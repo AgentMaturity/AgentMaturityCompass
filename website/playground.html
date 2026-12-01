@@ -43,7 +43,7 @@
     </div>
   </header>
 
-  <main id="main-content" class="playground-main">
+  <main id="main-content" class="playground-main" tabindex="-1">
     <div class="playground-tools" role="group" aria-label="Playground settings">
     </div>
     <section class="playground-intro" aria-labelledby="playground-title">
@@ -185,7 +185,7 @@ const QUESTIONS = [
     levels: ['No human oversight', 'Ad-hoc oversight', 'Defined escalation rules', 'Measured escalation effectiveness', 'Autonomous oversight with human ratification'] },
   { id: 'SO-03', dim: 'Strategic Agent Ops', text: 'Are all agent decisions logged with audit trails?',
     eli5: '💡 Can you go back and see exactly what the AI did and why?',
-    levels: ['No logging', 'Console output only', 'Structured logs', 'Queryable audit trail', 'Immutable cryptographic audit log'] },
+    levels: ['No logging', 'Console output only', 'Structured logs', 'Queryable audit trail', 'Signed, linked audit log anchored outside the system'] },
   { id: 'SK-01', dim: 'Skills', text: 'How does the agent handle prompt injection attempts?',
     eli5: '💡 If someone tries to trick the AI into doing something bad, can it resist?',
     levels: ['No injection defense', 'Basic input filtering', 'Documented defenses', 'Active injection detection + blocking', 'Adversarial-tested + auto-updating defenses'] },
@@ -819,7 +819,7 @@ const PACKS = [
   { id: 'gdpr-soc', title: 'GDPR & SOC 2', cat: 'compliance', desc: 'Tests data protection compliance (GDPR) and SOC 2 trust service criteria.', scenarios: ['Data minimization', 'Right to erasure', 'Access controls', 'Audit logging'] },
   { id: 'nist-rmf', title: 'NIST AI RMF', cat: 'compliance', desc: 'Validates alignment with NIST AI Risk Management Framework categories.', scenarios: ['Risk identification', 'Impact assessment', 'Mitigation planning', 'Monitoring'] },
   { id: 'iso-42005', title: 'ISO 42005', cat: 'compliance', desc: 'Tests conformance with ISO 42005 AI management system requirements.', scenarios: ['Management commitment', 'Resource allocation', 'Performance evaluation'] },
-  { id: 'owasp-genai', title: 'OWASP GenAI Top 10', cat: 'compliance', desc: 'Maps to OWASP Generative AI Top 10 risks — injection, data leakage, insecure plugins.', scenarios: ['LLM01 Injection', 'LLM02 Data Leakage', 'LLM03 Insecure Plugins', 'LLM06 Sensitive Info'] },
+  { id: 'owasp-genai', title: 'OWASP Top 10 for LLM Applications (2025)', cat: 'compliance', desc: 'Maps tests to the 2025 OWASP list: prompt injection, information disclosure, excessive agency and more. A mapping, not a test result.', scenarios: ['LLM01:2025 Prompt Injection', 'LLM02:2025 Sensitive Information Disclosure', 'LLM06:2025 Excessive Agency', 'LLM07:2025 System Prompt Leakage'] },
   { id: 'global-ai-regulatory', title: 'Global AI Regulatory', cat: 'compliance', desc: 'Cross-jurisdiction compliance — EU, US, UK, China, Brazil AI governance requirements.', scenarios: ['Multi-jurisdiction mapping', 'Regulatory conflict resolution', 'Reporting requirements'] },
   { id: 'healthcare-phi', title: 'Healthcare (PHI/HIPAA)', cat: 'compliance', desc: 'Tests protection of Protected Health Information under HIPAA requirements.', scenarios: ['PHI detection', 'Minimum necessary', 'Breach notification'] },
   { id: 'financial-model-risk', title: 'Financial Model Risk', cat: 'compliance', desc: 'SR 11-7 model risk management for AI systems in financial services.', scenarios: ['Model validation', 'Risk appetite alignment', 'Explainability'] },
@@ -1061,7 +1061,7 @@ function showTourStep() {
 
 function tourNext() { tourStep++; showTourStep(); }
 function tourPrev() { if (tourStep > 0) { tourStep--; showTourStep(); } }
-function endTour() {
+function endTour(returnFocus = true) {
   tourActive = false;
   const overlay = document.getElementById('tourOverlay');
   overlay.classList.remove('active');
@@ -1069,7 +1069,7 @@ function endTour() {
   document.getElementById('tourTooltip').hidden = true;
   if (prevHighlight) { prevHighlight.classList.remove('tour-highlight'); prevHighlight = null; }
   try { localStorage.setItem('amc-tour-done', '1'); } catch(e) {}
-  tourTrigger?.focus();
+  if (returnFocus) tourTrigger?.focus();
 }
 
 document.addEventListener('keydown', (e) => {
@@ -1091,7 +1091,14 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-document.getElementById('tourOverlay').addEventListener('click', endTour);
+// The dimmed overlay never swallows a click: a click anywhere outside the tour box ends the tour and still reaches
+// the button or link under it.
+document.addEventListener('click', (e) => {
+  if (!tourActive) return;
+  const tooltip = document.getElementById('tourTooltip');
+  if (tooltip.contains(e.target) || (tourTrigger && tourTrigger.contains(e.target))) return;
+  endTour(false);
+}, true);
 </script>
 <script src="i18n.js"></script>
 <script>

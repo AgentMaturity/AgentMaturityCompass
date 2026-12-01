@@ -7,10 +7,13 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AMC for Executives - Board Brief</title>
-  <meta name="description" content="A short brief on Agent Maturity Compass for executives: what it does, what you see, and how your teams use its records to lower the risk of AI agents.">
+  <link rel="manifest" href="manifest.json">
+  <meta name="description" content="A short brief on Agent Maturity Compass for executives: how your teams build AI agents for regulated work with a person's sign-off on each step, what the board sees, and how AMC's records lower the risk of AI agents.">
+  <meta name="theme-color" content="#0a0a0a">
+  <link rel="canonical" href="https://agentmaturity.co/executive.html">
   <meta property="og:type" content="website">
   <meta property="og:title" content="AMC for Executives - Board Brief">
-  <meta property="og:description" content="See how ready each AI agent is, what it actually did, and what to fix next.">
+  <meta property="og:description" content="See how each AI agent was built and approved, what it actually did, and what to fix next.">
   <meta property="og:url" content="https://agentmaturity.co/executive.html">
   <meta property="og:image" content="https://agentmaturity.co/og-card.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -68,8 +71,8 @@
       <section class="exec-hero">
         <div>
           <p class="label">board brief</p>
-          <h1>Know which AI agents are ready for real work<span class="accent">.</span></h1>
-          <p class="exec-lede">AMC watches each AI agent while it works, keeps a signed record of what it did, and scores it from that record. For each agent you get a level, the record behind it, and a list of fixes. It tells you what is running, what it can do, where it can fail, and what to fix before you give it more freedom.</p>
+          <h1>Know how each AI agent was built, and whether it is ready for real work<span class="accent">.</span></h1>
+          <p class="exec-lede">AMC helps your teams build an AI agent for regulated work in four steps, with a named person's sign-off on each. Then it watches the agent while it works, keeps a signed record of what it did, and scores it from that record. For each agent you get a level, the record behind it, and a list of fixes. It tells you what is running, what it can do, where it can fail, and what to fix before you give it more freedom.</p>
         </div>
         <div class="exec-visual">
           <img src="og-card.png" alt="Agent Maturity Compass scorecard preview showing evidence over claims">
@@ -77,7 +80,7 @@
       </section>
 
       <div class="exec-kpis" aria-label="AMC executive facts">
-        <div class="exec-kpi"><strong>L0-L5</strong><span>readiness levels, from none to strongest</span></div>
+        <div class="exec-kpi"><strong>L0-L5</strong><span>readiness levels, from none to strongest; L2 is the highest AMC gives today</span></div>
         <div class="exec-kpi"><strong>244</strong><span>default diagnostic questions</span></div>
         <div class="exec-kpi"><strong><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --></strong><span>sets of attack tests (assurance packs)</span></div>
         <div class="exec-kpi"><strong>41</strong><span>industry question sets across 7 sectors</span></div>
@@ -87,6 +90,7 @@
         <section class="exec-panel">
           <h2>What The Board Sees</h2>
           <ul>
+            <li>For each new agent, who asked for it, who approved each step of its build, and exactly which version they approved.</li>
             <li>Each agent's level and how its score changes over time.</li>
             <li>The biggest risks, and which actions the agent is not yet allowed to take alone.</li>
             <li>How much of the agent's work is recorded, whether the records are intact, and whether they are ready for an audit.</li>
@@ -97,8 +101,8 @@
         <section class="exec-panel">
           <h2>What Engineering Does</h2>
           <ul>
-            <li>Runs `amc` in the folder where the agent works.</li>
-            <li>Connects the agent's activity logs, rules, and other records.</li>
+            <li>Builds new agents with <a href="a4.html">A4 Forge</a>, AMC's guided build, so every step has a named approver. A4 Forge is in the current source build, not the published 1.1.1 release. A second approver in your own workspace keeps duties apart; it is not an independent review. No A4 record says an agent is safe, correct or lawful.</li>
+            <li>Runs <code>amc</code> in the folder where an agent works and connects its activity logs and rules.</li>
             <li>Follows AMC's advice to fix weak spots, then scores again.</li>
             <li>Exports reports, audit files, and build checks that block a release until it passes.</li>
           </ul>

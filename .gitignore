@@ -63,7 +63,8 @@ __pycache__/
 # setuptools build directory: a stale copy here is what `python -m build` ships
 sdk/python/build/
 
-# Personal / workspace files (NEVER commit these)
+# Personal / workspace files. Ignored so nothing here is added by accident. Some files under these names are tracked
+# on purpose (AGENTS.md, AMC_OS/ handoff and release receipts): each was added with `git add -f` after review.
 SOUL.md
 MEMORY.md
 BOOTSTRAP.md

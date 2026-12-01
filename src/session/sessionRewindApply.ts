@@ -103,7 +103,8 @@ function applyOne(root: string, file: RewindFile, kept: Kept | null): { status: 
 
 /** Apply a plan the person confirmed. `platform` is for tests. */
 export function executeSessionRewind(plan: RewindPlan, options: { readonly onlyClean: boolean; readonly platform?: NodeJS.Platform }): RewindOutcome {
-  const { workspace } = plan;
+  // Absolute from here on: after a failed return to the starting folder, a relative workspace would name another place.
+  const workspace = resolve(plan.workspace);
   if (plan.conflicts.length > 0 && !options.onlyClean) {
     throw new SessionRewindRefused("CONFLICTS", `${plan.conflicts.length} file(s) cannot be put back safely, so nothing was written. Add --only-clean to put back only the others.`);
   }
