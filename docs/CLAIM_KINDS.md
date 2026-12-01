@@ -186,13 +186,23 @@ Commands that list several results (`leaderboard show`, `fleet score`) end their
 
 ## Surfaces
 
+### One service
+
+`src/claims/claimEligibilityService.ts` (G26) is the one claim-eligibility service the CLI, MCP, API and Studio call. It reads what a decision needs and leaves the decision to `evaluateClaimEligibility`:
+
+- `storedRunClaim(workspace, report)` checks the run's workspace seal and gives the stored-run claim. The CLI (`runClaimEnvelope`), MCP (`agentRunClaim`), the API (`resultEnvelope`) and Studio (`studioStoredRunReport`) all call it.
+- `industryPackClaim(pack, responses)` returns the pack score and its self-assessment claim together. `amc domain pack run`, `amc_score_industry_pack`, the MCP sector-pack tool and Studio's questionnaire route all call it.
+- `reviewForClaim(workspace, subject, independence)` reads the Review dimension from the signed approval engine's review records (`reviewStatusFor`) and counts a review as independent only when those records approve it and a verified reviewer-independence receipt (`reviewerIndependenceEvidence` in `src/audit/reviewerIndependence.ts`) says the approval is independent. That receipt refuses a decision other than `approved`, `rejected` or `escalated`, a decision time that is not a date, and a rejected or escalated second review on a high-risk approval.
+
+`tests/claims/claimSurfaceParity.test.ts` checks that all four surfaces give the same claim for sealed, unsealed, tampered and legacy stored runs and for complete, partial and empty pack answers. One answer changed on purpose: before G26 the API labelled an unsealed or tampered run, and an unsealed 1.x run, as an unbound result (evidence incomplete, no legacy notice) while the CLI, MCP and Studio gave the stored-run claim (evidence untrusted, or the legacy notice). The API now gives the stored-run claim too; the claim kind (self-reported) and result (not evaluated) did not change on any surface.
+
 ### MCP
 
 All fifteen tools in `src/mcp/amcMcpServer.ts` and `src/mcp/industryPackTools.ts` return the result text, then a second text block with the claim line and `Claim kinds: see docs/CLAIM_KINDS.md`, and set `structuredContent` to the claim fields (`src/mcp/mcpClaimOutput.ts`). Agent tools use the canonical stored-run adapter for the agent's latest diagnostic run. Stored AMC 1.x reports retain their legacy self-reported notice even when the workspace auditor seal verifies. Current unsealed reports remain self-reported and not evaluated; a valid signature never creates an independent review. The sector-pack tool and `amc_score_industry_pack` (P1-44) use the regulated self-assessment envelope; both report unanswered questions as not evaluated (`notEvaluatedQuestionIds`, no score or level until all are answered), and the other three industry pack tools return catalog data that is not evaluated. The compliance tool is a regulated result that is not evaluated. `amc_list_evidence` labels each event with `claimKindFromTrustTier` of its effective trust tier. `amc_incident_clocks` (P1-17) is a regulated listing that is not evaluated: its deadlines run from operator-recorded times and applicability is unresolved. Unless `AMC_A4_PREVIEW=0`, five A4 tools in `src/mcp/a4Tools.ts` (P1-64) do the same: `amc_a4_project` and `amc_a4_readiness` carry the readiness evaluator's own envelope, `amc_a4_conformance` carries the conformance statement's own envelope (not evaluated where the stage has no reviewed plan), and the project listing and the comment write are not evaluated. See [MCP_SERVER.md](MCP_SERVER.md).
 
 ### API
 
-`src/api/resultRouteRegistry.ts` lists the `/api/v1/` routes that return results, each with its producer, its shape (`single` or `list`) and its claim source. The dispatcher binds the matched route to the response and `apiSuccess` adds the claim fields beside a single result, or a `claim` object on each list item. A sealed diagnostic run carries its own envelope; every other listed result uses `envelopeForUnboundResult`. OpenAPI publishes `ClaimKind`, `StatusDimensions` and `ClaimResult`, generated from the zod schemas above. See [API_SURFACES.md](API_SURFACES.md).
+`src/api/resultRouteRegistry.ts` lists the `/api/v1/` routes that return results, each with its producer, its shape (`single` or `list`) and its claim source. The dispatcher binds the matched route to the response and `apiSuccess` adds the claim fields beside a single result, or a `claim` object on each list item. A diagnostic run gets the stored-run claim from `storedRunClaim` (see [One service](#one-service)), sealed or not; every other listed result uses `envelopeForUnboundResult`. OpenAPI publishes `ClaimKind`, `StatusDimensions` and `ClaimResult`, generated from the zod schemas above. See [API_SURFACES.md](API_SURFACES.md).
 
 ### Studio
 

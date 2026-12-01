@@ -8223,8 +8223,8 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         if (!requireRoles({ auth, res, workspace: options.workspace, roles: ["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"] })) {
           return;
         }
-        const { getPackById, scoreIndustryPack } = await import("../domains/industryPacks.js");
-        const { packSelfAssessmentEnvelope } = await import("../domains/packSelfAssessment.js");
+        const { getPackById } = await import("../domains/industryPacks.js");
+        const { industryPackClaim } = await import("../claims/claimEligibilityService.js");
         const { claimFields } = await import("../claims/eligibility/index.js");
         const pack = getPackById(decodeURIComponent(industryPackScoreMatch[1] ?? ""));
         if (!pack) {
@@ -8245,12 +8245,12 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         const answers = responses as Record<string, number>;
-        const result = scoreIndustryPack(pack.id, answers);
+        const { result, claim } = industryPackClaim(pack, answers);
         if (auth?.userId) {
           const { saveConsoleResponses } = await import("../domains/packResponses.js");
           saveConsoleResponses(options.workspace, auth.userId, pack.id, answers);
         }
-        json(res, 200, { ...result, ...claimFields(packSelfAssessmentEnvelope(pack, answers, Date.now())) });
+        json(res, 200, { ...result, ...claimFields(claim) });
         return;
       }
 

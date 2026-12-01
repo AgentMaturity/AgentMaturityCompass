@@ -262,6 +262,13 @@
       "sha256": "b7efcef92effb50588606e9a95d1bcc28b2e0de34a1a59b556194cca7fee7e7a"
     },
     {
+      "path": "src/audit/reviewerIndependence.ts",
+      "issue": "P0-23",
+      "baseCommit": "380e4bcdca03a1eb8d44d9f2d158db24ebeca64e",
+      "archivePath": "unused-code/plan-edits/P0-23/src/audit/reviewerIndependence.ts.landed",
+      "sha256": "f9e0db9c95b6d0c6940b0cca86170504a19796f93d37fcaa33e934bb9fe02b96"
+    },
+    {
       "path": "src/auth/apiKeyCli.ts",
       "issue": "LIVE-VAULT-07",
       "baseCommit": "7ca0cf9c5c26d38b742ad1a6733d45d784376f35",

@@ -3,6 +3,7 @@
  * the canonical claim line right after its result title, or adds the claim fields to its `--json` output; the
  * postAction hook in src/cli/claimLabelHooks.ts checks that it did. See docs/CLAIM_KINDS.md, "CLI and reports".
  */
+import { storedRunClaim } from "../claims/claimEligibilityService.js";
 import { envelopeForLegacyResult, envelopeForPathPresence, envelopeForSelfAssessment } from "../claims/eligibility/adapters.js";
 import {
   envelopeForAggregate, envelopeForAssuranceReport, envelopeForExecutedTest, envelopeForFailedVerification, envelopeForStoredRun,
@@ -200,8 +201,7 @@ export function runIdClaim(runId: string | null | undefined, agentId?: string, w
 
 /** A diagnostic run's envelope after checking its seal against the workspace's auditor keys. */
 export function runClaimEnvelope(report: DiagnosticReport, workspace = process.cwd(), now = Date.now()): ClaimEnvelope {
-  const sealVerified = sealedRunReportVerifies(workspace, report as unknown as Record<string, unknown>);
-  return envelopeForStoredRun(report, { sealVerified, now });
+  return storedRunClaim(workspace, report, now);
 }
 
 /**

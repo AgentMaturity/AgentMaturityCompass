@@ -12,10 +12,9 @@ import {
   getPackById,
   getStationSummary,
   listIndustryPackIds,
-  scoreIndustryPack,
 } from "../domains/industryPacks.js";
 import { toIndustryPackCatalogItem } from "../domains/industryPackEntitlement.js";
-import { packSelfAssessmentEnvelope } from "../domains/packSelfAssessment.js";
+import { industryPackClaim } from "../claims/claimEligibilityService.js";
 import { unboundClaim, withClaim } from "./mcpClaimOutput.js";
 import type { ClaimEnvelope } from "../claims/eligibility/index.js";
 
@@ -131,7 +130,8 @@ export function registerIndustryPackTools(server: McpServer, options: IndustryPa
         return refuse("unknown_question_id", `Response keys are not questions of ${pack.id}`, { questionIds: unknown });
       }
       // The shared scorer leaves an unanswered question not evaluated (notEvaluatedQuestionIds, no score or level).
-      return ok({ result: scoreIndustryPack(pack.id, responses) }, packSelfAssessmentEnvelope(pack, responses, Date.now()));
+      const { result, claim } = industryPackClaim(pack, responses);
+      return ok({ result }, claim);
     }),
   );
 
