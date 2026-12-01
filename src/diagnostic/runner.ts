@@ -672,7 +672,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       const relevant = selectRelevantEvents(question.id, events, 0, relevanceWarnings, eventsByQuestionId);
       // P1-07: levels are cumulative. The highest n for which gates L1..Ln all pass.
       // Every in-scope row: L2 and L3 bind through the evidence map, not through the row's own tag.
-      const { level: supportedLevel, perLevel } = evaluateLevels(question, events, relevant, higherEvidence);
+      const { level: supportedLevel, perLevel } = evaluateLevels(question, events, relevant, higherEvidence, agentId);
       const matchedGate = question.gates.find((gate) => gate.level === supportedLevel);
       let supportedMaxLevel: number = supportedLevel;
       const matchedGateLevel = supportedLevel;

@@ -207,12 +207,14 @@ export interface LevelEvaluation extends GateEvaluation {
  *    which questions its rows lift.
  * Callers pass every row in scope (agent and window), not only the tagged ones; a caller that already indexed the
  * rows tagged to this question may pass them as `taggedRows` to skip re-reading every tag.
+ * Pass the scored agent when the lookback includes legacy fallback rows so L3 can enforce exact ownership.
  */
 export function evaluateLevels(
   question: Pick<DiagnosticQuestion, "id" | "gates">,
   events: readonly ParsedEvidenceEvent[],
   taggedRows?: readonly ParsedEvidenceEvent[],
-  higherEvidence?: HigherGateEvidence
+  higherEvidence?: HigherGateEvidence,
+  agentId?: string
 ): { level: Level; perLevel: LevelEvaluation[] } {
   const gates = [...question.gates].sort((a, b) => a.level - b.level);
   if (new Set(gates.map((gate) => gate.level)).size !== gates.length) {
@@ -228,7 +230,7 @@ export function evaluateLevels(
     return entries.length === 0 ? [] : events.filter((event) => entries.some((entry) => emitterAdmits(entry, event)));
   };
   const l2Rows = mappedRows(map?.l2);
-  const l3Rows = mappedRows(map?.l3);
+  const l3Rows = mappedRows(map?.l3).filter(row => agentId === undefined || row.meta.agentId === agentId);
   const declared = [...new Set([...tagged.filter(fromRegisteredEmitter), ...l2Rows, ...l3Rows])];
   const perLevel: LevelEvaluation[] = [];
   for (const gate of gates) {

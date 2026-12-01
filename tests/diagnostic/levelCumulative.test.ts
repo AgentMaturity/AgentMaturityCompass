@@ -62,6 +62,10 @@ test("canonical continuity enables L3, then requires L4 and L5 providers in orde
   const rows = [...ordinary, ...stepRows];
   const qualified: number[] = [];
   expect(evaluateLevels(question(), rows).level).toBe(3);
+  expect(evaluateLevels(question(), rows, undefined, undefined, "default").level).toBe(3);
+  expect(evaluateLevels(question(), [...ordinary, ...stepRows.map(event => ({
+    ...event, meta: { ...event.meta, agentId: "other" }
+  }))], undefined, undefined, "default").level).toBe(2);
   expect(evaluateLevels(question(), rows, undefined, { qualify: level => level === 4 }).level).toBe(4);
   expect(evaluateLevels(question(), rows, undefined, { qualify: level => { qualified.push(level); return true; } }).level).toBe(5);
   expect(qualified).toEqual([4, 5]);
