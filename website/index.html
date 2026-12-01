@@ -19,6 +19,7 @@
   <meta property="og:image" content="https://agentmaturity.co/og-card.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="anatomy.css?v=1">
   <noscript><style>.gs{opacity:1!important;transform:none!important}</style></noscript>
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" integrity="sha384-HOvlOYPIs/zjoIkWUGXkVmXsjr8GuZLV+Q+rcPwmJOVZVpvTSXQChiN4t9Euv9Vc" crossorigin="anonymous" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js" integrity="sha384-P8VzCVnT9NBUkMrpcIZrJbA7EBjJvh/fJS6PmP+4nLIM284DtsImIv8D0fFjIkeh" crossorigin="anonymous" defer></script>
@@ -30,6 +31,7 @@
     <div class="nav-inner">
       <a href="./" class="nav-brand">amc<span class="accent">_</span></a>
       <ul class="nav-links">
+        <li><a href="#capabilities">how it works</a></li>
         <li><a href="#paths">get started</a></li>
         <li><a href="a4.html">a4 forge</a></li>
         <li><a href="#pricing">pricing</a></li>
@@ -42,9 +44,9 @@
     </div>
   </nav>
   <div class="nav-mobile" id="navMobile">
+    <a href="#capabilities">how it works</a>
     <a href="#paths">get started</a>
     <a href="#install">install</a>
-    <a href="#capabilities">how it works</a>
     <a href="#pricing">pricing</a>
     <a href="docs/index.html">docs</a>
     <a href="#desktop">macos app</a>
@@ -62,12 +64,12 @@
         <div class="hero-left gs">
           <p class="label">agent maturity compass</p>
           <h1>See what your AI agent really does<span class="accent blink-cursor">_</span></h1>
-          <p class="hero-sub">AMC watches Claude Code, Codex or your own agent at work on your machine, keeps a signed record of what it did, and scores it from that record.</p>
+          <p class="hero-sub">AMC watches Claude Code, Codex or your own agent on your machine. It keeps a signed record of each action and scores the agent from those records.</p>
           <div class="hero-start">
             <span class="hero-dev-label">Install, then type amc (current source build, macOS and Linux)</span>
             <pre class="hero-install hero-install-block"><code class="hero-install-command"><span class="hi-prompt">$</span> curl -fsSL https://agentmaturity.co/install-source.sh | sh
 <span class="hi-prompt">$</span> amc</code></pre>
-            <p class="hero-note">Needs git and Node.js 20, 22 or 24. Free and open source (MIT); no AMC account. <a href="#install">Other ways to install</a> · <a href="playground.html">Try it in your browser first</a></p>
+            <p class="hero-note">Needs git and Node.js 20, 22 or 24. Free and open source (MIT). No AMC account. <a href="#install">Other ways to install</a> · <a href="playground.html">Try it in your browser first</a></p>
           </div>
         </div>
         <div class="hero-right gs">
@@ -82,31 +84,82 @@
   Open the console in my browser
   Just show my score</pre>
           </div>
-          <p class="hero-menu-note">The menu lists only what can work on your machine: a Watch line for each coding agent you are signed in to, Chat when a provider key is set. The demo chat, the console and the score are always there.</p>
+          <p class="hero-menu-note">The menu shows only what can work on your machine. You get a Watch line for each coding agent you are signed in to, and Chat when a provider key is set. The demo chat, the console and the score are always there.</p>
+          <a href="#capabilities" class="scroll-cue" aria-label="See how it works"><span></span>how it works</a>
         </div>
       </div>
     </section>
 
     <div class="amc-watermark" aria-hidden="true">amc</div>
 
+    <section id="capabilities" class="story-section">
+      <div class="container">
+        <div class="section-heading center gs">
+          <p class="label">how it works</p>
+          <h2>Watch<span class="accent">.</span> Sign<span class="accent">.</span><br><strong>Score<span class="accent blink-cursor">_</span></strong></h2>
+        </div>
+        <div class="story" data-story>
+          <div class="story-figure">
+            <div class="figure-slot figure-slot-recorder" data-figure-src="figures/recorder.json?v=1" role="img" aria-label="A bench with four stations along one track: a terminal for your agent, a gate, a stamp press and a scale with a dial. A card for each action is stamped and lands on the scale. The dial stops at L2."></div>
+          </div>
+          <ol class="story-steps">
+            <li class="story-step" data-step="watch"><span class="story-num">01 · watch</span><h3>Your agent acts. AMC records it.</h3><p>After you say yes, AMC adds one small hook to your project. From then on it records each action the agent takes.</p><code class="chip">amc connect hooks install</code></li>
+            <li class="story-step" data-step="sign"><span class="story-num">02 · sign</span><h3>Each record gets a signature.</h3><p>AMC signs every record with keys that stay on your machine. If someone changes a record later, the check fails.</p><p class="path-note">A signature shows who wrote a record and that it has not changed. It does not show that the record is true.</p></li>
+            <li class="story-step" data-step="score"><span class="story-num">03 · score</span><h3>The score comes from the records.</h3><p>A new folder scores L0, because AMC has seen nothing yet. The score rises only as AMC records your agent at work.</p><p class="path-note">Highest level today: L2. Levels L3 to L5 are not evaluated yet.</p></li>
+            <li class="story-step" data-step="stop"><span class="story-num">04 · stop, if you choose</span><h3>You can also stop an action.</h3><p>By default AMC only records. In control mode it checks each action against your rules before the action runs, and signs its decision.</p><p class="path-note">Control mode works with Claude Code and Gemini CLI. Codex is observe only.</p></li>
+          </ol>
+        </div>
+        <p class="section-desc center wide gs">The same records let AMC check your rules, warn you when behaviour changes, show several agents together (a fleet), and line up with frameworks such as the EU AI Act.</p>
+        <div class="product-info-grid gs">
+          <div class="product-info-card"><span>set up vs. seen</span><strong>READY setup is not COMPLETE</strong><p><code>amc connect --status</code> shows four steps: agent connected, first action seen, first rule decision, first signed record. Only real, checked records of your agent at work complete them.</p></div>
+          <div class="product-info-card"><span>check a rule</span><strong><code>amc proof check</code></strong><p>Checks a rule against its source text and saves the result as an <code>amcproof</code> file. If it cannot show the rule is correct, it reports unsupported. It never passes by default.</p></div>
+          <div class="product-info-card"><span>several agents</span><strong>See how your agents connect</strong><p>For a fleet, AMC gives an overview, checks how the agents hand work to each other, tracks service targets, and exports the trust graph before it scores them.</p></div>
+          <div class="product-info-card"><span>rules and attack tests</span><strong>All in the free core</strong><p>Rule decisions while the agent runs, snapshots of what it used, safe confirmation records, and <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs (sets of attack tests) are in the free core.</p></div>
+          <div class="product-info-card"><span>docs + API</span><strong>1,379 CLI paths</strong><p>Every command is listed, next to an API reference and an API page you can try in the browser.</p></div>
+          <div class="product-info-card"><span>for a review</span><strong>Records, not a certificate</strong><p>AMC lines your records up with frameworks. It does not certify compliance. <a href="executive.html" class="card-link">For executives →</a></p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="big-number gap-section">
+      <div class="container gap-grid">
+        <div class="gap-copy">
+          <div class="section-heading gs">
+            <p class="label">why records</p>
+            <h2>100 claimed<span class="accent">.</span><br><strong>16 recorded<span class="accent blink-cursor">_</span></strong></h2>
+          </div>
+          <div class="gap-big gs"><span class="big-number-value">84</span><span class="gap-label">point gap</span></div>
+          <p class="big-number-desc gs">In one worked example, an agent's <span class="text-w">paperwork</span> scored 100. What AMC <span class="hl">recorded</span> scored 16. This is one example, <a href="blog/the-84-point-gap.html" class="card-link">the 84-point gap</a>, not an average across agents.</p>
+          <div class="gap-details gs">
+            <div class="gap-detail"><span class="gap-detail-val">L1</span><span class="gap-detail-label">self-reported, at most</span></div>
+            <div class="gap-detail"><span class="gap-detail-val">L2</span><span class="gap-detail-label">highest today, observed</span></div>
+            <div class="gap-detail"><span class="gap-detail-val">L3–L5</span><span class="gap-detail-label">not evaluated yet</span></div>
+          </div>
+        </div>
+        <div class="gap-figure gs">
+          <div class="figure-slot figure-slot-gauge" data-figure-src="figures/gauge.json?v=1" role="img" aria-label="A height gauge that measures two piles on one ruler: paperwork, 100 points high, and recorded behaviour, 16 points high."></div>
+        </div>
+      </div>
+    </section>
+
     <section id="first-five" class="first-five">
       <div class="container">
-        <div class="section-heading gs" style="text-align:center">
-          <p class="label">what you get in the first five minutes</p>
+        <div class="section-heading center gs">
+          <p class="label">your first five minutes</p>
           <h2>Install, type amc, <strong>you are working<span class="accent blink-cursor">_</span></strong></h2>
         </div>
         <ol class="five-grid">
-          <li class="product-info-card gs"><span>1 · your folder</span><strong>A local workspace</strong><p>The first <code>amc</code> sets up <code>.amc/</code> in the folder you are in, with its own signing keys. No AMC account and no cloud service.</p></li>
-          <li class="product-info-card gs"><span>2 · a working chat</span><strong>A demo chat, no key</strong><p>In the <code>amc</code> menu, choose Try a demo chat. It talks to a built-in stand-in model that gives canned replies. You see what a recorded session looks like before you add a key.</p></li>
-          <li class="product-info-card gs"><span>3 · the console</span><strong>Compass Console in your browser</strong><p>Open the console starts AMC on your own machine (127.0.0.1) and opens the Compass Console. Its first screen has one button, which runs a sample task.</p></li>
-          <li class="product-info-card gs"><span>4 · an honest score</span><strong>A first score, empty for now</strong><p>A new folder scores L0 and says why: AMC has not seen your agent do anything yet. The score grows only from what AMC records.</p></li>
+          <li class="product-info-card gs"><span>1 · your folder</span><strong>A local workspace</strong><p>The first <code>amc</code> sets up <code>.amc/</code> in your folder, with its own signing keys. No AMC account and no cloud service.</p></li>
+          <li class="product-info-card gs"><span>2 · a working chat</span><strong>A demo chat, no key</strong><p>In the <code>amc</code> menu, choose Try a demo chat. A built-in stand-in model gives canned replies, so you see a recorded session before you add a key.</p></li>
+          <li class="product-info-card gs"><span>3 · the console</span><strong>Compass Console in your browser</strong><p>Open the console starts AMC on your own machine (127.0.0.1). Its first screen has one button, which runs a sample task.</p></li>
+          <li class="product-info-card gs"><span>4 · an honest score</span><strong>A first score, empty for now</strong><p>A new folder scores L0 and says why: AMC has not seen your agent do anything yet.</p></li>
         </ol>
       </div>
     </section>
 
     <section id="paths" class="section-alt">
       <div class="container">
-        <div class="section-heading gs" style="text-align:center">
+        <div class="section-heading center gs">
           <p class="label">then pick one</p>
           <h2>Three ways <strong>to start<span class="accent blink-cursor">_</span></strong></h2>
         </div>
@@ -114,7 +167,7 @@
           <div class="pricing-card gs">
             <span class="tier">01 · watch my coding agent</span>
             <h3>Watch Claude Code or Codex</h3>
-            <p>You stay signed in to Claude Code or Codex the way you already are (<code>amc login status</code> shows it). AMC never sees your password, token or plan. After you say yes, AMC adds a small hook to this project's settings. From then on it records each action the agent takes, and you can read them in the console.</p>
+            <p>Stay signed in to Claude Code or Codex as you are now (<code>amc login status</code> shows it). AMC never sees your password, token or plan. After you say yes, AMC adds a small hook to this project's settings and records each action.</p>
             <div class="items install-command"><span class="hl">$</span> amc login status<br><span class="hl">$</span> amc connect hooks install --provider claude-code --mode observe --agent default</div>
             <p class="path-note">Observe mode only records. Control mode can also stop a Claude Code action before it runs. It needs Claude Code settings with no enabled plugin and no other hook that can change a tool call. Codex is observe only.</p>
             <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md" class="btn btn-outline btn-xl" rel="noopener">sign-in and watch guide →</a>
@@ -122,7 +175,7 @@
           <div class="pricing-card gs">
             <span class="tier">02 · run a task</span>
             <h3>Chat or run a task</h3>
-            <p>AMC has its own agent. Chat with it in the terminal, or give it a task from the console's Native Tasks page. It uses only the tools you approve, and every turn is recorded. The demo uses a stand-in model with canned replies, so it needs no key; set a provider key such as <code>ANTHROPIC_API_KEY</code> to use a real one.</p>
+            <p>AMC has its own agent. Chat with it in the terminal, or give it a task from the console's Native Tasks page. It uses only the tools you approve, and AMC records every turn. The demo uses a stand-in model with canned replies and needs no key. Set a provider key such as <code>ANTHROPIC_API_KEY</code> to use a real model.</p>
             <div class="items install-command"><span class="hl">$</span> amc agent-loop chat --provider stub<br><span class="hl">$</span> amc agent-loop guide</div>
             <p class="path-note">A recorded session shows what was asked and what ran. It is not proof the answer is correct.</p>
             <a href="./docs/#NATIVE_AGENT_WORKFLOW" class="btn btn-outline btn-xl">native task guide →</a>
@@ -130,7 +183,7 @@
           <div class="pricing-card gs">
             <span class="tier">03 · score what I have</span>
             <h3>Score an agent</h3>
-            <p>In the <code>amc</code> menu, choose Just show my score. It runs the full 244-question score in the terminal. Run it again after AMC has watched your agent work: that is when the score starts to mean something. You can add any of the 41 free Industry Packs for your sector.</p>
+            <p>In the <code>amc</code> menu, choose Just show my score. It runs the full 244-question score in the terminal. Run it again after AMC has watched your agent work. That is when the score starts to mean something. You can add any of the 41 free Industry Packs.</p>
             <div class="items install-command"><span class="hl">$</span> amc up<br><span class="hl">$</span> amc run<br><span class="hl">$</span> amc domain pack list</div>
             <p class="path-note">A signed score shows the report has not changed since it was written, not that it is true. Share a score outside your team only when its readiness says READY.</p>
             <a href="./docs/#GETTING_STARTED" class="btn btn-outline btn-xl">getting started →</a>
@@ -141,24 +194,30 @@
 
     <section id="install">
       <div class="container">
-        <div class="section-heading gs" style="text-align:center">
+        <div class="section-heading center gs">
           <p class="label">install</p>
           <h2>Which install <strong>gives you what<span class="accent blink-cursor">_</span></strong></h2>
-          <p class="section-desc" style="margin:1rem auto 0;text-align:center;max-width:740px">Everything above is in the current source build. It is not released yet (the source reports version 1.2.0). The one-line installers and npm still give the published 1.1.1 release, which has none of it.</p>
+          <p class="section-desc center wide">Everything above is in the current source build. It is not released yet (the source reports version 1.2.0). The one-line installers and npm still give the published 1.1.1 release, which has none of it.</p>
         </div>
         <div class="pricing-grid">
           <div class="pricing-card gs">
             <span class="tier">current · macOS and Linux</span>
             <h3>Source build</h3>
             <div class="items install-command"><span class="hl">$</span> curl -fsSL https://agentmaturity.co/install-source.sh | sh<br><span class="hl">$</span> amc</div>
-            <p>Fetches AMC from GitHub, builds it on your computer (a few minutes, no administrator password) and puts the <code>amc</code> command on your PATH (the list of folders your terminal looks in, so you can type <code>amc</code> in any folder). Open a new terminal, go to your project folder and type <code>amc</code>. You get the menu, the A4 Forge preview, watching Claude Code and Codex, the native chat and tasks, the Compass Console and the free Industry Packs. Needs git and Node.js 20, 22 or 24 (tested on 22 and 24; 25 and later lack Corepack, which the build needs).</p>
-            <p>Three limits. If the command says the address is not found, build by hand as shown in <a href="docs/getting-started.html#install">Getting started</a>. The older <code>install.sh</code> installs the published 1.1.1. On Windows, <code>irm https://agentmaturity.co/install-source.ps1 | iex</code> does the same, but it has not been tested on a real Windows machine.</p>
+            <p>Builds AMC on your computer in a few minutes, with no administrator password. It puts the <code>amc</code> command on your PATH (the list of folders your terminal looks in, so you can type <code>amc</code> in any folder).</p>
+            <details class="fine"><summary>what you get, and three limits</summary>
+              <p>Open a new terminal, go to your project folder and type <code>amc</code>. You get the menu, the A4 Forge preview, watching Claude Code and Codex, the native chat and tasks, the Compass Console and the free Industry Packs. Needs git and Node.js 20, 22 or 24. It is tested on 22 and 24. Node.js 25 and later lack Corepack, which the build needs.</p>
+              <p>Three limits. If the command says the address is not found, build by hand as shown in <a href="docs/getting-started.html#install">Getting started</a>. The older <code>install.sh</code> installs the published 1.1.1. On Windows, <code>irm https://agentmaturity.co/install-source.ps1 | iex</code> does the same, but it has not been tested on a real Windows machine.</p>
+            </details>
           </div>
           <div class="pricing-card gs">
             <span class="tier">published 1.1.1 · older</span>
             <h3>Release installer</h3>
             <div class="items install-command"><span class="hl">$</span> curl -fsSL https://agentmaturity.co/install.sh | sh<br><span class="hl">PS&gt;</span> irm https://agentmaturity.co/install.ps1 | iex</div>
-            <p>Downloads the published 1.1.1 GitHub release, checks its SHA-256 checksum and installs it. npm also has 1.1.1. In 1.1.1, <code>amc</code> prints the full score. It has no menu, no A4 Forge and no Claude Code or Codex sign-in, and Industry Packs are still behind the earlier licence gate. The Homebrew tap is not public.</p>
+            <p>Downloads the published 1.1.1 GitHub release, checks its SHA-256 checksum and installs it. npm also has 1.1.1.</p>
+            <details class="fine"><summary>what 1.1.1 does not have</summary>
+              <p>In 1.1.1, <code>amc</code> prints the full score. It has no menu, no A4 Forge and no Claude Code or Codex sign-in, and Industry Packs are still behind the earlier licence gate. The Homebrew tap is not public.</p>
+            </details>
             <a href="https://github.com/AgentMaturity/AgentMaturityCompass/releases/tag/v1.1.1" class="btn btn-outline btn-xl" rel="noopener">Download 1.1.1 from GitHub Releases →</a>
           </div>
         </div>
@@ -174,8 +233,10 @@
               <p class="product-kicker">macOS app</p>
               <h3>Agent Maturity Compass Studio</h3>
               <p>The macOS app starts AMC and shows the Compass Console in its own window (a native WebKit window, no bundled browser). On first launch the macOS app asks whether to set up your own workspace or try the demo.</p>
+              <details class="fine"><summary>your workspace, and how to get the app today</summary>
               <p>Your own workspace lives on your Mac. Its passphrase is kept in your macOS Keychain and the app signs you in as the owner, so every console control works. Studio &gt; Try the Demo switches to the view-only demo, and Studio &gt; Open My Workspace switches back. The app runs AMC on its own ports, so a terminal <code>amc up</code> keeps the defaults.</p>
-              <p>To get it today, build it from the source checkout with <code>npm run package:desktop</code>. The macOS app is ad-hoc signed, not notarized, so macOS may ask you to allow it in Privacy &amp; Security the first time. No download of the current version is published; the 1.1.1 release archives on GitHub are the older version. AMC's desktop packages include macOS and Windows launcher apps and a Linux launcher script. The Windows and Linux launchers open the console in your browser and have not been run on Windows or a Linux desktop by the maintainers.</p>
+              <p>To get it today, build it from the source checkout with <code>npm run package:desktop</code>. The macOS app is ad-hoc signed, not notarized, so macOS may ask you to allow it in Privacy &amp; Security the first time. No download of the current version is published. The 1.1.1 release archives on GitHub are the older version. AMC's desktop packages include macOS and Windows launcher apps and a Linux launcher script. The Windows and Linux launchers open the console in your browser. The maintainers have not run them on Windows or a Linux desktop.</p>
+              </details>
             </div>
             <div class="product-badges">
               <span class="product-badge">built from source</span>
@@ -183,7 +244,7 @@
               <span class="product-badge">your own workspace</span>
             </div>
           </div>
-          <div class="desktop-download" style="grid-column:1/3">
+          <div class="desktop-download span-all">
             <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DESKTOP_PACKAGES.md" class="btn btn-outline btn-xl" rel="noopener">how to build the app →</a>
           </div>
         </div>
@@ -203,57 +264,12 @@
       </div>
     </section>
 
-    <section id="capabilities" class="section-alt">
-      <div class="container">
-        <div class="section-heading gs" style="text-align:center">
-          <p class="label">how it works</p>
-          <h2>More than a score<span class="accent">.</span><br><strong>A record you can check<span class="accent blink-cursor">_</span></strong></h2>
-          <p class="section-desc" style="margin:1rem auto 0;text-align:center;max-width:740px">AMC records what your agent does and signs each record (a receipt), so a later change to it shows. Your score comes from those receipts. The same records let AMC check your rules, warn you when behaviour changes, show several agents together (a fleet), and line up with frameworks such as the EU AI Act. Setting AMC up is not the same as AMC having seen your agent work, and the console keeps the two apart.</p>
-        </div>
-        <div class="product-info-grid gs">
-          <div class="product-info-card"><span>set up vs. seen</span><strong>READY setup is not COMPLETE</strong><p><code>amc connect --status</code> and the console show four steps: agent connected, first action seen, first rule decision, first signed record. Only real, checked records of your agent at work complete them.</p></div>
-          <div class="product-info-card"><span>check a rule</span><strong><code>amc proof check</code></strong><p>Checks a rule against the source text it comes from and saves the result as an <code>amcproof</code> file. When it cannot show the rule is correct, it reports unsupported. It never passes by default.</p></div>
-          <div class="product-info-card"><span>watch, or also block</span><strong>Watch first, block if you choose</strong><p>By default AMC only records the tool calls Claude Code, Codex and Gemini CLI make. For Claude Code or Gemini CLI you can turn on local control mode: AMC then checks each call against your rules before it runs, and signs its decision.</p></div>
-          <div class="product-info-card"><span>several agents</span><strong>See how your agents connect</strong><p>For a system of several agents (a fleet), AMC gives an overview, checks how the agents hand work to each other, tracks service targets, and exports the map (the trust graph) before it scores them.</p></div>
-          <div class="product-info-card"><span>rules and attack tests</span><strong>All in the free core</strong><p>Rule decisions while the agent runs, snapshots of what it used, safe confirmation records, and <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs (sets of attack tests) stay in the free core.</p></div>
-          <div class="product-info-card"><span>docs + API</span><strong>1,379 CLI paths</strong><p>Every command is listed, next to an API reference and an API page you can try in the browser. The docs describe the same product you run on your machine.</p></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="big-number">
-      <div class="container">
-        <div class="gap-visual gs">
-          <div class="gap-col">
-            <span class="gap-label">self-reported</span>
-            <div class="gap-bar gap-bar-full"><span>100</span></div>
-          </div>
-          <div class="gap-arrow">→</div>
-          <div class="gap-col">
-            <span class="gap-label">evidence-verified</span>
-            <div class="gap-bar gap-bar-real"><span>16</span></div>
-          </div>
-          <div class="gap-arrow">=</div>
-          <div class="gap-col gap-col-main">
-            <span class="gap-label">trust gap</span>
-            <div class="big-number-value">84</div>
-          </div>
-        </div>
-        <p class="big-number-desc gs">What an agent <span class="text-w">claims</span> and what <span class="hl">execution evidence</span> shows can be far apart. Here the paperwork scored 100 and the recorded behaviour scored 16. These numbers come from one worked example, <a href="blog/the-84-point-gap.html" class="card-link">the 84-point gap</a>, not an average across agents.</p>
-        <div class="gap-details gs">
-          <div class="gap-detail"><span class="gap-detail-val">L1</span><span class="gap-detail-label">self-reported, at most</span></div>
-          <div class="gap-detail"><span class="gap-detail-val">L2</span><span class="gap-detail-label">highest today, observed</span></div>
-          <div class="gap-detail"><span class="gap-detail-val">L3–L5</span><span class="gap-detail-label">not evaluated yet</span></div>
-        </div>
-      </div>
-    </section>
-
     <section id="products">
       <div class="container">
-        <div class="section-heading gs" style="text-align:center">
+        <div class="section-heading center gs">
           <p class="label">everything inside</p>
           <h2>Eight tools<span class="accent blink-cursor">_</span><br><strong>One install</strong></h2>
-          <p class="section-desc" style="margin:1rem auto 0;text-align:center;max-width:680px">The top of this page covers your first five minutes. This is everything else AMC does: score an agent, attack-test it, apply rules, sign records, watch for change, map to frameworks, manage several agents, and carry a score between systems.</p>
+          <p class="section-desc center wide">Score an agent, attack-test it, apply rules, sign records, watch for change, map to frameworks, manage several agents, and carry a score between systems.</p>
         </div>
         <div class="product-showcase">
           <div class="product-intro gs">
@@ -286,23 +302,35 @@
 
     <section id="a4-forge">
       <div class="container">
-        <div class="section-heading gs" style="text-align:center">
+        <div class="section-heading center gs">
           <p class="label">from brief to deployment · preview</p>
           <h2>A4 Forge <strong>(preview)<span class="accent blink-cursor">_</span></strong></h2>
-          <p class="section-desc" style="margin:1rem auto 0;text-align:center;max-width:740px">A4 Forge takes one agent from a written brief to a recorded deployment in four stages: <strong>Aspire</strong>, <strong>Assemble</strong>, <strong>Adapt</strong> and <strong>Activate</strong>. No stage moves on until the people you name approve the exact version in front of them, and every step is written to a signed record you can verify yourself.</p>
-          <p class="section-desc" style="margin:1rem auto 0;text-align:center;max-width:740px">Preview in the current source build only (not in the published 1.1.1 release), and on by default; starting AMC with <span class="hl">AMC_A4_PREVIEW=0</span> turns it off. Every record is self-reported: a signature shows who wrote it and that it has not changed, never that it is true, and no A4 output says the agent is safe, correct or lawful. A second approver in the same workspace is separation of duties, not independent review. Not available yet: independently reviewed claims and a real deployment target.</p>
-          <p class="section-desc" style="margin:1rem auto 0;text-align:center;max-width:740px">Working in a regulated sector? Start the project from one of the 41 Industry Packs. AMC then suggests the sector, a risk level and the rules to check, and shows the risks the pack names. They are suggestions you edit, from experimental, AI-drafted pack content; starting from a pack does not show the agent meets any rule. In the <code>amc</code> menu, choose Build an agent for my industry.</p>
-          <p style="margin-top:1.5rem;text-align:center"><a href="a4.html" class="btn btn-outline btn-xl">how A4 Forge works →</a></p>
+          <p class="section-desc center wide">A4 Forge takes one agent from a written brief to a recorded deployment in four stages. No stage moves on until the people you name approve the exact version in front of them. AMC writes every step to a signed record that you can verify yourself.</p>
+        </div>
+        <ol class="forge-track gs" aria-label="The four A4 Forge stages, each behind an approval">
+          <li class="forge-stage"><span class="forge-num">01</span><strong>Aspire</strong><span class="forge-gate" aria-hidden="true"></span></li>
+          <li class="forge-stage"><span class="forge-num">02</span><strong>Assemble</strong><span class="forge-gate" aria-hidden="true"></span></li>
+          <li class="forge-stage"><span class="forge-num">03</span><strong>Adapt</strong><span class="forge-gate" aria-hidden="true"></span></li>
+          <li class="forge-stage"><span class="forge-num">04</span><strong>Activate</strong><span class="forge-gate" aria-hidden="true"></span></li>
+        </ol>
+        <p class="forge-key gs"><span class="forge-gate-key" aria-hidden="true"></span>an approval gate after each stage</p>
+        <div class="forge-notes gs">
+          <p class="section-desc center wide">Working in a regulated sector? Start the project from one of the 41 Industry Packs. AMC then suggests the sector, a risk level and the rules to check, and shows the risks the pack names. You edit these suggestions. In the <code>amc</code> menu, choose Build an agent for my industry.</p>
+          <details class="fine center-fine"><summary>preview limits</summary>
+            <p>A4 Forge is a preview in the current source build only. It is not in the published 1.1.1 release. It is on by default, and starting AMC with <span class="hl">AMC_A4_PREVIEW=0</span> turns it off. Every record is self-reported. A signature shows who wrote a record and that it has not changed, never that it is true. No A4 output says the agent is safe, correct or lawful. A second approver in the same workspace is separation of duties, not independent review. Not available yet: independently reviewed claims and a real deployment target.</p>
+            <p>Pack suggestions come from experimental, AI-drafted pack content. Starting from a pack does not show the agent meets any rule.</p>
+          </details>
+          <p class="center"><a href="a4.html" class="btn btn-outline btn-xl">how A4 Forge works →</a></p>
         </div>
       </div>
     </section>
 
     <section class="section-alt">
       <div class="container">
-        <div class="section-heading gs" style="text-align:center">
+        <div class="section-heading center gs">
           <p class="label">integrations</p>
           <h2>Works with <strong>your stack<span class="accent blink-cursor">_</span></strong></h2>
-          <p class="section-desc" style="margin:1rem auto 0;text-align:center">16 built-in adapters connect AMC to common agent frameworks, and Claude Code and Gemini CLI connect with one command. Its portable signed receipts say what was seen, which rules applied, which version and mode ran, and what could not be captured. You do not need a second rules engine.</p>
+          <p class="section-desc center wide">16 built-in adapters connect AMC to common agent frameworks. Claude Code and Gemini CLI connect with one command. AMC's portable signed receipts say what was seen, which rules applied, which version and mode ran, and what could not be captured. You do not need a second rules engine.</p>
         </div>
         <div class="logos-grid logos-grid-icons gs">
           <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/langchain/ffffff" alt="LangChain" width="40" height="40" loading="lazy"><p>LangChain</p></div>
@@ -341,10 +369,10 @@
 
     <section id="research">
       <div class="container">
-        <div class="section-heading gs" style="text-align:center">
+        <div class="section-heading center gs">
           <p class="label">research foundation</p>
           <h2>Built on <strong>primary sources<span class="accent blink-cursor">_</span></strong></h2>
-          <p class="section-desc" style="margin:1rem auto 0;text-align:center;max-width:650px">AMC's questions and tests come from published research and standards on AI safety, security and governance. Each source below names the part of AMC it shaped.</p>
+          <p class="section-desc center wide">AMC's questions and tests come from published research and standards on AI safety, security and governance. Each source names the part of AMC it shaped.</p>
         </div>
         <div class="research-grid">
           <div class="research-item gs"><span class="research-tag">NIST</span><h3>NIST AI Risk Management Framework</h3><p>Core governance structure for trustworthy AI deployment and evaluation.</p><span class="research-maps">maps to governance, risk, and cross-framework evidence</span><a href="https://www.nist.gov/itl/ai-risk-management-framework" class="card-link" target="_blank" rel="noopener">nist.gov →</a></div>
@@ -366,7 +394,7 @@
 
     <section id="pricing" class="section-alt">
       <div class="container">
-        <div class="section-heading gs" style="text-align:center">
+        <div class="section-heading center gs">
           <p class="label">pricing</p>
           <h2>Free forever<span class="accent">.</span><br><strong>Industry Packs included in the current source build<span class="accent blink-cursor">_</span></strong></h2>
         </div>
@@ -381,7 +409,7 @@
           <div class="pricing-card gs">
             <span class="tier">free · no licence · no account</span>
             <h3>Industry Packs</h3>
-            <p><span class="hl">All 41 Industry Domain Packs</span> for regulated sectors: every question and every run is included, with no licence, account or payment. Having access never changes a result. The packs are self-reported questionnaires: you answer them yourself. Their content is experimental, AI-drafted until a named expert signs it. Free in the current source build; the published 1.1.1 release still locks them behind the earlier licence gate.</p>
+            <p><span class="hl">All 41 Industry Domain Packs</span> for regulated sectors. Every question and every run is included, with no licence, account or payment. Access never changes a result. The packs are self-reported questionnaires: you answer them yourself. Their content is experimental and AI-drafted until a named expert signs it. They are free in the current source build. The published 1.1.1 release still locks them behind the earlier licence gate.</p>
             <div class="items">Health · Wealth · Education · Mobility · Technology · Governance · Environment</div>
             <a href="#domains" class="btn btn-outline btn-xl">browse the packs →</a>
           </div>
@@ -396,11 +424,17 @@
 
     <section id="domains">
       <div class="container">
-        <div class="section-heading gs" style="text-align:center">
+        <div class="section-heading center gs">
           <p class="label">industry packs</p>
           <h2>7 stations<span class="accent">.</span> 41 packs<span class="accent">.</span><br><strong>regulated depth<span class="accent blink-cursor">_</span></strong></h2>
-          <p class="section-desc" style="margin:1rem auto 0;text-align:center;max-width:680px">An Industry Pack is a set of questions for one sector. The answers are self-reported: you give them yourself. Each question points to the rules it comes from, such as the EU AI Act, HIPAA, FDA, NERC CIP, CITES, ILO, ISO and other sector frameworks. All 41 are free in the current source build, with no licence, account or payment, and access never changes a score, gap or report. Their content is experimental: AI-drafted until a named expert signs it, and never a certification or compliance verdict. An AI agent checked the citations on 2026-11-16, not a qualified expert.</p>
+          <p class="section-desc center wide">An Industry Pack is a set of questions for one sector. You answer them yourself. Each question points to the rules it comes from. All 41 are free in the current source build, with no licence, account or payment.</p>
         </div>
+        <div class="cabinet-figure gs">
+          <div class="figure-slot figure-slot-cabinet" data-figure-src="figures/cabinet.json?v=1" role="img" aria-label="A cabinet with seven drawers, one for each industry station. Each drawer holds one tab for each pack."></div>
+        </div>
+        <details class="fine center-fine gs"><summary>what a pack is, and is not</summary>
+          <p>The answers are self-reported. The rules come from sources such as the EU AI Act, HIPAA, FDA, NERC CIP, CITES, ILO, ISO and other sector frameworks. Access never changes a score, gap or report. Pack content is experimental: AI-drafted until a named expert signs it, and never a certification or compliance verdict. An AI agent checked the citations on 2026-11-16, not a qualified expert.</p>
+        </details>
         <div class="station-cards gs">
           <a href="station-environment.html" class="station-card">
             <div class="station-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/><line x1="2" y1="12" x2="22" y2="12"/></svg></div>
@@ -457,21 +491,21 @@
 
     <section id="faq">
       <div class="container">
-        <div class="section-heading gs" style="text-align:center"><p class="label">faq</p><h2>Common <strong>questions<span class="accent blink-cursor">_</span></strong></h2></div>
+        <div class="section-heading center gs"><p class="label">faq</p><h2>Common <strong>questions<span class="accent blink-cursor">_</span></strong></h2></div>
         <div class="faq-list">
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Is this just a quick score?<span class="faq-icon">+</span></button><div class="faq-a"><p>No. Just show my score in the <code>amc</code> menu (or <code>amc run</code>) generates the full 244-question score. Use <code>amc run --question-set lifecycle</code> for the 264-question lifecycle-expanded set.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Do I need an account?<span class="faq-icon">+</span></button><div class="faq-a"><p>No AMC account and no cloud service: AMC runs on your machine and keeps its records there. The demo chat needs no key. To watch Claude Code or Codex you sign in to them with their own sign-in; to chat with a real model you set that provider's key, and your prompts then go to that provider.</p></div></div>
+          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Do I need an account?<span class="faq-icon">+</span></button><div class="faq-a"><p>No AMC account and no cloud service. AMC runs on your machine and keeps its records there. The demo chat needs no key. To watch Claude Code or Codex, you sign in to them with their own sign-in. To chat with a real model, you set that provider's key, and your prompts then go to that provider.</p></div></div>
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">My first score was terrible. Is that normal?<span class="faq-icon">+</span></button><div class="faq-a"><p>Yes, and that is the point. A new agent that AMC has not seen do anything starts at L0, the lowest level. The score grows as AMC watches your agent actually work.</p></div></div>
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">What does a signed score mean?<span class="faq-icon">+</span></button><div class="faq-a"><p>Every report carries a cryptographic signature. Change one character and verification fails, so someone who has your public key can check that the report is unchanged and who signed it. A signature shows who wrote it, not that it is true: the score is only as good as the evidence behind it. <a href="verify.html">Try it on a real bundle we published</a>.</p></div></div>
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">What is the 84-point gap?<span class="faq-icon">+</span></button><div class="faq-a"><p>In one worked example, an agent's documentation scored 100 out of 100, and the same agent scored 16 when AMC looked at what it actually did. The 84 points between them are the gap, sometimes called documentation inflation. These numbers come from one worked example, <a href="blog/the-84-point-gap.html">the 84-point gap</a>, not an average across agents.</p></div></div>
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">How is AMC different from other evaluation tools?<span class="faq-icon">+</span></button><div class="faq-a"><p>Most tools score what you tell them. AMC scores what it sees. Where a record came from decides how high a question can go: what an agent or its makers report about themselves reaches <span class="hl">L1 at most</span>, and only behaviour AMC observed itself can reach <span class="hl">L2</span>, the highest level AMC gives today. 240 of the 244 questions cannot rise above L1 yet, and L3 to L5 are not evaluated. AMC then shows the gaps, runs attack tests (assurance packs), and keeps records you can check later. The method is set out in the <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/whitepaper/AMC_WHITEPAPER_v1.md">Agent Maturity Compass whitepaper</a>.</p></div></div>
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Which frameworks does AMC support?<span class="faq-icon">+</span></button><div class="faq-a"><p><span class="hl">16 adapters</span>: AutoGen, Claude Code, CrewAI, DeepSeek Harness, Gemini CLI, Generic CLI, Hermes Agent, LangChain for Node and Python, LangGraph, LlamaIndex, OpenAI Agents SDK, OpenClaw, OpenHands, Python AMC SDK, and Semantic Kernel. OpenAI-compatible endpoints use the Generic CLI adapter with the <code>/openai</code> gateway route. Optional DeepSeek Harness capture requires a reviewed, signed launcher and does not prove internal tool or provider coverage. <code>amc adapters capabilities --agent &lt;id&gt;</code> writes a signed receipt of what an adapter can and cannot capture for that agent.</p></div></div>
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Can I use AMC in CI/CD?<span class="faq-icon">+</span></button><div class="faq-a"><p>Yes. <code>amc gate --bundle &lt;file&gt; --policy &lt;path&gt;</code> checks an exported run bundle against a gate policy you write, and fails the build when the bundle does not pass, so a change cannot quietly lower the result.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Do Industry Packs require an account?<span class="faq-icon">+</span></button><div class="faq-a"><p>No. All 41 Industry Packs are free in the current source build, with no account, licence or payment; the published 1.1.1 release still locks them behind the earlier licence gate. Pack results are self-reported questionnaires, and access never changes a result.</p></div></div>
+          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Do Industry Packs require an account?<span class="faq-icon">+</span></button><div class="faq-a"><p>No. All 41 Industry Packs are free in the current source build, with no account, licence or payment. The published 1.1.1 release still locks them behind the earlier licence gate. Pack results are self-reported questionnaires, and access never changes a result.</p></div></div>
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Do I need Docker?<span class="faq-icon">+</span></button><div class="faq-a"><p>No. Build from source or use a release installer (see Install above). Docker is optional, except for the last A4 Forge step: the release step works only when AMC itself runs under Docker Compose or Helm.</p></div></div>
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Can non-engineers use it?<span class="faq-icon">+</span></button><div class="faq-a"><p>Yes, once AMC is installed: choose Open the console in my browser in the <code>amc</code> menu and use the Compass Console. The macOS app opens the same console in its own window.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Can AMC fix my agent, not just score it?<span class="faq-icon">+</span></button><div class="faq-a"><p>Yes. Run <code>amc fix</code> — it scores your agent, explains the top gaps in plain words, asks once, then writes guardrail rules into your agent's own file (AGENTS.md, CLAUDE.md, .cursorrules, and 12 more). It never touches your API keys, and it leaves a sealed record (a hash-sealed receipt) of exactly what changed.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">What is free and what is paid?<span class="faq-icon">+</span></button><div class="faq-a"><p>The whole product is free. The core is MIT licensed: Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport, adapters, Studio, reports, and CI gates. <span class="hl">All 41 Industry Packs are free</span> too in the current source build, which asks for no licence and has no checkout; the published 1.1.1 release still locks them behind the earlier licence gate. They are self-reported questionnaires whose content is experimental, and access never changes a result.</p></div></div>
+          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Can AMC fix my agent, not just score it?<span class="faq-icon">+</span></button><div class="faq-a"><p>Yes. Run <code>amc fix</code>. It scores your agent, explains the top gaps in plain words and asks once. Then it writes guardrail rules into your agent's own file (AGENTS.md, CLAUDE.md, .cursorrules, and 12 more). It never touches your API keys, and it leaves a sealed record (a hash-sealed receipt) of exactly what changed.</p></div></div>
+          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">What is free and what is paid?<span class="faq-icon">+</span></button><div class="faq-a"><p>The whole product is free. The core is MIT licensed: Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport, adapters, Studio, reports, and CI gates. <span class="hl">All 41 Industry Packs are free</span> too in the current source build, which asks for no licence and has no checkout. The published 1.1.1 release still locks them behind the earlier licence gate. They are self-reported questionnaires whose content is experimental, and access never changes a result.</p></div></div>
         </div>
       </div>
     </section>
@@ -512,5 +546,6 @@
 
   <script src="particles.js?v=11"></script>
   <script src="script.js?v=14"></script>
+  <script src="anatomy.js?v=1"></script>
 </body>
 </html>
