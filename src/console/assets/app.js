@@ -1,7 +1,7 @@
 import { renderNeutralImportReview } from "./neutralImportReview.js";
 import { plainCode, plainCodeHtml, plainErrorText } from "./plainError.js";
 import { askInline, confirmPress, emptyState, moreInfo, noticeChip, recordDetails, recordRows, showResult } from "./pageKit.js";
-import { approvalCardHtml, approvalPeopleHtml, approvalSubHtml, bindStationFilter, gapListHtml, layerBarsHtml, packCatalogHtml, pageIntroHtml, runCardsHtml, scoreDialHtml, statRowHtml, surfaceTilesHtml } from "./dailyView.js";
+import { approvalCardHtml, approvalPeopleHtml, approvalStatusLabel, approvalSubHtml, bindStationFilter, gapListHtml, layerBarsHtml, packCatalogHtml, pageIntroHtml, runCardsHtml, scoreDialHtml, statRowHtml, surfaceTilesHtml } from "./dailyView.js";
 import { activationRouteHtml, approvalsTileHtml, firstStepActionHtml, homeStartHtml, syncWaiting } from "./homeView.js";
 import { renderNativeTasksPage } from "./nativeTasks.js";
 import { renderAgentSessionsInto } from "./agentSessions.js";
@@ -1651,14 +1651,15 @@ async function renderEqualizer() {
   });
 }
 
-// HP-48: approval activity that arrives while a person is signing or typing a reason waits; the list redraws when the
-// form closes, so a redraw never takes away an open form (or what is typed in it).
+// HP-48: activity waits while a person signs, enters a reason, or submits a decision, so it cannot erase the form or feedback.
 let approvalsRedrawHeld = false;
+let approvalDecisionsInFlight = 0;
 const approvalFormOpen = () => Boolean(document.querySelector("#apprRows form.approval-sign, #apprRows form.ask-inline"));
+const approvalInteractionActive = () => approvalDecisionsInFlight > 0 || approvalFormOpen();
 const redrawHeldApprovals = () => { if (approvalsRedrawHeld) void renderApprovals(); };
 const holdApprovalsRedraw = () => {
   approvalsRedrawHeld = true;
-  setStatus("New approval activity arrived. The list refreshes when you close the open form.");
+  if (approvalFormOpen()) setStatus("New approval activity arrived. The list refreshes when you close the open form.");
 };
 
 async function renderApprovals(fromEvent = false) {
@@ -1711,8 +1712,8 @@ async function renderApprovals(fromEvent = false) {
   const statusOptions = ["", "PENDING", "QUORUM_MET", "DENIED", "EXPIRED", "CANCELLED", "CONSUMED"];
   const actionClasses = ["", "READ_ONLY", "WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "NETWORK_EXTERNAL", "DATA_EXPORT", "IDENTITY"];
   const showing = approvalActivityState.status;
-  // A form opened while the reads above ran is held too: the redraw waits for it to close.
-  if (fromEvent && approvalFormOpen()) return holdApprovalsRedraw();
+  // An interaction started while the reads above ran is held too.
+  if (fromEvent && approvalInteractionActive()) return holdApprovalsRedraw();
   root.innerHTML = `
     ${pageIntroHtml(selectedApprovalId ? "One approval request" : "Decisions waiting for people", selectedApprovalId ? "Who decided, and what is left." : "Approve or deny a request, and see who decided.", { id: "approvalsIntro" })}
     ${demoActor ? '<p class="banner">Demo sessions cannot decide approvals. Sign in with an authorized identity to review and record a decision.</p>' : !approvalActorAllowed ? '<p class="banner">Your identity can review these requests but cannot record approval decisions. An authorized approver, owner or auditor must decide.</p>' : ""}
@@ -1729,14 +1730,14 @@ async function renderApprovals(fromEvent = false) {
           </label>
           <label>
             <span class="muted">Status</span>
-            <select id="approvalStatus">${statusOptions.map((value) => `<option value="${value}"${approvalActivityState.status === value ? " selected" : ""}>${value ? plainCode(value) : "All"}</option>`).join("")}</select>
+            <select id="approvalStatus">${statusOptions.map((value) => `<option value="${value}"${approvalActivityState.status === value ? " selected" : ""}>${value ? approvalStatusLabel(value) : "All"}</option>`).join("")}</select>
           </label>
           <label>
-            <span class="muted">Action class</span>
+            <span class="muted">Approval rule</span>
             <select id="approvalActionClass">${actionClasses.map((value) => `<option value="${value}"${approvalActivityState.actionClass === value ? " selected" : ""}>${value ? plainCode(value) : "All"}</option>`).join("")}</select>
           </label>
           <label>
-            <span class="muted">Risk</span>
+            <span class="muted">Approval risk</span>
             <select id="approvalRiskTier">
               ${["", "low", "medium", "high", "critical"].map((value) => `<option value="${value}"${approvalActivityState.riskTier === value ? " selected" : ""}>${value || "All"}</option>`).join("")}
             </select>
@@ -1793,15 +1794,15 @@ async function renderApprovals(fromEvent = false) {
               : selectedApprovalId ? "" : `<a class="button secondary" href="./approvals?agent=${encodeURIComponent(row.agentId || agentId)}&approval=${encodeURIComponent(row.approvalRequestId)}">See the call to decide</a>`}
             <button class="danger" data-deny="${htmlEscape(row.approvalRequestId)}">Deny</button>
             ${a4Rows.includes(row) || a4.a4ProjectOf(row.intentId) || row.approvalRequestId.startsWith("a4gate_") ? "" : `<button class="secondary" data-sign="${htmlEscape(row.approvalRequestId)}" data-sign-approve="${offersApprove(row, false) ? "1" : "0"}" title="Record this decision with your electronic signature">Sign…</button>`}
-          </div>`;
+          </div><p class="action-error status-bad" data-appr-decision-error role="alert" hidden></p>`;
     }
     return approvalActorAllowed && row.status === "PENDING"
       ? '<p class="muted">Its record does not check out, so it cannot be decided here.</p>' : "";
   };
   const requestDetails = (row) => moreInfo("Request details", recordRows({
     approvalRequestId: row.approvalRequestId, agentId: row.agentId || agentId, intentId: row.intentId, toolName: row.toolName,
-    actionClass: row.actionClass, riskTier: row.riskTier, effectiveMode: row.effectiveMode, status: row.status,
-    quorum: `${Number(row.quorum?.received || 0)} of ${Number(row.quorum?.required || 0)} (${plainCode(row.quorum?.status || "PENDING")})`,
+    approvalRule: row.actionClass, approvalRisk: row.riskTier, effectiveMode: row.effectiveMode, status: approvalStatusLabel(row.status),
+    quorum: `${Number(row.quorum?.received || 0)} of ${Number(row.quorum?.required || 0)} (${approvalStatusLabel(row.quorum?.status || "PENDING")})`,
     decisions: row.decisions ? row.decisions.map((d) => `${d.username}: ${plainCode(d.decision)}${d.reason ? ` (${d.reason})` : ""}`) : Number(row.decisionCount || 0),
     createdTs: row.createdTs, expiresTs: row.expiresTs
   }, { record: false }));
@@ -1878,13 +1879,23 @@ async function renderApprovals(fromEvent = false) {
     body.querySelectorAll(`button[${attribute}]`).forEach((button) => {
       button.addEventListener("click", async () => {
         const id = button.getAttribute(attribute);
-        const reason = await askInline(button.closest("[data-agent]") ?? button, { label: `Reason for this ${label} (kept in the signed record)`, value: initialReason, submit: "Record decision" });
+        const holder = button.closest("[data-agent]");
+        const feedback = button.closest(".appr-actions").querySelector("[data-appr-decision-error]");
+        const showError = (message) => {
+          if (approvalsRedrawHeld) setStatus("");
+          feedback.hidden = false;
+          feedback.textContent = message;
+          feedback.scrollIntoView({ block: "nearest" });
+        };
+        feedback.hidden = true;
+        feedback.textContent = "";
+        const reason = await askInline(holder ?? button, { label: `Reason for this ${label} (kept in the signed record)`, value: initialReason, submit: "Record decision" });
         if (!reason) return redrawHeldApprovals();
         button.disabled = true;
+        approvalDecisionsInFlight += 1;
         try {
           // An agent project's engine request is decided through its project, bound to the digest it publishes; a
           // documentary gate (a4gate_…) or a request no project names now is decided on the project page.
-          const holder = button.closest("[data-agent]");
           const intentProject = a4.a4ProjectOf(holder?.getAttribute("data-intent"));
           const candidates = intentProject ? [intentProject]
             : a4Projects.filter((project) => project.agentId === holder?.getAttribute("data-agent")).map((project) => project.projectId);
@@ -1895,8 +1906,7 @@ async function renderApprovals(fromEvent = false) {
             return;
           }
           if (intentProject || id.startsWith("a4gate_")) {
-            setStatus(`This agent project request is decided on its project page (./a4Project?project=${encodeURIComponent(intentProject ?? candidates[0] ?? "")}); nothing was recorded here.`, true);
-            button.disabled = false;
+            showError(`This agent project request is decided on its project page (./a4Project?project=${encodeURIComponent(intentProject ?? candidates[0] ?? "")}); nothing was recorded here.`);
             return;
           }
           // Bound to the digest this row showed: a request that changed since refuses, and a signed-in decision counts
@@ -1905,7 +1915,9 @@ async function renderApprovals(fromEvent = false) {
           await apiPost(`/approvals/requests/${encodeURIComponent(id)}/decide`, { decision, reason, ...(reviewedDigest ? { expectedRequestDigestSha256: reviewedDigest } : {}) });
           await renderApprovals();
         } catch (error) {
-          setStatus(`${errText(error)} Refresh the approval before another decision; nothing was retried automatically.`, true);
+          showError(`${errText(error)} Refresh the approval before another decision; nothing was retried automatically.`);
+        } finally {
+          approvalDecisionsInFlight -= 1;
           button.disabled = false;
         }
       });
@@ -1914,7 +1926,7 @@ async function renderApprovals(fromEvent = false) {
   bindSignButtons(body, (done) => { void renderApprovals().then(() => setStatus(done)); }, redrawHeldApprovals); // HP-40: signing in the console (approvalSign.js)
   subscribeOrgSse((event) => {
     if (!String(event?.type || "").startsWith("APPROVAL_")) return;
-    if (approvalFormOpen()) return holdApprovalsRedraw();
+    if (approvalInteractionActive()) return holdApprovalsRedraw();
     void renderApprovals(true);
   });
 }
