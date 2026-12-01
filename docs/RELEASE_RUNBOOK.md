@@ -280,9 +280,10 @@ reads public endpoints only:
   the cumulative GitHub release asset downloads per release. It also runs every Monday for the weekly status.
 
 Each check is pass, fail or "not measured" (its endpoint could not be read); only all-pass is green, and a figure is
-never filled in. Copy the `post-publish-receipt` and `distribution-metrics` artifacts into
-`qualification/<YYYY-MM-DD>-release-<version>/`, and add the row to the Monday status. P0-40 adds the install smoke
-on clean machines to this workflow.
+never filled in. The verify job also installs that exact version from npm in a fresh prefix and requires the installed
+`amc --version` to match. Copy the `post-publish-receipt` and `distribution-metrics` artifacts into
+`qualification/<YYYY-MM-DD>-release-<version>/`, and add the row to the Monday status. For public probes after the
+site and API are deployed, follow the [after-deploy checklist](program/release-checklist.md#after-deploy).
 
 ---
 

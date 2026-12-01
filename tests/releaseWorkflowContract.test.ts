@@ -284,6 +284,11 @@ function postPublishContract(text: string, releaseName: string | undefined): str
   }
   const verify = workflow.jobs.verify;
   if (!verify || !runsOf(verify).some(run => run.includes("node scripts/check-published-release.mjs"))) failures.push("no job runs check-published-release.mjs");
+  if (!verify || !runsOf(verify).some(run =>
+    /npm install[^\n]*--registry=https:\/\/registry\.npmjs\.org[^\n]*"agent-maturity-compass@\$VERSION"/.test(run) &&
+    run.includes('mktemp -d') && run.includes('"$prefix/node_modules/.bin/amc" --version'))) {
+    failures.push("verify does not install and smoke-test the exact npm release in a fresh prefix");
+  }
   for (const guard of ["github.event.workflow_run.conclusion == 'success'", "github.event.workflow_run.event == 'push'",
     "github.event.workflow_run.head_repository.full_name == github.repository"]) {
     if (!verify?.if?.includes(guard)) failures.push(`verify does not require ${guard}`);
@@ -354,6 +359,8 @@ describe("release workflow contract (P0-34)", () => {
     expect(postPublish("on:\n", "on:\n  pull_request_target:\n")).toContain("post-publish triggers are pull_request_target, schedule, workflow_dispatch, workflow_run");
     expect(postPublish(/node scripts\/check-published-release\.mjs "\$VERSION"/, 'node scripts/check-published-release.mjs "${{ inputs.version }}"'))
       .toContain("verify: an expression is interpolated into a script");
+    expect(postPublish('"agent-maturity-compass@$VERSION"', '"agent-maturity-compass@latest"'))
+      .toContain("verify does not install and smoke-test the exact npm release in a fresh prefix");
 
     const ci = mutated("ci.yml", ciNotesContract);
     expect(ci(/\n\s+- name: Release notes claim words\n[^\n]*\n/, "\n")).toContain("CI does not check every release notes file for banned claim words");
