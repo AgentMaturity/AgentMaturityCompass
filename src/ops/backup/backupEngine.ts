@@ -181,11 +181,11 @@ function captureManifestSources(workspace: string, files: readonly string[]): No
 function replaceBackup(workspace: string, outFile: string, passphrase: string | null, existing: boolean, publish: () => void): void {
   assertStorageAdmission(workspace);
   if (!existing) return publish();
-  const prior = verifyBackup({ backupFile: outFile, passphrase: passphrase ?? "", trust: workspaceSelfTrust(workspace) });
+  const { verification: prior, files } = inspectBackup({ backupFile: outFile, passphrase: passphrase ?? "", trust: workspaceSelfTrust(workspace) });
   const root = realpathSync(workspace);
   let source: string[] | null = null;
   if (prior.ok && prior.manifest?.sourceWorkspaces && prior.manifest.workspace.pathHint === root
-    && !prior.manifest.files.some(file => file.path.toLowerCase().endsWith(".amcbackup"))) {
+    && files && ![...files].some(([path, { bytes }]) => path.toLowerCase().endsWith(".amcbackup") || (bytes[0] === 0x1f && bytes[1] === 0x8b))) {
     const declared = prior.manifest.sourceWorkspaces;
     try {
       const current = captureManifestSources(root, prior.manifest.files.map(file => file.path));

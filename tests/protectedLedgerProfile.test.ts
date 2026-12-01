@@ -272,6 +272,24 @@ it("enforces the signed union of nested workspace holds on real archive replacem
   expect(readFileSync(archive.outFile)).toEqual(foreignBytes);
 });
 
+it("refuses replacement when the prior archive contains an embedded backup without authenticated source provenance", () => {
+  const root = workspace(), source = workspace();
+  const nested = join(root, "extra");
+  mkdirSync(nested);
+  const inner = createBackup({ workspace: source, outFile: "inner.amcbackup" });
+  copyFileSync(inner.outFile, join(nested, "retained.data"));
+  const config = loadOpsPolicy(root);
+  config.opsPolicy.backups.includePaths.push("extra");
+  writeFileSync(opsPolicyPath(root), YAML.stringify(config));
+  signOpsPolicy(root);
+  const params = { workspace: root, outFile: "outer.amcbackup" };
+  const { outFile } = createBackup(params);
+  const original = readFileSync(outFile);
+  expect(printBackup(outFile).files.map(file => file.path)).toContain("extra/retained.data");
+  expect(() => createBackup(params)).toThrow(/unknown source/);
+  expect(readFileSync(outFile)).toEqual(original);
+});
+
 it("keeps real backup bytes out of cache and log retention regardless of the archive filename", () => {
   const root = workspace();
   const params = { workspace: root, outFile: "source.amcbackup" };
