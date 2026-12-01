@@ -9,7 +9,7 @@ import type Database from "better-sqlite3";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { KeyProvider, KeyRef } from "../../keys/provider.js";
-import { loadOpsPolicy } from "../../ops/policy.js";
+import { loadOpsPolicy, verifyOpsPolicySignature } from "../../ops/policy.js";
 import { buildRetentionProofIndex, listRetentionSegments } from "../../ops/retention/retentionArchive.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
@@ -19,7 +19,7 @@ import { openLedger } from "../ledger.js";
 import { verifySignedMigrationReceipt, writeSignedMigrationReceipt } from "../signedMigrationReceipt.js";
 import { getActiveDataKey, readDataKeyFile, rotateDataKey } from "./dataKeys.js";
 import { encryptField, hasSealedMetadata, inlinePayloadAad, isEncryptedField, openSealedMetadata, recomputeEventHash, sealMetadata } from "./ledgerCipher.js";
-import { pinProtectedLedger, protectedLedgerEnabled } from "./protectedProfile.js";
+import { hasProtectedLedgerMarker, protectedLedgerEnabled } from "./protectedProfile.js";
 import type { EvidenceEvent } from "../../types.js";
 import { isLegacyLedgerBlob, sealLegacyBlob } from "./legacyBlob.js";
 import { loadBlobPlaintext, maybeBlobIdFromPayloadPath } from "../../storage/blobs/blobStore.js";
@@ -52,13 +52,18 @@ export async function encryptExistingLedger(workspace: string, opts: { provider?
   receipt: EncryptionMigrationReceipt; receiptPath: string;
 }> {
   assertStorageAdmission(workspace);
-  if (protectedLedgerEnabled(workspace)) assertRetentionArchivesProtected(workspace);
-  const protectedLedger = pinProtectedLedger(workspace);
-  if (!protectedLedger && loadOpsPolicy(workspace).opsPolicy.encryption.ledgerEncryptionEnabled !== true) {
+  const protectedLedger = protectedLedgerEnabled(workspace);
+  if (protectedLedger) {
+    assertRetentionArchivesProtected(workspace);
+    if (!hasProtectedLedgerMarker(workspace) && !verifyOpsPolicySignature(workspace).valid) {
+      throw new Error("protected ledger requires a signed ops policy for activation");
+    }
+  } else if (loadOpsPolicy(workspace).opsPolicy.encryption.ledgerEncryptionEnabled !== true) {
     throw new Error("set opsPolicy.encryption.ledgerEncryptionEnabled: true (and re-sign the ops policy) before encrypting the ledger");
   }
   if (opts.rotateKey || readDataKeyFile(workspace) === null) await rotateDataKey(workspace, opts);
   const { keyVersion } = await getActiveDataKey(workspace, opts);
+  if (protectedLedgerEnabled(workspace) !== protectedLedger) throw new Error("protected ledger profile changed during key resolution; retry migration");
   const ledger = openLedger(workspace);
   try {
     const db = ledger.db;

@@ -32,6 +32,7 @@ import { COMMITTED_CURSOR_START, projectCommittedTail } from "../src/acp/acpComm
 import { writeRetentionSegment } from "../src/ops/retention/retentionArchive.js";
 import { registerEvidenceStoreCommands } from "../src/cli-evidence-store-commands.js";
 import { verifyBlobStore } from "../src/storage/blobs/blobVerify.js";
+import { KeyProviderError, type KeyProvider } from "../src/keys/provider.js";
 
 const canary = "G19 local canary: sensitive evidence";
 const roots: string[] = [];
@@ -310,6 +311,21 @@ it.each(["protected", "inline-only", "rotate-key"])("handles a signed plaintext 
   for (const path of ["protected-ledger", "ledger-encryption"]) {
     expect(existsSync(join(root, ".amc", path))).toBe(false);
   }
+});
+
+it("does not pin the protected profile when the provider refuses the first rotation", async () => {
+  const root = workspace();
+  policy(root, false);
+  record(root, "before-refused-rotation", true);
+  policy(root, true);
+  const refusal = new KeyProviderError("KEY_PROVIDER_KEY_REFUSED", "file", "fixture wrapping key refusal");
+  const provider: KeyProvider = { id: "file", describe: vi.fn(), sign: vi.fn(), wrapKey: vi.fn().mockRejectedValue(refusal) };
+  await expect(encryptExistingLedger(root, { rotateKey: true, provider })).rejects.toBe(refusal);
+  expect(provider.wrapKey).toHaveBeenCalledOnce();
+  expect(existsSync(join(root, ".amc", "protected-ledger"))).toBe(false);
+  expect(readDataKeyFile(root)).toBeNull();
+  policy(root, false);
+  expect(verifyLedgerIntegrity(root, { trust: workspaceSelfTrust(root) }).chain.errors).toEqual([]);
 });
 
 it("verifies a signed retention proof for a pruned encrypted inline payload", async () => {

@@ -32,9 +32,9 @@
   ],
   "sites": [
     {
-      "siteId": "src/ledger/encryption/encryptMigration.ts:112:1",
+      "siteId": "src/ledger/encryption/encryptMigration.ts:117:1",
       "path": "src/ledger/encryption/encryptMigration.ts",
-      "line": 112,
+      "line": 117,
       "call": "wal_checkpoint(TRUNCATE)",
       "category": "sqlite",
       "source": "db.pragma(\"wal_checkpoint(TRUNCATE)\")",
