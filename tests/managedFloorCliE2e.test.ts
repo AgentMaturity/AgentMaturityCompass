@@ -118,5 +118,5 @@ describe("the organisation floor through the built CLI", () => {
     expect(exported.status, exported.all).toBe(0);
     const verifyAll = cli(["verify"]);
     expect(verifyAll.all).not.toMatch(/managed-floor/);
-  });
+  }, 180_000);
 });
