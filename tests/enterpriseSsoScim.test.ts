@@ -378,6 +378,8 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
         method: "GET"
       });
       expect(login.status).toBe(302);
+      const oidcCookie = parseSetCookie(login.headers).split(";")[0] ?? "";
+      expect(oidcCookie).toContain("amc_oidc_state=");
       const providerRedirect = String(login.headers.location ?? "");
       expect(providerRedirect).toContain("/authorize");
 
@@ -391,7 +393,10 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
 
       const callback = await httpCall({
         url: callbackUrl,
-        method: "GET"
+        method: "GET",
+        headers: {
+          cookie: oidcCookie
+        }
       });
       expect(callback.status).toBe(302);
       const sessionCookie = parseSetCookie(callback.headers);
@@ -466,6 +471,7 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
         method: "GET"
       });
       expect(login.status).toBe(302);
+      const oidcCookie = parseSetCookie(login.headers).split(";")[0] ?? "";
       const authorize = await httpCall({
         url: String(login.headers.location ?? ""),
         method: "GET"
@@ -473,7 +479,10 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
       expect(authorize.status).toBe(302);
       const callback = await httpCall({
         url: String(authorize.headers.location ?? ""),
-        method: "GET"
+        method: "GET",
+        headers: {
+          cookie: oidcCookie
+        }
       });
       // P2-07 reports "OIDC email not verified", which the router answers 403 like a missing email.
       expect(callback.status).toBe(403);
@@ -525,18 +534,25 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
         method: "GET"
       });
       expect(login.status).toBe(302);
+      const oidcCookie1 = parseSetCookie(login.headers).split(";")[0] ?? "";
       const state = new URL(String(login.headers.location ?? "")).searchParams.get("state") ?? "";
       expect(state.length).toBeGreaterThan(0);
 
       const wrongState = await httpCall({
         url: `http://127.0.0.1:${routerPort}/host/api/auth/oidc/oidcsec/callback?code=badnonce&state=wrongstate`,
-        method: "GET"
+        method: "GET",
+        headers: {
+          cookie: oidcCookie1
+        }
       });
       expect(wrongState.status).toBe(400);
 
       const badNonce = await httpCall({
         url: `http://127.0.0.1:${routerPort}/host/api/auth/oidc/oidcsec/callback?code=badnonce&state=${encodeURIComponent(state)}`,
-        method: "GET"
+        method: "GET",
+        headers: {
+          cookie: oidcCookie1
+        }
       });
       expect(badNonce.status).toBe(401);
 
@@ -544,10 +560,14 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
         url: `http://127.0.0.1:${routerPort}/host/api/auth/oidc/oidcsec/login`,
         method: "GET"
       });
+      const oidcCookie2 = parseSetCookie(login2.headers).split(";")[0] ?? "";
       const state2 = new URL(String(login2.headers.location ?? "")).searchParams.get("state") ?? "";
       const badSig = await httpCall({
         url: `http://127.0.0.1:${routerPort}/host/api/auth/oidc/oidcsec/callback?code=badsig&state=${encodeURIComponent(state2)}`,
-        method: "GET"
+        method: "GET",
+        headers: {
+          cookie: oidcCookie2
+        }
       });
       expect(badSig.status).toBe(401);
 
@@ -555,10 +575,14 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
         url: `http://127.0.0.1:${routerPort}/host/api/auth/oidc/oidcsec/login`,
         method: "GET"
       });
+      const oidcCookie3 = parseSetCookie(login3.headers).split(";")[0] ?? "";
       const state3 = new URL(String(login3.headers.location ?? "")).searchParams.get("state") ?? "";
       const noEmail = await httpCall({
         url: `http://127.0.0.1:${routerPort}/host/api/auth/oidc/oidcsec/callback?code=noemail&state=${encodeURIComponent(state3)}`,
-        method: "GET"
+        method: "GET",
+        headers: {
+          cookie: oidcCookie3
+        }
       });
       expect([401, 403]).toContain(noEmail.status);
     } finally {
