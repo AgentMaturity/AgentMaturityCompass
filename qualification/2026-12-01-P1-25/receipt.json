@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "key": "P1-25",
+  "date": "2026-12-01",
+  "commit": "8de97e3c24ff0f4b636a0f99b1553064b150cf59",
+  "branch": "rtd/p1-25-tsa-lifecycle",
+  "node": "v22.23.5",
+  "pnpm": "10.33.0",
+  "os": "Ubuntu 22.04.5 LTS",
+  "arch": "x64",
+  "commands": [
+    { "cmd": "pnpm run build", "exit": 0, "durationMs": 101743 },
+    { "cmd": "npm run typecheck", "exit": 0, "durationMs": 97345 },
+    { "cmd": "npm run typecheck:tests", "exit": 0, "durationMs": 152373 },
+    { "cmd": "npm run lint", "exit": 0, "durationMs": 13560 },
+    { "cmd": "npx vitest run tests/time tests/keys/asyncCheckpointNote.test.ts tests/residency/tsaClient.test.ts", "exit": 0, "durationMs": 50861 },
+    { "cmd": "npx vitest run tests/esign", "exit": 0, "durationMs": 75418 },
+    { "cmd": "npm run check:counts", "exit": 0, "durationMs": 5505 },
+    { "cmd": "npm run check:docs-drift", "exit": 0, "durationMs": 1623 },
+    { "cmd": "npm run check:architecture-boundaries", "exit": 0, "durationMs": 8866 },
+    { "cmd": "npm run check:freeze", "exit": 0, "durationMs": 9869 },
+    { "cmd": "npm run check:clean-source", "exit": 0, "durationMs": 146044 }
+  ],
+  "tests": { "total": 139, "passed": 139, "failed": 0, "skipped": 0 },
+  "artifacts": [
+    { "path": "observations.json", "sha256": "27ce15284b2a8cf7d56f64520fc779338df237a3e7f974976a59dab604ae25c0" },
+    { "path": "mutation.txt", "sha256": "7b89972b8f7647bc32899fb18962f2fbdab542abc8ce1bc28d97c205ed555bfe" }
+  ],
+  "notes": "OpenSSL 3.0.2; loopback only. Totals combine the two targeted Vitest runs, not the full suite. The clean-source check performed the frozen install and build in a separate clone of the production implementation commit a07de7e2adb7b581471c34d320a512e987bbbcfb; the tested commit above adds only a test evidence-output correction. See mutation.txt for the expected failing red and mutation runs. No hosted CI or public evidence."
+}
