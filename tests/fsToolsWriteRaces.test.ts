@@ -103,7 +103,7 @@ describe("filesystem commit freshness", () => {
     expect(readFileSync(f.path, "utf8")).toBe("original\n");
   });
 
-  it("refuses a file created between the absence check and exclusive open", async () => {
+  it("refuses a file created between the absence check and publication", async () => {
     const f = fixture((workspace) => ({ at: /^0:commit$/, action: `fs.writeFileSync(${JSON.stringify(join(workspace, "file.txt"))}, "created by another writer\\n");` }));
     const outcome = await f.run("fs.write", { path: "file.txt", content: "must not overwrite\n" });
     expect(f.hook!.fired()).toBe("0:commit");

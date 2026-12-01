@@ -64,6 +64,43 @@ describe("writeFileAtomicSync", () => {
     expect(readdirSync(dir)).toEqual(["a.txt"]);
   });
 
+  it("keeps a create-only destination absent until the complete file is ready to publish", () => {
+    const dir = workspace();
+    const target = join(dir, "new.txt");
+    const sync = fs.fsyncSync;
+    const flushed = vi.spyOn(fs, "fsyncSync").mockImplementation(sync);
+    const beforeCommit = vi.fn(() => {
+      expect(fs.existsSync(target)).toBe(false);
+      expect(flushed).toHaveBeenCalledTimes(1);
+      const [temp] = leftovers(dir);
+      expect(readFileSync(join(dir, temp!), "utf8")).toBe("complete");
+    });
+    writeFileAtomicSync(target, "complete", { createOnly: true, beforeCommit });
+    expect(beforeCommit).toHaveBeenCalledOnce();
+    expect(readFileSync(target, "utf8")).toBe("complete");
+    expect(leftovers(dir)).toEqual([]);
+  });
+
+  it("leaves a destination that appeared at commit intact", () => {
+    const dir = workspace();
+    const target = join(dir, "new.txt");
+    expect(() => writeFileAtomicSync(target, "ours", { createOnly: true, beforeCommit: () => {
+      writeFileSync(target, "theirs");
+    } })).toThrow(expect.objectContaining({ code: "EEXIST" }));
+    expect(readFileSync(target, "utf8")).toBe("theirs");
+    expect(leftovers(dir)).toEqual([]);
+  });
+
+  it("refuses to publish a create on a filesystem without hard links", () => {
+    const dir = workspace();
+    const target = join(dir, "new.txt");
+    vi.spyOn(fs, "linkSync").mockImplementation(() => {
+      throw Object.assign(new Error("hard links unavailable"), { code: "ENOTSUP" });
+    });
+    expect(() => writeFileAtomicSync(target, "complete", { createOnly: true })).toThrow("hard links unavailable");
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
   it("leaves the original byte-identical and removes the temp file when the rename fails", () => {
     const dir = workspace();
     const target = join(dir, "a.txt");
@@ -149,10 +186,7 @@ it.each([false, true])("cleans up only its own failed exclusive create (competin
   const write = fs.writeFileSync;
   vi.spyOn(fs, "writeFileSync").mockImplementation((file, data, options) => {
     if (typeof file === "number") {
-      if (replaced) {
-        fs.unlinkSync(target);
-        write(target, "competing replacement");
-      }
+      if (replaced) write(target, "competing replacement");
       throw new Error("create write failed");
     }
     write(file, data, options);
