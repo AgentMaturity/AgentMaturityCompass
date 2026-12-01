@@ -9,8 +9,7 @@ import { pathToFileURL } from "node:url";
 import { prohibitedTruthClaims } from "./docs-drift-check.mjs";
 import { isEntrypoint } from "./lib/entrypoint.mjs";
 
-// D-04 (licences) is not recorded yet, so the spec ships under the repository licence (LICENSE: MIT). When Sid
-// records D-04, change this line and run --write; option A would make it CC-BY-4.0.
+// The spec ships under the repository licence (LICENSE: MIT), matching code, schemas and catalog.
 export const SPEC_LICENCE = "MIT";
 export const SPEC_LICENCE_LINE = `<!-- SPDX-License-Identifier: ${SPEC_LICENCE} -->`;
 export const REGION_NAMES = ["levels", "claim-kinds", "banned-wording", "schema-ids", "receipt-states"];

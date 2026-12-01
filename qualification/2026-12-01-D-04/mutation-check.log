@@ -1,0 +1,127 @@
+
+ RUN  v4.1.12 /home/ubuntu/repos/AgentMaturityCompass
+
+ ❯ tests/spec/specWording.test.ts (7 tests | 1 failed) 43ms
+     × first-party manifests, Core Spec, and catalog licence statements agree on MIT (G6) 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/spec/specWording.test.ts > AMC Core Spec wording (P1-30) > first-party manifests, Core Spec, and catalog licence statements agree on MIT (G6)
+AssertionError: platform/python/pyproject.toml: expected '[build-system]\nrequires = ["hatchlin…' to match /license\s*=\s*\{\s*text\s*=\s*"MIT"\s…/
+
+- Expected:
+/license\s*=\s*\{\s*text\s*=\s*"MIT"\s*\}/
+
++ Received:
+"[build-system]
+requires = [\"hatchling\"]
+build-backend = \"hatchling.build\"
+
+[project]
+name = \"amc-platform\"
+version = \"2.0.0\"
+description = \"Agent Maturity Compass — Full Trust & Safety Platform for Agent Systems\"
+readme = \"README.md\"
+requires-python = \">=3.11\"
+license = { text = \"Proprietary\" }
+authors = [{ name = \"AMC\", email = \"platform@agentmaturitycompass.com\" }]
+
+dependencies = [
+    # Core
+    \"fastapi>=0.110.0\",
+    \"uvicorn[standard]>=0.29.0\",
+    \"pydantic>=2.6.0\",
+    \"pydantic-settings>=2.2.0\",
+    # Async
+    \"httpx>=0.27.0\",
+    \"anyio>=4.3.0\",
+    # Crypto / signing
+    \"cryptography>=42.0.0\",
+    \"python-jose[cryptography]>=3.3.0\",
+    # NOTE: the LLM, PII and SBOM packages below were declared but never
+    # imported anywhere in amc/ — every classifier, DLP scan and SBOM path is
+    # regex, keyword or hash based. Declaring them made the install pull LLM
+    # SDKs and PII engines the code does not use, and implied capabilities that
+    # are not there. Moved to an optional extra so an install stays honest.
+    # Storage
+    \"sqlalchemy[asyncio]>=2.0.0\",
+    \"aiosqlite>=0.20.0\",
+    # Observability
+    \"structlog>=24.1.0\",
+    # CLI
+    \"typer[all]>=0.12.0\",
+    \"rich>=13.7.0\",
+    # Web UI
+    \"jinja2>=3.1.0\",
+]
+
+[project.optional-dependencies]
+# Reserved for a future implementation that actually uses these. Nothing in
+# amc/ imports them today; see the note in [project.dependencies].
+unused-reserved = [
+    \"anthropic>=0.25.0\",
+    \"openai>=1.14.0\",
+    \"detect-secrets>=1.4.0\",
+    \"presidio-analyzer>=2.2.354\",
+    \"presidio-anonymizer>=2.2.354\",
+    \"cyclonedx-bom>=4.4.0\",
+    \"opentelemetry-api>=1.24.0\",
+    \"opentelemetry-sdk>=1.24.0\",
+]
+
+dev = [
+    \"pytest>=8.1.0\",
+    \"pytest-asyncio>=0.23.0\",
+    \"pytest-cov>=5.0.0\",
+    \"httpx>=0.27.0\",
+    \"ruff>=0.4.0\",
+    \"mypy>=1.9.0\",
+]
+docker = [
+    \"docker>=7.0.0\",
+]
+vault = [
+    \"hvac>=2.1.0\",         # HashiCorp Vault
+    \"boto3>=1.34.0\",       # AWS Secrets Manager
+]
+
+[project.scripts]
+# NOT `amc`. That name belongs to the npm CLI, and a pip install of this package
+# shadowing it is how a client that spawns `amc` silently drives the wrong
+# binary — the failure surfaces as a protocol error, not as a name clash.
+amc-platform = \"amc.cli:app\"
+amc-server = \"amc.api.main:run\"
+
+[tool.ruff]
+target-version = \"py311\"
+line-length = 100
+select = [\"E\", \"W\", \"F\", \"I\", \"B\", \"C4\", \"UP\"]
+
+[tool.mypy]
+python_version = \"3.11\"
+strict = true
+
+[tool.pytest.ini_options]
+asyncio_mode = \"auto\"
+testpaths = [\"tests\"]
+
+[tool.hatch.build.targets.wheel]
+packages = [\"amc\"]
+"
+
+ ❯ tests/spec/specWording.test.ts:117:26
+    115|     for (const path of tomlManifests) {
+    116|       const text = readFileSync(resolve(root, path), "utf8");
+    117|       expect(text, path).toMatch(/license\s*=\s*\{\s*text\s*=\s*"MIT"\…
+       |                          ^
+    118|       expect(text, path).not.toMatch(/license\s*=\s*\{\s*text\s*=\s*"P…
+    119|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 passed (7)
+   Start at  14:23:07
+   Duration  233ms (transform 54ms, setup 49ms, import 9ms, tests 43ms, environment 0ms)
+

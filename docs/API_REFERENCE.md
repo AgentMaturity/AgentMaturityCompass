@@ -393,7 +393,7 @@ AMC provides 1,379 public CLI command paths in the live command inventory.
 | 374 | `amc domain` | Domain-specific architecture and compliance operations |
 | 375 | `amc domain apply` | Apply domain-specific guardrails and industry pack rules to an agent |
 | 376 | `amc domain assess` | Run full domain assessment (not evaluated without evidence; --example shows labelled synthetic output) |
-| 377 | `amc domain assurance` | Run domain-specific assurance packs (no agent is invoked; --example grades a canned reply) |
+| 377 | `amc domain assurance` | Preview domain assurance packs without running an agent |
 | 378 | `amc domain conformance` | Check a station's derived requirements against sealed, fresh evidence; writes a sealed run (evidence of conformity) |
 | 379 | `amc domain gaps` | Show compliance gaps for an agent and domain (not evaluated without evidence) |
 | 380 | `amc domain list` | List all 7 domains with metadata |
@@ -4511,7 +4511,7 @@ Alias: `amc sector assess`
 
 #### `amc domain assurance`
 
-Run domain-specific assurance packs (no agent is invoked; --example grades a canned reply)
+Preview domain assurance packs without running an agent
 
 Alias: `amc sector assurance`
 
