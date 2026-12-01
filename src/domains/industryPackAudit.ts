@@ -62,6 +62,7 @@ const CONTROL_STATUS_TEXT: Record<ControlStatus, string> = {
 export interface CrosswalkEntry {
   framework: AuditFramework;
   control: string;
+  applicability?: "unresolved";
 }
 
 export type { AuditRemediation, AuditDeepQuestion } from "./industryPackAuditControls.js";
@@ -191,6 +192,7 @@ export interface IndustryPackAudit {
   stationId: string;
   riskTier: string;
   euAIActClassification: string;
+  euAIActApplicability?: "unresolved";
   generatedAt: string;
   overall: {
     /** Self-reported score; null until every control is answered. */
@@ -206,7 +208,7 @@ export interface IndustryPackAudit {
     adequateCount: number;
     gapCount: number;
   };
-  frameworkCoverage: Array<{ framework: AuditFramework; controls: number }>;
+  frameworkCoverage: Array<{ framework: AuditFramework; controls: number; status?: "not_evaluated" }>;
   /** Absent from receipts older than /5. */
   currency: AuditCurrency;
   /** /5 (P1-42): the pack's questions are AI-drafted, experimental content; absent from older receipts. */
@@ -283,7 +285,7 @@ function crosswalkForQuestion(q: IndustryPackQuestion): CrosswalkEntry[] {
   if (sectorRef) {
     entries.push({ framework: "Sector", control: sectorRef });
   }
-  return entries;
+  return entries.map((entry) => ({ ...entry, applicability: "unresolved" }));
 }
 
 function levelStatus(level: number | null): ControlStatus {
@@ -359,7 +361,7 @@ export function buildIndustryPackAudit(input: BuildIndustryPackAuditInput): Indu
     }
   }
   const frameworkCoverage = [...coverage.entries()]
-    .map(([framework, count]) => ({ framework, controls: count }))
+    .map(([framework, count]) => ({ framework, controls: count, status: "not_evaluated" as const }))
     .sort((a, b) => a.framework.localeCompare(b.framework));
 
   const body = {
@@ -369,6 +371,7 @@ export function buildIndustryPackAudit(input: BuildIndustryPackAuditInput): Indu
     stationId: pack.stationId,
     riskTier: pack.riskTier,
     euAIActClassification: pack.euAIActClassification,
+    euAIActApplicability: "unresolved" as const,
     generatedAt: new Date(now).toISOString(),
     overall: {
       ...assessed,
@@ -543,6 +546,7 @@ export function renderIndustryPackAuditMarkdown(audit: IndustryPackAudit): strin
   lines.push("");
   lines.push(`- Pack: \`${audit.packId}\` · Station: ${audit.stationId} · Risk tier: ${audit.riskTier}`);
   lines.push(`- EU AI Act classification: ${audit.euAIActClassification}`);
+  lines.push("- EU AI Act applicability: unresolved (classification text is advisory).");
   lines.push(`- Generated: ${audit.generatedAt}`);
   if (audit.contentStatus) lines.push(`- Content: ${audit.contentStatus}. ${QUESTIONNAIRE_NOTICE}`);
   const overall = audit.overall;
@@ -556,8 +560,9 @@ export function renderIndustryPackAuditMarkdown(audit: IndustryPackAudit): strin
     : `- Checksum only — not signed (\`sha256:${audit.receiptHash}\`)`);
   lines.push("");
   lines.push("## Framework coverage");
+  lines.push("Unresolved crosswalks are informational only. Counts are references, not evaluated controls or compliance coverage.");
   lines.push("");
-  lines.push("| Framework | Controls mapped |");
+  lines.push("| Framework | Control references |");
   lines.push("|---|---|");
   for (const f of audit.frameworkCoverage) {
     lines.push(`| ${f.framework} | ${f.controls} |`);

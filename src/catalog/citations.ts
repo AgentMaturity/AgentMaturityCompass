@@ -43,6 +43,10 @@ const futureClauseOf = (c: Citation, e: RegulatoryRegisterEntry): boolean =>
   c.statusType === "binding-future" && (e.status === "in-force" || e.status === "partially-applicable") && e.bindingForce === "binding"
   && c.complianceDueDate !== null;
 
+export function citationDuePassed(c: Citation, asOf: string): boolean {
+  return c.statusType === "binding-future" && c.superseded === null && c.complianceDueDate !== null && c.complianceDueDate <= asOf;
+}
+
 const DAY_MS = 86_400_000;
 const isReviewedContent = (support: SupportLevel) => support === "reviewed" || support === "qualified";
 
@@ -83,6 +87,9 @@ export function validateCitation(c: Citation, ctx: CitationContext): CatalogIssu
   }
 
   if (c.superseded === null) {
+    if (c.statusType === "binding-now" && c.effectiveDate !== null && c.effectiveDate > ctx.asOf) {
+      add("CAT_CITATION_NOT_EFFECTIVE", "effectiveDate", `not effective until ${c.effectiveDate}; cannot cite as binding now`);
+    }
     for (const s of SUPERSEDED_INSTRUMENTS) {
       if (s.pattern.test(c.instrument) || s.pattern.test(c.clause)) {
         add("CAT_CITATION_SUPERSEDED", "instrument", `cites ${s.id}, superseded by ${s.replacement}; cite the successor or set superseded`);

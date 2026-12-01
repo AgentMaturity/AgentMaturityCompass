@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main, RULES } from "../../scripts/check-citations.mjs";
+import { frameworkDisposition, inventoryLock, inventoryProblems } from "../../scripts/check-citation-inventory.mjs";
+import { FRAMEWORK_REFERENCE_TABLES } from "../../src/compliance/citations/frameworkIds.js";
 import { CITATION_RULES } from "../../src/compliance/citations/lint.js";
 
 type Finding = { rule: string; file: string; location: string; message: string; zeroTolerance: boolean };
@@ -101,5 +103,34 @@ describe("check-citations CLI", () => {
     const summary = JSON.parse(text);
     expect(summary).toMatchObject({ ok: true, errors: 0, ratcheted: 1, baseline: 1 });
     expect(summary.rules.CIT004).toMatchObject({ findings: 1, baseline: 1 });
+  });
+});
+
+describe("release citation inventory", () => {
+  const candidate = {
+    surface: "station-classification", id: "example", assertion: "Annex III", status: "unresolved", reason: "Advisory",
+  };
+  const locked = inventoryLock([candidate]);
+
+  it("rejects a new known-surface assertion or changed text at the same ID", () => {
+    expect(inventoryProblems([candidate], locked)).toEqual([]);
+    expect(inventoryProblems([candidate, { ...candidate, id: "new-pack" }], locked)).toHaveLength(1);
+    expect(inventoryProblems([{ ...candidate, assertion: "Unsupported provision" }], locked)).toHaveLength(1);
+    expect(inventoryProblems([], locked)).toHaveLength(1);
+  });
+
+  it("rejects duplicate assertion identity and an unregistered surface", () => {
+    expect(() => inventoryLock([candidate, candidate])).toThrow("duplicate citation assertion");
+    expect(inventoryProblems([candidate, { ...candidate, surface: "new-export" }], locked)).toHaveLength(1);
+  });
+
+  it("does not resolve a known identifier with the wrong meaning, or an unsupported identifier", () => {
+    const table = FRAMEWORK_REFERENCE_TABLES.nistAiRmf;
+    expect(table.entries.some(({ id }) => id === "MAP 3.4")).toBe(true);
+    expect(frameworkDisposition(table, "nist-ai-rmf", "MAP 3.4", "documentation & transparency")).toMatchObject({ status: "unresolved" });
+    expect(frameworkDisposition(table, "nist-ai-rmf", "MAP 999.1", "Unknown")).toMatchObject({ status: "unresolved" });
+    expect(frameworkDisposition(table, "nist-ai-rmf", "GOVERN 1.1",
+      "legal and regulatory requirements involving AI are understood, managed, and documented"))
+      .toMatchObject({ status: "resolved", record: { id: "GOVERN 1.1", sourceSha256: table.source?.sha256 } });
   });
 });
