@@ -3013,11 +3013,13 @@ async function renderRuntimeRuns() {
   const currentRun = () => document.getElementById("runtimeRunId")?.value || latest?.runId || "";
   const currentStage = () => document.getElementById("runtimeStage")?.value || "gateway.connected";
   onAction(document.getElementById("runtimeCreateBtn"), "click", async () => {
+    const runId = document.getElementById("runtimeRunId").value.trim();
+    if (!runId) throw new Error("Enter a run name to create a run.");
     const created = apiPayload(await apiPost("/api/v1/runtime/runs", {
       agentId,
-      runId: currentRun(),
+      runId,
       source: "studio",
-      stage: currentStage()
+      stage: document.getElementById("runtimeStage").value.trim() || "gateway.connected"
     }));
     showResult(out, created);
     await renderRuntimeRuns();

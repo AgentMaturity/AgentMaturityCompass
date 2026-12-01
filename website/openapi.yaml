@@ -8285,6 +8285,8 @@ paths:
       responses:
         '201':
           description: Runtime run created
+        '409':
+          description: A runtime run with the supplied ID already exists for this agent
 
   /v1/runtime/runs/{runId}:
     get:
