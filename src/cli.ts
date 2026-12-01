@@ -2096,6 +2096,10 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     chalk.level = 0;
   }
   const path = commandPath(actionCommand);
+  const scopedStorage = /^(evidence-stores (parity|backfill|cutover)|retention (status|run|verify))$/.test(path);
+  const explicitWorkspace = actionCommand.opts<{ workspace?: string }>().workspace;
+  if (scopedStorage && !explicitWorkspace?.trim()) throw new Error("--workspace is required");
+  const workspace = scopedStorage ? resolve(explicitWorkspace!) : process.cwd();
   if (/^(?:session search$|vault dsar (?!submit$|status$|list$|complete$))/.test(path) && !interactiveOperator({ workspace: process.cwd() }).ok) return;
   // Commands that read a workspace and would otherwise report its missing files as failures, or ask for a passphrase.
   // CLI-16: verify read a missing ledger as "FAILED", user init as "Vault locked", connect threw a raw "Gateway config not found".
@@ -2103,16 +2107,16 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     console.error(chalk.red(workspaceInitHint(process.cwd(), "No AMC workspace here (no .amc directory).")));
     process.exit(1);
   }
-  if (path.length > 0) assertOwnerMode(process.cwd(), path);
+  if (path.length > 0) assertOwnerMode(workspace, path);
   if ((path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run)
     || (path === "integrations test" && actionCommand.opts<{ dryRun?: boolean }>().dryRun)) return;
   // B1: AMC_VAULT_PASSPHRASE_FILE opens the vault as AMC_VAULT_PASSPHRASE does (that wins); up, bootstrap, host bootstrap, studio start and doctor read it themselves. `mcp serve` never holds the vault; `mcp add`/`mcp sign` sign like `tools sign`.
-  if (!/^(up|mcp serve|connect hooks forward|bootstrap|host bootstrap|studio start|doctor)( |$)/.test(path)) unlockWithPassphraseFile(process.cwd());
+  if (!/^(up|mcp serve|connect hooks forward|bootstrap|host bootstrap|studio start|doctor)( |$)/.test(path)) unlockWithPassphraseFile(workspace);
   // B2: `amc up` reads it itself (--no-remember); the agent host's MCP server and hook forwarder never hold the vault.
   // LIVE-VAULT-01: the unlock is for an interactive operator only, and a governance command then confirms it.
-  if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) { unlockWithRememberedPassphrase(process.cwd()); await confirmRememberedUnlock(process.cwd(), path); }
+  if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) { unlockWithRememberedPassphrase(workspace); await confirmRememberedUnlock(workspace, path); }
   // A signing command asks an interactive operator for the passphrase rather than refusing (agents and pipes keep the refusal).
-  if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) await askToUnlockForSigning(process.cwd(), path);
+  if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) await askToUnlockForSigning(workspace, path);
 });
 installClaimLabelHooks(program);
 
@@ -9179,24 +9183,27 @@ blobs
 retention
   .command("status")
   .description("Show retention/archive status")
-  .action(() => {
-    console.log(JSON.stringify(retentionStatusCli(process.cwd()), null, 2));
+  .requiredOption("--workspace <dir>", "owning workspace")
+  .action(({ workspace }: { workspace: string }) => {
+    console.log(JSON.stringify(retentionStatusCli(workspace), null, 2));
   });
 
 retention
   .command("run")
   .description("Run archival + payload prune lifecycle")
+  .requiredOption("--workspace <dir>", "owning workspace")
   .option("--dry-run", "simulate without modifying data", false)
-  .action(async (opts: { dryRun: boolean }) => {
-    const result = await retentionRunCliAsync(process.cwd(), opts.dryRun);
+  .action(async (opts: { workspace: string; dryRun: boolean }) => {
+    const result = await retentionRunCliAsync(opts.workspace, opts.dryRun);
     console.log(JSON.stringify(result, null, 2));
   });
 
 retention
   .command("verify")
   .description("Verify archive manifests/signatures and ledger continuity")
-  .action(async () => {
-    const result = await retentionVerifyCli(process.cwd());
+  .requiredOption("--workspace <dir>", "owning workspace")
+  .action(async ({ workspace }: { workspace: string }) => {
+    const result = await retentionVerifyCli(workspace);
     if (result.ok) {
       console.log(chalk.green(`Retention verification PASSED (${result.segmentCount} segments)`));
       return;

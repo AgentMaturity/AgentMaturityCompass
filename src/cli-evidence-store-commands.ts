@@ -52,14 +52,14 @@ export function registerEvidenceStoreCommands(program: Command): void {
   stores
     .command("parity")
     .description("Compare the legacy guard-event store against the consolidated one")
+    .requiredOption("--workspace <dir>", "owning workspace")
     .option("--json", "Output as JSON")
-    .action(async (opts: { json?: boolean }) => {
+    .action(async (opts: { workspace: string; json?: boolean }) => {
       const { compareGuardEventStores, currentStage } = await import(
         "./storage/consolidation/guardEventConsolidation.js"
       );
-      const workspace = process.cwd();
-      const legacyDbPath =
-        process.env.AMC_GUARD_EVENTS_DB_PATH ?? join(workspace, ".amc", "guard_events.sqlite");
+      const { workspace } = opts;
+      const legacyDbPath = join(workspace, ".amc", "guard_events.sqlite");
       const comparison = compareGuardEventStores({ workspace, legacyDbPath });
       if (opts.json) {
         console.log(JSON.stringify({ stage: currentStage(workspace), ...comparison }, null, 2));
@@ -190,10 +190,11 @@ export function registerEvidenceStoreCommands(program: Command): void {
   stores
     .command("cutover")
     .description("Move this workspace's guard events to evidence.sqlite, only when parity is identical (P2-09)")
-    .action(async () => {
+    .requiredOption("--workspace <dir>", "owning workspace")
+    .action(async ({ workspace }: { workspace: string }) => {
       const { cutOverGuardEvents, guardEventStagePath } = await import("./storage/consolidation/guardEventConsolidation.js");
-      const workspace = process.cwd();
-      const legacyDbPath = process.env.AMC_GUARD_EVENTS_DB_PATH ?? join(workspace, ".amc", "guard_events.sqlite");
+      const { protectedLedgerEnabled } = await import("./ledger/encryption/protectedProfile.js");
+      const legacyDbPath = join(workspace, ".amc", "guard_events.sqlite");
       const { cutOver, comparison } = cutOverGuardEvents({ workspace, legacyDbPath });
       if (!cutOver) {
         console.log(chalk.red("Cutover refused: the stores differ. Run amc evidence-stores parity, then backfill if rows are missing."));
@@ -201,19 +202,20 @@ export function registerEvidenceStoreCommands(program: Command): void {
         return;
       }
       console.log(chalk.green(`Cut over at ${comparison.legacyRows} identical row(s). Guard events now read and write evidence.sqlite.`));
-      console.log(chalk.gray(`The legacy file is untouched. To revert, delete ${guardEventStagePath(workspace)} or set AMC_GUARD_EVENTS_STAGE=DUAL_WRITE.`));
+      console.log(chalk.gray(protectedLedgerEnabled(workspace)
+        ? `Signed protected cutover: ${guardEventStagePath(workspace)}. Preserve the untouched legacy copy under the hold-aware runbook; plaintext rollback is disabled.`
+        : `The legacy file is untouched. To revert, delete ${guardEventStagePath(workspace)} or set AMC_GUARD_EVENTS_STAGE=DUAL_WRITE.`));
     });
 
   stores
     .command("backfill")
     .description("Copy guard events written before dual-write into evidence.sqlite")
-    .action(async () => {
+    .requiredOption("--workspace <dir>", "owning workspace")
+    .action(async ({ workspace }: { workspace: string }) => {
       const { backfillGuardEvents, compareGuardEventStores } = await import(
         "./storage/consolidation/guardEventConsolidation.js"
       );
-      const workspace = process.cwd();
-      const legacyDbPath =
-        process.env.AMC_GUARD_EVENTS_DB_PATH ?? join(workspace, ".amc", "guard_events.sqlite");
+      const legacyDbPath = join(workspace, ".amc", "guard_events.sqlite");
       // Additive and idempotent: it inserts what is absent, rewrites nothing,
       // and never touches the legacy file.
       const { copied } = backfillGuardEvents({ workspace, legacyDbPath });

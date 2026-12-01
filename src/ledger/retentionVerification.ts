@@ -15,7 +15,7 @@ import { loadBlobMetadata, loadBlobPlaintext } from "../storage/blobs/blobStore.
 import { loadCurrentBlobKey, readBlobKeyMaterial, VaultLockedError, verifyBlobCurrentKeySignature } from "../storage/blobs/blobKeys.js";
 import type { RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import type { EvidenceEvent } from "../types.js";
-import { inlinePlaintextOrNull, isEncryptedField } from "./encryption/ledgerCipher.js";
+import { hasSealedMetadata, inlinePlaintextOrNull, isEncryptedField, openSealedMetadata } from "./encryption/ledgerCipher.js";
 import { protectedLedgerEnabled } from "./encryption/protectedProfile.js";
 
 export function verifyEvidencePayload(
@@ -121,6 +121,7 @@ function blobKeyOutOfReach(workspace: string, payloadPath: string, payloadSha256
 
 function verifyArchivedEventRetentionProof(
   event: EvidenceEvent,
+  workspace: string,
   errors: string[],
   retentionProofs?: RetentionProofIndex
 ): EvidenceEvent | null {
@@ -169,6 +170,13 @@ function verifyArchivedEventRetentionProof(
   ];
   for (const field of immutableFields) {
     if ((event[field] ?? null) !== (original[field] ?? null)) {
+      try {
+        if (field === "meta_json" && hasSealedMetadata(event.meta_json) && !hasSealedMetadata(original.meta_json)
+          && openSealedMetadata(workspace, event.id, event.meta_json) === original.meta_json) continue;
+        if (field === "canonical_payload_inline" && isEncryptedField(event.canonical_payload_inline)
+          && typeof original.canonical_payload_inline === "string" && !isEncryptedField(original.canonical_payload_inline)
+          && inlinePlaintextOrNull(workspace, event.id, event.canonical_payload_inline) === original.canonical_payload_inline) continue;
+      } catch { /* An unverified migration preimage is still a mismatch. */ }
       errors.push(`Event ${event.id} archived ${field} mismatch`);
     }
   }
@@ -184,7 +192,7 @@ function verifyEventRetentionState(
   errors: string[],
   retentionProofs?: RetentionProofIndex
 ): void {
-  const original = verifyArchivedEventRetentionProof(event, errors, retentionProofs);
+  const original = verifyArchivedEventRetentionProof(event, workspace, errors, retentionProofs);
   const prunedState = event.payload_pruned ?? 0;
   if (prunedState === 0) {
     if (event.payload_pruned_ts != null) {
@@ -208,8 +216,14 @@ function verifyEventRetentionState(
 
   const originalInline = original.canonical_payload_inline ?? original.payload_inline ?? null;
   if (originalInline !== null) {
-    if (sha256Hex(Buffer.from(originalInline, "utf8")) !== event.payload_sha256) {
-      errors.push(`Event ${event.id} archived payload hash mismatch`);
+    try {
+      const plaintext = inlinePlaintextOrNull(workspace, original.id, originalInline);
+      if (plaintext === null) errors.push(`Event ${event.id} archived payload key is unavailable`);
+      else if (sha256Hex(Buffer.from(plaintext, "utf8")) !== event.payload_sha256) {
+        errors.push(`Event ${event.id} archived payload hash mismatch`);
+      }
+    } catch {
+      errors.push(`Event ${event.id} archived payload authentication failed`);
     }
     return;
   }

@@ -40,6 +40,8 @@ function ciphertextFloor(db: Database.Database): number {
   const row = db.prepare(`SELECT MAX(CAST(substr(v, 11, instr(substr(v, 11), ':') - 1) AS INTEGER)) AS version FROM (
     SELECT COALESCE(canonical_payload_inline, payload_inline) AS v FROM evidence_events
     UNION ALL SELECT CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.${PROTECTED_META_FIELD}') END FROM evidence_events
+    UNION ALL SELECT reason FROM amc_guard_events
+    UNION ALL SELECT meta_json FROM amc_guard_events
   ) WHERE v LIKE '${LEDGER_CIPHER_PREFIX}%'`).get() as { version: number | null };
   floors.set(db, row.version ?? 0);
   return row.version ?? 0;

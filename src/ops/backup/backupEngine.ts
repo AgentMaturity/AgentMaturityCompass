@@ -42,7 +42,7 @@ import { canonicalize } from "../../utils/json.js";
 import { assertStorageAdmission } from "../../residency/checkEgress.js";
 import { hasProtectedLedgerMarker, pinProtectedLedger, protectedLedgerEnabled, PROTECTED_LEDGER_MARKER } from "../../ledger/encryption/protectedProfile.js";
 import { workspaceSelfTrust } from "../../trust/trustContext.js";
-import { assertProtectedBackupCopy } from "./protectedBackup.js";
+import { assertNoPlaintextGuardCopy, assertProtectedBackupCopy } from "./protectedBackup.js";
 import { withBackupDeletion } from "./backupDeletion.js";
 import { physicalPathWithMissingSuffix, isWithin } from "../../utils/pathSafety.js";
 
@@ -234,6 +234,7 @@ export function createBackup(params: { workspace: string; outFile: string; opera
   }
   const policy = loadOpsPolicy(params.workspace);
   const protectedLedger = pinProtectedLedger(params.workspace);
+  if (protectedLedger) assertNoPlaintextGuardCopy(params.workspace);
   if (policy.opsPolicy.backups.requireEncryptedBackups && policy.opsPolicy.backups.defaultBackupEncryption !== "PASSPHRASE_AES_256_GCM") {
     throw new Error("unsupported backup encryption policy");
   }
@@ -481,6 +482,7 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
   let assertRetryInputs: (() => void) | undefined;
   const attempt = async () => {
     assertRetryInputs?.();
+    if (protectedLedger) assertNoPlaintextGuardCopy(workspace);
     const files = withoutSqliteSidecars(collectFiles(workspace, policy.opsPolicy.backups.includePaths, exclude));
     const sourceWorkspaces = captureManifestSources(workspace, files);
     // P2-09: SQLite files are captured as consistent snapshots, so live appends neither tear nor invalidate the backup.

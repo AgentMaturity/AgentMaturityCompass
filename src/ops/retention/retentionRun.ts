@@ -6,6 +6,8 @@ import YAML from "yaml";
 import { openLedger } from "../../ledger/ledger.js";
 import { runImmediateTransaction } from "../../ledger/ledgerSessionTransactions.js";
 import { verifyEvidencePayload } from "../../ledger/retentionVerification.js";
+import { openSealedMetadata } from "../../ledger/encryption/ledgerCipher.js";
+import { protectedLedgerEnabled } from "../../ledger/encryption/protectedProfile.js";
 import { getSigningKey } from "../../keys/signingKeys.js";
 import { signWithPurposeKey, type PurposeSignature } from "../../keys/purposeProviders.js";
 import { signHexDigest } from "../../crypto/keys.js";
@@ -23,7 +25,7 @@ import { withDeletionGate, DeletionDenied } from "../../residency/deletionGate.j
 import { opsPolicyPath, opsPolicySigPath, opsPolicySchema, verifyOpsPolicyBytes } from "../policy.js";
 import { appendOpsAuditEvent } from "../audit.js";
 import { pruneGuardEvents } from "../../enforce/evidenceEmitter.js";
-import { currentStage, pruneConsolidatedGuardEvents, pruneLegacyGuardEvents } from "../../storage/consolidation/guardEventConsolidation.js";
+import { currentStage, pruneConsolidatedGuardEvents, pruneLegacyGuardEvents, pruneProtectedGuardEvents } from "../../storage/consolidation/guardEventConsolidation.js";
 import { captureRetentionProofs, verifyPrunedSnapshot } from "./retentionArchive.js";
 import { retentionSegmentSignatureSchema, blobPrunedSealSchema } from "./retentionSchema.js";
 import { captureRetentionFile, captureRetentionBlob, assertRetentionFilesCurrent, retentionHead, assertRetentionHeadCurrent, prepareRetentionSegment,
@@ -78,7 +80,9 @@ class RetentionPartialError extends Error {
   }
 }
 function prepareRun(input: Parameters, asynchronous: boolean, caller?: () => void) {
+  if (!input.workspace.trim()) throw new Error("retention requires an explicit workspace");
   const workspace = resolve(input.workspace), dryRun = input.dryRun === true;
+  const protectedProfile = protectedLedgerEnabled(workspace);
   assertOwnerMode(workspace, "retention run"); caller?.();
   if (asynchronous && process.env.AMC_NO_SIGN === "1") throw new Error("AMC_NO_SIGN refuses asynchronous retention publication");
   const policyFiles = [opsPolicyPath(workspace), opsPolicySigPath(workspace)].map(captureRetentionFile);
@@ -97,7 +101,7 @@ function prepareRun(input: Parameters, asynchronous: boolean, caller?: () => voi
   const result: RetentionRunResult = { dryRun, archivedEventCount: archive.length, prunedEventCount: dryRun ? prune.length : 0,
     prunedGuardEventCount: 0, prunedBlobCount: 0, prunedSpillCount: 0, segmentId: archive.length ? `seg_${randomUUID()}` : null,
     segmentPath: null, manifestPath: null, manifestSha256: null, auditEventIds: progress.auditEventIds, transparencyHash: null };
-  const run = { workspace, dryRun, asynchronous, caller, policyFiles, policy, archiveBeforeTs, pruneBeforeTs, guardBeforeTs, archive, prune,
+  const run = { workspace, dryRun, asynchronous, protectedProfile, caller, policyFiles, policy, archiveBeforeTs, pruneBeforeTs, guardBeforeTs, archive, prune,
     progress, result, phase: "prepare", authority: null as ReturnType<typeof captureRetentionAuthority> | null,
     logAuthority: null as ReturnType<typeof captureWorkspaceLogAuthority> | null, archiveFiles: [] as RetentionFile[], prunedPrefix: [] as readonly RetentionFile[] };
   if (!dryRun && (archive.length > 0 || prune.length > 0 || withLedger(workspace, ledger => ledger.listBlobReferences()).length > 0))
@@ -128,6 +132,14 @@ function guarded<T>(run: Run, phase: string, operation: () => T): T {
 }
 function segmentPlan(run: Run) {
   if (run.result.segmentId === null) return null;
+  if (run.protectedProfile) {
+    const errors: string[] = [], notEvaluated: string[] = [];
+    for (const row of run.archive) {
+      openSealedMetadata(run.workspace, row.id, row.meta_json);
+      verifyEvidencePayload(row, run.workspace, errors, undefined, undefined, notEvaluated);
+    }
+    if (errors.length || notEvaluated.length) throw new Error("retention refuses to archive unprotected or unauthenticated evidence");
+  }
   if (run.asynchronous && run.archive.some(row => row.archived !== 0 || row.payload_pruned !== 0 || row.payload_pruned_ts != null
     || row.archive_segment_id != null || row.archive_manifest_sha256 != null))
     throw new Error("retention archive requires the original pre-retention row state");
@@ -180,18 +192,18 @@ function prunePayloads(run: Run): void {
   const expected = run.prune.map(row => run.archive.some(item => item.id === row.id) && run.progress.archiveMarked
     ? { ...row, archived: 1, archive_segment_id: run.result.segmentId, archive_manifest_sha256: run.result.manifestSha256 } : row);
   if (canonicalize(selected) !== canonicalize(expected)) throw conflict();
-  const proof = run.asynchronous ? captureRetentionProofs(run.workspace) : null;
-  const payloadFiles = run.asynchronous ? [...new Set(selected.filter(row => row.payload_inline === null)
+  const proof = run.asynchronous || run.protectedProfile ? captureRetentionProofs(run.workspace) : null;
+  const payloadFiles = proof !== null ? [...new Set(selected.filter(row => row.payload_inline === null)
     .map(row => row.payload_path ?? row.canonical_payload_path).filter((path): path is string => Boolean(path)))].map(path => captureRetentionFile(join(run.workspace, path))) : [];
-  const errors: string[] = [...(proof?.index.errors ?? [])];
+  const errors: string[] = [...(proof?.index.errors ?? [])], notEvaluated: string[] = [];
   for (const row of selected) {
-    if (run.asynchronous) {
+    if (proof !== null) {
       if (row.archived !== 1) errors.push("retention payload requires an existing signed archive proof");
-      verifyEvidencePayload(row, run.workspace, errors, undefined, proof!.index);
+      verifyEvidencePayload(row, run.workspace, errors, undefined, proof.index, run.protectedProfile ? notEvaluated : undefined);
     }
   }
   assertRetentionFilesCurrent(payloadFiles);
-  if (errors.length > 0) throw new Error("retention payload archive proof is invalid or missing");
+  if (errors.length > 0 || notEvaluated.length > 0) throw new Error("retention payload archive proof is invalid or missing");
   const bySession = new Map<string, EvidenceEvent[]>();
   for (const row of selected) { const group = bySession.get(row.session_id) ?? []; group.push(row); bySession.set(row.session_id, group); }
   for (const [sessionId, group] of bySession) {
@@ -302,11 +314,13 @@ function guardRows(run: Run): void {
   run.phase = "guard-prune";
   gate(run); run.progress.attemptedStages.push("guard-prune");
   const before = new Date(run.guardBeforeTs).toISOString();
-  run.result.prunedGuardEventCount = pruneGuardEvents(run.workspace, before);
-  // P2-09c: pruneGuardEvents prunes the stage's primary store; the other copy is pruned with the same cutoff, so
-  // retention reaches the evidence store under DUAL_WRITE and the frozen legacy file after cutover.
-  if (currentStage(run.workspace) === "DUAL_WRITE") pruneConsolidatedGuardEvents(run.workspace, before);
-  else pruneLegacyGuardEvents(run.workspace, before);
+  if (run.protectedProfile) {
+    run.result.prunedGuardEventCount = pruneProtectedGuardEvents(run.workspace, before);
+  } else {
+    run.result.prunedGuardEventCount = pruneGuardEvents(run.workspace, before);
+    if (currentStage(run.workspace) === "DUAL_WRITE") pruneConsolidatedGuardEvents(run.workspace, before);
+    else pruneLegacyGuardEvents(run.workspace, before);
+  }
   run.progress.guardResult = run.result.prunedGuardEventCount;
 }
 function finish(run: Run): void {
