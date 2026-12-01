@@ -16,6 +16,8 @@ import { reviewedMcpCatalogPin } from "../src/mcp/nativeMcpReviewPin.js";
 import { reviewMcpExecutable } from "../src/mcp/mcpExecutablePin.js";
 import { nativeMcpLaunchInput } from "../src/mcp/nativeMcpStdioLaunch.js";
 import { openActionJournal } from "../src/actions/actionJournal.js";
+import { approvalRequestBindingDigest } from "../src/approvals/approvalChainStore.js";
+import { createApprovalForIntent, decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
 import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
 import { gateToolCallsOnApproval } from "../src/agent/approvalGate.js";
 import { initProcessorRegistry } from "../src/dataflow/processorRegistry.js";
@@ -691,14 +693,25 @@ describe("native MCP configuration admission", () => {
       const asked: string[] = [];
       const gate = gateToolCallsOnApproval(fixture.tools.seam, { request: async ask => {
         asked.push(ask.actionClass);
-        return { approvalId: "fixture-approval", answer: "allow", proceed: true, answeredBy: "fixture", reason: "test", approvalRequestId: null, requestEventId: "fixture-request", answerEventId: "fixture-answer" };
+        let approvalRequestId: string | null = null;
+        if (ask.actionClass === "WRITE_LOW") {
+          const { request } = createApprovalForIntent({ workspace: fixture.workspace, agentId: "default",
+            intentId: ask.toolCallId, toolName: ask.toolName, actionClass: ask.actionClass, riskTier: ask.riskTier,
+            requestedMode: "EXECUTE", effectiveMode: "EXECUTE", intentPayload: ask.intentPayload, initiator: "fixture-operator" });
+          approvalRequestId = request.approvalRequestId;
+          decideApprovalForIntent({ workspace: fixture.workspace, agentId: "default", approvalId: approvalRequestId,
+            decision: "APPROVED", mode: "EXECUTE", reviewerAuthentication: "authenticated", username: "fixture", userId: "fixture",
+            userRoles: ["OWNER"], reason: "test", expectedRequestDigestSha256: approvalRequestBindingDigest(request) });
+        }
+        return { approvalId: "fixture-approval", answer: "allow", proceed: true, answeredBy: "fixture", reason: "test", approvalRequestId, requestEventId: "fixture-request", answerEventId: "fixture-answer" };
       } }, { actionClass: "SECURITY", riskTier: "low", reviewedActionClasses: Object.freeze(Object.fromEntries(
         reviews.flatMap(entry => entry.review.capabilities.map(({ name, actionClass }) => [name, actionClass])))) });
       for (const name of [nativeMcpToolName("fixture", "lookup"), secondName]) {
         const call = { callId: name, toolName: name, rawArguments: JSON.stringify({ query: name }), sessionId: "native-mcp-fixture",
           turn: 1, step: 1, parentToken: null, dispatch: "native" as const, signal: new AbortController().signal };
         expect(gate.executionMode(call)).toBe(name === secondName ? "exclusive" : "parallel");
-        expect((await gate.execute(call)).outcome).toBe("OK");
+        const result = await gate.execute(call);
+        expect(result.outcome, String(result.content)).toBe("OK");
       }
       expect(asked).toEqual(["READ_ONLY", "WRITE_LOW"]);
       expect(fixture.calls()).toHaveLength(2);
