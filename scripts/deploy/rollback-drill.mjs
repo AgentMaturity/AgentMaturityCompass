@@ -100,6 +100,8 @@ export async function runRollbackDrill({ imageA, imageB, secretsDir, port = 3212
     const run = docker(["run", "-d", "--name", container, "-p", `127.0.0.1:${port}:3212`,
       "-v", `${volume}:/data/amc`, "-v", `${resolve(secretsDir)}:/run/secrets:ro`,
       "-e", "AMC_BIND=0.0.0.0", "-e", "AMC_BOOTSTRAP=1",
+      // The drill owns this disposable workspace; each container has a fresh home and needs explicit consent.
+      "-e", "AMC_TRUST_WORKSPACE=1",
       // Studio admits native requests only from the bind host or these origins; the probe calls 127.0.0.1:<port>.
       "-e", `AMC_CORS_ALLOWED_ORIGINS=http://127.0.0.1:${port}`,
       "-e", "AMC_ALLOWED_CIDRS=127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16",

@@ -36,6 +36,16 @@ describe("rollback drill", () => {
     expect(fake.calls.at(-1)).toEqual(["volume", "rm", "-f", receipt.volume]);
   });
 
+  it("supplies workspace consent to every drill container, including after replacement", async () => {
+    const fake = fakeDocker({ "amc-studio:s1-a": idA, "amc-studio:s1-b": idB });
+    await runRollbackDrill({ ...base, docker: fake.docker, probe: verified });
+    const runs = fake.calls.filter((c) => c[0] === "run");
+    expect(runs.map((run) => run.at(-1))).toEqual([idA, idA, idB, idA]);
+    for (const run of runs) {
+      expect(run[run.indexOf("AMC_TRUST_WORKSPACE=1") - 1]).toBe("-e");
+    }
+  });
+
   it("admits the probe's 127.0.0.1 host: docker run sets AMC_CORS_ALLOWED_ORIGINS for the published port", async () => {
     for (const port of [3212, 4412]) {
       const fake = fakeDocker({ "amc-studio:s1-a": idA, "amc-studio:s1-b": idB });
