@@ -147,7 +147,7 @@ describe("release citation inventory", () => {
   it("rejects a different existing anchor assigned to a shipped audit control", () => {
     const rows = auditCitationRows(buildFarmAudit());
     const changed = auditCitationRows(buildFarmAudit(true));
-    const reassigned = changed.find(({ id }) => id === "farm-to-fork/ENV-FF-1/EU AI Act")!;
+    const reassigned = changed.find(({ id }: { id: string }) => id === "farm-to-fork/ENV-FF-1/EU AI Act")!;
     expect(INDUSTRY_PACK_AUDIT_ANCHORS.map(({ euAiAct }) => euAiAct)).toContain(reassigned.assertion);
     expect(inventoryProblems(changed, inventoryLock(rows))).toEqual([
       expect.stringContaining("inventory drift: audit-control-crosswalk"),
