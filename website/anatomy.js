@@ -75,7 +75,7 @@
       var z = high + (m.lift - high) * up - (m.lift - low) * down;
       carriage.setAttribute('transform', shift(m.X, -m.piles[0] + (m.piles[0] - m.piles[1]) * across));
       slider.setAttribute('transform', shift(m.Z, z));
-      var text = T < 1.0 ? 'paperwork · ' + m.claimed : down >= 1 ? 'recorded · ' + m.recorded + ' · gap ' + (m.claimed - m.recorded) : down > 0 ? 'coming down · ' + Math.round((z - m.bed) / m.unit) : 'moving to the records';
+      var text = T < 1.0 ? 'paperwork · ' + m.claimed : down >= 1 ? 'recorded · ' + m.recorded + ' · gap ' + (m.claimed - m.recorded) : down > 0 ? (z - m.bed > m.claimed * m.unit ? 'coming down' : 'coming down · ' + Math.round((z - m.bed) / m.unit)) : 'moving to the records';
       if (readout && readout.textContent !== text) readout.textContent = text;
     }
     return { pose: pose, end: 4.4, hold: 2.6 };
@@ -164,6 +164,22 @@
     });
     var active = tabs.findIndex(function (tab) { return tab.classList.contains('active'); });
     pick(active < 0 ? 0 : active);
+    var intro = 0, touched = false;
+    tabs.forEach(function (tab) { tab.addEventListener('pointerdown', function () { touched = true; clearTimeout(intro); }); });
+    if (!still.matches) {
+      var seen = new IntersectionObserver(function (entries) {
+        if (!entries[entries.length - 1].isIntersecting) return;
+        seen.disconnect();
+        var at = 0;
+        (function next() {
+          if (touched) return;
+          if (at >= modules.length) { var on = tabs.findIndex(function (tab) { return tab.classList.contains('active'); }); pick(on < 0 ? 0 : on); return; }
+          pick(at++);
+          intro = setTimeout(next, 420);
+        })();
+      }, { threshold: 0.5 });
+      seen.observe(figure);
+    }
     return { custom: true, pick: pick };
   };
 
@@ -229,9 +245,11 @@
     driver.figure.addEventListener('focusout', function () { held = false; resume(); });
     if (still.matches) { driver.pose(driver.end); return; }
     new IntersectionObserver(function (entries) {
-      visible = entries[entries.length - 1].isIntersecting;
+      var now = entries[entries.length - 1].isIntersecting;
+      if (now && !visible) clock = 0;          // back in view: play it again from the start
+      visible = now;
       resume();
-    }, { rootMargin: '120px 0px' }).observe(driver.figure);
+    }, { rootMargin: '-10% 0px' }).observe(driver.figure);
   }
   function mount(slot, html) {
     slot.innerHTML = html;
