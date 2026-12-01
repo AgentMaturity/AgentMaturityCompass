@@ -12,7 +12,7 @@ const noCheck = () => {};
 beforeEach(() => { root = realpathSync.native(mkdtempSync(join(tmpdir(), "amc-pinned-"))); });
 afterEach(() => { process.chdir(originalCwd); rmSync(root, { recursive: true, force: true }); });
 
-describe("the facts the pin rests on", () => {
+describe.skipIf(process.platform === "win32")("the facts the pin rests on", () => {
   it("process.cwd() after a chdir through a link reports the link target's real path, not the link", () => {
     mkdirSync(join(root, "real", "sub"), { recursive: true });
     symlinkSync(join(root, "real", "sub"), join(root, "link"));
@@ -30,7 +30,7 @@ describe("the facts the pin rests on", () => {
   });
 });
 
-describe("withPinnedDirectory", () => {
+describe.skipIf(process.platform === "win32")("withPinnedDirectory on a supported platform", () => {
   it("makes missing folders, writes create-only with a mode, replaces keeping the mode, removes, and restores the working folder", () => {
     const before = process.cwd();
     withPinnedDirectory(root, ["x", "y"], true, (dir) => {
@@ -139,12 +139,24 @@ describe("withPinnedDirectory", () => {
       expect(readFileSync(join(root, "x", "f.txt"), "utf8")).toBe("in root\n");
     } finally { rmSync(join(alias, ".."), { recursive: true, force: true }); }
   });
+});
 
+describe("pinned directory platform and thread refusals", () => {
   it("names why a folder cannot be pinned: a worker thread, or Windows", () => {
     expect(pinnedDirectoryRefusal("linux", true)).toBe(null);
     expect(pinnedDirectoryRefusal("darwin", true)).toBe(null);
     expect(pinnedDirectoryRefusal("win32", true)).toBe("a folder cannot be pinned on Windows");
     expect(pinnedDirectoryRefusal("darwin", false)).toBe("a folder cannot be pinned from a worker thread");
+  });
+
+  it.runIf(process.platform === "win32")("refuses on Windows before changing directory, making folders or invoking the callback", () => {
+    const before = process.cwd();
+    expect(() => withPinnedDirectory(root, ["missing"], true, () => expect.unreachable())).toThrow(expect.objectContaining({
+      code: "ERR_AMC_PIN_REFUSED",
+      message: "a folder cannot be pinned on Windows; nothing was changed"
+    }));
+    expect(process.cwd()).toBe(before);
+    expect(readdirSync(root)).toEqual([]);
   });
 
   it("refuses inside a worker thread, with the reason, and writes nothing", async () => {
