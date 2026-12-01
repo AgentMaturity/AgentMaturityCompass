@@ -59,15 +59,15 @@ amc evidence-stores worm-verify --index <downloaded index object> --objects <dow
 
 ## Guard events
 
-Guard events still default to DUAL_WRITE: every event goes to `.amc/guard_events.sqlite` (authoritative for reads) and to `amc_guard_events` in `evidence.sqlite`. Retention with `retention.pruneGuardEventsAfterDays` now prunes both copies through P2-01's hold-aware deletion gate, so they stay in parity.
+Unprotected workspaces still default to DUAL_WRITE: every event goes to `.amc/guard_events.sqlite` (authoritative for reads) and to `amc_guard_events` in `evidence.sqlite`. In this compatibility mode, retention with `retention.pruneGuardEventsAfterDays` prunes both copies through P2-01's hold-aware deletion gate.
 
 ```bash
-amc evidence-stores parity      # must report identical
-amc evidence-stores backfill    # copies rows written before dual-write, if parity reports them missing
-amc evidence-stores cutover     # refused unless parity is identical; records .amc/guard-events-stage.json
+amc evidence-stores parity --workspace "$WORKSPACE"
+amc evidence-stores backfill --workspace "$WORKSPACE"  # if rows are missing
+amc evidence-stores cutover --workspace "$WORKSPACE"   # refused unless parity is identical
 ```
 
-After cutover the workspace reads and writes guard events in `evidence.sqlite` only. The legacy file is left untouched, so reverting is a setting change: delete `.amc/guard-events-stage.json` or set `AMC_GUARD_EVENTS_STAGE=DUAL_WRITE` (the variable overrides the record in both directions). A new workspace is cut over the same way; parity of two empty stores is identical.
+After cutover the workspace reads and writes guard events in `evidence.sqlite` only. An unprotected workspace can revert by deleting `.amc/guard-events-stage.json` or setting `AMC_GUARD_EVENTS_STAGE=DUAL_WRITE`. A protected workspace requires a signed cutover record and does not honor that override. Its guard reasons and metadata are sealed without changing row hashes or embedded signatures. See the [legacy custody procedure](OPERATIONS.md#protected-sqlite-guard-cutover-and-legacy-custody) before enabling protection.
 
 ## Postgres session store
 

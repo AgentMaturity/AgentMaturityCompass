@@ -7,14 +7,15 @@
     "G19a eliminates three scratch removals: offline envelope extraction, decrypted-file verification extraction, and duplicate restore extraction. The other four cleanup paths are covered at their physical executors below.",
     "Gated identifies a source-visible fresh withDeletionGate callback around the effect, not an observed deletion result or a complete architecture proof.",
     "Deletion admission checks an acknowledged DELETION_ALLOWED ops audit row before the synchronous callback. Audit failure prevents the effect. A denied operation can still have auditPersisted false when its denial audit cannot be written.",
-    "Guard-event pruning uses the resolved workspace, the selected DUAL_WRITE or CUTOVER store and a fresh gate. The gate audit is written through appendOpsAuditEvent, not inferred from the void best-effort emitGuardEvent contract.",
+    "Guard-event pruning uses the resolved workspace and a fresh gate. Protected pruning retains the latest chain anchor and never touches the frozen legacy copy. The gate audit comes from appendOpsAuditEvent, not best-effort guard emission.",
     "Retention and spill lifecycle targets carry complete SHA-256 sessionHashes derived from workspace-local or authenticated session IDs, without a target hash count cap or truncation. Direct spill-store removal and purge use broad workspace spill scope because the locator owner does not prove all shared-session references; the nested direct-store gate can conservatively block unrelated spill holds.",
     "Invalid deletion targets produce an unknown hold verdict and attempt DELETION_DENIED_HOLD_UNKNOWN audit only in a valid explicit or ALS workspace. The audit carries a validated executor slug or fallback and an optional recognized kind, omitting session IDs, session hashes, cutoff and raw parse errors. Unknown kinds are not replaced with an asserted category; absent trusted scope denies without a cwd guess. Denial auditPersisted requires an acknowledged event ID and event hash.",
     "G23 R1: current source inventory, not executed coverage, including indirect effects and SQL. A row is not necessarily a distinct physical deletion.",
     "non-data-exempt is limited to proven invocation-owned staging or lock coordination without published records, evidence or secrets. blocked-pending is not a runtime block.",
     "R3a owns retention and reference-backed cleanup; R3b owns A4, session, ledger and erasure; R3c owns residual tools, caches and maintenance stores. R4 owns workspace and stage scope for guard evidence.",
     "The backstop tracks recognized effects; computed aliases and queries, third-party behavior, replacement writes and external commands need semantic review. Line locations are navigation hints.",
-    "G19a also gates two effects the backstop does not recognize, so they are recorded in this note and not as rows: protected-mode WAL truncation in src/ledger/encryption/encryptMigration.ts (wal_checkpoint(TRUNCATE) under an explicit-workspace evidence-payloads gate, any busy result refuses the receipt; legacy non-profile migration uses the preexisting ungated route) and legacy blob replacement in src/ledger/encryption/legacyBlob.ts (the content-addressed payload is authenticated and overwritten under the source workspace's broad blob gate)."
+    "G19a also gates two effects the backstop does not recognize, so they are recorded in this note and not as rows: protected-mode WAL truncation in src/ledger/encryption/encryptMigration.ts (wal_checkpoint(TRUNCATE) under an explicit-workspace evidence-payloads gate, any busy result refuses the receipt; legacy non-profile migration uses the preexisting ungated route) and legacy blob replacement in src/ledger/encryption/legacyBlob.ts (the content-addressed payload is authenticated and overwritten under the source workspace's broad blob gate).",
+    "G19b also gates guard-row sealing, VACUUM and both WAL truncations in src/storage/consolidation/guardEventConsolidation.ts through guard-events.seal-cutover in the explicit workspace. These effects are not recognized by the scanner; a busy checkpoint refuses the cutover record."
   ],
   "directories": [
     {
@@ -853,7 +854,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2241,
+      "line": 2245,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -963,12 +964,12 @@
     {
       "siteId": "src/enforce/evidenceEmitter.ts:DELETE FROM:d910a660287a63fc:1",
       "path": "src/enforce/evidenceEmitter.ts",
-      "line": 611,
+      "line": 563,
       "call": "DELETE FROM",
       "source": "target: { kind: 'guard-events', before: new Date(cutoff).toISOString() } }, () => db.prepare(`DELETE FROM amc_guard_events WHERE created_at < ?`).run(cutoff));",
       "status": "gated",
       "gate": "withDeletionGate",
-      "reason": "pruneGuardEvents resolves its workspace and performs this SQL deletion inside a fresh withDeletionGate call for guard-events. The same callback covers the selected DUAL_WRITE or CUTOVER store; the gate requires an acknowledged DELETION_ALLOWED ops audit row before the effect. R4 must still qualify explicit product workspace propagation and stage isolation; nonregulated cwd fallback is not workspace authority."
+      "reason": "Compatibility guard pruning checks storage admission and enters a fresh guard-events hold gate. The protected route instead dispatches to pruneProtectedGuardEvents. R4 still owns compatibility workspace propagation and stage isolation; nonregulated cwd fallback is not workspace authority."
     },
     {
       "siteId": "src/enforce/inferenceStrategy.ts:rmSync:809056e55d950792:1",
@@ -1836,27 +1837,27 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:replace backup output:bfb05e3751425039:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 243,
+      "line": 244,
       "call": "replace backup output",
       "source": "writeFileAtomic(outFile, archiveBytes, output.before?.mode ?? 0o600);",
       "status": "gated",
       "gate": "withDeletionGate via withBackupDeletion (backup.replace)",
-      "reason": "Reached only through replaceBackup, which publishes over an existing output inside withBackupDeletion(source, \"backup.replace\", publish). Published replacement respects the signed source set and both hold kinds."
+      "reason": "Reached only through replaceBackup, which publishes over an existing output inside withBackupDeletion(source, \"backup.replace\", publish). Published replacement respects the signed source set and evidence, blob and guard-event holds."
     },
     {
       "siteId": "src/ops/backup/backupEngine.ts:replace backup output:06056bc8a9c71ed2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 483,
+      "line": 485,
       "call": "replace backup output",
       "source": "writeFileAtomic(outFile, archiveBytes, mode); progress.archiveWriteReturned = true;",
       "status": "gated",
       "gate": "withDeletionGate via withBackupDeletion (backup.replace)",
-      "reason": "Reached only through replaceBackup, which publishes over an existing output inside withBackupDeletion(source, \"backup.replace\", publish). Published replacement respects the signed source set and both hold kinds."
+      "reason": "Reached only through replaceBackup, which publishes over an existing output inside withBackupDeletion(source, \"backup.replace\", publish). Published replacement respects the signed source set and evidence, blob and guard-event holds."
     },
     {
       "siteId": "src/ops/backup/backupEngine.ts:rmSync:c35261e6ad27b39e:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 722,
+      "line": 724,
       "call": "rmSync",
       "source": "if (existed) rmSync(stage, { recursive: true, force: true });",
       "status": "gated",
@@ -1896,17 +1897,17 @@
     {
       "siteId": "src/ops/retention/retentionRun.ts:ledger.pruneEventPayloadColumns:982c4b1d49f6eb08:1",
       "path": "src/ops/retention/retentionRun.ts",
-      "line": 209,
+      "line": 221,
       "call": "ledger.pruneEventPayloadColumns",
       "source": "run.progress.attemptedStages.push(\"payload-prune\"); ledger.pruneEventPayloadColumns(group.map(row => row.id), Date.now());",
       "status": "gated",
       "gate": "withDeletionGate (retention.payload-prune)",
-      "reason": "Retention opens the captured workspace ledger, groups selected evidence events by session, then holds the deletion lock for the hashed session and cutoff while revalidating and clearing the selected payload columns in the ledger transaction."
+      "reason": "Retention opens the captured workspace ledger, groups selected evidence events by session, then holds the deletion lock for the hashed session and cutoff while revalidating and clearing the selected payload columns in the ledger transaction. Protected rows require an authenticated signed archive."
     },
     {
       "siteId": "src/ops/retention/retentionRun.ts:unlinkSync:2163524431e4d4c0:1",
       "path": "src/ops/retention/retentionRun.ts",
-      "line": 273,
+      "line": 285,
       "call": "unlinkSync",
       "source": "unlinkSync(file.path); run.progress.removedBlobIds.push(plan.row.blobId); run.result.prunedBlobCount += 1;",
       "status": "gated",
@@ -2445,22 +2446,32 @@
     {
       "siteId": "src/storage/consolidation/guardEventConsolidation.ts:DELETE FROM:986c7a64c2d7fbe5:1",
       "path": "src/storage/consolidation/guardEventConsolidation.ts",
-      "line": 99,
+      "line": 140,
       "call": "DELETE FROM",
       "source": "() => db.prepare(\"DELETE FROM amc_guard_events WHERE created_at < ?\").run(beforeIso));",
       "status": "gated",
       "gate": "withDeletionGate",
-      "reason": "P2-09c pruneLegacyGuardEvents prunes the frozen legacy guard-events file after CUTOVER inside a fresh withDeletionGate call for guard-events (executor guard-events.prune-legacy), called by retention with the same cutoff as the evidence store so retention reaches every copy. R4 must still qualify explicit product workspace propagation and stage isolation; nonregulated cwd fallback is not workspace authority."
+      "reason": "Compatibility retention prunes the frozen guard store through guard-events.prune-legacy after unprotected CUTOVER. Protected retention never calls this executor. R4 still owns compatibility workspace propagation and stage isolation."
     },
     {
       "siteId": "src/storage/consolidation/guardEventConsolidation.ts:DELETE FROM:986c7a64c2d7fbe5:2",
       "path": "src/storage/consolidation/guardEventConsolidation.ts",
-      "line": 115,
+      "line": 156,
       "call": "DELETE FROM",
       "source": "() => ledger.db.prepare(\"DELETE FROM amc_guard_events WHERE created_at < ?\").run(beforeIso));",
       "status": "gated",
       "gate": "withDeletionGate",
       "reason": "P2-09c pruneConsolidatedGuardEvents prunes the evidence store's DUAL_WRITE copy of guard events inside a fresh withDeletionGate call for guard-events (executor guard-events.prune-consolidated), called by retention only under DUAL_WRITE so both stores stay in parity. R4 must still qualify explicit product workspace propagation and stage isolation; nonregulated cwd fallback is not workspace authority."
+    },
+    {
+      "siteId": "src/storage/consolidation/guardEventConsolidation.ts:DELETE FROM:3f6683d9d11d0369:1",
+      "path": "src/storage/consolidation/guardEventConsolidation.ts",
+      "line": 239,
+      "call": "DELETE FROM",
+      "source": "const remove = ledger.db.prepare(\"DELETE FROM amc_guard_events WHERE id = ?\");",
+      "status": "gated",
+      "gate": "withDeletionGate (guard-events.prune-protected)",
+      "reason": "The explicit workspace hold gate precedes an authenticated prefix deletion. The latest chained row is preserved."
     },
     {
       "siteId": "src/studio/consoleSnapshot.ts:unlinkSync:88d18f888db629ae:1",
