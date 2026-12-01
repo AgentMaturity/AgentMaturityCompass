@@ -70,8 +70,8 @@ export const AMC_PUBLIC_METHODOLOGY_ID = "amc-public-scoring-methodology";
  * the earlier number counted evidence the methodology said it required and
  * evidence gathered for something else.
  */
-export const AMC_PUBLIC_METHODOLOGY_VERSION = "2026.11.16-r227";
-export const AMC_PUBLIC_METHODOLOGY_RELEASE_DATE = "2026-11-16";
+export const AMC_PUBLIC_METHODOLOGY_VERSION = "2026.12.01-r228";
+export const AMC_PUBLIC_METHODOLOGY_RELEASE_DATE = "2026-12-01";
 
 export const AMC_PUBLIC_METHODOLOGY_DOC = "docs/SCORING_METHODOLOGY.md";
 export const AMC_PUBLIC_METHODOLOGY_URL = "https://agentmaturity.co/methodology.html";
@@ -234,6 +234,13 @@ const BUILT_IN_PUBLIC_METHODOLOGY_QUESTION_SET_VERSIONS = [
 ] as const;
 
 const HISTORICAL_PUBLIC_METHODOLOGY_HASHES = new Map<string, ReadonlySet<string>>([
+  [
+    "2026.11.16-r227",
+    new Set([
+      "d6b2f1968e689728c9d1ea4d47d09b176179330b97ee1d9d1e0e28ec34edf5f5",
+      "eafe6b864745fce3c15568a24e679d9e6f179edd8faf71f869ac622ab093401d",
+    ]),
+  ],
   // r223 was missing here until r225 added it. The r224 bump backfilled nothing,
   // so for one whole release every artifact issued under r223 verified as
   // `{ok: false, status: "unknown"}` -- the badge said counterfeit when it was
@@ -3495,6 +3502,12 @@ export function getPublicMethodologyManifest(questionSet?: DiagnosticQuestionSet
       // With literals here, `changelog[0].version === AMC_PUBLIC_METHODOLOGY_VERSION`
       // stops being a variable compared against itself and becomes a real gate:
       // bump the constant without writing an entry and the suite goes red.
+      {
+        version: "2026.12.01-r228",
+        date: "2026-12-01",
+        summary: "AMC-5.29 can reach L3 with native per-step tool evidence, L4 with verified anchored sampling, and L5 with a verified independent scoped attestation. No other question gains an evaluated gate.",
+        migration: "Preserve reports and badges generated under 2026.11.16-r227. Re-score under r228 before comparing AMC-5.29 scores."
+      },
       {
         version: "2026.11.16-r227",
         date: "2026-11-16",

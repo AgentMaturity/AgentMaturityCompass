@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "key": "P1-07",
+  "date": "2026-12-01",
+  "commit": "380e4bcdca03a1eb8d44d9f2d158db24ebeca64e",
+  "branch": "rtd/g5-reachable-diagnostic-gates",
+  "node": "22.23.5",
+  "pnpm": "10.33.0",
+  "os": "Linux",
+  "arch": "x64",
+  "commands": [
+    {
+      "cmd": "pnpm exec vitest run tests/diagnostic/higherGateReachability.test.ts --reporter=dot (baseline with the regression added)",
+      "exit": 1,
+      "durationMs": 888
+    },
+    {
+      "cmd": "pnpm exec vitest run tests/diagnostic/{higherGateEvidence,higherGateReachability,levelCumulative,runtimeEvidenceEndToEnd,evidenceEmitterRegistry}.test.ts tests/{publicMethodology,maturityTaxonomyConsistency,evidenceGatingCorrection,liveEvidenceProjection,gap0001LangSmithPublicMethodologyBoundary,gap0015LunaryPublicMethodologyVersioning,gap0024CuaPublicMethodologyVersioning,gap0620FactCheckingFactualityReview,gap0629OpenAiEvalsPublicMethodology,gap0630ChemGraphMetricValidity,gap0633LmEvaluationHarnessMetricValidity,gap0638PocketFlowPublicMethodology,gap0639OpenAiSimpleEvalsMetricValidity}.test.ts --reporter=dot (candidate)",
+      "exit": 0,
+      "durationMs": 19580
+    }
+  ],
+  "tests": { "total": 103, "passed": 103, "failed": 0, "skipped": 0 },
+  "artifacts": [
+    {
+      "path": "reachability.md",
+      "sha256": "fe800841ab3a81c589f354e1fcbde1c96ac963d069ac7820ad10402f1ddbb63f"
+    }
+  ],
+  "notes": "The commit identifies the baseline and the candidate qualification ran in the branch working tree. The expected baseline failure was six unreachable L3-L5 assertions; the test totals are for the candidate only. The local runner evidence does not qualify external production services or constitute merged G5 closure."
+}

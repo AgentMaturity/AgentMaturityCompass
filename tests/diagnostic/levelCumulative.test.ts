@@ -3,6 +3,7 @@ import { parseEvidenceEventWith, type ParsedEvidenceEvent } from "../../src/diag
 import { EVIDENCE_MAPS } from "../../src/diagnostic/evidenceMaps/index.js";
 import { evaluateLevels, eventQuestionIds, levelGates } from "../../src/diagnostic/levelSemantics.js";
 import { questionBank } from "../../src/diagnostic/questionBank.js";
+import { embedEnvelope } from "../../src/session/sessionTypes.js";
 import type { DiagnosticQuestion, EvidenceEvent, Gate } from "../../src/types.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -42,6 +43,32 @@ function syntheticGraph(): Pick<DiagnosticQuestion, "id" | "gates"> {
   return { id: canonical.id, gates: [gateAt(canonical.gates, 1), gateAt(canonical.gates, 2), artificialL3] };
 }
 const statuses = (result: ReturnType<typeof evaluateLevels>) => result.perLevel.map(row => [row.level, row.status]);
+
+test("canonical continuity enables L3, then requires L4 and L5 providers in order", () => {
+  const now = Date.now();
+  const ordinary = auditRows();
+  const stepRows = Array.from({ length: 20 }, (_, index) => {
+    const offered = index % 2 === 0;
+    const sessionId = `native-${Math.floor(index / 2)}`;
+    const event = row(`step-${index}`, offered ? "NATIVE_STEP_TOOL_ADMITTED" : "NATIVE_STEP_TOOL_REFUSED",
+      now - Math.floor(index / 2) * DAY, sessionId, {
+        agentId: "default", turn: 1, step: 1, callId: `call-${index}`, toolName: "owned-fixture",
+        offered, schemaDigest: "a".repeat(64)
+      });
+    return { ...event, meta_json: JSON.stringify(embedEnvelope(event.meta,
+      { v: 1, sessionId, turn: 1, step: 1, synthetic: false, seq: 1,
+        prevSessionEventHash: "0".repeat(64), surface: { op: "none" } })) };
+  });
+  const rows = [...ordinary, ...stepRows];
+  const qualified: number[] = [];
+  expect(evaluateLevels(question(), rows).level).toBe(3);
+  expect(evaluateLevels(question(), rows, undefined, { qualify: level => level === 4 }).level).toBe(4);
+  expect(evaluateLevels(question(), rows, undefined, { qualify: level => { qualified.push(level); return true; } }).level).toBe(5);
+  expect(qualified).toEqual([4, 5]);
+  expect(evaluateLevels(question(), rows, undefined, { qualify: level => level === 5 }).level).toBe(3);
+  expect(evaluateLevels(question(), [...ordinary, ...stepRows.filter(row => row.meta.offered)], undefined,
+    { qualify: () => true }).level).toBe(2);
+});
 
 describe("P1-07 cumulative gate graphs (synthetic inputs)", () => {
   test("a later passing L3 cannot skip failed L2; the contiguous graph still has a positive", () => {
@@ -93,7 +120,7 @@ describe("P1-07 canonical map with synthetic unverified parser-built rows", () =
     console.log("AMC_P107_CANONICAL_PARSER_INPUT " + JSON.stringify({ inputIds: rows.map(row => row.id), result }));
     // First denied-entry-removal witness. This is a synthetic parser fixture, not a governed-run maturity claim.
     expect(result.level).toBe(2);
-    expect(statuses(result)).toEqual([[0, "pass"], [1, "pass"], [2, "pass"], [3, "not_evaluated"], [4, "not_evaluated"], [5, "not_evaluated"]]);
+    expect(statuses(result)).toEqual([[0, "pass"], [1, "pass"], [2, "pass"], [3, "fail"], [4, "fail"], [5, "fail"]]);
     expect(result.perLevel.find(row => row.level === 2)?.matchedEventIds).toEqual(rows.map(row => row.id));
     expect(rows.every(row => row.trustTier === "OBSERVED")).toBe(true);
   });
@@ -132,12 +159,12 @@ describe("P1-07 canonical map with synthetic unverified parser-built rows", () =
     expect(result.level).toBe(0); // One event does not satisfy the canonical L1 minimum of two.
   });
 
-  test("canonical higher levels stay not_evaluated without inventing runtime emitters", () => {
-    expect(EVIDENCE_MAPS.every(map => map.l3.length === 0)).toBe(true);
+  test("canonical higher levels stay not_evaluated outside the registered path", () => {
+    expect(EVIDENCE_MAPS.filter(map => map.l3.length > 0).map(map => map.questionId)).toEqual(["AMC-5.29"]);
     for (const canonical of questionBank) {
       const rebuilt = levelGates(canonical.id, canonical.gates);
       for (const level of [3, 4, 5] as const) {
-        expect(gateAt(rebuilt, level).notEvaluated, `${canonical.id} L${level}`).toBeTruthy();
+        expect(Boolean(gateAt(rebuilt, level).notEvaluated), `${canonical.id} L${level}`).toBe(canonical.id !== "AMC-5.29");
       }
     }
   });
@@ -155,7 +182,7 @@ describe("P1-07 canonical map with synthetic unverified parser-built rows", () =
       const result = evaluateLevels(question(), input);
       expect(result.level).toBe(1);
       expect(result.perLevel.find(row => row.level === 2)?.status).toBe("fail");
-      expect(result.perLevel.find(row => row.level === 3)?.status).toBe("not_evaluated");
+      expect(result.perLevel.find(row => row.level === 3)?.status).toBe("fail");
     }
     expect(imports.every(row => row.trustTier === "SELF_REPORTED")).toBe(true);
   });
