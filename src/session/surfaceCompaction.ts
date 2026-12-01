@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { EvidenceEvent } from "../types.js";
 import { operationalEvidenceProblems, type OperationalEvidenceOptions } from "../keys/operationalLedgerReader.js";
 import { getPublicKeyHistory, getPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
-import { canonicalMetadataForHash } from "../ledger/eventHash.js";
+import { evidenceWithOpenedMetadata, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import { sha256Hex } from "../utils/hash.js";
 import { readEventPayload } from "./eventPayload.js";
 import { foldSurfaceEntries, surfaceProjection, type SurfaceEntry } from "./surfaceProjection.js";
@@ -23,9 +23,10 @@ export function describeLiveEntries(events: readonly EvidenceEvent[]): readonly 
     sourceEventHash: entry.sourceEventHash, slot: entry.slot, role: entry.role, kind: entry.part.kind, sha256: entry.part.sha256 }));
 }
 export function describeMeasuredLiveEntries(workspace: string, events: readonly EvidenceEvent[], options: OperationalEvidenceOptions = {}): readonly (LiveSurfaceEntry & { readonly bytes: number | null })[] {
-  authenticateSession(workspace, events, options); validateSurfaceCompactions(workspace, events, options);
-  const byId = new Map(events.map(row => [row.id, row]));
-  return describeLiveEntries(events).map(entry => {
+  const opened = authenticateSession(workspace, events, options);
+  validateSurfaceCompactions(workspace, events, options);
+  const byId = new Map(opened.map(row => [row.id, row]));
+  return describeLiveEntries(opened).map(entry => {
     const source = byId.get(entry.sourceEventId);
     if (!source || source.payload_sha256 !== entry.sha256) throw new Error("compaction surface has an unavailable source commitment");
     return { ...entry, bytes: authenticatedBytes(workspace, source, true)?.byteLength ?? null };
@@ -60,35 +61,35 @@ function authenticatedBytes(workspace: string, row: EvidenceEvent, allowPruned =
   return payload.bytes;
 }
 /** Authenticate this session slice without pretending its global chain starts at GENESIS. */
-function authenticateSession(workspace: string, events: readonly EvidenceEvent[], options: OperationalEvidenceOptions): void {
+function authenticateSession(workspace: string, events: readonly EvidenceEvent[], options: OperationalEvidenceOptions): EvidenceEvent[] {
   const delegated = operationalEvidenceProblems(workspace, events, options);
   if (delegated.length) throw new Error(`compaction delegation invalid: ${delegated.slice(0, 3).join("; ")}`);
   const keys = getPublicKeyHistory(workspace, "monitor");
   const expected = process.env["AMC_EXPECTED_MONITOR_FINGERPRINT"];
   if (expected && sha256Hex(Buffer.from(getPublicKeyPem(workspace, "monitor"))) !== expected) throw new Error("compaction monitor trust root mismatch");
   let previous = SESSION_GENESIS, seq = 0; const ids = new Set<string>(), sessionId = events[0]?.session_id;
-  for (const row of events) {
+  return events.map(row => {
+    if (recomputeEventHash(workspace, row, []) !== row.event_hash || !verifyHexDigestAny(row.event_hash, row.writer_sig, keys)) {
+      throw new Error(`compaction source ${row.id} hash or signature is invalid`);
+    }
+    row = evidenceWithOpenedMetadata(workspace, row);
     const envelope = extractEnvelope(row.meta_json);
     if (!envelope || row.session_id !== sessionId || envelope.sessionId !== sessionId || envelope.seq !== seq++
       || envelope.prevSessionEventHash !== previous || ids.has(row.id)) throw new Error("compaction requires an intact single-session signed prefix");
-    const metadata = canonicalMetadataForHash({ id: row.id, ts: row.ts, sessionId: row.session_id, runtime: row.runtime,
-      eventType: row.event_type, payloadPath: row.canonical_payload_path ?? row.payload_path,
-      payloadInline: row.canonical_payload_inline ?? row.payload_inline, metaJson: row.meta_json });
-    if (sha256Hex(`${row.prev_event_hash}${metadata}${row.payload_sha256}`) !== row.event_hash || !verifyHexDigestAny(row.event_hash, row.writer_sig, keys)) {
-      throw new Error(`compaction source ${row.id} hash or signature is invalid`);
-    }
     ids.add(row.id); previous = row.event_hash;
-  }
+    return row;
+  });
 }
 
 /** Reused by request reconstruction and both ledger backends. No workspace writes. */
-export function validateSurfaceCompactions(workspace: string, events: readonly EvidenceEvent[], options: OperationalEvidenceOptions & CopyPayloads = {}): void {
-  const sessions = new Set(events.filter(hasOriginCompaction).map(row => row.session_id));
+export function validateSurfaceCompactions(workspace: string, events: readonly EvidenceEvent[], options: OperationalEvidenceOptions & CopyPayloads & { localReadOnly?: boolean } = {}): void {
+  const opened = events.map(row => evidenceWithOpenedMetadata(workspace, row, options.localReadOnly));
+  const sessions = new Set(opened.filter(hasOriginCompaction).map(row => row.session_id));
   if (!sessions.size) return;
   const delegated = operationalEvidenceProblems(workspace, events, options);
   if (delegated.length) throw new Error(`compaction delegation invalid: ${delegated.slice(0, 3).join("; ")}`);
   const states = new Map<string, readonly SurfaceEntry[]>(), prior = new Map<string, EvidenceEvent>(), rows = new Map<string, EvidenceEvent>();
-  for (const row of events) {
+  for (const row of opened) {
     if (!sessions.has(row.session_id)) continue;
     const envelope = extractEnvelope(row.meta_json), state = states.get(row.session_id) ?? [];
     if (hasOriginCompaction(row)) {
@@ -120,7 +121,7 @@ export function validateSurfaceCompactions(workspace: string, events: readonly E
   }
 }
 
-export function prepareSurfaceCompaction(workspace: string, events: readonly EvidenceEvent[], params: {
+export function prepareSurfaceCompaction(workspace: string, stored: readonly EvidenceEvent[], params: {
   readonly origins: readonly string[]; readonly mode: SurfaceCompactionReceipt["mode"];
   readonly replacement?: string; readonly summaryRole?: "user" | "assistant"; readonly reason: string;
   /** Present only for automatic compaction; selects receipt v2. Savings are still measured here, never supplied. */
@@ -130,7 +131,8 @@ export function prepareSurfaceCompaction(workspace: string, events: readonly Evi
   if (params.summaryRole !== undefined && params.summaryRole !== "user" && params.summaryRole !== "assistant") throw new Error("compaction summary role must be user or assistant");
   const automatic = params.automatic, modelSummary = automatic?.summarizer !== undefined;
   if (modelSummary && (params.mode !== "summarize" || params.summaryRole === "user")) throw new Error("an automatic summary is model-written and is never inserted with the user role");
-  authenticateSession(workspace, events, options); validateSurfaceCompactions(workspace, events, options);
+  const events = authenticateSession(workspace, stored, options);
+  validateSurfaceCompactions(workspace, stored, options);
   const head = events.at(-1), envelope = head ? extractEnvelope(head.meta_json) : null;
   if (!head || !envelope) throw new Error("compaction requires an existing session head");
   const entries = foldSurfaceEntries(events), selected = selectCompactionEntries(entries, params.origins, params.mode);

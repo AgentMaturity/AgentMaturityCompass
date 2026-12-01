@@ -27,6 +27,7 @@ import { rotateLogs } from "../src/ops/maintenance/logRotation.js";
 import { prepareRequest } from "../src/llm/request/prepareRequest.js";
 import { ANTHROPIC_MESSAGES_ENCODER_ID } from "../src/llm/request/anthropicMessagesEncoder.js";
 import { forkSession, resumeSession } from "../src/session/sessionResume.js";
+import { COMMITTED_CURSOR_START, projectCommittedTail } from "../src/acp/acpCommittedStream.js";
 import { writeRetentionSegment } from "../src/ops/retention/retentionArchive.js";
 import { verifyBlobStore } from "../src/storage/blobs/blobVerify.js";
 
@@ -125,6 +126,46 @@ it.each(["prepare", "resume"])("preserves protected conversation history through
       try { expect(resumed.service.projectHistory()).toContainEqual({ role: "user", parts: [{ kind: "text", sha256: sha256Hex(canary) }] }); }
       finally { resumed.service.releaseWithoutClosing(); }
     }
+  } finally { service.disposeWithoutClosing(); }
+});
+
+it("authenticates and streams protected committed rows before projecting their content", async () => {
+  const root = workspace();
+  policy(root, true);
+  await encryptExistingLedger(root);
+  const service = new SessionService(root);
+  service.open({ agentId: "default", harnessVersion: "g19", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") });
+  try {
+    service.startTurn({ trigger: "user" });
+    service.recordAssistantBlock({ blockIndex: 0, blockKind: "text", stopReason: "end_turn", content: canary });
+    const events = service.readStoredEvents();
+    const project = (rows: typeof events) => projectCommittedTail({
+      workspace: root, sessionId: service.sessionId, events: rows, cursor: COMMITTED_CURSOR_START, emit: true
+    });
+    expect(project(events).updates.map(entry => entry.update)).toContainEqual({
+      sessionUpdate: "agent_message_chunk", content: { type: "text", text: canary }
+    });
+    const tampered = events.at(-1)!;
+    tampered.meta_json = "{}";
+    expect(() => project(events)).toThrow(/authentication/);
+  } finally { service.disposeWithoutClosing(); }
+});
+
+it("compacts protected history and verifies the committed compaction", async () => {
+  const root = workspace();
+  policy(root, true);
+  await encryptExistingLedger(root);
+  const service = new SessionService(root);
+  service.open({ agentId: "default", harnessVersion: "g19", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") });
+  try {
+    service.startTurn({ trigger: "user" });
+    const user = service.recordUserMessage(canary);
+    service.endTurn({ reason: "complete" });
+    service.sealTurn();
+    service.compactSurfaceEntry({ originEventId: user.eventId, replacement: "short", reason: "fixture" });
+    expect(service.projectHistory()).toContainEqual({ role: "user", parts: [{ kind: "text", sha256: sha256Hex("short") }] });
+    service.close({ reason: "completed" });
+    expect(verifyLedgerIntegrity(root, { trust: workspaceSelfTrust(root) }).chain.errors).toEqual([]);
   } finally { service.disposeWithoutClosing(); }
 });
 

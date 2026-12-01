@@ -396,7 +396,7 @@ function verifyStoredSession(workspace: string, rows: readonly EvidenceEvent[], 
 
 function verifyFullHistory(workspace: string, rows: readonly EvidenceEvent[], trust?: TrustContext, localReadOnly = false): string[] {
   const errors: string[] = [];
-  try { validateSurfaceCompactions(workspace, rows, { trust }); }
+  try { validateSurfaceCompactions(workspace, rows, { trust, localReadOnly }); }
   catch (error) { errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`); }
   const opened = rows.map(row => evidenceWithOpenedMetadata(workspace, row, localReadOnly));
   for (const problem of overflowRetryProblems(opened)) errors.push(`Session overflow retry invalid: ${problem}`);

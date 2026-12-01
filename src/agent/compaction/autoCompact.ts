@@ -236,7 +236,7 @@ export class AutoCompactor {
   private prune(trigger: Trigger, keep: number): readonly string[] {
     const { session } = this.init, events = session.readEvents();
     // Authenticates the whole session and replays earlier compactions before anything is selected.
-    const live = describeMeasuredLiveEntries(session.workspace, events, { trust: workspaceSelfTrust(session.workspace) });
+    const live = describeMeasuredLiveEntries(session.workspace, session.readStoredEvents(), { trust: workspaceSelfTrust(session.workspace) });
     const at = positions(events), recent = recentSteps(events, keep);
     const uses = new Set(live.filter(entry => entry.kind === "tool_use").map(entry => entry.slot));
     const candidates = live.flatMap(entry => {
@@ -256,7 +256,7 @@ export class AutoCompactor {
 
   private async summarize(turn: number, trigger: Trigger, signal: AbortSignal, notify: Notify): Promise<Outcome> {
     const { session } = this.init, events = session.readEvents();
-    const live = describeMeasuredLiveEntries(session.workspace, events, { trust: workspaceSelfTrust(session.workspace) }), at = positions(events);
+    const live = describeMeasuredLiveEntries(session.workspace, session.readStoredEvents(), { trust: workspaceSelfTrust(session.workspace) }), at = positions(events);
     const cutoff = Math.min(turn, ...recentSteps(events, this.config.keepRecentSteps).map(kept => kept.turn ?? turn));
     const range = oldestCompletedTurns(live, at, cutoff), runs = summarizableRuns(range);
     const ids = (run: readonly LiveSurfaceEntry[]): readonly string[] => run.map(entry => entry.originEventId);

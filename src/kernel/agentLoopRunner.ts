@@ -739,7 +739,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       steer: (text, clientRequestId) => loop.agent.send(text, "next-step", true, undefined, clientRequestId),
       queue: (text, clientRequestId) => loop.followup(text, undefined, clientRequestId),
       withdraw: (messageId) => loop.agent.withdraw(messageId),
-      readEvents: () => session.readEvents()
+      readEvents: () => session.readStoredEvents()
     });
     if (audioParts !== undefined) loop.agent.followupAudioParts(audioParts);
     else loop.followup(userPrompt, images);

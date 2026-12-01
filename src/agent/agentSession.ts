@@ -197,6 +197,7 @@ export interface AgentSession {
    * second, unsigned narration of the same events.
    */
   readEvents(): readonly EvidenceEvent[];
+  readStoredEvents?(): readonly EvidenceEvent[];
   /** Seals the session. Safe to call more than once. */
   close(): void | Promise<void>;
   /** Native composition implements bounded, typed shutdown; optional for legacy factories. */
@@ -500,6 +501,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       submissionReceipt: clientRequestId => withWorkspaceScope(workspace, () => driver.inbox.requestReceipt(clientRequestId)),
       withdraw: messageId => withWorkspaceScope(workspace, () => { if (closed) throw new Error("Session is closed."); return driver.withdraw(messageId); }),
       readEvents: () => withWorkspaceScope(workspace, () => session.readEvents()),
+      readStoredEvents: () => withWorkspaceScope(workspace, () => session.readStoredEvents()),
 
       cancel(cause: TurnCancelCause, by: string): void {
         // `keepInbox` so a cancelled prompt does not discard anything queued

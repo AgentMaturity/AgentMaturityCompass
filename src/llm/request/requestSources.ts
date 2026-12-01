@@ -22,6 +22,7 @@
  * with evidence of alteration turns a compliance feature into a false alarm.
  */
 import type { EvidenceEvent } from "../../types.js";
+import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher.js";
 import { readEventPayload } from "../../session/eventPayload.js";
 import { foldSurfaceEntries } from "../../session/surfaceProjection.js";
 import type { SurfaceEntry } from "../../session/surfaceProjection.js";
@@ -308,7 +309,8 @@ function absentAttachment(workspace: string, events: readonly EvidenceEvent[], c
 function assembleRequestSources(input: RequestSourceInput,
   absences: Array<{ readonly binding: MissingRequestSpill; readonly detail: string }>): RequestSourceResolution {
   const notes: string[] = [];
-  const byId = new Map(input.events.map((event) => [event.id, event] as const));
+  const opened = input.events.map(row => evidenceWithOpenedMetadata(input.workspace, row));
+  const byId = new Map(opened.map((event) => [event.id, event] as const));
 
   const cutoffIndex = input.events.findIndex((event) => event.id === input.projectionCutoffEventId);
   if (cutoffIndex === -1) {
@@ -378,10 +380,10 @@ function assembleRequestSources(input: RequestSourceInput,
     sourceEventIds.push(input.toolSchemaEventId);
   }
 
-  const prefix = input.events.slice(0, cutoffIndex + 1);
+  const prefix = opened.slice(0, cutoffIndex + 1);
   let entries: readonly SurfaceEntry[];
   try {
-    validateSurfaceCompactions(input.workspace, prefix);
+    validateSurfaceCompactions(input.workspace, input.events.slice(0, cutoffIndex + 1));
     entries = foldSurfaceEntries(prefix);
   } catch (error) {
     return failure("unreconstructable", `invalid surface compaction: ${error instanceof Error ? error.message : "unsupported history"}`, notes);

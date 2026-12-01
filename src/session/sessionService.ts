@@ -366,8 +366,12 @@ export class SessionService extends SessionEventWriter {
   // projectHistory() is: a caller building a request from these rows is building
   // it from what is durable, not from what this process happens to remember.
   readEvents(): readonly EvidenceEvent[] {
+    return this.readStoredEvents().map(row => evidenceWithOpenedMetadata(this.workspace, row));
+  }
+
+  readStoredEvents(): readonly EvidenceEvent[] {
     this.ensureUsable();
-    return this.store.readSessionEvents(this.sessionId).map(row => evidenceWithOpenedMetadata(this.workspace, row));
+    return this.store.readSessionEvents(this.sessionId);
   }
 
   // Commit the EXACT tool-schema bytes a request will carry, giving the header's
@@ -617,7 +621,7 @@ export class SessionService extends SessionEventWriter {
   private commitSurfaceCompaction(params: Parameters<typeof prepareSurfaceCompaction>[2]): SessionEventRef {
     this.ensureUsable();
     if (this.currentStep !== null) throw new Error("compaction is allowed only between steps, never during an in-flight model/tool step");
-    const prepared = prepareSurfaceCompaction(this.workspace, this.readEvents(), params, { trust: workspaceSelfTrust(this.workspace) });
+    const prepared = prepareSurfaceCompaction(this.workspace, this.readStoredEvents(), params, { trust: workspaceSelfTrust(this.workspace) });
     return this.appendSessionEvent({ eventType: "loop/compact", typeMeta: {
       turn: this.currentTurn, step: this.currentStep, ...prepared.typeMeta
     }, surface: prepared.surface, payload: prepared.payload, turn: this.currentTurn, step: this.currentStep });
