@@ -11,7 +11,7 @@ import { initWorkspace } from "../../src/workspace.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { runDiagnostic } from "../../src/diagnostic/runner.js";
 import { exportEvidenceBundle } from "../../src/bundles/bundle.js";
-import { issueCertificate, revokeCertificate } from "../../src/assurance/certificate.js";
+import { issueCertificate, revokeCertificate, verifyCertificate } from "../../src/assurance/certificate.js";
 import { writeSignedGatePolicy } from "../../src/ci/gate.js";
 import { createPassportArtifact } from "../../src/passport/passportArtifact.js";
 import { defaultPassportPolicy } from "../../src/passport/passportPolicySchema.js";
@@ -531,6 +531,8 @@ describe("signed-list delivery to a clean consumer", () => {
 
   test("built CLI uses only independently pinned list issuers and monitor keys", () => {
     const cwd = dir("amc-portable-consumer-");
+    const passportWorkspace = dir("amc-passport-consumer-");
+    initWorkspace({ workspacePath: passportWorkspace, trustBoundaryMode: "isolated" });
     const pinned = consumerHome("pinned");
     const empty = dir("amc-no-pins-");
     const wrongPurpose = consumerHome("wrong-purpose");
@@ -538,12 +540,14 @@ describe("signed-list delivery to a clean consumer", () => {
       ["bundle verify", evidence.bundle], ["cert verify", evidence.certificate],
       ["passport verify", signed.passport], ["assurance cert-verify", signed.assurance]
     ] as const) {
-      const verify = (AMC_HOME: string) => amc(cwd, [...command.split(" "), file, "--json"], { AMC_HOME });
+      const verify = (AMC_HOME: string) => amc(command === "passport verify" ? passportWorkspace : cwd,
+        [...command.split(" "), file, "--json"], { AMC_HOME });
       for (const [policy, home, exit] of [["pinned", pinned, 0], ["no pins", empty, 1], ["wrong purpose", wrongPurpose, 1]] as const) {
         const result = verify(home);
         expect(result.status, result.output).toBe(exit);
         const { report } = JSON.parse(result.stdout) as { report: { trusted: boolean; issuerAdmission: { status: string } } };
         expect(report.trusted).toBe(exit === 0);
+        expect(report.issuerAdmission.status).toBe(exit === 0 ? "pass" : "fail");
         console.log(`amc ${command} <fixture> --json [${policy}] => exit ${result.status}; trusted=${report.trusted}; issuerAdmission=${report.issuerAdmission.status}`);
       }
     }
