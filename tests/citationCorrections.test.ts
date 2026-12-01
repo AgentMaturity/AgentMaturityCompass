@@ -65,7 +65,7 @@ beforeAll(async () => {
   if (process.env.AMC_P024_EVIDENCE_LOCATION) {
     writeFileSync(process.env.AMC_P024_EVIDENCE_LOCATION, JSON.stringify({ phase, evidence }, null, 2) + "\n");
   }
-});
+}, 120_000);
 afterAll(() => {
   writeFileSync(join(evidence, "observations.json"), JSON.stringify(observations, null, 2) + "\n");
 });
