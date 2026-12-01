@@ -621,14 +621,14 @@ function verificationPin(options: SessionEventHistoryOptions, trust?: TrustConte
 }
 
 function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", trust, target, readLimits }: HistoryLoadOptions = {}) {
-  const pin = verificationPin(options, trust);
+  const pin = { ...verificationPin(options, trust), localReadOnly: trust !== undefined || readLimits !== undefined };
   const reader = openHistoryReader(options.workspace, trust === undefined && readLimits === undefined ? undefined : options.workspace);
   try {
     if (reader.backend === "jsonl" && scope !== "strict" && !hasCompleteJsonlRecords(reader.workspace)) {
       historyRefuse("UNREADABLE", "The JSONL history has an incomplete record. Restore the original evidence.");
     }
     const { rows: all, records: boundedRecords } = readHistoryRows(reader, readLimits);
-    const opened = all.map(row => evidenceWithOpenedMetadata(reader.workspace, row));
+    const opened = all.map(row => evidenceWithOpenedMetadata(reader.workspace, row, pin.localReadOnly));
     if (all.length || (scope !== "list" && options.sessionId === undefined)) assertRows(opened);
     if (scope === "strict" && (options.sessionId === undefined || readLimits !== undefined || trust !== undefined)) {
       return strictRowHistory(options, reader, all, opened, boundedRecords, pin);
@@ -664,7 +664,8 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
 
 /** Replay stays in its read-only source snapshot. Bounded DSAR reads supply their capped lifecycle records. */
 function strictRowHistory(options: SessionEventHistoryOptions, reader: ReturnType<typeof openHistoryReader>,
-  all: readonly EvidenceEvent[], opened: readonly EvidenceEvent[], boundedRecords: readonly SessionRecord[] | undefined, pin: ReturnType<typeof verificationPin>) {
+  all: readonly EvidenceEvent[], opened: readonly EvidenceEvent[], boundedRecords: readonly SessionRecord[] | undefined,
+  pin: ReturnType<typeof verificationPin> & { localReadOnly: boolean }) {
   const records = boundedRecords ?? readRecords(reader);
   const eventSessionIds = new Set(all.map(row => row.session_id));
   for (const record of records) {

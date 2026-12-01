@@ -124,10 +124,10 @@ export function sealMetadata(workspace: string, id: string, metaJson: string, db
   return { ...queryMetadata(meta), [PROTECTED_META_FIELD]: encryptField(workspace, metaJson, metadataAad(id), db) };
 }
 
-export function openSealedMetadata(workspace: string, id: string, metaJson: string): string {
+export function openSealedMetadata(workspace: string, id: string, metaJson: string, localReadOnly = false): string {
   const { [PROTECTED_META_FIELD]: envelope, ...clear } = metadataObject(metaJson);
   if (typeof envelope !== "string" || !isEncryptedField(envelope)) throw new LedgerFieldAuthError(metadataAad(id));
-  const plain = decryptField(workspace, envelope, metadataAad(id), true);
+  const plain = decryptField(workspace, envelope, metadataAad(id), localReadOnly);
   const projected = queryMetadata(metadataObject(plain));
   // Receipts for new events are minted after the event hash; the receipt verifier checks those separately.
   for (const key of ["receipt", "receipt_sha256"]) {
@@ -137,9 +137,9 @@ export function openSealedMetadata(workspace: string, id: string, metaJson: stri
   return plain;
 }
 
-export function evidenceWithOpenedMetadata(workspace: string, row: EvidenceEvent): EvidenceEvent {
+export function evidenceWithOpenedMetadata(workspace: string, row: EvidenceEvent, localReadOnly = false): EvidenceEvent {
   return hasSealedMetadata(row.meta_json)
-    ? { ...row, meta_json: openSealedMetadata(workspace, row.id, row.meta_json) }
+    ? { ...row, meta_json: openSealedMetadata(workspace, row.id, row.meta_json, localReadOnly) }
     : row;
 }
 
@@ -148,9 +148,9 @@ export function evidenceWithOpenedMetadata(workspace: string, row: EvidenceEvent
  * could not be reached or the vault is locked (KEY_PROVIDER_UNAVAILABLE). A missing or rolled-back key file, a key
  * version the signed file does not hold, a refused key or a ciphertext that does not open all throw.
  */
-export function inlinePlaintextOrNull(workspace: string, eventId: string, value: string): string | null {
+export function inlinePlaintextOrNull(workspace: string, eventId: string, value: string, localReadOnly = false): string | null {
   try {
-    return decryptField(workspace, value, inlinePayloadAad(eventId));
+    return decryptField(workspace, value, inlinePayloadAad(eventId), localReadOnly);
   } catch (error) {
     if (error instanceof KeyProviderError && error.code === "KEY_PROVIDER_UNAVAILABLE") return null;
     throw error;
@@ -162,7 +162,7 @@ export function inlinePlaintextOrNull(workspace: string, eventId: string, value:
  * needed. Rows encrypted later by `amc evidence-stores encrypt` hashed their plaintext; for those the key is needed, and
  * without it the mismatch is reported with that reason.
  */
-export function recomputeEventHash(workspace: string | null, event: EvidenceEvent, errors: string[]): string {
+export function recomputeEventHash(workspace: string | null, event: EvidenceEvent, errors: string[], localReadOnly = false): string {
   const inline = event.canonical_payload_inline ?? event.payload_inline;
   const hashWith = (payloadInline: string | null, metaJson = event.meta_json) => sha256Hex(`${event.prev_event_hash}${canonicalMetadataForHash({
     id: event.id, ts: event.ts, sessionId: event.session_id, runtime: event.runtime, eventType: event.event_type,
@@ -173,10 +173,10 @@ export function recomputeEventHash(workspace: string | null, event: EvidenceEven
   try {
     const sealedMeta = hasSealedMetadata(event.meta_json);
     if (!sealedMeta && !isEncryptedField(inline)) return stored;
-    const meta = workspace !== null && sealedMeta ? openSealedMetadata(workspace, event.id, event.meta_json) : event.meta_json;
+    const meta = workspace !== null && sealedMeta ? openSealedMetadata(workspace, event.id, event.meta_json, localReadOnly) : event.meta_json;
     const withMeta = hashWith(inline ?? null, meta);
     if (withMeta === event.event_hash) return withMeta;
-    const plain = workspace !== null && isEncryptedField(inline) ? inlinePlaintextOrNull(workspace, event.id, inline) : null;
+    const plain = workspace !== null && isEncryptedField(inline) ? inlinePlaintextOrNull(workspace, event.id, inline, localReadOnly) : null;
     if (plain !== null) {
       const withInline = hashWith(plain);
       return withInline === event.event_hash ? withInline : hashWith(plain, meta);

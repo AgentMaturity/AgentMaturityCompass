@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { KeyProvider } from "../src/keys/provider.js";
 import { closeLedgerDataKeys, rotateDataKey } from "../src/ledger/encryption/dataKeys.js";
-import { encryptField, inlinePayloadAad } from "../src/ledger/encryption/ledgerCipher.js";
+import { encryptField, inlinePayloadAad, openSealedMetadata, sealMetadata } from "../src/ledger/encryption/ledgerCipher.js";
+import { openLedger } from "../src/ledger/ledger.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
 import { blobMagicV1, encodeBlobV1, encryptBlobV1 } from "../src/storage/blobs/blobEncryptor.js";
 import { blobPathFromId } from "../src/storage/blobs/blobStore.js";
@@ -157,4 +158,18 @@ it("refuses externally wrapped inline keys even when the normal ledger has cache
   closeLedgerDataKeys(root);
   expect(readEventPayload(root, inline, { maxBytes: 3 })).toEqual(keyUnavailable);
   expect(unwrapBridge).not.toHaveBeenCalled();
+});
+
+it("opens external-provider metadata for the live ledger but not for offline replay", async () => {
+  initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+  const provider: KeyProvider = { id: "aws-kms", describe: vi.fn(), sign: vi.fn(), wrapKey: async (_ref, key) => Buffer.from(key) };
+  await rotateDataKey(root, { provider, ref: { provider: "aws-kms", id: "arn:aws:kms:eu-west-1:111122223333:key/0b0b0b0b-1111-2222-3333-444455556666" } });
+  const ledger = openLedger(root);
+  const plain = JSON.stringify({ reason: "protected metadata" });
+  try {
+    const stored = JSON.stringify(sealMetadata(root, "test-event", plain, ledger.db));
+    expect(openSealedMetadata(root, "test-event", stored)).toBe(plain);
+    expect(() => openSealedMetadata(root, "test-event", stored, true)).toThrow(/offline replay/);
+    expect(unwrapBridge).not.toHaveBeenCalled();
+  } finally { ledger.close(); }
 });
