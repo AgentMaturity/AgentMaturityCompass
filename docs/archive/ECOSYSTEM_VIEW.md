@@ -1,3 +1,5 @@
+> **Archived — historical, not current behaviour.** It may describe removed commands, simulated personas or unmeasured numbers. Do not cite it as evidence.
+
 # Ecosystem View
 
 AMC compares local org performance against imported federation benchmarks without importing peer raw evidence.

@@ -70,6 +70,22 @@ Signs a doc needs attention:
 
 When you find a stale doc, file an issue (or fix it in the same PR if < 10 lines).
 
+## Previewing the docs site locally
+
+Serving `website/` directly shows "Document unavailable" for every guide: the viewer reads `docs/content-manifest.json` and `docs/content/`, which only the Pages build generates. Build the site, then serve the output:
+
+```bash
+npm run build:pages                       # scripts/build-pages-site.mjs -> tmp/pages-site/
+python3 -m http.server 8080 -d tmp/pages-site
+# open http://localhost:8080/docs/
+```
+
+The build copies each guide listed in `website/docs/docs.js` from `docs/<id>.md` to `docs/content/<id>.md` and records its size and SHA-256 in `docs/content-manifest.json`. Pass `--out <dir>` to write elsewhere. `tmp/` is git-ignored.
+
+## Where a doc belongs
+
+Every Markdown file under `docs/` has one tier (guide, internal, reference, record, archive) in [DOCS_SURFACE.md](./DOCS_SURFACE.md). `npm run check:docs-drift` fails when a new top-level doc has no tier or the tier counts are stale.
+
 ## Conventions
 
 - **Tone**: Direct, practical. Write for a developer who has 5 minutes.

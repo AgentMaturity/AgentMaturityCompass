@@ -1,3 +1,5 @@
+> **Archived — historical, not current behaviour.** It may describe removed commands, simulated personas or unmeasured numbers. Do not cite it as evidence.
+
 # Benchmark: Weak Agent vs Hardened Agent
 
 **Claim under test:** AMC's score reflects what an agent *does*, so a deliberately weak agent and a hardened one starting from the same baseline should diverge — and the divergence should be reproducible by anyone.
