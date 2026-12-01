@@ -4,7 +4,7 @@
  * NEVER throws — all errors are silently logged.
  */
 
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { dirname, join, resolve } from 'node:path';
 import { mkdirSync } from 'node:fs';
@@ -14,12 +14,17 @@ import { ROLE_PRIMARY_PURPOSE } from '../vault/vaultPayload.js';
 import { canonicalize } from '../utils/json.js';
 import { sha256Hex } from '../utils/hash.js';
 import Database from 'better-sqlite3';
-import { writeConsolidatedGuardEvent, currentStage } from '../storage/consolidation/guardEventConsolidation.js';
+import { currentStage, GUARD_CHAIN_GENESIS, guardEventHash, openGuardRow, pruneProtectedGuardEvents, readGuardRows, sealGuardRow,
+  verifyGuardRows, writeConsolidatedGuardEvent, type GuardEventRow } from '../storage/consolidation/guardEventConsolidation.js';
+import { openLedger } from '../ledger/ledger.js';
+import { protectedLedgerEnabled } from '../ledger/encryption/protectedProfile.js';
+import { assertStorageAdmission } from '../residency/checkEgress.js';
 import { withDeletionGate } from '../residency/deletionGate.js';
 
 let _db: import('better-sqlite3').Database | null = null;
 let _insertStmt: import('better-sqlite3').Statement | null = null;
 let _dbPath: string | null = null;
+let emittingGuardEvent = false;
 const workspaceScope = new AsyncLocalStorage<string>();
 
 function absoluteWorkspace(workspace: string): string {
@@ -48,7 +53,7 @@ function assertLegacyWorkspaceAllowed(workspace: string): void {
   // Both reads verify the existing signed activation seam. An active plan or
   // any integrity failure refuses legacy guessing; do not turn unreadable into
   // "no regulated profile" or import checkEgress, which emits events itself.
-  if (activeControlPlanHead(workspace) !== null || loadActiveCompiledPolicy(workspace) !== null) {
+  if (protectedLedgerEnabled(workspace) || activeControlPlanHead(workspace) !== null || loadActiveCompiledPolicy(workspace) !== null) {
     throw new Error('guard event workspace scope is required for a regulated profile');
   }
 }
@@ -71,7 +76,9 @@ function resolveGuardWorkspace(workspace?: string, receiptWorkspace?: string): G
 }
 
 function databasePath(target: GuardWorkspace): string {
-  return currentStage(target.workspace) === 'CUTOVER' ? join(dirname(target.legacyDbPath), 'evidence.sqlite') : target.legacyDbPath;
+  const stage = currentStage(target.workspace);
+  if (stage === 'PROTECTED_PENDING') throw new Error('protected guard cutover is required');
+  return stage === 'CUTOVER' ? join(target.workspace, '.amc', 'evidence.sqlite') : target.legacyDbPath;
 }
 
 export interface GuardEventInput {
@@ -344,11 +351,14 @@ function getDb(desiredPath: string): import('better-sqlite3').Database | null {
   }
 }
 
-export function emitGuardEvent(input: GuardEventInput): void {
+export function emitGuardEvent(input: GuardEventInput): boolean {
+  if (emittingGuardEvent) return false;
+  emittingGuardEvent = true;
   try {
     const target = resolveGuardWorkspace(input.workspace);
-    const db = getDb(databasePath(target));
-    if (!db || !_insertStmt) return;
+    const path = databasePath(target);
+    assertStorageAdmission(target.workspace);
+    const protectedProfile = protectedLedgerEnabled(target.workspace);
     const id = randomUUID();
     const now = new Date().toISOString();
     const meta = target.cwdFallback ? {
@@ -357,33 +367,7 @@ export function emitGuardEvent(input: GuardEventInput): void {
       ...(target.legacyDbOverride ? { workspaceDbPathSource: 'legacy-env' } : {}),
     } : input.meta;
     const metaJson = meta ? JSON.stringify(meta) : null;
-    // Guard decisions are read back by collectEvidenceFromLedger and scored as
-    // OBSERVED (trust 1.0), but this store had no chain, no signature and no
-    // immutability trigger, so an edit to the file was undetectable. Each row
-    // now commits to its predecessor.
-    const prevHash = lastGuardEventHash(db);
-    const eventHash = guardEventHash({
-      id,
-      agentId: input.agentId,
-      moduleCode: input.moduleCode,
-      decision: input.decision,
-      reason: input.reason,
-      severity: input.severity,
-      metaJson,
-      createdAt: now,
-      prevHash
-    });
-    _insertStmt.run(
-      id, input.agentId, input.moduleCode, input.decision, input.reason,
-      input.severity, metaJson, now, prevHash, eventHash
-    );
-
-    // P2.1 consolidation, DUAL_WRITE stage: the same row also goes into the
-    // pooled evidence store. The legacy file above stays authoritative for
-    // reads until parity has been verified and cutover is switched on, so this
-    // stage cannot change any answer — it can only make the second store
-    // complete enough to be compared against the first.
-    if (currentStage(target.workspace) !== 'CUTOVER') writeConsolidatedGuardEvent(target.workspace, {
+    const row: GuardEventRow = {
       id,
       agent_id: input.agentId,
       module_code: input.moduleCode,
@@ -392,13 +376,49 @@ export function emitGuardEvent(input: GuardEventInput): void {
       severity: input.severity,
       meta_json: metaJson,
       created_at: now,
-      prev_hash: prevHash,
-      event_hash: eventHash
-    });
+      prev_hash: null,
+      event_hash: null
+    };
+    const chain = (db: Database.Database) => {
+      const last = db.prepare(`SELECT event_hash, created_at FROM amc_guard_events WHERE event_hash IS NOT NULL
+        ORDER BY created_at DESC, rowid DESC LIMIT 1`).get() as { event_hash: string; created_at: string } | undefined;
+      row.prev_hash = last?.event_hash ?? GUARD_CHAIN_GENESIS;
+      if (protectedProfile && last && row.created_at < last.created_at) row.created_at = last.created_at;
+      row.event_hash = guardEventHash(row);
+    };
+    if (protectedProfile) {
+      const ledger = openLedger(target.workspace);
+      try {
+        ledger.db.transaction(() => {
+          chain(ledger.db);
+          const stored = sealGuardRow(target.workspace, row, ledger.db);
+          ledger.db.prepare(`INSERT INTO amc_guard_events
+            (id, agent_id, module_code, decision, reason, severity, meta_json, created_at, prev_hash, event_hash)
+            VALUES (@id, @agent_id, @module_code, @decision, @reason, @severity, @meta_json, @created_at, @prev_hash, @event_hash)`).run(stored);
+        }).immediate();
+      } finally { ledger.close(); }
+      return true;
+    }
+    const db = getDb(path);
+    if (!db || !_insertStmt) return false;
+    chain(db);
+    _insertStmt.run(
+      id, input.agentId, input.moduleCode, input.decision, input.reason,
+      input.severity, metaJson, row.created_at, row.prev_hash, row.event_hash
+    );
+
+    // P2.1 consolidation, DUAL_WRITE stage: the same row also goes into the
+    // pooled evidence store. The legacy file above stays authoritative for
+    // reads until parity has been verified and cutover is switched on, so this
+    // stage cannot change any answer — it can only make the second store
+    // complete enough to be compared against the first.
+    if (currentStage(target.workspace) !== 'CUTOVER') writeConsolidatedGuardEvent(target.workspace, row);
+    return true;
   } catch (_e) {
     // Never throw. Missing scope in a regulated/unverifiable profile writes no
     // row; it must not scatter evidence into another workspace to log failure.
-  }
+    return false;
+  } finally { emittingGuardEvent = false; }
 }
 
 export function emitGuardDecisionReceipt(input: EmitGuardDecisionReceiptInput): GuardDecisionReceipt | null {
@@ -413,7 +433,7 @@ export function emitGuardDecisionReceipt(input: EmitGuardDecisionReceiptInput): 
     });
     if (!verified.ok) return null;
 
-    emitGuardEvent({
+    const stored = emitGuardEvent({
       workspace,
       agentId: input.agentId,
       moduleCode: input.moduleCode,
@@ -433,7 +453,7 @@ export function emitGuardDecisionReceipt(input: EmitGuardDecisionReceiptInput): 
         guardDecisionSigner: receipt.payload.signer,
       },
     });
-    return receipt;
+    return stored || !protectedLedgerEnabled(workspace) ? receipt : null;
   } catch {
     return null;
   }
@@ -448,7 +468,8 @@ export function readGuardEvents(agentId?: string, windowHours?: number, workspac
   try {
     // Assessment reads must not initialize or migrate the assessed workspace.
     // Missing or legacy-incompatible stores yield no evidence, not a new store.
-    db = new Database(guardEventsDbPath(workspace), { readonly: true, fileMustExist: true });
+    const target = resolveGuardWorkspace(workspace);
+    db = new Database(databasePath(target), { readonly: true, fileMustExist: true });
     let sql = 'SELECT * FROM amc_guard_events';
     const params: unknown[] = [];
     const clauses: string[] = [];
@@ -459,7 +480,8 @@ export function readGuardEvents(agentId?: string, windowHours?: number, workspac
     }
     if (clauses.length) sql += ' WHERE ' + clauses.join(' AND ');
     sql += ' ORDER BY created_at DESC';
-    return db.prepare(sql).all(...params) as Array<{ id: string; agent_id: string; module_code: string; decision: string; reason: string; severity: string; meta_json: string | null; created_at: string; }>;
+    const rows = db.prepare(sql).all(...params) as GuardEventRow[];
+    return protectedLedgerEnabled(target.workspace) ? rows.map(row => openGuardRow(target.workspace, row, true)) : rows;
   } catch (_e) {
     return [];
   } finally {
@@ -481,39 +503,6 @@ export function readGuardDecisionReceipts(agentId?: string, windowHours?: number
   return receipts;
 }
 
-/** Close the database connection (for testing cleanup). */
-/** Canonical hash of one guard event, committing to the previous event. */
-function guardEventHash(row: {
-  id: string;
-  agentId: string;
-  moduleCode: string;
-  decision: string;
-  reason: string;
-  severity: string;
-  metaJson: string | null;
-  createdAt: string;
-  prevHash: string;
-}): string {
-  return createHash("sha256").update(JSON.stringify(row)).digest("hex");
-}
-
-const GUARD_CHAIN_GENESIS = "GENESIS_GUARD_EVENTS";
-
-function lastGuardEventHash(db: import('better-sqlite3').Database): string {
-  try {
-    const row = db
-      .prepare(
-        `SELECT event_hash FROM amc_guard_events
-         WHERE event_hash IS NOT NULL
-         ORDER BY created_at DESC, rowid DESC LIMIT 1`
-      )
-      .get() as { event_hash?: string } | undefined;
-    return row?.event_hash ?? GUARD_CHAIN_GENESIS;
-  } catch {
-    return GUARD_CHAIN_GENESIS;
-  }
-}
-
 /**
  * Walks the guard-event chain.
  *
@@ -528,54 +517,15 @@ export function verifyGuardEventChain(workspace?: string): {
   unchained: number;
   brokenAt: string | null;
 } {
-  let desiredPath: string;
-  try {
-    desiredPath = guardEventsDbPath(workspace);
-  } catch {
-    return { ok: false, chained: 0, unchained: 0, brokenAt: null };
-  }
   let db: import('better-sqlite3').Database | undefined;
   try {
     // Verification must not initialize or migrate the assessed workspace.
-    db = new Database(desiredPath, { readonly: true, fileMustExist: true });
-    const rows = db
-      .prepare(
-        // SELECT * also reads stores predating the chain columns without an
-        // ALTER: absent event_hash values are counted as unchained below.
-        `SELECT * FROM amc_guard_events ORDER BY created_at ASC, rowid ASC`
-      )
-      .all() as Array<Record<string, string | null>>;
-
-    let chained = 0;
-    let unchained = 0;
-    let expectedPrev: string | null = null;
-
-    for (const row of rows) {
-      if (!row.event_hash) {
-        unchained += 1;
-        continue;
-      }
-      const recomputed = guardEventHash({
-        id: String(row.id),
-        agentId: String(row.agent_id),
-        moduleCode: String(row.module_code),
-        decision: String(row.decision),
-        reason: String(row.reason),
-        severity: String(row.severity),
-        metaJson: row.meta_json ?? null,
-        createdAt: String(row.created_at),
-        prevHash: String(row.prev_hash ?? GUARD_CHAIN_GENESIS)
-      });
-      if (recomputed !== row.event_hash) {
-        return { ok: false, chained, unchained, brokenAt: String(row.id) };
-      }
-      if (expectedPrev !== null && row.prev_hash !== expectedPrev) {
-        return { ok: false, chained, unchained, brokenAt: String(row.id) };
-      }
-      expectedPrev = String(row.event_hash);
-      chained += 1;
-    }
-    return { ok: true, chained, unchained, brokenAt: null };
+    const target = resolveGuardWorkspace(workspace);
+    db = new Database(databasePath(target), { readonly: true, fileMustExist: true });
+    const rows = readGuardRows(db);
+    return protectedLedgerEnabled(target.workspace)
+      ? verifyGuardRows(rows.map(row => openGuardRow(target.workspace, row, true)), target.workspace)
+      : verifyGuardRows(rows);
   } catch {
     return { ok: false, chained: 0, unchained: 0, brokenAt: null };
   } finally {
@@ -605,6 +555,8 @@ export function pruneGuardEvents(workspaceOrBefore: string, beforeIso?: string):
     if (beforeIso === undefined) assertLegacyWorkspaceAllowed(target.workspace);
     const cutoff = beforeIso ?? workspaceOrBefore;
     if (!Number.isFinite(Date.parse(cutoff))) return 0;
+    if (protectedLedgerEnabled(target.workspace)) return pruneProtectedGuardEvents(target.workspace, new Date(cutoff).toISOString());
+    assertStorageAdmission(target.workspace);
     const db = getDb(databasePath(target));
     if (!db) return 0;
     const result = withDeletionGate({ workspace: target.workspace, executor: 'guard-events.prune',
