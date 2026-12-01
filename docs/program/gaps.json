@@ -105,7 +105,7 @@
       "id": "G7",
       "title": "Unsafe harness defaults: the shell is unconfined on macOS (argv deny-patterns only) and missing on Windows; `$` corruption in `fs.edit`; non-atomic writes",
       "severity": "Critical",
-      "evidence": "`agentToolset.ts:221`, `bashTool.ts:83`, `fsTools.ts:161-205`",
+      "evidence": "`agentToolset.ts:221`, `bashTool.ts:83`, `fsTools.ts:161-205` (historical); current shell, literal edit and native atomic write evidence: `qualification/2026-12-01-P0-05-g7-atomic-writes/README.md`. ToolHub Windows still writes directly; atomic publication there requires ACL preservation and journal refusal classification.",
       "fix": "Refuse the unconfined shell by default; literal edits; atomic writes; per-OS containment with a domain egress allowlist follows in Play 1",
       "ownerKeys": [
         "P0-05",

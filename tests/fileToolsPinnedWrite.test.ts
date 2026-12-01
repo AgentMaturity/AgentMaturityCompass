@@ -70,7 +70,7 @@ describe("fs.write", () => {
   it("create: a swap after the last check lands the new file in the checked folder", async () => {
     // MUTATION: openSync(join(process.cwd(), name), CREATE_NEW) in pinnedDirectory write (create) and outside new.txt changes.
     const { outcome, points, real } = await swapAt(/^0:commit$/, "sub", { tool: "fs.write", args: { path: "sub/new.txt", content: "created\n" } });
-    expect(points).toEqual(["0:enter:sub", "0:check", "0:commit"]);
+    expect(points).toEqual(["0:enter:sub", "0:stage", "0:check", "0:commit"]);
     // The change landed in the checked folder; the read-back by the planned path (now a link) cannot confirm it.
     expect(outcome.ok).toBe(false);
     expect(outcome.output).toContain("reading it back does not show that");
@@ -194,7 +194,7 @@ describe("apply_patch", () => {
 
   it("move: the source is removed from the checked source folder when that folder is swapped", async () => {
     const { outcome, points, real } = await swapAt(/^1:commit$/, "sub", { tool: "apply_patch", args: { patch: patch("*** Update File: sub/f.txt\n*** Move to: dst/f.txt\n@@\n-original\n+moved") } }, ["sub/f.txt"]);
-    expect(points).toEqual(["0:mkdir:dst", "0:enter:dst", "0:check", "0:commit", "1:enter:sub", "1:check", "1:commit"]);
+    expect(points).toEqual(["0:mkdir:dst", "0:enter:dst", "0:stage", "0:check", "0:commit", "1:enter:sub", "1:check", "1:commit"]);
     // The change landed in the checked folder; the read-back by the planned path (now a link) cannot confirm it.
     expect(outcome.ok).toBe(false);
     expect(outcome.output).toContain("reading it back does not show that");
@@ -205,7 +205,7 @@ describe("apply_patch", () => {
   it("one helper process makes every change of a patch, in order", async () => {
     mkdirSync(join(workspace, "other"));
     const { outcome, points } = await swapAt(/^2:commit$/, "other", { tool: "apply_patch", args: { patch: patch("*** Add File: sub/n1.txt\n+1\n*** Update File: sub/f.txt\n@@\n-original\n+two\n*** Delete File: sub/d.txt") } }, ["sub/f.txt", "sub/d.txt"]);
-    expect(points).toEqual(["0:enter:sub", "0:check", "0:commit", "1:enter:sub", "1:stage", "1:check", "1:commit", "2:enter:sub", "2:check", "2:commit"]);
+    expect(points).toEqual(["0:enter:sub", "0:stage", "0:check", "0:commit", "1:enter:sub", "1:stage", "1:check", "1:commit", "2:enter:sub", "2:check", "2:commit"]);
     expect(outcome.ok).toBe(true);
   });
 });

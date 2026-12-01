@@ -242,7 +242,7 @@ function jobFor(root: PinnedJob["root"], changes: readonly PinnedChange[]): Pinn
       ? { kind: "remove", folders: parts, name, folder: dirname(change.full), makeFolders: false, expect }
       : { kind: "write", folders: parts, name, folder: dirname(change.full), makeFolders: change.makeFolders, expect,
           data: change.after, ...(change.mode === undefined ? {} : { mode: change.mode }),
-          ...(expect === null ? {} : { temp: `.amc-tmp-${randomUUID()}` }) };
+          temp: `.amc-tmp-${randomUUID()}` };
   });
   return { id: randomUUID(), root, ops };
 }
