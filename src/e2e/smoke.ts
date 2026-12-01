@@ -1,4 +1,4 @@
-import { mkdtempSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { generateKeyPairSync } from "node:crypto";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -28,6 +28,8 @@ import {
 import { readStudioState } from "../studio/studioState.js";
 import { verifySignedFileWithAuditor } from "../org/orgSigner.js";
 import { openLedger } from "../ledger/ledger.js";
+import { keyPaths } from "../crypto/keys.js";
+import { sha256Hex } from "../utils/hash.js";
 
 interface SmokeParams {
   mode: SmokeMode;
@@ -61,6 +63,11 @@ async function runLocalSmoke(params: SmokeParams): Promise<SmokeReport> {
   // workspace must not reach them ("incorrect passphrase" at diagnostic-and-ledger). Restored in finally.
   const previousVaultPassphrase = process.env.AMC_VAULT_PASSPHRASE;
   process.env.AMC_VAULT_PASSPHRASE = vaultPassphrase;
+  // Issuers refuse a ledger whose monitor key no operator pinned. The smoke is the operator of the workspace it creates, so
+  // it records the monitor fingerprint right after bootstrap (the unattended route, docs/EVIDENCE_TRUST.md); a pin
+  // exported for another workspace must not reach its steps. Restored in finally.
+  const previousMonitorPin = process.env.AMC_EXPECTED_MONITOR_FINGERPRINT;
+  delete process.env.AMC_EXPECTED_MONITOR_FINGERPRINT;
 
   try {
     artifacts.workspace = debugWorkspace;
@@ -87,6 +94,7 @@ async function runLocalSmoke(params: SmokeParams): Promise<SmokeReport> {
         }
         artifacts.bootstrapReport = boot.reportPath;
         artifacts.workspace = workspace;
+        process.env.AMC_EXPECTED_MONITOR_FINGERPRINT = sha256Hex(readFileSync(keyPaths(workspace).monitorPublic));
         return [`workspace=${workspace}`, `report=${boot.reportPath}`];
       })
     );
@@ -418,6 +426,8 @@ async function runLocalSmoke(params: SmokeParams): Promise<SmokeReport> {
     }
     if (previousVaultPassphrase === undefined) delete process.env.AMC_VAULT_PASSPHRASE;
     else process.env.AMC_VAULT_PASSPHRASE = previousVaultPassphrase;
+    if (previousMonitorPin === undefined) delete process.env.AMC_EXPECTED_MONITOR_FINGERPRINT;
+    else process.env.AMC_EXPECTED_MONITOR_FINGERPRINT = previousMonitorPin;
   }
 
   const hasFail = steps.some((step) => step.status === "FAIL");
