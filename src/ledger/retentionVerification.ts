@@ -15,7 +15,8 @@ import { loadBlobMetadata, loadBlobPlaintext } from "../storage/blobs/blobStore.
 import { loadCurrentBlobKey, readBlobKeyMaterial, VaultLockedError, verifyBlobCurrentKeySignature } from "../storage/blobs/blobKeys.js";
 import type { RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import type { EvidenceEvent } from "../types.js";
-import { inlinePlaintextOrNull } from "./encryption/ledgerCipher.js";
+import { inlinePlaintextOrNull, isEncryptedField } from "./encryption/ledgerCipher.js";
+import { protectedLedgerEnabled } from "./encryption/protectedProfile.js";
 
 export function verifyEvidencePayload(
   event: EvidenceEvent,
@@ -34,6 +35,11 @@ export function verifyEvidencePayload(
   blobKeyOptional = false
 ): void {
   verifyEventRetentionState(event, workspace, errors, retentionProofs);
+  const protectedLedger = protectedLedgerEnabled(workspace);
+  if (protectedLedger && [event.payload_inline, event.canonical_payload_inline].some(value => value != null && !isEncryptedField(value))) {
+    errors.push(`Event ${event.id} has unprotected inline payload`);
+    return;
+  }
   if (event.payload_inline !== null) {
     // P2-09: never trust either inline column alone. Each is opened where encrypted; "not evaluated" is reported only
     // when the key is out of reach (provider unreachable or vault locked), never counted as verified. Any other failure
@@ -82,7 +88,7 @@ export function verifyEvidencePayload(
   } catch {
     const normalizedPath = payloadPath.replace(/\\/g, "/");
     const expectedStoredDigest = externallyAuthenticatedPayloads?.get(normalizedPath);
-    if (expectedStoredDigest) {
+    if (expectedStoredDigest && !protectedLedger) {
       const actualStoredDigest = sha256Hex(readFileSync(join(workspace, payloadPath)));
       if (actualStoredDigest === expectedStoredDigest) return;
     }

@@ -16,6 +16,11 @@ import { canonicalMetadataForHash } from "../eventHash.js";
 import { dataKeySync } from "./dataKeys.js";
 
 const LEDGER_CIPHER_PREFIX = "amcenc:v1:";
+const PROTECTED_META_FIELD = "__amcProtectedMetaV1";
+const QUERY_META_FIELDS = new Set([
+  "acceptedEventId", "agentId", "agent_id", "auditType", "breakGlassId", "decision", "planId", "questionId",
+  "ranArm", "receipt_id", "severity", "source", "subjectId", "trustTier", "versionDigest"
+]);
 
 export interface LedgerAad { table: string; rowId: string; column: string }
 
@@ -32,8 +37,10 @@ function ciphertextFloor(db: Database.Database): number {
   const known = floors.get(db);
   if (known !== undefined) return known;
   // ponytail: one full scan per connection; keep a max-version column or index if ledgers grow past what that allows.
-  const row = db.prepare(`SELECT MAX(CAST(substr(v, 11, instr(substr(v, 11), ':') - 1) AS INTEGER)) AS version FROM
-    (SELECT COALESCE(canonical_payload_inline, payload_inline) AS v FROM evidence_events) WHERE v LIKE '${LEDGER_CIPHER_PREFIX}%'`).get() as { version: number | null };
+  const row = db.prepare(`SELECT MAX(CAST(substr(v, 11, instr(substr(v, 11), ':') - 1) AS INTEGER)) AS version FROM (
+    SELECT COALESCE(canonical_payload_inline, payload_inline) AS v FROM evidence_events
+    UNION ALL SELECT CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.${PROTECTED_META_FIELD}') END FROM evidence_events
+  ) WHERE v LIKE '${LEDGER_CIPHER_PREFIX}%'`).get() as { version: number | null };
   floors.set(db, row.version ?? 0);
   return row.version ?? 0;
 }
@@ -84,6 +91,58 @@ export function decryptField(workspace: string, value: string, aad: LedgerAad, l
 /** The AAD of an evidence row's inline payload; `canonical_payload_inline` holds the same ciphertext. */
 export const inlinePayloadAad = (eventId: string): LedgerAad => ({ table: "evidence_events", rowId: eventId, column: "payload_inline" });
 
+const metadataAad = (rowId: string): LedgerAad => ({ table: "evidence_events", rowId, column: "meta_json" });
+
+function metadataObject(json: string): Record<string, unknown> {
+  const value = JSON.parse(json) as unknown;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid evidence metadata");
+  return value as Record<string, unknown>;
+}
+
+function queryMetadata(meta: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(meta).filter(([key, value]) => {
+    if (QUERY_META_FIELDS.has(key)) return typeof value === "string" && /^[A-Za-z0-9_.:/-]{1,256}$/.test(value);
+    if (key === "checkpointSequence") return Number.isSafeInteger(value);
+    if (key === "receipt_sha256" || key === "bodySha256") return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+    if (key === "receipt") return typeof value === "string" && /^[A-Za-z0-9_.=-]+$/.test(value);
+    if (key !== "amcKeyDelegation" && key !== "amcReceiptAuthority") return false;
+    if (!value || typeof value !== "object") return false;
+    const sequence = key === "amcKeyDelegation" ? "useSequence" : "epoch";
+    const marker = value as Record<string, unknown>;
+    return Object.keys(marker).length === 2 && Number.isSafeInteger(marker[sequence])
+      && typeof marker.sha256 === "string" && /^[a-f0-9]{64}$/.test(marker.sha256);
+  }));
+}
+
+export function hasSealedMetadata(metaJson: string): boolean {
+  return Object.hasOwn(metadataObject(metaJson), PROTECTED_META_FIELD);
+}
+
+export function sealMetadata(workspace: string, id: string, metaJson: string, db: Database.Database): Record<string, unknown> {
+  const meta = metadataObject(metaJson);
+  if (Object.hasOwn(meta, PROTECTED_META_FIELD)) throw new Error("protected evidence metadata field is reserved");
+  return { ...queryMetadata(meta), [PROTECTED_META_FIELD]: encryptField(workspace, metaJson, metadataAad(id), db) };
+}
+
+export function openSealedMetadata(workspace: string, id: string, metaJson: string): string {
+  const { [PROTECTED_META_FIELD]: envelope, ...clear } = metadataObject(metaJson);
+  if (typeof envelope !== "string" || !isEncryptedField(envelope)) throw new LedgerFieldAuthError(metadataAad(id));
+  const plain = decryptField(workspace, envelope, metadataAad(id), true);
+  const projected = queryMetadata(metadataObject(plain));
+  // Receipts for new events are minted after the event hash; the receipt verifier checks those separately.
+  for (const key of ["receipt", "receipt_sha256"]) {
+    if (!Object.hasOwn(projected, key)) delete clear[key];
+  }
+  if (JSON.stringify(clear) !== JSON.stringify(projected)) throw new LedgerFieldAuthError(metadataAad(id));
+  return plain;
+}
+
+export function evidenceWithOpenedMetadata(workspace: string, row: EvidenceEvent): EvidenceEvent {
+  return hasSealedMetadata(row.meta_json)
+    ? { ...row, meta_json: openSealedMetadata(workspace, row.id, row.meta_json) }
+    : row;
+}
+
 /**
  * Decrypts an evidence row's inline payload, or null only when the key is genuinely out of reach here: the provider
  * could not be reached or the vault is locked (KEY_PROVIDER_UNAVAILABLE). A missing or rolled-back key file, a key
@@ -105,19 +164,27 @@ export function inlinePlaintextOrNull(workspace: string, eventId: string, value:
  */
 export function recomputeEventHash(workspace: string | null, event: EvidenceEvent, errors: string[]): string {
   const inline = event.canonical_payload_inline ?? event.payload_inline;
-  const hashWith = (payloadInline: string | null) => sha256Hex(`${event.prev_event_hash}${canonicalMetadataForHash({
+  const hashWith = (payloadInline: string | null, metaJson = event.meta_json) => sha256Hex(`${event.prev_event_hash}${canonicalMetadataForHash({
     id: event.id, ts: event.ts, sessionId: event.session_id, runtime: event.runtime, eventType: event.event_type,
-    payloadPath: event.canonical_payload_path ?? event.payload_path, payloadInline, metaJson: event.meta_json
+    payloadPath: event.canonical_payload_path ?? event.payload_path, payloadInline, metaJson
   })}${event.payload_sha256}`);
   const stored = hashWith(inline ?? null);
-  if (stored === event.event_hash || !isEncryptedField(inline)) return stored;
+  if (stored === event.event_hash) return stored;
   try {
-    // A null workspace (an offline verifier) never looks for a key.
-    const plain = workspace === null ? null : inlinePlaintextOrNull(workspace, event.id, inline);
-    if (plain !== null) return hashWith(plain);
-    // Without the key a row encrypted after hashing cannot be told from an altered one: it fails, saying why.
-    errors.push(`Event ${event.id} event_hash mismatch over its stored ciphertext; a row encrypted after hashing needs the ledger key or a plaintext export to verify`);
-    return event.event_hash;
+    const sealedMeta = hasSealedMetadata(event.meta_json);
+    if (!sealedMeta && !isEncryptedField(inline)) return stored;
+    const meta = workspace !== null && sealedMeta ? openSealedMetadata(workspace, event.id, event.meta_json) : event.meta_json;
+    const withMeta = hashWith(inline ?? null, meta);
+    if (withMeta === event.event_hash) return withMeta;
+    const plain = workspace !== null && isEncryptedField(inline) ? inlinePlaintextOrNull(workspace, event.id, inline) : null;
+    if (plain !== null) {
+      const withInline = hashWith(plain);
+      return withInline === event.event_hash ? withInline : hashWith(plain, meta);
+    }
+    if (workspace === null || isEncryptedField(inline)) {
+      errors.push(`Event ${event.id} event_hash mismatch over its stored ciphertext; a row encrypted after hashing needs the ledger key or a plaintext export to verify`);
+    }
+    return stored;
   } catch {
     return stored;
   }

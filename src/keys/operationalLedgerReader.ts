@@ -1,7 +1,7 @@
 import { openLedger, type EvidenceLedgerReader } from "../ledger/ledger.js";
 import { hasTable } from "../ledger/ledgerSchema.js";
 import { getPublicKeyHistory, getPublicKeyPem } from "../crypto/keys.js";
-import { canonicalMetadataForHash } from "../ledger/eventHash.js";
+import { recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import { readEventRows } from "../persistence/jsonl/jsonlEventLog.js";
 import type { EvidenceEvent, OutcomeEvent } from "../types.js";
 import { canonicalize } from "../utils/json.js";
@@ -13,10 +13,8 @@ import { verifyOperationalRows, type DelegationRow, type DelegationRows } from "
 import { readOperationalDelegationState } from "./operationalDelegationState.js";
 import { operationalDelegationReadProblem } from "./operationalErrors.js";
 
-function evidence(row: EvidenceEvent, errors: string[]): DelegationRow {
-  const metadata = canonicalMetadataForHash({ id: row.id, ts: row.ts, sessionId: row.session_id, runtime: row.runtime, eventType: row.event_type,
-    payloadPath: row.canonical_payload_path ?? row.payload_path, payloadInline: row.canonical_payload_inline ?? row.payload_inline, metaJson: row.meta_json });
-  if (sha256Hex(`${row.prev_event_hash}${metadata}${row.payload_sha256}`) !== row.event_hash) errors.push(`Event ${row.id} event_hash mismatch`);
+function evidence(row: EvidenceEvent, errors: string[], workspace: string): DelegationRow {
+  if (recomputeEventHash(workspace, row, errors) !== row.event_hash) errors.push(`Event ${row.id} event_hash mismatch`);
   return { id: row.id, ts: row.ts, hash: row.event_hash, previousHash: row.prev_event_hash, signature: row.writer_sig, metaJson: row.meta_json };
 }
 
@@ -70,8 +68,8 @@ export function readOperationalLedgerContext(workspace: string, options: { ledge
     const state = bound?.binding.delegationSha256 === undefined && options.allowLegacyProvider ? null : readOperationalDelegationState(workspace);
     const errors: string[] = [];
     const rows: DelegationRows = {
-      "sqlite-evidence": (ledger.db.prepare("SELECT * FROM evidence_events ORDER BY rowid").all() as EvidenceEvent[]).map(row => evidence(row, errors)),
-      "jsonl-evidence": readEventRows(workspace).map(row => evidence(row, errors)),
+      "sqlite-evidence": (ledger.db.prepare("SELECT * FROM evidence_events ORDER BY rowid").all() as EvidenceEvent[]).map(row => evidence(row, errors, workspace)),
+      "jsonl-evidence": readEventRows(workspace).map(row => evidence(row, errors, workspace)),
       "sqlite-outcome": outcomeRows(ledger).map(row => outcome(row, errors))
     };
     // Local purpose history only. Provider archives are candidates for certs, never additional raw legacy row keys.
@@ -106,7 +104,7 @@ export function createOperationalEvidenceVerifier(workspace: string, options: Op
       for (const row of selectedRows) {
         // Hash the caller's actual signed preimage before matching its commitment to stored evidence.
         let checked: DelegationRow;
-        try { checked = evidence(row, errors); }
+        try { checked = evidence(row, errors, workspace); }
         catch { errors.push("Selected evidence preimage is invalid"); continue; }
         if (selected.has(row.id)) errors.push(`Event ${row.id} occurs more than once in the selected evidence`);
         selected.add(row.id);

@@ -19,8 +19,8 @@ export function operationalCarryOf(workspace: string, ledger: Ledger): { carry: 
   if (boundProviderKey(workspace, "ledger-row") === null) return null;
   const chain = readOperationalDelegationState(workspace)?.chain ?? [], ignored: string[] = [];
   const rows: DelegationRows = {
-    "sqlite-evidence": (ledger.db.prepare("SELECT * FROM evidence_events ORDER BY rowid").all() as EvidenceEvent[]).map(row => delegationRowOfEvidence(row, ignored)),
-    "jsonl-evidence": readEventRows(workspace).map(row => delegationRowOfEvidence(row, ignored)),
+    "sqlite-evidence": (ledger.db.prepare("SELECT * FROM evidence_events ORDER BY rowid").all() as EvidenceEvent[]).map(row => delegationRowOfEvidence(row, ignored, workspace)),
+    "jsonl-evidence": readEventRows(workspace).map(row => delegationRowOfEvidence(row, ignored, workspace)),
     "sqlite-outcome": hasTable(ledger.db, "outcome_events")
       ? (ledger.db.prepare("SELECT * FROM outcome_events ORDER BY rowid").all() as OutcomeEvent[]).map(row => delegationRowOfOutcome(row, ignored)) : []
   };
@@ -55,7 +55,7 @@ export function operationalRowProblemsFrom(workspace: string, ledger: Ledger, fr
   const errors: string[] = [];
   const rows: DelegationRows = {
     "sqlite-evidence": (db.prepare("SELECT * FROM evidence_events WHERE rowid > ? ORDER BY rowid").all(carry.streams["sqlite-evidence"].count) as EvidenceEvent[])
-      .map(row => delegationRowOfEvidence(row, errors)),
+      .map(row => delegationRowOfEvidence(row, errors, workspace)),
     "jsonl-evidence": [],
     "sqlite-outcome": outcomes ? (db.prepare("SELECT * FROM outcome_events WHERE rowid > ? ORDER BY rowid").all(carry.streams["sqlite-outcome"].count) as OutcomeEvent[])
       .map(row => delegationRowOfOutcome(row, errors)) : []
