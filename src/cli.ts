@@ -428,18 +428,6 @@ import {
 import { ensureBlobKey, verifyBlobCurrentKeySignature } from "./storage/blobs/blobKeys.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "./utils/fs.js";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import {
-  packInstallCli,
-  packPublishCli,
-  packSearchCli,
-  packInfoCli,
-  packUninstallCli,
-  packListCli,
-  packInitCli,
-  resolvePackEntryPath,
-  packRegistryServeCli,
-  packRegistryInitCli
-} from "./packs/packCli.js";
 import { request as httpRequest } from "node:http";
 import { registerUserCommands } from "./cli-user-commands.js";
 import { verifyUsersConfigSignature } from "./auth/authApi.js";
