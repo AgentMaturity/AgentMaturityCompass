@@ -26,7 +26,7 @@ import { pruneOpsCaches } from "../src/ops/maintenance/cachePrune.js";
 import { rotateLogs } from "../src/ops/maintenance/logRotation.js";
 import { prepareRequest } from "../src/llm/request/prepareRequest.js";
 import { ANTHROPIC_MESSAGES_ENCODER_ID } from "../src/llm/request/anthropicMessagesEncoder.js";
-import { resumeSession } from "../src/session/sessionResume.js";
+import { forkSession, resumeSession } from "../src/session/sessionResume.js";
 import { writeRetentionSegment } from "../src/ops/retention/retentionArchive.js";
 import { verifyBlobStore } from "../src/storage/blobs/blobVerify.js";
 
@@ -125,6 +125,30 @@ it.each(["prepare", "resume"])("preserves protected conversation history through
       try { expect(resumed.service.projectHistory()).toContainEqual({ role: "user", parts: [{ kind: "text", sha256: sha256Hex(canary) }] }); }
       finally { resumed.service.releaseWithoutClosing(); }
     }
+  } finally { service.disposeWithoutClosing(); }
+});
+
+it("forks a protected parent from the same authenticated stored history", async () => {
+  const root = workspace();
+  vi.stubEnv("AMC_HOME", join(root, "fork-home"));
+  policy(root, true);
+  await encryptExistingLedger(root);
+  const identity = { agentId: "default", harnessVersion: "g19", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") };
+  const service = new SessionService(root);
+  service.open(identity);
+  const parentSessionId = service.sessionId;
+  try {
+    service.startTurn({ trigger: "user" });
+    service.recordUserMessage(canary);
+    service.endTurn({ reason: "complete" });
+    service.sealTurn();
+    service.close({ reason: "completed" });
+    const { parent, service: child } = forkSession({ workspace: root, parentSessionId, ...identity,
+      claimant: { pid: process.pid, hostId: hostname(), bootId: "test", startedAt: Date.now() } });
+    try {
+      expect(parent.sessionId).toBe(parentSessionId);
+      expect(child.projectHistory()).toContainEqual({ role: "user", parts: [{ kind: "text", sha256: sha256Hex(canary) }] });
+    } finally { child.disposeWithoutClosing(); }
   } finally { service.disposeWithoutClosing(); }
 });
 
