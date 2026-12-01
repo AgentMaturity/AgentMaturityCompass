@@ -221,11 +221,11 @@ export async function loadHigherGateEvidence(input: {
               ownKeyIds: LOCAL_PURPOSES.flatMap(purpose => getPurposeKeyHistory(workspace, purpose).map(pem => sha256Hex(pem))),
               watermark: input.watermark ?? diagnosticSequenceWatermark(workspace) }));
           }
-          const anchored = rows.map(row => ({
+          const anchored = rows.filter(row => row.ts >= start && row.ts <= end).map(row => ({
             row, index: positions.get(row.id) ?? -1
           })).sort((a, b) => a.index - b.index);
-          if (anchored.some(({ row, index }) => index < 0 || prefix[index]?.event_hash !== row.event_hash
-            || row.meta.agentId !== subject || row.ts < start || row.ts > end)) return false;
+          if (anchored.length === 0 || anchored.some(({ row, index }) => index < 0 || prefix[index]?.event_hash !== row.event_hash
+            || row.meta.agentId !== subject)) return false;
           return verifyDiagnosticSampling({ ...sample, reviewerPublicKey: authority.reviewerPublicKey,
             workspaceId, subject, window, now, anchoredRangeHash: anchoredRangeDigest(verified.sha256, anchored.map(({ row }) => row)),
             covered: new Map(anchored.map(({ row }) => [row.id, row]))

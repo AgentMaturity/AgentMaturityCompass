@@ -125,7 +125,7 @@ optionalTsaTest(["G5-ANCHORED-DIAGNOSTIC"])("scores native, anchored and indepen
       mkdirSync(join(home, "trust"), { recursive: true });
       writeFileSync(join(home, "trust", "amc-trust-list.json"), JSON.stringify({ list: lists, signatures: [rawSignature(lists, root)] }));
       writeFileSync(join(home, "trust", "trust-roots.json"), JSON.stringify({ type: "amc.trust-roots", version: 1, roots: [root.keyId] }));
-      const window = { start: new Date(base - 11 * day).toISOString(), end: new Date(base).toISOString() };
+      const window = { start: new Date(base - 11 * day).toISOString(), end: new Date(base - day / 2).toISOString() };
       const scope = { tenant: "tenant", subject, deployment: "deployment", deploymentDigest: sha256Hex("deployment"),
         snapshotDigest: sha256Hex("snapshot"), profile: "profile", profileVersion: "1", window };
       const configPath = join(workspace, ".amc", "amc.config.yaml");
@@ -147,13 +147,13 @@ optionalTsaTest(["G5-ANCHORED-DIAGNOSTIC"])("scores native, anchored and indepen
 
       const sessionIds: string[] = [];
       try {
-        for (let i = 0; i < 10; i++) {
-          clock.mockReturnValue(base - (10 - i) * day);
+        for (let i = 0; i <= 10; i++) {
+          clock.mockReturnValue(i === 10 ? base - day / 4 : base - (10 - i) * day);
           const session = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"));
           session.open({ agentId: subject, runtime: "amc", harnessVersion: "3.2.0",
             compositionDigest: sha256Hex("fixture composition"), policyDigest });
           const sessionId = session.sessionId;
-          sessionIds.push(sessionId);
+          if (i < 10) sessionIds.push(sessionId);
           session.startTurn({ trigger: "user" });
           const { turn, step } = session.startStep();
           const tools = agentToolset({ workspace, agentId: subject, sessionId, recorder: session, expectedToolsDigest: policyDigest });
