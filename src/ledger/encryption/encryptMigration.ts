@@ -10,6 +10,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { KeyProvider, KeyRef } from "../../keys/provider.js";
 import { loadOpsPolicy } from "../../ops/policy.js";
+import { buildRetentionProofIndex, listRetentionSegments } from "../../ops/retention/retentionArchive.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
 import { assertStorageAdmission } from "../../residency/checkEgress.js";
@@ -50,6 +51,7 @@ function sealRow(workspace: string, row: Row, db: Database.Database): { payload_
 export async function encryptExistingLedger(workspace: string, opts: { provider?: KeyProvider; ref?: KeyRef; batchSize?: number } = {}): Promise<{
   receipt: EncryptionMigrationReceipt; receiptPath: string;
 }> {
+  assertRetentionArchivesProtected(workspace);
   assertStorageAdmission(workspace);
   const protectedLedger = pinProtectedLedger(workspace);
   if (!protectedLedger && loadOpsPolicy(workspace).opsPolicy.encryption.ledgerEncryptionEnabled !== true) {
@@ -130,4 +132,16 @@ export async function encryptExistingLedger(workspace: string, opts: { provider?
 
 export function verifyEncryptionReceipt(workspace: string, path: string): boolean {
   return verifySignedMigrationReceipt(workspace, path);
+}
+
+function assertRetentionArchivesProtected(workspace: string): void {
+  if (listRetentionSegments(workspace).length === 0) return;
+  const proofs = buildRetentionProofIndex(workspace);
+  if (!proofs.ok) throw new Error("ledger encryption cannot verify existing retention archives");
+  for (const { event } of proofs.archivedEvents.values()) {
+    if (!hasSealedMetadata(event.meta_json)
+      || [event.payload_inline, event.canonical_payload_inline].some(value => value != null && !isEncryptedField(value))) {
+      throw new Error("ledger encryption refuses a plaintext retention archive: archive migration needs an approved design");
+    }
+  }
 }

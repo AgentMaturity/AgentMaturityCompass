@@ -163,6 +163,33 @@ it("migrates metadata once and preserves historical hashes and signatures, inclu
   expect(readFileSync(join(root, blob.canonical_payload_path!)).includes(Buffer.from(canary))).toBe(false);
 });
 
+it("refuses a plaintext signed retention archive before any migration writes", async () => {
+  const root = workspace();
+  const row = record(root, "archived-plaintext", true);
+  const { manifest, segmentPath } = writeRetentionSegment({
+    workspace: root, segmentId: "seg_plaintext", startTs: row.ts, endTs: row.ts,
+    eventLines: [JSON.stringify(row)], firstEventHash: row.event_hash, lastEventHash: row.event_hash,
+    prevSegmentLastEventHash: null, prunePolicy: { archivePayloadsAfterDays: 7, prunePayloadsAfterDays: 14 }
+  });
+  const ledger = openLedger(root);
+  try { ledger.markEventsArchived([row.id], manifest.segmentId, sha256Hex(JSON.stringify(manifest, null, 2))); }
+  finally { ledger.close(); }
+  expect(verifyLedgerIntegrity(root, { trust: workspaceSelfTrust(root) }).chain.errors).toEqual([]);
+  policy(root, true);
+  const dbPath = join(root, ".amc", "evidence.sqlite");
+  const before = readFileSync(dbPath);
+  const segment = readFileSync(segmentPath);
+  const walPath = `${dbPath}-wal`;
+  const wal = existsSync(walPath) ? readFileSync(walPath) : null;
+  await expect(encryptExistingLedger(root)).rejects.toThrow(/plaintext retention archive.*archive migration needs an approved design/i);
+  expect(readFileSync(dbPath).equals(before)).toBe(true);
+  expect(readFileSync(segmentPath).equals(segment)).toBe(true);
+  expect(existsSync(walPath) ? readFileSync(walPath) : null).toEqual(wal);
+  for (const path of ["protected-ledger", "keys/ledger-dek.json", "ledger-encryption"]) {
+    expect(existsSync(join(root, ".amc", path))).toBe(false);
+  }
+});
+
 it("verifies a signed retention proof for a pruned encrypted inline payload", async () => {
   const root = workspace();
   policy(root, true);
