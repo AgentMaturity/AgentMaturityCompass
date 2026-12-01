@@ -1,3 +1,5 @@
+> **Synthetic simulation note — not user research.** Generated during an internal MiroFish simulation run (AMC-79–83); not feedback from real users and not evidence of adoption.
+
 # Mirofish Audit: Documentation & Content (AMC-81)
 
 ## Overview
