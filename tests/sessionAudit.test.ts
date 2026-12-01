@@ -95,7 +95,9 @@ describe("session audit for the console", () => {
     expect("lines" in shown && shown.lines.join("\n")).toContain("hello.txt");
     const other = { ...request, boundHashes: { intentHash: sha256Hex("something else") } } as unknown as ApprovalRequestRecord;
     expect(approvalCallFor(workspace, other, "PENDING")).toMatchObject({ unavailable: expect.stringContaining("does not match") });
-    expect(approvalCallFor(workspace, request, "APPROVED")).toMatchObject({ unavailable: expect.stringContaining("decided") });
+    for (const status of ["QUORUM_MET", "DENIED", "CANCELLED"]) {
+      expect(approvalCallFor(workspace, request, status)).toEqual({ unavailable: expect.stringContaining("for any recorded outcome") });
+    }
     expect(approvalCallFor(workspace, { ...request, intentId: "elsewhere" } as ApprovalRequestRecord, "PENDING"))
       .toMatchObject({ unavailable: expect.stringContaining("no agent session") });
   });

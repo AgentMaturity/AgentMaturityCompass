@@ -241,12 +241,12 @@ function recordedCall(workspace: string, request: ApprovalRequestRecord): { tool
 
 /**
  * What a person deciding this request is approving: the call, shown as text (a diff, a command and its folder, a host),
- * only when it is the call the signed request binds. Shown for a request still waiting; a decided one points to its
+ * only when it is the call the signed request binds. Shown for a request still waiting; a closed one points to its
  * session record, because a diff against today's files would not be what was approved then.
  */
 export function approvalCallFor(workspace: string, request: ApprovalRequestRecord, status: string):
   ShownCall | { readonly unavailable: string; readonly approveHere?: false } | { readonly withheld: readonly string[]; readonly digest: string; readonly approveHere: false } {
-  if (status !== "PENDING") return { unavailable: "this request is decided; what ran is in the session's record (Records, Agent sessions)" };
+  if (status !== "PENDING") return { unavailable: "this request is no longer pending; see the session record (Records, Agent sessions) for any recorded outcome" };
   try {
     const call = recordedCall(workspace, request);
     if ("unavailable" in call) return call;
