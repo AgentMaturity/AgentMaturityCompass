@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
@@ -13,7 +13,7 @@ import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../src/ops/policy.j
 import { readEventPayload } from "../src/session/eventPayload.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
-import { createBackup, createBackupAsync, restoreBackup } from "../src/ops/backup/backupEngine.js";
+import { createBackup, createBackupAsync, printBackup, restoreBackup } from "../src/ops/backup/backupEngine.js";
 import { withBackupDeletion } from "../src/ops/backup/backupDeletion.js";
 import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { issueScopedLegalHold, releaseScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
@@ -22,6 +22,8 @@ import { workspaceKeyTrust } from "./helpers/trustContext.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { readSessionSealBoundary } from "../src/session/sessionSealBoundary.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { pruneOpsCaches } from "../src/ops/maintenance/cachePrune.js";
+import { rotateLogs } from "../src/ops/maintenance/logRotation.js";
 
 const canary = "G19 local canary: sensitive evidence";
 const roots: string[] = [];
@@ -236,14 +238,63 @@ it("enforces the signed union of nested workspace holds on real archive replacem
   registerTenant({ tenantId: "acme", workspaceId: "nested", region: "eu-west-1" }, second);
   const params = { workspace: first, operatorWorkspace: workspace(), outFile: "union.amcbackup" };
   const archive = createBackup(params), original = readFileSync(archive.outFile);
-  for (const [root, kind] of [[first, "evidence-payloads"], [second, "blobs"]] as const) {
-    const hold = issueScopedLegalHold({ workspace: root, scope: { tenantId: "acme", workspaceIds: [], sessionIds: [], dataKinds: [kind] }, reason: "archive hold", issuedBy: "legal" });
-    expect(() => createBackup(params)).toThrow(/held/);
+  expect(printBackup(archive.outFile).sourceWorkspaces?.map(source => source.path)).toEqual([first, second]);
+  const holds = ([[first, "evidence-payloads"], [second, "blobs"]] as const).map(([root, kind]) =>
+    issueScopedLegalHold({ workspace: root, scope: { tenantId: "acme", workspaceIds: [], sessionIds: [], dataKinds: [kind] }, reason: "archive hold", issuedBy: "legal" }));
+  for (const [index, root] of [first, second].entries()) {
+    expect(() => createBackup(params)).toThrow(holds[index]!.holdId);
     expect(readFileSync(archive.outFile)).toEqual(original);
-    expect(releaseScopedLegalHold(root, hold.holdId)).toBe(true);
+    expect(releaseScopedLegalHold(root, holds[index]!.holdId)).toBe(true);
+    expect(readFileSync(archive.outFile)).toEqual(original);
   }
+  const replacementAudits = (root: string) => {
+    const ledger = openLedger(root, { readonly: true });
+    try {
+      return ledger.getAllEvents().flatMap(row => {
+        if (JSON.parse(row.meta_json).auditType !== "DELETION_ALLOWED") return [];
+        const payload = readEventPayload(root, row);
+        if (payload.status !== "ok") throw new Error("required audit payload could not be read");
+        const audit = JSON.parse(payload.bytes.toString());
+        return audit.executor === "backup.replace" ? [{ id: row.id, kind: audit.target.kind }] : [];
+      });
+    } finally { ledger.close(); }
+  };
+  const before = new Set([first, second].flatMap(root => replacementAudits(root).map(audit => audit.id)));
   expect(createBackup(params).backupId).not.toBe(archive.backupId);
+  for (const root of [first, second]) {
+    expect(replacementAudits(root).filter(audit => !before.has(audit.id)).map(audit => audit.kind).sort())
+      .toEqual(["blobs", "evidence-payloads"]);
+  }
   const foreign = createBackup({ workspace: workspace(), outFile: archive.outFile + ".foreign" });
-  writeFileSync(archive.outFile, readFileSync(foreign.outFile));
+  const foreignBytes = readFileSync(foreign.outFile);
+  writeFileSync(archive.outFile, foreignBytes);
   expect(() => createBackup(params)).toThrow(/unknown source/);
+  expect(readFileSync(archive.outFile)).toEqual(foreignBytes);
+});
+
+it("keeps real backup bytes out of cache and log retention regardless of the archive filename", () => {
+  const root = workspace();
+  const params = { workspace: root, outFile: "source.amcbackup" };
+  const archive = createBackup(params);
+  const cache = join(root, ".amc", "cache"), logs = join(root, ".amc", "logs"), studio = join(root, ".amc", "studio");
+  for (const dir of [cache, logs, studio]) mkdirSync(dir, { recursive: true });
+  const backups = [join(cache, "old.AMCBACKUP"), join(cache, "renamed"), join(logs, "renamed.log"), join(studio, "console-snapshot.json")];
+  const cacheFile = join(cache, "obsolete"), logFile = join(logs, "old.log");
+  for (const path of backups) copyFileSync(archive.outFile, path);
+  for (const path of [cacheFile, logFile]) writeFileSync(path, "ordinary expired data");
+  for (const path of [...backups, cacheFile, logFile]) utimesSync(path, new Date(0), new Date(0));
+  expect(pruneOpsCaches({ workspace: root, pruneConsoleSnapshotsDays: 1, pruneTransformSnapshotsDays: 1 }))
+    .toMatchObject({ removedGenericCacheFiles: [cacheFile], removedConsoleSnapshots: [] });
+  expect(rotateLogs({ workspace: root, logDir: logs, maxDays: 1, maxFileMb: 1 }).removed).toEqual([logFile]);
+  for (const path of backups) expect(readFileSync(path)).toEqual(readFileSync(archive.outFile));
+  const ledger = openLedger(root, { readonly: true });
+  try {
+    expect(ledger.getAllEvents().filter(row => row.payload_inline?.includes('"executor":"maintenance.cache-unlink"'))).toHaveLength(1);
+  } finally { ledger.close(); }
+  expect(() => createBackup({ ...params, outFile: join(cache, "new-archive") })).toThrow(/cache retention paths/);
+
+  registerTenant({ tenantId: "acme", workspaceId: "archive", region: "eu-west-1" }, root);
+  issueScopedLegalHold({ workspace: root, scope: { tenantId: "acme", workspaceIds: [], sessionIds: [], dataKinds: ["caches"] },
+    reason: "cache only", issuedBy: "legal" });
+  expect(createBackup(params).backupId).not.toBe(archive.backupId);
 });
