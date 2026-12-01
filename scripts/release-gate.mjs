@@ -151,7 +151,7 @@ export async function releaseGate({
   const add = (id, run, needs = []) => tasks.push({ id, run, needs, allowFailure: false,
     after: tasks.length ? [tasks[tasks.length - 1].id] : [] });
   const step = (id, command, args, options = {}) => execute(id, command, args, { cwd: root, ...options });
-  const vitestStep = async (id, args, timeoutMs, quickReason) => {
+  const vitestStep = async (id, args, timeoutMs, quickReason, env) => {
     let testReportPath = null;
     if (!quick) {
       const reports = join(root, "tmp", "release-gate");
@@ -162,7 +162,7 @@ export async function releaseGate({
       ? skippedStep(id, quickReason)
       : await step(id, "npx", ["vitest", "run", ...args, "--reporter=dot", "--reporter=json",
         ...(testReportPath ? [`--outputFile.json=${testReportPath}`] : [])], {
-        timeoutMs, remediation: `Fix ${id} before release.`
+        timeoutMs, env, remediation: `Fix ${id} before release.`
       });
     if (testReportPath) {
       const produced = existsSync(testReportPath);
@@ -247,7 +247,8 @@ export async function releaseGate({
     add("full-test-suite", () => vitestStep("full-test-suite", ["--coverage", "--coverage.reportOnFailure", "--exclude", "tests/performance/**"],
       7_200_000, "Quick mode skips the full Vitest suite; CI must run it before release."), quick ? [] : ["build"]);
     add("performance-floors", () => vitestStep("performance-floors", ["tests/performance", "--no-file-parallelism"],
-      600_000, "Quick mode skips serial performance floors; run the full release gate."), quick ? [] : ["build"]);
+      600_000, "Quick mode skips serial performance floors; run the full release gate.",
+      { AMC_SUBJECT_SEARCH_PERF: "1" }), quick ? [] : ["build"]);
     add("per-file-coverage", () => quick
       ? skippedStep("per-file-coverage", "Quick mode omits coverage measurement and per-file enforcement.")
       : step("per-file-coverage", "npm", ["run", "check:coverage"], {

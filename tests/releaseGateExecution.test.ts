@@ -6,7 +6,7 @@ import { releaseGate } from "../scripts/release-gate.mjs";
 
 const roots: string[] = [];
 const stamp = "2026-09-08T00:00:00.000Z";
-type Invocation = { id: string; command: string; args: string[]; cwd: string; timeoutMs?: number };
+type Invocation = { id: string; command: string; args: string[]; cwd: string; timeoutMs?: number; env?: NodeJS.ProcessEnv };
 
 function fixture(fail: string[] = [], writeInventory = true, testReport = "valid", performanceReport = "valid") {
   const root = mkdtempSync(join(tmpdir(), "amc-release-gate-contract-"));
@@ -17,9 +17,9 @@ function fixture(fail: string[] = [], writeInventory = true, testReport = "valid
   const tracked = join(root, "docs", "CLI_COMMAND_INVENTORY.md");
   writeFileSync(tracked, "keep tracked inventory unchanged\n");
   const calls: Invocation[] = [];
-  const execute = async (id: string, command: string, args: string[], options: { cwd?: string; timeoutMs?: number } = {}) => {
+  const execute = async (id: string, command: string, args: string[], options: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv } = {}) => {
     if (typeof options.cwd !== "string") throw new Error("Every release step must receive its isolated working directory");
-    calls.push({ id, command, args, cwd: options.cwd, timeoutMs: options.timeoutMs });
+    calls.push({ id, command, args, cwd: options.cwd, timeoutMs: options.timeoutMs, env: options.env });
     if (id === "command-inventory" && writeInventory) {
       const target = args[args.indexOf("--out") + 1]!;
       writeFileSync(target, "generated fixture inventory\n");
@@ -124,7 +124,9 @@ describe("release gate execution and qualification scope", () => {
     expect(coverage.args[coverage.args.indexOf("--exclude") + 1]).toBe("tests/performance/**");
     const performance = f.calls.filter((call) => call.id === "performance-floors");
     expect(performance).toHaveLength(1);
-    expect(performance[0]).toMatchObject({ command: "npx", cwd: f.root, timeoutMs: 600_000 });
+    expect(performance[0]).toMatchObject({ command: "npx", cwd: f.root, timeoutMs: 600_000,
+      env: { AMC_SUBJECT_SEARCH_PERF: "1" } });
+    expect(f.calls.filter((call) => call.env?.AMC_SUBJECT_SEARCH_PERF !== undefined)).toEqual(performance);
     expect(performance[0]!.args.slice(0, 4)).toEqual(["vitest", "run", "tests/performance", "--no-file-parallelism"]);
     expect(performance[0]!.args).not.toContain("--coverage");
     expect(performance[0]!.args).toContain("--reporter=json");
