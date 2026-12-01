@@ -15,6 +15,7 @@ import { overflowRetryProblems } from "../session/overflowRetryRule.js";
 import { routeFailoverProblems } from "../session/routeFailoverRule.js";
 import { historyRuleProblems } from "../session/historyRule.js";
 import type { OperationalEvidenceOptions } from "../keys/operationalLedgerReader.js";
+import { evidenceWithOpenedMetadata } from "./encryption/ledgerCipher.js";
 
 /**
  * Verifies the per-session chain carried inside session events.
@@ -35,12 +36,13 @@ export function verifySessionChains(ledger: Ledger, errors: string[], options: O
   events: readonly EvidenceEvent[] = ledger.getAllEvents()): void {
   try { validateSurfaceCompactions(ledger.workspace, events, { ...options, ledger }); }
   catch (error) { errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`); }
-  for (const problem of overflowRetryProblems(events)) errors.push(`Session overflow retry invalid: ${problem}`);
-  for (const problem of routeFailoverProblems(events)) errors.push(`Session route switch invalid: ${problem}`);
-  for (const problem of historyRuleProblems(events)) errors.push(`Session history rule invalid: ${problem}`); // HP-53/HP-54
+  const opened = events.map(event => evidenceWithOpenedMetadata(ledger.workspace, event));
+  for (const problem of overflowRetryProblems(opened)) errors.push(`Session overflow retry invalid: ${problem}`);
+  for (const problem of routeFailoverProblems(opened)) errors.push(`Session route switch invalid: ${problem}`);
+  for (const problem of historyRuleProblems(opened)) errors.push(`Session history rule invalid: ${problem}`); // HP-53/HP-54
   const expectedSeqBySession = new Map<string, number>();
   const expectedPrevHashBySession = new Map<string, string>();
-  for (const event of events) {
+  for (const event of opened) {
     const admission = admitSessionEnvelope(event.meta_json, event.event_type);
     if (!admission.ok) {
       errors.push(`Event ${event.id} ${admission.message}`);
