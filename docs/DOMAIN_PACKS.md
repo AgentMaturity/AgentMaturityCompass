@@ -221,7 +221,7 @@ External regulatory and standards anchors confirm this is a real operational sur
 
 1. Run base AMC scoring (244-question rubric).
 2. Run domain pack scoring (domain-specific questions).
-3. Run domain assurance pack(s) for evidence generation.
+3. For observed evidence, run the relevant packs against a real agent with `amc assurance run`. `amc domain assurance` does not run the agent.
 4. Evaluate compliance gaps and module activation state.
 5. Generate a 30/60/90 roadmap.
 
