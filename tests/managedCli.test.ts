@@ -14,7 +14,7 @@ import { registerManagedCommands } from "../src/cli-managed-commands.js";
 import { managedFloorReport } from "../src/managed/managedReport.js";
 import { signToolsConfig, toolsConfigPath } from "../src/toolhub/toolhubValidators.js";
 import { initWorkspace } from "../src/workspace.js";
-import { installLayer, layer, orgKey, policyBody, removeLayer } from "./helpers/managedLayer.js";
+import { installLayer, layer, layerBase, orgKey, policyBody, removeLayer } from "./helpers/managedLayer.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -44,7 +44,10 @@ async function amc(...args: string[]): Promise<{ out: string; err: string; code:
 
 describe("amc managed show", () => {
   it("says when no floor is installed", async () => {
-    layer.dir = join(tempDir(), "absent");
+    // Under a trusted parent: an absent folder under a writable one (Linux's /tmp) is refused, not "not installed".
+    const parent = realpathSync(mkdtempSync(join(layerBase(), "amc-hp22-cli-")));
+    dirs.push(parent);
+    layer.dir = join(parent, "absent");
     expect((await amc("show")).out).toMatch(/No organisation floor is installed/);
     layer.dir = null;
     expect((await amc("show")).out).toMatch(/this platform has no organisation folder/);

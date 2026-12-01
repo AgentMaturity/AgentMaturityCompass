@@ -8,6 +8,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { initBudgets } from "../src/budgets/budgets.js";
@@ -17,7 +18,7 @@ import { layerBase, orgKey, policyBody } from "./helpers/managedLayer.js";
 
 const CLI = resolve("dist/cli.js");
 const HOOK = resolve("tests/fixtures/managed/pathsHook.mjs");
-let root: string, workspace: string, org: string, folder: string, env: NodeJS.ProcessEnv;
+let root: string, floorRoot: string, workspace: string, org: string, folder: string, env: NodeJS.ProcessEnv;
 
 function cli(args: string[], extra: NodeJS.ProcessEnv = {}) {
   const result = spawnSync(process.execPath, ["--import", HOOK, CLI, ...args], { cwd: workspace, env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000 });
@@ -30,11 +31,13 @@ function install(name: string, from: string): void {
 }
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(layerBase(), "amc-hp22-e2e-")));
-  workspace = join(root, "ws"); org = join(root, "org"); folder = join(root, "system", "managed");
+  // Only the organisation folder needs a chain the loader trusts (layerBase); the workspace stays in the temp folder.
+  root = realpathSync(mkdtempSync(join(tmpdir(), "amc-hp22-e2e-")));
+  floorRoot = realpathSync(mkdtempSync(join(layerBase(), "amc-hp22-e2e-floor-")));
+  workspace = join(root, "ws"); org = join(root, "org"); folder = join(floorRoot, "system", "managed");
   for (const dir of [workspace, org, join(root, "home"), join(root, "creds")]) mkdirSync(dir, { recursive: true });
   mkdirSync(folder, { recursive: true, mode: 0o755 });
-  chmodSync(join(root, "system"), 0o755); chmodSync(folder, 0o755);
+  chmodSync(join(floorRoot, "system"), 0o755); chmodSync(folder, 0o755);
   const stub = join(root, "managedPathsStub.mjs");
   writeFileSync(stub, [`export const MANAGED_DIR = ${JSON.stringify(folder)};`,
     `export function trustedOwner(uid) { return uid === 0 || uid === ${process.getuid!()}; }`,
@@ -48,7 +51,7 @@ beforeAll(() => {
     AMC_VAULT_REMEMBER_FILE: join(root, "remember.json"), AMC_TEST_MANAGED_PATHS_STUB: stub };
 }, 120_000);
 
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => { for (const dir of [root, floorRoot]) if (dir) rmSync(dir, { recursive: true, force: true }); });
 
 const run = (extra: NodeJS.ProcessEnv = {}) => cli(["agent-loop", "run", "hello", "--provider", "stub", "--credentials-home", join(root, "creds"), "--json"], extra);
 
