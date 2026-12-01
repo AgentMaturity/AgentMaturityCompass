@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
 import { afterEach, expect, it, vi } from "vitest";
@@ -24,6 +24,9 @@ import { readSessionSealBoundary } from "../src/session/sessionSealBoundary.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { pruneOpsCaches } from "../src/ops/maintenance/cachePrune.js";
 import { rotateLogs } from "../src/ops/maintenance/logRotation.js";
+import { prepareRequest } from "../src/llm/request/prepareRequest.js";
+import { ANTHROPIC_MESSAGES_ENCODER_ID } from "../src/llm/request/anthropicMessagesEncoder.js";
+import { resumeSession } from "../src/session/sessionResume.js";
 
 const canary = "G19 local canary: sensitive evidence";
 const roots: string[] = [];
@@ -92,6 +95,37 @@ it("preserves native writer fencing and records the seal checkpoint without expo
     ledger.close();
   }
 });
+it.each(["prepare", "resume"])("preserves protected conversation history through %s", async operation => {
+  const root = workspace();
+  vi.stubEnv("AMC_HOME", join(root, "history-home"));
+  policy(root, true);
+  await encryptExistingLedger(root);
+  const identity = { agentId: "default", harnessVersion: "g19", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") };
+  const service = new SessionService(root);
+  service.open(identity);
+  try {
+    const systemPromptEventId = service.recordSystemPrompt("Respond to the user.").eventId;
+    service.startTurn({ trigger: "user" });
+    service.recordUserMessage(canary);
+    if (operation === "prepare") {
+      service.startStep();
+      const inspect = vi.fn(request => expect(JSON.stringify(request)).toContain(canary));
+      prepareRequest(service, { model: "claude-opus-4-8", providerId: "anthropic", encoderId: ANTHROPIC_MESSAGES_ENCODER_ID,
+        encoderVersion: 1, params: { max_tokens: 1024 }, systemPromptEventId, tools: null, assertRequest: inspect });
+      expect(inspect).toHaveBeenCalledOnce();
+    } else {
+      service.endTurn({ reason: "complete" });
+      service.sealTurn();
+      const sessionId = service.sessionId;
+      service.releaseWithoutClosing();
+      const resumed = resumeSession({ workspace: root, sessionId, ...identity,
+        claimant: { pid: process.pid, hostId: hostname(), bootId: "test", startedAt: Date.now() } });
+      try { expect(resumed.service.projectHistory()).toContainEqual({ role: "user", parts: [{ kind: "text", sha256: sha256Hex(canary) }] }); }
+      finally { resumed.service.releaseWithoutClosing(); }
+    }
+  } finally { service.disposeWithoutClosing(); }
+});
+
 function record(root: string, sessionId: string, inline: boolean) {
   const ledger = openLedger(root);
   try {

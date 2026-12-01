@@ -36,6 +36,7 @@ import { randomUUID } from "node:crypto";
 import { openSessionEventStore } from "../persistence/openSessionEventStore.js";
 import type { SessionEventStore } from "../persistence/sessionEventStore.js";
 import { verifyLedgerIntegrity, verifyNativeSessionContinuation } from "../ledger/ledgerVerification.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import type { EvidenceEvent, RuntimeName } from "../types.js";
 import { settleInterruptedCompactions } from "./compactionRecovery.js";
 import { FORK_TOKEN_COUNTS_AUDIT, sessionTokenCounts } from "./sessionTokenCounts.js";
@@ -172,7 +173,7 @@ function verifiedRows(params: { workspace: string; sessionId: string; store: Ses
   if (!allowSealed && (record.session_seal_sig !== null || record.ended_ts !== null)) {
     throw new SessionResumeRefused("SEALED", `session ${params.sessionId} is sealed; fork it to continue from it`);
   }
-  const rows = envelopedRows(params.store.readSessionEvents(params.sessionId));
+  const rows = envelopedRows(params.store.readSessionEvents(params.sessionId).map(row => evidenceWithOpenedMetadata(params.workspace, row)));
   if (rows.length === 0) throw new SessionResumeRefused("MISSING", `session ${params.sessionId} has no enveloped rows`);
   assertChainIntact(params.sessionId, rows);
   assertLedgerVerifies(params.workspace, params.sessionId, !allowSealed || allowUnrelatedOrphans, allowUnrelatedOrphans);
@@ -244,7 +245,8 @@ export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrpha
     // parent's grant/stop boundary. This is not used by read-only fork lineage.
     const historyOptions = { workspace: params.workspace };
     const scoped = allowUnrelatedOrphans ? loadScopedSessionEventHistory(historyOptions, "continuation", params.sessionId) : null;
-    const history = scoped?.history ?? loadCompleteSessionEventHistory(historyOptions);
+    const rawHistory = scoped?.history ?? loadCompleteSessionEventHistory(historyOptions);
+    const history = { ...rawHistory, events: rawHistory.events.map(row => evidenceWithOpenedMetadata(params.workspace, row)) };
     if (scoped) orphanSessions = sessionResumeNotice(scoped.findings);
     const current = history.events.filter(row => row.session_id === params.sessionId);
     if (history.backend !== "sqlite" || current.at(-1)?.event_hash !== rows.at(-1)?.event_hash) {
