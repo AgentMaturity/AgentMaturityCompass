@@ -86,7 +86,7 @@
     var drawers = [].slice.call(figure.querySelectorAll('[data-part="drawer"]'));
     var readout = figure.querySelector('[data-readout]');
     var open = drawers.map(function () { return 0; });
-    var picked = -1, touring = !still.matches, clock = 0, frame = 0, last = 0, visible = false, idle = 0;
+    var picked = -1, touring = !still.matches, clock = 0, frame = 0, last = 0, visible = false, idle = 0, held = false;
     function say(index) {
       var station = m.stations[index];
       var text = station ? station.name + ' · ' + station.packs + ' packs · ' + station.questions + ' questions' : m.total + ' packs · ' + m.stations.length + ' stations';
@@ -96,7 +96,8 @@
     function tick(now) {
       var dt = last ? Math.min((now - last) / 1000, 1 / 30) : 1 / 60;
       last = now;
-      if (touring) { clock += dt; picked = Math.floor(clock / 2.4) % drawers.length; say(picked); }
+      if (touring && clock >= 2.4 * drawers.length * 2) { touring = false; picked = -1; say(-1); }
+      if (touring && !held) { clock += dt; picked = Math.floor(clock / 2.4) % drawers.length; say(picked); }
       var moving = false;
       open = open.map(function (value, i) {
         var target = i === picked ? 1 : 0;
@@ -114,7 +115,7 @@
     }
     function release() {
       clearTimeout(idle);
-      idle = setTimeout(function () { if (!still.matches) { touring = true; clock = (picked + 1) * 2.4; run(); } else pick(-1); }, 2600);
+      idle = setTimeout(function () { pick(-1); }, 2600);
     }
     m.stations.forEach(function (station, index) {
       var card = document.querySelector('a.station-card[href="station-' + station.id + '.html"]');
@@ -125,6 +126,8 @@
       card.addEventListener('blur', release);
     });
     new IntersectionObserver(function (entries) { visible = entries[entries.length - 1].isIntersecting; if (visible) run(); }, { rootMargin: '120px 0px' }).observe(figure);
+    figure.addEventListener('pointerenter', function () { held = true; });
+    figure.addEventListener('pointerleave', function () { held = false; });
     draw(); say(-1);
     return { custom: true, pick: pick };
   };
@@ -132,18 +135,24 @@
   /* ── figures: each slot loads its figure when the reader comes near, then its driver runs ── */
   var mounted = {};
   function tour(driver, speed) {
-    var frame = 0, last = 0, clock = 0, visible = false;
+    var frame = 0, last = 0, clock = 0, visible = false, held = false, ROUNDS = 3;
     function tick(now) {
       var dt = last ? Math.min((now - last) / 1000, 1 / 30) : 1 / 60;
       last = now;
-      clock = (clock + dt * speed) % (driver.end + driver.hold);
-      driver.pose(Math.min(clock, driver.end));
-      frame = visible ? requestAnimationFrame(tick) : 0;
+      var round = driver.end + driver.hold;
+      clock = Math.min(clock + dt * speed, round * ROUNDS - driver.hold);   // it stops on its last pose
+      driver.pose(Math.min(clock % round, driver.end));
+      frame = visible && !held && clock < round * ROUNDS - driver.hold ? requestAnimationFrame(tick) : 0;
     }
+    function resume() { if (visible && !held && !frame) { last = 0; frame = requestAnimationFrame(tick); } }
+    driver.figure.addEventListener('pointerenter', function () { held = true; });
+    driver.figure.addEventListener('pointerleave', function () { held = false; resume(); });
+    driver.figure.addEventListener('focusin', function () { held = true; });
+    driver.figure.addEventListener('focusout', function () { held = false; resume(); });
     if (still.matches) { driver.pose(driver.end); return; }
     new IntersectionObserver(function (entries) {
       visible = entries[entries.length - 1].isIntersecting;
-      if (visible && !frame) { last = 0; frame = requestAnimationFrame(tick); }
+      resume();
     }, { rootMargin: '120px 0px' }).observe(driver.figure);
   }
   function mount(slot, html) {
@@ -180,12 +189,15 @@
     var driver = null, target = 0, shown = 0, frame = 0, last = 0;
     // Step k owns the time span MARKS[k]..MARKS[k+1] of the bench: in, sign, land and fill, gate.
     var MARKS = [0, 1.0, 1.55, 7.0, 8.6];
+    var narrow = window.matchMedia('(max-width: 900px)');
+    story.classList.add('is-live');
     function read() {
-      var mid = window.innerHeight * 0.55, active = 0, T = 0;
+      // Wide: the text sits mid-box beside the figure. Narrow: the text sits at the top of its box, under the figure.
+      var vh = window.innerHeight, active = 0, T = 0;
       steps.forEach(function (step, k) {
         var box = step.getBoundingClientRect();
-        var local = clamp((mid - box.top) / box.height, 0, 1);
-        if (mid >= box.top) { active = k; T = MARKS[k] + (MARKS[k + 1] - MARKS[k]) * local; }
+        var from = vh * (narrow.matches ? 0.95 : 0.75), run = narrow.matches ? vh * 0.4 : box.height * 0.6;
+        if (from >= box.top) { active = k; T = MARKS[k] + (MARKS[k + 1] - MARKS[k]) * clamp((from - box.top) / run, 0, 1); }
       });
       steps.forEach(function (step, k) { step.classList.toggle('is-active', k === active); });
       story.style.setProperty('--story', (active / (steps.length - 1)).toFixed(3));
@@ -261,7 +273,7 @@
   var reveal = new IntersectionObserver(function (entries) {
     entries.forEach(function (entry) { if (entry.isIntersecting) { entry.target.classList.add('is-in'); reveal.unobserve(entry.target); } });
   }, { threshold: 0.35 });
-  [].slice.call(document.querySelectorAll('.forge-track, .gap-big')).forEach(function (node) { reveal.observe(node); });
+  [].slice.call(document.querySelectorAll('.forge-track, .gap-big')).forEach(function (node) { node.classList.add('is-armed'); reveal.observe(node); });
 
   /* ── pointer effects: only for a mouse or trackpad, and never when motion is reduced ── */
   var fine = window.matchMedia('(hover: hover) and (pointer: fine)');
@@ -333,7 +345,7 @@
         else lines.appendChild(document.createTextNode('  ' + item));
       });
     };
-    var walking = setInterval(function () { at = (at + 1) % items.length; paint(); }, 1900);
+    var walked = 0, walking = setInterval(function () { at = (at + 1) % items.length; paint(); if (++walked >= items.length * 2) clearInterval(walking); }, 1900);
     lines.addEventListener('pointerenter', function () { clearInterval(walking); });
   }
 

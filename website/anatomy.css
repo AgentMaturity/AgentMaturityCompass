@@ -154,8 +154,9 @@
 .story-steps{list-style:none;position:relative;padding-left:1.6rem}
 .story-steps::before,.story-steps::after{content:'';position:absolute;left:0;top:0;bottom:0;width:1px;background:var(--amc-border)}
 .story-steps::after{background:var(--amc-accent);transform-origin:top;transform:scaleY(var(--story,0));transition:transform .5s cubic-bezier(.2,.7,0,1)}
-.story-step{min-height:72vh;display:flex;flex-direction:column;justify-content:center;gap:.8rem;opacity:.3;transform:translateX(10px);transition:opacity .45s ease,transform .45s cubic-bezier(.2,.7,0,1);position:relative;padding:1rem 0}
-.story-step.is-active{opacity:1;transform:none}
+.story-step{min-height:72vh;display:flex;flex-direction:column;justify-content:center;gap:.8rem;transition:opacity .45s ease,transform .45s cubic-bezier(.2,.7,0,1);position:relative;padding:1rem 0}
+.story.is-live .story-step{opacity:.3;transform:translateX(10px)}
+.story.is-live .story-step.is-active{opacity:1;transform:none}
 .story-step::before{content:'';position:absolute;left:calc(-1.6rem - 3px);top:50%;width:7px;height:7px;border-radius:50%;background:var(--amc-bg);border:1px solid var(--amc-border);transition:background .3s,border-color .3s,box-shadow .3s}
 .story-step.is-active::before{background:var(--amc-accent);border-color:var(--amc-accent);box-shadow:0 0 0 5px rgba(74,239,121,.14)}
 .story-num{font-family:var(--amc-font-mono);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--amc-accent)}
@@ -172,8 +173,9 @@
   .story-figure .iso-legend{margin:.4rem .6rem .6rem;font-size:.72rem}
   .story-figure .iso-plate-corners{inset:10px 12px}
   .story-steps{padding-left:1.4rem;margin-top:1rem}
-  .story-step{min-height:62vh;justify-content:flex-end;padding-bottom:14vh}
-  .story-step::before{top:auto;bottom:calc(14vh + 2.6rem)}
+  .story-step{min-height:58vh;justify-content:flex-start;padding-top:1.6rem}
+  .story-step:last-child{min-height:46vh}
+  .story-step::before{top:2.1rem}
   .story-step p{max-width:none}
 }
 
@@ -182,6 +184,7 @@
 .gap-copy .section-heading{margin-bottom:1.5rem}
 .gap-big{display:flex;align-items:baseline;gap:1rem;margin-bottom:1rem}
 .gap-big .big-number-value{line-height:.9}
+.gap-big.is-armed:not(.is-in) .big-number-value{opacity:0}
 .gap-big.is-in .big-number-value{animation:gap-pop .9s cubic-bezier(.2,.9,.1,1) both}
 @keyframes gap-pop{from{opacity:0;transform:translateY(24px) scale(.8)}to{opacity:1;transform:none}}
 .gap-section .big-number-desc{text-align:left;margin:0 0 1.5rem;max-width:44ch}
@@ -201,13 +204,15 @@ details.center-fine{max-width:720px;margin:1.4rem auto 0;text-align:left}
 
 /* A4 Forge: four stages, an approval gate after each */
 .forge-track{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:2.2rem auto 0;max-width:920px;counter-reset:forge}
-.forge-stage{position:relative;padding:1.4rem 1.2rem 1.5rem;border:1px solid var(--amc-border);border-right:0;background:rgba(255,255,255,.015);display:flex;flex-direction:column;gap:.5rem;opacity:.35;transition:opacity .5s ease,border-color .5s ease,background .5s ease}
+.forge-stage{position:relative;padding:1.4rem 1.2rem 1.5rem;border:1px solid var(--amc-border);border-right:0;background:rgba(255,255,255,.015);display:flex;flex-direction:column;gap:.5rem;transition:opacity .5s ease,border-color .5s ease,background .5s ease}
+.forge-track.is-armed .forge-stage{opacity:.35}
 .forge-stage:last-child{border-right:1px solid var(--amc-border)}
 .forge-stage strong{font-family:var(--amc-font-sans);color:var(--amc-text);font-size:clamp(1rem,1.6vw,1.25rem);text-transform:uppercase}
 .forge-num{font-family:var(--amc-font-mono);font-size:.66rem;letter-spacing:.14em;color:var(--amc-accent)}
-.forge-gate{position:absolute;right:-1px;top:14%;bottom:14%;width:3px;background:var(--amc-accent);transform-origin:top;transform:scaleY(1);transition:transform .5s cubic-bezier(.6,0,.2,1);z-index:1;box-shadow:0 0 12px rgba(74,239,121,.5)}
-.forge-track.is-in .forge-stage{opacity:1}
-.forge-track.is-in .forge-gate{transform:scaleY(.12)}
+.forge-gate{position:absolute;right:-1px;top:14%;bottom:14%;width:3px;background:var(--amc-accent);transform-origin:top;transform:scaleY(.12);transition:transform .5s cubic-bezier(.6,0,.2,1);z-index:1;box-shadow:0 0 12px rgba(74,239,121,.5)}
+.forge-track.is-armed .forge-gate{transform:scaleY(1)}
+.forge-track.is-armed.is-in .forge-stage{opacity:1}
+.forge-track.is-armed.is-in .forge-gate{transform:scaleY(.12)}
 .forge-track.is-in .forge-stage:nth-child(1),.forge-track.is-in .forge-stage:nth-child(1) .forge-gate{transition-delay:.1s,.1s,.1s}
 .forge-track.is-in .forge-stage:nth-child(1) .forge-gate{transition-delay:.5s}
 .forge-track.is-in .forge-stage:nth-child(2){transition-delay:.9s}
@@ -258,8 +263,9 @@ details.center-fine{max-width:720px;margin:1.4rem auto 0;text-align:left}
 
 @media(prefers-reduced-motion:reduce){
   .story-step,.forge-stage,.forge-gate,.figure-slot .iso-figure,.gap-big .big-number-value,details.fine>p{transition:none;animation:none}
-  .story-step{opacity:1;transform:none}
-  .forge-stage{opacity:1}.forge-gate{transform:scaleY(.12)}
+  .story.is-live .story-step{opacity:1;transform:none}
+  .forge-track.is-armed .forge-stage{opacity:1}.forge-track.is-armed .forge-gate{transform:scaleY(.12)}
+  .gap-big.is-armed:not(.is-in) .big-number-value{opacity:1}
   .scroll-cue span{animation:none}
   .cursor-ring{display:none}
 }
@@ -267,3 +273,7 @@ details.center-fine{max-width:720px;margin:1.4rem auto 0;text-align:left}
 .gap-section .gap-details{gap:clamp(1.2rem,3vw,2.5rem)}
 .gap-section .gap-detail{text-align:left}
 .gap-section .gap-detail-val{white-space:nowrap;font-size:clamp(1.3rem,2.2vw,1.8rem)}
+
+/* short screens (a phone on its side, a small laptop): the figure scrolls with the page, so it never covers the steps */
+@media(max-height:640px){.story-figure{position:static}.story-step{min-height:0;padding:2rem 0}}
+.chip{overflow-wrap:anywhere}
