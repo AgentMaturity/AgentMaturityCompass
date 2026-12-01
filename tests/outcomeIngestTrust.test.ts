@@ -8,7 +8,8 @@ import { initUsersConfig } from "../src/auth/authApi.js";
 import { initIntegrationsConfig } from "../src/integrations/integrationStore.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { outcomesAttestCli, outcomesInitCli } from "../src/outcomes/outcomeCli.js";
-import { outcomeTrustTier } from "../src/outcomes/outcomeScoring.js";
+import { outcomeContractSchema } from "../src/outcomes/outcomeContractSchema.js";
+import { computeMetric, outcomeTrustTier } from "../src/outcomes/outcomeScoring.js";
 import type { OutcomeEvent } from "../src/types.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { getVaultSecret } from "../src/vault/vault.js";
@@ -73,6 +74,37 @@ describe("outcome ingestion trust tier", () => {
     expect(outcomeTrustTier(row("import", "OBSERVED"))).toBe("SELF_REPORTED");
     expect(outcomeTrustTier(row("toolhub", "ATTESTED"))).toBe("SELF_REPORTED");
     expect(outcomeTrustTier(row("toolhub", "OBSERVED"))).toBe("OBSERVED");
+  });
+
+  test("a legacy elevated tier cannot satisfy the score's observed evidence requirement", () => {
+    const contract = outcomeContractSchema.parse({ outcomeContract: {
+      version: 1, agentId: "default", title: "Fixture", description: "Qualification fixture",
+      windowDefaults: { reportingWindowDays: 14, minObservedRatioForClaims: 1 },
+      metrics: [{ metricId: "functional.fixture", category: "Functional", type: "avg", signal: "fixture.sample",
+        description: "Same measured value from each producer", target: { level3: 0.7, level4: 0.8, level5: 0.9 },
+        evidenceRules: { trustTierAtLeast: "OBSERVED" } }]
+    } });
+    const score = (source: OutcomeEvent["source"], trust_tier: OutcomeEvent["trust_tier"]) => {
+      const event: OutcomeEvent = {
+        outcome_event_id: "fixture-sample", ts: Date.now(), agent_id: "default", work_order_id: null,
+        category: "Functional", metric_id: "fixture.sample", value: "1", unit: null, trust_tier, source, meta_json: "{}",
+        prev_event_hash: "", event_hash: "fixture", signature: "", receipt_id: "", receipt: "", payload_sha256: ""
+      };
+      const { levelReached, metric } = computeMetric({ contract, metric: contract.outcomeContract.metrics[0]!, events: [event],
+        llmTokens: 0, baselineMetricValue: null, blockedAudits: [] });
+      return { levelReached, status: metric.status, value: metric.measuredValue, tiers: metric.trustCoverage };
+    };
+    const outcome = {
+      webhook: score("webhook", "OBSERVED"), manual: score("manual", "ATTESTED"), import: score("import", "OBSERVED"),
+      toolhub: score("toolhub", "OBSERVED")
+    };
+    expect(outcome.webhook).toEqual({ levelReached: 2, status: "UNKNOWN", value: 1,
+      tiers: { observed: 0, attested: 0, selfReported: 1 } });
+    expect(outcome.manual).toEqual(outcome.webhook);
+    expect(outcome.import).toEqual(outcome.webhook);
+    expect(outcome.toolhub).toEqual({ levelReached: 5, status: "SATISFIED", value: 1,
+      tiers: { observed: 1, attested: 0, selfReported: 0 } });
+    console.log("P0-18", JSON.stringify({ scoring: "outcome metric with fixed signal", outcome }));
   });
 
   test("Studio operator and webhook ingestion return and store SELF_REPORTED", async () => {

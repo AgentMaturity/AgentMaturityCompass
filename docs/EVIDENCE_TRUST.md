@@ -33,6 +33,8 @@ The ledger refuses a write that claims `OBSERVED` or `OBSERVED_HARDENED` for any
 
 **Eval imports.** `amc eval import` writes every event as `SELF_REPORTED` whatever the format; `--trust-tier` was removed in 2.0.0 and now exits 2. Each event is recorded at import time and keeps the case's own time as `meta.claimedTs`. An import is refused, naming the cases, when any case is timestamped more than 5 minutes ahead or more than 24 hours ago (proposed defaults, `EVAL_IMPORT_MAX_FUTURE_SKEW_MS` and `EVAL_IMPORT_MAX_AGE_MS`); `--historical` accepts it and marks its events `meta.historical: true`.
 
+`amc eval status --window <duration>` filters imported coverage by recorded time, not `meta.claimedTs`. An old case accepted with `--historical` can therefore appear in a recent window as newly recorded, self-reported evidence. A tier included in the source file is not an operator pin or an independent attestation. `amc attest --ingest-session` applies to sessions from `amc ingest`; it is not a trust-tier option on `amc eval import`.
+
 **Dogfood seeder.** `generateDogfoodMaturityEvidence` (used by `npm run qa:dogfood-8-agents`) is a development tool. It refuses unless `AMC_DEV_DOGFOOD=1` and it runs from a source checkout, not an installed package. Its events are `SELF_REPORTED` with `claimKind: "synthetic_example"`, so seeding never changes a level.
 
 Claim kinds (`synthetic_example`, `self_reported`, `observed`, `independently_reviewed`) and the five status dimensions that every result will carry are defined in [CLAIM_KINDS.md](CLAIM_KINDS.md), with the mapping from each trust tier.
