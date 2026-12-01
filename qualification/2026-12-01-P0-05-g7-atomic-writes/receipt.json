@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "key": "P0-05",
+  "date": "2026-12-01",
+  "commit": "5da058fc7df5e1bb921fb1a0cfa9f95491fb5090",
+  "branch": "rtd/g7-safe-harness-defaults",
+  "node": "22.23.5",
+  "pnpm": "10.33.0",
+  "os": "Ubuntu 22.04.5 LTS",
+  "arch": "x64",
+  "commands": [
+    {
+      "cmd": "pnpm exec vitest run tests/atomicWrite.test.ts tests/pinnedDirectory.test.ts tests/toolhubFsWrite.test.ts -t 'keeps a create-only destination absent|stages all create-only bytes|simulated win32 branch'",
+      "exit": 1,
+      "durationMs": 5750
+    },
+    {
+      "cmd": "pnpm exec vitest run tests/atomicWrite.test.ts tests/pinnedDirectory.test.ts -t 'keeps a create-only destination absent|stages all create-only bytes'",
+      "exit": 1,
+      "durationMs": 677
+    },
+    {
+      "cmd": "npm test -- tests/atomicWrite.test.ts tests/pinnedDirectory.test.ts tests/pinnedWriteHelper.test.ts tests/fsToolsLiteralEdit.test.ts tests/fsToolsWriteRaces.test.ts tests/fileToolsPinnedWrite.test.ts tests/fileToolsWindowsPath.test.ts tests/toolhubFsWrite.test.ts tests/toolhubFsPinnedChecks.test.ts tests/sessionRewindReview.test.ts tests/nativeShellPlatformGate.test.ts tests/nativeShellComposition.test.ts tests/studioCliBridgeAuthz.test.ts tests/applyPatchTool.test.ts tests/fsToolsEditEdges.test.ts tests/fsToolsParity.test.ts tests/fileToolsPinnedEvidence.test.ts tests/toolhubApprovedWriteJournal.test.ts",
+      "exit": 0,
+      "durationMs": 125700
+    }
+  ],
+  "tests": {
+    "total": 271,
+    "passed": 269,
+    "failed": 0,
+    "skipped": 2
+  },
+  "artifacts": [],
+  "notes": "The first command ran on base 380e4bcdc with the regression tests only: 3 expected failures, 40 deselected. The second ran in a private mutation worktree with both create-only links moved before writing: 2 expected failures, 24 deselected. The third ran the unmutated candidate. Durations are from Vitest and exclude npm pretest build time. Windows ToolHub was simulated on Linux; no new real macOS or Windows run, P1-05 relay qualification, or merge is claimed."
+}
