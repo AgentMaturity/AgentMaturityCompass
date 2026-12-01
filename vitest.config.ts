@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { CiTestSequencer } from "./scripts/lib/ci-test-sequencer.js";
 
 export default defineConfig({
   test: {
@@ -9,6 +10,7 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     globalSetup: ["tests/setup/repoWorkspaceGuard.global.ts"],
     setupFiles: ["tests/setup/vaultPassphrase.ts", "tests/setup/guardWorkspace.ts", "tests/setup/repoWorkspaceGuard.ts"],
+    sequence: { sequencer: process.env.AMC_COVERAGE_SHARD === "1" ? CiTestSequencer : undefined },
     coverage: {
       provider: "v8",
       reporter: ["text", "html", "json-summary"],
