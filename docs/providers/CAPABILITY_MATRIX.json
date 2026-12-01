@@ -9,8 +9,8 @@
     {
       "route": "anthropic",
       "protocol": "anthropic-messages",
-      "adapter": "anthropic-messages@4",
-      "encoder": "anthropic-messages@4",
+      "adapter": "anthropic-messages@5",
+      "encoder": "anthropic-messages@6",
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
@@ -65,7 +65,7 @@
         },
         "thinking-replay": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "tool-calls": {
