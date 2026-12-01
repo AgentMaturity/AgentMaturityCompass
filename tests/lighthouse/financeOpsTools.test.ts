@@ -76,6 +76,44 @@ describe("P1-19 actual opt-in finance tools", () => {
       expect(f.provider.snapshot().posts).toEqual([]); expect(f.provider.snapshot().commits).toEqual([]);
     }, { financialBudget: 0 });
   });
+  test("P1-03: no payment before durable intent; a killed producer leaves one effect and blocks a new approved payment", async () => {
+    await withFinanceTools(async f => {
+      const refused = await granted(f);
+      const denied = outcome(await f.run({ kind: "call", name: execute, arguments: refused.arguments,
+        approvalRequestIds: [refused.approvalRequestId], fault: "start-unavailable" }));
+      expect(denied.denied).toMatchObject({ stage: "authorization", reason: expect.stringContaining("journal_unavailable") });
+      const beforeStart = f.provider.snapshot();
+      expect(beforeStart.posts).toHaveLength(0);
+      expect(beforeStart.commits).toHaveLength(0);
+
+      const payment = await granted(f);
+      const crash = await f.run({ kind: "call", name: execute, arguments: payment.arguments,
+        approvalRequestIds: [payment.approvalRequestId], fault: "crash-before-completion" });
+      expect(crash.crash).toEqual({ signal: "SIGKILL", pidAbsent: true });
+      const afterCrash = f.provider.snapshot();
+      expect(afterCrash.posts).toHaveLength(1);
+      expect(afterCrash.commits).toHaveLength(1);
+
+      const restart = await f.run({ kind: "recover" });
+      expect(restart.recovery).toEqual({ outcomeUnknown: [expect.any(String)], cancelled: [], integrityFailures: [] });
+      expect(restart.states).toEqual(["requested", "authorized", "started", "outcome_unknown"]);
+      const laterRun = outcome(await f.run({ kind: "call", name: propose, arguments: financeProposalInput({ reference: "RF-LATER" }) }));
+      expect(laterRun.ok).toBe(true);
+      const later = JSON.parse(laterRun.output) as FinanceProposal;
+      expect(later.argumentsDigest).not.toBe(payment.argumentsDigest);
+      expect((await f.approve(later.approvalRequestId)).decisions).toHaveLength(2);
+      const blocked = outcome(await dispatch(f, later));
+      expect(blocked.denied).toMatchObject({ stage: "authorization",
+        reason: expect.stringContaining(`blocked_by_unreconciled:${restart.recovery!.outcomeUnknown[0]}`) });
+      const afterBlocked = f.provider.snapshot();
+      expect(afterBlocked.posts).toHaveLength(1);
+      expect(afterBlocked.commits).toHaveLength(1);
+      console.log("P1-03 dispatch", JSON.stringify({
+        counts: [beforeStart, afterCrash, afterBlocked].map(({ posts, commits }) => ({ posts: posts.length, commits: commits.length })),
+        crash: crash.crash, recovery: restart.recovery, states: restart.states, blocked: blocked.denied?.stage
+      }));
+    });
+  }, 60_000);
   test("the proposing principal cannot approve its own payment; two other reviewers still reach quorum (P1-78)", async () => {
     await withFinanceTools(async f => {
       const p = proposal(await f.run({ kind: "call", name: propose, arguments: financeProposalInput(), initiator: "finance-owner" }));

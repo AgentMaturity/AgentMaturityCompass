@@ -317,6 +317,28 @@ describe("native MCP pinned stdio integration", () => {
     expect(second.outcome).toBe("DENIED"); expect(String(second.content)).toContain(`blocked_by_unreconciled:${blocking[0]}`);
     expect(fixture.calls()).toHaveLength(1);
   });
+  test("a signed WRITE_LOW MCP grant still journals external dispatch and blocks after a lost reply", async () => {
+    const fixture = setup({ tools: [tool()], waitOnCall: true }, undefined, "WRITE_LOW");
+    await fixture.mount();
+    const first = await fixture.call("lookup", { query: "fixture" });
+    expect(first.outcome).toBe("TOOL_OUTCOME_UNKNOWN");
+    expect(fixture.calls()).toHaveLength(1);
+    const journal = openActionJournal(fixture.workspace);
+    let executionId: string;
+    try {
+      const blocking = journal.blockingExecutions({ workspaceId: journal.workspaceId, agentId: "default" });
+      expect(blocking).toHaveLength(1);
+      executionId = blocking[0]!;
+      const chain = journal.verifyReceiptChain(executionId);
+      expect(chain.errors).toEqual([]);
+      expect(chain.ok).toBe(true);
+      expect(chain.receipts.map(receipt => receipt.state)).toEqual(["requested", "authorized", "started", "outcome_unknown"]);
+    } finally { journal.close(); }
+    const next = await fixture.call("lookup", { query: "different intent" });
+    expect(next.outcome).toBe("DENIED");
+    expect(String(next.content)).toContain(`blocked_by_unreconciled:${executionId}`);
+    expect(fixture.calls()).toHaveLength(1);
+  });
   test("P2-02: a stdio call carrying a token has no destination to restore to, so it is refused before tools/call", async () => {
     const fixture = setup({ tools: [tool()] }, undefined, "WRITE_HIGH");
     // A bound record whose purpose is the signed run purpose: the refusal is the missing destination, not the purpose.
