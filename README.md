@@ -123,7 +123,7 @@ In Compass Console, open **Run a task** to run the same native AMC runtime from 
 
 ## Assess agent maturity
 
-AMC also assesses an agent from L0 to L5 using attributable evidence. An imported claim, an execution outcome and an independently verified record carry different authority. A score is an assessment of the available evidence; signing the report does not make every underlying claim true.
+AMC also scores an agent from L0 to L5 using attributable evidence. An imported claim and an observed execution outcome carry different authority. A score describes the available evidence; signing the report is not independent assessment and does not make the underlying claims true.
 
 ```bash
 amc up        # current source build; install it first (see Install above)
@@ -517,7 +517,7 @@ amc run                           # explicit 8-surface maturity run
 amc run --question-set lifecycle  # opt-in 264-question lifecycle expansion
 ```
 
-Need a fast pulse check for a demo or README badge? Use `amc quickscore --rapid` explicitly.
+Need a fast local pulse check for a demo? Use `amc quickscore --rapid` explicitly. Treat the result as a local assessment, not an endorsement or independent finding.
 
 Need a CI-safe score without terminal prompts? Use `amc quickscore --answers answers.json --json`, where `answers.json` maps question IDs to L0-L5 numbers.
 
@@ -801,7 +801,7 @@ amc compare <run-a> <run-b> --output compare.json --badge
 # writes compare-badge.svg beside the report; to compare models, run the agent with each model and compare the two runs
 ```
 
-The comparison badge shows two of your own runs; it is not a maturity or certification mark. Badges and certification marks will only come from a public registry (Gate G3).
+The comparison badge displays local run results. It is not a certification mark, endorsement, or independent assessment. AMC does not issue program marks; see the [draft assessor and mark program](docs/program/assessor-and-mark-program.md) for the proposed Gate G3 boundary.
 
 ---
 

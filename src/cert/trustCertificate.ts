@@ -256,6 +256,7 @@ function renderPdfFromLines(lines: string[]): Buffer {
 function renderTrustCertificatePdf(envelope: TrustCertificateEnvelope): Buffer {
   const lines = [
     "AMC Execution-Proof Trust Certificate",
+    "Local evidence artifact, not independent assessment or certification.",
     "",
     `Certificate ID: ${envelope.payload.certificateId}`,
     `Agent ID: ${envelope.payload.agentId}`,
@@ -266,7 +267,7 @@ function renderTrustCertificatePdf(envelope: TrustCertificateEnvelope): Buffer {
     `Certificate Status: ${envelope.signatureStatus}`,
     envelope.signatureStatus === "UNSIGNED_PREVIEW"
       ? `Claim Boundary: ${envelope.claimBoundary ?? PREVIEW_CLAIM_BOUNDARY}`
-      : "Claim Boundary: Signed AMC trust certificate; verify before relying on it.",
+      : "Claim Boundary: Signed evidence; verify the JSON sidecar against a pinned key.",
     "",
     "Evidence Hash Chain",
     `  Event Count: ${envelope.payload.evidenceHashChain.eventCount}`,
