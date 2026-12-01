@@ -8,7 +8,8 @@ type Step = { name?: string; run?: string; uses?: string; if?: string; "continue
   env?: Record<string, string>; with?: Record<string, unknown> };
 type Job = { if?: string; "runs-on"?: string; "timeout-minutes"?: number; "continue-on-error"?: boolean | string;
   permissions?: Record<string, string>; env?: Record<string, string>; steps: Step[] };
-type Workflow = { on: Record<string, unknown>; jobs: Record<string, Job> };
+type Workflow = { on: Record<string, unknown>; jobs: Record<string, Job>;
+  concurrency?: { group: string; "cancel-in-progress": string | boolean } };
 
 const root = process.cwd();
 const workflowText = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
@@ -143,6 +144,13 @@ describe("CI workflow contract (P0-33)", () => {
     const workflow = parse();
     workflow.jobs["build-test"]!.steps = workflow.jobs["build-test"]!.steps.filter(step => step.name !== "Lint");
     expect(ciWorkflowFailures(workflow)).toContain("build-test does not require npm run lint");
+  });
+
+  test("only supersedes CI runs for the same pull request", () => {
+    expect(parse().concurrency).toEqual({
+      group: "ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}",
+      "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+    });
   });
 
   test("dropping a shard or the merged coverage step fails the contract", () => {
