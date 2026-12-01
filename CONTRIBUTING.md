@@ -93,14 +93,13 @@ Never rebaseline to turn a red check green. Each run writes `{ scan, baseline, c
 
 ## Public Site and Docs
 
-The source website remains under `website/`, and public guide sources remain under `docs/`. For a local preview, install dependencies with `pnpm install --frozen-lockfile`, then run from the repository root:
+The source website remains under `website/`, and public guide sources remain under `docs/`. Build the exact GitHub Pages artifact with:
 
 ```bash
 GITHUB_SHA=$(git rev-parse HEAD) npm run build:pages
-python3 -m http.server 8000 --bind 127.0.0.1 --directory tmp/pages-site
 ```
 
-Open <http://127.0.0.1:8000/docs/#INSTALL> to preview a guide. `npm run build:pages` runs `scripts/build-pages-site.mjs`, which generates `tmp/pages-site/docs/content-manifest.json` and stages the allowlisted guides, pinned Markdown renderer, and required fonts in the ignored output directory. Serving raw `website/` omits these generated files and can show “Document unavailable.” Rebuild after changing a guide and reload the preview. Do not commit generated Docs content, `website/fonts/`, or third-party package trees.
+The builder writes only to ignored `tmp/pages-site/`. It stages the public Docs allowlist, the lockfile-pinned Markdown renderer, and the required Inter and Space Mono WOFF2 files with SHA-256 manifests and OFL notices. Do not commit generated Docs content, `website/fonts/`, or third-party package trees.
 
 Public visual changes must use `website/brand.css` for the canonical black, white, signal-green, Inter, and Space Mono identity. Run the public brand, artifact, and Playwright regressions before opening a PR.
 
