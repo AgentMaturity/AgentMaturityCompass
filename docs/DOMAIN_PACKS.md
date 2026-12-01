@@ -2,7 +2,11 @@
 
 AMC domain packs extend the base 244-question AMC rubric with industry-specific questions across 41 packs and 7 domain stations.
 
-**Industry Packs in plain words.** An Industry Pack is a questionnaire for one sector, such as patient records, payments or public services. The 41 packs are grouped into seven stations (health, wealth, education, mobility, technology, environment and governance). You can use one on its own (`amc domain pack run --pack <packId>`) or start an A4 Forge agent project from one, in the Compass Console.
+**Industry Packs in plain words.** The 41 packs organize sector-specific questions and available executed tests across seven stations. Run tests with `amc domain pack test --pack digital-health-record --agent <agentId> --executed-attempts 1`. To fill out the questionnaire instead, use `amc domain pack self-assess --pack <packId>` (the legacy `run` spelling still works) or start an A4 Forge agent project from a pack in the Compass Console.
+
+The pack test runs only the available synthetic aspects through the configured agent's gateway and verified plan. Results list converted, captured and unconverted question IDs and link to the sealed assurance run by ID. No converted aspects means no target invocation, no run and `not_evaluated`; questionnaire answers are never a fallback. Even when a fixture reports a local pass or fail, the pack's production verdict remains `not_evaluated`. Studio exposes `POST /industry-packs/:id/test` for operators and owners with JSON `{ "agentId": "...", "executedAttempts": 1 }`; the MCP equivalent is `amc_test_industry_pack`. Omit the attempt setting for 25 attempts. See [Executed assurance tests](assurance/EXECUTED_TESTS.md) for coverage and limitations.
+
+Set `AMC_ASSURANCE_MODEL` in the environment of the CLI, Studio or MCP server to select the configured gateway model.
 
 **Status: experimental.** Pack content is drafted by AI, has not been reviewed by a qualified expert, and is not legal advice. Answers to a pack are self-reported and count at L1 at most. Every citation in the packs has a check record written by an AI agent on 2026-11-16, not by an expert; some sources could not be opened. `amc domain pack describe --pack <packId>` prints the count for that pack, for example:
 

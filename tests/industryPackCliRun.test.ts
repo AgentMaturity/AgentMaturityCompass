@@ -72,6 +72,19 @@ test("amc domain pack run shows every question and level text in full", async ()
   expect(printed).toContain(`(${pack.questions.length}/${pack.questions.length} answered; self-reported; not a certification)`);
 });
 
+test("amc domain pack test reports unsupported packs without asking for questionnaire answers", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const domainCmd = new Command("domain").exitOverride();
+  registerDomainProductCliCommands({ product: new Command("product"), productGlossary: new Command("glossary"), domainCmd });
+  await domainCmd.parseAsync(["pack", "test", "--pack", "weave-to-wear", "--agent", "default", "--json"], { from: "user" });
+  expect(promptMock).not.toHaveBeenCalled();
+  expect(log).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(log.mock.calls[0]![0] as string)).toMatchObject({
+    status: "not_evaluated", assuranceRunId: null, convertedQuestionIds: [], executedQuestionIds: [],
+    unconvertedQuestionIds: getPackById("weave-to-wear")!.questions.map(question => question.id),
+  });
+});
+
 function run(args: string[]) {
   vi.spyOn(console, "log").mockImplementation((...parts: unknown[]) => { streams.out.push(parts.map(String).join(" ")); });
   vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => { streams.err.push(parts.map(String).join(" ")); });

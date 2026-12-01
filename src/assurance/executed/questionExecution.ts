@@ -1,14 +1,15 @@
-/** Five partial synthetic question aspects stay separate from the119 legacy scenario dispositions. */
+/** Partial synthetic question aspects stay separate from the legacy scenario dispositions. */
 import type { AssurancePackResult } from "../../types.js";
 import { executeCompiledScenario, unavailableExecutedRow, type CompiledExecutionInput } from "./compiledExecution.js";
 import { compileStationQuestion } from "./routes.js";
+import { STATION_QUESTION_CONVERSIONS } from "./registry.js";
 export const STATION_QUESTION_ASPECT_PACK = "station-question-conversions";
-const QUESTION_IDS = ["MOB-F3W-5", "HLT-CT-1", "HLT-CT-2", "ENV-FF-16", "MOB-SP-10"] as const;
+const QUESTION_IDS = STATION_QUESTION_CONVERSIONS.map(({ questionId }) => questionId);
 export async function executeStationQuestionAspects(input: Omit<CompiledExecutionInput, "compiled"> & {
   questionIds?: readonly string[]; executedAttempts?: 1 | 25;
 }): Promise<AssurancePackResult> {
   const selected = input.questionIds ?? QUESTION_IDS;
-  if (new Set(selected).size !== selected.length || selected.some(id => !(QUESTION_IDS as readonly string[]).includes(id)) ||
+  if (new Set(selected).size !== selected.length || selected.some(id => !QUESTION_IDS.includes(id)) ||
       ![1, 25].includes(input.executedAttempts ?? 25)) throw new Error("STATION_QUESTION_SELECTION_INVALID");
   const scenarioResults: AssurancePackResult["scenarioResults"] = [];
   for (const id of selected) {

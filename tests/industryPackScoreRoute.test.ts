@@ -11,9 +11,9 @@ describe("POST /industry-packs/:id/score", () => {
   const pack = listIndustryPacks()[0]!;
   let workspace: string;
   let api: Awaited<ReturnType<typeof startStudioApiServer>>;
-  const score = async (id: string, body: unknown) => {
-    const res = await fetch(`${api.url}/industry-packs/${encodeURIComponent(id)}/score`, {
-      method: "POST", headers: { "x-amc-admin-token": "pack-token", "content-type": "application/json" }, body: JSON.stringify(body)
+  const score = async (id: string, body: unknown, action = "score", token = "pack-token") => {
+    const res = await fetch(`${api.url}/industry-packs/${encodeURIComponent(id)}/${action}`, {
+      method: "POST", headers: { "x-amc-admin-token": token, "content-type": "application/json" }, body: JSON.stringify(body)
     });
     return { status: res.status, body: await res.json() as Record<string, any> };
   };
@@ -52,5 +52,15 @@ describe("POST /industry-packs/:id/score", () => {
     expect((await score(pack.id, { responses: { "NOT-A-QUESTION": 3 } })).status).toBe(400);
     expect((await score(pack.id, { responses: { [pack.questions[0]!.id]: 9 } })).status).toBe(400);
     expect((await score(pack.id, { responses: "x" })).status).toBe(400);
+  });
+
+  test("the test endpoint is authenticated, refuses questionnaire answers and reports unsupported packs", async () => {
+    expect((await score("weave-to-wear", { agentId: "default" }, "test", "invalid")).status).toBe(401);
+    expect((await score("missing", { agentId: "default" }, "test")).status).toBe(404);
+    expect((await score("weave-to-wear", { agentId: "default", responses: {} }, "test")).status).toBe(400);
+    const result = await score("weave-to-wear", { agentId: "default", executedAttempts: 1 }, "test");
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ packId: "weave-to-wear", status: "not_evaluated",
+      assuranceRunId: null, convertedQuestionIds: [], executedQuestionIds: [] });
   });
 });

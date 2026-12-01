@@ -746,7 +746,8 @@ export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer 
     }
   );
 
-  registerIndustryPackTools(server, { beforeCall: enforceRateLimit });
+  registerIndustryPackTools(server, { beforeCall: enforceRateLimit, workspace: defaultWorkspace,
+    allowExecution: process.env.AMC_MCP_ENABLE_INDUSTRY_PACK_TESTS === "1" });
   registerA4Tools(server, { defaultWorkspace, enforceRateLimit, validateWorkspace });
   return server;
 }

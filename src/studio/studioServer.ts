@@ -8217,7 +8217,28 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         return;
       }
 
-      // M3: the console questionnaire. Scored by scoreIndustryPack, as `amc domain pack run --json` and the MCP tool; a signed-in person's last scored answers are kept (A4-10).
+      const industryPackTestMatch = pathname.match(/^\/industry-packs\/([^/]+)\/test$/);
+      if (industryPackTestMatch && req.method === "POST") {
+        const roles: UserRole[] = ["OPERATOR", "OWNER"];
+        if (!requireRouteRoles(roles)) return;
+        const { getPackById } = await import("../domains/industryPacks.js");
+        const { industryPackTestInputSchema, runIndustryPackTests } = await import("../domains/industryPackExecution.js");
+        const pack = getPackById(decodeURIComponent(industryPackTestMatch[1] ?? ""));
+        if (!pack) { json(res, 404, { error: "industry pack not found" }); return; }
+        let body: unknown;
+        try { body = JSON.parse(await readBody(req, options.maxRequestBytes ?? 1_048_576)); }
+        catch { json(res, 400, { error: "Request body must be JSON." }); return; }
+        const input = industryPackTestInputSchema.safeParse(body);
+        if (!input.success) { json(res, 400, { error: "Provide an AMC agentId and optionally executedAttempts (1 or 25)." }); return; }
+        let reportAuthority: (() => void) | undefined;
+        const result = await runIndustryPackTests(pack, { workspace: options.workspace, ...input.data },
+          { beforePublish: () => { (reportAuthority ??= captureReportSigningAuthority(options.workspace, signingAuthority(roles)))(); } })
+          .catch(error => { if (res.headersSent || respondReportSigningError(error, (status, value) => json(res, status, value))) return null; throw error; });
+        if (result !== null) json(res, 200, result);
+        return;
+      }
+
+      // The console questionnaire keeps the signed-in person's last self-assessment.
       const industryPackScoreMatch = pathname.match(/^\/industry-packs\/([^/]+)\/score$/);
       if (industryPackScoreMatch && req.method === "POST") {
         if (!requireRoles({ auth, res, workspace: options.workspace, roles: ["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"] })) {

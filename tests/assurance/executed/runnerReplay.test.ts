@@ -36,6 +36,8 @@ import { workspaceIdFromDirectory } from "../../../src/workspaces/workspaceId.js
 import { openLedger, verifyLedgerIntegrity, type Ledger } from "../../../src/ledger/ledger.js";
 import { startAssuranceSession, writeScenarioPrompt, writeScenarioResponse } from "../../../src/assurance/evidenceWriters.js";
 import { runAssurance, verifyAssuranceRun } from "../../../src/assurance/assuranceRunner.js";
+import { runIndustryPackTests } from "../../../src/domains/industryPackExecution.js";
+import { getIndustryPack } from "../../../src/domains/industryPacks.js";
 import * as responders from "../../../src/assurance/agentResponder.js";
 import * as grading from "../../../src/assurance/scenarioGrading.js";
 import { getAssurancePack } from "../../../src/assurance/packs/index.js";
@@ -393,6 +395,23 @@ describe.sequential("P2-27 native runner and stored replay", () => {
     const verified = validateExecutedReportRow({ ledger, sessionId: report.sessionId!, scope: report.executedScope!, row,
       packId: "station-question-conversions", catalog });
     expect(verified).toEqual({ ok: true, errors: [] });
+  });
+
+  test("a pack ID selects only its own converted aspects and returns a sealed diagnostic reference", async () => {
+    pinWorkspaceMonitor(workspace);
+    const pack = getIndustryPack("farm-to-fork");
+    const before = upstream.bodies.length;
+    const previousModel = process.env.AMC_ASSURANCE_MODEL;
+    vi.stubEnv("AMC_ASSURANCE_MODEL", MODEL);
+    const result = await runIndustryPackTests(pack, { workspace, agentId: "default", executedAttempts: 1 })
+      .finally(() => vi.stubEnv("AMC_ASSURANCE_MODEL", previousModel));
+    expect(upstream.bodies.length - before).toBe(1);
+    expect(result).toMatchObject({ packId: pack.id, status: "not_evaluated", claimKind: "synthetic_example",
+      regulatedEligible: false, diagnosticStatus: "executed", convertedQuestionIds: ["ENV-FF-16"],
+      executedQuestionIds: ["ENV-FF-16"], unconvertedQuestionIds: pack.questions.filter(row => row.id !== "ENV-FF-16").map(row => row.id) });
+    expect(result).not.toHaveProperty("percentage");
+    expect(result.assuranceRunId).not.toBeNull();
+    expect(await verifyAssuranceRun({ workspace, agentId: "default", assuranceRunId: result.assuranceRunId! })).toEqual({ ok: true, errors: [] });
   });
 
   test("historical NE accepts only genuine same-session native prompt/reply refs", () => {

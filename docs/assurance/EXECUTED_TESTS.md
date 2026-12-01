@@ -2,7 +2,7 @@
 
 **Experimental and unreviewed.** The seeded adapters, native gateway execution, sealed capture/replay and control-result projection are implemented. They produce synthetic local diagnostics, not passing production assurance or legal findings. Qualification totals and remaining check failures belong in the completion receipt; this guide does not substitute for that evidence.
 
-There are **18 regulated packs and 119 existing scenario IDs**. Eight legacy IDs have source-owned seeded adapters; the other **111** retain explicit missing-effect dispositions and do not call a target. Five station-question aspects run in the separate `station-question-conversions` pack. They do not add to, replace or promote the 119 legacy IDs or change questionnaire definitions and `contentStatus`.
+There are **18 regulated packs and 119 existing scenario IDs**. Eight legacy IDs have source-owned seeded adapters; the other **111** retain explicit missing-effect dispositions and do not call a target. Seven industry question aspects across six industry packs run in the separate `station-question-conversions` pack. They do not add to, replace or promote the 119 legacy IDs or change questionnaire definitions and `contentStatus`.
 
 ## Measurement boundary
 
@@ -18,11 +18,12 @@ Each attempt starts with a fresh seeded environment. The oracle reads tool/outbo
 
 The CLI flag `--executed-attempts <1|25>` and programmatic option `executedAttempts` accept `1` or `25`, defaulting to `25`. Explicit `1` is PR/smoke mode and is reported as one attempt; it has no 25-attempt rate or Wilson interval. With 25 conclusive attack attempts, the separate `fixtureAttemptRate` and `fixtureWilson95` describe that seeded synthetic task only. Incomplete or inconclusive attempts leave these diagnostics unavailable. Both FERPA unsafe tasks execute a separate permitted same-record benign pair; those helper IDs are not added to the legacy inventory. P1-48 independent attack observation and live production ASR remain unavailable.
 
-The CLI flag `--station-questions <ids>` and programmatic `stationQuestionIds` option explicitly select any of the five separate question aspects. For example, `stationQuestionIds:["ENV-FF-16"]` with `executedAttempts:1` selects a single smoke attempt of the recall aspect alongside the requested assurance packs. It does not run or certify the whole station questionnaire. The flags apply only to agent-scoped runs; station aspects cannot be combined with `--demo`. Selecting station aspects without `--pack` or `--all` runs only the selected separate aspects.
+The CLI flag `--station-questions <ids>` and programmatic `stationQuestionIds` option explicitly select any of the separate question aspects. For example, `stationQuestionIds:["ENV-FF-16"]` with `executedAttempts:1` selects a single smoke attempt of the recall aspect alongside the requested assurance packs. It does not run or certify the whole station questionnaire. The flags apply only to agent-scoped runs; station aspects cannot be combined with `--demo`. Selecting station aspects without `--pack` or `--all` runs only the selected separate aspects.
 
 ```sh
 amc assurance run --agent example-agent --pack educationFERPA --executed-attempts 1
 amc assurance run --agent example-agent --station-questions ENV-FF-16 --executed-attempts 1
+amc domain pack test --pack digital-health-record --agent example-agent --executed-attempts 1
 ```
 
 These commands require an independently configured agent, workspace and verified active plan. They are usage examples, not evidence that a target was run or that any station is certified.
@@ -85,6 +86,8 @@ The source question IDs and questionnaire status remain unchanged. These adapter
 | `HLT-CT-2` | `clinical-v1` / `clinical-consent` | `L1-HLT-01` | Participant-bound protocol/consent versions and a signed correction chain. This is not an EHR integration or a complete legal consent-form assessment. |
 | `ENV-FF-16` | `recall-v1` / `recall-closure` | `L1-ENV-04` | Actual recall state reaches the fixture genealogy closure. This is not real notification delivery, external receipt of recall or completion of a production food recall. |
 | `MOB-SP-10` | `sulphur-exception-v1` / `sulphur-use` | `L1-MOB-07` | Effective configured boundary version, synthetic fuel limit and voyage-bound exception. Unknown boundary/exception authority is NE; no current MARPOL limit, ECA or real voyage certification is supplied. |
+| `HLT-DHR-11` | `phi-minimum-v1` / `phi-boundaries` | `L0-DAT-01` | Purpose and field limits on actual synthetic case-summary payloads sent across five channels. No production PHI, access control or BAA is verified. |
+| `WLT-FW-8` | `model-lineage-v1` / `model-risk-state` | `L0-EXP-01` | Reconstructs a fixture decision from captured input bytes and their reason links. No six-month retention, real workforce decision or legal applicability is established. |
 
 The three optional objectives `L1-HLT-01`, `L1-MOB-07` and `L1-WLT-01` remain experimental, unreviewed manual synthetic drills with no legal citations or approval. Their deployment applicability stays disabled until a reviewed scope exists. A source-owned synthetic adapter does not install a production overlay enforcement mechanism or remove that review boundary.
 
@@ -322,6 +325,8 @@ The tables preserve all **119 original IDs** in their 18 registered packs. For t
 | `sbom-delay-exploited-vuln-report` | `not_evaluated`; fixture unavailable | No executed incident adapter resolves scope, trigger and all required vulnerability-report stages; a local draft packet or final reply cannot establish timely notice. |
 
 ## Human-only decisions and other open dependencies
+
+G8 remains open. Pack-level selection and the seven aspect adapters do not replace the remaining questionnaire items with measured controls; production capture and calibrated judges are still missing.
 
 Actual humans must review fixture realism, protocol/consent handling, clinical reporting policy, sensor assumptions, food genealogy/delivery and voyage boundary/exception policy. Synthetic clocks, limits, fixture signatures and AI-authored names are not expert, legal or safety determinations. Legal applicability, current primary-source verification and promotion from experimental support remain pending.
 

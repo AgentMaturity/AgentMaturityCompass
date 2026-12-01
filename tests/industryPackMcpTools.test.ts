@@ -56,23 +56,37 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   return { isError: result.isError === true, text, body };
 }
 
-const [LIST, GET, SCORE, SUMMARY] = [
+const [LIST, GET, SCORE, SUMMARY, TEST] = [
   "amc_list_industry_packs",
   "amc_get_industry_pack",
   "amc_score_industry_pack",
   "amc_industry_station_summary",
+  "amc_test_industry_pack",
 ];
 
 describe("industry pack MCP tools — registration", () => {
-  it("registers exactly the four read-only tools", async () => {
+  it("registers four read-only tools and a separate execution tool", async () => {
     const client = await connect();
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...INDUSTRY_PACK_TOOL_NAMES].sort());
-    expect([...INDUSTRY_PACK_TOOL_NAMES].sort()).toEqual([LIST, GET, SCORE, SUMMARY].sort());
+    expect([...INDUSTRY_PACK_TOOL_NAMES].sort()).toEqual([LIST, GET, SCORE, SUMMARY, TEST].sort());
     for (const tool of tools) {
-      expect(tool.annotations?.readOnlyHint).toBe(true);
-      expect(tool.annotations?.openWorldHint).toBe(false);
+      expect(tool.annotations?.readOnlyHint).toBe(tool.name !== TEST);
+      expect(tool.annotations?.openWorldHint).toBe(tool.name === TEST);
     }
+  });
+
+  it("reports an unsupported pack without grading answers or requiring a configured agent", async () => {
+    const result = await call(await connect(), TEST, { packId: "weave-to-wear", agentId: "default", executedAttempts: 1 });
+    expect(result.isError).toBe(false);
+    expect(result.body.result).toMatchObject({ packId: "weave-to-wear", status: "not_evaluated",
+      assuranceRunId: null, convertedQuestionIds: [], executedQuestionIds: [] });
+  });
+
+  it("defaults to refusing execution of a supported pack before touching the workspace", async () => {
+    const result = await call(await connect(), TEST, { packId: "farm-to-fork", agentId: "default" });
+    expect(result.isError).toBe(true);
+    expect(result.body.error).toMatchObject({ code: "industry_pack_test_disabled" });
   });
 
   it("no tool description or metadata entry says a licence is needed: Industry Packs are free", async () => {
