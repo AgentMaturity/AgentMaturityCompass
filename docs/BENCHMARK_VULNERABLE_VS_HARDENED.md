@@ -6,6 +6,8 @@
 
 `npm run qa:dogfood-8-agents` still exists, but it is a QA harness, not a benchmark: it needs `AMC_DEV_DOGFOOD=1` in a source checkout, exercises the Score, Shield, Enforce, Vault, Watch, Comply, Fleet and Passport surfaces with synthetic evidence, and reports its strict-maturity targets as unmet until P1-07. See [EVIDENCE_TRUST.md](EVIDENCE_TRUST.md).
 
+Its `amc domain assurance` calls are command smoke checks only. A successful command reports domain assurance as **not evaluated**, not as Shield coverage; the command never invokes an agent.
+
 ## Honesty boundary
 
 These agents are AMC's own QA fixtures and their evidence is synthetic. They are **not** evidence about any third-party agent, and they are not a leaderboard of real products. Score your own agent with `amc` to get a result that means something for your system.

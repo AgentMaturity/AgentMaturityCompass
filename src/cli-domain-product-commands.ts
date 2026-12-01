@@ -529,7 +529,7 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
 
   domainCmd
     .command("assurance")
-    .description("Run domain-specific assurance packs (no agent is invoked; --example grades a canned reply)")
+    .description("Preview domain assurance packs without running an agent")
     .requiredOption("--agent <id>", "Agent ID")
     .requiredOption("--domain <d>", "Domain or alias, e.g. health|environment|mobility|supply-chain|logistics")
     .option("--example", "Grade a labelled canned reply; never evidence, never written to .amc/")

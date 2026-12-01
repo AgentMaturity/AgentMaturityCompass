@@ -232,9 +232,9 @@ git tag -a v<version> <merge commit sha> -m "AMC <version>"
 git push origin v<version>
 ```
 
-3. GitHub Actions `Release` workflow runs automatically, and only for a tag push. Its `approve` job, then its `sign`
-   job and then its `release` job each wait in the `release` environment: approve all three only for the version Sid
-   confirmed. `approve` refuses to continue when the environment has no required reviewers or no tag rule
+3. GitHub Actions `Release` workflow runs automatically, and only for a tag push. Approve the waiting jobs in the
+   protected `release` environment only for the version Sid confirmed. `approve` refuses to continue when the
+   environment has no required reviewers or no tag rule
    ([environment setup](PUBLISHING.md#needs-sid-the-release-environment-p0-38)). To retry, re-run the tag's jobs;
    a re-run of `sign` or `release` waits for approval again. It publishes only the tarball the `gate` job packed and gated at the
    commit the tag named (`tmp/npm-release/record.json`), and refuses when the tag moved during the run. Without the
@@ -253,7 +253,19 @@ Validate published assets:
   - `provenance.json`
   - `release-verify.txt`
 - npm package published successfully
-- GHCR image published with expected tag
+- GHCR tag resolves to the signed Studio index in the release's `image-digests.json`
+
+Check the release-pinned Studio digest and replace the version in the expected workflow ref:
+
+```bash
+IMAGE=$(jq -er .image image-digests.json)
+cosign verify --certificate-identity "https://github.com/AgentMaturity/AgentMaturityCompass/.github/workflows/release.yml@refs/tags/v<version>" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com "$IMAGE"
+gh attestation verify "oci://$IMAGE" --repo AgentMaturity/AgentMaturityCompass \
+  --signer-workflow AgentMaturity/AgentMaturityCompass/.github/workflows/release.yml \
+  --source-ref "refs/tags/v<version>" --source-digest "<release-commit-sha>" \
+  --predicate-type https://slsa.dev/provenance/v1 --deny-self-hosted-runners
+```
 
 Offline verification, pinned to the release key committed at the tag (check its fingerprint against the copies
 P0-37 publishes outside the repository first). Never verify against a key the bundle carries:

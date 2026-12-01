@@ -93,10 +93,13 @@
         "P1-30",
         "D-04"
       ],
-      "status": "open",
-      "closedBy": null,
-      "closingEvidence": null,
-      "closedAt": null
+      "status": "closed",
+      "closedBy": "D-04",
+      "closingEvidence": {
+        "path": "qualification/2026-12-01-D-04/receipt.json",
+        "mergedSha": "e82ea8d3aed1dca6ffb319b8357c98af5863e5dd"
+      },
+      "closedAt": "2026-12-01"
     },
     {
       "id": "G7",

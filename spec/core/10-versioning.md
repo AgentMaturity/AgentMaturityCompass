@@ -28,4 +28,3 @@ Status: normative.
 
 - Canonical form for v2 records: adopt RFC 8785 or specify AMC's form with the integer-key rule (chapter 4).
 - A portable hash pre-image for `evidence-event` exports, so a verifier can recompute `eventHash` (chapter 4).
-- The spec licence, pending decision D-04 ([README](../README.md#licence)).
