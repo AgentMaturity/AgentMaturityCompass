@@ -307,11 +307,13 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
 
   const ledger = new ReadBeforeEditLedger();
   const recorder = options.recorder;
-  let stepScope: { turn: number; step: number; signal: AbortSignal; offer?: { names: ReadonlySet<string>; digest: string } } | undefined;
+  let stepScope: { turn: number; step: number; signal: AbortSignal;
+    offer?: { canonicalNames: ReadonlySet<string>; wireNames: ReadonlySet<string>; digest: string } } | undefined;
   const stepEvidence = (owner: { sessionId: string; turn: number; step: number; callId: string }, toolName: string, offered: boolean) => {
     const scope = stepScope;
     if (!recorder || !scope?.offer || scope.signal.aborted || owner.sessionId !== options.sessionId
-      || scope.turn !== owner.turn || scope.step !== owner.step || scope.offer.names.has(toolName) !== offered) return null;
+      || scope.turn !== owner.turn || scope.step !== owner.step
+      || (offered ? !scope.offer.canonicalNames.has(toolName) : scope.offer.wireNames.has(toolName))) return null;
     return { auditType: offered ? "NATIVE_STEP_TOOL_ADMITTED" : "NATIVE_STEP_TOOL_REFUSED", agentId,
       turn: owner.turn, step: owner.step, callId: owner.callId, toolName, schemaDigest: scope.offer.digest, offered };
   };
@@ -757,7 +759,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       const schemas = seam.schemas()?.filter(schema => (!compiled || compiledPolicyShows(compiled, schema.name)) && (!nativeIdentities.has(schema.name)
         || (selected.has(schema.name) && registry.visible(agentId).get(schema.name)?.actionClass === nativeIdentities.get(schema.name)?.actionClass)));
       if (stepScope && !stepScope.offer && snapshot.signatureValid && snapshot.config) {
-        stepScope.offer = { names: new Set(schemas?.flatMap(schema => [schema.name, providerToolWireName(schema.name, schema.modelAlias)])),
+        stepScope.offer = { canonicalNames: new Set(schemas?.map(schema => schema.name)),
+          wireNames: new Set(schemas?.map(schema => providerToolWireName(schema.name, schema.modelAlias))),
           digest: sha256Hex(canonicalize(schemas ?? [])) };
       }
       return schemas?.length ? schemas : null;
