@@ -129,6 +129,23 @@ describe("authenticated native JSONL writer recovery", () => {
     expect(resumes()).toHaveLength(1);
   });
 
+  test("between one resumer's recovery and attach, a stale contender refuses and a later resume still succeeds", async () => {
+    // The two halves of the race test's no-winner branch, made deterministic.
+    const owner = await start("create"), id = String(owner.ready.sessionId); await kill(owner.child);
+    const resumes = () => loadSessionEventHistory({ workspace, sessionId: id }).events.filter(row => row.event_type === "session/resume");
+    const staleHead = loadSessionEventHistory({ workspace, sessionId: id }).events.at(-1)!.event_hash;
+    expect(recoverSession({ workspace, sessionId: id, claimant }).verdict).toBe("RECOVERED");
+    expect(resumes()).toHaveLength(0);
+    expect(() => authenticateJsonlContinuation({ workspace, sessionId: id, ...OPEN, expectedHeadEventHash: staleHead }))
+      .toThrow(/changed before ownership transfer/);
+    const Database = (await import("better-sqlite3")).default;
+    const holder = new Database(`${jsonlLockPath(workspace)}.coordination.sqlite`); holder.exec("BEGIN EXCLUSIVE");
+    try { expect(() => resume(id)).toThrow(/database is locked/); } finally { holder.close(); }
+    expect(resumes()).toHaveLength(0);
+    resume(id);
+    expect(resumes()).toHaveLength(1);
+  });
+
   test("an empty replacement operations journal cannot authorize uncertain dispatch recovery", async () => {
     const owner = await start("create"), id = String(owner.ready.sessionId); await kill(owner.child);
     const before = readFileSync(jsonlEventsPath(workspace));
