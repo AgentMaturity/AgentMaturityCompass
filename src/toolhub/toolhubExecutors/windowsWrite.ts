@@ -12,6 +12,10 @@ $temp = $env:AMC_TOOLHUB_ACL_TEMP
 $section = [System.Security.AccessControl.AccessControlSections]::Access
 $descriptor = [IO.File]::GetAccessControl($target, $section).GetSecurityDescriptorSddlForm($section)
 if (!$descriptor.StartsWith('D:')) { exit 1 }
+function AccessRules($sddl) {
+  # Creating the file can clear the auto-inherited flag without changing the ACEs or protection.
+  $sddl -creplace '^(D:(?:P|AR)*)AI(?=\\(|$)', '$1'
+}
 if ($temp) {
   $security = New-Object System.Security.AccessControl.FileSecurity
   $security.SetSecurityDescriptorSddlForm($descriptor, $section)
@@ -21,7 +25,8 @@ if ($temp) {
   try {
     $stream = [IO.FileStream]::new($temp, [IO.FileMode]::CreateNew, $rights, [IO.FileShare]::None,
       4096, [IO.FileOptions]::None, $security)
-    if ($stream.GetAccessControl().GetSecurityDescriptorSddlForm($section) -cne $descriptor) {
+    $staged = $stream.GetAccessControl().GetSecurityDescriptorSddlForm($section)
+    if ((AccessRules $staged) -cne (AccessRules $descriptor)) {
       throw 'Staged DACL did not match'
     }
     [Console]::OpenStandardInput().CopyTo($stream)

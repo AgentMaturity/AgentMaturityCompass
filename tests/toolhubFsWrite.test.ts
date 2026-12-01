@@ -155,6 +155,44 @@ it("simulates without starting a helper or making missing directories", () => {
   expect(existsSync(join(workspace, "missing"))).toBe(false);
 });
 
+describe.skipIf(process.platform !== "win32")("native Windows ToolHub write", () => {
+  const icacls = (...args: string[]) => childProcess.execFileSync("icacls.exe", args, { encoding: "utf8" });
+  const accessRules = () => icacls(path).replace(path, "").trim().split(/\r?\n/).map(line => line.trim()).sort();
+
+  it("publishes complete staged bytes with a create-only hard link", () => {
+    const checkedPublish = vi.fn<typeof fs.linkSync>((stage, target) => {
+      expect(target).toBe(path);
+      expect(existsSync(path)).toBe(false);
+      expect(readFileSync(stage, "utf8")).toBe("new é");
+      actualLink(stage, target);
+    });
+    vi.spyOn(fs, "linkSync").mockImplementationOnce(checkedPublish);
+    expect(write("new é")).toEqual({ output: `WROTE ${path}`, bytes: 6 });
+    expect(checkedPublish).toHaveBeenCalledOnce();
+    expect(readFileSync(path, "utf8")).toBe("new é");
+    expect(fs.readdirSync(join(workspace, "out"))).toEqual(["note"]);
+  });
+
+  it.each(["inherited", "protected"])("atomically replaces a file with %s access rules", inheritance => {
+    writeFileSync(path, "old");
+    if (inheritance === "protected") icacls(path, "/inheritance:d");
+    icacls(path, "/grant", "*S-1-5-32-545:(R)");
+    const before = accessRules();
+    const checkedPublish = vi.fn<typeof fs.renameSync>((stage, target) => {
+      expect(target).toBe(path);
+      expect(readFileSync(path, "utf8")).toBe("old");
+      expect(readFileSync(stage, "utf8")).toBe("new é");
+      actualRename(stage, target);
+    });
+    vi.spyOn(fs, "renameSync").mockImplementationOnce(checkedPublish);
+    expect(write("new é")).toEqual({ output: `WROTE ${path}`, bytes: 6 });
+    expect(checkedPublish).toHaveBeenCalledOnce();
+    expect(readFileSync(path, "utf8")).toBe("new é");
+    expect(accessRules()).toEqual(before);
+    expect(fs.readdirSync(join(workspace, "out"))).toEqual(["note"]);
+  });
+});
+
 describe.skipIf(process.platform !== "linux")("simulated Windows ToolHub write (Linux filesystem)", () => {
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   const entries = () => fs.readdirSync(join(workspace, "out"));
