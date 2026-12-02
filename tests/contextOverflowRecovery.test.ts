@@ -532,6 +532,16 @@ describe("HL-19: the paths this session touched, given again after compaction", 
     await verified(h);
   });
 
+  it("MUTATION: a file read by its absolute path and then changed is listed once, by its workspace path", async () => {
+    const steps = [...scripts];
+    const { h, sent } = run(steps, [5], { tools: recordingFiles, compaction: { pruneMinBytes: 1000 },
+      before: (request, dir) => { setUp(request, dir); if (request === 1) steps[2] = toolStep("r2", "fs.read", JSON.stringify({ path: join(dir, "notes.txt") }), { inputTokens: 100 }); } });
+    await turn(h, "Make a file, read two, patch one.");
+    expect(turnEnds(h.events())).toEqual(["complete"]);
+    expect(sent[3]).toContain(join(h.dir, "notes.txt"));
+    expect(sent[5]).toContain(`${HEADER}notes.txt (changed), big.txt (read), made.txt (created)`);
+  });
+
   it("MUTATION: a later compaction drops the earlier list, so one copy stays live", async () => {
     const { h } = run([...scripts.slice(0, 4), textStep("done one", { inputTokens: 100 }),
       toolStep("r3", "fs.read", '{"path":"other.txt"}', { inputTokens: 100 }), textStep("done two", { inputTokens: 100 })], [5, 8],

@@ -32,6 +32,7 @@ import { FILES_RESTORED_AUDIT, OVERFLOW_DECISION_AUDIT } from "../../session/ove
 import { compactionReceipt, type AutomaticCompaction } from "../../session/surfaceCompactionValidation.js";
 import type { EvidenceEvent } from "../../types.js";
 import { fileChangesOf, type FileChange } from "../../tools/toolEvidence.js";
+import { insideWorkspace } from "../../tools/builtin/workspacePath.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
 import type { StepRunnerInit } from "../stepRunner.js";
@@ -126,7 +127,9 @@ function touchedPathsNote(workspace: string, events: readonly EvidenceEvent[], m
     if (row.event_type !== "audit" || !TOOL_AUDIT.test(String(metaOf(row).auditType))) continue;
     for (const change of fileChangesOf(argumentsOf(workspace, row) ?? {})) touch(change.path, at, operationOf(change));
   }
-  for (const read of recentFiles(workspace, events)) if (read.lastRead !== null) touch(read.path, read.at, null);
+  // A read names the path the model gave; a change names the workspace path the write tools resolved, so reads are resolved the same way.
+  const asChanged = (path: string): string => { try { return insideWorkspace(workspace, path).rel || path; } catch { return path; } };
+  for (const read of recentFiles(workspace, events)) if (read.lastRead !== null) touch(asChanged(read.path), read.at, null);
   const items = [...seen].sort((a, b) => b[1].at - a[1].at).slice(0, TOUCHED_MAX_PATHS).map(([path, { op }]) => `${oneLineText(path, 512)} (${op ?? "read"})`);
   let text = "";
   for (const [index, item] of items.entries()) {
