@@ -7,7 +7,9 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { discoverNativeProviders, routeFor, paramsFor } from "../src/cli-agent-options.js";
+import { discoverNativeProviders, nativeRouteFor, routeFor, paramsFor } from "../src/cli-agent-options.js";
+import { runComposedTurn } from "../src/kernel/agentLoopRunner.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 import { acpRouteFor, startAcpStdio, type AcpStdioHandle } from "../src/acp/acpStdioMain.js";
 import { acpSupportsImageInput } from "../src/acp/acpPromptInput.js";
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
@@ -258,5 +260,27 @@ describe("HL-24: ACP reads a project .env only once the folder is trusted, and p
     vi.stubEnv("AMC_TRUST_WORKSPACE", "");
     expect(await firstPrompt(root, false)).not.toContain(`Bearer ${KEY}`);
     expect(await firstPrompt(root, true)).toEqual([`Bearer ${KEY}`]);
+  }, 30000);
+
+  it("the kernel's composed turn (CLI run, chat, schedule) uses the same check: the .env's key is sent only once the folder is trusted", async () => {
+    const root = workspace();
+    writeFileSync(join(root, ".env"), `BATCH1_OLLAMA_REF=${KEY}\n`);
+    const route = nativeRouteFor("ollama", { baseUrl: "https://batch1-operator.invalid/", credential: "BATCH1_OLLAMA_REF" }, MODEL);
+    const turn = async (): Promise<string[]> => {
+      const sentAuth: string[] = [];
+      const transport: HttpTransport = async request => {
+        sentAuth.push(request.headers.authorization ?? "none");
+        return response({ prompt_eval_count: 12, eval_count: 4 });
+      };
+      // No projectEnvAdmitted here, as the CLI passes none: the kernel supplies the folder-trust check.
+      await runComposedTurn({ workspace: root, agentId: "default", systemPrompt: "s", prompt: "Scripted composed task.",
+        route: { providerId: "ollama", model: MODEL, params: paramsFor("ollama", 37) }, routes: [route], transport,
+        config: { maxStepsPerTurn: 1 }, credentials: { homeDir: join(root, "empty-home"), env: {}, watch: false, projectDir: root,
+          userEnvPath: join(root, "no-user.env") } }).catch(() => undefined);
+      return sentAuth;
+    };
+    expect(await turn()).not.toContain(`Bearer ${KEY}`);
+    trustFolderForTest(root);
+    expect(await turn()).toContain(`Bearer ${KEY}`);
   }, 30000);
 });
