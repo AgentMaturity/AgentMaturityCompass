@@ -14,6 +14,10 @@ import { readLoopInboxMeta } from "../src/session/loopEventMeta.js";
 import { parseRequestHeaderMeta } from "../src/session/requestHeaderMeta.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import * as commandHooks from "../src/extensions/nativeCommandHooks.js";
+import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES } from "../src/agent/nativeToolCapabilities.js";
+import { labelUntrusted } from "../src/tools/builtin/nativeToolBreadth/governedFetch.js";
+import { presentDelegateResult } from "../src/acp/client/acpDelegateClient.js";
+import { presentDelegateReply } from "../src/agent/delegateTool.js";
 import { LOOP_MODEL, LOOP_PROVIDER, loopHarness, ok, StubToolSeam, textStep, toolStep, toolStepMulti, type LoopHarness, type LoopHarnessOptions } from "./helpers/agentLoopHarness.js";
 
 const denied = (content = "[amc] policy denied: no"): ToolCallOutcome => ({ outcome: "DENIED", content, exitCode: null, timedOut: false, denied: true });
@@ -174,9 +178,9 @@ describe("TurnGuards (unit)", () => {
     expect(guards.beforeCall(call).answer).toBeNull();
   });
 
-  it("a call whose result changed since its last run is progress, not a repeat (HL-28)", () => {
+  it("a workspace read whose result changed since its last run is progress, not a repeat (HL-28)", () => {
     const guards = new TurnGuards();
-    const call = { name: "bash", arguments: '{"command":"git status"}' };
+    const call = { name: "fs.read", arguments: '{"path":"build.log"}' };
     for (const result of ["a", "b"]) {
       const { answer, ticket } = guards.beforeCall(call);
       expect(answer).toBeNull();
@@ -196,7 +200,7 @@ describe("TurnGuards (unit)", () => {
   });
 
   it("identical calls in one step count from the step's base: the first result seen resets nothing, a changed one does (HL-28)", () => {
-    const call = { name: "bash", arguments: '{"command":"git status"}' };
+    const call = { name: "fs.read", arguments: '{"path":"build.log"}' };
     const inOneStep = (results: readonly string[]) => {
       const guards = new TurnGuards();
       const tickets = results.map(() => guards.beforeCall(call).ticket);
@@ -308,6 +312,81 @@ describe("TurnGuards (unit)", () => {
     expect(firstStop(turnPolicies(null, guards))).toMatchObject({ scope: "turn", cause: { condition: "malformed-responses" } });
     tracker.recordUsage({ inputTokens: 5, outputTokens: 5, cacheRead: null, cacheWrite: null, reasoningTokens: null });
     expect(firstStop(turnPolicies(tracker, guards))).toMatchObject({ scope: "run", cause: { condition: "max-tokens" } });
+  });
+});
+
+describe("which tools may start their repeat count again (HL-28)", () => {
+  /** 8 identical calls: the call number of the first refusal and of the turn stop (null when none). */
+  const eight = (name: string, actionClass: ActionClass | null, content: (n: number) => string) => {
+    const guards = new TurnGuards();
+    let refusedAt: number | null = null, stoppedAt: number | null = null;
+    for (let n = 1; n <= 8; n++) {
+      const { answer, ticket } = guards.beforeCall({ name, arguments: '{"a":1}' });
+      if (guards.trip?.condition === "repeated-call") stoppedAt ??= n;
+      if (answer !== null) { refusedAt ??= n; continue; }
+      guards.afterCall(name, ok(content(n)), actionClass, ticket);
+    }
+    return { refusedAt, stoppedAt };
+  };
+  const acp = () => presentDelegateResult("d1", { text: "same reply", stopReason: "end_turn", droppedBytes: 0, protocolError: null, promptSent: true }).output;
+
+  it.each<[string, ActionClass | null, (n: number) => string]>([
+    ["web_fetch", "NETWORK_EXTERNAL", () => labelUntrusted("https://example.test/a", "same page")],
+    ["web_fetch", "NETWORK_EXTERNAL", n => labelUntrusted("https://example.test/a", "page " + n)],
+    ["web_search", "NETWORK_EXTERNAL", () => labelUntrusted("search provider x", "same results")],
+    ["acp_delegate", "DATA_EXPORT", acp],
+    ["delegate", "READ_ONLY", () => presentDelegateReply("reviewer", "same reply")],
+    ["delegate", "READ_ONLY", n => presentDelegateReply("reviewer", "reply " + n)],
+    ["delegate_continue", "READ_ONLY", () => presentDelegateReply("reviewer", "same reply")],
+    ["workflow", "READ_ONLY", n => JSON.stringify({ runId: "tok_" + n, outputs: { a: presentDelegateReply("a", "same") } })],
+    ["todo", "READ_ONLY", n => "1 item\n[amc: todo revision " + n + ", sha256 " + n + "]"],
+    ["plan", "READ_ONLY", n => "1 step\n[amc: plan revision " + n + ", sha256 " + n + "]"],
+    ["ask_user", "READ_ONLY", n => "yes\n[amc: signed answer to q_" + n + "]"],
+    ["tool_search", "READ_ONLY", n => JSON.stringify({ activation: { revision: n, evidenceRef: "ev" + n } })],
+    ["job_start", "WRITE_HIGH", n => JSON.stringify({ id: "x:bash-" + n, startedAt: n })],
+    ["terminal_open", "WRITE_HIGH", n => JSON.stringify({ terminal_id: "terminal-" + n })],
+    ["terminal_send", "WRITE_HIGH", n => JSON.stringify({ output: "same", readiness: { elapsedMs: n } })],
+    ["bash", "WRITE_HIGH", n => "FAIL 1 test\nDuration " + n + "ms"],
+    ["run_code", null, n => "console: " + n],
+    ["mcp__srv__status", "READ_ONLY", n => "status " + n],
+    ["skill.load", "READ_ONLY", n => "body " + n],
+    ["health", "READ_ONLY", n => "status " + n],
+    ["unknown_tool", null, n => "x " + n]
+  ])("A: %s (%s) is counted although its result differs on every call", (name, actionClass, content) => {
+    expect(eight(name, actionClass, content)).toEqual({ refusedAt: 3, stoppedAt: 5 });
+  });
+
+  it.each(["fs.read", "ls", "glob", "grep"])("B: %s whose result differs on every call is never refused", name => {
+    expect(eight(name, "READ_ONLY", n => "listing " + n)).toEqual({ refusedAt: null, stoppedAt: null });
+  });
+
+  it.each(["fs.read", "ls", "glob", "grep"])("C: %s whose result never changes is refused at 3 and stopped at 5", name => {
+    expect(eight(name, "READ_ONLY", () => "listing")).toEqual({ refusedAt: 3, stoppedAt: 5 });
+  });
+
+  it("C: fs.read returning A, then B on every later call, restarts once: refused at 4, stopped at 6", () => {
+    expect(eight("fs.read", "READ_ONLY", n => n === 1 ? "A" : "B")).toEqual({ refusedAt: 4, stoppedAt: 6 });
+  });
+
+  it("D: every built-in is on a named side", () => {
+    const all = [...NATIVE_BUILTIN_CAPABILITIES, ...NATIVE_DELEGATION_CAPABILITIES];
+    expect(all.filter(c => c.readsWorkspace === true).map(c => c.name).sort()).toEqual(["fs.read", "glob", "grep", "ls"]);
+    expect(all.filter(c => c.actionClass === "READ_ONLY" && c.readsWorkspace !== true && c.polls !== true).map(c => c.name).sort()).toEqual([
+      "ask_user", "delegate", "delegate_continue", "get_goal", "job_kill", "plan", "plan_exit", "session.spill_read", "skill.load", "todo", "tool_search", "workflow"
+    ]);
+  });
+
+  it("E: the refusal says 'no change in its result' only for a workspace-reading tool", () => {
+    const refusal = (name: string) => {
+      const guards = new TurnGuards();
+      guards.beforeCall({ name, arguments: "{}" }); guards.beforeCall({ name, arguments: "{}" });
+      return guards.beforeCall({ name, arguments: "{}" }).answer?.content ?? "";
+    };
+    expect(refusal("fs.read")).toContain("(same tool, same arguments, and no change in its result)");
+    for (const name of ["bash", "delegate"]) {
+      expect(refusal(name)).toContain("(same tool, same arguments)");
+      expect(refusal(name)).not.toContain("no change in its result");
+    }
   });
 });
 
@@ -448,14 +527,34 @@ describe("turn guards in the driver", () => {
     expect(lastEnd(harness.events())?.reason).toBe("complete");
   });
 
-  it("waiting on a status whose output changes each time is not a repeat (HL-28)", async () => {
+  it("re-reading a file that changes each time is not a repeat (HL-28)", async () => {
+    let n = 0;
+    const tools = new ClassedSeam({ "fs.read": async () => ok(`status ${++n}`) }, { "fs.read": "READ_ONLY" });
+    const harness = harnessFor({ scripts: [...Array.from({ length: 8 }, (_, i) => toolStep(`h${i}`, "fs.read", '{"path":"build.log"}')), textStep("up")], tools });
+    harness.driver.followup("Wait for the service.");
+    await harness.driver.whenIdle();
+    expect(tools.calls).toHaveLength(8);
+    expect(lastEnd(harness.events())?.reason).toBe("complete");
+  });
+
+  it("waiting on a status tool whose output changes each time is still refused at the third call (HL-28)", async () => {
     let n = 0;
     const tools = new ClassedSeam({ health: async () => ok(`status ${++n}`) }, { health: "READ_ONLY" });
     const harness = harnessFor({ scripts: [...Array.from({ length: 8 }, (_, i) => toolStep(`h${i}`, "health", '{"url":"http://localhost/health"}')), textStep("up")], tools });
     harness.driver.followup("Wait for the service.");
     await harness.driver.whenIdle();
-    expect(tools.calls).toHaveLength(8);
-    expect(lastEnd(harness.events())?.reason).toBe("complete");
+    expect(tools.calls).toHaveLength(2);
+    expect(results(harness.events())[2]?.denied).toBe(true);
+    expect(lastEnd(harness.events())?.cancelCause).toEqual({ kind: "limit", condition: "repeated-call", bound: 5, tools: ["health"] });
+  });
+
+  it("the same delegate call repeated, freshly fenced each time, ends the turn at the fifth (HL-28)", async () => {
+    const tools = new ClassedSeam({ delegate: async () => ok(presentDelegateReply("reviewer", "same reply")) }, { delegate: "READ_ONLY" });
+    const harness = harnessFor({ scripts: [...Array.from({ length: 8 }, (_, i) => toolStep(`d${i}`, "delegate", '{"task":"review"}')), textStep("never")], tools });
+    harness.driver.followup("Go.");
+    await harness.driver.whenIdle();
+    expect(tools.calls).toHaveLength(2);
+    expect(lastEnd(harness.events())?.cancelCause).toEqual({ kind: "limit", condition: "repeated-call", bound: 5, tools: ["delegate"] });
   });
 
   it("a steer delivered into the turn starts the counts again", async () => {
