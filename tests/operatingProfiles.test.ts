@@ -321,6 +321,15 @@ describe("profile activation lists the control notes it drops (HL-05)", () => {
     expect(() => planActivationWidenings(workspace, profile(), "default")).toThrow(/current action policy does not verify/);
   });
 
+  test("a missing tools.yaml contributes no entry; the verified Action Policy still does", () => {
+    const workspace = initialized();
+    addNotes(workspace);
+    for (const file of ["tools.yaml", "tools.yaml.sig"]) rmSync(join(workspace, ".amc", file), { force: true });
+    const plan = planActivationWidenings(workspace, profile(), "default");
+    expect(plan.notesDropped).toEqual(["actionPolicy READ_ONLY: why, reviewBy"]);
+    expect(plan.widenings).toContain("tools: absent (the runtime fails closed without it) -> activated");
+  });
+
   test("amc domain apply --activate-profile prints the dropped notes under their own heading and in --json, and nothing new without them", async () => {
     const workspace = initialized();
     const emitted = emitOperatingProfile({ workspacePath: workspace, station: "wealth", agentId: "default" });
