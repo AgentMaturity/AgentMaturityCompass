@@ -195,6 +195,20 @@ describe("TurnGuards (unit)", () => {
     expect(guards.beforeCall(call).answer?.content).toMatch(/3 times in this turn/);
   });
 
+  it("identical calls in one step count from the step's base: the first result seen resets nothing, a changed one does (HL-28)", () => {
+    const call = { name: "bash", arguments: '{"command":"git status"}' };
+    const inOneStep = (results: readonly string[]) => {
+      const guards = new TurnGuards();
+      const tickets = results.map(() => guards.beforeCall(call).ticket);
+      results.forEach((result, i) => guards.afterCall(call.name, ok(result), "READ_ONLY", tickets[i] ?? null));
+      return guards.beforeCall(call).answer;
+    };
+    // Same result twice: the first result is not a change from a previous one, so the count stays 2 and this is the 3rd.
+    expect(inOneStep(["a", "a"])?.content).toMatch(/3 times in this turn/);
+    // The second result differs from the first: progress, so the count restarts at that call and this is the 2nd.
+    expect(inOneStep(["a", "b"])).toBeNull();
+  });
+
   it("counts per signature, so A,B,A,B alternation trips; an unoffered call in between shields nothing", () => {
     const guards = new TurnGuards();
     const a = { name: "read", arguments: '{"p":"a"}' }, b = { name: "read", arguments: '{"p":"b"}' };
