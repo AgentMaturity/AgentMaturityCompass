@@ -1,3 +1,4 @@
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -332,23 +333,68 @@ describe("HL-06 the write-content guard", () => {
     expect(on(exec("fs.edit", { path: "a.ts", find: "a", replace: "b", edits: [{ find: "c", replace: AWS }] }))).toContain("(aws_key, line 1 of edit 1)");
   });
 
-  it("a PEM header alone or a PEM put together in code is not a key; a block with a body line is, in PKCS#8, EC and OpenSSH shape", () => {
-    const pem = (kind: string, body: string) => [`-----BEGIN ${kind}PRIVATE `, `KEY-----\n${body}\n-----END ${kind}PRIVATE `, "KEY-----\n"].join("");
-    const line = (seed: string) => (seed + "A".repeat(64)).slice(0, 64);
-    const header = ["-----BEGIN ", "PRIVATE KEY-----"].join("");
-    for (const ordinary of [`if (s.startsWith('${header}')) {}`,
-      `const header = "${header}";\nconst pem = \`\${header}\\n\${body}\\n-----END PRIVATE KEY-----\`;\n`]) {
+  // Round 2b. Keys generated now, once for this file: no key text is in the repository.
+  const H = ["-----BEGIN ", "PRIVATE KEY-----"].join(""), F = ["-----END ", "PRIVATE KEY-----"].join("");
+  const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }) as string;
+  const ed25519 = generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }) as string;
+  const ec = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "sec1", format: "pem" }) as string;
+  const openssh = [["-----BEGIN OPENSSH ", "PRIVATE KEY-----"].join(""),
+    ...Buffer.concat([Buffer.from("openssh-key-v1\0"), randomBytes(180)]).toString("base64").match(/.{1,70}/g)!,
+    ["-----END OPENSSH ", "PRIVATE KEY-----"].join("")].join("\n") + "\n";
+  const rsaBody = rsa.trim().split("\n").slice(1, -1).join("");
+
+  it("a PEM header alone, a PEM put together in code, or a header before a long lower-case path is not a key", () => {
+    for (const ordinary of [`if (s.startsWith('${H}')) {}`,
+      `const header = "${H}";\nconst pem = \`\${header}\\n\${body}\\n${F}\`;\n`,
+      // no END line, so the rest of the content is the block: a long run of lower-case letters and "/" is not a body
+      `const header = '${H}';\nconst dir = "/usr/local/share/amc/fixtures/pem/readers/private/keys/parse/structure";\n`]) {
       for (const [name, args] of asWrite(ordinary)) expect(on(exec(name, args)), `${name}: ${ordinary.slice(0, 40)}`).toBeUndefined();
-    }
-    for (const block of [pem("", `${line("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC")}\n${line("BKcwggSjAgEAAoIBAQ")}`),
-      pem("EC ", line("MHcCAQEEI")), pem("OPENSSH ", `  ${line("b3BlbnNzaC1rZXktdjEAAAAA")}`),
-      // JSON-escaped line breaks, as a key pasted into a string literal
-      `const k = "${pem("", line("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC")).replace(/\n/g, "\\n")}";`]) {
-      for (const [name, args] of asWrite(block)) expect(on(exec(name, args)), `${name}: ${block.slice(0, 30)}`).toContain("private_key, line 1 of");
     }
     for (const placeholder of [`token: ghp_${"x".repeat(36)}`, "const k = 'AIzaSyD-placeholder-keyxxxxxxxxxxxxxx';"]) {
       expect(on(exec("fs.write", { path: "a.ts", content: placeholder })), placeholder).toContain("line 1 of the content");
     }
+  });
+
+  it("a private key block is refused: multi-line PKCS#8, its CRLF form, its JSON-escaped one-line form, EC and OpenSSH", () => {
+    for (const block of [rsa, rsa.replace(/\n/g, "\r\n"), `const k = ${JSON.stringify(rsa)};\n`, ec, openssh]) {
+      for (const [name, args] of asWrite(block)) {
+        const reason = on(exec(name, args));
+        expect(reason, `${name}: ${block.slice(0, 30)}`).toContain("private_key, line 1 of");
+        expect(reason).not.toContain(rsaBody.slice(0, 40));
+      }
+    }
+  });
+
+  it("an Ed25519 key, whose body is one 64-character line, is refused", () => {
+    expect(ed25519.trim().split("\n")[1]).toHaveLength(64);
+    for (const [name, args] of asWrite(ed25519)) expect(on(exec(name, args)), name).toContain("private_key, line 1 of");
+  });
+
+  it("ceiling: a header with no END line, then later an 88-character base64 line, is refused (a wrong refusal, kept)", () => {
+    const content = `const header = '${H}';\nconst img =\n"${"iVBORw0KGgo".repeat(8)}";\n`;
+    expect(on(exec("fs.write", { path: "a.ts", content }))).toContain("private_key, line 1 of the content");
+  });
+
+  it("ceiling: a key body cut into quoted pieces of 30 characters is not seen (a miss, kept)", () => {
+    const content = `const k = "${H}\\n" +\n  ${rsaBody.match(/.{1,30}/g)!.map(piece => `"${piece}"`).join(" +\n  ")} +\n  "\\n${F}\\n";\n`;
+    expect(on(exec("fs.write", { path: "a.ts", content }))).toBeUndefined();
+  });
+
+  it("a block whose folded reading cannot be built counts as a key, though the whole content folds", () => {
+    // The whole text folds within its limit; the region alone (header to the end, mostly U+FDFA) does not.
+    const content = `// ${" ".repeat(300_000)}\nconst header = '${H}';\n// ${"ﷺ".repeat(100_000)}\n`;
+    expect(on(exec("fs.write", { path: "a.ts", content }))).toContain("private_key, line 2 of the content");
+  });
+
+  it("a 2,000,000-character block of 39-character runs after a header is checked in under a second and is not a key", () => {
+    const text = `${H}\n${`${"Ab1".repeat(13)} `.repeat(Math.floor((2_000_000 - H.length - 1) / 40))}`;
+    expect(text.length).toBeGreaterThan(1_999_000);
+    const started = performance.now();
+    const reason = on(exec("fs.write", { path: "a.ts", content: text }));
+    const elapsed = performance.now() - started;
+    console.log(`HL-06 write-content guard on a ${text.length}-character header and 39-character runs: ${elapsed.toFixed(0)} ms`);
+    expect(reason).toBeUndefined();
+    expect(elapsed).toBeLessThan(1_000);
   });
 });
 

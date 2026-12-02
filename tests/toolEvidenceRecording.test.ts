@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -269,6 +269,37 @@ describe("HL-06: the write-content guard on the native pipeline", () => {
     expect(existsSync(join(workspace, "workspace", "output", "p.ts"))).toBe(false);
     expect(rows(workspace).filter((row) => row.meta["auditType"] === "TOOL_CALL_DENIED"), "no guard ran: the schema refused first").toHaveLength(0);
   });
+
+  // Round 2b: a full private key in shapes a person writes. One throwaway key, generated now; no key text in the repository.
+  const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }) as string;
+  const bodyLines = rsa.trim().split("\n").slice(1, -1), bodyB64 = bodyLines.join("");
+  const H = ["-----BEGIN ", "PRIVATE KEY-----"].join(""), F = ["-----END ", "PRIVATE KEY-----"].join("");
+  const fullwidth = (line: string) => line.replace(/[A-Za-z0-9]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0xfee0));
+  const write = (content: string) => ["fs.write", { path: "workspace/output/k.ts", content }, "k.ts"] as const;
+  const PEM_SHAPES: ReadonlyArray<readonly [string, readonly [string, Record<string, unknown>, string]]> = [
+    ["quoted lines in a JavaScript array", write(`const key = [\n  "${H}",\n${bodyLines.map((l) => `  "${l}",`).join("\n")}\n  "${F}",\n].join("\\n");\n`)],
+    ["Python implicit string concatenation", write(`KEY = (\n    "${H}\\n"\n${bodyLines.map((l) => `    "${l}\\n"`).join("\n")}\n    "${F}\\n"\n)\n`)],
+    ["\"line\\n\" + on each line", write(`const key = "${H}\\n" +\n${bodyLines.map((l) => `  "${l}\\n" +`).join("\n")}\n  "${F}\\n";\n`)],
+    ["one line, the body separated by spaces", write(`PRIVATE_KEY="${H} ${bodyLines.join(" ")} ${F}"\n`)],
+    ["one line, no break", write(`PRIVATE_KEY="${H}${bodyB64}${F}"\n`)],
+    ["'# '-prefixed lines", write([`# ${H}`, ...bodyLines.map((l) => `# ${l}`), `# ${F}`].join("\n") + "\n")],
+    ["one zero-width character in each body line", write([H, ...bodyLines.map((l) => l.slice(0, 10) + "\u200b" + l.slice(10)), F].join("\n") + "\n")],
+    ["one zero-width character in the middle of each body line", write([H, ...bodyLines.map((l) => l.slice(0, 32) + "\u200b" + l.slice(32)), F].join("\n") + "\n")],
+    ["a body in fullwidth letters and digits", write([H, ...bodyLines.map(fullwidth), F].join("\n") + "\n")],
+    ["apply_patch adding the quoted-array form", ["apply_patch", { patch: `*** Begin Patch\n*** Add File: workspace/output/p.ts\n+const key = [\n+  "${H}",\n${bodyLines.map((l) => `+  "${l}",`).join("\n")}\n+  "${F}",\n+].join("\\n");\n*** End Patch\n` }, "p.ts"]]
+  ];
+  for (const [shape, [name, args, file]] of PEM_SHAPES) {
+    it(`round 2b: a private key as ${shape} leaves no file and a write-content denial naming private_key`, async () => {
+      const { workspace, toolset } = guarded();
+      await toolset.seam.execute(call(name, args));
+      expect(existsSync(join(workspace, "workspace", "output", file))).toBe(false);
+      const denials = rows(workspace).filter((row) => row.meta["auditType"] === "TOOL_CALL_DENIED");
+      expect(denials).toHaveLength(1);
+      expect(denials[0]?.meta["denialGuard"]).toBe("write-content");
+      expect(String(denials[0]?.meta["denialReason"])).toContain("private_key, line ");
+      expect(JSON.stringify(denials[0]?.meta)).not.toContain(bodyLines[0]!.slice(0, 40));
+    });
+  }
 });
 
 describe("recording never breaks the call", () => {
