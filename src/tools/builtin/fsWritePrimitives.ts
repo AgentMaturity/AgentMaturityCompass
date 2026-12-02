@@ -341,15 +341,15 @@ function discardTemp(job: PinnedJob, at: number, pinned: PinnedRunOptions | unde
   return cleanup.failure === null ? "" : left;
 }
 
-/**
- * HP-15: the one post-edit diagnostic that needs no dependency and runs no project code: a `.json` file that no longer
- * parses as strict JSON gets one line on the tool result. The parser's own message is left out (it quotes file text).
- */
 /** HL-19: an overwrite or edit tells the model that what it read of this file earlier in the conversation no longer holds. */
 export function staleReadNote(path: string, after: Buffer): string {
   return `\n[amc: earlier fs.read output of ${oneLineText(path)} in this conversation is stale; the file is now sha256 ${sha256Hex(after)}]`;
 }
 
+/**
+ * HP-15: the one post-edit diagnostic that needs no dependency and runs no project code: a `.json` file that no longer
+ * parses as strict JSON gets one line on the tool result. The parser's own message is left out (it quotes file text).
+ */
 export function strictJsonNote(path: string, bytes: Buffer): string {
   if (!path.toLowerCase().endsWith(".json")) return "";
   try { JSON.parse(bytes.toString("utf8")); return ""; }
