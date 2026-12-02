@@ -1,5 +1,5 @@
 import { lstatSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { captureOrgFiles } from "../../org/preparedOrgPairs.js";
 import { assertKeysetComplete, keysetPaths, keysetFileRel } from "../../keys/keyset.js";
 import { CONFIG_REL } from "../../keys/keysConfig.js";
@@ -22,10 +22,14 @@ export function sameBackupFile(a: BackupFileState, b: BackupFileState): boolean 
 /** Exact source/suffix aliases only; this is not a workspace/host output authorization rule. */
 export function captureBackupOutput(workspace: string, outFile: string) {
   const before = backupFileState(outFile), physical = physicalPathWithMissingSuffix(outFile), keyset = assertKeysetComplete(workspace), keys = keysetPaths(workspace);
+  const local = relative(physicalPathWithMissingSuffix(workspace), physical).split(sep).join("/");
+  if (/^\.amc\/(cache(?:\/|$)|agents\/[^/]+\/transform\/snapshots\/|studio\/console-snapshot\.json(?:\.sig)?$)/.test(local)) {
+    throw new Error("backup output cannot be placed in cache retention paths");
+  }
   const sources = [keys.keyset, keys.pending, highWaterPath(),
     ...Object.keys(keyset?.files ?? {}).map(rel => join(workspace, keysetFileRel(rel))),
     join(workspace, CONFIG_REL), join(workspace, `${CONFIG_REL}.sig`), trustConfigPath(workspace), trustConfigSigPath(workspace), join(workspace, ".amc", "mode.json"),
-    ...["evidence.sqlite", "evidence.sqlite-wal", "evidence.sqlite-shm", "blobs", "targets", "runs"].map(name => join(workspace, ".amc", name)),
+    ...["evidence.sqlite", "evidence.sqlite-wal", "evidence.sqlite-shm", "protected-ledger", "blobs", "targets", "runs"].map(name => join(workspace, ".amc", name)),
     workspaceTransparencyDir(workspace), workspaceLogPath(workspace), workspaceSealPath(workspace), workspaceSealSigPath(workspace),
     join(workspaceTransparencyDir(workspace), ".workspace-transparency.lock"), join(workspaceTransparencyDir(workspace), ".workspace-transparency-locks"),
     transparencyMerkleDir(workspace), merkleCurrentRootPath(workspace), merkleCurrentRootSigPath(workspace), merkleLeavesPath(workspace), merkleRootsPath(workspace),

@@ -3,15 +3,15 @@
 AMC supports signed, encrypted, offline-verifiable workspace backups.
 
 ## Commands
-- `amc backup create --out <file.amcbackup>`
+- `amc backup create --workspace <source> --out <file.amcbackup>`
 - `amc backup verify <file.amcbackup> [--pubkey <path>]`
 - `amc backup print <file.amcbackup>`
-- `amc backup restore <file.amcbackup> --to <dir> --pubkey <recorded-auditor.pub> [--force]`
+- `amc backup restore <file.amcbackup> --workspace <operator-workspace> --to <dir> --pubkey <recorded-auditor.pub> [--force]`
 
 ## Security Model
 - Backup manifest is always signed (Ed25519 auditor key).
 - Backup payload is encrypted with passphrase AES-256-GCM when ops policy requires encryption (default).
-- Verification works offline:
+- Verification works offline without disk scratch; print reads the manifest without extracting it to disk:
   - verifies manifest signature
   - verifies encrypted payload hash
   - verifies decrypted file hashes
@@ -38,11 +38,10 @@ A workspace pinned to the Postgres session store (see [EVIDENCE_STORAGE.md](EVID
 ## Restore Behavior
 - Restore verifies bundle before extraction.
 - Every refusal is decided before anything is written: a bad signature or hash, an existing target without `--force`, and a target that holds another workspace. With `--force` the target must be the backup's own workspace (the same key set), and the backup's key set must pass this machine's anti-rollback marks for the target path; another tenant's workspace, or this one after a key rotation, is refused, so restore into a new directory instead.
-- The restore is staged next to the target on the same filesystem and moved into place by rename, so a failure leaves the target as it was. Over an existing workspace, the entries it replaced (normally `.amc`) are kept in `<target>/.amc-pre-restore-*` and never deleted; remove that directory once the restored workspace checks out.
+- Use an initialized operator workspace outside the restore target and on the same filesystem. Restore stages there and records scratch deletion decisions in its ledger under evidence and blob holds. A gate or verification refusal does not publish the staged copy. Over an existing workspace, replaced entries (normally `.amc`) are kept in `<target>/.amc-pre-restore-*`; handle those entries under the workspace's retention and legal-hold rules.
 - After restore, AMC runs ops/transparency verification checks.
-- If checks fail, restore still completes but workspace is marked untrusted and warning artifacts are written.
+- Protected restore refuses publication if the staged ledger fails verification. For nonprotected restores, failures can still produce an untrusted workspace with warning artifacts.
 
 ## Transparency
 - `BACKUP_CREATED` and `BACKUP_RESTORED` entries are appended to the transparency log.
 - Merkle root history updates alongside transparency appends.
-

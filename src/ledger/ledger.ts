@@ -30,6 +30,8 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { verifyReceipt, type MintReceiptInput } from "../receipts/receipt.js";
 import { loadOpsPolicy } from "../ops/policy.js";
+import { pinProtectedLedger } from "./encryption/protectedProfile.js";
+import { assertStorageAdmission } from "../residency/checkEgress.js";
 import { loadBlobPlaintext, storeEncryptedBlob } from "../storage/blobs/blobStore.js";
 import type { SqliteConnectionLease } from "../storage/sqlitePool.js";
 import { createIncidentStore } from "../incidents/incidentStore.js";
@@ -94,7 +96,7 @@ import { hasTable } from "./ledgerSchema.js";
 import { hasOptionalLegacyTable } from "./legacyOptionalTables.js";
 import { openLedgerConnection, type LedgerStore } from "./ledgerConnection.js";
 import { canonicalMetadataForHash, sanitizeMetaForHash } from "./eventHash.js";
-import { encryptField, inlinePayloadAad } from "./encryption/ledgerCipher.js";
+import { encryptField, inlinePayloadAad, sealMetadata } from "./encryption/ledgerCipher.js";
 
 function blobDir(workspace: string): string {
   return join(workspace, ".amc", "blobs");
@@ -243,6 +245,7 @@ export class Ledger {
     if (process.env.AMC_EVALUATED_AGENT === "1") {
       throw new Error("untrusted evaluated agent process cannot write to AMC ledger");
     }
+    assertStorageAdmission(this.workspace);
   }
 
   private runImmediateTransaction<T>(fn: () => T): T {
@@ -270,7 +273,7 @@ export class Ledger {
         `payload exceeds max blob bytes (${payload.byteLength} > ${policy.opsPolicy.retention.maxBlobBytes})`
       );
     }
-    if (!policy.opsPolicy.encryption.blobEncryptionEnabled) {
+    if (!pinProtectedLedger(this.workspace) && !policy.opsPolicy.encryption.blobEncryptionEnabled) {
       const sha = sha256Hex(payload);
       const name = `${sha}.txt`;
       const full = join(blobDir(this.workspace), name);
@@ -290,7 +293,12 @@ export class Ledger {
   // P2-09: inline payloads are stored, and hashed, as ciphertext when ledger encryption is on (ADR 018).
   private sealInline(id: string, bytes: Buffer): string {
     const text = bytes.toString("utf8");
-    return this.getOpsPolicy().opsPolicy.encryption.ledgerEncryptionEnabled === true ? encryptField(this.workspace, text, inlinePayloadAad(id), this.db) : text;
+    const protectedLedger = pinProtectedLedger(this.workspace);
+    if (protectedLedger && !Buffer.from(text, "utf8").equals(bytes)) {
+      throw new Error("protected inline payload must be UTF-8; use an encrypted blob");
+    }
+    return protectedLedger || this.getOpsPolicy().opsPolicy.encryption.ledgerEncryptionEnabled === true
+      ? encryptField(this.workspace, text, inlinePayloadAad(id), this.db) : text;
   }
 
   private ensureIncidentStore() {
@@ -460,6 +468,7 @@ export class Ledger {
     payload?: string | Buffer,
     maxPayloadBytes?: number
   ): { relativePath: string; bytes: Buffer } {
+    if (pinProtectedLedger(this.workspace)) throw new Error("protected ledger refuses caller-supplied payloadPath");
     const workspaceRoot = resolve(this.workspace);
     const fullPath = resolve(this.workspace, payloadPath);
     if (fullPath !== workspaceRoot && !fullPath.startsWith(`${workspaceRoot}/`)) {
@@ -497,7 +506,7 @@ export class Ledger {
     result: AppendEvidenceResult;
   } {
     const { input, id, ts, prevHash } = params;
-    assertLedgerSessionAppend(this.db, input);
+    assertLedgerSessionAppend(this.workspace, this.db, input);
     const meta = operationalSqlMetadata(this, "sqlite-evidence", input.meta ?? {}, ts);
     const policy = params.policy ?? this.getOpsPolicy();
     const payload = input.payload;
@@ -528,7 +537,8 @@ export class Ledger {
     }
 
     assertTrustTierProvenance(meta, this.workspace);
-    const metaJson = JSON.stringify(meta);
+    const unsealedMeta = JSON.stringify(meta);
+    const metaJson = pinProtectedLedger(this.workspace) ? JSON.stringify(sealMetadata(this.workspace, id, unsealedMeta, this.db)) : unsealedMeta;
     const canonicalMetadata = canonicalMetadataForHash({
       id,
       ts,
@@ -624,7 +634,7 @@ export class Ledger {
     const spanRows: EvidenceEvent[] = [];
     const policy = this.getOpsPolicy();
     this.runImmediateTransaction(() => {
-      assertLedgerSessionBatch(this.db, inputs);
+      assertLedgerSessionBatch(this.workspace, this.db, inputs);
       let previousHash = this.latestEventHash();
       for (const input of inputs) {
         const id = input.id ?? randomUUID();
@@ -708,6 +718,7 @@ export class Ledger {
     const canonicalPayloadInline = payloadInline;
 
     const prepared = this.runImmediateTransaction(() => {
+      assertLedgerSessionAppend(this.workspace, this.db, input);
       const operational = operationalSqlMetadata(this, "sqlite-evidence", input.meta ?? {}, ts);
       return withLedgerReceipt(this, this.receiptWriter, "sqlite-evidence", operational, ts, (receiptMeta, mint) => {
         const receiptId = randomUUID();
@@ -719,7 +730,9 @@ export class Ledger {
         // through `buildEvidenceInsert`, so validating only there would leave the
         // receipt-bearing writers -- assurance audits among them -- unguarded.
         assertTrustTierProvenance(baseMeta, this.workspace);
-        const baseMetaJson = JSON.stringify(baseMeta);
+        const baseMetaPlain = JSON.stringify(baseMeta);
+        const storedMeta = pinProtectedLedger(this.workspace) ? sealMetadata(this.workspace, id, baseMetaPlain, this.db) : baseMeta;
+        const baseMetaJson = JSON.stringify(storedMeta);
         const prevHash = this.latestEventHash();
         const baseCanonicalMetadata = canonicalMetadataForHash({
           id,
@@ -741,7 +754,7 @@ export class Ledger {
         });
 
         const metaJson = JSON.stringify({
-          ...baseMeta,
+          ...storedMeta,
           receipt_sha256: minted.receiptSha256,
           receipt: minted.receipt
         });
@@ -819,6 +832,7 @@ export class Ledger {
     payloadSha256: string;
   } {
     this.assertTrustedWriter();
+    if (pinProtectedLedger(this.workspace)) throw new Error("protected ledger does not support outcome events");
     assertOutcomeTrustTier(input.source, input.trustTier);
     const outcomeEventId = randomUUID();
     const ts = input.ts ?? Date.now();
@@ -1099,6 +1113,7 @@ export class Ledger {
     if (eventIds.length === 0) {
       return;
     }
+    this.assertTrustedWriter();
     const stmt = this.db.prepare(
       `UPDATE evidence_events
        SET archived = 1,
@@ -1118,6 +1133,7 @@ export class Ledger {
     if (eventIds.length === 0) {
       return;
     }
+    this.assertTrustedWriter();
     const stmt = this.db.prepare(
       `UPDATE evidence_events
        SET payload_path = NULL,

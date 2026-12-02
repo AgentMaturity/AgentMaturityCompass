@@ -7,7 +7,8 @@ import { sha256Hex } from "../utils/hash.js";
 import { buildRetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { verifyReceipt } from "../receipts/receipt.js";
 import { verifyEvidencePayload } from "./retentionVerification.js";
-import { recomputeEventHash } from "./encryption/ledgerCipher.js";
+import { evidenceWithOpenedMetadata, openSealedMetadata, recomputeEventHash } from "./encryption/ledgerCipher.js";
+import { protectedLedgerEnabled } from "./encryption/protectedProfile.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { readSessionWriter } from "../session/sessionOwnership.js";
 import { describeSessionOrphan, findSessionLifecycleOrphans, sealedEndProblems, sessionLifecycleIdentityErrors, verifySessionRecords } from "../persistence/sessionRecordVerification.js";
@@ -42,6 +43,7 @@ export function verifyEvents(
     : undefined;
   if (retentionProofs && !retentionProofs.ok) errors.push(...retentionProofs.errors);
   const monitorKeys = legacyLedgerRowKeys(workspace);
+  const protectedLedger = protectedLedgerEnabled(workspace);
   const eventByHash = new Map<string, EvidenceEvent>();
   for (const event of events) {
     eventByHash.set(event.event_hash, event);
@@ -49,6 +51,10 @@ export function verifyEvents(
 
   let previous = from.previous;
   for (const event of events) {
+    if (protectedLedger) {
+      try { openSealedMetadata(workspace, event.id, event.meta_json); }
+      catch { errors.push(`Event ${event.id} metadata authentication failed`); }
+    }
     verifyEvidencePayload(event, workspace, errors, externallyAuthenticatedPayloads, retentionProofs, notEvaluated, blobKeyOptional);
 
     if (event.prev_event_hash !== previous) {
@@ -151,7 +157,8 @@ export function verifySessions(
   continuation: LiveScope | undefined,
   scope?: "workspace" | "continuation"
 ): SessionLifecycle {
-  const { workspace, events, sessions } = view;
+  const { workspace, sessions } = view;
+  const events = view.events.map(event => evidenceWithOpenedMetadata(workspace, event));
   const monitorKeys = legacyLedgerRowKeys(workspace);
   const cutover = view.cutover ?? sessionSealVerification(workspace, "sqlite", events);
 

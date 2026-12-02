@@ -4,6 +4,7 @@
   "status": "partial-source-inventory",
   "qualified": false,
   "notes": [
+    "G19a eliminates three scratch removals: offline envelope extraction, decrypted-file verification extraction, and duplicate restore extraction. The other four cleanup paths are covered at their physical executors below.",
     "Source navigation metadata authored without running deletion, registry, architecture or acceptance checks.",
     "Gated identifies a source-visible fresh withDeletionGate callback around the effect, not an observed deletion result or a complete architecture proof.",
     "Deletion admission checks an acknowledged DELETION_ALLOWED ops audit row before the synchronous callback. Audit failure prevents the effect. A denied operation can still have auditPersisted false when its denial audit cannot be written.",
@@ -30,6 +31,56 @@
     }
   ],
   "sites": [
+    {
+      "siteId": "src/ledger/encryption/encryptMigration.ts:117:1",
+      "path": "src/ledger/encryption/encryptMigration.ts",
+      "line": 117,
+      "call": "wal_checkpoint(TRUNCATE)",
+      "category": "sqlite",
+      "source": "db.pragma(\"wal_checkpoint(TRUNCATE)\")",
+      "status": "gated",
+      "reason": "Protected-mode WAL truncation runs under an explicit-workspace evidence-payloads gate; any busy result refuses the receipt. Legacy non-profile migration uses the preexisting ungated execution route."
+    },
+    {
+      "siteId": "src/ledger/encryption/legacyBlob.ts:33:1",
+      "path": "src/ledger/encryption/legacyBlob.ts",
+      "line": 33,
+      "call": "writeFileAtomic(",
+      "category": "filesystem-sync",
+      "source": "writeFileAtomic(join(workspace, path), ...)",
+      "status": "gated",
+      "reason": "Legacy blob replacement authenticates the content-addressed payload and performs the overwrite under the source workspace's broad blob gate."
+    },
+    {
+      "siteId": "src/ops/backup/backupEngine.ts:195:1",
+      "path": "src/ops/backup/backupEngine.ts",
+      "line": 195,
+      "call": "withBackupDeletion(",
+      "category": "filesystem-sync",
+      "source": "return withBackupDeletion(source, \"backup.replace\", publish);",
+      "status": "gated",
+      "reason": "Published replacement respects the signed source set and both hold kinds."
+    },
+    {
+      "siteId": "src/ops/backup/backupEngine.ts:212:1",
+      "path": "src/ops/backup/backupEngine.ts",
+      "line": 212,
+      "call": "rmSync(",
+      "category": "filesystem-sync",
+      "source": "withBackupDeletion([workspace], executor, () => rmSync(path, { recursive: true, force: true }));",
+      "status": "gated",
+      "reason": "Operator workspace gates cover sync create, async SQLite snapshots, async create, and refused restore scratch."
+    },
+    {
+      "siteId": "src/ops/backup/backupEngine.ts:821:1",
+      "path": "src/ops/backup/backupEngine.ts",
+      "line": 821,
+      "call": "rmSync(",
+      "category": "filesystem-sync",
+      "source": "if (existed) rmSync(stage, { recursive: true, force: true });",
+      "status": "gated",
+      "reason": "Committed restore removes emptied staging in the same operator workspace gate."
+    },
     {
       "siteId": "src/a4/a4Blobs.ts:179:1",
       "path": "src/a4/a4Blobs.ts",
@@ -1121,59 +1172,9 @@
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain deferred; no exemption or coverage claim."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:242:1",
-      "path": "src/ops/backup/backupEngine.ts",
-      "line": 242,
-      "call": "rmSync(",
-      "category": "filesystem-sync",
-      "source": "rmSync(temp, { recursive: true, force: true });",
-      "status": "deferred",
-      "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain deferred; no exemption or coverage claim."
-    },
-    {
-      "siteId": "src/ops/backup/backupEngine.ts:268:1",
-      "path": "src/ops/backup/backupEngine.ts",
-      "line": 268,
-      "call": "rmSync(",
-      "category": "filesystem-sync",
-      "source": "cleanup: () => rmSync(temp, { recursive: true, force: true })",
-      "status": "deferred",
-      "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain deferred; no exemption or coverage claim."
-    },
-    {
-      "siteId": "src/ops/backup/backupEngine.ts:318:1",
-      "path": "src/ops/backup/backupEngine.ts",
-      "line": 318,
-      "call": "rmSync(",
-      "category": "filesystem-sync",
-      "source": "rmSync(temp, { recursive: true, force: true });",
-      "status": "deferred",
-      "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain deferred; no exemption or coverage claim."
-    },
-    {
-      "siteId": "src/ops/backup/backupEngine.ts:507:1",
-      "path": "src/ops/backup/backupEngine.ts",
-      "line": 507,
-      "call": "rmSync(",
-      "category": "filesystem-sync",
-      "source": "rmSync(temp, { recursive: true, force: true });",
-      "status": "deferred",
-      "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain deferred; no exemption or coverage claim."
-    },
-    {
-      "siteId": "src/ops/backup/backupEngine.ts:732:1",
-      "path": "src/ops/backup/backupEngine.ts",
-      "line": 732,
-      "call": "rmSync(",
-      "category": "filesystem-sync",
-      "source": "rmSync(stage, { recursive: true, force: true });",
-      "status": "deferred",
-      "reason": "P2-06-D4 restore staging: removes only the .amc-restore-* directory this restore created next to its target, after a commit moved its entries out or a failure before the commit. It never held workspace data a hold could name, and the target may not be a workspace to audit into, so it is not gated; the replaced workspace entries are kept, never deleted."
-    },
-    {
-      "siteId": "src/ops/maintenance/cachePrune.ts:27:1",
+      "siteId": "src/ops/maintenance/cachePrune.ts:29:1",
       "path": "src/ops/maintenance/cachePrune.ts",
-      "line": 27,
+      "line": 29,
       "call": "unlinkSync(",
       "category": "filesystem-sync",
       "source": "target: { kind: \"caches\", before: new Date(olderThanMs).toISOString() } }, () => unlinkSync(full));",
@@ -1181,9 +1182,9 @@
       "reason": "pruneFilesOlderThan performs each unlink inside a fresh withDeletionGate callback for caches. pruneOpsCaches supplies its explicit workspace and uses this recursive helper only for agent transform snapshots and .amc/cache, not the Studio directory. No session identity is inferred from cache names."
     },
     {
-      "siteId": "src/ops/maintenance/cachePrune.ts:60:1",
+      "siteId": "src/ops/maintenance/cachePrune.ts:66:1",
       "path": "src/ops/maintenance/cachePrune.ts",
-      "line": 60,
+      "line": 66,
       "call": "unlinkSync(",
       "category": "filesystem-sync",
       "source": "target: { kind: \"caches\", before: new Date(consoleCutoff).toISOString() } }, () => unlinkSync(full));",
@@ -1191,9 +1192,9 @@
       "reason": "pruneOpsCaches uses its resolved explicit workspace and a fresh sessionless caches gate for each console snapshot unlink. This loop selects only .amc/studio/console-snapshot.json and .amc/studio/console-snapshot.json.sig, requires a file older than consoleCutoff and never recurses through other Studio files. Held or unknown targets are retained."
     },
     {
-      "siteId": "src/ops/maintenance/logRotation.ts:46:1",
+      "siteId": "src/ops/maintenance/logRotation.ts:55:1",
       "path": "src/ops/maintenance/logRotation.ts",
-      "line": 46,
+      "line": 55,
       "call": "unlinkSync(",
       "category": "filesystem-sync",
       "source": "target: { kind: \"logs\", before: new Date(cutoff).toISOString() } }, () => unlinkSync(full));",

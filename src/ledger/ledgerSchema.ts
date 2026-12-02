@@ -605,6 +605,52 @@ const migrations: Migration[] = [
       CREATE TRIGGER IF NOT EXISTS incident_clock_runs_no_delete BEFORE DELETE ON incident_clock_runs
       BEGIN SELECT RAISE(ABORT, 'incident_clock_runs is append-only'); END;
     `
+  },
+  {
+    version: 17,
+    sql: `
+      DROP TRIGGER IF EXISTS protect_evidence_immutable;
+      CREATE TRIGGER protect_evidence_immutable
+      BEFORE UPDATE ON evidence_events
+      WHEN
+        OLD.id != NEW.id OR
+        OLD.ts != NEW.ts OR
+        OLD.session_id != NEW.session_id OR
+        OLD.runtime != NEW.runtime OR
+        OLD.event_type != NEW.event_type OR
+        COALESCE(OLD.payload_sha256, '') != COALESCE(NEW.payload_sha256, '') OR
+        (OLD.meta_json IS NOT NEW.meta_json AND NOT (
+          CASE WHEN json_valid(OLD.meta_json)
+            THEN json_type(OLD.meta_json, '$.__amcProtectedMetaV1') IS NULL ELSE 1 END
+          AND CASE WHEN json_valid(NEW.meta_json)
+            THEN json_type(NEW.meta_json, '$.__amcProtectedMetaV1') IS 'text' AND (
+              SELECT CASE WHEN envelope GLOB 'amcenc:v1:[1-9]*:*:*:*'
+                AND envelope NOT GLOB '*[^A-Za-z0-9:_-]*'
+                AND length(envelope) - length(replace(envelope, ':', '')) = 5
+              THEN (
+                SELECT json_extract(parts, '$[2]') NOT GLOB '*[^0-9]*'
+                  AND length(json_extract(parts, '$[3]')) = 16
+                  AND length(json_extract(parts, '$[4]')) > 0
+                  AND length(json_extract(parts, '$[5]')) = 22
+                FROM (SELECT '["' || replace(envelope, ':', '","') || '"]' AS parts)
+              ) ELSE 0 END
+              FROM (SELECT json_extract(NEW.meta_json, '$.__amcProtectedMetaV1') AS envelope)
+            )
+            ELSE 0 END
+        )) OR
+        COALESCE(OLD.prev_event_hash, '') != COALESCE(NEW.prev_event_hash, '') OR
+        COALESCE(OLD.event_hash, '') != COALESCE(NEW.event_hash, '') OR
+        COALESCE(OLD.writer_sig, '') != COALESCE(NEW.writer_sig, '') OR
+        COALESCE(OLD.canonical_payload_path, '') != COALESCE(NEW.canonical_payload_path, '') OR
+        (COALESCE(OLD.canonical_payload_inline, '') != COALESCE(NEW.canonical_payload_inline, '') AND NOT (
+          OLD.canonical_payload_inline IS NOT NULL AND substr(OLD.canonical_payload_inline, 1, 10) != 'amcenc:v1:' AND
+          NEW.canonical_payload_inline IS NOT NULL AND substr(NEW.canonical_payload_inline, 1, 10) = 'amcenc:v1:'
+        )) OR
+        COALESCE(OLD.blob_ref, '') != COALESCE(NEW.blob_ref, '')
+      BEGIN
+        SELECT RAISE(ABORT, 'evidence immutable fields changed');
+      END;
+    `
   }
 ];
 
@@ -634,8 +680,7 @@ export function reconcileLegacyMigrationState(db: Database.Database): void {
 }
 
 /** P2-09 downgrade guard: an older AMC never opens (or migrates) a ledger a newer AMC has migrated. */
-function assertSchemaNotNewer(db: Database.Database): void {
-  const known = Math.max(...migrations.map((migration) => migration.version));
+export function assertSchemaNotNewer(db: Database.Database, known: number): void {
   const row = db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get() as { version: number | null };
   if (row.version !== null && row.version > known) {
     throw new Error(`ledger schema version ${row.version} is newer than this AMC; restore the pre-upgrade backup or upgrade AMC`);
@@ -650,7 +695,7 @@ export function runMigrations(db: Database.Database): void {
     );
   `);
 
-  assertSchemaNotNewer(db);
+  assertSchemaNotNewer(db, migrations.at(-1)!.version);
   reconcileLegacyMigrationState(db);
 
   for (const migration of migrations) {

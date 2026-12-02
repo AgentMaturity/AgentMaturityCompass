@@ -19,6 +19,7 @@
  * a real gap, stated here rather than left to be discovered.
  */
 import { join } from "node:path";
+import { protectedLedgerEnabled } from "../ledger/encryption/protectedProfile.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { JsonlSessionEventStore } from "./jsonl/jsonlSessionEventStore.js";
 import { PostgresSessionEventStore } from "./postgres/postgresSessionEventStore.js";
@@ -117,6 +118,7 @@ export function openSessionEventStore(
   backendId: SessionStoreBackendId = resolveSessionStoreBackend(workspace),
   options: SessionStoreOpenOptions = {}
 ): SessionEventStore {
+  if (protectedLedgerEnabled(workspace) && backendId !== "sqlite") throw new Error("protected ledger requires the SQLite session store");
   if (options.readOnly !== true) {
     pinBackend(workspace, backendId);
   }

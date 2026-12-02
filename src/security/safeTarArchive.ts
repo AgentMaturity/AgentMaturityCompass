@@ -23,8 +23,9 @@ export interface TarArchiveInspection {
 const MONTH = /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-function tarCommand(args: string[], label: string): string {
+function tarCommand(args: string[], label: string, input?: Buffer): string {
   const output = spawnSync("tar", args, {
+    input,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
   });
@@ -104,12 +105,16 @@ export function inspectTarGzipArchive(input: {
   limits: TarArchiveLimits;
 }): TarArchiveInspection {
   const file = resolve(input.file);
-  const compressedBytes = statSync(file).size;
+  const { entries: _entries, ...inspection } = inspectArchive(file, statSync(file).size, input);
+  return inspection;
+}
+
+function inspectArchive(file: string, compressedBytes: number, input: { label: string; limits: TarArchiveLimits }, bytes?: Buffer) {
   if (compressedBytes > input.limits.maxCompressedBytes) {
     throw new Error(`${input.label} compressed size exceeds the ${input.limits.maxCompressedBytes}-byte limit`);
   }
 
-  const members = tarCommand(["-tzf", file], `failed to list ${input.label}`)
+  const members = tarCommand(["-tzf", file], `failed to list ${input.label}`, bytes)
     .split(/\r?\n/)
     .filter((entry) => entry.length > 0);
   if (members.length === 0 || members.length > input.limits.maxEntries) {
@@ -125,7 +130,7 @@ export function inspectTarGzipArchive(input: {
     throw new Error(`${input.label} contains duplicate member paths`);
   }
 
-  const rows = tarCommand(["-tvzf", file], `failed to inspect ${input.label}`)
+  const rows = tarCommand(["-tvzf", file], `failed to inspect ${input.label}`, bytes)
     .split(/\r?\n/)
     .filter((entry) => entry.length > 0);
   if (rows.length !== members.length) {
@@ -133,7 +138,7 @@ export function inspectTarGzipArchive(input: {
   }
 
   let totalBytes = 0;
-  for (const row of rows) {
+  const entries = rows.map((row, index) => {
     const type = row[0];
     if (type !== "-" && type !== "d") {
       throw new Error(`${input.label} contains an unsupported link or special archive type: ${type ?? "unknown"}`);
@@ -146,9 +151,29 @@ export function inspectTarGzipArchive(input: {
     if (!Number.isSafeInteger(totalBytes) || totalBytes > input.limits.maxTotalBytes) {
       throw new Error(`${input.label} uncompressed size exceeds the ${input.limits.maxTotalBytes}-byte limit`);
     }
-  }
+    return { path: normalizedMembers[index]!, size, type, mode: parseInt(row.slice(1, 10).split("").reduce((bits, char) => bits + (char === "-" ? "0" : "1"), ""), 2) & 0o777 };
+  });
 
-  return { members: normalizedMembers, totalBytes, compressedBytes };
+  return { members: normalizedMembers, totalBytes, compressedBytes, entries };
+}
+
+export function readTarGzipFiles(bytes: Buffer, label: string, limits: TarArchiveLimits): Map<string, { bytes: Buffer; mode: number }> {
+  const { entries, totalBytes } = inspectArchive("-", bytes.length, { label, limits }, bytes);
+  const regular = new Set(entries.filter(entry => entry.type === "-").map(entry => entry.path));
+  if (regular.has(".")) throw new Error(`${label} contains a regular file at the archive root`);
+  for (const { path } of entries) {
+    for (let parent = posix.dirname(path); parent !== "."; parent = posix.dirname(parent)) {
+      if (regular.has(parent)) throw new Error(`${label} contains a file used as a directory`);
+    }
+  }
+  const output = spawnSync("tar", ["-xOzf", "-"], { input: bytes, maxBuffer: Math.max(totalBytes, 16 * 1024) });
+  if (output.status !== 0 || output.stdout.length !== totalBytes) throw new Error(`failed to read ${label} contents`);
+  let offset = 0;
+  return new Map(entries.filter(entry => entry.type === "-").map(entry => {
+    const content = output.stdout.subarray(offset, offset + entry.size);
+    offset += entry.size;
+    return [entry.path, { bytes: content, mode: entry.mode }];
+  }));
 }
 
 function verifyExtractedTree(root: string, label: string, limits: TarArchiveLimits): void {

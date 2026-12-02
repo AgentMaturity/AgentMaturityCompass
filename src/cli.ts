@@ -3974,14 +3974,14 @@ program
         .filter((row) => row.type === "BACKUP_CREATED")
         .sort((a, b) => b.ts - a.ts);
       if (backups.length === 0) {
-        console.log(chalk.yellow("Backup: none made yet. Make one with: amc backup create --out amc-backup.amcbackup"));
+        console.log(chalk.yellow("Backup: none made yet. Make one with: amc backup create --workspace \"$PWD\" --out amc-backup.amcbackup"));
       } else {
         const latest = backups[0]!;
         const ageDays = Number(((Date.now() - latest.ts) / (24 * 60 * 60 * 1000)).toFixed(2));
         const warningDays = policy.opsPolicy.backups.maxBackupAgeDaysWarning;
         console.log(`Last backup age: ${ageDays}d (threshold ${warningDays}d)`);
         if (ageDays > warningDays) {
-          console.log(chalk.yellow("The last backup is older than your ops policy allows. Make a new one with: amc backup create --out amc-backup.amcbackup"));
+          console.log(chalk.yellow("The last backup is older than your ops policy allows. Make a new one with: amc backup create --workspace \"$PWD\" --out amc-backup.amcbackup"));
         }
       }
     } catch (error) {
@@ -9211,9 +9211,10 @@ retention
 backup
   .command("create")
   .description("Create signed encrypted backup bundle")
+  .requiredOption("--workspace <dir>", "explicit source and operator workspace")
   .requiredOption("--out <file>", "output backup file, e.g. backup.amcbackup")
-  .action(async (opts: { out: string }) => {
-    const created = await backupCreateCliAsync(process.cwd(), opts.out);
+  .action(async (opts: { workspace: string; out: string }) => {
+    const created = await backupCreateCliAsync(opts.workspace, opts.out);
     console.log(chalk.green(`Backup created: ${created.outFile}`));
     console.log(`backupId=${created.backupId}`);
   });
@@ -9231,16 +9232,18 @@ withTrustFlags(backup
   .command("restore")
   .description("Restore a verified backup into target directory")
   .argument("<file>", "backup file path")
+  .requiredOption("--workspace <dir>", "explicit operator workspace for scratch and deletion audits")
   .requiredOption("--to <dir>", "restore target directory")
   .option("--force", "allow restore into existing target directory", false)
   .option("--accept-ledger-failure", "a person at a terminal accepts a restored copy whose ledger did not verify (exit 0 instead of 1)"), { pubkey: "pin the auditor public key (artifact-seal)", issuerOnly: true })
-  .action(async (file: string, opts: { to: string; force: boolean; acceptLedgerFailure?: boolean } & TrustFlags) => {
-    const person = interactiveOperator({ workspace: process.cwd() });
+  .action(async (file: string, opts: { workspace: string; to: string; force: boolean; acceptLedgerFailure?: boolean } & TrustFlags) => {
+    const person = interactiveOperator({ workspace: opts.workspace });
     if (opts.acceptLedgerFailure && !person.ok) {
       console.error(chalk.red(`--accept-ledger-failure needs a person at a terminal, and ${operatorRefusalText(person)}. Run amc backup restore yourself in your own terminal.`));
       process.exit(1);
     }
     const restored = await backupRestoreCli({
+      workspace: opts.workspace,
       backupFile: file,
       toDir: opts.to,
       force: opts.force,

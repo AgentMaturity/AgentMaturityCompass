@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { realpathSync } from "node:fs";
 import type { AgentPromptResult, AgentSession } from "../agent/agentSession.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { SessionResumeRefused } from "../session/sessionResume.js";
 import { assertSecondSessionWriter, SessionStoreSingleWriterError } from "../persistence/openSessionEventStore.js";
 import { amcVersion } from "../version.js";
@@ -425,7 +426,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       if (closing || signal.aborted || session.sessionId !== request.sessionId || !session.release
           || sessions.has(request.sessionId)
           || [...sessions.values()].some(entry => entry.session === session)) throw new Error("resume factory returned an incompatible or cancelled session");
-      const rows = session.readEvents();
+      const rows = session.readStoredEvents?.() ?? session.readEvents();
       const history = prepareAcpHistory({ workspace: init.workspace, session, rows, route: init.promptRoute, orderedImageInput, audioInput });
       const entry: Registered = { session, projected: rows.length, projectedHash: history.head, updateBytes: 0, projectionFailed: false, running: false, releasing: false };
       loadedEntry = entry;
@@ -487,7 +488,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       if (closing || signal.aborted || child.sessionId === request.sessionId || sessionIdentityReserved(child.sessionId)) {
         throw new AcpFailure(ACP_ERROR.internal, "fork returned an incompatible, already owned or cancelled session");
       }
-      const rows = child.readEvents();
+      const rows = child.readStoredEvents?.() ?? child.readEvents();
       const lineage = assertAcpForkLineage(init.workspace, request.sessionId, child, rows, init.agentId);
       // Both the inherited source and the child's own rows must be representable
       // by this route. This does not substitute a rendered transcript for context.
@@ -732,13 +733,13 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
   function flush(entry: Registered, sessionId: string, emit = true): void {
     if (entry.projectionFailed) throw new Error("ACP committed projection is unusable.");
     try {
-      const events = entry.session.readEvents();
+      const events = entry.session.readStoredEvents?.() ?? entry.session.readEvents();
       // Withheld output never reaches a client, so it needs no payload rendering.
       // Its row signatures, ownership and sequence still must authenticate.
       const tail = projectCommittedTail({ workspace: init.workspace, sessionId, events, emit,
         cursor: { projected: entry.projected, projectedHash: entry.projectedHash },
         includeCurrentPlans: currentPlanUpdates, includeThoughts: thoughtUpdates });
-      const turn = projectAcpTurnState(events);
+      const turn = projectAcpTurnState(events.map(row => evidenceWithOpenedMetadata(init.workspace, row)));
       if (turn.lastSeal === null) entry.committedTurn = null;
       else if (turn.lastSeal.seq >= entry.projected) entry.committedTurn = turn.lastSeal;
       entry.projected = tail.cursor.projected;

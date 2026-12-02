@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { assertStorageAdmission } from "../residency/checkEgress.js";
 import type { EvidenceEvent } from "../types.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { openSessionEventStore } from "../persistence/openSessionEventStore.js";
 import type { SessionEventStore } from "../persistence/sessionEventStore.js";
 import { normalizeSha256, sha256Hex } from "../utils/hash.js";
@@ -357,7 +358,7 @@ export class SessionService extends SessionEventWriter {
   // property recordRequestHeader gives the request path.
   projectHistory(): ConversationHistory {
     this.ensureUsable();
-    return this.projections.surface.evaluate(this.store.readSessionEvents(this.sessionId)).value;
+    return this.projections.surface.evaluate(this.readEvents()).value;
   }
 
   // This session's committed rows, in commit order. Read-only, and re-read from
@@ -365,6 +366,10 @@ export class SessionService extends SessionEventWriter {
   // projectHistory() is: a caller building a request from these rows is building
   // it from what is durable, not from what this process happens to remember.
   readEvents(): readonly EvidenceEvent[] {
+    return this.readStoredEvents().map(row => evidenceWithOpenedMetadata(this.workspace, row));
+  }
+
+  readStoredEvents(): readonly EvidenceEvent[] {
     this.ensureUsable();
     return this.store.readSessionEvents(this.sessionId);
   }
@@ -616,7 +621,7 @@ export class SessionService extends SessionEventWriter {
   private commitSurfaceCompaction(params: Parameters<typeof prepareSurfaceCompaction>[2]): SessionEventRef {
     this.ensureUsable();
     if (this.currentStep !== null) throw new Error("compaction is allowed only between steps, never during an in-flight model/tool step");
-    const prepared = prepareSurfaceCompaction(this.workspace, this.readEvents(), params, { trust: workspaceSelfTrust(this.workspace) });
+    const prepared = prepareSurfaceCompaction(this.workspace, this.readStoredEvents(), params, { trust: workspaceSelfTrust(this.workspace) });
     return this.appendSessionEvent({ eventType: "loop/compact", typeMeta: {
       turn: this.currentTurn, step: this.currentStep, ...prepared.typeMeta
     }, surface: prepared.surface, payload: prepared.payload, turn: this.currentTurn, step: this.currentStep });

@@ -1,4 +1,5 @@
 import type { AgentSession } from "../agent/agentSession.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { imageRowMatchesSource } from "../attachments/imageMetadataStrip.js";
 import { decodeNativeOrderedInput, materializeNativeInputParts, NATIVE_ORDERED_INPUT_FORMAT, type NativeInputPart } from "../attachments/nativeOrderedInput.js";
 import { readEventPayload } from "../session/eventPayload.js";
@@ -26,9 +27,10 @@ export function prepareAcpHistory(options: {
   readonly orderedImageInput: boolean;
   readonly audioInput: boolean;
 }) {
-  const { workspace, session, rows } = options;
-  if (rows.length === 0 || rows[0]?.event_type !== "session/open") refuse("native-session-opening-missing");
-  const head = validateAcpCommittedTail(workspace, session.sessionId, rows, 0, null);
+  const { workspace, session, rows: stored } = options;
+  if (stored.length === 0 || stored[0]?.event_type !== "session/open") refuse("native-session-opening-missing");
+  const head = validateAcpCommittedTail(workspace, session.sessionId, stored, 0, null);
+  const rows = stored.map(row => evidenceWithOpenedMetadata(workspace, row));
   validateAcpOrderedHistory(workspace, rows);
   const history = projectSessionUpdates(workspace, rows, 0, { includeUser: true });
   if (history.unsigned > 0) refuse("unsigned-history");
@@ -59,7 +61,7 @@ export function assertAcpForkLineage(workspace: string, parentSessionId: string,
   rows: readonly EvidenceEvent[], agentId: string): { readonly parent: SessionLineage; readonly rows: readonly EvidenceEvent[] } {
   validateAcpCommittedTail(workspace, child.sessionId, rows, 0, null);
   const opening = rows[0];
-  const value = opening && meta(opening);
+  const value = opening && meta(evidenceWithOpenedMetadata(workspace, opening));
   const raw = value?.parentSession as Partial<SessionLineage> | undefined;
   if (child.sessionId === parentSessionId || !child.sessionId || opening?.event_type !== "session/open" || value?.agentId !== agentId
       || !raw || raw.sessionId !== parentSessionId || typeof raw.finalEventHash !== "string" || !/^[a-f0-9]{64}$/.test(raw.finalEventHash)

@@ -6,7 +6,10 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { createBackup, restoreBackup } from "../src/ops/backup/backupEngine.js";
+import { createBackup, printBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { registerTenant } from "../src/compliance/dataResidency.js";
+import { issueScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { workspaceKeyTrust } from "./helpers/trustContext.js";
@@ -51,7 +54,7 @@ function setup() {
 it("refuses --force into another workspace and leaves its bytes unchanged", async () => {
   const { a, b, backup } = setup();
   const before = treeBytes(b);
-  await expect(restoreBackup({ backupFile: backup.outFile, toDir: b, force: true, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) }))
+  await expect(restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: b, force: true, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) }))
     .rejects.toThrow(/another workspace/);
   expect(treeBytes(b)).toEqual(before);
 });
@@ -60,7 +63,7 @@ it("refuses --force into another workspace on a machine that holds no marks for 
   const { root, a, b, backup } = setup();
   vi.stubEnv("AMC_HOME", join(root, "other-machine"));
   const before = treeBytes(b);
-  await expect(restoreBackup({ backupFile: backup.outFile, toDir: b, force: true, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) }))
+  await expect(restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: b, force: true, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) }))
     .rejects.toThrow(/another workspace/);
   expect(treeBytes(b)).toEqual(before);
 });
@@ -68,7 +71,7 @@ it("refuses --force into another workspace on a machine that holds no marks for 
 it("refuses a path where this machine accepted another key set, even with no workspace left there", async () => {
   const { root, a, b, backup } = setup();
   renameSync(join(b, ".amc"), join(root, "b-amc-moved"));
-  await expect(restoreBackup({ backupFile: backup.outFile, toDir: b, force: true, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) }))
+  await expect(restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: b, force: true, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) }))
     .rejects.toThrow(/FORK_DETECTED/);
   expect(readdirSync(b)).toEqual([]);
 });
@@ -76,7 +79,7 @@ it("refuses a path where this machine accepted another key set, even with no wor
 it("refuses without --force into an existing directory and leaves it unchanged", async () => {
   const { a, b, backup } = setup();
   const before = treeBytes(b);
-  await expect(restoreBackup({ backupFile: backup.outFile, toDir: b, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) }))
+  await expect(restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: b, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) }))
     .rejects.toThrow(/already exists/);
   expect(treeBytes(b)).toEqual(before);
 });
@@ -84,29 +87,57 @@ it("refuses without --force into an existing directory and leaves it unchanged",
 it("restores into a new directory and, with --force, back over the same workspace", async () => {
   const { root, a, backup } = setup();
   const c = join(root, "c");
-  const fresh = await restoreBackup({ backupFile: backup.outFile, toDir: c, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) });
+  const fresh = await restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: c, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) });
   expect(fresh.restoredTo).toBe(c);
-  const again = await restoreBackup({ backupFile: backup.outFile, toDir: c, force: true, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) });
+  const again = await restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: c, force: true, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) });
   expect(again.restoredTo).toBe(c);
   expect(again.replacedTo).toMatch(/\.amc-pre-restore-/);
   expect(readdirSync(again.replacedTo!)).toEqual([".amc"]);
+  expect(readdirSync(a).some(name => name.startsWith(".amc-backup-scratch-"))).toBe(false);
+  const ledger = openLedger(a, { readonly: true });
+  try {
+    expect(ledger.getAllEvents().some(row => row.payload_inline?.includes('"executor":"backup.restore-scratch"'))).toBe(true);
+  } finally { ledger.close(); }
+});
+
+it("verifies and prints offline without extraction, and refuses restore without an operator workspace", async () => {
+  const { root, a, backup } = setup();
+  const before = treeBytes(root);
+  const trust = workspaceKeyTrust(a);
+  expect(verifyBackup({ backupFile: backup.outFile, passphrase: BACKUP_PASS, trust }).ok).toBe(true);
+  expect(printBackup(backup.outFile).backupId).toBe(backup.backupId);
+  await expect(restoreBackup({ workspace: "", backupFile: backup.outFile, toDir: join(root, "c"), trust }))
+    .rejects.toThrow(/explicit operator workspace/);
+  expect(treeBytes(root)).toEqual(before);
 });
 
 it("leaves no partial workspace when a write after the checks fails (new directory)", async () => {
   const { root, a, backup } = setup();
   const c = join(root, "c");
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "not-the-vault-passphrase"); // the restore's own audit row cannot be signed
-  await expect(restoreBackup({ backupFile: backup.outFile, toDir: c, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) })).rejects.toThrow();
+  await expect(restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: c, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) })).rejects.toThrow();
   expect(readdirSync(root).sort()).toEqual(["a", "a.amcbackup", "b"]);
+});
+
+it("refuses scratch under an operator hold without touching the target", async () => {
+  const { a, b, backup } = setup();
+  registerTenant({ tenantId: "acme", workspaceId: "operator", region: "eu-west-1" }, a);
+  issueScopedLegalHold({ workspace: a, scope: { tenantId: "acme", workspaceIds: [], sessionIds: [], dataKinds: ["blobs"] },
+    reason: "restore scratch hold fixture", issuedBy: "legal" });
+  const before = treeBytes(b);
+  await expect(restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: b, force: true, trust: workspaceKeyTrust(a) }))
+    .rejects.toThrow(/held/);
+  expect(treeBytes(b)).toEqual(before);
+  expect(readdirSync(a).some(name => name.startsWith(".amc-backup-scratch-"))).toBe(false);
 });
 
 it("leaves the workspace unchanged when a write after the checks fails (--force over the same workspace)", async () => {
   const { root, a, backup } = setup();
   const c = join(root, "c");
-  await restoreBackup({ backupFile: backup.outFile, toDir: c, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) });
+  await restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: c, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) });
   lockVault(c);
   const before = treeBytes(c);
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "not-the-vault-passphrase");
-  await expect(restoreBackup({ backupFile: backup.outFile, toDir: c, force: true, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) })).rejects.toThrow();
+  await expect(restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: c, force: true, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) })).rejects.toThrow();
   expect(treeBytes(c)).toEqual(before);
 });

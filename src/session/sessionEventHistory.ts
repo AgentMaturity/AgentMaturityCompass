@@ -1,4 +1,5 @@
 import type { EvidenceEvent, SessionRecord } from "../types.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import Database from "better-sqlite3";
 import { lstatSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -620,16 +621,17 @@ function verificationPin(options: SessionEventHistoryOptions, trust?: TrustConte
 }
 
 function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", trust, target, readLimits }: HistoryLoadOptions = {}) {
-  const pin = verificationPin(options, trust);
+  const pin = { ...verificationPin(options, trust), localReadOnly: trust !== undefined || readLimits !== undefined };
   const reader = openHistoryReader(options.workspace, trust === undefined && readLimits === undefined ? undefined : options.workspace);
   try {
     if (reader.backend === "jsonl" && scope !== "strict" && !hasCompleteJsonlRecords(reader.workspace)) {
       historyRefuse("UNREADABLE", "The JSONL history has an incomplete record. Restore the original evidence.");
     }
     const { rows: all, records: boundedRecords } = readHistoryRows(reader, readLimits);
-    if (all.length || (scope !== "list" && options.sessionId === undefined)) assertRows(all);
+    const opened = all.map(row => evidenceWithOpenedMetadata(reader.workspace, row, pin.localReadOnly));
+    if (all.length || (scope !== "list" && options.sessionId === undefined)) assertRows(opened);
     if (scope === "strict" && (options.sessionId === undefined || readLimits !== undefined || trust !== undefined)) {
-      return strictRowHistory(options, reader, all, boundedRecords, pin);
+      return strictRowHistory(options, reader, all, opened, boundedRecords, pin);
     }
     const records = boundedRecords ?? readRecords(reader);
     const result = (options.verifyPayloads ? verifyStoredSessionEvents : verifyStoredSessionEventMetadata)(reader.workspace, all, pin);
@@ -638,11 +640,11 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
     }
     // Bounded scoped rereads are for a signed quarantine. Ordinary scoped exports may isolate an orphan without one.
     const dispositionScope = readLimits !== undefined && scope === "export" ? "workspace" : scope;
-    const resolved = resolveSessionOrphanDispositions({ workspace: reader.workspace, backend: reader.backend, events: all,
+    const resolved = resolveSessionOrphanDispositions({ workspace: reader.workspace, backend: reader.backend, events: opened,
       sessionRecords: records, scope: dispositionScope, ...(target === undefined ? {} : { targetSessionId: target }) });
     // An exact history read projects sessions backed by rows.
     const findings = scope === "strict" ? resolved.findings.filter(finding => finding.reasonCode !== "empty-start") : resolved.findings;
-    const { checked, unreadable } = lifecycleView(reader, all, records, scope, target ?? options.sessionId, findings);
+    const { checked, unreadable } = lifecycleView(reader, opened, records, scope, target ?? options.sessionId, findings);
     requireRequestedEvents(options.sessionId, all);
     const hidden = new Set(unreadable.map(entry => entry.sessionId));
     // Continuation controls still inspect signed parent and child rows, even for unreadable sessions.
@@ -662,7 +664,8 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
 
 /** Replay stays in its read-only source snapshot. Bounded DSAR reads supply their capped lifecycle records. */
 function strictRowHistory(options: SessionEventHistoryOptions, reader: ReturnType<typeof openHistoryReader>,
-  all: readonly EvidenceEvent[], boundedRecords: readonly SessionRecord[] | undefined, pin: ReturnType<typeof verificationPin>) {
+  all: readonly EvidenceEvent[], opened: readonly EvidenceEvent[], boundedRecords: readonly SessionRecord[] | undefined,
+  pin: ReturnType<typeof verificationPin> & { localReadOnly: boolean }) {
   const records = boundedRecords ?? readRecords(reader);
   const eventSessionIds = new Set(all.map(row => row.session_id));
   for (const record of records) {
@@ -674,12 +677,12 @@ function strictRowHistory(options: SessionEventHistoryOptions, reader: ReturnTyp
   }
   const scope = options.sessionId === undefined ? "workspace" : "strict";
   const resolved = scope === "workspace" || reader.backend === "jsonl"
-    ? resolveSessionOrphanDispositions({ workspace: reader.workspace, backend: reader.backend, events: all, sessionRecords: records, scope })
+    ? resolveSessionOrphanDispositions({ workspace: reader.workspace, backend: reader.backend, events: opened, sessionRecords: records, scope })
     : undefined;
   const candidates = resolved?.findings ?? [];
   const findings = scope === "workspace" ? candidates : candidates.filter(finding => finding.reasonCode === "legacy-empty-seal");
   // An unacknowledged record-only start never blocked these reads; it stays in `findings` for callers that must refuse it.
-  const { checked, unreadable } = lifecycleView(reader, all, records, scope, options.sessionId,
+  const { checked, unreadable } = lifecycleView(reader, opened, records, scope, options.sessionId,
     findings.filter(finding => finding.reasonCode !== "empty-start" || finding.disposition === "quarantined"));
   requireRequestedEvents(options.sessionId, all);
   const quarantinedSessions = scope === "workspace" ? unreadable.map(entry => entry.sessionId).sort() : [];
