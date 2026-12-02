@@ -7,6 +7,15 @@
  * posted the reply. Nothing is written behind the caller's back: a call either
  * returns the server's answer or throws.
  *
+ * The wake protocol: each worker gets its own one-cell wake buffer, and each
+ * request carries a sequence number one above the last. The worker posts the
+ * reply, then stores that request's number in the cell, then notifies. A wake
+ * only means "look again": the caller reads the reply from the port once the
+ * cell holds its own number, and otherwise waits again, so a late notify from
+ * an earlier call cannot end the wait. All the waits of one call share a
+ * single deadline. A replaced worker starts a new cell and numbers from zero,
+ * so nothing an old worker does can reach the new one's caller.
+ *
  * Failure is typed and closed:
  *  - no `pg` driver installed → {@link PostgresDriverMissingError}, before any
  *    worker starts (AMC does not ship `pg`; it is an optional peer, loaded the

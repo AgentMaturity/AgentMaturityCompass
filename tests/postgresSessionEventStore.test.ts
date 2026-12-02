@@ -662,3 +662,68 @@ describe("security review fixes (P2-09d)", () => {
     expect(readBudgetEvents(ws).map((row) => row.id)).toEqual(expect.arrayContaining(ids));
   }, TIMEOUT_MS);
 });
+
+/**
+ * SyncPgClient blocks on Atomics.wait while its worker runs the driver. A wake
+ * with no reply on the port (a late notify from the previous call, inferred
+ * from one CI failure) must not be read as "no reply": it used to kill the
+ * worker and throw PostgresUnavailableError long before the timeout. The
+ * fixture driver spams Atomics.notify on the wake cell from inside the worker,
+ * so every call sees stray wakes. It never writes the cell: only the worker's
+ * reply path may, since the cell holding the caller's sequence number means
+ * "your reply is here".
+ */
+describe("SyncPgClient wake handling", () => {
+  const WAKE_PG = fileURLToPath(new URL("./fixtures/fake-pg-wake/index.cjs", import.meta.url));
+  const WAKE_URL = "postgres://fake/amc?sslmode=verify-full";
+  let client: SyncPgClient | null = null;
+  afterEach(() => {
+    client?.close();
+    client = null;
+  });
+
+  function openWake(timeoutMs: number): SyncPgClient {
+    client = new SyncPgClient(WAKE_URL, { driverModule: WAKE_PG, timeoutMs });
+    return client;
+  }
+
+  it("answers a plain query through the fixture driver (control)", () => {
+    expect(openWake(30_000).query("ECHO control").rows[0]?.tag).toBe("control");
+  }, TIMEOUT_MS);
+
+  it("stray wakes during slow queries do not fail them or mix up replies", () => {
+    const pg = openWake(30_000);
+    for (let i = 0; i < 5; i++) {
+      const { rows } = pg.query(`SPAM q${i}`);
+      // Each call gets its own reply, never an earlier or later one.
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.tag).toBe(`q${i}`);
+      // Proves the caller really was woken without a reply while the query ran.
+      expect(rows[0]?.woken).toBeGreaterThan(0);
+      expect(rows[0]?.ticks).toBeGreaterThanOrEqual(6);
+      expect(pg.query(`ECHO e${i}`).rows[0]?.tag).toBe(`e${i}`);
+    }
+  }, TIMEOUT_MS);
+
+  it("the timeout still holds under stray wakes, and the next call gets a fresh worker", () => {
+    const timeoutMs = 1_500;
+    const pg = openWake(timeoutMs);
+    const before = pg.query("ECHO before").rows[0]?.threadId;
+    const started = performance.now();
+    let caught: unknown = null;
+    try {
+      pg.query("HANG");
+    } catch (error) {
+      caught = error;
+    }
+    const elapsed = performance.now() - started;
+    expect((caught as { code?: string } | null)?.code).toBe("POSTGRES_UNAVAILABLE");
+    expect(String((caught as Error).message)).toMatch(/no reply within 1500 ms/);
+    expect(elapsed).toBeGreaterThanOrEqual(timeoutMs - 5);
+    expect(elapsed).toBeLessThan(10_000);
+    const after = pg.query("ECHO after").rows;
+    expect(after[0]?.tag).toBe("after");
+    expect(typeof before).toBe("number");
+    expect(after[0]?.threadId).not.toBe(before);
+  }, TIMEOUT_MS);
+});
