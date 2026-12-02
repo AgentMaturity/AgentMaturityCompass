@@ -234,7 +234,7 @@ describe("LIFE-17: compaction racing a cancel, a queued message and a fork", () 
       try { services.push(forkSession({ workspace: dir, parentSessionId: sessionId, claimant: B, ...OPEN }).service); } catch (error) { refused = error; }
       expect(refused).toBeInstanceOf(SessionResumeRefused);
       expect((refused as SessionResumeRefused).code).toBe("UNRECOVERED");
-      expect((refused as Error).message).toContain("resume it once to settle it, then fork again");
+      expect((refused as Error).message).toContain("has an unsettled automatic compaction (interrupted or failed); resume it once to settle it, then fork again");
       // Resuming once settles it; the fork then inherits neither the summary prompt nor a covered run beside a summary.
       expect(resume(dir, sessionId).report.interruptedCompactions).toBe(1);
       services.pop()!.releaseWithoutClosing();

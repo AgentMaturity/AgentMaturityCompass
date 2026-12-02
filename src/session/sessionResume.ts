@@ -377,9 +377,10 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
         // HP-06: a fork of a rewound parent continues from the rewind's turn and cites it (./sessionRewindEvidence.ts).
         const rewind = params.inheritConversation === false || params.forkTurn !== undefined ? null : rewindForFork(params.workspace, params.parentSessionId, all);
         const selected = params.inheritConversation === false ? { rows: all, forkTurn: undefined } : selectForkPrefix(all, rewind?.toTurn ?? params.forkTurn);
-        // HL-23: `amc session recover` seals a crashed session without settling its interrupted compaction; resume does that.
+        // HL-23: a summary step left half done (a crash, or an evidence or contract failure that aborted it) stays unsettled
+        // after `amc session recover`; resume settles it.
         if (params.inheritConversation !== false && hasUnsettledCompaction(selected.rows)) throw new SessionResumeRefused("UNRECOVERED",
-          `session ${params.parentSessionId} has an automatic compaction that a crash interrupted and that was never settled; resume it once to settle it, then fork again`);
+          `session ${params.parentSessionId} has an unsettled automatic compaction (interrupted or failed); resume it once to settle it, then fork again`);
         const parts = params.inheritConversation === false ? [] : prepareForkConversation(params.workspace, selected.rows);
         const last = selected.rows.at(-1)!;
         const parent: SessionLineage = { sessionId: params.parentSessionId, finalEventHash: last.event_hash,
