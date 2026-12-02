@@ -18,5 +18,5 @@ This folder is part of the AMC repository. It is not in the npm package.
 
 - A hook sees at most 32 KiB of tool input. A larger call is refused unless the handler sets `"acceptTruncatedInput": true`, and then the hook sees no input and cannot check it.
 - It sees the call's arguments, not the resulting file: for `fs.edit` the replacement text, for `apply_patch` the added lines. Something assembled across an edit's edge, or split across two writes, is not seen.
-- It does not see writes made through the shell (`bash`), through `run_code`, or by another program.
+- It does not see writes made through the shell (`bash`) or by another program. A Code Mode (`run_code`) program's file calls reach it like direct calls.
 - It reads text, not a parse of the code: a match inside a string or a comment counts too.

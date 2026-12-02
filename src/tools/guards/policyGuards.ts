@@ -290,10 +290,10 @@ const FINDINGS_NAMED = 3;
 // ponytail: key-shaped types only (KEY_SHAPED_SECRET_TYPES); bearer tokens, connection strings, generic keys, JWTs and
 // fold_overflow match fixtures and placeholders in ordinary code, and personal data is not checked (HL-73). It sees the
 // arguments: for fs.edit the replacement text, not the resulting file, so a secret put together across an edit's edge is
-// not seen, nor one split across two writes. Writes through bash, run_code and hook-governed tools (path only, HL-74)
-// are not checked.
+// not seen, nor one split across two writes. Writes through bash and from hook-governed tools (path only, HL-74) are not
+// checked. A run_code program's fs.write, fs.edit and apply_patch calls re-enter this pipeline, so they are checked.
 export function writeContentGuard(readTools: () => VerifiedToolsConfigSnapshot,
-  detect: (text: string) => readonly Region[] = secretRegions): ToolGuard {
+  detect: (text: string) => readonly Region[] = text => secretRegions(text, KEY_SHAPED_SECRET_TYPES)): ToolGuard {
   return (execution) => {
     if (execution.effectiveMode !== "EXECUTE" && execution.preApproval?.mode !== "EXECUTE") return undefined;
     const parts = newContent(execution);
@@ -304,7 +304,7 @@ export function writeContentGuard(readTools: () => VerifiedToolsConfigSnapshot,
     try {
       for (const part of parts) {
         const lineOf = lineFinder(part.text);
-        const regions = detect(part.text).filter(region => KEY_SHAPED_SECRET_TYPES.has(region.type)).sort((a, b) => a.start - b.start);
+        const regions = [...detect(part.text)].sort((a, b) => a.start - b.start);
         for (const region of regions) found.add(`${region.type}, line ${lineOf(region.start)} of ${part.label}`);
       }
     } catch {

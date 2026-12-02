@@ -142,7 +142,7 @@ What it does not check:
 
 - Key-shaped types only: provider keys such as AWS, GitHub, Anthropic, OpenAI, Stripe, Google, xAI and Slack, Slack webhooks and private key blocks. Bearer tokens, connection strings, generic `api_key=` values and JWTs are not refused, because they match fixtures and placeholders in ordinary code. Personal data is not checked.
 - For `fs.edit` it sees the replacement text, not the resulting file, so a secret put together across the edge of an edit is not seen. A secret split across two writes is not seen either.
-- Writes through the shell (`bash`), through `run_code`, and from hook-governed tools are not checked. Claude Code's Write and Edit reach AMC's hook control with the path only, so the guard sees no content there.
+- Writes through the shell (`bash`) and from hook-governed tools are not checked. Claude Code's Write and Edit reach AMC's hook control with the path only, so the guard sees no content there. A Code Mode (`run_code`) program's `fs.write`, `fs.edit` and `apply_patch` calls go through the same pipeline as direct calls, so they are checked.
 
 For key shapes of your own, or other checks on written content, see the hook examples named in `docs/NATIVE_HOOKS.md`.
 

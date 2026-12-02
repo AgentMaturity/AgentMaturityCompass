@@ -276,19 +276,21 @@ describe("HL-06 the write-content guard", () => {
     expect(on(exec("fs.write", { path: "a.ts" })), "no content argument (hook control passes the path only)").toBeUndefined();
   });
 
-  it("checks a 2,000,000-byte hostile patch in under a second", () => {
-    const head = "*** Begin Patch\n*** Add File: a.ts\n", tail = "\n*** End Patch";
-    const line = `+${"eyJaaaaaaaaaaa.".repeat(4)}sk-${"a".repeat(8)} //a:b AKIA xox- AIza ghp_ аpi_key=`;
-    const body: string[] = [];
-    const step = Buffer.byteLength(line) + 1;
-    let size = head.length + tail.length;
-    while (size + step < 2_000_000) { body.push(line); size += step; }
-    const text = head + body.join("\n") + tail;
+  it("checks a 2,000,000-byte hostile patch in under a second, and still finds the key at its end", () => {
+    // One unbroken added line of shapes that are slow for the full table (a dot-less eyJ run makes the jwt pattern
+    // quadratic: 100,000 characters took over 4 s on this machine), then a line with a key.
+    const head = "*** Begin Patch\n*** Add File: a.ts\n+", tail = `\n+${AWS}\n*** End Patch`;
+    const runs = ["eyJ".repeat(200_000), "//a:".repeat(50_000), "\uFDFA".repeat(150_000), " \uFF41\uFF50\uFF49\uFF3F\uFF4B\uFF45\uFF59=".repeat(20_000)];
+    const room = 2_000_000 - Buffer.byteLength(head + tail) - Buffer.byteLength(runs.join(""));
+    const line = runs.join("") + "sk-".repeat(Math.floor(room / 3));
+    const text = head + line + tail;
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(2_000_000);
+    expect(Buffer.byteLength(text)).toBeGreaterThan(1_990_000);
     const started = performance.now();
-    on(exec("apply_patch", { patch: text }));
+    const reason = on(exec("apply_patch", { patch: text }));
     const elapsed = performance.now() - started;
     console.log(`HL-06 write-content guard on a ${Buffer.byteLength(text)}-byte hostile patch: ${elapsed.toFixed(0)} ms`);
+    expect(reason).toContain("aws_key, line 2 of the added lines");
     expect(elapsed).toBeLessThan(1_000);
   });
 });

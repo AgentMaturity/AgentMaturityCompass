@@ -63,7 +63,7 @@ export function lineFinder(text: string): (index: number) => number {
  * would pass its length limit (`foldLimit`: megabytes of U+FDFA) cannot be read that way and is replaced whole. No table
  * entry matches the empty string (tests/secretRedaction.test.ts), so every folded match has a last character.
  */
-function foldedRegions(text: string): Region[] {
+function foldedRegions(text: string, patterns: readonly SecretPattern[] = SECRET_PATTERNS): Region[] {
   const regions: Region[] = [...markupSecretSpans(text).map(span => ({ type: "secret_field", start: span.start, end: span.end })),
     ...basicTokenSpans(text).map(span => ({ type: "basic_auth", ...span }))];
   let folded: ReturnType<typeof foldedView>;
@@ -72,7 +72,7 @@ function foldedRegions(text: string): Region[] {
     throw error;
   }
   if (folded === undefined) return regions;
-  for (const entry of SECRET_PATTERNS) {
+  for (const entry of patterns) {
     for (const match of folded.view.matchAll(globalise(entry.pattern))) {
       const start = folded.from[match.index]!, last = folded.from[match.index + match[0].length - 1]!;
       const end = last + (text.codePointAt(last)! > 0xffff ? 2 : 1);
@@ -82,13 +82,18 @@ function foldedRegions(text: string): Region[] {
   return regions;
 }
 
-/** Every secret region of `text` (start, end, type), from the table and the folded readings; overlapping regions kept. */
-export function secretRegions(text: string): Region[] {
-  const regions = foldedRegions(text);
-  for (const entry of SECRET_PATTERNS as readonly SecretPattern[]) {
+/**
+ * Every secret region of `text` (start, end, type), from the table and the folded readings; overlapping regions kept.
+ * With `types`, only regions of those types, and only their table entries run: a caller that wants a few types does not
+ * pay for the others (HL-06: the jwt entry is quadratic on a long dot-less `eyJ` run).
+ */
+export function secretRegions(text: string, types?: ReadonlySet<string>): Region[] {
+  const patterns = types === undefined ? SECRET_PATTERNS : SECRET_PATTERNS.filter(entry => types.has(entry.type));
+  const regions = foldedRegions(text, patterns);
+  for (const entry of patterns) {
     for (const match of text.matchAll(globalise(entry.pattern))) regions.push({ type: entry.type, start: match.index, end: match.index + match[0].length });
   }
-  return regions;
+  return types === undefined ? regions : regions.filter(region => types.has(region.type));
 }
 
 /**

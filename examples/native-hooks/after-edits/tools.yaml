@@ -1,5 +1,5 @@
 # Merge the afterEdits block under `tools` in .amc/tools.yaml, then sign the file again: amc tools sign
-# Copy scan-changes.cjs to tools/amc-scan-changes.cjs in your repository first (the shell cannot read .amc/).
+# Copy scan-changes.cjs to tools/amc-scan-changes.cjs in your repository first (a confined shell may not read .amc/).
 tools:
   afterEdits:
     checks:

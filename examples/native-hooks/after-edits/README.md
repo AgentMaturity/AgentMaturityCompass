@@ -8,7 +8,7 @@ This folder is part of the AMC repository. It is not in the npm package.
 
 ## Install
 
-1. Copy `scan-changes.cjs` to `tools/amc-scan-changes.cjs` in your repository. Do not put it under `.amc/`: the shell AMC runs the check with cannot read that folder. The agent can edit files in `tools/` like any other file, so review changes to the script.
+1. Copy `scan-changes.cjs` to `tools/amc-scan-changes.cjs` in your repository. Do not put it under `.amc/`: a confined shell, which AMC uses to run the check, may not read that folder. The agent can edit files in `tools/` like any other file, so review changes to the script.
 2. Merge the `afterEdits` block from `tools.yaml` under `tools` in `.amc/tools.yaml`, then sign the file again with `amc tools sign`.
 3. Keep the `PATTERNS` and `FORBIDDEN` tables in step with the hooks you installed.
 
