@@ -63,6 +63,38 @@ real path, and holds the key-set generation and digest, the signed `tools.yaml`
 digest, the signed presets digest, the time and the source of consent.
 `AMC_HOME` moves it with the rest of the AMC home.
 
+## A folder's own files
+
+A trust record on this machine is also what lets a folder's own files load: its instruction files, skills, hooks,
+project MCP servers and its project `.env`. A folder `amc init` set up here before HP-19 counts too (its key set was
+committed here and its signed `amc.config.yaml` verifies). A folder is judged by its real path, so naming it through a
+symlink changes nothing.
+
+A `.env` in a folder this machine has not trusted is no longer read into credential lookup, so a key kept there is not
+used and lookup falls through to your user `.env`. In a folder that has an AMC workspace (`amc init`, by a person or
+headless), when `amc agent-loop run` then refuses with `MISSING_CREDENTIAL` and when the first-use guide (which
+`amc agent-loop chat` shows) finds the reference unset, and in any folder when `amc credentials describe` (text or
+`--json`, as a `note` field) finds the reference unset or set only in the user `.env`, AMC says that a `.env` exists in
+this folder, that it was not read because nobody has trusted the folder on this machine, and that a person runs
+`amc trust workspace` to trust it. In a folder that was never initialised, `amc agent-loop run` prints the generic
+missing-credential message and the line saying which of the folder's files were not loaded, the `.env` file among
+them; it does not say that a `.env` exists there. A folder must be initialised (`amc init`) before a run can complete
+in it, with or without a `.env`. The `MISSING_CREDENTIAL` refusals from
+`amc acp` (and so the SDK) and from schedules do not name the skipped file yet. The prompt `amc init` shows in a folder with
+files of its own lists the `.env` among what trust would load.
+
+The check reads the trust store in `AMC_HOME` even when `--credentials-home` points elsewhere, and an unreadable store
+means the `.env` is not read. It runs each time the credential store reads its files: at start, on a write, on an
+explicit reload, and in `amc acp` at the start of every session, so in a folder that has its signing keys
+`--trust-workspace` on the first run or session already reads the `.env`. Like the loaders of the folder's other files,
+this check records the consent when the host set `AMC_TRUST_WORKSPACE=1` and the folder has its signing keys, so
+`amc credentials describe` and every other command that reads the `.env` can record it too (an agent's process never
+does). A folder with no signing key cannot be
+trusted (`amc trust workspace` refuses it), so its `.env` is not read; the missing-credential message (in a folder never
+initialised, the folder line beside it) still names `amc trust workspace` in that case. The trust record itself is not watched: a long-running process that watches the credentials file
+picks up trust granted later only at its next reload, not when the trust record changes. The same holds for trust
+that is revoked: such a process keeps the values it read from the `.env` until its next reload.
+
 ## A floor above the workspace
 
 Consent decides whether this machine applies a workspace's own signed settings. It cannot stop someone who makes a

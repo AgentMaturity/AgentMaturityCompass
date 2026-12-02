@@ -2,6 +2,7 @@ import { openAgentSession, type AgentPromptResult } from "../agent/agentSession.
 import { stubProviderTransport, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import { projectEnvAdmitted } from "../security/workspaceTrust.js";
 import { credentialRefName } from "../credentials/credentialRef.js";
 import { AdapterRegistry } from "../llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../llm/adapter/llmRuntime.js";
@@ -148,7 +149,7 @@ export function providerTrialRunner(workspace: string, agentId: string, selectio
     ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);
   const registry = new AdapterRegistry();
   registry.register(route);
-  const credentials = new LocalCredentialsService({ projectDir: workspace, watch: false });
+  const credentials = new LocalCredentialsService({ projectDir: workspace, watch: false, projectEnvAdmitted });
   const transport = route.providerId === STUB_PROVIDER_ID ? stubTransport ?? stubProviderTransport({}) : undefined;
   const model = route.models?.[0] ?? "";
   return {

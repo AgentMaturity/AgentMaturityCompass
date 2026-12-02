@@ -97,6 +97,7 @@ import { planModePreStep } from "../agent/planMode.js";
 import { priorTokensOf, type RunLimitBreach, type RunLimits } from "../agent/runLimits.js";
 import { sessionTokenCounts } from "../session/sessionTokenCounts.js";
 import { credentialsServices, CREDENTIALS_SEAM } from "./services/credentialsServices.js";
+import { projectEnvAdmitted } from "../security/workspaceTrust.js";
 import type { CredentialsSeamService, CredentialsServiceConfig } from "./services/credentialsServices.js";
 import { llmServices, LLM_SEAM } from "./services/llmServices.js";
 import type { LlmSeamService } from "./services/llmServices.js";
@@ -499,7 +500,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     };
     options.bindToolSession?.(toolSession);
     // Smoke L-3: a keyless composition (no route names a credential) never reads, or permission-checks, the store.
-    const credentialsFiber = ctx.plugin(credentialsServices, { ...options.credentials,
+    const credentialsFiber = ctx.plugin(credentialsServices, { projectEnvAdmitted, ...options.credentials, // HL-24: .env only in a trusted folder
       ...(options.routes.every(route => route.credentialRef === null) ? { lazy: true } : {}) });
     await credentialsFiber.await();
     fibers.push(credentialsFiber);

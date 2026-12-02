@@ -26,6 +26,7 @@ import type { CredentialDescription } from "./credentials/credentialSources.js";
 import { CredentialsError } from "./credentials/credentialsErrors.js";
 import type { CredentialsPathsInput } from "./credentials/credentialsPaths.js";
 import { LocalCredentialsService } from "./credentials/localCredentialsService.js";
+import { projectEnvAdmitted, skippedProjectEnvWords } from "./security/workspaceTrust.js";
 
 /**
  * The side-effecting edges, injectable so the command wiring itself is testable.
@@ -92,8 +93,9 @@ const defaultIo: CredentialsCliIo = {
 
 /** Opens the layered store for one command. Never watches: this process is about to end. */
 export function openStore(options: StoreOptions): LocalCredentialsService {
-  const input: CredentialsPathsInput & { watch: boolean } = {
+  const input: CredentialsPathsInput & { watch: boolean; projectEnvAdmitted: typeof projectEnvAdmitted } = {
     watch: false,
+    projectEnvAdmitted, // HL-24: the folder's .env is read only in a folder this machine trusts
     projectDir: options.projectDir ?? process.cwd(),
     ...(options.home ? { homeDir: options.home } : {}),
     ...(options.file ? { path: options.file } : {})
@@ -256,10 +258,13 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
       const ref = parseRef(io, raw);
       if (ref === null) return;
       const entry = row(ref, store.describe(ref));
+      // HL-24: a .env this folder holds but AMC skipped explains a missing or user-env answer.
+      const note = entry.source === null || entry.source === "user-env" ? skippedProjectEnvWords(store) : null;
       if (opts.json) {
-        io.log(JSON.stringify(entry, null, 2));
+        io.log(JSON.stringify(note === null ? entry : { ...entry, note }, null, 2));
       } else {
         io.log(renderRow(entry));
+        if (note !== null) io.log(chalk.yellow(`  ${note}`));
       }
       // Non-zero when nothing configures it, so a deploy script can gate on
       // `amc credentials describe X` without parsing the output.

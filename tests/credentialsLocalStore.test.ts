@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,10 @@ import { EmptyCredentialValueError, ShadowedWriteError } from "../src/credential
 import { CredentialsFileParseError } from "../src/credentials/credentialsStoreErrors.js";
 import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
 import { ControlFileLockError } from "../src/lifecycle/controlFileLock.js";
+import { ensureSigningKeys } from "../src/crypto/keys.js";
+import { folderContentVerdict, noteFolderInitialisedWithoutConsent, projectEnvAdmitted, skippedProjectEnvWords, TRUST_WORKSPACE_ENV } from "../src/security/workspaceTrust.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /**
  * P3.0 stage 2 — the layered store's mechanics.
@@ -70,7 +74,9 @@ describe("credentials store — precedence, rotation and the write path", () => 
         debounceMs: 10,
         lockTimeoutMs: overrides.lockTimeoutMs,
         projectDir,
-        userEnvPath: userEnvFile
+        userEnvPath: userEnvFile,
+        // HL-24: the check every AMC caller passes; a folder is untrusted until a test trusts it.
+        projectEnvAdmitted
       });
       opened.push(service);
       return service;
@@ -84,6 +90,7 @@ describe("credentials store — precedence, rotation and the write path", () => 
 
   describe("precedence — the inherited environment wins and is read-only", () => {
     it("ranks env over file over project .env over user .env", () => {
+      trustFolderForTest(projectDir);
       writeFileSync(file, `${NAME}: "from-file"\n`, { mode: 0o600 });
       writeFileSync(join(projectDir, ".env"), `${NAME}=from-project\n`, { mode: 0o600 });
       writeFileSync(userEnvFile, `${NAME}=from-user\n`, { mode: 0o600 });
@@ -101,6 +108,130 @@ describe("credentials store — precedence, rotation and the write path", () => 
       expect(open({}).resolve(KEY)).toBeNull();
     });
 
+    it("ignores a project .env in a folder this machine has not trusted", () => {
+      writeFileSync(join(projectDir, ".env"), `${NAME}=from-project\n`, { mode: 0o600 });
+      writeFileSync(userEnvFile, `${NAME}=from-user\n`, { mode: 0o600 });
+      const service = open({});
+      expect(service.resolve(KEY)).toBe("from-user");
+      expect(service.describe(KEY).source).toBe("user-env");
+      expect(service.projectEnvSkipped).toBe("not-admitted");
+      // Trust granted later is picked up on the next reload, with no reopen.
+      trustFolderForTest(projectDir);
+      service.reload();
+      expect(service.resolve(KEY)).toBe("from-project");
+      expect(service.describe(KEY).source).toBe("project-env");
+      expect(service.projectEnvSkipped).toBeNull();
+    });
+
+    describe("HL-24: the caller's folder-trust check decides, and every way it can fail reads nothing", () => {
+      const withCheck = (check?: (dir: string) => boolean, includeDotenv?: boolean) => {
+        const service = new LocalCredentialsService({ path: file, env: {}, watch: false, projectDir, userEnvPath: userEnvFile,
+          ...(check === undefined ? {} : { projectEnvAdmitted: check }), ...(includeDotenv === undefined ? {} : { includeDotenv }) });
+        opened.push(service);
+        return service;
+      };
+      beforeEach(() => {
+        writeFileSync(join(projectDir, ".env"), `${NAME}=from-project\n`, { mode: 0o600 });
+        writeFileSync(userEnvFile, `${NAME}=from-user\n`, { mode: 0o600 });
+      });
+
+      it("no check supplied: the project layer is empty, and the store says why", () => {
+        const service = withCheck();
+        expect(service.resolve(KEY)).toBe("from-user");
+        expect(service.projectEnvSkipped).toBe("no-check");
+        // Trusting the folder would not help here, so these words do not tell a person to.
+        expect(skippedProjectEnvWords(service)).toBe(`A .env file exists in this folder (${join(projectDir, ".env")}) but AMC did not read it: `
+          + "the program that opened AMC's credential store gave it no folder-trust check, so it reads no project .env");
+      });
+
+      it("the check says no: empty", () => {
+        const service = withCheck(() => false);
+        expect(service.resolve(KEY)).toBe("from-user");
+        expect(service.projectEnvSkipped).toBe("not-admitted");
+      });
+
+      it("the check throws: empty, and opening and reloading do not throw because of it", () => {
+        const service = withCheck(() => { throw new Error("trust store unreadable"); });
+        expect(service.resolve(KEY)).toBe("from-user");
+        expect(service.projectEnvSkipped).toBe("not-admitted");
+        expect(() => service.reload()).not.toThrow();
+      });
+
+      it("the check admits: the layer is read, and the check is asked about the .env's own folder on every load", () => {
+        const asked: string[] = [];
+        const service = withCheck(dir => { asked.push(dir); return true; });
+        expect(service.resolve(KEY)).toBe("from-project");
+        expect(service.projectEnvSkipped).toBeNull();
+        service.reload();
+        expect(asked).toEqual([projectDir, projectDir]);
+      });
+
+      it("false, then true, then reload() reads it: the verdict is never cached", () => {
+        let admitted = false;
+        const service = withCheck(() => admitted);
+        expect(service.resolve(KEY)).toBe("from-user");
+        admitted = true;
+        expect(service.resolve(KEY)).toBe("from-user");
+        service.reload();
+        expect(service.resolve(KEY)).toBe("from-project");
+      });
+
+      it("records no reason when the dotenv layers are off or there is no project .env", () => {
+        expect(withCheck(() => false, false).projectEnvSkipped).toBeNull();
+        rmSync(join(projectDir, ".env"));
+        expect(withCheck(() => false).projectEnvSkipped).toBeNull();
+      });
+
+      it("a trusted folder named through a symlink is judged by its real path, and so is an untrusted one", () => {
+        const link = join(home, "linked-project");
+        symlinkSync(projectDir, link);
+        const through = (): LocalCredentialsService => {
+          const service = new LocalCredentialsService({ path: file, env: {}, watch: false, projectDir: link, userEnvPath: userEnvFile, projectEnvAdmitted });
+          opened.push(service);
+          return service;
+        };
+        expect(through().resolve(KEY)).toBe("from-user");
+        trustFolderForTest(projectDir);
+        expect(through().resolve(KEY)).toBe("from-project");
+      });
+
+      describe("a headless host's AMC_TRUST_WORKSPACE=1 counts for the .env as it does for the folder's other files", () => {
+        // A first run on a headless host: keys made, the folder listed as initialised without consent, nothing recorded.
+        beforeEach(() => {
+          clearAgentMarkersForTest();
+          ensureSigningKeys(projectDir);
+          noteFolderInitialisedWithoutConsent(projectDir);
+        });
+        afterEach(() => { vi.unstubAllEnvs(); });
+
+        it("with the variable: the first load reads the .env and records the consent", () => {
+          vi.stubEnv(TRUST_WORKSPACE_ENV, "1");
+          expect(folderContentVerdict(projectDir).loaded).toBe(false);
+          const service = open({});
+          expect(service.resolve(KEY)).toBe("from-project");
+          expect(service.projectEnvSkipped).toBeNull();
+          expect(folderContentVerdict(projectDir)).toEqual({ loaded: true, reason: "consented" });
+        });
+
+        it("without the variable: not read", () => {
+          vi.stubEnv(TRUST_WORKSPACE_ENV, "");
+          const service = open({});
+          expect(service.resolve(KEY)).toBe("from-user");
+          expect(service.projectEnvSkipped).toBe("not-admitted");
+          expect(folderContentVerdict(projectDir).loaded).toBe(false);
+        });
+
+        it("with the variable in an agent's process: not read, nothing recorded", () => {
+          vi.stubEnv(TRUST_WORKSPACE_ENV, "1");
+          vi.stubEnv("CLAUDECODE", "1");
+          const service = open({});
+          expect(service.resolve(KEY)).toBe("from-user");
+          expect(service.projectEnvSkipped).toBe("not-admitted");
+          expect(folderContentVerdict(projectDir).loaded).toBe(false);
+        });
+      });
+    });
+
     it("treats a blank layer as absent rather than as a shadow", () => {
       writeFileSync(file, `${NAME}: "from-file"\n`, { mode: 0o600 });
       // `export AMC_TEST_API_KEY=` in a shell profile is the case that matters:
@@ -112,6 +243,7 @@ describe("credentials store — precedence, rotation and the write path", () => 
     });
 
     it("reads the .env shapes operators actually write", () => {
+      trustFolderForTest(projectDir);
       writeFileSync(
         join(projectDir, ".env"),
         [
@@ -205,7 +337,9 @@ describe("credentials store — precedence, rotation and the write path", () => 
         env: { [NAME]: "from-env" },
         watch: true,
         projectDir,
-        userEnvPath: userEnvFile
+        userEnvPath: userEnvFile,
+        // HL-24: the check every AMC caller passes; a folder is untrusted until a test trusts it.
+        projectEnvAdmitted
       });
       opened.push(service);
 
@@ -356,7 +490,9 @@ describe("credentials store — precedence, rotation and the write path", () => 
         env: {},
         watch: false,
         projectDir,
-        userEnvPath: userEnvFile
+        userEnvPath: userEnvFile,
+        // HL-24: the check every AMC caller passes; a folder is untrusted until a test trusts it.
+        projectEnvAdmitted
       });
       opened.push(service);
       await service.set(KEY, "written-key");

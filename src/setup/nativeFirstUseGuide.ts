@@ -5,6 +5,7 @@ import { credentialRef } from "../credentials/credentialRef.js";
 import type { CredentialDescription } from "../credentials/credentialSources.js";
 import { CredentialsFileParseError, CredentialsFilePermissionsError } from "../credentials/credentialsStoreErrors.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import { projectEnvAdmitted, skippedProjectEnvWords } from "../security/workspaceTrust.js";
 import { STUB_PROVIDER_MODEL } from "../agent/stubProvider.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "../llm/providers/ollamaContract.js";
 import { credentialOptionalOrigin, OPENAI_COMPATIBLE_ROUTES, openaiCompatibleRouteFor } from "../llm/providers/openaiCompatibleRoutes.js";
@@ -189,7 +190,7 @@ export async function inspectNativeFirstUse(options: NativeFirstUseOptions): Pro
     if (directory === "missing") return finish("needs-setup", "WORKSPACE_MISSING", "Initialize this workspace explicitly, then rerun the guide. This is a setup recommendation; the guide has created nothing.", action("amc", "init", "--minimal"));
     if (directory !== "directory" || config !== "file") return finish("blocked", "WORKSPACE_INCOMPLETE", "The existing .amc path lacks the expected directory or config file. Inspect it before changing setup; the guide will not overwrite it.", action("amc", "doctor"));
     store = new LocalCredentialsService({
-      watch: false, projectDir: cwd,
+      watch: false, projectDir: cwd, projectEnvAdmitted,
       ...(options.credentialsHome === undefined ? {} : { homeDir: options.credentialsHome }),
       ...(options.credentialsFile === undefined ? {} : { path: options.credentialsFile }),
       ...(options.env === undefined ? {} : { env: options.env }),
@@ -207,7 +208,8 @@ export async function inspectNativeFirstUse(options: NativeFirstUseOptions): Pro
     // .env layers still apply, and environment values still have precedence.
     const file = store.paths.file;
     const home = options.credentialsHome === undefined ? [] : ["--home", options.credentialsHome];
-    if (result.credential?.configured === false) return finish("needs-credential", "CREDENTIAL_MISSING", "Set the reference using the masked terminal prompt (or stdin), then rerun the guide. Never add the key value to the command.", action("amc", "credentials", "set", ref!, ...home, "--file", file, "--project-dir", cwd));
+    const skipped = skippedProjectEnvWords(store); // HL-24: say so when the folder's .env was not read
+    if (result.credential?.configured === false) return finish("needs-credential", "CREDENTIAL_MISSING", `${SET_CREDENTIAL_WORDS}${skipped === null ? "" : ` ${skipped}`}`, action("amc", "credentials", "set", ref!, ...home, "--file", file, "--project-dir", cwd));
     return finish("ready", "LOCAL_CONFIGURATION_PRESENT", provider === "stub"
       ? "Run a local recording demonstration. Its canned response is not a real model answer."
       : provider === "ollama" || ref === null
@@ -228,6 +230,8 @@ export async function inspectNativeFirstUse(options: NativeFirstUseOptions): Pro
   }
 }
 
+const SET_CREDENTIAL_WORDS = "Set the reference using the masked terminal prompt (or stdin), then rerun the guide. Never add the key value to the command.";
+
 /**
  * Smoke L-1: when the selected credential reference is not configured, the guide's own fix (the reference and its masked
  * `amc credentials set` command) so a run can refuse before opening a session; otherwise null.
@@ -237,8 +241,10 @@ export async function missingCredentialGuidance(options: NativeFirstUseOptions):
     const guide = await inspectNativeFirstUse(options);
     if (guide.status !== "needs-credential" || guide.credential === null || guide.nextAction === null) return null;
     const ref = guide.credential.ref;
+    const skipped = guide.message.slice(SET_CREDENTIAL_WORDS.length).trim(); // HL-24: the skipped-.env sentence, if any
     return `MISSING_CREDENTIAL: credential reference ${ref} for provider ${guide.provider} is not configured; no session was opened. `
-      + `Set ${ref} in the environment, or store it with the masked prompt (POSIX shell, in ${JSON.stringify(guide.nextAction.cwd)}):\n  ${renderNativeGuideCommand(guide.nextAction)}`;
+      + `Set ${ref} in the environment, or store it with the masked prompt (POSIX shell, in ${JSON.stringify(guide.nextAction.cwd)}):\n  ${renderNativeGuideCommand(guide.nextAction)}`
+      + (skipped === "" ? "" : `\n${skipped}`);
   } catch {
     return null; // The runtime still refuses an unresolvable reference with its recorded MISSING_CREDENTIAL.
   }
