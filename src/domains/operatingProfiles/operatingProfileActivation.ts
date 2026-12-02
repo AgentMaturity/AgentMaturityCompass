@@ -22,6 +22,7 @@ import {
   verifyActionPolicySignature
 } from "../../governor/actionPolicyEngine.js";
 import { actionPolicySchema, DEFAULT_RUN_INTEGRITY_AT_LEAST, type ActionPolicy } from "../../governor/actionPolicySchema.js";
+import { controlNoteFields } from "../../governor/controlNote.js";
 import { withControlFileLock } from "../../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../../mode/mode.js";
 import { loadOpsPolicy, opsPolicyPath, opsPolicySchema, signOpsPolicy, verifyOpsPolicySignature } from "../../ops/policy.js";
@@ -36,6 +37,7 @@ import { initToolsConfig, loadToolsConfig, toolsConfigPath, verifyToolsConfigSig
 import { toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "../../toolhub/toolsSchema.js";
 import { pathExists, writeFileAtomic } from "../../utils/fs.js";
 import { sha256Hex } from "../../utils/hash.js";
+import { oneLineText } from "../../utils/terminalEscape.js";
 import { visitProfileFacts } from "./operatingProfileConsistency.js";
 import { OPERATING_PROFILE_DIR } from "./operatingProfileEmit.js";
 import { loadSignedOperatingProfile } from "./operatingProfileSignature.js";
@@ -69,6 +71,8 @@ export interface ActivationResult {
   allowWidening: boolean;
   /** Each "<config>: <field> <old> -> <new>" the activation weakens; non-empty only with allowWidening. */
   widenings: string[];
+  /** HL-05: each "<config> <control>: <note fields>" the activation replaces; present only when non-empty. Not a widening. */
+  notesDropped?: string[];
   configs: ActivatedConfig[];
   reviewedFacts: Array<{ path: string; reviewedBy?: string; reviewedAt?: string }>;
   /** amc-operating-profiles/<agent>/<station>.activation.json; null in a dry run. */
@@ -97,7 +101,7 @@ const TRUE_WEAKER: Rule = { kind: "trueIsWeaker" };
 const FALSE_WEAKER: Rule = { kind: "falseIsWeaker" };
 const ADDED_WEAKER: Rule = { kind: "addedIsWeaker" };
 const REMOVED_WEAKER: Rule = { kind: "removedIsWeaker" };
-/** HL-05: a rule's or tool's notes (why, source, removeWhen, reviewBy) change no decision, so they weaken and tighten nothing. */
+/** HL-05: a rule's or tool's notes (why, source, removeWhen, reviewBy) change no allow or deny decision, so they weaken and tighten nothing. */
 const CONTROL_NOTES: readonly [RegExp, Rule] = [/\]\.(why|source|removeWhen|reviewBy)$/, { kind: "ignore" }];
 const order = (...weakestFirst: string[]): Rule => ({ kind: "order", weakestFirst });
 
@@ -279,6 +283,23 @@ function currentFirewall(workspace: string): RuntimeFirewallPolicy | null {
   }
 }
 
+/**
+ * HL-05: the notes on the current verified Action Policy rules and tool entries, which activation replaces with the
+ * profile's own (a note written for the old control may be untrue of the new one, so none is carried over). One entry
+ * per noted control, naming the control and its note fields, never the note text.
+ */
+function notesDropped(currentTools: ToolsConfig | null, currentAction: ActionPolicy | null): string[] {
+  const named = (config: string, controls: ReadonlyArray<readonly [string, Record<string, unknown>]>): string[] => controls.flatMap(([name, control]) => {
+    const fields = Object.keys(controlNoteFields).filter((field) => control[field] !== undefined);
+    return fields.length === 0 ? [] : [`${config} ${oneLineText(name, 80)}: ${fields.join(", ")}`];
+  });
+  return [
+    ...named("actionPolicy", (currentAction?.actions ?? []).map((rule) => [rule.actionClass, rule] as const)),
+    ...named("tools", (currentTools?.tools.allowedTools ?? []).map((tool) => [toolKey(tool), tool] as const))
+  ];
+}
+const withNotesDropped = (notes: string[]): { notesDropped?: string[] } => (notes.length === 0 ? {} : { notesDropped: notes });
+
 /** Without a signed tools, action-policy or budgets file, or a firewall policy, the runtime fails closed: any activation widens it. */
 const failsClosed = (config: SignedConfigName): string => `${config}: absent (the runtime fails closed without it) -> activated`;
 const firewallFragmentSchema = z.object({ mode: z.enum(["observe", "warn", "block"]), failClosedOnMissingPolicy: z.boolean() });
@@ -288,7 +309,7 @@ const firewallFragmentSchema = z.object({ mode: z.enum(["observe", "warn", "bloc
  * verified config (or the runtime default when none is written) and returns the writes.
  * Nothing is written here.
  */
-function planActivation(workspace: string, profile: OperatingProfile, agentId: string): { planned: PlannedConfig[]; widenings: string[] } {
+function planActivation(workspace: string, profile: OperatingProfile, agentId: string): { planned: PlannedConfig[]; widenings: string[]; notesDropped: string[] } {
   const fragments = profile.proposedSignedConfigs;
   const approval = approvalPolicySchema.parse(fragments.approvalPolicy);
   const tools = toolsConfigSchema.parse(fragments.tools);
@@ -340,7 +361,7 @@ function planActivation(workspace: string, profile: OperatingProfile, agentId: s
       write: () => writeRuntimeFirewallPolicy({ workspace, mode: firewall.mode, failClosedOnMissingPolicy: firewall.failClosedOnMissingPolicy }).signaturePath
     }
   ];
-  return { planned, widenings };
+  return { planned, widenings, notesDropped: notesDropped(currentTools, currentAction) };
 }
 
 /**
@@ -349,9 +370,9 @@ function planActivation(workspace: string, profile: OperatingProfile, agentId: s
  * through it writes or signs a config; activation keeps every gate of activateOperatingProfile.
  */
 export function planActivationWidenings(workspace: string, profile: OperatingProfile, agentId: string): {
-  widenings: string[]; configs: Array<{ config: SignedConfigName; sha256: string | null }> } {
-  const { planned, widenings } = planActivation(workspace, profile, agentId);
-  return { widenings, configs: planned.map((entry) => ({ config: entry.config, sha256: entry.bytes === null ? null : sha256Hex(Buffer.from(entry.bytes, "utf8")) })) };
+  widenings: string[]; notesDropped: string[]; configs: Array<{ config: SignedConfigName; sha256: string | null }> } {
+  const { planned, widenings, notesDropped: notes } = planActivation(workspace, profile, agentId);
+  return { widenings, notesDropped: notes, configs: planned.map((entry) => ({ config: entry.config, sha256: entry.bytes === null ? null : sha256Hex(Buffer.from(entry.bytes, "utf8")) })) };
 }
 
 /**
@@ -374,7 +395,7 @@ export function activateOperatingProfile(input: ActivateOperatingProfileInput): 
   visitProfileFacts(profile, (path, entry) => {
     if (entry.fact?.status === "reviewed") reviewedFacts.push({ path, reviewedBy: entry.fact.reviewedBy, reviewedAt: entry.fact.reviewedAt });
   });
-  const plan = (): { planned: PlannedConfig[]; widenings: string[] } => {
+  const plan = (): ReturnType<typeof planActivation> => {
     const result = planActivation(workspace, profile, agentId);
     if (result.widenings.length > 0 && !allowWidening) {
       throw new Error(`activation would weaken ${result.widenings.join("; ")}; pass --allow-widening after review`);
@@ -392,33 +413,33 @@ export function activateOperatingProfile(input: ActivateOperatingProfileInput): 
   };
 
   if (input.dryRun === true) {
-    const { planned, widenings } = plan();
+    const { planned, widenings, notesDropped: notes } = plan();
     const configs = planned.map((entry) => ({
       config: entry.config,
       path: entry.path,
       sha256: entry.bytes === null ? null : sha256Hex(Buffer.from(entry.bytes, "utf8")),
       sigPath: `${entry.path}.sig`
     }));
-    return { ...base, dryRun: true, widenings, configs, recordPath: null };
+    return { ...base, dryRun: true, widenings, ...withNotesDropped(notes), configs, recordPath: null };
   }
 
-  const { widenings, configs } = withControlFileLock({
+  const { widenings, notes, configs } = withControlFileLock({
     root: dirname(actionPolicyPath(workspace)),
     name: ACTION_POLICY_WRITER_LOCK,
     timeoutMs: 500,
     operation: () => {
       assertActionPolicyWriterReady(workspace);
-      const { planned, widenings: found } = plan();
+      const { planned, widenings: found, notesDropped: dropped } = plan();
       // ponytail: sequential writes after full validation; a crash mid-way leaves earlier configs activated (each still signed).
       const written = planned.map((entry) => {
         const sigPath = entry.write();
         return { config: entry.config, path: entry.path, sha256: sha256Hex(readFileSync(entry.path)), sigPath };
       });
-      return { widenings: found, configs: written };
+      return { widenings: found, notes: dropped, configs: written };
     }
   });
   const recordPath = join(workspace, OPERATING_PROFILE_DIR, agentId, `${profile.station}.activation.json`);
-  const record = { schemaVersion: profile.schemaVersion, claimKind: "self_reported", ...base, widenings, activatedTs: Date.now(), configs };
+  const record = { schemaVersion: profile.schemaVersion, claimKind: "self_reported", ...base, widenings, ...withNotesDropped(notes), activatedTs: Date.now(), configs };
   writeFileAtomic(recordPath, `${JSON.stringify(record, null, 2)}\n`, 0o644);
-  return { ...base, dryRun: false, widenings, configs, recordPath };
+  return { ...base, dryRun: false, widenings, ...withNotesDropped(notes), configs, recordPath };
 }
