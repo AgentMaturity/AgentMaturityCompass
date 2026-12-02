@@ -217,11 +217,15 @@ describe("Postgres session store: failover and retries fail closed", () => {
     const first = append(store, "s-failover", 0, SESSION_GENESIS);
     writeFileSync(`${dbFile(ws)}.down`, "");
     expect(() => append(store, "s-failover", 1, first.eventHash)).toThrow(/Postgres session store unavailable/);
+    // The first failure dropped the connection, so this call is refused at connect, before anything is sent.
+    let refused: { code?: string; message?: string } | null = null;
     try {
       append(store, "s-failover", 1, first.eventHash);
     } catch (error) {
-      expect((error as { code?: string }).code).toBe("POSTGRES_UNAVAILABLE");
+      refused = error as { code?: string; message?: string };
     }
+    expect(refused?.code).toBe("POSTGRES_UNAVAILABLE");
+    expect(refused?.message).toMatch(/No row was written/);
     unlinkSync(`${dbFile(ws)}.down`);
     const resumed = append(store, "s-failover", 1, first.eventHash);
     const rows = store.readAllEvents();
@@ -244,6 +248,18 @@ describe("Postgres session store: failover and retries fail closed", () => {
     expect(retried.eventHash).toBe(rows[1]?.event_hash);
     // A different event under the same id is still a duplicate.
     expect(() => append(store, "s-retry", 2, retried.eventHash, "pinned-id")).toThrow(/duplicate event id/);
+    store.close();
+  }, TIMEOUT_MS);
+
+  it("a demoted primary (SQLSTATE 25006) refuses the statement, and the error says no row was written", () => {
+    const ws = workspace();
+    const store = startedStore(ws, "s-demoted");
+    const first = append(store, "s-demoted", 0, SESSION_GENESIS);
+    writeFileSync(`${dbFile(ws)}.read-only`, "");
+    expect(() => append(store, "s-demoted", 1, first.eventHash)).toThrow(/unavailable.*read-only transaction.*No row was written/);
+    unlinkSync(`${dbFile(ws)}.read-only`);
+    append(store, "s-demoted", 1, first.eventHash);
+    expect(store.readAllEvents()).toHaveLength(2);
     store.close();
   }, TIMEOUT_MS);
 
