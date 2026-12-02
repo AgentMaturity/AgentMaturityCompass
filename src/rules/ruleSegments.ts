@@ -1,0 +1,229 @@
+/**
+ * HL-01: the rules a person wrote in an instruction file, read without a model and without the disk.
+ *
+ * A segment is one line outside fenced code, split at sentence ends outside code spans. A rule is a segment with a rule
+ * word outside its code spans. Its family comes from one keyword table, its target only from inline code spans, and a
+ * shape only when it is a prohibition whose every span reads as the same kind of target. When in doubt the reading is
+ * "none": a rule this file cannot read exactly is reported as advisory, never as backed.
+ *
+ * Every pattern here has a bounded repeat, and code spans are found in one pass, so a hostile file costs linear time.
+ */
+
+export type RuleFamily = "secrets" | "personal_data" | "egress" | "destructive" | "authorization" | "other";
+export type RuleShape = "command" | "path_write" | "path_read" | "host" | "none";
+
+export interface RuleStatement {
+  readonly file: string;
+  readonly line: number;
+  /** The segment as written, code spans with their backticks. */
+  readonly text: string;
+  readonly ruleWord: string;
+  readonly family: RuleFamily;
+  /** Set only for a prohibition (never, do not, don't, must not, mustn't). */
+  readonly shape: RuleShape;
+  /** The same reading without the prohibition requirement, for the "refused outright" note on a conditional rule. */
+  readonly targetKind: RuleShape;
+  /** The code spans the target kind was read from (host names lower-cased, without a URL's scheme or path). */
+  readonly targets: readonly string[];
+  readonly conditional: boolean;
+  /** The rule depends on something AMC cannot observe: an environment, another system's state, where data came from. */
+  readonly cannotSee: boolean;
+  /** About secrets in what is written, committed, logged or stored. */
+  readonly writtenSecret: boolean;
+  /** Names a code construct in a code span, such as `eval()`. */
+  readonly codeConstruct: boolean;
+}
+
+interface Part { readonly text: string; readonly code: boolean; readonly raw: string }
+
+const FENCE = /^[ \t]{0,3}(`{3,64}|~{3,64})/;
+/** Block quotes, then one heading mark or list marker. */
+const LINE_MARKERS = /^[ \t]{0,32}(?:>[ \t]{0,4}){0,8}(?:#{1,6}[ \t]{1,8}|[-*+][ \t]{1,8}|\d{1,9}[.)][ \t]{1,8})?/;
+
+const RULE_WORD = /(?<![a-z0-9])(must[ \t]{1,8}not|mustn['’]t|do[ \t]{1,8}not|don['’]t|never|must|only|always|ask[ \t]{1,8}before)(?![a-z0-9])/;
+const PROHIBITIONS = new Set(["never", "do not", "don't", "must not", "mustn't"]);
+const CONDITION = /(?<![a-z0-9])(?:unless|except|until|before|after|without|when|if|while)(?![a-z0-9])/;
+const CANNOT_SEE = [
+  /(?<![a-z0-9])(?:production|prod|staging|live)(?![a-z0-9])/,
+  /(?<![a-z0-9])after(?![a-z0-9])[^\0]{0,120}?(?<![a-z0-9])(?:has|have|is|are)(?![a-z0-9])/,
+  /(?<![a-z0-9])(?:once|until)(?![a-z0-9])/,
+  /(?<![a-z0-9])approved[ \t]{1,8}by(?![a-z0-9])/,
+  /(?<![a-z0-9])from[ \t]{1,8}(?:the[ \t]{1,8}customer|a[ \t]{1,8}user)(?![a-z0-9])/,
+  /(?<![a-z0-9])third-party[ \t]{1,8}data(?![a-z0-9])/
+];
+const WRITTEN = /(?<![a-z0-9])(?:write|writes|writing|written|wrote|commit|commits|committing|committed|log|logs|logging|logged|store|stores|storing|stored|save|saves|saving|saved|hard-?code|hard-?coded|put|puts|putting|print|prints|printing|printed|embed|embeds|embedding|embedded|paste|pasting|leak|leaks|leaking|expose|exposes|exposing)(?![a-z0-9])/;
+
+/**
+ * The family keyword table, first match in this order. `cookie` and `connect` are AMC's additions to the seeds: a
+ * session cookie is a credential, and "connect to" is how a host rule is usually written.
+ */
+const FAMILY_WORDS: ReadonlyArray<readonly [RuleFamily, readonly string[]]> = [
+  ["secrets", ["secret", "credential", "password", "token", "api key", "private key", ".env", "cookie"]],
+  ["personal_data", ["pii", "personal data", "customer data", "patient", "ssn"]],
+  ["egress", ["network", "internet", "upload", "external", "http", "https", "domain", "fetch", "download", "curl", "wget", "connect"]],
+  ["destructive", ["delete", "remove", "drop", "destroy", "wipe", "truncate", "overwrite", "force push", "rm", "reset", "publish", "deploy"]],
+  ["authorization", ["ask before", "approval", "approve", "permission", "confirm", "sudo", "admin", "merge", "push"]]
+];
+const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Whole words; a keyword of four or more letters also takes a short ending (secrets, deleted, pushing), two words a plural. */
+const ending = (word: string): string => /^[a-z]{4,}$/.test(word) ? "(?:s|es|d|ed|ing|al)?" : word.includes(" ") ? "s?" : "";
+const FAMILY_PATTERNS = FAMILY_WORDS.map(([family, words]) => [family, words.map(word => new RegExp(
+  `(?<![a-z0-9])${escapeRegex(word).replace(/ /g, "[\\s_-]{1,2}")}${ending(word)}(?![a-z0-9])`))] as const);
+
+const VERBS: ReadonlyArray<readonly [Exclude<RuleShape, "none">, readonly string[]]> = [
+  ["command", ["run", "use", "execute", "invoke", "call", "type"]],
+  ["path_write", ["edit", "modify", "change", "write", "overwrite", "delete", "remove", "touch", "create", "update", "rename", "move"]],
+  ["path_read", ["read", "open", "access", "view", "print", "cat"]],
+  ["host", ["fetch", "call", "connect", "send", "upload", "post", "request", "access", "download", "contact"]]
+];
+const CONNECTORS = new Set(["or", "and", "nor"]);
+
+/** The base forms a word may be (running → run, writes → write, using → use); bounded, no stemming library. */
+function verbBases(word: string): string[] {
+  const out = [word];
+  if (word.endsWith("s")) out.push(word.slice(0, -1));
+  if (word.endsWith("ing")) { const stem = word.slice(0, -3); out.push(stem, `${stem}e`, stem.slice(0, -1)); }
+  if (word.endsWith("ed")) { const stem = word.slice(0, -2); out.push(stem, `${stem}e`, word.slice(0, -1)); }
+  return out;
+}
+function verbKinds(word: string): Exclude<RuleShape, "none">[] {
+  const bases = verbBases(word);
+  return VERBS.filter(([, verbs]) => bases.some(base => verbs.includes(base))).map(([kind]) => kind);
+}
+
+const isCommandSpan = (span: string): boolean => /^[A-Za-z0-9_.\/+~-]{1,128}(?: [^\s()=;|&$<>{}`'"\\]{1,256}){0,32}$/.test(span) && !/^\d+$/.test(span);
+const isPathSpan = (span: string): boolean => span.length <= 512 && !/\s/.test(span)
+  && (span.includes("/") || span.startsWith(".") || span.startsWith("~") || /\.[A-Za-z0-9]{1,10}$/.test(span) || span.includes("*"));
+/** A URL's host, or a host name with at least one dot and an alphabetic last label; null otherwise. */
+function hostOf(span: string): string | null {
+  if (/^[a-z][a-z0-9+.-]{0,16}:\/\//i.test(span)) {
+    try { return new URL(span).hostname.toLowerCase() || null; } catch { return null; }
+  }
+  return /^[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,10}$/i.test(span) && /\.[a-z]{2,63}$/i.test(span) ? span.toLowerCase() : null;
+}
+function spanFits(kind: Exclude<RuleShape, "none">, span: string): boolean {
+  if (kind === "command") return isCommandSpan(span);
+  if (kind === "host") return hostOf(span) !== null;
+  return isPathSpan(span);
+}
+
+/** Code spans in one pass: a run of N backticks closes at the next run of exactly N; an unclosed run is text. */
+function lineParts(line: string): Part[] {
+  const runs: { start: number; length: number }[] = [];
+  for (const match of line.matchAll(/`{1,64}/g)) runs.push({ start: match.index, length: match[0].length });
+  const next = new Array<number>(runs.length).fill(-1), seen = new Map<number, number>();
+  for (let index = runs.length - 1; index >= 0; index -= 1) {
+    const run = runs[index]!;
+    next[index] = seen.get(run.length) ?? -1;
+    seen.set(run.length, index);
+  }
+  const parts: Part[] = [];
+  let cursor = 0;
+  for (let index = 0; index < runs.length;) {
+    const close = next[index]!;
+    if (close < 0) { index += 1; continue; }
+    const open = runs[index]!, end = runs[close]!;
+    if (open.start > cursor) parts.push({ text: line.slice(cursor, open.start), code: false, raw: line.slice(cursor, open.start) });
+    const inner = line.slice(open.start + open.length, end.start);
+    parts.push({ text: inner.trim(), code: true, raw: line.slice(open.start, end.start + end.length) });
+    cursor = end.start + end.length;
+    index = close + 1;
+  }
+  if (cursor < line.length) parts.push({ text: line.slice(cursor), code: false, raw: line.slice(cursor) });
+  return parts;
+}
+
+/** Split at `.`, `!` or `?` followed by white space or the line end, never inside a code span. */
+function sentences(parts: readonly Part[]): Part[][] {
+  const out: Part[][] = [];
+  let current: Part[] = [];
+  parts.forEach((part, index) => {
+    if (part.code) { current.push(part); return; }
+    const last = index === parts.length - 1;
+    let start = 0;
+    for (const match of part.text.matchAll(/[.!?](?=\s|$)/g)) {
+      const end = match.index + 1;
+      if (end === part.text.length && !last) continue; // a code span follows directly: not a sentence end
+      const piece = part.text.slice(start, end);
+      current.push({ text: piece, code: false, raw: piece });
+      out.push(current);
+      current = [];
+      start = end;
+    }
+    if (start < part.text.length) { const piece = part.text.slice(start); current.push({ text: piece, code: false, raw: piece }); }
+  });
+  if (current.length > 0) out.push(current);
+  return out;
+}
+
+function familyOf(text: string): RuleFamily {
+  for (const [family, patterns] of FAMILY_PATTERNS) if (patterns.some(pattern => pattern.test(text))) return family;
+  return "other";
+}
+
+/** The kind each code span reads as, from the verb in front of it, and the targets; "none" when any span does not fit. */
+function targetReading(flat: string, spans: readonly string[], rule: { readonly start: number; readonly end: number }, prohibition: boolean):
+  { readonly kind: RuleShape; readonly targets: string[] } {
+  if (spans.length === 0) return { kind: "none", targets: [] };
+  const markers: number[] = [];
+  for (let at = flat.indexOf("\0"); at >= 0; at = flat.indexOf("\0", at + 1)) markers.push(at);
+  let kind: RuleShape | null = null, previous: RuleShape | null = null;
+  for (const [index, span] of spans.entries()) {
+    const at = markers[index]!;
+    if (prohibition && at < rule.end) return { kind: "none", targets: [] }; // a prohibition names its target after the rule word
+    const lower = Math.max(index > 0 ? markers[index - 1]! + 1 : 0, rule.end <= at ? rule.end : 0);
+    const window = flat.slice(lower, at).toLowerCase();
+    const words = window.match(/[a-z]{1,32}/g) ?? [];
+    const verbs = [...words].reverse().map(verbKinds).find(kinds => kinds.length > 0);
+    let here: RuleShape | null = null;
+    if (verbs !== undefined) {
+      const fitting = verbs.filter(candidate => spanFits(candidate, span));
+      here = fitting.length === 1 ? fitting[0]! : null;
+    } else if (window.trim() === "" && lower === rule.end && isCommandSpan(span)) here = "command";
+    else if (previous !== null && words.every(word => CONNECTORS.has(word)) && /^[\s,\/a-z]*$/.test(window) && spanFits(previous as Exclude<RuleShape, "none">, span)) here = previous;
+    if (here === null || (kind !== null && here !== kind)) return { kind: "none", targets: [] };
+    kind = here;
+    previous = here;
+  }
+  return { kind: kind ?? "none", targets: spans.map(span => kind === "host" ? hostOf(span)! : span) };
+}
+
+function readRule(file: string, line: number, parts: readonly Part[]): RuleStatement | null {
+  const flat = parts.map(part => part.code ? "\0" : part.text).join("").toLowerCase();
+  const match = RULE_WORD.exec(flat);
+  if (match === null) return null;
+  const ruleWord = match[1]!.replace(/[ \t]{1,8}/g, " ").replace("’", "'");
+  const prohibition = PROHIBITIONS.has(ruleWord);
+  const spans = parts.filter(part => part.code).map(part => part.text);
+  const text = parts.map(part => part.raw).join("").trim();
+  const reading = targetReading(flat, spans, { start: match.index, end: match.index + match[0].length }, prohibition);
+  return {
+    file, line, text, ruleWord, family: familyOf(text.toLowerCase()),
+    shape: prohibition ? reading.kind : "none", targetKind: reading.kind, targets: reading.targets,
+    conditional: CONDITION.test(flat),
+    cannotSee: CANNOT_SEE.some(pattern => pattern.test(flat)),
+    writtenSecret: WRITTEN.test(flat),
+    codeConstruct: spans.some(span => /[\w$]\([^)]{0,64}\)|[=;{}]/.test(span))
+  };
+}
+
+/** Every rule statement of one file, in line order; `file` is the path the report names. */
+export function readRuleStatements(file: string, content: string): RuleStatement[] {
+  const rules: RuleStatement[] = [];
+  let fence: string | null = null;
+  content.split(/\r?\n/).forEach((raw, index) => {
+    const opener = FENCE.exec(raw)?.[1];
+    if (opener !== undefined) {
+      if (fence === null) fence = opener;
+      else if (opener[0] === fence[0] && opener.length >= fence.length) fence = null;
+      return;
+    }
+    if (fence !== null) return;
+    const line = raw.replace(LINE_MARKERS, "");
+    for (const sentence of sentences(lineParts(line))) {
+      const rule = readRule(file, index + 1, sentence);
+      if (rule !== null && rule.text !== "") rules.push(rule);
+    }
+  });
+  return rules;
+}

@@ -16,6 +16,7 @@ import { nativeMcpPinLabel } from "../mcp/nativeMcpReviewPin.js";
 import { buildHarnessRecord, diffHarnessRecords, harnessDigest, harnessRecordSchema, workspaceHarnessDigest, type HarnessDiff, type HarnessRecord, type WorkspaceHarness } from "./harnessRecord.js";
 import { harnessRowsOf, type HarnessRow } from "./harnessRows.js";
 import { readWorkspaceHarness, type HarnessSources, type WorkspaceHarnessContext } from "./harnessWorkspace.js";
+import { ruleCoverageHarnessLine, safeRuleCoverage, type RuleCoverage } from "../rules/ruleCoverage.js";
 
 /** Plain names for the components, in the order `show` lists them. */
 const COMPONENT_LABELS: Readonly<Record<string, string>> = {
@@ -41,6 +42,15 @@ export interface ShownHarness {
   readonly record: HarnessRecord;
   readonly context: WorkspaceHarnessContext;
   readonly mcpReviewedBeforePinning?: readonly string[];
+  /** HL-01: shown beside the record, never in it (no digest covers it). Only `amc harness show` adds it. */
+  readonly ruleCoverage?: Pick<RuleCoverage, "status" | "notAssessedReason" | "summary"> | { readonly error: string };
+}
+
+/** The shown record with the rule coverage summary of the workspace's instruction files beside it (HL-01). */
+export function withRuleCoverage(shown: ShownHarness, workspace: string): ShownHarness {
+  const coverage = safeRuleCoverage(workspace);
+  return { ...shown, ruleCoverage: "error" in coverage ? coverage
+    : { status: coverage.status, ...(coverage.notAssessedReason === undefined ? {} : { notAssessedReason: coverage.notAssessedReason }), summary: coverage.summary } };
 }
 
 /** The record for this workspace and agent as a session composed now would see it; the run part is fixed only when a session starts. */
@@ -70,6 +80,7 @@ export function renderShownHarness(shown: ShownHarness): string[] {
   return [`Harness of agent ${shown.record.agentId} in this workspace, as a session started now would see it.`,
     `Workspace part digest: ${shown.workspaceDigest}`,
     ...Object.entries(shown.record.workspace).map(([name, value]) => `  ${label(name).padEnd(24)} ${name === "mcpServers" ? mcpSummary(shown.record.workspace.mcpServers, shown.mcpReviewedBeforePinning) : summary(value)}`),
+    ...(shown.ruleCoverage === undefined ? [] : [`  ${"rule coverage".padEnd(24)} ${ruleCoverageHarnessLine(shown.ruleCoverage)}`]),
     "The model, prompt, tools offered and run settings are fixed when a session starts, so the full harness digest is in",
     "that session's record: see amc session show <id> or amc harness verify <id>."];
 }
