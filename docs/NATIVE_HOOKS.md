@@ -45,7 +45,23 @@ amc native-extension hooks inspect            # path, sha256, trust state, handl
 amc native-extension hooks trust --sha256 …   # accept exactly that trust value on this machine
 amc native-extension hooks untrust            # retire this machine's acceptance
 amc native-extension hooks test PreToolUse --tool fs.write   # run the matching handlers with a synthetic input
+amc native-extension hooks test --cases hooks-cases.json      # check a file of expected outcomes; exit 1 on a mismatch, 2 on an invalid file
 ```
+
+**Testing your hooks with a cases file.** `hooks test --cases <file>` reads a JSON file (at most 1 MiB) and runs each case through the same decision path the loop uses: the first denial wins, an input over 32 KiB is denied for a handler without `acceptTruncatedInput`, and the bound files are rechecked before each spawn. No evidence rows are written.
+
+```json
+{ "schemaVersion": 1, "cases": [
+  { "id": "no-secrets", "event": "PreToolUse", "tool": "fs.write", "toolInput": { "path": "secret.txt", "content": "" },
+    "expect": { "decision": "deny", "reason": "no secrets here" } },
+  { "id": "notes-ok", "event": "PreToolUse", "tool": "fs.write", "toolInput": { "path": "notes.txt", "content": "" },
+    "expect": { "decision": "allow" } }
+] }
+```
+
+Each case has a unique `id`, an `event`, and for tool events an optional `tool` (default `fs.write`) and `toolInput`; `UserPromptSubmit` takes `prompt`, and `PermissionRequest` takes `gated` (default true, a person is about to be asked). `expect.decision` is `deny` or `allow` for `PreToolUse` and `UserPromptSubmit`, `deny`, `allow` or `ask` for `PermissionRequest`, and `observed` for every other event. `expect.reason`, only with `deny`, is compared exactly with the hook's reason, without the `hooks.json sha256 … <Event> #n:` prefix. A case passes only when at least one handler matched it: a case no hook reached fails as `not_reached`, so a typo in a tool name cannot pass. To see which tools a matcher reaches, use `hooks inspect`.
+
+The command exits 0 when every case passed, 1 when a case failed or reached no hook, and 2 when the file is invalid (nothing runs). `--json` prints `{ ok, status, cases: [{ id, event, status, mismatches, actual }] }`; the mismatch codes are `DECISION_MISMATCH`, `REASON_MISMATCH`, `HOOK_NOT_REACHED` and `EVENT_NOT_EMITTED`. `allow` means no workspace hook denied: the loop's own guards and any organisation-floor hooks are not exercised. A `PermissionRequest` case with `gated` true, or one a hook answers `ask`, also runs your `Notification` handlers, as the loop does. Results depend on this machine's trust of the folder and the hooks file, and on the organisation floor.
 
 ## What a hook receives and may answer
 

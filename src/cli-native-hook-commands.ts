@@ -8,12 +8,14 @@ import {
   NativeCommandHookError, staleCommandHookReferences, trustNativeCommandHooks, untrustNativeCommandHooks, type NativeCommandHookEvent
 } from "./extensions/nativeCommandHookConfig.js";
 import { nativeCommandHookInput, runNativeCommandHook } from "./extensions/nativeCommandHooks.js";
+import { HOOK_CASES_NOTE, HookCasesInvalid, readHookCases, runHookCases } from "./extensions/nativeCommandHookCases.js";
 
 /**
  * `amc native-extension hooks inspect | trust | untrust | test` (SH-EXT-01). Inspect never runs anything and shows the
  * parsed handlers, every bound file with its digest and the trust value for an UNTRUSTED file too, so the review
  * happens before acceptance; trust records this machine's acceptance of exactly that value; untrust retires it; test
- * runs the matching handlers of a trusted file with a synthetic input and prints what the loop would have done.
+ * runs the matching handlers of a trusted file with a synthetic input and prints what the loop would have done; with
+ * --cases it runs a file of expected outcomes through the loop's decision path and exits 1 on a mismatch (HL-15).
  */
 
 const BUILTIN_NAMES = [...NATIVE_BUILTIN_CAPABILITIES, ...NATIVE_DELEGATION_CAPABILITIES].map(capability => capability.name);
@@ -39,6 +41,36 @@ function inspection(workspace: string) {
   // Review M3: say what a PermissionRequest hook does in a run that composes no approval gate.
   const notes = handlers.some(handler => handler.event === "PermissionRequest") ? [PERMISSION_NO_GATE_NOTE] : [];
   return { ok: true, ...load, handlers, notes, authority: "Hooks observe, or deny PreToolUse, UserPromptSubmit and PermissionRequest; a PermissionRequest hook may also ask for a person's decision. They never allow, rewrite arguments, add context or bypass an approval (D55)." };
+}
+
+/** The trusted hooks file for a command that runs handlers: the gated loader, so an untrusted folder or a floor switch runs nothing. */
+function runnableHooks(workspace: string) {
+  const load = loadRunnableCommandHooks(workspace);
+  if (load.status === "absent" && loadNativeCommandHooks(workspace).status !== "absent") {
+    throw new NativeCommandHookError("HOOKS_NOT_RUN", "This folder's hooks do not run: either this machine has not trusted the folder (amc trust workspace), or your organisation's settings turn folder hooks off (amc managed show).");
+  }
+  if (load.status !== "trusted") throw new NativeCommandHookError(load.status === "absent" ? "HOOKS_ABSENT" : "HOOKS_UNTRUSTED", load.status === "absent" ? `${load.path} does not exist.` : load.reason);
+  return load;
+}
+
+/** HL-15: exit 2 for an invalid file (nothing runs), 1 when a case fails or reached no hook, 0 when all pass. */
+async function testCases(file: string, json: boolean): Promise<void> {
+  let cases;
+  try { cases = readHookCases(file); } catch (error) {
+    if (!(error instanceof HookCasesInvalid)) throw error;
+    if (json) console.log(JSON.stringify({ ok: false, status: "invalid", code: "HOOK_CASES_INVALID", message: error.message }, null, 2)); else console.error(error.message);
+    process.exitCode = 2;
+    return;
+  }
+  const results = await runHookCases(process.cwd(), runnableHooks(process.cwd()), cases);
+  const passed = results.every(result => result.status === "passed");
+  process.exitCode = passed ? 0 : 1;
+  if (json) { console.log(JSON.stringify({ ok: passed, status: passed ? "passed" : "failed", cases: results, note: HOOK_CASES_NOTE }, null, 2)); return; }
+  for (const result of results) {
+    const actual = result.actual === undefined ? "" : `: ${result.actual.decision}${result.actual.reason === undefined ? "" : ` (${result.actual.reason})`}`;
+    console.log(`${result.status === "passed" ? "PASS" : "FAIL"} ${result.id} ${result.event}${actual}${result.mismatches.length === 0 ? "" : ` [${result.mismatches.join(", ")}]`}`);
+  }
+  console.log(`${results.filter(result => result.status === "passed").length} of ${results.length} cases passed. ${HOOK_CASES_NOTE}`);
 }
 
 export function registerNativeHookCommands(extension: Command): void {
@@ -84,20 +116,21 @@ export function registerNativeHookCommands(extension: Command): void {
         else console.log(result.retired ? `Retired this machine's acceptance of ${result.path}.` : `This machine had not accepted ${result.path}; nothing to retire.`);
       } catch (error) { fail(error, opts.json === true); }
     });
-  hooks.command("test <event>")
-    .description(`Run the trusted handlers for one event with a synthetic input: ${NATIVE_COMMAND_HOOK_EVENTS.join(", ")}`)
+  hooks.command("test [event]")
+    .description(`Run the trusted handlers for one event with a synthetic input, or check a file of cases: ${NATIVE_COMMAND_HOOK_EVENTS.join(", ")}`)
     .option("--tool <name>", "tool name for PreToolUse/PostToolUse/PermissionRequest matchers (default fs.write)")
+    .option("--cases <file>", "JSON file of cases with the expected decision (deny, allow, ask, observed); exits 1 on a mismatch or a case no hook reached, 2 on an invalid file")
     .option("--json", "machine-readable output")
-    .action(async (eventInput: string, opts: { tool?: string; json?: boolean }) => {
+    .action(async (eventInput: string | undefined, opts: { tool?: string; cases?: string; json?: boolean }) => {
       try {
-        const event = NATIVE_COMMAND_HOOK_EVENTS.find(candidate => candidate === eventInput) as NativeCommandHookEvent | undefined;
-        if (event === undefined) throw new NativeCommandHookError("EVENT_UNKNOWN", `Unknown hook event ${JSON.stringify(eventInput)}; one of ${NATIVE_COMMAND_HOOK_EVENTS.join(", ")}.`);
-        // Runs handlers, so it takes the gated loader: an untrusted folder or a floor switch runs nothing here either.
-        const load = loadRunnableCommandHooks(process.cwd());
-        if (load.status === "absent" && loadNativeCommandHooks(process.cwd()).status !== "absent") {
-          throw new NativeCommandHookError("HOOKS_NOT_RUN", "This folder's hooks do not run: either this machine has not trusted the folder (amc trust workspace), or your organisation's settings turn folder hooks off (amc managed show).");
+        if (opts.cases !== undefined) {
+          if (eventInput !== undefined || opts.tool !== undefined) throw new NativeCommandHookError("HOOK_CASES_FLAGS", "With --cases, each case names its own event and tool; leave out <event> and --tool.");
+          await testCases(opts.cases, opts.json === true);
+          return;
         }
-        if (load.status !== "trusted") throw new NativeCommandHookError(load.status === "absent" ? "HOOKS_ABSENT" : "HOOKS_UNTRUSTED", load.status === "absent" ? `${load.path} does not exist.` : load.reason);
+        const event = NATIVE_COMMAND_HOOK_EVENTS.find(candidate => candidate === eventInput) as NativeCommandHookEvent | undefined;
+        if (event === undefined) throw new NativeCommandHookError("EVENT_UNKNOWN", `${eventInput === undefined ? "Name a hook event or pass --cases <file>" : `Unknown hook event ${JSON.stringify(eventInput)}`}; one of ${NATIVE_COMMAND_HOOK_EVENTS.join(", ")}.`);
+        const load = runnableHooks(process.cwd());
         const tool = opts.tool ?? "fs.write";
         const input = nativeCommandHookInput(event, { sessionId: null, cwd: process.cwd() }, event === "PreToolUse" || event === "PermissionRequest"
           ? { tool_name: tool, tool_use_id: "hooks-test", action_class: "WRITE_LOW", requested_mode: "SIMULATE", tool_input: { path: "hooks-test.txt", content: "" }, tool_input_truncated: false,

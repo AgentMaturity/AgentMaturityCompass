@@ -69,6 +69,68 @@ describe("amc native-extension hooks test", () => {
   });
 });
 
+describe("HL-15: amc native-extension hooks test --cases", () => {
+  /** A trusted folder whose PreToolUse hook on fs.write denies a path that names "secret" and abstains otherwise. */
+  function guarded(extraHandler: Record<string, unknown> = {}): string {
+    const root = folder(true);
+    writeFileSync(join(root, ".amc", "hooks", "guard.js"), "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const i=JSON.parse(s);"
+      + "if(String(i.tool_input&&i.tool_input.path).includes('secret')){process.stderr.write('no secrets here\\n');process.exit(2)}})");
+    writeFileSync(join(root, ".amc", "hooks.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "fs.write", hooks: [{ type: "command", command: [process.execPath, ".amc/hooks/guard.js"], ...extraHandler }] }] } }));
+    const load = loadNativeCommandHooks(root);
+    if (load.status !== "untrusted") throw new Error("fixture");
+    trustNativeCommandHooks(root, load.mark);
+    return root;
+  }
+  const cases = (root: string, list: unknown[]): string => { writeFileSync(join(root, "cases.json"), JSON.stringify({ schemaVersion: 1, cases: list })); return "cases.json"; };
+  const run = async (root: string, file: string) => JSON.parse((await hooksCli(root, ["test", "--cases", file, "--json"])).join("\n")) as {
+    status: string; cases: { id: string; status: string; mismatches: string[]; actual: { decision: string; reason?: string } }[] };
+  const block = { id: "block", event: "PreToolUse", tool: "fs.write", toolInput: { path: "secret.txt", content: "" }, expect: { decision: "deny", reason: "no secrets here" } };
+  const allow = { id: "allow", event: "PreToolUse", tool: "fs.write", toolInput: { path: "notes.txt", content: "" }, expect: { decision: "allow" } };
+
+  it("passes a must-block case with its exact reason and a must-allow case, and exits 0", async () => {
+    const root = guarded();
+    const result = await run(root, cases(root, [block, allow]));
+    expect(result.status).toBe("passed");
+    expect(result.cases).toEqual([
+      { id: "block", event: "PreToolUse", status: "passed", mismatches: [], actual: { decision: "deny", reason: "no secrets here" } },
+      { id: "allow", event: "PreToolUse", status: "passed", mismatches: [], actual: { decision: "allow" } }]);
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("fails on a wrong reason with REASON_MISMATCH and exit 1", async () => {
+    const root = guarded();
+    const result = await run(root, cases(root, [{ ...block, expect: { decision: "deny", reason: "something else" } }]));
+    expect(result).toMatchObject({ status: "failed", cases: [{ status: "failed", mismatches: ["REASON_MISMATCH"] }] });
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("fails a case that reached no hook instead of passing it vacuously", async () => {
+    const root = guarded();
+    const result = await run(root, cases(root, [{ ...block, tool: "bash" }]));
+    expect(result).toMatchObject({ status: "failed", cases: [{ status: "not_reached", mismatches: ["HOOK_NOT_REACHED"] }] });
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("goes through the live decision path: an input over the cap is denied for a hook without acceptTruncatedInput", async () => {
+    const root = guarded();
+    const result = await run(root, cases(root, [{ ...allow, toolInput: { path: "notes.txt", content: "x".repeat(40_000) } }]));
+    expect(result).toMatchObject({ status: "failed", cases: [{ status: "failed", mismatches: ["DECISION_MISMATCH"], actual: { decision: "deny", reason: expect.stringMatching(/acceptTruncatedInput/) } }] });
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("refuses an invalid cases file with exit 2 and runs nothing", async () => {
+    const root = guarded();
+    expect((await run(root, cases(root, [block, block]))).status).toBe("invalid");
+    expect(process.exitCode).toBe(2);
+    process.exitCode = undefined;
+    expect((await run(root, cases(root, [{ id: "stop", event: "Stop", expect: { decision: "deny" } }]))).status).toBe("invalid");
+    expect(process.exitCode).toBe(2);
+    process.exitCode = undefined;
+    expect((await run(root, cases(root, [{ ...block, expect: { decision: "ask" } }]))).status).toBe("invalid");
+    expect(process.exitCode).toBe(2);
+  });
+});
+
 describe("--list-agents and the run warning", () => {
   it("names each definition's scope and the home file a project definition replaced", () => {
     const root = folder(true);
