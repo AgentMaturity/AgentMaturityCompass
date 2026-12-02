@@ -223,7 +223,7 @@ describe("folder trust on the composed loop", () => {
     mkdirSync(join(dir, ".amc", "mcp"), { recursive: true });
     writeFileSync(join(dir, ".amc", "mcp", "stub.json"), JSON.stringify({ server: { id: "stub", command: "/bin/true" }, expectedCatalogDigest: "a".repeat(64), grants: [] }));
     expect(() => resolveScopedMcpSelection(dir, ["project:stub"], { project: join(dir, ".amc", "mcp"), user: join(home, "mcp") }))
-      .toThrow(/--mcp stub: AMC did not load this folder's instruction files, skills, hooks or project MCP servers/);
+      .toThrow(/--mcp stub: AMC did not load this folder's instruction files, skills, hooks, project MCP servers or \.env file/);
   });
 });
 
@@ -288,7 +288,7 @@ describe("amc trust workspace for a folder's own files", () => {
     ensureSigningKeys(dir); // as a first run leaves it: keys made here, no trust
     expect((await trust(dir, false)).err.join("\n")).toContain("Trusting this folder's files needs you at your own terminal, and stdin is not a terminal. Nothing was changed.");
     expect(folderContentVerdict(dir).loaded).toBe(false);
-    expect((await trust(dir, true)).out.join("\n")).toContain("its instruction files, skills, hooks and project MCP servers now load.");
+    expect((await trust(dir, true)).out.join("\n")).toContain("its instruction files, skills, hooks, project MCP servers and .env file now load.");
     expect(folderContentVerdict(dir)).toEqual({ loaded: true, reason: "consented" });
   });
 
@@ -359,7 +359,7 @@ describe("security review of the initialiser ordering and the person paths", () 
       expect(await recordPersonFolderTrust(dir, { line: async () => { asked += 1; return null; }, log: line => { logged.push(line); } }, false)).toBe(false);
       expect(asked).toBe(1);
       expect(logged).toContain("Instruction files in subfolders (AGENTS.md, CLAUDE.md and the like) load too when the agent works there.");
-      expect(logged.at(-1)).toContain("To trust them later, run: amc trust workspace");
+      expect(logged.at(-1)).toBe("This folder's own instruction files, skills, hooks, project MCP servers and .env file are not trusted. To trust them later, run: amc trust workspace");
       expect(listed(dir)).toBe(true);
     });
 

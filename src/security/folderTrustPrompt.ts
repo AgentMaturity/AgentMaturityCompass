@@ -69,7 +69,7 @@ export async function recordPersonFolderTrust(workspace: string, io: FolderTrust
   }
   if (!trusted) {
     noteFolderInitialisedWithoutConsent(workspace);
-    io.log("This folder's own instruction files, skills, hooks and MCP servers are not trusted. To trust them later, run: amc trust workspace");
+    io.log("This folder's own instruction files, skills, hooks, project MCP servers and .env file are not trusted. To trust them later, run: amc trust workspace");
   }
   return trusted;
 }

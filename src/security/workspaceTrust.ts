@@ -400,7 +400,7 @@ export function folderAlreadyInitialised(workspace: string): boolean {
 /** Why a folder's own files were left out, with the command that trusts it; the tail of every such message. */
 const FOLDER_NOT_TRUSTED_REASON = "nobody has trusted this folder on this machine. To trust it, a person runs: amc trust workspace";
 /** The one sentence a person reads when a folder's files were not loaded, with the command that trusts it. */
-export const FOLDER_NOT_TRUSTED_WORDS = `AMC did not load this folder's instruction files, skills, hooks or project MCP servers: ${FOLDER_NOT_TRUSTED_REASON}`;
+export const FOLDER_NOT_TRUSTED_WORDS = `AMC did not load this folder's instruction files, skills, hooks, project MCP servers or .env file: ${FOLDER_NOT_TRUSTED_REASON}`;
 
 /**
  * HL-24: the folder-trust check AMC's callers hand the credential store, so a project `.env` loads under the same rule as
