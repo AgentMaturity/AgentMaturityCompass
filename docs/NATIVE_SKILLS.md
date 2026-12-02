@@ -61,8 +61,8 @@ Who loads what:
   irreversible commands (`rm -rf` on `/`, `~`, `$HOME` or `*`, with the flags combined, separate or long as in
   `rm -r -f /` and `rm --recursive --force /`, up to 12 flag words with the target as the first operand, `git reset --hard`, `git push --force` or a `+` refspec right after the
   remote, such as `git push origin +main`, `git clean -f`, `DROP TABLE`, `TRUNCATE TABLE`, `mkfs`, `dd` onto a device).
-  `amc skills review <name>` names each finding by type and line, never by the matched text, and lists the first five
-  findings of a file followed by how many more were found. These findings quarantine a skill until it is reviewed, but they do not keep an
+  `amc skills review <name>` names each finding by type and line, never by the matched text, and lists five of a
+  file's findings (not necessarily the first five by line) followed by how many more were found. These findings quarantine a skill until it is reviewed, but they do not keep an
   accepted skill from the model: only the instruction findings in SKILL.md do that.
 
 A mark means a skill needs a review even in AMC's own folders. A skill gets one when a file tool of an agent writes into
