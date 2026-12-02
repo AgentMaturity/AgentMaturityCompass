@@ -421,18 +421,18 @@ function binaryAllowedForTool(tool: ToolDefinition, binary: string): boolean {
   return allow.includes(binary);
 }
 
-function argvAllowed(tool: ToolDefinition, argv: string[]): { ok: boolean; reason?: string } {
+function argvAllowed(tool: ToolDefinition, argv: string[]): CommandVerdict {
   const joined = argv.join(" ");
   const denyRegex = tool.deny?.argvRegexDenylist ?? [];
   for (const pattern of denyRegex) {
     try {
       const re = new RegExp(pattern, "i");
       if (re.test(joined)) {
-        return { ok: false, reason: `argv blocked by deny pattern: ${pattern}` };
+        return { ok: false, reason: `argv blocked by deny pattern: ${pattern}`, kind: "deny", pattern };
       }
     } catch {
       // A declared deny pattern that cannot be read has not been checked (HP-16): it refuses rather than being skipped.
-      return { ok: false, reason: `deny pattern "${pattern}" in the signed tools config is not a valid regular expression; fix it and sign the file again (amc tools sign)` };
+      return { ok: false, reason: `deny pattern "${pattern}" in the signed tools config is not a valid regular expression; fix it and sign the file again (amc tools sign)`, kind: "invalid" };
     }
   }
   return { ok: true };
@@ -446,22 +446,22 @@ function argvAllowed(tool: ToolDefinition, argv: string[]): { ok: boolean; reaso
  * listed, must cover every command found. Known inline-code argv can match an exact rule and still need approval.
  * Unknown argv cannot satisfy a command list.
  */
-function nativeShellPlanVerdict(tool: ToolDefinition, command: string): { ok: boolean; reason?: string } {
+function nativeShellPlanVerdict(tool: ToolDefinition, command: string): CommandVerdict {
   const reading = readShellCommand(command);
   for (const source of tool.deny?.argvRegexDenylist ?? []) {
     let pattern: RegExp;
     try { pattern = new RegExp(source, "i"); } catch { continue; } // refused above, by argvAllowed
     const hit = findDeniedCommand(pattern, reading);
-    if (hit) return { ok: false, reason: `a command in this line is blocked by deny pattern: ${source}; ${agentText(hit.judged)}` };
+    if (hit) return { ok: false, reason: `a command in this line is blocked by deny pattern: ${source}; ${agentText(hit.judged)}`, kind: "deny", pattern: source };
   }
   const rules = shellCommandRules(tool);
   if (rules === null) return { ok: true };
   if (reading.plan.status === "invalid") {
-    return { ok: false, reason: `AMC could not read this shell command (${reading.unread}), so it cannot check it against the allowed commands in the signed tools config` };
+    return { ok: false, reason: `AMC could not read this shell command (${reading.unread}), so it cannot check it against the allowed commands in the signed tools config`, kind: "allowed" };
   }
   const outside = reading.commands.find(found => !commandRulesCoverCommand(rules, found));
   return outside === undefined ? { ok: true }
-    : { ok: false, reason: `a command in this line is not one of the allowed commands in the signed tools config; ${agentText(outside.words)}` };
+    : { ok: false, reason: `a command in this line is not one of the allowed commands in the signed tools config; ${agentText(outside.words)}`, kind: "allowed" };
 }
 
 /** The agent's own words, shown apart from AMC's sentence: control characters and new lines removed, length capped. */
@@ -580,35 +580,47 @@ export function validateToolRequest(input: {
     }
   }
 
-  const binaries = input.tool.allow?.binariesAllowlist ?? [];
+  const verdict = commandVerdict(input.tool, input.args);
+  return verdict.ok ? { ok: true } : { ok: false, reason: verdict.reason };
+}
+
+/**
+ * Why the command checks refuse a call, as a kind a report can count (HL-01): `required` (the call names no binary or
+ * command), `binary` (outside `binariesAllowlist`), `deny` (a deny pattern, named), `invalid` (a deny pattern that is not
+ * a regular expression refuses every call), `allowed` (outside `allow.commands`, or a line AMC cannot read).
+ */
+export type CommandVerdict = { readonly ok: true }
+  | { readonly ok: false; readonly reason: string; readonly kind: "required" | "binary" | "deny" | "invalid" | "allowed"; readonly pattern?: string };
+
+/** The binary, deny-pattern and native bash command checks of `validateToolRequest`, in its order and with its reasons. */
+export function commandVerdict(tool: ToolDefinition, args: Record<string, unknown>): CommandVerdict {
+  const binaries = tool.allow?.binariesAllowlist ?? [];
   if (binaries.length > 0) {
-    const named = argumentStrings(input.args, BINARY_ARGUMENTS);
+    const named = argumentStrings(args, BINARY_ARGUMENTS);
     if (named.length === 0) {
-      return { ok: false, reason: "binary is required" };
+      return { ok: false, reason: "binary is required", kind: "required" };
     }
     for (const binary of named) {
-      if (!binaryAllowedForTool(input.tool, binary)) {
-        return { ok: false, reason: `binary not allowed: ${binary}` };
+      if (!binaryAllowedForTool(tool, binary)) {
+        return { ok: false, reason: `binary not allowed: ${binary}`, kind: "binary" };
       }
     }
   }
 
-  const denyPatterns = input.tool.deny?.argvRegexDenylist ?? [];
+  const denyPatterns = tool.deny?.argvRegexDenylist ?? [];
   if (denyPatterns.length > 0) {
     // Every string the call carries under a command-ish role, joined. A deny
     // pattern cares what the process is being asked to do, not whether the
     // caller spelled it as `argv: [...]` or `command: "..."`.
-    const commandText = argumentStrings(input.args, COMMAND_ARGUMENTS);
+    const commandText = argumentStrings(args, COMMAND_ARGUMENTS);
     if (commandText.length === 0) {
-      return { ok: false, reason: "a command is required" };
+      return { ok: false, reason: "a command is required", kind: "required" };
     }
-    const argvCheck = argvAllowed(input.tool, commandText);
-    if (!argvCheck.ok) {
-      return { ok: false, reason: argvCheck.reason };
-    }
+    const argvCheck = argvAllowed(tool, commandText);
+    if (!argvCheck.ok) return argvCheck;
   }
 
-  const command = input.args.command;
-  if (nativeBash(input.tool) && typeof command === "string") return nativeShellPlanVerdict(input.tool, command);
+  const command = args.command;
+  if (nativeBash(tool) && typeof command === "string") return nativeShellPlanVerdict(tool, command);
   return { ok: true };
 }
