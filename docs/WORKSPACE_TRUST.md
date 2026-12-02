@@ -85,7 +85,8 @@ explicit reload, and in `amc acp` at the start of every session, so in a folder 
 `--trust-workspace` on the first run or session already reads the `.env`. A folder with no signing key cannot be
 trusted (`amc trust workspace` refuses it), so its `.env` is not read; the missing-credential message still names
 `amc trust workspace` in that case. The trust record itself is not watched: a long-running process that watches the credentials file
-picks up trust granted later only at its next reload, not when the trust record changes.
+picks up trust granted later only at its next reload, not when the trust record changes. The same holds for trust
+that is revoked: such a process keeps the values it read from the `.env` until its next reload.
 
 ## A floor above the workspace
 
