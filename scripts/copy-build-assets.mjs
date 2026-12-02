@@ -1,9 +1,15 @@
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { build } from "esbuild";
 
 // Use Node filesystem operations so a source build does not require POSIX utilities on Windows.
 const root = fileURLToPath(new URL("../", import.meta.url));
+await build({
+  entryPoints: [join(root, "packages/verifier/src/index.ts")],
+  outfile: join(root, "dist/diagnostic-verifier.mjs"),
+  bundle: true, platform: "node", format: "esm", target: "node20"
+});
 for (const [source, destination] of [
   ["src/console/pages", "dist/console/pages"],
   ["src/console/assets", "dist/console/assets"],

@@ -92,12 +92,13 @@ const MAX_LISTED_TOOLS = 40;
  * The answer to a call whose name the request never offered (smoke M-5). The loop answers it itself: it reaches no
  * seam, approval or guard, so nothing runs. Names are the ones the model was shown, so it can correct the call.
  */
-function unofferedOutcome(tools: AgentToolSeam, name: string): ToolCallOutcome {
+function unofferedOutcome(tools: AgentToolSeam, request: ToolCallRequest): ToolCallOutcome {
+  tools.recordUnofferedCall?.(request);
   const names = (tools.schemas() ?? []).map(schema => providerToolWireName(schema.name, schema.modelAlias));
   const listed = names.length === 0 ? "none"
     : names.slice(0, MAX_LISTED_TOOLS).join(", ") + (names.length > MAX_LISTED_TOOLS ? `, and ${names.length - MAX_LISTED_TOOLS} more` : "");
   return { outcome: "DENIED", denied: true, exitCode: null, timedOut: false,
-    content: `[amc] tool ${JSON.stringify(name)} is not available in this session; available: ${listed}. Nothing was executed.` };
+    content: `[amc] tool ${JSON.stringify(request.toolName)} is not available in this session; available: ${listed}. Nothing was executed.` };
 }
 
 /**
@@ -349,7 +350,7 @@ class RunState {
     const guard = guards?.beforeCall({ ...call, arguments: request.rawArguments }) ?? null;
     this.inFlight.set(
       index,
-      (call.unoffered === true ? Promise.resolve(unofferedOutcome(tools, call.name)) : guard?.answer ? Promise.resolve(guard.answer)
+      (call.unoffered === true ? Promise.resolve(unofferedOutcome(tools, request)) : guard?.answer ? Promise.resolve(guard.answer)
         : tools.execute(request).then(outcome => {
           guards?.afterCall(call.name, outcome, tools.actionClassOf?.(call.name) ?? null, guard?.ticket ?? null);
           return outcome;

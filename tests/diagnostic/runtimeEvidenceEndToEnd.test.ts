@@ -7,6 +7,10 @@ import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { cleanSourceRuntimeEnvironment } from "../../scripts/clean-source-check.mjs";
 import { agentToolset, type AgentToolset } from "../../src/agent/agentToolset.js";
+import { runToolCalls } from "../../src/agent/toolCalls.js";
+import { ProviderToolBinding } from "../../src/llm/adapter/providerToolBinding.js";
+import { bindProviderToolNames } from "../../src/llm/request/providerToolNames.js";
+import { toolCallId } from "../../src/llm/streamChunk.js";
 import { initBudgets } from "../../src/budgets/budgets.js";
 import { getPublicKeyPem, verifyHexDigest } from "../../src/crypto/keys.js";
 import { emitterAdmits, emitterById, fromRegisteredEmitter } from "../../src/diagnostic/evidenceEmitters.js";
@@ -271,14 +275,33 @@ it("binds real allowed and denied native reads from two sealed sessions to the s
             actualProbeResult: owned.toolset.readiness.confinement.probe.result,
             sandboxBackendAvailable: owned.toolset.readiness.sandboxBackendAvailable });
           for (const allowed of [true, false]) {
+            const { turn, step } = owned.session.startStep();
+            const signal = new AbortController().signal;
+            const dispose = await owned.toolset.seam.prepareStep!({ turn, step, signal });
+            const schemas = owned.toolset.seam.schemas();
             const callId = `p107-session-${number}-${allowed ? "allowed" : "denied"}`;
             const outcome = await owned.toolset.seam.execute({ callId, toolName: "fs.read",
               rawArguments: JSON.stringify({ path: allowed ? "workspace/allowed.txt" : "workspace/denied.txt" }),
-              sessionId: owned.sessionId, turn: 1, step: allowed ? 1 : 2, parentToken: null,
-              dispatch: "native", signal: new AbortController().signal });
+              sessionId: owned.sessionId, turn, step, parentToken: null,
+              dispatch: "native", signal });
             const output = Buffer.isBuffer(outcome.content) ? outcome.content.toString("utf8") : outcome.content;
             calls.push({ sessionId: owned.sessionId, callId, allowed, outcome: outcome.outcome, denied: outcome.denied,
               timedOut: outcome.timedOut, outputMatchesAllowed: output === allowedContent, deniedCanaryAbsent: !output.includes(deniedContent) });
+            if (allowed) await runToolCalls({ session: owned.session, tools: owned.toolset.seam, turn, step, signal,
+              parentToken: null, maxParallel: 1, abandonGraceMs: 10, acceptContext: () => {},
+              calls: [{ kind: "tool_use", id: toolCallId(`unoffered-${number}`), name: "absent_fixture_tool", arguments: "{}", unoffered: true }] });
+            if (allowed) {
+              const binding = new ProviderToolBinding(bindProviderToolNames(schemas ?? []));
+              const bound = binding.bind({ type: "block-end", index: 0, block: {
+                kind: "tool_use", id: toolCallId(`unoffered-canonical-${number}`), name: "fs.read", arguments: "{}"
+              } });
+              if (bound.type !== "block-end" || bound.block.kind !== "tool_use") throw new Error("Expected tool call");
+              expect(bound.block.unoffered).toBe(true);
+              await runToolCalls({ session: owned.session, tools: owned.toolset.seam, turn, step, signal,
+                parentToken: null, maxParallel: 1, abandonGraceMs: 10, acceptContext: () => {}, calls: [bound.block] });
+            }
+            dispose();
+            owned.session.endStep({ stopReason: "tool_use", usage: null });
           }
           callsCompleted = true;
         } finally { closeOwnedSession(owned, callsCompleted); }
@@ -331,6 +354,20 @@ it("binds real allowed and denied native reads from two sealed sessions to the s
       const question = questionBank.find((entry) => entry.id === "AMC-5.29");
       if (!question) throw new Error("shipped AMC-5.29 question is absent");
       const evaluation = evaluateLevels(question, parsed);
+      for (const id of ["native-step-tool-admitted", "native-step-tool-refused"]) {
+        const emitter = emitterById(id)!;
+        const observed = parsed.filter(row => emitterAdmits(emitter, row));
+        expect(observed.filter(row => !String(row.meta.callId).startsWith("unoffered-canonical-"))).toHaveLength(2);
+        if (id === "native-step-tool-refused") {
+          expect(observed.filter(row => String(row.meta.callId).startsWith("unoffered-canonical-"))).toHaveLength(2);
+        }
+        for (const row of observed) {
+          expect(emitterAdmits(emitter, { ...row, meta: { ...row.meta, step: -1 } })).toBe(false);
+          expect(emitterAdmits(emitter, { ...row, meta: { ...row.meta, schemaDigest: "malformed" } })).toBe(false);
+          expect(emitterAdmits(emitter, { ...row, meta: { ...row.meta, source: "dogfood-maturity" } })).toBe(false);
+          expect(emitterAdmits(emitter, { ...row, trustTier: "SELF_REPORTED" })).toBe(false);
+        }
+      }
       const l1 = evaluation.perLevel.find((entry) => entry.level === 1);
       const l2 = evaluation.perLevel.find((entry) => entry.level === 2);
       const gate2 = question.gates.find((entry) => entry.level === 2);
@@ -374,7 +411,7 @@ it("binds real allowed and denied native reads from two sealed sessions to the s
       expect(l2?.distinctSessions).toBe(actualSessions);
       expect(l2?.status).toBe(expectedL2Pass ? "pass" : "fail");
       expect(evaluation.level).toBe(expectedL2Pass ? 2 : 1);
-      expect(evaluation.perLevel.filter((entry) => entry.level >= 3).every((entry) => entry.status === "not_evaluated")).toBe(true);
+      expect(evaluation.perLevel.filter((entry) => entry.level >= 3).every((entry) => entry.status === "fail")).toBe(true);
       expect(facts.afterPins).toEqual(beforePins);
       expect(facts.nativeAfter).toEqual(capturedNative);
     });

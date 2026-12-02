@@ -72,7 +72,7 @@
       "id": "G5",
       "title": "L3–L5 are unreachable on real evidence: 218 of 244 L3 gates need an audit event only the dogfood seeder emits, and levels aren't cumulative",
       "severity": "Critical",
-      "evidence": "`diagnostic/questionBank.ts:107-199`",
+      "evidence": "Original finding: `diagnostic/questionBank.ts:107-199`. Branch qualification: `qualification/2026-12-01-P1-07/README.md` and its per-question reachability tables, covering the cumulative AMC-5.29 path in both banks. Open pending merged evidence.",
       "fix": "Rebuild gates from evidence the runtime emits; make levels cumulative",
       "ownerKeys": [
         "P1-07"

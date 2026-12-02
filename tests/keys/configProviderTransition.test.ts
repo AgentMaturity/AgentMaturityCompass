@@ -5,7 +5,7 @@ import { sign } from "node:crypto";
 import { Command } from "commander";
 import YAML from "yaml";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { initWorkspace, loadAMCConfig, saveAMCConfig, saveAMCConfigAsync, signAmcConfig, signAmcConfigAsync } from "../../src/workspace.js";
+import { applyAMCConfigProfile, initWorkspace, loadAMCConfig, saveAMCConfig, saveAMCConfigAsync, signAmcConfig, signAmcConfigAsync } from "../../src/workspace.js";
 import { verifyAmcConfigSignature } from "../../src/config/amcConfigSignature.js";
 import { assertKeysetComplete, boundProviderKey, keysetPaths, restoreCommittedKeyset } from "../../src/keys/keyset.js";
 import { registerKeysCommands, rotateKeysForCli } from "../../src/keys/keysCli.js";
@@ -80,6 +80,24 @@ function fixture() {
 }
 
 describe("config backing-key owner transition and actual async config publication", () => {
+  test("applying a profile retains the higher-gate authority in the signed config", async () => {
+    const f = fixture();
+    const authority = {
+      scope: { tenant: "tenant", deployment: "deployment", deploymentDigest: sha256Hex("deployment"),
+        snapshotDigest: sha256Hex("snapshot"), profile: "profile", profileVersion: "1", subject: "default",
+        window: { start: "2026-10-01T00:00:00.000Z", end: "2026-10-12T00:00:00.000Z" } },
+      reviewerPublicKey: publicPem(f.first), issuerKeyIds: [sha256Hex("issuer")], trustRoots: [sha256Hex("root")]
+    };
+    const config = YAML.parse(readFileSync(f.path, "utf8"));
+    await saveAMCConfigAsync(f.workspace, { ...config, diagnosticHigherGates: authority });
+
+    await saveAMCConfigAsync(f.workspace, applyAMCConfigProfile("ci", loadAMCConfig(f.workspace)));
+
+    expect(loadAMCConfig(f.workspace).profile).toBe("ci");
+    expect(YAML.parse(readFileSync(f.path, "utf8")).diagnosticHigherGates).toEqual(authority);
+    expect(verifyAmcConfigSignature(f.workspace).valid).toBe(true);
+  });
+
   test("the existing registered keys rotate route atomically endorses exact candidate bytes, PoP, purpose history and P1-08 statement", async () => {
     const f = fixture(), before = assertKeysetComplete(f.workspace)!, anchor = getSigningPublicKeyPem(f.workspace, "config-signature"), bytes = f.candidate();
     const unchanged = ["monitor_history.json", "auditor_history.json", "lease_history.json", "session_history.json", "config-signature.pub"]

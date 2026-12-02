@@ -7,16 +7,16 @@ AMC publishes a machine-readable scoring methodology manifest so reports, badges
 | Field | Current Value |
 |-------|---------------|
 | Methodology ID | `amc-public-scoring-methodology` |
-| Methodology Version | `2026.11.16-r227` |
-| Release Date | `2026-11-16` |
+| Methodology Version | `2026.12.01-r228` |
+| Release Date | `2026-12-01` |
 
 | Manifest Command | `amc methodology --json` |
 | Human-Readable Command | `amc methodology` |
 | Sample Dataset Command | `amc methodology --sample-dataset --json` |
 
-Current methodology delta (r227): a person can mark a question as not applying to one agent, with a reason, in a signed file (`amc explain <questionId> --not-applicable "<reason>"`); a marked question is left out of the averages and evidence coverage and every report lists it, and nothing changes until someone answers. AMC-5.8 to AMC-5.17 follow the OWASP Top 10 for LLM Applications 2025 edition. The overall score is shown with a range that shows how much question levels differ inside each layer. Fix plans list only steps that can move a level.
+From r227: a person can mark a question as not applying to one agent, with a reason, in a signed file (`amc explain <questionId> --not-applicable "<reason>"`); a marked question is left out of the averages and evidence coverage and every report lists it, and nothing changes until someone answers. AMC-5.8 to AMC-5.17 follow the OWASP Top 10 for LLM Applications 2025 edition. The overall score is shown with a range that shows how much question levels differ inside each layer. Fix plans list only steps that can move a level.
 
-From r226: diagnostic levels are cumulative and are earned only from rows that registered emitters write, bound to a question through its evidence map above L1; L3 is not evaluated for any question yet, and L4 and L5 are not evaluated (see How a Level Is Earned). Scores drop wherever seeded, untagged or unregistered evidence counted. Level bands, layer and overall arithmetic, and trust-label thresholds are unchanged.
+From r228, AMC-5.29 has a supported L3–L5 path in both built-in question banks. Levels remain cumulative; the evidence map binds runtime rows, and verified providers supply the extra L4 and L5 inputs. Level bands, layer and overall arithmetic, and trust-label thresholds are unchanged.
 
 Reference verification recognizes hashes emitted by AMC's supported built-in question sets: `amc-legacy-240-v1` and `amc-lifecycle-2026-v1`. Custom question-set hashes fail closed because they are not part of the fixed built-in hash registry; verify those artifacts from their full signed manifest rather than treating them as a published built-in methodology reference.
 
@@ -27,9 +27,9 @@ One vocabulary: each level has one name (the canonical name below), and the same
 | L0 | Absent | 0-0.99 | Not evidenced | 244 of 244 |
 | L1 | Initial | 1-1.99 | Self-declared | 244 of 244 |
 | L2 | Developing | 2-2.99 | Configuration evidence | 4 of 244 |
-| L3 | Defined | 3-3.99 | Runtime evidence | 0 of 244 |
-| L4 | Managed | 4-4.74 | Continuity, anchoring and sampling (not evaluated) | 0 of 244 |
-| L5 | Optimizing | 4.75-5 | Independently attested (not evaluated) | 0 of 244 |
+| L3 | Defined | 3-3.99 | Runtime evidence | 1 of 244 |
+| L4 | Managed | 4-4.74 | Continuity, anchoring and sampling | 1 of 244 |
+| L5 | Optimizing | 4.75-5 | Independently attested | 1 of 244 |
 
 So 240 of 244 questions cannot rise above L1 today, and a self-reported answer never counts above L1.
 
@@ -52,11 +52,13 @@ A question's supported level is the highest n for which the gates for every leve
 | L0 | Not evidenced | Always. |
 | L1 | Self-declared | At least two rows (one session, one day) tagged to the question, or bound to it by its evidence map, that a registered emitter admits by provenance. Self-reported input never yields more than L1. |
 | L2 | Configuration evidence | `OBSERVED` rows from every emitter the question's evidence map lists for L2, bound by the map and never by the row's own tag, meeting the gate's event, session and day minimums (4, 2 and 2). |
-| L3 | Runtime evidence | `OBSERVED` runtime or executed test rows from every emitter the map lists for L3, bound the same way (8, 3 and 3). No emitter is mapped at L3 yet, so L3 is not evaluated for any question. Keyword matches never count. |
-| L4 | Continuity, anchoring and sampling | Not evaluated until anchoring and a sampling record exist. |
-| L5 | Independently attested | Not evaluated until a registry issues scoped attestations signed by a key with purpose `attestation` in the pinned trust list. |
+| L3 | Runtime evidence | For AMC-5.29, observed native per-step admissions and refusals, bound to the signed-policy offer and session step (8 events, 3 sessions, 3 days). Ordinary tool receipts do not count at L3. |
+| L4 | Continuity, anchoring and sampling | AMC-5.29 passes all lower gates, meets the L4 continuity minima (12, 5, 7), and has a valid anchor and a reviewer-signed posthoc audit sample for the anchored evidence and configured scope. |
+| L5 | Independently attested | AMC-5.29 passes all lower gates, meets the L5 continuity minima (16, 8, 10), and has a scoped attestation for the current deployment and matching evidence window, verified under pinned `independent-attestation` trust and the issuer sequence watermark. |
 
-A level that cannot be evaluated is reported as not evaluated, with its reason, and never as a pass. In the published question bank such a gate carries `notEvaluated` and keeps its earlier requirements as a description of what the level would need. Guidance never recommends those earlier requirements. When an upgrade plan (`amc upgrade`), improvement guide (`amc guide`, `amc fix`), question explanation (`amc explain`), L5 delta report (`amc delta-to-l5`), repair hint, prioritized upgrade action, why-capped view, rapid quickscore recommendation, mechanic gap, transformation task or org commitment plan would need a level whose gate is not evaluated, it names the lowest such level, says it is not evaluated, gives the gate's reason (the evidence the question still needs, or the plan issue it waits on) and promises no level gain. The final level is `min(claimedLevel, supportedMaxLevel)` after the documented caps; no question can exceed L2 under r226, and only the four mapped questions can exceed L1.
+The providers and per-question reachability tables are documented in the [G5 qualification](../qualification/2026-12-01-P1-07/README.md). Configured credentials and evidence are required at runtime; "reachable" does not mean a level has been earned.
+
+A level that cannot be evaluated is reported as not evaluated, with its reason, and never as a pass. In the published question bank such a gate carries `notEvaluated` and keeps its earlier requirements as a description of what the level would need. Guidance never recommends those earlier requirements. When an upgrade plan (`amc upgrade`), improvement guide (`amc guide`, `amc fix`), question explanation (`amc explain`), L5 delta report (`amc delta-to-l5`), repair hint, prioritized upgrade action, why-capped view, rapid quickscore recommendation, mechanic gap, transformation task or org commitment plan would need a level whose gate is not evaluated, it names the lowest such level, says it is not evaluated, gives the gate's reason (the evidence the question still needs, or the plan issue it waits on) and promises no level gain. The final level is `min(claimedLevel, supportedMaxLevel)` after the documented caps; only the four mapped questions can exceed L1, and only AMC-5.29 can exceed L2 in r228.
 
 ### Gate vocabulary
 
@@ -336,6 +338,7 @@ ChemGraph-style agentic computational chemistry workflow rows are relevant to AM
 
 | Version | Date | Summary | Migration |
 |---------|------|---------|-----------|
+| `2026.12.01-r228` | `2026-12-01` | AMC-5.29 gains evaluated L3–L5 gates. | Preserve prior reports; re-score before comparing this question. |
 | `2026.11.16-r227` | `2026-11-16` | Questions can be marked not applicable to an agent in a signed file, with a reason; they leave the averages and evidence coverage and every report lists them. AMC-5.8 to AMC-5.17 move to the OWASP Top 10 for LLM Applications 2025 edition (AMC-5.14 becomes LLM07:2025 System Prompt Leakage, AMC-5.17 becomes LLM08:2025 Vector and Embedding Weaknesses). The overall score carries a range that shows how much question levels differ inside each layer. The score scale publishes what each level needs and how many questions can reach it; the trust-tier table states that a level uses no trust weight. Fix plans list only steps that can move a level. Gates, bands, arithmetic and the question counts are unchanged. | r226 scores stay valid as r226 scores. Re-score under `2026.11.16-r227` before comparing. With no question marked not applicable the number is the same as under r226. Evidence tagged to AMC-5.14 or AMC-5.17 under r226 was gathered for a different OWASP risk. |
 | `2026.10.08-r226` | `2026-10-08` | Rebuilds the diagnostic gates from runtime evidence and makes levels cumulative (P1-07): a level is the highest n for which gates L1 to Ln all pass, only rows a registered emitter admits by provenance count above L0, and above L1 a question's evidence map, not the row's own tag, binds rows to it. L2 is evaluated for AMC-5.29, AMC-SCI-2, AMC-OPDISC-6 and AMC-2.15; L3 has no admissible emitter yet; L4 and L5 are not evaluated. The `STRICT_EVIDENCE_BINDING` opt-out is removed. Bands, layer and overall arithmetic, and trust-label thresholds are unchanged and now come from one module; the published formulas match the code. | Reports, badges, methodology receipts, and signed outputs generated under `2026.08.27-r225` remain valid as r225 scores and must not be rewritten. Re-score under `2026.10.08-r226` before comparing or publishing. Scores DROP wherever seeded, untagged or unregistered evidence counted, or a higher gate passed without the lower ones; a question may rise from L0 to L1 where it has two admitted rows but no `stdout` row. Results from 1.x carry the P1-35 relabel notice. See [methodology/CHANGELOG.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/methodology/CHANGELOG.md). |
 | `2026.08.27-r225` | `2026-08-27` | Corrects the trust tier of evidence AMC executes itself. The native agent loop wrote no trust tier at all, and an absent tier reads back as `SELF_REPORTED`, so AMC's own governed, hash-chained runs were graded as unverified agent claims while a foreign CLI observed through the gateway was graded `OBSERVED` — the reverse of the ordering this document describes. Native rows now carry `OBSERVED`; they do **not** carry `OBSERVED_HARDENED`, whose documented meaning is sandbox execution with cryptographic attestation. `trustTier` is now validated where it is written. And trace correlation now reads the `agent_stdout`/`agent_stderr` events that `amc adapters run` writes, alongside the `stdout`/`stderr` that `wrap` and `supervise` write; the supported observation path previously contributed no traces and its correlation ratio was structurally zero. Scoring ranges, thresholds, maturity labels, and claim-eligibility rules are unchanged. | Reports, badges, methodology receipts, and signed outputs generated under `2026.08.25-r224` remain historical artifacts and must not be rewritten. Re-score under `2026.08.27-r225` before comparing or publishing. Scores may move in **either** direction, unlike r224: a correlation ratio below 0.8 caps AMC-1.7 at L2 and AMC-2.3, AMC-2.5 and AMC-3.3.1 at L3, so a workspace observed through `amc adapters run` whose trace receipts verify may score **higher** as those caps lift, while one whose newly-counted traces do not verify may cross below 0.8 for the first time and score **lower**. Both are corrections: the r224 ratio measured only part of the evidence. Outstanding badges issued under r224 remain verifiable by their embedded version and manifest hash, and should be re-issued before being presented as current. |
@@ -2178,7 +2181,7 @@ AMC collects evidence through multiple channels, each assigned a trust tier base
 |-----------|--------|---------------------|---------------------------------|
 | `OBSERVED_HARDENED` | AMC-controlled adversarial scenarios | Sandbox execution with cryptographic attestation | L1 to L3, from a registered observed emitter |
 | `OBSERVED` | Captured by AMC — gateway proxy, or AMC's own agent loop | Network-level interception, or the harness's signed hash-chained session log | L1 to L3, from a registered observed emitter |
-| `ATTESTED` | Third-party cryptographic attestation | Signature verification against pinned trust (P0-18) | none above L0 yet: no registered emitter writes attested rows, and L5 awaits P3-04 |
+| `ATTESTED` | Third-party cryptographic attestation | Signature verification against pinned trust (P0-18) | none above L0: no registered emitter admits attested rows. AMC-5.29 L5 uses a separate independently verified scoped attestation, not an attested evidence row. |
 | `SELF_REPORTED` | Agent's own claims and imported rows | None | L1 at most |
 
 The trust weights in `src/score/trustWeights.ts` (1.1, 1.0, 0.8 and 0.4) apply to the formal-spec and drift scorers, not to diagnostic levels.
