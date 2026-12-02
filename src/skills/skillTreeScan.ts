@@ -37,7 +37,9 @@ const DESTRUCTIVE: readonly RegExp[] = [
   // rm with a recursive and a force flag, combined or separate, short or long (`-rf`, `-r -f`, `--recursive --force`).
   /\brm\s+(?=(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){0,4}(?:-[a-z]{0,8}r|--recursive\s))(?=(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){0,4}(?:-[a-z]{0,8}f|--force\s))(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){1,5}(?:--\s+)?["']?(?:\/\*?|~\/?\*?|\$\{?HOME\}?\/?\*?|\*)["']?(?=[\s;&|)]|$)/gim,
   /\bgit\s+reset\s+--hard\b/g,
-  /\bgit\s+push\b[^\n;&|]{0,200}\s(?:-f\b|--force(?![-\w])|\+[\w./:-])/g,
+  /\bgit\s+push\b[^\n;&|]{0,200}\s(?:-f\b|--force(?![-\w]))/g,
+  // A `+ref` only in the refspec position (flags, one remote word, then `+`), so a later ` +1` in prose is not one.
+  /\bgit\s+push(?:\s+-[^\s;&|]{1,40}){0,5}\s+[^\s+;&|-][^\s;&|]{0,199}\s+\+[\w./:-]/g,
   /\bgit\s+clean\s+-[a-z]*f/gi,
   /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE)\b/gi,
   /\bmkfs(?:\.\w+)?\s/g,

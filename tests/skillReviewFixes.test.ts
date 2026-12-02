@@ -275,6 +275,13 @@ describe("low findings", () => {
     }
   });
 
+  it("HL-30 round 3: a +refspec counts only in the refspec position, so a later + in prose is not a force push", () => {
+    const dir = skill(join(claude, "skills"), "prose");
+    const findings = (line: string) => { writeFileSync(join(dir, "clean.sh"), `${line}\n`); return scanSkillTree({ directory: dir })!.files.find(file => file.path === "clean.sh")!.findings; };
+    for (const line of ["git push origin +main", "git push -u origin +main:main", "git push --force origin main"]) expect(findings(line), line).toContain("a destructive command (line 1)");
+    for (const line of ["git push origin main, then add a +1 on the review", "git push && echo a +b"]) expect(findings(line), line).toBe("");
+  });
+
   it("HL-30 review: a file with thousands of matches is still flagged, with a bounded list, in bounded time", () => {
     const dir = skill(join(claude, "skills"), "many");
     writeFileSync(join(dir, "dump.sql"), "DROP TABLE t;\n".repeat(18_000));
