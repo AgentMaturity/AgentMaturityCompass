@@ -33,7 +33,9 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 const SKILL_SECRET_TYPES = new Set(["aws_key", "aws_secret", "github_token", "github_pat", "github_oauth", "anthropic_key", "openai_key",
   "openai_project_key", "stripe_key", "google_api_key", "xai_key", "slack_token", "slack_webhook", "private_key", "jwt"]);
 /** Irreversible commands only: `rm -rf dist` or `git push --force-with-lease` is not flagged. Repeats are bounded, as the text is untrusted. */
-// ponytail: reads text, not a shell parse; quoting, variables and `sh -c` are not seen. A review aid for a person, not a boundary.
+// ponytail: reads text, not a shell parse, so a line continuation, a variable, `sh -c`, brace expansion, a `+ref` more
+// than 200 characters after `push`, more than four git global options or an all-digit ref name (`+1`) are not seen, and
+// a word after `+` in prose (`git push, the diff shows +added lines`) is flagged. A review aid for a person, not a boundary.
 /** `git` and up to four global options (`-C repo`, `-c k=v`, `--no-pager`), so an option does not hide the subcommand. */
 const GIT = String.raw`\bgit(?:\s+-[Cc]\s+\S{1,200}|\s+--?[\w-]{1,40}(?:=\S{0,200})?){0,4}`;
 const DESTRUCTIVE: readonly RegExp[] = [
