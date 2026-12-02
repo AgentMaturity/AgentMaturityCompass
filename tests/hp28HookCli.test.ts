@@ -138,6 +138,36 @@ describe("HL-15: amc native-extension hooks test --cases", () => {
     expect(JSON.parse((await hooksCli(root, ["test", "--json"])).join("\n"))).toMatchObject({ ok: false, code: "EVENT_UNKNOWN", message: expect.stringMatching(/--cases/) });
   });
 
+  it("fails an observe-only case whose hook exits non-zero or times out, and compares a declared exitCode", async () => {
+    const root = folder(true);
+    writeFileSync(join(root, ".amc", "hooks", "crash.js"), "process.exit(1)");
+    writeFileSync(join(root, ".amc", "hooks", "hang.js"), "setTimeout(() => {}, 20000)");
+    writeFileSync(join(root, ".amc", "hooks.json"), JSON.stringify({ hooks: {
+      Stop: [{ hooks: [{ type: "command", command: [process.execPath, ".amc/hooks/crash.js"] }] }],
+      PostToolUse: [{ matcher: "fs.write", hooks: [{ type: "command", command: [process.execPath, ".amc/hooks/hang.js"], timeout: 1 }] }] } }));
+    const load = loadNativeCommandHooks(root);
+    if (load.status !== "untrusted") throw new Error("fixture");
+    trustNativeCommandHooks(root, load.mark);
+    const result = await run(root, cases(root, [
+      { id: "crash", event: "Stop", expect: { decision: "observed" } },
+      { id: "crash-expected", event: "Stop", expect: { decision: "observed", exitCode: 1 } },
+      { id: "crash-wrong-code", event: "Stop", expect: { decision: "observed", exitCode: 0 } },
+      { id: "hang", event: "PostToolUse", tool: "fs.write", expect: { decision: "observed", exitCode: 0 } }]));
+    expect(result).toMatchObject({ status: "failed", cases: [
+      { id: "crash", status: "failed", mismatches: ["HOOK_FAILED"], actual: { decision: "failed", exitCode: 1 } },
+      { id: "crash-expected", status: "passed", mismatches: [], actual: { decision: "failed", exitCode: 1 } },
+      { id: "crash-wrong-code", status: "failed", mismatches: ["EXIT_CODE_MISMATCH"] },
+      { id: "hang", status: "failed", mismatches: ["HOOK_TERMINATED"], actual: { terminatedBy: "timeout" } }] });
+    expect(process.exitCode).toBe(1);
+    process.exitCode = undefined;
+    const text = (await hooksCli(root, ["test", "--cases", "cases.json"])).join("\n");
+    expect(text).toMatch(/FAIL crash Stop: failed exit=1 \[HOOK_FAILED\]/);
+    expect(text).toMatch(/FAIL hang PostToolUse: failed exit=timeout \[HOOK_TERMINATED\]/);
+    process.exitCode = undefined;
+    expect((await run(root, cases(root, [{ ...block, expect: { decision: "deny", exitCode: 2 } }]))).status).toBe("invalid");
+    expect(process.exitCode).toBe(2);
+  });
+
   it("refuses an invalid cases file with exit 2 and runs nothing", async () => {
     const root = guarded();
     expect((await run(root, cases(root, [block, block]))).status).toBe("invalid");

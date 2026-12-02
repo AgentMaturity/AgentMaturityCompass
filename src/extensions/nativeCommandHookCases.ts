@@ -6,7 +6,7 @@ import {
   commandHookMatches, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EMITTED, NATIVE_COMMAND_HOOK_EVENTS, staleCommandHookReferences,
   type NativeCommandHookEvent, type NativeCommandHookLoad
 } from "./nativeCommandHookConfig.js";
-import { NativeCommandHooks, nativeCommandHookInput, runNativeCommandHook } from "./nativeCommandHooks.js";
+import { NativeCommandHooks, nativeCommandHookInput, runNativeCommandHook, type NativeCommandHookRun } from "./nativeCommandHooks.js";
 
 /**
  * HL-15: `amc native-extension hooks test --cases <file>`. Each case runs through the loop's own decision path
@@ -24,7 +24,7 @@ const caseSchema = z.object({
   toolInput: z.record(z.string(), z.unknown()).optional(),
   prompt: z.string().optional(),
   gated: z.boolean().optional(),
-  expect: z.object({ decision: z.enum(["deny", "allow", "ask", "observed"]), reason: z.string().optional() }).strict()
+  expect: z.object({ decision: z.enum(["deny", "allow", "ask", "observed"]), reason: z.string().optional(), exitCode: z.number().int().min(0).max(255).optional() }).strict()
 }).strict();
 const suiteSchema = z.object({ schemaVersion: z.literal(1), cases: z.array(caseSchema).min(1).max(100) }).strict().superRefine((suite, context) => {
   const seen = new Set<string>();
@@ -34,6 +34,7 @@ const suiteSchema = z.object({ schemaVersion: z.literal(1), cases: z.array(caseS
     const allowed = DECISIONS[one.event] ?? ["observed"];
     if (!allowed.includes(one.expect.decision)) context.addIssue({ code: "custom", path: ["cases", index, "expect", "decision"], message: `${one.event} can only be expected to be ${allowed.join(" or ")}` });
     if (one.expect.reason !== undefined && one.expect.decision !== "deny") context.addIssue({ code: "custom", path: ["cases", index, "expect", "reason"], message: "a reason is only compared for a deny" });
+    if (one.expect.exitCode !== undefined && one.expect.decision !== "observed") context.addIssue({ code: "custom", path: ["cases", index, "expect", "exitCode"], message: "an exit code is only compared for an observe-only event" });
   });
 });
 type HookCase = z.infer<typeof caseSchema>;
@@ -57,7 +58,7 @@ export function readHookCases(file: string): readonly HookCase[] {
   return parsed.data.cases;
 }
 
-type Actual = { readonly decision: string; readonly reason?: string };
+type Actual = { readonly decision: string; readonly reason?: string; readonly exitCode?: number | null; readonly terminatedBy?: string };
 /** The identity prefix every deny carries (`hooks.json sha256 <hex> <Event> #<n>: `), anchored so a reason with ": " survives. */
 const IDENTITY = /^hooks\.json sha256 \S+(?: [A-Za-z]+ #\d+)?: /;
 const denied = (text: string | undefined): Actual => text === undefined ? { decision: "allow" } : { decision: "deny", reason: text.replace(IDENTITY, "") };
@@ -68,7 +69,17 @@ function execution(workspace: string, one: HookCase): ToolExecution {
     actionClass: "WRITE_LOW", requestedMode: "SIMULATE", effectiveMode: "SIMULATE", arguments: one.toolInput ?? { path: "hooks-test.txt", content: "" } };
 }
 
-async function decide(hooks: NativeCommandHooks, workspace: string, load: Extract<NativeCommandHookLoad, { status: "trusted" }>, one: HookCase): Promise<Actual> {
+/**
+ * Why one observe-only run does not meet the case, or undefined. The loop reports any answer but abstain as a failed
+ * hook (NativeCommandHooks.observe); a run that timed out or was cancelled never passes, whatever exit code is expected.
+ */
+function observedMismatch(run: NativeCommandHookRun, expected: number | undefined): string | undefined {
+  if (run.terminatedBy !== null) return "HOOK_TERMINATED";
+  if (run.exitCode !== (expected ?? 0)) return expected === undefined ? "HOOK_FAILED" : "EXIT_CODE_MISMATCH";
+  return run.exitCode === 0 && run.decision !== "abstain" ? "HOOK_FAILED" : undefined; // exit 0 with an answer AMC refuses
+}
+
+async function decide(hooks: NativeCommandHooks, workspace: string, load: Extract<NativeCommandHookLoad, { status: "trusted" }>, one: HookCase): Promise<Actual & { readonly mismatch?: string }> {
   if (one.event === "PreToolUse") {
     const exec = execution(workspace, one); // fresh per case: prepared decisions are keyed by the object
     await hooks.prepare(exec);
@@ -79,14 +90,19 @@ async function decide(hooks: NativeCommandHooks, workspace: string, load: Extrac
     return answer === "ask" ? { decision: "ask" } : answer === null ? { decision: "allow" } : denied(answer.deny);
   }
   if (one.event === "UserPromptSubmit") return denied(await hooks.promptSubmit(one.prompt ?? "hooks test"));
-  // Observe-only: every matching handler runs, as in the loop; a failure is reported, never a veto.
+  // Observe-only: every matching handler runs, as in the loop; a failure is reported, never a veto, and fails the case.
   const key = TOOL_EVENTS.includes(one.event) ? one.tool ?? "fs.write" : undefined;
+  const runs: NativeCommandHookRun[] = [];
   for (const handler of load.handlers.filter(candidate => candidate.event === one.event && (key === undefined || commandHookMatches(candidate.matcher, key)))) {
     const stale = staleCommandHookReferences(workspace, load);
     if (stale !== undefined) return { decision: "not-run", reason: stale };
-    await runNativeCommandHook(handler, nativeCommandHookInput(one.event, { sessionId: null, cwd: workspace }, { ...(key === undefined ? {} : { tool_name: key }), synthetic: true }), workspace, load.references);
+    runs.push(await runNativeCommandHook(handler, nativeCommandHookInput(one.event, { sessionId: null, cwd: workspace }, { ...(key === undefined ? {} : { tool_name: key }), synthetic: true }), workspace, load.references));
   }
-  return { decision: "observed" };
+  const off = runs.find(run => observedMismatch(run, one.expect.exitCode) !== undefined);
+  const shown = off ?? runs[0];
+  return { decision: runs.some(run => run.decision !== "abstain") ? "failed" : "observed",
+    ...(shown === undefined ? {} : { exitCode: shown.exitCode, ...(shown.terminatedBy === null ? {} : { terminatedBy: shown.terminatedBy }) }),
+    ...(off === undefined ? {} : { mismatch: observedMismatch(off, one.expect.exitCode)! }) };
 }
 
 interface HookCaseResult { readonly id: string; readonly event: string; readonly status: "passed" | "failed" | "not_reached"; readonly mismatches: readonly string[]; readonly actual?: Actual }
@@ -98,9 +114,11 @@ export async function runHookCases(workspace: string, load: Extract<NativeComman
     const key = TOOL_EVENTS.includes(one.event) ? one.tool ?? "fs.write" : undefined;
     if (!NATIVE_COMMAND_HOOK_EMITTED.includes(one.event)) { results.push({ id: one.id, event: one.event, status: "not_reached", mismatches: ["EVENT_NOT_EMITTED"] }); continue; }
     if (!hooks.handles(one.event, key)) { results.push({ id: one.id, event: one.event, status: "not_reached", mismatches: ["HOOK_NOT_REACHED"] }); continue; }
-    const actual = await decide(hooks, workspace, load, one);
+    const { mismatch, ...actual } = await decide(hooks, workspace, load, one);
+    const observeOnly = one.expect.decision === "observed" && actual.decision !== "not-run"; // exit codes decide, not the answer
     const mismatches = [
-      ...(actual.decision === one.expect.decision ? [] : ["DECISION_MISMATCH"]),
+      ...(observeOnly || actual.decision === one.expect.decision ? [] : ["DECISION_MISMATCH"]),
+      ...(mismatch === undefined ? [] : [mismatch]),
       ...(one.expect.reason !== undefined && actual.decision === "deny" && actual.reason !== one.expect.reason ? ["REASON_MISMATCH"] : [])
     ];
     results.push({ id: one.id, event: one.event, status: mismatches.length === 0 ? "passed" : "failed", mismatches, actual });

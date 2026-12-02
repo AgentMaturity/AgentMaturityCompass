@@ -67,7 +67,8 @@ async function testCases(file: string, json: boolean): Promise<void> {
   process.exitCode = passed ? 0 : 1;
   if (json) { console.log(JSON.stringify({ ok: passed, status: passed ? "passed" : "failed", cases: results, note: HOOK_CASES_NOTE }, null, 2)); return; }
   for (const result of results) {
-    const actual = result.actual === undefined ? "" : `: ${result.actual.decision}${result.actual.reason === undefined ? "" : ` (${result.actual.reason})`}`;
+    const exit = result.actual?.exitCode === undefined ? "" : ` exit=${result.actual.terminatedBy ?? result.actual.exitCode ?? "none"}`;
+    const actual = result.actual === undefined ? "" : `: ${result.actual.decision}${result.actual.reason === undefined ? "" : ` (${result.actual.reason})`}${exit}`;
     console.log(`${result.status === "passed" ? "PASS" : "FAIL"} ${result.id} ${result.event}${actual}${result.mismatches.length === 0 ? "" : ` [${result.mismatches.join(", ")}]`}`);
   }
   console.log(`${results.filter(result => result.status === "passed").length} of ${results.length} cases passed. ${HOOK_CASES_NOTE}`);
