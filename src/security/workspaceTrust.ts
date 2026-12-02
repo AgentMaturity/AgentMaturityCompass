@@ -404,10 +404,11 @@ export const FOLDER_NOT_TRUSTED_WORDS = `AMC did not load this folder's instruct
 
 /**
  * HL-24: the folder-trust check AMC's callers hand the credential store, so a project `.env` loads under the same rule as
- * the folder's other files. Passed in rather than imported there: the credentials module stays small (24 source files).
+ * the folder's other files (`admitFolderContent`, so a headless host's AMC_TRUST_WORKSPACE=1 counts on the first run too).
+ * Passed in rather than imported there: the credentials module stays small (24 source files).
  */
 export function projectEnvAdmitted(projectDir: string): boolean {
-  return folderContentVerdict(projectDir).loaded;
+  return admitFolderContent(projectDir).loaded;
 }
 
 /** HL-24: the words for a project `.env` the credential store found but did not read; null when it skipped none. */

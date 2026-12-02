@@ -82,7 +82,10 @@ files of its own lists the `.env` among what trust would load.
 The check reads the trust store in `AMC_HOME` even when `--credentials-home` points elsewhere, and an unreadable store
 means the `.env` is not read. It runs each time the credential store reads its files: at start, on a write, on an
 explicit reload, and in `amc acp` at the start of every session, so in a folder that has its signing keys
-`--trust-workspace` on the first run or session already reads the `.env`. A folder with no signing key cannot be
+`--trust-workspace` on the first run or session already reads the `.env`. Like the loaders of the folder's other files,
+this check records the consent when the host set `AMC_TRUST_WORKSPACE=1` and the folder has its signing keys, so
+`amc credentials describe` and every other command that reads the `.env` can record it too (an agent's process never
+does). A folder with no signing key cannot be
 trusted (`amc trust workspace` refuses it), so its `.env` is not read; the missing-credential message still names
 `amc trust workspace` in that case. The trust record itself is not watched: a long-running process that watches the credentials file
 picks up trust granted later only at its next reload, not when the trust record changes. The same holds for trust

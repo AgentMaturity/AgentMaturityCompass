@@ -225,7 +225,10 @@ describe("native first-use local inspection", () => {
       fs.writeFileSync(join(workspace, ".env"), `OPENAI_API_KEY=${SECRET}\n`);
       clearAgentMarkersForTest();
       vi.stubEnv("AMC_TRUST_WORKSPACE", envConsent);
-      expect(await missingCredentialGuidance(input())).toContain("did not read it");
+      // A flag is consent only once admission records it; AMC_TRUST_WORKSPACE=1 already counts at the credential check
+      // itself, as it does for the folder's other files (admitFolderContent records it).
+      if (flag) expect(await missingCredentialGuidance(input())).toContain("did not read it");
+      else expect(await missingCredentialGuidance(input())).toBeNull();
       const io = { log: () => {}, error: () => {}, fail: () => { throw new Error("trust admission failed"); } };
       expect(admitWorkspaceTrust(io, { trustWorkspace: flag }, workspace)).toBeDefined();
       expect(await missingCredentialGuidance(input())).toBeNull();

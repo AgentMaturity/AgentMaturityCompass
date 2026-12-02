@@ -8,7 +8,9 @@ import { EmptyCredentialValueError, ShadowedWriteError } from "../src/credential
 import { CredentialsFileParseError } from "../src/credentials/credentialsStoreErrors.js";
 import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
 import { ControlFileLockError } from "../src/lifecycle/controlFileLock.js";
-import { projectEnvAdmitted, skippedProjectEnvWords } from "../src/security/workspaceTrust.js";
+import { ensureSigningKeys } from "../src/crypto/keys.js";
+import { folderContentVerdict, noteFolderInitialisedWithoutConsent, projectEnvAdmitted, skippedProjectEnvWords, TRUST_WORKSPACE_ENV } from "../src/security/workspaceTrust.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /**
@@ -191,6 +193,42 @@ describe("credentials store — precedence, rotation and the write path", () => 
         expect(through().resolve(KEY)).toBe("from-user");
         trustFolderForTest(projectDir);
         expect(through().resolve(KEY)).toBe("from-project");
+      });
+
+      describe("a headless host's AMC_TRUST_WORKSPACE=1 counts for the .env as it does for the folder's other files", () => {
+        // A first run on a headless host: keys made, the folder listed as initialised without consent, nothing recorded.
+        beforeEach(() => {
+          clearAgentMarkersForTest();
+          ensureSigningKeys(projectDir);
+          noteFolderInitialisedWithoutConsent(projectDir);
+        });
+        afterEach(() => { vi.unstubAllEnvs(); });
+
+        it("with the variable: the first load reads the .env and records the consent", () => {
+          vi.stubEnv(TRUST_WORKSPACE_ENV, "1");
+          expect(folderContentVerdict(projectDir).loaded).toBe(false);
+          const service = open({});
+          expect(service.resolve(KEY)).toBe("from-project");
+          expect(service.projectEnvSkipped).toBeNull();
+          expect(folderContentVerdict(projectDir)).toEqual({ loaded: true, reason: "consented" });
+        });
+
+        it("without the variable: not read", () => {
+          vi.stubEnv(TRUST_WORKSPACE_ENV, "");
+          const service = open({});
+          expect(service.resolve(KEY)).toBe("from-user");
+          expect(service.projectEnvSkipped).toBe("not-admitted");
+          expect(folderContentVerdict(projectDir).loaded).toBe(false);
+        });
+
+        it("with the variable in an agent's process: not read, nothing recorded", () => {
+          vi.stubEnv(TRUST_WORKSPACE_ENV, "1");
+          vi.stubEnv("CLAUDECODE", "1");
+          const service = open({});
+          expect(service.resolve(KEY)).toBe("from-user");
+          expect(service.projectEnvSkipped).toBe("not-admitted");
+          expect(folderContentVerdict(projectDir).loaded).toBe(false);
+        });
       });
     });
 
