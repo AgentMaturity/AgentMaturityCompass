@@ -96,10 +96,16 @@ function verbKinds(word: string): Exclude<RuleShape, "none">[] {
 const isCommandSpan = (span: string): boolean => /^[A-Za-z0-9_.\/+~-]{1,128}(?: [^\s()=;|&$<>{}`'"\\]{1,256}){0,32}$/.test(span) && !/^\d+$/.test(span);
 const isPathSpan = (span: string): boolean => span.length <= 512 && !/\s/.test(span)
   && (span.includes("/") || span.startsWith(".") || span.startsWith("~") || /\.[A-Za-z0-9]{1,10}$/.test(span) || span.includes("*"));
-/** A URL's host, or a host name with at least one dot and an alphabetic last label; null otherwise. */
+/**
+ * A URL's host without trailing dots (`api.github.com.` is the same name as `api.github.com`), or a host name with at
+ * least one dot and an alphabetic last label; null otherwise, and for an empty name.
+ */
 function hostOf(span: string): string | null {
   if (/^[a-z][a-z0-9+.-]{0,16}:\/\//i.test(span)) {
-    try { return new URL(span).hostname.toLowerCase() || null; } catch { return null; }
+    let host: string;
+    try { host = new URL(span).hostname.toLowerCase(); } catch { return null; }
+    while (host.endsWith(".")) host = host.slice(0, -1);
+    return host === "" ? null : host;
   }
   return /^[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,10}$/i.test(span) && /\.[a-z]{2,63}$/i.test(span) ? span.toLowerCase() : null;
 }

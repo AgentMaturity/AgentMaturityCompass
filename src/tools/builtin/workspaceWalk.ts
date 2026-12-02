@@ -22,10 +22,9 @@ const SKIP_DIRECTORIES = new Set([".git", "node_modules", ".amc", "dist", "cover
 /**
  * The start path is model-chosen and names alias (`.AMC` on a case-insensitive
  * volume, `AMC~1` on Windows), so `.amc` and `.git` are refused by identity
- * and, as the second lock, by folded name or alias shape. Exported so the rule coverage report (HL-01) reads which
- * folders `grep` never walks from this rule, not from a copy of it.
+ * and, as the second lock, by folded name or alias shape.
  */
-export function skipDirectory(name: string, full: string, protectedIds: ReadonlySet<string>): boolean {
+function skipDirectory(name: string, full: string, protectedIds: ReadonlySet<string>): boolean {
   if (SKIP_DIRECTORIES.has(foldName(name)) || aliasedSegmentReason(name) !== null) return true;
   const id = protectedIds.size === 0 ? null : fileIdentity(full);
   return id !== null && protectedIds.has(id);

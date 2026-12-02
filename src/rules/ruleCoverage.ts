@@ -52,17 +52,18 @@ export interface RuleCoverageOptions {
 const TEXT_CAP = 240;
 const HOOK_EVENTS = new Set(["PreToolUse", "PermissionRequest"]);
 const ONLY_NOTE = "Rules with the word \"only\" are not evaluated in this version.";
-const NOT_PART = "Approval mode, per-run flags and machine-level policy are not part of this report. A tool from an MCP server or an extension counts as able to do what a rule forbids.";
-const LEGEND = "BACKED means the exact command, path or host written in the rule is refused by every listed tool that takes it; "
+const NOT_PART = "Approval mode, per-run flags and machine-level policy are not part of this report. A tool from an MCP server or an extension counts as able to do what a rule forbids. "
+  + "A run in Code Mode (`amc agent-loop run --tool-mode code`, or a signed preset in `.amc/agents.yaml` with `toolMode: code` chosen with `--preset`) "
+  + "is not covered: its program can start programs and open connections without a tool call.";
+const LEGEND = "BACKED means the exact command or host written in the rule is refused by every listed tool that takes it; "
   + "variants, subdomains and a program started by an allowed command are not checked.";
 
-/** The shell decision with no per-run opt-in, and the sandbox the signed policy grants it; null when it cannot be read. */
+/** The shell decision with no per-run opt-in, and the egress list of the sandbox the signed policy grants it; null when it cannot be read. */
 function machineShell(workspace: string): ShellReading | null {
   const readiness = nativeShellReadiness(workspace);
-  if (readiness.decision !== "confined") return { decision: readiness.decision, writableRoots: [], readDeny: [], allowHosts: [] };
-  // A policy the shell cannot start under is read as unknown, never as a refusal.
-  const policy = nativeShellSandboxPolicy(workspace, 1_000);
-  return { decision: "confined", writableRoots: policy.writableRoots, readDeny: policy.readDeny ?? [], allowHosts: policy.allowHosts ?? [] };
+  if (readiness.decision !== "confined") return { decision: readiness.decision, allowHosts: [] };
+  // A policy the shell cannot start under is read as unknown (the caller catches the throw), never as a refusal.
+  return { decision: "confined", allowHosts: nativeShellSandboxPolicy(workspace, 1_000).allowHosts ?? [] };
 }
 
 /** A secret in the rule text is replaced before it is stored or shown; HTML comment marks and table pipes are dropped; then capped. */
@@ -89,8 +90,11 @@ function assess(rule: RuleStatement, evaluate: (kind: Exclude<RuleShape, "none">
   }
   if (rule.ruleWord === "only") notes.push(ONLY_NOTE);
   notes.push(...hooks((reading?.controls ?? []).map(control => control.tool)));
-  const state: RuleState = backed ? "backed" : rule.cannotSee ? "not_checkable" : "advisory";
-  const reason: RuleReason | undefined = backed ? undefined : rule.cannotSee ? "cannot_see"
+  // A path rule is advisory, a check could be written, whatever else it says: path rules are not evaluated in this version.
+  const pathRule = rule.shape === "path_write" || rule.shape === "path_read";
+  const cannotSee = rule.cannotSee && !pathRule;
+  const state: RuleState = backed ? "backed" : cannotSee ? "not_checkable" : "advisory";
+  const reason: RuleReason | undefined = backed ? undefined : cannotSee ? "cannot_see"
     : rule.shape !== "none" || (rule.family === "secrets" && rule.writtenSecret) || rule.codeConstruct ? "check_could_be_written" : "needs_judgment";
   return { ruleWord: rule.ruleWord, shape: rule.shape, conditional: rule.conditional, state, ...(reason === undefined ? {} : { reason }),
     controls: reading?.controls ?? [], gaps: backed ? [] : reading?.gaps ?? [], notes };
@@ -131,7 +135,7 @@ export function buildRuleCoverage(workspace: string, options: RuleCoverageOption
     return shell;
   };
   const hooks = hookNotes(workspace, options.env);
-  const evaluate = ruleTargetEvaluator({ workspace, config, shell: readShell });
+  const evaluate = ruleTargetEvaluator({ config, shell: readShell });
   let blanket = 0;
   const rules = security.map(rule => {
     let reading: ControlReading | null = null;
