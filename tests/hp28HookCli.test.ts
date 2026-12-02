@@ -168,6 +168,27 @@ describe("HL-15: amc native-extension hooks test --cases", () => {
     expect(process.exitCode).toBe(2);
   });
 
+  it("fails an observe-only case on an exit-0 answer AMC refuses, and on a failing later handler", async () => {
+    const root = folder(true);
+    writeFileSync(join(root, ".amc", "hooks", "block.js"), "console.log(JSON.stringify({decision:'block'}))");
+    writeFileSync(join(root, ".amc", "hooks", "ok.js"), "process.exit(0)");
+    writeFileSync(join(root, ".amc", "hooks", "crash.js"), "process.exit(1)");
+    const command = (file: string) => ({ type: "command", command: [process.execPath, `.amc/hooks/${file}`] });
+    writeFileSync(join(root, ".amc", "hooks.json"), JSON.stringify({ hooks: {
+      Stop: [{ hooks: [command("block.js")] }],
+      PostToolUse: [{ matcher: "fs.write", hooks: [command("ok.js"), command("crash.js")] }] } }));
+    const load = loadNativeCommandHooks(root);
+    if (load.status !== "untrusted") throw new Error("fixture");
+    trustNativeCommandHooks(root, load.mark);
+    const result = await run(root, cases(root, [
+      { id: "block", event: "Stop", expect: { decision: "observed" } },
+      { id: "second", event: "PostToolUse", tool: "fs.write", expect: { decision: "observed" } }]));
+    expect(result).toMatchObject({ status: "failed", cases: [
+      { id: "block", status: "failed", mismatches: ["HOOK_FAILED"], actual: { decision: "failed", exitCode: 0 } },
+      { id: "second", status: "failed", mismatches: ["HOOK_FAILED"], actual: { decision: "failed", exitCode: 1 } }] });
+    expect(process.exitCode).toBe(1);
+  });
+
   it("refuses an invalid cases file with exit 2 and runs nothing", async () => {
     const root = guarded();
     expect((await run(root, cases(root, [block, block]))).status).toBe("invalid");
