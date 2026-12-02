@@ -413,7 +413,7 @@ Two structural facts govern most `src/score` rows and are stated once here rathe
 
 | file | purpose | wired via | status | tests | note |
 |---|---|---|---|---|---|
-| fixCli.ts | `amc fix` command wiring | CLI:`amc fix` | PARTIAL | Y | Prints "N gaps now have written guardrail rules ... They are advisory" (HL-02; it said "enforced guardrails" before) for markdown text appended between `AMC-GUARDRAILS` markers in `AGENTS.md`. Nothing enforces it, and both the module and the CLI now say "written" and "advisory". |
+| fixCli.ts | `amc fix` command wiring | CLI:`amc fix` | PARTIAL | Y | Prints "N gaps now have enforced guardrails" for markdown text appended between `AMC-GUARDRAILS` markers in `AGENTS.md`. Nothing enforces it; the module it calls says "written", the CLI says "enforced". |
 | frameworkGuide.ts | Framework-specific governance patterns | CLI:`amc framework-guide` (dynamic import) | REAL | Y | Static pattern catalogue with code examples; presented as guidance, not measurement. |
 | guideGenerator.ts | Personalised improvement guides + guardrail text | lib (oneClickFix, domainApply) | REAL | Y | |
 | oneClickFix.ts | Engine behind `amc fix` | lib (fixCli) | REAL | Y | Composes rapid quickscore + guide + guardrail write + a hash-sealed receipt. Safety properties in the header match the code. |
