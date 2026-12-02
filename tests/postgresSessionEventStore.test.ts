@@ -705,6 +705,17 @@ describe("SyncPgClient wake handling", () => {
     }
   }, TIMEOUT_MS);
 
+  it("a request that cannot be sent leaves the next call waiting, not spinning", () => {
+    const pg = openWake(30_000);
+    expect(pg.query("ECHO first").rows[0]?.tag).toBe("first");
+    // A function cannot be cloned, so postMessage throws before the worker sees the request.
+    expect(() => pg.query("ECHO lost", [() => 1])).toThrow(/could not be cloned/);
+    const { rows } = pg.query("SPAM next");
+    expect(rows[0]?.tag).toBe("next");
+    // A caller spinning on "not-equal" is never a waiter, so no notify would wake it.
+    expect(rows[0]?.woken).toBeGreaterThan(0);
+  }, TIMEOUT_MS);
+
   it("the timeout still holds under stray wakes, and the next call gets a fresh worker", () => {
     const timeoutMs = 1_500;
     const pg = openWake(timeoutMs);

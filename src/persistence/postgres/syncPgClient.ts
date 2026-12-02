@@ -245,8 +245,10 @@ export class SyncPgClient {
     const { port, shared } = this.ensureWorker();
     const prevSeq = this.seq;
     const nextSeq = (prevSeq + 1) | 0;
-    this.seq = nextSeq;
+    // Count the request only once it is sent: postMessage throws on params it
+    // cannot clone, and a count the cell never reaches makes the next wait spin.
     port.postMessage({ ...request, seq: nextSeq });
+    this.seq = nextSeq;
     const deadline = performance.now() + this.timeoutMs;
     while (Atomics.load(shared, 0) !== nextSeq) {
       const remaining = deadline - performance.now();
