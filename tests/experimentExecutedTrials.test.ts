@@ -24,12 +24,13 @@ import { initCasebook } from "../src/casebooks/casebookStore.js";
 import { runCasebook } from "../src/casebooks/casebookRunner.js";
 import { createExperiment, ExperimentInputError, gateExperiment, setExperimentBaseline, setExperimentCandidate } from "../src/experiments/experimentRunner.js";
 import { runExecutedExperimentAsync } from "../src/experiments/executedExperiment.js";
-import { nativeTrialRunner } from "../src/experiments/nativeTrialRunner.js";
+import { nativeTrialRunner, providerTrialRunner } from "../src/experiments/nativeTrialRunner.js";
 import { executeCaseTrials, type TrialRunInput, type TrialRunner } from "../src/experiments/trialExecutor.js";
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../src/llm/adapter/llmRuntime.js";
 import type { LlmAdapter } from "../src/llm/adapter/adapterTypes.js";
 import { ANTHROPIC_CAPABILITIES } from "../src/llm/adapter/providerCapabilities.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 import { FixedCredentials, LOOP_MODEL, LOOP_PROVIDER, silentTransport, textStep, toolStep } from "./helpers/agentLoopHarness.js";
 
 /**
@@ -332,5 +333,28 @@ describe("executed baseline and candidate trials (GAP-WP04)", () => {
       expect(reads.filter((meta) => meta.auditType === "TOOL_CALL_ALLOWED")).toEqual([]);
       expect(reads.filter((meta) => meta.auditType === "TOOL_CALL_DENIED")).toHaveLength(2);
     } finally { ledger.close(); }
+  });
+});
+
+describe("a provider trial's credentials (HL-24)", () => {
+  test("a trial reads the folder's .env for its provider key only once this machine trusts the folder", async () => {
+    writeFileSync(join(ws, ".env"), "AMC_HL24_TRIAL_REFERENCE=from-project-env\n");
+    const sent: string[] = [];
+    // The configured provider dials through the platform fetch; nothing leaves the process.
+    vi.stubGlobal("fetch", async (_url: unknown, init?: { headers?: Record<string, string> }) => {
+      sent.push(String(init?.headers?.authorization ?? init?.headers?.Authorization ?? ""));
+      return new Response("{}", { status: 400, headers: { "content-type": "application/json" } });
+    });
+    const trial = () => providerTrialRunner(ws, "default", { providerId: "openai", model: "fixture-model", credential: "AMC_HL24_TRIAL_REFERENCE" })
+      .runTrial({ view: { caseId: "c1", prompt: "Say done.", context: null, allowedActionClasses: ["READ_ONLY"] },
+        config: Buffer.from("Answer briefly."), mode: "supervise", signal: new AbortController().signal,
+        stamp: { agentId: "default", caseExecution: { v: 1, casebookId: "book", caseId: "c1", caseSha256: "a".repeat(64), trialId: "trial-1", configDigest: "b".repeat(64) } } });
+    try {
+      await trial().catch(() => undefined);
+      expect(sent, "an untrusted folder's .env supplies no key, so no request is sent").toEqual([]);
+      trustFolderForTest(ws);
+      await trial().catch(() => undefined);
+      expect(sent).toContain("Bearer from-project-env");
+    } finally { vi.unstubAllGlobals(); }
   });
 });
