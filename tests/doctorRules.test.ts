@@ -150,6 +150,18 @@ describe("doctor control notes (HL-05)", () => {
     expect(row(report, "control-reasons")?.message).toContain(`${rules} of ${rules} controls record no reason (why).`);
   });
 
+  test("an Action Policy that does not verify and a hooks.json this machine does not trust add nothing", async () => {
+    const dir = initialized();
+    noteRules(dir, { DEPLOY: { reviewBy: "2020-01-01" } });
+    writeFileSync(join(dir, ".amc", "action-policy.yaml"), `${readFileSync(join(dir, ".amc", "action-policy.yaml"), "utf8")}\n# edited\n`);
+    writeFileSync(join(dir, ".amc", "hooks.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "/usr/bin/true", reviewBy: "2020-01-01" }] }] } }));
+    expect(loadNativeCommandHooks(dir).status).toBe("untrusted");
+    const report = await doctorAt(dir);
+    expect(row(report, "control-review-overdue")).toBeUndefined();
+    const tools = defaultToolsConfig().tools.allowedTools.length;
+    expect(row(report, "control-reasons")?.message).toContain(`${tools} of ${tools} controls record no reason (why).`);
+  });
+
   test("neither row appears in install mode", async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-doctor-notes-install-")));
     dirs.push(dir);
