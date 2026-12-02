@@ -10,6 +10,7 @@ import { actionPolicySchema, runIntegrityAtLeast } from "../src/governor/actionP
 import { loadOpsPolicy } from "../src/ops/policy.js";
 import { toolsConfigSchema } from "../src/toolhub/toolsSchema.js";
 import { getDomainMetadata, listDomainIds, type Domain } from "../src/domains/domainRegistry.js";
+import { fragmentWeakenings } from "../src/domains/operatingProfiles/operatingProfileActivation.js";
 import {
   REQUIRED_PROFILE_SECTIONS,
   assertOutsideSignedConfigTree,
@@ -236,5 +237,21 @@ describe("station operating profiles", () => {
       expect(source.retrievedAt).toBe(source.id === "frb_sr_26_2" ? "2026-10-07" : "2026-10-03");
       if (!source.verified) expect(source.reason?.length ?? 0, source.id).toBeGreaterThan(10);
     }
+  });
+});
+
+describe("HL-06: the tools contentGuard block in profile comparisons", () => {
+  test("removing contentGuard is a weakening; adding it is not", () => {
+    const base = buildOperatingProfile({ station: "wealth", agentId: "default" }).proposedSignedConfigs;
+    const withGuard = (on: boolean) => {
+      const configs = structuredClone(base);
+      const tools = (configs.tools as { tools: Record<string, unknown> }).tools;
+      tools.version = 3;
+      if (on) tools.contentGuard = { secrets: "refuse" };
+      return configs;
+    };
+    const guardLines = (from: boolean, to: boolean) => fragmentWeakenings(withGuard(from), withGuard(to)).filter((line) => line.includes("contentGuard"));
+    expect(guardLines(true, false)).toEqual(['tools: contentGuard {"secrets":"refuse"} -> absent']);
+    expect(guardLines(false, true)).toEqual([]);
   });
 });

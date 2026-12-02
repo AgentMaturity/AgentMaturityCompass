@@ -289,11 +289,12 @@ function refuseInvalidDenyPatterns(config: ToolsConfig): void {
 
 /**
  * HP-21: what a person wrote that disagrees with itself (a rule example its rule does not match, an allowed command that
- * is not one command, new rules without `version: 2`, a deny pattern that is not a regular expression), or null.
+ * is not one command, new rules without `version: 2` or 3, contentGuard without `version: 3`, a deny pattern that is not a
+ * regular expression), or null.
  */
 export function toolsSchemaIssue(error: unknown): string | null {
   if (error instanceof ToolsPolicyIssue) return error.message;
-  const own = (path: readonly PropertyKey[]): boolean => ["ruleExamples", "commands", "exactCommands", "version"].some(key => path.includes(key));
+  const own = (path: readonly PropertyKey[]): boolean => ["ruleExamples", "commands", "exactCommands", "version", "contentGuard"].some(key => path.includes(key));
   return (error instanceof ZodError ? error.issues.find(row => own(row.path))?.message : undefined) ?? null;
 }
 
