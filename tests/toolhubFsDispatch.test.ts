@@ -233,3 +233,26 @@ it("keeps non-file SIMULATE dispatch independent of the checked file binding", a
     expect(execution.result).toMatchObject(expected);
   }
 });
+
+it("HL-06 round 2: with contentGuard on, an approved EXECUTE fs.write whose content is an array holding a key is refused and writes nothing", async () => {
+  const write = async (file: string) => {
+    const args = { path: `workspace/output/${file}`, content: ["k = \"AKIA" + "IOSFODNN7EXAMPLE\";"] };
+    const created = await service.createIntentAsync({ initiator: "fixture-operator", agentId, toolName: "fs.write", args, requestedMode: "EXECUTE" });
+    created.assertCurrent();
+    const request = created.response;
+    if (!request.allowed) return { request, landed: existsSync(join(workspace, args.path)) };
+    decideApprovalForIntent({ workspace, agentId, approvalId: request.approvalRequestId!, decision: "APPROVED", mode: "EXECUTE",
+      reviewerAuthentication: "authenticated", reason: "fixture write", userId: "fixture-owner", username: "fixture-owner", userRoles: ["OWNER"] });
+    await service.executeIntent({ intentId: request.intentId, approvalRequestId: request.approvalRequestId! });
+    return { request, landed: existsSync(join(workspace, args.path)) };
+  };
+  const tools = validators.loadToolsConfig(workspace).tools;
+  validators.initToolsConfig(workspace, { tools: { ...tools, version: 3 } });
+  const control = await write("control.ts");
+  expect(control.landed, "the control: guard off, EXECUTE writes String(content)").toBe(true);
+  validators.initToolsConfig(workspace, { tools: { ...tools, version: 3, contentGuard: { secrets: "refuse" } } });
+  const refused = await write("keyed.ts");
+  expect(refused.landed).toBe(false);
+  expect(refused.request.allowed).toBe(false);
+  expect(JSON.stringify(refused.request)).toContain("write-content: The new content holds what looks like a secret (aws_key, line 1 of the content)");
+});
