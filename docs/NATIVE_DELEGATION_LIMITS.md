@@ -198,6 +198,14 @@ descendants. A call over the cap is refused at admission with
 `maxActiveChildren=N reached`; it is not queued. A `workflow` plan queues its
 own parallel nodes within the same cap instead (`docs/NATIVE_WORKFLOWS.md`).
 
+Tools classed `NETWORK_EXTERNAL` or `DATA_EXPORT` may change state outside the
+machine, so a call to one runs alone in its step unless the tool's author
+declared it safe to overlap. `acp_delegate` (`DATA_EXPORT`) therefore waits
+for the other calls in its step, and they wait for it; `web_fetch` and
+`web_search` are declared read-only and still run in parallel. An MCP tool gets its class from the operator's grant and has no way
+to declare this, so one granted either class also runs alone. Write-class tools
+always run alone.
+
 ## What a stop shows
 
 The signed handoff records the exact supported conditions. The native spawn

@@ -6,6 +6,9 @@ import type { ToolOutcome as PipelineOutcome } from "../tools/toolTypes.js";
 import type { AgentToolSeam, ToolCallOutcome, ToolCallRequest } from "./toolSeam.js";
 import { modelFacingDenialReason } from "./commandHookEvents.js";
 
+/** Not writes (so not under the pipeline's write lock), but run one at a time in a step unless the tool says otherwise. */
+const SERIAL_BY_DEFAULT: ReadonlySet<string> = new Set(["NETWORK_EXTERNAL", "DATA_EXPORT"]);
+
 /**
  * The loop's tool seam, backed by the P4.1 pipeline.
  *
@@ -158,7 +161,9 @@ export function pipelineToolSeam(init: PipelineToolSeamInit): AgentToolSeam {
       // An unknown tool is exclusive: it is about to fail, and letting it
       // overlap buys nothing while making the failure harder to place.
       if (!tool) return "exclusive";
-      return EXCLUSIVE_CLASSES.has(tool.actionClass) ? "exclusive" : "parallel";
+      if (EXCLUSIVE_CLASSES.has(tool.actionClass)) return "exclusive";
+      // A call that leaves the machine may change remote state; only its author can say overlapping is safe (EXT-25).
+      return tool.concurrency ?? (SERIAL_BY_DEFAULT.has(tool.actionClass) ? "exclusive" : "parallel");
     },
 
     async execute(request: ToolCallRequest): Promise<ToolCallOutcome> {
