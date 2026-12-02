@@ -13,7 +13,7 @@ import { verifySignedMigrationReceipt } from "../src/ledger/signedMigrationRecei
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { ensurePostgresChainId, PostgresSessionEventStore } from "../src/persistence/postgres/postgresSessionEventStore.js";
 import { ensurePostgresSchema, POSTGRES_MIRROR_TABLES } from "../src/persistence/postgres/postgresSchema.js";
-import { POSTGRES_URL_FILE_ENV, readPostgresUrl, setDefaultPostgresDriver, SyncPgClient } from "../src/persistence/postgres/syncPgClient.js";
+import { POSTGRES_URL_FILE_ENV, PostgresStatementError, readPostgresUrl, setDefaultPostgresDriver, SyncPgClient } from "../src/persistence/postgres/syncPgClient.js";
 import type { SessionEventStore } from "../src/persistence/sessionEventStore.js";
 import { verifyAlternateBackendEvidence } from "../src/ledger/alternateBackendVerification.js";
 import { verifyAgentRun } from "../src/agent/runReport.js";
@@ -236,7 +236,8 @@ describe("Postgres session store: failover and retries fail closed", () => {
     const store = startedStore(ws, "s-retry");
     const first = append(store, "s-retry", 0, SESSION_GENESIS);
     writeFileSync(`${dbFile(ws)}.drop-after-commit`, "");
-    expect(() => append(store, "s-retry", 1, first.eventHash, "pinned-id")).toThrow(/unavailable/);
+    // The commit landed, so the error must not claim that nothing was written.
+    expect(() => append(store, "s-retry", 1, first.eventHash, "pinned-id")).toThrow(/unavailable.*outcome of the statement in flight is unknown/);
     const retried = append(store, "s-retry", 1, first.eventHash, "pinned-id");
     const rows = store.readAllEvents();
     expect(rows.map((row) => row.id)).toEqual([first.id, "pinned-id"]);
@@ -251,7 +252,7 @@ describe("Postgres session store: failover and retries fail closed", () => {
     const store = openPg(ws, { timeoutMs: 400 });
     store.startSession({ sessionId: "s-hang", runtime: "amc", binaryPath: "pg-test", binarySha256: sha256Hex("hang") });
     writeFileSync(`${dbFile(ws)}.hang`, "");
-    expect(() => append(store, "s-hang", 0, SESSION_GENESIS)).toThrow(/no reply within 400 ms/);
+    expect(() => append(store, "s-hang", 0, SESSION_GENESIS)).toThrow(/no reply within 400 ms.*outcome of the statement in flight is unknown/);
     unlinkSync(`${dbFile(ws)}.hang`);
     append(store, "s-hang", 0, SESSION_GENESIS);
     expect(store.readAllEvents()).toHaveLength(1);
@@ -736,5 +737,66 @@ describe("SyncPgClient wake handling", () => {
     expect(after[0]?.tag).toBe("after");
     expect(typeof before).toBe("number");
     expect(after[0]?.threadId).not.toBe(before);
+  }, TIMEOUT_MS);
+
+  function currentWorker(pg: SyncPgClient): Worker {
+    const worker = (pg as unknown as { worker: Worker | null }).worker;
+    if (worker === null) throw new Error("the client has no worker");
+    return worker;
+  }
+
+  /** Not events.once: it rejects on the worker's "error" event, which the client handles. */
+  function exitOf(worker: Worker): Promise<number> {
+    return new Promise((resolve) => worker.once("exit", resolve));
+  }
+
+  function caught(run: () => unknown): Error & { code?: string } {
+    try {
+      run();
+    } catch (error) {
+      return error as Error & { code?: string };
+    }
+    throw new Error("expected the call to throw");
+  }
+
+  it("a reply the worker cannot pass back fails at once as a statement error, and the worker keeps serving", () => {
+    const pg = openWake(30_000);
+    const before = pg.query("ECHO before").rows[0]?.threadId;
+    const started = performance.now();
+    const error = caught(() => pg.query("UNCLONEABLE"));
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(error).toBeInstanceOf(PostgresStatementError);
+    expect(error.message).toMatch(/could not be passed back/);
+    expect(pg.query("ECHO after").rows[0]?.threadId).toBe(before);
+  }, TIMEOUT_MS);
+
+  it("a worker that dies between calls does not end the process; the next call fails once, then a fresh worker serves", async () => {
+    const pg = openWake(30_000);
+    const before = pg.query("ECHO before").rows[0]?.threadId;
+    const exited = exitOf(currentWorker(pg));
+    expect(pg.query("THROW_LATER").rows).toEqual([]);
+    await exited;
+    const error = caught(() => pg.query("ECHO lost"));
+    expect(error.code).toBe("POSTGRES_UNAVAILABLE");
+    expect(error.message).toMatch(/worker stopped \(driver boom\); any open transaction was aborted\. This statement was not sent/);
+    const after = pg.query("ECHO after").rows[0]?.threadId;
+    expect(typeof after).toBe("number");
+    expect(after).not.toBe(before);
+  }, TIMEOUT_MS);
+
+  it("a worker that dies while the caller waits answers it at once with an unknown outcome, and fails only that call", async () => {
+    const timeoutMs = 30_000;
+    const pg = openWake(timeoutMs);
+    const before = pg.query("ECHO before").rows[0]?.threadId;
+    const exited = exitOf(currentWorker(pg));
+    const started = performance.now();
+    const error = caught(() => pg.query("CRASH"));
+    expect(performance.now() - started).toBeLessThan(timeoutMs / 2);
+    expect(error.code).toBe("POSTGRES_UNAVAILABLE");
+    expect(error.message).toMatch(/driver boom.*outcome of the statement in flight is unknown/);
+    await exited;
+    const after = pg.query("ECHO after").rows[0]?.threadId;
+    expect(typeof after).toBe("number");
+    expect(after).not.toBe(before);
   }, TIMEOUT_MS);
 });
